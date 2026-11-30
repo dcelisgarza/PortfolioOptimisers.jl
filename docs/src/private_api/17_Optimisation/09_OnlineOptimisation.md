@@ -14,6 +14,10 @@ PortfolioOptimisers.fold_optimiser
 PortfolioOptimisers.online_state_seed(::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio}, max_history::PortfolioOptimisers.Option{<:Integer})
 PortfolioOptimisers.carry_fold_state(est::Union{PortfolioOptimisers.HierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}, PortfolioOptimisers.SchurComplementHierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}}, pred::PortfolioOptimisers.PredictionResult)
 PortfolioOptimisers.carry_fold_state(est::Stacking, pred::PortfolioOptimisers.PredictionResult)
+PortfolioOptimisers.view_fold_memory
+PortfolioOptimisers.universe_map
+PortfolioOptimisers.universe_names
+PortfolioOptimisers.fold_context_names
 PortfolioOptimisers.update_online_estimator(opt::PortfolioOptimisers.JuMPOptimisationEstimator)
 PortfolioOptimisers.online_unreached_path
 PortfolioOptimisers.assert_stateless_schedule

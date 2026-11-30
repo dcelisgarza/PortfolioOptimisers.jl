@@ -582,6 +582,8 @@ end
             @test isa(nv.opti, TimeDependent)
             @test nv.opti.bind === :nearest
             @test nv.opti.val[1].opt.wb.ub == fill(0.8, 3)
+            # The outer optimiser solves over the clusters, so the view keeps it (#2402).
+            @test nv.opto === ncov.opto
         end
     end
     @testset "Problem-definition fields of the meta-optimisers" begin

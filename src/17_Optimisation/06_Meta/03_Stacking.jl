@@ -327,9 +327,10 @@ Keywords correspond to the struct's fields.
 
   - The method reads the returns matrix `X` as its third argument. When `pe` holds a prior result, the method replaces `X` with `pe.X`, so it views the children against the observations of that prior.
   - `pe`, `wb`, `sets` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
-  - `fees`, `opti` and `opto` recurse through [`port_opt_view`](@ref) with that matrix.
+  - `fees` and `opti` recurse through [`port_opt_view`](@ref) with that matrix.
   - `fb` recurses through [`view_child`](@ref) with that matrix.
   - `scale` stays unchanged. It holds one entry for each inner optimiser, not one for each asset.
+  - `opto` stays unchanged. It solves over one synthetic asset for each inner optimiser, so a value for each asset of `opto`, such as a weight bound or a fold memory, is a value for each inner optimiser.
 
 ## Observation weight parameters
 
@@ -696,9 +697,8 @@ function port_opt_view(st::Stacking, i, X::MatNum, args...)::Stacking
     fees = port_opt_view(st.fees, i, X)
     sets = port_opt_view(st.sets, i)
     opti = port_opt_view(st.opti, i, X)
-    opto = port_opt_view(st.opto, i, X)
     return Stacking(; pe = pe, wb = wb, fees = fees, sets = sets, scale = st.scale,
-                    opti = opti, opto = opto, cv = st.cv, scorer = st.scorer, wf = st.wf,
+                    opti = opti, opto = st.opto, cv = st.cv, scorer = st.scorer, wf = st.wf,
                     ex = st.ex, fb = view_child(st.fb, i, X), strict = st.strict,
                     pcol = st.pcol, cache = port_opt_view(st.cache, i))
 end

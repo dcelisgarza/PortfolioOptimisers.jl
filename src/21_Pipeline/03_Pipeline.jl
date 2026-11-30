@@ -1079,7 +1079,7 @@ Fit a [`Pipeline`](@ref) on price data or returns data.
  1. When the pipeline has a schedule step, reset each schedule to its `default`.
  2. Fill the slot of the input type, giving `ctx`. A [`PricesResult`](@ref) fills `prices`, and a [`ReturnsResult`](@ref) fills `returns`. So a pipeline for returns data has no price steps, because a price step raises an `IsNothingError` when the `prices` slot is empty.
  3. Find the source of the gap drop of each step with [`pipeline_gap_sources`](@ref). The steps whose values the last optimiser receives, and the optimiser, drop a gap of a vector benchmark when a reader of their group states `ExcessSource()`, as the readers of one head do.
- 4. For each step in order, inject `ctx` into an optimisation step with [`maybe_inject_step`](@ref). Then run the step with [`run_group_step`](@ref) under its source, giving its fitted result and the new `ctx`.
+ 4. For each step in order, view the fold memory of the step from the assets of `data` to the assets of `ctx` with [`view_step_memory`](@ref). A step with no memory does not change. Inject `ctx` into an optimisation step with [`maybe_inject_step`](@ref). Then run the step with [`run_group_step`](@ref) under its source, giving its fitted result and the new `ctx`.
  5. Return the step names, the fitted results in step order and the last `ctx` as a [`PipelineResult`](@ref).
 
 # Arguments
@@ -1128,7 +1128,7 @@ function StatsAPI.fit(pipe::Pipeline, data::Prices_RR)::PipelineResult
     fitted = Vector{Any}(undef, length(pipe.steps))
     gsrcs = pipeline_gap_sources(pipe.steps)
     for (i, est) in enumerate(pipe.steps)
-        step = maybe_inject_step(est, ctx)
+        step = maybe_inject_step(view_step_memory(est, data, ctx), ctx)
         fitted[i], ctx = run_group_step(step, ctx, gsrcs[i])
     end
     return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx)

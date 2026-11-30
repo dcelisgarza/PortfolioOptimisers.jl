@@ -86,6 +86,35 @@ function port_opt_view(x::SpectralSeriationState, i, args...)
                                   seriation_view_order(x.order, i, length(x.coordinates)))
 end
 """
+    expand_seriation_state(x::SpectralSeriationState, idx::AbstractVector{<:Integer}, N::Integer) -> SpectralSeriationState
+
+Place a spectral seriation state over the assets `idx` of a universe of `N` assets.
+
+This is the inverse of the view [`port_opt_view`](@ref) at `idx`. Asset `j` of `x` is asset `idx[j]` of the universe. An asset of the universe outside `idx` takes the coordinate `NaN`, as an asset outside the Investable Mask does in [`seriation_state`](@ref). So the next fit reads no memory for it.
+
+# Arguments
+
+  - `x`: The state over the assets `idx`.
+  - `idx`: The position in the universe of each asset of `x`.
+  - `N`: The number of assets of the universe.
+
+# Returns
+
+  - `state::SpectralSeriationState`: The state over the universe.
+
+# Related
+
+  - [`port_opt_view`](@ref)
+  - [`seriation_state`](@ref)
+  - [`carry_fold_state`](@ref)
+"""
+function expand_seriation_state(x::SpectralSeriationState, idx::AbstractVector{<:Integer},
+                                N::Integer)
+    c = fill(convert(eltype(x.coordinates), NaN), N)
+    c[idx] .= x.coordinates
+    return SpectralSeriationState(c, idx[x.order])
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Orders the assets by their coordinates in the leading eigenspace of a Laplacian of their distances, with no tree.

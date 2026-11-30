@@ -552,6 +552,14 @@ end
         @test v.cv === st.cv
         @test v.wf === st.wf
         @test v.opti == st.opti
+        # The outer optimiser solves over one synthetic asset for each inner optimiser, so
+        # the view keeps a bound for each inner optimiser as it is (#2402).
+        wbo = WeightBounds(; lb = zeros(length(opti)), ub = ones(length(opti)))
+        sto = Stacking(; opti = opti,
+                       opto = HierarchicalRiskParity(;
+                                                     opt = HierarchicalOptimiser(;
+                                                                                 wb = wbo)))
+        @test PO.port_opt_view(sto, [1, 3, 5], X).opto === sto.opto
     end
 end
 

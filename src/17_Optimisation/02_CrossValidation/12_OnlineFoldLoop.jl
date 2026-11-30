@@ -111,16 +111,17 @@ function one_previous_portfolio(::Any, w_prev::VecNum)
     return w_prev
 end
 """
-    carry_fold_state(est, pred)
+    carry_fold_state(est, pred, umap = nothing)
 
 Write the memory of the fit of a fold into the estimator that the online arm threads.
 
-A member above the prior can keep a memory of its last fit, as a [`SpectralSeriation`](@ref) in the seriation of [`HierarchicalRiskParity`](@ref) or of [`SchurComplementHierarchicalRiskParity`](@ref) does. The fit of a fold reads the threaded estimator and returns a prediction, so the arm writes the memory back after the fit, through this function. A [`Stacking`](@ref) forwards it to its inner and outer optimisers. The generic method returns `est`, because most estimators keep no memory of their fit. An ordinary walk-forward fits each fold from the configuration, so it keeps no memory, and it does not call this function.
+A member above the prior can keep a memory of its last fit, as a [`SpectralSeriation`](@ref) in the seriation of [`HierarchicalRiskParity`](@ref) or of [`SchurComplementHierarchicalRiskParity`](@ref) does. The fit of a fold reads the threaded estimator and returns a prediction, so the arm writes the memory back after the fit, through this function. A [`Stacking`](@ref) forwards it to its inner and outer optimisers, and a [`Pipeline`](@ref) forwards it to its optimisation step. The generic method returns `est`, because most estimators keep no memory of their fit. An ordinary walk-forward fits each fold from the configuration, so it keeps no memory, and it does not call this function.
 
 # Arguments
 
   - `est`: The threaded estimator, before its schedules resolve.
   - `pred`: The prediction of the fold.
+  - `umap`: The map of the universe of the fold, which the method for a `Pipeline` gives. The generic method does not read it.
 
 # Returns
 
@@ -131,7 +132,7 @@ A member above the prior can keep a memory of its last fit, as a [`SpectralSeria
   - [`thread_online_folds!`](@ref)
   - [`SpectralSeriationState`](@ref)
 """
-function carry_fold_state(est, ::Any)
+function carry_fold_state(est, ::Any, ::Any = nothing)
     return est
 end
 function one_previous_portfolio(est, w_prev::VecVecNum)

@@ -798,13 +798,14 @@ end
                                 SchurComplementHierarchicalRiskParity{<:Any, <:SpectralSeriation}},
                      res::Union{HierarchicalRiskParityResult{<:Any, <:SpectralSeriationResult},
                                 SchurComplementHierarchicalRiskParityResult{<:Any, <:Any,
-                                                                            <:SpectralSeriationResult}})
+                                                                            <:SpectralSeriationResult}},
+                     umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
 
 Write the coordinates and the order of the spectral fit of a fold into the memory `cache` of the seriation of HRP or Schur.
 
 This is the fold memory of [`SpectralSeriation`](@ref) in the online arm of a walk-forward. The next fold projects these coordinates onto its own eigenspace, and breaks a tie by this order. The memory is over the universe of the estimator, `NaN` at an asset that the fold did not order, see [`seriation_state`](@ref).
 
-The memory reaches a bare HRP or Schur, and an inner or the outer optimiser of a [`Stacking`](@ref), through the method of [`carry_fold_state`](@ref) for a `Stacking`.
+The memory reaches a bare HRP or Schur, and an inner or the outer optimiser of a [`Stacking`](@ref), through the method of [`carry_fold_state`](@ref) for a `Stacking`. It reaches the optimisation step of a [`Pipeline`](@ref) through the method for a `Pipeline`. A universe step of the pipeline can select other assets at each fold, so that method gives `umap`, and the memory goes over the input universe of the pipeline through [`expand_seriation_state`](@ref).
 
 !!! warning
 
@@ -812,7 +813,7 @@ The memory reaches a bare HRP or Schur, and an inner or the outer optimiser of a
 
       - A [`TimeDependent`](@ref) schedule in `ser`. A schedule replaces the value of its field at each fold, and no schedule carries a state across a swap.
       - An inner or the outer optimiser of a [`NestedClustered`](@ref). The clusters change from fold to fold, so the universe of an inner optimiser changes, and the coordinates of two clusters are not comparable.
-      - The optimisation step of a [`Pipeline`](@ref). A universe step can select other assets at each fold, and the prediction does not record which, so the memory of a fold has no universe to map onto.
+      - The optimisation step of a `Pipeline` nested in the optimisation step of a `Pipeline`.
       - A fallback in `fb`.
 
     A finite allocation and a schedule of optimisers take no online step, so [`partial_fit!`](@ref) refuses them before the first fold.
@@ -820,13 +821,16 @@ The memory reaches a bare HRP or Schur, and an inner or the outer optimiser of a
 # Algorithm
 
  1. Read the optimisation result `res` of the prediction `pred`, and dispatch on it.
- 2. When `res` is the result of HRP or Schur with a [`SpectralSeriationResult`](@ref) in `ser`, return `est` with its seriation rebuilt around the new memory. A fallback result, or a result of another seriation, takes the generic method, which returns `est` unchanged.
+ 2. When `res` is the result of HRP or Schur with a [`SpectralSeriationResult`](@ref) in `ser`, find the memory of the fit through [`seriation_state`](@ref). A fallback result, or a result of another seriation, takes the generic method, which returns `est` unchanged.
+ 3. When `umap` is not `nothing`, place the memory over the universe of `umap` through [`expand_seriation_state`](@ref).
+ 4. Return `est` with its seriation rebuilt around the new memory.
 
 # Arguments
 
   - `est`: The threaded estimator.
   - `pred`: The prediction of the fold.
   - `res`: The optimisation result of the prediction.
+  - `umap`: The position in the universe of each asset of the fold, and the number of assets of the universe, or `nothing` when the universe of the fold is the universe of the estimator.
 
 # Returns
 
@@ -851,18 +855,24 @@ function carry_fold_state(est::Union{HierarchicalRiskParity{<:Any, <:SpectralSer
                                                                   <:SpectralSeriationResult},
                                      SchurComplementHierarchicalRiskParityResult{<:Any,
                                                                                  <:Any,
-                                                                                 <:SpectralSeriationResult}})
+                                                                                 <:SpectralSeriationResult}},
+                          umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
     cache = seriation_state(res.ser, result_investable_mask(res))
+    if !isnothing(umap)
+        cache = expand_seriation_state(cache, umap...)
+    end
     return rebuild_struct(est, (; ser = rebuild_struct(est.ser, (; cache = cache))))
 end
 """
     carry_fold_state(est::Stacking, pred::PredictionResult)
-    carry_fold_state(est::Stacking, res::StackingResult)
-    carry_fold_state(opti::AbstractVector, resi::AbstractVector)
+    carry_fold_state(est::Stacking, res::StackingResult,
+                     umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
+    carry_fold_state(opti::AbstractVector, resi::AbstractVector,
+                     umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
 
 Write the memory of the fit of a fold into the inner and the outer optimisers of a [`Stacking`](@ref).
 
-Each inner optimiser of a `Stacking` solves over every asset, and the outer optimiser solves over one synthetic asset for each inner optimiser. So the universe of each optimiser is the same at each fold, and the memory of its last fit is over that universe. The method writes the memory of each inner result into its inner optimiser, and the memory of the outer result into the outer optimiser, with [`carry_fold_state`](@ref) on each.
+Each inner optimiser of a `Stacking` solves over every asset, and the outer optimiser solves over one synthetic asset for each inner optimiser. So the universe of each optimiser is the same at each fold, and the memory of its last fit is over that universe. The method writes the memory of each inner result into its inner optimiser, and the memory of the outer result into the outer optimiser, with [`carry_fold_state`](@ref) on each. The map `umap` of the universe reaches the inner optimisers alone, because the universe of the outer optimiser does not change.
 
 # Algorithm
 
@@ -877,6 +887,7 @@ Each inner optimiser of a `Stacking` solves over every asset, and the outer opti
   - `pred`: The prediction of the fold.
   - `res`: The optimisation result of the prediction.
   - `opti`, `resi`: The inner optimisers, and their results in the same order.
+  - `umap`: The map of the universe of the fold, as the method for HRP takes it.
 
 # Returns
 
@@ -891,17 +902,161 @@ Each inner optimiser of a `Stacking` solves over every asset, and the outer opti
 function carry_fold_state(est::Stacking, pred::PredictionResult)
     return carry_fold_state(est, pred.res)
 end
-function carry_fold_state(est::Stacking, res::StackingResult)
-    opti = carry_fold_state(est.opti, res.resi)
+function carry_fold_state(est::Stacking, res::StackingResult,
+                          umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
+    opti = carry_fold_state(est.opti, res.resi, umap)
     opto = carry_fold_state(est.opto, res.reso)
     if opti === est.opti && opto === est.opto
         return est
     end
     return rebuild_struct(est, (; opti = opti, opto = opto))
 end
-function carry_fold_state(opti::AbstractVector, resi::AbstractVector)
-    carried = map(carry_fold_state, opti, resi)
+function carry_fold_state(opti::AbstractVector, resi::AbstractVector,
+                          umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
+    carried = map((o, r) -> carry_fold_state(o, r, umap), opti, resi)
     return all(map(===, carried, opti)) ? opti : carried
+end
+"""
+    view_fold_memory(est, nx, snx::AbstractVector)
+    view_fold_memory(est::Union{HierarchicalRiskParity{<:Any, <:SpectralSeriation},
+                                SchurComplementHierarchicalRiskParity{<:Any, <:SpectralSeriation}},
+                     nx, snx::AbstractVector)
+    view_fold_memory(est::Stacking, nx, snx::AbstractVector)
+    view_fold_memory(opti::AbstractVector, nx, snx::AbstractVector)
+
+View the fold memory of an optimiser from the assets `nx` to the assets `snx`.
+
+The optimisation step of a [`Pipeline`](@ref) keeps its fold memory over the input universe `nx` of the pipeline, because a universe step before it can select other assets `snx` at each fold. [`carry_fold_state`](@ref) places the memory of a fold over `nx`, and this function views it to `snx` through [`port_opt_view`](@ref) before the next fit. An asset that the last fold did not select reads no memory.
+
+The function views the memory alone. Every other field of the optimiser keeps the value that the batch fit reads. A `Stacking` views the memories of its inner optimisers. Its outer optimiser solves over one synthetic asset for each inner optimiser, so its universe does not change. An optimiser with no memory, and an HRP or Schur whose seriation holds none, returns itself, so the batch fit pays nothing for it.
+
+# Arguments
+
+  - `est`: The optimiser.
+  - `nx`: The assets of the memory, as [`universe_names`](@ref) takes them.
+  - `snx`: The names of the assets of the fit, a subset of `nx`.
+  - `opti`: The inner optimisers of a `Stacking`.
+
+# Returns
+
+  - `est`: The optimiser with its memory over `snx`, or `est` itself.
+
+# Related
+
+  - [`carry_fold_state`](@ref)
+  - [`view_step_memory`](@ref)
+  - [`universe_map`](@ref)
+"""
+function view_fold_memory(est, ::Any, ::AbstractVector)
+    return est
+end
+function view_fold_memory(est::Union{HierarchicalRiskParity{<:Any, <:SpectralSeriation},
+                                     SchurComplementHierarchicalRiskParity{<:Any,
+                                                                           <:SpectralSeriation}},
+                          nx, snx::AbstractVector)
+    cache = est.ser.cache
+    umap = isnothing(cache) ? nothing : universe_map(nx, snx)
+    if isnothing(umap)
+        return est
+    end
+    cache = port_opt_view(cache, first(umap))
+    return rebuild_struct(est, (; ser = rebuild_struct(est.ser, (; cache = cache))))
+end
+function view_fold_memory(est::Stacking, nx, snx::AbstractVector)
+    opti = view_fold_memory(est.opti, nx, snx)
+    return opti === est.opti ? est : rebuild_struct(est, (; opti = opti))
+end
+function view_fold_memory(opti::AbstractVector, nx, snx::AbstractVector)
+    viewed = map(o -> view_fold_memory(o, nx, snx), opti)
+    return all(map(===, viewed, opti)) ? opti : viewed
+end
+"""
+    universe_map(nx, snx::AbstractVector)
+
+The map from the assets `snx` of a fit to the assets `nx` of a universe, or `nothing` when `snx` is `nx`.
+
+[`carry_fold_state`](@ref) reads the map to place a fold memory over the universe, and [`view_fold_memory`](@ref) reads it to view the memory to the fit.
+
+# Arguments
+
+  - `nx`: The assets of the universe, as [`universe_names`](@ref) takes them.
+  - `snx`: The names of the assets of the fit, each one an asset of `nx`.
+
+# Returns
+
+  - `umap::Option{<:Tuple{Vector{Int}, Int}}`: The position in `nx` of each asset of `snx`, and the number of assets of `nx`, or `nothing`.
+
+# Related
+
+  - [`carry_fold_state`](@ref)
+  - [`view_fold_memory`](@ref)
+  - [`universe_names`](@ref)
+"""
+function universe_map(nx, snx::AbstractVector)
+    nx = universe_names(nx)
+    if snx == nx
+        return nothing
+    end
+    return Vector{Int}(indexin(snx, nx)), length(nx)
+end
+"""
+    universe_names(nx::AbstractVector)
+    universe_names(rd::AbstractReturnsResult)
+    universe_names(pr::AbstractPricesResult)
+
+The names of the assets of a universe, from the names or from the data.
+
+A [`Pipeline`](@ref) passes its input data to [`view_fold_memory`](@ref), and this function reads the names only when a step holds a memory. So the batch fit of a step with no memory builds no names. The names of price data are the column names of its `TimeArray`, as strings, which are the names of the returns that [`PricesToReturns`](@ref) gives.
+
+# Arguments
+
+  - `nx`: The names.
+  - `rd`: The returns data.
+  - `pr`: The price data.
+
+# Returns
+
+  - `nx::AbstractVector`: The names of the assets.
+
+# Related
+
+  - [`universe_map`](@ref)
+"""
+universe_names(nx::AbstractVector) = nx
+universe_names(rd::AbstractReturnsResult) = rd.nx
+universe_names(pr::AbstractPricesResult) = string.(TimeSeries.colnames(pr.X))
+"""
+    fold_context_names(opt::Union{BaseClusteringOptimisationEstimator, BaseStackingOptimisationEstimator})
+    fold_context_names(opt::Union{HierarchicalRiskParity, SchurComplementHierarchicalRiskParity})
+
+The names of the assets of the Fold Context of an optimiser that keeps a fold memory.
+
+An optimisation step that owns the rows of a [`Pipeline`](@ref) keeps the Fold Context of the pipeline. So the names of its context are the input universe of the pipeline, see [`pipeline_universe`](@ref). HRP and Schur forward to the bundle that they hold, as [`held_timestamps`](@ref) does.
+
+# Arguments
+
+  - `opt`: The stepped optimiser.
+
+# Validation
+
+  - `opt` holds a Fold Context. [`partial_fit_cache`](@ref) throws an `ArgumentError` otherwise.
+
+# Returns
+
+  - `nx::AbstractVector`: The names of the assets of the context.
+
+# Related
+
+  - [`pipeline_universe`](@ref)
+  - [`held_timestamps`](@ref)
+"""
+function fold_context_names(opt::Union{BaseClusteringOptimisationEstimator,
+                                       BaseStackingOptimisationEstimator})
+    return partial_fit_cache(opt).nx
+end
+function fold_context_names(opt::Union{HierarchicalRiskParity,
+                                       SchurComplementHierarchicalRiskParity})
+    return fold_context_names(opt.opt)
 end
 """
     update_online_estimator(opt::JuMPOptimisationEstimator)

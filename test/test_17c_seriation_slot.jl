@@ -1,5 +1,6 @@
 @testset "The seriation slot of HRP and Schur (#2174)" begin
-    using PortfolioOptimisers, Test, StableRNGs, LinearAlgebra, Clustering
+    using PortfolioOptimisers, Test, StableRNGs, LinearAlgebra, Clustering, TimeSeries,
+          Dates
     PO = PortfolioOptimisers
     rng = StableRNG(2174)
     X = randn(rng, 200, 8) * randn(rng, 8, 8) / 100
@@ -176,6 +177,102 @@
         @test PO.carry_fold_state(iv, pv.pred[1]) === iv
         # A result that is not a StackingResult, such as a fallback, takes the generic method.
         @test PO.carry_fold_state(st, nothing) === st
+    end
+
+    @testset "A Pipeline carries the memory to its optimisation step (#2402)" begin
+        # On this sample the memory changes the order of some folds, so a run with no
+        # memory differs from the reference.
+        r1 = StableRNG(1)
+        X1 = randn(r1, 200, 8) * randn(r1, 8, 8) / 100
+        cv = OnlineIndexWalkForward(30, 10)
+        sp = HierarchicalRiskParity(; ser = SpectralSeriation())
+        hrpo = HierarchicalRiskParity(;
+                                      opt = HierarchicalOptimiser(;
+                                                                  pe = Online(EmpiricalPrior())),
+                                      ser = SpectralSeriation())
+        named(p) = [collect(q.rd.nx)[q.res.ser.order] for q in p.pred]
+        # With no universe step, the pipeline is the bare HRP.
+        rd1 = ReturnsResult(; nx = ["A$i" for i in 1:8], X = X1)
+        bare = cross_val_predict(hrpo, rd1, cv)
+        pa = cross_val_predict(Pipeline(;
+                                        steps = ("prior" => Online(EmpiricalPrior()),
+                                                 "opt" => sp)), rd1, cv)
+        @test named(pa) == named(bare)
+        @test pa.opt.steps[end].ser.cache isa SpectralSeriationState
+        # A3 has the largest variance at each fold, so the selector drops it at each fold.
+        # Each route must then give the bare HRP over the other seven assets.
+        keep = [1, 2, 4, 5, 6, 7, 8]
+        X1s = copy(X1)
+        X1s[:, 3] .*= 10
+        rds = ReturnsResult(; nx = ["A$i" for i in 1:8], X = X1s)
+        rdk = ReturnsResult(; nx = ["A$i" for i in keep], X = X1[:, keep])
+        sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 7))
+        bk = cross_val_predict(hrpo, rdk, cv)
+        spl = split(cv, rdk)
+        fresh = [optimise(sp, PO.port_opt_view(rdk, 1:last(t), :)).ser.order
+                 for t in spl.train_idx]
+        @test [q.res.ser.order for q in bk.pred] != fresh
+        pb = cross_val_predict(Pipeline(;
+                                        steps = ("sel" => sel,
+                                                 "prior" => Online(EmpiricalPrior()),
+                                                 "opt" => sp)), rds, cv)
+        pc = cross_val_predict(Pipeline(; steps = ("sel" => sel, "opt" => hrpo)), rds, cv)
+        pd = cross_val_predict(Online(Pipeline(;
+                                               steps = ("sel" => sel,
+                                                        "prior" => EmpiricalPrior(),
+                                                        "opt" => sp))), rds, cv)
+        @test named(pb) == named(bk)
+        @test named(pc) == named(bk)
+        @test named(pd) == named(bk)
+        @test all(map((a, b) -> a.res.w ≈ b.res.w, pb.pred, bk.pred))
+        # The memory is over the input universe, with no coordinate at the dropped asset.
+        mem = pb.opt.steps[end].ser.cache
+        @test length(mem.coordinates) == 8
+        @test isnan(mem.coordinates[3])
+        @test pc.opt.steps[end].ser.cache.coordinates[3] === NaN
+        # A Stacking carries the memory to its inner optimisers, as a prior step and as
+        # the row owner.
+        stk = Stacking(; opti = [sp, InverseVolatility()], opto = sp)
+        sk = cross_val_predict(Stacking(; pe = Online(EmpiricalPrior()),
+                                        opti = [sp, InverseVolatility()], opto = sp), rdk,
+                               cv)
+        pe = cross_val_predict(Pipeline(;
+                                        steps = ("sel" => sel,
+                                                 "prior" => Online(EmpiricalPrior()),
+                                                 "opt" => stk)), rds, cv)
+        po = cross_val_predict(Pipeline(;
+                                        steps = ("sel" => sel,
+                                                 "opt" => Stacking(;
+                                                                   pe = Online(EmpiricalPrior()),
+                                                                   opti = [sp, InverseVolatility()],
+                                                                   opto = sp))), rds, cv)
+        inner(p) = [q.res.resi[1].ser.order for q in p.pred]
+        @test inner(pe) == inner(sk)
+        @test inner(po) == inner(sk)
+        @test all(map((a, b) -> a.res.w ≈ b.res.w, pe.pred, sk.pred))
+        @test length(pe.opt.steps[end].opti[1].ser.cache.coordinates) == 8
+        @test length(po.opt.steps[end].opti[1].ser.cache.coordinates) == 8
+        # A selection that changes from fold to fold, on prices under `Online(pipe)`. An
+        # asset that the last fold did not select has no coordinate.
+        P = cumprod(1 .+ X1; dims = 1)
+        pr = PricesResult(;
+                          X = TimeArray(Date(2020, 1, 1) .+ Day.(0:199), P,
+                                        ["A$i" for i in 1:8]))
+        sel5 = ScoreSelector(; score = SCM(), rule = RankRule(; best = 5))
+        pf = cross_val_predict(Online(Pipeline(;
+                                               steps = ("ret" => PricesToReturns(),
+                                                        "sel" => sel5,
+                                                        "prior" => EmpiricalPrior(),
+                                                        "opt" => sp))), pr, cv)
+        @test length(unique([collect(q.rd.nx) for q in pf.pred])) > 1
+        last_pred = pf.pred[end]
+        mem = pf.opt.steps[end].ser.cache
+        pos = indexin(last_pred.rd.nx, ["A$i" for i in 1:8])
+        @test mem.order == pos[last_pred.res.ser.order]
+        @test count(isnan, mem.coordinates) == 3
+        # The map of a fold that reads the whole universe is the identity.
+        @test isnothing(PO.universe_map(["A", "B"], ["A", "B"]))
+        @test PO.universe_map(["A", "B", "C"], ["C", "A"]) == ([3, 1], 3)
     end
 
     @testset "A Float32 sample stays in Float32" begin
