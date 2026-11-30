@@ -45,9 +45,10 @@ draft pull request into `main`.
 4. Keep the pull request to one feature or one fix. A pull request that needs a ruling of the
    maintainer stays a draft.
 
-Two pull requests that each take the next version depend on each other for no reason. So change
-the version only in a release pull request, or when the maintainer asks to release with this pull
-request. Then make it the last commit, on the current `main`, when the merge is next.
+Each pull request is one release, and the merge queue #2340 holds its place and its version. Its
+review folds its migration notes and writes its release notes (§ *Review*). Its turn push, when
+the pull request before it has merged, merges `main` and sets `version` in `Project.toml`. When the
+queue moved after the review, that push also corrects the heading of the folded section.
 
 ## A stack
 
@@ -83,9 +84,46 @@ and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps
 2. Check each row of `CODING_STANDARDS.md` that says review. A row with a check in CI needs no
    reader.
 3. Fix each defect on the branch, or file an issue, with a route from the ladder. Leave none.
-4. Record the verdict on the sha that you read, or on your push of the fixes. The body states the
+4. Fold the migration notes. Move each text of the pull request that is still in
+   `docs/src/migration.md` to a page of `docs/src/next_release/`. Then run
+   `julia docs/fold_next_release.jl <version before it in #2340> <its version in #2340>` and
+   `julia --project=code_health code_health/prose.jl refresh`. The step is done when
+   `docs/src/next_release/` holds no page of the pull request, and its text sits under
+   *From v<version before it> to v<its version>*. A pull request with no migration text or no
+   version has nothing to fold.
+5. Write the release notes in the description, in the form of the registration comment on #50.
+   The registration comments of v0.34.20 and v0.34.21 there are the model. Put the notes in one
+   fenced block, so that the maintainer copies them with no edit:
+
+   ````text
+   Release notes:
+
+   v0.34.22 is a patch release. The migration guide holds the details under *From v0.34.21 to v0.34.22*.
+
+   ## Bug fixes
+
+   - #2372: the bounds of an asset give the side of its held bit in a mixed-integer model. …
+
+   ## Maintenance
+
+   - No name is added, removed or renamed in the public API of v0.34.21, and no keyword changes.
+
+   Closed issues: #2372.
+   ````
+
+   The first paragraph gives the kind of the release, `patch` or `breaking`, and names the section
+   of the migration guide. The headings come in this order, each one only when it has an item:
+   *Breaking changes*, *New features*, *Bug fixes*, *Improvements*, *Results that move*,
+   *Maintenance*. Each item names its issue. The step is done when each section of the folded text
+   and each issue that the pull request closes has an item.
+6. Record the verdict on the sha that you read, or on your push of the fixes. The body states the
    defects, the fixes, and what the review did not read:
    `bash code_health/review_stamp.sh post <pr> <sha> <success|failure> <body file>`.
+
+Name the registration "the registration on #50" in each text of a pull request, and write the name
+of the registration bot with no `@`. The bot answers each mention in a pull request with a comment
+that does nothing, and a mention in a comment of an issue starts a registration. Only the maintainer
+writes the mention, in the registration comment on #50.
 
 A new push keeps the verdict when the diff did not change. When it changed, review what changed, and
 record the verdict again.
