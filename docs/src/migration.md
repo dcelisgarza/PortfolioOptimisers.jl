@@ -1271,3 +1271,28 @@ The weight bounds of each asset now give the side of its held bit in a mixed-int
 
 - **A number in the `settings.ub` of a risk measure under `FactorRiskContribution`** now bounds the risk of the returned asset weights, as it does under `MeanRisk`. Before, the optimiser logged the warning "Risk upper bound … is not supported by `FactorRiskContribution`" and ignored the bound. Now the weights move when the bound is below the risk of the unbounded portfolio. A bound below the least risk that the constraints reach makes the solve fail, and the fallback runs. To keep the old weights, remove `ub` from the settings of the measure.
 - **A `Frontier` or a vector in `settings.ub` under `FactorRiskContribution`** still raises an `ArgumentError`, because the optimiser solves its model once.
+
+## From v0.34.25 to v0.34.26
+
+### [A horizon prior leaves the arrays of its members](@id migration-next-horizon-prior-member-memory)
+
+#### [Results that move](@id migration-next-horizon-prior-member-memory-numbers)
+
+- **An `EmpiricalPrior` with a `horizon` converts copies of the moments of its members.** The previous release converted the arrays that the members returned, in place. A member can return an array that it holds: `CustomValueExpectedReturns` with a vector or a callable `val`, or an estimator of your own. The conversion then changed that array. So each later fit scaled the scaled moments again, and the `mu` of an earlier Result changed with no message. Now each fit gives the moments that the first fit of the previous release gave, and the array of the member keeps its values. A prior with no `horizon`, or with members that return new arrays, keeps its numbers.
+- **`mean` of a `CustomValueExpectedReturns` with a vector `val` returns a copy of `val`.** A write into the result no longer changes the estimator.
+
+### [An asset with no variance moves no regime statistic](@id migration-next-regime-asset-with-no-variance)
+
+#### [Results that move](@id migration-next-regime-asset-with-no-variance-numbers)
+
+These changes touch only a panel that holds an asset whose variance is at or below `min_val`, `1e-12` by default. An asset with a constant return, or a factor with structural zeros, is such an asset. Every other panel keeps its numbers.
+
+- **The regime statistic of `RegimeAdjustedExpWeightedCovariance` scores no asset whose raw variance before the row is below `min_val`**, as `RegimeAdjustedExpWeightedVariance` already did. The previous release scored it. `DiagonalTarget` floored its variance at `min_val` and counted it, so the regime state and the multiplier moved. `PortfolioTarget` put almost all of the weight of its direction on the asset. Now the multiplier reads the other assets alone. This holds on the path with one decay and on the separate path.
+- **On the separate path, the correlation of such an asset with every other asset is zero.** The previous release floored its diagonal mean at `min_val` before the root. Under HAC, or on pairs with uneven histories, the off-diagonal mean need not be near zero, and the clamp then reported a correlation of one.
+- **The bias-corrected report of the separate path has zero off-diagonals for such an asset**, and its variance on the diagonal. The diagonal does not change.
+
+### [The dates of a walk forward stay sorted](@id migration-next-walk-forward-dates-sorted)
+
+#### [Calls that now raise](@id migration-next-walk-forward-dates-sorted-raises)
+
+- **A `DateWalkForward` or an `OnlineDateWalkForward` whose `adjuster` returns dates out of order raises an `ArgumentError`** that names the adjuster. The previous release took the dates as they came. The search for the position of each date stops at the first date after the data, so the test windows of the split were out of order, with no message. The default adjuster, `identity`, keeps the order, and so does `period_offset`. Write an adjuster that returns its dates in increasing order.
