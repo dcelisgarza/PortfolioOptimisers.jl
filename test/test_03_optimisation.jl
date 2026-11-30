@@ -2019,6 +2019,23 @@ end
                                     gbgt = BudgetRange(; lb = 1.2, ub = nothing), wb = ls),
                       JuMPOptimiser)
             @test PortfolioOptimisers.gross_budget_ceiling(nothing) === nothing
+            # With no short budget the long parts sum to the net budget, so a net budget
+            # below zero needs `sbgt`. A cost budget writes no row on the long parts.
+            @test_throws "sbgt cannot be nothing" JuMPOptimiser(; slv, bgt = -1.0, wb = ls)
+            @test_throws IsNothingError JuMPOptimiser(; slv,
+                                                      bgt = BudgetRange(; lb = -2.0,
+                                                                        ub = -0.5), wb = ls)
+            @test_throws IsNothingError JuMPOptimiser(; slv,
+                                                      bgt = TimeDependent([1.0, -1.0]),
+                                                      wb = ls)
+            @test isa(JuMPOptimiser(; slv, bgt = -1.0, sbgt = 1.0, wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = BudgetRange(; lb = -2.0, ub = -0.5),
+                                    sbgt = 1.0, wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = 0.0, wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = BudgetRange(; lb = -0.5, ub = nothing),
+                                    wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = BudgetCosts(; bgt = -0.5, w = zeros(3)),
+                                    wb = ls), JuMPOptimiser)
         end
         # Two numbers pin the gross budget of the model, not the realised gross exposure,
         # which is smaller under `xbgt = false` (#685, R14 of #1817).
