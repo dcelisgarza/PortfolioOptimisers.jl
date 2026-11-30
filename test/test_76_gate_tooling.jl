@@ -699,7 +699,7 @@ end
         # A run with no `--done` writes no file.
         @test RF.write_pid(["test_04"]; env = Dict{String, String}()) === nothing
         @test readdir(dir) == ["run.done.pid"]
-        # A new root removes the verdict of an earlier run at the same path (#2443).
+        # A new root removes the verdict of an earlier run at the same path (#2442).
         write(done, "DONE files=1 status=ok\n")
         @test RF.write_pid(["--done=$(done)", "test_04"]; env = Dict{String, String}()) ==
               done * ".pid"
@@ -707,6 +707,11 @@ end
         # It keeps a done file that `--resume` reads.
         write(done, "RESULT test_04.jl pass=1\n")
         @test RF.write_pid(["--resume=$(done)", "--done=$(done)", "test_04"];
+                           env = Dict{String, String}()) == done * ".pid"
+        @test isfile(done)
+        # Also when `--resume` spells the path in another form.
+        other = joinpath(dir, ".", "run.done")
+        @test RF.write_pid(["--resume=$(other)", "--done=$(done)", "test_04"];
                            env = Dict{String, String}()) == done * ".pid"
         @test isfile(done)
     end
