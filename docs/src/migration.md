@@ -1265,6 +1265,13 @@ The weight bounds of each asset now give the side of its held bit in a mixed-int
 
 - **`JuMPOptimiser` with a net budget below zero and no short budget** raises an `IsNothingError`. This is a `bgt` below zero, or a `BudgetRange` whose `ub` is below zero, with `sbgt = nothing`. A `TimeDependent` schedule with such an entry raises too. The previous release failed only at the fold of that entry, and the constructor now raises. With no short budget, the long parts of the weights sum to the net budget on a book with a short side, and the weights themselves sum to it on a book with no short side. Neither sum can be below zero. So every such model was infeasible, and the solve returned an `OptimisationFailure`. Give a short budget: `bgt = -1, sbgt = 1` is a short-only book. A cost budget, `BudgetCosts` or `BudgetMarketImpact`, writes no row on the long parts, so it keeps its behaviour.
 
+## From v0.34.23 to v0.34.24
+
+### [A risk upper bound binds under `FactorRiskContribution`](@id migration-next-factor-risk-contribution-risk-bound)
+
+- **A number in the `settings.ub` of a risk measure under `FactorRiskContribution`** now bounds the risk of the returned asset weights, as it does under `MeanRisk`. Before, the optimiser logged the warning "Risk upper bound … is not supported by `FactorRiskContribution`" and ignored the bound. Now the weights move when the bound is below the risk of the unbounded portfolio. A bound below the least risk that the constraints reach makes the solve fail, and the fallback runs. To keep the old weights, remove `ub` from the settings of the measure.
+- **A `Frontier` or a vector in `settings.ub` under `FactorRiskContribution`** still raises an `ArgumentError`, because the optimiser solves its model once.
+
 ## From v0.34.25 to v0.34.26
 
 ### [A horizon prior leaves the arrays of its members](@id migration-next-horizon-prior-member-memory)
