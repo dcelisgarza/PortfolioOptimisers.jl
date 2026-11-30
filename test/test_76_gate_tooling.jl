@@ -527,12 +527,12 @@ end
         c64, c71 = t("64_docs_page_metadata_census"), t("71_process_citation_census")
         c72, c74 = t("72_prose_census"), t("74_source_citation_census")
         c46 = t("46_standards_citation_census")
-        c90 = t("90_docstring_prose_census")
+        c90 = t("90_docstring_census")
         any_repo = first(fixture_repo())
         read_by(path) = Set(split(last(stamp(any_repo, "censuses", path))))
         @test read_by("src/a/b.jl") == Set([c64, c71, c74, c90])
         @test read_by("ext/X.jl") == Set([c64, c71, c74, c90])
-        @test read_by("code_health/docprose_baseline.toml") == Set([c90])
+        @test read_by("code_health/docstrings_baseline.toml") == Set([c90])
         @test read_by("docs/src/migration.md") == Set([c64, c71, c72, c74])
         @test read_by("examples/01_x.jl") == Set([c64, c71, c72, c74])
         @test read_by("docs/src/contribute/3-code-health.md") == Set([c64])
@@ -552,7 +552,7 @@ end
         @test occursin("no green run records\nthem: $c64 $c71 $c74 $c90\n", out)
         @test occursin("run_files.jl --done=<path> " *
                        "test_64_docs_page_metadata_census.jl test_71_process_citation_census.jl " *
-                       "test_74_source_citation_census.jl test_90_docstring_prose_census.jl\n",
+                       "test_74_source_citation_census.jl test_90_docstring_census.jl\n",
                        out)
         @test first(stamp(dir, "record", c64, c71, c90)) == 0
         code, out = guard(dir, c0, c1)
@@ -662,9 +662,8 @@ end
         needles = ["code_health/sweep_manifest.toml" => ["sweep_manifest"],
                    "GLOSSARY.md" => ["GLOSSARY"],
                    "code_health/size_baseline.toml" => ["size_baseline"],
-                   # The page baseline, and not the docstring baseline whose name holds it.
-                   "code_health/prose_baseline.toml" => [r"(?<!doc)prose_baseline"],
-                   "code_health/docprose_baseline.toml" => ["docprose_baseline"],
+                   "code_health/prose_baseline.toml" => ["prose_baseline"],
+                   "code_health/docstrings_baseline.toml" => ["docstrings_baseline"],
                    "code_health/jet_baseline.toml" => ["jet_baseline"],
                    "code_health/complexity_baseline.toml" => ["complexity_baseline"],
                    "code_health/perf_baseline.toml" => ["perf_baseline"]]

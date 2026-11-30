@@ -1,14 +1,16 @@
 #=
-The prose of a docstring follows ASD-STE100 and passes `/unslop`, as
-`.github/instructions/julia-docstrings.instructions.md` states. Until ADR 0247, both rules held by
-review alone. The session that wrote a docstring also did the pass and judged it, and a later
-commit to a swept file got no pass at all. So a swept file kept text that the standard forbids.
+`.github/instructions/julia-docstrings.instructions.md` states how a docstring reads and how it is
+built. Until ADR 0247, many of its rules held by review alone: the ASD-STE100 rule, the `/unslop`
+pass, the summary sentence, the names and the order of the sections, and the rule that a field
+description with two users comes from `field_dict`. The session that wrote a docstring also judged
+it, and a later commit to a swept file got no pass at all. Swept files kept text that the standard
+forbids.
 
-This file is the gate for the part of those rules that a parser reads. `code_health/docprose.jl`
-is the reader, and it is included and not copied, so a rewrite session's scan and this census read
-the same counts. A rewrite session runs
+This file is the gate for the part of those rules that a parser reads and that no other test reads.
+`code_health/docstrings.jl` is the reader, and it is included and not copied, so a rewrite
+session's scan and this census read the same counts. A rewrite session runs
 
-    julia --project=code_health code_health/docprose.jl scan <its files>
+    julia --project=code_health code_health/docstrings.jl scan <its files>
 
 before and after its rewrite, and pastes the row that the scan prints.
 
@@ -16,21 +18,21 @@ The baseline has one row for each source file, and no library total. Rewrite tic
 parallel, and one session alone edits each row.
 
 The rules that a parser cannot read hold by review: rules 10, 11, 27, 28 and 32 of the `unslop`
-skill, the ASD-STE100 dictionary, and the self-audit that ends a rewrite. This census makes no
-claim about them.
+skill, the ASD-STE100 dictionary, a true sentence in the wrong section, and the self-audit that ends
+a rewrite. This census makes no claim about them.
 
 The include is OUTSIDE the `@testset`, for the reason that `test_49_coverage_attribution_census.jl`
 gives: `include` defines methods, and a method defined inside one top-level statement is not
 visible to a call in that same statement.
 =#
-module DocProse
-include(joinpath(@__DIR__, "..", "code_health", "docprose.jl"))
+module DocCensus
+include(joinpath(@__DIR__, "..", "code_health", "docstrings.jl"))
 end
 
-@testset "Docstring prose census: every source file is at or below its row" begin
+@testset "Docstring census: every source file is at or below its row" begin
     using Test
 
-    D = DocProse
+    D = DocCensus
     root = normpath(joinpath(@__DIR__, ".."))
 
     # One docstring, written into a source file of its own and read back through the whole reader.
@@ -126,6 +128,94 @@ end
         # The lexical `/unslop` columns take the pattern of the page census.
         @test count_of("The value — the count.", "emdash") == 1
         @test count_of("The rule is not just a count.", "notjust") == 1
+    end
+
+    # One source file of its own, read back through the whole reader.
+    function file_row(code)
+        mktempdir() do dir
+            path = joinpath(dir, "probe.jl")
+            write(path, code)
+            return D.counts(path; root = dir)
+        end
+    end
+    typedoc(doc) = "\"\"\"\n\$(DocStringExtensions.TYPEDEF)\n\n" *
+                   doc *
+                   "\n\"\"\"\nstruct A end\n"
+
+    @testset "the structure columns read what the standard states" begin
+        # The summary sentence of a type docstring.
+        @test file_row(typedoc("Holds a value.\n\nSee [`f`](@ref)."))["summary_link"] == 0
+        @test file_row(typedoc("Holds a value of [`f`](@ref)."))["summary_link"] == 1
+        @test file_row(typedoc("Holds a value of [key](@cite)."))["summary_link"] == 1
+        @test file_row(typedoc("Holds " * "a value " ^ 16 * "."))["summary_long"] == 1
+        @test file_row(typedoc("Holds a value."))["summary_long"] == 0
+        @test file_row(typedoc("A flexible container type for a value."))["summary_filler"] ==
+              1
+        @test file_row(typedoc("Holds a value in `PortfolioOptimisers.jl`."))["summary_filler"] ==
+              1
+        @test file_row(typedoc("Holds a value."))["no_typedef"] == 0
+        # A hand-written header in place of `TYPEDEF` is not the summary sentence.
+        r = file_row("\"\"\"\n    struct A end\n\nHolds a value of [`f`](@ref).\n\"\"\"\nstruct A end\n")
+        @test r["no_typedef"] == 1
+        @test r["summary_link"] == 1
+        # A function docstring has no summary rule.
+        @test count_of("Returns a value of [`f`](@ref).", "summary_link") == 0
+
+        # The names and the order of the sections.
+        @test count_of("Returns x.\n\n# Arguments\n\n# Returns\n\n# Related",
+                       "section_order") == 0
+        @test count_of("Returns x.\n\n# Returns\n\n# Arguments", "section_order") == 1
+        @test count_of("Returns x.\n\n# Arguments\n\n# Algorithm", "section_order") == 1
+        @test count_of("Returns x.\n\n# References\n\n# Related", "section_order") == 1
+        @test count_of("Returns x.\n\n# Related\n\n# Interfaces", "section_order") == 1
+        @test count_of("Returns x.\n\n# Functor\n\n# The rule is exact",
+                       "unknown_section") == 2
+        # A comment in a code block is not a heading.
+        @test count_of("Returns x.\n\n```julia\n# Functor\n```", "unknown_section") == 0
+        # A `# Related` bullet links its unit. A link to the docs of another package is a link.
+        @test count_of("Returns x.\n\n# Related\n\n  - [`f`](@ref)\n  - `g`\n  - [`JuMP.Model`](https://jump.dev)",
+                       "related_unlinked") == 1
+
+        # A prose field description that two fields carry.
+        r = file_row("struct A\n    \"The value of the thing.\"\n    x\n    \"The value of the thing.\"\n    y\n    \"Another value.\"\n    z\nend\n")
+        @test r["field_prose_repeat"] == 2
+    end
+
+    #=
+    The standard tells a session to read the Units of its table of reference docstrings, and a
+    session copies the style of what it reads. So each Unit of that table is at zero on every
+    counted rule.
+    =#
+    @testset "every reference docstring is at zero" begin
+        std = read(joinpath(root, ".github", "instructions",
+                            "julia-docstrings.instructions.md"), String)
+        table = split(std, "## Reference docstrings")[end]
+        rows = [(String(m.captures[1]), String(m.captures[2]))
+                for m in eachmatch(r"\| `([^`]+)` \| \[`(src/[^`]+)`\]", table)]
+        @test length(rows) >= 8
+        index = D.field_index(D.sources(; root = root); root = root)
+        CH = Main.CodeHealth
+        for (unit, file) in rows
+            found = false
+            CH.walk_ast(Meta.parseall(read(joinpath(root, file), String))) do node
+                if CH.isdocstring(node) && CH.unit_name(node.args[end]) == unit
+                    found = true
+                    row = D.empty_row()
+                    text = CH.docstring_text(node)
+                    D.count_text!(row, text)
+                    D.count_structure!(row,
+                                       [D.DocUnit(D.target_kind(node.args[end]),
+                                                  D.opens_with_typedef(node), text)],
+                                       String[], index)
+                    b = D.binding(row)
+                    isempty(b) ||
+                        println("  The reference docstring $unit of $file breaks: $b")
+                    @test isempty(b)
+                end
+                return nothing
+            end
+            @test found
+        end
     end
 
     @testset "the ratchet and the row" begin

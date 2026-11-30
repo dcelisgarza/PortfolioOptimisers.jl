@@ -1,23 +1,25 @@
 #!/usr/bin/env julia
 #
-# The docstring half of the prose gates.
+# The census of the docstring standard.
 #
-#     julia --project=code_health code_health/docprose.jl scan src/11_UncertaintySets/06_CalibrationRules.jl
-#     julia --project=code_health code_health/docprose.jl scan
-#     julia --project=code_health code_health/docprose.jl refresh
+#     julia --project=code_health code_health/docstrings.jl scan src/11_UncertaintySets/06_CalibrationRules.jl
+#     julia --project=code_health code_health/docstrings.jl scan
+#     julia --project=code_health code_health/docstrings.jl refresh
 #
-# It reads the prose of every docstring of `src/` and `ext/`, field docstrings included, and every
-# value of the docstring dictionaries. It counts the rules of
-# `.github/instructions/julia-docstrings.instructions.md` that a parser can read: the rules of
-# ASD-STE100 that the section *The prose follows ASD-STE100* lists, the lexical rules of the
-# `/unslop` pass, and the marks of a docstring that argues for its unit in place of a statement of
-# it. ADR 0247 records the decision.
+# It reads every docstring of `src/` and `ext/`, field docstrings included, and every value of the
+# docstring dictionaries. It counts the rules of
+# `.github/instructions/julia-docstrings.instructions.md` that a parser can read and that no other
+# test reads. The prose columns read the rules of ASD-STE100 that the section *The prose follows
+# ASD-STE100* lists, the lexical rules of the `/unslop` pass, and the marks of a docstring that
+# argues for its unit. The structure columns read the summary sentence of a type docstring, the
+# names and the order of the sections, the links of `# Related`, and a prose field description that
+# two fields repeat. ADR 0247 records the decision.
 #
-# The counts of one source file are its row in `code_health/docprose_baseline.toml`. A count can
+# The counts of one source file are its row in `code_health/docstrings_baseline.toml`. A count can
 # fall and cannot rise. A file with a count above zero needs a row, and a file whose every counted
 # rule is at zero carries no row. So a file that a rewrite takes to zero stays at zero.
 #
-# `test/test_90_docstring_prose_census.jl` is the gate. It includes this file, so the suite and a
+# `test/test_90_docstring_census.jl` is the gate. It includes this file, so the suite and a
 # rewrite session read the prose with one reader. `scan` is what a rewrite session runs on its own
 # files before and after the rewrite. `refresh` writes the whole baseline, and only a release runs
 # it. A rewrite session pastes the row that `scan` prints for its own files, because two sessions
@@ -39,7 +41,7 @@ module PageProse
 include(joinpath(@__DIR__, "prose.jl"))
 end
 
-const NAME = "docprose_baseline.toml"
+const NAME = "docstrings_baseline.toml"
 const DIR = @__DIR__
 const REPO_ROOT = normpath(joinpath(DIR, ".."))
 const DICTS = joinpath("src", "01_Base", "01_DocstringDictionaries")
@@ -63,7 +65,15 @@ const COUNTED = ("long_sentence" => "ASD-STE100: a sentence of more than 25 word
                  "curly" => "unslop rule 19", "notjust" => "unslop rule 9",
                  "aivocab" => "unslop rule 7", "fancy_is" => "unslop rule 8",
                  "filler" => "unslop rule 23", "metaphor" => "unslop rule 26",
-                 "plainword" => "unslop rule 31", "bold_label" => "unslop rule 16")
+                 "plainword" => "unslop rule 31", "bold_label" => "unslop rule 16",
+                 "summary_link" => "the summary sentence: a link or a citation in the first sentence of a type docstring",
+                 "summary_long" => "the summary sentence: a first sentence of more than 120 characters",
+                 "summary_filler" => "the summary sentence: a filler opener or \"in `PortfolioOptimisers.jl`\"",
+                 "no_typedef" => "the summary sentence: a type docstring that does not open with `TYPEDEF`",
+                 "unknown_section" => "what each section holds: a top-level section that the standard does not name",
+                 "section_order" => "a docstring whose sections are out of the order that the standard states",
+                 "related_unlinked" => "what each section holds: a `# Related` bullet with no link",
+                 "field_prose_repeat" => "documentation dictionaries: a prose field description that another field repeats")
 
 """
 The column that records the prose word count. It carries no limit.
@@ -170,6 +180,184 @@ function texts(path::AbstractString; root::AbstractString = REPO_ROOT)
         return nothing
     end
     return acc
+end
+
+# --- reading the structure of one file --------------------------------------
+
+"""
+The top-level sections that `.github/instructions/julia-docstrings.instructions.md` § *What each
+section holds* names, with the rank of the order that the standard states. `# Mathematical definition`, `# Algorithm` and `# JuMP formulation` come in that order and before `# Fields` or
+`# Arguments`. The templates give the rest, and `# References` is last. `# Interfaces` has no rank
+of its own: it comes before `# Related`. `# Details` is abolished, and `test/test_26_docs.jl` owns
+it, so this census reads it as a known name.
+"""
+const SECTION_RANK = Dict("Mathematical definition" => 1, "Algorithm" => 2,
+                          "JuMP formulation" => 3, "Fields" => 4, "Arguments" => 4,
+                          "Constructors" => 5, "Validation" => 6, "Returns" => 7,
+                          "Examples" => 8, "Related" => 9, "References" => 10)
+
+const KNOWN_SECTIONS = Set([keys(SECTION_RANK)..., "Interfaces", "Details"])
+
+"""
+The longest first sentence of a type docstring, in characters, that the summary sentence rule
+permits.
+"""
+const MAX_SUMMARY_CHARS = 120
+
+const SUMMARY_LINK = r"\]\(@(?:ref|cite|citet)\)"
+
+const SUMMARY_FILLER = r"^(?:A|An)\s+(?:flexible|concrete|generic)\b|^(?:A|An)\s+(?:[\w-]+\s+){0,3}(?:type|struct|container)\s+(?:for|that|which|to)\b|in `PortfolioOptimisers\.jl`"
+
+"""
+    DocUnit
+
+One docstring of a source file: the kind of its target, `:type` for a struct or an abstract type
+and `:other` for every other unit, whether its first piece is the `TYPEDEF` interpolation, and its
+literal text.
+"""
+struct DocUnit
+    kind::Symbol
+    typedef::Bool
+    text::String
+end
+
+function target_kind(x)
+    while Meta.isexpr(x, :macrocall)
+        x = x.args[end]
+    end
+    return Meta.isexpr(x, :struct) || Meta.isexpr(x, :abstract) ? :type : :other
+end
+
+function opens_with_typedef(node)
+    s = node.args[end - 1]
+    return Meta.isexpr(s, :string) &&
+           !isempty(s.args) &&
+           !(s.args[1] isa AbstractString) &&
+           occursin("TYPEDEF", string(s.args[1]))
+end
+
+"""
+    units(path; root = REPO_ROOT) -> (Vector{DocUnit}, Vector{String})
+
+The docstrings of one source file, and the literal text of each field docstring that interpolates
+nothing. A file of the docstring dictionaries gives neither, because its values are not units.
+"""
+function units(path::AbstractString; root::AbstractString = REPO_ROOT)
+    full = isabspath(path) ? path : joinpath(root, path)
+    rel = relpath(full, root)
+    docs, fields = DocUnit[], String[]
+    if is_dictionary(rel)
+        return docs, fields
+    end
+    ex = Meta.parseall(read(full, String); filename = rel)
+    walk_ast(ex) do node
+        if isdocstring(node)
+            push!(docs,
+                  DocUnit(target_kind(node.args[end]), opens_with_typedef(node),
+                          docstring_text(node)))
+        elseif Meta.isexpr(node, :struct)
+            for a in node.args[3].args
+                if a isa AbstractString
+                    push!(fields, String(strip(a)))
+                end
+            end
+        end
+        return nothing
+    end
+    return docs, fields
+end
+
+"""
+    field_index(paths; root = REPO_ROOT) -> Dict{String, Int}
+
+The number of fields across `paths` whose docstring is each prose text. A text that more than one
+field uses must come from `field_dict`.
+"""
+function field_index(paths; root::AbstractString = REPO_ROOT)
+    index = Dict{String, Int}()
+    for p in paths
+        for t in last(units(p; root = root))
+            index[t] = get(index, t, 0) + 1
+        end
+    end
+    return index
+end
+
+"""
+    summary_sentence(text) -> String
+
+The first sentence of the summary paragraph of a type docstring: the first paragraph after the
+header, cut at the first full stop that a space or the end of the paragraph follows.
+"""
+function summary_sentence(text::AbstractString)
+    para = String[]
+    for l in split(text, '\n')
+        # A hand-written header is an indented code block before the summary paragraph.
+        if isempty(para) && occursin(r"^ {4,}\S", l)
+            continue
+        end
+        if isempty(strip(l))
+            if isempty(para)
+                continue
+            end
+            break
+        end
+        push!(para, strip(l))
+    end
+    p = join(para, " ")
+    m = match(r"^(.*?[.!?])(?:\s|$)", p)
+    return m === nothing ? p : String(m.captures[1])
+end
+
+"""
+    headings(text) -> Vector{String}
+
+The top-level section headings of one docstring, outside its fenced blocks.
+"""
+function headings(text::AbstractString)
+    s = replace(text, r"```.*?```"s => "")
+    return [String(m.captures[1]) for m in eachmatch(r"(?m)^# (\S.*?)\s*$", s)]
+end
+
+"""
+    out_of_order(hs) -> Bool
+
+Whether the known sections `hs` break the order that the standard states.
+"""
+function out_of_order(hs)
+    ranks = [SECTION_RANK[h] for h in hs if haskey(SECTION_RANK, h)]
+    if !issorted(ranks)
+        return true
+    end
+    i = findfirst(==("Interfaces"), hs)
+    return !isnothing(i) && any(h -> h in ("Related", "References"), hs[1:(i - 1)])
+end
+
+"""
+    count_structure!(row, docs, fields, index)
+
+Add the structural counts of one source file to `row`.
+"""
+function count_structure!(row, docs, fields, index)
+    for d in docs
+        hs = headings(d.text)
+        row["unknown_section"] += count(h -> !(h in KNOWN_SECTIONS), hs)
+        row["section_order"] += out_of_order(hs)
+        m = match(r"(?ms)^# Related[ \t]*\n(.*?)(?=^# |\z)", d.text)
+        if !isnothing(m)
+            row["related_unlinked"] += count(l -> occursin(ITEM, l) && !occursin("](", l),
+                                             split(m.captures[1], '\n'))
+        end
+        if d.kind === :type
+            row["no_typedef"] += !d.typedef
+            s = summary_sentence(d.text)
+            row["summary_link"] += occursin(SUMMARY_LINK, s)
+            row["summary_long"] += length(s) > MAX_SUMMARY_CHARS
+            row["summary_filler"] += occursin(SUMMARY_FILLER, s)
+        end
+    end
+    row["field_prose_repeat"] += count(t -> get(index, t, 0) > 1, fields)
+    return row
 end
 
 """
@@ -339,15 +527,22 @@ function count_text!(row, text::AbstractString)
 end
 
 """
-    counts(path; root = REPO_ROOT) -> Dict{String, Int}
+    counts(path; root = REPO_ROOT, index = nothing) -> Dict{String, Int}
 
-The row of one source file: each counted rule, and the prose word count.
+The row of one source file: each counted rule, and the prose word count. `index` is the
+[`field_index`](@ref) of the library. When it is `nothing`, the function builds it from the sources
+under `root` and `path`.
 """
-function counts(path::AbstractString; root::AbstractString = REPO_ROOT)
+function counts(path::AbstractString; root::AbstractString = REPO_ROOT, index = nothing)
+    if isnothing(index)
+        index = field_index(unique([sources(; root = root); path]); root = root)
+    end
     row = empty_row()
     for t in texts(path; root = root)
         count_text!(row, t)
     end
+    docs, fields = units(path; root = root)
+    count_structure!(row, docs, fields, index)
     return row
 end
 
@@ -378,7 +573,9 @@ end
 One row per source file, keyed by the path that the baseline names.
 """
 function measure(; root::AbstractString = REPO_ROOT)
-    return Dict(p => counts(p; root = root) for p in sources(; root = root))
+    ps = sources(; root = root)
+    index = field_index(ps; root = root)
+    return Dict(p => counts(p; root = root, index = index) for p in ps)
 end
 
 binding(row) = Dict(k => row[k] for k in first.(COUNTED) if row[k] > 0)
@@ -438,7 +635,7 @@ The whole baseline file, with one row per source file whose counted rules are no
 """
 function baseline_text(m; root::AbstractString = REPO_ROOT)
     io = IOBuffer()
-    println(io, "# Generated by code_health/docprose.jl. Do not edit by hand.")
+    println(io, "# Generated by code_health/docstrings.jl. Do not edit by hand.")
     println(io,
             "# One row per source file under src/ or ext/ whose docstrings still carry a")
     println(io,
@@ -470,10 +667,11 @@ Print the counts of each source file in `paths`, and the row that the baseline c
 rewrite session runs this on its own files, before and after the rewrite.
 """
 function scan(paths; root::AbstractString = REPO_ROOT)
+    index = field_index(sources(; root = root); root = root)
     for p in paths
         full = isabspath(p) ? p : joinpath(root, p)
         rel = relpath(full, root)
-        row = counts(rel; root = root)
+        row = counts(rel; root = root, index = index)
         b = binding(row)
         if isempty(b)
             println(rel, ": every counted rule is at zero, over ", row[WORDS],
@@ -495,7 +693,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     elseif verb == "scan"
         scan(length(ARGS) > 1 ? ARGS[2:end] : sources())
     else
-        println(stderr, "Usage: docprose.jl [scan [file...] | refresh]")
+        println(stderr, "Usage: docstrings.jl [scan [file...] | refresh]")
         exit(2)
     end
 end

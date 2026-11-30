@@ -97,9 +97,9 @@ units.
 **A file whose row reads `swept = true` is held to the swept standard now.** The header of
 `code_health/sweep_manifest.toml` owns the six conditions of a sweep, and
 `.github/instructions/julia-docstrings.instructions.md` owns each docstring rule that they arm.
-`test/test_26_docs.jl` holds the docstring sections. `test/test_90_docstring_prose_census.jl` holds
+`test/test_26_docs.jl` holds the docstring sections. `test/test_90_docstring_census.jl` holds
 the parts of the ASD-STE100 and `/unslop` rules that a parser reads, and review holds the rest. Run
-`julia --project=code_health code_health/docprose.jl scan <file>` on each file that you change, and
+`julia --project=code_health code_health/docstrings.jl scan <file>` on each file that you change, and
 paste the row that it prints when a count fell. The test also holds the row's `algorithm` count as a floor. Raise
 that count in the same commit when the new unit carries the section. The check measures the count
 with `CodeHealth.algorithm_sections`, the function the test calls, and every row it prints carries
@@ -171,7 +171,7 @@ of cost, the fast ones first, and the slow ones once, on the tree you will push:
    soon as the new file compiles. Do not keep JET for the end when a file is new.
 4. Run the census files that read the text of the source, in the foreground. They take seconds
    after the one-minute package load:
-   `julia -t 1 --project=test test/run_files.jl --done=<path> test_43_exported_abstract_type_census.jl test_45_sweep_census.jl test_46_standards_citation_census.jl test_47_alias_and_module_census.jl test_64_docs_page_metadata_census.jl test_66_public_declaration_census.jl test_71_process_citation_census.jl test_72_prose_census.jl test_74_source_citation_census.jl test_75_concrete_struct_census.jl test_90_docstring_prose_census.jl`.
+   `julia -t 1 --project=test test/run_files.jl --done=<path> test_43_exported_abstract_type_census.jl test_45_sweep_census.jl test_46_standards_citation_census.jl test_47_alias_and_module_census.jl test_64_docs_page_metadata_census.jl test_66_public_declaration_census.jl test_71_process_citation_census.jl test_72_prose_census.jl test_74_source_citation_census.jl test_75_concrete_struct_census.jl test_90_docstring_census.jl`.
    `test_45` holds the manifest row and `test_47` the `include` line. `test_43` and `test_66` hold
    the `public` and `export` declarations, which `sweep_check.jl` does not read. `test_64` holds
    the `Description` line of a mirror page under `docs/src/`, `test_71` refuses an issue number in

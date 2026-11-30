@@ -203,8 +203,8 @@ readers() {
     code_health/prose_baseline.toml)
         echo "prose test/test_72_prose_census.jl test/test_74_source_citation_census.jl"
         ;;
-    code_health/docprose_baseline.toml)
-        echo "test/test_90_docstring_prose_census.jl"
+    code_health/docstrings_baseline.toml)
+        echo "test/test_90_docstring_census.jl"
         ;;
     code_health/*_baseline.toml)
         local name
@@ -262,7 +262,7 @@ censuses() {
     local t71=test/test_71_process_citation_census.jl
     local t72=test/test_72_prose_census.jl
     local t74=test/test_74_source_citation_census.jl
-    local t90=test/test_90_docstring_prose_census.jl
+    local t90=test/test_90_docstring_census.jl
     # The docstrings, the strings and the names of the library: `test_71`, `test_74` and
     # `test_90` read them, and `test_64` reads every published text for a link to another
     # repository.
@@ -291,7 +291,7 @@ censuses() {
         ;;
     GLOSSARY.md) printf '%s\n' "$t46" "$t72" "$t74" ;;
     code_health/prose_baseline.toml) printf '%s\n' "$t72" "$t74" ;;
-    code_health/docprose_baseline.toml) printf '%s\n' "$t90" ;;
+    code_health/docstrings_baseline.toml) printf '%s\n' "$t90" ;;
     esac
 }
 
