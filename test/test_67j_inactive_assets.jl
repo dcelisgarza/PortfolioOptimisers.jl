@@ -359,7 +359,7 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test maxerr(w.w[1:3],
                      optimise(ref, ReturnsResult(; nx = nx[1:3], X = Xm[:, 1:3])).w) < 1e-14
         # A forecaster that prices no active asset: the step is flat on them.
-        x = [1.01, 0.99, 1.0, NaN]
+        x = po.MarkedRelatives([1.01, 0.99, 1.0, NaN], BitVector([1, 1, 1, 0]))
         u = fill(0.25, 4)
         set4 = resolve(BoundedAllocationSet(), 4)
         none = ForecastTracking(; me = StatedMean([NaN, NaN, NaN, 0.5]))
@@ -396,7 +396,18 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test isequal(po.row_relatives(r, [true, true, false]), [1.1, 1.0, NaN])
         @test po.row_relatives(r, falses(3)) == [1.1, 1.0, 1.2]
         @test eltype(po.row_relatives(Float32[0.1, 0.2], [true, false])) == Float32
-        x = [1.1, NaN]
+        # The mark is in the type: a row with no inactive asset is a plain vector, whose
+        # mask is `nothing` and reads no entry.
+        @test po.row_relatives(r, trues(3)) isa Vector{Float64}
+        @test po.row_relatives(r, falses(3)) isa Vector{Float64}
+        @test po.relative_mask(po.row_relatives(r, [true, false, true])) == [1, 0, 1]
+        @test isnothing(po.relative_mask([1.1, NaN]))
+        @test_throws DimensionMismatch po.MarkedRelatives([1.0, NaN], BitVector([1, 0, 0]))
+        @test_throws DomainError po.MarkedRelatives([1.0, 1.0], trues(2))
+        @test_throws DomainError po.MarkedRelatives([NaN, NaN], falses(2))
+        imsk = BitVector([1, 0])
+        x = po.MarkedRelatives([1.1, NaN], imsk)
+        @test po.relative_mask(x) === imsk && po.investable_mask(x) == imsk
         @test po.cash_relative(x) == [1.1, 1.0]
         @test po.cash_relative(r[[1, 3]]) == r[[1, 3]]
         @test po.price_adjusted_allocation([0.5, 0.5], x) ≈ [0.55, 0.5] ./ 1.05
@@ -413,14 +424,15 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test po.renormalised_view([1e-12, 1e-20, 3e-20], [2, 3]) ≈ [0.25, 0.75]
         @test po.parked_iterate([1.0, 1e-16, 3e-16], [0.0, 0.2, 0.8],
                                 BitVector([0, 1, 1])) == [0.0, 0.2, 0.8]
-        imsk = BitVector([1, 0])
         @test po.investable_belief(w, nothing) === w
         @test po.investable_belief(w, imsk) == [1.0]
         b = copy(w)
         @test po.rate_step!(b, 0.5, x, imsk) == 1.1 && b == w
         @test isequal(po.loss_gradient(LogWealth(), w, x, nothing), [-1.0, NaN])
-        @test isequal(po.mixed_relatives([1.2, 1.0, NaN], 0.2),
-                      [0.9 * 1.2 + 0.1 * 1.2, 1.02, NaN])
+        m3 = BitVector([1, 1, 0])
+        xm = po.mixed_relatives(po.MarkedRelatives([1.2, 1.0, NaN], m3), 0.2)
+        @test isequal(xm, [0.9 * 1.2 + 0.1 * 1.2, 1.02, NaN]) && po.relative_mask(xm) == m3
+        @test po.mixed_relatives([1.2, 1.0], 0.2) == xm[1:2]
         @test po.investable_gradient([NaN, 1.0], x) == ([0.0, 0.0], imsk)
         st = po.AllocationIterateState(0, w)
         wh = [0.3, 0.7]

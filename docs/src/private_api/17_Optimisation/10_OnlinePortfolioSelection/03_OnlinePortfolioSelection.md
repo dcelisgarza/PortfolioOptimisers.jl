@@ -1,5 +1,5 @@
 ```@meta
-Description = "Online Portfolio Selection, private API of PortfolioOptimisers.jl: online_selection_seed, fold_online_selection, online_selection_pin, …"
+Description = "Online Portfolio Selection, private API of PortfolioOptimisers.jl: online_selection_seed, fold_online_selection, fold_online_rows, online_selection_pin, …"
 ```
 
 # Online Portfolio Selection: private API
@@ -7,9 +7,13 @@ Description = "Online Portfolio Selection, private API of PortfolioOptimisers.jl
 ```@docs
 PortfolioOptimisers.online_selection_seed
 PortfolioOptimisers.fold_online_selection
+PortfolioOptimisers.fold_online_rows
 PortfolioOptimisers.online_selection_pin
 PortfolioOptimisers.online_selection_row!
+PortfolioOptimisers.online_selection_step
 PortfolioOptimisers.row_relatives
+PortfolioOptimisers.MarkedRelatives
+PortfolioOptimisers.cash_relative
 PortfolioOptimisers.row_timestamp
 PortfolioOptimisers.report_held_steps
 PortfolioOptimisers.report_row_gaps

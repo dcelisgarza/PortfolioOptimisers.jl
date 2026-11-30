@@ -1278,10 +1278,11 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
                                     X[1, :], nothing, simplex, nothing)
         @test w0 == optimise(OPS(; alg = GradientProjection()), rows(rd, 1:1)).w
         ub = fill(1 / N, N)
-        sb = po.rule_state_seed(BuyAndHold(), ub)
-        st1, w1 = po.online_update!(BuyAndHold(), sb, ub, X[1, :], nothing, simplex,
-                                    [0.2, 0.3, 0.5])
-        st2, w2 = po.online_update!(BuyAndHold(), sb, ub, X[1, :], nothing, simplex)
+        # The update writes the state in place, so each call takes a seed of its own.
+        st1, w1 = po.online_update!(BuyAndHold(), po.rule_state_seed(BuyAndHold(), ub), ub,
+                                    X[1, :], nothing, simplex, [0.2, 0.3, 0.5])
+        st2, w2 = po.online_update!(BuyAndHold(), po.rule_state_seed(BuyAndHold(), ub), ub,
+                                    X[1, :], nothing, simplex)
         @test w1 == w2 == st1.u == st2.u
     end
 
@@ -1461,7 +1462,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
                                    po.rule_state_seed(md, u).u)
         @test w1 == w2 == w3 && s1.u == s2.u == s3.u
         sb = po.rule_state_seed(BuyAndHold(), u)
-        @test po.online_update!(BuyAndHold(), sb, u, x, nothing, capr, u)[2] ==
+        @test po.online_update!(BuyAndHold(), copy(sb), u, x, nothing, capr, u)[2] ==
               po.online_update!(BuyAndHold(), sb, u, x, nothing, capr)[2]
         # The oracle: a mixture whose experts already hold the projected allocations. The
         # head seeds on its set, so the expert weighting reads the same returns from the

@@ -1598,7 +1598,7 @@ function online_update!(alg::ForecastReadingRule, st, w::AbstractVector, x::Abst
                         rows, set::AbstractAllocationSet,
                         ::Option{<:AbstractVector} = nothing)
     st, xhat = forecast_relative(alg.me, st, x, rows)
-    imsk = investable_intersection(investable_mask(x), investable_mask(xhat))
+    imsk = investable_intersection(relative_mask(x), investable_mask(xhat))
     wh = price_adjusted_allocation(w, x)
     if isnothing(imsk)
         q = forecast_step(alg, w, wh, xhat, nothing, x, rows)

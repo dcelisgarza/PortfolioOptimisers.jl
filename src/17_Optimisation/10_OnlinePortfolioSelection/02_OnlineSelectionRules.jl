@@ -5,6 +5,8 @@ Carries the iterate of a rule that multiplies its own allocation and keeps nothi
 
 [`BuyAndHold`](@ref), [`AggregatingAlgorithm`](@ref) and [`SwitchingWeighting`](@ref) seed it with the Start Allocation. While every asset is active, the iterate is the allocation that the rule returned last. At a row with an inactive asset, the book holds a zero at that asset and the iterate keeps its weight, see [`parked_iterate`](@ref). So the asset comes back at that weight, where a multiplicative step from a zero would hold the zero for ever.
 
+The state is mutable, and the update writes it in place. A rule with no inactive asset then pays for one pointer in the state of the head, where an immutable state that holds a vector costs 128 bytes at each row of a run of 40 assets.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -16,7 +18,7 @@ $(DocStringExtensions.FIELDS)
   - [`MirrorDescentState`](@ref)
   - [`AbstractPartialFitState`](@ref)
 """
-@concrete struct AllocationIterateState <: AbstractPartialFitState
+@concrete mutable struct AllocationIterateState <: AbstractPartialFitState
     """
     $(field_dict[:pf_n])
     """
@@ -65,6 +67,24 @@ function price_adjusted_iterate(st::AllocationIterateState, w::AbstractVector,
         return wh
     end
     return price_adjusted_allocation(investable_book(st.u, imsk), x)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Writes the step of a rule that multiplies its own allocation into its state, and returns the state.
+
+The period count rises by one, and the iterate becomes [`parked_iterate`](@ref) of the new allocation `wn` at the mask `imsk`. While every asset is active, the iterate is `wn` itself.
+
+# Related
+
+  - [`AllocationIterateState`](@ref)
+  - [`parked_iterate`](@ref)
+"""
+function step_iterate!(st::AllocationIterateState, wn::AbstractVector,
+                       imsk::Option{BitVector})
+    st.n += 1
+    st.u = parked_iterate(st.u, wn, imsk)
+    return st
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -155,10 +175,10 @@ end
 function online_update!(alg::BuyAndHold, st::AllocationIterateState, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
                         ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
     wn = project(alg.proj, set, price_adjusted_iterate(st, w, wh, x, imsk), wh, imsk)
-    return AllocationIterateState(st.n + 1, parked_iterate(st.u, wn, imsk)), wn
+    return step_iterate!(st, wn, imsk), wn
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -272,7 +292,7 @@ end
 function online_update!(alg::ConstantRebalancedPortfolio, st, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
                         ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     b = isnothing(alg.w) ? fill(one(eltype(w)) / length(w), length(w)) : alg.w
     return st,
            project(alg.proj, set, investable_book(b, imsk), price_adjusted_allocation(w, x),
@@ -456,7 +476,7 @@ end
 function online_update!(alg::NewtonStep, st::NewtonStepState, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
                         ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     xr = investable_weights_view(imsk, x)
     # An inactive asset adds a zero to the sums, so the Newton point solves over the others.
     g = expand_investable_weights(imsk,
@@ -852,7 +872,7 @@ end
 function online_update!(alg::PassiveAggressiveMeanReversion, st, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
                         ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     wr, xr = renormalised_view(w, imsk), investable_weights_view(imsk, x)
     dev = xr .- Statistics.mean(xr)
     denom = sum(abs2, dev)
@@ -1285,7 +1305,7 @@ end
 function online_update!(alg::ExpertMixture, st::ExpertMixtureState, w::AbstractVector,
                         x::AbstractVector, rows, set::AbstractAllocationSet,
                         ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     xc = cash_relative(x)
     r = [LinearAlgebra.dot(investable_book(h, imsk), xc) for h in st.h]
     point = gradient_point(alg.grad, w)

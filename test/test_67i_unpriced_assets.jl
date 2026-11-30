@@ -201,13 +201,15 @@ end
         @test w ≈ [0.45, 0.55, 0.0] && st.u == w
         # The hint of a forecaster that prices a part of the universe does not remove an
         # asset that log wealth prices: the eighth keeps a weight, as under `LastGradient`.
+        # With no panel the eighth is active, and log wealth reads its gap as cash. With the
+        # panel of `rd` it is inactive, and the step removes it (#2346).
         fhint = ForecastGradient(;
                                  me = PriceLevelExpectedReturns(;
                                                                 alg = MovingAverage(;
                                                                                     window = 3)))
         ho = OPS(; alg = GradientProjection(; eta = 0.1, predictor = fhint))
         for t in 1:10
-            ho = po.partial_fit!(ho, rows(rd, t:t))
+            ho = quiet(() -> po.partial_fit!(ho, rows(rdn, t:t)))
             @test ho.cache.w[N] > 0 && sum(ho.cache.w) ≈ 1 && all(isfinite, ho.cache.w)
         end
     end
@@ -239,11 +241,14 @@ end
         @test_throws IsEmptyError po.loss_gradient(ew, u7, ones(7), rows(pd, 1:10))
         @test_throws IsEmptyError po.loss_mask(ew, fill(1 / 8, 8), ones(8), rows(rd, 1:10))
         # Each method reads the mark of an inactive asset in `x`, as the gradient does.
-        xi = [NaN; ones(N - 1)]
+        xi = po.MarkedRelatives([NaN; ones(N - 1)], 1:N .!= 1)
         @test po.loss_mask(LogWealth(), u, xi, nothing) == (1:N .!= 1)
-        @test po.loss_mask(part, u[1:3], [1.0, 1.0, NaN], nothing) == BitVector([1, 0, 0])
+        @test po.loss_mask(part, u[1:3],
+                           po.MarkedRelatives([1.0, 1.0, NaN], BitVector([1, 1, 0])),
+                           nothing) == BitVector([1, 0, 0])
         @test po.loss_mask(risk, u, xi, nothing) == (1:N .!= 1)
-        @test po.loss_mask(ew, u7, [NaN; ones(6)], rows(pd, 1:10)) == (1:7 .!= 1)
+        @test po.loss_mask(ew, u7, po.MarkedRelatives([NaN; ones(6)], 1:7 .!= 1),
+                           rows(pd, 1:10)) == (1:7 .!= 1)
         @test po.loss_mask(risk, u, xi, rows(rd, 1:10)) ==
               (1 .< (1:N) .< N) ==
               po.investable_gradient(po.loss_gradient(risk, u, xi, rows(rd, 1:10)), xi)[2]

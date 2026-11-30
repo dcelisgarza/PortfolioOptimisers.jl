@@ -397,6 +397,7 @@ end
                                                :predictor_state_view => "its callee `port_opt_view` is a shared public verb, and no other method of `predictor_state_view` calls it, so no driver gives the same answer (rule 3, #2089, #2102)",
                                                :reprojection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :blend_projection => "its callee `project` is a shared public verb (rule 3, #2102)",
+                                               :loss_mask => "one method for each objective: the `LogWealth` method calls `relative_mask`, a shared public verb, because log wealth prices every active asset (rule 3, #2405)",
                                                # src/18_ExpectedReturns (#2104).
                                                :difference_risk => "its method of `ExpectedReturn` calls `resolved_expected_return`, which 5 functions share (rule 3, #2104)",
                                                # src/17_Optimisation outside the JuMP and the online optimisers (#2103).

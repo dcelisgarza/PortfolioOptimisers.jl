@@ -529,10 +529,10 @@ This is the Block Step, and a fold of the whole Returns Result from no state is 
 # Algorithm
 
  1. Check that every [`UniverseSets`](@ref) in the tree of the head and in `set` names the columns of `rd`, in order, through [`assert_universe_axis_order`](@ref). A rule that holds an optimiser checks that optimiser when it runs on the rows.
- 2. Read the returns of the block in the head's frame through [`benchmark_relative_returns`](@ref), giving `R`. `R` is `rd.X - rd.B` when the head's `x_src` is [`ExcessSource`](@ref), and `rd.X` otherwise.
- 3. Read the active mask of `rd` through [`step_active_mask`](@ref), giving `amsk`.
- 4. Resolve the Allocation Set over the pinned universe through [`resolve_allocation_set`](@ref), giving `set`.
- 5. Seed the state on the first block, or pin and check the carried state, through [`online_selection_pin`](@ref), giving `state`.
+ 2. Resolve the Allocation Set over the pinned universe through [`resolve_allocation_set`](@ref), giving `set`.
+ 3. Seed the state on the first block, or pin and check the carried state, through [`online_selection_pin`](@ref), giving `state`. Pass the rest to [`fold_online_rows`](@ref).
+ 4. Read the returns of the block in the head's frame through [`benchmark_relative_returns`](@ref), giving `R`. `R` is `rd.X - rd.B` when the head's `x_src` is [`ExcessSource`](@ref), and `rd.X` otherwise.
+ 5. Read the active mask of `rd` through [`step_active_mask`](@ref), giving `amsk`.
  6. Fold each row in order through [`online_selection_row!`](@ref), under the timestamp that [`row_timestamp`](@ref) gives it. The row's returns are its row of `R`, and the row of the raw returns data is viewed as a Returns Result of one observation through [`port_opt_view`](@ref). Each row updates the state `st` of the rule, the allocation `w`, the buffer `X` and the hold record `hold`, and adds one to the row count `n`. `st` is the state of the rule: what the rule keeps from one update to the next, such as a Gram matrix or a belief covariance, or `nothing` for a rule that keeps nothing.
  7. Return the state with the new `n`, `w`, `st`, `X` and `hold`, the active mask of the last row, and the timestamps folded so far.
 
@@ -559,6 +559,7 @@ This is the Block Step, and a fold of the whole Returns Result from no state is 
 
   - [`OnlinePortfolioSelection`](@ref)
   - [`online_selection_pin`](@ref)
+  - [`fold_online_rows`](@ref)
   - [`online_selection_row!`](@ref)
   - [`online_update!`](@ref)
 """
@@ -569,10 +570,26 @@ function fold_online_selection(opt::OnlinePortfolioSelection,
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     assert_universe_axis_order(opt, rd)
     assert_universe_axis_order(set, rd)
+    set = resolve_allocation_set(set, size(rd.X, 2), opt.strict, eltype(rd.X))
+    return fold_online_rows(opt, online_selection_pin(opt, cache, rd, set), rd, set)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Folds every row of `rd` into the state `state` of the head, and returns the new state.
+
+The resolved set and the state that [`online_selection_pin`](@ref) gives have no type that Julia infers from the arguments of [`fold_online_selection`](@ref). The call of this function is the barrier at which Julia dispatches once for each fold, so the loop over the rows compiles with the concrete types of the state and the set.
+
+# Related
+
+  - [`fold_online_selection`](@ref)
+  - [`online_selection_row!`](@ref)
+"""
+function fold_online_rows(opt::OnlinePortfolioSelection,
+                          state::OnlinePortfolioSelectionState, rd::ReturnsResult,
+                          set::AbstractAllocationSet)
     R = benchmark_relative_returns(rd, opt.x_src)
     amsk = step_active_mask(rd)
-    set = resolve_allocation_set(set, size(rd.X, 2), opt.strict, eltype(rd.X))
-    state = online_selection_pin(opt, cache, rd, set)
     w, st, X, n = state.w, state.st, state.X, state.n
     last_amsk = state.amsk
     hold = state.hold
@@ -654,9 +671,9 @@ A row with a held projection warns once, with the row's timestamp and each hold,
 
  1. Name the Held Gaps of the returns `r` at the row's index `i` through [`report_row_gaps`](@ref).
  2. Fold the row's Returns Result `rd` into the rows buffer `X` through [`partial_fit!`](@ref), when the tree keeps one. The buffer keeps the raw returns of `rd` verbatim with its active mask, and every other field of `rd` beside it.
- 3. Form the price relative `x` through [`row_relatives`](@ref), which is one at a gap of an active asset and `NaN` at an inactive asset.
- 4. Read the buffer out as `rows`, a [`ReturnsResult`](@ref) of the rows that the head holds, through [`buffer_returns_result`](@ref).
- 5. Take the Online Update through [`online_update!`](@ref), inside a projection step over `rows`, the timestamp `ts`, the head's `strict` and the source `x_src` of its step, which [`with_projection_step`](@ref) opens. This gives the new state `st` of the rule, the allocation `w` and the log of holds `held`.
+ 3. Read the buffer out as `rows`, a [`ReturnsResult`](@ref) of the rows that the head holds, through [`buffer_returns_result`](@ref).
+ 4. Form the price relative `x` through [`row_relatives`](@ref), which is one at a gap of an active asset, and a [`MarkedRelatives`](@ref) with `NaN` at an inactive asset.
+ 5. Take the Online Update through [`online_update!`](@ref) with [`online_selection_step`](@ref), inside a projection step over `rows`, the timestamp `ts`, the head's `strict` and the source `x_src` of its step, which [`with_projection_step`](@ref) opens. This gives the new state `st` of the rule, the allocation `w` and the log of holds `held`.
  6. Warn on a hold through [`report_held_steps`](@ref), which gives the row's hold record.
 
 # Arguments
@@ -691,24 +708,41 @@ function online_selection_row!(opt::OnlinePortfolioSelection, st, w::AbstractVec
     if !isnothing(X)
         X = partial_fit!(X, row.rd; own_returns = true)
     end
-    x = row_relatives(r, amsk)
     rows = buffer_returns_result(X)
-    (st, w), held = with_projection_step(() -> online_update!(opt.alg, st, w, x, rows, set),
-                                         rows, ts; strict = opt.strict, x_src = opt.x_src)
+    (st, w), held = online_selection_step(opt, st, w, row_relatives(r, amsk), rows, set, ts)
     return st, w, X, report_held_steps(held, ts)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Takes the Online Update of one row inside a projection step, see [`with_projection_step`](@ref).
+
+[`row_relatives`](@ref) gives a plain vector or a [`MarkedRelatives`](@ref). The call of this function is the barrier at which Julia splits that union, so each branch compiles with the concrete type of `x`. A closure that captured the union would carry it at every row of a panel that varies in time.
+
+# Related
+
+  - [`online_selection_row!`](@ref)
+  - [`online_update!`](@ref)
+"""
+function online_selection_step(opt::OnlinePortfolioSelection, st, w::AbstractVector,
+                               x::AbstractVector, rows::Option{<:ReturnsResult},
+                               set::AbstractAllocationSet, ts)
+    return with_projection_step(() -> online_update!(opt.alg, st, w, x, rows, set), rows,
+                                ts; strict = opt.strict, x_src = opt.x_src)
 end
 """
     row_relatives(r::AbstractVector, amsk::Nothing)
     row_relatives(r::AbstractVector, amsk::AbstractVector{<:Bool})
 
-Returns the price relatives of a row, which the Online Update reads, with `NaN` at every asset that the active mask of the row turns off.
+Returns the price relatives of a row, which the Online Update reads, as a [`MarkedRelatives`](@ref) with `NaN` at every asset that the active mask of the row turns off.
 
-The `NaN` is the mark of an asset that a step cannot price, and [`investable_mask`](@ref) reads it. So a step leaves an inactive asset out, as a batch optimiser does with an asset outside its Coverage Universe. A gap at an active asset is a Held Gap, and [`price_relative`](@ref) reads it as one. A row with no active asset states no universe, so it holds no mark.
+The mark is the mask of the active assets, and [`relative_mask`](@ref) reads it from the type. So a step leaves an inactive asset out, as a batch optimiser does with an asset outside its Coverage Universe. A gap at an active asset is a Held Gap, and [`price_relative`](@ref) reads it as one. A row with no inactive asset gives a plain vector, as a static panel does, so its step pays nothing for the mark. A row with no active asset states no universe, so it gives a plain vector too.
 
 # Related
 
   - [`online_selection_row!`](@ref)
   - [`price_relative`](@ref)
+  - [`MarkedRelatives`](@ref)
   - [`cash_relative`](@ref)
 """
 function row_relatives(r::AbstractVector, ::Nothing)
@@ -716,7 +750,107 @@ function row_relatives(r::AbstractVector, ::Nothing)
 end
 function row_relatives(r::AbstractVector, amsk::AbstractVector{<:Bool})
     x = price_relative.(r)
-    return any(amsk) ? ifelse.(amsk, x, oftype.(x, NaN)) : x
+    if all(amsk) || !any(amsk)
+        return x
+    end
+    return MarkedRelatives(ifelse.(amsk, x, oftype.(x, NaN)), BitVector(amsk))
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Carries the price relatives of a row at which the panel marks an asset inactive, and the mask of the active assets.
+
+[`row_relatives`](@ref) gives this type at such a row, and a plain vector at a row with no inactive asset. So the mark is in the type of `x`, as a static panel is in the type of an [`AssetPanel`](@ref). [`relative_mask`](@ref) returns the mask of this type and `nothing` for a plain vector, and it reads no entry. So a run on rows with no inactive asset compiles and runs the path of a plain vector alone, and pays nothing for the mark. An entry is the price relative at an active asset and `NaN` at an inactive asset. A broadcast over the type gives a plain vector, which holds no mark.
+
+It is unexported. It owns the Base methods `size`, `getindex` and `IndexStyle`. [`relative_mask`](@ref), [`cash_relative`](@ref) and [`mixed_relatives`](@ref) dispatch on it.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    MarkedRelatives(x::AbstractVector, imsk::BitVector) -> MarkedRelatives
+
+## Validation
+
+  - `length(x) == length(imsk)`. Raises a `DimensionMismatch`.
+  - `imsk` keeps at least one asset and leaves out at least one. Raises a `DomainError`.
+
+# Related
+
+  - [`row_relatives`](@ref)
+  - [`relative_mask`](@ref)
+  - [`cash_relative`](@ref)
+  - [`online_update!`](@ref)
+"""
+struct MarkedRelatives{T, V} <: AbstractVector{T}
+    """
+    The price relatives, with `NaN` at every asset outside `imsk`.
+    """
+    x::V
+    """
+    The mask of the assets that are active at the row.
+    """
+    imsk::BitVector
+    function MarkedRelatives(x::AbstractVector{T}, imsk::BitVector) where {T}
+        @argcheck(length(x) == length(imsk),
+                  DimensionMismatch("the mask holds $(length(imsk)) assets, but the price relative holds $(length(x))"))
+        @argcheck(any(imsk) && !all(imsk),
+                  DomainError(imsk,
+                              "the mask of a marked price relative must keep at least one asset and leave out at least one: a row with no inactive asset is a plain vector"))
+        return new{T, typeof(x)}(x, imsk)
+    end
+end
+function Base.size(x::MarkedRelatives)
+    return size(x.x)
+end
+Base.@propagate_inbounds function Base.getindex(x::MarkedRelatives, i::Int)
+    return x.x[i]
+end
+function Base.IndexStyle(::Type{<:MarkedRelatives})
+    return IndexLinear()
+end
+"""
+    relative_mask(x::AbstractVector)
+    relative_mask(x::MarkedRelatives)
+
+Returns the mask of the assets that are active at the row of the price relative `x`, or `nothing` when every asset is active.
+
+The head marks a row with an inactive asset in the type of `x`, see [`MarkedRelatives`](@ref). So the function reads the type alone and no entry, and on a plain vector it returns `nothing` at compile time. Every rule of the library reads the mask of `x` through it. [`investable_mask`](@ref) gives the same answer for a price relative that the head gives, and it scans a plain vector for `NaN`, so it is the mask of a gradient and of a forecast.
+
+# Related
+
+  - [`MarkedRelatives`](@ref)
+  - [`row_relatives`](@ref)
+  - [`investable_mask`](@ref)
+  - [`online_update!`](@ref)
+"""
+function relative_mask(::AbstractVector)
+    return nothing
+end
+function relative_mask(x::MarkedRelatives)
+    return x.imsk
+end
+"""
+    cash_relative(x::AbstractVector)
+    cash_relative(x::MarkedRelatives)
+
+Reads the mark of an inactive asset in a price relative as one, the price relative of cash.
+
+A leg that departs earns nothing in the period of its departure, so the book that the fund holds at the end of the period values it at one. A price relative with no mark is a plain vector, see [`MarkedRelatives`](@ref), and it passes unchanged.
+
+# Related
+
+  - [`price_adjusted_allocation`](@ref)
+  - [`row_relatives`](@ref)
+  - [`MarkedRelatives`](@ref)
+"""
+function cash_relative(x::AbstractVector)
+    return x
+end
+function cash_relative(x::MarkedRelatives)
+    return ifelse.(x.imsk, x.x, one(eltype(x)))
 end
 """
     buffer_returns_result(X::Nothing)
@@ -1259,3 +1393,4 @@ function assert_online_fee_source(opt::OnlinePortfolioSelection, pws)::Nothing
     return nothing
 end
 export OnlinePortfolioSelection
+public relative_mask

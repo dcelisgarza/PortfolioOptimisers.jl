@@ -1368,7 +1368,7 @@ end
 function online_update!(alg::FollowTheLeader, st, w::AbstractVector, x::AbstractVector,
                         rows::ReturnsResult, set::AbstractAllocationSet,
                         ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
     R = investable_weights_view(imsk, head_frame_returns(rows))
     idx = select_rows(alg.sel, price_relative.(R))
@@ -1923,7 +1923,7 @@ function online_update!(alg::FollowTheLeadingHistory, st::FollowTheLeadingHistor
                         set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
     t = st.n + 1
     K = length(st.h)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     xc = cash_relative(x)
     r = map(h -> LinearAlgebra.dot(investable_book(h, imsk), xc), st.h)
     q = st.p .* r .^ alg.alpha

@@ -278,9 +278,12 @@ asset that the panel marks inactive at every row, and the Recursion Result was a
 fund over the listed names, and it read a stale finite return of an inactive asset as a real one.
 
 - **The price relative holds `NaN` at an inactive asset** (`row_relatives`), the mark that the amendment
-  above gave to a gradient and to a forecast, so `investable_mask` of `x` is the mask of the active
-  assets. A row with no active asset states no universe and holds no mark. A gap at an active asset
-  stays a Held Gap and reads as one.
+  above gave to a gradient and to a forecast. **The type of `x` carries the mark** (#2405). A row with an
+  inactive asset gives a `MarkedRelatives`, which holds the mask beside the relatives, and `relative_mask`
+  of `x` returns it. A row with no inactive asset gives a plain vector, and `relative_mask` returns
+  `nothing` at compile time. So a run on rows with no inactive asset reads no entry for the mark, as an
+  `AssetPanel` carries a static panel in its type. A row with no active asset states no universe and
+  gives a plain vector. A gap at an active asset stays a Held Gap and reads as one.
 - **Every rule steps on the mask.** It reads its allocation on the active assets, renormalised, and the
   projection takes the mask in its last slot. A rule that reads a forecast or a Risk Loss intersects the
   two masks. A `FollowTheLeader` marks a departed asset inactive at every row of its sample, because a
@@ -312,7 +315,80 @@ fund over the listed names, and it read a stale finite return of an inactive ass
   renormalisation of it lies in the set, whatever its mass on the active assets.
 
 So on a panel with an asset that never lists, the book of every rule is the book of the same rule over
-the other assets, to rounding. Rejected alternatives:
+the other assets, to rounding.
+
+**A row with no inactive asset pays nothing for the mark** (#2405, by the ruling of #1982). The first
+form of this amendment scanned `x` for the `NaN` in each reader of it, and gave
+`BuyAndHold`, `AggregatingAlgorithm` and `SwitchingWeighting` a new immutable state at each row. That
+form made the rows with no gap up to 10 % slower than v0.34. Four changes remove the cost:
+
+- The type of `x` carries the mark (the first bullet above), so no reader scans it.
+- `AllocationIterateState` is mutable, and the step writes it in place. An immutable state that holds
+  a vector cost 128 bytes at each row, because the head copies it into each struct that carries it.
+- `online_selection_step` is a function barrier for the type of `x`. A closure that captured the
+  union of a plain vector and a `MarkedRelatives` cost 300 bytes at each row of a panel that varies
+  in time. The barrier also removes the box of `st` and `w`, which the closure of v0.34 captured and
+  the head then assigned again.
+- `fold_online_rows` is a function barrier for the state and the set of the head. Julia infers
+  neither from the arguments of `fold_online_selection`, so the loop of v0.34 dispatched each row at
+  run time. Without the box above, that dispatch cost about 1 µs at each row of a rule with a
+  learning-rate schedule.
+
+The least of 400 runs of `optimise` over 300 rows of 40 assets with no gap, in two processes for each
+tree, alternated, on one thread. *Static* is a panel with no `AssetPanel`, and *tv* is a time-varying
+panel with every asset active. The bytes are those of one run, divided by the 300 rows, as a
+difference from v0.34. *#2358* is the first form of this amendment.
+
+| Rule | Panel | v0.34 µs | #2358 µs | Now µs | Now / v0.34 | #2358 B/row | Now B/row |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `BuyAndHold` | static | 731 | 688 | 611 | -16 % | +128 | -368 |
+| `BuyAndHold` | tv | 857 | 812 | 723 | -16 % | +528 | -463 |
+| `ConstantRebalancedPortfolio` | static | 760 | 672 | 629 | -17 % | +0 | -368 |
+| `ConstantRebalancedPortfolio` | tv | 861 | 788 | 742 | -14 % | +400 | -464 |
+| `NewtonStep` | static | 7531 | 7318 | 7318 | -3 % | +0 | -592 |
+| `NewtonStep` | tv | 7597 | 7144 | 7438 | -2 % | +400 | -688 |
+| `PassiveAggressiveMeanReversion` | static | 1050 | 1104 | 920 | -12 % | +0 | -400 |
+| `PassiveAggressiveMeanReversion` | tv | 1172 | 1247 | 1044 | -11 % | +400 | -496 |
+| `ExponentiatedGradient` | static | 959 | 985 | 806 | -16 % | +0 | -576 |
+| `ExponentiatedGradient` | tv | 1090 | 1151 | 918 | -16 % | +400 | -672 |
+| `ExponentiatedGradient`, `SelfConfidentRate` | static | 970 | 1116 | 816 | -16 % | +0 | -624 |
+| `ExponentiatedGradient`, `SelfConfidentRate` | tv | 1110 | 1281 | 937 | -16 % | +400 | -720 |
+| `ExponentiatedGradient`, `alpha = 0.1` | static | 1068 | 1092 | 898 | -16 % | +0 | -576 |
+| `ExponentiatedGradient`, `alpha = 0.1` | tv | 1209 | 1249 | 1007 | -17 % | +400 | -672 |
+| `GradientProjection`, `LastGradient` | static | 1625 | 1658 | 1392 | -14 % | +0 | -719 |
+| `GradientProjection`, `LastGradient` | tv | 1766 | 1912 | 1521 | -14 % | +400 | -815 |
+| `MAEG` | static | 1282 | 1348 | 1114 | -13 % | +0 | -719 |
+| `MAEG` | tv | 1409 | 1488 | 1234 | -12 % | +400 | -815 |
+| `AdaptiveSubgradient` | static | 2458 | 2564 | 2282 | -7 % | +0 | -544 |
+| `AdaptiveSubgradient` | tv | 2574 | 2709 | 2400 | -7 % | +400 | -640 |
+| `ConfidenceWeightedMeanReversion` | static | 1167 | 1199 | 997 | -15 % | +0 | -544 |
+| `ConfidenceWeightedMeanReversion` | tv | 1271 | 1352 | 1118 | -12 % | +400 | -640 |
+| `AntiCorrelation` | static | 11999 | 12361 | 11717 | -2 % | +755 | -688 |
+| `AntiCorrelation` | tv | 12389 | 13305 | 12462 | +1 % | +1155 | -257 |
+| `ExpectationMaximisation` | static | 779 | 838 | 657 | -16 % | +32 | -528 |
+| `ExpectationMaximisation` | tv | 914 | 986 | 788 | -14 % | +432 | -623 |
+| `AggregatingAlgorithm` | static | 806 | 881 | 709 | -12 % | +128 | -400 |
+| `AggregatingAlgorithm` | tv | 930 | 1053 | 820 | -12 % | +528 | -495 |
+| `TopK` | static | 1207 | 1280 | 1052 | -13 % | +0 | -560 |
+| `TopK` | tv | 1363 | 1408 | 1162 | -15 % | +400 | -656 |
+| `WeakAggregatingAlgorithm` | static | 985 | 1036 | 851 | -14 % | +0 | -528 |
+| `WeakAggregatingAlgorithm` | tv | 1115 | 1188 | 966 | -13 % | +400 | -624 |
+| `SwitchingWeighting` | static | 741 | 846 | 646 | -13 % | +128 | -400 |
+| `SwitchingWeighting` | tv | 860 | 1018 | 765 | -11 % | +528 | -495 |
+| `ExpertMixture` | static | 3213 | 3482 | 3234 | +1 % | +353 | +49 |
+| `ExpertMixture` | tv | 3385 | 3678 | 3380 | 0 % | +753 | -47 |
+| `Ader` | static | 3294 | 3503 | 3323 | +1 % | +48 | 0 |
+| `Ader` | tv | 3454 | 3658 | 3441 | 0 % | +448 | -96 |
+| `FollowTheLeadingHistory` | static | 123246 | 123421 | 113953 | -8 % | +16 | 0 |
+| `FollowTheLeadingHistory` | tv | 112359 | 115882 | 110023 | -2 % | +416 | -96 |
+| `MovingAverageReversion` | static | 2417 | 2497 | 2004 | -17 % | +0 | -704 |
+| `MovingAverageReversion` | tv | 2936 | 2991 | 2777 | -5 % | +400 | -273 |
+
+Two runs of one tree differ by up to 8 %, so a difference of ±3 % is noise. The one rise in bytes is
+`ExpertMixture` on a static panel, 49 bytes in a row of 12800: its `BuyAndHold` expert and its
+`BuyAndHold` weighting now each hold the iterate that a relisting reads.
+
+Rejected alternatives:
 
 1. **Keep the cash reading, and project the raw step at the mask alone.** The whole book could not move
    to the asset, but the gross return, the mean and the variance of the step would still read it, and
@@ -324,3 +400,6 @@ the other assets, to rounding. Rejected alternatives:
    trade from a book that does not exist.
 4. **Pass the mask in a slot of its own.** Every rule of a user then takes a new slot, and two sources
    of one fact can disagree.
+5. **Keep `NaN` in a plain vector, and scan it in each reader.** This was the first form. Each reader
+   paid a scan of `x` on a row with no gap, about 12 ns to 40 ns at 40 assets, and a rule of the
+   library could not tell a row with no gap from the type of `x`.

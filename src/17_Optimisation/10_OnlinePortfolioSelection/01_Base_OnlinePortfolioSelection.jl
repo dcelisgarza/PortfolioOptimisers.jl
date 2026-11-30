@@ -21,7 +21,7 @@ A rule whose state has a per-asset axis also implements `port_opt_view(st, i, ar
   - `alg`: The concrete rule.
   - `st`: The state of the rule: what the rule keeps from one update to the next, such as a Gram matrix, a belief covariance or the Rule States of its experts. It is `nothing` for a rule that keeps nothing.
   - `w`: The allocation held during the period. It covers the full pinned universe and sums to one.
-  - `x`: The price relative of the period. It is `1 .+ r`, one at a gap of an active asset through [`price_relative`](@ref), and `NaN` at an asset that the panel marks inactive. [`investable_mask`](@ref) of `x` is the mask of the active assets, or `nothing` when every asset is active. A rule takes its step on the active assets and passes the mask to [`project`](@ref) as the last argument.
+  - `x`: The price relative of the period. It is `1 .+ r`, one at a gap of an active asset through [`price_relative`](@ref). At a row with an asset that the panel marks inactive, it is a [`MarkedRelatives`](@ref), which holds `NaN` at that asset. [`relative_mask`](@ref) of `x` is the mask of the active assets, or `nothing` when every asset is active, and it reads the type of `x` alone. A rule takes its step on the active assets and passes the mask to [`project`](@ref) as the last argument.
   - `rows`: The rows that the head holds through the period, or `nothing` when the rule reads no rows. It is a [`ReturnsResult`](@ref) whose `X` holds the rows of returns as they arrived, with `NaN` where there was no return, under the pinned names and the Asset Panel of the buffer. A statistic over it, such as the mean of a forecaster, a prior or a re-solve, reads it as the batch verb reads a Returns Result, and reduces to its own Coverage Universe. A kernel over the price relatives reads a gap as one through [`price_relative`](@ref).
   - `set`: The head's Allocation Set. The rule projects onto it through [`project`](@ref).
 
@@ -1191,7 +1191,7 @@ Where:
   - `alg`: The rule.
   - `st`: The state of the rule: what the rule keeps from one update to the next, such as a Gram matrix, a belief covariance or the Rule States of its experts. It is `nothing` for a rule that keeps nothing.
   - `w`: The allocation held during the period.
-  - `x`: The price relative of the period, `1 .+ r`, one at a gap of an active asset, and `NaN` at an inactive asset.
+  - `x`: The price relative of the period, `1 .+ r`, one at a gap of an active asset. At a row with an inactive asset it is a [`MarkedRelatives`](@ref), `NaN` at that asset.
   - `rows`: The rows that the head holds through the period, a [`ReturnsResult`](@ref) of the rows as they arrived, or `nothing`.
   - `set`: The Allocation Set, resolved.
   - `point`: The Gradient Point, the allocation a first-order rule evaluates its gradient at, or `nothing` for its own iterate.
@@ -1487,7 +1487,7 @@ Where:
 # Arguments
 
   - `w`: The allocation held during the period.
-  - `x`: The price relative of the period. A `NaN`, at an inactive asset, reads as one through [`cash_relative`](@ref).
+  - `x`: The price relative of the period. A `NaN` of a [`MarkedRelatives`](@ref), at an inactive asset, reads as one through [`cash_relative`](@ref).
 
 # Returns
 
@@ -1502,25 +1502,6 @@ Where:
 function price_adjusted_allocation(w::AbstractVector, x::AbstractVector)
     xc = cash_relative(x)
     return w .* xc ./ LinearAlgebra.dot(w, xc)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Reads the mark of an inactive asset in a price relative as one, the price relative of cash.
-
-A leg that departs earns nothing in the period of its departure, so the book that the fund holds at the end of the period values it at one. A price relative with no mark passes unchanged.
-
-# Related
-
-  - [`price_adjusted_allocation`](@ref)
-  - [`row_relatives`](@ref)
-"""
-function cash_relative(x::AbstractVector)
-    # A finite sum has no `NaN` in it, and the sum is the cheap check.
-    if isfinite(sum(x)) || !any(isnan, x)
-        return x
-    end
-    return map(v -> ifelse(isnan(v), one(v), v), x)
 end
 """
 $(DocStringExtensions.TYPEDEF)

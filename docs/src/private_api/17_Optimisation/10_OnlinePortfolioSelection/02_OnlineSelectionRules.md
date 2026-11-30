@@ -1,5 +1,5 @@
 ```@meta
-Description = "Online Selection Rules, private API of PortfolioOptimisers.jl: AllocationIterateState, price_adjusted_iterate, NewtonStepState, ExpertMixtureState, …"
+Description = "Online Selection Rules, private API of PortfolioOptimisers.jl: AllocationIterateState, price_adjusted_iterate, step_iterate!, NewtonStepState, …"
 ```
 
 # Online Selection Rules: private API
@@ -7,6 +7,7 @@ Description = "Online Selection Rules, private API of PortfolioOptimisers.jl: Al
 ```@docs
 PortfolioOptimisers.AllocationIterateState
 PortfolioOptimisers.price_adjusted_iterate
+PortfolioOptimisers.step_iterate!
 PortfolioOptimisers.NewtonStepState
 PortfolioOptimisers.ExpertMixtureState
 PortfolioOptimisers.expert_start_allocation

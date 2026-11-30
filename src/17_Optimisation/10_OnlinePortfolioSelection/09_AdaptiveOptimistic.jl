@@ -592,7 +592,7 @@ function predict_gradient!(pred::ForecastGradient, ps, ::AbstractOnlineObjective
                            ::AbstractVector, v::AbstractVector, x::AbstractVector,
                            ::AbstractVector, rows, ::Integer)
     ps, xhat = forecast_relative(pred.me, ps, x, rows)
-    imsk = investable_intersection(investable_mask(x), investable_mask(xhat))
+    imsk = investable_intersection(relative_mask(x), investable_mask(xhat))
     gross = LinearAlgebra.dot(investable_weights_view(imsk, investable_book(v, imsk)),
                               investable_weights_view(imsk, xhat))
     return ps, -xhat ./ gross

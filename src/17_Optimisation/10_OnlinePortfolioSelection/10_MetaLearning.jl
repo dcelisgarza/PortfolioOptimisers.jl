@@ -98,7 +98,7 @@ end
 function online_update!(alg::SwitchingWeighting, st::AllocationIterateState,
                         w::AbstractVector, x::AbstractVector, ::Any,
                         set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
     q = price_adjusted_iterate(st, w, wh, x, imsk)
     K = length(investable_weights_view(imsk, q))
@@ -109,7 +109,7 @@ function online_update!(alg::SwitchingWeighting, st::AllocationIterateState,
         (1 - alg.gamma) .* q .+ (alg.gamma / (K - 1)) .* (sum(q) .- q)
     end
     wn = project(alg.proj, set, p, wh, imsk)
-    return AllocationIterateState(st.n + 1, parked_iterate(st.u, wn, imsk)), wn
+    return step_iterate!(st, wn, imsk), wn
 end
 """
     SwitchingPortfolio(; N::Integer, gamma::Real = 1/3, eset::Option{<:BoundedAllocationSet} = nothing, proj::EuclideanProjection = EuclideanProjection())

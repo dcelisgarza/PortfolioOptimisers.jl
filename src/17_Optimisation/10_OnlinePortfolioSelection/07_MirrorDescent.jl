@@ -297,7 +297,7 @@ function schedule_state_seed(::SelfConfidentRate, w::AbstractVector)
 end
 function schedule_update!(::SelfConfidentRate, s::AbstractVector, w::AbstractVector,
                           x::AbstractVector)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     xr = investable_weights_view(imsk, x)
     gross = LinearAlgebra.dot(renormalised_view(w, imsk), xr)
     s[1] += maximum(Base.Fix2(/, gross), xr) - one(eltype(s))
@@ -483,7 +483,7 @@ end
 function schedule_update!(sched::WindowedBestRate, s::WindowedBestRateState,
                           ::AbstractVector, x::AbstractVector)
     n = s.n + 1
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     row = ring_row(sched.window, n)
     # A ring row is overwritten; the one row of the whole history accumulates.
     keep = isnothing(sched.window)
@@ -1260,7 +1260,7 @@ The [`LogWealth`](@ref) method returns `-x ./ dot(u, x)`, with `u` and the `x` o
   - [`risk_gradient`](@ref)
 """
 function loss_gradient(::LogWealth, u::AbstractVector, x::AbstractVector, ::Any)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     return -x ./
            LinearAlgebra.dot(renormalised_view(u, imsk), investable_weights_view(imsk, x))
 end
@@ -1271,7 +1271,7 @@ function loss_gradient(obj::RiskLoss, u::AbstractVector, x::AbstractVector,
         return zeros(eltype(u), length(u))
     end
     pr = prior(obj.pe, window)
-    imsk = investable_intersection(investable_mask(pr), investable_mask(x))
+    imsk = investable_intersection(investable_mask(pr), relative_mask(x))
     return investable_risk_gradient(obj, u, pr, imsk, window)
 end
 """
@@ -1675,11 +1675,12 @@ function played_allocation(u::AbstractVector, alpha::Real, imsk::BitVector)
     return (1 - alpha) .* u .+ (alpha / count(imsk)) .* imsk
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    mixed_relatives(x::AbstractVector, alpha::Real)
+    mixed_relatives(x::MarkedRelatives, alpha::Real)
 
 Mixes the price relatives that a [`MirrorDescent`](@ref) rule's update reads under the uniform mix `alpha`.
 
-At `alpha = 0` the function returns `x` itself.
+At `alpha = 0` the function returns `x` itself. A [`MarkedRelatives`](@ref) mixes its active assets alone, with ``N`` their number, and the result keeps the mark.
 
 Theorem 4.2 of [helmbold1998](@cite) states the mix for price relatives with a period maximum of one, ``(1 - \\alpha / N) \\boldsymbol{x} / \\max_i x_i + (\\alpha / N) \\boldsymbol{1}``. Every reader of the mixed vector, the gradient of the log-wealth loss and the hint residual, gives the same result at every scale of the vector. So the function scales the floor to the period's maximum, and does not scale the price relatives down to one.
 
@@ -1717,9 +1718,13 @@ function mixed_relatives(x::AbstractVector, alpha::Real)
     if iszero(alpha)
         return x
     end
-    xr = investable_weights_view(investable_mask(x), x)
-    N = length(xr)
-    return (1 - alpha / N) .* x .+ (alpha / N) * maximum(xr)
+    N = length(x)
+    return (1 - alpha / N) .* x .+ (alpha / N) * maximum(x)
+end
+function mixed_relatives(x::MarkedRelatives, alpha::Real)
+    v = copy(x.x)
+    v[x.imsk] = mixed_relatives(x.x[x.imsk], alpha)
+    return MarkedRelatives(v, x.imsk)
 end
 function rows_needed(alg::MirrorDescent)
     return rows_needed(alg.obj)

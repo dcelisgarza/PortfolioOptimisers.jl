@@ -19,6 +19,7 @@ _optimise(opt::OnlinePortfolioSelection, rd::ReturnsResult; dims::Int = 1, kwarg
 PortfolioOptimisers.rows_needed(opt::OnlinePortfolioSelection)
 PortfolioOptimisers.rows_needed(td::TimeDependent)
 PortfolioOptimisers.needs_previous_weights(opt::OnlinePortfolioSelection)
+PortfolioOptimisers.relative_mask
 ```
 
 ## References

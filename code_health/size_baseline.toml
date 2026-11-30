@@ -434,6 +434,7 @@ commit = "d3a7fe37e9"
 "src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { code = 205, doc = 365, comment = 3, blank = 188, total = 761 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 347, doc = 569, comment = 16, blank = 272, total = 1204 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 100, doc = 236, comment = 1, blank = 88, total = 425 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { code = 86, doc = 143, comment = 4, blank = 65, total = 298 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 91, doc = 222, comment = 11, blank = 111, total = 435 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 236, doc = 692, comment = 43, blank = 242, total = 1213 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37, doc = 62, comment = 2, blank = 34, total = 135 }

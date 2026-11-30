@@ -514,7 +514,7 @@ function online_update!(alg::ConfidenceWeightedMeanReversion,
                         st::ConfidenceWeightedMeanReversionState, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
                         ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     wr, xr = renormalised_view(w, imsk), investable_weights_view(imsk, x)
     sigma = investable_belief(st.sigma, imsk)
     M = LinearAlgebra.dot(wr, xr)
@@ -777,7 +777,7 @@ function online_update!(alg::AntiCorrelation, st, w::AbstractVector, x::Abstract
     wn = alg.window
     # The transfers move the wealth held at the end of the period, the paper's `b̂_t`.
     wh = price_adjusted_allocation(w, x)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     b = renormalised_view(wh, imsk)
     q = if isnothing(rows) || size(rows.X, 1) < 2 * wn
         b
@@ -996,7 +996,7 @@ function online_update!(alg::ExpectationMaximisation, st::ExpectationMaximisatio
                         w::AbstractVector, x::AbstractVector, ::Any,
                         set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
     t = st.n + 1
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
     if restart(alg.eta, t)
         # The period count survives the restart: the schedule's stages are cumulative. The
@@ -1114,10 +1114,10 @@ end
 function online_update!(alg::AggregatingAlgorithm, st::AllocationIterateState,
                         w::AbstractVector, x::AbstractVector, ::Any,
                         set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     q = investable_book(st.u, imsk) .* x .^ alg.eta
     wn = project(alg.proj, set, q, price_adjusted_allocation(w, x), imsk)
-    return AllocationIterateState(st.n + 1, parked_iterate(st.u, wn, imsk)), wn
+    return step_iterate!(st, wn, imsk), wn
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1255,7 +1255,7 @@ end
 function online_update!(alg::TopK, st::CumulativeWealthState, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
                         ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     st.G .+= log.(cash_relative(x))
     G = investable_weights_view(imsk, st.G)
     order = sortperm(G; rev = true, alg = Base.Sort.DEFAULT_STABLE)
@@ -1353,7 +1353,7 @@ end
 function online_update!(alg::WeakAggregatingAlgorithm, st::CumulativeWealthState,
                         w::AbstractVector, x::AbstractVector, ::Any,
                         set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
-    imsk = investable_mask(x)
+    imsk = relative_mask(x)
     st.G .+= log.(cash_relative(x))
     n = st.n + 1
     G = investable_weights_view(imsk, st.G)
