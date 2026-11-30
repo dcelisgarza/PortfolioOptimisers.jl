@@ -19,9 +19,11 @@ in a fresh bare process, not in a kaimon REPL. The `run-doctests` skill owns the
   command. It runs each file after the `init_code` preamble of `test/runtests.jl`,
   prints one `RESULT` line per file, and writes the verdict to `<path>` when it ends. The header of
   `test/run_files.jl` explains every option. Rerun a failure that only CI shows with `--ci`.
-- **Wait on a run by its PID file.** The driver writes its PID to `<path>.pid` at the start, so
-  keep the turn open with `timeout 270 tail --pid=$(cat <path>.pid) -f /dev/null`, and repeat the
-  call until `<path>` exists.
+- **Wait on a run by its PID file, and give each run a new `<path>`.** A wait that starts before
+  the driver does reads the files of the earlier run at that path. The driver writes its PID to
+  `<path>.pid` at the start, so keep the turn open with
+  `timeout 270 tail --pid=$(cat <path>.pid) -f /dev/null`, and repeat the call until `<path>`
+  exists.
 - **A targeted test is one whose result the change can alter.** Trace from the changed code to the
   test files that assert a value passing through it, add the file of the new test, and add the
   censuses that read what the commit touched. `bash code_health/gate_stamp.sh reach` names the

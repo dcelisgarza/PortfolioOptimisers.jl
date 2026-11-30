@@ -25,7 +25,8 @@ prints one line per file and one line for the run, and it exits 0 only when ever
 out. A background wait on that file wakes the moment the run ends, where a fixed timer guesses.
 At the start, before the wait for a machine slot, it writes the PID of the driver to
 `<path>.pid`, so a session waits on the run with `timeout 270 tail --pid=$(cat <path>.pid) -f
-/dev/null` and searches no process table (#2442).
+/dev/null` and searches no process table (#2442). It also removes the `<path>` of an earlier run,
+unless `--resume` names it.
 
 `--testset=<regex>` runs only the test sets whose name the regex matches (`occursin`), at any
 depth, so a fix to one test set is rechecked without the rest of its file. The driver prunes the
@@ -911,6 +912,9 @@ end
 Write the PID of this process to `<done>.pid` when `args` holds `--done=<done>`, and return the
 path of the file. A session then waits on the run with `tail --pid=\$(cat <done>.pid)`.
 
+The call first removes the `<done>` file of an earlier run, unless `--resume` names it. A session
+that waits until `<done>` exists then reads no verdict of an earlier run (#2443).
+
 The children that the driver starts for `--coverage` and `--ci` run this file again with the same
 arguments. The first call sets `RUN_FILES_ROOT_PID` in `env`, a child inherits it, and a call that
 finds it writes nothing, so the file names the root process, which outlives each child.
@@ -920,11 +924,18 @@ function write_pid(args::Vector{String}; env::AbstractDict = ENV)
         return nothing
     end
     env["RUN_FILES_ROOT_PID"] = string(getpid())
-    i = findlast(startswith("--done="), args)
-    if i === nothing
+    function value(key)
+        i = findlast(startswith(key), args)
+        return i === nothing ? nothing : args[i][(length(key) + 1):end]
+    end
+    done = value("--done=")
+    if done === nothing
         return nothing
     end
-    path = args[i][(length("--done=") + 1):end] * ".pid"
+    if value("--resume=") != done
+        rm(done; force = true)
+    end
+    path = done * ".pid"
     write(path, string(getpid(), '\n'))
     return path
 end
