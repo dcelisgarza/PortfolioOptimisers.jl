@@ -714,6 +714,16 @@ end
         @test RF.write_pid(["--resume=$(other)", "--done=$(done)", "test_04"];
                            env = Dict{String, String}()) == done * ".pid"
         @test isfile(done)
+        # And through a link to its folder, which `abspath` does not resolve.
+        link = joinpath(mktempdir(), "link")
+        symlink(dir, link)
+        @test RF.write_pid(["--resume=$(joinpath(link, "run.done"))", "--done=$(done)",
+                            "test_04"]; env = Dict{String, String}()) == done * ".pid"
+        @test isfile(done)
+        # A `--resume` that names another file removes the verdict.
+        @test RF.write_pid(["--resume=$(joinpath(dir, "other.done"))", "--done=$(done)",
+                            "test_04"]; env = Dict{String, String}()) == done * ".pid"
+        @test !isfile(done)
     end
 
     @testset "run_files counts each file after the preamble" begin

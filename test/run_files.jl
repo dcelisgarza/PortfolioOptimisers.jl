@@ -913,8 +913,8 @@ Write the PID of this process to `<done>.pid` when `args` holds `--done=<done>`,
 path of the file. A session then waits on the run with `tail --pid=\$(cat <done>.pid)`.
 
 The call first removes the `<done>` file of an earlier run, unless `--resume` names the same file
-in any spelling of its path. A session that waits until `<done>` exists then reads no verdict of an
-earlier run (#2442).
+(`samefile`), in any spelling of its path or through a link. A session that waits until `<done>`
+exists then reads no verdict of an earlier run (#2442).
 
 The children that the driver starts for `--coverage` and `--ci` run this file again with the same
 arguments. The first call sets `RUN_FILES_ROOT_PID` in `env`, a child inherits it, and a call that
@@ -934,7 +934,7 @@ function write_pid(args::Vector{String}; env::AbstractDict = ENV)
         return nothing
     end
     resume = value("--resume=")
-    if resume === nothing || abspath(resume) != abspath(done)
+    if resume === nothing || !samefile(resume, done)
         rm(done; force = true)
     end
     path = done * ".pid"
