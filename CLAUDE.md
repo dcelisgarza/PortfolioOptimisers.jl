@@ -59,10 +59,11 @@ cannot already name. Do not read the whole file. It holds about 250k characters.
   Leave with `ExitWorktree` `remove`. When `git status --short` is empty and
   `git branch -r --contains HEAD` lists the remote branch that you pushed to, pass
   `discard_changes: true`.
-- **Never force-push `dev`, `dev-sweep` or the branch of a map.** Only the session that owns a stack force-pushes
-  its layers.
+- **Never force-push `dev`, `dev-sweep` or the branch of a map.** Only the session that owns a
+  stack force-pushes its layers.
 - **A change to `CLAUDE.md`, to a skill or to the landing rules lands on `own branch`.** Sessions
-  read these files from `main` and from `dev`, and a job merges `main` into `dev`.
+  read these files from `main`, `dev` and `dev-sweep`, and a job merges `main` into `dev` and
+  into `dev-sweep`.
 - **Never commit a change you did not make.** Check `git status`, and stage the files you edited
   by name, never with `git add -A`.
 - **Do not edit a file at the same time as another session.** The session that finishes last

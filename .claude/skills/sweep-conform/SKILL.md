@@ -214,9 +214,8 @@ of cost, the fast ones first, and the slow ones once, on the tree you will push:
 
 Each gate and each test file records a stamp of the tree it measured. The pre-push hook refuses a
 push to `dev` or `dev-sweep` whose landing base is not that branch on `origin`, and a push whose
-stamps do not cover each gate
-and census that the change reaches. A change under `src/` or `ext/` always reaches `size`,
-`complexity` and `perf`. The refusal names what to do, and it prints the `drop` line and the
+stamps do not cover each gate and census that the change reaches. A change under `src/` or `ext/`
+always reaches `size`, `complexity` and `perf`. The refusal names what to do, and it prints the `drop` line and the
 `run_files.jl` line that it needs. Step 6 states which changes make a stamp stale. A red run
 records no stamp. A gate that cannot apply takes `gate_stamp.sh waive <gate> <reason>`, and a
 census that is a known red takes `gate_stamp.sh waive test/<file> <issue>`.
