@@ -274,17 +274,17 @@ The same workflow keeps the documentation of the five newest minor series online
 
 ## Making a new release
 
-A release can come from any commit of `main` whose push checks are green. It can follow each feature, or a set of features (ADR 0240). Never register a commit whose checks are red.
+A release can come from any commit of `main` whose push checks are green. Each pull request is one release, and the merge queue of issue #2340 holds its place and its version. A pull request that changes no file under `src/` or `ext/`, such as a change to CI or to a page of the docs alone, takes no version and is no release. The check `Version` of each pull request into `main` holds this rule. Never register a commit whose checks are red.
 
-To create a new release, you can follow these simple steps:
+A release takes these steps:
 
-- Create a branch `dev-release-x.y.z` from `origin/main`. A branch with no `dev` prefix gets no push checks, and its pull request cannot merge.
+1. The review of the pull request folds its pages of `docs/src/next_release/` into the migration guide with `julia docs/fold_next_release.jl <from> <to>`, for example with `0.34.21 0.34.22`, and refreshes the prose baseline with `julia --project=code_health code_health/prose.jl refresh`.
+2. The review also writes the release notes in the description of the pull request, in one fenced block that starts with `Release notes:`. The `land-work` skill gives the form.
+3. When the pull request before it has merged, its turn push merges `main` and sets `version` in `Project.toml`. Wait for the checks to pass.
+4. Squash-merge the pull request.
+5. On issue #50, write a comment with `@JuliaRegistrator register` on its first line, then an empty line and the block of release notes of the pull request. The comment registers the head of `main`, so write it before the next merge. Write it only when the registry pull request of the version before it has merged in General, because AutoMerge refuses a version that skips a version.
 
-- Update `version` in `Project.toml`. No other pull request changes it, unless the maintainer asks to release with that pull request. Such a pull request does the next step too.
-- Run `julia docs/fold_next_release.jl <from> <to>`, for example with `0.34.5 0.35.0`. It moves each page of `docs/src/next_release/` into the migration guide. Then run `julia --project=code_health code_health/prose.jl refresh`.
-- Create a commit "Release vx.y.z", push, create a PR, wait for it to pass, merge the PR.
-- Go back to main screen and click on the latest commit (link: [https://github.com/dcelisgarza/PortfolioOptimisers.jl/commit/main](https://github.com/dcelisgarza/PortfolioOptimisers.jl/commit/main))
-- At the bottom, write `@JuliaRegistrator register`
+Write the mention of the registration bot only in that comment on #50. The bot answers a mention in a pull request with a comment that does nothing.
 
 After that, you only need to wait and verify:
 
