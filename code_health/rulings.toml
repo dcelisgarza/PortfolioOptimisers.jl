@@ -990,6 +990,15 @@ definition = "port_opt_view"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
+# Run 45870019341 (c4e17c5196, #2358, #2404): the `function` line of this helper reads 0 while
+# every line of its body carries hits. Both branches of `online_selection_result` that fail reach
+# the body, through `test_67j_inactive_assets.jl`. The file had no miss before #2358 added it.
+[[coverage_exemption]]
+path = "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl"
+definition = "online_selection_failure"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
 # --- JET dismissals --------------------------------------------------------
 #
 # Keyed (file, kind, message), ADR 0071. A Dismissal matches every report of its fingerprint in
