@@ -252,6 +252,11 @@ end
                                                                        group = "industry")],
                                            family = "style")
         dl, de = energy_panel(150, 4.0), (0, 150, 190, 225, 226, 300)
+        # The factor prior reads each unfitted factor return of this panel as a gap (#2439),
+        # so the Spanned Shrinkage resolves away from zero, and `mu` carries the factor mean.
+        # The precision blend scales the rounding of the factor returns: measured 1.1e-12 at
+        # most between a stream and its batch fit, and 1.4e-12 between the two estimators.
+        tl = 1e-11
         for unseen in (ZeroUnseenMember(), SolvedUnseenMember()), fs in (dlf, [dlf; beta]),
             cre in (CrossSectionalLinearRegression(), CrossSectionalTargetRegression())
 
@@ -261,7 +266,7 @@ end
             xs = stream(pe, dl, de)
             @test only(dropped(xs[2].pr)) == "industry=Energy"
             @test xs[2].pe.cache.csr.f isa SubArray
-            @test all(k -> near(xs[k].pr, batch(pe, k, dl, de)), eachindex(xs))
+            @test all(k -> near(xs[k].pr, batch(pe, k, dl, de); tol = tl), eachindex(xs))
             st = xs[end].pe.cache
             rs = solved(pe, st)
             if fs === dlf
@@ -286,7 +291,8 @@ end
             for pe in pes
                 xs = stream(pe, dl, de)
                 @test xs[2].pe.cache.csr.f isa SubArray
-                @test all(k -> near(xs[k].pr, batch(pe, k, dl, de)), eachindex(xs))
+                @test all(k -> near(xs[k].pr, batch(pe, k, dl, de); tol = tl),
+                          eachindex(xs))
                 # The mask of the dropped columns names the columns of the basis, so the move
                 # writes it again, and the stream marks the columns that the batch fit drops
                 # (#1719).
@@ -296,7 +302,7 @@ end
                 end
             end
             k = length(de) - 1
-            @test near(batch(pes[2], k, dl, de), batch(pes[1], k, dl, de))
+            @test near(batch(pes[2], k, dl, de), batch(pes[1], k, dl, de); tol = tl)
         end
         # `RankDeficiencyRefusal()` refuses in the stream at the step whose batch fit refuses,
         # with the same message: under `SolvedUnseenMember()`, the step that fits row 226,

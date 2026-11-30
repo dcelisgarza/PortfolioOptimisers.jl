@@ -59,7 +59,8 @@ function cross_sectional_fold_append(a::CrossSectionalRegression,
                                     edof = cross_sectional_fold_append(a.edof, b.edof),
                                     b = nothing,
                                     h1 = cross_sectional_fold_append(a.h1, b.h1),
-                                    dc = cross_sectional_fold_append(a.dc, b.dc))
+                                    dc = cross_sectional_fold_append(a.dc, b.dc),
+                                    uf = cross_sectional_fold_append(a.uf, b.uf))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -593,9 +594,14 @@ function cross_sectional_rebase_state(pe::CrossSectionalFactorPrior,
     # The mask of the old basis names the columns of that basis, so the move writes it again.
     dc = isnothing(st.csr.dc) ? nothing : zeros(Bool, size(f))
     cross_sectional_move_solve(pe, st, (; fcb = fcb, f = f, lv = marks.lv, dc = dc))
+    # The mark reads the design in the new basis, as the fit of every observation reads it.
+    d = axes(f, 1)
+    uf = cross_sectional_unfitted(pe.unseen, factor_basis_slice(fcb, d), st.Ms[:, :, d],
+                                  st.W, dc)
     cb = cross_sectional_observed_block(st.obs, 1:Tf, r,
                                         buffer_fit_count(st.buf) - size(st.Ms, 3))
-    fo = cross_sectional_fold_factor_returns(f, marks.lv, cb)
+    fo = cross_sectional_fold_factor_returns(unfitted_factor_returns(pe.ufmask, uf, f),
+                                             marks.lv, cb)
     # A move solves an observation again on the same span, so its residuals and its count stay.
     (; eps, n, edof, b, h1) = st.csr
     return cross_sectional_carry_with(st,
@@ -608,7 +614,8 @@ function cross_sectional_rebase_state(pe::CrossSectionalFactorPrior,
                                        csr = CrossSectionalRegression(; f = f, eps = eps,
                                                                       n = n, edof = edof,
                                                                       b = b, h1 = h1,
-                                                                      dc = cross_sectional_bit_mask(dc)),
+                                                                      dc = cross_sectional_bit_mask(dc),
+                                                                      uf = uf),
                                        lv1 = marks.lv1, lv = marks.lv,
                                        pe = cross_sectional_refold_factors(pe.pe, fo,
                                                                            st.seed)))
@@ -800,7 +807,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Folds the factor returns of a step into the factor prior of the carry fold of a Cross-Sectional Factor Prior.
 
-The factor prior folds the factor returns of the factors that are not empty. A step that marks no other factor folds the factor returns of its new observations into the folded prior. A step where a factor comes alive adds a column to the factor returns. The default factor covariance is not separable by column, so the function folds the factor prior again over every fitted factor return, with a return of zero for the new factor at each observation before the step. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor.
+The factor prior folds the factor returns of the factors that are not empty. A step that marks no other factor folds the factor returns of its new observations into the folded prior. A step where a factor comes alive adds a column to the factor returns. The default factor covariance is not separable by column, so the function folds the factor prior again over every fitted factor return, with a return of zero for the new factor at each observation before the step. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. The factor prior reads the factor returns under the Unfitted Return Mask of `pe`, with [`unfitted_factor_returns`](@ref) and the mark `csr.uf`. So the new factor has a gap at each fitted observation before the step, as in the batch fit, where no asset loads on it there.
 
 # Arguments
 
@@ -825,11 +832,12 @@ function cross_sectional_step_factors(pe::CrossSectionalFactorPrior,
                                       csr::CrossSectionalRegression,
                                       lv::AbstractVector{Bool})
     Tf = size(st.Ms, 3)
+    fi = unfitted_factor_returns(pe.ufmask, csr.uf, csr.f)
     if lv != st.lv
         cb = cross_sectional_observed_block(st.obs, 1:Tf, (pe.lag + 1):Tf,
                                             buffer_fit_count(st.buf) - Tf)
         return cross_sectional_refold_factors(pe.pe,
-                                              cross_sectional_fold_factor_returns(csr.f, lv,
+                                              cross_sectional_fold_factor_returns(fi, lv,
                                                                                   cb),
                                               st.seed)
     end
@@ -837,8 +845,8 @@ function cross_sectional_step_factors(pe::CrossSectionalFactorPrior,
     cb = cross_sectional_observed_block(st.obs, 1:Tf, (pe.lag + s + 1):Tf,
                                         buffer_fit_count(st.buf) - Tf)
     return cross_sectional_fold_factors(st.pe,
-                                        cross_sectional_fold_factor_returns(view(csr.f,
-                                                                                 (s + 1):size(csr.f,
+                                        cross_sectional_fold_factor_returns(view(fi,
+                                                                                 (s + 1):size(fi,
                                                                                               1),
                                                                                  :), lv,
                                                                             cb))
