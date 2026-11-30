@@ -129,3 +129,11 @@ held 176 in 49 files (#1353).
 
 The Decision is unchanged for the generated pages. They stay untracked, and the Docs build stays
 the gate on the labels that their links name.
+
+## Amendment (2026-11-30)
+
+A fifth generated path joins the four: `docs/src/api_groups/`, the group pages of the API trees
+that `docs/generate_api_groups.jl` writes (ADR 0150 § Amendment (2026-11-30), #2375). It is in
+`.gitignore` and `.markdownlintignore`. `docs/make.jl` deletes the directory before it writes the
+pages, so a group page of a removed directory does not stay in the build. The prose census and
+the citation census skip it, as they skip the other four.

@@ -88,9 +88,10 @@ name.
 
 - **Only edit `.jl`.** The docs build writes these files, and git does not track them:
   `examples/**/*.ipynb`, `docs/src/examples/**`, `docs/src/user_guide/**`,
-  `docs/src/capability_catalogue.md`, `docs/src/TypeHierarchy.md`. Their sources are
-  `examples/**/*.jl`, `user_guide/*.jl`, `docs/capability_catalogue.jl` and
-  `docs/generate_type_hierarchy.jl`. `docs/src/public_api/**` and `docs/src/private_api/**` are
+  `docs/src/capability_catalogue.md`, `docs/src/TypeHierarchy.md`, `docs/src/api_groups/**`.
+  Their sources are `examples/**/*.jl`, `user_guide/*.jl`, `docs/capability_catalogue.jl`,
+  `docs/generate_type_hierarchy.jl` and `docs/generate_api_groups.jl`.
+  `docs/src/public_api/**` and `docs/src/private_api/**` are
   hand-written. Fix a broken link in a generated page at its `.jl` source alone (ADR 0151).
 - **Edit a `.jl` file with the Edit tool.** A change at many sites goes through the kaimon edit
   tool with an absolute file path. A Python replace from a Bash heredoc halves a backslash.

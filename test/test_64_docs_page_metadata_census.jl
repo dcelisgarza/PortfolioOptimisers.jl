@@ -27,6 +27,7 @@ using Test
 
 const REPO_ROOT = normpath(joinpath(@__DIR__, ".."))
 include(joinpath(REPO_ROOT, "docs", "page_metadata.jl"))
+include(joinpath(REPO_ROOT, "docs", "generate_api_groups.jl"))
 
 module FoldSeam
 include(joinpath(@__DIR__, "..", "docs", "fold_next_release.jl"))
@@ -483,6 +484,40 @@ end
                        make)
         @test occursin("description = SITE_DESCRIPTION", make)
         @test !isnothing(landing)
+    end
+
+    #=
+    The group pages of the API trees (#2375). The sidebar lists only the first level of each
+    tree, so the group page of a directory of the first level is the one list of the pages
+    under it. Each page under the directory is in the list exactly once, and a `@contents`
+    block with no `Pages` would list the whole site. Each group page states its own line.
+    =#
+    @testset "the group page of an API directory lists each page under it once" begin
+        src = joinpath(REPO_ROOT, "docs", "src")
+        texts = Dict{String, String}()
+        function group(label, rel, pages)
+            texts[rel] = group_page_text(rel, label, pages)
+            return label => pages
+        end
+        for side in (:public, :private)
+            api_pages(joinpath(src, MIRROR_TREES[side]), MIRROR_TREES[side]; group = group)
+        end
+        @test !isempty(texts)
+        for (rel, text) in sort(collect(texts); by = first)
+            page_dir = dirname(joinpath(API_GROUPS, rel))
+            listed = [normpath(joinpath(page_dir, m[1]))
+                      for m in eachmatch(r"\"([^\"]+\.md)\"", text)]
+            under = [relpath(joinpath(dir, f), src)
+                     for (dir, _, files) in walkdir(joinpath(src, rel))
+                     for f in files if endswith(f, ".md")]
+            @test sort(listed) == sort(under)
+            @test !occursin("Pages = []", text)
+            h1 = page_h1(text)
+            @test endswith(h1, PRIVATE_API_SUFFIX) ==
+                  startswith(rel, MIRROR_TREES[:private])
+        end
+        descriptions = [meta_description(t) for t in values(texts)]
+        @test !any(isnothing, descriptions) && allunique(descriptions)
     end
 
     #=

@@ -133,3 +133,25 @@ named one had to be rewritten in the same change.
   the files for the same reason.
 - **Keep the positional `walkdir` indexing in `docs/make.jl`** and add the eighteen new indices
   by hand. The list would be rewritten by the next directory anyone adds.
+
+## Amendment (2026-11-30)
+
+**The sidebar lists only the first level of each API tree (#2375).** Each page of the site
+repeats the whole sidebar. With one entry for each API page, the sidebar was 142 242 of the
+150 730 bytes of an API page, and about 45 % of a build of 0.285 GiB.
+
+1. A page at the first level of `public_api/` or `private_api/` stays an entry. A directory at
+   the first level is one entry, and it links its group page.
+2. `docs/generate_api_groups.jl` writes the group page of each such directory to
+   `docs/src/api_groups/`. A `@contents` block lists the pages of the directory, and each
+   subdirectory follows under a heading of its label.
+3. `docs/make.jl` hides each entry below the first level with `Documenter.hide`. A hidden group
+   is the 4-tuple that `hide(root, children)` returns, with no root page, because `hide` takes
+   no nested children. Documenter shows a hidden entry only on the path to the page of the reader.
+4. `collapselevel = 1` folds each top-level entry of the sidebar, and Documenter unfolds the
+   entry that holds the page of the reader.
+
+The walk of the tree is unchanged: a file is a page, a directory is a group labelled by its name,
+and nothing is positional. On a page below the first level, the sidebar shows the page and the
+path to it, but not its siblings. Documenter has no setting that shows the siblings of a hidden
+page, and a script that loads the sidebar would depend on the HTML of Documenter.

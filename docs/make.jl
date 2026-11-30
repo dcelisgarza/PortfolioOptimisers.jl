@@ -189,48 +189,47 @@ for page in (HOME_PAGE, REFERENCES_PAGE, CATALOGUE_PAGE, MIGRATION_PAGE, API_INT
         true
     end
 end
-# Display labels for the API groups whose directory name does not read as a title once its
-# numeric prefix is dropped and its CamelCase is split on the lower-to-upper boundaries.
-const API_GROUP_LABELS = Dict("InputData" => "Input Data",
-                              "TimeSeriesRegression" => "Time-series Regression",
-                              "CrossSectionalFactorModel" => "Cross-sectional Factor Model",
-                              "DBHT" => "DBHT", "BlackLitterman" => "Black-Litterman",
-                              "XatRisk" => "X-at-Risk", "JuMP" => "JuMP",
-                              "JuMPConstraints" => "JuMP Constraints")
-
-function api_group_label(dir)
-    name = replace(dir, r"^\d+_" => "")
-    return get(API_GROUP_LABELS, name, replace(name, r"(?<=[a-z])(?=[A-Z])" => " "))
+# The site-wide `<meta name="description">`, which Documenter writes into every page that
+# states no `Description` of its own (#561). It is the landing page's own line, read off
+# `index.md` so the two cannot drift, and the generated search page is the one page that
+# always takes it. `test/test_64_docs_page_metadata_census.jl` checks that every other page
+# states its own line, so a page that carries this one has slipped the gate.
+include(joinpath(@__DIR__, "page_metadata.jl"))
+const SITE_DESCRIPTION = meta_description(read(joinpath(@__DIR__, "src", HOME_PAGE),
+                                               String))
+if isnothing(SITE_DESCRIPTION)
+    error("docs/make.jl: `$HOME_PAGE` states no `Description` in its `@meta` block.")
 end
 
-# The API page tree mirrors `src/`: one page per source file at the same path, and a
-# directory of pages for every directory of files (ADR 0150). Files and directories share
-# one numbering at each level, so the listing sorted by name is the load order of `src/`,
-# and a directory becomes a nested group labelled by its name. Nothing here is positional:
-# a directory added under a walked root appears where its number puts it. Reused over both
-# mirror-tree roots below, since the mirroring rule is the same rule either side (ADR 0128).
-function api_pages(dir::String, rel::String)
-    pages = Any[]
-    for entry in sort(readdir(dir))
-        path = joinpath(dir, entry)
-        if isdir(path)
-            group = api_pages(path, joinpath(rel, entry))
-            isempty(group) || push!(pages, api_group_label(entry) => group)
-        elseif endswith(entry, ".md")
-            push!(pages, joinpath(rel, entry))
-        end
-    end
-    return pages
+# The walk of the API trees and the group pages (#2375). It reads `page_metadata.jl`.
+include(joinpath(@__DIR__, "generate_api_groups.jl"))
+
+# The sidebar lists only the first level of each API tree (#2375). Each entry below it is
+# hidden. A page is hidden with `hide`. A group is the 4-tuple that `hide(root, children)`
+# returns, with no root page and the flag false, because `hide` takes no nested children.
+# Documenter hides each entry under a hidden entry, and shows a hidden entry only on the path
+# to the page that the reader is on.
+hidden(page::AbstractString) = hide(page)
+hidden(group::Pair) = (false, group.first, nothing, group.second)
+# A group of the first level links its group page, which lists its hidden pages.
+function api_group_entry(label, rel, pages)
+    page = write_group_page(joinpath(@__DIR__, "src"), rel, label, pages)
+    return (true, label, page, map(hidden, pages))
 end
+# A group page of a removed directory would stay in the build, so start from no group page.
+rm(joinpath(@__DIR__, "src", API_GROUPS); force = true, recursive = true)
+
 # `docs/src/public_api/` and `docs/src/private_api/` replace `docs/src/api/` outright
 # (ADR 0128 § Decision): the two mirrored trees walk here instead of the single
 # `docs/src/api/` this build used before. Created even before a migration ticket lands the
 # first page, so the walk always has a directory to read and a migration ticket only ever
-# adds content, never build wiring.
+# adds content, never build wiring. The walk is the same either side (ADR 0128).
 mkpath(joinpath(@__DIR__, "src/public_api"))
 mkpath(joinpath(@__DIR__, "src/private_api"))
-public_api = api_pages(joinpath(@__DIR__, "src/public_api"), "public_api")
-private_api = api_pages(joinpath(@__DIR__, "src/private_api"), "private_api")
+public_api = api_pages(joinpath(@__DIR__, "src/public_api"), "public_api";
+                       group = api_group_entry)
+private_api = api_pages(joinpath(@__DIR__, "src/private_api"), "private_api";
+                        group = api_group_entry)
 contribute = [joinpath("contribute", file)
               for file in readdir(joinpath(@__DIR__, "src/contribute"))
               if splitext(file)[2] == ".md"]
@@ -248,18 +247,6 @@ end
 # The base URL of the deployed site. `Documenter.HTML` writes it into every page's
 # `<link rel="canonical">`, and `generate_sitemap` roots every sitemap entry at it.
 const CANONICAL_URL = "https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable"
-
-# The site-wide `<meta name="description">`, which Documenter writes into every page that
-# states no `Description` of its own (#561). It is the landing page's own line, read off
-# `index.md` so the two cannot drift, and the generated search page is the one page that
-# always takes it. `test/test_64_docs_page_metadata_census.jl` checks that every other page
-# states its own line, so a page that carries this one has slipped the gate.
-include(joinpath(@__DIR__, "page_metadata.jl"))
-const SITE_DESCRIPTION = meta_description(read(joinpath(@__DIR__, "src", HOME_PAGE),
-                                               String))
-if isnothing(SITE_DESCRIPTION)
-    error("docs/make.jl: `$HOME_PAGE` states no `Description` in its `@meta` block.")
-end
 
 makedocs(; modules = [PortfolioOptimisers], doctest = false,
          authors = "Daniel Celis Garza <daniel.celis.garza@gmail.com>",
@@ -292,6 +279,10 @@ makedocs(; modules = [PortfolioOptimisers], doctest = false,
                                   assets = ["assets/landing-overrides.css",
                                             "assets/generated-pages.css"],
                                   edit_link = "main",
+                                  # The sidebar shows the top-level entries alone, and
+                                  # unfolds the entry that holds the page of the reader
+                                  # (#2375). The fold is Documenter's own.
+                                  collapselevel = 1,
                                   # The API pages and the capability catalogue go
                                   # far past the 200 KiB default, so the size gate is
                                   # off and only the warning survives.
