@@ -357,10 +357,9 @@ function assert_net_budget_admissible(bgt::Number, ::Nothing)::Nothing
 end
 function assert_net_budget_admissible(bgt::BudgetRange, ::Nothing)::Nothing
     ub = budget_upper_bound(bgt)
-    if ub >= 0
-        return nothing
-    end
-    return throw(IsNothingError("sbgt cannot be nothing when the net budget is below zero, got bgt = $bgt. With no short budget the long parts sum to the net budget, and they cannot sum below zero. Give a short budget, for example $(short_budget_hint(ub, bgt.lb))."))
+    @argcheck(ub >= 0,
+              IsNothingError("sbgt cannot be nothing when the net budget is below zero, got bgt = $bgt. With no short budget the long parts sum to the net budget, and they cannot sum below zero. Give a short budget, for example $(short_budget_hint(ub, bgt.lb))."))
+    return nothing
 end
 function assert_net_budget_admissible(::TD_Option{<:Num_BgtCE},
                                       ::TD_Option{<:Num_BgtRg})::Nothing
