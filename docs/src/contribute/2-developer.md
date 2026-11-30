@@ -268,23 +268,29 @@ Here is how you do it:
 
 ### A preview of the documentation of a pull request
 
-The documentation of each pull request from a branch of this repository deploys as a preview. A pull request from a fork builds the documentation but deploys no preview. The preview is at `https://dcelisgarza.github.io/PortfolioOptimisers.jl/previews/PR<number>/`. Each preview is a full build, and GitHub Pages refuses a site above 10 GiB, so the `Doc preview cleanup` workflow deletes a preview when its pull request closes. Each week it also deletes a preview whose pull request is not open.
+The documentation of each pull request from a branch of this repository deploys as a preview. A pull request from a fork builds the documentation but deploys no preview. The preview is at `https://dcelisgarza.github.io/PortfolioOptimisers.jl/previews/PR<number>/`. Each preview is a full build, and GitHub Pages refuses a site above 10 GiB, so the `Doc preview cleanup` workflow deletes a preview when its pull request closes. Each week it also deletes a preview whose pull request is not open. After each documentation run of a pull request, it keeps only the previews of the eight open pull requests updated last (`PAGES_KEEP_PREVIEWS`). The next push to a pull request deploys its preview again.
 
-The same workflow keeps the documentation of the five newest minor series online and deletes the older versions each week. A link into a deleted version stops resolving.
+The same workflow keeps the documentation of the five newest minor series online, and of each series only its newest patch. It deletes the other versions. A link into a deleted version, such as `/v0.34.3/`, stops resolving. The version selector lists only the newest patch of each series.
 
 ## Making a new release
 
-A release can come from any commit of `main` whose push checks are green. It can follow each feature, or a set of features (ADR 0240). Never register a commit whose checks are red.
+A release can come from any commit of `main` whose push checks are green. Never register a commit whose checks are red.
 
-To create a new release, you can follow these simple steps:
+Each pull request into `main` that changes a file under `src/` or `ext/` is one release, and the merge queue of issue #2340 holds its place and its version. A release that breaks an interface takes the next minor version, for example `0.35.0` after `0.34.24`. Each other release takes the next patch, for example `0.34.25`. A bug fix is not a break, as § *A design is chosen by the standing test* of `.github/instructions/julia-source-code.instructions.md` states.
 
-- Create a branch `dev-release-x.y.z` from `origin/main`. A branch with no `dev` prefix gets no push checks, and its pull request cannot merge.
+A pull request that changes no file under `src/` or `ext/`, such as a change to CI, to a skill or to a page of the docs alone, takes no version and is no release. It has no fold, no release notes and no turn push.
 
-- Update `version` in `Project.toml`. No other pull request changes it, unless the maintainer asks to release with that pull request. Such a pull request does the next step too.
-- Run `julia docs/fold_next_release.jl <from> <to>`, for example with `0.34.5 0.35.0`. It moves each page of `docs/src/next_release/` into the migration guide. Then run `julia --project=code_health code_health/prose.jl refresh`.
-- Create a commit "Release vx.y.z", push, create a PR, wait for it to pass, merge the PR.
-- Go back to main screen and click on the latest commit (link: [https://github.com/dcelisgarza/PortfolioOptimisers.jl/commit/main](https://github.com/dcelisgarza/PortfolioOptimisers.jl/commit/main))
-- At the bottom, write `@JuliaRegistrator register`
+A release takes these steps:
+
+1. The review of the pull request folds its pages of `docs/src/next_release/` into the migration guide with `julia docs/fold_next_release.jl <from> <to>`, for example with `0.34.21 0.34.22`, and refreshes the prose baseline with `julia --project=code_health code_health/prose.jl refresh`.
+2. The review also writes the release notes in the description of the pull request, in one fenced block that starts with `Release notes:`. The notes have the form of the registration comment on issue #50, and § *Review* of the `land-work` skill gives the form.
+3. When the pull request before it has merged, its turn push merges `main` and sets `version` in `Project.toml`. When the queue moved after the review, the turn push also corrects the heading of the folded section. Wait for the checks to pass.
+4. Squash-merge the pull request.
+5. On issue #50, write a comment with `@JuliaRegistrator register` on its first line, then an empty line and the block of release notes of the pull request. The comment registers the head of `main`, so write it before the next merge. Write it only when the registry pull request of the version before it has merged in General, because AutoMerge refuses a version that skips a version.
+
+The check `Version` of each pull request into `main` runs `.github/version_check.sh`. It holds two rules against `main`. First, a pull request that changes `src/` or `ext/` holds a `version` above the one of `main`. Second, when the description holds a line `Release notes:`, the first `vX.Y.Z` after it is the `version` of the head. The check does not ask for the release notes: the review writes them. A merge of `main` through the web page brings back the version line of `main`, and this check then turns red.
+
+Write the mention of the registration bot only in that comment on #50. The bot answers a mention in a pull request with a comment that does nothing.
 
 After that, you only need to wait and verify:
 

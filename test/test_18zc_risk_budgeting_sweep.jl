@@ -126,6 +126,19 @@ end
     @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
     zm = Int.(sign.(res.w))
     @test zm * zm[1] == zs[argmin(risk)]
+    # Finite bounds that do not bind reach the same orthant. The held bit, read as a long
+    # sign, forbade every short under them (#2372). With nothing that reads a held bit the
+    # pin takes one sign bit for each asset, and a cardinality takes a long and a short bit.
+    fkw = merge(kw, (; wb = WeightBounds(; lb = -1.0, ub = 1.0)))
+    for (extra, kind) in (((;), PO.SignIndicators), ((; card = 5), PO.LongShortIndicators))
+        resb = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, fkw...,
+                         extra...)
+        @test isa(resb.retcode, OptimisationSuccess)
+        @test PO.mip_indicators(resb.model) isa kind
+        @test isapprox(rbs_share(resb.w), RBS_B; atol = 5e-5)
+        zb = Int.(sign.(resb.w))
+        @test zb * zb[1] == zs[argmin(risk)]
+    end
     # Under a budget, a short budget range leaves the short exposure free, so the search
     # reaches the same orthant.
     res = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000,
@@ -146,7 +159,11 @@ end
     th = Threshold(; val = 0.18)
     free = rbs_solve(MixedIntegerRiskBudgeting(); kw...)
     held = rbs_solve(MixedIntegerRiskBudgeting(); kw..., lt = th)
-    both = rbs_solve(MixedIntegerRiskBudgeting(); kw..., lt = th, st = th)
+    # The bounds of each asset give the sign of its held bit, so a long-short bundle needs an
+    # asset whose bounds admit both signs (#2372). The budget keeps the book long.
+    both = rbs_solve(MixedIntegerRiskBudgeting();
+                     merge(kw, (; wb = WeightBounds(; lb = -1.0, ub = 1.0)))..., lt = th,
+                     st = th)
     @test minimum(free.w) < 0.18 - 1e-3
     for res in (held, both)
         @test isa(res.retcode, OptimisationSuccess)
@@ -168,6 +185,134 @@ end
     @test isapprox(sum(res.w), 1; atol = 1e-6)
     @test all(x -> 0.18 - 1e-5 <= x <= 0.8 + 1e-5 || -0.6 - 1e-5 <= x <= -0.18 + 1e-5,
               res.w)
+
+    # The held pin on short entries: each entry admits one sign, so a threshold takes the held
+    # bundle, and the bounds give the side of each bit (#2372). With no budget the solver sets
+    # the scale, so the weights compare over their gross exposure.
+    nw(w) = w ./ sum(abs, w)
+    t2 = Threshold(; val = 0.022)
+    long = rbs_solve(MixedIntegerRiskBudgeting(); kw..., bgt = nothing, lt = t2)
+    short = rbs_solve(MixedIntegerRiskBudgeting();
+                      merge(kw, (; wb = WeightBounds(; lb = -1.0, ub = 0.0)))...,
+                      bgt = nothing, st = t2)
+    wbm = WeightBounds(; lb = [0.0, 0.0, 0.0, -1.0, -1.0], ub = [1.0, 1.0, 1.0, 0.0, 0.0])
+    mixed = rbs_solve(MixedIntegerRiskBudgeting(); merge(kw, (; wb = wbm))...,
+                      bgt = nothing, lt = t2, st = t2)
+    # An explicit `xbgt` takes the long-short bundle on the same feasible set.
+    mixedx = rbs_solve(MixedIntegerRiskBudgeting(); merge(kw, (; wb = wbm))...,
+                       bgt = nothing, lt = t2, st = t2, xbgt = true)
+    for res in (long, short, mixed, mixedx)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isapprox(rbs_share(res.w), b; atol = 5e-5)
+    end
+    @test all(res -> PO.mip_indicators(res.model) isa PO.HeldIndicators,
+              (long, short, mixed))
+    @test PO.mip_indicators(mixedx.model) isa PO.LongShortIndicators
+    @test isapprox(nw(short.w), -nw(long.w); rtol = 1e-3)
+    @test Int.(sign.(mixed.w)) == [1, 1, 1, -1, -1]
+    @test isapprox(nw(mixed.w), nw(mixedx.w); rtol = 1e-3)
+end
+
+@testset "RiskBudgeting sweep: the default big-M is above the scale of k (#2302)" begin
+    # A book of `N` assets solves at a `k` near `N / bgt`, and the gate rows keep `k` at or
+    # below the big-M. `1000` times a cap below `N / 1000` was smaller than `k`, so a
+    # feasible book failed.
+    N, cap, lt = 40, 0.035, 0.005
+    X = 0.01 .* randn(StableRNG(1), 200, N) .* range(0.5, 2.0; length = N)' .+ 0.0005
+    rdk = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X)
+    slvk = Solver(; name = :pajarito,
+                  solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
+                                                     "oa_solver" =>
+                                                         optimizer_with_attributes(HiGHS.Optimizer,
+                                                                                   JuMP.MOI.Silent() =>
+                                                                                       true),
+                                                     "conic_solver" =>
+                                                         optimizer_with_attributes(Clarabel.Optimizer,
+                                                                                   "verbose" =>
+                                                                                       false,
+                                                                                   "max_step_fraction" =>
+                                                                                       0.9)),
+                  check_sol = (; allow_local = true, allow_almost = true))
+    function solve_k(; bgt = 1.0, g = 1.0, kw...)
+        opt = JuMPOptimiser(; slv = slvk, so = 1e4, bgt = bgt,
+                            wb = WeightBounds(; lb = 0.0, ub = cap * g),
+                            lt = Threshold(; val = lt * g), kw...)
+        rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting())
+        return optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt, rba = rba), rdk)
+    end
+    res = solve_k()
+    @test isa(res.retcode, OptimisationSuccess)
+    @test res.model[:ss] == 400
+    k = value(res.model[:k])
+    @test 1000 * cap < k < 400
+    @test isapprox(sum(res.w), 1; atol = 1e-6)
+    @test all(x -> lt - 1e-6 <= x <= cap + 1e-6, res.w)
+    # A stated big-M far above `k` gives the same book, and the stated number stays.
+    res1 = solve_k(; ss = 1e4)
+    @test res1.model[:ss] == 1e4
+    @test isapprox(res.w, res1.w; rtol = 1e-3)
+    # The long and short bits read the same constant. The bounds of this book admit no short
+    # weight, so a short threshold alone takes the held bundle (#2372), and an explicit `xbgt`
+    # takes the long-short bundle on the same book.
+    res1 = solve_k(; st = Threshold(; val = lt), xbgt = true)
+    @test isa(res1.retcode, OptimisationSuccess)
+    @test PO.mip_indicators(res1.model) isa PO.LongShortIndicators
+    @test isapprox(res.w, res1.w; rtol = 1e-3)
+    # A small budget scales `k` up.
+    res1 = solve_k(; bgt = 0.1, g = 0.1)
+    @test isa(res1.retcode, OptimisationSuccess)
+    @test isapprox(res1.model[:ss], 4000)
+    @test value(res1.model[:k]) > 400 - 1
+    @test isapprox(10 * res1.w, res.w; rtol = 1e-3)
+    # The formula: no ceiling on the sum of the weights reads a budget of one. A negative
+    # budget needs a short budget, and `sbgt = 0.5` leaves the gross bound at 0.5.
+    for (bgt, v, sbgt) in ((1.0, 400, nothing), (2.0, 200, nothing), (-0.5, 800, 0.5),
+                           (nothing, 400, nothing), (0.0, 400, nothing),
+                           (BudgetRange(; lb = 0.5, ub = 0.8), 500, nothing),
+                           (BudgetRange(; lb = 0.5, ub = nothing), 400, nothing),
+                           (BudgetCosts(; bgt = 0.5, w = zeros(N)), 800, nothing))
+        opt = JuMPOptimiser(; slv = slvk, bgt = bgt, sbgt = sbgt,
+                            wb = WeightBounds(; lb = -1.0, ub = 1.0))
+        attrs = PO.resolve_jump_optimiser(opt, rdk)
+        @test PO.risk_budgeting_scale_ceiling(RiskBudgeting(; opt = opt), attrs) ≈ v
+    end
+    # With no budget that sets the size of the book, a small cap sets it (#2309).
+    for bgt in (nothing, BudgetRange(; lb = 0.01, ub = 1.0),
+                BudgetCosts(; bgt = 1.0, w = fill(1e-4, N), vp = 1e-3, vn = 1e-3))
+        kw = (; bgt = bgt, wb = WeightBounds(; lb = 0.0, ub = 0.001),
+              lt = Threshold(; val = 1e-4))
+        res1 = solve_k(; kw...)
+        @test isa(res1.retcode, OptimisationSuccess)
+        @test res1.model[:ss] ≈ 10 * N / 0.04
+        @test 10 * N < value(res1.model[:k]) < res1.model[:ss]
+        @test all(x -> 1e-4 - 1e-7 <= x <= 1e-3 + 1e-7, res1.w)
+    end
+end
+
+@testset "RiskBudgeting sweep: the default big-M is the bound of the gated terms (#2373)" begin
+    # With no budget, no row fixes `k`, so the solver moves it up toward the big-M. The old
+    # constant, 1000 times the largest bound, left the rows of a long-short bundle so far
+    # above the gated terms that the solve failed with Pajarito (ADR 0021). The ceiling
+    # 10 N / 1 = 50 times the bound 10 is the constant now. The model with the old constant
+    # is feasible, so another solver or version can solve it, and the test does not pin
+    # that failure.
+    th = Threshold(; val = 0.01)
+    kw = (; slv = RBS_MIP, so = 10_000, bgt = nothing, sbgt = nothing, card = 5, lt = th,
+          st = th)
+    wb = WeightBounds(; lb = -10.0, ub = 10.0)
+    res = rbs_solve(MixedIntegerRiskBudgeting(); kw..., wb = wb)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test PO.mip_indicators(res.model) isa PO.LongShortIndicators
+    @test res.model[:ss] == 500
+    @test value(res.model[:k]) < 500
+    @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
+    # The bounds do not bind, so the book takes the orthant of the book with no bound, where
+    # an infinite bound keeps the fallback constant.
+    free = rbs_solve(MixedIntegerRiskBudgeting(); kw...,
+                     wb = WeightBounds(; lb = -Inf, ub = Inf))
+    @test free.model[:ss] == 1000
+    z, zf = Int.(sign.(res.w)), Int.(sign.(free.w))
+    @test z * z[1] == zf * zf[1]
 end
 
 @testset "RiskBudgeting sweep: a number target of an even moment scales with the budget (#2275)" begin

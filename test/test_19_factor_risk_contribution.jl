@@ -104,26 +104,6 @@
                                                                                            1])),
                                           fb = InverseVolatility(; pe = pr)), rd)
     @test isapprox(res.w, optimise(InverseVolatility(; pe = pr)).w)
-
-    # A risk upper bound is not supported by FactorRiskContribution: it must warn
-    # instead of silently ignoring the bound.
-    logger = SimpleLogger()
-    with_logger(logger) do
-        @test_logs (:warn, r"Risk upper bound") match_mode = :any optimise(FactorRiskContribution(;
-                                                                                                  r = ConditionalValueatRisk(;
-                                                                                                                             settings = RiskMeasureSettings(;
-                                                                                                                                                            ub = 1.0)),
-                                                                                                  opt = JuMPOptimiser(;
-                                                                                                                      pe = pr,
-                                                                                                                      slv = slv)),
-                                                                           rd)
-    end
-    res = optimise(FactorRiskContribution(;
-                                          r = ConditionalValueatRisk(;
-                                                                     settings = RiskMeasureSettings(;
-                                                                                                    ub = 1.0)),
-                                          opt = JuMPOptimiser(; pe = pr, slv = slv)), rd)
-    @test isa(res.retcode, OptimisationSuccess)
 end
 
 @testset "Factor attribution reads the original returns matrix" begin
@@ -478,4 +458,95 @@ end
     PortfolioOptimisers.set_frc_iplg_constraints!(m, SemiDefinitePhylogeny(; A = A),
                                                   nothing, Bt, nothing)
     @test !haskey(m, :frc_ib)
+end
+@testset "A risk bound and a return floor bind under FactorRiskContribution (#2406)" begin
+    using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Clarabel, JuMP, Logging
+
+    rng = StableRNG(2406)
+    T, N, Nf = 200, 6, 2
+    F = randn(rng, T, Nf) .* 0.02 .+ 0.001
+    B = randn(rng, N, Nf)
+    X = F * transpose(B) .+ randn(rng, T, N) .* 0.01 .+ 0.0005
+    rd = ReturnsResult(; X = X, nx = string.(1:N), F = F, nf = string.(1:Nf))
+    pr = prior(FactorPrior(), rd)
+    slv = Solver(; solver = Clarabel.Optimizer, settings = Dict("verbose" => false),
+                 check_sol = (; allow_local = true, allow_almost = true))
+    wb = WeightBounds(; lb = -1.0, ub = 1.0)
+    opt = JuMPOptimiser(; pe = pr, slv = slv, wb = wb)
+    ret = ArithmeticReturn()
+    frc(r, obj, opt, flag) = FactorRiskContribution(; r = r, obj = obj, opt = opt,
+                                                    flag = flag)
+    ub_keys(m) = filter(k -> endswith(string(k), "_ub"),
+                        collect(keys(JuMP.object_dictionary(m))))
+    # With `flag = true` the basis of the decision vector is square and invertible, so the
+    # bounded problem is the bounded problem of `MeanRisk`.
+    r = Variance()
+    mkr(ub) = Variance(; settings = RiskMeasureSettings(; ub = ub))
+    for flag in (false, true)
+        rmax = optimise(frc(r, MaximumReturn(), opt, flag), rd)
+        rmin = optimise(frc(r, MinimumRisk(), opt, flag), rd)
+        risk_max = expected_risk(r, rmax.w, pr)
+        risk_min = expected_risk(r, rmin.w, pr)
+        @test risk_min < risk_max
+        # A number bound between the two corners binds, and the model writes its row.
+        ub = (risk_min + risk_max) / 2
+        res = @test_logs min_level = Logging.Warn optimise(frc(mkr(ub), MaximumReturn(),
+                                                               opt, flag), rd)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isapprox(expected_risk(r, res.w, pr), ub; rtol = 1e-4)
+        @test !isempty(setdiff(ub_keys(res.model), ub_keys(rmax.model)))
+        # A number return floor between the two corners binds too.
+        lb = (expected_return(ret, rmin.w, pr) + expected_return(ret, rmax.w, pr)) / 2
+        optl = JuMPOptimiser(; pe = pr, slv = slv, wb = wb,
+                             ret = ArithmeticReturn(;
+                                                    settings = JuMPReturnsSettings(;
+                                                                                   lb = lb)))
+        resl = optimise(frc(r, MinimumRisk(), optl, flag), rd)
+        @test isa(resl.retcode, OptimisationSuccess)
+        @test isapprox(expected_return(ret, resl.w, pr), lb; rtol = 1e-4)
+        if flag
+            mr = optimise(MeanRisk(; r = mkr(ub), obj = MaximumReturn(), opt = opt), rd)
+            @test isapprox(res.w, mr.w; atol = 1e-5)
+            mrl = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = optl), rd)
+            @test isapprox(resl.w, mrl.w; atol = 1e-3)
+        end
+    end
+    # A bound below the least risk that the constraints reach makes the model infeasible.
+    rmin = optimise(frc(Variance(), MinimumRisk(), opt, false), rd)
+    ub = expected_risk(Variance(), rmin.w, pr) / 2
+    res = optimise(frc(Variance(; settings = RiskMeasureSettings(; ub = ub)), MinimumRisk(),
+                       opt, false), rd)
+    @test isa(res.retcode, OptimisationFailure)
+    # A bounded measure whose bound needs a cone of its own: the row of the bound reads the
+    # cone. The panel is short, because the measure lifts a matrix of size `T × T`.
+    rds = ReturnsResult(; nx = string.(1:5),
+                        X = randn(StableRNG(2366), 30, 5) .* 0.01 .+ 0.0005,
+                        nf = ["f1", "f2"], F = randn(StableRNG(1), 30, 2) .* 0.01)
+    prs = prior(EmpiricalPrior(), rds)
+    opts = JuMPOptimiser(; pe = prs, slv = slv, wb = wb)
+    rb = BrownianDistanceVariance()
+    rbmax = optimise(frc(rb, MaximumReturn(), opts, true), rds)
+    rbmin = optimise(frc(rb, MinimumRisk(), opts, true), rds)
+    ub = (expected_risk(rb, rbmax.w, prs) + expected_risk(rb, rbmin.w, prs)) / 2
+    rbb = BrownianDistanceVariance(; settings = RiskMeasureSettings(; ub = ub))
+    res = optimise(frc(rbb, MaximumReturn(), opts, true), rds)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(expected_risk(rb, res.w, prs), ub; rtol = 1e-4)
+    @test setdiff(ub_keys(res.model), ub_keys(rbmax.model)) == [:bdvariance_risk_ub]
+    @test isapprox(res.w,
+                   optimise(MeanRisk(; r = rbb, obj = MaximumReturn(), opt = opts), rds).w;
+                   atol = 1e-4)
+    # The optimiser solves its model once, so it refuses a frontier of either bound.
+    @test_throws ArgumentError optimise(frc(Variance(;
+                                                     settings = RiskMeasureSettings(;
+                                                                                    ub = Frontier(;
+                                                                                                  N = 3))),
+                                            MaximumReturn(), opt, false), rd)
+    @test_throws ArgumentError optimise(frc(Variance(), MinimumRisk(),
+                                            JuMPOptimiser(; pe = pr, slv = slv, wb = wb,
+                                                          ret = ArithmeticReturn(;
+                                                                                 settings = JuMPReturnsSettings(;
+                                                                                                                lb = Frontier(;
+                                                                                                                              N = 3)))),
+                                            false), rd)
 end

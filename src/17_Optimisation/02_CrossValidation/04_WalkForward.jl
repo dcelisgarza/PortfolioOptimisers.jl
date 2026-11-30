@@ -447,7 +447,7 @@ To implement a new date adjuster, subtype `DateAdjusterEstimator` and make an in
 
 ### Returns
 
-  - `dates::AbstractVector{<:Dates.TimeType}`: The adjusted dates. They must stay sorted in increasing order, because `date_index_positions` reads them in order and stops at the first date after the last timestamp. The caller adds the `period_offset` to each date after the call, and runs no other check.
+  - `dates::AbstractVector{<:Dates.TimeType}`: The adjusted dates. They must stay sorted in increasing order, because `date_index_positions` reads them in order and stops at the first date after the last timestamp. The caller adds the `period_offset` to each date after the call. Then it checks that the dates are sorted, and raises an `ArgumentError` when they are not.
 
 # Examples
 
@@ -829,7 +829,9 @@ The range runs from the first to the last timestamp with a step of `period`. If 
 not `nothing`, the start moves to `min(ts[1], ts[1] - period_offset)` and the end moves to
 `max(ts[end], ts[end] - period_offset)`. Then the `adjuster` is applied, and the offset is added to
 every date. This shifts each date by the offset and loses neither end of `ts`. A negative offset
-moves a date after `ts[end]` back into the data, so that date stays in the range.
+moves a date after `ts[end]` back into the data, so that date stays in the range. A sum of a date
+and a period is monotone in the date, so the offset keeps the order of the dates. The function
+checks the order last, because an `adjuster` of the caller can break it.
 
 # Arguments
 
@@ -872,6 +874,10 @@ function walk_forward_date_range(ts::AbstractVector, period::DatesUnionPeriod,
             [d + period_offset for d in date_range]
         end
     end
+    # `date_index_positions` reads the dates in order and stops at the first one after the data,
+    # so a range out of order gives test windows out of order with no message.
+    @argcheck(issorted(date_range),
+              ArgumentError("the date range of the walk forward must be sorted in increasing order after the adjuster and the period_offset. The adjuster $(adjuster) returned dates out of order."))
     return date_range
 end
 """

@@ -34,7 +34,7 @@ THE MEASURE. Every case below agreed on the `NaN` pattern.
 | the clamp of a warm-up multiplier | Defect found and fixed | parity |
 | the first moment of the diagonal target on the raw statistic | Defect found and fixed: the constant `√n` became the expected root of a χ²(n) variate, which is exact at independent returns | 4.2e-16 by cell on "Full" |
 | the separate path on a constant asset | Better: the variance 0, where the report floored it at `min_val` | `test_08y` |
-| the separate path in the warm-up | Better: each product divides by the bias-corrected variance, `cor_vol = nothing` is the oracle's rule (#1729) | `test_08y` |
+| the separate path in the warm-up | Parity: each product divides by the bias-corrected variance, the default `cor_vol` (#1729); the oracle took the same rule later, and its outputs were stored again | within 1e-14 by cell on "Full" |
 | the portfolio target on a young block with a negative eigenvalue | Better: `indefinite = RefuseIndefiniteWarmUp()` refuses it, `ScoreIndefiniteBlock()` is the oracle's rule (#1736) | `test_08y` |
 
 The Mahalanobis target with `min_obs = 5` on 12 assets reads a singular block, so its cases here
@@ -56,15 +56,12 @@ function p1383_rv(; hl = 10, min_obs = 5, rhl = hl / 2, rmin = floor(Int, rhl), 
                                              regime_decay = p1383_dk(rhl),
                                              regime_min_obs = rmin, P1383_ORC..., kw...)
 end
-# The oracle standardises each product of the separate path by the raw variance state. The
-# default divides the state by its weight first, so the warm-up moves (#1729). The oracle also
-# scores a young block with a negative eigenvalue, which the default refuses (#1736).
+# The oracle scores a young block with a negative eigenvalue, which the default refuses (#1736).
 const P1383_PT = (; indefinite = ScoreIndefiniteBlock())
 function p1383_rc(; hl = 10, min_obs = 5, rhl = hl / 2, rmin = floor(Int, rhl), kw...)
     return RegimeAdjustedExpWeightedCovariance(; decay = p1383_dk(hl), min_obs = min_obs,
                                                regime_decay = p1383_dk(rhl),
                                                regime_min_obs = rmin, P1383_ORC...,
-                                               cor_vol = nothing,
                                                regime_target = P1383.PortfolioTarget(;
                                                                                      P1383_PT...),
                                                kw...)
@@ -151,7 +148,7 @@ const P1383_RC_SERIES = ["RCDefault", "RCDiagonalLog", "RCMahalanobisFirstFull",
 const P1383_SMALL_MULT = [0.7562660923140582, 0.8580233539546605, 0.8211425463273536,
                           0.8970151341030335, 0.7728297271335702, 0.7, 0.8437780453120634,
                           1.1643502876725171, 1.1697258124619465, 1.1611765971360257,
-                          0.7605405673104944, 0.9212423935074233, 0.7208906150115325,
+                          0.7593340649003162, 0.9212423935074233, 0.7208906150115325,
                           0.7728297271335702, 1.1, 0.7867814999193841, 0.7]
 
 # The "Uncentred" cases are the oracle's estimated location, which starts at zero and is not
