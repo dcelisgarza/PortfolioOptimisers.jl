@@ -48,7 +48,10 @@ draft pull request into `main`.
 Each pull request is one release, and the merge queue #2340 holds its place and its version. Its
 review folds its migration notes and writes its release notes (§ *Review*). Its turn push, when
 the pull request before it has merged, merges `main` and sets `version` in `Project.toml`. When the
-queue moved after the review, that push also corrects the heading of the folded section.
+queue moved after the review, that push also corrects the heading of the folded section. A pull
+request that changes no file under `src/` or `ext/`, such as a change to CI, to a skill or to a page
+of the docs alone, takes no version (#2376). It has no fold, no release notes and no turn push. The
+check `Version` (`.github/version_check.sh`) holds both rules.
 
 ## A stack
 
@@ -93,7 +96,8 @@ and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps
    version has nothing to fold.
 5. Write the release notes in the description, in the form of the registration comment on #50.
    The registration comments of v0.34.20 and v0.34.21 there are the model. Put the notes in one
-   fenced block, so that the maintainer copies them with no edit:
+   fenced block, so that the maintainer copies them with no edit. A pull request with no version
+   has no release notes:
 
    ````text
    Release notes:
@@ -115,7 +119,9 @@ and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps
    of the migration guide. The headings come in this order, each one only when it has an item:
    *Breaking changes*, *New features*, *Bug fixes*, *Improvements*, *Results that move*,
    *Maintenance*. Each item names its issue. The step is done when each section of the folded text
-   and each issue that the pull request closes has an item.
+   and each issue that the pull request closes has an item. The check `Version` reads the first
+   `vX.Y.Z` after `Release notes:` as the version of the release, so the first paragraph names it
+   first. The check stays red until the turn push sets that version in `Project.toml`.
 6. Record the verdict on the sha that you read, or on your push of the fixes. The body states the
    defects, the fixes, and what the review did not read:
    `bash code_health/review_stamp.sh post <pr> <sha> <success|failure> <body file>`.

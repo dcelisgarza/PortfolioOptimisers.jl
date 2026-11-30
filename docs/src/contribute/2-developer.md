@@ -274,7 +274,7 @@ The same workflow keeps the documentation of the five newest minor series online
 
 ## Making a new release
 
-A release can come from any commit of `main` whose push checks are green. Each pull request is one release, and the merge queue of issue #2340 holds its place and its version. Never register a commit whose checks are red.
+A release can come from any commit of `main` whose push checks are green. Each pull request is one release, and the merge queue of issue #2340 holds its place and its version. A pull request that changes no file under `src/` or `ext/`, such as a change to CI or to a page of the docs alone, takes no version and is no release. The check `Version` of each pull request into `main` holds this rule. Never register a commit whose checks are red.
 
 A release takes these steps:
 
@@ -282,7 +282,7 @@ A release takes these steps:
 2. The review also writes the release notes in the description of the pull request, in one fenced block that starts with `Release notes:`. The `land-work` skill gives the form.
 3. When the pull request before it has merged, its turn push merges `main` and sets `version` in `Project.toml`. Wait for the checks to pass.
 4. Squash-merge the pull request.
-5. On issue #50, write a comment with `@JuliaRegistrator register` on its first line, then an empty line and the block of release notes of the pull request. The comment registers the head of `main`, so write it before the next merge.
+5. On issue #50, write a comment with `@JuliaRegistrator register` on its first line, then an empty line and the block of release notes of the pull request. The comment registers the head of `main`, so write it before the next merge. Write it only when the registry pull request of the version before it has merged in General, because AutoMerge refuses a version that skips a version.
 
 Write the mention of the registration bot only in that comment on #50. The bot answers a mention in a pull request with a comment that does nothing.
 
