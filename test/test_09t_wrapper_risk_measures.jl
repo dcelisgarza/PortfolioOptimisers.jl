@@ -314,6 +314,24 @@ end
             @test MeanReturnRiskRatio(; rk = vc).rk === vc
             vu = Union{typeof(Variance()), typeof(Range())}[Variance(), Range()]
             @test ExpectedReturnRiskRatio(; rk = vu).rk === vu
+            # A side whose elements differ only in a part that the bind does not read, such as
+            # the `w` of `ConditionalValueatRisk`, has a `UnionAll` element type too, but the
+            # types answer the predicate, so its bind costs nothing with no narrowing.
+            vw = [ConditionalValueatRisk(),
+                  ConditionalValueatRisk(; w = eweights(1:T, 0.1))]
+            @test isa(eltype(vw), UnionAll)
+            for r in ratios_of(vw)
+                @test (@inferred PO.bind_data_benchmark(r, rdv)) === r
+                bytes(r, rdv)
+                @test iszero(bytes(r, rdv))
+            end
+            # A view of the assets gives a narrowed side back with the `UnionAll` element
+            # type, so its bind pays again, as the warnings of the three ratios state. A
+            # change that keeps the narrow type fails here, and removes those sentences.
+            vn = concrete_typed_array([Variance(), Variance(; sigma = cov(X))])
+            rnv = PO.port_opt_view(NonOptimisationRiskRatio(; r1 = vn, r2 = Range()),
+                                   1:(N - 1), X)
+            @test isa(eltype(rnv.r1), UnionAll)
         end
         @testset "The previous weights" begin
             tn = TurnoverRiskMeasure(; w = wb)
