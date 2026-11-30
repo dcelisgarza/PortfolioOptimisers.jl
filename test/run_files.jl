@@ -909,7 +909,7 @@ end
     write_pid(args; env = ENV) -> Union{Nothing, String}
 
 Write the PID of this process to `<done>.pid` when `args` holds `--done=<done>`, and return the
-path of the file. A session then waits on the run with `tail --pid=$(cat <done>.pid)`.
+path of the file. A session then waits on the run with `tail --pid=\$(cat <done>.pid)`.
 
 The children that the driver starts for `--coverage` and `--ci` run this file again with the same
 arguments. The first call sets `RUN_FILES_ROOT_PID` in `env`, a child inherits it, and a call that
