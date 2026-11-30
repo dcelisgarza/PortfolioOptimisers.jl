@@ -47,6 +47,7 @@ The slot `lcse` also takes a `PositionConstraintEstimator` and its Result `Posit
 - **The resolved slot `lcsr`** of a `ResolvedConstraintBlock` can hold a `PositionConstraint` beside a `LinearConstraint`. Code that reads `lcsr.ineq` under a `PositionConstraintEstimator` reads `lcsr.lc.ineq`.
 - **A vector `lcse` with an entry that wraps a vector, or with an entry whose every row dropped,** raised a `TypeError` at the resolution of the block. The resolved slot now holds the constraints of every entry in one vector, and leaves out a dropped entry.
 - **`linear_constraints` on a vector of constraints** passes every keyword to its entries.
+- **`xbgt = true` in a block after a long-only block**, such as a `ProgrammeAllocationSet` in the model of a long-only leader, pins the parts that the block makes of its own. The earlier release ignored `xbgt` there, so a floor of `gbgt`, or of a `PositionConstraintEstimator`, held on the parts and not on the realised weights. The pin adds one binary for each asset, so such a model needs a mixed-integer solver.
 
 ## [If you extend the library](@id migration-next-graph-distances-extending)
 

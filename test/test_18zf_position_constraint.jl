@@ -198,6 +198,23 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
         end
         # The net reading is the plain row.
         @test solve(pce(node("S <= 0.2"), NetPosition())).w == solve(node("S <= 0.2")).w
+        # On a series, the report reads the graph at the decision row, as the cap does
+        # (#2398). The graph at the first row gives a gross exposure of 1.5.
+        res = solve(pce(node("S <= 0.3")); data = rds,
+                    sbgt = BudgetRange(; lb = 0.0, ub = 0.5))
+        net(e) = sum(e.L[1, findfirst(==("S"), e.nodes), :]) -
+                 sum(e.S[1, findfirst(==("S"), e.nodes), :])
+        e = dependency_exposure(res, rds, DependencyExposure(; ng = "g"))
+        @test e.rows == [ts[end]] && size(e.W, 1) == 1
+        @test isapprox(net(e), gross(res.w, vec(res.lcsr.lc.ineq.A)); atol = 1e-8)
+        @test isapprox(net(e), 0.3; atol = 1e-4)
+        @test net(dependency_exposure(PO.predict(res, rds), DependencyExposure(; ng = "g"))) >
+              1
+        # An explicit series keys the decision row by its date, or by the row count.
+        @test net(dependency_exposure(res, rds, rds.G[1])) ≈ net(e)
+        Gi = ExogenousGraphSeries(; ts = [1, 60], graphs = [g1, g2])
+        ei = dependency_exposure(res, rd, Gi)
+        @test ei.rows == [T] && net(ei) ≈ net(e)
     end
 
     @testset "Long-only weights" begin
@@ -327,6 +344,24 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
         rows!(m, pc, :lcs_ineq_, :lcs_eq_; wb = ls)
         rows!(m, pc, :lcs_ineq_, :lcs_eq_; wb = lo, prefix = :b_)
         @test num_variables(m) == 3N
+        # A direct call with no bounds admits a short position, so it reads the parts (#2398).
+        m = model2()
+        rows!(m, pc, :lcs_ineq_, :lcs_eq_)
+        @test num_variables(m) == 3N && haskey(m, :lw) && haskey(m, :sw)
+        @test haskey(m, :lcs_pos_1) && haskey(m, :lcs_ineq_1)
+        # `xbgt` pins the parts of a block after a long-only block, under its prefix, through
+        # the sign builder alone or the long-short builder of a cardinality (#2398).
+        lsv = WeightBounds(; lb = fill(-1.0, N), ub = fill(1.0, N))
+        for card in (nothing, 3)
+            m = model2()
+            PO.set_weight_constraints!(m, lo, 1, nothing)
+            rows!(m, pc, :lcs_ineq_, :lcs_eq_; wb = lsv, prefix = :b_)
+            PO.set_mip_constraints!(m, lsv, card, nothing, nothing, nothing, nothing,
+                                    nothing, nothing, true; prefix = :b_)
+            @test all(k -> haskey(m, k),
+                      (:b_xbgt_lw_ub, :b_xbgt_sw_ub, :b_xbgt_lw_eq, :b_xbgt_sw_eq))
+            @test !haskey(m, :xbgt_lw_ub)
+        end
         # A free bound admits a short position, however the user states it.
         for wb in
             (WeightBounds(; lb = -Inf, ub = 1.0), WeightBounds(; lb = nothing, ub = 1.0))
@@ -393,6 +428,23 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
         end
         @test ftl(set(nothing))[1] > 0.5
         @test gross(ftl(set(p)), tech) <= 0.4 + 1e-4
+        # `xbgt` pins the parts of the set, which are its own after a long-only leader, so a
+        # floor holds on the realised weights (#2398). The leader holds 0.6 of A.
+        plead = MeanRisk(; obj = MaximumReturn(),
+                         opt = JuMPOptimiser(; slv = pslv, wb = WeightBounds(; ub = 0.6)))
+        function pftl(; kw...)
+            s = ProgrammeAllocationSet(; slv = pslv, sets = sets, wb = ls,
+                                       lcse = pce(lce("tech >= 0.9")), kw...)
+            return with_logger(NullLogger()) do
+                return optimise(PO.OnlinePortfolioSelection(;
+                                                            alg = FollowTheLeader(;
+                                                                                  opt = plead),
+                                                            set = s), rd).w
+            end
+        end
+        @test gross(pftl(), tech) < 0.7
+        @test gross(pftl(; xbgt = true), tech) >= 0.9 - 1e-4
+        @test gross(pftl(; xbgt = true, card = 3), tech) >= 0.9 - 1e-4
     end
 
     @testset "Folds, schedules and the graph in force" begin

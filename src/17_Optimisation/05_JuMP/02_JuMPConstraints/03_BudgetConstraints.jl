@@ -1379,7 +1379,7 @@ arguments reads the contract off the model.
 # Arguments
 
   - $(arg_dict[:model])
-  - `sp::AbstractMIPSpace`: Weight space the constraints act on.
+  - `sp::AbstractMIPSpace`: Weight space the constraints act on. The [`PartsBoundWeights`](@ref) method reads the parts of the block under `sp.prefix` with [`block_parts`](@ref): the shared parts, or the parts of a block after a long-only block.
   - `ind::AbstractMIPIndicators`: Indicator bundle supplying the sign.
   - `wx::VecNum`: Weight expression in the space of `sp`.
   - `ss`: Big-M expression, as registered by [`set_mip_ss_expr!`](@ref).
@@ -1412,8 +1412,7 @@ end
 function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                        ind::Union{LongShortIndicators, SignIndicators},
                                        wx::VecNum, ss, ::PartsBoundWeights)
-    lw = shared_get(model, :lw)
-    sw = shared_get(model, :sw)
+    lw, sw = block_parts(model, sp.prefix)
     sc = get_constraint_scale(model)
     model[mip_key(sp, :xbgt_lw_ub)] = JuMP.@constraint(model,
                                                        sc * (lw - ss * long_gate(ind)) <= 0)

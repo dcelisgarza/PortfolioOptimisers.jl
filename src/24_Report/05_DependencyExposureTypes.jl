@@ -156,7 +156,7 @@ Reaches each node along every walk from the node of a held asset, at the share o
 
 The weight `w_i` of asset `i` reaches node `j` at the sum over the hops `h` of the weight `(M̃^h)[j, i]` of the walks of `h` hops from `i` to `j`, each with the score `f(h)`. Under [`WeightShare`](@ref) and [`OutEdges`](@ref), `M̃[j, i]` is the share of the inputs of `i` that comes from `j`, so the sum is the input-output table of the dependencies at all depths to the budget. A self-loop is in the total of its node, so the part of the inputs that a firm makes itself lowers its shares to other nodes. The part at one hop is direct, and the part at two hops or more is indirect. A walk that returns to the asset counts nothing.
 
-[`BothEdges`](@ref) adds the walks along the out-edges and along the in-edges, and [`AnyEdges`](@ref) walks the undirected graph.
+[`BothEdges`](@ref) walks the out-edges and the in-edges apart, and takes at each pair of a node and an asset the direction with the larger reach, so a node counts one time, as [`ShortestHops`](@ref) takes the shorter of the two directed paths. [`AnyEdges`](@ref) walks the undirected graph.
 
 # Mathematical definition
 

@@ -299,9 +299,27 @@ end
         @test size(C) == (12, 8)
         @test vec(sum(C; dims = 2)) ≈ DataFrame(res).total
     end
+    # `BothEdges` keeps, at each pair of a node and an asset, the direction with the larger
+    # reach, so a node counts one time (#2398).
     de = DependencyExposure(; dir = BothEdges(), reach = WalkShares(; sep = HopCount(2)))
-    @test dep_parts(dependency_exposure(W[1, :], DEP_ASSETS, dep_graph(A), de)) ≈
-          dep_walk(A, w, :out; n = 2) .+ dep_walk(A, w, :in; n = 2) .- [w zeros(12, 2)]
+    both = zeros(12, 3)
+    for (i, wi) in enumerate(w)
+        u = zeros(12)
+        u[i] = 1
+        o, n = dep_walk(A, u, :out; n = 2), dep_walk(A, u, :in; n = 2)
+        k = (n[:, 2] .+ n[:, 3]) .> (o[:, 2] .+ o[:, 3])
+        both .+= wi .* [o[:, 1] ifelse.(k, n[:, 2], o[:, 2]) ifelse.(k, n[:, 3], o[:, 3])]
+    end
+    @test dep_parts(dependency_exposure(W[1, :], DEP_ASSETS, dep_graph(A), de)) ≈ both
+    @test !(both ≈ dep_walk(A, w, :out; n = 2)) && !(both ≈ dep_walk(A, w, :in; n = 2))
+    # Two assets that depend on each other: each direction reaches the other one time.
+    g2 = ExogenousGraph(; edges = [("A", "S", 1.0), ("S", "A", 1.0)])
+    for dir in (OutEdges(), InEdges(), BothEdges(), AnyEdges())
+        r = dependency_exposure([1.0], ["A"], g2,
+                                DependencyExposure(; dir = dir,
+                                                   reach = WalkShares(; sep = HopCount(1))))
+        @test sum(r.L[1, findfirst(==("S"), r.nodes), :]) ≈ 1
+    end
     de = DependencyExposure(;
                             reach = WalkShares(; sep = HopCount(2), nrm = nothing,
                                                wgt = UnitEdgeWeights(),

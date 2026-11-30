@@ -247,10 +247,7 @@ Where:
   - [`block_position_reading!`](@ref)
 """
 function weight_parts!(model::JuMP.Model, prefix::Symbol)::Tuple
-    if shared_has(model, :sw)
-        return shared_get(model, :lw), shared_get(model, :sw)
-    end
-    if !state_has(model, prefix, :sw)
+    if !has_block_parts(model, prefix)
         w = get_w(model, prefix)
         N = length(w)
         sc = get_constraint_scale(model)
@@ -258,6 +255,61 @@ function weight_parts!(model::JuMP.Model, prefix::Symbol)::Tuple
         sw = state_set!(model, prefix, :sw, JuMP.@variable(model, [1:N], lower_bound = 0))
         state_set!(model, prefix, :w_lw, JuMP.@constraint(model, sc * (w - lw) <= 0))
         state_set!(model, prefix, :w_sw, JuMP.@constraint(model, sc * (w + sw) >= 0))
+    end
+    return block_parts(model, prefix)
+end
+"""
+    has_block_parts(model::JuMP.Model, prefix::Symbol) -> Bool
+
+Tell whether a block has long and short parts of its weights, see [`block_parts`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `prefix`: The Model State namespace of the block.
+
+# Returns
+
+  - `flag::Bool`: `true` when the model has shared parts, or the block has parts under `prefix`.
+
+# Related
+
+  - [`block_parts`](@ref)
+  - [`weight_parts!`](@ref)
+  - [`set_mip_constraints!`](@ref)
+"""
+function has_block_parts(model::JuMP.Model, prefix::Symbol)::Bool
+    return shared_has(model, :sw) || state_has(model, prefix, :sw)
+end
+"""
+    block_parts(model::JuMP.Model, prefix::Symbol) -> Tuple
+
+Return the long and short parts of the weights of a block.
+
+The parts of a block are the shared parts when they exist. Otherwise they are the parts that [`weight_parts!`](@ref) made under `prefix`, after a long-only block. The budgets and the [`PositionConstraint`](@ref) of the block read them, and the pin of `xbgt` binds them, see [`pin_decomposition!`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `prefix`: The Model State namespace of the block.
+
+# Validation
+
+  - The block has parts, see [`has_block_parts`](@ref). The read of a missing entry raises.
+
+# Returns
+
+  - `(lw, sw)::Tuple`: The long and the short parts.
+
+# Related
+
+  - [`has_block_parts`](@ref)
+  - [`weight_parts!`](@ref)
+  - [`set_exact_budget_constraints!`](@ref)
+"""
+function block_parts(model::JuMP.Model, prefix::Symbol)::Tuple
+    if shared_has(model, :sw)
+        return shared_get(model, :lw), shared_get(model, :sw)
     end
     return state_get(model, prefix, :lw), state_get(model, prefix, :sw)
 end
@@ -568,7 +620,7 @@ Return the reading of the weights of a block that needs their parts, see [`posit
 
 # Algorithm
 
- 1. When the bounds admit a short position, return the reading of the weights and of the parts that [`weight_parts!`](@ref) gives the block.
+ 1. When the bounds admit a short position, or the block has no bounds, `wb = nothing`, return the reading of the weights and of the parts that [`weight_parts!`](@ref) gives the block. A block with no bounds admits a short position, as [`PositionConstraint`](@ref) states.
  2. Otherwise return the reading of long-only weights with [`long_only_reading`](@ref), with no new variable.
 
 # Arguments
@@ -576,7 +628,7 @@ Return the reading of the weights of a block that needs their parts, see [`posit
   - $(arg_dict[:model])
   - `pos`: The reading.
   - `w`: The weights registered under `prefix`.
-  - `wb`: The resolved weight bounds of the block. The resolver fills a side that states no bound, so each side is a vector.
+  - `wb`: The resolved weight bounds of the block, or `nothing` for a direct call with no bounds. The resolver fills a side that states no bound, so each side is a vector.
   - `prefix`: The Model State namespace of the block.
 
 # Returns
@@ -595,6 +647,10 @@ function block_position_reading!(model::JuMP.Model, pos::AbstractPositionReading
     if !(w_neg_flag(wb.lb) || w_neg_flag(wb.ub))
         return long_only_reading(pos, w)
     end
+    return block_position_reading!(model, pos, w, nothing, prefix)
+end
+function block_position_reading!(model::JuMP.Model, pos::AbstractPositionReading,
+                                 w::AbstractVector, ::Nothing, prefix::Symbol)
     lw, sw = weight_parts!(model, prefix)
     return position_reading(pos, w, lw, sw)
 end

@@ -154,6 +154,68 @@ function reach_scores(reach::AbstractDependencyReach, H::AbstractMatrix{<:Intege
     return [separation_decay(reach.decay, h, n) for h in 1:n]
 end
 """
+    walk_reach(M::AbstractMatrix, f::AbstractVector, ka::VecInt, K::Integer, ::Type{T}) -> Tuple{Matrix, Matrix}
+
+Return the walk reach of [`WalkShares`](@ref) along one part of a direction: the part at one hop and the part at two hops or more.
+
+# Algorithm
+
+ 1. Start from the unit vectors of the nodes of the assets, [`walk_starts`](@ref).
+ 2. Multiply by `M` from the left `length(f)` times, and add `f[h]` times the walk of `h` hops, to `Rd` at `h = 1` and to `Ri` otherwise.
+
+# Arguments
+
+  - `M`: The normalised adjacency of the part.
+  - `f`: The score of each hop count, from [`reach_scores`](@ref).
+  - `ka`: The node position of each asset that is a node of the snapshot.
+  - `K`: The number of nodes of the snapshot.
+  - `T`: The element type of the reach.
+
+# Returns
+
+  - `(Rd, Ri)`: The two parts, `K × length(ka)`.
+
+# Related
+
+  - [`dependency_reach`](@ref)
+  - [`larger_reach`](@ref)
+"""
+function walk_reach(M::AbstractMatrix, f::AbstractVector, ka::VecInt, K::Integer,
+                    ::Type{T}) where {T}
+    Rd, Ri = zeros(T, K, length(ka)), zeros(T, K, length(ka))
+    V = walk_starts(ka, K, T)
+    for h in eachindex(f)
+        V = M * V
+        (h == 1 ? Rd : Ri) .+= f[h] .* V
+    end
+    return Rd, Ri
+end
+"""
+    larger_reach(a::Tuple{AbstractMatrix, AbstractMatrix}, b::Tuple{AbstractMatrix, AbstractMatrix}) -> Tuple{Matrix, Matrix}
+
+Return, at each pair of a node and an asset, the two parts of the reach of the direction whose total reach is the larger.
+
+A node counts one time under [`BothEdges`](@ref), as under [`ShortestHops`](@ref), which takes the shorter of the two directed paths. A sum of the two directions counts a node that both directions reach two times, so the exposure was more than the weight. A tie keeps the parts of `a`, the out-edges.
+
+# Arguments
+
+  - `a`, `b`: The parts `(Rd, Ri)` of two directions, from [`walk_reach`](@ref).
+
+# Returns
+
+  - `(Rd, Ri)`: The parts of the larger reach at each pair.
+
+# Related
+
+  - [`dependency_reach`](@ref)
+  - [`walk_reach`](@ref)
+"""
+function larger_reach(a::Tuple{AbstractMatrix, AbstractMatrix},
+                      b::Tuple{AbstractMatrix, AbstractMatrix})
+    k = (b[1] .+ b[2]) .> (a[1] .+ a[2])
+    return ifelse.(k, b[1], a[1]), ifelse.(k, b[2], a[2])
+end
+"""
     dependency_reach(reach::ShortestHops, dirs::Tuple, gs::Tuple, ka::VecInt, held::AbstractVector{Bool}) -> Tuple{Matrix, Matrix}
     dependency_reach(reach::WalkShares, dirs::Tuple, gs::Tuple, ka::VecInt, held::AbstractVector{Bool}) -> Tuple{Matrix, Matrix}
 
@@ -167,7 +229,7 @@ The method that Julia selects is the algorithm.
 
  1. Count the hops with [`snapshot_hops`](@ref).
  2. [`ShortestHops`](@ref): score each node at `h` hops in `1:n` with `f(h)`, from [`reach_scores`](@ref), the part at one hop in `Rd` and the rest in `Ri`.
- 3. [`WalkShares`](@ref): build the adjacency `M̃` of each part, [`reach_weights`](@ref) read under `wgt` and normalised under `nrm`. From the unit vectors of the nodes of the assets, multiply by `M̃` from the left `n` times, and add `f(h)` times the walk of `h` hops to `Rd` at `h = 1` and to `Ri` otherwise, over each part. Set the node of each asset to zero.
+ 3. [`WalkShares`](@ref): build the adjacency `M̃` of each part, [`reach_weights`](@ref) read under `wgt` and normalised under `nrm`. Walk each part `n` hops with [`walk_reach`](@ref). Under two parts, keep at each pair the parts of the direction with the larger reach, [`larger_reach`](@ref). Set the node of each asset to zero.
 
 # Arguments
 
@@ -223,13 +285,7 @@ function dependency_reach(reach::WalkShares, dirs::Tuple, gs::Tuple, ka::VecInt,
         return Rd, Ri
     end
     f = reach_scores(reach, H, held)
-    for M in Ms
-        V = walk_starts(ka, size(H, 1), T)
-        for h in eachindex(f)
-            V = M * V
-            (h == 1 ? Rd : Ri) .+= f[h] .* V
-        end
-    end
+    Rd, Ri = mapreduce(M -> walk_reach(M, f, ka, size(H, 1), T), larger_reach, Ms)
     for (c, s) in enumerate(ka)
         Rd[s, c] = zero(T)
         Ri[s, c] = zero(T)

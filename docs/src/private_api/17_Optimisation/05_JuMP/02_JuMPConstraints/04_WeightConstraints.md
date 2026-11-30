@@ -10,6 +10,8 @@ w_finite_flag
 set_weight_constraints!
 set_weight_parts!
 weight_parts!
+has_block_parts
+block_parts
 assert_long_only_weight_bounds
 budget_upper_bound
 gross_exposure_bound

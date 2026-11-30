@@ -180,6 +180,68 @@ function exposure_fold_block(de::DependencyExposure, pred::PredictionResult, par
     return W, nx, koff .+ t, kts, labels, parts
 end
 """
+    decision_row_block(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult, parts::Tuple, j::Integer) -> Tuple
+
+Return the block of [`exposure_result`](@ref) for the weights of an optimisation result: one row at the last row of `rd`, its decision row.
+
+The weights of `res` are chosen with the data up to the last row of `rd`. A [`DependencySpace`](@ref) caps the exposure on the graph in force at that row, see [`consumer_graph`](@ref). So the report reads the same row, and the cap and the report agree on a series whose graph changes inside `rd`.
+
+# Algorithm
+
+ 1. View the weights and the returns data at the Investable Mask of `res` with [`investable_fold_view`](@ref), and take member `j` with [`member_vector`](@ref).
+ 2. Count the rows of `rd` with [`exposure_row_count`](@ref).
+ 3. Key the row with that count, and with the timestamp of the last row when `rd` has timestamps.
+
+# Arguments
+
+  - `res`: The optimisation result.
+  - $(arg_dict[:rd])
+  - `parts`: The graph or the series of each part of the reach.
+  - `j`: The index of the member.
+
+# Validation
+
+  - The rules of [`exposure_row_count`](@ref).
+
+# Returns
+
+  - `(W, nx, kint, kts, labels, parts)`: The block, as [`exposure_fold_block`](@ref) gives it, with one row.
+
+# Related
+
+  - [`dependency_exposure`](@ref)
+  - [`exposure_fold_block`](@ref)
+"""
+function decision_row_block(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
+                            parts::Tuple, j::Integer)
+    w, rdv, _ = investable_fold_view(result_investable_mask(res), res.w, rd, nothing)
+    wj = member_vector(w, j)
+    T = exposure_row_count(rdv)
+    nx = something(rdv.nx, string.(eachindex(wj)))
+    kts = isnothing(rdv.ts) ? nothing : rdv.ts[T]
+    return permutedims(collect(wj)), nx, [T], [kts], [something(kts, T)], parts
+end
+"""
+    exposure_row_count(rd::ReturnsResult) -> Int
+
+Return the number of rows of the returns data whose rows the weights of a Dependency Exposure hold at.
+
+# Validation
+
+  - The returns data holds rows, `X` or `F`. Raises an [`IsNothingError`](@ref).
+
+# Related
+
+  - [`dependency_exposure`](@ref)
+  - [`decision_row_block`](@ref)
+"""
+function exposure_row_count(rd::ReturnsResult)
+    T = observation_count(rd.X, rd.F)
+    @argcheck(!isnothing(T),
+              IsNothingError("the weights of a Dependency Exposure hold at the rows of the returns data, and the returns data holds no rows. Give the returns X or F"))
+    return T
+end
+"""
     exposure_fold_blocks(de::DependencyExposure, folds::AbstractVector, G::Nothing, j::Integer) -> Tuple{Vector, String}
     exposure_fold_blocks(de::DependencyExposure, folds::AbstractVector, G::AbstractExogenousGraph, j::Integer) -> Tuple{Vector, String}
 
@@ -337,7 +399,7 @@ Each method gives a [`DependencyExposureResult`](@ref) with one row for each row
 
   - **A prediction.** A fold, a path or a population reads the graphs of each fold, `pred.rd.G`, the view of the rows of the fold. `de.src` names the weights, through [`exposure_weights`](@ref): one row for each fold under [`TargetWeights`](@ref), with the graph in force at the first row of the fold, or one row for each observation under [`DriftedWeights`](@ref). A population gives one row for each path, the mean of the rows of the path. `j` is the member, as in [`prediction_weights`](@ref).
   - **An explicit graph.** `G` replaces the lookup in `pred.rd.G`, so a prediction made with no graph has an exposure too, and `de.ng` must be `nothing`. A date key matches the timestamps of each fold. An integer key counts the rows of the prediction in order, the positional form of the oracle. A population counts the rows of each path from one.
-  - **An optimisation result.** The portfolio of `res` over the returns data `rd`, with no cross-validation, is one fold over `rd`, from `predict(res, rd)`, with no drift.
+  - **An optimisation result.** The portfolio of `res`, fitted on the returns data `rd` with no cross-validation, gives one row at the last row of `rd`, see [`decision_row_block`](@ref). The weights are chosen at that row, and a [`DependencySpace`](@ref) caps the exposure on the graph in force at that row, so the report and the cap read the same graph. `de.src` does not apply, because no fold follows the decision. An explicit `G` replaces the lookup in `rd.G`, and an integer key counts the rows of `rd`.
   - **Bare weights.** `W` is a vector, which applies at each row of `rd`, as the oracle broadcasts a 1D array, or a `rows × assets` matrix. The names come from `rd.nx`, and the graph in force at each row from `rd.G`. The last method is one vector `w` on the asset names `nx` and one graph `g`, with no returns data. `de.src` does not apply, because the weights state the rows.
 
 # The rows with no graph
@@ -419,16 +481,23 @@ function dependency_exposure(ppred::PopulationPredictionResult,
                                [population_path_key(paths[k], k) for k in eachindex(paths)])
 end
 function dependency_exposure(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                             args...)::DependencyExposureResult
-    return dependency_exposure(StatsAPI.predict(res, rd), args...)
+                             de::DependencyExposure = DependencyExposure(),
+                             j::Integer = 1)::DependencyExposureResult
+    parts, gname = exposure_graphs(de, rd)
+    return exposure_result(de, [decision_row_block(res, rd, parts, j)], gname)
+end
+function dependency_exposure(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
+                             G::AbstractExogenousGraph,
+                             de::DependencyExposure = DependencyExposure(),
+                             j::Integer = 1)::DependencyExposureResult
+    parts, gname = exposure_graphs(de, G)
+    return exposure_result(de, [decision_row_block(res, rd, parts, j)], gname)
 end
 function dependency_exposure(W::VecNum_MatNum, rd::ReturnsResult,
                              de::DependencyExposure = DependencyExposure())::DependencyExposureResult
     @argcheck(!isnothing(rd.nx),
               IsNothingError("the Dependency Exposure finds each asset among the nodes of the graph by its name, and the returns data names no asset. Give the ReturnsResult the names `nx`"))
-    T = observation_count(rd.X, rd.F)
-    @argcheck(!isnothing(T),
-              IsNothingError("the weights of a Dependency Exposure hold at the rows of the returns data, and the returns data holds no rows. Give the returns X or F"))
+    T = exposure_row_count(rd)
     parts, gname = exposure_graphs(de, rd)
     t = collect(1:T)
     kts = isnothing(rd.ts) ? fill(nothing, T) : rd.ts
