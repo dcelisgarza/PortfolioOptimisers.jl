@@ -125,7 +125,7 @@ against a rendered page.
 Decision 7 is replaced. The swept files kept text that the rule forbids, because the session that
 wrote the text also judged the pass, and a later commit to a swept file got no pass
 ([#2410](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2410)). The census that the
-first considered option deferred now exists for the pages, under ADR 0171, and ADR 0247 widens its
+first considered option deferred now exists for the pages, under ADR 0171, and ADR 0249 widens its
 shape to the docstrings. `test/test_90_docstring_census.jl` counts the lexical rules of the
 skill per source file against `code_health/docstrings_baseline.toml`, and a count cannot rise. Rules
 27, 28 and 32 still hold by review, and another session than the writer reads the pass.

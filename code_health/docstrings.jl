@@ -13,7 +13,7 @@
 # ASD-STE100* lists, the lexical rules of the `/unslop` pass, and the marks of a docstring that
 # argues for its unit. The structure columns read the summary sentence of a type docstring, the
 # names and the order of the sections, the links of `# Related`, and a prose field description that
-# two fields repeat. ADR 0247 records the decision.
+# two fields repeat. ADR 0249 records the decision.
 #
 # The counts of one source file are its row in `code_health/docstrings_baseline.toml`. A count can
 # fall and cannot rise. A file with a count above zero needs a row, and a file whose every counted
@@ -644,7 +644,7 @@ function baseline_text(m; root::AbstractString = REPO_ROOT)
             "# count can fall and cannot rise, and a file whose every count is zero carries")
     println(io,
             "# no row. An absent count is zero. `words` is context and carries no limit.")
-    println(io, "# ADR 0247.")
+    println(io, "# ADR 0249.")
     println(io)
     println(io, "[provenance]")
     println(io, "julia = \"", VERSION, "\"")

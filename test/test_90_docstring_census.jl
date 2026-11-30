@@ -1,6 +1,6 @@
 #=
 `.github/instructions/julia-docstrings.instructions.md` states how a docstring reads and how it is
-built. Until ADR 0247, many of its rules held by review alone: the ASD-STE100 rule, the `/unslop`
+built. Until ADR 0249, many of its rules held by review alone: the ASD-STE100 rule, the `/unslop`
 pass, the summary sentence, the names and the order of the sections, and the rule that a field
 description with two users comes from `field_dict`. The session that wrote a docstring also judged
 it, and a later commit to a swept file got no pass at all. Swept files kept text that the standard

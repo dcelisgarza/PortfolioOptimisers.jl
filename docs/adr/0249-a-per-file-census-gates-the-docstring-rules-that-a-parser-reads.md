@@ -114,7 +114,9 @@ reader can open, and it misses text that a rebase moves. A per-file ratchet hold
 
 **Every commit that changes a docstring runs one more census.** The full measure takes about five
 seconds and loads no package. `code_health/gate_stamp.sh` names it for every change under `src/`
-and `ext/`, and for a change to its baseline.
+and `ext/`, and for a change to its baseline, to its two readers `code_health/docstrings.jl` and
+`code_health/prose.jl`, or to the docstring standard, which holds the table of reference
+docstrings.
 
 **A docstring that a later commit adds to a rewritten file meets the counted rules.** The third
 cause of #2410 is closed for those rules. The rules that no parser reads still hold by review, and

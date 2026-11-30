@@ -293,6 +293,14 @@ censuses() {
     code_health/prose_baseline.toml) printf '%s\n' "$t72" "$t74" ;;
     code_health/docstrings_baseline.toml) printf '%s\n' "$t90" ;;
     esac
+    # The readers of the censuses, and the table of reference docstrings that `test_90` holds at
+    # zero. `test_72`, `test_74` and `test_90` include the patterns of `prose.jl`.
+    case "$1" in
+    code_health/prose.jl) printf '%s\n' "$t72" "$t74" "$t90" ;;
+    code_health/docstrings.jl | .github/instructions/julia-docstrings.instructions.md)
+        printf '%s\n' "$t90"
+        ;;
+    esac
 }
 
 # The prose censuses that a change to the files of the list "$1" needs, one path to a line. It

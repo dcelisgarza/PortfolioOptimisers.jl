@@ -547,6 +547,12 @@ end
         @test read_by("docs/paper/CLAUDE.md") == Set([c64, c46])
         @test read_by("GLOSSARY.md") == Set([c46, c72, c74])
         @test read_by(".github/instructions/a.md") == Set([c46])
+        # `test_90` reads the table of reference docstrings in the standard, and the three
+        # censuses include the patterns of `prose.jl`.
+        @test read_by(".github/instructions/julia-docstrings.instructions.md") ==
+              Set([c46, c90])
+        @test read_by("code_health/prose.jl") == Set([c72, c74, c90])
+        @test read_by("code_health/docstrings.jl") == Set([c90])
         @test isempty(read_by("test/x.jl"))
         # A change of docstring prose needs no gate of the code, and needs the censuses of the
         # library. The demand stands whatever the class of the change.
