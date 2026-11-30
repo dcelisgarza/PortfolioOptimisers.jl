@@ -203,6 +203,9 @@ readers() {
     code_health/prose_baseline.toml)
         echo "prose test/test_72_prose_census.jl test/test_74_source_citation_census.jl"
         ;;
+    code_health/docprose_baseline.toml)
+        echo "test/test_90_docstring_prose_census.jl"
+        ;;
     code_health/*_baseline.toml)
         local name
         name=$(basename "$1")
@@ -259,10 +262,12 @@ censuses() {
     local t71=test/test_71_process_citation_census.jl
     local t72=test/test_72_prose_census.jl
     local t74=test/test_74_source_citation_census.jl
-    # The docstrings, the strings and the names of the library: `test_71` and `test_74` read
-    # them, and `test_64` reads every published text for a link to another repository.
+    local t90=test/test_90_docstring_prose_census.jl
+    # The docstrings, the strings and the names of the library: `test_71`, `test_74` and
+    # `test_90` read them, and `test_64` reads every published text for a link to another
+    # repository.
     case "$1" in
-    src/*.jl | ext/*.jl) printf '%s\n' "$t64" "$t71" "$t74" ;;
+    src/*.jl | ext/*.jl) printf '%s\n' "$t64" "$t71" "$t74" "$t90" ;;
     esac
     # The four page corpora: the Literate sources, the hand-written pages of docs/src/ outside
     # contribute/, the README and the Capability Catalogue.
@@ -286,6 +291,7 @@ censuses() {
         ;;
     GLOSSARY.md) printf '%s\n' "$t46" "$t72" "$t74" ;;
     code_health/prose_baseline.toml) printf '%s\n' "$t72" "$t74" ;;
+    code_health/docprose_baseline.toml) printf '%s\n' "$t90" ;;
     esac
 }
 

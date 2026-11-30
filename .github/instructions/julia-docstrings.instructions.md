@@ -92,7 +92,7 @@ The prose of a docstring follows ASD-STE100, Simplified Technical English, as th
 - The `/unslop` pass and this rule both apply to the same prose. One rewrite can satisfy both.
 - A dictionary value is one text with many users. Rewrite it once, in its dictionary.
 
-**The Gate.** None. No parser in the repository reads the dictionary of the specification, so the rule holds by review, in the sense of [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md).
+**The Gate.** [`test/test_90_docstring_prose_census.jl`](../../test/test_90_docstring_prose_census.jl) reads the four parts of the digest that a parser can read: a sentence of more than 25 words, a paragraph of more than six sentences, the words "should", "shall", "may", "might", "could" and "would", and a semicolon. The reader is [`code_health/docprose.jl`](../../code_health/docprose.jl). The count of each source file cannot rise above its row in [`code_health/docprose_baseline.toml`](../../code_health/docprose_baseline.toml), and a file at zero carries no row. Run `julia --project=code_health code_health/docprose.jl scan <file>` before and after a rewrite, and paste the row that it prints. No parser in the repository reads the dictionary of the specification, the voice or the tense, so those parts hold by review, in the sense of [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md). ADR 0247 records the decision.
 
 ## Markdown Guidelines
 
@@ -275,7 +275,24 @@ The prose of a docstring reads as a person wrote it for a reader. The `unslop` s
 
 **How to apply it.** Invoke `/unslop` on the file. When the skill cannot be invoked, read its rules and apply them by hand. Rewrite the prose, keep the meaning, and end with the skill's self-audit, "What makes this obviously AI generated?". A pass changes prose alone. A line of code, a `jldoctest` block and its output, a LaTeX expression and an interpolated key stay as they are.
 
-**The Gate.** None. The rules that matter most, such as rules 27, 28 and 32, are judgements that no parser reads, so the rule holds by review, in the sense of [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md). A file whose sweep-manifest row reads `swept = true` owes the pass, and the file's sweep ticket carries it.
+**The Gate.** [`test/test_90_docstring_prose_census.jl`](../../test/test_90_docstring_prose_census.jl) reads the lexical rules 7, 8, 9, 13, 16, 19, 23, 26 and 31 with the patterns that the page census reads, and with a bold sentence that opens a paragraph counted under rule 16. Its baseline is the one of [The prose follows ASD-STE100](#the-prose-follows-asd-ste100). The rules that matter most, such as rules 27, 28 and 32, are judgements that no parser reads, so they hold by review, in the sense of [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md). A file whose sweep-manifest row reads `swept = true` owes the pass, and the file's sweep ticket carries it. The session that wrote the prose does not judge its own pass: another session reads it, as the review of a pull request does.
+
+---
+
+## A docstring states its unit, and does not argue for it
+
+A docstring tells a reader what the unit is, what it reads, what it returns and when it raises. It does not hold the argument that chose the design. That argument is for a contributor, and it belongs in an ADR under `docs/adr/`. A docstring that argues is long, and the reader must find the facts between the reasons.
+
+**Scope.** The Scope of [The prose passes `/unslop`](#the-prose-passes-unslop).
+
+- **State a fact as a fact.** Do not join a fact to the sentence before it with "So", "Thus", "Hence" or "Therefore". When a reader needs the reason, give it in the same sentence, after "because".
+- **Do not defend the design.** A sentence such as "It is a second function, and not a wider method of the first, for two reasons." answers a question that the reader did not ask. Write what the unit does, and put the reason for the design in its ADR.
+- **Do not tell the history of the unit.** Do not write "previously", "no longer", or a value that an earlier version gave. Describe the unit as it is now.
+- **Do not describe a sibling at length.** One sentence names the relation, and `# Related` links the sibling. The docstring of the sibling holds its own facts.
+- **Do not use a bold sentence as a heading.** A heading that a template fixes, or a list, gives a docstring its structure. Bold marks one word that the reader must not miss.
+- **Name a value by its argument, its type or a term of `GLOSSARY.md`.** "Site", "occupant", "route" and "slot owner" name the code, not the domain. Write "the risk measure that holds the slot", "the value in the slot" or "the build of the JuMP model". This adds four words to the words for the mechanism of the code that [A docstring names a source by its citation](#a-docstring-names-a-source-by-its-citation) forbids.
+
+**The Gate.** [`test/test_90_docstring_prose_census.jl`](../../test/test_90_docstring_prose_census.jl) counts a sentence that opens with "So", "Thus", "Hence" or "Therefore", the phrase "for two reasons" and its kin, the words of a history, a bold sentence that opens a paragraph, and the four words of the last bullet. Its baseline is the one of [The prose follows ASD-STE100](#the-prose-follows-asd-ste100). A defence of the design in other words, and a sibling described at length, hold by review.
 
 ---
 
