@@ -21,6 +21,18 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
     w = res.w
     @test count(abs.(w) .> 1e-10) <= 7
 
+    # A fraction of the assets rounds down, 0.17 of 20 to three, so it is the same model as the
+    # integer, and a plain fraction reads as a `FractionOf` (#2305).
+    opt = JuMPOptimiser(; pe = pr, slv = mip_slv, card = FractionOf(0.17))
+    @test opt.card === FractionOf(0.17)
+    @test JuMPOptimiser(; slv = mip_slv, card = 0.17).card === FractionOf(0.17)
+    @test size(pr.X, 2) == 20
+    res = optimise(MeanRisk(; opt = opt))
+    @test res.jor.cbr.card == 3
+    @test count(res.w .> 1e-10) <= 3
+    @test_throws DomainError JuMPOptimiser(; slv = mip_slv, card = 1.0)
+    @test_throws DomainError JuMPOptimiser(; slv = mip_slv, card = 3.0)
+
     opt = JuMPOptimiser(; pe = pr, slv = mip_slv,
                         gcarde = LinearConstraintEstimator(;
                                                            val = [:(XOM + MRK + WMT <= 2),
@@ -371,6 +383,15 @@ end
                   sgcarde = [one_of_three, lc_eq([1.0 1.0], [1.0])])
     @test card_rows(res) == [:scard_1_, :scard_2_, :sgcard_eq_2_, :sgcard_ineq_1_]
     @test held(S3 * res.w) == 1 && held(S2 * res.w) == 1
+
+    # A fraction of the sub-groups resolves against its own matrix: 0.67 of three is two, and
+    # 0.5 of two is one. A count above the number of sub-groups does not bind (#2305).
+    res = solve_c(; scard = [FractionOf(0.67), FractionOf(0.5)], smtx = mv)
+    @test res.jor.cbr.scard == [2, 1]
+    @test held(S3 * res.w) <= 2 && held(S2 * res.w) == 1
+    @test solve_c(; scard = [1, CountOf(9)], smtx = mv).jor.cbr.scard == [1, 9]
+    res = solve_c(; scard = FractionOf(0.4), smtx = S3)
+    @test res.jor.cbr.scard == 1 && held(S3 * res.w) == 1
 
     # A sub-grouped threshold that is not the object of the sub-group threshold gets its own
     # builder, so the model reads it on a shared matrix as it does on a copy.
@@ -1235,9 +1256,11 @@ end
 
 @testset "MIP indicator bundles and the big-M constant (#1912)" begin
     pe = PortfolioOptimisers
-    # The big-M constant of a free budget is the largest finite bound times 1000. A stated
-    # `ss` is used as it is. A bound that is absent adds no magnitude, and bounds that are
-    # all absent give 1000. The model keeps the constant under `:ss`.
+    # The big-M constant of these books with a finite bound on every weight is the ceiling of
+    # `k` times the largest bound above one (#2373). An absent bound is infinite, so the
+    # constant falls back to the largest finite bound times 1000, and to 1000 when every
+    # bound is absent. A stated `ss` is used as it is. The model keeps the constant under
+    # `:ss`. `nothing` in the table reads the ceiling.
     Xm = 0.01 .* randn(StableRNG(1919), 60, 5) .+ 0.001
     rdm = ReturnsResult(; nx = string.('A':'E'), X = Xm)
     prm = prior(EmpiricalPrior(), rdm)
@@ -1245,7 +1268,7 @@ end
                   solver = optimizer_with_attributes(HiGHS.Optimizer,
                                                      JuMP.MOI.Silent() => true),
                   check_sol = (; allow_local = true, allow_almost = true))
-    for (ss, wb, expected) in ((nothing, WeightBounds(; lb = 0.0, ub = 1.0), 1000.0),
+    for (ss, wb, expected) in ((nothing, WeightBounds(; lb = 0.0, ub = 1.0), nothing),
                                (7.0, WeightBounds(; lb = 0.0, ub = 1.0), 7.0),
                                (nothing, WeightBounds(; lb = nothing, ub = [0.5, 0.25, 0.5, 0.5, 0.5]), 500.0),
                                (nothing, WeightBounds(; lb = [-2.0, 0.5, 0.0, 0.0, 0.0], ub = nothing), 2000.0),
@@ -1254,18 +1277,260 @@ end
                                 opt = JuMPOptimiser(; pe = prm, slv = slvm, card = 3,
                                                     ss = ss, wb = wb)))
         @test isa(res.retcode, OptimisationSuccess)
-        @test res.model[:ss] == expected
+        @test res.model[:ss] == something(expected, res.model[:k_ceil])
     end
+    # A constant far above the gated terms gives the same book, because each constant
+    # releases its rows.
+    mip_book(obj; kw...) = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = obj,
+                                             opt = JuMPOptimiser(; pe = prm, slv = slvm,
+                                                                 kw...)))
+    kw = (; card = 3, wb = WeightBounds(; lb = 0.0, ub = 1.0))
+    res = mip_book(MaximumRatio(); kw...)
+    @test res.model[:ss] < 1000
+    @test isapprox(res.w, mip_book(MaximumRatio(); kw..., ss = 1000.0).w; atol = 1e-8)
+    # A constant `k` takes the exact bound of the weights, and a sub-group takes the bound of
+    # its largest group sum under a key of its own.
+    th = Threshold(; val = 0.05)
+    kw = (; card = 3, wb = WeightBounds(; lb = -0.5, ub = 0.8), sbgt = 0.3, lt = th,
+          st = th)
+    res = mip_book(MinimumRisk(); kw...)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test pe.mip_indicators(res.model) isa pe.LongShortIndicators
+    @test res.model[:ss] == 0.8
+    @test isapprox(res.w, mip_book(MinimumRisk(); kw..., ss = 1000.0).w; atol = 1e-8)
+    kw = (; wb = WeightBounds(; lb = -0.5, ub = 0.8), sbgt = 0.3,
+          smtx = [1 1 0 0 0; 0 0 1 1 1], scard = 1, slt = th, sst = th)
+    res = mip_book(MinimumRisk(); kw...)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test haskey(res.model, :sw_mip_st_1_)
+    @test !haskey(res.model, :ss)
+    @test res.model[:sss_1_] ≈ 2.4
+    @test isapprox(res.w, mip_book(MinimumRisk(); kw..., ss = 1000.0).w; atol = 1e-8)
+    # A stated `ohf` scales `k`, and the gate rows keep `k` at or below the constant, so the
+    # constant scales with it (#2302). A constant of 500 made this feasible book fail.
+    function solve_ohf(; cap = 0.5, ss = nothing, obj...)
+        return optimise(MeanRisk(; r = ConditionalValueatRisk(),
+                                 obj = MaximumRatio(; obj...),
+                                 opt = JuMPOptimiser(; pe = prm, slv = slvm, card = 3,
+                                                     ss = ss,
+                                                     wb = WeightBounds(; lb = 0.0,
+                                                                       ub = cap))))
+    end
+    base = solve_ohf()
+    @test isa(solve_ohf(; ohf = 5.0, ss = 500).retcode, OptimisationFailure)
+    for cap in (0.5, 2.0)
+        res = solve_ohf(; cap = cap, ohf = 5.0)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test res.model[:ss] ≈ 10 * 5.0 / mean(max.(prm.mu, 0)) * max(cap, 1)
+        @test 500 < value(res.model[:k]) < res.model[:ss]
+        cap == 0.5 && @test isapprox(res.w, base.w; atol = 1e-4)
+    end
+    # A rate that one asset of five exceeds makes the excess return small, and `k` large.
+    function ceil_k(obj, pr = prm; ret = ArithmeticReturn(; mu = pr.mu), g = 1)
+        m = JuMP.Model()
+        pe.set_sdp_lift_corner!(m, obj, pr)
+        pe.set_maximum_ratio_scale_ceiling!(m, obj, ret, pr, g)
+        return m[:k_ceil]
+    end
+    ohf = clamp(mean(abs, prm.mu), 1e-3, 1e3)
+    @test ceil_k(MaximumRatio(; rf = 0.9 * maximum(prm.mu))) ≈
+          10 * ohf / (0.1 * maximum(prm.mu) / 5)
+    # No asset earns more than the rate, so the risk form sets `k`: the corner of a lifted
+    # variance is its size.
+    @test ceil_k(MaximumRatio(; rf = 1.0)) == 10
+    @test ceil_k(MaximumRatio(; rf = 1.0, ohf = 2.0)) ≈ 20 / ohf
+    # The ceiling takes the type of the data.
+    prq = pe.LowOrderPrior(; X = [1//100 -3//100; 2//100 1//100], mu = [1//100, -3//100],
+                           sigma = [1//1 0//1; 0//1 1//1])
+    @test ceil_k(MaximumRatio(; rf = 0//1), prq) === 40//1
+    # A small book earns less, so its `k` is larger. A book above one keeps the ceiling.
+    e = mean(max.(prm.mu, 0))
+    @test ceil_k(MaximumRatio(); g = 0.1) ≈ 10 * ohf / (0.1 * e)
+    @test ceil_k(MaximumRatio(); g = 3.0) ≈ 10 * ohf / e
+    # The ceiling reads the vector of the return terms, and the prior when no term has one.
+    # The weight of a single term weighs nothing, and the weights of two terms do.
+    st(x) = JuMPReturnsSettings(; scale = x)
+    @test ceil_k(MaximumRatio(); ret = ArithmeticReturn(; mu = prm.mu / 1e3)) ≈
+          1e4 * 1e-3 / e
+    @test ceil_k(MaximumRatio(); ret = LogarithmicReturn()) ≈ 10 * ohf / e
+    @test ceil_k(MaximumRatio();
+                 ret = ArithmeticReturn(; mu = prm.mu, settings = st(1e-3))) ≈ 10 * ohf / e
+    @test ceil_k(MaximumRatio();
+                 ret = [ArithmeticReturn(; mu = prm.mu, settings = st(1e-3)),
+                        LogarithmicReturn()]) ≈ 1e4 * 1e-3 / e
+    @test ceil_k(MaximumRatio(); ret = ArithmeticReturn(; mu = 0.5)) ≈ 10
+    # The size of the book: the net budget, and a smaller bound on the gross exposure.
+    size_of(ub; bgt = 1.0, sbgt = nothing, gbgt = nothing, lb = 0.0) = pe.book_size_estimate(WeightBounds(;
+                                                                                                          lb = lb,
+                                                                                                          ub = ub),
+                                                                                             bgt,
+                                                                                             sbgt,
+                                                                                             gbgt,
+                                                                                             4)
+    @test size_of(1.0) == 1
+    @test size_of(1.0; bgt = 2.0) == 2
+    @test size_of(1.0; bgt = -0.5, lb = -1.0) == 0.5
+    @test size_of(1.0; bgt = 0.0, lb = -1.0) == 1
+    @test size_of(1.0; bgt = nothing) == 1
+    @test size_of(0.1; bgt = nothing) == 0.4
+    @test size_of(1.0; bgt = BudgetRange(; lb = 0.5, ub = 0.8)) == 0.8
+    @test size_of(1.0; bgt = BudgetRange(; lb = 0.5, ub = nothing)) == 1
+    @test size_of(1.0; bgt = nothing, gbgt = 0.2, lb = -1.0) == 0.2
+    @test size_of(0.0) == 1
+    # No cost is negative, so a budget that pays costs bounds the sum by its own bound.
+    @test size_of(1.0; bgt = BudgetCosts(; bgt = 0.02, w = zeros(4))) == 0.02
+    @test size_of(1.0;
+                  bgt = BudgetMarketImpact(; bgt = BudgetRange(; lb = 0.01, ub = 0.03),
+                                           w = zeros(4))) == 0.03
+    # A book with a small budget, a small cap, a budget that pays costs, and a
+    # return term with a small vector have a `k` that the constant of a fully invested book of
+    # the prior refused (#2309). A stated constant far above `k` gives a book of the same
+    # shape. A budget that pays costs is a ceiling, and the ratio of a book with `rf = 0` is
+    # the same at each scale, so the scale of that book is free: the solver can return the
+    # book where a cap binds, or the smaller book where the gate rows hold `k` at the
+    # constant. Each optimal book has a `k` above the constant of the cap.
+    shape(w) = w / sum(w)
+    function solve_small(; kw...)
+        res = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(),
+                                opt = JuMPOptimiser(; pe = prm, slv = slvm, card = 3,
+                                                    kw...)))
+        @test isa(res.retcode, OptimisationSuccess)
+        return res
+    end
+    cap(x) = WeightBounds(; lb = 0.0, ub = x)
+    for kw in ((; bgt = 0.02, wb = cap(0.01)),
+               (; bgt = BudgetRange(; lb = 0.005, ub = 1.0), wb = cap(0.002)),
+               (; bgt = BudgetCosts(; bgt = 0.02, w = zeros(5), vp = 1e-3, vn = 1e-3),
+                wb = cap(0.01)), (; ret = ArithmeticReturn(; mu = prm.mu / 1e4), wb = cap(0.5)))
+        res = solve_small(; kw...)
+        ref = solve_small(; kw..., ss = 1e5)
+        @test 1000 * maximum(res.wb.ub) < value(ref.model[:k])
+        @test isapprox(shape(res.w), shape(ref.w); rtol = 1e-3)
+    end
+    # Any other objective has a constant `k`, so it records no ceiling, and a small bound
+    # is its constant.
+    mn = JuMP.Model()
+    @test isnothing(pe.set_maximum_ratio_scale_ceiling!(mn, MinimumRisk(),
+                                                        ArithmeticReturn(), prm, 1))
+    @test !haskey(mn, :k_ceil)
+    mn[:k] = 1
+    @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [0.01]), mn) == 0.01
+    @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [0.0]), mn) == 1.0
+    @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [Inf]), mn) == 1000.0
+    # A sub-group reads the bound of its largest group sum, and the bounds keep their type.
+    wbs = WeightBounds(; lb = [-1 // 1, 0 // 1, 0 // 1], ub = [1 // 2, 1 // 4, 1 // 4])
+    sps = pe.SubsetMIPSpace([1 1 0; 0 0 1], :s, 1)
+    @test pe.get_mip_ss(nothing, wbs, mn, sps) === 5 // 4
+    @test pe.get_mip_ss(nothing, wbs, mn) === 1 // 1
     # No consumer reads the held indicator of a long-short bundle, so a wrong read fails
     # loudly and does not miscount. A held bundle has no binaries for the slack-closing
     # rows: the held builder pins the decomposition only for a `WeightsFromParts` head.
     ib = [1, 0, 1]
-    held = pe.HeldIndicators(ib, ib)
+    held = pe.HeldIndicators(ib, ib, falses(3))
     @test pe.held(held) === ib
     @test_throws MethodError pe.long_bin(held)
     ls = pe.LongShortIndicators([1, 0], [0, 1], [1, 0], [0, 1], [1, 1])
     @test pe.long_bin(ls) == [1, 0] && pe.short_bin(ls) == [0, 1]
     @test_throws MethodError pe.held(ls)
+    # A call sets the sides of its bounds on a held bundle. A long-short bundle carries its
+    # sign in its bits, so a held call that reads it gets it unchanged.
+    @test pe.held_sides(held, BitVector([0, 0, 1])).sht == [false, false, true]
+    @test pe.held_sides(held, trues(3)).ib === ib
+    @test pe.held_sides(ls, trues(2)) === ls
+end
+
+@testset "The bounds give the side of a held bit (#2372)" begin
+    hslv = Solver(; name = :highs, solver = HiGHS.Optimizer,
+                  settings = "log_to_console" => false,
+                  check_sol = (; allow_local = true, allow_almost = true))
+    Xs = 0.01 .* randn(StableRNG(2372), 120, 8) .+ 0.0005
+    nxs = ["a$i" for i in 1:8]
+    rdp = ReturnsResult(; nx = nxs, X = Xs)
+    rdn = ReturnsResult(; nx = nxs, X = -Xs)
+    function solve_s(rdx = rdp; obj = MinimumRisk(), kwargs...)
+        opt = JuMPOptimiser(; slv = hslv, kwargs...)
+        return optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = obj, opt = opt), rdx)
+    end
+    bundle(res) = PortfolioOptimisers.mip_indicators(res.model)
+    nbin(res) = count(JuMP.is_binary, JuMP.all_variables(res.model))
+    t = Threshold(; val = 0.1)
+    lwb = WeightBounds(; lb = 0.0, ub = 0.6)
+    swb = WeightBounds(; lb = -0.6, ub = 0.0)
+    short_only = (; wb = swb, bgt = -1, sbgt = 1)
+
+    # A long threshold beside an asset that admits both signs binds the long side alone. The
+    # held builder read it on every asset, so no short was feasible.
+    res = solve_s(; wb = WeightBounds(; lb = -0.5, ub = 0.6), sbgt = 0.3, lt = t,
+                  obj = MaximumReturn())
+    @test isa(res.retcode, OptimisationSuccess)
+    @test minimum(res.w) < -0.1
+    @test all(x -> x <= 1e-8 || x >= 0.1 - 1e-8, res.w)
+    @test isa(bundle(res), PortfolioOptimisers.LongShortIndicators)
+
+    # A short-only book is the mirror of a long-only book: one held bit for each asset, the
+    # short threshold on each held asset, and the weights of the long book on `-X`, negated.
+    long = solve_s(rdn; wb = lwb, lt = t)
+    free = solve_s(rdn; wb = lwb)
+    @test minimum(free.w) < 0.1 && minimum(long.w) >= 0.1 - 1e-8
+    short = solve_s(; short_only..., st = t)
+    @test isa(short.retcode, OptimisationSuccess)
+    @test isa(bundle(short), PortfolioOptimisers.HeldIndicators)
+    @test bundle(short).sht == trues(8)
+    @test nbin(short) == nbin(long) == 8
+    @test isapprox(short.w, -long.w; atol = 1e-8)
+    # A long threshold binds no asset of a short-only book. The held builder read it on every
+    # held asset, so the book was infeasible.
+    res = solve_s(; short_only..., lt = t)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(res.w, -free.w; atol = 1e-8)
+
+    # A fixed fee charges the side of each held asset. The objective reads the fee, so no
+    # asset of zero weight holds its bit.
+    res = solve_s(; short_only..., fees = Fees(; fl = 0.002, fs = 0.001),
+                  obj = MaximumReturn())
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isa(bundle(res), PortfolioOptimisers.HeldIndicators)
+    @test haskey(res.model, :ffs) && !haskey(res.model, :ffl)
+    held = count(x -> abs(x) > 1e-8, res.w)
+    @test isapprox(JuMP.value(res.model[:ffs]), 0.001 * held; atol = 1e-8)
+    # The mirror: the long-only book on `-X` charges its long fee alone.
+    resl = solve_s(rdn; wb = lwb, fees = Fees(; fl = 0.001, fs = 0.002),
+                   obj = MaximumReturn())
+    @test isa(resl.retcode, OptimisationSuccess)
+    @test isa(bundle(resl), PortfolioOptimisers.HeldIndicators)
+    @test haskey(resl.model, :ffl) && !haskey(resl.model, :ffs)
+    @test isapprox(JuMP.value(resl.model[:ffl]), 0.001 * held; atol = 1e-8)
+    @test isapprox(resl.w, -res.w; atol = 1e-8)
+
+    # A book of long-only and short-only assets takes one held bit for each asset too, and
+    # each threshold binds its own side.
+    mwb = WeightBounds(; lb = [fill(0.0, 4); fill(-0.6, 4)],
+                       ub = [fill(0.6, 4); fill(0.0, 4)])
+    res = solve_s(; wb = mwb, bgt = 0.5, sbgt = 0.5, lt = t, st = t)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isa(bundle(res), PortfolioOptimisers.HeldIndicators)
+    @test bundle(res).sht == [falses(4); trues(4)]
+    @test all(x -> abs(x) < 1e-8 || x >= 0.1 - 1e-8, res.w[1:4])
+    @test all(x -> abs(x) < 1e-8 || x <= -0.1 + 1e-8, res.w[5:8])
+
+    # A sub-group takes the side of its members.
+    S = zeros(4, 8)
+    for i in 1:4
+        S[i, (2i - 1):(2i)] .= 1
+    end
+    st = Threshold(; val = 0.3)
+    res = solve_s(; short_only..., smtx = S, sst = st)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test all(x -> abs(x) < 1e-8 || x <= -0.3 + 1e-8, S * res.w)
+    sp = PortfolioOptimisers.SubsetMIPSpace([1.0 1.0 0.0; 0.0 0.0 1.0; 1.0 0.0 0.0], :s, 1)
+    sides = PortfolioOptimisers.mip_sides(sp,
+                                          WeightBounds(; lb = [0.0, -1.0, 0.0],
+                                                       ub = [1.0, 0.0, 0.0]))
+    @test sides == ([true, false, true], [true, false, false])
+    sides = PortfolioOptimisers.mip_sides(sp,
+                                          WeightBounds(; lb = [0.0, -1.0, -1.0],
+                                                       ub = [1.0, 0.0, 1.0]))
+    @test sides == ([true, true, true], [true, true, false])
 end
 
 @testset "A vector of membership estimators is viewed estimator by estimator (#1912)" begin
