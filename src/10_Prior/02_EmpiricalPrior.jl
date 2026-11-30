@@ -229,9 +229,11 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Scales a pair of log-return moments to an investment horizon and converts them to arithmetic returns, in place.
+Scales a pair of log-return moments to an investment horizon and converts them to arithmetic returns, in new arrays.
 
 This is the one copy of the horizon conversion of [`EmpiricalPrior`](@ref). The batch method calls it after it fits `pe.me` and `pe.ce` on `log1p.(X)`. `prior(pe)` with no data calls it after it reads the same two moments off their states. The two routes then run the same arithmetic.
+
+The function writes into copies of `mu` and `sigma`, never into the arrays it receives. A member estimator can return memory that it holds: [`CustomValueExpectedReturns`](@ref) with a callable `val`, a raw `StatsBase` estimator, or an estimator of the caller. A conversion in place then changes that memory, so each later fit scales the scaled moments again, and an earlier Result changes with no message. The copies keep the element types of `mu` and `sigma`.
 
 # Mathematical definition
 
@@ -252,36 +254,37 @@ Where:
 
 # Algorithm
 
-Steps 3 to 5 must run in this order. Step 4 reads the `mu` that step 3 left, which is ``\\hat{\\mu}_i + 1``, because step 5 has not yet subtracted the one. The second closed form needs that factor. If step 5 runs before step 4, each ``\\hat{\\mu}_i + 1`` becomes ``\\hat{\\mu}_i``. Entry ``(i,\\, j)`` of the covariance then falls by the factor ``\\hat{\\mu}_i \\hat{\\mu}_j / ((\\hat{\\mu}_i + 1)(\\hat{\\mu}_j + 1))``, which is about six orders of magnitude on a daily return series.
+Steps 2 to 4 must run in this order. Step 3 reads the `mu` that step 2 left, which is ``\\hat{\\mu}_i + 1``, because step 4 has not yet subtracted the one. The second closed form needs that factor. If step 4 runs before step 3, each ``\\hat{\\mu}_i + 1`` becomes ``\\hat{\\mu}_i``. Entry ``(i,\\, j)`` of the covariance then falls by the factor ``\\hat{\\mu}_i \\hat{\\mu}_j / ((\\hat{\\mu}_i + 1)(\\hat{\\mu}_j + 1))``, which is about six orders of magnitude on a daily return series.
 
- 1. Scale `mu` by `horizon`.
- 2. Scale `sigma` by `horizon`.
- 3. Overwrite `mu` with the exponential term of the first closed form. This is the arithmetic mean plus one.
- 4. Overwrite `sigma` with the second closed form, whose ``\\hat{\\mu}_i + 1`` factors are the `mu` of step 3.
- 5. Subtract one from `mu`.
+ 1. Copy `mu` and `sigma`, and scale each copy by `horizon`.
+ 2. Overwrite the copy of `mu` with the exponential term of the first closed form. This is the arithmetic mean plus one.
+ 3. Overwrite the copy of `sigma` with the second closed form, whose ``\\hat{\\mu}_i + 1`` factors are the `mu` of step 2.
+ 4. Subtract one from the copy of `mu`.
 
 # Arguments
 
-  - `mu`: The log-return mean, overwritten with the arithmetic mean.
-  - `sigma`: The log-return covariance, overwritten with the arithmetic covariance.
+  - `mu`: The log-return mean. The function does not change it.
+  - `sigma`: The log-return covariance. The function does not change it.
   - `horizon`: The investment horizon.
 
 # Returns
 
-  - `nothing`. The function changes both arguments in place.
+  - `(mu_h, sigma_h)::Tuple{<:VecNum, <:MatNum}`: The arithmetic mean and the arithmetic covariance at the horizon, in new arrays.
 
 # Related
 
   - [`EmpiricalPrior`](@ref)
   - [`prior`](@ref)
 """
-function horizon_moments!(mu::VecNum, sigma::MatNum, horizon::Number)
-    mu .*= horizon
-    sigma .*= horizon
-    mu .= exp.(mu + 0.5 * LinearAlgebra.diag(sigma))
-    sigma .= (mu ⊗ mu) ⊙ (exp.(sigma) .- one(eltype(sigma)))
-    mu .-= one(eltype(mu))
-    return nothing
+function horizon_moments(mu::VecNum, sigma::MatNum, horizon::Number)
+    mu_h = copy(mu)
+    sigma_h = copy(sigma)
+    mu_h .*= horizon
+    sigma_h .*= horizon
+    mu_h .= exp.(mu_h + 0.5 * LinearAlgebra.diag(sigma_h))
+    sigma_h .= (mu_h ⊗ mu_h) ⊙ (exp.(sigma_h) .- one(eltype(sigma_h)))
+    mu_h .-= one(eltype(mu_h))
+    return mu_h, sigma_h
 end
 """
     prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
@@ -394,7 +397,7 @@ end
 
 Compute the empirical prior moments of asset returns at an investment horizon.
 
-`pe.me` and `pe.ce` fit the mean and the covariance of the log-returns. [`horizon_moments!`](@ref) scales both moments to the horizon and converts them back to arithmetic returns. The method returns them in a [`LowOrderPrior`](@ref).
+`pe.me` and `pe.ce` fit the mean and the covariance of the log-returns. [`horizon_moments`](@ref) scales both moments to the horizon and converts them back to arithmetic returns. The method returns them in a [`LowOrderPrior`](@ref).
 
 # Mathematical definition
 
@@ -426,7 +429,7 @@ The `X` of the returned [`LowOrderPrior`](@ref) is the arithmetic returns matrix
 
 # Algorithm
 
-Steps 5 to 7 must run in this order. Step 6 reads the `mu` that step 5 left, which is ``\\hat{\\mu}_i + 1``, because step 7 has not yet subtracted the one. The second closed form needs that factor, so the order supplies it with no second computation. If step 7 runs before step 6, each ``\\hat{\\mu}_i + 1`` becomes ``\\hat{\\mu}_i``. Entry ``(i,\\, j)`` of the covariance then falls by the factor ``\\hat{\\mu}_i \\hat{\\mu}_j / ((\\hat{\\mu}_i + 1)(\\hat{\\mu}_j + 1))``, which is about six orders of magnitude on a daily return series. Steps 4 to 7 are [`horizon_moments!`](@ref).
+Steps 5 to 7 must run in this order. Step 6 reads the `mu` that step 5 left, which is ``\\hat{\\mu}_i + 1``, because step 7 has not yet subtracted the one. The second closed form needs that factor, so the order supplies it with no second computation. If step 7 runs before step 6, each ``\\hat{\\mu}_i + 1`` becomes ``\\hat{\\mu}_i``. Entry ``(i,\\, j)`` of the covariance then falls by the factor ``\\hat{\\mu}_i \\hat{\\mu}_j / ((\\hat{\\mu}_i + 1)(\\hat{\\mu}_j + 1))``, which is about six orders of magnitude on a daily return series. Steps 4 to 7 are [`horizon_moments`](@ref).
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
  2. Take the log-returns `X_log`, as `log1p.(X)`.
@@ -489,7 +492,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
     mu, T_mu = mean_with_count(pe.me, X_log, pnl; dims = 1, kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(pe.ce), X_log, pnl; dims = 1,
                            strict = strict, kwargs...)
-    horizon_moments!(mu, sigma, pe.horizon)
+    mu, sigma = horizon_moments(mu, sigma, pe.horizon)
     Xs = scenario_window(pe.max_scenarios, X)
     # The fill is on the arithmetic `X` the caller handed in, and it is taken after step 7,
     # because the Investable Mask is read off the arithmetic moments the result carries.
