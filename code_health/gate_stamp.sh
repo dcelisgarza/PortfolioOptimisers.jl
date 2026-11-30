@@ -158,8 +158,8 @@ waive() {
 }
 
 # Print the landing base, or store a new one. The landing base is the branch the worktree lands on
-# (ADR 0240): `origin/main` for a branch of its own, `origin/dev` or `origin/dev-<feature>`
-# for a shared branch. Every stamp and every check reads it.
+# (ADR 0240): `origin/main` for a branch of its own, `origin/dev`, `origin/dev-sweep` or
+# `origin/dev-<feature>` for a shared branch. Every stamp and every check reads it.
 landing_base() {
     if [ $# -eq 0 ]; then
         echo "$ref"
@@ -406,14 +406,19 @@ check() {
             esac
         done
         [ "$hit_branch" = 1 ] || return 0
-        # A push to the shared branch measures against it. A worktree with another landing base
-        # measured a tree that this push does not land on.
-        if [ "$PRE_COMMIT_REMOTE_BRANCH" = refs/heads/dev ] && [ "$ref" != origin/dev ]; then
-            echo "This push lands on dev, and the landing base is $ref. Run"
-            echo "  code_health/gate_stamp.sh base origin/dev"
-            echo "then rebase onto origin/dev, and run the gates again."
-            return 1
-        fi
+        # A push to a shared branch, `dev` or `dev-sweep`, measures against it. A worktree with
+        # another landing base measured a tree that this push does not land on.
+        local shared=${PRE_COMMIT_REMOTE_BRANCH#refs/heads/}
+        case "$shared" in
+        dev | dev-sweep)
+            if [ "$ref" != "origin/$shared" ]; then
+                echo "This push lands on $shared, and the landing base is $ref. Run"
+                echo "  code_health/gate_stamp.sh base origin/$shared"
+                echo "then rebase onto origin/$shared, and run the gates again."
+                return 1
+            fi
+            ;;
+        esac
     fi
     local from to
     from=$(git rev-parse "$ref")

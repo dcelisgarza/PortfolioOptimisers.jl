@@ -46,6 +46,7 @@ jobs:
           set -euo pipefail
           git fetch -q --depth 1 origin +refs/heads/main:refs/remotes/origin/main
           git fetch -q --depth 1 origin +refs/heads/dev:refs/remotes/origin/dev || true
+          git fetch -q --depth 1 origin +refs/heads/dev-sweep:refs/remotes/origin/dev-sweep || true
           rc=0
           parsed="$(bash code_health/lands_on.sh issue "$NUMBER")" || rc=$?
           route="$(cut -f1 <<< "$parsed")"

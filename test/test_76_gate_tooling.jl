@@ -25,7 +25,8 @@ Each session wrote its own driver for one test file, and one of those drivers le
   - `test/run_files.jl` runs named test files after the preamble and counts each one. It prunes
     a file to the test sets `--testset` selects, times the sets, bounds a file with a watchdog,
     and names a red that `test/known_red.toml` lists. It takes a file by a unique prefix, a case
-    regex, a resume log, and the flags of CI. `test/known_red.jl` holds the rows for it and for
+    regex, a resume log, and the flags of CI, and it writes the PID of its root process beside the
+    done file (#2442). `test/known_red.jl` holds the rows for it and for
     `test/runtests.jl`, whose filter passes a CI run when a row covers every failure (#1781).
   - `code_health/sweep_check.jl` names `code_health/census_preview.jl` when a branch adds a
     declaration that the two package-level censuses read. The test checks which diff lines name one.
@@ -438,6 +439,13 @@ end
         @test code == 1
         @test occursin("This push lands on dev, and the landing base is $c3.", out)
         @test occursin("code_health/gate_stamp.sh base origin/dev", out)
+        # The sweep has a shared branch of its own, `dev-sweep`, and the same guard (#2457).
+        code, out = stamp(dir, "check"; shared..., GATE_STAMP_REF = "origin/dev",
+                          PRE_COMMIT_REMOTE_BRANCH = "refs/heads/dev-sweep")
+        @test code == 1
+        @test occursin("This push lands on dev-sweep, and the landing base is origin/dev.",
+                       out)
+        @test occursin("code_health/gate_stamp.sh base origin/dev-sweep", out)
     end
 
     @testset "a push that changes src/ needs the required gates or a waiver" begin
@@ -685,6 +693,48 @@ end
                 end
             end
         end
+    end
+
+    @testset "run_files writes the PID of the root process beside the done file" begin
+        RF = DriverSeam.RunFiles
+        dir = mktempdir()
+        done = joinpath(dir, "run.done")
+        env = Dict{String, String}()
+        @test RF.write_pid(["--done=$(done)", "test_04"]; env) == done * ".pid"
+        @test readchomp(done * ".pid") == string(getpid())
+        @test env["RUN_FILES_ROOT_PID"] == string(getpid())
+        # A child of `--coverage` or `--ci` inherits the variable and keeps the file of the root.
+        write(done * ".pid", "1\n")
+        @test RF.write_pid(["--done=$(done)", "test_04"]; env) === nothing
+        @test readchomp(done * ".pid") == "1"
+        # A run with no `--done` writes no file.
+        @test RF.write_pid(["test_04"]; env = Dict{String, String}()) === nothing
+        @test readdir(dir) == ["run.done.pid"]
+        # A new root removes the verdict of an earlier run at the same path (#2442).
+        write(done, "DONE files=1 status=ok\n")
+        @test RF.write_pid(["--done=$(done)", "test_04"]; env = Dict{String, String}()) ==
+              done * ".pid"
+        @test !isfile(done)
+        # It keeps a done file that `--resume` reads.
+        write(done, "RESULT test_04.jl pass=1\n")
+        @test RF.write_pid(["--resume=$(done)", "--done=$(done)", "test_04"];
+                           env = Dict{String, String}()) == done * ".pid"
+        @test isfile(done)
+        # Also when `--resume` spells the path in another form.
+        other = joinpath(dir, ".", "run.done")
+        @test RF.write_pid(["--resume=$(other)", "--done=$(done)", "test_04"];
+                           env = Dict{String, String}()) == done * ".pid"
+        @test isfile(done)
+        # And through a link to its folder, which `abspath` does not resolve.
+        link = joinpath(mktempdir(), "link")
+        symlink(dir, link)
+        @test RF.write_pid(["--resume=$(joinpath(link, "run.done"))", "--done=$(done)",
+                            "test_04"]; env = Dict{String, String}()) == done * ".pid"
+        @test isfile(done)
+        # A `--resume` that names another file removes the verdict.
+        @test RF.write_pid(["--resume=$(joinpath(dir, "other.done"))", "--done=$(done)",
+                            "test_04"]; env = Dict{String, String}()) == done * ".pid"
+        @test !isfile(done)
     end
 
     @testset "run_files counts each file after the preamble" begin
@@ -1335,10 +1385,14 @@ end
             c = ST.Candidate("src/a.jl", ST.ChildMap(9, 423, open, "Risk measures"), 3, 10,
                              1)
             body = ST.body_of(c, "abc")
-            # A sweep ticket states its route of ADR 0240 when the job files it.
-            @test startswith(body, "**Lands on:** dev\n")
-            @test startswith(ST.body_of(c, "abc"; landing = "dev after #7"),
-                             "**Lands on:** dev after #7\n")
+            # A sweep ticket states its route of ADR 0240 when the job files it, and the sweep
+            # has a shared branch of its own (#2457).
+            @test startswith(body, "**Lands on:** sweep\n")
+            @test startswith(ST.body_of(c, "abc"; landing = "sweep after #7"),
+                             "**Lands on:** sweep after #7\n")
+            # A defect that the sweep finds gets its own branch (#2457).
+            @test occursin("A defect that you find in this file gets an issue of its own, " *
+                           "with `**Lands on:** own branch`.", body)
             @test occursin("This file is not swept yet.", body)
             @test !occursin("This file is swept.", body)
             @test occursin(open ? "after that map was charted" : "after that map closed",
@@ -1364,17 +1418,19 @@ end
         put(dir, "src/a.jl", "a = 1\n")
         c0 = commit(dir, "c0")
         # With no remote ref there is nothing to compare with.
-        @test ST.landing_of("src/new.jl", ""; root = dir) == "dev"
+        @test ST.landing_of("src/new.jl", ""; root = dir) == "sweep"
         git(dir, "update-ref", "refs/remotes/origin/main", c0)
         put(dir, "src/b.jl", "b = 1\n")
         c1 = commit(dir, "c1")
-        git(dir, "update-ref", "refs/remotes/origin/dev", c1)
+        # The sweep lands on `dev-sweep`, not on `dev` (#2457).
+        git(dir, "update-ref", "refs/remotes/origin/dev-sweep", c1)
         put(dir, "src/new.jl", "n = 1\n")
-        commit(dir, "c2")
-        @test ST.landing_of("src/a.jl", ""; root = dir) == "dev"
-        @test ST.landing_of("src/b.jl", "#7"; root = dir) == "dev"
-        @test ST.landing_of("src/new.jl", "#7"; root = dir) == "dev after #7"
-        @test ST.landing_of("src/new.jl", "dev-x"; root = dir) == "dev after dev-x"
+        c2 = commit(dir, "c2")
+        git(dir, "update-ref", "refs/remotes/origin/dev", c2)
+        @test ST.landing_of("src/a.jl", ""; root = dir) == "sweep"
+        @test ST.landing_of("src/b.jl", "#7"; root = dir) == "sweep"
+        @test ST.landing_of("src/new.jl", "#7"; root = dir) == "sweep after #7"
+        @test ST.landing_of("src/new.jl", "dev-x"; root = dir) == "sweep after dev-x"
         @test_throws ErrorException ST.landing_of("src/new.jl", ""; root = dir)
         @test ST.parse_options(["--fetch", "--after", "#7"]).after == "#7"
         @test ST.parse_options(["--fetch"]).after == ""
@@ -1396,7 +1452,8 @@ end
         for (value, route, target) in
             (("own branch", "own branch", ""), ("`own branch`", "own branch", ""),
              ("own branch after `dev-a-b`", "own branch", "dev-a-b"), ("dev", "dev", ""),
-             ("dev after #12", "dev", "#12"), ("same branch #12", "same branch", "#12"),
+             ("dev after #12", "dev", "#12"), ("sweep", "sweep", ""),
+             ("sweep after #12", "sweep", "#12"), ("same branch #12", "same branch", "#12"),
              ("stacked on #12", "stacked on", "#12"),
              ("stacked on dev-a.b", "stacked on", "dev-a.b"), ("map #3", "map", "#3"),
              ("one branch dev-a", "one branch", "dev-a"),
@@ -1404,7 +1461,8 @@ end
             @test line(value) == (0, "$route\t$target\n")
         end
         for value in ("", "#12", "own branch (dev-a)", "dev-a", "dev after the merge",
-                      "same branch dev-a", "stacked on main", "map", "dev, then main")
+                      "same branch dev-a", "stacked on main", "map", "dev, then main", "dev-sweep",
+                      "sweep the file")
             @test line(value) == (1, "")
         end
         @test lands_on("no line\n") == (3, "")
@@ -1440,6 +1498,9 @@ end
         @test !agrees("9", "dev-x", "main", "same branch", "#1")
         @test agrees("9", "dev", "main", "dev", "")
         @test !agrees("9", "dev-x", "main", "dev", "")
+        @test agrees("9", "dev-sweep", "main", "sweep", "")
+        @test !agrees("9", "dev", "main", "sweep", "")
+        @test !agrees("9", "dev-sweep", "main", "dev", "")
         @test agrees("9", "dev-x", "main", "map", "#3")
     end
     @testset "lands_on.sh reads the pull request of a branch before the branch" begin

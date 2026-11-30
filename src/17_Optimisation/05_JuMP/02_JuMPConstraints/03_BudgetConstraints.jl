@@ -1367,11 +1367,29 @@ gives `lw_i == sw_i == 0`, hence `w_i == 0`.
 Under [`WeightsFromParts`](@ref) the pair alone is enough and the slack-closing constraints are
 not emitted: `w = lw - sw` is an identity, so `sw_i = 0` already leaves `lw_i == w_i`.
 
-A [`HeldIndicators`](@ref) bundle takes the [`WeightsFromParts`](@ref) method alone. The held
-builder pins the decomposition only for that head, because [`run_mip_builder!`](@ref) gives an
-explicit `xbgt` on a model with a short side to the sign or the long-short builder. A held bundle
-under any other contract is a `MethodError`. So the [`PartsBoundWeights`](@ref) method takes the
-two bundles that carry binaries: [`LongShortIndicators`](@ref) and [`SignIndicators`](@ref).
+A [`HeldIndicators`](@ref) bundle takes a [`WeightsFromParts`](@ref) method of its own. The
+held builder pins the decomposition only for that head, because [`run_mip_builder!`](@ref) gives
+an explicit `xbgt` on a model with a short side to the sign or the long-short builder. A held
+bundle under any other contract is a `MethodError`. So the [`PartsBoundWeights`](@ref) method
+takes the two bundles that carry binaries: [`LongShortIndicators`](@ref) and
+[`SignIndicators`](@ref).
+
+The held bit carries no sign, and the bounds of the call give the side of each entry, so the
+gates of the held method are linear forms of the held bit:
+
+```math
+\\begin{align}
+g^l_i &= s_i + (1 - 2 s_i)\\, ib_i\\,, & g^s_i &= 1 - g^l_i\\,.
+\\end{align}
+```
+
+``ib_i`` is the held bit of entry ``i``. ``s_i`` is one on an entry whose bounds admit a short
+weight and no long one, and zero on every other entry. So a long entry has the gates ``ib_i`` and ``1 - ib_i``, and a short entry has the
+reverse, as the sign bit of [`SignIndicators`](@ref) gives. A held entry opens the part of its own
+side. An entry that is not held opens the other part, and the rows of [`mip_wb`](@ref) keep that
+part at zero, because the bounds of the entry admit no weight of that sign. A long entry with the
+row ``sw_i \\leq 0`` has the same feasible set, but Pajarito repeated one integer solution on it
+under a tight big-M.
 
 The contract `dc` defaults to [`decomposition_contract`](@ref) of `model`, so a call with five
 arguments reads the contract off the model.
@@ -1406,6 +1424,28 @@ function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                                        sc * (lw - ss * long_gate(ind)) <= 0)
     model[mip_key(sp, :xbgt_sw_ub)] = JuMP.@constraint(model,
                                                        sc * (sw - ss * short_gate(ind)) <=
+                                                       0)
+    return nothing
+end
+function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
+                                       ind::HeldIndicators, wx::VecNum, ss,
+                                       ::WeightsFromParts = decomposition_contract(model))
+    lw = shared_get(model, :lw)
+    sw = shared_get(model, :sw)
+    sc = get_constraint_scale(model)
+    # The gates are linear forms of the held bit with constant coefficients: `ib` on the side
+    # of the bounds of an entry, `1 - ib` on the other. One fused broadcast in the macro of
+    # each row builds them with no temporary vector of expressions.
+    s = ind.sht
+    c = 1 .- 2 .* s
+    ib = ind.ib
+    model[mip_key(sp, :xbgt_lw_ub)] = JuMP.@constraint(model,
+                                                       sc *
+                                                       (lw .- ss .* s .- ss .* c .* ib) <=
+                                                       0)
+    model[mip_key(sp, :xbgt_sw_ub)] = JuMP.@constraint(model,
+                                                       sc *
+                                                       (sw .- ss .* .!s .+ ss .* c .* ib) <=
                                                        0)
     return nothing
 end

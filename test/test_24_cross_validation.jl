@@ -387,6 +387,11 @@
             end
             return val
         end
+        # An adjuster that returns its dates out of order gives test windows out of order, so
+        # the split refuses it.
+        cv = DateWalkForward(12, 3; period = Month(1), adjuster = x -> reverse(ldm(x)))
+        @test_throws ArgumentError split(cv, rd)
+        @test_throws ArgumentError n_splits(cv, rd)
         cv = DateWalkForward(12, 3; period = Month(1), adjuster = ldm)
         (; train_idx, test_idx) = split(cv, rd)
         N = n_splits(cv, rd)

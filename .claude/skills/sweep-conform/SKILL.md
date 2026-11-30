@@ -36,16 +36,11 @@ file, the missing sub-issue is a failure.
 
 ## The four steps it checks
 
-They are `CLAUDE.md` § *Functionality you add*, and ADR 0084 is the decision behind steps 3 and 4.
-
-1. **The manifest row.** Every tracked `.jl` file under `src/` and `ext/` carries one row in
-   `code_health/sweep_manifest.toml`. A new file needs a new row with `swept = false`. A file that gained a
-   documented unit needs its `units` corrected, and a swept file whose unit set changed needs its
-   `bindings` list corrected too. `test/test_45_sweep_census.jl` fails the build on all three.
-2. **Coverage.** A new file enters with every line covered, or with a named Coverage Exemption in
-   `code_health/rulings.toml`. ADR 0082 owns that rule.
-3. **Reopen the child map** that owns the file, and reopen the umbrella, issue #404.
-4. **Open one sub-issue** of that child map for the addition.
+They are the four steps of `CLAUDE.md` § *Functionality you add*, and ADR 0084 is the decision
+behind steps 3 and 4. For step 1, a file that gained a documented unit also needs its `units`
+corrected, and a swept file whose unit set changed needs its `bindings` list corrected.
+`test/test_45_sweep_census.jl` fails the build on a missing row and on both cases. For step 2, a
+Coverage Exemption goes in `code_health/rulings.toml`, and ADR 0082 owns that rule.
 
 Steps 3 and 4 write to the tracker. The `sweep-file-issues` skill does them.
 
@@ -220,30 +215,13 @@ of cost, the fast ones first, and the slow ones once, on the tree you will push:
    `<base>` if it moved. The `land-work` skill then gives the push, the pull request, the review and
    the merge of the route.
 
-Each gate and each test file records a stamp of the tree it measured. The pre-push hook refuses
-the push in three cases, and the refusal names what to do:
-
-- The push goes to `dev`, and the landing base is not `origin/dev`. Store the base,
-  rebase, and run the gates again.
-- `<base>` moved, after a gate ran, in a file or a `src/` directory your branch changes. Re-run only
-  the gates your change can reach, and paste the `drop` line that the refusal prints for the rest.
-  Your own pushed commits and a sibling's edit to a ledger file that a gate does not read do not
-  count. A stamp goes stale only on a change that can alter what its gate measured. A sibling's
-  `.md` page stales the prose gate, the test files, and the full doctest run for a page under
-  `docs/src/`, and no gate that measures the code. A sibling's change to docstring prose under
-  `src/` stales neither `jet`, `coverage` nor a doctest stamp, and a changed `jldoctest` block
-  stales the doctest stamps alone of the three.
-- The push changes a `.jl` file under `src/` or `ext/`, and no stamp records a gate that the
-  change reaches: `size`, `complexity` and `perf` always, and `jet`, `doctest-files` or
-  `coverage` as `gate_stamp.sh reach` names them. Run the gate. If it cannot apply, record
-  the reason with `code_health/gate_stamp.sh waive <gate> <reason>`.
-- The push changes a text that a prose census reads, and no green run of that census records it.
-  This holds for every class of change, docstring prose too, and for a page with no change
-  under `src/`. `gate_stamp.sh censuses <file>` names the censuses of one file, and
-  `gate_stamp.sh reach` names those of the whole change. The refusal prints the `run_files.jl`
-  line that runs them. A red run records no stamp. A census that is a known red takes
-  `gate_stamp.sh waive test/<file> <issue>`.
-
+Each gate and each test file records a stamp of the tree it measured. The pre-push hook refuses a
+push to `dev` or `dev-sweep` whose landing base is not that branch on `origin`, and a push whose
+stamps do not cover each gate and census that the change reaches. A change under `src/` or `ext/`
+always reaches `size`, `complexity` and `perf`. The refusal names what to do, and it prints the `drop` line and the
+`run_files.jl` line that it needs. Step 6 states which changes make a stamp stale. A red run
+records no stamp. A gate that cannot apply takes `gate_stamp.sh waive <gate> <reason>`, and a
+census that is a known red takes `gate_stamp.sh waive test/<file> <issue>`.
 `code_health/gate_stamp.sh list` shows the stamps and the waivers.
 
 ## Where the rules live

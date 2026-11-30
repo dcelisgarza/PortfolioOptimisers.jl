@@ -341,3 +341,46 @@ two sentences of this decision, and it adds one step to the life of `dev`.
    of 2026-11-21 says.
 
 ADR 0220 owns the rules of the runs and of the sync, so this section does not repeat them.
+
+## Amendment (2026-11-30)
+
+The maintainer ruled on 2026-11-26, in the merge queue #2340, that each pull request is one release.
+On 2026-11-30 the maintainer moved the work of the release into the review (#2436).
+
+1. **The release.** This replaces item 4 of § *Decision*. Each pull request that changes a file
+   under `src/` or `ext/` is one release: a patch when nothing breaks, and the next minor when it
+   breaks. The merge queue #2340 holds its place and its version. A pull request that changes no
+   such file, such as a change to CI, to a skill or to a page of the docs alone, takes no version
+   (#2376). The check `Version` (#2442) holds both rules.
+2. **No release branch.** The amendment of 2026-11-23 names a release branch `dev-release-x.y.z`. No
+   session makes one now. The review of the pull request folds its migration notes and writes its
+   release notes, and its turn push sets `version` in `Project.toml`.
+
+The `land-work` skill § *Review* and `docs/src/contribute/2-developer.md` § *Making a new release*
+own the steps, so this section does not repeat them.
+
+## Amendment (2026-11-30, the sweep branch)
+
+The maintainer ruled that the sweep tickets of #404 land on a shared branch of their own (#2457).
+The map #2410 adds 13 tickets of about 10600 breaks. On `dev`, they hold back each small fix of the
+batch, and each small fix holds back the sweep.
+
+1. **The branch.** `dev-sweep` is a shared branch, as `dev` is. It holds the sweep sub-issues of
+   #404 alone, the tickets of #2410 included. One draft pull request takes it into `main`, and the
+   maintainer merges it as a batch. Nobody force-pushes it.
+2. **The values.** The line of a sweep sub-issue holds `sweep`, or `sweep after <target>` when
+   neither `dev-sweep` nor `main` has its file. This replaces `dev` and `dev after <target>` for a
+   sweep sub-issue. `code_health/sweep_triage.jl` writes the new values. A pull request whose head
+   is `dev-sweep` gives `sweep` where the ladder names the pull request.
+3. **A defect that a sweep finds.** A session on a sweep ticket files each defect that it finds as
+   an issue with `own branch`, also a small one, and keeps its fix out of the sweep commit. The fix
+   waits for no sweep batch, and the sweep batch holds no fix to review.
+4. **The tools.** `code_health/lands_on.sh` reads `sweep` and checks that its pull request has the
+   head `dev-sweep`. The guard of `code_health/gate_stamp.sh` refuses a push to `dev-sweep` whose
+   landing base is not `origin/dev-sweep`. `SyncDev.yml` merges `main` into `dev-sweep` too.
+   `dev-sweep` matches the push filter `dev*` and the `dev-` concurrency groups, so a newer push
+   cancels the runs of the old head, and no other workflow changes.
+5. **The open tickets.** A sweep sub-issue that says `dev` or `dev after <target>` changes its line
+   to `sweep` or `sweep after <target>` when this amendment is on `main`.
+
+`CLAUDE.md` § *Parallel sessions* holds the ladder, and the `land-work` skill holds the steps.
