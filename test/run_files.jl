@@ -23,6 +23,9 @@ prints one line per file and one line for the run, and it exits 0 only when ever
 
 `--done=<path>` writes the same lines to `<path>` when the run ends, red, green, crashed or timed
 out. A background wait on that file wakes the moment the run ends, where a fixed timer guesses.
+At the start, before the wait for a machine slot, it writes the PID of the driver to
+`<path>.pid`, so a session waits on the run with `timeout 270 tail --pid=$(cat <path>.pid) -f
+/dev/null` and searches no process table (#2442).
 
 `--testset=<regex>` runs only the test sets whose name the regex matches (`occursin`), at any
 depth, so a fix to one test set is rechecked without the rest of its file. The driver prunes the
@@ -903,6 +906,30 @@ function parse_args(args::Vector{String})
 end
 
 """
+    write_pid(args; env = ENV) -> Union{Nothing, String}
+
+Write the PID of this process to `<done>.pid` when `args` holds `--done=<done>`, and return the
+path of the file. A session then waits on the run with `tail --pid=$(cat <done>.pid)`.
+
+The children that the driver starts for `--coverage` and `--ci` run this file again with the same
+arguments. The first call sets `RUN_FILES_ROOT_PID` in `env`, a child inherits it, and a call that
+finds it writes nothing, so the file names the root process, which outlives each child.
+"""
+function write_pid(args::Vector{String}; env::AbstractDict = ENV)
+    if haskey(env, "RUN_FILES_ROOT_PID")
+        return nothing
+    end
+    env["RUN_FILES_ROOT_PID"] = string(getpid())
+    i = findlast(startswith("--done="), args)
+    if i === nothing
+        return nothing
+    end
+    path = args[i][(length("--done=") + 1):end] * ".pid"
+    write(path, string(getpid(), '\n'))
+    return path
+end
+
+"""
     finished_files(path) -> Set{String}
 
 The files that have a `RESULT` line in the log or `--done` file `path`.
@@ -1032,5 +1059,6 @@ end # module
 # runs that test, `PROGRAM_FILE` is still this file.
 if @__MODULE__() === Main && abspath(PROGRAM_FILE) == @__FILE__
     RunFiles.OWNS_PROCESS[] = true
+    RunFiles.write_pid(ARGS)
     exit(RunFiles.main(ARGS))
 end
