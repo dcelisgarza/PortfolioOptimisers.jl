@@ -50,7 +50,8 @@ with `own branch`, also when it is small, and its fix stays out of the sweep com
 4. Keep the pull request to one feature or one fix. A pull request that needs a ruling of the
    maintainer stays a draft.
 
-A pull request that changes `src/` or `ext/` is one release.
+A pull request that changes the code under `src/` or `ext/` is one release. A change of docstring
+prose or of a `.md` file there alone takes no version.
 `docs/src/contribute/2-developer.md` § *Making a new release* states its version, its turn push and
 the check `Version`. § *Review* below gives its fold and its release notes.
 

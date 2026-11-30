@@ -31,9 +31,15 @@ jobs:
     if: github.repository == 'dcelisgarza/PortfolioOptimisers.jl'
     runs-on: ubuntu-latest
     steps:
+      # Rule 1 reads the class of a change of `.jl` files from the merge base of `main` and the head
+      # (#2459), so the job needs the history and Julia. `code_health/gate_reach.jl` loads no
+      # package.
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: .github
+          fetch-depth: 0
+      - uses: julia-actions/setup-julia@latest
+        with:
+          version: '1'
       - name: Compare the version of the head with main and with the release notes
         env:
           GH_TOKEN: ${{ github.token }}

@@ -482,9 +482,13 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Bounds a projection's distance variable `t` below by the norm of the scaled deviation `x`, or by half its square when the model holds an Objective Penalty.
+Bounds the distance variable `t` of a projection below by the norm of the scaled deviation `x`.
 
-Without a penalty the function writes the second-order cone. Its minimum is sharp, and the solver finds it to a tight tolerance. With a penalty it writes the rotated second-order cone, because a penalty added to the norm does not move the minimiser off a feasible raw step while its gradient is small, and added to half the square it gives the proximal step. The penalty is present when the set's penalties, a custom objective term or the `p · tr(W)` term of a semidefinite phylogeny were added before the objective. [`set_projection_objective!`](@ref) states the two divergences.
+With an Objective Penalty in the model, the bound is half the square of that norm.
+
+Without a penalty the function writes the second-order cone. Its minimum is sharp, and the solver finds it to a tight tolerance. With a penalty it writes the rotated second-order cone. A penalty added to the norm does not move the minimiser off a feasible raw step while the gradient of the penalty is small. A penalty added to half the square gives the proximal step.
+
+The penalty is present when the set's penalties, a custom objective term or the `p · tr(W)` term of a semidefinite phylogeny were added before the objective. [`set_projection_objective!`](@ref) states the two divergences.
 
 # JuMP formulation
 
