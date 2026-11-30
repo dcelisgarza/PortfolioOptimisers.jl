@@ -3994,7 +3994,7 @@ end
         iv = InverseVolatility()
         @test PO.universe_step_view(iv, ["A3", "A1"], ctx) === iv
         @test PO.universe_step_view(sel, nx, ctx) === sel
-        # A callable, a nested pipeline and a precomputed result run unchanged.
+        # A callable, a wrapped callable and a precomputed result run unchanged.
         f = c -> c.returns
         @test PO.pipeline_step_view(f, [3, 1], rd.X) === f
         fps = PipelineStep(; est = f, writes = :opt)
