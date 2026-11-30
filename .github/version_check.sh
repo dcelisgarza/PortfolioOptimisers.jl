@@ -31,8 +31,10 @@ head_v="$(version_at "$HEAD_SHA")"
 echo "The version of main ($MAIN_REF) is $main_v. The version of the head ($HEAD_SHA) is $head_v."
 status=0
 
-code="$(gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/files" --jq '.[].filename' |
-    grep -E '^(src|ext)/' || true)"
+# The list comes first, so that a failed call stops the job. In one pipeline with `|| true`, it
+# gives an empty list, and a release passes as a change of no code.
+files="$(gh api --paginate "repos/$GH_REPO/pulls/$NUMBER/files" --jq '.[].filename')"
+code="$(printf '%s\n' "$files" | grep -E '^(src|ext)/' || true)"
 if [ -n "$code" ]; then
     top="$(printf '%s\n%s\n' "$main_v" "$head_v" | sort -V | tail -n 1)"
     if [ "$head_v" = "$main_v" ] || [ "$top" != "$head_v" ]; then
