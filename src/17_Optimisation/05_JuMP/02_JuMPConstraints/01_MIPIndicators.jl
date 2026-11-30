@@ -631,18 +631,17 @@ Return the gates and binaries the exact-decomposition constraints key on.
 are always the binaries themselves, because the slack-closing constraints must key on a bit
 that is exactly 0 or 1 even when the budget is free and the gates relax.
 
-For [`HeldIndicators`](@ref) the bounds give the sign, see [`HeldIndicators`](@ref). The long
-gate is the held bit of a long entry and zero on a short entry, and the short gate is the
-reverse. This bundle is asked for a decomposition only under a [`WeightsFromParts`](@ref)
-head, whose sign pair reads the gates alone, so the bundle has gates and no binaries. With no
-short entry, the long gate is `ib` itself.
+A [`HeldIndicators`](@ref) bundle has no method. The bounds of each call give the side of its
+held bit, so the gate of a part is a linear form of the held bit, and the pin of that bundle
+writes the form in the macro of its rows ([`set_exact_budget_constraints!`](@ref)).
 
 # Related
 
   - [`AbstractMIPIndicators`](@ref)
+  - [`set_exact_budget_constraints!`](@ref)
 """
-function long_gate(ind::HeldIndicators)
-    return any(ind.sht) ? ind.ib .* .!ind.sht : ind.ib
+function long_gate(ind::LongShortIndicators)
+    return ind.il
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -655,12 +654,6 @@ counterpart of [`long_gate`](@ref), which carries the full explanation.
   - [`long_gate`](@ref)
   - [`AbstractMIPIndicators`](@ref)
 """
-function short_gate(ind::HeldIndicators)
-    return ind.ib .* ind.sht
-end
-function long_gate(ind::LongShortIndicators)
-    return ind.il
-end
 function short_gate(ind::LongShortIndicators)
     return ind.is
 end

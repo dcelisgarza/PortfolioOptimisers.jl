@@ -1493,6 +1493,14 @@ end
     @test haskey(res.model, :ffs) && !haskey(res.model, :ffl)
     held = count(x -> abs(x) > 1e-8, res.w)
     @test isapprox(JuMP.value(res.model[:ffs]), 0.001 * held; atol = 1e-8)
+    # The mirror: the long-only book on `-X` charges its long fee alone.
+    resl = solve_s(rdn; wb = lwb, fees = Fees(; fl = 0.001, fs = 0.002),
+                   obj = MaximumReturn())
+    @test isa(resl.retcode, OptimisationSuccess)
+    @test isa(bundle(resl), PortfolioOptimisers.HeldIndicators)
+    @test haskey(resl.model, :ffl) && !haskey(resl.model, :ffs)
+    @test isapprox(JuMP.value(resl.model[:ffl]), 0.001 * held; atol = 1e-8)
+    @test isapprox(resl.w, -res.w; atol = 1e-8)
 
     # A book of long-only and short-only assets takes one held bit for each asset too, and
     # each threshold binds its own side.

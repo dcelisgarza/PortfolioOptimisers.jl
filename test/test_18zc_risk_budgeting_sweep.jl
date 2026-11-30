@@ -185,6 +185,32 @@ end
     @test isapprox(sum(res.w), 1; atol = 1e-6)
     @test all(x -> 0.18 - 1e-5 <= x <= 0.8 + 1e-5 || -0.6 - 1e-5 <= x <= -0.18 + 1e-5,
               res.w)
+
+    # The held pin on short entries: each entry admits one sign, so a threshold takes the held
+    # bundle, and the bounds give the side of each bit (#2372). With no budget the solver sets
+    # the scale, so the weights compare over their gross exposure.
+    nw(w) = w ./ sum(abs, w)
+    t2 = Threshold(; val = 0.022)
+    long = rbs_solve(MixedIntegerRiskBudgeting(); kw..., bgt = nothing, lt = t2)
+    short = rbs_solve(MixedIntegerRiskBudgeting();
+                      merge(kw, (; wb = WeightBounds(; lb = -1.0, ub = 0.0)))...,
+                      bgt = nothing, st = t2)
+    wbm = WeightBounds(; lb = [0.0, 0.0, 0.0, -1.0, -1.0], ub = [1.0, 1.0, 1.0, 0.0, 0.0])
+    mixed = rbs_solve(MixedIntegerRiskBudgeting(); merge(kw, (; wb = wbm))...,
+                      bgt = nothing, lt = t2, st = t2)
+    # An explicit `xbgt` takes the long-short bundle on the same feasible set.
+    mixedx = rbs_solve(MixedIntegerRiskBudgeting(); merge(kw, (; wb = wbm))...,
+                       bgt = nothing, lt = t2, st = t2, xbgt = true)
+    for res in (long, short, mixed, mixedx)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isapprox(rbs_share(res.w), b; atol = 5e-5)
+    end
+    @test all(res -> PO.mip_indicators(res.model) isa PO.HeldIndicators,
+              (long, short, mixed))
+    @test PO.mip_indicators(mixedx.model) isa PO.LongShortIndicators
+    @test isapprox(nw(short.w), -nw(long.w); rtol = 1e-3)
+    @test Int.(sign.(mixed.w)) == [1, 1, 1, -1, -1]
+    @test isapprox(nw(mixed.w), nw(mixedx.w); rtol = 1e-3)
 end
 
 @testset "RiskBudgeting sweep: the default big-M is above the scale of k (#2302)" begin
@@ -225,8 +251,10 @@ end
     res1 = solve_k(; ss = 1e4)
     @test res1.model[:ss] == 1e4
     @test isapprox(res.w, res1.w; rtol = 1e-3)
-    # The long and short bits read the same constant.
-    res1 = solve_k(; st = Threshold(; val = lt))
+    # The long and short bits read the same constant. The bounds of this book admit no short
+    # weight, so a short threshold alone takes the held bundle (#2372), and an explicit `xbgt`
+    # takes the long-short bundle on the same book.
+    res1 = solve_k(; st = Threshold(; val = lt), xbgt = true)
     @test isa(res1.retcode, OptimisationSuccess)
     @test PO.mip_indicators(res1.model) isa PO.LongShortIndicators
     @test isapprox(res.w, res1.w; rtol = 1e-3)
