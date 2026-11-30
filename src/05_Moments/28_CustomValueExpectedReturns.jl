@@ -139,7 +139,7 @@ Where:
  3. Take the branch that the type of `me.val` selects.
 
       + `me.val::Number`: Fill a vector of length `_ncols` with `me.val`.
-      + `me.val::VecNum`: Check the stored `me.val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref), and take a copy of it. The copy keeps a Result from sharing memory with the estimator, so a consumer that writes into the mean does not change `me.val`.
+      + `me.val::VecNum`: Check the stored `me.val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref), and take a copy of it. The copy shares no memory with the estimator, so a consumer that writes into the mean does not change `me.val`.
       + `me.val::Function` or `me.val::CustomExpectedReturnsValueAlgorithm`: Call `me.val(X; dims = dims, kwargs...)`. The result is `val`. Check `val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref).
 
  4. On the first two branches, insert the reduced dimension with `insertdims`. The callable branch returns `val` unchanged, and inserts no dimension.

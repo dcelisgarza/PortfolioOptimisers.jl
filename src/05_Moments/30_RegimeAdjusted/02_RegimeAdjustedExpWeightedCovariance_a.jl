@@ -1510,8 +1510,8 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
                         estimation_mask::Option{<:AbstractVector{<:Bool}})
     # The raw state before this row, as in `RegimeAdjustedExpWeightedVariance`: an asset with
     # no variance has no scale to score against.
-    sep = has_separate_cor_decay(ce)
-    raw_var = sep ? cache.variance : LinearAlgebra.diag(cache.covariance)
+    dg = LinearAlgebra.diagind(cache.covariance)
+    raw_var = has_separate_cor_decay(ce) ? cache.variance : view(cache.covariance, dg)
     regime_mask = valid .& cache.active .&
                   centring_ready.(Ref(ce.centring), cache.obs_count, ce.min_obs) .&
                   regime_bias_open.(Ref(ce.debias), 1, ce.decay,

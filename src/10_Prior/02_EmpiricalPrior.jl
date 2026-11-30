@@ -269,7 +269,7 @@ Steps 2 to 4 must run in this order. Step 3 reads the `mu` that step 2 left, whi
 
 # Returns
 
-  - `(mu_h, sigma_h)::Tuple{<:VecNum, <:MatNum}`: The arithmetic mean and the arithmetic covariance at the horizon, in new arrays.
+  - `(mu_h, sigma_h)::Tuple{VecNum, MatNum}`: The arithmetic mean and the arithmetic covariance at the horizon, in new arrays.
 
 # Related
 
