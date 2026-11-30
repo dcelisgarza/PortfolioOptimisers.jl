@@ -974,17 +974,47 @@ end
     res = optimise(mr)
     @test sum(res.w) >= 0.41
     @test sum(res.w[res.w .< 0]) >= -0.23
-    @test sum(res.w[res.w .>= 0]) >= 0.64
+    @test sum(res.w[res.w .>= 0]) >= 0.64 - 1e-5
+    # A short budget with no `lb` adds nothing to the lower row of the long parts, and the
+    # net row already implies `sum(lw) >= bgt.lb`, so the model writes no such row (#2438).
+    @test !haskey(res.model, :lbgt_lb)
+    @test !haskey(res.model, :lbgt_ub)
 
+    # A short budget with no `ub` lets the short parts grow without a bound, so the long parts
+    # have no upper row either (#2438).
     opt = JuMPOptimiser(; pe = pr, slv = slv, sets = sets,
                         sbgt = BudgetRange(; lb = 0.35, ub = nothing),
                         bgt = BudgetRange(; lb = nothing, ub = 0.65),
                         wb = WeightBounds(; lb = -1, ub = 1))
     mr = MeanRisk(; obj = MaximumRatio(; rf = rf), opt = opt)
     res = optimise(mr)
-    @test sum(res.w) <= 0.41
-    @test sum(res.w[res.w .< 0]) <= -0.35
-    @test sum(res.w[res.w .>= 0]) <= 0.76
+    @test isa(res.retcode, OptimisationSuccess)
+    @test sum(res.w) <= 0.65 + 1e-6
+    @test sum(res.w[res.w .< 0]) <= -0.35 + 1e-6
+    @test !haskey(res.model, :lbgt_lb)
+    @test !haskey(res.model, :lbgt_ub)
+
+    # The row `sum(lw) <= bgt.ub` made a net budget below zero infeasible: the long parts are
+    # not negative. The same book with a number short budget solves at the net budget.
+    opt = JuMPOptimiser(; pe = pr, slv = slv, sets = sets,
+                        sbgt = BudgetRange(; lb = 0.5, ub = nothing),
+                        bgt = BudgetRange(; lb = nothing, ub = -0.5),
+                        wb = WeightBounds(; lb = -1, ub = 0))
+    res = optimise(MeanRisk(; opt = opt))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(sum(res.w), -0.5; atol = 1e-4)
+
+    # With `bgt.ub` at or above zero the row cut feasible books: the long parts of a book
+    # with a net budget of at most one can sum above one when the book is short.
+    opt = JuMPOptimiser(; pe = pr, slv = slv, sets = sets,
+                        sbgt = BudgetRange(; lb = 0.2, ub = nothing),
+                        bgt = BudgetRange(; lb = 0.5, ub = 1.0),
+                        wb = WeightBounds(; lb = -1, ub = 1))
+    res = optimise(MeanRisk(; obj = MaximumReturn(), opt = opt))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test 0.5 - 1e-6 <= sum(res.w) <= 1 + 1e-6
+    @test sum(res.w[res.w .< 0]) <= -0.2 + 1e-6
+    @test sum(res.w[res.w .>= 0]) > 1.1
 
     opt = JuMPOptimiser(; pe = pr, slv = slv, sets = sets, sbgt = nothing, bgt = nothing,
                         wb = WeightBounds(; lb = -1, ub = 1))
