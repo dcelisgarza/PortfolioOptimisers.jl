@@ -435,6 +435,11 @@ A fit with no penalty is a projection, so it spends the rank of its design, whic
 A Penalty Strength that reads the data spends a little more, the Strength Divergence. In code a field of the target holds a rule that adds that part, and the default `nothing` leaves it out. ADR 0223 names the rule.
 *Avoid*: effective count, which names the Effective Observation Count of a weighted moment.
 
+**Saturated Fit**
+A fit of one asset in a time-series regression that leaves less than one residual degree of freedom, because the asset has no more observations in the fit than its model has parameters. A penalised fit on more columns than rows states a real count, and a count between zero and one is saturated too (#2388). Its coefficients interpolate the returns and are not an estimate, and its residual variance is zero. The search of `StepwiseRegression` admits only a factor set that is not saturated (#2387). `StepwiseRegression` and `DimensionReductionRegression` refit a Saturated Fit on the intercept alone, with a warning, so each factor of the asset gets a loading of zero. An asset needs two observations in the fit, so that the intercept alone leaves a residual, and the regression refuses an asset with fewer (#2371).
+In code `asset_fit_coefficients` reads the residual count of the fit and refits, and `asset_fit_rows` refuses an asset with fewer than two observations.
+*Avoid*: exact fit, which also names a fit with a residual of zero on more observations than parameters.
+
 **Cross-Sectional Regression**
 A regression of one observation's asset returns on the lagged Factor Exposures across the assets, one fit per observation.
 Its **solve algorithm** decides what an observation with a rank-deficient design gets. It means the same thing whether the fit is closed-form or runs an external target. The answer is the answer of least norm by default, a return of zero for each dependent factor, a refusal, or the answer of the solver unchecked. A target reaches the answer of least norm by a fit on the factors that the rank test keeps, projected onto the row space of the design (#1625).
@@ -849,7 +854,7 @@ The risk ceilings of a programme set are Risk Measures whose `settings.ub` is a 
 *Avoid*: Constraint Space, which is the basis in which the names of a constraint resolve, not the set. And a Weight Finaliser, which repairs a solved vector after the fact, where the Allocation Set is the set onto which the step projects.
 
 **Risk Constraint Owner**
-The object that a risk-measure builder takes in its `opt` slot. It is the JuMP optimiser whose programme the constraint joins, or the programme Allocation Set whose projection it joins. A builder asks an owner three things and nothing else: the solver against which a Deferred Quantity resolves (`risk_constraint_solver`), the risk-contribution rows of a `Variance` (`risk_contribution_constraints`), and whether the bound is honoured (`set_risk_upper_bound!`). The returns and the moments come from the prior result. `RiskConstraintOwner` is the union of the two, and `RiskBoundOwner` is the union of the owners whose bound is honoured. ADR 0159.
+The object that a risk-measure builder takes in its `opt` slot. It is the JuMP optimiser whose programme the constraint joins, or the programme Allocation Set whose projection it joins. A builder asks an owner three things and nothing else: the solver against which a Deferred Quantity resolves (`risk_constraint_solver`), the risk-contribution rows of a `Variance` (`risk_contribution_constraints`), and the row of the bound (`set_risk_upper_bound!`). Every owner honours a number bound. The returns and the moments come from the prior result. `RiskConstraintOwner` is the union of the two, and `AssetWeightOwner` is the union of the owners whose decision variable is the vector of asset weights, every owner except `FactorRiskContribution`. ADR 0159.
 *Avoid*: an optimisation estimator, which the programme set is not. And a protocol of `sets`, `strict` and the scales, which the builders never read off the owner.
 
 **Projection Geometry**
