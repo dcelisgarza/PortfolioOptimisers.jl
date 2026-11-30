@@ -4,7 +4,9 @@ name: Closed branch
 # about three hours, and the runs of three merged branches held slots while 31 runs waited. The push
 # to `main` tests the tree of the merge, so the runs of the branch tell nothing more.
 #
-# `dev` is not a branch of one pull request, and its runs stay.
+# `dev` is not a branch of one pull request, and its runs stay. `dev-sweep` is not one either, but
+# it is a `dev-` branch, so the close of its batch pull request cancels its runs. A newer push
+# cancels them too (ADR 0220), and the push to `main` tests the tree of the batch.
 
 on:
   pull_request:

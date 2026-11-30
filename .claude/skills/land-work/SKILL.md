@@ -23,6 +23,7 @@ Go on when it prints the route. When it refuses, correct the line. When it exits
 | `stacked on <target>` | the head branch of `<target>` | `origin/<that branch>` | `dev-<feature>` |
 | `same branch #<pr>` | the head branch of `#<pr>` | `origin/<that branch>` | that branch |
 | `dev`, `dev after <target>` | `origin/dev`, when it has `<target>` | `origin/dev` | `dev` |
+| `sweep`, `sweep after <target>` | `origin/dev-sweep`, when it has `<target>` | `origin/dev-sweep` | `dev-sweep` |
 | `map #<map>` | the branch that the map names | `origin/<that branch>` | that branch |
 
 A new worktree can start at `origin/dev`. Reset it to the second column before the first edit.
@@ -30,17 +31,21 @@ Store a landing base with `bash code_health/gate_stamp.sh base origin/<branch>`,
 measure against it. The name of a branch holds no `/`, because the push filter `dev*` matches none,
 and the pull request then gets no checks.
 
-`same branch`, `dev` and `map` are **shared branches**. Commit, rebase onto the remote branch, and
-push as a fast-forward. An `own branch` is yours until its pull request has a `same branch` issue.
-When `origin` has no `dev`, make it with `git push origin origin/main:refs/heads/dev`, and open its
-draft pull request into `main`.
+`same branch`, `dev`, `sweep` and `map` are **shared branches**. Commit, rebase onto the remote
+branch, and push as a fast-forward. An `own branch` is yours until its pull request has a
+`same branch` issue. When `origin` has no `dev` or no `dev-sweep`, make it with
+`git push origin origin/main:refs/heads/<branch>`, and open its draft pull request into `main`.
+
+`dev-sweep` holds the sweep tickets of #404 alone. A defect that a sweep session finds gets an issue
+with `own branch`, also when it is small, and its fix stays out of the sweep commit.
 
 ## Open the pull request
 
 1. Push, and close the issue when the push holds the last part of its fix (`CLAUDE.md` § *Repo
    etiquette*).
 2. Open one pull request, with the body of the `pr` skill and `Closes #<issue>`. The base is `main`,
-   or the branch below in a stack. A `dev` or `map` route has one draft pull request for the branch.
+   or the branch below in a stack. A `dev`, `sweep` or `map` route has one draft pull request for
+   the branch.
 3. Check it with `bash code_health/lands_on.sh pr <number>`. The check `Route` runs the same script.
 4. Keep the pull request to one feature or one fix. A pull request that needs a ruling of the
    maintainer stays a draft.
@@ -65,7 +70,7 @@ run takes about three hours.
    with `--force-with-lease=<branch>:<sha>`, where `<sha>` is the remote head that you rebased. All
    worktrees share `refs/remotes`, so the lease without the sha passes after a fetch by another
    session, and it deletes a `same branch` commit. Force-push a layer of your own stack alone, and
-   never `dev` or the branch of a map.
+   never `dev`, `dev-sweep` or the branch of a map.
 4. Keep the history of a stack linear: rebase the bottom layer onto `main`, then each layer above it,
    and merge `main` into none. Each rebased layer runs the CI again, so rebase when a conflict or a
    review asks for it, and not at each move of `main`.
@@ -141,7 +146,7 @@ and never push to `main`. Open the pull request, and stop.
 
 - **A standalone pull request.** A rebase is necessary only when GitHub shows a conflict.
 - **A stack.** The maintainer merges it from the bottom up.
-- **`dev`.** The maintainer merges it as a batch.
+- **`dev` and `dev-sweep`.** The maintainer merges each as a batch.
 - **A map.** The session that lands the last ticket marks the pull request ready, and it is then a
   standalone pull request.
 
