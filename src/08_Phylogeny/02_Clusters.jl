@@ -666,6 +666,35 @@ This type also sorts the merges by their [`cophenetic_heights`](@ref), with the 
 """
 struct ROrder <: AbstractBranchOrder end
 """
+    assert_no_branchorder_keyword(kwargs) -> Nothing
+
+Refuse the keyword `branchorder` in a method that clusters asset returns.
+
+The branch order is the field `branchorder` of [`HClustAlgorithm`](@ref) and of [`DBHT`](@ref), and the earlier release took it as a keyword. The matrix methods of [`clusterise`](@ref) and of [`phylogeny_matrix`](@ref) forward their keywords to the moment estimators, which ignore a keyword that they do not know. So a call with the keyword would run with the default order of its algorithm, and give no error. A graph verb over a [`Pr_RR`](@ref) refuses the keyword first, through [`graph_verb_keywords`](@ref).
+
+# Arguments
+
+  - `kwargs`: The keywords of the caller.
+
+# Validation
+
+  - `kwargs` holds no `branchorder`. Raises a [`ConflictingArgumentError`](@ref) that names the field of the algorithm.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`AbstractBranchOrder`](@ref)
+  - [`graph_verb_keywords`](@ref)
+"""
+function assert_no_branchorder_keyword(kwargs)
+    @argcheck(!haskey(kwargs, :branchorder),
+              ConflictingArgumentError("`kwargs` of a clustering must not contain `branchorder`: the branch order is the field `branchorder` of the algorithm, such as `HClustAlgorithm(; branchorder = ROrder())` or `DBHT(; branchorder = BarJosephOrder())`. A moment estimator ignores the keyword, so the call would run with the default order. Got\nkwargs.branchorder => $(get(kwargs, :branchorder, nothing))"))
+    return nothing
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype of the linkage criteria of a dendrogram.
@@ -988,13 +1017,13 @@ julia> PortfolioOptimisers.linkage_symbol(WardLinkage(; presquared = true))
   - [`AbstractLinkage`](@ref)
   - [`branch_ordered_hclust`](@ref)
 """
-linkage_symbol(::SingleLinkage) = :single
-linkage_symbol(::CompleteLinkage) = :complete
-linkage_symbol(::AverageLinkage) = :average
-linkage_symbol(l::WardLinkage) = l.presquared ? :ward_presquared : :ward
-linkage_symbol(::WeightedLinkage) = :weighted
-linkage_symbol(::CentroidLinkage) = :centroid
-linkage_symbol(::MedianLinkage) = :median
+linkage_symbol(::SingleLinkage)::Symbol = :single
+linkage_symbol(::CompleteLinkage)::Symbol = :complete
+linkage_symbol(::AverageLinkage)::Symbol = :average
+linkage_symbol(l::WardLinkage)::Symbol = l.presquared ? :ward_presquared : :ward
+linkage_symbol(::WeightedLinkage)::Symbol = :weighted
+linkage_symbol(::CentroidLinkage)::Symbol = :centroid
+linkage_symbol(::MedianLinkage)::Symbol = :median
 """
     const ClusteringLinkage = Union{SingleLinkage, CompleteLinkage, AverageLinkage,
                                     WardLinkage}

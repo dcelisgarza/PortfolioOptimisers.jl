@@ -126,6 +126,7 @@ The method computes the similarity and distance matrices of the data matrix `X` 
 
 # Validation
 
+  - `kwargs` holds no `branchorder`, the keyword of the earlier release. Raises a [`ConflictingArgumentError`](@ref) through [`assert_no_branchorder_keyword`](@ref).
   - No diagonal entry of `D` is `NaN`. Raises a [`DistanceReaderRefusalError`](@ref) that names the columns of the assets that the reader could not estimate. A fit catches it and drops those assets.
 
 # Returns
@@ -142,6 +143,7 @@ The method computes the similarity and distance matrices of the data matrix `X` 
 """
 function clusterise(cle::ClustersEstimator{<:Any, <:Any, <:DBHT, <:Any}, X::MatNum;
                     dims::Int = 1, kwargs...)
+    assert_no_branchorder_keyword(kwargs)
     S, D = cor_and_dist(cle.de, cle.ce, X; dims = dims, kwargs...)
     assert_distance_reader_rows(D)
     assert_similarity_domain(cle.alg.sim, cle.de, D)

@@ -739,6 +739,7 @@ Estimates the similarity and distance matrices from `X`, makes a dendrogram unde
 
 # Validation
 
+  - `kwargs` holds no `branchorder`, the keyword of the earlier release. Raises a [`ConflictingArgumentError`](@ref) through [`assert_no_branchorder_keyword`](@ref).
   - No diagonal entry of `D` is `NaN`. Raises a [`DistanceReaderRefusalError`](@ref) that names the columns of the assets that the reader could not estimate. A fit catches it and drops those assets.
   - `D` holds no other `NaN`. Raises a `DomainError` that names the first `NaN` cell, a pair, through [`assert_no_nan_distance`](@ref). An undetermined pair gives it, and an asset with zero variance does not, because the first check refuses its `NaN` row. Without the check, `Clustering.hclust` refuses `D` as not symmetric, because `NaN` is not equal to itself.
 
@@ -753,6 +754,7 @@ Estimates the similarity and distance matrices from `X`, makes a dendrogram unde
 """
 function clusterise(cle::ClustersEstimator{<:Any, <:Any, <:HClustAlgorithm, <:Any},
                     X::MatNum; dims::Int = 1, kwargs...)
+    assert_no_branchorder_keyword(kwargs)
     S, D = cor_and_dist(cle.de, cle.ce, X; dims = dims, kwargs...)
     assert_distance_reader_rows(D)
     assert_no_nan_distance(D, "a dendrogram")

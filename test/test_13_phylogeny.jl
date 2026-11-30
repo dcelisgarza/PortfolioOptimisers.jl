@@ -3627,6 +3627,21 @@ end
                                                                                    Dg, 3)
         @test_throws TypeError HClustAlgorithm(; branchorder = :x)
         @test_throws TypeError DBHT(; branchorder = :optimal)
+        # The matrix methods forward their keywords to the moment estimators, which ignore an
+        # unknown keyword, so each refuses the removed keyword by name (#2399).
+        for cle_b in (ClustersEstimator(), ClustersEstimator(; alg = DBHT()),
+                      NetworkClustersEstimator(),
+                      NetworkClustersEstimator(; nte = NetworkEstimator(; alg = ComplementSimilarity())))
+            @test_throws PortfolioOptimisers.ConflictingArgumentError clusterise(cle_b, Xg;
+                                                                                 branchorder = :r)
+        end
+        clr_b = clusterise(ClustersEstimator(), Xg)
+        for cle_b in (ClustersEstimator(), clr_b)
+            @test_throws PortfolioOptimisers.ConflictingArgumentError phylogeny_matrix(cle_b,
+                                                                                       Xg;
+                                                                                       branchorder = :r)
+        end
+        @test phylogeny_matrix(clr_b, Xg).X == phylogeny_matrix(ClustersEstimator(), Xg).X
         # The hierarchical method answers a bare `k`; the flat one answers `(res, k)`.
         @test kh isa Integer
         @test pk isa Clustering.ClusteringResult

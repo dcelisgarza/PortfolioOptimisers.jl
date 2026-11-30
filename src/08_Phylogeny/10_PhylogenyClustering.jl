@@ -92,10 +92,12 @@ The fourth type parameter is bound to [`HopCount`](@ref), so a [`PathLength`](@r
 
   - `nte`: Network clustering estimator, whose [`NetworkEstimator`](@ref) builds a minimum spanning tree.
   - $(arg_dict[:X])
-  - $(arg_dict[:dims])  - `kwargs...`: Keyword arguments for the estimators of `nte`.
+  - $(arg_dict[:dims])
+  - `kwargs...`: Keyword arguments for the estimators of `nte`.
 
 # Validation
 
+  - `kwargs` holds no `branchorder`, the keyword of the earlier release. Raises a [`ConflictingArgumentError`](@ref) through [`assert_no_branchorder_keyword`](@ref).
   - No diagonal entry of `D` is `NaN`. Raises a [`DistanceReaderRefusalError`](@ref) that names the columns of the assets that the reader could not estimate. A fit catches it and drops those assets.
   - Throws a `DomainError` if an off-diagonal entry of `D` is negative or `NaN`, through [`graph_weight_matrix`](@ref).
 
@@ -117,6 +119,7 @@ function clusterise(nte::NetworkClustersEstimator{<:NetworkEstimator{<:Any, <:An
                                                                      <:AbstractTreeType,
                                                                      <:HopCount}},
                     X::MatNum; dims::Int = 1, kwargs...)
+    assert_no_branchorder_keyword(kwargs)
     S, D = cor_and_dist(nte.nte.de, nte.nte.ce, X; dims = dims, kwargs...)
     assert_distance_reader_rows(D)
     P = zeros(eltype(D), size(D))
@@ -170,10 +173,12 @@ The fourth type parameter is bound to [`HopCount`](@ref), so a [`PathLength`](@r
 
   - `nte`: Network clustering estimator, whose [`NetworkEstimator`](@ref) builds a PMFG from a similarity matrix.
   - $(arg_dict[:X])
-  - $(arg_dict[:dims])  - `kwargs...`: Keyword arguments for the estimators of `nte`.
+  - $(arg_dict[:dims])
+  - `kwargs...`: Keyword arguments for the estimators of `nte`.
 
 # Validation
 
+  - `kwargs` holds no `branchorder`, the keyword of the earlier release. Raises a [`ConflictingArgumentError`](@ref) through [`assert_no_branchorder_keyword`](@ref).
   - No diagonal entry of `D` is `NaN`. Raises a [`DistanceReaderRefusalError`](@ref) that names the columns of the assets that the reader could not estimate. A fit catches it and drops those assets.
   - Throws a `DomainError` if `D` leaves the domain of `nte.nte.alg`, through [`assert_similarity_domain`](@ref).
   - Throws a `DomainError` if a zero weight removes an edge of the triangulated maximally filtered graph, through [`assert_pmfg_weights`](@ref).
@@ -197,6 +202,7 @@ function clusterise(nte::NetworkClustersEstimator{<:NetworkEstimator{<:Any, <:An
                                                                      <:AbstractNonNegativeSimilarityMatrixAlgorithm,
                                                                      <:HopCount}},
                     X::MatNum; dims::Int = 1, kwargs...)
+    assert_no_branchorder_keyword(kwargs)
     S, D = cor_and_dist(nte.nte.de, nte.nte.ce, X; dims = dims, kwargs...)
     assert_distance_reader_rows(D)
     assert_similarity_domain(nte.nte.alg, nte.nte.de, D)

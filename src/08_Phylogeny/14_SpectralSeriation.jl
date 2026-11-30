@@ -110,7 +110,7 @@ Where:
   - ``\\lambda_1``: The largest eigenvalue of ``\\mathbf{L}``.
   - ``\\mathbf{U}``: An orthonormal basis of the eigenspace of ``\\lambda_1``, the eigenvalues within ``64 \\epsilon N \\lambda_1`` of it, with ``\\epsilon`` the machine epsilon and ``N`` the number of assets.
 
-The constant vector is in the null space of ``\\mathbf{L}``, so ``\\mathbf{U}`` is orthogonal to it. The eigenspace of ``\\lambda_1`` is the Fiedler eigenspace of the Laplacian of the affinity ``\\mathbf{1}\\mathbf{1}^\\intercal - \\mathbf{B}``. With the default `sim`, [`MaximumDistanceSimilarity`](@ref), ``\\mathbf{B} = (\\mathbf{D} / \\max \\mathbf{D})^{\\circ 2}``. When every distance is equal, ``\\mathbf{B} = \\mathbf{0}``, and ``\\mathbf{U}`` is the Helmert basis of the subspace orthogonal to the constant vector. [`spectral_seriation`](@ref) states how the coordinate is chosen in ``\\mathbf{U}`` and how ties are broken.
+The constant vector is in the null space of ``\\mathbf{L}``, so ``\\mathbf{U}`` is orthogonal to it. The eigenspace of ``\\lambda_1`` is the Fiedler eigenspace of the Laplacian of the affinity ``\\mathbf{1}\\mathbf{1}^\\intercal - \\mathbf{B}``. With the default `sim`, [`MaximumDistanceSimilarity`](@ref), ``\\mathbf{B} = (\\mathbf{D} / \\max \\mathbf{D})^{\\circ 2}``. When every distance between two assets is equal and not zero, ``\\mathbf{B} = \\mathbf{1}\\mathbf{1}^\\intercal - \\mathbf{I}``, so ``\\lambda_1 = N`` has the multiplicity ``N - 1``, ``\\mathbf{U}`` is the basis of the subspace orthogonal to the constant vector that the eigendecomposition gives, and the gap is zero. When every entry of ``\\mathbf{S}`` is equal, as for ``\\mathbf{D} = \\mathbf{0}``, no dissimilarity exists, ``\\mathbf{U}`` is the Helmert basis of that subspace, and the gap is `NaN`. [`spectral_seriation`](@ref) states how the coordinate is chosen in ``\\mathbf{U}`` and how ties are broken.
 
 !!! warning
 
@@ -288,7 +288,7 @@ Keywords correspond to the struct's fields.
     """
     multiplicity
     """
-    The relative separation ``(\\lambda_1 - \\lambda_2) / \\lambda_1`` of the two largest eigenvalues, zero when they are tied, and `NaN` for fewer than three assets or for equal distances.
+    The relative separation ``(\\lambda_1 - \\lambda_2) / \\lambda_1`` of the two largest eigenvalues, zero when they are tied, as for equal distances that are not zero, and `NaN` for fewer than three assets or for a similarity matrix whose entries are all equal, as for a zero distance matrix.
     """
     gap
     function SpectralSeriationResult(order::AbstractVector{<:Integer}, coordinates::VecNum,
@@ -486,6 +486,10 @@ Order the assets by the leading eigenspace of the Laplacian of the dissimilarity
   - `S`: The similarity matrix of the assets, symmetric.
   - `cache`: The memory of the last fit over the same assets, or `nothing` for a fresh fit.
 
+# Validation
+
+  - `length(cache.coordinates) == size(S, 1)` when `cache` is not `nothing`. Raises a `DimensionMismatch` that names the cache.
+
 # Returns
 
   - `res::SpectralSeriationResult`: The order, the coordinates, the multiplicity and the gap.
@@ -504,6 +508,8 @@ Order the assets by the leading eigenspace of the Laplacian of the dissimilarity
 function spectral_seriation(S::MatNum, cache::Option{<:SpectralSeriationState} = nothing)
     T = eltype(S)
     n = size(S, 1)
+    @argcheck(isnothing(cache) || length(cache.coordinates) == n,
+              DimensionMismatch("the `cache` of a `SpectralSeriation` holds the coordinates of $(length(cache.coordinates)) assets, but the fit orders $(n). The memory of a fit is over the assets of that fit: fit the same assets, or start fresh with `cache = nothing`."))
     if n <= 1
         return SpectralSeriationResult(collect(1:n), zeros(T, n), 0, T(NaN))
     end

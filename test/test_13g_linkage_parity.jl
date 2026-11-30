@@ -39,6 +39,13 @@ const LNK_MEMBERS = ("Weighted" => WeightedLinkage(), "Centroid" => CentroidLink
                      "Median" => MedianLinkage())
 const LNK_CASES = vcat([(n, s) for n in (7, 10, 20) for s in 0:39], [(50, s) for s in 0:9])
 
+# A linkage of a user, which runs in the default method of `linkage_merges` (check 10).
+struct LnkMinimumLinkage <: PortfolioOptimisers.AbstractLinkage end
+PortfolioOptimisers.linkage_symbol(::LnkMinimumLinkage) = :minimum
+function PortfolioOptimisers.lance_williams_update(::LnkMinimumLinkage, dxi, dyi, args...)
+    return min(dxi, dyi)
+end
+
 # The rows of the stored output `A` whose keys are `n` and `s`, without the keys.
 lnk_rows(A, n, s, nkey = 2) = A[(A[:, 1] .== n) .& (A[:, 2] .== s), (nkey + 1):end]
 
@@ -451,4 +458,62 @@ end
             @test isapprox(hmer.heights, Z[:, 3]; rtol = 1e-12)
         end
     end
+end
+
+@testset "9. An infinite distance: WPGMA merges at Inf, centroid and median refuse (#2399)" begin
+    # The first two columns have a sample correlation of exactly zero, which `LogDistance`
+    # maps to `Inf`.
+    Xz = Float64[1 1 0.3; -1 1 -0.2; 1 -1 0.5; -1 -1 0.1; 1 1 -0.4; -1 1 0.7; 1 -1 -0.6;
+                 -1 -1 0.2]
+    @test cor(Xz)[1, 2] == 0
+    cle(l) = ClustersEstimator(; de = Distance(; alg = LogDistance()),
+                               alg = HClustAlgorithm(; linkage = l))
+    w = clusterise(cle(WeightedLinkage()), Xz)
+    a = clusterise(cle(AverageLinkage()), Xz)
+    # One finite merge, then the merge at `Inf`, as `Clustering.hclust` gives for UPGMA. The
+    # first merge is the nearest pair under both rules.
+    @test isfinite(w.res.heights[1]) && isinf(w.res.heights[2])
+    @test w.res.heights == a.res.heights
+    @test isperm(w.res.order)
+    for l in (CentroidLinkage(), MedianLinkage())
+        @test_throws DomainError clusterise(cle(l), Xz)
+    end
+    # Two blocks at `Inf` from each other: both algorithms of the kernel merge each block, then
+    # the two blocks at `Inf`.
+    D = [0 1 Inf Inf; 1 0 Inf Inf; Inf Inf 0 2; Inf Inf 2 0]
+    for f in
+        (PortfolioOptimisers.nn_chain_merges, PortfolioOptimisers.generic_linkage_merges)
+        hmer = f(WeightedLinkage(), D)
+        @test hmer.heights == [1, 2, Inf]
+        @test Set(lnk_sets(hcat(hmer.mleft, hmer.mright))) ==
+              Set(lnk_sets([-1 -2; -3 -4; 1 2]))
+    end
+    # Every distance at `Inf`: the lower indices merge first, as a tie does.
+    Dinf = fill(Inf, 3, 3)
+    Dinf[diagind(Dinf)] .= 0
+    hinf = PortfolioOptimisers.linkage_merges(WeightedLinkage(), Dinf)
+    @test all(isinf, hinf.heights)
+    @test (hinf.mleft[1], hinf.mright[1]) == (-1, -2)
+    @test PortfolioOptimisers.generic_linkage_merges(WeightedLinkage(), Dinf).heights ==
+          hinf.heights
+    @test_throws DomainError PortfolioOptimisers.linkage_merges(MedianLinkage(), Dinf)
+end
+
+@testset "10. A linkage of a user runs in the generic algorithm" begin
+    # The minimum of the two distances is the rule of the single linkage, so the tree is the
+    # tree of `Clustering.hclust` under `:single`.
+    rng = StableRNG(2399)
+    for n in (5, 9, 14)
+        P = randn(rng, n, 3)
+        D = [norm(P[i, :] - P[j, :]) for i in 1:n, j in 1:n]
+        hmer = PortfolioOptimisers.linkage_merges(LnkMinimumLinkage(), D)
+        ref = Clustering.hclust(D; linkage = :single)
+        @test Set(lnk_sets(hcat(hmer.mleft, hmer.mright))) == Set(lnk_sets(ref.merges))
+        @test hmer.heights ≈ sort(ref.heights)
+        res = PortfolioOptimisers.branch_ordered_hclust(D, LnkMinimumLinkage(), nothing)
+        @test res.linkage === :minimum
+    end
+    # The rule takes no square, so the default method merges at `Inf`.
+    D = [0 1 Inf; 1 0 Inf; Inf Inf 0]
+    @test PortfolioOptimisers.linkage_merges(LnkMinimumLinkage(), D).heights == [1, Inf]
 end

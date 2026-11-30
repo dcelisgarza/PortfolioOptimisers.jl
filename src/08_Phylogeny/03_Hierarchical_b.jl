@@ -201,7 +201,7 @@ end
 
 Find the nearest cluster to the cluster `x` among the live clusters of a higher index.
 
-A cluster is live when its size in `sz` is not zero. A tie goes to the lower index.
+A cluster is live when its size in `sz` is not zero. A tie goes to the lower index. The search starts from the first live cluster, so a distance of `Inf` to each cluster gives that cluster, and the merge happens at `Inf`, as in `Clustering.hclust`.
 
 # Arguments
 
@@ -221,7 +221,7 @@ function nearest_later_cluster(D::MatNum, sz::AbstractVector{<:Integer}, x::Inte
     y = 0
     d = typemax(eltype(D))
     for i in (x + 1):size(D, 1)
-        if !iszero(sz[i]) && D[i, x] < d
+        if !iszero(sz[i]) && (iszero(y) || D[i, x] < d)
             d = D[i, x]
             y = i
         end
@@ -520,7 +520,7 @@ end
 
 Find the nearest live cluster to the cluster `x`, with the cluster `prev` first in a tie.
 
-A cluster is live when its size in `sz` is not zero. The search starts from the distance to `prev`, so another cluster wins only when it is strictly nearer, and of two nearer clusters at one distance, the lower index wins. `prev = 0` starts the search from `typemax(eltype(dd))`.
+A cluster is live when its size in `sz` is not zero. The search starts from the distance to `prev`, so another cluster wins only when it is strictly nearer, and of two nearer clusters at one distance, the lower index wins. `prev = 0` starts the search from the first live cluster other than `x`, so a distance of `Inf` to each cluster gives that cluster, and the merge happens at `Inf`, as in `Clustering.hclust`.
 
 # Arguments
 
@@ -542,7 +542,7 @@ function nearest_live_cluster(dd::MatNum, sz::AbstractVector{<:Integer}, x::Inte
     y = prev
     d = iszero(prev) ? typemax(eltype(dd)) : dd[prev, x]
     for i in axes(dd, 1)
-        if !iszero(sz[i]) && i != x && dd[i, x] < d
+        if !iszero(sz[i]) && i != x && (iszero(y) || dd[i, x] < d)
             d = dd[i, x]
             y = i
         end
@@ -614,15 +614,22 @@ end
 """
     linkage_merges(linkage::AbstractLinkage, D::MatNum)
     linkage_merges(linkage::WeightedLinkage, D::MatNum)
+    linkage_merges(linkage::Union{CentroidLinkage, MedianLinkage}, D::MatNum)
 
 Cluster `D` under a linkage of the kernel of the library, and give the merges with their raw heights.
 
-The default method runs [`generic_linkage_merges`](@ref), which is correct for every Lance-Williams linkage. [`WeightedLinkage`](@ref) is reducible, so its method runs the faster [`nn_chain_merges`](@ref).
+The default method runs [`generic_linkage_merges`](@ref), which is correct for every Lance-Williams linkage. [`WeightedLinkage`](@ref) is reducible, so its method runs the faster [`nn_chain_merges`](@ref). A distance of `Inf` merges at `Inf` under both.
+
+[`CentroidLinkage`](@ref) and [`MedianLinkage`](@ref) run the generic algorithm too, but their update rules square the distances, so an `Inf` gives `Inf - Inf`, which is `NaN`. Their method refuses a `D` that is not finite. [`LogDistance`](@ref) gives `Inf` for two uncorrelated assets.
 
 # Arguments
 
   - `linkage`: The linkage.
   - `D`: The distance matrix.
+
+# Validation
+
+  - For [`CentroidLinkage`](@ref) and [`MedianLinkage`](@ref), each entry of `D` is finite. Raises a `DomainError` that names the linkage and the first entry that is not finite.
 
 # Returns
 
@@ -638,6 +645,13 @@ function linkage_merges(linkage::AbstractLinkage, D::MatNum)
 end
 function linkage_merges(linkage::WeightedLinkage, D::MatNum)
     return nn_chain_merges(linkage, D)
+end
+function linkage_merges(linkage::Union{CentroidLinkage, MedianLinkage}, D::MatNum)
+    c = findfirst(!isfinite, D)
+    @argcheck(isnothing(c),
+              DomainError(D[c],
+                          "`$(nameof(typeof(linkage)))` squares the distances in its update rule, so a distance that is not finite gives a NaN height. `LogDistance` gives `Inf` for two uncorrelated assets: use a linkage of `Clustering.hclust` or `WeightedLinkage`, which merge at `Inf`, or another distance. Got\nD[$(c[1]), $(c[2])] => $(D[c])"))
+    return generic_linkage_merges(linkage, D)
 end
 """
     cophenetic_heights(heights::AbstractVector, ml::AbstractVector{<:Integer},

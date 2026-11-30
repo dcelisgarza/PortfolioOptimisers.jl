@@ -186,4 +186,45 @@
                                                                     ser = SpectralSeriation()),
                               rd32).w) == Float32
     end
+
+    @testset "A smaller universe refuses a stated order and a memory of another size (#2399)" begin
+        # One asset of all `NaN` leaves the Investable Mask, so the optimiser views 7 assets.
+        Xn = copy(X)
+        Xn[:, 3] .= NaN
+        rdn = ReturnsResult(; nx = ["A$i" for i in 1:8], X = Xn)
+        hres = HierarchicalSeriationResult(; clr = clr)
+        # A result with no view method of its own stays as it is in a view.
+        @test PO.port_opt_view(hres, [1, 2], X) === hres
+        for opt in (HierarchicalRiskParity(; ser = hres),
+                    SchurComplementHierarchicalRiskParity(; ser = hres))
+            @test_throws DimensionMismatch optimise(opt, rdn)
+            @test optimise(opt, rd).w ≈
+                  optimise(PO.rebuild_struct(opt, (; ser = HierarchicalSeriation())), rd).w
+        end
+        # A stated order and a spectral memory keep the assets of the view.
+        rev = FixedSeriationResult(; order = collect(8:-1:1))
+        @test optimise(HierarchicalRiskParity(; ser = rev), rdn).retcode isa
+              PO.OptimisationSuccess
+        s8 = partial_fit!(SpectralSeriation(), X)
+        @test optimise(HierarchicalRiskParity(; ser = s8), rdn).retcode isa
+              PO.OptimisationSuccess
+        # A memory of 5 assets does not fit a fit of 8.
+        s5 = partial_fit!(SpectralSeriation(), X[:, 1:5])
+        @test_throws DimensionMismatch optimise(HierarchicalRiskParity(; ser = s5), rd)
+        @test_throws DimensionMismatch PO.spectral_seriation(ones(1, 1), s5.cache)
+    end
+
+    @testset "Equal distances tie the eigenvalues, and a constant similarity has no gap" begin
+        D = fill(0.5, 5, 5)
+        D[diagind(D)] .= 0
+        r = PO.spectral_seriation(PO.distance_to_similarity(MaximumDistanceSimilarity();
+                                                            D = D))
+        @test r.multiplicity == 4
+        @test r.gap == 0
+        r0 = PO.spectral_seriation(PO.distance_to_similarity(MaximumDistanceSimilarity();
+                                                             D = zeros(5, 5)))
+        @test r0.multiplicity == 4
+        @test isnan(r0.gap)
+        @test isperm(r.order) && isperm(r0.order)
+    end
 end

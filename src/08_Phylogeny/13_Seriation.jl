@@ -335,6 +335,32 @@ function assert_seriation_universe(ser::AbstractSeriationResult, N::Integer)::No
     return nothing
 end
 """
+    port_opt_view(ser::AbstractSeriationResult, i, args...) -> AbstractSeriationResult
+
+Keep a seriation result as it is in the view of an optimiser.
+
+This is the rule of the interface of [`AbstractSeriationResult`](@ref) for a result with no view method of its own, such as a [`HierarchicalSeriationResult`](@ref). The order of such a result is over the universe that the caller stated, so the optimiser refuses it on a smaller universe through [`assert_seriation_universe`](@ref), as [`assert_clustering_universe`](@ref) refuses a [`Clusters`](@ref). [`FixedSeriationResult`](@ref) and [`SpectralSeriationResult`](@ref) have their own methods, which keep the assets of the view.
+
+# Arguments
+
+  - `ser`: The seriation result.
+  - `i`: Not read.
+  - `args...`: Not read.
+
+# Returns
+
+  - `ser`: The same result.
+
+# Related
+
+  - [`AbstractSeriationResult`](@ref)
+  - [`assert_seriation_universe`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function port_opt_view(ser::AbstractSeriationResult, i, args...)
+    return ser
+end
+"""
     port_opt_view(ser::FixedSeriationResult, i, args...) -> FixedSeriationResult
 
 Keep the assets `i` of a stated order, in the order that it states.

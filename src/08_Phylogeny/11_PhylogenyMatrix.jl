@@ -188,6 +188,10 @@ The method clusters the data into the number of clusters that the estimator sele
   - $(arg_dict[:dims])
   - `kwargs...`: Additional keyword arguments.
 
+# Validation
+
+  - `kwargs` holds no `branchorder`, the keyword of the earlier release, also when `cle` is a result. Raises a [`ConflictingArgumentError`](@ref) through [`assert_no_branchorder_keyword`](@ref).
+
 # Returns
 
   - `plr::PhylogenyResult{<:Matrix{Int}}`: Phylogeny matrix of the clusters. An entry is `1` for two assets in the same cluster and `0` otherwise, and the diagonal is `0`.
@@ -199,6 +203,7 @@ The method clusters the data into the number of clusters that the estimator sele
   - [`clusterise`](@ref)
 """
 function phylogeny_matrix(cle::ClE_Cl, X::MatNum; dims::Int = 1, kwargs...)
+    assert_no_branchorder_keyword(kwargs)
     res = clusterise(cle, X; dims = dims, kwargs...)
     clusters = assignments(res)
     # One row per asset. `size(X, 2)` counts the observations when `dims = 2`.
