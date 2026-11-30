@@ -341,3 +341,20 @@ two sentences of this decision, and it adds one step to the life of `dev`.
    of 2026-11-21 says.
 
 ADR 0220 owns the rules of the runs and of the sync, so this section does not repeat them.
+
+## Amendment (2026-11-30)
+
+The maintainer ruled on 2026-11-26, in the merge queue #2340, that each pull request is one release.
+On 2026-11-30 the maintainer moved the work of the release into the review (#2436).
+
+1. **The release.** This replaces item 4 of § *Decision*. Each pull request that changes a file
+   under `src/` or `ext/` is one release: a patch when nothing breaks, and the next minor when it
+   breaks. The merge queue #2340 holds its place and its version. A pull request that changes no
+   such file, such as a change to CI, to a skill or to a page of the docs alone, takes no version
+   (#2376). The check `Version` (#2442) holds both rules.
+2. **No release branch.** The amendment of 2026-11-23 names a release branch `dev-release-x.y.z`. No
+   session makes one now. The review of the pull request folds its migration notes and writes its
+   release notes, and its turn push sets `version` in `Project.toml`.
+
+The `land-work` skill § *Review* and `docs/src/contribute/2-developer.md` § *Making a new release*
+own the steps, so this section does not repeat them.
