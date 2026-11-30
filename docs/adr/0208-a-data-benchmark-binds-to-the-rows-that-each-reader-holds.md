@@ -211,21 +211,27 @@ because a bound value can leave that type.
 A vector of one struct whose elements differ in a type parameter, such as
 `[Variance(), Variance(; sigma = S)]`, has a `UnionAll` element type. Julia cannot split it, so the
 predicate is a runtime answer on each element, and a ratio with such a side boxed its value at each
-bind, 48 bytes (#2386). A bound element can leave a `UnionAll` too, so the bind cannot keep it. The
-constructor of each ratio with a vector side narrows such a side to the `Union` of its element types
-with `concrete_typed_array_if_unionall`. The bind then infers, and a side with no data benchmark
-allocates nothing, for a `Union` of 8 types too. The copy costs 2.2 µs and 896 bytes one time for
-two `Variance`, and each evaluation of the ratio then splits the `Union`, 6 % faster on that side.
-A side whose element type is a `Union` with a `UnionAll` member, such as
-`Union{Variance, Range}`, has the same defect, and `holds_unionall` narrows it too. A concrete side,
-an abstract side and a side of a `Union` of concrete types compile the narrowing to `return x`.
+bind, 48 bytes (#2386). A bound element can leave a `UnionAll` too, so the bind cannot keep it. A
+side whose element type is a `Union` with a `UnionAll` member, such as `Union{Variance, Range}`,
+pays the same. The library keeps this cost, and the docstring of each ratio with a vector side
+tells the caller to narrow such a side with `concrete_typed_array`. A side that the caller narrows
+binds with 0 bytes, and the ratio keeps the vector of the caller.
+
+The constructor of each ratio narrowed such a side for a time, to the `Union` of its element types.
+That form failed the rule that no other measure pays for a repair (#2407). Each `factory` and each
+`port_opt_view` of a ratio rebuilds its sides with a comprehension, which widens the `Union` to its
+`UnionAll` again. The constructor then copied the side at each rebuild, and the value-level
+`expected_risk` with a prior rebuilds at each call. So a ratio with no data benchmark paid up to
+62 % more time on that path. A rebuild that keeps the narrow type needs the element type of the
+result before the loop. Only `Base.promote_op` gives it, which reads inference, and inference
+widens a `Union` of more than four types. A cheaper copy still pays at each rebuild.
 
 An answer from the types alone was the other option. A slot of `deferred_slots` has a free type
 parameter with the bound `Any`, so each measure would need to state the types that the slot admits.
 That answer reaches a free parameter in a quantity slot, such as `sigma`. It cannot reach a free
 parameter in a slot that admits a data benchmark, such as `tr` of a `TrackingRiskMeasure` or a side
 of a nested ratio, so a side `[TrackingRiskMeasure(; tr = WeightsTracking(…)),
-TrackingRiskMeasure(; tr = ReturnsTracking(…))]` would still pay. The narrowing reaches both.
+TrackingRiskMeasure(; tr = ReturnsTracking(…))]` would still pay.
 
 The frame walk of a head follows the same rule. A composite measure walks its fields with
 `composite_frames`, which asks `holds_reader` of each field first. So a composite with no reader
