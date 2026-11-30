@@ -1245,3 +1245,22 @@ Some readers of a fraction rounded the floating-point product of the fraction an
 - **The search of `StepwiseRegression` admits only a factor set that leaves a residual.** A saturated set has a residual of almost zero, so under `:aic`, `:bic` and `:r2` it scored best, and a backward search started from it. The search kept it, and the asset got interpolated loadings. The search now stops at the largest set that leaves a residual and that its criterion selects, so such an asset keeps its factors. A backward search whose full set saturates removes first the factor whose removal leaves the best set with a residual. When no set of one removal leaves a residual either, every candidate ties at the worst score, and no score ranks a removal. The backward search then takes the set of the forward search of the same criterion and target, with a warning that names the asset. On a sample with no more observations than factors, this happens to every asset, which the previous release gave the interpolated loadings of the full set.
 - **A penalised fit with a residual count below one is saturated too.** Under `ElasticNet()` the count is a real number, and on fewer rows than columns it goes to almost zero and not below it. The previous release kept loadings that interpolate the returns, with an `edof` such as `2.3e-12` and no message. The asset now gets the intercept alone and the warning.
 - **An asset with fewer than two finite and active returns raises an `IsNonFiniteError`** that names the asset and its count. The previous release fitted an asset with one return on the intercept alone, with `edof = 0`. **A sample of one observation raises an `ArgumentError`**, where `DimensionReductionRegression` raised a LAPACK error and `StepwiseRegression` fitted the intercept alone. Remove the asset from the sample, or fit over a longer window.
+
+## From v0.34.21 to v0.34.22
+
+### [The bounds of an asset give the side of its held bit](@id migration-next-held-bit-side)
+
+#### [Results that move](@id migration-next-held-bit-side-numbers)
+
+The weight bounds of each asset now give the side of its held bit in a mixed-integer model. The previous release read the short part of the model, so a held bit always gated a long weight. Numbers move in four classes of model, and every other model keeps its numbers.
+
+- **A long threshold `lt` on a book whose bounds admit a short weight no longer forbids every short.** The previous release gave such a book one held bit for each asset, and each held asset had a weight of at least `lt`, so the book was long-only. The model now takes the long-short bundle where an entry admits both signs.
+- **A short-only book is the mirror of a long-only book.** With `lt` alone, the previous release returned an infeasible model, and the book now solves. With `st` or a fixed fee, the book takes the held bundle, with `N` binaries in place of `2N`, and keeps its feasible set.
+- **A `MixedIntegerRiskBudgeting` book with finite short bounds that do not bind** takes the orthant of the book with infinite bounds. The previous release forbade every short weight.
+- **A `MixedIntegerRiskBudgeting` book with no threshold, cardinality or fixed fee** takes one sign bit for each asset and no gate rows. Its weights move inside the accuracy of the mixed-integer solve, up to `3e-4` relative on a book of 20 assets.
+
+### [A net budget below zero needs a short budget](@id migration-next-negative-budget-short-budget)
+
+#### [Calls that now raise](@id migration-next-negative-budget-short-budget-raises)
+
+- **`JuMPOptimiser` with a net budget below zero and no short budget** raises an `IsNothingError`. This is a `bgt` below zero, or a `BudgetRange` whose `ub` is below zero, with `sbgt = nothing`. A `TimeDependent` schedule with such an entry raises too. The previous release failed only at the fold of that entry, and the constructor now raises. With no short budget, the long parts of the weights sum to the net budget on a book with a short side, and the weights themselves sum to it on a book with no short side. Neither sum can be below zero. So every such model was infeasible, and the solve returned an `OptimisationFailure`. Give a short budget: `bgt = -1, sbgt = 1` is a short-only book. A cost budget, `BudgetCosts` or `BudgetMarketImpact`, writes no row on the long parts, so it keeps its behaviour.
