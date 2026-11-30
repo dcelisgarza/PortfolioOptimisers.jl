@@ -1096,6 +1096,25 @@ function input_universe(pr::AbstractPricesResult)
     return string.(TimeSeries.colnames(pr.X))
 end
 """
+    input_universe_returns(rd::AbstractReturnsResult)
+    input_universe_returns(pr::AbstractPricesResult)
+
+Returns the asset returns of the input data of a [`Pipeline`](@ref), one column for each asset of [`input_universe`](@ref): the field `X` of returns data, and the simple returns of the price matrix of price data, from [`prices_to_returns`](@ref).
+
+A view of a step at a set of assets reads the width of its matrix and the columns of the set, as [`port_opt_view`](@ref) states. Price data holds no returns before its own [`PricesToReturns`](@ref) step, so a view of the whole Pipeline before the fit reads these returns. A missing price gives a `NaN` return, and a view reads only the columns of its own assets.
+
+Internal machinery — not part of the user-facing API.
+
+# Related
+
+  - [`pipeline_path_fit_and_predict`](@ref)
+  - [`pipeline_step_view`](@ref)
+"""
+input_universe_returns(rd::AbstractReturnsResult) = rd.X
+function input_universe_returns(pr::AbstractPricesResult)
+    return prices_to_returns(pr.X).X
+end
+"""
     universe_index(nx0::VecStr, rd::AbstractReturnsResult)
     universe_index(nx0::VecStr, ::Nothing)
     universe_index(::Nothing, rd::Option{<:AbstractReturnsResult})
@@ -1186,16 +1205,18 @@ end
     pipeline_step_view(ps::PipelineStep, idx, X)
     pipeline_step_view(step::Function, idx, X)
     pipeline_step_view(p::AbstractPipelineEstimator, idx, X)
+    pipeline_step_view(o::Online, idx, X)
 
 Views one step of a [`Pipeline`](@ref) at the assets `idx` of the input universe, with the matrix `X` over that universe.
 
-An estimator is viewed with [`view_child`](@ref), so a precomputed optimisation result, which the fold of a mixed [`TimeDependent`](@ref) schedule puts in the step, runs on the universe of its own solve. A [`PipelineStep`](@ref) views the estimator that it wraps. A callable reads the context itself, so it runs unchanged. A nested Pipeline views each of its steps, because the caller states its values over the input universe of the outer Pipeline too. It holds no data step, because [`assert_nested_data_slots`](@ref) refuses one, and a nested Pipeline that writes a data slot is a data step of the outer Pipeline, which [`universe_step_view`](@ref) does not view.
+An estimator is viewed with [`view_child`](@ref), so a precomputed optimisation result, which the fold of a mixed [`TimeDependent`](@ref) schedule puts in the step, runs on the universe of its own solve. A [`PipelineStep`](@ref) and an [`Online`](@ref) wrapper view the estimator that they wrap. A callable reads the context itself, so it runs unchanged. A Pipeline views each of its steps that writes no data slot, because the caller states its values over the input universe. A data step runs unchanged, as [`universe_step_view`](@ref) runs it. A nested Pipeline holds no data step, because [`assert_nested_data_slots`](@ref) refuses one. A path of [`MultipleRandomised`](@ref) views its whole Pipeline at the assets of the path, through [`pipeline_path_fit_and_predict`](@ref).
 
 Internal machinery — not part of the user-facing API.
 
 # Related
 
   - [`universe_step_view`](@ref)
+  - [`pipeline_path_fit_and_predict`](@ref)
   - [`port_opt_view`](@ref)
 """
 function pipeline_step_view(step, idx, X)
@@ -1208,9 +1229,11 @@ function pipeline_step_view(step::Function, ::Any, ::Any)
     return step
 end
 function pipeline_step_view(p::AbstractPipelineEstimator, idx, X)
-    return rebuild_struct(p,
-                          (;
-                           steps = map_steps(s -> pipeline_step_view(s, idx, X), p.steps)))
+    view_step(s) = is_data_step(s) ? s : pipeline_step_view(s, idx, X)
+    return rebuild_struct(p, (; steps = map_steps(view_step, p.steps)))
+end
+function pipeline_step_view(o::Online, idx, X)
+    return rebuild_struct(o, (; est = pipeline_step_view(o.est, idx, X)))
 end
 """
     pipeline_refits(ests, received, opt) -> Tuple{Bool, Bool}
