@@ -1245,3 +1245,28 @@ Some readers of a fraction rounded the floating-point product of the fraction an
 - **The search of `StepwiseRegression` admits only a factor set that leaves a residual.** A saturated set has a residual of almost zero, so under `:aic`, `:bic` and `:r2` it scored best, and a backward search started from it. The search kept it, and the asset got interpolated loadings. The search now stops at the largest set that leaves a residual and that its criterion selects, so such an asset keeps its factors. A backward search whose full set saturates removes first the factor whose removal leaves the best set with a residual. When no set of one removal leaves a residual either, every candidate ties at the worst score, and no score ranks a removal. The backward search then takes the set of the forward search of the same criterion and target, with a warning that names the asset. On a sample with no more observations than factors, this happens to every asset, which the previous release gave the interpolated loadings of the full set.
 - **A penalised fit with a residual count below one is saturated too.** Under `ElasticNet()` the count is a real number, and on fewer rows than columns it goes to almost zero and not below it. The previous release kept loadings that interpolate the returns, with an `edof` such as `2.3e-12` and no message. The asset now gets the intercept alone and the warning.
 - **An asset with fewer than two finite and active returns raises an `IsNonFiniteError`** that names the asset and its count. The previous release fitted an asset with one return on the intercept alone, with `edof = 0`. **A sample of one observation raises an `ArgumentError`**, where `DimensionReductionRegression` raised a LAPACK error and `StepwiseRegression` fitted the intercept alone. Remove the asset from the sample, or fit over a longer window.
+
+## From v0.34.25 to v0.34.26
+
+### [A horizon prior leaves the arrays of its members](@id migration-next-horizon-prior-member-memory)
+
+#### [Results that move](@id migration-next-horizon-prior-member-memory-numbers)
+
+- **An `EmpiricalPrior` with a `horizon` converts copies of the moments of its members.** The previous release converted the arrays that the members returned, in place. A member can return an array that it holds: `CustomValueExpectedReturns` with a vector or a callable `val`, or an estimator of your own. The conversion then changed that array. So each later fit scaled the scaled moments again, and the `mu` of an earlier Result changed with no message. Now each fit gives the moments that the first fit of the previous release gave, and the array of the member keeps its values. A prior with no `horizon`, or with members that return new arrays, keeps its numbers.
+- **`mean` of a `CustomValueExpectedReturns` with a vector `val` returns a copy of `val`.** A write into the result no longer changes the estimator.
+
+### [An asset with no variance moves no regime statistic](@id migration-next-regime-asset-with-no-variance)
+
+#### [Results that move](@id migration-next-regime-asset-with-no-variance-numbers)
+
+These changes touch only a panel that holds an asset whose variance is at or below `min_val`, `1e-12` by default. An asset with a constant return, or a factor with structural zeros, is such an asset. Every other panel keeps its numbers.
+
+- **The regime statistic of `RegimeAdjustedExpWeightedCovariance` scores no asset whose raw variance before the row is below `min_val`**, as `RegimeAdjustedExpWeightedVariance` already did. The previous release scored it. `DiagonalTarget` floored its variance at `min_val` and counted it, so the regime state and the multiplier moved. `PortfolioTarget` put almost all of the weight of its direction on the asset. Now the multiplier reads the other assets alone. This holds on the path with one decay and on the separate path.
+- **On the separate path, the correlation of such an asset with every other asset is zero.** The previous release floored its diagonal mean at `min_val` before the root. Under HAC, or on pairs with uneven histories, the off-diagonal mean need not be near zero, and the clamp then reported a correlation of one.
+- **The bias-corrected report of the separate path has zero off-diagonals for such an asset**, and its variance on the diagonal. The diagonal does not change.
+
+### [The dates of a walk forward stay sorted](@id migration-next-walk-forward-dates-sorted)
+
+#### [Calls that now raise](@id migration-next-walk-forward-dates-sorted-raises)
+
+- **A `DateWalkForward` or an `OnlineDateWalkForward` whose `adjuster` returns dates out of order raises an `ArgumentError`** that names the adjuster. The previous release took the dates as they came. The search for the position of each date stops at the first date after the data, so the test windows of the split were out of order, with no message. The default adjuster, `identity`, keeps the order, and so does `period_offset`. Write an adjuster that returns its dates in increasing order.
