@@ -991,6 +991,7 @@ end
     @test isa(res.retcode, OptimisationSuccess)
     @test sum(res.w) <= 0.65 + 1e-6
     @test sum(res.w[res.w .< 0]) <= -0.35 + 1e-6
+    @test haskey(res.model, :sbgt_lb)
     @test !haskey(res.model, :lbgt_lb)
     @test !haskey(res.model, :lbgt_ub)
 

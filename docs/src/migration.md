@@ -1264,3 +1264,12 @@ The weight bounds of each asset now give the side of its held bit in a mixed-int
 #### [Calls that now raise](@id migration-next-negative-budget-short-budget-raises)
 
 - **`JuMPOptimiser` with a net budget below zero and no short budget** raises an `IsNothingError`. This is a `bgt` below zero, or a `BudgetRange` whose `ub` is below zero, with `sbgt = nothing`. A `TimeDependent` schedule with such an entry raises too. The previous release failed only at the fold of that entry, and the constructor now raises. With no short budget, the long parts of the weights sum to the net budget on a book with a short side, and the weights themselves sum to it on a book with no short side. Neither sum can be below zero. So every such model was infeasible, and the solve returned an `OptimisationFailure`. Give a short budget: `bgt = -1, sbgt = 1` is a short-only book. A cost budget, `BudgetCosts` or `BudgetMarketImpact`, writes no row on the long parts, so it keeps its behaviour.
+
+## From v0.34.29 to v0.34.30
+
+### [A short budget range with no upper bound gives the long parts no upper row](@id migration-next-short-budget-range-upper-row)
+
+#### [Results that move](@id migration-next-short-budget-range-upper-row-numbers)
+
+- **A short budget `BudgetRange` with `ub = nothing` beside a net budget `BudgetRange` no longer caps the long parts at `bgt.ub`.** The previous release wrote the row `sum(lw) <= bgt.ub`. The short parts have no upper bound in this case, so the long parts have none either, and the row cut feasible books. For example, `bgt = BudgetRange(; lb = 0.5, ub = 1.0)` and `sbgt = BudgetRange(; lb = 0.2, ub = nothing)` refused a book whose long parts sum to `1.3` and short parts to `0.4`. With `bgt.ub` below zero, the row made the model infeasible, and the solve returned an `OptimisationFailure`. The model now has no such row, as the model of a number net budget beside the same short budget already had.
+- **The same pair of ranges, with `lb = nothing` in the short budget, no longer writes the row `sum(lw) >= bgt.lb`.** The net row already implies it, and the feasible set does not change. The solver can take a different path to the same optimum.

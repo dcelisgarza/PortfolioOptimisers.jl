@@ -1080,13 +1080,13 @@ end
     offset_bound(b::Option{<:Number}, s::Option{<:Number})
     offset_bound(b::Number, s::Number)
 
-Return the bound of the long part of the weights on one side: the side `b` of the net budget plus the same side `s` of the short budget, or `nothing` for no row.
+Return the bound on one side of the sum of the long parts of the weights, or `nothing` for no row.
 
-The rows `w_lw` and `w_sw` of [`weight_parts!`](@ref) make `lw` and `sw` bounds of the positive and the negative parts of `w`. So the long part holds the net budget plus the short part, and a side of the long part needs the same side of both budgets. A missing side of either budget gives no row:
+The bound is the side `b` of the net budget plus the same side `s` of the short budget. The rows `w_lw` and `w_sw` of [`weight_parts!`](@ref) make `lw` and `sw` upper bounds of the positive and the negative parts of `w`. When the parts are tight, `sum(lw)` is `sum(w)` plus `sum(sw)`. A side of `sum(lw)` thus needs the same side of both budgets, and a missing side of either budget gives no row:
 
-  - A missing upper side of the short budget lets the short part grow without a bound, so the long part has no upper bound.
-  - A missing lower side of the short budget leaves the long part the lower bound `b` of the net budget. The net row and `w_lw` imply that bound, `sum(lw) >= sum(w) >= b`, so the row is not necessary.
-  - A missing side of the net budget leaves the long part with no bound on that side.
+  - A missing upper side of the short budget gives `sum(sw)`, and thus `sum(lw)`, no upper bound.
+  - A missing lower side of the short budget leaves `sum(lw)` the lower bound `b` of the net budget. The net row and `w_lw` give that bound, `sum(lw) >= sum(w) >= b`, and the row is not necessary.
+  - A missing side of the net budget gives `sum(lw)` no bound on that side.
 
 # Returns
 
