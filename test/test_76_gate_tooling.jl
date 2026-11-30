@@ -25,7 +25,8 @@ Each session wrote its own driver for one test file, and one of those drivers le
   - `test/run_files.jl` runs named test files after the preamble and counts each one. It prunes
     a file to the test sets `--testset` selects, times the sets, bounds a file with a watchdog,
     and names a red that `test/known_red.toml` lists. It takes a file by a unique prefix, a case
-    regex, a resume log, and the flags of CI. `test/known_red.jl` holds the rows for it and for
+    regex, a resume log, and the flags of CI, and it writes the PID of its root process beside the
+    done file (#2442). `test/known_red.jl` holds the rows for it and for
     `test/runtests.jl`, whose filter passes a CI run when a row covers every failure (#1781).
   - `code_health/sweep_check.jl` names `code_health/census_preview.jl` when a branch adds a
     declaration that the two package-level censuses read. The test checks which diff lines name one.
@@ -681,6 +682,33 @@ end
                 end
             end
         end
+    end
+
+    @testset "run_files writes the PID of the root process beside the done file" begin
+        RF = DriverSeam.RunFiles
+        dir = mktempdir()
+        done = joinpath(dir, "run.done")
+        env = Dict{String, String}()
+        @test RF.write_pid(["--done=$(done)", "test_04"]; env) == done * ".pid"
+        @test readchomp(done * ".pid") == string(getpid())
+        @test env["RUN_FILES_ROOT_PID"] == string(getpid())
+        # A child of `--coverage` or `--ci` inherits the variable and keeps the file of the root.
+        write(done * ".pid", "1\n")
+        @test RF.write_pid(["--done=$(done)", "test_04"]; env) === nothing
+        @test readchomp(done * ".pid") == "1"
+        # A run with no `--done` writes no file.
+        @test RF.write_pid(["test_04"]; env = Dict{String, String}()) === nothing
+        @test readdir(dir) == ["run.done.pid"]
+        # A new root removes the verdict of an earlier run at the same path (#2443).
+        write(done, "DONE files=1 status=ok\n")
+        @test RF.write_pid(["--done=$(done)", "test_04"]; env = Dict{String, String}()) ==
+              done * ".pid"
+        @test !isfile(done)
+        # It keeps a done file that `--resume` reads.
+        write(done, "RESULT test_04.jl pass=1\n")
+        @test RF.write_pid(["--resume=$(done)", "--done=$(done)", "test_04"];
+                           env = Dict{String, String}()) == done * ".pid"
+        @test isfile(done)
     end
 
     @testset "run_files counts each file after the preamble" begin
