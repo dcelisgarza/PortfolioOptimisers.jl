@@ -383,4 +383,22 @@ batch, and each small fix holds back the sweep.
 5. **The open tickets.** A sweep sub-issue that says `dev` or `dev after <target>` changes its line
    to `sweep` or `sweep after <target>` when this amendment is on `main`.
 
+## Amendment (2026-11-30, a change of docstring prose)
+
+Item 1 of the first amendment of 2026-11-30 makes each change of a file under `src/` or `ext/` a
+release. The ruling of #2340 makes a change of docstring prose no release, and #2414 changed only
+the prose of three docstrings. The check `Version` asked it for a version (#2459).
+
+1. **A release changes code.** A pull request is one release when it changes the code of the
+   package under `src/` or `ext/`. A change of a `.md` file there is no release. A change of a
+   `.jl` file is no release when `code_health/gate_reach.jl` gives it the class `prose`: the
+   parsed code is the same once the docstrings are removed, and no `jldoctest` line changed.
+2. **A doctest line is a release.** The classes `block` and `literal` change no parsed code, but
+   the class does not show whether the change corrects an output. The maintainer can rule
+   otherwise.
+3. **The check reads the class.** `.github/version_check.sh` runs `gate_reach.jl` from the merge
+   base of `main` and the head, so `Version.yml` checks out the history and installs Julia. The
+   script fails when a file of the pull request has no class. `test/test_76_gate_tooling.jl`
+   tests it on a fixture repository.
+
 `CLAUDE.md` § *Parallel sessions* holds the ladder, and the `land-work` skill holds the steps.
