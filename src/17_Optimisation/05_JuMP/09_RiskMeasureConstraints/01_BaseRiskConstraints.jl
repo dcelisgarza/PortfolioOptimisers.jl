@@ -10,6 +10,7 @@ Groups the JuMP optimisers that do not use factor risk contribution.
   - [`MeanRisk`](@ref)
   - [`NearOptimalCentering`](@ref)
   - [`RiskBudgeting`](@ref)
+  - [`AssetWeightOwner`](@ref)
   - [`RiskConstraintOwner`](@ref)
 """
 const NonFRCJuMPOpt = Union{MeanRisk, NearOptimalCentering, RiskBudgeting}
@@ -22,6 +23,7 @@ Every `set_risk_constraints!` and `set_risk!` method takes the owner in its `opt
 
 # Related
 
+  - [`AssetWeightOwner`](@ref)
   - [`NonFRCJuMPOpt`](@ref)
   - [`RiskJuMPOptimisationEstimator`](@ref)
   - [`AbstractProgrammeAllocationSet`](@ref)
@@ -34,7 +36,7 @@ const RiskConstraintOwner = Union{RiskJuMPOptimisationEstimator,
 
 Groups the Risk Constraint Owners whose decision variable is the vector of asset weights.
 
-The group holds every [`RiskConstraintOwner`](@ref) except [`FactorRiskContribution`](@ref), whose decision variable is the vector of factor weights. The methods of [`set_risk!`](@ref) and [`set_risk_constraints!`](@ref) for a [`Variance`](@ref) dispatch on it, and they lift the asset weights. A factor risk contribution optimiser has a method of its own, which lifts its decision vector.
+The group holds every [`RiskConstraintOwner`](@ref) except [`FactorRiskContribution`](@ref). The decision vector of that optimiser holds the factor weights, and the off-factor weights under `flag = true`, and a basis maps it to the asset weights. The methods of [`set_risk!`](@ref) and [`set_risk_constraints!`](@ref) for a [`Variance`](@ref) dispatch on it, and they lift the asset weights. A factor risk contribution optimiser has a method of its own, which lifts its decision vector.
 
 # Related
 
