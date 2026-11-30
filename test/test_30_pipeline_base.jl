@@ -3968,6 +3968,13 @@ end
                                   EmpiricalPrior(), ivb)), prs)
         @test r.ctx.returns.nx == ["A1", "A3", "A4", "A5", "A6"]
         @test all(r.w .<= ub[pos(r.ctx.returns.nx)] .+ 1e-12)
+        # A vector of the kept assets alone fitted in the previous release, when the cut was
+        # the same at each fit. The values now go over the input universe, so it raises.
+        wb5 = WeightBounds(; lb = 0.0, ub = ub[[1, 3, 4, 5, 6]])
+        pipe5 = Pipeline(;
+                         steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns(),
+                                  EmpiricalPrior(), InverseVolatility(; wb = wb5)))
+        @test_throws BoundsError fit(pipe5, prs)
     end
     @testset "the helpers of the view" begin
         rd = ReturnsResult(; nx = ["A3", "A1"], X = [1.0 2.0; 3.0 4.0])
