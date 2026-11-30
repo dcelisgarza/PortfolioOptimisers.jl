@@ -1,0 +1,45 @@
+name: Version
+
+# Each pull request into `main` is one release, and the maintainer registers its version when it
+# merges. #2392 merged with the release notes of v0.34.23 and `version = "0.34.22"`: a merge of
+# `main` through the web page, 32 seconds before the merge, brought back the version line of `main`,
+# and no check turned red. The registration read the wrong version, and `main` took a force-push.
+# `.github/version_check.sh` holds the two rules (#2442).
+#
+# The job runs on each push to a pull request into `main`, and on each edit of its body or its
+# base. A merge of another pull request moves `main` and runs nothing here. The next push to the
+# head, the merge of `main` in the turn push, runs it again.
+#
+# No merge waits for this job unless `.github/rulesets/protect-main.json` names it.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: The version of the release
+    if: github.repository == 'dcelisgarza/PortfolioOptimisers.jl'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+      - name: Compare the version of the head with main and with the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # The body goes through the environment, never into the script text.
+          BODY: ${{ github.event.pull_request.body }}
+        run: bash .github/version_check.sh
