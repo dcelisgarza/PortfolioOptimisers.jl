@@ -321,14 +321,17 @@ function budget_upper_bound(args...)
     return Inf
 end
 """
-    assert_net_budget_admissible(bgt::Num_BgtRg, sbgt::Nothing)
-    assert_net_budget_admissible(bgt, sbgt)
+    assert_net_budget_admissible(bgt::Number, sbgt::Nothing)
+    assert_net_budget_admissible(bgt::BudgetRange, sbgt::Nothing)
+    assert_net_budget_admissible(bgt::TD_Option{<:Num_BgtCE}, sbgt::TD_Option{<:Num_BgtRg})
 
 Assert that a net budget below zero comes with a short budget.
 
 With no short budget, [`set_long_short_budget_constraints!`](@ref) writes the long parts against the net budget: a number pins their sum, and a [`BudgetRange`](@ref) bounds it. The long parts are not negative, so a net budget whose upper end is below zero leaves no feasible weights. A number below zero, or a range whose `ub` is below zero, then raises an `IsNothingError`. A model with no short side writes the net budget on the weights, and the bounds of a long-only book admit no sum below zero either.
 
-The general method asserts nothing. A short budget sets the sum of the long parts to the net budget plus the short budget. A [`BudgetCostEstimator`](@ref) writes no row on the long parts. A [`TimeDependent`](@ref) schedule is reached through [`assert_time_dependent_substitution`](@ref), which checks each entry as a static budget.
+The message gives a short budget for a short-only book. For a number, `sbgt = abs(bgt)` gives the net budget `bgt`. For a range, [`short_budget_hint`](@ref) gives a range that keeps the range of the net budget, or the number `abs(ub)` when the range has no `lb`. A number in `sbgt` fixes the net budget at its negative.
+
+The general method asserts nothing, and it takes the types of the slots of `bgt` and `sbgt`. Any other type is a `MethodError`. A short budget sets the sum of the long parts to the net budget plus the short budget. A [`BudgetCostEstimator`](@ref) writes no row on the long parts. A [`TimeDependent`](@ref) schedule is reached through [`assert_time_dependent_substitution`](@ref), which checks each entry as a static budget.
 
 # Arguments
 
@@ -343,17 +346,51 @@ The general method asserts nothing. A short budget sets the sum of the long part
 
   - [`JuMPOptimiser`](@ref)
   - [`budget_upper_bound`](@ref)
+  - [`short_budget_hint`](@ref)
   - [`assert_gross_budget_admissible`](@ref)
   - [`set_long_short_budget_constraints!`](@ref)
 """
-function assert_net_budget_admissible(bgt::Num_BgtRg, ::Nothing)::Nothing
-    ub = budget_upper_bound(bgt)
-    @argcheck(ub >= 0,
-              IsNothingError("sbgt cannot be nothing when the net budget is below zero, got bgt = $bgt. With no short budget the long parts sum to the net budget, and they cannot sum below zero. Give a short budget, for example sbgt = $(abs(ub)) for a short-only book."))
+function assert_net_budget_admissible(bgt::Number, ::Nothing)::Nothing
+    @argcheck(bgt >= 0,
+              IsNothingError("sbgt cannot be nothing when the net budget is below zero, got bgt = $bgt. With no short budget the long parts sum to the net budget, and they cannot sum below zero. Give a short budget, for example sbgt = $(abs(bgt)) for a short-only book."))
     return nothing
 end
-function assert_net_budget_admissible(::Any, ::Any)::Nothing
+function assert_net_budget_admissible(bgt::BudgetRange, ::Nothing)::Nothing
+    ub = budget_upper_bound(bgt)
+    @argcheck(ub >= 0,
+              IsNothingError("sbgt cannot be nothing when the net budget is below zero, got bgt = $bgt. With no short budget the long parts sum to the net budget, and they cannot sum below zero. Give a short budget, for example $(short_budget_hint(ub, bgt.lb))."))
     return nothing
+end
+function assert_net_budget_admissible(::TD_Option{<:Num_BgtCE},
+                                      ::TD_Option{<:Num_BgtRg})::Nothing
+    return nothing
+end
+"""
+    short_budget_hint(ub::Number, lb::Nothing)
+    short_budget_hint(ub::Number, lb::Number)
+
+Return the short budget that the message of [`assert_net_budget_admissible`](@ref) gives for a [`BudgetRange`](@ref) net budget whose `ub` is below zero, on a short-only book.
+
+A range with both ends gets `sbgt = BudgetRange(; lb = abs(ub), ub = abs(lb))`, which keeps the range of the net budget. A range without `lb` gets the number `sbgt = abs(ub)`, the upper end of the range. A short budget without `ub` leaves the row of the long parts at `ub`, below zero, so a range in `sbgt` is not the hint there.
+
+# Arguments
+
+  - `ub`: The upper end of the net budget, below zero.
+  - `lb`: The lower end of the net budget, or `nothing` when the range has none.
+
+# Returns
+
+  - `hint::String`: The short budget, as the message writes it.
+
+# Related
+
+  - [`assert_net_budget_admissible`](@ref)
+"""
+function short_budget_hint(ub::Number, ::Nothing)::String
+    return "sbgt = $(abs(ub)) for a short-only book at the upper end of the range"
+end
+function short_budget_hint(ub::Number, lb::Number)::String
+    return "sbgt = BudgetRange(; lb = $(abs(ub)), ub = $(abs(lb))) for a short-only book that keeps the range"
 end
 """
     gross_exposure_bound(wb::WeightBounds, bgt, sbgt, gbgt, N::Integer) -> Number
