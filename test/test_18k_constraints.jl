@@ -996,7 +996,17 @@ end
     @test !haskey(res.model, :lbgt_ub)
 
     # The row `sum(lw) <= bgt.ub` made a net budget below zero infeasible: the long parts are
-    # not negative. The same book with a number short budget solves at the net budget.
+    # not negative. The short budget is the hint of the guard for this net budget, and the
+    # book solves at the upper end of the range (#2461).
+    @test_throws "sbgt = BudgetRange(; lb = 0.5, ub = nothing)" JuMPOptimiser(; pe = pr,
+                                                                              slv = slv,
+                                                                              sets = sets,
+                                                                              bgt = BudgetRange(;
+                                                                                                lb = nothing,
+                                                                                                ub = -0.5),
+                                                                              wb = WeightBounds(;
+                                                                                                lb = -1,
+                                                                                                ub = 0))
     opt = JuMPOptimiser(; pe = pr, slv = slv, sets = sets,
                         sbgt = BudgetRange(; lb = 0.5, ub = nothing),
                         bgt = BudgetRange(; lb = nothing, ub = -0.5),
@@ -1004,6 +1014,9 @@ end
     res = optimise(MeanRisk(; opt = opt))
     @test isa(res.retcode, OptimisationSuccess)
     @test isapprox(sum(res.w), -0.5; atol = 1e-4)
+    # No row cuts the range below: `BudgetRange(; lb = 0.5)` writes `sbgt_ub` at one.
+    @test !haskey(res.model, :sbgt_ub)
+    @test !haskey(res.model, :lbgt_ub)
 
     # With `bgt.ub` at or above zero the row cut feasible books: the long parts of a book
     # with a net budget of at most one can sum above one when the book is short.
