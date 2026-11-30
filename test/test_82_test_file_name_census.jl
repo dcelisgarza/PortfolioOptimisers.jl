@@ -103,7 +103,10 @@
                   "test/test_76_gate_tooling.jl test_01_a.jl",
                   "test/test_76_gate_tooling.jl test_01b_b.jl",
                   "test/test_76_gate_tooling.jl test_02_c.jl",
-                  "test/test_76_gate_tooling.jl test_02_wrong.jl"]
+                  "test/test_76_gate_tooling.jl test_02_wrong.jl",
+                  # A fixture of `RunFiles.write_pid`: a record of a done file that
+                  # `--resume` reads, written to a temporary directory (#2460).
+                  "test/test_76_gate_tooling.jl test_04.jl"]
 
     # A dead name: correct it to the file that holds the test now. The first `@testset`
     # name of the old file finds that file. If the site is right to name a missing file,
