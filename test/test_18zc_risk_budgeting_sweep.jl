@@ -264,12 +264,14 @@ end
     @test isapprox(res1.model[:ss], 4000)
     @test value(res1.model[:k]) > 400 - 1
     @test isapprox(10 * res1.w, res.w; rtol = 1e-3)
-    # The formula: no ceiling on the sum of the weights reads a budget of one.
-    for (bgt, v) in ((1.0, 400), (2.0, 200), (-0.5, 800), (nothing, 400), (0.0, 400),
-                     (BudgetRange(; lb = 0.5, ub = 0.8), 500),
-                     (BudgetRange(; lb = 0.5, ub = nothing), 400),
-                     (BudgetCosts(; bgt = 0.5, w = zeros(N)), 800))
-        opt = JuMPOptimiser(; slv = slvk, bgt = bgt,
+    # The formula: no ceiling on the sum of the weights reads a budget of one. A negative
+    # budget needs a short budget, and `sbgt = 0.5` leaves the gross bound at 0.5.
+    for (bgt, v, sbgt) in ((1.0, 400, nothing), (2.0, 200, nothing), (-0.5, 800, 0.5),
+                           (nothing, 400, nothing), (0.0, 400, nothing),
+                           (BudgetRange(; lb = 0.5, ub = 0.8), 500, nothing),
+                           (BudgetRange(; lb = 0.5, ub = nothing), 400, nothing),
+                           (BudgetCosts(; bgt = 0.5, w = zeros(N)), 800, nothing))
+        opt = JuMPOptimiser(; slv = slvk, bgt = bgt, sbgt = sbgt,
                             wb = WeightBounds(; lb = -1.0, ub = 1.0))
         attrs = PO.resolve_jump_optimiser(opt, rdk)
         @test PO.risk_budgeting_scale_ceiling(RiskBudgeting(; opt = opt), attrs) ≈ v
