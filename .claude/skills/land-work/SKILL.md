@@ -45,13 +45,9 @@ draft pull request into `main`.
 4. Keep the pull request to one feature or one fix. A pull request that needs a ruling of the
    maintainer stays a draft.
 
-Each pull request is one release, and the merge queue #2340 holds its place and its version. Its
-review folds its migration notes and writes its release notes (§ *Review*). Its turn push, when
-the pull request before it has merged, merges `main` and sets `version` in `Project.toml`. When the
-queue moved after the review, that push also corrects the heading of the folded section. A pull
-request that changes no file under `src/` or `ext/`, such as a change to CI, to a skill or to a page
-of the docs alone, takes no version (#2376). It has no fold, no release notes and no turn push. The
-check `Version` (`.github/version_check.sh`) holds both rules.
+A pull request that changes `src/` or `ext/` is one release.
+`docs/src/contribute/2-developer.md` § *Making a new release* states its version, its turn push and
+the check `Version`. § *Review* below gives its fold and its release notes.
 
 ## A stack
 
