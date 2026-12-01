@@ -615,6 +615,12 @@ The type has **no** scalariser. The return axis sums and never scalarises.
 
   - `rt`: Recursively updated through [`factory`](@ref).
 
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `rt`: Recursively viewed through [`port_opt_view`](@ref).
+
 # Examples
 
 ```jldoctest
@@ -650,7 +656,7 @@ ExpectedReturn
     """
     $(field_dict[:rt])
     """
-    @fprop rt
+    @fprop @vprop rt
     function ExpectedReturn(settings::HierarchicalRiskMeasureSettings, rt::JRE_VecJRE)
         if isa(rt, VecJRE)
             @argcheck(!isempty(rt), IsEmptyError("rt cannot be empty"))
@@ -756,6 +762,10 @@ Keywords correspond to the struct's fields.
 
 Each axis takes one item or a vector of items, and only the **risk** axis has a scalariser. `rt` sums its terms at their `settings.scale` weights, and it skips a term whose `settings.rte` is `false`. `sca` scalarises `rk` into one number. Then the ratio divides one aggregate by the other. The return axis sums and never scalarises.
 
+!!! warning
+
+    A vector `rk` of one measure type whose elements differ in a type parameter has a `UnionAll` element type. When the elements differ in the type of a part that the bind of a data benchmark reads, the bind cannot find from the type whether the vector holds a data benchmark. Such a part is a slot that takes a Deferred Quantity, such as `sigma` in `[Variance(), Variance(; sigma = S)]`, the `tr` of a [`TrackingRiskMeasure`](@ref), or a side of a nested ratio. Then each bind of a data benchmark allocates, also when the vector holds none, and Julia cannot infer the type of the bound ratio. A vector whose elements differ in another part only, such as two [`ConditionalValueatRisk`](@ref) with different `w`, costs nothing. To get the compiled path, narrow the vector yourself with [`concrete_typed_array`](@ref), such as `rk = concrete_typed_array([Variance(), Variance(; sigma = S)])`. The ratio keeps the vector that you give, and does not narrow it, because each [`factory`](@ref) and each [`port_opt_view`](@ref) of the ratio rebuilds `rk` and would pay the copy again. A [`port_opt_view`](@ref) can give a narrowed `rk` back with the `UnionAll` element type. A head takes that view before the bind when an asset is not investable, so there the narrowing gives no gain.
+
 The field takes precedence over a `sca` keyword of the caller. A `sca` that the caller gives at the call site goes no further than this type. So the figure of an `ExpectedReturnRiskRatio` is always the figure that the type names.
 
 ## Validation
@@ -770,6 +780,13 @@ The field takes precedence over a `sca` keyword of the caller. A `sca` that the 
 
   - `rt`: Recursively updated through [`factory`](@ref).
   - `rk`: Recursively updated through [`factory`](@ref).
+
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `rt`: Recursively viewed through [`port_opt_view`](@ref).
+  - `rk`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -820,11 +837,11 @@ ExpectedReturnRiskRatio
     """
     $(field_dict[:rt])
     """
-    @fprop rt
+    @fprop @vprop rt
     """
     $(field_dict[:rk])
     """
-    @fprop rk
+    @fprop @vprop rk
     """
     $(field_dict[:sca_rk])
     """
@@ -867,7 +884,7 @@ deferred_slots(r::ExpectedReturnRiskRatio) = (; rt = r.rt, rk = r.rk)
 
 Return the frames of the readers in a risk measure that holds a return term, for the frame walk of a head.
 
-The return term `rt` can hold an uncertainty set with a prior of its own, as [`ArithmeticReturn`](@ref) states. The risk side `rk` of an [`ExpectedReturnRiskRatio`](@ref) can hold a risk measure with a reader. Each of those readers belongs to the group of the head that holds the measure. So the method reads every field of `r` with [`field_frames`](@ref). A field that holds no reader adds no frame.
+The return term `rt` can hold an uncertainty set with a prior of its own, as [`ArithmeticReturn`](@ref) states. The risk side `rk` of an [`ExpectedReturnRiskRatio`](@ref) can hold a risk measure with a reader. Each of those readers belongs to the group of the head that holds the measure. So the method reads every field of `r` with [`composite_frames`](@ref). A field that holds no reader adds no frame, and a measure with no reader builds no path.
 
 # Arguments
 
@@ -882,13 +899,13 @@ The return term `rt` can hold an uncertainty set with a prior of its own, as [`A
 # Related
 
   - [`reader_frames`](@ref)
-  - [`field_frames`](@ref)
+  - [`composite_frames`](@ref)
   - [`ExpectedReturn`](@ref)
   - [`ExpectedReturnRiskRatio`](@ref)
 """
 function reader_frames(r::Union{ExpectedReturn, ExpectedReturnRiskRatio},
                        path::AbstractString, refit::Bool)
-    return field_frames(r, path, refit)
+    return composite_frames(r, path, refit)
 end
 """
     expected_risk(r::ExpectedReturnRiskRatio, w::VecNum, pr::AbstractPriorResult,

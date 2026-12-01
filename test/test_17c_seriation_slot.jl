@@ -366,8 +366,10 @@
         @test_throws DimensionMismatch fit(Pipeline(; steps = ("sel" => sel4, "opt" => hc)),
                                            PO.port_opt_view(rd, :, 4:8))
         rd5 = PO.port_opt_view(rd, :, 4:8)
-        @test_throws DimensionMismatch PO.view_fold_memory(hc, rd5.nx, rd5.nx[[1, 3]])
-        @test PO.view_fold_memory(hc, rd.nx, rd.nx[[4, 6]]).ser.cache.coordinates ==
+        ctx5 = PO.PipelineContext(; returns = PO.port_opt_view(rd5, :, [1, 3]))
+        @test_throws DimensionMismatch PO.universe_step_view(hc, rd5.nx, ctx5)
+        ctx8 = PO.PipelineContext(; returns = PO.port_opt_view(rd, :, [4, 6]))
+        @test PO.universe_step_view(hc, rd.nx, ctx8).ser.cache.coordinates ==
               hc.ser.cache.coordinates[[4, 6]]
     end
 

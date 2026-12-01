@@ -219,6 +219,9 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/40_RobustCovariance/11_SRho.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/02_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/03_DistanceDistance.jl" = { raw = 0, reviewed = 0 }
@@ -696,6 +699,9 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/40_RobustCovariance/11_SRho.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/02_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/03_DistanceDistance.jl" = { raw = 0, reviewed = 0 }
@@ -1173,6 +1179,9 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/40_RobustCovariance/11_SRho.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/01_Base_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/02_Distance.jl" = { raw = 0, reviewed = 0 }
 "src/06_Distance/03_DistanceDistance.jl" = { raw = 0, reviewed = 0 }

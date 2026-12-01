@@ -71,6 +71,29 @@ states it, and these are the numbers behind the statement. Sweep ticket #533.
     @test isapprox(pr0.mu, vec(mean(SimpleExpectedReturns(), Xh)))
     @test isapprox(pr0.sigma, cov(PortfolioOptimisersCovariance(), Xh))
 
+    # The conversion writes into copies. A member that returns a vector it holds keeps it: the
+    # stored vector of a custom mean, and the vector a callable returns. A conversion in place
+    # scaled that vector again at each fit, so two fits of one estimator disagreed.
+    v0 = [0.001, 0.002, 0.003, 0.004]
+    v = copy(v0)
+    pe = EmpiricalPrior(; me = CustomValueExpectedReturns(; val = v), horizon = h)
+    p1 = prior(pe, Xh)
+    p2 = prior(pe, Xh)
+    @test v == v0
+    @test p1.mu == p2.mu
+    @test p1.mu !== p2.mu
+    w = copy(v0)
+    pf = EmpiricalPrior(; me = CustomValueExpectedReturns(; val = (X; kwargs...) -> w),
+                        horizon = h)
+    q1 = prior(pf, Xh)
+    q2 = prior(pf, Xh)
+    @test w == v0
+    @test q1.mu == q2.mu == p1.mu
+    # The copies keep the element type of the data.
+    p32 = prior(EmpiricalPrior(; horizon = 12.0), Float32.(Xh))
+    @test eltype(p32.mu) == Float32
+    @test eltype(p32.sigma) == Float32
+
     # The `horizon > 0` guard.
     @test_throws DomainError EmpiricalPrior(; horizon = 0)
     @test_throws DomainError EmpiricalPrior(; horizon = -3)

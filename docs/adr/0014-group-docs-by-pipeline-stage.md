@@ -225,3 +225,21 @@ Each shape closes with the mandatory plot, the "When to reach for this" callout,
   and the page opens with a `!!! tip "When to reach for this"` admonition. Authoring a page
   doubles as a dogfooding sweep: per-page `#src` findings roll up into one tracking issue per
   pipeline group.
+
+## Amendment (2026-12-01)
+
+**Each group of examples is one sidebar entry that links its group page (#2463).** The sidebar
+folds no entry of its first two levels (ADR 0150 § Amendment (2026-11-30)), so a group of
+examples that listed its pages would show each of the 65 examples on each page of the site.
+
+1. `docs/generate_group_pages.jl` writes the group page of `examples/<dir>/` to
+   `docs/src/examples/<dir>.md`. A `@contents` block lists the examples of the group, in the
+   order of their files.
+2. `generate_files` in `docs/make.jl` makes each subdirectory one entry that links its group
+   page, and hides each example with `Documenter.hide`. Documenter shows a hidden example only on
+   the path to the page of the reader.
+3. The labels of the groups, `GROUP_LABELS`, move from `docs/make.jl` to the generator, so that
+   `test/test_64_docs_page_metadata_census.jl` reads the same labels as the build.
+
+The grouping by pipeline stage, the directories and the URLs of the examples do not change. The
+user guide has no subdirectory, so it does not change.

@@ -134,9 +134,9 @@ end
                                                       opt = JuMPOptimiser(; pe = FRS_PR,
                                                                           slv = FRS_SLV),
                                                       r = r), FRS_RD)
-    # FactorRiskContribution ignores a number ceiling with a warning, so the ceiling never
-    # reaches the frontier registry. It refuses a frontier or a vector ceiling at the
-    # builder (R14 of #1817).
+    # FactorRiskContribution solves its model once, so it refuses a frontier or a vector
+    # ceiling at the builder (R14 of #1817). A number ceiling is one row, and the model
+    # honours it with no warning (#2406).
     opt0 = frs_free()
     for ub in ([2e-5, 3e-5], Frontier(; N = 3))
         frc = FactorRiskContribution(; opt = opt0,
@@ -144,12 +144,15 @@ end
                                                   settings = RiskMeasureSettings(; ub = ub)))
         @test_throws ArgumentError optimise(frc, FRS_RD)
     end
+    # A ceiling above the least variance holds and does not bind the minimum-risk solve.
+    resf = optimise(FactorRiskContribution(; opt = opt0), FRS_RD)
+    ub = 2 * expected_risk(Variance(), resf.w, FRS_PR)
     frc = FactorRiskContribution(; opt = opt0,
-                                 r = Variance(;
-                                              settings = RiskMeasureSettings(; ub = 2e-5)))
-    res = @test_logs (:warn, r"not supported by `FactorRiskContribution`") match_mode=:any optimise(frc,
-                                                                                                    FRS_RD)
+                                 r = Variance(; settings = RiskMeasureSettings(; ub = ub)))
+    res = optimise(frc, FRS_RD)
     @test isa(res.retcode, PO.OptimisationSuccess)
+    @test haskey(res.model, :variance_risk_1_ub)
+    @test isapprox(res.w, resf.w; rtol = 1e-4)
     # The two optimisers that sweep a frontier keep their sweep.
     @test length(optimise(MeanRisk(; opt = opt), FRS_RD).w) == 2
     @test length(optimise(NearOptimalCentering(; opt = opt), FRS_RD).w) == 2

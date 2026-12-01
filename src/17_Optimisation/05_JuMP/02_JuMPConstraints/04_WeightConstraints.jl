@@ -347,7 +347,7 @@ end
 
 Return the upper bound that a budget puts on a sum of weights, or `Inf` when it puts none.
 
-A number pins the sum, so it is its own bound. A [`BudgetRange`](@ref) bounds the sum by its `ub`. `nothing`, a range without `ub`, and a budget that also pays costs give `Inf`.
+A number pins the sum, so it is its own bound. A [`BudgetRange`](@ref) bounds the sum by its `ub`. A budget that also pays costs bounds the sum of the weights and the costs, and no cost is negative, so it bounds the sum by the bound of its `bgt`. `nothing` and a range without `ub` give `Inf`.
 
 # Arguments
 
@@ -367,8 +367,46 @@ end
 function budget_upper_bound(bgt::BudgetRange)
     return isnothing(bgt.ub) ? Inf : bgt.ub
 end
+function budget_upper_bound(bgt::BudgetCostEstimator)
+    return budget_upper_bound(bgt.bgt)
+end
 function budget_upper_bound(args...)
     return Inf
+end
+"""
+    assert_net_budget_admissible(bgt::Num_BgtRg, sbgt::Nothing)
+    assert_net_budget_admissible(bgt, sbgt)
+
+Assert that a net budget below zero comes with a short budget.
+
+With no short budget, [`set_long_short_budget_constraints!`](@ref) writes the long parts against the net budget: a number pins their sum, and a [`BudgetRange`](@ref) bounds it. The long parts are not negative, so a net budget whose upper end is below zero leaves no feasible weights. A number below zero, or a range whose `ub` is below zero, then raises an `IsNothingError`. A model with no short side writes the net budget on the weights, and the bounds of a long-only book admit no sum below zero either.
+
+The general method asserts nothing. A short budget sets the sum of the long parts to the net budget plus the short budget. A [`BudgetCostEstimator`](@ref) writes no row on the long parts. A [`TimeDependent`](@ref) schedule is reached through [`assert_time_dependent_substitution`](@ref), which checks each entry as a static budget.
+
+# Arguments
+
+  - `bgt`: The net budget of the optimiser.
+  - `sbgt`: The short budget of its block.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`JuMPOptimiser`](@ref)
+  - [`budget_upper_bound`](@ref)
+  - [`assert_gross_budget_admissible`](@ref)
+  - [`set_long_short_budget_constraints!`](@ref)
+"""
+function assert_net_budget_admissible(bgt::Num_BgtRg, ::Nothing)::Nothing
+    ub = budget_upper_bound(bgt)
+    @argcheck(ub >= 0,
+              IsNothingError("sbgt cannot be nothing when the net budget is below zero, got bgt = $bgt. With no short budget the long parts sum to the net budget, and they cannot sum below zero. Give a short budget, for example sbgt = $(abs(ub)) for a short-only book."))
+    return nothing
+end
+function assert_net_budget_admissible(::Any, ::Any)::Nothing
+    return nothing
 end
 """
     gross_exposure_bound(wb::WeightBounds, bgt, sbgt, gbgt, N::Integer) -> Number

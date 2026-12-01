@@ -83,7 +83,6 @@ The memory of a fit holds one coordinate for each asset of that fit, so it pairs
 # Related
 
   - [`spectral_seriation`](@ref)
-  - [`view_fold_memory`](@ref)
   - [`port_opt_view`](@ref)
 """
 function assert_spectral_cache(cache::SpectralSeriationState, n::Integer)
@@ -102,7 +101,7 @@ Keep the assets `i` of a spectral seriation state.
 
 The coordinates are those of the assets `i`, and the order keeps the assets of `i` in their order, each numbered by its position in `i`.
 
-The state pairs each coordinate with an asset by its position, so the view checks it against the universe that `i` indexes. An optimiser views its tree with `X`, the returns of that universe, before its own entry runs. A meta-optimiser views its inner optimisers so too. So this check is the one that sees a memory over another universe on every route. A caller with no `X`, such as [`view_fold_memory`](@ref), checks the memory itself.
+The state pairs each coordinate with an asset by its position, so the view checks it against the universe that `i` indexes. An optimiser views its tree with `X`, the returns of that universe, before its own entry runs. A meta-optimiser views its inner optimisers so too. So this check is the one that sees a memory over another universe on every route. A [`Pipeline`](@ref) views its optimisation step with the returns of its input universe, through [`universe_step_view`](@ref). A call with no `X` does not check the memory.
 
 # Arguments
 

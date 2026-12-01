@@ -14,6 +14,7 @@ has_block_parts
 block_parts
 assert_long_only_weight_bounds
 budget_upper_bound
+assert_net_budget_admissible
 gross_exposure_bound
 set_gross_exposure_bound!
 non_zero_real_or_vec

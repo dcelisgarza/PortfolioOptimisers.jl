@@ -915,85 +915,15 @@ function carry_fold_state(opti::AbstractVector, resi::AbstractVector,
     return all(map(===, carried, opti)) ? opti : carried
 end
 """
-    view_fold_memory(est, nx, snx::AbstractVector)
-    view_fold_memory(est::Union{HierarchicalRiskParity{<:Any, <:SpectralSeriation},
-                                SchurComplementHierarchicalRiskParity{<:Any, <:SpectralSeriation}},
-                     nx, snx::AbstractVector)
-    view_fold_memory(est, cache::SpectralSeriationState, nx, snx::AbstractVector)
-    view_fold_memory(est, ::Nothing, ::Any, ::AbstractVector)
-    view_fold_memory(est::Stacking, nx, snx::AbstractVector)
-    view_fold_memory(opti::AbstractVector, nx, snx::AbstractVector)
-
-View the fold memory of an optimiser from the assets `nx` to the assets `snx`.
-
-The optimisation step of a [`Pipeline`](@ref) keeps its fold memory over the input universe `nx` of the pipeline, because a universe step before it can select other assets `snx` at each fold. [`carry_fold_state`](@ref) places the memory of a fold over `nx`, and this function views it to `snx` through [`port_opt_view`](@ref) before the next fit. An asset that the last fold did not select reads no memory.
-
-The function views the memory alone. Every other field of the optimiser keeps the value that the batch fit reads. A `Stacking` views the memories of its inner optimisers. Its outer optimiser solves over one synthetic asset for each inner optimiser, so its universe does not change. An optimiser with no memory, and an HRP or Schur whose seriation holds none, returns itself, so the batch fit pays nothing for it. The method of an HRP or a Schur passes the memory `cache` of its seriation to the method for that memory.
-
-# Arguments
-
-  - `est`: The optimiser.
-  - `cache`: The memory of the seriation of an HRP or a Schur, or `nothing`.
-  - `nx`: The assets of the memory, as [`universe_names`](@ref) takes them.
-  - `snx`: The names of the assets of the fit, a subset of `nx`.
-  - `opti`: The inner optimisers of a `Stacking`.
-
-# Validation
-
-  - When `snx` is not `nx`, the memory holds one coordinate for each asset of `nx`, through [`assert_spectral_cache`](@ref). A memory over another universe raises a `DimensionMismatch`, so the view never pairs a coordinate with another asset. When `snx` is `nx`, the fit checks it.
-
-# Returns
-
-  - `est`: The optimiser with its memory over `snx`, or `est` itself.
-
-# Related
-
-  - [`carry_fold_state`](@ref)
-  - [`view_step_memory`](@ref)
-  - [`universe_map`](@ref)
-"""
-function view_fold_memory(est, ::Any, ::AbstractVector)
-    return est
-end
-function view_fold_memory(est::Union{HierarchicalRiskParity{<:Any, <:SpectralSeriation},
-                                     SchurComplementHierarchicalRiskParity{<:Any,
-                                                                           <:SpectralSeriation}},
-                          nx, snx::AbstractVector)
-    return view_fold_memory(est, est.ser.cache, nx, snx)
-end
-function view_fold_memory(est, ::Nothing, ::Any, ::AbstractVector)
-    return est
-end
-function view_fold_memory(est, cache::SpectralSeriationState, nx, snx::AbstractVector)
-    umap = universe_map(nx, snx)
-    if isnothing(umap)
-        return est
-    end
-    idx, N = umap
-    assert_spectral_cache(cache, N)
-    return rebuild_struct(est,
-                          (;
-                           ser = rebuild_struct(est.ser,
-                                                (; cache = port_opt_view(cache, idx)))))
-end
-function view_fold_memory(est::Stacking, nx, snx::AbstractVector)
-    opti = view_fold_memory(est.opti, nx, snx)
-    return opti === est.opti ? est : rebuild_struct(est, (; opti = opti))
-end
-function view_fold_memory(opti::AbstractVector, nx, snx::AbstractVector)
-    viewed = map(o -> view_fold_memory(o, nx, snx), opti)
-    return all(map(===, viewed, opti)) ? opti : viewed
-end
-"""
-    universe_map(nx, snx::AbstractVector)
+    universe_map(nx::AbstractVector, snx::AbstractVector)
 
 The map from the assets `snx` of a fit to the assets `nx` of a universe, or `nothing` when `snx` is `nx`.
 
-[`carry_fold_state`](@ref) reads the map to place a fold memory over the universe, and [`view_fold_memory`](@ref) reads it to view the memory to the fit.
+[`carry_fold_state`](@ref) reads the map to place a fold memory over the universe. Before the next fit, [`universe_step_view`](@ref) views the memory to the assets that the fit selects.
 
 # Arguments
 
-  - `nx`: The assets of the universe, as [`universe_names`](@ref) takes them.
+  - `nx`: The names of the assets of the universe.
   - `snx`: The names of the assets of the fit, each one an asset of `nx`.
 
 # Returns
@@ -1003,42 +933,15 @@ The map from the assets `snx` of a fit to the assets `nx` of a universe, or `not
 # Related
 
   - [`carry_fold_state`](@ref)
-  - [`view_fold_memory`](@ref)
-  - [`universe_names`](@ref)
+  - [`universe_step_view`](@ref)
+  - [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref)
 """
-function universe_map(nx, snx::AbstractVector)
-    nx = universe_names(nx)
+function universe_map(nx::AbstractVector, snx::AbstractVector)
     if snx == nx
         return nothing
     end
     return Vector{Int}(indexin(snx, nx)), length(nx)
 end
-"""
-    universe_names(nx::AbstractVector)
-    universe_names(rd::AbstractReturnsResult)
-    universe_names(pr::AbstractPricesResult)
-
-The names of the assets of a universe, from the names or from the data.
-
-A [`Pipeline`](@ref) passes its input data to [`view_fold_memory`](@ref), and this function reads the names only when a step holds a memory. So the batch fit of a step with no memory builds no names. The names of price data are the column names of its `TimeArray`, as strings, which are the names of the returns that [`PricesToReturns`](@ref) gives.
-
-# Arguments
-
-  - `nx`: The names.
-  - `rd`: The returns data.
-  - `pr`: The price data.
-
-# Returns
-
-  - `nx::AbstractVector`: The names of the assets.
-
-# Related
-
-  - [`universe_map`](@ref)
-"""
-universe_names(nx::AbstractVector) = nx
-universe_names(rd::AbstractReturnsResult) = rd.nx
-universe_names(pr::AbstractPricesResult) = string.(TimeSeries.colnames(pr.X))
 """
     fold_context_names(opt::Union{BaseClusteringOptimisationEstimator, BaseStackingOptimisationEstimator})
     fold_context_names(opt::Union{HierarchicalRiskParity, SchurComplementHierarchicalRiskParity})

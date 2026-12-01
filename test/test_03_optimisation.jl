@@ -131,24 +131,25 @@ end
     end
 end
 
-@testset "Risk upper bound with unsupported optimiser" begin
-    using PortfolioOptimisers, JuMP, Test, Clarabel
+@testset "Risk upper bound under FactorRiskContribution (#2406)" begin
+    using PortfolioOptimisers, JuMP, Test, Clarabel, Logging
     slv = Solver(; name = :c1, solver = Clarabel.Optimizer,
                  settings = Dict("verbose" => false))
     frc = FactorRiskContribution(; opt = JuMPOptimiser(; slv = slv))
     model = JuMP.Model()
-    # A user-set `settings.ub` must warn instead of being silently dropped.
-    logger = SimpleLogger()
-    with_logger(logger) do
-        @test_logs (:warn, r"Risk upper bound") PortfolioOptimisers.set_risk_upper_bound!(model,
-                                                                                          frc,
-                                                                                          1.0,
-                                                                                          1.0,
-                                                                                          :risk)
-    end
+    PortfolioOptimisers.set_model_scales!(model, 1, 1)
+    model[:k] = 1
+    JuMP.@variable(model, x)
+    # A number bound writes its row, with no warning, as under every other owner.
+    @test_logs min_level = Logging.Warn PortfolioOptimisers.set_risk_upper_bound!(model,
+                                                                                  frc, x,
+                                                                                  1.0,
+                                                                                  :risk)
+    @test haskey(model, :risk_ub)
     # No bound requested: no-op.
-    @test isnothing(PortfolioOptimisers.set_risk_upper_bound!(model, frc, 1.0, nothing,
-                                                              :risk))
+    @test isnothing(PortfolioOptimisers.set_risk_upper_bound!(model, frc, x, nothing,
+                                                              :risk_none))
+    @test !haskey(model, :risk_none_ub)
 end
 
 @testset "L1 uncertainty set: robust best-characteristic portfolios" begin
@@ -2018,6 +2019,23 @@ end
                                     gbgt = BudgetRange(; lb = 1.2, ub = nothing), wb = ls),
                       JuMPOptimiser)
             @test PortfolioOptimisers.gross_budget_ceiling(nothing) === nothing
+            # With no short budget the long parts sum to the net budget, so a net budget
+            # below zero needs `sbgt`. A cost budget writes no row on the long parts.
+            @test_throws "sbgt cannot be nothing" JuMPOptimiser(; slv, bgt = -1.0, wb = ls)
+            @test_throws IsNothingError JuMPOptimiser(; slv,
+                                                      bgt = BudgetRange(; lb = -2.0,
+                                                                        ub = -0.5), wb = ls)
+            @test_throws IsNothingError JuMPOptimiser(; slv,
+                                                      bgt = TimeDependent([1.0, -1.0]),
+                                                      wb = ls)
+            @test isa(JuMPOptimiser(; slv, bgt = -1.0, sbgt = 1.0, wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = BudgetRange(; lb = -2.0, ub = -0.5),
+                                    sbgt = 1.0, wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = 0.0, wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = BudgetRange(; lb = -0.5, ub = nothing),
+                                    wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = BudgetCosts(; bgt = -0.5, w = zeros(3)),
+                                    wb = ls), JuMPOptimiser)
         end
         # Two numbers pin the gross budget of the model, not the realised gross exposure,
         # which is smaller under `xbgt = false` (#685, R14 of #1817).
@@ -2342,6 +2360,36 @@ end
         @test_throws DimensionMismatch PO.resolve_constraint_block(ConstraintBlock(;
                                                                                    lcse = lcw),
                                                                    nothing, rd)
+        # A cap resolves at stage 2, against the assets that the Investable Mask leaves, and the
+        # sub-groups that still select one (#2305).
+        S3 = [1 1 0 0 0; 0 0 1 1 0; 0 0 0 0 1]
+        oc = JuMPOptimiser(; slv, card = FractionOf(0.5), scard = FractionOf(0.67),
+                           smtx = S3)
+        jc = PO.resolve_jump_optimiser(oc, rd)
+        @test (jc.cbr.card, jc.cbr.scard) == (2, 2)
+        Xg = float.(copy(rd.X))
+        Xg[3, 4:5] .= NaN
+        jg = PO.resolve_jump_optimiser(oc, ReturnsResult(; nx = rd.nx, X = Xg))
+        @test (jg.cbr.card, jg.cbr.scard) == (1, 1)
+        @test PO.constraint_block_from_resolved(oc.cbe, jg.cbr).card === 1
+        # A block with no prior takes its number of assets from its rows, or from its caller.
+        bc = ConstraintBlock(; wb = nothing, card = FractionOf(0.5))
+        @test PO.resolve_constraint_block(bc, nothing, rd).card == 2
+        @test PO.resolve_constraint_block(bc, nothing, 7).card == 3
+        @test_throws IsNothingError PO.resolve_constraint_block(bc, nothing, nothing)
+        @test_throws IsNothingError PO.resolve_constraint_block(bc, pr, 5; slv = slv)
+        @test_throws DimensionMismatch PO.resolve_constraint_block(ConstraintBlock(;
+                                                                                   lcse = lcw),
+                                                                   nothing, 5)
+        # A vector of precomputed matrices needs no `sets`, as one matrix needs none.
+        js = PO.resolve_jump_optimiser(JuMPOptimiser(; slv, smtx = [S3, S3],
+                                                     scard = [2, FractionOf(0.5)]), rd)
+        @test js.cbr.scard == [2, 1] && js.cbr.smtx == [S3, S3]
+        @test_throws ArgumentError ConstraintBlock(; scard = Any[2, "a"], smtx = [S3, S3])
+        @test_throws DomainError ConstraintBlock(; scard = [0, FractionOf(0.5)],
+                                                 smtx = [S3, S3])
+        @test_throws DimensionMismatch ConstraintBlock(; scard = [2, FractionOf(0.5)],
+                                                       smtx = [S3])
         # The rename table of the block drops no field of the Result.
         back = PO.constraint_block_from_resolved(o.cbe, jor.cbr)
         @test back.lcse === jor.lcsr && back.lt === jor.lt && back.l2c == 0.9

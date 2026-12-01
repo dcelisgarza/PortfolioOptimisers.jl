@@ -1166,6 +1166,157 @@ A `ConstraintBlock` holds concentration rules, such as the UCITS 5/10/40 rule, i
 
 - **A `Frontier` on the gain tail of a range of your own** raises an `ArgumentError` when that tail reads the weights, the returns and the fees, a `WeightsReturnsFeesInput` measure, except a `ValueatRisk` with `DistributionValueatRisk`. Such a tail has no value on the negated portfolio, so the sweep cannot value its corners. Before this change the sweep took the span of the whole range.
 
+## From v0.34.16 to v0.34.17
+
+### [The walks enter the sides of a ratio measure](@id migration-next-ratio-data-benchmark)
+
+#### [Calls that now succeed](@id migration-next-ratio-data-benchmark-success)
+
+- **A `DataBenchmarkTracking` inside a `RiskRatio`, a `NonOptimisationRiskRatio`, a `MeanReturnRiskRatio` or an `ExpectedReturnRiskRatio`** reads the benchmark of the returns data. Before this release, `HierarchicalRiskParity`, `HierarchicalEqualRiskContribution`, `RiskLoss` and `expected_risk` raised an `ArgumentError`, because no reader bound it.
+- **A ratio measure or an `ExpectedReturn` that holds per-asset data, with an asset that is not investable.** The data are a covariance matrix, benchmark weights, turnover weights or expected returns. Before this release, the call raised a `DimensionMismatch`, because it did not cut the parts of the measure to the investable assets.
+
+#### [Results that move](@id migration-next-ratio-data-benchmark-numbers)
+
+- **The walk-forward of an optimiser whose `RiskRatio` holds previous weights**, such as a `TurnoverRiskMeasure` or a `WeightsTracking` whose `fixed` is `false`, runs its folds in sequence and gives each fold the weights of the fold before. Before this release, the folds ran in parallel, and each fold read the weights that the caller gave.
+
+#### [Warnings that are new](@id migration-next-ratio-data-benchmark-warnings)
+
+- **A `RiskRatio` or a `NonOptimisationRiskRatio` that holds a reader with no `x_src`**, such as an `UncertaintySetVariance` whose uncertainty set has a prior of its own, in a head with a reader that states `x_src = ExcessSource()`. The head names the reader in its warning, as it does for the other measures. Such a reader that states `x_src = ExcessSource()` also drops the observations at which a vector benchmark has a gap.
+
+#### [If you extend the library](@id migration-next-ratio-data-benchmark-extending)
+
+- **A risk measure of your own that holds a tracking part** and adds a method of the internal `PortfolioOptimisers.bind_data_benchmark` also adds one of `PortfolioOptimisers.holds_data_benchmark`, which the bind of a vector and of a composite reads first. A measure that declares the part in `PortfolioOptimisers.deferred_slots` needs neither.
+
+## From v0.34.17 to v0.34.18
+
+### [Cardinality caps as a count or a fraction](@id migration-next-cardinality-caps)
+
+The cardinality caps `card` and `scard` of `ConstraintBlock`, `JuMPOptimiser` and `ProgrammeAllocationSet`, and the `B` of `IntegerPhylogenyEstimator` and `IntegerPhylogeny`, take a `CountOf` or a `FractionOf`. A fraction resolves against the set that the fit sees, so `card = FractionOf(0.2)` keeps its meaning when a view or a resample reduces the universe, or when an asset leaves it. A plain `Integer` keeps its meaning, and the slot holds the same integer. A fraction rounds down, to at least one member.
+
+| Call | The previous release | This release |
+| --- | --- | --- |
+| `JuMPOptimiser(; card = 0.2)`, and a plain real number between zero and one in `scard` or in `B` | A `TypeError` | Reads `FractionOf(0.2)`. |
+| `JuMPOptimiser(; card = 3.0)` or `card = 1.0`, and the same in `scard` and `B` | A `TypeError` | Raises a `DomainError`. Write `3`, `CountOf(3)` or `FractionOf(1)`. |
+| `IntegerPhylogeny(; A, B).B` with a `FractionOf` in `B` | A `TypeError` | A vector of integers, one cap for each row of the stored `A`. |
+| A projection onto a `ProgrammeAllocationSet` that reads no rows, in a direct call of `project`, with a precomputed `lcse` or `gcarde` whose width is not the number of assets | The model raised the error | Raises the `DimensionMismatch` of the constraint width, as the same set raises it on rows. |
+| `JuMPOptimiser(; smtx = [A, B], …)` with precomputed matrices and no `sets` | Raised a `MethodError` at the fit | Solves, as one precomputed matrix does. |
+
+## From v0.34.18 to v0.34.19
+
+### [Counts that a fraction gives](@id migration-next-fraction-readers)
+
+Some readers of a fraction rounded the floating-point product of the fraction and the size, so the count could be one away from the count that the fraction states. They now compare the share of the count with the fraction. The default fractions and significance levels keep their counts, except in the row for the positions of `sbar = nothing`. There the sum of the prior probabilities rounded below `alpha`, and the window had two losses too many.
+
+| Reader | Case | The previous release | This release |
+| --- | --- | --- | --- |
+| `NearestNeighbourMatch(; neighbours = FractionOf(0.29))` | 100 candidates | 28 neighbours | 29 |
+| `IntegerConditionalValueatRiskView(; sbar = FractionOf(0.07))` | 100 observations | 8 losses | 7 |
+| `IntegerConditionalValueatRiskView(; sbar = nothing)`, the floor of `2 * alpha * T` | `alpha = 0.07`, 100 observations | 15 losses | 14 |
+| `IntegerConditionalValueatRiskView(; sbar = nothing)`, the positions at which the prior probabilities reach `alpha` | `alpha = 0.05`, 120 observations with equal probabilities | 14 losses | 12 |
+| `RankRule(; best = FractionOf(0.575))`, and the same in `worst` | 100 assets | 57 assets | 58 |
+| `LowerTailDependenceCovariance(; alpha = 0.07)` | 100 observations | 8 observations | 7 |
+| `HillTailDecay` and `RadialTailDecay` at `alpha = 0.07` | 100 pooled values or distances | 8 values | 7 |
+| `MCDCovariance(; alpha = 0.55, shr = MCDShrinkage())` | 100 observations | 56 observations | 55 |
+| `MCDCovariance(; alpha = 0.58)` | 101 observations of one asset | 58 observations | 59 |
+
+## From v0.34.19 to v0.34.20
+
+### [The default big-M constant](@id migration-next-mip-big-m-scale)
+
+- **The default big-M constant of a mixed-integer model, `ss = nothing`.** The previous release read `1000` times the largest weight bound `b`. This release reads the bound that the model holds on each term that the constant releases, with no factor of its own.
+  - **Every weight bound finite, and a constant `k`**, as under `MinimumRisk`: the constant is `b`, the exact bound of each weight. A sub-group cardinality or threshold gates the sum of each group, so it takes its own constant, the largest group sum of `max.(abs.(lb), abs.(ub))`.
+  - **Every weight bound finite, and a variable `k`**, under `MaximumRatio` or `RiskBudgeting`: the constant is the ceiling of `k` times `max(1, b)`. The ceiling is `10 N / g` for a `RiskBudgeting` of `N` assets, and `10 ohf / mean(max.(min(g, 1) .* mu .- rf, 0))` for a `MaximumRatio`, where `g` is the smaller of `abs(bgt)` and the gross exposure that the weight bounds and the budgets admit. `mu` is the vector of the return terms.
+  - **An infinite bound** holds nothing, so the constant stays `1000 b`, or `1000` with no finite bound. Under a variable `k` it is at least the ceiling times `max(1, b)`.
+
+  The rows of these models keep `k` at or below the constant. A small bound gave a constant below `k`, and a large bound under a free `k` gave a constant so far above the gated terms that the solver failed. A `MixedIntegerRiskBudgeting` with bounds of `±10`, `bgt = nothing` and `card = 5` was `INFEASIBLE` with Pajarito at `10^4`. Each new constant releases its rows, so the optimum does not change, but the solver can take another path to the same book, or return another book of equal objective. A stated `ss` does not change. Write `ss = 1000 * maximum(abs, bounds)` for the constant of the previous release.
+- **A `BudgetCosts` or a `BudgetMarketImpact` in `bgt`** bounds the sum of the weights by the bound of its own `bgt`. The previous release read no bound from it. The big-M constant that an XatRisk measure derives is smaller for long-only weights, and for long-short weights with a short budget. The default `kmin` of a `RiskBudgeting` is `1e-4 / abs(bgt)`, and it was zero.
+
+### [The price column of the Allocation table](@id migration-0-34-20-allocation-price)
+
+- **The Allocation table of [`portfolio_report`](@ref) has the column `price`.** The columns are now `asset`, `shares`, `price`, `cost` and `weight`. The price of an asset is its cost divided by its shares, rounded to two decimal digits. A short position has a positive price. An asset with no share has the price `NaN`, which a writer shows as `—`. Code that reads this table by the name of a column does not change. Code that reads it by position finds `cost` and `weight` one column to the right.
+
+## From v0.34.20 to v0.34.21
+
+### [A time-series regression leaves a residual in each fit](@id migration-next-regression-saturated-fit)
+
+#### [Results that move](@id migration-next-regression-saturated-fit-numbers)
+
+- **`StepwiseRegression` and `DimensionReductionRegression` fit an asset whose model leaves no residual degree of freedom on the intercept alone, with a warning that names the asset.** Such a saturated fit happens when the asset has no more observations in the fit than its model has parameters. The previous release gave loadings that interpolate the returns, `edof = 0`, and a residual variance of zero, with no message. A factor prior then read the asset as a pure factor bet. The asset now gets a row of zero loadings, the mean of its returns as the intercept, and a positive `edof`. It happens to an asset that lists late and has few returns, and to every asset on a short sample, such as the first steps of an online rule. A fit that leaves a residual does not move.
+- **The search of `StepwiseRegression` admits only a factor set that leaves a residual.** A saturated set has a residual of almost zero, so under `:aic`, `:bic` and `:r2` it scored best, and a backward search started from it. The search kept it, and the asset got interpolated loadings. The search now stops at the largest set that leaves a residual and that its criterion selects, so such an asset keeps its factors. A backward search whose full set saturates removes first the factor whose removal leaves the best set with a residual. When no set of one removal leaves a residual either, every candidate ties at the worst score, and no score ranks a removal. The backward search then takes the set of the forward search of the same criterion and target, with a warning that names the asset. On a sample with no more observations than factors, this happens to every asset, which the previous release gave the interpolated loadings of the full set.
+- **A penalised fit with a residual count below one is saturated too.** Under `ElasticNet()` the count is a real number, and on fewer rows than columns it goes to almost zero and not below it. The previous release kept loadings that interpolate the returns, with an `edof` such as `2.3e-12` and no message. The asset now gets the intercept alone and the warning.
+- **An asset with fewer than two finite and active returns raises an `IsNonFiniteError`** that names the asset and its count. The previous release fitted an asset with one return on the intercept alone, with `edof = 0`. **A sample of one observation raises an `ArgumentError`**, where `DimensionReductionRegression` raised a LAPACK error and `StepwiseRegression` fitted the intercept alone. Remove the asset from the sample, or fit over a longer window.
+
+## From v0.34.21 to v0.34.22
+
+### [The bounds of an asset give the side of its held bit](@id migration-next-held-bit-side)
+
+#### [Results that move](@id migration-next-held-bit-side-numbers)
+
+The weight bounds of each asset now give the side of its held bit in a mixed-integer model. The previous release read the short part of the model, so a held bit always gated a long weight. Numbers move in four classes of model, and every other model keeps its numbers.
+
+- **A long threshold `lt` on a book whose bounds admit a short weight no longer forbids every short.** The previous release gave such a book one held bit for each asset, and each held asset had a weight of at least `lt`, so the book was long-only. The model now takes the long-short bundle where an entry admits both signs.
+- **A short-only book is the mirror of a long-only book.** With `lt` alone, the previous release returned an infeasible model, and the book now solves. With `st` or a fixed fee, the book takes the held bundle, with `N` binaries in place of `2N`, and keeps its feasible set.
+- **A `MixedIntegerRiskBudgeting` book with finite short bounds that do not bind** takes the orthant of the book with infinite bounds. The previous release forbade every short weight.
+- **A `MixedIntegerRiskBudgeting` book with no threshold, cardinality or fixed fee** takes one sign bit for each asset and no gate rows. Its weights move inside the accuracy of the mixed-integer solve, up to `3e-4` relative on a book of 20 assets.
+
+### [A net budget below zero needs a short budget](@id migration-next-negative-budget-short-budget)
+
+#### [Calls that now raise](@id migration-next-negative-budget-short-budget-raises)
+
+- **`JuMPOptimiser` with a net budget below zero and no short budget** raises an `IsNothingError`. This is a `bgt` below zero, or a `BudgetRange` whose `ub` is below zero, with `sbgt = nothing`. A `TimeDependent` schedule with such an entry raises too. The previous release failed only at the fold of that entry, and the constructor now raises. With no short budget, the long parts of the weights sum to the net budget on a book with a short side, and the weights themselves sum to it on a book with no short side. Neither sum can be below zero. So every such model was infeasible, and the solve returned an `OptimisationFailure`. Give a short budget: `bgt = -1, sbgt = 1` is a short-only book. A cost budget, `BudgetCosts` or `BudgetMarketImpact`, writes no row on the long parts, so it keeps its behaviour.
+
+## From v0.34.23 to v0.34.24
+
+### [A risk upper bound binds under `FactorRiskContribution`](@id migration-next-factor-risk-contribution-risk-bound)
+
+- **A number in the `settings.ub` of a risk measure under `FactorRiskContribution`** now bounds the risk of the returned asset weights, as it does under `MeanRisk`. Before, the optimiser logged the warning "Risk upper bound … is not supported by `FactorRiskContribution`" and ignored the bound. Now the weights move when the bound is below the risk of the unbounded portfolio. A bound below the least risk that the constraints reach makes the solve fail, and the fallback runs. To keep the old weights, remove `ub` from the settings of the measure.
+- **A `Frontier` or a vector in `settings.ub` under `FactorRiskContribution`** still raises an `ArgumentError`, because the optimiser solves its model once.
+
+## From v0.34.25 to v0.34.26
+
+### [A horizon prior leaves the arrays of its members](@id migration-next-horizon-prior-member-memory)
+
+#### [Results that move](@id migration-next-horizon-prior-member-memory-numbers)
+
+- **An `EmpiricalPrior` with a `horizon` converts copies of the moments of its members.** The previous release converted the arrays that the members returned, in place. A member can return an array that it holds: `CustomValueExpectedReturns` with a vector or a callable `val`, or an estimator of your own. The conversion then changed that array. So each later fit scaled the scaled moments again, and the `mu` of an earlier Result changed with no message. Now each fit gives the moments that the first fit of the previous release gave, and the array of the member keeps its values. A prior with no `horizon`, or with members that return new arrays, keeps its numbers.
+- **`mean` of a `CustomValueExpectedReturns` with a vector `val` returns a copy of `val`.** A write into the result no longer changes the estimator.
+
+### [An asset with no variance moves no regime statistic](@id migration-next-regime-asset-with-no-variance)
+
+#### [Results that move](@id migration-next-regime-asset-with-no-variance-numbers)
+
+These changes touch only a panel that holds an asset whose variance is at or below `min_val`, `1e-12` by default. An asset with a constant return, or a factor with structural zeros, is such an asset. Every other panel keeps its numbers.
+
+- **The regime statistic of `RegimeAdjustedExpWeightedCovariance` scores no asset whose raw variance before the row is below `min_val`**, as `RegimeAdjustedExpWeightedVariance` already did. The previous release scored it. `DiagonalTarget` floored its variance at `min_val` and counted it, so the regime state and the multiplier moved. `PortfolioTarget` put almost all of the weight of its direction on the asset. Now the multiplier reads the other assets alone. This holds on the path with one decay and on the separate path.
+- **On the separate path, the correlation of such an asset with every other asset is zero.** The previous release floored its diagonal mean at `min_val` before the root. Under HAC, or on pairs with uneven histories, the off-diagonal mean need not be near zero, and the clamp then reported a correlation of one.
+- **The bias-corrected report of the separate path has zero off-diagonals for such an asset**, and its variance on the diagonal. The diagonal does not change.
+
+### [The dates of a walk forward stay sorted](@id migration-next-walk-forward-dates-sorted)
+
+#### [Calls that now raise](@id migration-next-walk-forward-dates-sorted-raises)
+
+- **A `DateWalkForward` or an `OnlineDateWalkForward` whose `adjuster` returns dates out of order raises an `ArgumentError`** that names the adjuster. The previous release took the dates as they came. The search for the position of each date stops at the first date after the data, so the test windows of the split were out of order, with no message. The default adjuster, `identity`, keeps the order, and so does `period_offset`. Write an adjuster that returns its dates in increasing order.
+
+## From v0.34.26 to v0.34.27
+
+### [A Pipeline views each step at the assets that a universe step keeps](@id migration-next-pipeline-batch-view)
+
+#### [Results that move](@id migration-next-pipeline-batch-view-numbers)
+
+- **A step after an asset selector or a `MissingDataFilter` takes the values of the assets that the selector keeps.** A step states a value for each asset over the universe of the input data, because the selector picks its assets at each fit. The previous release gave the step to the fit as it was stated. A vector `WeightBounds`, a `NegativeSkewness` with its own coskewness, and every other value for each asset then met fewer assets than values, and the fit raised a `DimensionMismatch`, or read the values of the first assets. `fit` and `cross_val_predict` of a `Pipeline` now view each such step at the kept assets, in the order of the returns data, as `cross_val_predict` of an optimiser with `cols` does. A step with no value for each asset gives the same result as before.
+- **A vector of the kept assets alone now raises a `BoundsError`.** The previous release fitted such a vector when the cut was the same at each fit, as for a `MissingDataFilter` that always drops one asset. This form worked only because the batch walk did not view the step. It failed with a selector that keeps other assets at each fold. State each value for an asset over the universe of the input data, with one entry for each asset of the input, and the walk keeps the entries of the assets that remain.
+- **A nested `Pipeline` after a universe step views each of its steps too.** Its steps state their values over the universe of the input data of the outer `Pipeline`. The previous release fitted them as they were stated, and a vector `WeightBounds` in a nested optimiser raised a `DimensionMismatch`.
+- **`fit(pipe)` with no data views the steps before and after the row owner too**, so `cross_val_predict` with an online scheme gives the weights of the batch walk for a pipeline whose optimiser follows a prior step.
+
+## From v0.34.27 to v0.34.28
+
+### [MultipleRandomised views a Pipeline at the assets of each path](@id migration-next-pipeline-subset-universe)
+
+#### [Results that move](@id migration-next-pipeline-subset-universe-numbers)
+
+- **`cross_val_predict` of a `Pipeline` with `MultipleRandomised` views each step at the assets of the path.** A step states a value for each asset over the assets of the data that the caller passes, as an optimiser does. The previous release fitted the steps as they were stated on the subset of each path. Each value for each asset, such as a vector `WeightBounds`, then met fewer assets than values, and a vector `WeightBounds` raised a `DimensionMismatch`. The view covers returns data and price data, the batch and the online walk, and `Online(pipe)`. A data step runs unchanged. A step with no value for each asset gives the same result as before.
+- **A vector of `subset_size` entries now raises a `BoundsError`.** The previous release fitted such a vector on each path, but each path gave its entries to other assets. This form worked only because the path did not view the step. State each value for an asset over the universe of the input data, with one entry for each asset of the input, and each path keeps the entries of its own assets.
+
 ## From v0.42.0 to v0.43.0
 
 ### [Graph distances, Exogenous Graphs, dependency exposure and seriation](@id migration-next-graph-distances)
