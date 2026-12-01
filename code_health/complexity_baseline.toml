@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "c529d7baa5"
+commit = "31cac0fcf7"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 2, arg = 6, cyc_sum = 6, cog_sum = 4, arg_sum = 16, macros = [] }
@@ -364,11 +364,11 @@ commit = "c529d7baa5"
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/03_JuMPModelState.jl" = { cyc = 2, cog = 1, arg = 5, cyc_sum = 22, cog_sum = 2, arg_sum = 61, macros = [] }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/04_FrontierSweep.jl" = { cyc = 4, cog = 5, arg = 5, cyc_sum = 27, cog_sum = 14, arg_sum = 35, macros = [] }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl" = { cyc = 8, cog = 12, arg = 3, cyc_sum = 29, cog_sum = 24, arg_sum = 25, macros = [] }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/01_MIPIndicators.jl" = { cyc = 22, cog = 10, arg = 15, cyc_sum = 96, cog_sum = 44, arg_sum = 156, macros = [] }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/01_MIPIndicators.jl" = { cyc = 25, cog = 15, arg = 15, cyc_sum = 99, cog_sum = 48, arg_sum = 151, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/01_ReturnEstimators.jl" = { cyc = 5, cog = 4, arg = 6, cyc_sum = 47, cog_sum = 25, arg_sum = 97, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/02_ObjectiveFunctions.jl" = { cyc = 8, cog = 8, arg = 5, cyc_sum = 49, cog_sum = 40, arg_sum = 37, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/03_ReturnConstraints.jl" = { cyc = 5, cog = 7, arg = 7, cyc_sum = 47, cog_sum = 35, arg_sum = 108, macros = [] }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { cyc = 6, cog = 8, arg = 8, cyc_sum = 78, cog_sum = 42, arg_sum = 142, macros = ["@propagatable"] }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { cyc = 6, cog = 9, arg = 8, cyc_sum = 87, cog_sum = 47, arg_sum = 142, macros = ["@propagatable"] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/04_WeightConstraints.jl" = { cyc = 7, cog = 10, arg = 6, cyc_sum = 44, cog_sum = 31, arg_sum = 34, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/05_SDPConstraints.jl" = { cyc = 10, cog = 12, arg = 3, cyc_sum = 48, cog_sum = 43, arg_sum = 40, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/06_IntegerPhylogenyConstraints.jl" = { cyc = 7, cog = 7, arg = 5, cyc_sum = 22, cog_sum = 16, arg_sum = 19, macros = [] }

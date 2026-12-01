@@ -170,6 +170,32 @@ end
               res.w)
 end
 
+@testset "RiskBudgeting sweep: a row that reads the held bit of a short splits the bit (#2478)" begin
+    sb = BudgetRange(; lb = 0.0, ub = 10.0)
+    inf = WeightBounds(; lb = -Inf, ub = Inf)
+    fin = WeightBounds(; lb = -10.0, ub = 10.0)
+    mi(; kw...) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, kw...)
+    # No row reads the held bit of a short, so the book keeps one bit for each asset.
+    free = mi(; wb = inf, sbgt = sb)
+    @test isa(free.retcode, OptimisationSuccess)
+    @test PO.mip_indicators(free.model) isa PO.HeldIndicators
+    @test any(<(0), free.w)
+    # A finite negative bound and a long threshold gated a short with a held bit of zero, so
+    # the book was long-only. The bounds bind no weight of `free`, so the book is the same.
+    for kw in ((; wb = fin), (; wb = inf, lt = Threshold(; val = 0.05)))
+        res = mi(; sbgt = sb, kw...)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test PO.mip_indicators(res.model) isa PO.LongShortIndicators
+        @test isapprox(res.w, free.w; rtol = 1e-3)
+    end
+    # A risk budget makes each weight nonzero, so two assets of five admit no book. The
+    # cardinality counted the longs alone, and the book held five assets.
+    for wb in (inf, fin)
+        res = mi(; wb = wb, sbgt = sb, card = 2)
+        @test !isa(res.retcode, OptimisationSuccess)
+    end
+end
+
 @testset "RiskBudgeting sweep: a number target of an even moment scales with the budget (#2275)" begin
     # `k` is the sum of the unscaled weights, so a target `mu` is the target zero on the
     # returns less `mu`.

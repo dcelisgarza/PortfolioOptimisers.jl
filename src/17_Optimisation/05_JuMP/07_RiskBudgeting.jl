@@ -275,7 +275,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects the mixed-integer formulation of the risk budgeting condition, which searches every orthant of the weights.
 
-Problem 9.9 of [mosek2023c](@cite) states it. The weights are the difference of a long part and a short part, the logarithm reads their sum, and one binary variable for each asset holds one of the two parts at zero. The cost is one binary variable for each asset, and a mixed-integer conic solver.
+Problem 9.9 of [mosek2023c](@cite) states it. The weights are the difference of a long part and a short part, the logarithm reads their sum, and one binary variable for each asset holds one of the two parts at zero. The cost is one binary variable for each asset, and a mixed-integer conic solver. A book with a short side and a row that reads the held bit of a short costs two: a finite negative weight bound, a long threshold, a cardinality, a group cardinality or an integer phylogeny. Each asset then has a long bit and a short bit, so these rows read each side ([`set_mip_constraints!`](@ref)).
 
 The solve gives the orthant whose solution has the least risk at the scale ``\\boldsymbol{b}^\\intercal \\ln \\lvert \\boldsymbol{y} \\rvert = 0``. Problem 9.9 writes the logarithm as a penalty in the objective, and this formulation writes it as a row, as [`LogRiskBudgeting`](@ref) does. In each orthant the two forms have the same solution up to a positive factor, and the risk measure is positively homogeneous, so both choose the same orthant. That orthant need not have the least risk after the normalisation to the budget, as Section 9.3.3 of [mosek2023c](@cite) states.
 
@@ -984,7 +984,7 @@ The method dispatches on the formulation of `rb.rba`. Each method registers the 
 
   - The rows of [`_set_risk_budgeting_constraints!`](@ref), on ``\\boldsymbol{y}`` for [`LogRiskBudgeting`](@ref) with no orthant vector, on ``\\boldsymbol{z} \\odot \\boldsymbol{y}`` with an orthant vector, on ``\\boldsymbol{y}^{+} + \\boldsymbol{y}^{-}`` for [`MixedIntegerRiskBudgeting`](@ref), and on ``\\boldsymbol{y}_{f}`` for [`FactorRiskBudgeting`](@ref).
   - `orthcrkb`: ``\\boldsymbol{z} \\odot \\boldsymbol{y} \\geq \\boldsymbol{0}``, for [`LogRiskBudgeting`](@ref) with an orthant vector.
-  - For [`MixedIntegerRiskBudgeting`](@ref), the binary variables and the rows ``\\boldsymbol{y}^{+} \\leq M \\boldsymbol{g}`` and ``\\boldsymbol{y}^{-} \\leq M (\\boldsymbol{1} - \\boldsymbol{g})`` come later, from [`set_mip_constraints!`](@ref), which reads the [`WeightsFromParts`](@ref) contract that [`set_rb_mip_w!`](@ref) records.
+  - For [`MixedIntegerRiskBudgeting`](@ref), the binary variables and the rows ``\\boldsymbol{y}^{+} \\leq M \\boldsymbol{g}`` and ``\\boldsymbol{y}^{-} \\leq M (\\boldsymbol{1} - \\boldsymbol{g})`` come later, from [`set_mip_constraints!`](@ref), which reads the [`WeightsFromParts`](@ref) contract that [`set_rb_mip_w!`](@ref) records. On a book with a short side and a row that reads the held bit of a short, the rows are ``\\boldsymbol{y}^{+} \\leq M \\boldsymbol{g}^{+}`` and ``\\boldsymbol{y}^{-} \\leq M \\boldsymbol{g}^{-}``, with ``\\boldsymbol{g}^{+} + \\boldsymbol{g}^{-} \\leq \\boldsymbol{1}``.
 
 Where:
 

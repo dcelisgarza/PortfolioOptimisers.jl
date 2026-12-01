@@ -295,6 +295,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
+  - If `bgt` is a number, it is finite, `IsNonFiniteError` otherwise. A [`BudgetRange`](@ref) checks its own bounds.
   - `!isempty(w)`.
   - If `vp` is a vector: `!isempty(vp)` and all elements `>= 0`. If scalar: `>= 0`.
   - If `vn` is a vector: `!isempty(vn)` and all elements `>= 0`. If scalar: `>= 0`.
@@ -361,6 +362,9 @@ Keywords correspond to the struct's fields.
     xbgt
     function BudgetCosts(bgt::Num_BgtRg, w::VecNum, vp::Num_VecNum, vn::Num_VecNum,
                          up::Num_VecNum, un::Num_VecNum, fixed::Bool, xbgt::Bool)
+        if isa(bgt, Number)
+            @argcheck(isfinite(bgt), IsNonFiniteError("bgt must be finite, got $bgt"))
+        end
         @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
         if isa(vp, VecNum)
             @argcheck(!isempty(vp), IsEmptyError("vp cannot be empty"))
@@ -491,6 +495,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
+  - If `bgt` is a number, it is finite, `IsNonFiniteError` otherwise. A [`BudgetRange`](@ref) checks its own bounds.
   - `!isempty(w)`.
   - If `vp` is a vector: `!isempty(vp)` and all elements `>= 0`. If scalar: `>= 0`.
   - If `vn` is a vector: `!isempty(vn)` and all elements `>= 0`. If scalar: `>= 0`.
@@ -559,6 +564,9 @@ Keywords correspond to the struct's fields.
     fixed
     function BudgetMarketImpact(bgt::Num_BgtRg, w::VecNum, vp::Num_VecNum, vn::Num_VecNum,
                                 up::Num_VecNum, un::Num_VecNum, beta::Number, fixed::Bool)
+        if isa(bgt, Number)
+            @argcheck(isfinite(bgt), IsNonFiniteError("bgt must be finite, got $bgt"))
+        end
         @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
         if isa(vp, VecNum)
             @argcheck(!isempty(vp), IsEmptyError("vp cannot be empty"))
