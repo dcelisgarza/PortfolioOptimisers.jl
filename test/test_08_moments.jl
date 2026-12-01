@@ -2648,6 +2648,76 @@
             end
         end
     end
+    @testset "A histogram pair with a gap is binned over its complete rows (#2462)" begin
+        #=
+        `variation_info` binned each pair over every row, so a gap, a value that is not
+        finite, made the edge range `NaN` and raised. A value-reading distance in a matrix
+        processing step met it on every sample with a gap, such as the factor returns of a
+        `CrossSectionalFactorPrior` with an observed-factor gap.
+        =#
+        PO = PortfolioOptimisers
+        Zg = randn(StableRNG(2462), 240, 5)
+        Zgap = copy(Zg)
+        Zgap[1:30, 2] .= NaN
+        Zgap[200:240, 4] .= Inf
+        # A sample with no gap reads every row, and `gapped_columns` says so.
+        @test isnothing(PO.gapped_columns(Zg))
+        @test PO.gapped_columns(Zgap) == [false, true, false, true, false]
+        for bins in (HacineGharbiRavier(), Knuth(), Scott(), FreedmanDiaconis(), 7),
+            nrm in (true, false)
+
+            V = PO.variation_info(Zgap, bins, nrm)
+            M = PO.mutual_info(Zgap, bins, nrm)
+            Mm, Vm = PO.mutual_variation_info(Zgap, bins, nrm)
+            @test all(isfinite, V)
+            @test all(isfinite, M)
+            @test isequal(Mm, M)
+            @test isequal(Vm, V)
+            @test all(iszero, diag(V))
+            for j in axes(Zgap, 2), i in 1:j
+                r = isfinite.(Zgap[:, j]) .& isfinite.(Zgap[:, i])
+                # Each pair equals the pair cut to its complete rows.
+                Zr = Zgap[r, [i, j]]
+                @test M[j, i] == PO.mutual_info(Zr, bins, nrm)[2, 1]
+                i == j || @test V[j, i] == PO.variation_info(Zr, bins, nrm)[2, 1]
+                # A pair with no gap reads the same rows as the sample with no gap.
+                if !(j in (2, 4) || i in (2, 4))
+                    @test M[j, i] == PO.mutual_info(Zg, bins, nrm)[j, i]
+                end
+            end
+        end
+        # A pair with no complete row has no histogram, so its measures are `NaN`.
+        Zno = copy(Zg)
+        Zno[1:120, 1] .= NaN
+        Zno[121:240, 3] .= NaN
+        Vno = PO.variation_info(Zno)
+        Mno, Vmno = PO.mutual_variation_info(Zno)
+        @test isnan(Vno[3, 1]) && isnan(Vno[1, 3])
+        @test isnan(PO.mutual_info(Zno)[3, 1])
+        @test isnan(Mno[3, 1]) && isnan(Vmno[3, 1])
+        @test count(isnan, Vno) == 2
+        @test all(iszero, diag(Vno))
+        ex0, ey0, mi0 = PO.pair_entropies(8, PO.gapped_columns(Zno), Zno, 3, 1)
+        @test isnan(ex0) && isnan(ey0) && isnan(mi0)
+        #=
+        The value-reading `LoGo` of the issue now processes a covariance over a gap. Its
+        PMFG needs nine assets or more, so this part reads ten.
+        =#
+        mp = MatrixProcessing(;
+                              alg = LoGo(; de = Distance(; alg = VariationInfoDistance())))
+        Zl = randn(StableRNG(24620), 240, 10)
+        Zlg = copy(Zl)
+        Zlg[1:30, 2] .= NaN
+        sg = PO.matrix_processing!(mp, cov(Zl), Zlg)
+        @test all(isfinite, sg)
+        @test sg ≈ sg'
+        # A mask-aware estimator gives the gapped sample to the same step.
+        Zgn = Zlg
+        sgc = cov(PortfolioOptimisersCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
+                                                mp = mp), Zgn)
+        @test all(isfinite, sgc)
+        @test sgc ≈ sgc'
+    end
 end
 # The methods below extend `Statistics` at the top level. The `using` of the first test set does
 # not run when `run_files.jl --testset` selects a later test set, so the file loads it here too.

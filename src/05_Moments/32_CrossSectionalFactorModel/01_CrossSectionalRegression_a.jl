@@ -385,6 +385,8 @@ A factor whose column [`DependentColumnDrop`](@ref) dropped at an observation ta
 
 An Empty Factor has no nonzero exposure at a pair of positive weight, so the fit cannot estimate it at any observation and gives it a return of zero. `lv` records which factors the fit estimated. A refit of a [`CrossSectionalFactorPrior`](@ref) under new scenario weights reads it, so it fits the factor prior on the same factors as the fit.
 
+An Unfitted Factor Return is a return that the fit of an observation states with no data: the return of a factor that no pair of positive weight loads on there, of an Unseen Member, or of a column that [`DependentColumnDrop`](@ref) dropped. `uf` marks these pairs of observation and factor. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref), and its Unfitted Return Mask reads it.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -399,7 +401,8 @@ $(DocStringExtensions.FIELDS)
         b::Option{<:VecNum} = nothing,
         h1::Option{<:AbstractMatrix{Bool}} = nothing,
         dc::Option{<:AbstractMatrix{Bool}} = nothing,
-        lv::Option{<:AbstractVector{Bool}} = nothing
+        lv::Option{<:AbstractVector{Bool}} = nothing,
+        uf::Option{<:AbstractMatrix{Bool}} = nothing
     ) -> CrossSectionalRegression
 
 Keywords correspond to the struct's fields.
@@ -414,13 +417,14 @@ Keywords correspond to the struct's fields.
   - If provided, `size(h1) == size(eps)`.
   - If provided, `size(dc) == size(f)`.
   - If provided, `length(lv) == size(f, 2)`.
+  - If provided, `size(uf) == size(f)`.
 
 ## View parameters
 
 `CrossSectionalRegression` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
   - `eps` and `h1` are sliced on their **second** axis, which is the asset axis of a cross-sectional result.
-  - `f`, `n`, `edof`, `b`, `dc` and `lv` pass through unchanged. Each is indexed by observation, by factor or by both, and neither axis follows an asset selection.
+  - `f`, `n`, `edof`, `b`, `dc`, `lv` and `uf` pass through unchanged. Each is indexed by observation, by factor or by both, and neither axis follows an asset selection.
 
 # Examples
 
@@ -435,7 +439,8 @@ CrossSectionalRegression
      b ┼ nothing
     h1 ┼ nothing
     dc ┼ nothing
-    lv ┴ nothing
+    lv ┼ nothing
+    uf ┴ nothing
 ```
 
 # Related
@@ -480,11 +485,16 @@ CrossSectionalRegression
     Live-factor mask, one entry per column of `f`, or `nothing`. An entry is true where the factor is not an Empty Factor, so the fit estimated its return, and false where the fit gave it a return of zero because no pair of positive weight loads on it. `nothing` states no record, as a result that a caller builds by hand, or that a carry fold joins from its steps, does.
     """
     lv
+    """
+    Unfitted-return mask `observations × factors`, or `nothing`. An entry is true where the fit stated the return of the factor at the observation with no data: no pair of positive weight loads on the factor there, the factor is an Unseen Member, or [`DependentColumnDrop`](@ref) dropped every column that the return reads. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref). `nothing` states no record, as a result of [`cross_sectional_regression`](@ref), a result that a caller builds by hand, and a result that a carry fold joins from its steps do.
+    """
+    uf
     function CrossSectionalRegression(f::MatNum, eps::MatNum, n::AbstractVector{<:Integer},
                                       edof::Option{<:VecNum}, b::Option{<:VecNum},
                                       h1::Option{<:AbstractMatrix{Bool}},
                                       dc::Option{<:AbstractMatrix{Bool}},
-                                      lv::Option{<:AbstractVector{Bool}})
+                                      lv::Option{<:AbstractVector{Bool}},
+                                      uf::Option{<:AbstractMatrix{Bool}})
         @argcheck(!isempty(f), IsEmptyError("f cannot be empty"))
         @argcheck(!isempty(eps), IsEmptyError("eps cannot be empty"))
         @argcheck(!isempty(n), IsEmptyError("n cannot be empty"))
@@ -504,15 +514,15 @@ CrossSectionalRegression
             @argcheck(size(h1) == size(eps),
                       DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))) must match eps ($(size(eps, 1))×$(size(eps, 2)))"))
         end
-        if !isnothing(dc)
-            @argcheck(size(dc) == size(f),
-                      DimensionMismatch("dc ($(size(dc, 1))×$(size(dc, 2))) must match f ($(size(f, 1))×$(size(f, 2)))"))
+        for (m, nm) in ((dc, :dc), (uf, :uf))
+            @argcheck(isnothing(m) || size(m) == size(f),
+                      DimensionMismatch("$nm ($(join(size(m), "×"))) must match f ($(size(f, 1))×$(size(f, 2)))"))
         end
         if !isnothing(lv)
             @argcheck(length(lv) == size(f, 2),
                       DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
         end
-        fs = (f, eps, n, edof, b, h1, dc, lv)
+        fs = (f, eps, n, edof, b, h1, dc, lv, uf)
         return new{map(typeof, fs)...}(fs...)
     end
 end
@@ -521,8 +531,9 @@ function CrossSectionalRegression(; f::MatNum, eps::MatNum, n::AbstractVector{<:
                                   b::Option{<:VecNum} = nothing,
                                   h1::Option{<:AbstractMatrix{Bool}} = nothing,
                                   dc::Option{<:AbstractMatrix{Bool}} = nothing,
-                                  lv::Option{<:AbstractVector{Bool}} = nothing)::CrossSectionalRegression
-    return CrossSectionalRegression(f, eps, n, edof, b, h1, dc, lv)
+                                  lv::Option{<:AbstractVector{Bool}} = nothing,
+                                  uf::Option{<:AbstractMatrix{Bool}} = nothing)::CrossSectionalRegression
+    return CrossSectionalRegression(f, eps, n, edof, b, h1, dc, lv, uf)
 end
 """
     port_opt_view(csr::CrossSectionalRegression, i, args...)
@@ -557,7 +568,8 @@ CrossSectionalRegression
      b ┼ nothing
     h1 ┼ nothing
     dc ┼ nothing
-    lv ┴ nothing
+    lv ┼ nothing
+    uf ┴ nothing
 
 julia> PortfolioOptimisers.port_opt_view(csr, [1, 3])
 CrossSectionalRegression
@@ -568,7 +580,8 @@ CrossSectionalRegression
      b ┼ nothing
     h1 ┼ nothing
     dc ┼ nothing
-    lv ┴ nothing
+    lv ┼ nothing
+    uf ┴ nothing
 ```
 
 # Related
@@ -1812,7 +1825,8 @@ CrossSectionalRegression
      b ┼ nothing
     h1 ┼ 1×3 BitMatrix
     dc ┼ nothing
-    lv ┴ nothing
+    lv ┼ nothing
+    uf ┴ nothing
 ```
 
 # Related
