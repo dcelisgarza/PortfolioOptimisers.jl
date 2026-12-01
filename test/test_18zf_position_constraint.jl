@@ -349,6 +349,12 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
         rows!(m, pc, :lcs_ineq_, :lcs_eq_)
         @test num_variables(m) == 3N && haskey(m, :lw) && haskey(m, :sw)
         @test haskey(m, :lcs_pos_1) && haskey(m, :lcs_ineq_1)
+        # After a long-only block of the same namespace, the weights are long-only, so a direct
+        # call with no bounds reads them with no part, where it raised on the taken key `lw`.
+        m = model2()
+        PO.set_weight_constraints!(m, lo, 1, nothing)
+        rows!(m, pc, :lcs_ineq_, :lcs_eq_)
+        @test num_variables(m) == N && haskey(m, :lcs_ineq_1) && !haskey(m, :sw)
         # `xbgt` pins the parts of a block after a long-only block, under its prefix, through
         # the sign builder alone or the long-short builder of a cardinality (#2398).
         lsv = WeightBounds(; lb = fill(-1.0, N), ub = fill(1.0, N))

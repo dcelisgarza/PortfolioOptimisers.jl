@@ -1383,7 +1383,7 @@ arguments reads the contract off the model.
   - `ind::AbstractMIPIndicators`: Indicator bundle supplying the sign.
   - `wx::VecNum`: Weight expression in the space of `sp`.
   - `ss`: Big-M expression, as registered by [`set_mip_ss_expr!`](@ref).
-  - `dc::AbstractDecompositionContract`: The head's contract. There is deliberately no method for `nothing` — a model with no head contract has no short side, so there is no decomposition to pin and a caller that got here is confused.
+  - `dc::AbstractDecompositionContract`: The head's contract. There is deliberately no method for `nothing`. A model with no head contract and no parts has no decomposition to pin. A block after a long-only block makes parts of its own and sets no contract, so its caller passes the contract `PartsBoundWeights()` of those parts ([`block_parts`](@ref)).
 
 # Returns
 

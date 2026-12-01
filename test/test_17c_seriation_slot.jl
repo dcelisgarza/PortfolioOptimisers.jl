@@ -309,6 +309,18 @@
         s5 = partial_fit!(SpectralSeriation(), X[:, 1:5])
         @test_throws DimensionMismatch optimise(HierarchicalRiskParity(; ser = s5), rd)
         @test_throws DimensionMismatch PO.spectral_seriation(ones(1, 1), s5.cache)
+        # A Pipeline views the memory of its optimisation step from its input universe. A
+        # memory over a wider universe raises there, where it paired the coordinates of
+        # A1 and A3 with the assets of the view.
+        sp = HierarchicalRiskParity(; ser = SpectralSeriation())
+        hc = PO.carry_fold_state(sp, optimise(sp, rd))
+        sel4 = ScoreSelector(; score = SCM(), rule = RankRule(; best = 4))
+        @test_throws DimensionMismatch fit(Pipeline(; steps = ("sel" => sel4, "opt" => hc)),
+                                           PO.port_opt_view(rd, :, 4:8))
+        rd5 = PO.port_opt_view(rd, :, 4:8)
+        @test_throws DimensionMismatch PO.view_fold_memory(hc, rd5.nx, rd5.nx[[1, 3]])
+        @test PO.view_fold_memory(hc, rd.nx, rd.nx[[4, 6]]).ser.cache.coordinates ==
+              hc.ser.cache.coordinates[[4, 6]]
     end
 
     @testset "Equal distances tie the eigenvalues, and a constant similarity has no gap" begin

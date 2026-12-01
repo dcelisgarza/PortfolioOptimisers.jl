@@ -1175,7 +1175,7 @@ Two callers want the decomposition pinned, and they are the same request:
 
 Both route to [`set_exact_budget_constraints!`](@ref), which reads the contract back off the model and emits what that contract needs.
 
-Pinning needs a per-asset *sign* bit, which the long-only [`mip_constraints`](@ref) does not have — its `ib` marks an asset as *held* and is what cardinality counts. So an explicit `xbgt` is served by [`sign_mip_constraints`](@ref) when nothing else in the model needs binaries (`N` of them), and otherwise routed to [`short_mip_threshold_constraints`](@ref), whose `ilb`/`isb` it reuses for free. It is ignored when the model has no short side, there being no decomposition to pin.
+Pinning needs a per-asset *sign* bit, which the long-only [`mip_constraints`](@ref) does not have — its `ib` marks an asset as *held* and is what cardinality counts. So an explicit `xbgt` is served by [`sign_mip_constraints`](@ref) when nothing else in the model needs binaries (`N` of them), and otherwise routed to [`short_mip_threshold_constraints`](@ref), whose `ilb`/`isb` it reuses for free. It is ignored when the block has no parts, there being no decomposition to pin. A block after a long-only block has parts of its own under its prefix ([`has_block_parts`](@ref)), so its `xbgt` pins them ([`block_parts`](@ref)).
 
 # Two calls on one weight vector
 

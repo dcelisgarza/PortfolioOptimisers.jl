@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "b5ec630e4f"
+commit = "457fefb075"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, cyc_sum = 8, cog_sum = 8, arg_sum = 20, macros = [] }
@@ -78,7 +78,7 @@ commit = "b5ec630e4f"
 "src/03_InputData/05_ExogenousGraph/06_EdgeRules.jl" = { cyc = 2, cog = 2, arg = 2, cyc_sum = 14, cog_sum = 2, arg_sum = 19, macros = [] }
 "src/03_InputData/05_ExogenousGraph/07_GraphUnion.jl" = { cyc = 4, cog = 5, arg = 7, cyc_sum = 66, cog_sum = 40, arg_sum = 91, macros = [] }
 "src/03_InputData/06_PricesResult.jl" = { cyc = 8, cog = 10, arg = 10, cyc_sum = 35, cog_sum = 39, arg_sum = 29, macros = [] }
-"src/03_InputData/07_PriceIngestion.jl" = { cyc = 9, cog = 13, arg = 4, cyc_sum = 65, cog_sum = 43, arg_sum = 55, macros = [] }
+"src/03_InputData/07_PriceIngestion.jl" = { cyc = 9, cog = 13, arg = 6, cyc_sum = 68, cog_sum = 42, arg_sum = 68, macros = [] }
 "src/03_InputData/08_PriceGapFill.jl" = { cyc = 5, cog = 6, arg = 6, cyc_sum = 28, cog_sum = 20, arg_sum = 39, macros = [] }
 "src/03_InputData/09_PriceFilters.jl" = { cyc = 8, cog = 14, arg = 4, cyc_sum = 45, cog_sum = 26, arg_sum = 16, macros = [] }
 "src/03_InputData/10_ReturnsResult.jl" = { cyc = 18, cog = 25, arg = 14, cyc_sum = 108, cog_sum = 100, arg_sum = 124, macros = [] }

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Price ingestion, private API of PortfolioOptimisers.jl: project_panel_clock, ingestion_row_clock, unify_gaps, assert_no_infinite_price, series_value_type, …"
+Description = "Price ingestion, private API of PortfolioOptimisers.jl: project_panel_clock, ingestion_row_clock, project_ingestion_clock, unify_gaps, …"
 ```
 
 # Price ingestion: private API
@@ -7,6 +7,7 @@ Description = "Price ingestion, private API of PortfolioOptimisers.jl: project_p
 ```@docs
 PortfolioOptimisers.project_panel_clock
 PortfolioOptimisers.ingestion_row_clock
+PortfolioOptimisers.project_ingestion_clock
 PortfolioOptimisers.unify_gaps
 PortfolioOptimisers.assert_no_infinite_price
 PortfolioOptimisers.series_value_type

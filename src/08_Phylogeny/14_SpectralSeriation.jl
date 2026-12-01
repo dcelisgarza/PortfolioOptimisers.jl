@@ -60,6 +60,40 @@ function merge_states(::SpectralSeriationState, ::SpectralSeriationState)
     return throw(ArgumentError("a `SpectralSeriationState` is the orientation of the last fit, not a sufficient statistic of the observations, so two states do not merge. Fold the rows in order instead."))
 end
 """
+    assert_spectral_cache(cache::SpectralSeriationState, n::Integer)
+    assert_spectral_cache(::Nothing, ::Integer)
+
+Check that the memory of a [`SpectralSeriation`](@ref) is over a universe of `n` assets.
+
+The memory of a fit holds one coordinate for each asset of that fit, so it pairs each coordinate with an asset by its position. A memory over another number of assets pairs them wrongly, or reads past its end. `nothing` is a fresh fit, and passes.
+
+# Arguments
+
+  - `cache`: The memory of the last fit, or `nothing`.
+  - `n`: The number of assets of the universe that reads the memory.
+
+# Validation
+
+  - `length(cache.coordinates) == n`. Raises a `DimensionMismatch` that names the cache.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`spectral_seriation`](@ref)
+  - [`view_fold_memory`](@ref)
+"""
+function assert_spectral_cache(cache::SpectralSeriationState, n::Integer)
+    @argcheck(length(cache.coordinates) == n,
+              DimensionMismatch("the `cache` of a `SpectralSeriation` holds the coordinates of $(length(cache.coordinates)) assets, but the fit orders $(n). The memory of a fit is over the assets of that fit: fit the same assets, or start fresh with `cache = nothing`."))
+    return nothing
+end
+function assert_spectral_cache(::Nothing, ::Integer)
+    return nothing
+end
+"""
     port_opt_view(x::SpectralSeriationState, i, args...) -> SpectralSeriationState
 
 Keep the assets `i` of a spectral seriation state.
@@ -86,17 +120,17 @@ function port_opt_view(x::SpectralSeriationState, i, args...)
                                   seriation_view_order(x.order, i, length(x.coordinates)))
 end
 """
-    expand_seriation_state(x::SpectralSeriationState, idx::AbstractVector{<:Integer}, N::Integer) -> SpectralSeriationState
+    expand_seriation_state(x::SpectralSeriationState, umap::Tuple{AbstractVector{<:Integer}, Integer}) -> SpectralSeriationState
+    expand_seriation_state(x::SpectralSeriationState, ::Nothing) -> SpectralSeriationState
 
-Place a spectral seriation state over the assets `idx` of a universe of `N` assets.
+Place a spectral seriation state over the assets `idx` of a universe of `N` assets, where `umap = (idx, N)`.
 
-This is the inverse of the view [`port_opt_view`](@ref) at `idx`. Asset `j` of `x` is asset `idx[j]` of the universe. An asset of the universe outside `idx` takes the coordinate `NaN`, as an asset outside the Investable Mask does in [`seriation_state`](@ref). So the next fit reads no memory for it.
+This is the inverse of the view [`port_opt_view`](@ref) at `idx`. Asset `j` of `x` is asset `idx[j]` of the universe. An asset of the universe outside `idx` takes the coordinate `NaN`, as an asset outside the Investable Mask does in [`seriation_state`](@ref). So the next fit reads no memory for it. `nothing` means that the assets of `x` are the universe, see [`universe_map`](@ref), so the method returns `x`.
 
 # Arguments
 
   - `x`: The state over the assets `idx`.
-  - `idx`: The position in the universe of each asset of `x`.
-  - `N`: The number of assets of the universe.
+  - `umap`: The position in the universe of each asset of `x`, `idx`, and the number of assets of the universe, `N`, or `nothing`.
 
 # Returns
 
@@ -108,11 +142,15 @@ This is the inverse of the view [`port_opt_view`](@ref) at `idx`. Asset `j` of `
   - [`seriation_state`](@ref)
   - [`carry_fold_state`](@ref)
 """
-function expand_seriation_state(x::SpectralSeriationState, idx::AbstractVector{<:Integer},
-                                N::Integer)
+function expand_seriation_state(x::SpectralSeriationState,
+                                umap::Tuple{AbstractVector{<:Integer}, Integer})
+    idx, N = umap
     c = fill(convert(eltype(x.coordinates), NaN), N)
     c[idx] .= x.coordinates
     return SpectralSeriationState(c, idx[x.order])
+end
+function expand_seriation_state(x::SpectralSeriationState, ::Nothing)
+    return x
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -517,7 +555,7 @@ Order the assets by the leading eigenspace of the Laplacian of the dissimilarity
 
 # Validation
 
-  - `length(cache.coordinates) == size(S, 1)` when `cache` is not `nothing`. Raises a `DimensionMismatch` that names the cache.
+  - `length(cache.coordinates) == size(S, 1)` when `cache` is not `nothing`, through [`assert_spectral_cache`](@ref).
 
 # Returns
 
@@ -537,8 +575,7 @@ Order the assets by the leading eigenspace of the Laplacian of the dissimilarity
 function spectral_seriation(S::MatNum, cache::Option{<:SpectralSeriationState} = nothing)
     T = eltype(S)
     n = size(S, 1)
-    @argcheck(isnothing(cache) || length(cache.coordinates) == n,
-              DimensionMismatch("the `cache` of a `SpectralSeriation` holds the coordinates of $(length(cache.coordinates)) assets, but the fit orders $(n). The memory of a fit is over the assets of that fit: fit the same assets, or start fresh with `cache = nothing`."))
+    assert_spectral_cache(cache, n)
     if n <= 1
         return SpectralSeriationResult(collect(1:n), zeros(T, n), 0, T(NaN))
     end

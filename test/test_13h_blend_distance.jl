@@ -176,10 +176,11 @@ end
         X32 = Float32.(X)
         des = [rde, Distance(; alg = CorrelationDistance())]
         @test eltype(distance(rde, ce, X32)) == Float32
-        # The default weights and the root of an integer `p` gave `Float64`.
+        # The default weights and the root of an integer `p` gave `Float64`, and so did
+        # integer or `Float64` weights and a `Float64` exponent.
         for alg in (QuadraticBlend(), ArithmeticBlend(), PowerBlend(; p = 3),
-                    PowerBlend(; p = Inf))
-            for w in (nothing, Float32[1, 3])
+                    PowerBlend(; p = 2.5), PowerBlend(; p = 3.0), PowerBlend(; p = Inf))
+            for w in (nothing, Float32[1, 3], [1, 3], [0.25, 0.75])
                 D32 = distance(BlendDistance(; des = des, w = w, alg = alg), ce, X32)
                 @test eltype(D32) == Float32
                 @test D32 ≈ distance(BlendDistance(; des = des, w = w, alg = alg), ce, X) rtol = 1e-4
@@ -187,6 +188,13 @@ end
         end
         @test PO.blend_weights(nothing, 4, Float32) == fill(0.25f0, 4)
         @test PO.blend_weights([1, 3], 2, Float32) == [0.25, 0.75]
+        @test eltype(PO.blend_weights([1, 3], 2, Float32)) == Float32
+        @test eltype(PO.blend_weights([0.25, 0.75], 2, Float32)) == Float32
+        @test eltype(PO.blend_weights([1, 3], 2, Float64)) == Float64
+        # An integer exponent stays an integer, and any other takes the type of the blend.
+        @test PO.power_blend_exponent(3, Float32) === 3
+        @test PO.power_blend_exponent(2.5, Float32) === 2.5f0
+        @test PO.power_blend_exponent(2.5, Float64) === 2.5
     end
 
     @testset "The constructor and its refusals" begin

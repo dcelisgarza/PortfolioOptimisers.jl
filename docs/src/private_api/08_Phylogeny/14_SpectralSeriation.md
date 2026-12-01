@@ -11,6 +11,7 @@ order_coordinates
 spectral_seriation
 seriation_state
 expand_seriation_state
+assert_spectral_cache
 ```
 
 ## References

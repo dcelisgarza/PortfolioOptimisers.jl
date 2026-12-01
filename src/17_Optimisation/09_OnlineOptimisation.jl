@@ -822,7 +822,7 @@ The memory reaches a bare HRP or Schur, and an inner or the outer optimiser of a
 
  1. Read the optimisation result `res` of the prediction `pred`, and dispatch on it.
  2. When `res` is the result of HRP or Schur with a [`SpectralSeriationResult`](@ref) in `ser`, find the memory of the fit through [`seriation_state`](@ref). A fallback result, or a result of another seriation, takes the generic method, which returns `est` unchanged.
- 3. When `umap` is not `nothing`, place the memory over the universe of `umap` through [`expand_seriation_state`](@ref).
+ 3. Place the memory over the universe of `umap` through [`expand_seriation_state`](@ref). `umap = nothing` keeps it as it is.
  4. Return `est` with its seriation rebuilt around the new memory.
 
 # Arguments
@@ -857,10 +857,8 @@ function carry_fold_state(est::Union{HierarchicalRiskParity{<:Any, <:SpectralSer
                                                                                  <:Any,
                                                                                  <:SpectralSeriationResult}},
                           umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
-    cache = seriation_state(res.ser, result_investable_mask(res))
-    if !isnothing(umap)
-        cache = expand_seriation_state(cache, umap...)
-    end
+    cache = expand_seriation_state(seriation_state(res.ser, result_investable_mask(res)),
+                                   umap)
     return rebuild_struct(est, (; ser = rebuild_struct(est.ser, (; cache = cache))))
 end
 """
@@ -921,6 +919,8 @@ end
     view_fold_memory(est::Union{HierarchicalRiskParity{<:Any, <:SpectralSeriation},
                                 SchurComplementHierarchicalRiskParity{<:Any, <:SpectralSeriation}},
                      nx, snx::AbstractVector)
+    view_fold_memory(est, cache::SpectralSeriationState, nx, snx::AbstractVector)
+    view_fold_memory(est, ::Nothing, ::Any, ::AbstractVector)
     view_fold_memory(est::Stacking, nx, snx::AbstractVector)
     view_fold_memory(opti::AbstractVector, nx, snx::AbstractVector)
 
@@ -928,14 +928,19 @@ View the fold memory of an optimiser from the assets `nx` to the assets `snx`.
 
 The optimisation step of a [`Pipeline`](@ref) keeps its fold memory over the input universe `nx` of the pipeline, because a universe step before it can select other assets `snx` at each fold. [`carry_fold_state`](@ref) places the memory of a fold over `nx`, and this function views it to `snx` through [`port_opt_view`](@ref) before the next fit. An asset that the last fold did not select reads no memory.
 
-The function views the memory alone. Every other field of the optimiser keeps the value that the batch fit reads. A `Stacking` views the memories of its inner optimisers. Its outer optimiser solves over one synthetic asset for each inner optimiser, so its universe does not change. An optimiser with no memory, and an HRP or Schur whose seriation holds none, returns itself, so the batch fit pays nothing for it.
+The function views the memory alone. Every other field of the optimiser keeps the value that the batch fit reads. A `Stacking` views the memories of its inner optimisers. Its outer optimiser solves over one synthetic asset for each inner optimiser, so its universe does not change. An optimiser with no memory, and an HRP or Schur whose seriation holds none, returns itself, so the batch fit pays nothing for it. The method of an HRP or a Schur passes the memory `cache` of its seriation to the method for that memory.
 
 # Arguments
 
   - `est`: The optimiser.
+  - `cache`: The memory of the seriation of an HRP or a Schur, or `nothing`.
   - `nx`: The assets of the memory, as [`universe_names`](@ref) takes them.
   - `snx`: The names of the assets of the fit, a subset of `nx`.
   - `opti`: The inner optimisers of a `Stacking`.
+
+# Validation
+
+  - When `snx` is not `nx`, the memory holds one coordinate for each asset of `nx`, through [`assert_spectral_cache`](@ref). A memory over another universe raises a `DimensionMismatch`, so the view never pairs a coordinate with another asset. When `snx` is `nx`, the fit checks it.
 
 # Returns
 
@@ -954,13 +959,22 @@ function view_fold_memory(est::Union{HierarchicalRiskParity{<:Any, <:SpectralSer
                                      SchurComplementHierarchicalRiskParity{<:Any,
                                                                            <:SpectralSeriation}},
                           nx, snx::AbstractVector)
-    cache = est.ser.cache
-    umap = isnothing(cache) ? nothing : universe_map(nx, snx)
+    return view_fold_memory(est, est.ser.cache, nx, snx)
+end
+function view_fold_memory(est, ::Nothing, ::Any, ::AbstractVector)
+    return est
+end
+function view_fold_memory(est, cache::SpectralSeriationState, nx, snx::AbstractVector)
+    umap = universe_map(nx, snx)
     if isnothing(umap)
         return est
     end
-    cache = port_opt_view(cache, first(umap))
-    return rebuild_struct(est, (; ser = rebuild_struct(est.ser, (; cache = cache))))
+    idx, N = umap
+    assert_spectral_cache(cache, N)
+    return rebuild_struct(est,
+                          (;
+                           ser = rebuild_struct(est.ser,
+                                                (; cache = port_opt_view(cache, idx)))))
 end
 function view_fold_memory(est::Stacking, nx, snx::AbstractVector)
     opti = view_fold_memory(est.opti, nx, snx)

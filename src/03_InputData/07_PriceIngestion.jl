@@ -537,7 +537,7 @@ The caller does not name the value type of the `PricesResult`. The layer promote
  6. Split the joined series back into the asset, factor and benchmark blocks, all on one clock.
  7. Align the implied volatilities to that clock with [`align_series`](@ref), in the type that [`absence_type`](@ref) derives from their own type, and pad the observations where they are silent. Write their report line, and carry `ivpa` through. An implied volatility is a volatility and not a price, so the layer carries it and never converts it to a return. Align the Exogenous Series `E` to the same clock in the same way, and write its report line. `E` is aligned and never joined, so it adds and drops no observation of the assets: a series one consumer reads must not change the universe of every asset. It is a level series, so [`prices_to_returns`](@ref) converts it.
  8. Name what the layer padded with [`assert_join_padding`](@ref), which warns, or refuses under `strict`.
- 9. Put a caller's [`AssetPanel`](@ref) on the emitted clock with [`project_panel_clock`](@ref). A caller states a Panel Field on the clock of the table they hold, and the join and the collapse move that clock, so the projection happens here. Each period of a collapse takes the Panel Field values of the last row of its group, as [`LastRow`](@ref) does, and [`ingestion_row_clock`](@ref) finds that row. The timestamp function of `collapse_args` does not change this row, so under `(Dates.week, first, last)` the prices and the Panel Field values of a week come from one day. A static panel has no observation axis, and the layer carries it through unchanged. Put the Exogenous Graphs `G` on the emitted clock at the same rows with [`graphs_ingestion_view`](@ref), and carry their names `ng`.
+ 9. Put a caller's [`AssetPanel`](@ref) on the emitted clock with [`project_panel_clock`](@ref). A caller states a Panel Field on the clock of the table they hold, and the join and the collapse move that clock, so the projection happens here. Each period of a collapse takes the Panel Field values of the last row of its group, as [`LastRow`](@ref) does, and [`ingestion_row_clock`](@ref) finds that row. The timestamp function of `collapse_args` does not change this row, so under `(Dates.week, first, last)` the prices and the Panel Field values of a week come from one day. A static panel has no observation axis, and the layer carries it through unchanged. Put the Exogenous Graphs `G` on the emitted clock at the same rows with [`graphs_ingestion_view`](@ref), and carry their names `ng`. [`project_ingestion_clock`](@ref) makes both projections, and it finds the rows only when the caller passes a panel or a graph.
 10. Read the **Listing Span** off the asset block with [`listing_span`](@ref), unless the caller declared one. A declared span replaces the answer of the Span Rule.
 11. Return the [`PricesResult`](@ref) that carries all of it.
 
@@ -608,6 +608,7 @@ julia> Matrix(pr.span)
   - [`padding_report_line`](@ref)
   - [`assert_join_padding`](@ref)
   - [`project_panel_clock`](@ref)
+  - [`project_ingestion_clock`](@ref)
   - [`ingestion_row_clock`](@ref)
   - [`graphs_ingestion_view`](@ref)
   - [`LastObservation`](@ref)
@@ -673,9 +674,7 @@ function price_ingestion(est::PriceIngestion, X::TimeSeries.TimeArray;
     #! rather than by the conversion: after `price_ingestion`, the PricesResult states one
     #! clock and everything it holds is on it. The Exogenous Graphs are on the caller's
     #! clock too, so they take the same rows.
-    ts_row = ingestion_row_clock(tsj, est.collapse_args)
-    pnl = project_panel_clock(pnl, ts_row, X)
-    G = graphs_ingestion_view(G, ts_row, ts_old, ts)
+    pnl, G = project_ingestion_clock(pnl, G, tsj, est.collapse_args, X, ts)
     span = isnothing(est.span) ? listing_span(values(Xa)) : est.span
     return PricesResult(; X = Xa, F = Fa, B = Ba, E = Ea, iv = iva, ivpa = ivpa, pnl = pnl,
                         ng = ng, G = G, span = span)
@@ -778,6 +777,61 @@ function ingestion_row_clock(tsj::AbstractVector, ca::Tuple)
     return tsj[values(TimeSeries.collapse(TimeSeries.TimeArray(tsj,
                                                                collect(eachindex(tsj))),
                                           ca[1], ca[2], last))]
+end
+"""
+    project_ingestion_clock(pnl::Nothing, G::Nothing, tsj::AbstractVector, ca::Tuple,
+                            X::TimeSeries.TimeArray, ts::AbstractVector) -> Tuple{Nothing, Nothing}
+    project_ingestion_clock(pnl::Option{<:AssetPanel},
+                            G::Option{<:AbstractVector{<:AbstractExogenousGraph}},
+                            tsj::AbstractVector, ca::Tuple, X::TimeSeries.TimeArray,
+                            ts::AbstractVector) -> Tuple
+
+Put a caller's [`AssetPanel`](@ref) and Exogenous Graphs on the clock that [`price_ingestion`](@ref) emits.
+
+The panel and the graphs take the same rows, the clock `ts_row` of [`ingestion_row_clock`](@ref). Under a collapse, that clock costs a collapse of its own, so a call with neither a panel nor a graph does not compute it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `pnl` and `G` are both `nothing`: return `(nothing, nothing)`.
+ 2. Otherwise find `ts_row` with [`ingestion_row_clock`](@ref). Put the panel on it with [`project_panel_clock`](@ref), and the graphs with [`graphs_ingestion_view`](@ref).
+
+# Arguments
+
+  - `pnl`: The caller's [`AssetPanel`](@ref), or `nothing`.
+  - `G`: The caller's Exogenous Graphs on the clock of `X`, or `nothing`.
+  - `tsj`: The timestamps of the joined table, before the collapse.
+  - `ca`: The `collapse_args` of the [`PriceIngestion`](@ref). An empty tuple states no collapse.
+  - `X`: The asset table the caller passed. Its timestamps are the incoming clock.
+  - `ts`: The emitted clock.
+
+# Validation
+
+  - As in [`project_panel_clock`](@ref) and [`graphs_ingestion_view`](@ref).
+
+# Returns
+
+  - `(pnl′, G′)::Tuple`: The panel and the graphs on the emitted clock, each `nothing` when the caller passed none.
+
+# Related
+
+  - [`price_ingestion`](@ref)
+  - [`ingestion_row_clock`](@ref)
+  - [`project_panel_clock`](@ref)
+  - [`graphs_ingestion_view`](@ref)
+"""
+function project_ingestion_clock(::Nothing, ::Nothing, ::AbstractVector, ::Tuple,
+                                 ::TimeSeries.TimeArray, ::AbstractVector)
+    return nothing, nothing
+end
+function project_ingestion_clock(pnl::Option{<:AssetPanel},
+                                 G::Option{<:AbstractVector{<:AbstractExogenousGraph}},
+                                 tsj::AbstractVector, ca::Tuple, X::TimeSeries.TimeArray,
+                                 ts::AbstractVector)
+    ts_row = ingestion_row_clock(tsj, ca)
+    return project_panel_clock(pnl, ts_row, X),
+           graphs_ingestion_view(G, ts_row, TimeSeries.timestamp(X), ts)
 end
 """
     listing_span_view(span::Nothing, ts_new, ts_old, j) -> nothing

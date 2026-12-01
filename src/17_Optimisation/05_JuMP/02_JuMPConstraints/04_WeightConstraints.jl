@@ -621,7 +621,7 @@ Return the reading of the weights of a block that needs their parts, see [`posit
 # Algorithm
 
  1. When the bounds admit a short position, or the block has no bounds, `wb = nothing`, return the reading of the weights and of the parts that [`weight_parts!`](@ref) gives the block. A block with no bounds admits a short position, as [`PositionConstraint`](@ref) states.
- 2. Otherwise return the reading of long-only weights with [`long_only_reading`](@ref), with no new variable.
+ 2. Otherwise return the reading of long-only weights with [`long_only_reading`](@ref), with no new variable. A direct call with no bounds takes this step too when a long-only block of the same namespace registered the long part `lw = w` and no short part, because the rows of that block keep the weights long-only.
 
 # Arguments
 
@@ -651,6 +651,9 @@ function block_position_reading!(model::JuMP.Model, pos::AbstractPositionReading
 end
 function block_position_reading!(model::JuMP.Model, pos::AbstractPositionReading,
                                  w::AbstractVector, ::Nothing, prefix::Symbol)
+    if state_has(model, prefix, :lw) && !has_block_parts(model, prefix)
+        return long_only_reading(pos, w)
+    end
     lw, sw = weight_parts!(model, prefix)
     return position_reading(pos, w, lw, sw)
 end

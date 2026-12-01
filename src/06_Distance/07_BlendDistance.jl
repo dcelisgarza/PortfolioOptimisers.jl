@@ -471,7 +471,7 @@ Give the normalised weights of the `n` parts of a [`BlendDistance`](@ref).
 The method that Julia selects is the algorithm.
 
  1. `w` is `nothing`: return `n` equal weights of `1 / n`, of the element type `T` of the distance matrices of the parts. So the default weights keep a `Float32` blend in `Float32`.
- 2. `w` is a vector: return `w` divided by its sum, as a new vector. The weights of the caller set their own type, and the method does not read `T`. The function does not write to `w`.
+ 2. `w` is a vector: convert each weight to `T`, and return the converted weights divided by their sum, as a new vector. The weights take the type of the data, as the decay of [`Proximity`](@ref) does, so integer weights and `Float64` weights keep a `Float32` blend in `Float32`. The function does not write to `w`.
 
 # Arguments
 
@@ -491,8 +491,9 @@ The method that Julia selects is the algorithm.
 function blend_weights(::Nothing, n::Integer, T::Type)
     return fill(inv(T(n)), n)
 end
-function blend_weights(w::VecNum, ::Integer, ::Type)
-    return w ./ sum(w)
+function blend_weights(w::VecNum, ::Integer, T::Type)
+    wt = T.(w)
+    return wt ./ sum(wt)
 end
 """
     part_scale(scale::AbstractVector, k::Integer)
@@ -578,7 +579,7 @@ The method that Julia selects is the algorithm.
  1. [`QuadraticBlend`](@ref): sum `w[k] .* Ds[k] .^ 2` over the parts, and take the root of each entry.
  2. [`ArithmeticBlend`](@ref): sum `w[k] .* Ds[k]` over the parts.
  3. [`PowerBlend`](@ref) with an infinite `p`: take the largest entry over the parts, entry by entry. The weights do not enter.
- 4. [`PowerBlend`](@ref) with a finite `p`: sum `w[k] .* Ds[k] .^ p` over the parts, and raise each entry to `1 / p`.
+ 4. [`PowerBlend`](@ref) with a finite `p`: take the exponent in the element type of the result with [`power_blend_exponent`](@ref), sum `w[k] .* Ds[k] .^ p` over the parts, and raise each entry to `1 / p`.
 
 # Arguments
 
@@ -594,6 +595,7 @@ The method that Julia selects is the algorithm.
 
   - [`AbstractDistanceBlendAlgorithm`](@ref)
   - [`BlendDistance`](@ref)
+  - [`power_blend_exponent`](@ref)
 """
 function blend_distances(::QuadraticBlend, w::VecNum, Ds::AbstractVector{<:MatNum})
     return sqrt.(sum(w[k] .* Ds[k] .^ 2 for k in eachindex(w, Ds)))
@@ -610,10 +612,44 @@ function blend_distances(alg::PowerBlend, w::VecNum, Ds::AbstractVector{<:MatNum
         end
         return D
     end
-    S = sum(w[k] .* Ds[k] .^ p for k in eachindex(w, Ds))
+    q = power_blend_exponent(p, mapreduce(eltype, promote_type, Ds; init = eltype(w)))
+    S = sum(w[k] .* Ds[k] .^ q for k in eachindex(w, Ds))
     # The root takes the type of the sum, so an integer `p` keeps a `Float32` blend in
     # `Float32`: `inv(3)` is a `Float64`.
-    return S .^ inv(oftype(one(eltype(S)), p))
+    return S .^ inv(oftype(one(eltype(S)), q))
+end
+"""
+    power_blend_exponent(p::Integer, T::Type)
+    power_blend_exponent(p::Number, T::Type)
+
+Give the finite exponent `p` of a [`PowerBlend`](@ref) in the element type `T` of the blend, so that the power of [`blend_distances`](@ref) keeps the type of the data.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `p` is an integer: return `p`. An integer power keeps the type of its base, and it is exact.
+ 2. Otherwise convert `p` to `T`, as [`blend_weights`](@ref) converts the weights. So the `Float64` exponent `2.5` keeps a `Float32` blend in `Float32`.
+
+# Arguments
+
+  - `p`: The field `p` of the [`PowerBlend`](@ref), finite.
+  - `T`: The promotion of the element types of the normalised weights and of the distance matrices of the parts.
+
+# Returns
+
+  - `p::Number`: The exponent of the power.
+
+# Related
+
+  - [`PowerBlend`](@ref)
+  - [`blend_distances`](@ref)
+"""
+function power_blend_exponent(p::Integer, ::Type)
+    return p
+end
+function power_blend_exponent(p::Number, T::Type)
+    return T(p)
 end
 """
     reads_returns_matrix(de::AbstractDistanceEstimator) -> Bool

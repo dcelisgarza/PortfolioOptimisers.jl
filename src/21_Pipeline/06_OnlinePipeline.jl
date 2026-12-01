@@ -1037,7 +1037,7 @@ end
 
 Write the fold memory of the fit of a fold into the optimisation step of a [`Pipeline`](@ref).
 
-The optimisation step is the last step ([`assert_opt_last`](@ref)), and `pred.res` is its result. A universe step before it can select other assets at each fold, so the step keeps its memory over the input universe of the pipeline, [`pipeline_universe`](@ref). The names of the assets of the prediction are the universe of the fold, because [`assert_universe_aligned`](@ref) holds the test window to the training universe. Before the next fit, [`view_step_memory`](@ref) views the memory to the assets that the fit selects. A pipeline with no universe step needs no map.
+The optimisation step is the last step ([`assert_opt_last`](@ref)), and `pred.res` is its result. A universe step before it can select other assets at each fold, so the step keeps its memory over the input universe of the pipeline, [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). The names of the assets of the prediction are the universe of the fold, because [`assert_universe_aligned`](@ref) holds the test window to the training universe. Before the next fit, [`view_step_memory`](@ref) views the memory to the assets that the fit selects. A pipeline with no universe step needs no map.
 
 # Algorithm
 
@@ -1059,7 +1059,7 @@ The optimisation step is the last step ([`assert_opt_last`](@ref)), and `pred.re
 
   - [`carry_fold_state`](@ref)
   - [`view_step_memory`](@ref)
-  - [`pipeline_universe`](@ref)
+  - [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref)
 """
 function carry_fold_state(pipe::Pipeline, pred::PredictionResult)
     i = lastindex(pipe.steps)
@@ -1069,7 +1069,7 @@ function carry_fold_state(pipe::Pipeline, pred::PredictionResult)
     if carried === est
         return pipe
     end
-    umap = universe_map(pipeline_universe(pipe, pipe.cache), pred.rd.nx)
+    umap = universe_map(universe_names(pipe, pipe.cache), pred.rd.nx)
     if !isnothing(umap)
         carried = carry_fold_state(est, pred.res, umap)
     end
@@ -1078,9 +1078,9 @@ function carry_fold_state(pipe::Pipeline, pred::PredictionResult)
                            steps = replace_step(pipe.steps, rewrap_step(step, carried), i)))
 end
 """
-    pipeline_universe(pipe::Pipeline, cache::PipelineBufferState)
-    pipeline_universe(pipe::Pipeline, cache::ReturnsBufferState)
-    pipeline_universe(pipe::Pipeline, ::Nothing)
+    universe_names(pipe::Pipeline, cache::PipelineBufferState)
+    universe_names(pipe::Pipeline, cache::ReturnsBufferState)
+    universe_names(pipe::Pipeline, ::Nothing)
 
 The names of the input universe of a stepped [`Pipeline`](@ref), over which its optimisation step keeps its fold memory.
 
@@ -1098,27 +1098,31 @@ Each route reads the universe that its fit starts from. Under `Online(pipe)` the
 # Related
 
   - [`carry_fold_state(pipe::Pipeline, pred::PredictionResult)`](@ref)
+  - [`universe_names`](@ref)
   - [`fold_context_names`](@ref)
 """
-pipeline_universe(::Pipeline, cache::PipelineBufferState) = universe_names(cache.data)
-pipeline_universe(::Pipeline, cache::ReturnsBufferState) = cache.nx
-function pipeline_universe(pipe::Pipeline, ::Nothing)
+universe_names(::Pipeline, cache::PipelineBufferState) = universe_names(cache.data)
+universe_names(::Pipeline, cache::ReturnsBufferState) = cache.nx
+function universe_names(pipe::Pipeline, ::Nothing)
     return fold_context_names(step_estimator(pipe.steps[pipeline_row_owner(pipe)]))
 end
 """
     view_step_memory(step, nx, ctx::PipelineContext)
+    view_step_memory(step, nx, rd::AbstractReturnsResult)
+    view_step_memory(step, ::Any, ::Nothing)
 
 View the fold memory of a [`Pipeline`](@ref) step from the input universe `nx` to the assets of the returns of `ctx`.
 
-The fit of a pipeline calls this function before each step that it fits from the context, in the batch fit and on the fold route. [`view_fold_memory`](@ref) views the memory of an optimiser, and every other step returns itself. When the returns slot of `ctx` is empty, as before a [`PricesToReturns`](@ref) step, the step has no assets to view to, so it returns itself.
+The fit of a pipeline calls this function before each step that it fits from the context, in the batch fit and on the fold route. The method of the context passes its returns slot `ctx.returns` to the method of that slot. [`view_fold_memory`](@ref) views the memory of an optimiser, and every other step returns itself. When the returns slot is empty, as before a [`PricesToReturns`](@ref) step, the step has no assets to view to, so it returns itself.
 
 An optimisation step that owns the rows does not take this function. [`fit_owner_from_state`](@ref) views its whole state, the memory included, through [`view_owner`](@ref).
 
 # Arguments
 
   - `step`: The step.
-  - `nx`: The input universe of the pipeline, as [`universe_names`](@ref) takes it.
+  - `nx`: The input universe of the pipeline, as [`universe_names(nx::AbstractVector)`](@ref) takes it.
   - `ctx`: The context before the step.
+  - `rd`: The returns slot of the context.
 
 # Returns
 
@@ -1130,12 +1134,15 @@ An optimisation step that owns the rows does not take this function. [`fit_owner
   - [`carry_fold_state(pipe::Pipeline, pred::PredictionResult)`](@ref)
 """
 function view_step_memory(step, nx, ctx::PipelineContext)
-    if isnothing(ctx.returns)
-        return step
-    end
+    return view_step_memory(step, nx, ctx.returns)
+end
+function view_step_memory(step, nx, rd::AbstractReturnsResult)
     est = step_estimator(step)
-    viewed = view_fold_memory(est, nx, ctx.returns.nx)
+    viewed = view_fold_memory(est, nx, rd.nx)
     return viewed === est ? step : rewrap_step(step, viewed)
+end
+function view_step_memory(step, ::Any, ::Nothing)
+    return step
 end
 """
     pipeline_fold_fit(pipe::AbstractPipelineEstimator, data::Prices_RR, train_idx::VecInt, cols = :)
