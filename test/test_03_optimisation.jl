@@ -2025,6 +2025,28 @@ end
             @test_throws IsNothingError JuMPOptimiser(; slv,
                                                       bgt = BudgetRange(; lb = -2.0,
                                                                         ub = -0.5), wb = ls)
+            # The message gives a short budget for a short-only book: the net budget for a
+            # number, and a range that keeps the range of the net budget for a range, with or
+            # without `lb` (#2435, #2461).
+            @test_throws "sbgt = 1.0 for a short-only book" JuMPOptimiser(; slv, bgt = -1.0,
+                                                                          wb = ls)
+            @test_throws "sbgt = BudgetRange(; lb = 0.5, ub = 2.0) for a short-only book" JuMPOptimiser(;
+                                                                                                        slv,
+                                                                                                        bgt = BudgetRange(;
+                                                                                                                          lb = -2.0,
+                                                                                                                          ub = -0.5),
+                                                                                                        wb = ls)
+            @test_throws "sbgt = BudgetRange(; lb = 0.5, ub = nothing) for a short-only book" JuMPOptimiser(;
+                                                                                                            slv,
+                                                                                                            bgt = BudgetRange(;
+                                                                                                                              lb = nothing,
+                                                                                                                              ub = -0.5),
+                                                                                                            wb = ls)
+            # The no-op method takes the types of the slots of `bgt` and `sbgt` alone.
+            @test_throws MethodError PortfolioOptimisers.assert_net_budget_admissible(-1.0,
+                                                                                      "1")
+            # A call that breaks both guards raises the error of the gross budget first.
+            @test_throws ArgumentError JuMPOptimiser(; slv, bgt = -1.0, gbgt = 0.5, wb = ls)
             @test_throws IsNothingError JuMPOptimiser(; slv,
                                                       bgt = TimeDependent([1.0, -1.0]),
                                                       wb = ls)
