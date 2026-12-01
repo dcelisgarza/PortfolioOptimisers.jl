@@ -419,7 +419,7 @@ commit = "391be5e"
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { lines = 102, misses = 0 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { lines = 23, misses = 8 }
 "src/17_Optimisation/09_OnlineOptimisation.jl" = { lines = 181, misses = 0 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection.jl" = { lines = 219, misses = 0 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection.jl" = { lines = 264, misses = 1 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { lines = 148, misses = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { lines = 208, misses = 1 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { lines = 149, misses = 0 }
