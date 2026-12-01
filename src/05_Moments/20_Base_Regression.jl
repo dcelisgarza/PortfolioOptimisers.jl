@@ -133,7 +133,8 @@ CrossSectionalRegression
      b ┼ nothing
     h1 ┼ nothing
     dc ┼ nothing
-    lv ┴ nothing
+    lv ┼ nothing
+    uf ┴ nothing
 ```
 
 # Related
