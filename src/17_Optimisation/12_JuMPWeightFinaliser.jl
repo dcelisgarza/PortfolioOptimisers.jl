@@ -17,7 +17,7 @@ The finaliser is the owner of its block. The head gives it its prior result, its
   - A slot that reads a prior, such as `tr`, `cte`, an estimator in `ple`, an exposure row in `lcse` or a Calibration Rule, needs a head that fits one. [`EqualWeighted`](@ref), [`RandomWeighted`](@ref) and [`BestConstantRebalancedPortfolio`](@ref) refuse it.
   - A turnover ceiling in `tn` takes the reference that the caller gives, and a fold loop replaces it with the weights of the previous fold, as in [`JuMPOptimiser`](@ref).
   - A tracking error in `tr` reads the fees of the head. No other slot reads them.
-  - The penalties `l1`, `l2`, `lp` and `linf` and the custom objective terms `cobj` add to the objective. A penalty weighs against the distance of `alg`. A penalty added to a norm does not move the answer off a feasible input while the dual norm of its gradient is at most one, so a penalty goes well with [`SquaredL2Norm`](@ref), with [`EuclideanProjection`](@ref) or with another geometry.
+  - The penalties `l1`, `l2`, `lp` and `linf` and the custom objective terms `cobj` add to the objective. A penalty weighs against the distance of `alg`. A norm keeps the answer at a feasible input while the dual norm of the gradient of the penalty is at most one. So a penalty has no effect there. Use a penalty with [`SquaredL2Norm`](@ref), with [`EuclideanProjection`](@ref) or with another geometry.
   - No slot holds a [`TimeDependent`](@ref) schedule. The optimiser schedules the whole finaliser, `wf = TimeDependent([...])`.
   - The constraints that a risk measure states, such as a risk ceiling or a return floor, are not slots of the block.
 

@@ -30,7 +30,8 @@ maintainer settled its form in a grilling session on 2026-11-23 (#2258).
 4. **The head gives its context.** `finalise_weight_bounds` and `opt_weight_bounds` take `pr`, `rd`,
    `sets`, `fees` and `strict` as positional arguments after the weights. A finaliser that reads no
    context takes `ctx...`. Before the reduction to the Investable Mask, the head resolves stage 1 of
-   the block over its own `sets`, and the values follow the mask, as its fees do. The distance
+   the block over its own `sets` (`investable_finaliser`), and the values follow the mask, as its
+   fees do. The distance
    readers of the block join the mask of the head, and a refusal fits again with no solve lost.
    A head that fits no prior refuses a slot that reads one, in its constructor.
 5. **The net budget is the sum of the input weights.** When the bounds admit a short weight and the

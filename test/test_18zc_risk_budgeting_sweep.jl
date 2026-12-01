@@ -489,11 +489,15 @@ end
 @testset "FactorRiskContribution tracks the variance of the weight difference (#2283)" begin
     wb = WeightsTracking(; w = fill(0.2, 5))
     te(w) = dot(w .- 0.2, RBS_PR.sigma, w .- 0.2)
-    solve(obj, tr) = optimise(FactorRiskContribution(; r = StandardDeviation(), flag = true,
-                                                     obj = obj,
-                                                     opt = JuMPOptimiser(; pe = RBS_PR,
-                                                                         slv = RBS_SLV,
-                                                                         tr = tr)), RBS_RD)
+    solve(obj, tr; sets = nothing) = optimise(FactorRiskContribution(;
+                                                                     r = StandardDeviation(),
+                                                                     flag = true, obj = obj,
+                                                                     opt = JuMPOptimiser(;
+                                                                                         pe = RBS_PR,
+                                                                                         slv = RBS_SLV,
+                                                                                         sets = sets,
+                                                                                         tr = tr)),
+                                              RBS_RD)
     for obj in (MinimumRisk(), MaximumRatio())
         e0 = te(solve(obj, nothing).w)
         for c in (1.5, 0.5), alg in (SquaredSOCRiskExpr(), QuadRiskExpr())
@@ -506,9 +510,12 @@ end
     end
     # The factor rows of `rc` have no meaning on the weight difference.
     rc = LinearConstraintEstimator(; val = "f1 <= 0.5")
-    @test_throws ArgumentError solve(MinimumRisk(),
-                                     RiskTrackingError(; tr = wb, r = Variance(; rc = rc),
-                                                       err = 1.0))
+    rte = RiskTrackingError(; tr = wb, r = Variance(; rc = rc), err = 1.0)
+    # Rows keyed by name need the sets, and the optimiser refuses them in its constructor.
+    @test_throws IsNothingError solve(MinimumRisk(), rte)
+    # With the sets, the build of the tracked measure refuses the rows.
+    sets = UniverseSets(; dict = Dict("nx" => RBS_RD.nx, "nf" => RBS_RD.nf))
+    @test_throws r"cannot hold it" solve(MinimumRisk(), rte; sets = sets)
 end
 
 @testset "RiskBudgeting sweep: the factor form gives the budgeted factor contributions" begin

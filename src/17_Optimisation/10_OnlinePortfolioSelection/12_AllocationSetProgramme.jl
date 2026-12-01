@@ -531,7 +531,9 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Sets the projection programme's objective to the minimum of the geometry's divergence `div` plus the Objective Penalty, times the objective scale.
+Sets the objective of a projection programme to the minimum of the divergence `div` plus the Objective Penalty, times the objective scale.
+
+The projection of a programme Allocation Set and the programme of a [`JuMPWeightFinaliser`](@ref) call it. A deviation of your own for a `JuMPWeightFinaliser` gives its deviation to this function in its method of [`set_clustering_weight_finaliser_alg!`](@ref), so that the penalties of the block join the objective.
 
 The penalty holds the set's penalties, its custom objective terms and the `p · tr(W)` term of its semidefinite phylogeny. It enters through [`add_penalty_to_objective!`](@ref), which every JuMP head's objective also uses. With no penalty the objective is the divergence alone, which is the plain projection of every published rule.
 
@@ -564,6 +566,7 @@ Where:
 # Related
 
   - [`set_projection_objective!`](@ref)
+  - [`set_clustering_weight_finaliser_alg!`](@ref)
   - [`add_penalty_to_objective!`](@ref)
   - [`add_to_objective_penalty!`](@ref)
 """
@@ -1235,4 +1238,4 @@ function assert_leader_keeps_programme_set(::FactorRiskContribution,
               ArgumentError("a `FollowTheLeader` over a `FactorRiskContribution` cannot take a `ProgrammeAllocationSet` whose `ple` holds a semidefinite phylogeny, and neither can a leader with a `FactorRiskContribution` in its fallback chain. The re-solve gives the set to the leader as a block. The rows of the phylogeny bind the lift of the asset weights, and the factor head writes no term on that lift, so the rows would bind nothing. Put the phylogeny on a `MeanRisk` leader, or use an `IntegerPhylogeny` on the set."))
     return nothing
 end
-public set_allocation_set_constraints!
+public set_allocation_set_constraints!, set_divergence_objective!

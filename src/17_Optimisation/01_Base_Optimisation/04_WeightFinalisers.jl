@@ -11,7 +11,7 @@ To add a deviation, subtype `JuMPWeightFinaliserFormulation` and implement the m
 
 ## `set_clustering_weight_finaliser_alg!`
 
-  - `set_clustering_weight_finaliser_alg!(model::JuMP.Model, alg::MyFormulation, wi::VecNum) -> Nothing`: Adds the deviation objective to a model that already holds the weights `w` and every row of the programme. It gives the deviation to `set_divergence_objective!`, which adds the penalties of the block and sets the objective.
+  - `set_clustering_weight_finaliser_alg!(model::JuMP.Model, alg::MyFormulation, wi::VecNum) -> Nothing`: Adds the deviation objective to a model that already holds the weights `w` and every row of the programme. It gives the deviation to [`set_divergence_objective!`](@ref), which adds the penalties of the block and sets the objective.
 
 ### Arguments
 

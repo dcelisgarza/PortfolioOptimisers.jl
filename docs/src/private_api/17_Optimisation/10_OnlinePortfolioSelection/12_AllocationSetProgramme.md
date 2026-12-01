@@ -14,7 +14,6 @@ PortfolioOptimisers.set_allocation_return_floor!
 PortfolioOptimisers.set_allocation_set_bounds!
 PortfolioOptimisers.set_projection_objective!
 PortfolioOptimisers.set_distance_cone!
-PortfolioOptimisers.set_divergence_objective!
 PortfolioOptimisers.barrier_objective_entries
 PortfolioOptimisers.projection_solver
 PortfolioOptimisers.programme_answer
