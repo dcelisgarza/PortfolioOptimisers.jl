@@ -26,15 +26,98 @@ function investable_mask(v::VecNum)::Option{BitVector}
     return .!isnan.(v)
 end
 """
+    investable_start(w::AbstractVector, imsk::Nothing)
+    investable_start(w::AbstractVector, imsk::BitVector)
+
+Reduces an allocation to the Investable Mask of a step: the entries on the mask renormalised to sum to one, as [`renormalised_view`](@ref) gives them.
+
+A step whose reader cannot price every asset starts from this allocation, so it is the step of the same rule over the assets that the reader prices. A `nothing` mask returns `w`.
+
+An allocation with no mass on the mask, or with a mass that is a rounding by [`below_rounding`](@ref), has no proportion there. The start is then the one of the `restart` rule of the head, which [`projection_step_restart`](@ref) reads. [`StartAllocationRestart`](@ref) gives the Start Allocation on the mask, renormalised, and [`UniformRestart`](@ref) gives the uniform allocation over the mask. Under `restart = nothing` the head holds a book of departed assets before the step, so a start with no mass meets a rule only when its reader prices none of the assets of the book, and it is the uniform allocation.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+v_i &= \\begin{cases} w_i \\big/ \\sum_{j \\in \\mathcal{I}} w_j & \\text{if } \\left\\lvert \\sum_{j \\in \\mathcal{I}} w_j \\right\\rvert > b(T, N) \\sum_{j = 1}^{N} \\lvert w_j \\rvert\\,, \\\\ s_i & \\text{otherwise}\\,, \\end{cases} \\quad i \\in \\mathcal{I}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``v_i``: Entry of the start for the asset ``i`` on the mask.
+  - ``w_i``: Entry of the allocation for asset ``i``.
+  - ``s_i``: Entry of the start of the `restart` rule for asset ``i``.
+  - ``\\mathcal{I}``: Assets of the mask.
+  - $(math_dict[:N])
+  - ``b(T, N)``: The bound of [`budget_rounding`](@ref) for the element type ``T`` of the allocation.
+
+# Related
+
+  - [`investable_book`](@ref)
+  - [`renormalised_view`](@ref)
+  - [`AbstractBookRestart`](@ref)
+  - [`projection_step_restart`](@ref)
+"""
+function investable_start(w::AbstractVector, ::Nothing)
+    return w
+end
+function investable_start(w::AbstractVector, imsk::BitVector)
+    v = w[imsk]
+    s = sum(v)
+    if !below_rounding(s, w)
+        return v ./ s
+    end
+    r = fill(one(s) / length(v), length(v))
+    book_restart!(r, projection_step_restart(), projection_step_start(), imsk)
+    return r
+end
+"""
+    book_restart!(r::AbstractVector, restart::Option{<:AbstractBookRestart}, w0, imsk::BitVector)
+    book_restart!(r::AbstractVector, restart::StartAllocationRestart, w0::Option{<:AbstractVector}, imsk::BitVector)
+
+Writes the start of a step from a book with no mass on the mask `imsk` into `r`, under the restart rule `restart`, and returns `r`.
+
+[`investable_start`](@ref) fills `r` with the uniform allocation over the mask first. So [`UniformRestart`](@ref) and `nothing` leave it. [`StartAllocationRestart`](@ref) writes the Start Allocation `w0` on the mask, renormalised, when `w0` is a vector over the whole universe, and leaves the uniform allocation otherwise.
+
+# Arguments
+
+  - `r`: The start over the mask, uniform on entry, written in place.
+  - `restart`: The restart rule of the head.
+  - `w0`: The Start Allocation of the head, or `nothing`.
+  - `imsk`: The mask of the step.
+
+# Returns
+
+  - `r::AbstractVector`: The start over the mask.
+
+# Related
+
+  - [`AbstractBookRestart`](@ref)
+  - [`investable_start`](@ref)
+"""
+function book_restart!(r, ::Option{<:AbstractBookRestart}, ::Any, ::Any)
+    # The other arguments are not typed, so a method of a user that types its member alone
+    # is the more specific one.
+    return r
+end
+function book_restart!(r, ::StartAllocationRestart, w0, imsk)
+    if !isnothing(w0) && length(w0) == length(imsk)
+        r .= renormalised_view(w0, imsk)
+    end
+    return r
+end
+"""
     investable_book(w::AbstractVector, imsk::Nothing)
     investable_book(w::AbstractVector, imsk::BitVector)
 
-Reduces an allocation to the Investable Mask of a step, over the full universe: the entries on the mask renormalised to sum to one with [`renormalised_view`](@ref), and a zero outside it.
+Reduces an allocation to the Investable Mask of a step, over the full universe: the start of [`investable_start`](@ref) on the mask, and a zero outside it.
 
 A step whose reader cannot price every asset starts from this allocation, so it is the step of the same rule over the assets that the reader prices. A `nothing` mask returns `w`.
 
 # Related
 
+  - [`investable_start`](@ref)
   - [`renormalised_view`](@ref)
   - [`expand_investable_weights`](@ref)
   - [`project`](@ref)
@@ -43,7 +126,7 @@ function investable_book(w::AbstractVector, ::Nothing)
     return w
 end
 function investable_book(w::AbstractVector, imsk::BitVector)
-    return expand_investable_weights(imsk, renormalised_view(w, imsk))
+    return expand_investable_weights(imsk, investable_start(w, imsk))
 end
 """
     investable_intersection(a::Nothing, b::Option{BitVector})
@@ -254,20 +337,26 @@ function window_without_gap(rows::ReturnsResult)
            (isnothing(pnl) || isnothing(pnl.emsk) || all(pnl.emsk))
 end
 """
-    parked_iterate(u::AbstractVector, v::AbstractVector, imsk::Nothing)
-    parked_iterate(u::AbstractVector, v::AbstractVector, imsk::BitVector)
+    parked_iterate(u::AbstractVector, v::AbstractVector, imsk::Nothing, relist = nothing)
+    parked_iterate(u::AbstractVector, v::AbstractVector, imsk::BitVector,
+                   relist::Option{<:AbstractRelistingAlgorithm} = nothing)
 
-Returns the iterate of a rule that multiplies its own allocation after a step at the Investable Mask `imsk`.
+Returns the iterate of a rule after a step at the Investable Mask `imsk`, with the entry of each asset outside the mask that the relisting rule gives.
 
-[`MirrorDescent`](@ref), [`ExpectationMaximisation`](@ref) and the rules on an [`AllocationIterateState`](@ref) keep such an iterate. The belief variances of [`ConfidenceWeightedMeanReversion`](@ref) and the experts of [`WindowedBestRate`](@ref) keep their entries in the same way.
+[`MirrorDescent`](@ref), [`ExpectationMaximisation`](@ref), [`AdaptiveSubgradient`](@ref), [`ConfidenceWeightedMeanReversion`](@ref) and the rules on an [`AllocationIterateState`](@ref) keep such an iterate. The experts of [`WindowedBestRate`](@ref) keep their entries in the same way.
 
-The book of such a step holds a zero at every asset outside the mask. The iterate keeps its own weight there, and the step moves the rest of its mass alone. So an asset that the step prices again comes back at the weight of the iterate, where a multiplicative step from a zero would hold the zero for ever. A `nothing` mask returns `v`.
+The book of such a step holds a zero at every asset outside the mask. The iterate keeps an entry there, so an asset that the step prices again comes back at the weight of the iterate, where a multiplicative step from a zero would hold the zero for ever. The relisting rule is `relist`, or the `relist` rule of the head when `relist` is `nothing`, which [`projection_step_relist`](@ref) reads. A `nothing` mask returns `v`.
+
+  - [`ResumeRelisting`](@ref) keeps the weight of each asset outside the mask, and the step moves the mass of the mask alone. This is the update of a sleeping expert.
+  - [`ResetRelisting`](@ref) gives each asset outside the mask its share of the Start Allocation, uniform when `w0` is `nothing`, and the mask takes the rest of the mass.
+  - [`ZeroRelisting`](@ref) drops the weight of each asset outside the mask, and the mask takes the whole mass.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-u^{+}_i &= \\begin{cases} v_i \\sum_{j \\in \\mathcal{I}} u_j \\big/ \\sum_{j \\in \\mathcal{I}} v_j & \\text{if } i \\in \\mathcal{I}\\,, \\\\ u_i & \\text{otherwise}\\,. \\end{cases}
+u^{+}_i &= \\begin{cases} m \\, v_i \\big/ \\sum_{j \\in \\mathcal{I}} v_j & \\text{if } i \\in \\mathcal{I}\\,, \\\\ p_i & \\text{otherwise}\\,, \\end{cases} \\\\
+m &= \\sum_{j = 1}^{N} u_j - \\sum_{j \\notin \\mathcal{I}} p_j\\,.
 \\end{align}
 ```
 
@@ -276,23 +365,256 @@ Where:
   - ``u_i``: Entry of the iterate before the step, the argument `u`, for asset ``i``.
   - ``v_i``: Entry of the projected step, the argument `v`, for asset ``i``.
   - ``u^{+}_i``: Entry of the iterate after the step for asset ``i``.
+  - ``p_i``: Entry of the iterate for asset ``i`` outside the mask: ``u_i`` under [`ResumeRelisting`](@ref), the share of the Start Allocation times ``\\sum_j u_j`` under [`ResetRelisting`](@ref), and zero under [`ZeroRelisting`](@ref).
+  - ``m``: Mass of the mask after the step.
   - ``\\mathcal{I}``: Assets of the mask.
+  - $(math_dict[:N])
 
-When the iterate has no mass on the mask, or a mass that is a rounding by [`below_rounding`](@ref), the function returns `v` on the mask and a zero outside it, with [`investable_book`](@ref).
+When ``m`` is zero, or a rounding by [`below_rounding`](@ref), the book of the step had no mass on the mask, and the step started from the start of the `restart` rule, see [`investable_start`](@ref). The iterate then keeps every ``p_i``, the mask takes the mass ``\\sum_j u_j`` of a whole book, and the iterate is renormalised to the mass ``\\sum_j u_j``. So the parked weights keep their proportions, where a step that wrote a zero there would hold the zero for ever.
 
 # Related
 
   - [`MirrorDescentState`](@ref)
   - [`AllocationIterateState`](@ref)
+  - [`AbstractRelistingAlgorithm`](@ref)
   - [`investable_book`](@ref)
   - [`below_rounding`](@ref)
 """
-function parked_iterate(::AbstractVector, v::AbstractVector, ::Nothing)
+function parked_iterate(::AbstractVector, v::AbstractVector, ::Nothing, ::Any = nothing)
     return v
 end
-function parked_iterate(u::AbstractVector, v::AbstractVector, imsk::BitVector)
-    s = sum(view(u, imsk))
-    b = investable_book(v, imsk)
-    return below_rounding(s, u) ? b : ifelse.(imsk, s .* b, u)
+function parked_iterate(u::AbstractVector, v::AbstractVector, imsk::BitVector,
+                        relist::Option{<:AbstractRelistingAlgorithm} = nothing)
+    out = similar(u, promote_type(eltype(u), eltype(v)))
+    r = something(relist, projection_step_relist())
+    # The default rule reads no Start Allocation, and its call is split out of the call on a
+    # rule of unknown type, so it compiles with no dispatch at run time.
+    if isa(r, ResumeRelisting)
+        relisted_iterate!(out, ResumeRelisting(), u, v, imsk, nothing)
+    else
+        relisted_iterate!(out, r, u, v, imsk, projection_step_start())
+    end
+    return out
 end
-public mask_reads_returns
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Writes the iterate after a step at the mask `imsk` into `out`, under the relisting rule `relist`, and returns `out`.
+
+[`parked_iterate`](@ref) states the rule. The function takes the relisting rule and the Start Allocation `u0` as arguments, so a caller whose entries are not an allocation, such as the belief variance of [`ConfidenceWeightedMeanReversion`](@ref), passes `u0 = nothing` for a uniform seed. A `u0` whose length is not that of `u`, or whose sum is not positive, reads as `nothing`.
+
+# Arguments
+
+  - `out`: The output vector, written in place.
+  - `relist`: The relisting rule.
+  - `u`: The iterate before the step.
+  - `v`: The projected step.
+  - `imsk`: The mask of the step.
+  - `u0`: The Start Allocation, or `nothing` for the uniform allocation.
+
+# Returns
+
+  - `out::AbstractVector`: The iterate after the step.
+
+# Related
+
+  - [`parked_iterate`](@ref)
+  - [`AbstractRelistingAlgorithm`](@ref)
+"""
+function relisted_iterate!(out::AbstractVector, relist::AbstractRelistingAlgorithm,
+                           u::AbstractVector, v::AbstractVector, imsk::BitVector,
+                           u0::Option{<:AbstractVector})
+    m = parked_entries!(out, relist, u, imsk, u0)
+    if below_rounding(m, u)
+        # The book had no mass on the mask, so the step restarted: the mask takes the mass of
+        # a whole book, and the parked entries keep their proportions.
+        T = sum(u)
+        out .= ifelse.(imsk, T .* investable_book(v, imsk), out) .* (T / (2 * T - m))
+        return out
+    end
+    sv = masked_sum(v, imsk)
+    if below_rounding(sv, v)
+        out .= ifelse.(imsk, m .* investable_book(v, imsk), out)
+        return out
+    end
+    out .= ifelse.(imsk, (m / sv) .* v, out)
+    return out
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the sum of the entries of `v` on the mask `imsk`.
+
+A view of `v` at a `BitVector` collects the indices of the mask, so a sum over it allocates. This sum reads the mask entry by entry, and allocates nothing at a step with an asset outside it.
+
+# Related
+
+  - [`parked_iterate`](@ref)
+  - [`parked_entries!`](@ref)
+"""
+function masked_sum(v::AbstractVector, imsk::BitVector)
+    return sum(i -> imsk[i] ? v[i] : zero(eltype(v)), eachindex(v, imsk))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the return of the allocation `w` over the price relative `x` on the mask `imsk`, with `w` renormalised there by [`investable_start`](@ref).
+
+It is the return of the fund on the assets in the step, which an asset outside the step earns under [`ResumeRelisting`](@ref). A book with no mass on the mask reads the start of the `restart` rule of the head. Otherwise the function allocates nothing.
+
+# Related
+
+  - [`relisted_log_wealth!`](@ref)
+  - [`masked_sum`](@ref)
+"""
+function masked_return(w::AbstractVector, x::AbstractVector, imsk::BitVector)
+    s = masked_sum(w, imsk)
+    if below_rounding(s, w)
+        return LinearAlgebra.dot(investable_start(w, imsk), view(x, imsk))
+    end
+    return sum(i -> imsk[i] ? w[i] * x[i] : zero(s), eachindex(w, imsk, x)) / s
+end
+"""
+    parked_entries!(out::AbstractVector, relist::ResumeRelisting, u::AbstractVector, imsk::BitVector, u0)
+    parked_entries!(out::AbstractVector, relist::ResetRelisting, u::AbstractVector, imsk::BitVector, u0::Option{<:AbstractVector})
+    parked_entries!(out::AbstractVector, relist::ZeroRelisting, u::AbstractVector, imsk::BitVector, u0)
+
+Writes the entry of each asset outside the mask `imsk` into `out` under the relisting rule `relist`, and returns the mass that the mask keeps.
+
+[`relisted_iterate!`](@ref) then writes the entries on the mask. The entries of `out` on the mask are not read.
+
+# Algorithm
+
+Each step is one method, and Julia selects the method from the type of `relist`. ``T`` is the sum of `u`.
+
+ 1. [`ResumeRelisting`](@ref) copies `u`, and returns the sum of `u` on the mask.
+ 2. [`ResetRelisting`](@ref) writes the Start Allocation `u0` scaled to the sum ``T``, or ``T / N`` at each asset when `u0` is `nothing`, has a length other than that of `u`, or has no positive sum. It returns ``T`` less the sum of the entries outside the mask.
+ 3. [`ZeroRelisting`](@ref) writes zero, and returns ``T``.
+
+# Arguments
+
+  - `out`: The output vector, written in place.
+  - `relist`: The relisting rule.
+  - `u`: The iterate before the step.
+  - `imsk`: The mask of the step.
+  - `u0`: The Start Allocation, or `nothing`.
+
+# Returns
+
+  - `m::Real`: The mass of the mask after the step.
+
+# Related
+
+  - [`relisted_iterate!`](@ref)
+  - [`parked_iterate`](@ref)
+"""
+function parked_entries!(out::AbstractVector, ::ResumeRelisting, u::AbstractVector,
+                         imsk::BitVector, ::Any)
+    out .= u
+    return masked_sum(u, imsk)
+end
+function parked_entries!(out::AbstractVector, ::ResetRelisting, u::AbstractVector,
+                         imsk::BitVector, u0::Option{<:AbstractVector})
+    T = sum(u)
+    s0 = isnothing(u0) || length(u0) != length(u) ? zero(T) : sum(u0)
+    if s0 > zero(s0)
+        out .= u0 .* (T / s0)
+    else
+        out .= T / length(u)
+    end
+    return masked_sum(out, imsk) - sum(out) + T
+end
+function parked_entries!(out::AbstractVector, ::ZeroRelisting, u::AbstractVector,
+                         ::BitVector, ::Any)
+    out .= zero(eltype(out))
+    return sum(u)
+end
+"""
+    resets_parked(relist::AbstractRelistingAlgorithm) -> Bool
+    resets_parked(relist::ResetRelisting) -> Bool
+
+Returns `true` when the relisting rule `relist` puts a state that is not an iterate back at its seed at an asset outside the step, and `false` when such a state moves as the fund moves.
+
+A running sum reads it: the log wealth of [`TopK`](@ref) and of [`WeakAggregatingAlgorithm`](@ref), the gradient sums of [`NewtonStep`](@ref) and the gradient mass of [`AdaptiveSubgradient`](@ref). Under `false` the sum adds the increment of the learner at the asset, and under `true` it holds its seed there. [`ResetRelisting`](@ref) returns `true`, and every other rule returns `false`.
+
+# Related
+
+  - [`AbstractRelistingAlgorithm`](@ref)
+  - [`parked_entries!`](@ref)
+"""
+function resets_parked(::AbstractRelistingAlgorithm)
+    return false
+end
+function resets_parked(::ResetRelisting)
+    return true
+end
+"""
+    relisted_zero!(v::AbstractVector, imsk::Nothing)
+    relisted_zero!(v::AbstractVector, imsk::BitVector)
+
+Puts the entry of each asset outside the mask `imsk` of a running sum `v` back at its seed, zero, under the [`ResetRelisting`](@ref) rule of the head, and returns `v`.
+
+The gradient mass of [`AdaptiveSubgradient`](@ref) reads it. Under every other rule, and at a `nothing` mask, the sum keeps the entry.
+
+# Related
+
+  - [`ResetRelisting`](@ref)
+  - [`projection_step_relist`](@ref)
+"""
+function relisted_zero!(v::AbstractVector, ::Nothing)
+    return v
+end
+function relisted_zero!(v::AbstractVector, imsk::BitVector)
+    if resets_parked(projection_step_relist())
+        v[.!imsk] .= zero(eltype(v))
+    end
+    return v
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the relisting rule of the head that the current [`ProjectionStep`](@ref) carries, or [`ResumeRelisting`](@ref) outside a step.
+
+A rule reads it inside the Online Update, because the signature of the update does not carry the fields of the head.
+
+# Related
+
+  - [`ProjectionStep`](@ref)
+  - [`parked_iterate`](@ref)
+  - [`AbstractRelistingAlgorithm`](@ref)
+"""
+function projection_step_relist()
+    step = PROJECTION_STEP[]
+    return isnothing(step) ? ResumeRelisting() : step.relist
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the restart rule of the head that the current [`ProjectionStep`](@ref) carries, or [`UniformRestart`](@ref) outside a step.
+
+# Related
+
+  - [`ProjectionStep`](@ref)
+  - [`investable_start`](@ref)
+  - [`AbstractBookRestart`](@ref)
+"""
+function projection_step_restart()
+    step = PROJECTION_STEP[]
+    return isnothing(step) ? UniformRestart() : step.restart
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the Start Allocation of the head that the current [`ProjectionStep`](@ref) carries, its `w0`, or `nothing` outside a step and for the uniform start.
+
+# Related
+
+  - [`ProjectionStep`](@ref)
+  - [`investable_start`](@ref)
+  - [`parked_iterate`](@ref)
+"""
+function projection_step_start()
+    step = PROJECTION_STEP[]
+    return isnothing(step) ? nothing : step.w0
+end
+public mask_reads_returns, parked_entries!, resets_parked, book_restart!, parked_iterate

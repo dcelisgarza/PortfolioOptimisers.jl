@@ -899,9 +899,12 @@ The steps of the Online Update:
  1. Compute `wh`, the Price-Adjusted Allocation of `w` over `x`.
  2. Select `idx`, the rows of the sample, with `select_rows` on `alg.sel` and the price relatives of the active assets of `rows` in the head's frame, which [`head_frame_returns`](@ref) gives. The leader in step 3 reads the raw rows, and its prior states its own source.
  3. When `idx` holds fewer rows than `leader_min_rows(alg.opt)`, set `wstar` to the uniform portfolio projected onto `set` with `alg.proj`, from `wh`. When the bounds of the set at the active assets do not reach the budget, record a Held Step, with `wstar` as `nothing`. Otherwise set `wstar` to the result of `leader_allocation` on `alg.opt`, the sample that [`investable_sample`](@ref) gives, `wh`, `set` and `rows`.
- 4. When `wstar` is `nothing`, the step is a Held Step. Return `st` and a copy of `wh`. `st` is the state of the rule: what the rule keeps from one update to the next, or `nothing` for a rule that keeps nothing. This rule returns it unchanged.
- 5. When `alg.gamma` is zero, return `st` and `wstar`.
- 6. Set `mix` to `(1 - alg.gamma) .* wstar .+ alg.gamma .* w`. Return `st` and the result of `blend_projection` of `mix` onto `set` with `alg.proj`, from `wh`.
+ 4. When `wstar` is `nothing`, the step is a Held Step, and the new allocation is a copy of `wh`.
+ 5. When `alg.gamma` is zero, the new allocation is `wstar`.
+ 6. Otherwise set `mix` to `(1 - alg.gamma) .* wstar .+ alg.gamma .* u`, where `u` is the iterate of `st`, which is `w` while every asset is active. The new allocation is the result of `blend_projection` of `mix` onto `set` with `alg.proj`, from `wh`.
+ 7. Write the new allocation into `st` with [`step_iterate!`](@ref), and return the state and the new allocation. `st` is the state of the rule: what the rule keeps from one update to the next, here an [`AllocationIterateState`](@ref).
+
+At a row with an asset outside the step, the iterate keeps the entry of the asset that the `relist` rule of the head gives it, through [`parked_iterate`](@ref). So at `gamma > 0` the damped mix gives the asset that weight when it comes back.
 
 # Fields
 
@@ -1365,9 +1368,13 @@ function leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult,
                       res.retcode.res)
     return nothing
 end
-function online_update!(alg::FollowTheLeader, st, w::AbstractVector, x::AbstractVector,
-                        rows::ReturnsResult, set::AbstractAllocationSet,
-                        ::Option{<:AbstractVector} = nothing)
+function rule_state_seed(::FollowTheLeader, w::AbstractVector,
+                         ::Option{<:AbstractAllocationSet} = nothing)
+    return AllocationIterateState(0, w)
+end
+function online_update!(alg::FollowTheLeader, st::Option{<:AllocationIterateState},
+                        w::AbstractVector, x::AbstractVector, rows::ReturnsResult,
+                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
     R = investable_weights_view(imsk, head_frame_returns(rows))
@@ -1380,14 +1387,16 @@ function online_update!(alg::FollowTheLeader, st, w::AbstractVector, x::Abstract
     else
         leader_allocation(alg.opt, investable_sample(rows, idx, imsk), wh, set, rows)
     end
-    if isnothing(wstar)
-        return st, copy(wh)
+    wn = if isnothing(wstar)
+        copy(wh)
+    elseif iszero(alg.gamma)
+        wstar
+    else
+        u = investable_book(rule_iterate(st, w), imsk)
+        blend_projection(alg.proj, set,
+                         (one(alg.gamma) - alg.gamma) .* wstar .+ alg.gamma .* u, wh, imsk)
     end
-    if iszero(alg.gamma)
-        return st, wstar
-    end
-    mix = (one(alg.gamma) - alg.gamma) .* wstar .+ alg.gamma .* investable_book(w, imsk)
-    return st, blend_projection(alg.proj, set, mix, wh, imsk)
+    return step_iterate!(st, wn, imsk), wn
 end
 """
     ShortTermLossControlPortfolio(; window::Integer = 5, gamma::Real = 0.025, slv::Slv_VecSlv, pe::AbstractPriorEstimator = EmpiricalPrior(; ce = RankOneCovariance()), proj::EuclideanProjection = EuclideanProjection(), sc::Number = 1, so::Number = 1)

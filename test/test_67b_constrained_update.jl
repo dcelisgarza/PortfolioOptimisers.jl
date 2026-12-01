@@ -2622,14 +2622,14 @@ end
     fr = OPS(; alg = ForecastReversion(; me = SimpleExpectedReturns()))
     s1 = partial_fit!(fr, vw(1, 10))
     w1 = optimise(s1).w
-    m1 = copy(mean(s1.cache.st.me))
+    m1 = copy(mean(s1.cache.st.st.me))
     s2 = partial_fit(s1, vw(11, 20))
     @test optimise(s1).w == w1
-    @test mean(s1.cache.st.me) == m1
-    @test vec(mean(s2.cache.st.me)) ≈ vec(mean(rdo.X[1:20, :]; dims = 1))
+    @test mean(s1.cache.st.st.me) == m1
+    @test vec(mean(s2.cache.st.st.me)) ≈ vec(mean(rdo.X[1:20, :]; dims = 1))
     @test vec(m1) ≈ vec(mean(rdo.X[1:10, :]; dims = 1))
     # No library prior folds inside a `PriorExpectedReturns`, so the rule fits the prior
     # again and keeps no forecaster state.
     fp = OPS(; alg = ForecastReversion(; me = PriorExpectedReturns()))
-    @test isnothing(partial_fit!(fp, vw(1, 10)).cache.st)
+    @test isnothing(partial_fit!(fp, vw(1, 10)).cache.st.st)
 end

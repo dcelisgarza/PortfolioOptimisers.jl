@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "d3a7fe37e9"
+commit = "ca0f9b36eb"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 35, doc = 0, comment = 5, blank = 4, total = 44 }
@@ -421,20 +421,20 @@ commit = "d3a7fe37e9"
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { code = 163, doc = 214, comment = 20, blank = 76, total = 473 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { code = 42, doc = 61, comment = 4, blank = 20, total = 127 }
 "src/17_Optimisation/09_OnlineOptimisation.jl" = { code = 409, doc = 628, comment = 10, blank = 301, total = 1348 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection.jl" = { code = 466, doc = 1113, comment = 15, blank = 463, total = 2057 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { code = 306, doc = 780, comment = 7, blank = 287, total = 1380 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { code = 398, doc = 594, comment = 9, blank = 251, total = 1252 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection.jl" = { code = 498, doc = 1170, comment = 16, blank = 481, total = 2165 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { code = 423, doc = 1018, comment = 7, blank = 388, total = 1836 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { code = 474, doc = 688, comment = 10, blank = 287, total = 1459 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { code = 225, doc = 540, comment = 9, blank = 209, total = 983 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { code = 429, doc = 854, comment = 2, blank = 299, total = 1584 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { code = 312, doc = 740, comment = 10, blank = 297, total = 1359 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { code = 405, doc = 897, comment = 4, blank = 318, total = 1624 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { code = 383, doc = 779, comment = 12, blank = 314, total = 1488 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { code = 458, doc = 1115, comment = 8, blank = 428, total = 2009 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader.jl" = { code = 481, doc = 1036, comment = 3, blank = 436, total = 1956 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { code = 293, doc = 426, comment = 24, blank = 166, total = 909 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader.jl" = { code = 492, doc = 1039, comment = 3, blank = 437, total = 1971 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { code = 306, doc = 438, comment = 27, blank = 172, total = 943 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { code = 58, doc = 283, comment = 1, blank = 111, total = 453 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { code = 205, doc = 365, comment = 3, blank = 188, total = 761 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 347, doc = 569, comment = 16, blank = 272, total = 1204 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 100, doc = 236, comment = 1, blank = 88, total = 425 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { code = 86, doc = 143, comment = 4, blank = 65, total = 298 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { code = 189, doc = 293, comment = 10, blank = 128, total = 620 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 91, doc = 222, comment = 11, blank = 111, total = 435 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 236, doc = 692, comment = 43, blank = 242, total = 1213 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37, doc = 62, comment = 2, blank = 34, total = 135 }

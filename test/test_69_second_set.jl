@@ -246,7 +246,7 @@ end
                                    po.wealth_transfer(wht,
                                                       po.anticorrelation_claims(corl, mu2l)),
                                    wht); atol = 1e-12)
-        @test isnothing(po.rule_state_seed(AntiCorrelation(), w0))
+        @test po.rule_state_seed(AntiCorrelation(), w0).u === w0
         @test_throws DomainError AntiCorrelation(; window = 1)
         @test_throws TypeError AntiCorrelation(; proj = EntropicProjection())
     end

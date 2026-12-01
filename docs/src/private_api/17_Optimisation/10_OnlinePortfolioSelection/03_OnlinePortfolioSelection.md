@@ -14,6 +14,7 @@ PortfolioOptimisers.online_selection_step
 PortfolioOptimisers.row_relatives
 PortfolioOptimisers.MarkedRelatives
 PortfolioOptimisers.cash_relative
+PortfolioOptimisers.holds_book
 PortfolioOptimisers.row_timestamp
 PortfolioOptimisers.report_held_steps
 PortfolioOptimisers.report_row_gaps
@@ -30,7 +31,7 @@ PortfolioOptimisers.assert_online_fee_source(opt::OnlinePortfolioSelection, pws)
 PortfolioOptimisers.online_portfolio_selection_td_defaults
 PortfolioOptimisers.is_time_dependent(opt::OnlinePortfolioSelection)
 PortfolioOptimisers.static_allocation_set
-PortfolioOptimisers.online_step_fold(opt::OnlinePortfolioSelection{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:PortfolioOptimisers.Option{<:PortfolioOptimisers.OnlinePortfolioSelectionState}}, ctx::PortfolioOptimisers.TimeDependentContext, rd::ReturnsResult)
+PortfolioOptimisers.online_step_fold(opt::OnlinePortfolioSelection{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:PortfolioOptimisers.Option{<:PortfolioOptimisers.OnlinePortfolioSelectionState}}, ctx::PortfolioOptimisers.TimeDependentContext, rd::ReturnsResult)
 PortfolioOptimisers.pinned_benchmark_names
 PortfolioOptimisers.group_frames(::OnlinePortfolioSelection)
 ```

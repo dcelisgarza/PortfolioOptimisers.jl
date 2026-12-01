@@ -1576,6 +1576,18 @@ $(DocStringExtensions.FIELDS)
     """
     x_src
     """
+    The head's `relist` rule, an [`AbstractRelistingAlgorithm`](@ref). Every rule reads it through [`projection_step_relist`](@ref).
+    """
+    relist
+    """
+    The head's `restart` rule, an [`AbstractBookRestart`](@ref) or `nothing`. A step reads it through [`projection_step_restart`](@ref).
+    """
+    restart
+    """
+    The head's Start Allocation `w0`, or `nothing` for the uniform start. A restart and a reset read it through [`projection_step_start`](@ref).
+    """
+    w0
+    """
     The Held Steps recorded during this row, in the order in which their projections failed.
     """
     held::Vector{HeldStep}
@@ -1594,9 +1606,9 @@ const PROJECTION_STEP = ScopedValue{Union{Nothing, ProjectionStep}}(nothing)
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Runs `f()` inside a [`ProjectionStep`](@ref) over the rows `rows` at `ts`, with the head's `strict` flag and the source `x_src` of its step.
+Runs `f()` inside a [`ProjectionStep`](@ref) over the rows `rows` at `ts`, with the head's `strict` flag, the source `x_src` of its step, its `relist` and `restart` rules and its Start Allocation `w0`.
 
-It returns `(f(), held)`, the result of the update and the Held Steps that its projections recorded. `held` is empty when every projection met the budget.
+It returns `(f(), held)`, the result of the update and the Held Steps that its projections recorded. `held` is empty when every projection met the budget. The keywords default to the defaults of [`OnlinePortfolioSelection`](@ref), whose constructor checks `relist` and `restart`.
 
 # Related
 
@@ -1605,8 +1617,10 @@ It returns `(f(), held)`, the result of the update and the Held Steps that its p
   - [`fold_online_selection`](@ref)
 """
 function with_projection_step(f, rows::Option{<:ReturnsResult}, ts; strict::Bool = false,
-                              x_src::Option{<:AbstractReturnsSource} = nothing)
-    step = ProjectionStep(rows, ts, strict, x_src, HeldStep[])
+                              x_src::Option{<:AbstractReturnsSource} = nothing,
+                              relist = ResumeRelisting(), restart = UniformRestart(),
+                              w0::Option{<:AbstractVector} = nothing)
+    step = ProjectionStep(rows, ts, strict, x_src, relist, restart, w0, HeldStep[])
     out = Base.ScopedValues.with(f, PROJECTION_STEP => step)
     return out, step.held
 end

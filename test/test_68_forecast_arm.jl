@@ -495,10 +495,10 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             @test po.rows_needed(opt) == 1
             o = po.partial_fit!(opt, rows(rd, 1:9))
             @test o.cache.X.X.n == 1 && o.cache.X.max_history == 1
-            @test isa(o.cache.st, po.ForecasterState)
+            @test isa(o.cache.st.st, po.ForecasterState)
             @test isnothing(po.online_entry_state(me))
             # The folded forecast equals the batch forecast over the same rows.
-            folded = 1 .+ vec(mean(o.cache.st.me))
+            folded = 1 .+ vec(mean(o.cache.st.st.me))
             batch = 1 .+ vec(mean(me, R[1:9, :]))
             @test maxerr(folded, batch) < 1e-13
             # The identity with the batch pass holds through the carrier.
@@ -506,14 +506,14 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             @test optimise(a).w == optimise(opt, rows(rd, 1:18)).w
             # A copy of the state aliases no array of the carrier.
             c = copy(o.cache)
-            @test c.st.me.cache !== o.cache.st.me.cache
+            @test c.st.st.me.cache !== o.cache.st.st.me.cache
             # A view slices the carrier to the selected assets, where the forecaster has a
             # view of its own.
             v = po.port_opt_view(o.cache, [1, 3])
             if !isa(me, ExpWeightedExpectedReturns)
-                @test length(vec(mean(v.st.me))) == 2
+                @test length(vec(mean(v.st.st.me))) == 2
             end
-            @test_throws ArgumentError po.merge_states(o.cache.st, c.st)
+            @test_throws ArgumentError po.merge_states(o.cache.st.st, c.st.st)
         end
         # A stateless forecaster is refit from the head's rows and carries nothing.
         for (me, need) in
@@ -522,7 +522,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             opt = OPS(; alg = ForecastReversion(; me = me))
             @test po.rows_needed(opt) == need
             o = po.partial_fit!(opt, rows(rd, 1:9))
-            @test isnothing(o.cache.st)
+            @test isnothing(o.cache.st.st)
             @test !isnothing(o.cache.X)
         end
         # A forecaster carrying a state at the door is refused: the head starts cold.
@@ -1051,7 +1051,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         st = po.rule_state_seed(rprt, w)
         for t in 1:T
             rw = rows(rd, max(1, t - 3):t)
-            _, xr = po.forecast_relative(rprt.me, deepcopy(st), X[t, :], rw)
+            _, xr = po.forecast_relative(rprt.me, deepcopy(st.st), X[t, :], rw)
             @test dot(w, xr) < rprt.eps
             st, w = po.online_update!(rprt, st, w, X[t, :], rw, set)
             t > 1 && @test count(>(0.01), w) == 1

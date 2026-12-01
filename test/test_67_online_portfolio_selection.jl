@@ -444,8 +444,8 @@ end
                                     alg = ForecastReversion(; me = SimpleExpectedReturns())),
                                 rows(rd, 1:9)).cache
         @test pfold.X.X.n == 1 && pfold.X.max_history == 1
-        @test pfold.st isa po.ForecasterState && pfold.st.me.cache.n == 9
-        @test pfold.st.me.cache.mu ≈ vec(mean(R[1:9, :]; dims = 1))
+        @test pfold.st.st isa po.ForecasterState && pfold.st.st.me.cache.n == 9
+        @test pfold.st.st.me.cache.mu ≈ vec(mean(R[1:9, :]; dims = 1))
         # A copy aliases no array.
         c = copy(st)
         @test c.w == st.w && c.w !== st.w && c.X.X !== st.X.X && c.ts !== st.ts

@@ -220,23 +220,34 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test crp[11] ≈ [1 / 6, 1 / 3, 1 / 2, 0]
         one4, _ = books(ConstantRebalancedPortfolio(; w = [0, 0, 0, 1]), rl, 11)
         @test one4[10] == [0, 0, 0, 1] && one4[11] ≈ [1 / 3, 1 / 3, 1 / 3, 0]
-        # An additive step starts from the zero of the book.
+        # An additive step starts from the iterate, which kept the weight of the asset.
         _, o = books(PassiveAggressiveMeanReversion(), rl, 20)
+        u = o.cache.st.u
+        @test o.cache.w[4] == 0 && u[4] > 0.1
         xn = 1 .+ Xl[21, :]
         dev = xn .- mean(xn)
-        tau = (dot(o.cache.w, xn) - 0.5) / sum(abs2, dev)
+        tau = max(0, dot(u, xn) - 0.5) / sum(abs2, dev)
         @test books(PassiveAggressiveMeanReversion(), rl, 21)[1][21] ≈
-              po.project_simplex(o.cache.w .- tau .* dev)
+              po.project_simplex(u .- tau .* dev)
         # The states keep the entry of the asset.
         s10, s20 = books(ConfidenceWeightedMeanReversion(), rl, 10)[2].cache.st,
                    books(ConfidenceWeightedMeanReversion(), rl, 20)[2].cache.st
         @test s20.sigma[4] == s10.sigma[4] && sum(s20.sigma) ≈ 1 / 4
+        # The mean keeps the weight that it held after the row of the departure. A book on
+        # the departed asset alone restarts there, so the weight can halve at that row.
+        s11 = books(ConfidenceWeightedMeanReversion(), rl, 11)[2].cache.st
+        @test s20.u[4] == s11.u[4] && s11.u[4] >= s10.u[4] / 2 && sum(s20.u) ≈ 1
+        # The asset of a Newton step takes the gradient of the learner, one, at each row.
         s10, s20 = books(NewtonStep(), rl, 10)[2].cache.st,
                    books(NewtonStep(), rl, 20)[2].cache.st
-        @test s20.A[4, :] == s10.A[4, :] && s20.b[4] == s10.b[4] && s20.n == 20
-        s10, s20 = books(TopK(; k = 4), rl, 10)[2].cache.st,
-                   books(TopK(; k = 4), rl, 20)[2].cache.st
-        @test s20.G[4] == s10.G[4] && s20.G[1:3] ≈ vec(sum(log1p.(Xl[1:20, 1:3]); dims = 1))
+        @test s20.A[4, 4] ≈ s10.A[4, 4] + 10 && s20.b[4] ≈ s10.b[4] + 20 && s20.n == 20
+        # The wealth of the asset earns the return of the fund on the active assets.
+        (wt, o20), o10 = books(TopK(; k = 4), rl, 20), books(TopK(; k = 4), rl, 10)[2]
+        fund = sum(t -> log(dot(wt[t - 1][1:3] ./ sum(wt[t - 1][1:3]), 1 .+ Xl[t, 1:3])),
+                   11:20)
+        s10, s20 = o10.cache.st, o20.cache.st
+        @test s20.G[4] ≈ s10.G[4] + fund &&
+              s20.G[1:3] ≈ vec(sum(log1p.(Xl[1:20, 1:3]); dims = 1))
         # Fewer active assets than `k`: the rule holds them all.
         @test count(!iszero, books(TopK(; k = 4), rl, 20)[1][20]) == 3
         s10, s20 = books(MAEG(; etas = rates, window = 5), rl, 10)[2].cache.st.s,
@@ -329,7 +340,9 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
             return quiet(() -> po.partial_fit!(o, rows(rh, 3:3)))
         end
         @test isa(optimise(residue_head([2.06e-16, 2.14e-16])).retcode, OptimisationFailure)
-        @test residue_head([2.06e-16, 2.14e-16]).cache.st.u[2:3] == [0.5, 0.5]
+        # The iterate keeps the weight of the departed asset, and the restart takes the mass
+        # of a whole book (#2480).
+        @test residue_head([2.06e-16, 2.14e-16]).cache.st.u ≈ [0.5, 0.25, 0.25]
         # A real mass on the active assets is not enough when their bounds miss the budget:
         # the step holds the book of the departed asset, and no renormalisation of it lies in
         # the set.
@@ -390,6 +403,171 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test g[1:3] ≈ 2 .* (1:3) ./ 3 && isnan(g[4])
     end
 
+    @testset "The relisting rule and the restart rule of the head (#2346, #2480)" begin
+        # The first asset is out of the step at rows 11 to 20, and the second lists at row 15.
+        Tl, Nl = 30, 5
+        aq = trues(Tl, Nl)
+        aq[11:20, 1] .= false
+        aq[1:14, 2] .= false
+        Xq = 0.01 .* randn(StableRNG(12), Tl, Nl) .+ 0.001
+        Xq[.!aq] .= NaN
+        rq = ReturnsResult(; nx = nx[1:Nl], X = Xq, ts = ts[1:Tl], pnl = panel(aq))
+        # The defaults, the refusal and the view.
+        o = OPS()
+        @test o.relist === ResumeRelisting() && o.restart === UniformRestart()
+        @test_throws ArgumentError OPS(; relist = ZeroRelisting())
+        v = po.port_opt_view(OPS(; relist = ResetRelisting(), restart = nothing), 1:2)
+        @test v.relist === ResetRelisting() && isnothing(v.restart)
+        @test isnothing(BuyAndHold().relist) &&
+              BuyAndHold(; relist = ZeroRelisting()).relist === ZeroRelisting()
+        @test po.projection_step_relist() === ResumeRelisting() &&
+              po.projection_step_restart() === UniformRestart() &&
+              isnothing(po.projection_step_start())
+        reset = (; relist = ResetRelisting())
+        # Every rule keeps an iterate: under the default rule the asset keeps its weight in
+        # the gap, and under the reset it holds its share of the Start Allocation, 1 / 5.
+        iterates = (PassiveAggressiveMeanReversion(), AntiCorrelation(; window = 2),
+                    FollowTheLeader(; sel = LastRows(; W = 5), gamma = 0.5),
+                    MovingAverageReversion(), TransactionCostOptimisation(), BuyAndHold(),
+                    ExponentiatedGradient(), AggregatingAlgorithm())
+        # The weight is the one after the row of the departure: a rule whose book is on the
+        # departed asset alone restarts at that row, and the iterate halves the weight.
+        for alg in iterates
+            _, o10 = quiet(() -> books(alg, rq, 10))
+            _, o11 = quiet(() -> books(alg, rq, 11))
+            _, o20 = quiet(() -> books(alg, rq, 20))
+            _, r20 = quiet(() -> books(alg, rq, 20; reset...))
+            @test o20.cache.st.u[1] == o11.cache.st.u[1] && o20.cache.w[1] == 0
+            @test o11.cache.st.u[1] >= o10.cache.st.u[1] / 2 - 1e-12
+            @test r20.cache.st.u[1] ≈ sum(r20.cache.st.u) / 5 && r20.cache.w[1] == 0
+            @test sum(o20.cache.st.u) ≈ 1 && sum(r20.cache.st.u) ≈ 1
+        end
+        # The confidence-weighted reversion keeps the variance and the mean, or resets both.
+        s10 = books(ConfidenceWeightedMeanReversion(), rq, 10)[2].cache.st
+        s11 = books(ConfidenceWeightedMeanReversion(), rq, 11)[2].cache.st
+        s20 = books(ConfidenceWeightedMeanReversion(), rq, 20)[2].cache.st
+        t20 = books(ConfidenceWeightedMeanReversion(), rq, 20; reset...)[2].cache.st
+        @test s20.sigma[1] == s10.sigma[1] && s20.u[1] == s11.u[1] && s11.u[1] ≈ 0.4
+        @test t20.sigma[1] ≈ 1 / 25 && t20.u[1] ≈ 1 / 5 && sum(t20.sigma) ≈ 1 / 5
+        # The adaptive subgradient keeps the gradient mass and the weight, or resets both.
+        a10 = books(AdaptiveSubgradient(), rq, 10)[2].cache.st
+        a20 = books(AdaptiveSubgradient(), rq, 20)[2].cache.st
+        b20 = books(AdaptiveSubgradient(), rq, 20; reset...)[2].cache.st
+        @test a20.s[1] == a10.s[1] && a20.u[1] == a10.u[1] && a10.s[1] > 0
+        @test iszero(b20.s[1]) && b20.u[1] ≈ 1 / 5
+        # The wealth of the weak aggregating algorithm and of the top k: the return of the
+        # fund, or the seed.
+        for alg in (WeakAggregatingAlgorithm(), TopK(; k = 3))
+            w20, o20 = books(alg, rq, 20)
+            g10 = books(alg, rq, 10)[2].cache.st.G[1]
+            act(t) = aq[t, :]
+            fund = sum(t -> log(dot(w20[t - 1][act(t)] ./ sum(w20[t - 1][act(t)]),
+                                    1 .+ Xq[t, act(t)])), 11:20)
+            @test o20.cache.st.G[1] ≈ g10 + fund
+            @test iszero(books(alg, rq, 20; reset...)[2].cache.st.G[1])
+        end
+        # The Newton step: the gradient of the learner, or the seed of the sums.
+        n10 = books(NewtonStep(), rq, 10)[2].cache.st
+        n20 = books(NewtonStep(), rq, 20)[2].cache.st
+        m20 = books(NewtonStep(), rq, 20; reset...)[2].cache.st
+        @test n20.b[1] ≈ n10.b[1] + 20 && n20.A[1, 1] ≈ n10.A[1, 1] + 10
+        @test m20.A[1, :] == [1, 0, 0, 0, 0] &&
+              m20.A[:, 1] == [1, 0, 0, 0, 0] &&
+              iszero(m20.b[1])
+        # The two rules move the asset when it lists again.
+        for alg in
+            (BuyAndHold(), NewtonStep(), WeakAggregatingAlgorithm(), AdaptiveSubgradient())
+            @test books(alg, rq, 21)[1][21][1] != books(alg, rq, 21; reset...)[1][21][1]
+        end
+        # A direct call with no state keeps no iterate.
+        x = po.MarkedRelatives([NaN, 1.01, 0.99, 1.0, 1.02], BitVector([0, 1, 1, 1, 1]))
+        set5 = resolve(BoundedAllocationSet(), 5)
+        for alg in (PassiveAggressiveMeanReversion(), AntiCorrelation(; window = 2),
+                    ForecastTracking(; me = StatedMean(fill(0.01, 5))))
+            st, wn = po.online_update!(alg, nothing, fill(0.2, 5), x, nothing, set5)
+            @test isnothing(st) && wn[1] == 0 && sum(wn) ≈ 1
+        end
+        # A buy-and-hold of its own: the literal zero never buys the asset again, and never
+        # buys an asset that lists after the start.
+        z = BuyAndHold(; relist = ZeroRelisting())
+        wz, oz = books(z, rq, Tl)
+        @test all(t -> iszero(wz[t][1]), 11:Tl) && all(t -> iszero(wz[t][2]), 1:Tl)
+        @test sum(oz.cache.st.u) ≈ 1 && iszero(oz.cache.st.u[1])
+        wd, _ = books(BuyAndHold(), rq, Tl)
+        @test wd[21][1] > 0.1 && wd[15][2] > 0.1
+        # It takes its own rule over the rule of the head.
+        _, oh = books(BuyAndHold(; relist = ResumeRelisting()), rq, 20; reset...)
+        @test oh.cache.st.u[1] == books(BuyAndHold(), rq, 10)[2].cache.st.u[1]
+        # A book whose every asset departs (#2480): the iterate keeps the parked weights in
+        # proportion, the restart takes the mass of a whole book, and the asset comes back.
+        ah2 = trues(Tl, Nl)
+        ah2[11:20, 1:2] .= false
+        Xh2 = copy(Xq)
+        Xh2[.!ah2] .= NaN
+        Xh2[ah2 .& .!aq] .= 0.001
+        rh2 = ReturnsResult(; nx = nx[1:Nl], X = Xh2, ts = ts[1:Tl], pnl = panel(ah2))
+        for alg in (BuyAndHold(), ExponentiatedGradient())
+            for (w0, data) in (([1.0, 0, 0, 0, 0], rq), ([0.6, 0.4, 0, 0, 0], rh2))
+                w10, o10 = books(alg, data, 10; w0 = w0)
+                _, o11 = books(alg, data, 11; w0 = w0)
+                u = o11.cache.st.u
+                k = findall(>(0), w0)
+                @test u[k] ≈ o10.cache.st.u[k] ./ 2 && sum(u) ≈ 1
+                @test isapprox(u[k[1]] / sum(u[k]), w10[10][k[1]] / sum(w10[10][k]))
+                @test o11.cache.w[k] == zeros(length(k)) && success(o11)
+                w21, _ = books(alg, data, 21; w0 = w0)
+                @test isapprox(w21[21][1], 0.5 * w10[10][1]; rtol = 0.1)
+            end
+        end
+        # The restart rules: uniform, the Start Allocation, and none.
+        crp = ConstantRebalancedPortfolio(; w = [1.0, 0, 0, 0, 0])
+        start = [0.1, 0.1, 0.5, 0.2, 0.1]
+        wu, _ = books(crp, rq, 11; w0 = start)
+        ws, _ = books(crp, rq, 11; w0 = start, restart = StartAllocationRestart())
+        # At row 11 the first two assets are out of the step.
+        @test wu[11] ≈ [0, 0, 1 / 3, 1 / 3, 1 / 3]
+        @test ws[11] ≈ [0, 0, 0.5, 0.2, 0.1] ./ 0.8
+        wn, on = quiet(() -> books(BuyAndHold(), rq, 15; w0 = [1.0, 0, 0, 0, 0],
+                                   restart = nothing))
+        @test wn[15] ≈ [1, 0, 0, 0, 0] && !success(on) && on.cache.st.u ≈ [1, 0, 0, 0, 0]
+        fbk = quiet(() -> optimise(OPS(; alg = BuyAndHold(), w0 = [1.0, 0, 0, 0, 0],
+                                       restart = nothing, fb = EqualWeighted()),
+                                   rows(rq, 1:15)))
+        @test isa(fbk.retcode, OptimisationSuccess) && fbk.w[1] == 0
+        wb, ob = books(BuyAndHold(), rq, 21; w0 = [1.0, 0, 0, 0, 0], restart = nothing)
+        @test success(ob) && wb[21][1] ≈ 1
+        # The helpers of the rules.
+        imsk = BitVector([0, 1, 1])
+        out = zeros(3)
+        @test po.relisted_iterate!(out, ResetRelisting(), [0.5, 0.25, 0.25], [0, 0.5, 0.5],
+                                   imsk, [2.0, 1.0, 1.0]) ≈ [0.5, 0.25, 0.25]
+        @test po.relisted_iterate!(out, ResetRelisting(), [0.5, 0.25, 0.25], [0, 0.5, 0.5],
+                                   imsk, [1.0, 1.0]) ≈ [1 / 3, 1 / 3, 1 / 3]
+        @test po.relisted_iterate!(out, ZeroRelisting(), [0.5, 0.25, 0.25], [0, 0.2, 0.8],
+                                   imsk, nothing) ≈ [0, 0.2, 0.8]
+        # A book with no mass on the active assets earns the return of the uniform start there.
+        xg = po.MarkedRelatives([NaN, 1.1, 0.9], imsk)
+        @test po.relisted_log_wealth!(zeros(3), [1.0, 0, 0], xg) ≈ [0, log(1.1), log(0.9)]
+        @test po.relisted_log_wealth!(zeros(3), [0.2, 0.2, 0.6], xg) ≈
+              [log(0.2 * 1.1 / 0.8 + 0.6 * 0.9 / 0.8), log(1.1), log(0.9)]
+        # A held step returns a book with no mass on the mask: the mask then takes its mass
+        # at the start of the restart rule.
+        @test po.relisted_iterate!(out, ResumeRelisting(), [0.5, 0.5, 0], [1.0, 0, 0], imsk,
+                                   nothing) ≈ [0.5, 0.25, 0.25]
+        st3 = first(po.with_projection_step(() -> po.investable_start([1.0, 0, 0], imsk),
+                                            nothing, 1; restart = StartAllocationRestart(),
+                                            w0 = [0.2, 0.2, 0.6]))
+        @test st3 ≈ [0.25, 0.75]
+        @test po.investable_start([1.0, 0, 0], imsk) == [0.5, 0.5]
+        bad = first(po.with_projection_step(() -> po.investable_start([1.0, 0, 0], imsk),
+                                            nothing, 1; restart = StartAllocationRestart(),
+                                            w0 = [0.5, 0.5]))
+        @test bad == [0.5, 0.5]
+        @test po.relisted_zero!([1.0, 2.0], nothing) == [1.0, 2.0]
+        @test !po.holds_book(nothing, [1.0, 0], [1.0, 1.0]) &&
+              !po.holds_book(UniformRestart(), [1.0, 0], x)
+    end
+
     @testset "The helpers" begin
         r = [0.1, NaN, 0.2]
         @test po.row_relatives(r, nothing) == [1.1, 1.0, 1.2]
@@ -423,7 +601,7 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test po.renormalised_view([1.0, 1e-14, 3e-14], [2, 3]) ≈ [0.25, 0.75]
         @test po.renormalised_view([1e-12, 1e-20, 3e-20], [2, 3]) ≈ [0.25, 0.75]
         @test po.parked_iterate([1.0, 1e-16, 3e-16], [0.0, 0.2, 0.8],
-                                BitVector([0, 1, 1])) == [0.0, 0.2, 0.8]
+                                BitVector([0, 1, 1])) ≈ [0.5, 0.1, 0.4]
         @test po.investable_belief(w, nothing) === w
         @test po.investable_belief(w, imsk) == [1.0]
         b = copy(w)

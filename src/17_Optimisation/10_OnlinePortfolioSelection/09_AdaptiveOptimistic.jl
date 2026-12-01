@@ -159,7 +159,9 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Holds the gradient mass of each asset, the state of the adaptive subgradient rule.
+Holds the gradient mass of each asset and the iterate, the state of the adaptive subgradient rule.
+
+The iterate is the allocation held while every asset is active. At an asset outside the step, the book holds a zero, and the iterate keeps the entry that the `relist` rule of the head gives it, see [`parked_iterate`](@ref).
 
 # Fields
 
@@ -179,15 +181,19 @@ $(DocStringExtensions.FIELDS)
     The gradient mass ``\\boldsymbol{s}_t``, with ``s_{t, i}^2 = \\sum_{s \\leq t} g_{s, i}^2``, `assets × 1`. The rule writes it in place.
     """
     s
+    """
+    The iterate, over the full pinned universe. It sums to one.
+    """
+    u
 end
 function merge_states(::AdaptiveSubgradientState, ::AdaptiveSubgradientState)
     return throw(ArgumentError("an `AdaptiveSubgradientState` is not merged on its own: it sits beside an allocation that is order-dependent, so the head's state refuses the merge, and the state of the rule follows it."))
 end
 function Base.copy(x::AdaptiveSubgradientState)
-    return AdaptiveSubgradientState(x.n, copy(x.s))
+    return AdaptiveSubgradientState(x.n, copy(x.s), copy(x.u))
 end
 function port_opt_view(x::AdaptiveSubgradientState, i, args...)
-    return AdaptiveSubgradientState(x.n, x.s[i])
+    return AdaptiveSubgradientState(x.n, x.s[i], renormalised_view(x.u, i))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -198,7 +204,7 @@ This is the diagonal adaptive subgradient method of Algorithm 1 of [duchi2011](@
 
 At `delta = 0` an asset with no gradient so far has no gradient mass, and the diagonal of the norm has a zero entry there. This happens to an asset whose every price relative so far is zero. [duchi2011](@citet) take the pseudo-inverse of ``H_t`` in the raw step there, and so does the rule. The gradient of such an asset is zero, so its raw step is its weight. The projection in the seminorm of ``H_t`` fixes the weights of the other assets, and [`DiagonalProjection`](@ref) gives the asset its limit as ``\\delta \\to 0^{+}``. So the rule at `delta = 0` is the limit of the rule at a positive `delta`, and its answer is a minimiser of the projection of [duchi2011](@citet), on which the bound below holds.
 
-An objective can price a part of the universe alone, as a [`RiskLoss`](@ref) does under a time-varying panel. The step then runs on the priced assets, and the book holds a zero at every other one. Such an asset adds nothing to its gradient mass. When the objective prices it again, the step starts from that zero, and can buy it.
+An objective can price a part of the universe alone, as a [`RiskLoss`](@ref) does under a time-varying panel. The step then runs on the priced assets, and the book holds a zero at every other one. Such an asset adds nothing to its gradient mass. The iterate keeps its weight under the default `relist` rule of the head, see [`parked_iterate`](@ref), so when the objective prices it again, the step starts from that weight. Under [`ResetRelisting`](@ref) its gradient mass goes back to zero, and its weight to its share of the Start Allocation.
 
 # Mathematical definition
 
@@ -239,9 +245,9 @@ The full-matrix variant, Algorithm 2 of [duchi2011](@cite), uses ``H_t = \\delta
  2. Resolve `obj` against `wh` with [`factory`](@ref), so that a benchmark or a turnover reference of a [`RiskLoss`](@ref) that is not fixed takes `wh`. Take the gradient `g` of that objective at `point`, from `x` and the head's `rows`, with [`loss_gradient`](@ref), and its Investable Mask `imsk`, with [`investable_gradient`](@ref).
  3. Add `g` to the gradient mass `st.s` in place, as the root of the sum of squares of each asset.
  4. Form the diagonal `h = delta .+ st.s`.
- 5. Reduce `w` to the mask with [`investable_book`](@ref), which gives `b`. Form the raw step `q = b .- eta .* g ./ h`, with the pseudo-inverse at a zero entry of `h`: there `g` is zero, and the entry of `q` is the entry of `b`.
+ 5. Reduce the iterate `st.u`, which is `w` while every asset is active, to the mask with [`investable_book`](@ref), which gives `b`. Form the raw step `q = b .- eta .* g ./ h`, with the pseudo-inverse at a zero entry of `h`: there `g` is zero, and the entry of `q` is the entry of `b`.
  6. Project `q` onto the set from `wh` at the mask in the geometry `DiagonalProjection(h)`, which gives the new allocation.
- 7. Return the state, with the period count raised by one, and the new allocation.
+ 7. Return the state, with the period count raised by one and the new allocation as its iterate through [`parked_iterate`](@ref), and the new allocation.
 
 A [`RiskLoss`](@ref) gives a zero gradient while the head holds fewer than two rows. At `delta = 0` the first such step has `h = 0`. On a set with no Objective Penalty it is then the Euclidean projection of `w`, the zero step of every first-order rule.
 
@@ -318,7 +324,7 @@ function projection_geometry(::AdaptiveSubgradient)
 end
 function rule_state_seed(::AdaptiveSubgradient, w::AbstractVector,
                          ::Option{<:AbstractAllocationSet} = nothing)
-    return AdaptiveSubgradientState(0, zeros(eltype(w), length(w)))
+    return AdaptiveSubgradientState(0, zeros(eltype(w), length(w)), w)
 end
 # The gradient is read at `point`: the played allocation when it is `nothing`, on the head and
 # under `OwnPoint`, and the mixture's played blend under `BlendPoint`.
@@ -330,12 +336,13 @@ function online_update!(alg::AdaptiveSubgradient, st::AdaptiveSubgradientState,
     g, imsk = investable_gradient(loss_gradient(factory(alg.obj, wh), something(point, w),
                                                 x, rows), x)
     st.s .= hypot.(st.s, g)
+    relisted_zero!(st.s, imsk)
     h = alg.delta .+ st.s
     # The pseudo-inverse of `H`: an entry of `h` is zero only where every gradient so far is
     # zero, so dividing that zero by one takes no step there.
-    q = investable_book(w, imsk) .- alg.eta .* g ./ ifelse.(iszero.(h), one.(h), h)
+    q = investable_book(st.u, imsk) .- alg.eta .* g ./ ifelse.(iszero.(h), one.(h), h)
     wn = project(DiagonalProjection(h), set, q, wh, imsk)
-    return AdaptiveSubgradientState(st.n + 1, st.s), wn
+    return AdaptiveSubgradientState(st.n + 1, st.s, parked_iterate(st.u, wn, imsk)), wn
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -846,7 +853,7 @@ function rate_step!(b::AbstractVector, eta::Real, x::AbstractVector, ::Nothing)
     return r
 end
 function rate_step!(b::AbstractVector, eta::Real, x::AbstractVector, imsk::BitVector)
-    v = renormalised_view(b, imsk)
+    v = investable_start(b, imsk)
     r = rate_step!(v, eta, view(x, imsk), nothing)
     b .= parked_iterate(b, expand_investable_weights(imsk, v), imsk)
     return r

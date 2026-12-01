@@ -368,7 +368,7 @@ The sign of the step is opposite to the sign of [`PassiveAggressiveMeanReversion
 
 [`online_update!`](@ref) runs these steps at the row `x` of the period, from the allocation `w`.
 
- 1. Advance the forecaster with [`forecast_relative`](@ref), which gives `st` and the forecast `xhat`. `st` is the state of the rule: what the rule keeps from one update to the next, a [`ForecasterState`](@ref), or `nothing` for a rule that keeps nothing.
+ 1. Advance the forecaster with [`forecast_relative`](@ref), which gives the state of the forecaster and the forecast `xhat`. The state of the rule, what the rule keeps from one update to the next, is an [`AllocationIterateState`](@ref). It holds the iterate `u` of the rule, which is `w` while every asset is active, and the state of the forecaster, a [`ForecasterState`](@ref) or `nothing`.
  2. Centre the forecast, which gives `dev`, and take its squared norm `denom`.
  3. Form the multiplier `lam`: zero when `denom` is zero, and ``\\lambda_t`` otherwise.
  4. Form the diagonal `D` of the preconditioner with [`scale_relative`](@ref), or `nothing`.
@@ -823,7 +823,7 @@ On the simplex, the projection is one-hot on asset ``i`` whenever ``\\epsilon (u
 
 [`online_update!`](@ref) runs these steps at the row `x` of the period, from the allocation `w`.
 
- 1. Advance the forecaster with [`forecast_relative`](@ref), which gives `st` and the forecast `xhat`. `st` is the state of the rule: what the rule keeps from one update to the next, a [`ForecasterState`](@ref), or `nothing` for a rule that keeps nothing.
+ 1. Advance the forecaster with [`forecast_relative`](@ref), which gives the state of the forecaster and the forecast `xhat`. The state of the rule, what the rule keeps from one update to the next, is an [`AllocationIterateState`](@ref). It holds the iterate `u` of the rule, which is `w` while every asset is active, and the state of the forecaster, a [`ForecasterState`](@ref) or `nothing`.
  2. Centre the forecast, which gives `dev`, and take its norm `nrm`.
  3. Form the raw step `q`, which is `w` when `nrm` is zero and `w .+ eps .* dev ./ nrm` otherwise.
  4. Project `q` onto the set with [`project`](@ref), with the [`price_adjusted_allocation`](@ref) of `w` after the row. Return `st` and the new allocation.
@@ -1087,7 +1087,7 @@ On the simplex, the projection is one-hot on asset ``i`` whenever ``\\eta (K_i \
 
 [`online_update!`](@ref) runs these steps at the row `x` of the period, from the allocation `w`.
 
- 1. Advance the forecaster with [`forecast_relative`](@ref), which gives `st` and the forecast `xhat`. `st` is the state of the rule: what the rule keeps from one update to the next, a [`ForecasterState`](@ref), or `nothing` for a rule that keeps nothing.
+ 1. Advance the forecaster with [`forecast_relative`](@ref), which gives the state of the forecaster and the forecast `xhat`. The state of the rule, what the rule keeps from one update to the next, is an [`AllocationIterateState`](@ref). It holds the iterate `u` of the rule, which is `w` while every asset is active, and the state of the forecaster, a [`ForecasterState`](@ref) or `nothing`.
  2. Centre the forecast, which gives `dev`.
  3. When every entry of `dev` is zero, take the raw step `q = w` and go to step 5.
  4. Form the kernel `K` from the centred `w` and `dev`, and the raw step `q = w .+ eta .* K .* dev`.
@@ -1291,7 +1291,7 @@ The text before Algorithm 2 of [li2018tco](@cite) renames the threshold ``\\eta 
 
 [`online_update!`](@ref) runs these steps at the row `x` of the period, from the allocation `w`.
 
- 1. Advance the forecaster with [`forecast_relative`](@ref), which gives `st` and the forecast `xhat`. `st` is the state of the rule: what the rule keeps from one update to the next, a [`ForecasterState`](@ref), or `nothing` for a rule that keeps nothing.
+ 1. Advance the forecaster with [`forecast_relative`](@ref), which gives the state of the forecaster and the forecast `xhat`. The state of the rule, what the rule keeps from one update to the next, is an [`AllocationIterateState`](@ref). It holds the iterate `u` of the rule, which is `w` while every asset is active, and the state of the forecaster, a [`ForecasterState`](@ref) or `nothing`.
  2. Form the Price-Adjusted Allocation `what` of `w` after the row, with [`price_adjusted_allocation`](@ref).
  3. Form the gradient `g` at `what`.
  4. Form the centred step `v`.
@@ -1462,7 +1462,7 @@ Both programmes have a minimum only when ``\\max \\boldsymbol{\\phi} - \\min \\b
 
 [`online_update!`](@ref) runs these steps at the row `x` of the period, from the allocation `w`.
 
- 1. Advance the forecaster with [`forecast_relative`](@ref), which gives `st` and the forecast `xhat`. `st` is the state of the rule: what the rule keeps from one update to the next, a [`ForecasterState`](@ref), or `nothing` for a rule that keeps nothing.
+ 1. Advance the forecaster with [`forecast_relative`](@ref), which gives the state of the forecaster and the forecast `xhat`. The state of the rule, what the rule keeps from one update to the next, is an [`AllocationIterateState`](@ref). It holds the iterate `u` of the rule, which is `w` while every asset is active, and the state of the forecaster, a [`ForecasterState`](@ref) or `nothing`.
  2. Check that every entry of `xhat` is positive.
  3. Form the objective vector `phi` from `xhat`.
  4. Find the iterate `b` with [`sparse_portfolio_iterate`](@ref), from `phi` and the seed `w`.
@@ -1572,11 +1572,14 @@ end
 
 Union type for the Online Selection Rules that read a Price Relative Forecast on their `me` slot.
 
-Each rule holds its forecaster on `me`. So the rule views the forecaster at an asset subset, holds the rows that the forecaster reads, seeds its state from the forecaster, and takes its update, through one method of [`port_opt_view`](@ref), of [`rows_needed`](@ref), of [`rule_state_seed`](@ref) and of [`online_update!`](@ref) on this union. [`forecast_step`](@ref) gives the raw step of each rule. A forecaster can price a part of the universe alone, with `NaN` at every other asset, as [`forecast_relative`](@ref) states. The update then reduces the allocation to the priced assets with [`renormalised_view`](@ref), takes the step and projects it at them, and gives a zero weight to every other asset, as a batch optimiser does with an asset that its prior cannot price. So on a panel with an asset that never lists, the book is the book of the same rule over the other assets. [`ForecastReversion`](@ref) also reads the rows of its `scale`, so it has a method of `rows_needed` of its own.
+Each rule holds its forecaster on `me`. So the rule views the forecaster at an asset subset, holds the rows that the forecaster reads, seeds its state from the forecaster, and takes its update, through one method of [`port_opt_view`](@ref), of [`rows_needed`](@ref), of [`rule_state_seed`](@ref) and of [`online_update!`](@ref) on this union. [`forecast_step`](@ref) gives the raw step of each rule. A forecaster can price a part of the universe alone, with `NaN` at every other asset, as [`forecast_relative`](@ref) states. The update then reduces the allocation to the priced assets with [`investable_start`](@ref), takes the step and projects it at them, and gives a zero weight to every other asset, as a batch optimiser does with an asset that its prior cannot price. So on a panel with an asset that never lists, the book is the book of the same rule over the other assets. [`ForecastReversion`](@ref) also reads the rows of its `scale`, so it has a method of `rows_needed` of its own.
+
+The state of the rule is an [`AllocationIterateState`](@ref). It holds the iterate of the rule beside the state of the forecaster. The step reads the iterate `u` and its Price-Adjusted Allocation in place of the book `w` and of its Price-Adjusted Allocation. While every asset is active, the iterate is `w`. At an asset outside the step, the iterate keeps the entry that the `relist` rule of the head gives it, through [`parked_iterate`](@ref), so the asset comes back at that weight.
 
 # Related
 
   - [`ForecasterState`](@ref)
+  - [`AllocationIterateState`](@ref)
   - [`forecast_relative`](@ref)
   - [`forecast_step`](@ref)
   - [`investable_mask`](@ref)
@@ -1590,25 +1593,28 @@ end
 function rows_needed(alg::ForecastReadingRule)
     return rows_needed(alg.me)
 end
-function rule_state_seed(alg::ForecastReadingRule, ::AbstractVector,
+function rule_state_seed(alg::ForecastReadingRule, w::AbstractVector,
                          ::Option{<:AbstractAllocationSet} = nothing)
-    return forecaster_seed(alg.me)
+    return AllocationIterateState(0, w, forecaster_seed(alg.me))
 end
-function online_update!(alg::ForecastReadingRule, st, w::AbstractVector, x::AbstractVector,
-                        rows, set::AbstractAllocationSet,
-                        ::Option{<:AbstractVector} = nothing)
-    st, xhat = forecast_relative(alg.me, st, x, rows)
+function online_update!(alg::ForecastReadingRule, st::Option{<:AllocationIterateState},
+                        w::AbstractVector, x::AbstractVector, rows,
+                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
+    fst, xhat = forecast_relative(alg.me, isnothing(st) ? nothing : st.st, x, rows)
+    st = beside_iterate!(st, fst)
     imsk = investable_intersection(relative_mask(x), investable_mask(xhat))
     wh = price_adjusted_allocation(w, x)
+    u, uh = rule_iterate(st, w), price_adjusted_iterate(st, w, wh, x, nothing)
     if isnothing(imsk)
-        q = forecast_step(alg, w, wh, xhat, nothing, x, rows)
-        return st, project(alg.proj, set, q, wh)
+        wn = project(alg.proj, set, forecast_step(alg, u, uh, xhat, nothing, x, rows), wh)
+        return step_iterate!(st, wn, imsk), wn
     end
     # The step of the rule runs on the active assets that the forecaster prices alone. It is
     # flat on the active assets when the forecaster prices none of them.
-    q = forecast_step(alg, renormalised_view(w, imsk), renormalised_view(wh, imsk),
+    q = forecast_step(alg, investable_start(u, imsk), investable_start(uh, imsk),
                       forecast_where_defined(xhat[imsk]), imsk, x, rows)
-    return st, project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk)
+    wn = project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk)
+    return step_iterate!(st, wn, imsk), wn
 end
 export ForecastReversion, MovingAverageReversion, ExponentialMovingAverageReversion,
        RobustMedianReversion, ReweightedPriceRelativeTracking, GaussianWeightingReversion,

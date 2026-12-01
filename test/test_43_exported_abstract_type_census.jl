@@ -121,6 +121,9 @@
     one of them. `AbstractPositionReading` and `AbstractConcentrationAlgorithm` joined with
     their `# Interfaces` sections on 2026-11-23 (issue #2018): the readings and the forms of
     a `ConcentrationLimit` subtype them.
+    `AbstractRelistingAlgorithm` and `AbstractBookRestart` joined with their `# Interfaces`
+    sections on 2026-12-01 (issue #2346, the ruling after the re-audit of #2358): the `relist`
+    and the `restart` rules of an `OnlinePortfolioSelection` subtype them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -132,6 +135,7 @@
         :AbstractAssetScorer,
         :AbstractAssetSelector,
         :AbstractBins,
+        :AbstractBookRestart,
         :AbstractBootstrapDraws,
         :AbstractCalibrationWarmup,
         :AbstractCarryRule,
@@ -239,6 +243,7 @@
         :AbstractRedundancyAlgorithm,
         :AbstractRegimeDebias,
         :AbstractRegressionTarget,
+        :AbstractRelistingAlgorithm,
         :AbstractReportBlock,
         :AbstractReturnForecastEstimator,
         :AbstractReturnsPreprocessingEstimator,

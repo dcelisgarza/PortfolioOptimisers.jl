@@ -1,15 +1,22 @@
 ```@meta
-Description = "Investable Step, private API of PortfolioOptimisers.jl: investable_book, investable_intersection, investable_gradient, loss_window, loss_mask, …"
+Description = "Investable Step, private API of PortfolioOptimisers.jl: investable_start, investable_book, investable_intersection, investable_gradient, loss_window, …"
 ```
 
 # Investable Step: private API
 
 ```@docs
+PortfolioOptimisers.investable_start
 PortfolioOptimisers.investable_book
 PortfolioOptimisers.investable_intersection
 PortfolioOptimisers.investable_gradient
 PortfolioOptimisers.loss_window
 PortfolioOptimisers.loss_mask
 PortfolioOptimisers.window_without_gap
-PortfolioOptimisers.parked_iterate
+PortfolioOptimisers.relisted_iterate!
+PortfolioOptimisers.masked_sum
+PortfolioOptimisers.masked_return
+PortfolioOptimisers.relisted_zero!
+PortfolioOptimisers.projection_step_relist
+PortfolioOptimisers.projection_step_restart
+PortfolioOptimisers.projection_step_start
 ```

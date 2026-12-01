@@ -137,15 +137,17 @@ end
         # The window of five rows clears the unlisted span at row 25. A multiplicative step
         # from a zero would hold it for ever.
         @test all(iszero, s4[2:24]) && all(>(0.1), s4[25:end])
-        # The adaptive rule keeps no iterate, and its step buys the leg from the zero.
+        # The adaptive rule keeps the weight of the leg on its iterate, and the leg adds
+        # nothing to its gradient mass while it is out.
         oa = po.partial_fit!(OPS(; alg = AdaptiveSubgradient(; obj = risk)), rows(rl, 1:24))
         @test oa.cache.w[4] == 0 && oa.cache.st.s[4] == 0
         oa = po.partial_fit!(oa, rows(rl, 25:40))
         @test oa.cache.st.s[4] > 0 && sum(oa.cache.w) ≈ 1
-        # An iterate with no mass on the priced legs gives them the whole mass.
+        # An iterate with no mass on the priced legs keeps the parked weight, and the priced
+        # legs take the mass of a whole book (#2480).
         imsk = BitVector([1, 1, 0])
         v = [0.4, 0.6, 0.0]
-        @test po.parked_iterate([0.0, 0.0, 1.0], v, imsk) == v
+        @test po.parked_iterate([0.0, 0.0, 1.0], v, imsk) ≈ [0.2, 0.3, 0.5]
         @test po.parked_iterate([0.25, 0.25, 0.5], v, imsk) ≈ [0.2, 0.3, 0.5]
         @test po.parked_iterate([0.25, 0.25, 0.5], v, nothing) === v
         @test po.investable_book([0.0, 0.0, 1.0], imsk) == [0.5, 0.5, 0.0]
