@@ -760,7 +760,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The factor returns that the factor prior of a [`CrossSectionalFactorPrior`](@ref) is fitted on, read from the block of a fit that stores the cache.
 
-This type is an implementation detail and is not intended for direct use. [`cross_sectional_cached_scenarios`](@ref) makes it. [`scenario_prior`](@ref) and [`scenario_factory`](@ref) read it. `fa` and `f` are matrices of one type, so a positional swap would be silent.
+This type is an implementation detail and is not intended for direct use. [`cross_sectional_cached_scenarios`](@ref) makes it. [`scenario_prior`](@ref) and [`scenario_factory`](@ref) read it. `fi` and `f` are matrices of one type, so a positional swap would be silent.
 
 # Fields
 
@@ -773,11 +773,7 @@ $(DocStringExtensions.FIELDS)
 """
 @concrete struct CachedFactorReturns
     """
-    `fa`: The factor returns on the combined reduced factor axis.
-    """
-    fa
-    """
-    `fi`: The factor returns of `fa` that the factor prior reads, under the Unfitted Return Mask of the prior.
+    `fi`: The factor returns on the combined reduced factor axis that the factor prior and its matrix processing read, under the Unfitted Return Mask of the prior.
     """
     fi
     """
@@ -785,7 +781,7 @@ $(DocStringExtensions.FIELDS)
     """
     f
     """
-    `lv`: `true` at each factor of `fa` that is not empty.
+    `lv`: `true` at each factor of `fi` that is not empty.
     """
     lv
 end
@@ -811,7 +807,7 @@ The regression stage gives these factor returns to the fit, as [`cross_sectional
 
 # Returns
 
-  - `cf::CachedFactorReturns`: The factor returns `fa` on the combined reduced factor axis, the factor returns `fi` of `fa` that the factor prior reads, its columns `f` of the factors that are not empty, and the mark `lv`, `true` at each factor of `fa` that is not empty.
+  - `cf::CachedFactorReturns`: The factor returns `fi` of `fa` that the factor prior and its matrix processing read, its columns `f` of the factors that are not empty, and the mark `lv`, `true` at each factor of `fi` that is not empty.
 
 # Related
 
@@ -824,7 +820,7 @@ function cross_sectional_cached_scenarios(pe::CrossSectionalFactorPrior,
     fa = cross_sectional_factor_returns(rr)
     fi = unfitted_factor_returns(pe.ufmask, rr.csr.uf, fa)
     lv = vcat(rr.csr.lv, trues(size(fa, 2) - length(rr.csr.lv)))
-    return CachedFactorReturns(fa, fi, all(lv) ? fi : fi[:, lv], lv)
+    return CachedFactorReturns(fi, all(lv) ? fi : fi[:, lv], lv)
 end
 """
     cross_sectional_forecast_split(ofit::AbstractOrthogonalForecastFit, rf::Nothing,
@@ -1401,9 +1397,8 @@ function scenario_prior(pe::CrossSectionalFactorPrior, w, pr::Option{<:AbstractP
         f, rs, kw = cross_sectional_factor_scenarios(pe, X, F, pnl; kwargs...)
         fpe = scenario_factory(pe.pe, w, pf, f, nothing, nothing; strict = strict)
         fi = unfitted_factor_returns(pe.ufmask, rs.fit.csr.uf, rs.ca.f)
-        f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp,
-                                                                         rs.ca.f, rs.lv;
-                                                                         fi = fi,
+        f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp, fi,
+                                                                         rs.lv;
                                                                          strict = strict,
                                                                          kw...), pf)
         return cross_sectional_assemble(pe, f_pr, rs.ca, rs.fit, rs.rde;
@@ -1411,10 +1406,9 @@ function scenario_prior(pe::CrossSectionalFactorPrior, w, pr::Option{<:AbstractP
     end
     # The refit runs no regression stage, so it drops the keywords that the stage alone reads.
     kw = Base.structdiff(values(kwargs), NamedTuple{(:ne, :E, :iv, :ivpa, :ts)})
-    (; fa, fi, f, lv) = cross_sectional_cached_scenarios(pe, rr)
+    (; fi, f, lv) = cross_sectional_cached_scenarios(pe, rr)
     fpe = scenario_factory(pe.pe, w, pf, f, nothing, nothing; strict = strict)
-    f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp, fa, lv;
-                                                                     fi = fi,
+    f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp, fi, lv;
                                                                      strict = strict,
                                                                      kw...), pf)
     (; g, ap) = cross_sectional_forecast_split(pe.ofit, rr.rf, rr, pe.cre)

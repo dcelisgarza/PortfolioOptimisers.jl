@@ -13,6 +13,17 @@ fitted row 175, and a larger market cap of Energy from row 150 moves the automat
 include(joinpath(@__DIR__, "parity_harness.jl"))
 include(joinpath(@__DIR__, "parity_grid.jl"))
 
+# A matrix processing step that records the sample it gets, so a test reads what `f_mp` reads.
+struct SeenFactorSample <: PortfolioOptimisers.AbstractMatrixProcessingAlgorithm
+    X::Base.RefValue{Matrix{Float64}}
+end
+function PortfolioOptimisers.matrix_processing_algorithm!(alg::SeenFactorSample,
+                                                          sigma::AbstractMatrix,
+                                                          X::AbstractMatrix; kwargs...)
+    alg.X[] = copy(X)
+    return sigma
+end
+
 @testset "The Unfitted Return Mask of the Cross-Sectional Factor Prior (#2439)" begin
     po = PortfolioOptimisers
     dlf = ["market" => ConstantExposure(),
@@ -106,6 +117,72 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         d = LinearAlgebra.diag(pp.fpr.sigma)
         @test isnan(d[k])
         @test all(isfinite, d[setdiff(eachindex(d), k)])
+    end
+
+    @testset "The matrix processing reads the gaps that the factor prior reads (#2467)" begin
+        # Each route of the fit gives `f_mp` the factor returns with the gaps of the mark,
+        # which `pe` reads. Before #2467, `f_mp` read the stated values.
+        seen = SeenFactorSample(Ref(zeros(0, 0)))
+        pe = CrossSectionalFactorPrior(; factors = dlf, minra = 5, pe = GRID_PE,
+                                       f_mp = MatrixProcessing(; alg = seen),
+                                       cre = CrossSectionalLinearRegression(;
+                                                                            alg = DependentColumnDrop()))
+        function masked(pr)
+            g = copy(pr.rr.csr.f)
+            g[pr.rr.csr.uf] .= NaN
+            return g
+        end
+        p = fit(pe)
+        @test any(p.rr.csr.uf)
+        @test all(p.rr.csr.lv)
+        g = masked(p)
+        @test isequal(seen.X[], g)
+        # The refit under new scenario weights, from the cache of a fit and with no cache.
+        T = size(p.X, 1)
+        w = StatsBase.pweights(fill(inv(T), T))
+        for pr in (prior(pe, rd; cache_reg = true), nothing)
+            seen.X[] = zeros(0, 0)
+            po.scenario_prior(pe, w, pr, rd.X, rd.F, rd.pnl)
+            @test isequal(seen.X[], g)
+        end
+        # The carry fold.
+        q = pe
+        for (a, b) in ((0, 150), (150, 226), (226, 300))
+            q = partial_fit!(q, rows(dl, (a + 1):b))
+        end
+        seen.X[] = zeros(0, 0)
+        pc = prior(q)
+        @test pc.rr.csr.uf == p.rr.csr.uf
+        @test isequal(seen.X[], masked(pc))
+        #=
+        A step that reads the values of the sample, `LoGo` under a variation of information
+        distance, reads a gap as a gap. With the gaps in whole rows at the start, the moments
+        equal those over the factor returns cut to the fitted rows, and the exponential weights
+        of the other rows do not change. A stated zero is an observation, so it gives other
+        moments. The PMFG of `LoGo` needs nine factors or more, so this part reads ten.
+        =#
+        vmp = MatrixProcessing(;
+                               alg = LoGo(; de = Distance(; alg = VariationInfoDistance())))
+        fz = randn(StableRNG(2467), 240, 10) .* 0.01
+        lv = trues(10)
+        fg = copy(fz)
+        fg[1:40, :] .= NaN
+        fs = copy(fz)
+        fs[1:40, :] .= 0.0
+        mg = po.cross_sectional_factor_moments(GRID_PE, vmp, fg, lv)
+        mc = po.cross_sectional_factor_moments(GRID_PE, vmp, fz[41:end, :], lv)
+        @test all(isfinite, mg.sigma)
+        @test isapprox(mg.sigma, mc.sigma; rtol = 1e-12)
+        @test isapprox(mg.mu, mc.mu; rtol = 1e-12)
+        @test !isapprox(mg.sigma,
+                        po.cross_sectional_factor_moments(GRID_PE, vmp, fs, lv).sigma;
+                        rtol = 1e-6)
+        # Two factors with no fitted observation in common have no distance, so `LoGo` raises,
+        # as the warning of `MaskedUnfittedReturn` states.
+        fn = copy(fz)
+        fn[1:120, 1] .= NaN
+        fn[121:240, 3] .= NaN
+        @test_throws DomainError po.cross_sectional_factor_moments(GRID_PE, vmp, fn, lv)
     end
 
     @testset "The carry fold reads the mark of the batch fit" begin

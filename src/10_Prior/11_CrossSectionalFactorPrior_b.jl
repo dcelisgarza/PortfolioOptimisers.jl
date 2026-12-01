@@ -216,8 +216,8 @@ The method over `pr` takes the factor prior already fitted on the factors that a
 # Algorithm
 
  1. Take the columns of `f` at `lv`, giving `fl`. When every factor is in `lv`, `fl` is `f`.
- 2. Fit `pe` on the columns of `fi` at `lv`, giving `pr`. The method over `pr` starts at step 3.
- 3. Process the covariance of `pr` in place with `f_mp`, over `fl`, with [`matrix_processing_block!`](@ref). The denoising step reads the count of the covariance of `pr` from [`moment_observation_count`](@ref), and not the number of rows of `fl`. A factor prior with a warm-up can state `NaN` for one factor and finite moments for the others, so the processing reads the block of the finite variances, and every entry outside it keeps its `NaN`. A covariance with no finite variance has no block, and is not processed.
+ 2. Fit `pe` on `fl`, giving `pr`. The method over `pr` starts at step 1 and then goes to step 3.
+ 3. Process the covariance of `pr` in place with `f_mp`, over `fl`, with [`matrix_processing_block!`](@ref). So `pe` and `f_mp` read one sample, and a step of `f_mp` that reads the values of `fl` reads a gap of it as a gap. The denoising step reads the count of the covariance of `pr` from [`moment_observation_count`](@ref), and not the number of rows of `fl`. A factor prior with a warm-up can state `NaN` for one factor and finite moments for the others, so the processing reads the block of the finite variances, and every entry outside it keeps its `NaN`. A covariance with no finite variance has no block, and is not processed.
  4. When every factor is in `lv`, return the scenarios, the mean and the covariance of `pr`. Otherwise, write them into the columns at `lv` of a zero scenario matrix `X`, the entries at `lv` of a zero mean `mu`, and the block at `lv` of a zero covariance `sigma`.
  5. Divide the scenario weights of `pr` by their sum with [`cross_sectional_scenario_weights`](@ref).
 
@@ -226,15 +226,14 @@ The method over `pr` takes the factor prior already fitted on the factors that a
   - `pe`: The factor prior estimator.
   - `pr`: The factor prior that `pe` states over the columns of `f` at `lv`.
   - `f_mp`: Matrix processing estimator of the factor covariance.
-  - `f`: The factor returns, `observations × factors`.
+  - `f`: The factor returns that `pe` and `f_mp` read, `observations × factors`. A caller passes the factor returns of the regression with the gaps of [`unfitted_factor_returns`](@ref).
   - `lv`: `true` at each factor that is not empty.
-  - `fi`: The factor returns that `pe` reads, `f` with the gaps of [`unfitted_factor_returns`](@ref). The default is `f`. The matrix processing reads `f`.
   - $(arg_dict[:strict]) It is forwarded to `pe`.
   - `kwargs...`: Additional keyword arguments passed to `matrix_processing!`.
 
 # Validation
 
-  - `lv` has one entry per column of `f`, and `fi` has the size of `f`. Raises a `DimensionMismatch`.
+  - `lv` has one entry per column of `f`. Raises a `DimensionMismatch`.
   - The covariance of `pr` is a new matrix, because step 3 processes it in place.
   - The rules of [`matrix_processing_block!`](@ref) and [`cross_sectional_scenario_weights`](@ref).
 
@@ -251,14 +250,13 @@ The method over `pr` takes the factor prior already fitted on the factors that a
 """
 function cross_sectional_factor_moments(pe::AbstractLowOrderPriorEstimator_A_AF,
                                         f_mp::AbstractMatrixProcessingEstimator, f::MatNum,
-                                        lv::AbstractVector{Bool}; fi::MatNum = f,
-                                        strict::Bool = false, cache_reg::Bool = false,
-                                        kwargs...)
-    @argcheck(length(lv) == size(f, 2) && size(fi) == size(f),
-              DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 1))×$(size(f, 2))), and fi ($(size(fi, 1))×$(size(fi, 2))) must match f"))
-    return cross_sectional_factor_moments(prior(pe, all(lv) ? fi : fi[:, lv];
-                                                strict = strict, cache_reg = cache_reg),
-                                          f_mp, f, lv; kwargs...)
+                                        lv::AbstractVector{Bool}; strict::Bool = false,
+                                        cache_reg::Bool = false, kwargs...)
+    @argcheck(length(lv) == size(f, 2),
+              DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
+    return cross_sectional_factor_moments(prior(pe, all(lv) ? f : f[:, lv]; strict = strict,
+                                                cache_reg = cache_reg), f_mp, f, lv;
+                                          kwargs...)
 end
 function cross_sectional_factor_moments(pr::LowOrderPrior,
                                         f_mp::AbstractMatrixProcessingEstimator, f::MatNum,

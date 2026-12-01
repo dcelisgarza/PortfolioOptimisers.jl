@@ -1193,7 +1193,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Read an Unfitted Factor Return as a gap of the factor prior.
 
-This is the default Unfitted Return Mask of a [`CrossSectionalFactorPrior`](@ref). The stated value of the return is not an observation of the factor, so the prior gives `pe` a `NaN` there. A mask-aware `pe`, such as the default, estimates the moments of the factor from the observations it has. A plain `pe` states no moment for the factor, so the assets that load on it leave the Investable Mask, as for a gap of an observed factor.
+This is the default Unfitted Return Mask of a [`CrossSectionalFactorPrior`](@ref). The stated value of the return is not an observation of the factor, so the prior gives `pe` and `f_mp` a `NaN` there. A mask-aware `pe`, such as the default, estimates the moments of the factor from the observations it has. A plain `pe` states no moment for the factor, so the assets that load on it leave the Investable Mask, as for a gap of an observed factor.
+
+!!! warning
+
+    Two factors can have no fitted observation in common. Under [`DependentColumnDrop`](@ref), the dropped member of a family can move from one level to another, so the two levels are fitted at different observations. A step of `f_mp` that reads the values of the factor returns then has no sample for that pair. [`LoGo`](@ref) under a [`VariationInfoDistance`](@ref) gets a `NaN` distance, and raises a `DomainError`. Use a distance that reads the correlation matrix alone, or [`UnmaskedUnfittedReturn`](@ref), which reads the stated values as observations.
 
 # Related
 
