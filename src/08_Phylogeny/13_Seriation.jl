@@ -310,10 +310,12 @@ Assert that a seriation orders exactly the assets that the optimisation allocate
 
 A result that the caller states is used as it is, as [`assert_clustering_universe`](@ref) states for a clustering. Under an Investable Mask, or inside a subset or a nested view, the optimisation runs on fewer assets than the caller ordered. The order would then index the wrong columns. The order of a [`HierarchicalSeriationResult`](@ref) is the leaf order of its clustering, so it has one entry for each asset of the clustering.
 
+The fit calls it after the reduction. The view of a [`FixedSeriationResult`](@ref) or a [`SpectralSeriationResult`](@ref) calls it before the view, with the universe that the view indexes, because the view reads the order at the positions of that universe.
+
 # Arguments
 
   - `ser`: The seriation result.
-  - `N`: Number of assets the optimisation runs on, after the reduction.
+  - `N`: Number of assets of the universe that reads the order: the universe that the optimisation runs on, after the reduction, or the universe that a view indexes.
 
 # Validation
 
@@ -331,7 +333,7 @@ A result that the caller states is used as it is, as [`assert_clustering_univers
 function assert_seriation_universe(ser::AbstractSeriationResult, N::Integer)::Nothing
     Ns = length(ser.order)
     @argcheck(Ns == N,
-              DimensionMismatch("the seriation orders $(Ns) assets, but the optimisation runs on $(N). A seriation result is used exactly as stated, so it must be stated over the universe the optimisation runs on. State a seriation estimator instead when the universe changes."))
+              DimensionMismatch("the seriation orders $(Ns) assets, but the universe of the optimisation holds $(N). A seriation result is used exactly as stated, so it must be stated over that universe. State a seriation estimator instead when the universe changes."))
     return nothing
 end
 """
@@ -361,17 +363,25 @@ function port_opt_view(ser::AbstractSeriationResult, i, args...)
     return ser
 end
 """
+    port_opt_view(ser::FixedSeriationResult, i, X::MatNum, args...) -> FixedSeriationResult
     port_opt_view(ser::FixedSeriationResult, i, args...) -> FixedSeriationResult
 
 Keep the assets `i` of a stated order, in the order that it states.
 
 The assets of `i` are numbered by their position in `i`, so the view is a permutation of `1:length(i)`.
 
+The order names each asset by its position in the universe, so the view checks it against the universe that `i` indexes. An optimiser views its tree with `X`, the returns of that universe, before its own entry runs, so an order of another size is refused here and not read at the wrong positions.
+
 # Arguments
 
   - `ser`: The stated order.
   - `i`: The indices of the assets that the view keeps.
+  - `X`: The returns of the universe that `i` indexes, one column per asset.
   - `args...`: Not read.
+
+# Validation
+
+  - `length(ser.order) == size(X, 2)` when the call passes `X`, through [`assert_seriation_universe`](@ref).
 
 # Returns
 
@@ -382,6 +392,10 @@ The assets of `i` are numbered by their position in `i`, so the view is a permut
   - [`FixedSeriationResult`](@ref)
   - [`port_opt_view`](@ref)
 """
+function port_opt_view(ser::FixedSeriationResult, i, X::MatNum, args...)
+    assert_seriation_universe(ser, size(X, 2))
+    return port_opt_view(ser, i)
+end
 function port_opt_view(ser::FixedSeriationResult, i, args...)
     return FixedSeriationResult(seriation_view_order(ser.order, i, length(ser.order)))
 end

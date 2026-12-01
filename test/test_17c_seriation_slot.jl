@@ -309,6 +309,54 @@
         s5 = partial_fit!(SpectralSeriation(), X[:, 1:5])
         @test_throws DimensionMismatch optimise(HierarchicalRiskParity(; ser = s5), rd)
         @test_throws DimensionMismatch PO.spectral_seriation(ones(1, 1), s5.cache)
+        # Under the Investable Mask, the view of the optimiser runs before the fit checks the
+        # memory or the order. The view checks each against the universe that it indexes, so
+        # a smaller one raises no `BoundsError`, and a wider one does not pair the coordinates
+        # of other assets with the assets of the view (#2465).
+        s10 = partial_fit!(SpectralSeriation(), hcat(X, X[:, 1:2]))
+        spr10 = SpectralSeriationResult(; order = collect(1:10),
+                                        coordinates = collect(1.0:10), multiplicity = 1,
+                                        gap = 0.1)
+        for H in (HierarchicalRiskParity, SchurComplementHierarchicalRiskParity),
+            ser in (s5, s10, FixedSeriationResult(; order = collect(1:5)),
+                    FixedSeriationResult(; order = collect(1:10)), spr10)
+
+            @test_throws DimensionMismatch optimise(H(; ser = ser), rdn)
+        end
+        # A spectral order over the universe keeps the assets of the view, in its order.
+        spr8 = SpectralSeriationResult(; order = collect(8:-1:1),
+                                       coordinates = collect(8.0:-1:1), multiplicity = 1,
+                                       gap = 0.1)
+        @test PO.port_opt_view(spr8, [1, 2, 4], X).order == [3, 2, 1]
+        @test optimise(HierarchicalRiskParity(; ser = spr8), rdn).retcode isa
+              PO.OptimisationSuccess
+        # A meta-optimiser views its inner optimisers before their own entry runs.
+        for ser in (s5, s10)
+            @test_throws DimensionMismatch optimise(Stacking(;
+                                                             opti = [HierarchicalRiskParity(;
+                                                                                            ser = ser),
+                                                                     HierarchicalRiskParity()],
+                                                             opto = HierarchicalRiskParity()),
+                                                    rdn)
+            @test_throws DimensionMismatch optimise(NestedClustered(;
+                                                                    opti = HierarchicalRiskParity(;
+                                                                                                  ser = ser),
+                                                                    opto = HierarchicalRiskParity()),
+                                                    rdn)
+        end
+        @test optimise(Stacking(;
+                                opti = [HierarchicalRiskParity(; ser = s8),
+                                        HierarchicalRiskParity()],
+                                opto = HierarchicalRiskParity()), rdn).retcode isa
+              PO.OptimisationSuccess
+        # The row owner of a folded Pipeline is viewed with the returns of the input universe,
+        # the universe that its index reads, as every other caller of the view passes them.
+        X0 = randn(StableRNG(2465), 20, 8)
+        vc = PO.view_owner(HierarchicalRiskParity(; ser = s8), [2, 5], X0).ser.cache
+        @test vc.coordinates == s8.cache.coordinates[[2, 5]]
+        @test vc.order == PO.port_opt_view(s8.cache, [2, 5]).order
+        @test_throws DimensionMismatch PO.view_owner(HierarchicalRiskParity(; ser = s8),
+                                                     [2, 5], X0[:, [2, 5]])
         # A Pipeline views the memory of its optimisation step from its input universe. A
         # memory over a wider universe raises there, where it paired the coordinates of
         # A1 and A3 with the assets of the view.

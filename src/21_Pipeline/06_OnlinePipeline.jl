@@ -883,7 +883,7 @@ function fit_pipeline_from_state(pipe::Pipeline, cache::Option{<:ReturnsBufferSt
         end
         fitted[i], ctx = run_group_step(maybe_inject_step(step, ctx), ctx, gsrcs[i])
     end
-    fitted[k], ctx = fit_owner_from_state(owner, idx, length(rd0.nx), ctx)
+    fitted[k], ctx = fit_owner_from_state(owner, idx, rd0.X, ctx)
     for i in (k + 1):n
         step = view_step_memory(pipe.steps[i], rd0.nx, ctx)
         fitted[i], ctx = run_group_step(maybe_inject_step(step, ctx), ctx, gsrcs[i])
@@ -984,12 +984,12 @@ function fit_data_step_from_state(sel::AbstractAssetSelector, rd0::ReturnsResult
     return res, idx[pos]
 end
 """
-    fit_owner_from_state(pe::AbstractPriorEstimator, idx, n::Integer, ctx::PipelineContext)
-    fit_owner_from_state(opt::OptimisationEstimator, idx, n::Integer, ctx::PipelineContext)
+    fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum, ctx::PipelineContext)
+    fit_owner_from_state(opt::OptimisationEstimator, idx, X0::MatNum, ctx::PipelineContext)
 
 Reads the row owner of a folded [`Pipeline`](@ref) out over the surviving assets, and writes its slot.
 
-The method views the state of the owner to the surviving assets through [`view_owner`](@ref) before it reads the owner out. The view is a slice by asset. A state fitted over the full universe, viewed to a set of columns and read out, is the batch fit over that set. A prior owner reads out through `prior(pe)`. The method injects the context into an optimisation owner and reads it out through `optimise(opt)`, so the clustering, the constraints and every uncertainty set come from the rebuilt `ReturnsResult`, as batch fits them.
+The method views the state of the owner to the surviving assets `idx`, the indices into the columns of `X0`, the returns of the input universe, through [`view_owner`](@ref) before it reads the owner out. The view is a slice by asset. A state fitted over the full universe, viewed to a set of columns and read out, is the batch fit over that set. A prior owner reads out through `prior(pe)`. The method injects the context into an optimisation owner and reads it out through `optimise(opt)`, so the clustering, the constraints and every uncertainty set come from the rebuilt `ReturnsResult`, as batch fits them.
 
 # Validation
 
@@ -1002,35 +1002,47 @@ The method views the state of the owner to the surviving assets through [`view_o
   - [`optimise`](@ref)
   - [`inject_context`](@ref)
 """
-function fit_owner_from_state(pe::AbstractPriorEstimator, idx, n::Integer,
+function fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum,
                               ctx::PipelineContext)
-    pe = view_owner(pe, idx, n, ctx)
+    pe = view_owner(pe, idx, X0)
     pr = prior(pe)
     @argcheck(length(pr.mu) == length(idx),
               ArgumentError("the `$(typeof(pe).name.name)` owning the rows read out over $(length(pr.mu)) assets where $(length(idx)) survive the universe steps before it: its state has no asset view, so a selection that moves between two steps cannot be expressed as a view of it. Put the universe steps after the prior, or hold a prior whose state `port_opt_view` slices."))
     return pr, set_slot(ctx, :prior, pr)
 end
-function fit_owner_from_state(opt::OptimisationEstimator, idx, n::Integer,
+function fit_owner_from_state(opt::OptimisationEstimator, idx, X0::MatNum,
                               ctx::PipelineContext)
-    opt = inject_context(view_owner(opt, idx, n, ctx), ctx)
+    opt = inject_context(view_owner(opt, idx, X0), ctx)
     res = optimise(opt)
     return res, set_slot(ctx, :opt, res)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    view_owner(est, idx, X0::MatNum)
 
-Views the row owner's state to the surviving assets, and leaves it alone when every one of the `n` assets survives in its own order.
+Views the row owner's state to the surviving assets, and leaves it alone when every asset of `X0` survives in its own order.
+
+The view reads `X0`, the returns of the input universe of the pipeline, because `idx` indexes its columns. Every caller of [`port_opt_view`](@ref) passes the matrix of the universe that the index reads, so a view that checks a memory or a stated order against `size(X0, 2)` sees the universe of that memory.
+
+# Arguments
+
+  - `est`: The row owner.
+  - `idx`: The indices into the columns of `X0` of the assets that survive the steps before the owner.
+  - `X0`: The returns of every observation folded, over the input universe of the pipeline.
+
+# Returns
+
+  - `est`: The owner viewed to the assets `idx`, or `est` itself.
 
 # Related
 
   - [`fit_owner_from_state`](@ref)
   - [`port_opt_view`](@ref)
 """
-function view_owner(est, idx, n::Integer, ctx::PipelineContext)
-    if idx == 1:n
+function view_owner(est, idx, X0::MatNum)
+    if idx == 1:size(X0, 2)
         return est
     end
-    return port_opt_view(est, idx, ctx.returns.X)
+    return port_opt_view(est, idx, X0)
 end
 """
     carry_fold_state(pipe::Pipeline, pred::PredictionResult)

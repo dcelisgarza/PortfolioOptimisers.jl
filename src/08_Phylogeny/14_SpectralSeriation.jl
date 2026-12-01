@@ -84,27 +84,36 @@ The memory of a fit holds one coordinate for each asset of that fit, so it pairs
 
   - [`spectral_seriation`](@ref)
   - [`view_fold_memory`](@ref)
+  - [`port_opt_view`](@ref)
 """
 function assert_spectral_cache(cache::SpectralSeriationState, n::Integer)
     @argcheck(length(cache.coordinates) == n,
-              DimensionMismatch("the `cache` of a `SpectralSeriation` holds the coordinates of $(length(cache.coordinates)) assets, but the fit orders $(n). The memory of a fit is over the assets of that fit: fit the same assets, or start fresh with `cache = nothing`."))
+              DimensionMismatch("the `cache` of a `SpectralSeriation` holds the coordinates of $(length(cache.coordinates)) assets, but the universe that reads it holds $(n). The memory of a fit is over the assets of that fit: fit the same assets, or start fresh with `cache = nothing`."))
     return nothing
 end
 function assert_spectral_cache(::Nothing, ::Integer)
     return nothing
 end
 """
+    port_opt_view(x::SpectralSeriationState, i, X::MatNum, args...) -> SpectralSeriationState
     port_opt_view(x::SpectralSeriationState, i, args...) -> SpectralSeriationState
 
 Keep the assets `i` of a spectral seriation state.
 
 The coordinates are those of the assets `i`, and the order keeps the assets of `i` in their order, each numbered by its position in `i`.
 
+The state pairs each coordinate with an asset by its position, so the view checks it against the universe that `i` indexes. An optimiser views its tree with `X`, the returns of that universe, before its own entry runs. A meta-optimiser views its inner optimisers so too. So this check is the one that sees a memory over another universe on every route. A caller with no `X`, such as [`view_fold_memory`](@ref), checks the memory itself.
+
 # Arguments
 
   - `x`: The state.
   - `i`: The indices of the assets that the view keeps.
+  - `X`: The returns of the universe that `i` indexes, one column per asset.
   - `args...`: Not read.
+
+# Validation
+
+  - `length(x.coordinates) == size(X, 2)` when the call passes `X`, through [`assert_spectral_cache`](@ref).
 
 # Returns
 
@@ -115,6 +124,10 @@ The coordinates are those of the assets `i`, and the order keeps the assets of `
   - [`SpectralSeriationState`](@ref)
   - [`seriation_view_order`](@ref)
 """
+function port_opt_view(x::SpectralSeriationState, i, X::MatNum, args...)
+    assert_spectral_cache(x, size(X, 2))
+    return port_opt_view(x, i)
+end
 function port_opt_view(x::SpectralSeriationState, i, args...)
     return SpectralSeriationState(x.coordinates[i],
                                   seriation_view_order(x.order, i, length(x.coordinates)))
@@ -378,15 +391,23 @@ function SpectralSeriationResult(; order::AbstractVector{<:Integer}, coordinates
     return SpectralSeriationResult(order, coordinates, multiplicity, gap)
 end
 """
+    port_opt_view(ser::SpectralSeriationResult, i, X::MatNum, args...) -> SpectralSeriationResult
     port_opt_view(ser::SpectralSeriationResult, i, args...) -> SpectralSeriationResult
 
 Keep the assets `i` of a spectral order, with their coordinates. The diagnostics of the eigenspace describe the fit over every asset, and the view keeps them.
+
+The order indexes its assets by their position, so the view checks it against the universe that `i` indexes, as the view of a [`FixedSeriationResult`](@ref) does.
 
 # Arguments
 
   - `ser`: The result.
   - `i`: The indices of the assets that the view keeps.
+  - `X`: The returns of the universe that `i` indexes, one column per asset.
   - `args...`: Not read.
+
+# Validation
+
+  - `length(ser.order) == size(X, 2)` when the call passes `X`, through [`assert_seriation_universe`](@ref).
 
 # Returns
 
@@ -397,6 +418,10 @@ Keep the assets `i` of a spectral order, with their coordinates. The diagnostics
   - [`SpectralSeriationResult`](@ref)
   - [`seriation_view_order`](@ref)
 """
+function port_opt_view(ser::SpectralSeriationResult, i, X::MatNum, args...)
+    assert_seriation_universe(ser, size(X, 2))
+    return port_opt_view(ser, i)
+end
 function port_opt_view(ser::SpectralSeriationResult, i, args...)
     return rebuild_struct(ser,
                           (; order = seriation_view_order(ser.order, i, length(ser.order)),
