@@ -1165,3 +1165,11 @@ A `ConstraintBlock` holds concentration rules, such as the UCITS 5/10/40 rule, i
 - **A step after an asset selector or a `MissingDataFilter` takes the values of the assets that the selector keeps.** A step states a value for each asset over the universe of the input data, because the selector picks its assets at each fit. The previous release gave the step to the fit as it was stated. A vector `WeightBounds`, a `NegativeSkewness` with its own coskewness, and every other value for each asset then met fewer assets than values, and the fit raised a `DimensionMismatch`, or read the values of the first assets. `fit` and `cross_val_predict` of a `Pipeline` now view each such step at the kept assets, in the order of the returns data, as `cross_val_predict` of an optimiser with `cols` does. A step with no value for each asset gives the same result as before.
 - **A nested `Pipeline` after a universe step views each of its steps too.** Its steps state their values over the universe of the input data of the outer `Pipeline`. The previous release fitted them as they were stated, and a vector `WeightBounds` in a nested optimiser raised a `DimensionMismatch`.
 - **`fit(pipe)` with no data views the steps before and after the row owner too**, so `cross_val_predict` with an online scheme gives the weights of the batch walk for a pipeline whose optimiser follows a prior step.
+
+## From v0.34.27 to v0.34.28
+
+### [MultipleRandomised views a Pipeline at the assets of each path](@id migration-next-pipeline-subset-universe)
+
+#### [Results that move](@id migration-next-pipeline-subset-universe-numbers)
+
+- **`cross_val_predict` of a `Pipeline` with `MultipleRandomised` views each step at the assets of the path.** A step states a value for each asset over the assets of the data that the caller passes, as an optimiser does. The previous release fitted the steps as they were stated on the subset of each path. Each value for each asset, such as a vector `WeightBounds`, then met fewer assets than values, and a vector `WeightBounds` raised a `DimensionMismatch`. The view covers returns data and price data, the batch and the online walk, and `Online(pipe)`. A data step runs unchanged. A step with no value for each asset gives the same result as before.
