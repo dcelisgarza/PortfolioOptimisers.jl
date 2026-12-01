@@ -149,9 +149,9 @@ page, the sidebar was 142 242 of the 150 730 bytes of an API page, and about 45 
 3. `docs/generate_group_pages.jl` writes the tree pages and the group pages to
    `docs/src/api_groups/`.
 4. `docs/make.jl` hides the first level of each tree with `Documenter.hide`. A hidden entry with
-   children is the 4-tuple that `hide(root, children)` returns, because `hide` takes no nested
-   children. Documenter hides each entry under a hidden entry, and shows a hidden entry only on
-   the path to the page of the reader.
+   children is the 4-tuple of `hide(root, children)` with the flag `false`. `hide(root, children)`
+   keeps the root visible, and it takes no nested children. Documenter hides each entry under a
+   hidden entry, and shows a hidden entry only on the path to the page of the reader.
 5. `collapselevel = 3`. In Documenter, an entry at or below the fold level that has visible
    children is a toggle with no link. So no entry of the first two levels folds, and on the path
    to an API page, the tree entry and the group entry each link their page.
