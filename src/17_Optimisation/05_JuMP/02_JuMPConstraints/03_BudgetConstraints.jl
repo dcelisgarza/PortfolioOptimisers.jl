@@ -1435,7 +1435,8 @@ function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
     sc = get_constraint_scale(model)
     # The gates are linear forms of the held bit with constant coefficients: `ib` on the side
     # of the bounds of an entry, `1 - ib` on the other. One fused broadcast in the macro of
-    # each row builds them with no temporary vector of expressions.
+    # each row builds them with no temporary vector of expressions. The short row writes
+    # `1 - s` of the docstring as `.!s`, which builds 8 bytes less for each entry (#2435).
     s = ind.sht
     c = 1 .- 2 .* s
     ib = ind.ib

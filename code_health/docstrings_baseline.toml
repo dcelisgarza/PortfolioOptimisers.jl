@@ -355,7 +355,7 @@ commit = "614c777d24"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/02_ObjectiveFunctions.jl" = { long_sentence = 6, long_paragraph = 3, so_opener = 5, rationale = 1, words = 3370 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/03_ReturnConstraints.jl" = { so_opener = 5, words = 2823 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { long_sentence = 33, modal = 4, semicolon = 7, so_opener = 8, emdash = 4, bold_label = 4, words = 4626 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/04_WeightConstraints.jl" = { long_sentence = 11, modal = 1, semicolon = 6, so_opener = 2, words = 1902 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/04_WeightConstraints.jl" = { long_sentence = 12, modal = 1, semicolon = 6, so_opener = 2, words = 2090 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/05_SDPConstraints.jl" = { long_sentence = 8, long_paragraph = 1, modal = 3, so_opener = 10, unknown_section = 2, words = 2975 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/06_IntegerPhylogenyConstraints.jl" = { long_sentence = 3, summary_link = 1, words = 907 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/07_CardinalityConstraints.jl" = { long_sentence = 6, so_opener = 2, words = 2095 }

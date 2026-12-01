@@ -22,7 +22,8 @@ the accuracy is the real benefit there, as #316 recorded. The policy family's ba
 row by row, and its online loop runs at 0.55 of batch on this panel through the hierarchical
 head, 0.31 at 30 × 1500 and 0.20 at 60 × 3000; through the JuMP head the solve dominates, and
 the ratio is 0.97 here and 0.46 at 60 × 3000. The last testset asserts the hierarchical
-head's gain and prints the JuMP head's.
+head's gain in the bytes that each loop allocates, 0.80 of batch, because a ratio of wall
+times on a shared runner reads the machine (#2468). It prints both ratios of both heads.
 =#
 include(joinpath(@__DIR__, "test06c_setup.jl"))
 using Clarabel, Statistics, Dates
@@ -281,25 +282,30 @@ end
 end
 
 @testset "6. The measured gain" begin
-    # Wall time of the online loop against the batch loop on this panel, the minimum of
-    # three runs each after one warm run. The hierarchical head's step is the moment fit,
-    # which the policy family folds row by row in batch, so its gain is the seam's own and
-    # is asserted; the JuMP head's step is the solve (ADR 0139 measured the build at 4 to
-    # 18 % of it), so on eight assets its ratio sits at one and is printed only.
+    # The online loop against the batch loop on this panel, the minimum of three runs each
+    # after one warm run. The batch arm of the policy family folds each training window row
+    # by row, 885 rows over the five folds, and the online loop folds each row once, 257
+    # rows. The bytes that a loop allocates count that work and do not read the clock, so
+    # the hierarchical head, whose step is the moment fit, asserts its gain in bytes (0.80
+    # measured). A refit of each window in the online loop takes the ratio to one or above.
+    # A ratio of wall times on a shared runner reads the machine, so it is printed only
+    # (#2468). The JuMP head's step is the solve (ADR 0139 measured the build at 4 to 18 %
+    # of it), so both of its ratios are printed only.
     function ratio(opt)
         cross_val_predict(opt, ONL_RD, ONL_BATCH)
         cross_val_predict(opt, ONL_RD, ONL_ONLINE)
+        ab = minimum(@allocated(cross_val_predict(opt, ONL_RD, ONL_BATCH)) for _ in 1:3)
+        ao = minimum(@allocated(cross_val_predict(opt, ONL_RD, ONL_ONLINE)) for _ in 1:3)
         tb = minimum(@elapsed(cross_val_predict(opt, ONL_RD, ONL_BATCH)) for _ in 1:3)
         to = minimum(@elapsed(cross_val_predict(opt, ONL_RD, ONL_ONLINE)) for _ in 1:3)
-        return tb, to, to / tb
+        println("online / batch, ", round(ao / ab; digits = 3), " in bytes, ",
+                round(to * 1e3; digits = 2), " ms / ", round(tb * 1e3; digits = 2),
+                " ms = ", round(to / tb; digits = 3), " in time")
+        return ao / ab
     end
-    tb, to, rh = ratio(onl_hrp(ONL_PE; cle = ONL_CLE))
-    println("online / batch, hierarchical head over the policy prior: ",
-            round(to * 1e3; digits = 2), " ms / ", round(tb * 1e3; digits = 2), " ms = ",
-            round(rh; digits = 3))
+    print("hierarchical head over the policy prior: ")
+    rh = ratio(onl_hrp(ONL_PE; cle = ONL_CLE))
     @test rh < 1
-    tb, to, rj = ratio(MeanRisk(; opt = onl_jump(ONL_PE)))
-    println("online / batch, JuMP head over the policy prior: ",
-            round(to * 1e3; digits = 2), " ms / ", round(tb * 1e3; digits = 2), " ms = ",
-            round(rj; digits = 3))
+    print("JuMP head over the policy prior: ")
+    ratio(MeanRisk(; opt = onl_jump(ONL_PE)))
 end
