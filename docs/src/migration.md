@@ -1307,3 +1307,12 @@ These changes touch only a panel that holds an asset whose variance is at or bel
 - **A vector of the kept assets alone now raises a `BoundsError`.** The previous release fitted such a vector when the cut was the same at each fit, as for a `MissingDataFilter` that always drops one asset. This form worked only because the batch walk did not view the step. It failed with a selector that keeps other assets at each fold. State each value for an asset over the universe of the input data, with one entry for each asset of the input, and the walk keeps the entries of the assets that remain.
 - **A nested `Pipeline` after a universe step views each of its steps too.** Its steps state their values over the universe of the input data of the outer `Pipeline`. The previous release fitted them as they were stated, and a vector `WeightBounds` in a nested optimiser raised a `DimensionMismatch`.
 - **`fit(pipe)` with no data views the steps before and after the row owner too**, so `cross_val_predict` with an online scheme gives the weights of the batch walk for a pipeline whose optimiser follows a prior step.
+
+## From v0.34.27 to v0.34.28
+
+### [MultipleRandomised views a Pipeline at the assets of each path](@id migration-next-pipeline-subset-universe)
+
+#### [Results that move](@id migration-next-pipeline-subset-universe-numbers)
+
+- **`cross_val_predict` of a `Pipeline` with `MultipleRandomised` views each step at the assets of the path.** A step states a value for each asset over the assets of the data that the caller passes, as an optimiser does. The previous release fitted the steps as they were stated on the subset of each path. Each value for each asset, such as a vector `WeightBounds`, then met fewer assets than values, and a vector `WeightBounds` raised a `DimensionMismatch`. The view covers returns data and price data, the batch and the online walk, and `Online(pipe)`. A data step runs unchanged. A step with no value for each asset gives the same result as before.
+- **A vector of `subset_size` entries now raises a `BoundsError`.** The previous release fitted such a vector on each path, but each path gave its entries to other assets. This form worked only because the path did not view the step. State each value for an asset over the universe of the input data, with one entry for each asset of the input, and each path keeps the entries of its own assets.

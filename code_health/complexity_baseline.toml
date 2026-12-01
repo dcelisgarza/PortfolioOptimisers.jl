@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "2252e4f368"
+commit = "dbd2de993c"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 2, arg = 6, cyc_sum = 6, cog_sum = 4, arg_sum = 16, macros = [] }
@@ -449,7 +449,7 @@ commit = "2252e4f368"
 "src/21_Pipeline/01_Base_Pipeline.jl" = { cyc = 3, cog = 2, arg = 7, cyc_sum = 47, cog_sum = 8, arg_sum = 51, macros = [] }
 "src/21_Pipeline/02_StepExecution.jl" = { cyc = 6, cog = 9, arg = 4, cyc_sum = 116, cog_sum = 87, arg_sum = 95, macros = [] }
 "src/21_Pipeline/03_Pipeline.jl" = { cyc = 10, cog = 16, arg = 10, cyc_sum = 125, cog_sum = 106, arg_sum = 113, macros = ["@forward_properties"] }
-"src/21_Pipeline/04_PredictionCV.jl" = { cyc = 4, cog = 5, arg = 12, cyc_sum = 50, cog_sum = 25, arg_sum = 75, macros = [] }
+"src/21_Pipeline/04_PredictionCV.jl" = { cyc = 4, cog = 5, arg = 13, cyc_sum = 44, cog_sum = 26, arg_sum = 62, macros = [] }
 "src/21_Pipeline/05_SearchCrossValidation.jl" = { cyc = 3, cog = 3, arg = 3, cyc_sum = 24, cog_sum = 12, arg_sum = 28, macros = [] }
 "src/21_Pipeline/06_OnlinePipeline.jl" = { cyc = 6, cog = 7, arg = 4, cyc_sum = 104, cog_sum = 67, arg_sum = 138, macros = [] }
 "src/21_Pipeline/07_AssetScorers.jl" = { cyc = 3, cog = 3, arg = 6, cyc_sum = 58, cog_sum = 19, arg_sum = 91, macros = [] }
