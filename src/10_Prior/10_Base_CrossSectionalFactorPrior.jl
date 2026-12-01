@@ -1220,7 +1220,8 @@ The prior gives `pe` the value that the regression states: zero for a factor tha
 """
 struct UnmaskedUnfittedReturn <: AbstractUnfittedReturnMask end
 """
-    unfitted_factor_returns(ufmask::MaskedUnfittedReturn, uf::Option{<:AbstractMatrix{Bool}},
+    unfitted_factor_returns(ufmask::MaskedUnfittedReturn, uf::Nothing, f::MatNum) -> MatNum
+    unfitted_factor_returns(ufmask::MaskedUnfittedReturn, uf::AbstractMatrix{Bool},
                             f::MatNum) -> MatNum
     unfitted_factor_returns(ufmask::UnmaskedUnfittedReturn,
                             uf::Option{<:AbstractMatrix{Bool}}, f::MatNum) -> MatNum
@@ -1231,8 +1232,9 @@ Return the factor returns that the factor prior of a Cross-Sectional Factor Prio
 
 The method that Julia selects is the algorithm.
 
- 1. [`MaskedUnfittedReturn`](@ref): when `uf` marks a pair, return a copy of `f` with `NaN` at every pair that `uf` marks. The marks cover the first `size(uf, 2)` columns, the estimated factors. Otherwise return `f`.
- 2. [`UnmaskedUnfittedReturn`](@ref): return `f`.
+ 1. [`MaskedUnfittedReturn`](@ref) and a `nothing` `uf`: return `f`. A regression that writes no mark states no Unfitted Factor Return.
+ 2. [`MaskedUnfittedReturn`](@ref) and a matrix `uf`: when `uf` marks a pair, return a copy of `f` with `NaN` at every pair that `uf` marks. The marks cover the first `size(uf, 2)` columns, the estimated factors. Otherwise return `f`.
+ 3. [`UnmaskedUnfittedReturn`](@ref): return `f`.
 
 # Arguments
 
@@ -1242,7 +1244,7 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - `size(uf, 1) == size(f, 1)` and `size(uf, 2) <= size(f, 2)` under [`MaskedUnfittedReturn`](@ref), when `uf` is not `nothing`, also when it marks no pair. Raises a `DimensionMismatch`.
+  - `size(uf, 1) == size(f, 1)` and `size(uf, 2) <= size(f, 2)` under [`MaskedUnfittedReturn`](@ref), when `uf` is a matrix, also when it marks no pair. Raises a `DimensionMismatch`.
 
 # Returns
 
@@ -1253,11 +1255,11 @@ The method that Julia selects is the algorithm.
   - [`AbstractUnfittedReturnMask`](@ref)
   - [`cross_sectional_unfitted`](@ref)
 """
-function unfitted_factor_returns(::MaskedUnfittedReturn, uf::Option{<:AbstractMatrix{Bool}},
+function unfitted_factor_returns(::MaskedUnfittedReturn, ::Nothing, f::MatNum)::MatNum
+    return f
+end
+function unfitted_factor_returns(::MaskedUnfittedReturn, uf::AbstractMatrix{Bool},
                                  f::MatNum)::MatNum
-    if isnothing(uf)
-        return f
-    end
     @argcheck(size(uf, 1) == size(f, 1) && size(uf, 2) <= size(f, 2),
               DimensionMismatch("uf ($(size(uf, 1))×$(size(uf, 2))) must match the rows of f ($(size(f, 1))×$(size(f, 2))) and cover no more than its columns"))
     if !any(uf)
