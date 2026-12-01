@@ -1099,11 +1099,9 @@ end
     input_universe_returns(rd::AbstractReturnsResult)
     input_universe_returns(pr::AbstractPricesResult)
 
-Returns the asset returns of the input data of a [`Pipeline`](@ref), one column for each asset of [`input_universe`](@ref): the field `X` of returns data, and the simple returns of the price matrix of price data, from [`prices_to_returns`](@ref).
+Returns the asset returns of the input data of a [`Pipeline`](@ref), one column for each asset of [`input_universe`](@ref).
 
-A view of a step at a set of assets reads the width of its matrix and the columns of the set, as [`port_opt_view`](@ref) states. Price data holds no returns before its own [`PricesToReturns`](@ref) step, so a view of the whole Pipeline before the fit reads these returns. A missing price gives a `NaN` return, and a view reads only the columns of its own assets.
-
-Internal machinery — not part of the user-facing API.
+Returns data gives its field `X`. Price data gives the simple returns of its price matrix, from [`prices_to_returns`](@ref). A view of a step at a set of assets reads the width of its matrix and the columns of the set, as [`port_opt_view`](@ref) states. Price data holds no returns before its own [`PricesToReturns`](@ref) step, so a view of the whole Pipeline before the fit reads these returns. A missing price gives a `NaN` return, and a view reads only the columns of its own assets.
 
 # Related
 
@@ -1209,9 +1207,9 @@ end
 
 Views one step of a [`Pipeline`](@ref) at the assets `idx` of the input universe, with the matrix `X` over that universe.
 
-An estimator is viewed with [`view_child`](@ref), so a precomputed optimisation result, which the fold of a mixed [`TimeDependent`](@ref) schedule puts in the step, runs on the universe of its own solve. A [`PipelineStep`](@ref) and an [`Online`](@ref) wrapper view the estimator that they wrap. A callable reads the context itself, so it runs unchanged. A Pipeline views each of its steps that writes no data slot, because the caller states its values over the input universe. A data step runs unchanged, as [`universe_step_view`](@ref) runs it. A nested Pipeline holds no data step, because [`assert_nested_data_slots`](@ref) refuses one. A path of [`MultipleRandomised`](@ref) views its whole Pipeline at the assets of the path, through [`pipeline_path_fit_and_predict`](@ref).
+An estimator is viewed with [`view_child`](@ref). As a result, a precomputed optimisation result in the step runs on the universe of its own solve. The fold of a mixed [`TimeDependent`](@ref) schedule puts such a result in the step. A [`PipelineStep`](@ref) and an [`Online`](@ref) wrapper view the estimator that they wrap. A callable reads the context itself, so it runs unchanged.
 
-Internal machinery — not part of the user-facing API.
+A Pipeline views each of its steps that writes no data slot, because the caller states its values over the input universe. A data step runs unchanged, as [`universe_step_view`](@ref) runs it. A nested Pipeline holds no data step, because [`assert_nested_data_slots`](@ref) refuses one. A path of [`MultipleRandomised`](@ref) views its whole Pipeline at the assets of the path, through [`pipeline_path_fit_and_predict`](@ref).
 
 # Related
 

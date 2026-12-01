@@ -4008,7 +4008,7 @@ end
     end
 end
 @testset "MultipleRandomised views a Pipeline at the assets of each path (#2408)" begin
-    using Dates, StableRNGs, TimeSeries, Clarabel
+    using Dates, StableRNGs, TimeSeries
     PO = PortfolioOptimisers
     X6 = randn(StableRNG(1), 120, 6) ./ 100 .+ 0.0005
     nx = string.("A", 1:6)

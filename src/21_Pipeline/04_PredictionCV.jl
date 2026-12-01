@@ -302,7 +302,7 @@ end
 
 Run one path of [`MultipleRandomised`](@ref) over a [`Pipeline`](@ref) on price-level or returns-level data. The path is an inner walk-forward over a subset of the assets.
 
-The caller states each value for an asset of a step over the universe of `data`, as for an optimiser. So the path views the pipeline at its assets, as [`path_fit_and_predict`](@ref) views an optimiser. `X` holds the returns of `data` over that universe, from [`input_universe_returns`](@ref).
+The path views the pipeline at its assets, because the caller states each value for an asset of a step over the universe of `data`. [`path_fit_and_predict`](@ref) views an optimiser in the same way. `X` holds the returns of `data` over that universe, from [`input_universe_returns`](@ref).
 
 # Algorithm
 
@@ -353,7 +353,7 @@ Run asset-resampling cross-validation, [`MultipleRandomised`](@ref), over a [`Pi
 
 `pipe` is a [`Pipeline`](@ref), `Online(pipe)` or `Resume(res)`, the three roots that [`Pipeline_OnlPipe`](@ref) names. The entry check of each root runs first, so `Online(pipe)` is refused here unless `cv` is an Online Scheme, and `Resume(res)` is refused by [`assert_resume_scheme`](@ref).
 
-Each path is an inner walk-forward over a random subset of the assets. The subset applies to the input data and to each step that writes no data slot as a view through [`port_opt_view`](@ref), and the pipeline fits again on the subset. So the pipeline never selects from its fitted universe, and a value for each asset that a step states over the assets of `data` reaches the right asset, as it does for an optimiser. The scheme draws assets and not rows, so each window of observations stays contiguous. Unlike combinatorial cross-validation, the method adds no approximation on price-level data.
+Each path is an inner walk-forward over a random subset of the assets. The subset applies as a view through [`port_opt_view`](@ref) to the input data and to each step that writes no data slot. The pipeline fits again on the subset, and never selects from its fitted universe. A value for each asset that a step states over the assets of `data` reaches the right asset, as it does for an optimiser. The scheme draws assets and not rows, so each window of observations stays contiguous. Unlike combinatorial cross-validation, the method adds no approximation on price-level data.
 
 `cv` is the scheme or its split, a [`MultipleRandomisedResult`](@ref) from `split(cv, data)`. A split result runs the paths and the asset subsets it holds, and evaluates them with the defaults of [`fold_evaluation`](@ref), as the direct route does. The fourth argument `cv_res` takes the split of `data` by the scheme `cv`, and the default splits `data` there. A search splits once and passes the split to the call of each candidate, so every candidate scores the same folds and evaluates them with the settings of `cv`.
 
