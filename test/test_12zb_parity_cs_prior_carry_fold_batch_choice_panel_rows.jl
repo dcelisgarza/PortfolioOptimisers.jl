@@ -142,12 +142,15 @@ end
     end
     # A move of a batch choice keeps the factor returns of the old basis and selects their
     # columns, where the batch fit solves each row in the new basis, so the two differ by
-    # rounding alone (#1605, #1613).
-    function near(x, b; tol = 1e-12)
-        return all(((p, q),) -> close_to(p, q; tol = tol),
-                   ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
-                    (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
+    # rounding alone (#1605, #1613). `mtol` is the tolerance of the mean, which a precision
+    # blend can scale more than the other fields.
+    function near(x, b; tol = 1e-12, mtol = tol)
+        return close_to(x.mu, b.mu; tol = mtol) &&
+               all(((p, q),) -> close_to(p, q; tol = tol),
+                   ((x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X), (x.fpr.X, b.fpr.X),
+                    (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs), (x.rr.Ms, b.rr.Ms),
+                    (x.rr.rw, b.rr.rw))) &&
+               x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
     style = (; grid_config("Base", rd)..., families = ["style" => nothing])
@@ -254,9 +257,11 @@ end
         dl, de = energy_panel(150, 4.0), (0, 150, 190, 225, 226, 300)
         # The factor prior reads each unfitted factor return of this panel as a gap (#2439),
         # so the Spanned Shrinkage resolves away from zero, and `mu` carries the factor mean.
-        # The precision blend scales the rounding of the factor returns: measured 1.1e-12 at
-        # most between a stream and its batch fit, and 1.4e-12 between the two estimators.
-        tl = 1e-11
+        # The precision blend scales the rounding of the factor returns about 150 times in
+        # `mu`. Under the flags of CI (`--check-bounds=yes`), the factor returns of a stream and
+        # its batch fit differ by 3.3e-13 and `mu` by 5.0e-11, and every other field by less
+        # than 1e-12. A bare run measured 1.4e-12 in `mu`.
+        tl, ml = 1e-11, 1e-9
         for unseen in (ZeroUnseenMember(), SolvedUnseenMember()), fs in (dlf, [dlf; beta]),
             cre in (CrossSectionalLinearRegression(), CrossSectionalTargetRegression())
 
@@ -266,7 +271,8 @@ end
             xs = stream(pe, dl, de)
             @test only(dropped(xs[2].pr)) == "industry=Energy"
             @test xs[2].pe.cache.csr.f isa SubArray
-            @test all(k -> near(xs[k].pr, batch(pe, k, dl, de); tol = tl), eachindex(xs))
+            @test all(k -> near(xs[k].pr, batch(pe, k, dl, de); tol = tl, mtol = ml),
+                      eachindex(xs))
             st = xs[end].pe.cache
             rs = solved(pe, st)
             if fs === dlf
@@ -291,7 +297,7 @@ end
             for pe in pes
                 xs = stream(pe, dl, de)
                 @test xs[2].pe.cache.csr.f isa SubArray
-                @test all(k -> near(xs[k].pr, batch(pe, k, dl, de); tol = tl),
+                @test all(k -> near(xs[k].pr, batch(pe, k, dl, de); tol = tl, mtol = ml),
                           eachindex(xs))
                 # The mask of the dropped columns names the columns of the basis, so the move
                 # writes it again, and the stream marks the columns that the batch fit drops
@@ -302,7 +308,8 @@ end
                 end
             end
             k = length(de) - 1
-            @test near(batch(pes[2], k, dl, de), batch(pes[1], k, dl, de); tol = tl)
+            @test near(batch(pes[2], k, dl, de), batch(pes[1], k, dl, de); tol = tl,
+                       mtol = ml)
         end
         # `RankDeficiencyRefusal()` refuses in the stream at the step whose batch fit refuses,
         # with the same message: under `SolvedUnseenMember()`, the step that fits row 226,
