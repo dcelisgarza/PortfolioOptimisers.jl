@@ -89,6 +89,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  ## Mutual and var info
                  :bins => "`bins`: Binning algorithm or fixed number of bins.",#
                  :normalise => "`normalise`: If `true`, the result is the normalised mutual information or the normalised variation of information.",#
+                 :hist_gaps => "`gaps`: `nothing` when `X` has no gap, else the flag of a gap for each column of `X`. The default finds them with [`gapped_columns`](@ref). A caller who knows that `X` is finite can pass `nothing`, and the function then reads every row.",#
                  :xj => "`xj`: Data vector for variable `j`.",#
                  :xi => "`xi`: Data vector for variable `i`.",#
                  :jidx => "`j`: Index of variable `j`.",#
