@@ -4054,6 +4054,14 @@ end
         for p in (pipe, Online(pipe))
             @test all(isapprox.(W(cross_val_predict(p, rd6, onl, so)), batch; atol = 1e-12))
         end
+        # A vector of `subset_size` entries fitted each path before the view, at other
+        # assets on each path. The path now reads the entries of its own assets, and the
+        # path at assets 2, 5 and 6 raises.
+        iv3 = InverseVolatility(; wb = WeightBounds(; lb = 0.0, ub = fill(0.9, 3)))
+        @test [2, 5, 6] in subsets(sb)
+        @test_throws BoundsError cross_val_predict(Pipeline(;
+                                                            steps = (EmpiricalPrior(), iv3)),
+                                                   rd6, sb)
     end
     @testset "a data step runs unchanged, and price data takes the view" begin
         sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
