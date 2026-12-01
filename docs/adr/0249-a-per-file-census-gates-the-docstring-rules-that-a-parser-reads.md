@@ -124,3 +124,20 @@ the standard now states that another session reads the pass.
 
 **The baseline empties as the rewrites land.** Its rows are the work list of the rewrite
 sub-issues of #2410.
+
+## Amendment (2026-12-01, the turn push of a release)
+
+Decision 2 lets no change raise a row. Each pull request into `main` that changes `src/` or `ext/`
+is one release (ADR 0240), and its turn push merges `main`. A docstring that the pull request
+changes can then count more than its row, and the census turns red. The maintainer chose to paste
+the row, not to rewrite the docstring at the turn push (#2340, #2472).
+
+1. **The turn push of a release raises a row.** After the merge of `main`, it runs
+   `julia --project=code_health code_health/docstrings.jl scan` on the files under `src/` and
+   `ext/` that its pull request changes. It pastes each row that rose into
+   `code_health/docstrings_baseline.toml`, and it runs `test/test_90_docstring_census.jl`.
+2. **No other change raises a row.** The rewrite sub-issues of #2410 take the counts down later.
+
+§ *The prose follows ASD-STE100*, *The Gate*, of
+`.github/instructions/julia-docstrings.instructions.md` owns the rule. Step 3 of § *Making a new
+release* in `docs/src/contribute/2-developer.md` points to it.
