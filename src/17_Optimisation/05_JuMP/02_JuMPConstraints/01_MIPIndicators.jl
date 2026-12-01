@@ -599,7 +599,9 @@ end
 
 Return the weights, the bounds and the gates of the gate row of one side of the bounds, in the space of `sp`.
 
-The gate row ties a binary variable to its weight through a finite bound. An infinite entry has no finite big-M, so its row would hold an `Inf` coefficient, and with no row the binary binds nothing: a cardinality, a threshold or a fixed fee on it then constrains nothing. So an infinite entry needs another row that binds its binary. The rows that pin the long and short parts of the weights do that, with the big-M `ss` ([`pin_decomposition!`](@ref)).
+The gate row ties a binary variable to its weight through a finite bound. An infinite entry has no finite big-M, so its row would hold an `Inf` coefficient, and with no row the binary binds nothing: a cardinality, a threshold or a fixed fee on it then constrains nothing. So an infinite entry needs another row that binds its binary. The rows that pin the long and short parts of the weights do that, with the big-M `ss` ([`pin_decomposition!`](@ref)). A long-short or a sign bundle binds both sides this way. A held bundle binds the upper side alone, because its held bit is also its long bit: under [`MixedIntegerRiskBudgeting`](@ref) with an infinite lower bound, a short then has a zero held bit, and a cardinality does not count it.
+
+In a sub-group space, the index of an entry in the message of the error is the index of a group.
 
 # Algorithm
 
@@ -639,7 +641,7 @@ function mip_gate_terms(sp::AbstractMIPSpace, b::VecNum, wx::VecNum, g::VecNum,
         return wx, b, g
     end
     @argcheck(pin,
-              ArgumentError("entry $i of the $side weight bound of a mixed-integer constraint is $(b[i]). A cardinality, a group cardinality, a threshold, a fixed fee or an integer phylogeny gates each weight with a binary variable, and the row of the gate needs a finite bound on each side that admits a weight. With no finite bound, the binary binds nothing. Give the optimiser finite weight bounds"))
+              ArgumentError("entry $i of the $side weight bound of a mixed-integer constraint is $(b[i]). The index counts the entries of the space of the gate: an asset, a group of a sub-group matrix or a factor. A cardinality, a group cardinality, a threshold, a fixed fee or an integer phylogeny gates each weight with a binary variable, and the row of the gate needs a finite bound on each side that admits a weight. With no finite bound, the binary binds nothing. Give the optimiser finite weight bounds"))
     j = findall(isfinite, b)
     return view(wx, j), view(b, j), view(g, j)
 end
@@ -648,7 +650,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add MIP-compatible weight bound constraints using binary selection variables.
 
-The method reads the upper gate `il` and the lower gate `is` of the bundle `ind` with [`ub_gate`](@ref) and [`lb_gate`](@ref). It adds `wx ≥ is ⊙ lb` and `wx ≤ il ⊙ ub`, where `wx` and the bounds live in the space selected by `sp` ([`mip_wx!`](@ref), [`mip_bounds`](@ref)). Each entry of each side must be finite, because the row of an infinite entry ties no binary to its weight. When `pin` is `true`, the rows of [`pin_decomposition!`](@ref) bind the binaries, so the method adds the rows of the finite entries alone ([`mip_gate_terms`](@ref)).
+The method reads the upper gate `il` and the lower gate `is` of the bundle `ind` with [`ub_gate`](@ref) and [`lb_gate`](@ref). It adds `wx ≥ is ⊙ lb` and `wx ≤ il ⊙ ub`, where `wx` and the bounds live in the space selected by `sp` ([`mip_wx!`](@ref), [`mip_bounds`](@ref)). Each entry of each side must be finite, because the row of an infinite entry ties no binary to its weight. When `pin` is `true`, the rows of [`pin_decomposition!`](@ref) bind the binaries, so the method adds the rows of the finite entries alone. [`mip_gate_terms`](@ref) names the one side that a held bundle leaves free.
 
 # Mathematical definition
 
