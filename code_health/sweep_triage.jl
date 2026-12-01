@@ -280,6 +280,9 @@ Read before you start:
 - `GLOSSARY.md` — the domain vocabulary. Use its words, and add a word you introduce.
 
 `CODING_STANDARDS.md` is the map. Open it first when you do not know which file governs the change.
+
+A defect that you find in this file gets an issue of its own, with `**Lands on:** own branch`.
+Keep its fix out of the sweep commit, because `dev-sweep` holds the sweep alone.
 """
 
 function title_of(c::Candidate)
@@ -291,34 +294,36 @@ number_or_dash(x) = x === nothing ? "—" : string(x)
 """
     landing_of(path, after; root = CodeHealth.REPO_ROOT) -> String
 
-The route of ADR 0240 for the sweep sub-issue of `path`. A sweep ticket can wait for the batch of
-`dev`, so its route is `dev` when `dev` has the file, or `main` has it, because a job merges `main`
-into `dev`.
+The route of ADR 0240 for the sweep sub-issue of `path`. A sweep ticket lands on the shared branch
+`dev-sweep`, which holds the sweep alone. Its route is `sweep` when `dev-sweep` has the file, or
+`main` has it, because a job merges `main` into `dev-sweep`.
 
-A file that neither has is on the branch of open work, and a session that takes the ticket on `dev`
-finds no file. The route is then `dev after <after>`, with the pull request or the branch that
-`--after` names. Twelve sub-issues of one day were filed with `dev` for such a file. With no
-`--after` the plan is refused. In a root that has neither ref, such as a fixture tree, the route is
-`dev`.
+A file that neither has is on the branch of open work, and a session that takes the ticket on
+`dev-sweep` finds no file. The route is then `sweep after <after>`, with the pull request or the
+branch that `--after` names. Twelve sub-issues of one day were filed with no wait for such a file.
+With no `--after` the plan is refused. In a root that has neither ref, such as a fixture tree, the
+route is `sweep`.
 """
 function landing_of(path::AbstractString, after::AbstractString;
                     root = CodeHealth.REPO_ROOT)
     holds(args...) = CodeHealth.git_output([args...]; root) !== nothing
-    refs = [r for r in ("origin/dev", "origin/main") if holds("rev-parse", "--verify", r)]
+    refs = [r
+            for r in ("origin/dev-sweep", "origin/main")
+            if holds("rev-parse", "--verify", r)]
     if isempty(refs) || any(r -> holds("cat-file", "-e", "$r:$path"), refs)
-        return "dev"
+        return "sweep"
     end
     if isempty(after)
-        error("Neither `origin/dev` nor `origin/main` has `$path`, so its sweep ticket must ",
-              "wait for the work that adds it. Run `git fetch origin`, and run this again. If it ",
-              "refuses again, run it with `--after '#<pr>'`, or with ",
+        error("Neither `origin/dev-sweep` nor `origin/main` has `$path`, so its sweep ticket ",
+              "must wait for the work that adds it. Run `git fetch origin`, and run this again. ",
+              "If it refuses again, run it with `--after '#<pr>'`, or with ",
               "`--after dev-<feature>` while the branch has no pull request.")
     end
-    return "dev after $after"
+    return "sweep after $after"
 end
 
 """
-    body_of(candidate, commit; landing = "dev") -> String
+    body_of(candidate, commit; landing = "sweep") -> String
 
 The sub-issue of ADR 0084. It mirrors the child map that owns it, one file wide: the
 `**Lands on:**` line of ADR 0240, the fixed `ROUTING` block, a Destination naming the file and its measured row, the six conditions of #404
@@ -333,7 +338,7 @@ at #404 without copying a rule.
 **Nothing here is ever machine-read.** The safeguard reads the title, and every other fact a later
 run needs comes from a committed file or from the tracker's own metadata.
 """
-function body_of(c::Candidate, commit::AbstractString; landing::AbstractString = "dev")
+function body_of(c::Candidate, commit::AbstractString; landing::AbstractString = "sweep")
     io = IOBuffer()
     println(io, "**Lands on:** ", landing, "\n")
     println(io, ROUTING)
@@ -489,8 +494,9 @@ usage: sweep_triage.jl --maps <tsv> [--existing <tsv>] [--out <dir>] [--file <pa
   --out <dir>       the plan directory. Default: code_health/_sweep.
   --fetch           run `code_health/sweep_issues.sh dump` first, and read what it wrote.
   --file <path>     plan this path whatever the state of its child map. Repeatable.
-  --after <target>  `#<pr>` or `dev-<feature>`, the work that adds a file that neither `dev` nor
-                    `main` has. The route of its ticket is then `dev after <target>` (ADR 0240).
+  --after <target>  `#<pr>` or `dev-<feature>`, the work that adds a file that neither `dev-sweep`
+                    nor `main` has. The route of its ticket is then `sweep after <target>`
+                    (ADR 0240).
 """
 
 """

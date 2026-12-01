@@ -358,3 +358,47 @@ On 2026-11-30 the maintainer moved the work of the release into the review (#243
 
 The `land-work` skill § *Review* and `docs/src/contribute/2-developer.md` § *Making a new release*
 own the steps, so this section does not repeat them.
+
+## Amendment (2026-11-30, the sweep branch)
+
+The maintainer ruled that the sweep tickets of #404 land on a shared branch of their own (#2457).
+The map #2410 adds 13 tickets of about 10600 breaks. On `dev`, they hold back each small fix of the
+batch, and each small fix holds back the sweep.
+
+1. **The branch.** `dev-sweep` is a shared branch, as `dev` is. It holds the sweep sub-issues of
+   #404 alone, the tickets of #2410 included. One draft pull request takes it into `main`, and the
+   maintainer merges it as a batch. Nobody force-pushes it.
+2. **The values.** The line of a sweep sub-issue holds `sweep`, or `sweep after <target>` when
+   neither `dev-sweep` nor `main` has its file. This replaces `dev` and `dev after <target>` for a
+   sweep sub-issue. `code_health/sweep_triage.jl` writes the new values. A pull request whose head
+   is `dev-sweep` gives `sweep` where the ladder names the pull request.
+3. **A defect that a sweep finds.** A session on a sweep ticket files each defect that it finds as
+   an issue with `own branch`, also a small one, and keeps its fix out of the sweep commit. The fix
+   waits for no sweep batch, and the sweep batch holds no fix to review.
+4. **The tools.** `code_health/lands_on.sh` reads `sweep` and checks that its pull request has the
+   head `dev-sweep`. The guard of `code_health/gate_stamp.sh` refuses a push to `dev-sweep` whose
+   landing base is not `origin/dev-sweep`. `SyncDev.yml` merges `main` into `dev-sweep` too.
+   `dev-sweep` matches the push filter `dev*` and the `dev-` concurrency groups, so a newer push
+   cancels the runs of the old head, and no other workflow changes.
+5. **The open tickets.** A sweep sub-issue that says `dev` or `dev after <target>` changes its line
+   to `sweep` or `sweep after <target>` when this amendment is on `main`.
+
+## Amendment (2026-11-30, a change of docstring prose)
+
+Item 1 of the first amendment of 2026-11-30 makes each change of a file under `src/` or `ext/` a
+release. The ruling of #2340 makes a change of docstring prose no release, and #2414 changed only
+the prose of three docstrings. The check `Version` asked it for a version (#2459).
+
+1. **A release changes code.** A pull request is one release when it changes the code of the
+   package under `src/` or `ext/`. A change of a `.md` file there is no release. A change of a
+   `.jl` file is no release when `code_health/gate_reach.jl` gives it the class `prose`: the
+   parsed code is the same once the docstrings are removed, and no `jldoctest` line changed.
+2. **A doctest line is a release.** The classes `block` and `literal` change no parsed code, but
+   the class does not show whether the change corrects an output. The maintainer can rule
+   otherwise.
+3. **The check reads the class.** `.github/version_check.sh` runs `gate_reach.jl` from the merge
+   base of `main` and the head, so `Version.yml` checks out the history and installs Julia. The
+   script fails when a file of the pull request has no class. `test/test_76_gate_tooling.jl`
+   tests it on a fixture repository.
+
+`CLAUDE.md` § *Parallel sessions* holds the ladder, and the `land-work` skill holds the steps.

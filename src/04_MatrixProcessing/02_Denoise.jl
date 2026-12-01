@@ -75,7 +75,7 @@ A type that implements one denoising algorithm is a subtype of `AbstractDenoiseA
 
 # Interfaces
 
-To add a denoising algorithm that `Denoise` can use, subtype `AbstractDenoiseAlgorithm`, keep its parameters in the fields of the struct, and add a method of `_denoise!(alg::AbstractDenoiseAlgorithm, X::MatNum, vals::VecNum, vecs::MatNum, num_factors::Integer) -> MatNum`. The method denoises the correlation matrix `X` in place under the algorithm. The leading underscore shows that only the dispatch of [`denoise!`](@ref) and [`denoise`](@ref) calls `_denoise!`, and a user of the library does not call it directly.
+To add a denoising algorithm for `Denoise`, subtype `AbstractDenoiseAlgorithm`. Keep the parameters of the algorithm in the fields of the struct, and add a method of `_denoise!(alg::AbstractDenoiseAlgorithm, X::MatNum, vals::VecNum, vecs::MatNum, num_factors::Integer) -> MatNum`. The method denoises the correlation matrix `X` in place under the algorithm. Only the dispatch of [`denoise!`](@ref) and [`denoise`](@ref) calls `_denoise!`, and a user of the library does not call it directly.
 
 ## Arguments
 
@@ -153,7 +153,7 @@ Where:
   - $(math_dict[:C_signal])
   - $(math_dict[:X_denoised])
 
-When the noise eigenvalues become zero, the diagonal of ``\\mathbf{C}_{\\mathrm{signal}}`` falls below one. So the rescaling changes every entry of the matrix.
+When the noise eigenvalues become zero, the diagonal of ``\\mathbf{C}_{\\mathrm{signal}}`` falls below one, and the rescaling changes every entry of the matrix.
 
 When every eigenvalue is at or below ``\\lambda_+``, ``\\mathbf{C}_{\\mathrm{signal}}`` is the zero matrix and the rescaling is undefined. The denoised matrix is the identity in that case:
 
@@ -163,7 +163,7 @@ When every eigenvalue is at or below ``\\lambda_+``, ``\\mathbf{C}_{\\mathrm{sig
 
 No signal survives, so every asset keeps its own variance and no pair keeps a correlation. [`FixedDenoise`](@ref) returns the identity on the same input, so the two tags agree on this case.
 
-Section VIII of [plerou2002](@cite) sets the noise eigenvalues to zero, and then it overwrites the diagonal with one. This tag rescales the reconstruction instead, as Equation 3.55 of [cajas2025](@cite) states. The book names [mlp1](@cite) as the source of the method, but that work does not state it. Its Section 2.5 gives only the constant residual eigenvalue and the targeted shrinkage, and Exercise 6 of its Section 2.9 only asks what happens when the components below the threshold are dropped. A search of the literature found no work that states the rescale after the zeroed eigenvalues, so the rescale follows the book.
+Section VIII of [plerou2002](@cite) sets the noise eigenvalues to zero, and then it overwrites the diagonal with one. This tag rescales the reconstruction instead, as Equation 3.55 of [cajas2025](@cite) states. The book names [mlp1](@cite) as the source of the method, but that work does not state it. Its Section 2.5 gives only the constant residual eigenvalue and the targeted shrinkage. Exercise 6 of its Section 2.9 only asks what happens when the components below the threshold are dropped. A search of the literature found no work that states the rescale after the zeroed eigenvalues, so the rescale follows the book.
 
 # Algorithm
 
@@ -226,7 +226,7 @@ Where:
   - ``\\mathbf{C}``: The reconstruction from the flattened spectrum.
   - $(math_dict[:X_denoised])
 
-The flat noise spectrum keeps the trace but not the diagonal. So the rescaling changes every entry of the matrix.
+The flat noise spectrum keeps the trace but not the diagonal, and the rescaling changes every entry of the matrix.
 
 Page 1469 of [laloux1999](@cite) gives each noise eigenvector one constant eigenvalue, chosen so that the trace is kept, and that constant is the mean of the noise eigenvalues. That work does not rescale. Snippet 3 of Section 4.2 of [lopezdeprado2019robust](@cite) first adds the rescale to unit diagonal, and Section 2.5.1 of [mlp1](@cite) states the method as an equation.
 
@@ -266,7 +266,7 @@ struct FixedDenoise <: AbstractDenoiseAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Shrinks the off-diagonal part of the noise block of a matrix towards zero, and keeps the diagonal of that block. `alpha` is the weight that the algorithm keeps on that off-diagonal part, which is the reverse of what its name suggests. So `alpha = 0` is total shrinkage, and `alpha = 1` returns the input unchanged. The default `alpha = 0.0` is total shrinkage.
+Shrinks the off-diagonal part of the noise block of a matrix towards zero, and keeps the diagonal of that block. `alpha` is the weight that the algorithm keeps on that off-diagonal part, which is the reverse of what its name suggests. `alpha = 0` is total shrinkage, and `alpha = 1` returns the input unchanged. The default `alpha = 0.0` is total shrinkage.
 
 # Mathematical definition
 
@@ -499,7 +499,7 @@ The method that Julia selects is the algorithm. `vals` is sorted ascending, so t
 
  1. `alg` is a [`SpectralDenoise`](@ref): zero the noise eigenvalues, rebuild from the signal components alone, and rescale to unit diagonal with `StatsBase.cov2cor`. When every eigenvalue is noise, the reconstruction is the zero matrix and the rescaling is undefined, so this branch writes the identity instead.
  2. `alg` is a [`FixedDenoise`](@ref): replace the noise eigenvalues by their own mean, rebuild from the flattened spectrum, and rescale to unit diagonal with `StatsBase.cov2cor`.
- 3. `alg` is a [`ShrunkDenoise`](@ref): rebuild the two blocks separately, combine them under `alg.alpha`, and pin the diagonal to one. This branch does not route through `StatsBase.cov2cor`, so it is the only branch that pins its own diagonal.
+ 3. `alg` is a [`ShrunkDenoise`](@ref): rebuild the two blocks separately, combine them under `alg.alpha`, and pin the diagonal to one. This branch does not call `StatsBase.cov2cor`, and it is the only branch that pins its own diagonal.
 
 Every branch writes into `X` and returns it.
 
@@ -736,7 +736,7 @@ end
 
 Denoises a covariance or correlation matrix in place under a [`Denoise`](@ref) estimator.
 
-When the diagonal of `X` is not all ones, the function converts `X` to a correlation matrix, applies the algorithm, and scales the result back to a covariance.
+When the diagonal of `X` is not all ones, the function converts `X` to a correlation matrix and applies the algorithm. It then scales the result back to a covariance.
 
 # Mathematical definition
 
@@ -759,7 +759,7 @@ This function adds only the split. The closed form of `dn.alg` states what happe
 # Algorithm
 
  1. Check that `X` is square.
- 2. When `X` has a zero variance, set its row and column to zero and denoise the block of the positive variances with a recursive call, through [`zero_variance_block!`](@ref), and return `X`. A zero variance has no correlation, so step 3 cannot standardise it. The ratio `q` reads the number of assets, so the block of `n` assets takes the ratio `q * N / n`, as [`matrix_processing_block!`](@ref) does.
+ 2. When `X` has a zero variance, set its row and column to zero. Denoise the block of the positive variances with a recursive call through [`zero_variance_block!`](@ref), and return `X`. A zero variance has no correlation, so step 3 cannot standardise it. The ratio `q` reads the number of assets, so the block of `n` assets takes the ratio `q * N / n`, as [`matrix_processing_block!`](@ref) does.
  3. Read the diagonal of `X` into `s`. When any entry of `s` is not one, `X` is a covariance matrix. Then replace `s` with its square roots and convert `X` to a correlation matrix with `StatsBase.cov2cor!`. The test is `any(!isone, s)`, so it is the value of the diagonal that decides, never the type of `X`.
  4. Eigendecompose `X` into the ascending eigenvalues `vals` and the eigenvectors `vecs`.
  5. Fit the Marčenko-Pastur density to `vals` with [`find_max_eval`](@ref) to get `max_val`, the upper edge of the noise band.

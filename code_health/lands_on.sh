@@ -12,6 +12,8 @@
 #     own branch after <target>   the same, and the work starts when <target> is on main
 #     dev                         the shared branch
 #     dev after <target>          the same, and the work starts when dev holds <target>
+#     sweep                       the shared branch dev-sweep, for a sweep sub-issue of #404
+#     sweep after <target>        the same, and the work starts when dev-sweep holds <target>
 #     same branch #<pr>           the head branch of an open pull request
 #     stacked on <target>         a branch from the head of <target>, and a layer of its stack
 #     map #<map>                  the branch of a map that lands as a whole
@@ -41,6 +43,15 @@ bad() {
 
 readonly TARGET='(#[0-9]+|dev-[A-Za-z0-9][A-Za-z0-9._-]*)'
 
+# The branch of a shared route: `dev` -> dev, `sweep` -> dev-sweep.
+shared_branch() {
+    case "$1" in
+    dev) echo dev ;;
+    sweep) echo dev-sweep ;;
+    *) return 1 ;;
+    esac
+}
+
 # Print `<route> TAB <target>` of the body on standard input. Return 3 when it has no line.
 parse() {
     local lines value
@@ -55,9 +66,9 @@ parse() {
     fi
     value=$(printf '%s' "$lines" |
         sed -E 's/^\*\*Lands on:\*\*[[:space:]]*//; s/[[:space:]]+$//; s/[[:space:]]+/ /g')
-    if [[ $value =~ ^(own\ branch|dev)$ ]]; then
+    if [[ $value =~ ^(own\ branch|dev|sweep)$ ]]; then
         printf '%s\t\n' "$value"
-    elif [[ $value =~ ^(own\ branch|dev)\ after\ $TARGET$ ]]; then
+    elif [[ $value =~ ^(own\ branch|dev|sweep)\ after\ $TARGET$ ]]; then
         printf '%s\t%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
     elif [[ $value =~ ^stacked\ on\ $TARGET$ ]]; then
         printf 'stacked on\t%s\n' "${BASH_REMATCH[1]}"
@@ -103,26 +114,30 @@ check_issue() {
     parsed=$(parse <<<"$body") || return $?
     IFS=$'\t' read -r route target <<<"$parsed"
     case "$route" in
-    "stacked on" | "same branch" | "own branch" | dev)
+    "stacked on" | "same branch" | "own branch" | dev | sweep)
         if [ -n "$target" ]; then
             state=$(target_state "$target") || return 1
             case "$route ${state%% *}" in
             *" open") ;;
             "own branch merged" | "own branch gone" | "dev merged" | "dev gone") ;;
+            "sweep merged" | "sweep gone") ;;
             *) bad "#$n says \`$route $target\`, and $target is ${state%% *}. Pick the route again." || rc=1 ;;
             esac
         fi
         ;;
     esac
-    # A file that a title names, such as that of a sweep sub-issue, must be where `dev` can get it.
-    if [ "$route" = dev ] && [ -z "$target" ]; then
+    # A file that a title names, such as that of a sweep sub-issue, must be where the shared branch
+    # can get it. A job merges `main` into each shared branch.
+    if [[ $route =~ ^(dev|sweep)$ ]] && [ -z "$target" ]; then
+        local branch
+        branch=$(shared_branch "$route")
         while read -r path; do
             [ -n "$path" ] || continue
             known=no
-            git cat-file -e "origin/dev:$path" 2>/dev/null && known=yes
+            git cat-file -e "origin/$branch:$path" 2>/dev/null && known=yes
             git cat-file -e "origin/main:$path" 2>/dev/null && known=yes
             [ "$known" = yes ] ||
-                bad "#$n lands on \`dev\`, and neither dev nor main has \`$path\`. Write \`dev after <target>\`." ||
+                bad "#$n lands on \`$route\`, and neither $branch nor main has \`$path\`. Write \`$route after <target>\`." ||
                 rc=1
         done < <(grep -oE '(src|ext)/[A-Za-z0-9_/.-]+\.jl' <<<"$title" || true)
     fi
@@ -154,7 +169,10 @@ pr_agrees() {
     "same branch")
         [ "#$pr" = "$target" ] || bad "the route is \`same branch $target\`, and this is #$pr."
         ;;
-    dev) [ "$head" = dev ] || bad "the route is \`dev\`, and the head is \`$head\`." ;;
+    dev | sweep)
+        [ "$head" = "$(shared_branch "$route")" ] ||
+            bad "the route is \`$route\`, and the head is \`$head\`, not \`$(shared_branch "$route")\`."
+        ;;
     *) return 0 ;;
     esac
 }
@@ -164,8 +182,8 @@ check_pr() {
     head=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .head.ref </dev/null)
     base=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .base.ref </dev/null)
     body=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq '.body // ""' </dev/null)
-    # The batch of `dev` holds many issues, and its own rule is the filing of each one.
-    [ "$head" != dev ] || return 0
+    # The batch of a shared branch holds many issues, and its own rule is the filing of each one.
+    case "$head" in dev | dev-sweep) return 0 ;; esac
     # GitHub links a closing keyword only when the base is the default branch, so an upper layer of
     # a stack has no linked issue. The keyword in the body is read instead.
     for n in $(grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? #[0-9]+' <<<"$body" |

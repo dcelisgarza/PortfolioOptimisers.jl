@@ -92,8 +92,10 @@ units.
 **A file whose row reads `swept = true` is held to the swept standard now.** The header of
 `code_health/sweep_manifest.toml` owns the six conditions of a sweep, and
 `.github/instructions/julia-docstrings.instructions.md` owns each docstring rule that they arm.
-`test/test_26_docs.jl` holds the docstring sections. No gate holds the `/unslop` pass, so review
-holds it. The test also holds the row's `algorithm` count as a floor. Raise
+`test/test_26_docs.jl` holds the docstring sections. `test/test_90_docstring_census.jl` holds
+the parts of the ASD-STE100 and `/unslop` rules that a parser reads, and review holds the rest. Run
+`julia --project=code_health code_health/docstrings.jl scan <file>` on each file that you change, and
+paste the row that it prints when a count fell. The test also holds the row's `algorithm` count as a floor. Raise
 that count in the same commit when the new unit carries the section. The check measures the count
 with `CodeHealth.algorithm_sections`, the function the test calls, and every row it prints carries
 the measured count. Paste that row. Do not count the sections by hand.
@@ -164,12 +166,13 @@ of cost, the fast ones first, and the slow ones once, on the tree you will push:
    soon as the new file compiles. Do not keep JET for the end when a file is new.
 4. Run the census files that read the text of the source, in the foreground. They take seconds
    after the one-minute package load:
-   `julia -t 1 --project=test test/run_files.jl --done=<path> test_43_exported_abstract_type_census.jl test_45_sweep_census.jl test_46_standards_citation_census.jl test_47_alias_and_module_census.jl test_64_docs_page_metadata_census.jl test_66_public_declaration_census.jl test_71_process_citation_census.jl test_72_prose_census.jl test_74_source_citation_census.jl test_75_concrete_struct_census.jl`.
+   `julia -t 1 --project=test test/run_files.jl --done=<path> test_43_exported_abstract_type_census.jl test_45_sweep_census.jl test_46_standards_citation_census.jl test_47_alias_and_module_census.jl test_64_docs_page_metadata_census.jl test_66_public_declaration_census.jl test_71_process_citation_census.jl test_72_prose_census.jl test_74_source_citation_census.jl test_75_concrete_struct_census.jl test_90_docstring_census.jl`.
    `test_45` holds the manifest row and `test_47` the `include` line. `test_43` and `test_66` hold
    the `public` and `export` declarations, which `sweep_check.jl` does not read. `test_64` holds
    the `Description` line of a mirror page under `docs/src/`, `test_71` refuses an issue number in
-   a docstring, `test_72` holds the prose of every page and docstring, those of
-   `docs/src/next_release/` among them, `test_74` refuses a word for a mechanism of the code in a
+   a docstring, `test_72` holds the prose of every page, those of
+   `docs/src/next_release/` among them, `test_90` holds the prose of every docstring and
+   dictionary value, `test_74` refuses a word for a mechanism of the code in a
    string, such as `read-out`, `test_46` holds the names that a standards file cites, and `test_75`
    holds a new concrete struct. Run them even when your targeted tests leave them out, and run the
    censuses that `gate_stamp.sh reach` names on a change to any `.md` page too. The push guard
@@ -213,9 +216,9 @@ of cost, the fast ones first, and the slow ones once, on the tree you will push:
    the merge of the route.
 
 Each gate and each test file records a stamp of the tree it measured. The pre-push hook refuses a
-push to `dev` whose landing base is not `origin/dev`, and a push whose stamps do not cover each gate
-and census that the change reaches. A change under `src/` or `ext/` always reaches `size`,
-`complexity` and `perf`. The refusal names what to do, and it prints the `drop` line and the
+push to `dev` or `dev-sweep` whose landing base is not that branch on `origin`, and a push whose
+stamps do not cover each gate and census that the change reaches. A change under `src/` or `ext/`
+always reaches `size`, `complexity` and `perf`. The refusal names what to do, and it prints the `drop` line and the
 `run_files.jl` line that it needs. Step 6 states which changes make a stamp stale. A red run
 records no stamp. A gate that cannot apply takes `gate_stamp.sh waive <gate> <reason>`, and a
 census that is a known red takes `gate_stamp.sh waive test/<file> <issue>`.
