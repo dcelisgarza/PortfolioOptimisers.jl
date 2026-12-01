@@ -1317,6 +1317,15 @@ These changes touch only a panel that holds an asset whose variance is at or bel
 - **`cross_val_predict` of a `Pipeline` with `MultipleRandomised` views each step at the assets of the path.** A step states a value for each asset over the assets of the data that the caller passes, as an optimiser does. The previous release fitted the steps as they were stated on the subset of each path. Each value for each asset, such as a vector `WeightBounds`, then met fewer assets than values, and a vector `WeightBounds` raised a `DimensionMismatch`. The view covers returns data and price data, the batch and the online walk, and `Online(pipe)`. A data step runs unchanged. A step with no value for each asset gives the same result as before.
 - **A vector of `subset_size` entries now raises a `BoundsError`.** The previous release fitted such a vector on each path, but each path gave its entries to other assets. This form worked only because the path did not view the step. State each value for an asset over the universe of the input data, with one entry for each asset of the input, and each path keeps the entries of its own assets.
 
+## From v0.34.29 to v0.34.30
+
+### [A short budget range with no upper bound gives the long parts no upper row](@id migration-next-short-budget-range-upper-row)
+
+#### [Results that move](@id migration-next-short-budget-range-upper-row-numbers)
+
+- **A short budget `BudgetRange` with `ub = nothing` beside a net budget `BudgetRange` no longer caps the long parts at `bgt.ub`.** The previous release wrote the row `sum(lw) <= bgt.ub`. The short parts have no upper bound in this case, so the long parts have none either, and the row cut feasible books. For example, `bgt = BudgetRange(; lb = 0.5, ub = 1.0)` and `sbgt = BudgetRange(; lb = 0.2, ub = nothing)` refused a book whose long parts sum to `1.3` and short parts to `0.4`. With `bgt.ub` below zero, the row made the model infeasible, and the solve returned an `OptimisationFailure`. The model now has no such row, as the model of a number net budget beside the same short budget already had.
+- **The same pair of ranges, with `lb = nothing` in the short budget, no longer writes the row `sum(lw) >= bgt.lb`.** The net row already implies it, and the feasible set does not change. The solver can take a different path to the same optimum.
+
 ## From v0.42.0 to v0.43.0
 
 ### [Graph distances, Exogenous Graphs, dependency exposure and seriation](@id migration-next-graph-distances)

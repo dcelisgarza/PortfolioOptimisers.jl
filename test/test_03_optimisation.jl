@@ -2026,8 +2026,8 @@ end
                                                       bgt = BudgetRange(; lb = -2.0,
                                                                         ub = -0.5), wb = ls)
             # The message gives a short budget for a short-only book: the net budget for a
-            # number, a range that keeps the range of the net budget, and the upper end for
-            # a range without `lb` (#2435).
+            # number, and a range that keeps the range of the net budget for a range, with or
+            # without `lb` (#2435, #2461).
             @test_throws "sbgt = 1.0 for a short-only book" JuMPOptimiser(; slv, bgt = -1.0,
                                                                           wb = ls)
             @test_throws "sbgt = BudgetRange(; lb = 0.5, ub = 2.0) for a short-only book" JuMPOptimiser(;
@@ -2036,12 +2036,12 @@ end
                                                                                                                           lb = -2.0,
                                                                                                                           ub = -0.5),
                                                                                                         wb = ls)
-            @test_throws "sbgt = 0.5 for a short-only book at the upper end" JuMPOptimiser(;
-                                                                                           slv,
-                                                                                           bgt = BudgetRange(;
-                                                                                                             lb = nothing,
-                                                                                                             ub = -0.5),
-                                                                                           wb = ls)
+            @test_throws "sbgt = BudgetRange(; lb = 0.5, ub = nothing) for a short-only book" JuMPOptimiser(;
+                                                                                                            slv,
+                                                                                                            bgt = BudgetRange(;
+                                                                                                                              lb = nothing,
+                                                                                                                              ub = -0.5),
+                                                                                                            wb = ls)
             # The no-op method takes the types of the slots of `bgt` and `sbgt` alone.
             @test_throws MethodError PortfolioOptimisers.assert_net_budget_admissible(-1.0,
                                                                                       "1")

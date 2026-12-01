@@ -984,17 +984,17 @@ end
 function set_long_short_budget_constraints!(model::JuMP.Model, bgt::Number,
                                             sbgt::BudgetRange; prefix::Symbol = Symbol(""))
     lw, sw = weight_parts!(model, prefix)
-    budget_row!(model, prefix, :lbgt_lb, offset_bound(sbgt.lb, bgt), >=, lw)
+    budget_row!(model, prefix, :lbgt_lb, offset_bound(bgt, sbgt.lb), >=, lw)
     budget_row!(model, prefix, :sbgt_lb, sbgt.lb, >=, sw)
-    budget_row!(model, prefix, :lbgt_ub, offset_bound(sbgt.ub, bgt), <=, lw)
+    budget_row!(model, prefix, :lbgt_ub, offset_bound(bgt, sbgt.ub), <=, lw)
     budget_row!(model, prefix, :sbgt_ub, sbgt.ub, <=, sw)
     return nothing
 end
 function set_long_short_budget_constraints!(model::JuMP.Model, bgt::BudgetRange,
                                             sbgt::BudgetRange; prefix::Symbol = Symbol(""))
     lw, sw = weight_parts!(model, prefix)
-    # A bound of the long part needs the bound of the net budget, and it adds the bound of
-    # the short budget on the same side when there is one.
+    # A bound of the long part needs the bound of the net budget and the bound of the short
+    # budget on the same side.
     budget_row!(model, prefix, :lbgt_lb, offset_bound(bgt.lb, sbgt.lb), >=, lw)
     budget_row!(model, prefix, :sbgt_lb, sbgt.lb, >=, sw)
     budget_row!(model, prefix, :lbgt_ub, offset_bound(bgt.ub, sbgt.ub), <=, lw)
@@ -1077,27 +1077,27 @@ function budget_row_set(model::JuMP.Model, ::typeof(<=))
     return JuMP.MOI.LessThan(zero(JuMP.value_type(typeof(model))))
 end
 """
-    offset_bound(b::Nothing, s)
-    offset_bound(b::Number, s::Nothing)
+    offset_bound(b::Option{<:Number}, s::Option{<:Number})
     offset_bound(b::Number, s::Number)
 
-Return the bound `b` of the long part of the weights, offset by the short budget `s` on the same side.
+Return the bound on one side of the sum of the long parts of the weights, or `nothing` for no row.
 
-The long part holds the net budget plus the short budget, `sum(lw) = sum(w) + sum(sw)`. So a side of the long part is the side of the net budget plus the side of the short budget. A missing side of the net budget gives no row, and a missing side of the short budget adds nothing.
+The bound is the side `b` of the net budget plus the same side `s` of the short budget. The rows `w_lw` and `w_sw` of [`weight_parts!`](@ref) make `lw` and `sw` upper bounds of the positive and the negative parts of `w`. When the parts are tight, `sum(lw)` is `sum(w)` plus `sum(sw)`. A side of `sum(lw)` thus needs the same side of both budgets, and a missing side of either budget gives no row:
+
+  - A missing upper side of the short budget gives `sum(sw)`, and thus `sum(lw)`, no upper bound.
+  - A missing lower side of the short budget leaves `sum(lw)` the lower bound `b` of the net budget. The net row and `w_lw` give that bound, `sum(lw) >= sum(w) >= b`, and the row is not necessary.
+  - A missing side of the net budget gives `sum(lw)` no bound on that side.
 
 # Returns
 
-  - `nothing` when `b` is `nothing`, `b` when `s` is `nothing`, and `b + s` otherwise.
+  - `b + s` when both are numbers, and `nothing` otherwise.
 
 # Related
 
   - [`set_long_short_budget_constraints!`](@ref)
 """
-function offset_bound(::Nothing, ::Any)::Nothing
+function offset_bound(::Option{<:Number}, ::Option{<:Number})::Nothing
     return nothing
-end
-function offset_bound(b::Number, ::Nothing)::Number
-    return b
 end
 function offset_bound(b::Number, s::Number)::Number
     return b + s
