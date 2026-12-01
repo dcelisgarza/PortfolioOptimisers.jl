@@ -1307,3 +1307,16 @@ These changes touch only a panel that holds an asset whose variance is at or bel
 - **A vector of the kept assets alone now raises a `BoundsError`.** The previous release fitted such a vector when the cut was the same at each fit, as for a `MissingDataFilter` that always drops one asset. This form worked only because the batch walk did not view the step. It failed with a selector that keeps other assets at each fold. State each value for an asset over the universe of the input data, with one entry for each asset of the input, and the walk keeps the entries of the assets that remain.
 - **A nested `Pipeline` after a universe step views each of its steps too.** Its steps state their values over the universe of the input data of the outer `Pipeline`. The previous release fitted them as they were stated, and a vector `WeightBounds` in a nested optimiser raised a `DimensionMismatch`.
 - **`fit(pipe)` with no data views the steps before and after the row owner too**, so `cross_val_predict` with an online scheme gives the weights of the batch walk for a pipeline whose optimiser follows a prior step.
+
+## From v0.34.31 to v0.34.32
+
+### [A view of a UniverseSets takes the value type of its entries](@id migration-next-universe-sets-view-value-type)
+
+#### [Calls that now answer](@id migration-next-universe-sets-view-value-type-answers)
+
+- **`port_opt_view` of a `UniverseSets` whose dictionary holds views no longer raises.** The previous release made the dictionary of the view with the value type of the old dictionary. A view of a group has another index type, so the view raised a `MethodError`. A user meets it with `UniverseSets(; dict = Dict("nx" => rd.nx))`, when `rd` is a row view of a `ReturnsResult`. An `EntropyPoolingPrior` with such a `sets` raised in its fit.
+- **A fit no longer raises when it writes an entry on such a `sets`.** The entry of a fit writes the names of the assets that it cannot invest in, and a `NestedClustered` writes the names of its synthetic assets on the sets of its outer optimiser. Each write copied the dictionary with its old value type, and a `Vector` of names raised a `MethodError` in a dictionary of views. The copy now takes a value type that holds the new entry.
+
+#### [Calls that return another type](@id migration-next-universe-sets-view-value-type-returns)
+
+- **A view of a `UniverseSets` holds a view of each asset group, and copies no group.** The value type of the new dictionary is the type join of its entries. A dictionary of `Vector{String}` values gives `AbstractVector{String}` values, and each `xkey`-prefixed entry is a `SubArray` of the original group. The previous release copied each such entry into a `Vector`. Code that changes a group of the view in place now changes the group of the original `UniverseSets`. Call `collect` on the entry first.
