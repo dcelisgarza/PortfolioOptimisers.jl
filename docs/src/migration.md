@@ -1264,3 +1264,18 @@ The weight bounds of each asset now give the side of its held bit in a mixed-int
 #### [Calls that now raise](@id migration-next-negative-budget-short-budget-raises)
 
 - **`JuMPOptimiser` with a net budget below zero and no short budget** raises an `IsNothingError`. This is a `bgt` below zero, or a `BudgetRange` whose `ub` is below zero, with `sbgt = nothing`. A `TimeDependent` schedule with such an entry raises too. The previous release failed only at the fold of that entry, and the constructor now raises. With no short budget, the long parts of the weights sum to the net budget on a book with a short side, and the weights themselves sum to it on a book with no short side. Neither sum can be below zero. So every such model was infeasible, and the solve returned an `OptimisationFailure`. Give a short budget: `bgt = -1, sbgt = 1` is a short-only book. A cost budget, `BudgetCosts` or `BudgetMarketImpact`, writes no row on the long parts, so it keeps its behaviour.
+
+## From v0.34.30 to v0.34.31
+
+### [The factor prior of a CrossSectionalFactorPrior reads an unfitted factor return as a gap](@id migration-next-cs-prior-unfitted-factor-returns)
+
+#### [Results that move](@id migration-next-cs-prior-unfitted-factor-returns-numbers)
+
+- **The factor prior `pe` of a `CrossSectionalFactorPrior` gets `NaN` where the regression of an observation fits no factor return.** Three cases make such a return: a factor that no asset of positive regression weight loads on at the observation, such as an industry after its last asset delists; a member of a constrained family that no asset of the observation loads on; and a column that `DependentColumnDrop` dropped. Before, `pe` read the value that the regression stated, zero or the answer of the solve, as an observation. A run of such zeros pulled the variance of the factor down, and under `RegimeAdjustedExpWeightedCovariance` it moved the regime multiplier of every factor.
+- **Now the default `ufmask = MaskedUnfittedReturn()` gives `pe` a gap there.** The default `pe` estimates the moments of a factor from the observations it has. A plain `pe`, such as `EmpiricalPrior()`, states no moment for a factor with a gap, so an asset that loads on it gets no finite moment and the optimiser leaves it out, as for a gap of an observed factor. The factor returns of the block, `fpr.X` and the asset scenarios keep the stated value. A fit where every factor return is fitted gives the same result as before.
+- **`ufmask = UnmaskedUnfittedReturn()` gives the result of the previous release.**
+
+#### [New](@id migration-next-cs-prior-unfitted-factor-returns-new)
+
+- **`CrossSectionalRegression` has the field `uf`**, the mark of each unfitted factor return, `observations × factors`. A `CrossSectionalFactorPrior` writes it. A result of `cross_sectional_regression` and a result that a caller builds leave it at `nothing`. The field comes last, so the positional constructor takes nine arguments, where the previous release took eight, and the type gains a ninth parameter, last. Pass `nothing` after `lv`, or use the keyword constructor, which keeps every keyword of the previous release. The show prints the row `uf ┴ nothing` last.
+- **`CrossSectionalFactorPrior` has the field `ufmask` after `l1mask`**, so its positional constructor takes 32 arguments, where the previous release took 31. The keyword constructor keeps every keyword of the previous release. The type parameters gain one entry after the one of `l1mask`, so a method that dispatches on the position of a later type parameter moves. The show prints the row `ufmask` after `l1mask`.

@@ -207,7 +207,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Fit the factor prior of a Cross-Sectional Factor Prior on the factors that are not empty, and give every Empty Factor no mean and no variance.
+Fit the factor prior of a Cross-Sectional Factor Prior on the factors that are not empty, and give every Empty Factor a zero mean and a zero variance.
 
 An Empty Factor has a return of zero at every fitted observation, from [`cross_sectional_live_regression`](@ref). A covariance estimator that turns the covariance into a correlation divides by the zero volatility of such a factor, and gives `NaN`. So the function fits `pe` and processes the covariance with `f_mp` on the other factors only. It then puts the answer on the whole factor axis, with a zero return in every scenario, a zero mean, and a zero row and column of the covariance at each Empty Factor. When no factor is empty, the moments are those that `pe` states over `f`.
 
@@ -344,8 +344,6 @@ A zero column of the design adds nothing to the fit, so the returns of the other
 # Algorithm
 
 The method with `lv` regresses on the factors that a caller marks. The carry fold of a [`CrossSectionalFactorPrior`](@ref) calls it on its new observations, with the mark of every observation it fitted, so a factor that is empty at the new observations alone keeps its column, as it does in the batch fit. The fold also gives the number `t0` of observations it fitted before them, so a refusal names the observation that the batch fit names.
-
-# Algorithm
 
  1. Without `lv`, mark the factors that are not empty with [`cross_sectional_live_factors`](@ref), giving `lv`.
  2. If every factor is in `lv`, regress on `Z` with [`cross_sectional_block_regression`](@ref) after `t0` observations, record `lv` in the field of the same name of the regression, and return.

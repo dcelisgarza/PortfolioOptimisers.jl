@@ -807,7 +807,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Folds the factor returns of a step into the factor prior of the carry fold of a Cross-Sectional Factor Prior.
 
-The factor prior folds the factor returns of the factors that are not empty. A step that marks no other factor folds the factor returns of its new observations into the folded prior. A step where a factor comes alive adds a column to the factor returns. The default factor covariance is not separable by column, so the function folds the factor prior again over every fitted factor return, with a return of zero for the new factor at each observation before the step. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. The factor prior reads the factor returns under the Unfitted Return Mask of `pe`, with [`unfitted_factor_returns`](@ref) and the mark `csr.uf`. So the new factor has a gap at each fitted observation before the step, as in the batch fit, where no asset loads on it there.
+The factor prior folds the factor returns of the factors that are not empty. A step that marks no other factor folds the factor returns of its new observations into the folded prior. A step where a factor comes alive adds a column to the factor returns. The default factor covariance is not separable by column, so the function folds the factor prior again over every fitted factor return, with a return of zero for the new factor at each observation before the step. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. The factor prior reads the factor returns under the Unfitted Return Mask of `pe`, with [`unfitted_factor_returns`](@ref) and the mark `csr.uf`. So the new factor has a gap at each fitted observation before the step, as in the batch fit, where no asset loads on it there. A step that marks no other factor reads the mark of its new observations alone, so it copies no row of the history.
 
 # Arguments
 
@@ -832,24 +832,26 @@ function cross_sectional_step_factors(pe::CrossSectionalFactorPrior,
                                       csr::CrossSectionalRegression,
                                       lv::AbstractVector{Bool})
     Tf = size(st.Ms, 3)
-    fi = unfitted_factor_returns(pe.ufmask, csr.uf, csr.f)
     if lv != st.lv
         cb = cross_sectional_observed_block(st.obs, 1:Tf, (pe.lag + 1):Tf,
                                             buffer_fit_count(st.buf) - Tf)
+        fi = unfitted_factor_returns(pe.ufmask, csr.uf, csr.f)
         return cross_sectional_refold_factors(pe.pe,
                                               cross_sectional_fold_factor_returns(fi, lv,
                                                                                   cb),
                                               st.seed)
     end
+    # The fold reads the rows of the step alone, so the mask reads them alone, and the step
+    # copies no row of the history.
     s = size(st.csr.f, 1)
+    rn = (s + 1):size(csr.f, 1)
     cb = cross_sectional_observed_block(st.obs, 1:Tf, (pe.lag + s + 1):Tf,
                                         buffer_fit_count(st.buf) - Tf)
+    fi = unfitted_factor_returns(pe.ufmask,
+                                 nothing_scalar_array_view_odd_order(csr.uf, rn, :),
+                                 view(csr.f, rn, :))
     return cross_sectional_fold_factors(st.pe,
-                                        cross_sectional_fold_factor_returns(view(fi,
-                                                                                 (s + 1):size(fi,
-                                                                                              1),
-                                                                                 :), lv,
-                                                                            cb))
+                                        cross_sectional_fold_factor_returns(fi, lv, cb))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

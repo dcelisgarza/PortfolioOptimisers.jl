@@ -1238,7 +1238,7 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - `size(uf, 1) == size(f, 1)` and `size(uf, 2) <= size(f, 2)` under [`MaskedUnfittedReturn`](@ref). Raises a `DimensionMismatch`.
+  - `size(uf, 1) == size(f, 1)` and `size(uf, 2) <= size(f, 2)` under [`MaskedUnfittedReturn`](@ref), when `uf` is not `nothing`, also when it marks no pair. Raises a `DimensionMismatch`.
 
 # Returns
 
@@ -1251,11 +1251,14 @@ The method that Julia selects is the algorithm.
 """
 function unfitted_factor_returns(::MaskedUnfittedReturn, uf::Option{<:AbstractMatrix{Bool}},
                                  f::MatNum)::MatNum
-    if isnothing(uf) || !any(uf)
+    if isnothing(uf)
         return f
     end
     @argcheck(size(uf, 1) == size(f, 1) && size(uf, 2) <= size(f, 2),
               DimensionMismatch("uf ($(size(uf, 1))×$(size(uf, 2))) must match the rows of f ($(size(f, 1))×$(size(f, 2))) and cover no more than its columns"))
+    if !any(uf)
+        return f
+    end
     fi = typeof(sqrt(one(real(eltype(f))))).(f)
     view(fi, :, axes(uf, 2))[uf] .= NaN
     return fi

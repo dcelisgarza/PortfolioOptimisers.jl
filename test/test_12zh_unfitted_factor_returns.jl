@@ -168,6 +168,9 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                                                                   trues(3, 2), f)
         @test_throws DimensionMismatch po.unfitted_factor_returns(MaskedUnfittedReturn(),
                                                                   trues(2, 4), f)
+        # A mask with no mark still states the shape of the factor returns.
+        @test_throws DimensionMismatch po.unfitted_factor_returns(MaskedUnfittedReturn(),
+                                                                  falses(3, 2), f)
         @test_throws DimensionMismatch CrossSectionalRegression(; f = f, eps = f,
                                                                 n = [3, 3],
                                                                 uf = trues(2, 2))
