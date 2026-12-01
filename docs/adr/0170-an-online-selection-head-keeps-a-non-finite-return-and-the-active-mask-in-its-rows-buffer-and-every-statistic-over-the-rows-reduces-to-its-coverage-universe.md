@@ -566,7 +566,7 @@ a static and on a time-varying panel give the weights of `ca0f9b36eb` bit for bi
 | `MovingAverageReversion` | gap | 3033 | 17490 | 3472 | 3677 | +5.9 % | 19104 | +1615 |
 
 On rows with no inactive asset every rule is within -3.9 % and +1.4 % of `ca0f9b36eb`, the noise
-between runs. The bytes rise by 384 to 576 bytes per run, not per row: each construction of the head
+between runs. The bytes rise by 320 to 784 bytes per run, not per row: each construction of a head
 walks its fields for the frames of its readers, and the two new fields add 448 bytes to it. On the panel
 with gaps, the rules that kept an iterate before are within ±1 % and allocate 1439 bytes less per row,
 because the masked sums read the mask with no view. The rules that keep an iterate now pay for it, and
