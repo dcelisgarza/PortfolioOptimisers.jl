@@ -1202,6 +1202,20 @@ end
         o = RF.parse_args(["test_x.jl"])
         @test !(o.ci) && o.case === nothing && o.resume === nothing
         @test_throws Exception RF.parse_args(["--case=(", "test_x.jl"])
+        # `--ci` runs the tests in a grandchild that the coverage report does not read, so the
+        # two options together would report each added line as a miss (#2475).
+        for args in (["--ci", "--coverage=/src", "test_x.jl"],
+                     ["--coverage=/src", "--ci", "test_x.jl"])
+            err = try
+                RF.parse_args(args)
+                nothing
+            catch e
+                e
+            end
+            @test err isa ErrorException
+            @test occursin("`--ci` and `--coverage` do not run together", err.msg)
+        end
+        @test RF.parse_args(["--coverage=/src", "test_x.jl"]).coverage == "/src"
 
         dir = mktempdir()
         for f in ("test_01_a.jl", "test_01b_b.jl", "test_02_c.jl")

@@ -104,7 +104,9 @@ changed file, such as `<worktree>/src`.
 `--ci` runs the files in a child process under the flags of `Pkg.test` on CI,
 `--check-bounds=yes --code-coverage=user`. A test that pins solver output can pass locally and fail
 on CI only, because the two flags change the compiled code. The coverage goes to one scratch
-tracefile, which the parent deletes, so no `.cov` file lands next to a source file.
+tracefile, which the parent deletes, so no `.cov` file lands next to a source file. The driver
+refuses `--ci` together with `--coverage`, because the coverage report then reads no counter and
+gives each added line as a miss (#2475). Do the two runs one after the other.
 
 `--case=<regex>` sets `ENV["RUN_FILES_CASE"]` for the run. A file whose test sets come from one
 `for` loop over named cases, whose one interpolated name `--testset` cannot select, filters its
@@ -902,6 +904,15 @@ function parse_args(args::Vector{String})
     end
     if isempty(names)
         error(USAGE)
+    end
+    if ci && coverage !== nothing
+        # The tests of a `--ci` run go to a grandchild that writes no `.cov` file, so the
+        # coverage child counts nothing and each added line reads as a miss (#2475).
+        error("`--ci` and `--coverage` do not run together: the tests of `--ci` run in a " *
+              "grandchild that the coverage report does not read, so each added line reads " *
+              "as a miss. Do two runs: `--ci` for a red that only CI shows, and " *
+              "`--coverage=<absolute dir>` for the `PATCH` lines and the `coverage` stamp.\n" *
+              USAGE)
     end
     return (; done, coverage, testset, time_depth, timeout, names, ci, case, resume)
 end
