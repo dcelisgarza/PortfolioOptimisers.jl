@@ -1308,6 +1308,40 @@ These changes touch only a panel that holds an asset whose variance is at or bel
 - **A nested `Pipeline` after a universe step views each of its steps too.** Its steps state their values over the universe of the input data of the outer `Pipeline`. The previous release fitted them as they were stated, and a vector `WeightBounds` in a nested optimiser raised a `DimensionMismatch`.
 - **`fit(pipe)` with no data views the steps before and after the row owner too**, so `cross_val_predict` with an online scheme gives the weights of the batch walk for a pipeline whose optimiser follows a prior step.
 
+## From v0.34.27 to v0.34.28
+
+### [MultipleRandomised views a Pipeline at the assets of each path](@id migration-next-pipeline-subset-universe)
+
+#### [Results that move](@id migration-next-pipeline-subset-universe-numbers)
+
+- **`cross_val_predict` of a `Pipeline` with `MultipleRandomised` views each step at the assets of the path.** A step states a value for each asset over the assets of the data that the caller passes, as an optimiser does. The previous release fitted the steps as they were stated on the subset of each path. Each value for each asset, such as a vector `WeightBounds`, then met fewer assets than values, and a vector `WeightBounds` raised a `DimensionMismatch`. The view covers returns data and price data, the batch and the online walk, and `Online(pipe)`. A data step runs unchanged. A step with no value for each asset gives the same result as before.
+- **A vector of `subset_size` entries now raises a `BoundsError`.** The previous release fitted such a vector on each path, but each path gave its entries to other assets. This form worked only because the path did not view the step. State each value for an asset over the universe of the input data, with one entry for each asset of the input, and each path keeps the entries of its own assets.
+
+## From v0.34.29 to v0.34.30
+
+### [A short budget range with no upper bound gives the long parts no upper row](@id migration-next-short-budget-range-upper-row)
+
+#### [Results that move](@id migration-next-short-budget-range-upper-row-numbers)
+
+- **A short budget `BudgetRange` with `ub = nothing` beside a net budget `BudgetRange` no longer caps the long parts at `bgt.ub`.** The previous release wrote the row `sum(lw) <= bgt.ub`. The short parts have no upper bound in this case, so the long parts have none either, and the row cut feasible books. For example, `bgt = BudgetRange(; lb = 0.5, ub = 1.0)` and `sbgt = BudgetRange(; lb = 0.2, ub = nothing)` refused a book whose long parts sum to `1.3` and short parts to `0.4`. With `bgt.ub` below zero, the row made the model infeasible, and the solve returned an `OptimisationFailure`. The model now has no such row, as the model of a number net budget beside the same short budget already had.
+- **The same pair of ranges, with `lb = nothing` in the short budget, no longer writes the row `sum(lw) >= bgt.lb`.** The net row already implies it, and the feasible set does not change. The solver can take a different path to the same optimum.
+
+## From v0.34.30 to v0.34.31
+
+### [The factor prior of a CrossSectionalFactorPrior reads an unfitted factor return as a gap](@id migration-next-cs-prior-unfitted-factor-returns)
+
+#### [Results that move](@id migration-next-cs-prior-unfitted-factor-returns-numbers)
+
+- **The factor prior `pe` of a `CrossSectionalFactorPrior` gets `NaN` where the regression of an observation fits no factor return.** Three cases make such a return: a factor that no asset of positive regression weight loads on at the observation, such as an industry after its last asset delists; a member of a constrained family that no asset of the observation loads on; and a column that `DependentColumnDrop` dropped. Before, `pe` read the value that the regression stated, zero or the answer of the solve, as an observation. A run of such zeros pulled the variance of the factor down, and under `RegimeAdjustedExpWeightedCovariance` it moved the regime multiplier of every factor.
+- **Now the default `ufmask = MaskedUnfittedReturn()` gives `pe` a gap there.** The default `pe` estimates the moments of a factor from the observations it has. A plain `pe`, such as `EmpiricalPrior()`, states no moment for a factor with a gap, so an asset that loads on it gets no finite moment and the optimiser leaves it out, as for a gap of an observed factor. The factor returns of the block, `fpr.X` and the asset scenarios keep the stated value. A fit where every factor return is fitted gives the same result as before.
+- **The matrix processing `f_mp` reads the same gaps as `pe`**. A step of `f_mp` that reads the values of the factor returns, such as `LoGo(; de = Distance(; alg = VariationInfoDistance()))`, read the stated value as an observation, so it read a different sample than `pe`. It now bins each pair of factors over the observations where both returns are fitted. A step that reads only the covariance, as under the default `f_mp`, gives the same result as before. Two factors with no fitted observation in common have no distance, so `LoGo` now raises a `DomainError` there. This happens under `DependentColumnDrop` when the dropped member of a family moves from one level to another. Use a distance that reads the correlation matrix alone, or `ufmask = UnmaskedUnfittedReturn()`.
+- **`ufmask = UnmaskedUnfittedReturn()` gives the result of the previous release.**
+
+#### [New](@id migration-next-cs-prior-unfitted-factor-returns-new)
+
+- **`CrossSectionalRegression` has the field `uf`**, the mark of each unfitted factor return, `observations × factors`. A `CrossSectionalFactorPrior` writes it. A result of `cross_sectional_regression` and a result that a caller builds leave it at `nothing`. The field comes last, so the positional constructor takes nine arguments, where the previous release took eight, and the type gains a ninth parameter, last. Pass `nothing` after `lv`, or use the keyword constructor, which keeps every keyword of the previous release. The show prints the row `uf ┴ nothing` last.
+- **`CrossSectionalFactorPrior` has the field `ufmask` after `l1mask`**, so its positional constructor takes 32 arguments, where the previous release took 31. The keyword constructor keeps every keyword of the previous release. The type parameters gain one entry after the one of `l1mask`, so a method that dispatches on the position of a later type parameter moves. The show prints the row `ufmask` after `l1mask`.
+
 ## From v0.34.31 to v0.34.32
 
 ### [A view of a UniverseSets takes the value type of its entries](@id migration-next-universe-sets-view-value-type)

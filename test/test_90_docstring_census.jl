@@ -240,8 +240,9 @@ end
 
     #=
     The gate. Every source file is measured, and each count is held to its row. A count can fall
-    and cannot rise. A file whose every counted rule is at zero carries no row, so a file that a
-    rewrite takes to zero stays there. A row that names no file is a rename left behind.
+    and cannot rise, except at the turn push of a release (#2472). A file whose every counted rule
+    is at zero carries no row, so a file that a rewrite takes to zero stays there. A row that names
+    no file is a rename left behind.
     =#
     @testset "every source file is at or below its row" begin
         recorded = D.read_baseline(; root = root)
@@ -266,8 +267,10 @@ end
         if !isempty(risen)
             println("A counted rule of .github/instructions/julia-docstrings.instructions.md ",
                     "rose in $(length(risen)) file(s). A count can fall and cannot rise. ",
-                    "Rewrite the docstring. Paste the printed row only when a count fell ",
-                    "elsewhere in the same file and the rise is a move of text.")
+                    "Rewrite the docstring. The turn push of a release is the one exception: ",
+                    "it pastes the printed row of each file that its pull request changes, ",
+                    "and it rewrites no docstring. Section *The prose follows ASD-STE100*, ",
+                    "*The Gate*, of that file states the exception.")
         end
         @test risen == String[]
 

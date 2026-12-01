@@ -4020,3 +4020,79 @@ end
         @test v.wb.ub == [0.3, 0.1]
     end
 end
+@testset "MultipleRandomised views a Pipeline at the assets of each path (#2408)" begin
+    using Dates, StableRNGs, TimeSeries
+    PO = PortfolioOptimisers
+    X6 = randn(StableRNG(1), 120, 6) ./ 100 .+ 0.0005
+    nx = string.("A", 1:6)
+    rd6 = ReturnsResult(; nx = nx, X = X6, ts = Date(2024, 1, 1) .+ Day.(0:119))
+    ub = [0.9, 0.12, 0.9, 0.12, 0.9, 0.12]
+    ivb = InverseVolatility(; wb = WeightBounds(; lb = 0.0, ub = ub))
+    # Each call to `split` draws from the state of the generator, so one split serves the
+    # calls that a test compares.
+    mr(cv; k = 3) = MultipleRandomised(; cv = cv, n_subsets = 2, subset_size = k,
+                                       rng = StableRNG(3))
+    W(r) = [hcat([q.res.w for q in p.pred]...) for p in r.pred]
+    subsets(s) = unique(s.asset_idx)
+    @testset "a vector bound of the input universe, batch and online" begin
+        sb = split(mr(IndexWalkForward(40, 20)), rd6)
+        pipe = Pipeline(; steps = (EmpiricalPrior(), ivb))
+        # The pipeline raised a `DimensionMismatch` before the view, and the optimiser ran.
+        # Both now give the same weights.
+        bare = cross_val_predict(ivb, rd6, sb)
+        viewed = cross_val_predict(pipe, rd6, sb)
+        @test W(viewed) == W(bare)
+        for (w, cols) in zip(W(viewed), subsets(sb))
+            @test all(w .<= ub[cols] .+ 1e-12)
+        end
+        # The online walk and `Online(pipe)` give the weights of the expanding batch walk.
+        se = split(mr(IndexWalkForward(40, 20; expand_train = true)), rd6)
+        so = split(mr(OnlineIndexWalkForward(40, 20)), rd6)
+        @test subsets(so) == subsets(se)
+        batch = W(cross_val_predict(pipe, rd6, se))
+        onl = mr(OnlineIndexWalkForward(40, 20))
+        for p in (pipe, Online(pipe))
+            @test all(isapprox.(W(cross_val_predict(p, rd6, onl, so)), batch; atol = 1e-12))
+        end
+        # A vector of `subset_size` entries fitted each path before the view, at other
+        # assets on each path. The path now reads the entries of its own assets, and the
+        # path at assets 2, 5 and 6 raises.
+        iv3 = InverseVolatility(; wb = WeightBounds(; lb = 0.0, ub = fill(0.9, 3)))
+        @test [2, 5, 6] in subsets(sb)
+        @test_throws BoundsError cross_val_predict(Pipeline(;
+                                                            steps = (EmpiricalPrior(), iv3)),
+                                                   rd6, sb)
+    end
+    @testset "a data step runs unchanged, and price data takes the view" begin
+        sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
+        s4 = split(mr(IndexWalkForward(40, 20); k = 4), rd6)
+        res = cross_val_predict(Pipeline(; steps = (sel, EmpiricalPrior(), ivb)), rd6, s4)
+        for p in res.pred, q in p.pred
+            @test length(q.res.w) == 3
+            @test all(q.res.w .<= ub[[findfirst(==(n), nx) for n in q.rd.nx]] .+ 1e-12)
+        end
+        P = vcat(fill(100.0, 1, 6), cumprod(1 .+ X6; dims = 1) .* 100)
+        prs = PricesResult(; X = TimeArray(Date(2024, 1, 1) .+ Day.(0:120), P, Symbol.(nx)))
+        sp = split(mr(IndexWalkForward(40, 20)), prs)
+        rp = cross_val_predict(Pipeline(;
+                                        steps = (PricesToReturns(), EmpiricalPrior(), ivb)),
+                               prs, sp)
+        for (w, cols) in zip(W(rp), subsets(sp))
+            @test size(w, 1) == 3
+            @test all(w .<= ub[cols] .+ 1e-12)
+        end
+    end
+    @testset "the helpers of the view" begin
+        @test PO.input_universe_returns(rd6) === X6
+        P = vcat(fill(100.0, 1, 6), cumprod(1 .+ X6; dims = 1) .* 100)
+        prs = PricesResult(; X = TimeArray(Date(2024, 1, 1) .+ Day.(0:120), P, Symbol.(nx)))
+        @test isapprox(PO.input_universe_returns(prs), X6)
+        sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
+        v = PO.pipeline_step_view(Online(Pipeline(; steps = (sel, ivb)); max_history = 50),
+                                  [3, 2], X6)
+        @test v isa Online
+        @test v.max_history == 50
+        @test v.est.steps[1] === sel
+        @test v.est.steps[2].wb.ub == [0.9, 0.12]
+    end
+end

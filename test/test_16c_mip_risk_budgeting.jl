@@ -1,5 +1,26 @@
 include(joinpath(@__DIR__, "test16_setup.jl"))
 
+# The exact risk budgeting portfolio of the budget `b`: damped Newton steps on
+# `min y' Σ y / 2 - Σ b_i log(y_i)`, whose stationary point has the risk contribution
+# `y_i (Σ y)_i = b_i`, then `w = y / sum(y)`. The step halves until `y` stays positive. On
+# the data of this file it meets the budget `1:20` to 1e-13 (#2435).
+function exact_risk_budget_weights(sigma::AbstractMatrix, b::AbstractVector)
+    y = b ./ sqrt.(diag(sigma))
+    for _ in 1:100
+        g = sigma * y .- b ./ y
+        if norm(g) <= 1e-13 * norm(b)
+            break
+        end
+        d = -((sigma + Diagonal(b ./ y .^ 2)) \ g)
+        t = 1.0
+        while any(<=(0), y .+ t .* d)
+            t /= 2
+        end
+        y = y .+ t .* d
+    end
+    return y ./ sum(y)
+end
+
 @testset "MIP Risk Budgeting" begin
     r = StandardDeviation()
     r = factory(r, pr, mip_slv)
@@ -40,19 +61,13 @@ include(joinpath(@__DIR__, "test16_setup.jl"))
     @test success
     @test m1 == 1
     @test m2 == 20
-    # The exact risk budgeting portfolio of the budget `1:20`: Newton steps on
-    # `min y' Σ y / 2 - Σ b_i log(y_i)`, then `w = y / sum(y)`, which meets the budget to 1e-10.
-    # Pajarito stops at its gap, so a MIP solve lands within 3e-4 of it, and a change of the
-    # model moves it inside that band (#2372). The old pin was one solve, 1.3e-4 from the
-    # exact weights, and its `5e-5` was tighter than the solver.
-    @test isapprox(res.w,
-                   [0.0032919109404384254, 0.004831320583832908, 0.012060802743450063,
-                    0.013371562799746517, 0.023130538945704136, 0.024171896072461268,
-                    0.028449769349464627, 0.058286800550045335, 0.03824477702323253,
-                    0.05608153488498115, 0.05238428010340178, 0.08241753021264672,
-                    0.04482422408788414, 0.07812467356346832, 0.0729595381308855,
-                    0.08910263824401458, 0.042817795070154166, 0.08405560038199324,
-                    0.10412327590982531, 0.08726953040236926], rtol = 5e-4)
+    # Pajarito stops at its gap, so a MIP solve lands within 3e-4 of the exact weights, and a
+    # change of the model moves it inside that band (#2372). The old pin was one solve,
+    # 1.3e-4 from the exact weights, and its `5e-5` was tighter than the solver.
+    w_exact = exact_risk_budget_weights(pr.sigma, collect(1.0:20.0))
+    @test isapprox(w_exact .* (pr.sigma * w_exact) ./ dot(w_exact, pr.sigma * w_exact),
+                   (1:20) ./ 210; atol = 1e-12)
+    @test isapprox(res.w, w_exact; rtol = 5e-4)
 
     rd2 = PortfolioOptimisers.port_opt_view(rd, 1:2:20)
     pr2 = prior(EmpiricalPrior(), rd2)
