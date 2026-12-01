@@ -63,16 +63,6 @@ end
 fix_suffix_md(filename) = replace(filename, ".jl" => ".md")
 fix_suffix_nb(filename) = replace(filename, ".jl" => ".ipynb")
 
-# Display labels for the pipeline-stage example groups (see ADR 0014). Subdirectories not
-# listed here fall back to a derived title-case label.
-const GROUP_LABELS = Dict("1_foundations" => "Foundations",
-                          "2_moments_priors" => "Moments & Priors",
-                          "3_optimisers" => "Optimisers",
-                          "4_constraints_costs" => "Constraints & Costs",
-                          "5_validation_tuning" => "Validation & Tuning",
-                          "6_post_processing" => "Post-processing",
-                          "7_putting_it_together" => "Putting It Together")
-
 # Regenerate Literate outputs against the previous commit: resolve HEAD's parent and only
 # rebuild the examples/guide whose sources changed since then. A shared-code change
 # (src/ext/test) can alter every example's rendered output, so it forces a full rebuild.
@@ -84,17 +74,14 @@ catch
     ""
 end
 
-function group_label(dir)
-    return get(GROUP_LABELS, dir,
-               titlecase(replace(replace(dir, r"^\d+_" => ""), "_" => " ")))
-end
-
 # Build the Documenter page list for a narrative section (user guide or examples).
 # Top-level `.jl` files become flat pages (e.g. the section intro); each subdirectory
-# becomes a nested group of pages, in directory-name order. Shared data files live in the
-# section root and are copied into the build root so `@example` blocks in any subdirectory
-# resolve `../<data>` at build time (ADR 0014).
-function generate_files(source::String, build::String, diff_flag::Bool)
+# becomes `group(label, rel, pages)`, in directory-name order, where `rel` is its path
+# relative to `docs/src`. Shared data files live in the section root and are copied into the
+# build root so `@example` blocks in any subdirectory resolve `../<data>` at build time
+# (ADR 0014).
+function generate_files(source::String, build::String, diff_flag::Bool;
+                        group = (label, rel, pages) -> label => pages)
     function postprocess(cont)
         return """
                The source files can be found in [$(build)](https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main/$(build)).
@@ -147,7 +134,7 @@ function generate_files(source::String, build::String, diff_flag::Bool)
         if isempty(group_pages)
             continue
         end
-        push!(pages, group_label(d) => group_pages)
+        push!(pages, group(group_label(d), joinpath(build, d), group_pages))
     end
 
     return pages
@@ -157,9 +144,6 @@ end
 # it when the shared code is unchanged relative to the previous commit.
 diff_flag = !isempty(DIFF_REF) &&
             isempty(String(read(Cmd(`git diff $DIFF_REF -- $(joinpath(@__DIR__, "../src/")) $(joinpath(@__DIR__, "../ext/")) $(joinpath(@__DIR__, "../test/"))`))))
-
-examples = generate_files("../examples/", "examples/", diff_flag)
-user_guide = generate_files("../user_guide/", "user_guide/", diff_flag)
 
 include(joinpath(@__DIR__, "generate_type_hierarchy.jl"))
 generate_type_hierarchy()
@@ -201,23 +185,45 @@ if isnothing(SITE_DESCRIPTION)
     error("docs/make.jl: `$HOME_PAGE` states no `Description` in its `@meta` block.")
 end
 
-# The walk of the API trees and the group pages (#2375). It reads `page_metadata.jl`.
-include(joinpath(@__DIR__, "generate_api_groups.jl"))
+# The walk of the API trees and the group pages of the sidebar (#2375, #2463). It reads
+# `page_metadata.jl`.
+include(joinpath(@__DIR__, "generate_group_pages.jl"))
 
-# The sidebar lists only the first level of each API tree (#2375). Each entry below it is
-# hidden. A page is hidden with `hide`. A group is the 4-tuple that `hide(root, children)`
-# returns, with no root page and the flag false, because `hide` takes no nested children.
-# Documenter hides each entry under a hidden entry, and shows a hidden entry only on the path
-# to the page that the reader is on.
+# The sidebar holds no long list of pages (#2375). An API tree and a group of examples are
+# each one entry that links a page, and that page lists the entries that the sidebar hides.
+# A page is hidden with `hide`. A hidden entry with children is the 4-tuple that
+# `hide(root, children)` returns, with the flag false, because `hide` takes no nested
+# children. Documenter hides each entry under a hidden entry, and shows a hidden entry only on
+# the path to the page that the reader is on.
 hidden(page::AbstractString) = hide(page)
-hidden(group::Pair) = (false, group.first, nothing, group.second)
-# A group of the first level links its group page, which lists its hidden pages.
+hidden(entry::Tuple) = (false, entry[2], entry[3], entry[4])
+const DOCS_SRC = joinpath(@__DIR__, "src")
+# A directory of the first level of an API tree links its group page, which lists the pages
+# under it. Its tree entry hides it, and so each entry under it.
 function api_group_entry(label, rel, pages)
-    page = write_group_page(joinpath(@__DIR__, "src"), rel, label, pages)
+    page = write_page(DOCS_SRC, api_group_page(rel), group_page_text(rel, label, pages))
+    return (true, label, page, pages)
+end
+# An API tree links its tree page, which lists the first level of the tree, and hides it.
+function api_tree_entry(label, side, entries)
+    pages = [entry isa Tuple ? entry[3] : entry for entry in entries]
+    page = write_page(DOCS_SRC, api_group_page(MIRROR_TREES[side]),
+                      tree_page_text(side, label, pages))
+    return (true, label, page, map(hidden, entries))
+end
+# A group of examples links its group page, which lists the examples of the group, and hides
+# them.
+function example_group_entry(label, rel, pages)
+    page = write_page(DOCS_SRC, example_group_page(rel),
+                      example_group_page_text(rel, label, pages))
     return (true, label, page, map(hidden, pages))
 end
 # A group page of a removed directory would stay in the build, so start from no group page.
-rm(joinpath(@__DIR__, "src", API_GROUPS); force = true, recursive = true)
+rm(joinpath(DOCS_SRC, API_GROUPS); force = true, recursive = true)
+
+examples = generate_files("../examples/", "examples/", diff_flag;
+                          group = example_group_entry)
+user_guide = generate_files("../user_guide/", "user_guide/", diff_flag)
 
 # `docs/src/public_api/` and `docs/src/private_api/` replace `docs/src/api/` outright
 # (ADR 0128 § Decision): the two mirrored trees walk here instead of the single
@@ -230,6 +236,13 @@ public_api = api_pages(joinpath(@__DIR__, "src/public_api"), "public_api";
                        group = api_group_entry)
 private_api = api_pages(joinpath(@__DIR__, "src/private_api"), "private_api";
                         group = api_group_entry)
+# The mirror trees are empty until a migration ticket lands their first page (ADR 0128), so
+# "Public API"/"Private API" are added only once non-empty, the same rule `api_pages` applies
+# to a nested directory of its own walk.
+api_trees = [api_tree_entry(label, side, entries)
+             for (label, side, entries) in (("Public API", :public, public_api),
+                                            ("Private API", :private, private_api))
+             if !isempty(entries)]
 contribute = [joinpath("contribute", file)
               for file in readdir(joinpath(@__DIR__, "src/contribute"))
               if splitext(file)[2] == ".md"]
@@ -279,10 +292,12 @@ makedocs(; modules = [PortfolioOptimisers], doctest = false,
                                   assets = ["assets/landing-overrides.css",
                                             "assets/generated-pages.css"],
                                   edit_link = "main",
-                                  # The sidebar shows the top-level entries alone, and
-                                  # unfolds the entry that holds the page of the reader
-                                  # (#2375). The fold is Documenter's own.
-                                  collapselevel = 1,
+                                  # In Documenter, a folded entry is not a link. So no
+                                  # entry above the third level folds, and each entry on
+                                  # the path to the page of the reader links its page
+                                  # (#2463). The sidebar stays short because a long list
+                                  # is one entry that links its group page (#2375).
+                                  collapselevel = 3,
                                   # The API pages and the capability catalogue go
                                   # far past the 200 KiB default, so the size gate is
                                   # off and only the warning survives.
@@ -290,20 +305,13 @@ makedocs(; modules = [PortfolioOptimisers], doctest = false,
                                   size_threshold_warn = 400 * 2^10),
          # The landing page's label is its `<title>` and its sidebar entry, so it carries
          # the words a search ranks the site on, not "Home" (#561).
-         #
-         # The mirror trees are empty until a migration ticket lands their first page
-         # (ADR 0128), so "Public API"/"Private API" are added only once non-empty, the
-         # same rule `api_pages` applies to a nested directory of its own walk.
          pages = [["Portfolio optimisation library in Julia" => HOME_PAGE;
                    "Capability Catalogue" => CATALOGUE_PAGE;
                    "User Guide" => user_guide;
                    "Examples" => examples;
                    "API introduction" => API_INTRO_PAGE;
                    "Type hierarchy" => TYPE_HIERARCHY_PAGE];
-                  [label => group
-                   for (label, group) in
-                       (("Public API", public_api), ("Private API", private_api))
-                   if !isempty(group)];
+                  api_trees;
                   ["Contribute" => contribute;
                    "Migration guide" => migration;
                    "References" => REFERENCES_PAGE]],

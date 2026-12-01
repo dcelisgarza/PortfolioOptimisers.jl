@@ -132,8 +132,10 @@ the gate on the labels that their links name.
 
 ## Amendment (2026-11-30)
 
-A fifth generated path joins the four: `docs/src/api_groups/`, the group pages of the API trees
-that `docs/generate_api_groups.jl` writes (ADR 0150 § Amendment (2026-11-30), #2375). It is in
-`.gitignore` and `.markdownlintignore`. `docs/make.jl` deletes the directory before it writes the
-pages, so a group page of a removed directory does not stay in the build. The prose census and
-the citation census skip it, as they skip the other four.
+A fifth generated path joins the four: `docs/src/api_groups/`, the tree pages and the group
+pages of the API trees that `docs/generate_group_pages.jl` writes (ADR 0150 § Amendment
+(2026-11-30), #2375). It is in `.gitignore` and `.markdownlintignore`. `docs/make.jl` deletes the
+directory before it writes the pages, so a group page of a removed directory does not stay in
+the build. The prose census and the citation census skip it, as they skip the other four. The
+same generator writes the group page of each group of examples to `docs/src/examples/<dir>.md`,
+under a path that the first four already hold (ADR 0014 § Amendment (2026-12-01), #2463).

@@ -262,7 +262,7 @@
                                "`docs/generate_type_hierarchy.jl`; untracked since ADR 0151",
                            "docs/src/api_groups/**" =>
                                "written by the docs build by " *
-                               "`docs/generate_api_groups.jl`; untracked since ADR 0151")
+                               "`docs/generate_group_pages.jl`; untracked since ADR 0151")
 
     # ----------------------------------------------------------------- the span reader
 

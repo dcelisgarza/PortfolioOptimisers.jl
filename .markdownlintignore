@@ -1,6 +1,6 @@
 # Written by the docs build from `examples/**/*.jl`, `user_guide/*.jl`,
 # `docs/capability_catalogue.jl`, `docs/generate_type_hierarchy.jl` and
-# `docs/generate_api_groups.jl`, and untracked (ADR 0151). A local build leaves them in the
+# `docs/generate_group_pages.jl`, and untracked (ADR 0151). A local build leaves them in the
 # tree, and only the `.jl` source may be edited, so a lint error here cannot be fixed at the file
 # it names.
 docs/src/examples/

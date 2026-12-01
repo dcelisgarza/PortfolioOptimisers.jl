@@ -194,8 +194,8 @@ reads it.
 `docs/src/capability_catalogue.md`, `docs/src/TypeHierarchy.md` and `docs/src/api_groups/**` are
 not in the tree. The docs build writes them. Their sources are the Literate files,
 `docs/capability_catalogue.jl`, and the text that `docs/generate_capability_catalogue.jl`,
-`docs/generate_type_hierarchy.jl` and `docs/generate_api_groups.jl` write above the catalogue, the
-trees and the lists of the API groups. Fix a defect in one at its source.
+`docs/generate_type_hierarchy.jl` and `docs/generate_group_pages.jl` write above the catalogue, the
+trees and the lists of the group pages. Fix a defect in one at its source.
 
 **Markup and code.** The rule does not read these:
 

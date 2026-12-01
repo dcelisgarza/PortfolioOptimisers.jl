@@ -27,7 +27,7 @@ using Test
 
 const REPO_ROOT = normpath(joinpath(@__DIR__, ".."))
 include(joinpath(REPO_ROOT, "docs", "page_metadata.jl"))
-include(joinpath(REPO_ROOT, "docs", "generate_api_groups.jl"))
+include(joinpath(REPO_ROOT, "docs", "generate_group_pages.jl"))
 
 module FoldSeam
 include(joinpath(@__DIR__, "..", "docs", "fold_next_release.jl"))
@@ -506,7 +506,7 @@ end
         end
         @test !isempty(texts)
         for (rel, text) in sort(collect(texts); by = first)
-            page_dir = dirname(joinpath(API_GROUPS, rel))
+            page_dir = dirname(api_group_page(rel))
             listed = [normpath(joinpath(page_dir, m[1]))
                       for m in eachmatch(r"\"([^\"]+\.md)\"", text)]
             under = [relpath(joinpath(dir, f), src)
@@ -519,6 +519,72 @@ end
                   startswith(rel, MIRROR_TREES[:private])
         end
         descriptions = [meta_description(t) for t in values(texts)]
+        @test !any(isnothing, descriptions) && allunique(descriptions)
+        @test all(d -> DESCRIPTION_MIN_LENGTH <= length(d) <= DESCRIPTION_MAX_LENGTH,
+                  descriptions)
+    end
+
+    #=
+    The tree pages of the API trees (#2463). The sidebar lists one entry for each tree, and
+    hides the first level under it, so the tree page is the one list of that level: each page
+    of the first level, and the group page of each directory, exactly once and in the order of
+    the tree.
+    =#
+    @testset "the tree page of an API tree lists its first level once, in order" begin
+        src = joinpath(REPO_ROOT, "docs", "src")
+        texts = String[]
+        for (side, label) in ((:public, "Public API"), (:private, "Private API"))
+            rel = MIRROR_TREES[side]
+            if !isdir(joinpath(src, rel))
+                continue
+            end
+            entries = api_pages(joinpath(src, rel), rel;
+                                group = (_, dir, _) -> api_group_page(dir))
+            text = tree_page_text(side, label, entries)
+            listed = [normpath(joinpath(dirname(api_group_page(rel)), m[1]))
+                      for m in eachmatch(r"\"([^\"]+\.md)\"", text)]
+            first_level = [if isdir(joinpath(src, rel, e))
+                               api_group_page(joinpath(rel, e))
+                           else
+                               joinpath(rel, e)
+                           end
+                           for e in sort(readdir(joinpath(src, rel)))
+                           if isdir(joinpath(src, rel, e)) || endswith(e, ".md")]
+            @test listed == first_level
+            @test page_h1(text) == label
+            push!(texts, text)
+        end
+        @test !isempty(texts)
+        descriptions = [meta_description(t) for t in texts]
+        @test !any(isnothing, descriptions) && allunique(descriptions)
+        @test all(d -> DESCRIPTION_MIN_LENGTH <= length(d) <= DESCRIPTION_MAX_LENGTH,
+                  descriptions)
+    end
+
+    #=
+    The group pages of the examples (#2463). The sidebar lists one entry for each group of
+    examples, and hides the examples under it, so its group page is the one list of them:
+    each example of the directory exactly once, in the order of its files.
+    =#
+    @testset "the group page of a group of examples lists each example once, in order" begin
+        root = joinpath(REPO_ROOT, "examples")
+        texts = String[]
+        for d in sort(filter(x -> isdir(joinpath(root, x)), readdir(root)))
+            rel = joinpath("examples", d)
+            pages = [joinpath(rel, replace(f, r"\.jl$" => ".md"))
+                     for f in sort(readdir(joinpath(root, d))) if endswith(f, ".jl")]
+            if isempty(pages)
+                continue
+            end
+            text = example_group_page_text(rel, group_label(d), pages)
+            listed = [normpath(joinpath(dirname(example_group_page(rel)), m[1]))
+                      for m in eachmatch(r"\"([^\"]+\.md)\"", text)]
+            @test listed == pages
+            @test page_h1(text) == group_label(d)
+            push!(texts, text)
+        end
+        @test length(texts) >= 7
+        descriptions = [meta_description(t) for t in texts]
         @test !any(isnothing, descriptions) && allunique(descriptions)
         @test all(d -> DESCRIPTION_MIN_LENGTH <= length(d) <= DESCRIPTION_MAX_LENGTH,
                   descriptions)
