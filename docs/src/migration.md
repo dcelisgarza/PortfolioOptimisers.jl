@@ -1265,6 +1265,58 @@ The weight bounds of each asset now give the side of its held bit in a mixed-int
 
 - **`JuMPOptimiser` with a net budget below zero and no short budget** raises an `IsNothingError`. This is a `bgt` below zero, or a `BudgetRange` whose `ub` is below zero, with `sbgt = nothing`. A `TimeDependent` schedule with such an entry raises too. The previous release failed only at the fold of that entry, and the constructor now raises. With no short budget, the long parts of the weights sum to the net budget on a book with a short side, and the weights themselves sum to it on a book with no short side. Neither sum can be below zero. So every such model was infeasible, and the solve returned an `OptimisationFailure`. Give a short budget: `bgt = -1, sbgt = 1` is a short-only book. A cost budget, `BudgetCosts` or `BudgetMarketImpact`, writes no row on the long parts, so it keeps its behaviour.
 
+## From v0.34.23 to v0.34.24
+
+### [A risk upper bound binds under `FactorRiskContribution`](@id migration-next-factor-risk-contribution-risk-bound)
+
+- **A number in the `settings.ub` of a risk measure under `FactorRiskContribution`** now bounds the risk of the returned asset weights, as it does under `MeanRisk`. Before, the optimiser logged the warning "Risk upper bound … is not supported by `FactorRiskContribution`" and ignored the bound. Now the weights move when the bound is below the risk of the unbounded portfolio. A bound below the least risk that the constraints reach makes the solve fail, and the fallback runs. To keep the old weights, remove `ub` from the settings of the measure.
+- **A `Frontier` or a vector in `settings.ub` under `FactorRiskContribution`** still raises an `ArgumentError`, because the optimiser solves its model once.
+
+## From v0.34.25 to v0.34.26
+
+### [A horizon prior leaves the arrays of its members](@id migration-next-horizon-prior-member-memory)
+
+#### [Results that move](@id migration-next-horizon-prior-member-memory-numbers)
+
+- **An `EmpiricalPrior` with a `horizon` converts copies of the moments of its members.** The previous release converted the arrays that the members returned, in place. A member can return an array that it holds: `CustomValueExpectedReturns` with a vector or a callable `val`, or an estimator of your own. The conversion then changed that array. So each later fit scaled the scaled moments again, and the `mu` of an earlier Result changed with no message. Now each fit gives the moments that the first fit of the previous release gave, and the array of the member keeps its values. A prior with no `horizon`, or with members that return new arrays, keeps its numbers.
+- **`mean` of a `CustomValueExpectedReturns` with a vector `val` returns a copy of `val`.** A write into the result no longer changes the estimator.
+
+### [An asset with no variance moves no regime statistic](@id migration-next-regime-asset-with-no-variance)
+
+#### [Results that move](@id migration-next-regime-asset-with-no-variance-numbers)
+
+These changes touch only a panel that holds an asset whose variance is at or below `min_val`, `1e-12` by default. An asset with a constant return, or a factor with structural zeros, is such an asset. Every other panel keeps its numbers.
+
+- **The regime statistic of `RegimeAdjustedExpWeightedCovariance` scores no asset whose raw variance before the row is below `min_val`**, as `RegimeAdjustedExpWeightedVariance` already did. The previous release scored it. `DiagonalTarget` floored its variance at `min_val` and counted it, so the regime state and the multiplier moved. `PortfolioTarget` put almost all of the weight of its direction on the asset. Now the multiplier reads the other assets alone. This holds on the path with one decay and on the separate path.
+- **On the separate path, the correlation of such an asset with every other asset is zero.** The previous release floored its diagonal mean at `min_val` before the root. Under HAC, or on pairs with uneven histories, the off-diagonal mean need not be near zero, and the clamp then reported a correlation of one.
+- **The bias-corrected report of the separate path has zero off-diagonals for such an asset**, and its variance on the diagonal. The diagonal does not change.
+
+### [The dates of a walk forward stay sorted](@id migration-next-walk-forward-dates-sorted)
+
+#### [Calls that now raise](@id migration-next-walk-forward-dates-sorted-raises)
+
+- **A `DateWalkForward` or an `OnlineDateWalkForward` whose `adjuster` returns dates out of order raises an `ArgumentError`** that names the adjuster. The previous release took the dates as they came. The search for the position of each date stops at the first date after the data, so the test windows of the split were out of order, with no message. The default adjuster, `identity`, keeps the order, and so does `period_offset`. Write an adjuster that returns its dates in increasing order.
+
+## From v0.34.26 to v0.34.27
+
+### [A Pipeline views each step at the assets that a universe step keeps](@id migration-next-pipeline-batch-view)
+
+#### [Results that move](@id migration-next-pipeline-batch-view-numbers)
+
+- **A step after an asset selector or a `MissingDataFilter` takes the values of the assets that the selector keeps.** A step states a value for each asset over the universe of the input data, because the selector picks its assets at each fit. The previous release gave the step to the fit as it was stated. A vector `WeightBounds`, a `NegativeSkewness` with its own coskewness, and every other value for each asset then met fewer assets than values, and the fit raised a `DimensionMismatch`, or read the values of the first assets. `fit` and `cross_val_predict` of a `Pipeline` now view each such step at the kept assets, in the order of the returns data, as `cross_val_predict` of an optimiser with `cols` does. A step with no value for each asset gives the same result as before.
+- **A vector of the kept assets alone now raises a `BoundsError`.** The previous release fitted such a vector when the cut was the same at each fit, as for a `MissingDataFilter` that always drops one asset. This form worked only because the batch walk did not view the step. It failed with a selector that keeps other assets at each fold. State each value for an asset over the universe of the input data, with one entry for each asset of the input, and the walk keeps the entries of the assets that remain.
+- **A nested `Pipeline` after a universe step views each of its steps too.** Its steps state their values over the universe of the input data of the outer `Pipeline`. The previous release fitted them as they were stated, and a vector `WeightBounds` in a nested optimiser raised a `DimensionMismatch`.
+- **`fit(pipe)` with no data views the steps before and after the row owner too**, so `cross_val_predict` with an online scheme gives the weights of the batch walk for a pipeline whose optimiser follows a prior step.
+
+## From v0.34.27 to v0.34.28
+
+### [MultipleRandomised views a Pipeline at the assets of each path](@id migration-next-pipeline-subset-universe)
+
+#### [Results that move](@id migration-next-pipeline-subset-universe-numbers)
+
+- **`cross_val_predict` of a `Pipeline` with `MultipleRandomised` views each step at the assets of the path.** A step states a value for each asset over the assets of the data that the caller passes, as an optimiser does. The previous release fitted the steps as they were stated on the subset of each path. Each value for each asset, such as a vector `WeightBounds`, then met fewer assets than values, and a vector `WeightBounds` raised a `DimensionMismatch`. The view covers returns data and price data, the batch and the online walk, and `Online(pipe)`. A data step runs unchanged. A step with no value for each asset gives the same result as before.
+- **A vector of `subset_size` entries now raises a `BoundsError`.** The previous release fitted such a vector on each path, but each path gave its entries to other assets. This form worked only because the path did not view the step. State each value for an asset over the universe of the input data, with one entry for each asset of the input, and each path keeps the entries of its own assets.
+
 ## From v0.34.29 to v0.34.30
 
 ### [A short budget range with no upper bound gives the long parts no upper row](@id migration-next-short-budget-range-upper-row)
