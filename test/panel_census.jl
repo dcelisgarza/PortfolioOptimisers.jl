@@ -157,6 +157,7 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :windowed_panel => "a cut to the rows of a window",
                                            :feature_row_indices => "reads the clock",
                                            :project_panel_clock => "moves a panel onto a new clock",
+                                           :project_ingestion_clock => "a step of PriceIngestion that calls project_panel_clock at the rows of the emitted clock",
                                            :attach_universe_masks => "replaces the masks",
                                            :vcat_returns_panel => "concatenates the panels of two blocks with vcat",
                                            # An export returns the stored cells by design, as the default read does.
