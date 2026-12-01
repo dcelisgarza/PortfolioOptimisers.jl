@@ -190,16 +190,29 @@ Map a weight bound vector into the MIP space.
 
 Asset space returns the bounds unchanged; sub-group space maps them through the selection matrix, `smtx * b`; factor space returns them unchanged, because [`factor_weight_bounds`](@ref) states them on the factor axis already. Concentration space has no method, because its rule states its cap on the positions and no row gates a weight bound.
 
+In sub-group space, an asset outside a group adds nothing to the bound of the group. The product `0 * Inf` is `NaN`, so when `b` has an infinite entry, each group sums the bounds of its own assets alone.
+
 # Related
 
   - [`AbstractMIPSpace`](@ref)
   - [`mip_wx!`](@ref)
+  - [`mip_gate_terms`](@ref)
 """
 function mip_bounds(::AssetMIPSpace, b::VecNum)
     return b
 end
 function mip_bounds(sp::SubsetMIPSpace, b::VecNum)
-    return sp.smtx * b
+    if all(isfinite, b)
+        return sp.smtx * b
+    end
+    smtx = sp.smtx
+    gb = smtx * ifelse.(isfinite.(b), b, zero.(b))
+    for i in axes(smtx, 1), j in eachindex(b)
+        if !isfinite(b[j]) && !iszero(smtx[i, j])
+            gb[i] += smtx[i, j] * b[j]
+        end
+    end
+    return gb
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -582,11 +595,60 @@ function short_bin(ind::SignIndicators)
     return 1 .- ind.xb
 end
 """
+    mip_gate_terms(sp::AbstractMIPSpace, b::VecNum, wx::VecNum, g::VecNum, side::AbstractString, pin::Bool) -> Tuple
+
+Return the weights, the bounds and the gates of the gate row of one side of the bounds, in the space of `sp`.
+
+The gate row ties a binary variable to its weight through a finite bound. An infinite entry has no finite big-M, so its row would hold an `Inf` coefficient, and with no row the binary binds nothing: a cardinality, a threshold or a fixed fee on it then constrains nothing. So an infinite entry needs another row that binds its binary. The rows that pin the long and short parts of the weights do that, with the big-M `ss` ([`pin_decomposition!`](@ref)).
+
+# Algorithm
+
+ 1. Map `b` into the space of `sp` with [`mip_bounds`](@ref).
+ 2. When each entry is finite, return `wx`, the bounds and `g`.
+ 3. Otherwise, when `pin` is `false`, raise an `ArgumentError`.
+ 4. Otherwise return views of `wx`, of the bounds and of `g` at the finite entries. These views are empty when no entry is finite.
+
+# Arguments
+
+  - `sp::AbstractMIPSpace`: Weight space the row acts on.
+  - `b::VecNum`: One side of the weight bounds, in the asset space.
+  - `wx::VecNum`: Weight expression from [`mip_wx!`](@ref).
+  - `g::VecNum`: Gate of the side, from [`lb_gate`](@ref) or [`ub_gate`](@ref).
+  - `side::AbstractString`: Name of the side in the message of the error, `"lower"` or `"upper"`.
+  - `pin::Bool`: Whether the rows of [`pin_decomposition!`](@ref) bind the binaries of the model.
+
+# Validation
+
+  - Each entry of the mapped bounds is finite, or `pin` is `true`. Otherwise `ArgumentError`.
+
+# Returns
+
+  - `(wx, b, g)::Tuple`: The weights, the bounds and the gates of the row.
+
+# Related
+
+  - [`mip_wb`](@ref)
+  - [`mip_bounds`](@ref)
+  - [`pin_decomposition!`](@ref)
+"""
+function mip_gate_terms(sp::AbstractMIPSpace, b::VecNum, wx::VecNum, g::VecNum,
+                        side::AbstractString, pin::Bool)
+    b = mip_bounds(sp, b)
+    i = findfirst(!isfinite, b)
+    if isnothing(i)
+        return wx, b, g
+    end
+    @argcheck(pin,
+              ArgumentError("entry $i of the $side weight bound of a mixed-integer constraint is $(b[i]). A cardinality, a group cardinality, a threshold, a fixed fee or an integer phylogeny gates each weight with a binary variable, and the row of the gate needs a finite bound on each side that admits a weight. With no finite bound, the binary binds nothing. Give the optimiser finite weight bounds"))
+    j = findall(isfinite, b)
+    return view(wx, j), view(b, j), view(g, j)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add MIP-compatible weight bound constraints using binary selection variables.
 
-The method reads the upper gate `il` and the lower gate `is` of the bundle `ind` with [`ub_gate`](@ref) and [`lb_gate`](@ref). It adds `wx ≥ is ⊙ lb` and `wx ≤ il ⊙ ub` constraints when the respective finite bounds are present, where `wx` and the bounds live in the space selected by `sp` ([`mip_wx!`](@ref), [`mip_bounds`](@ref)).
+The method reads the upper gate `il` and the lower gate `is` of the bundle `ind` with [`ub_gate`](@ref) and [`lb_gate`](@ref). It adds `wx ≥ is ⊙ lb` and `wx ≤ il ⊙ ub`, where `wx` and the bounds live in the space selected by `sp` ([`mip_wx!`](@ref), [`mip_bounds`](@ref)). Each entry of each side must be finite, because the row of an infinite entry ties no binary to its weight. When `pin` is `true`, the rows of [`pin_decomposition!`](@ref) bind the binaries, so the method adds the rows of the finite entries alone ([`mip_gate_terms`](@ref)).
 
 # Mathematical definition
 
@@ -609,6 +671,11 @@ Where:
   - $(arg_dict[:wb_arg])
   - `wx::VecNum`: Weight expression from [`mip_wx!`](@ref).
   - `ind::AbstractMIPIndicators`: Indicator bundle that holds the gates.
+  - `pin::Bool = false`: Whether the rows of [`pin_decomposition!`](@ref) bind the binaries of the model.
+
+# Validation
+
+  - Each entry of each side of the bounds, mapped into the space of `sp`, is finite, or `pin` is `true`. Otherwise [`mip_gate_terms`](@ref) raises an `ArgumentError`.
 
 # Returns
 
@@ -618,27 +685,19 @@ Where:
 
   - [`mip_constraints`](@ref)
   - [`short_mip_threshold_constraints`](@ref)
-  - [`w_finite_flag`](@ref)
+  - [`mip_gate_terms`](@ref)
   - [`WeightBounds`](@ref)
 """
 function mip_wb(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds, wx::VecNum,
-                ind::AbstractMIPIndicators)
-    il = ub_gate(ind)
-    is = lb_gate(ind)
+                ind::AbstractMIPIndicators, pin::Bool = false)
     sc = get_constraint_scale(model)
-    lb = wb.lb
-    if !isnothing(lb) && w_finite_flag(lb)
-        model[mip_key(sp, :w_mip_lb)] = JuMP.@constraint(model,
-                                                         sc *
-                                                         (wx - mip_bounds(sp, lb) ⊙ is) >=
-                                                         0)
+    wl, lb, gl = mip_gate_terms(sp, wb.lb, wx, lb_gate(ind), "lower", pin)
+    if !isempty(lb)
+        model[mip_key(sp, :w_mip_lb)] = JuMP.@constraint(model, sc * (wl - lb ⊙ gl) >= 0)
     end
-    ub = wb.ub
-    if !isnothing(ub) && w_finite_flag(ub)
-        model[mip_key(sp, :w_mip_ub)] = JuMP.@constraint(model,
-                                                         sc *
-                                                         (wx - mip_bounds(sp, ub) ⊙ il) <=
-                                                         0)
+    wu, ub, gu = mip_gate_terms(sp, wb.ub, wx, ub_gate(ind), "upper", pin)
+    if !isempty(ub)
+        model[mip_key(sp, :w_mip_ub)] = JuMP.@constraint(model, sc * (wu - ub ⊙ gu) <= 0)
     end
     return nothing
 end
@@ -914,7 +973,7 @@ function short_mip_threshold_constraints(model::JuMP.Model, sp::AbstractMIPSpace
                                          ffs_flag::Bool, xbgt_flag::Bool = false)
     wx = mip_wx!(model, sp)
     ind = mip_indicators!(model, sp, LongShortIndicators, wb, wx, ss)
-    mip_wb(model, sp, wb, wx, ind)
+    mip_wb(model, sp, wb, wx, ind, xbgt_flag)
     ss = set_mip_ss_expr!(model, ss, wb)
     set_threshold_constraints!(model, sp, ind, wx, lt, lt_flag, st, st_flag, ss)
     set_fixed_fees!(model, sp, ind, ffl, ffs, ffl_flag, ffs_flag)
@@ -998,7 +1057,7 @@ function mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBoun
     # The bundle of the weights can be a long-short one that an earlier call declared. The
     # gate, the threshold and the fee each have a method for it.
     ind = mip_indicators!(model, sp, HeldIndicators, wb, wx, ss)
-    mip_wb(model, sp, wb, wx, ind)
+    mip_wb(model, sp, wb, wx, ind, xbgt_flag)
     set_threshold_constraints!(model, sp, ind, wx, lt, lt_flag)
     set_fixed_fees!(model, sp, ind, ffl, nothing, ffl_flag, false)
     if xbgt_flag

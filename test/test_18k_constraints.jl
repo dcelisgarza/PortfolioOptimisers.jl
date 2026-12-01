@@ -1237,7 +1237,9 @@ end
     pe = PortfolioOptimisers
     # The big-M constant of a free budget is the largest finite bound times 1000. A stated
     # `ss` is used as it is. A bound that is absent adds no magnitude, and bounds that are
-    # all absent give 1000. The model keeps the constant under `:ss`.
+    # all absent give 1000. The model keeps the constant under `:ss`. A bound that is absent
+    # gives no gate row, so `xbgt` pins the decomposition, and its rows bind the binaries
+    # with the constant (#2464).
     Xm = 0.01 .* randn(StableRNG(1919), 60, 5) .+ 0.001
     rdm = ReturnsResult(; nx = string.('A':'E'), X = Xm)
     prm = prior(EmpiricalPrior(), rdm)
@@ -1245,16 +1247,19 @@ end
                   solver = optimizer_with_attributes(HiGHS.Optimizer,
                                                      JuMP.MOI.Silent() => true),
                   check_sol = (; allow_local = true, allow_almost = true))
-    for (ss, wb, expected) in ((nothing, WeightBounds(; lb = 0.0, ub = 1.0), 1000.0),
-                               (7.0, WeightBounds(; lb = 0.0, ub = 1.0), 7.0),
-                               (nothing, WeightBounds(; lb = nothing, ub = [0.5, 0.25, 0.5, 0.5, 0.5]), 500.0),
-                               (nothing, WeightBounds(; lb = [-2.0, 0.5, 0.0, 0.0, 0.0], ub = nothing), 2000.0),
-                               (nothing, WeightBounds(; lb = nothing, ub = nothing), 1000.0))
+    for (ss, wb, xbgt, expected) in
+        ((nothing, WeightBounds(; lb = 0.0, ub = 1.0), false, 1000.0),
+         (7.0, WeightBounds(; lb = 0.0, ub = 1.0), false, 7.0),
+         (nothing, WeightBounds(; lb = nothing, ub = [0.5, 0.25, 0.5, 0.5, 0.5]), true,
+          500.0),
+         (nothing, WeightBounds(; lb = [-2.0, 0.5, 0.0, 0.0, 0.0], ub = nothing), true,
+          2000.0), (nothing, WeightBounds(; lb = nothing, ub = nothing), true, 1000.0))
         res = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(),
                                 opt = JuMPOptimiser(; pe = prm, slv = slvm, card = 3,
-                                                    ss = ss, wb = wb)))
+                                                    ss = ss, wb = wb, xbgt = xbgt)))
         @test isa(res.retcode, OptimisationSuccess)
         @test res.model[:ss] == expected
+        @test count(abs.(res.w) .> 1e-8) <= 3
     end
     # No consumer reads the held indicator of a long-short bundle, so a wrong read fails
     # loudly and does not miscount. A held bundle has no binaries for the slack-closing
@@ -1266,6 +1271,63 @@ end
     ls = pe.LongShortIndicators([1, 0], [0, 1], [1, 0], [0, 1], [1, 1])
     @test pe.long_bin(ls) == [1, 0] && pe.short_bin(ls) == [0, 1]
     @test_throws MethodError pe.held(ls)
+end
+
+@testset "A gate of a binary needs a finite bound (#2464)" begin
+    Xg = 0.01 .* randn(StableRNG(11), 200, 7) .+ 0.0005
+    rdg = ReturnsResult(; nx = ["A$i" for i in 1:7], X = Xg)
+    slvg = Solver(; name = :highs,
+                  solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                     JuMP.MOI.Silent() => true))
+    mr(; kw...) = optimise(MeanRisk(; r = ConditionalValueatRisk(),
+                                    opt = JuMPOptimiser(; slv = slvg, kw...)), rdg)
+    rows(c) = length(JuMP.constraint_object(c).func)
+    ub4 = [1, 1, 1, Inf, 1, 1, 1]
+    # With no finite bound, the binary binds nothing, so the solve kept every asset and
+    # reported success. A partly infinite bound gave an `Inf` coefficient.
+    @test_throws r"entry 1 of the lower weight bound" mr(; wb = nothing, card = 3)
+    @test_throws r"entry 1 of the upper weight bound" mr(;
+                                                         wb = WeightBounds(; lb = 0,
+                                                                           ub = Inf),
+                                                         card = 3)
+    @test_throws r"entry 4 of the upper weight bound" mr(;
+                                                         wb = WeightBounds(; lb = 0,
+                                                                           ub = ub4),
+                                                         card = 3)
+    @test_throws ArgumentError mr(; wb = WeightBounds(; lb = 0, ub = Inf),
+                                  lt = Threshold(; val = 0.1))
+    @test_throws ArgumentError mr(; wb = WeightBounds(; lb = 0, ub = Inf),
+                                  fees = Fees(; fl = 0.01))
+    # The rows that pin the decomposition bind the binaries, so the gate keeps the finite
+    # entries alone.
+    res = mr(; wb = WeightBounds(; lb = [-1, -1, -1, -Inf, -1, -1, -1], ub = 1), sbgt = 0.5,
+             xbgt = true, card = 3)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test count(abs.(res.w) .> 1e-8) <= 3
+    @test rows(res.model[:w_mip_lb]) == 6
+    @test rows(res.model[:w_mip_ub]) == 7
+    # An infinite bound of an asset outside each group adds nothing to the bound of a
+    # group. Before, `0 * Inf` gave a `NaN` coefficient.
+    S = [1 1 1 0 0 0 0; 0 0 0 0 1 1 1]
+    res = mr(; wb = WeightBounds(; lb = 0, ub = ub4), scard = 1, smtx = S)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test count((S * res.w) .> 1e-8) == 1
+    # A group that holds the asset has an infinite bound, so its binary has no gate.
+    @test_throws r"entry 1 of the upper weight bound" mr(;
+                                                         wb = WeightBounds(; lb = 0,
+                                                                           ub = ub4),
+                                                         scard = 1,
+                                                         smtx = [1 1 1 1 0 0 0;
+                                                                 0 0 0 0 1 1 1])
+    # A head whose default bounds are `nothing` refuses a cardinality of its finaliser.
+    wf = JuMPWeightFinaliser(; slv = slvg, card = 3,
+                             alg = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
+    opti = [InverseVolatility(), EqualWeighted()]
+    @test_throws ArgumentError optimise(Stacking(; opti, opto = EqualWeighted(), wf), rdg)
+    res = optimise(Stacking(; opti, opto = EqualWeighted(), wf,
+                            wb = WeightBounds(; lb = 0, ub = 1)), rdg)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test count(res.w .> 1e-8) == 3
 end
 
 @testset "A vector of membership estimators is viewed estimator by estimator (#1912)" begin

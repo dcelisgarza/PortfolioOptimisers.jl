@@ -30,6 +30,7 @@ long_gate
 short_gate
 long_bin
 short_bin
+mip_gate_terms
 mip_wb
 short_mip_threshold_constraints
 mip_constraints
