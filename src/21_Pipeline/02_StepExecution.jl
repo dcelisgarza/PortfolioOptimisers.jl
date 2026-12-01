@@ -1046,9 +1046,9 @@ end
 
 Views a step of a [`Pipeline`](@ref) at the assets of the `returns` slot, when the steps before it cut the input universe `nx0`.
 
-A universe step, such as an [`AbstractAssetSelector`](@ref) or a [`MissingDataFilter`](@ref), selects its assets at each fit. The caller can thus state a value for each asset of a later step only over the input universe. Such values are a [`WeightBounds`](@ref) vector, the coskewness of a [`NegativeSkewness`](@ref) and a vector of fees. The walk views such a step at the assets that survive, with [`port_opt_view`](@ref), before the context is injected.
+A universe step, such as an [`AbstractAssetSelector`](@ref) or a [`MissingDataFilter`](@ref), selects its assets at each fit. As a result, the caller can state a value for each asset of a later step only over the input universe. Such values are a [`WeightBounds`](@ref) vector, the coskewness of a [`NegativeSkewness`](@ref) and a vector of fees. The walk views such a step at the assets that survive, with [`port_opt_view`](@ref), before the context is injected.
 
-`fit(pipe)` with no data views its row owner the same way, through [`view_owner`](@ref). It views its other steps through this function, and the batch walk and the online walk agree.
+`fit(pipe)` with no data views its row owner the same way, through [`view_owner`](@ref). It views its other steps through this function. As a result, the batch walk and the online walk agree.
 
 # Algorithm
 
@@ -1132,7 +1132,7 @@ The returns of the surviving assets, read as a matrix over the `n` assets of the
 
 Its columns `idx` are the columns of `X`, and its other columns read zero. A [`Pipeline`](@ref) reads it for a step after a universe step. The rows are the rows of `X`, so a cut of the observations, such as a [`TrainTestSplit`](@ref), holds too. The matrix exists for a cut of price data too, before any returns data spans the input universe.
 
-A view reads the width of the matrix and its columns `idx`, and no other column. A view of columns that `idx` holds is thus a view of `X`, and the matrix copies nothing. A step with no value for each asset pays only the column map.
+A view reads the width of the matrix and its columns `idx`, and no other column. As a result, a view of columns that `idx` holds is a view of `X`, and the matrix copies nothing. A step with no value for each asset pays only the column map.
 
 # Fields
 
@@ -1194,7 +1194,7 @@ end
 
 Views one step of a [`Pipeline`](@ref) at the assets `idx` of the input universe, with the matrix `X` over that universe.
 
-An estimator is viewed with [`view_child`](@ref). A precomputed optimisation result in the step thus runs on the universe of its own solve. The fold of a mixed [`TimeDependent`](@ref) schedule puts such a result in the step. A [`PipelineStep`](@ref) views the estimator that it wraps. A callable reads the context itself, so it runs unchanged.
+An estimator is viewed with [`view_child`](@ref). As a result, a precomputed optimisation result in the step runs on the universe of its own solve. The fold of a mixed [`TimeDependent`](@ref) schedule puts such a result in the step. A [`PipelineStep`](@ref) views the estimator that it wraps. A callable reads the context itself, so it runs unchanged.
 
 A nested Pipeline views each of its steps, because the caller states its values over the input universe of the outer Pipeline too. A nested Pipeline holds no data step, because [`assert_nested_data_slots`](@ref) refuses one. A nested Pipeline that writes a data slot is a data step of the outer Pipeline. [`universe_step_view`](@ref) does not view such a step.
 
