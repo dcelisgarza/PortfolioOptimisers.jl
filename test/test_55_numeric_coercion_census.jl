@@ -148,6 +148,7 @@
                  "src/03_InputData/07_PriceIngestion.jl" => 1,
                  "src/03_InputData/10_ReturnsResult.jl" => 5,
                  "src/03_InputData/20_PanelFieldValues.jl" => 1,
+                 "src/05_Moments/09_Histogram.jl" => 1,
                  "src/06_Distance/05_FeatureDistance.jl" => 1,
                  "src/06_Distance/06_FeatureDistanceActiveRows.jl" => 2,
                  "src/08_Phylogeny/06_DBHT/03_GraphTraversal.jl" => 1,
