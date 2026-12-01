@@ -810,7 +810,7 @@ This is the call with no data of the online step of the Pipeline, as `optimise(o
  2. Walk the data steps before the owner in order, through [`fit_data_step_from_state`](@ref). A row-local step reads its fitted Result out of its state, restricted to the assets that survive so far. A universe-only step runs its batch verb over `rd₀` viewed to the surviving assets, and narrows the surviving set. The index `idx` of the surviving assets into `rd₀` is the column map, and `rd = port_opt_view(rd₀, :, idx)` is the context's returns.
  3. Run every other step before the owner over that context, as batch runs it, viewed at the surviving assets through [`universe_step_view`](@ref). Such a step is a phylogeny step, an uncertainty-set step or a constraint step.
  4. Read the owner out over the surviving assets through [`fit_owner_from_state`](@ref). A prior owner reads out through `prior(port_opt_view(pe, idx))`, which views its state by asset and never slices its rows again. An optimisation owner reads out through `optimise(opt)` on the viewed estimator, with the context injected.
- 5. Run every step after the owner as batch, each viewed at the surviving assets of `rd₀` and the optimisation step with the context injected, and return the result.
+ 5. View each step after the owner at the surviving assets of `rd₀`, and run it as batch. Inject the context into the optimisation step. Return the result.
 
 So a selection that moves between two steps is a view of a state fitted over the whole universe, which is the batch fit over those columns. The selector ranks the assets again at every step, as the batch loop refits it at every fold.
 
