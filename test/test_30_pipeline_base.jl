@@ -1702,6 +1702,12 @@ end
         @test count(PO.rule_keep(RankRule(; best = FractionOf(0.05)), s10, false)) == 1
         @test count(PO.rule_keep(RankRule(; best = FractionOf(0.04)), s10, false)) == 0
         @test PO.rule_tail_count(FractionOf(0.625), 4) == 3
+        # An exact half is found where the product rounds it away: 0.575 * 100 is
+        # 57.49999999999999.
+        @test all(k -> PO.rule_tail_count(FractionOf(k / 100), 100) == k, 1:100)
+        @test all(k -> PO.rule_tail_count(FractionOf((2k - 1) / 200), 100) == k, 1:100)
+        @test PO.rule_tail_count(FractionOf(prevfloat(0.575)), 100) == 57
+        @test PO.rule_tail_count(FractionOf(1 // 2), 0) == 0
         @test PO.rule_tail_count(CountOf(50), 30) == 50
         @test isnothing(PO.rule_tail_count(nothing, 30))
 
@@ -3968,6 +3974,13 @@ end
                                   EmpiricalPrior(), ivb)), prs)
         @test r.ctx.returns.nx == ["A1", "A3", "A4", "A5", "A6"]
         @test all(r.w .<= ub[pos(r.ctx.returns.nx)] .+ 1e-12)
+        # A vector of the kept assets alone fitted in the previous release, when the cut was
+        # the same at each fit. The values now go over the input universe, so it raises.
+        wb5 = WeightBounds(; lb = 0.0, ub = ub[[1, 3, 4, 5, 6]])
+        pipe5 = Pipeline(;
+                         steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns(),
+                                  EmpiricalPrior(), InverseVolatility(; wb = wb5)))
+        @test_throws BoundsError fit(pipe5, prs)
     end
     @testset "the helpers of the view" begin
         rd = ReturnsResult(; nx = ["A3", "A1"], X = [1.0 2.0; 3.0 4.0])

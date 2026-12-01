@@ -2,12 +2,13 @@ name: Sync dev
 
 # Sessions start in a checkout of `dev` and read `CLAUDE.md` and the skills there. `dev` stood five
 # commits behind `main`, and issues were filed by rules that `main` had replaced. So each push to
-# `main` merges `main` into `dev` (ADR 0240).
+# `main` merges `main` into each shared branch, `dev` and `dev-sweep` (ADR 0240). A sweep ticket
+# reads the file of `main` that it sweeps, so `dev-sweep` follows `main` too.
 #
-# A conflict turns the run red. A session then merges `main` into `dev` by hand. A rewind of `main`
-# turns it red too, because `dev` still holds the commits that `main` lost. A merge by
-# `GITHUB_TOKEN` starts no workflow, so the head of `dev` gets its checks at the next push of a
-# session. The ruleset of `main` waits for them.
+# A conflict turns the run of that branch red. A session then merges `main` into the branch by hand.
+# A rewind of `main` turns it red too, because the branch still holds the commits that `main` lost.
+# A merge by `GITHUB_TOKEN` starts no workflow, so the head of the branch gets its checks at the next
+# push of a session. The ruleset of `main` waits for them.
 
 on:
   push:
@@ -24,31 +25,37 @@ concurrency:
 
 jobs:
   sync:
-    name: Merge main into dev
+    name: Merge main into ${{ matrix.branch }}
     if: github.repository == 'dcelisgarza/PortfolioOptimisers.jl'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [dev, dev-sweep]
     steps:
-      - name: Merge main into dev
+      - name: Merge main into ${{ matrix.branch }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           REWOUND: ${{ github.event.forced }}
+          BRANCH: ${{ matrix.branch }}
         run: |
           set -euo pipefail
-          found="$(gh api "repos/$GH_REPO/git/matching-refs/heads/dev" \
-            --jq '.[] | select(.ref == "refs/heads/dev") | .ref')"
+          found="$(gh api "repos/$GH_REPO/git/matching-refs/heads/$BRANCH" \
+            --jq ".[] | select(.ref == \"refs/heads/$BRANCH\") | .ref")"
           if [ -z "$found" ]; then
-            echo "origin has no dev."
+            echo "origin has no $BRANCH."
             exit 0
           fi
-          # A merge takes no commit out of dev, and the next batch puts each one back on main.
+          # A merge takes no commit out of the branch, and the next batch puts each one back on main.
           if [ "$REWOUND" = true ]; then
-            echo "::error::main moved back. Remove from dev each commit that main lost."
+            echo "::error::main moved back. Remove from $BRANCH each commit that main lost."
             exit 1
           fi
-          # The server makes the merge, and it answers 204 when dev holds main, and 409 on a conflict.
-          if ! gh api "repos/$GH_REPO/merges" -f base=dev -f head=main \
-            -f commit_message="Merge main into dev"; then
-            echo "::error::main does not merge into dev. Merge origin/main into a worktree of origin/dev."
+          # The server makes the merge. It answers 204 when the branch holds main, and 409 on a
+          # conflict.
+          if ! gh api "repos/$GH_REPO/merges" -f base="$BRANCH" -f head=main \
+            -f commit_message="Merge main into $BRANCH"; then
+            echo "::error::main does not merge into $BRANCH. Merge origin/main into a worktree of origin/$BRANCH."
             exit 1
           fi

@@ -183,3 +183,62 @@ session that built it chose the four details below, and the maintainer accepted 
   [#1663](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1663)).
 - Scoring a prediction against its benchmark is
   [#1664](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1664).
+
+## Amendment (2026-11-25)
+
+`bind_data_benchmark` had one method for each type that holds a tracking part, and no ratio measure
+had one. So a data benchmark inside a `RiskRatio`, a `NonOptimisationRiskRatio`, a
+`MeanReturnRiskRatio` or an `ExpectedReturnRiskRatio` stayed unbound, and the call raised (#2330).
+
+One method on `AbstractBaseRiskMeasure` now binds the parts that `deferred_slots` declares. A
+composite declares its measures there for the resolution of a Deferred Quantity, so a new composite
+needs no method of the bind.
+
+The maintainer ruled that no other measure pays for the repair. `holds_data_benchmark` guards the
+method and the vector method, and the types decide it, so it is a constant for one measure and for a
+vector of one concrete type. A vector of mixed measures pays one dynamic call for each element. It
+allocated 736 bytes at each bind before, and it allocates nothing now. A form that binds each element
+and compares the answers lost on the same measurement, because the returns data is boxed once for
+each element.
+
+A vector whose element type is abstract, such as a `Vector{RiskMeasure}`, keeps that element type
+in the bind. The type decides the branch, so Julia infers the type of the rebuild of a composite
+that holds the vector. A ratio whose side is a mixed vector allocated 144 bytes at each bind
+without this rule, because its rebuild had an abstract type, and it allocates nothing with it. A
+vector whose element type is concrete or a `Union` takes the element types of the bound values,
+because a bound value can leave that type.
+
+A vector of one struct whose elements differ in a type parameter has a `UnionAll` element type.
+When the elements differ in the type of a part that the bind reads, the predicate is a runtime
+answer on each element, and a ratio with such a side boxed its value at each bind, 48 bytes (#2386).
+Such a part is a slot of `deferred_slots`, such as `sigma` in `[Variance(), Variance(; sigma = S)]`,
+the `tr` of a `TrackingRiskMeasure`, or a side of a nested ratio. A side whose element type is a
+`Union` with such a `UnionAll` member, such as `Union{Variance, Range}`, pays the same. A vector
+whose elements differ in another part only, such as two `ConditionalValueatRisk` with different `w`
+or two `LowOrderMoment` with different `alg`, keeps an answer from the type and binds with 0 bytes.
+A bound element can leave a `UnionAll` too, so the bind cannot keep it. The library keeps this
+cost, and the docstring of each ratio with a vector side tells the caller to narrow such a side with
+`concrete_typed_array`. A side that the caller narrows binds with 0 bytes, and the ratio keeps the
+vector of the caller. A `port_opt_view` rebuilds the side with a comprehension and can give the
+`UnionAll` back, so a head that cuts out an asset that is not investable pays the 48 bytes again.
+
+The constructor of each ratio narrowed such a side for a time, to the `Union` of its element types.
+That form failed the rule that no other measure pays for a repair (#2407). Each `factory` and each
+`port_opt_view` of a ratio rebuilds its sides with a comprehension, which widens the `Union` to its
+`UnionAll` again. The constructor then copied the side at each rebuild, and the value-level
+`expected_risk` with a prior rebuilds at each call. So a ratio with no data benchmark paid up to
+62 % more time on that path. A rebuild that keeps the narrow type needs the element type of the
+result before the loop. Only `Base.promote_op` gives it, which reads inference, and inference
+widens a `Union` of more than four types. A cheaper copy still pays at each rebuild.
+
+An answer from the types alone was the other option. A slot of `deferred_slots` has a free type
+parameter with the bound `Any`, so each measure would need to state the types that the slot admits.
+That answer reaches a free parameter in a quantity slot, such as `sigma`. It cannot reach a free
+parameter in a slot that admits a data benchmark, such as `tr` of a `TrackingRiskMeasure` or a side
+of a nested ratio, so a side `[TrackingRiskMeasure(; tr = WeightsTracking(…)),
+TrackingRiskMeasure(; tr = ReturnsTracking(…))]` would still pay.
+
+The frame walk of a head follows the same rule. A composite measure walks its fields with
+`composite_frames`, which asks `holds_reader` of each field first. So a composite with no reader
+builds no path. A `MeanReturnRiskRatio` with no reader took 977 ns and 960 bytes at each walk
+before, and it takes 0 bytes now.

@@ -40,6 +40,13 @@ Keywords correspond to the struct's fields.
   - `r1`: Recursively updated through [`factory`](@ref).
   - `r2`: Recursively updated through [`factory`](@ref).
 
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `r1`: Recursively viewed through [`port_opt_view`](@ref).
+  - `r2`: Recursively viewed through [`port_opt_view`](@ref).
+
 # Examples
 
 ```jldoctest
@@ -84,11 +91,11 @@ julia> RiskRatio(; r1 = Range(), r2 = WorstRealisation())([0.125, -0.25, 0.0625,
     """
     $(field_dict[:r1])
     """
-    @fprop r1
+    @fprop @vprop r1
     """
     $(field_dict[:r2])
     """
-    @fprop r2
+    @fprop @vprop r2
     function RiskRatio(r1::OptimisationRiskMeasure, r2::OptimisationRiskMeasure)
         return new{typeof(r1), typeof(r2)}(r1, r2)
     end
@@ -145,6 +152,10 @@ Keywords correspond to the struct's fields.
 
 Each side takes one risk measure or a vector of them, and each side has its own scalariser. `sca1` combines `r1`, and `sca2` combines `r2`. Each scalariser field comes directly after the field that it combines, and the two scalarisers can differ.
 
+!!! warning
+
+    A side that is a vector of one measure type whose elements differ in a type parameter has a `UnionAll` element type. When the elements differ in the type of a part that the bind of a data benchmark reads, the bind cannot find from the type whether the side holds a data benchmark. Such a part is a slot that takes a Deferred Quantity, such as `sigma` in `[Variance(), Variance(; sigma = S)]`, the `tr` of a [`TrackingRiskMeasure`](@ref), or a side of a nested ratio. Then each bind of a data benchmark allocates, also when the side holds none, and Julia cannot infer the type of the bound ratio. A side whose elements differ in another part only, such as two [`ConditionalValueatRisk`](@ref) with different `w`, costs nothing. To get the compiled path, narrow the side yourself with [`concrete_typed_array`](@ref), such as `r1 = concrete_typed_array([Variance(), Variance(; sigma = S)])`. The ratio keeps the vector that you give, and does not narrow it, because each [`factory`](@ref) and each [`port_opt_view`](@ref) of the ratio rebuilds its sides and would pay the copy again. A [`port_opt_view`](@ref) can give a narrowed side back with the `UnionAll` element type. A head takes that view before the bind when an asset is not investable, so there the narrowing gives no gain.
+
 The two fields take precedence over a `sca` keyword of the caller. The ratio does not pass that keyword to its sides, so its value always uses the scalarisers that the type holds.
 
 ## Validation
@@ -158,6 +169,13 @@ The two fields take precedence over a `sca` keyword of the caller. The ratio doe
 
   - `r1`: Recursively updated through [`factory`](@ref).
   - `r2`: Recursively updated through [`factory`](@ref).
+
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `r1`: Recursively viewed through [`port_opt_view`](@ref).
+  - `r2`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -203,7 +221,7 @@ NonOptimisationRiskRatio
     """
     $(field_dict[:r1_vec])
     """
-    @fprop r1
+    @fprop @vprop r1
     """
     $(field_dict[:sca_r1])
     """
@@ -211,7 +229,7 @@ NonOptimisationRiskRatio
     """
     $(field_dict[:r2_vec])
     """
-    @fprop r2
+    @fprop @vprop r2
     """
     $(field_dict[:sca_r2])
     """
@@ -292,13 +310,15 @@ end
 
 Groups the two ratio measures whose value is one risk divided by another risk.
 
-Both members hold their two risks in the fields `r1` and `r2`, so one method of [`supports_precomputed_returns`](@ref) answers for both. Their [`expected_risk`](@ref) methods stay separate, because only [`NonOptimisationRiskRatio`](@ref) carries a scalariser for each field.
+Both members hold their two risks in the fields `r1` and `r2`, so one method of [`supports_precomputed_returns`](@ref), of [`needs_previous_weights`](@ref) and of [`reader_frames`](@ref) answers for both. Their [`expected_risk`](@ref) methods stay separate, because only [`NonOptimisationRiskRatio`](@ref) carries a scalariser for each field.
 
 # Related
 
   - [`RiskRatio`](@ref)
   - [`NonOptimisationRiskRatio`](@ref)
   - [`supports_precomputed_returns`](@ref)
+  - [`needs_previous_weights`](@ref)
+  - [`reader_frames`](@ref)
   - [`expected_risk`](@ref)
 """
 const RkRatioRM = Union{RiskRatio, NonOptimisationRiskRatio}
@@ -317,6 +337,47 @@ Returns `true` only when both constituent risk measures support precomputed retu
 """
 function supports_precomputed_returns(r::RkRatioRM)
     return supports_precomputed_returns(r.r1) && supports_precomputed_returns(r.r2)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return whether [`RkRatioRM`](@ref) `r` reads the previous portfolio weights.
+
+The ratio reads them when one of its sides does, such as a [`TurnoverRiskMeasure`](@ref) whose `fixed` is `false`. A side that is a vector reads them when one of its measures does.
+
+# Related
+
+  - [`RkRatioRM`](@ref)
+  - [`needs_previous_weights`](@ref)
+"""
+function needs_previous_weights(r::RkRatioRM)
+    return needs_previous_weights(r.r1) || needs_previous_weights(r.r2)
+end
+"""
+    reader_frames(r::RkRatioRM, path::AbstractString, refit::Bool) -> ReturnsFrames
+
+Return the frames of the readers inside the two sides of a ratio measure, for the frame walk of a head.
+
+A side can hold a risk measure with a reader, such as an [`UncertaintySetVariance`](@ref) with a prior of its own. Each of those readers belongs to the group of the head that holds the ratio. The method walks the fields of `r` with [`composite_frames`](@ref), so a ratio with no reader builds no path.
+
+# Arguments
+
+  - `r`: The ratio measure.
+  - $(arg_dict[:frame_path])
+  - $(arg_dict[:frame_refit])
+
+# Returns
+
+  - `fr::ReturnsFrames`: The frames of the two sides.
+
+# Related
+
+  - [`reader_frames`](@ref)
+  - [`composite_frames`](@ref)
+  - [`RkRatioRM`](@ref)
+"""
+function reader_frames(r::RkRatioRM, path::AbstractString, refit::Bool)
+    return composite_frames(r, path, refit)
 end
 # Precomputed-returns contract for the ratio composites: decompose onto the series, mirroring
 # the `(w, X, fees)` decomposition of their `expected_risk` methods. Each component routes

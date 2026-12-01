@@ -1246,11 +1246,16 @@ A matrix of pairs, each normalised by its own weight, need not be positive semid
 function makes no repair: [`regime_adjusted_covariance`](@ref) restores the report with
 [`restore_psd!`](@ref), and the regime statistic reads the block as it is.
 
+An asset whose diagonal mean is not above `min_val` has no scale to normalise by, so its
+correlation with every other asset is zero. A floor at `min_val` in place of the zero divides an
+off-diagonal mean by a root near zero. Under HAC, or on pairs with uneven histories, that mean
+need not be near zero, and the clamp then reports a correlation of one.
+
 # Arguments
 
   - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache.
   - `idx::AbstractVector{<:Integer}`: Index of the assets of the block.
-  - `min_val::Number`: Floor applied to each diagonal mean before its root is taken.
+  - `min_val::Number`: The diagonal mean at or below which an asset has a zero correlation.
 
 # Returns
 
@@ -1268,7 +1273,8 @@ function pair_weighted_correlation(cache::RegimeAdjustedCovarianceState,
                                    idx::AbstractVector{<:Integer}, min_val::Number)
     C = pair_weighted_block(cache.cor_state, cache.cor_weight, idx)
     T = eltype(C)
-    inv_d = inv.(sqrt.(clamp.(LinearAlgebra.diag(C), min_val, T(Inf))))
+    d = LinearAlgebra.diag(C)
+    inv_d = ifelse.(d .> min_val, inv.(sqrt.(abs.(d))), zero(T))
     rho = clamp.(C .* (inv_d .* transpose(inv_d)), -one(T), one(T))
     rho .= (rho + transpose(rho)) / 2
     rho[LinearAlgebra.diagind(rho)] .= one(T)
@@ -1389,7 +1395,8 @@ block of the ready assets, so an asset in its warm-up moves nothing.
     correlation state by its weight, and normalise it to a unit diagonal, with
     [`pair_weighted_correlation`](@ref).
  3. Return ``\\rho_{ij} \\sqrt{\\hat{v}_{i} \\hat{v}_{j}}`` on those assets, with `NaN` on every
-    other entry.
+    other entry. An asset whose ``\\hat{v}_{i}`` is not above `min_val` takes a zero on each
+    off-diagonal entry of its row and column, and ``\\hat{v}_{i}`` on its diagonal.
 
 # Arguments
 
@@ -1428,13 +1435,16 @@ function bias_corrected_covariance(cache::RegimeAdjustedCovarianceState,
         return sigma
     end
     idx = findall(active)
-    var_bc = view(cache.variance, idx) .*
-             inv.(max.(one(ce.decay) .- ce.decay .^ view(K, idx), eps(ce.decay)))
     # The report divides by no volatility, so a variance of zero stays zero; only round-off
-    # below zero is removed.
-    vol = sqrt.(max.(var_bc, zero(T)))
+    # below zero is removed. An asset whose variance is not above `min_val` has no correlation
+    # to report, so its off-diagonals are zero and its diagonal is its variance.
+    var_bc = max.(view(cache.variance, idx) .*
+                  inv.(max.(one(ce.decay) .- ce.decay .^ view(K, idx), eps(ce.decay))),
+                  zero(T))
+    vol = sqrt.(var_bc) .* (var_bc .> ce.min_val)
     rho = pair_weighted_correlation(cache, idx, ce.min_val)
     sigma[idx, idx] = rho .* vol .* transpose(vol)
+    sigma[CartesianIndex.(idx, idx)] .= var_bc
 
     return sigma
 end
@@ -1448,13 +1458,21 @@ The statistic scores the observation against the state that stands before it, so
 the realised risk with the predicted risk, and not with itself. An estimate that is too young
 gives a statistic of large noise, so only an asset that is ready contributes. On the separate
 path an asset contributes only when [`regime_block_built`](@ref) holds, so no row is scored
-against a block at its zero seed. A `regime_method` of `nothing` advances nothing.
+against a block at its zero seed. An asset whose raw variance before the row is below `min_val`
+does not contribute either, as in [`RegimeAdjustedExpWeightedVariance`](@ref). Its scale is near
+zero. `DiagonalTarget` floors that variance at `min_val` and counts the asset in ``n``, which
+moves the statistic. `PortfolioTarget` puts almost all of the weight of its inverse-volatility
+direction on the asset, so the variance of the direction falls to about ``n`` times `min_val`,
+and the target refuses the row where it is not above `min_val`. `MahalanobisTarget` reads a
+singular block. A `regime_method` of `nothing` advances nothing.
 
 # Algorithm
 
  1. Find the scored assets: the assets with a deviation that are active, that are ready under
     `min_obs`, that [`regime_bias_open`](@ref) accepts at their count of terms, that are built,
-    and that are in `estimation_mask` where it is not `nothing`.
+    whose raw variance is not below `min_val`, and that are in `estimation_mask` where it is not
+    `nothing`. The raw variance is the variance state on the separate path, and the diagonal of
+    the covariance state on the path with one decay.
  2. Return the cache unchanged where the count ``n`` of the scored assets is below
     [`min_active_assets`](@ref) of the target.
  3. Compute the statistics ``d_{k}^{2}`` of the target with [`regime_target_statistic`](@ref).
@@ -1490,11 +1508,16 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
                         ce::RegimeAdjustedExpWeightedCovariance, X::VecNum,
                         valid::AbstractVector{<:Bool},
                         estimation_mask::Option{<:AbstractVector{<:Bool}})
+    # The raw state before this row, as in `RegimeAdjustedExpWeightedVariance`: an asset with
+    # no variance has no scale to score against.
+    dg = LinearAlgebra.diagind(cache.covariance)
+    raw_var = has_separate_cor_decay(ce) ? cache.variance : view(cache.covariance, dg)
     regime_mask = valid .& cache.active .&
                   centring_ready.(Ref(ce.centring), cache.obs_count, ce.min_obs) .&
                   regime_bias_open.(Ref(ce.debias), 1, ce.decay,
                                     centring_terms.(Ref(ce.centring), cache.obs_count),
-                                    ce.hac_lags) .& regime_block_built(cache, ce)
+                                    ce.hac_lags) .& regime_block_built(cache, ce) .&
+                  (raw_var .>= ce.min_val)
     if !isnothing(estimation_mask)
         regime_mask .&= estimation_mask
     end

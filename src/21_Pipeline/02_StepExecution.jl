@@ -1046,9 +1046,9 @@ end
 
 Views a step of a [`Pipeline`](@ref) at the assets of the `returns` slot, when the steps before it cut the input universe `nx0`.
 
-A universe step, such as an [`AbstractAssetSelector`](@ref) or a [`MissingDataFilter`](@ref), selects its assets at each fit. So the caller can state a value for each asset of a later step only over the input universe: a [`WeightBounds`](@ref) vector, the coskewness of a [`NegativeSkewness`](@ref), a vector of fees. The walk views such a step at the assets that survive, with [`port_opt_view`](@ref), before the context is injected. `fit(pipe)` with no data views its row owner the same way, through [`view_owner`](@ref), and its other steps through this function, so the batch walk and the online walk agree.
+A universe step, such as an [`AbstractAssetSelector`](@ref) or a [`MissingDataFilter`](@ref), selects its assets at each fit. As a result, the caller can state a value for each asset of a later step only over the input universe. Such values are a [`WeightBounds`](@ref) vector, the coskewness of a [`NegativeSkewness`](@ref) and a vector of fees. The walk views such a step at the assets that survive, with [`port_opt_view`](@ref), before the context is injected.
 
-Internal machinery — not part of the user-facing API.
+`fit(pipe)` with no data views its row owner the same way, through [`view_owner`](@ref). It views its other steps through this function. As a result, the batch walk and the online walk agree.
 
 # Algorithm
 
@@ -1083,9 +1083,9 @@ end
     input_universe(rd::AbstractReturnsResult)
     input_universe(pr::AbstractPricesResult)
 
-Returns the names of the assets of the input data of a [`Pipeline`](@ref): the field `nx` of returns data, and the column names of the price matrix of price data.
+Returns the names of the assets of the input data of a [`Pipeline`](@ref).
 
-Internal machinery — not part of the user-facing API.
+For returns data, the names are the field `nx`. For price data, they are the column names of the price matrix.
 
 # Related
 
@@ -1119,9 +1119,14 @@ end
 
 Returns the index into `nx0` of each asset of `rd`, in the order of `rd`, or `nothing` when the walk views no step.
 
-The walk views no step when the slot holds no returns data, when either side has no names, when `rd` holds the input universe in its own order, or when `rd` holds a name outside `nx0`. Input data with no names of assets, such as returns data of the factors alone, gives a `nothing` universe. A name outside the input universe comes from a callable step that writes returns data of its own, and such a step states its own universe.
+The walk views no step in each of these cases:
 
-Internal machinery — not part of the user-facing API.
+  - The slot holds no returns data.
+  - Either side has no names.
+  - `rd` holds the input universe in its own order.
+  - `rd` holds a name outside `nx0`.
+
+Input data with no names of assets, such as returns data of the factors alone, gives a `nothing` universe. A name outside the input universe comes from a callable step that writes returns data of its own. Such a step states its own universe.
 
 # Related
 
@@ -1138,13 +1143,13 @@ end
 universe_index(::VecStr, ::Nothing) = nothing
 universe_index(::Nothing, ::Option{<:AbstractReturnsResult}) = nothing
 """
-    UniverseMatrix{T, M, I} <: AbstractMatrix{T}
+$(DocStringExtensions.TYPEDEF)
 
-The returns of the surviving assets, read as a matrix over the `n` assets of the input universe of a [`Pipeline`](@ref). Its columns `idx` are the columns of `X`, and its other columns read zero.
+The returns of the surviving assets, read as a matrix over the `n` assets of the input universe.
 
-The rows are the rows of `X`, so a cut of the observations, such as a [`TrainTestSplit`](@ref), holds too. The matrix exists for a cut of price data too, before any returns data spans the input universe. A view reads the width of the matrix and its columns `idx`, and no other column. So the matrix copies nothing: a view of columns that `idx` holds is a view of `X`, and a step with no value for each asset pays only the column map.
+Its columns `idx` are the columns of `X`, and its other columns read zero. A [`Pipeline`](@ref) reads it for a step after a universe step. The rows are the rows of `X`, so a cut of the observations, such as a [`TrainTestSplit`](@ref), holds too. The matrix exists for a cut of price data too, before any returns data spans the input universe.
 
-Internal machinery — not part of the user-facing API.
+A view reads the width of the matrix and its columns `idx`, and no other column. As a result, a view of columns that `idx` holds is a view of `X`, and the matrix copies nothing. A step with no value for each asset pays only the column map.
 
 # Fields
 
