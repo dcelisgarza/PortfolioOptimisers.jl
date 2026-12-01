@@ -856,7 +856,7 @@ function run_coverage(dir::AbstractString, rest::Vector{String})
     return success(p) ? 0 : max(p.exitcode, 1)
 end
 
-const USAGE = "usage: run_files.jl [--done=<path>] [--coverage=<absolute dir>] [--ci] " *
+const USAGE = "usage: run_files.jl [--done=<path>] [--coverage=<absolute dir> | --ci] " *
               "[--testset=<regex>] [--case=<regex>] [--resume=<path>] [--time-depth=<N>] " *
               "[--timeout=<seconds>] test_X.jl..."
 
