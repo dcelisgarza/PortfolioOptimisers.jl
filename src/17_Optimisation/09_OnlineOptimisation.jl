@@ -1045,7 +1045,7 @@ universe_names(pr::AbstractPricesResult) = string.(TimeSeries.colnames(pr.X))
 
 The names of the assets of the Fold Context of an optimiser that keeps a fold memory.
 
-An optimisation step that owns the rows of a [`Pipeline`](@ref) keeps the Fold Context of the pipeline. So the names of its context are the input universe of the pipeline, see [`pipeline_universe`](@ref). HRP and Schur forward to the bundle that they hold, as [`held_timestamps`](@ref) does.
+An optimisation step that owns the rows of a [`Pipeline`](@ref) keeps the Fold Context of the pipeline. So the names of its context are the input universe of the pipeline, see [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). HRP and Schur forward to the bundle that they hold, as [`held_timestamps`](@ref) does.
 
 # Arguments
 
@@ -1061,7 +1061,7 @@ An optimisation step that owns the rows of a [`Pipeline`](@ref) keeps the Fold C
 
 # Related
 
-  - [`pipeline_universe`](@ref)
+  - [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref)
   - [`held_timestamps`](@ref)
 """
 function fold_context_names(opt::Union{BaseClusteringOptimisationEstimator,
