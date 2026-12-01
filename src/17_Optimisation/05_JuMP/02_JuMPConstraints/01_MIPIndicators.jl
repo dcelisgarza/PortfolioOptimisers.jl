@@ -146,10 +146,14 @@ end
 """
     mip_bit_space(sp::AbstractMIPSpace)
     mip_bit_space(sp::AssetMIPSpace)
+    mip_bit_space(sp::AbstractMIPSpace, model::JuMP.Model, ind::AbstractMIPIndicators)
+    mip_bit_space(sp::AssetMIPSpace, model::JuMP.Model, ind::AbstractMIPIndicators)
 
 Return the space whose keys name the bits of `sp` and the rows that define them.
 
 The bits of the asset space belong to the weights, so the method for [`AssetMIPSpace`](@ref) returns the space of `sp.owner`. Two calls on one weight vector under two prefixes then read one bit for each asset. The bits of every other space belong to the call, so the general method returns `sp`.
+
+The methods with `model` and `ind` return the space of the bundle `ind` of a call. In the asset space, a call whose features the bundle of the weights cannot serve holds a bundle of its own under `sp.prefix` ([`mip_indicators!`](@ref)), so the method returns the space of `sp.prefix` when the bundle of the weights is not `ind`.
 
 # Related
 
@@ -1109,12 +1113,19 @@ function sign_mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::Weigh
     pin_decomposition!(model, sp, ind, wx, ss)
     return ind
 end
+function mip_bit_space(sp::AbstractMIPSpace, ::JuMP.Model, ::AbstractMIPIndicators)
+    return sp
+end
+function mip_bit_space(sp::AssetMIPSpace, model::JuMP.Model, ind::AbstractMIPIndicators)
+    bsp = mip_bit_space(sp)
+    return mip_indicators(model, bsp.prefix) === ind ? bsp : AssetMIPSpace(sp.prefix)
+end
 """
     pin_decomposition!(model::JuMP.Model, sp::AbstractMIPSpace, ind::AbstractMIPIndicators, wx::VecNum, ss)
 
-Pin the long/short decomposition of the weights with [`set_exact_budget_constraints!`](@ref), once for each model.
+Pin the long/short decomposition of the weights with [`set_exact_budget_constraints!`](@ref), once for each bundle of bits.
 
-The rows bind the shared parts `lw` and `sw`, which are facts of the weights and not of one call. So the rows take the keys of the space of the bits, [`mip_bit_space`](@ref), and a second call that asks for the pin adds no row. The bundle `ind` of the first call that asks gives the gates.
+The rows bind the bits of the bundle `ind` to the shared parts `lw` and `sw`. The bits of the weights are facts of the weights and not of one call, so their rows take the keys of the space of the bits, and a second call that reads the same bundle adds no row. A call whose features the bundle of the weights cannot serve holds a bundle of its own under its prefix ([`mip_indicators!`](@ref)). The method pins that bundle under the prefix of the call, so the pin binds its bits too, and [`mip_gate_terms`](@ref) can leave out the gate of an infinite bound for each pinned bundle. [`mip_bit_space`](@ref) gives the space of the bundle.
 
 # Arguments
 
@@ -1135,7 +1146,7 @@ The rows bind the shared parts `lw` and `sw`, which are facts of the weights and
 """
 function pin_decomposition!(model::JuMP.Model, sp::AbstractMIPSpace,
                             ind::AbstractMIPIndicators, wx::VecNum, ss)
-    bsp = mip_bit_space(sp)
+    bsp = mip_bit_space(sp, model, ind)
     # `mip_key` composes the whole key, so the interface reads it under the empty prefix.
     if state_has(model, Symbol(""), mip_key(bsp, :xbgt_lw_ub))
         return nothing
@@ -1230,7 +1241,7 @@ A [`WeightsFromParts`](@ref) head takes the held builder, whose one bit is both 
 
 # Two calls on one weight vector
 
-The bits belong to the weights, as `lw`, `sw` and the lifted matrix `W` do. A call under a prefix whose weights another namespace owns ([`weights_prefix`](@ref)) reads the bundle of the owner, when that bundle serves its features ([`serves_mip_kind`](@ref)). So two calls under two prefixes share one bit for each asset. Each call adds its own gates of its bounds, ``w_i \\leq u_i z_i`` and ``w_i \\geq \\ell_i z_i``, its own threshold ``w_i \\geq t_i z_i``, and its own cardinality ``\\sum_i z_i \\leq c`` on the shared ``z``. The rows of the two calls then intersect exactly. A bundle of a kind that cannot serve the second call gives that call a bundle of its own under its prefix ([`mip_indicators!`](@ref)). The pin of the decomposition is written once, by the first call that asks for it ([`pin_decomposition!`](@ref)).
+The bits belong to the weights, as `lw`, `sw` and the lifted matrix `W` do. A call under a prefix whose weights another namespace owns ([`weights_prefix`](@ref)) reads the bundle of the owner, when that bundle serves its features ([`serves_mip_kind`](@ref)). So two calls under two prefixes share one bit for each asset. Each call adds its own gates of its bounds, ``w_i \\leq u_i z_i`` and ``w_i \\geq \\ell_i z_i``, its own threshold ``w_i \\geq t_i z_i``, and its own cardinality ``\\sum_i z_i \\leq c`` on the shared ``z``. The rows of the two calls then intersect exactly. A bundle of a kind that cannot serve the second call gives that call a bundle of its own under its prefix ([`mip_indicators!`](@ref)). The pin of the decomposition binds each bundle once: the bundle of the weights by the first call that asks for it, and the bundle of a call under its prefix by that call ([`pin_decomposition!`](@ref)). So a later block with a cardinality on a [`MixedIntegerRiskBudgeting`](@ref) head with a short side counts each side, also with an infinite bound.
 
 # Arguments
 

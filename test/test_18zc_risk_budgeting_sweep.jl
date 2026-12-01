@@ -194,6 +194,27 @@ end
         res = mi(; wb = wb, sbgt = sb, card = 2)
         @test !isa(res.retcode, OptimisationSuccess)
     end
+    # A later block on the weights of the head: the head holds one bit for each asset, and
+    # the cardinality of the block takes a bundle of its own. With infinite bounds no gate
+    # binds its bits, so its pin does. With no pin, the cardinality bound nothing, and the
+    # book held five assets.
+    opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_MIP, so = 10_000, wb = inf, sbgt = sb)
+    rb = RiskBudgeting(; opt = opt, r = Variance(),
+                       rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
+                                                alg = MixedIntegerRiskBudgeting()))
+    function blk(; kw...)
+        set = ProgrammeAllocationSet(; slv = RBS_MIP, wb = inf, sbgt = sb, kw...)
+        set = PO.resolve_allocation_set(set, 5, false, Float64)
+        return optimise(rb, RBS_RD; blocks = ((set, RBS_RD),))
+    end
+    res = blk()
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(res.w, free.w; rtol = 1e-3)
+    res = blk(; card = 2)
+    @test PO.mip_indicators(res.model) isa PO.HeldIndicators
+    @test PO.mip_indicators(res.model, :blk_2_) isa PO.LongShortIndicators
+    @test haskey(res.model, :blk_2_xbgt_lw_ub)
+    @test !isa(res.retcode, OptimisationSuccess)
 end
 
 @testset "RiskBudgeting sweep: a number target of an even moment scales with the budget (#2275)" begin
