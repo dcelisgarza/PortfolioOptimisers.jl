@@ -158,8 +158,8 @@ waive() {
 }
 
 # Print the landing base, or store a new one. The landing base is the branch the worktree lands on
-# (ADR 0240): `origin/main` for a branch of its own, `origin/dev` or `origin/dev-<feature>`
-# for a shared branch. Every stamp and every check reads it.
+# (ADR 0240): `origin/main` for a branch of its own, `origin/dev`, `origin/dev-sweep` or
+# `origin/dev-<feature>` for a shared branch. Every stamp and every check reads it.
 landing_base() {
     if [ $# -eq 0 ]; then
         echo "$ref"
@@ -202,6 +202,9 @@ readers() {
         ;;
     code_health/prose_baseline.toml)
         echo "prose test/test_72_prose_census.jl test/test_74_source_citation_census.jl"
+        ;;
+    code_health/docstrings_baseline.toml)
+        echo "test/test_90_docstring_census.jl"
         ;;
     code_health/*_baseline.toml)
         local name
@@ -259,10 +262,12 @@ censuses() {
     local t71=test/test_71_process_citation_census.jl
     local t72=test/test_72_prose_census.jl
     local t74=test/test_74_source_citation_census.jl
-    # The docstrings, the strings and the names of the library: `test_71` and `test_74` read
-    # them, and `test_64` reads every published text for a link to another repository.
+    local t90=test/test_90_docstring_census.jl
+    # The docstrings, the strings and the names of the library: `test_71`, `test_74` and
+    # `test_90` read them, and `test_64` reads every published text for a link to another
+    # repository.
     case "$1" in
-    src/*.jl | ext/*.jl) printf '%s\n' "$t64" "$t71" "$t74" ;;
+    src/*.jl | ext/*.jl) printf '%s\n' "$t64" "$t71" "$t74" "$t90" ;;
     esac
     # The four page corpora: the Literate sources, the hand-written pages of docs/src/ outside
     # contribute/, the README and the Capability Catalogue.
@@ -286,6 +291,15 @@ censuses() {
         ;;
     GLOSSARY.md) printf '%s\n' "$t46" "$t72" "$t74" ;;
     code_health/prose_baseline.toml) printf '%s\n' "$t72" "$t74" ;;
+    code_health/docstrings_baseline.toml) printf '%s\n' "$t90" ;;
+    esac
+    # The readers of the censuses, and the table of reference docstrings that `test_90` holds at
+    # zero. `test_72`, `test_74` and `test_90` include the patterns of `prose.jl`.
+    case "$1" in
+    code_health/prose.jl) printf '%s\n' "$t72" "$t74" "$t90" ;;
+    code_health/docstrings.jl | .github/instructions/julia-docstrings.instructions.md)
+        printf '%s\n' "$t90"
+        ;;
     esac
 }
 
@@ -400,14 +414,19 @@ check() {
             esac
         done
         [ "$hit_branch" = 1 ] || return 0
-        # A push to the shared branch measures against it. A worktree with another landing base
-        # measured a tree that this push does not land on.
-        if [ "$PRE_COMMIT_REMOTE_BRANCH" = refs/heads/dev ] && [ "$ref" != origin/dev ]; then
-            echo "This push lands on dev, and the landing base is $ref. Run"
-            echo "  code_health/gate_stamp.sh base origin/dev"
-            echo "then rebase onto origin/dev, and run the gates again."
-            return 1
-        fi
+        # A push to a shared branch, `dev` or `dev-sweep`, measures against it. A worktree with
+        # another landing base measured a tree that this push does not land on.
+        local shared=${PRE_COMMIT_REMOTE_BRANCH#refs/heads/}
+        case "$shared" in
+        dev | dev-sweep)
+            if [ "$ref" != "origin/$shared" ]; then
+                echo "This push lands on $shared, and the landing base is $ref. Run"
+                echo "  code_health/gate_stamp.sh base origin/$shared"
+                echo "then rebase onto origin/$shared, and run the gates again."
+                return 1
+            fi
+            ;;
+        esac
     fi
     local from to
     from=$(git rev-parse "$ref")

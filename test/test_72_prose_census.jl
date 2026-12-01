@@ -330,6 +330,16 @@ end
         @test !any(p -> endswith(p, "capability_catalogue.md"), ps)
         @test !any(p -> endswith(p, "TypeHierarchy.md"), ps)
         @test allunique(ps)
+        # The group pages of the API trees are generated too (#2375). They exist only after a
+        # local docs build, so a tree of its own checks the skip.
+        mktempdir() do dir
+            docs = joinpath(dir, "docs", "src")
+            mkpath(joinpath(docs, "api_groups", "public_api"))
+            write(joinpath(docs, "api_groups", "public_api", "05_Moments.md"),
+                  "# Moments\n")
+            write(joinpath(docs, "index.md"), "# Home\n")
+            @test P.pages(; root = dir) == [joinpath("docs", "src", "index.md")]
+        end
     end
 
     @testset "the characters of rule 13 and rule 19" begin

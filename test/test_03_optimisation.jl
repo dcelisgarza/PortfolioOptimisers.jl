@@ -131,24 +131,25 @@ end
     end
 end
 
-@testset "Risk upper bound with unsupported optimiser" begin
-    using PortfolioOptimisers, JuMP, Test, Clarabel
+@testset "Risk upper bound under FactorRiskContribution (#2406)" begin
+    using PortfolioOptimisers, JuMP, Test, Clarabel, Logging
     slv = Solver(; name = :c1, solver = Clarabel.Optimizer,
                  settings = Dict("verbose" => false))
     frc = FactorRiskContribution(; opt = JuMPOptimiser(; slv = slv))
     model = JuMP.Model()
-    # A user-set `settings.ub` must warn instead of being silently dropped.
-    logger = SimpleLogger()
-    with_logger(logger) do
-        @test_logs (:warn, r"Risk upper bound") PortfolioOptimisers.set_risk_upper_bound!(model,
-                                                                                          frc,
-                                                                                          1.0,
-                                                                                          1.0,
-                                                                                          :risk)
-    end
+    PortfolioOptimisers.set_model_scales!(model, 1, 1)
+    model[:k] = 1
+    JuMP.@variable(model, x)
+    # A number bound writes its row, with no warning, as under every other owner.
+    @test_logs min_level = Logging.Warn PortfolioOptimisers.set_risk_upper_bound!(model,
+                                                                                  frc, x,
+                                                                                  1.0,
+                                                                                  :risk)
+    @test haskey(model, :risk_ub)
     # No bound requested: no-op.
-    @test isnothing(PortfolioOptimisers.set_risk_upper_bound!(model, frc, 1.0, nothing,
-                                                              :risk))
+    @test isnothing(PortfolioOptimisers.set_risk_upper_bound!(model, frc, x, nothing,
+                                                              :risk_none))
+    @test !haskey(model, :risk_none_ub)
 end
 
 @testset "L1 uncertainty set: robust best-characteristic portfolios" begin
