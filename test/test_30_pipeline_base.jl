@@ -3941,9 +3941,11 @@ end
         expanding = IndexWalkForward(20, 5; expand_train = true)
         online = OnlineIndexWalkForward(20, 5)
         # The prior owns the rows in the first pipeline, so the online read-out runs the
-        # optimiser after the owner. The optimiser owns them in the second.
+        # optimiser after the owner. The optimiser owns them in the second and the third. In
+        # the third, the read-out views a phylogeny step before the owner.
         for p in (Pipeline(; steps = (sel, EmpiricalPrior(), ivb)),
-                  Pipeline(; steps = (sel, ivb)))
+                  Pipeline(; steps = (sel, ivb)),
+                  Pipeline(; steps = (sel, ClustersEstimator(), ivb)))
             b = cross_val_predict(p, rdl, expanding)
             o = cross_val_predict(p, rdl, online)
             @test isapprox(W(o), W(b); atol = 1e-12)

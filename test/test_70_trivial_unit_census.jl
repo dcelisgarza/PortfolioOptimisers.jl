@@ -432,6 +432,7 @@ end
                                                :group_returns_view => "10 functions share its callee `shared_series_fit` (rule 3, #2106)",
                                                :group_frames => "2 functions share its callee `pipeline_frames` (rule 3, #2106)",
                                                :maybe_inject_step => "2 functions share its callee `inject_context` (rule 3, #2106)",
+                                               :universe_names => "one method for each state of a stepped Pipeline: the buffer of `Online(pipe)` reads the names of its data through `input_universe`, which 2 functions share, a returns buffer holds the names, and the fold route reads the Fold Context of the row owner (rule 3, #2477)",
                                                :apply_fitted_step => "one method for each kind of step and of data: each calls `apply_preprocessing`, a shared public verb, or `apply_fitted_steps`, which 2 functions share. #2074 keeps it as (b) (rule 3, #2106)",
                                                :fitted_step_keeps_observations => "its callee `keeps_observations` is a shared public verb (rule 3, #2106)",
                                                :pipeline_lens => "2 functions share its callee `parse_lens` (rule 3, #2106)",
