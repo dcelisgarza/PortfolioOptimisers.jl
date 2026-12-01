@@ -140,15 +140,16 @@ Each issue states its route in a `**Lands on:**` line, and every pull request me
 | True when | `**Lands on:**` | Branch |
 | :---------- | :---------------- | :------- |
 | A decision, a measurement or a research ticket | `no code` | none |
-| Not a sweep sub-issue, and an open pull request is wrong or incomplete without the work, or makes the defect, makes it worse or makes it reachable, or the work edits what that pull request adds or changes | `same branch #<pr>` | the head branch of the pull request |
+| Not a sweep sub-issue, not an issue that a sweep ticket found, and an open pull request is wrong or incomplete without the work, or makes the defect, makes it worse or makes it reachable, or the work edits what that pull request adds or changes | `same branch #<pr>` | the head branch of the pull request |
 | The work needs code that only an open pull request has, and it is a review of its own | `stacked on #<pr>` | `dev-<feature>`, a layer above that pull request |
-| As the row above, but the work can wait for the merge | `own branch after #<pr>`, `dev after #<pr>` | as below, when the merge is there |
+| As the row above, but the work can wait for the merge | `sweep after #<pr>`, `dev after #<pr>`, `own branch after #<pr>` | as below, when the merge is there |
 | A ticket of a map whose tickets make sense on `main` only together | `map #<map>` | `dev-<feature>`, one pull request for the map |
-| An issue that the review of a pull request found, and none of the rows above holds | `own branch` | `dev-<feature>`, with its own pull request |
-| A sweep sub-issue, an ergonomics change, a small performance fix, an unusual composition bug or a docs fix, and `dev` or `main` has the code | `dev` | `dev`, which the maintainer merges as a batch |
+| An issue that the review of a pull request, or the work on a sweep ticket, found, and none of the rows above holds | `own branch` | `dev-<feature>`, with its own pull request |
+| A sweep sub-issue of #404, and `dev-sweep` or `main` has the file | `sweep` | `dev-sweep`, which the maintainer merges as a batch |
+| An ergonomics change, a small performance fix, an unusual composition bug or a docs fix, and `dev` or `main` has the code | `dev` | `dev`, which the maintainer merges as a batch |
 | Anything else that lands, such as a standalone feature or an important correctness fix | `own branch` | `dev-<feature>`, with its own pull request |
 
-The maintainer can name another route for an issue. For a pull request whose head is `dev`, a row that names the pull request gives `dev`. `code_health/lands_on.sh` checks the line, and the workflow `Route` gives each issue a label for its route.
+The maintainer can name another route for an issue. For a pull request whose head is `dev`, a row that names the pull request gives `dev`, and for one whose head is `dev-sweep`, it gives `sweep`. `code_health/lands_on.sh` checks the line, and the workflow `Route` gives each issue a label for its route.
 
 A pull request is **standalone** when its base is `main`. It is a **layer** when its base is the branch of another pull request. GitHub then shows the diff of the layer alone, applies the rules of `main` to it, and merges the layers from the bottom up. A stack has three layers at most. The `land-work` skill under `.claude/skills/` gives the steps.
 
@@ -274,17 +275,23 @@ The same workflow keeps the documentation of the five newest minor series online
 
 ## Making a new release
 
-A release can come from any commit of `main` whose push checks are green. It can follow each feature, or a set of features (ADR 0240). Never register a commit whose checks are red.
+A release can come from any commit of `main` whose push checks are green. Never register a commit whose checks are red.
 
-To create a new release, you can follow these simple steps:
+Each pull request into `main` that changes a file under `src/` or `ext/` is one release, and the merge queue of issue #2340 holds its place and its version. A release that breaks an interface takes the next minor version, for example `0.35.0` after `0.34.24`. Each other release takes the next patch, for example `0.34.25`. A bug fix is not a break, as § *A design is chosen by the standing test* of `.github/instructions/julia-source-code.instructions.md` states.
 
-- Create a branch `dev-release-x.y.z` from `origin/main`. A branch with no `dev` prefix gets no push checks, and its pull request cannot merge.
+A pull request that changes no file under `src/` or `ext/`, such as a change to CI, to a skill or to a page of the docs alone, takes no version and is no release. It has no fold, no release notes and no turn push.
 
-- Update `version` in `Project.toml`. No other pull request changes it, unless the maintainer asks to release with that pull request. Such a pull request does the next step too.
-- Run `julia docs/fold_next_release.jl <from> <to>`, for example with `0.34.5 0.35.0`. It moves each page of `docs/src/next_release/` into the migration guide. Then run `julia --project=code_health code_health/prose.jl refresh`.
-- Create a commit "Release vx.y.z", push, create a PR, wait for it to pass, merge the PR.
-- Go back to main screen and click on the latest commit (link: [https://github.com/dcelisgarza/PortfolioOptimisers.jl/commit/main](https://github.com/dcelisgarza/PortfolioOptimisers.jl/commit/main))
-- At the bottom, write `@JuliaRegistrator register`
+A release takes these steps:
+
+1. The review of the pull request folds its pages of `docs/src/next_release/` into the migration guide with `julia docs/fold_next_release.jl <from> <to>`, for example with `0.34.21 0.34.22`, and refreshes the prose baseline with `julia --project=code_health code_health/prose.jl refresh`.
+2. The review also writes the release notes in the description of the pull request, in one fenced block that starts with `Release notes:`. The notes have the form of the registration comment on issue #50, and § *Review* of the `land-work` skill gives the form.
+3. When the pull request before it has merged, its turn push merges `main` and sets `version` in `Project.toml`. When the queue moved after the review, the turn push also corrects the heading of the folded section. Wait for the checks to pass.
+4. Squash-merge the pull request.
+5. On issue #50, write a comment with `@JuliaRegistrator register` on its first line, then an empty line and the block of release notes of the pull request. The comment registers the head of `main`, so write it before the next merge. Write it only when the registry pull request of the version before it has merged in General, because AutoMerge refuses a version that skips a version.
+
+The check `Version` of each pull request into `main` runs `.github/version_check.sh`. It holds two rules against `main`. First, a pull request that changes the code under `src/` or `ext/` holds a `version` above the one of `main`. A change of a `.md` file there, or of docstring prose alone, is no code: `code_health/gate_reach.jl` gives it the class `prose`, and it takes no version (#2459). A change of a `jldoctest` line or of a string literal is a release. Second, when the description holds a line `Release notes:`, the first `vX.Y.Z` after it is the `version` of the head. The check does not ask for the release notes: the review writes them. A merge of `main` through the web page brings back the version line of `main`, and this check then turns red.
+
+Write the mention of the registration bot only in that comment on #50. The bot answers a mention in a pull request with a comment that does nothing.
 
 After that, you only need to wait and verify:
 

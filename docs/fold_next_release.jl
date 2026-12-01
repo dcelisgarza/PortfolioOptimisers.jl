@@ -8,8 +8,8 @@
 # `docs/src/next_release/<feature>.md`. Every such change once added its section at the end of
 # `migration.md`, so two open pull requests always conflicted there, and each text named a version
 # that another pull request took first. A fragment names no version. The docs build shows the
-# fragments under the migration guide, and the release pull request runs this script, which appends
-# the section `From v<from> to v<to>` and deletes the fragments.
+# fragments under the migration guide. Each pull request is one release, and its review runs this
+# script, which appends the section `From v<from> to v<to>` and deletes the fragments.
 #
 # A fragment is an ordinary page: a `@meta` block with its `Description` alone, one H1 with the
 # label `(@id migration-next-<feature>)`, and the text. `fragment_defects` holds the form. The

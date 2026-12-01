@@ -211,6 +211,27 @@ end
     @test isapprox(nw(short.w), -nw(long.w); rtol = 1e-3)
     @test Int.(sign.(mixed.w)) == [1, 1, 1, -1, -1]
     @test isapprox(nw(mixed.w), nw(mixedx.w); rtol = 1e-3)
+
+    # A net budget below zero with a short budget: the long parts sum to zero and the short
+    # parts to `k`, so the book is short-only at the net budget.
+    budget = rbs_solve(MixedIntegerRiskBudgeting();
+                       merge(kw, (; wb = WeightBounds(; lb = -1.0, ub = 0.0)))..., bgt = -1,
+                       sbgt = 1, st = t2)
+    @test isa(budget.retcode, OptimisationSuccess)
+    @test PO.mip_indicators(budget.model) isa PO.HeldIndicators
+    @test isapprox(rbs_share(budget.w), b; atol = 5e-5)
+    @test isapprox(sum(budget.w), -1; atol = 1e-8)
+    @test isapprox(nw(budget.w), nw(short.w); rtol = 1e-3)
+    @test isapprox(sum(value.(budget.model[:sw])), value(budget.model[:k]); rtol = 1e-8)
+    # The held rows make the parts the positive and the negative parts of the weights, on the
+    # scale of the model, `k` times the weights (#2435).
+    for res in (short, mixed, budget)
+        m = res.model
+        y = value.(m[:w])
+        @test haskey(m, :xbgt_lw_ub) && haskey(m, :xbgt_sw_ub)
+        @test isapprox(value.(m[:lw]), max.(y, 0); atol = 1e-6)
+        @test isapprox(value.(m[:sw]), max.(-y, 0); atol = 1e-6)
+    end
 end
 
 @testset "RiskBudgeting sweep: the default big-M is above the scale of k (#2302)" begin

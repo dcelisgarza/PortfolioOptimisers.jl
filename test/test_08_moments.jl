@@ -298,6 +298,12 @@
               [0.1 0.2 0.3]
         @test_throws DimensionMismatch mean(CustomValueExpectedReturns(; val = [0.1, 0.2]),
                                             X461)
+        # The result shares no memory with the stored vector, so a write into the mean leaves
+        # the estimator as it was.
+        v461 = [0.1, 0.2, 0.3]
+        m461 = mean(CustomValueExpectedReturns(; val = v461), X461)
+        m461 .*= 5
+        @test v461 == [0.1, 0.2, 0.3]
         # The callable branch returns the vector unchanged, and inserts no dimension.
         cb461 = mean(CustomValueExpectedReturns(;
                                                 val = (X; dims = 1, kwargs...) -> fill(0.7,

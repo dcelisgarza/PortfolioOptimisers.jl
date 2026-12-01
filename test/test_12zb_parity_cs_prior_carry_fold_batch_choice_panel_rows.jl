@@ -307,6 +307,10 @@ end
                     return any(dc) && xs[k].pr.rr.csr.dc == dc
                 end
             end
+            # The two estimators solve the rows by two algorithms. The factor returns differ by
+            # 3.3e-13, and the precision blend of the forecast takes the mean to 1.7e-12. The
+            # means were zero before the regime statistic left out a factor with no variance
+            # (#2412), so no tolerance below 1e-11 was ever measured here.
             k = length(de) - 1
             @test near(batch(pes[2], k, dl, de), batch(pes[1], k, dl, de); tol = tl,
                        mtol = ml)

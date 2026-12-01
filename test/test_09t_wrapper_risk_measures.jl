@@ -273,6 +273,65 @@ end
             bd = @inferred PO.bind_data_benchmark(nd, rdv)
             @test typeof(bd) == typeof(nd)
             @test bd.r1[2].tr.B == rdv.B
+            # A side of one struct whose elements differ in a type parameter has a `UnionAll`
+            # element type, and a ratio keeps it with no copy, because each rebuild would pay
+            # the copy again (#2407). A caller who narrows the side with `concrete_typed_array`
+            # gets a bind that infers, and a side with no data benchmark costs nothing (#2386).
+            tw = TrackingRiskMeasure(; tr = WeightsTracking(; w = wb))
+            sides(r) = isa(r, NonOptimisationRiskRatio) ? (r.r1, r.r2) : (r.rk,)
+            ratios_of(side) = (NonOptimisationRiskRatio(; r1 = side, r2 = side),
+                               MeanReturnRiskRatio(; rk = side),
+                               ExpectedReturnRiskRatio(; rk = side))
+            for (side, held) in
+                (([Variance(), Variance(; sigma = cov(X))], false), ([tw, ts], false),
+                 ([NonOptimisationRiskRatio(; r1 = Variance(), r2 = Range()),
+                   NonOptimisationRiskRatio(; r1 = sd, r2 = Range())], false),
+                 (Union{Variance, Range}[Variance(), Variance(; sigma = cov(X)), Range()],
+                  false), ([tw, td], true))
+                narrow = concrete_typed_array(side)
+                @test isa(eltype(narrow), Union)
+                for (r, rn) in zip(ratios_of(side), ratios_of(narrow))
+                    @test all(s -> s === side, sides(r))
+                    @test all(s -> s === narrow, sides(rn))
+                    @test PO.holds_data_benchmark(r) == PO.holds_data_benchmark(rn) == held
+                    if held
+                        for br in (PO.bind_data_benchmark(r, rdv),
+                                   PO.bind_data_benchmark(rn, rdv))
+                            @test all(s -> s[2].tr.B === rdv.B && s[1] === tw, sides(br))
+                        end
+                    else
+                        @test PO.bind_data_benchmark(r, rdv) === r
+                        @test (@inferred PO.bind_data_benchmark(rn, rdv)) === rn
+                        bytes(rn, rdv)
+                        @test iszero(bytes(rn, rdv))
+                    end
+                end
+            end
+            # A side whose element type is abstract, concrete or a `Union` of concrete types
+            # keeps its vector too.
+            @test NonOptimisationRiskRatio(; r1 = vm).r1 === vm
+            vc = [Variance(), Variance()]
+            @test MeanReturnRiskRatio(; rk = vc).rk === vc
+            vu = Union{typeof(Variance()), typeof(Range())}[Variance(), Range()]
+            @test ExpectedReturnRiskRatio(; rk = vu).rk === vu
+            # A side whose elements differ only in a part that the bind does not read, such as
+            # the `w` of `ConditionalValueatRisk`, has a `UnionAll` element type too, but the
+            # types answer the predicate, so its bind costs nothing with no narrowing.
+            vw = [ConditionalValueatRisk(),
+                  ConditionalValueatRisk(; w = eweights(1:T, 0.1))]
+            @test isa(eltype(vw), UnionAll)
+            for r in ratios_of(vw)
+                @test (@inferred PO.bind_data_benchmark(r, rdv)) === r
+                bytes(r, rdv)
+                @test iszero(bytes(r, rdv))
+            end
+            # A view of the assets gives a narrowed side back with the `UnionAll` element
+            # type, so its bind pays again, as the warnings of the three ratios state. A
+            # change that keeps the narrow type fails here, and removes those sentences.
+            vn = concrete_typed_array([Variance(), Variance(; sigma = cov(X))])
+            rnv = PO.port_opt_view(NonOptimisationRiskRatio(; r1 = vn, r2 = Range()),
+                                   1:(N - 1), X)
+            @test isa(eltype(rnv.r1), UnionAll)
         end
         @testset "The previous weights" begin
             tn = TurnoverRiskMeasure(; w = wb)

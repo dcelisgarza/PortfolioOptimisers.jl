@@ -652,12 +652,12 @@ end
 
 """
 The paths under `docs/src/` the census never reads. `contribute/` is written for a contributor, and
-the other four are written by the docs build from the Literate sources and from the catalogue, so
-they are not in the tree and a defect in one is fixed at its source.
-`test/test_71_process_citation_census.jl` skips the same five.
+the other five are written by the docs build from the Literate sources, from the catalogue and
+from the two generators, so they are not in the tree and a defect in one is fixed at its source.
+`test/test_71_process_citation_census.jl` skips the same six.
 """
 const DOCS_SKIP = ("contribute", "examples", "user_guide", "capability_catalogue.md",
-                   "TypeHierarchy.md")
+                   "TypeHierarchy.md", "api_groups")
 
 """
     pages(; root = REPO_ROOT) -> Vector{String}
