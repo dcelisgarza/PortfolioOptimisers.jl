@@ -134,7 +134,7 @@ the walk skips them (ADR 0151).
 function published_text_files(repo::AbstractString)
     docs_src = joinpath(repo, "docs", "src")
     generated = (joinpath(repo, "docs", "build"), joinpath(docs_src, "examples"),
-                 joinpath(docs_src, "user_guide"))
+                 joinpath(docs_src, "user_guide"), joinpath(docs_src, "api_groups"))
     generated_pages = (joinpath(docs_src, "capability_catalogue.md"),
                        joinpath(docs_src, "TypeHierarchy.md"))
     files = [joinpath(repo, "README.md")]
@@ -491,6 +491,8 @@ end
     tree, so the group page of a directory of the first level is the one list of the pages
     under it. Each page under the directory is in the list exactly once, and a `@contents`
     block with no `Pages` would list the whole site. Each group page states its own line.
+    The line fits the band of a hand-written line, because the label of a new directory
+    makes it longer.
     =#
     @testset "the group page of an API directory lists each page under it once" begin
         src = joinpath(REPO_ROOT, "docs", "src")
@@ -518,6 +520,8 @@ end
         end
         descriptions = [meta_description(t) for t in values(texts)]
         @test !any(isnothing, descriptions) && allunique(descriptions)
+        @test all(d -> DESCRIPTION_MIN_LENGTH <= length(d) <= DESCRIPTION_MAX_LENGTH,
+                  descriptions)
     end
 
     #=
