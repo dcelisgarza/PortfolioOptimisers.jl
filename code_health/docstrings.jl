@@ -17,7 +17,9 @@
 #
 # The counts of one source file are its row in `code_health/docstrings_baseline.toml`. A count can
 # fall and cannot rise. A file with a count above zero needs a row, and a file whose every counted
-# rule is at zero carries no row. So a file that a rewrite takes to zero stays at zero.
+# rule is at zero carries no row. So a file that a rewrite takes to zero stays at zero. The turn
+# push of a release is the one exception, and the docstring instructions, section *The prose
+# follows ASD-STE100*, *The Gate*, state it (#2472).
 #
 # `test/test_90_docstring_census.jl` is the gate. It includes this file, so the suite and a
 # rewrite session read the prose with one reader. `scan` is what a rewrite session runs on its own
