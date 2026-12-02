@@ -612,7 +612,7 @@ function online_update!(alg::FollowTheLeader, st::Option{<:AllocationIterateStat
         # A sample that covers no asset is a sample too small for the leader.
         rd = investable_sample(rows, idx, imsk)
         start = () -> (leader_start(alg.proj, set, w, wh, imsk, step), nothing)
-        covered_window_fit(start, rd.X, rd.iv, rd.pnl) do
+        covered_window_fit(start, rd) do
             return leader_allocation(alg.opt, rd, wh, set, rows, step)
         end
     end

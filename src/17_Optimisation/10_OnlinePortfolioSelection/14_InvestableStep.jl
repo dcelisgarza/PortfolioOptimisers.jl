@@ -246,7 +246,7 @@ function loss_mask(obj::RiskLoss, ::AbstractVector, x::AbstractVector,
     if isnothing(window) || (mask_reads_returns(obj.pe) && window_without_gap(window))
         return xmsk
     end
-    return covered_window_fit(() -> xmsk, window.X, window.iv, window.pnl) do
+    return covered_window_fit(() -> xmsk, window) do
         return investable_intersection(investable_mask(prior(obj.pe, window)), xmsk)
     end
 end
@@ -340,7 +340,9 @@ function window_without_gap(rows::ReturnsResult)
            (isnothing(pnl) || isnothing(pnl.emsk) || all(pnl.emsk))
 end
 """
-    covered_window_fit(f, g, X::MatNum, iv::Option{<:MatNum}, pnl::Option{<:AssetPanel})
+    covered_window_fit(f, g, rows::ReturnsResult)
+    covered_window_fit(f, g, X::MatNum, iv::Option{<:MatNum} = nothing,
+                       pnl::Option{<:AssetPanel} = nothing)
 
 Runs the step `f` of an online reader that fits a window, or runs `g` when the window covers no asset.
 
@@ -348,16 +350,19 @@ A plain moment estimator reduces its window to the Coverage Universe. [`coverage
 
 The function catches that refusal alone. It rethrows every other error, and an `IsEmptyError` on a window that covers an asset. The function reads the Coverage Universe only after an error, so a window that covers an asset pays nothing for the check. `f` also holds the work of the reader after the fit. Then `f` and `g` return the same type, and the caller reads no `Union` with a sentinel.
 
+The check reads the raw window: the returns, the implied volatilities and the Asset Panel of the rows, not the frame that the reader fits. A gap of the benchmark is not a gap of an asset. A reader in the Excess Frame that refuses its window for a gap of the benchmark raises. A flat answer hides the gap at every later row whose window holds it.
+
 # Algorithm
 
  1. Return the value of `f()`.
- 2. When `f()` throws an `IsEmptyError`, and [`coverage_flags`](@ref) of `X`, `iv` and `pnl` holds no `true`, return the value of `g()`.
+ 2. When `f()` throws an `IsEmptyError`, and [`coverage_flags`](@ref) of `X`, `iv` and `pnl` holds no `true`, return the value of `g()`. The method on `rows` reads its `X`, `iv` and `pnl`.
  3. Otherwise, rethrow the error.
 
 # Arguments
 
   - `f`: The step of the reader, a function of no argument that fits the window.
   - `g`: The answer of the reader to a window that covers no asset, a function of no argument.
+  - `rows`: The rows of the window, as the head holds them.
   - $(arg_dict[:X])
   - `iv`: The implied volatility surface of the window, or `nothing`.
   - $(arg_dict[:pnl_moment])
@@ -374,8 +379,11 @@ The function catches that refusal alone. It rethrows every other error, and an `
   - [`loss_gradient`](@ref)
   - [`FollowTheLeader`](@ref)
 """
-@inline function covered_window_fit(f, g, X::MatNum, iv::Option{<:MatNum},
-                                    pnl::Option{<:AssetPanel})
+@inline function covered_window_fit(f, g, rows::ReturnsResult)
+    return covered_window_fit(f, g, rows.X, rows.iv, rows.pnl)
+end
+@inline function covered_window_fit(f, g, X::MatNum, iv::Option{<:MatNum} = nothing,
+                                    pnl::Option{<:AssetPanel} = nothing)
     # Inlined, so that the two closures of the caller allocate nothing.
     return try
         f()

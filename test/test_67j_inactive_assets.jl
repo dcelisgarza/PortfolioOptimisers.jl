@@ -630,6 +630,22 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
                                                         nothing)
         @test_throws DomainError po.covered_window_fit(() -> throw(DomainError(1)), none,
                                                        fill(NaN, 3, 2), nothing, nothing)
+        @test po.covered_window_fit(refuse, none, r37) == 0
+        # The check reads the rows, not the frame of the reader. A gap of a vector benchmark
+        # in the Excess Frame of the head is not a gap of an asset, so the refit arm raises
+        # as it did before #2501, and does not read the window as flat. #2503 holds the cut
+        # of such a row, which changes these two lines.
+        Bb = 0.005 .* randn(StableRNG(1), 25)
+        Bb[20] = NaN
+        rb = ReturnsResult(; nx = nx[1:Nc], X = 0.01 .* randn(StableRNG(7), 25, Nc),
+                           nb = ["BM"], B = Bb, ts = ts[1:25])
+        sb = po.ProjectionStep(OPS(; alg = LocalAdaptiveLearning(), x_src = ExcessSource()),
+                               rb, rb.ts[end])
+        xb = po.row_relatives(rb.X[25, :] .- Bb[25], nothing)
+        @test_throws IsEmptyError po.forecast_relative(LocalAdaptiveLearning().me, nothing,
+                                                       xb, rb, sb)
+        @test_throws IsEmptyError po.scale_relative(ma50, xb, rb, sb)
+        @test_throws IsEmptyError po.covered_window_fit(refuse, none, rb)
     end
 
     @testset "The helpers" begin

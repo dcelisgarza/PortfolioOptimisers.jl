@@ -124,7 +124,7 @@ With no state, the refit arm:
 
  1. Take the returns `X`, the Asset Panel `pnl` and the implied-volatility keywords `vols` with [`refit_rows`](@ref).
  2. When `X` has fewer rows than [`forecast_min_rows`](@ref), return `nothing` and a flat forecast. Stop.
- 3. Estimate the expected returns with `mean(me, X, pnl; dims = 1, vols...)`, through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the rows, return `nothing` and a flat forecast. Stop.
+ 3. Estimate the expected returns with `mean(me, X, pnl; dims = 1, vols...)`, through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the rows as the head holds them, return `nothing` and a flat forecast. Stop. The check reads the rows, not the head's frame, so a gap of the benchmark in that frame raises.
  4. Return `nothing` and one plus the expected returns, through [`forecast_where_defined`](@ref).
 
 With a [`ForecasterState`](@ref), the fold arm:
@@ -160,7 +160,7 @@ function forecast_relative(me::AbstractExpectedReturnsEstimator, ::Nothing,
     if size(X, 1) < forecast_min_rows(me)
         return nothing, flat()
     end
-    return nothing, covered_window_fit(flat, X, get(vols, :iv, nothing), pnl) do
+    return nothing, covered_window_fit(flat, something(rows, X)) do
                mu = Statistics.mean(me, X, pnl; dims = 1, vols...)
                return forecast_where_defined(one(eltype(x)) .+ vec(mu))
            end
@@ -332,7 +332,7 @@ function scale_relative(scale::AbstractPriceLevelStatistic, x::AbstractVector,
     me = PriceLevelExpectedReturns(; alg = scale)
     X, pnl, vols = refit_rows(rows, x, step)
     flat = () -> fill(one(eltype(x)), length(x))
-    return covered_window_fit(flat, X, get(vols, :iv, nothing), pnl) do
+    return covered_window_fit(flat, something(rows, X)) do
         mu = Statistics.mean(me, X, pnl; dims = 1, vols...)
         return flat_where_undefined(one(eltype(x)) .+ vec(mu))
     end

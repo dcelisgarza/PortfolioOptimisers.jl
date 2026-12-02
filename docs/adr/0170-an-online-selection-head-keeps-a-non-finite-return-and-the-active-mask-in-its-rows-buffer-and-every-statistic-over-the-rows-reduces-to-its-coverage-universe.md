@@ -323,7 +323,10 @@ fund over the listed names, and it read a stale finite return of an inactive ass
   that the rule and its sources give to a sample that tells the leader nothing, and a Held Step is the
   answer to a re-solve that fails. No re-solve runs on such a sample, and a hold would keep the book of
   the assets that departed. A window that covers an asset pays nothing: the reader reads the
-  universe only after the refusal.
+  universe only after the refusal. The check reads the rows as the head holds them, not the frame of
+  the reader. A gap of the benchmark is not a gap of an asset, so a reader in the Excess Frame that
+  refuses its window for such a gap raises, as it did before #2501. #2503 holds the gap of the
+  benchmark.
 
 So on a panel with an asset that never lists, the book of every rule is the book of the same rule over
 the other assets, to rounding.

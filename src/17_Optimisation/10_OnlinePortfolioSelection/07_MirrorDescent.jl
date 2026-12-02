@@ -1273,7 +1273,7 @@ function loss_gradient(obj::RiskLoss, u::AbstractVector, x::AbstractVector,
     if isnothing(window)
         return zero(u)
     end
-    return covered_window_fit(() -> zero(u), window.X, window.iv, window.pnl) do
+    return covered_window_fit(() -> zero(u), window) do
         pr = prior(obj.pe, window)
         imsk = investable_intersection(investable_mask(pr), relative_mask(x))
         return investable_risk_gradient(obj, u, pr, imsk, window)
