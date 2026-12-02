@@ -124,9 +124,9 @@ The function does not report the reduction, because [`investable_reduction`](@re
  1. Check that every [`UniverseSets`](@ref) in the tree of the head names the columns of `rd`, in order, with [`assert_universe_axis_order`](@ref). The bundle checks the universes of the [`JuMPOptimiser`](@ref) of the head. This step reaches the universes that the head holds outside it, such as the universe of a risk budget.
  2. When `imsk` is `nothing`, every asset is investable. Return `optimiser` and `rd` unchanged, with no allocation.
  3. Take the returns matrix `X` from `rd.X`, or from `pr.X` when `rd` holds no matrix. When the head holds a fitted prior, [`port_opt_view`](@ref) reads the matrix of that prior and ignores `X`, so the two choices give the same view.
- 4. Find the positions `idx = findall(imsk)` of the investable assets. Every other caller of [`port_opt_view`](@ref) passes an index vector, so the function passes one too.
+ 4. Make the index `idx = InvestableIndex(imsk)` of the investable assets. It holds the positions `findall(imsk)` and the mask, so a view can tell a departure from a selection, as [`InvestableIndex`](@ref) states.
  5. View `optimiser` at `idx` with [`port_opt_view`](@ref). Then declare the names that the mask leaves out on the Non-Investable Axis of the sets that the head holds, with [`non_investable_universe`](@ref). The generic method returns a head with no such sets unchanged. A risk budget keyed by name resolves after this step.
- 6. View `rd` at `idx`, and return the two views.
+ 6. View `rd` at the positions of `idx`, and return the two views.
 
 # Arguments
 
