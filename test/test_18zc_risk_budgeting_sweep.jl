@@ -296,22 +296,140 @@ end
             @test all(isapprox.(value.(ls.ilb .+ ls.isb), 1; atol = 1e-6))
         end
     end
-    # A contract that does not hold each asset, and a bundle with no inactive state, add no
-    # row.
+    # A contract that does not hold each asset adds no row, for each bundle. A held bundle
+    # whose bounds open both sides of each asset adds no row either: its row is 1 >= 1.
     @test PO.WeightsFromParts() == PO.WeightsFromParts(false)
     model = JuMP.Model()
+    PO.set_model_scales!(model, 1.0, 1.0)
     ilb = @variable(model, [1:5], binary = true)
     isb = @variable(model, [1:5], binary = true)
+    ib = @variable(model, [1:5], binary = true)
     ls = PO.LongShortIndicators(ilb, isb, ilb, isb, ilb + isb)
+    held = PO.HeldIndicators(ib, ib)
     sp = PO.AssetMIPSpace()
-    wb = WeightBounds(; lb = -10.0, ub = 10.0)
-    for dc in (PO.WeightsFromParts(), PO.PartsBoundWeights(), nothing)
-        @test isnothing(PO.set_held_parts_constraints!(model, sp, ls, wb, dc))
+    wb = WeightBounds(; lb = fill(-10.0, 5), ub = fill(10.0, 5))
+    for dc in (PO.WeightsFromParts(), PO.PartsBoundWeights(), nothing), ind in (ls, held)
+        @test isnothing(PO.set_held_parts_constraints!(model, sp, ind, wb, dc))
     end
-    held = PO.HeldIndicators(ilb, ilb)
     @test isnothing(PO.set_held_parts_constraints!(model, sp, held, wb,
                                                    PO.WeightsFromParts(; held = true)))
     @test num_constraints(model; count_variable_in_set_constraints = false) == 0
+    @test PO.held_parts_entries(held, [true, false, true], [true, true, false]) == [2, 3]
+    @test PO.held_parts_entries(ls, [true, false, true], [true, true, false]) == 1:3
+end
+
+# The value of each entry of a vector row at an integer point that gives each bit a value.
+rbs_row_at(row, point) = [value(v -> point[v], f) for f in constraint_object(row).func]
+
+@testset "RiskBudgeting sweep: a held bit takes a side that the bounds open (#2494)" begin
+    # A book with one bit for each asset: the bit is long at one and short at zero. The bit
+    # of a closed side gives a zero weight, so the integer solution has no book, and its
+    # conic subproblem gave duals from 5e9 to 3e15 (default bounds, lb = 0 and ub = 0 on one
+    # asset). The row of the held bit removes it.
+    sb = BudgetRange(; lb = 0.0, ub = 10.0)
+    mi(; kw...) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, kw...)
+    free = mi(; wb = WeightBounds(; lb = -Inf, ub = Inf), sbgt = sb)
+    @test !haskey(free.model, :i_mip_lb)
+    ub2 = WeightBounds(; lb = -Inf, ub = [10.0, 0, 10, 10, 10])
+    # Each case: the bounds, the entries of the row, the coefficient of the bit and the
+    # constant of each entry, and an integer solution with no book.
+    for (name, kw, j, a, c, bad) in
+        (("a closed long side", (; wb = ub2, sbgt = sb), [2], [-1], [0], [1, 1, 1, 1, 0]),
+         ("long-only bounds", (; wb = WeightBounds(; lb = 0.0, ub = 10.0), sbgt = sb), 1:5,
+          ones(5), -ones(5), [1, 1, 1, 0, 1]),
+         ("the default bounds", (;), 1:5, ones(5), -ones(5), [1, 1, 1, 1, 0]))
+        @testset "$name" begin
+            res = mi(; kw...)
+            ind = PO.mip_indicators(res.model)
+            @test ind isa PO.HeldIndicators
+            sc = PO.get_constraint_scale(res.model)
+            row = res.model[:i_mip_lb]
+            f = constraint_object(row).func
+            @test constraint_object(row).set == JuMP.MOI.Nonnegatives(length(j))
+            @test [coefficient(f[n], ind.ib[i]) for (n, i) in enumerate(j)] == sc * a
+            @test constant.(f) == sc * c
+            @test any(<(0), rbs_row_at(row, Dict(zip(ind.ib, bad))))
+            @test isa(res.retcode, OptimisationSuccess)
+            @test all(>(0), value.(res.model[:lw] .+ res.model[:sw]))
+        end
+    end
+    # The bounds of the case "a closed long side" bind no weight of `free`.
+    res = mi(; wb = ub2, sbgt = sb)
+    @test isapprox(res.w, free.w; rtol = 1e-3)
+end
+
+@testset "RiskBudgeting sweep: the bits of a block are the bits of the weights (#2493)" begin
+    # The head holds one bit for each asset, and a block with a cardinality holds a
+    # long-short bundle of its own. Before, the bits of the block did not read the bits of
+    # the head: a short bit of the head and a long bit of the block on one asset set both
+    # parts to zero (duals up to 5e20), and the block read its own bounds alone (dual 3e16).
+    sb = BudgetRange(; lb = 0.0, ub = 10.0)
+    inf = WeightBounds(; lb = -Inf, ub = Inf)
+    function blk(wb; slv = RBS_MIP, kw...)
+        opt = JuMPOptimiser(; pe = RBS_PR, slv = slv, so = 10_000, wb = wb, sbgt = sb)
+        rb = RiskBudgeting(; opt = opt, r = Variance(),
+                           rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
+                                                    alg = MixedIntegerRiskBudgeting()))
+        set = ProgrammeAllocationSet(; slv = slv, sbgt = sb, kw...)
+        set = PO.resolve_allocation_set(set, 5, false, Float64)
+        return optimise(rb, RBS_RD; blocks = ((set, RBS_RD),))
+    end
+    free = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, wb = inf,
+                     sbgt = sb)
+    ub2 = WeightBounds(; lb = -Inf, ub = [10.0, 0, 10, 10, 10])
+    # The head bits, the long and the short bits of the block of an integer solution with
+    # no book.
+    for (name, wb, ib, ilb, isb) in
+        (("the head closes a side", ub2, [1, 0, 1, 1, 0], [1, 1, 1, 1, 0], [0, 0, 0, 0, 1]),
+         ("each side is open", WeightBounds(; lb = -Inf, ub = 10.0), [0, 1, 1, 1, 0],
+          [0, 1, 1, 1, 1], [1, 0, 0, 0, 0]))
+        @testset "$name" begin
+            res = blk(wb; wb = inf, card = 5)
+            head = PO.mip_indicators(res.model)
+            own = PO.mip_indicators(res.model, :blk_2_)
+            @test head isa PO.HeldIndicators
+            @test own isa PO.LongShortIndicators
+            sc = PO.get_constraint_scale(res.model)
+            for (key, bl, bh) in
+                ((:blk_2_ilb_eq, own.ilb, head.ib), (:blk_2_isb_eq, own.isb, 1 .- head.ib))
+                row = constraint_object(res.model[key])
+                @test row.set == JuMP.MOI.Zeros(5)
+                @test all(i -> coefficient(row.func[i], bl[i]) == sc, 1:5)
+                @test all(i -> coefficient(row.func[i], head.ib[i]) ==
+                               (key == :blk_2_ilb_eq ? -sc : sc), 1:5)
+            end
+            point = Dict(zip([head.ib; own.ilb; own.isb], [ib; ilb; isb]))
+            @test any(!iszero, rbs_row_at(res.model[:blk_2_ilb_eq], point))
+            @test isa(res.retcode, OptimisationSuccess)
+            @test isapprox(res.w, free.w; rtol = 1e-3)
+        end
+    end
+    # A block that reads the bits of the head adds the row of its own bounds to them. The
+    # head has a long-short bundle, and the block closes the short side of the first asset.
+    lb1 = WeightBounds(; lb = [0.0, -10, -10, -10, -10], ub = 10.0)
+    res = blk(WeightBounds(; lb = -10.0, ub = 10.0); wb = lb1)
+    ls = PO.mip_indicators(res.model)
+    @test ls isa PO.LongShortIndicators
+    @test isnothing(PO.mip_indicators(res.model, :blk_2_)) ||
+          PO.mip_indicators(res.model, :blk_2_) === ls
+    row = res.model[:blk_2_i_mip_lb]
+    sc = PO.get_constraint_scale(res.model)
+    @test coefficient(constraint_object(row).func[1], ls.isb[1]) == 0
+    @test coefficient(constraint_object(row).func[1], ls.ilb[1]) == sc
+    point = Dict(zip([ls.ilb; ls.isb], [[0, 1, 1, 1, 1]; [1, 0, 0, 0, 0]]))
+    @test rbs_row_at(row, point)[1] < 0
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(res.w, free.w; rtol = 1e-3)
+    # No head that holds each asset, so no block adds a row of the held bits.
+    @test !any(k -> occursin("ilb_eq", String(k)) || occursin("i_mip_lb", String(k)),
+               keys(object_dictionary(optimise(MeanRisk(;
+                                                        opt = JuMPOptimiser(; pe = RBS_PR,
+                                                                            slv = RBS_MIP,
+                                                                            wb = inf,
+                                                                            sbgt = sb,
+                                                                            card = 3,
+                                                                            xbgt = true)),
+                                               RBS_RD).model)))
 end
 
 @testset "RiskBudgeting sweep: a number target of an even moment scales with the budget (#2275)" begin

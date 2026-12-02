@@ -1262,12 +1262,18 @@ end
         @test count(abs.(res.w) .> 1e-8) <= 3
     end
     # No consumer reads the held indicator of a long-short bundle, so a wrong read fails
-    # loudly and does not miscount. A held bundle has no binaries for the slack-closing
-    # rows: the held builder pins the decomposition only for a `WeightsFromParts` head.
+    # loudly and does not miscount. The held builder pins the decomposition only for a
+    # `WeightsFromParts` head, where the held bit is also the long bit. So the long bit of a
+    # held bundle is its held bit, and the slack-closing rows of a `PartsBoundWeights` head
+    # take no held bundle.
     ib = [1, 0, 1]
     held = pe.HeldIndicators(ib, ib)
     @test pe.held(held) === ib
-    @test_throws MethodError pe.long_bin(held)
+    @test pe.long_bin(held) === ib
+    @test pe.short_bin(held) == [0, 1, 0]
+    @test !hasmethod(pe.set_exact_budget_constraints!,
+                     Tuple{JuMP.Model, pe.AssetMIPSpace, pe.HeldIndicators, Vector{Float64},
+                           WeightBounds, Float64, pe.PartsBoundWeights})
     ls = pe.LongShortIndicators([1, 0], [0, 1], [1, 0], [0, 1], [1, 1])
     @test pe.long_bin(ls) == [1, 0] && pe.short_bin(ls) == [0, 1]
     @test_throws MethodError pe.held(ls)

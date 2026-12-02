@@ -558,15 +558,17 @@ Return the long *binary* the slack-closing exact-decomposition constraints key o
 bit itself, never a continuous relaxation (see [`long_gate`](@ref) for why the binaries and
 gates differ).
 
-Only the long-short and the sign bundles have a method. The slack-closing rows belong to a
-[`PartsBoundWeights`](@ref) head, and the held builder pins the decomposition only for a
-[`WeightsFromParts`](@ref) head, see [`set_exact_budget_constraints!`](@ref).
+The slack-closing rows belong to a [`PartsBoundWeights`](@ref) head, and the held builder pins the decomposition only for a [`WeightsFromParts`](@ref) head, see [`set_exact_budget_constraints!`](@ref). So the slack-closing rows read the long-short and the sign bundles alone. The rows of [`set_held_parts_constraints!`](@ref) read the long and the short bit of each bundle under a [`WeightsFromParts`](@ref) head. Under that head, the held bit of a [`HeldIndicators`](@ref) bundle is also its long bit, as for [`long_gate`](@ref), so its long bit is `ib` and its short bit is `1 - ib`.
 
 # Related
 
   - [`short_bin`](@ref)
   - [`long_gate`](@ref)
+  - [`set_held_parts_constraints!`](@ref)
 """
+function long_bin(ind::HeldIndicators)
+    return ind.ib
+end
 function long_bin(ind::LongShortIndicators)
     return ind.ilb
 end
@@ -577,13 +579,16 @@ Return the short *binary* the slack-closing exact-decomposition constraints key 
 bit itself, never a continuous relaxation (see [`long_gate`](@ref) for why the binaries and
 gates differ).
 
-Only the long-short and the sign bundles have a method, as for [`long_bin`](@ref).
+Each bundle has a method, as for [`long_bin`](@ref).
 
 # Related
 
   - [`long_bin`](@ref)
   - [`long_gate`](@ref)
 """
+function short_bin(ind::HeldIndicators)
+    return 1 .- ind.ib
+end
 function short_bin(ind::LongShortIndicators)
     return ind.isb
 end
@@ -1159,7 +1164,9 @@ end
 
 Pin the long/short decomposition of the weights with [`set_exact_budget_constraints!`](@ref), once for each bundle of bits.
 
-The rows bind the bits of the bundle `ind` to the shared parts `lw` and `sw`. The bits of the weights are facts of the weights and not of one call, so their rows take the keys of the space of the bits, and a second call that reads the same bundle adds no row. A call whose features the bundle of the weights cannot serve holds a bundle of its own under its prefix ([`mip_indicators!`](@ref)). The method pins that bundle under the prefix of the call, so the pin binds its bits too, and [`mip_gate_terms`](@ref) can leave out the gate of an infinite bound for each pinned bundle. [`mip_bit_space`](@ref) gives the space of the bundle.
+The rows bind the bits of the bundle `ind` to the shared parts `lw` and `sw`. The bits of the weights are facts of the weights and not of one call, so their rows take the keys of the space of the bits, and a second call that reads the same bundle adds no row of the pin. A call whose features the bundle of the weights cannot serve holds a bundle of its own under its prefix ([`mip_indicators!`](@ref)). The method pins that bundle under the prefix of the call, so the pin binds its bits too, and [`mip_gate_terms`](@ref) can leave out the gate of an infinite bound for each pinned bundle. [`mip_bit_space`](@ref) gives the space of the bundle.
+
+The bounds of each call close sides of the weights, so each call then adds the rows of [`set_held_parts_constraints!`](@ref) under its own prefix, also when it reads the bundle of the weights. These rows exist under a head that holds each asset alone.
 
 # Arguments
 
@@ -1177,6 +1184,7 @@ The rows bind the bits of the bundle `ind` to the shared parts `lw` and `sw`. Th
 # Related
 
   - [`set_exact_budget_constraints!`](@ref)
+  - [`set_held_parts_constraints!`](@ref)
   - [`mip_bit_space`](@ref)
   - [`pin_gate_scales`](@ref)
 """
@@ -1184,42 +1192,57 @@ function pin_decomposition!(model::JuMP.Model, sp::AbstractMIPSpace,
                             ind::AbstractMIPIndicators, wx::VecNum, wb::WeightBounds, ss)
     bsp = mip_bit_space(sp, model, ind)
     # `mip_key` composes the whole key, so the interface reads it under the empty prefix.
-    if state_has(model, Symbol(""), mip_key(bsp, :xbgt_lw_ub))
-        return nothing
+    if !state_has(model, Symbol(""), mip_key(bsp, :xbgt_lw_ub))
+        set_exact_budget_constraints!(model, bsp, ind, wx, wb, ss)
     end
-    set_exact_budget_constraints!(model, bsp, ind, wx, wb, ss)
-    set_held_parts_constraints!(model, bsp, ind, wb, decomposition_contract(model))
+    set_held_parts_constraints!(model, sp, ind, wb, decomposition_contract(model))
     return nothing
 end
 """
     set_held_parts_constraints!(model::JuMP.Model, sp::AbstractMIPSpace, ind::AbstractMIPIndicators, wb::WeightBounds, dc)
-    set_held_parts_constraints!(model::JuMP.Model, sp::AbstractMIPSpace, ind::LongShortIndicators, wb::WeightBounds, dc::WeightsFromParts)
+    set_held_parts_constraints!(model::JuMP.Model, sp::AbstractMIPSpace, ind::AbstractMIPIndicators, wb::WeightBounds, dc::WeightsFromParts)
 
-Hold each asset with a bit of a side that its bounds open, when the head holds each asset.
+Hold each asset with one sign, on a side that the bounds of each call open, when the head holds each asset.
 
-A [`LongShortIndicators`](@ref) bundle lets an asset be long, short or inactive. The rows of the pin, [`set_exact_budget_constraints!`](@ref), set both parts of an inactive asset to zero. The bit of a side that the bounds close gives no nonzero weight either. Under a long bit, the pin keeps the weight at zero or more, and the row of the gate, [`mip_wb`](@ref), keeps it at ``u_i k`` or less. So ``u_i \\leq 0`` admits no positive weight, and a short bit with ``\\ell_i \\geq 0`` admits no negative weight. A [`WeightsFromParts`](@ref) contract with `held = true` states that the rows of the head make each weight nonzero, as the row of the logarithm of [`MixedIntegerRiskBudgeting`](@ref) does. An integer solution with a zero weight then has no feasible book, and its continuous subproblem has no certificate of infeasibility: the exponential cone of a zero part is the limit of feasible points. An outer approximation solver can get duals above ``10^{15}`` from such a subproblem, and its cuts then stop the mixed-integer solver. The row removes these integer solutions before the solve, so a cardinality below the number of assets is infeasible in the first mixed-integer problem. The row reads the bounds of the call. A bound of another call on the same weights does not close a side here.
+A [`WeightsFromParts`](@ref) contract with `held = true` states that the rows of the head make each weight nonzero, as the row of the logarithm of [`MixedIntegerRiskBudgeting`](@ref) does: ``lw_i + sw_i > 0`` for each asset. An integer solution that sets ``lw_i = sw_i = 0`` for an asset then has no feasible book, and its continuous subproblem has no certificate of infeasibility, because the exponential cone of a zero part is the limit of feasible points. An outer approximation solver can get duals above ``10^{15}`` from such a subproblem, and its cuts then stop the mixed-integer solver. The rows remove each such integer solution before the solve, and they keep each other integer solution, so the optimum does not change.
 
-The bits of a [`HeldIndicators`](@ref) or of a [`SignIndicators`](@ref) bundle have no inactive state in the pin, so the general method adds no row.
+Each call that pins the decomposition adds the rows under its own prefix, for the bundle `ind` that it reads, with its own bounds `wb`. A later block that reads the bundle of the weights adds its rows to those bits, and a block with a bundle of its own links its bits to the bits of the weights. [`mip_bit_space`](@ref) tells the two cases apart, and [`mip_indicators`](@ref) gives the bundle of the weights. The bounds of a call are vectors here: a bound of `nothing` is infinite, and an infinite bound opens its side.
+
+# Rule and proof
+
+Two facts give each integer solution that has no book:
+
+ 1. The pin, [`set_exact_budget_constraints!`](@ref), binds each pinned bundle: a long bit of zero gives ``lw_i = 0``, and a short bit of zero gives ``sw_i = 0``. The bits of a [`HeldIndicators`](@ref) bundle are ``i_l = z`` and ``i_s = 1 - z`` ([`long_bin`](@ref)), so it has no inactive state.
+ 2. The bounds of each call hold on the weights: ``u_i \\leq 0`` gives ``w_i \\leq 0``, and ``\\ell_i \\geq 0`` gives ``w_i \\geq 0``.
+
+The row `i_mip_lb` fails at asset ``i`` in one of three cases, because ``i_l + i_s \\leq 1``. Both bits are zero, so fact 1 gives ``lw_i = sw_i = 0``. Or ``i_l = 1`` and ``u_i \\leq 0``: fact 1 gives ``sw_i = 0``, so ``w_i = lw_i \\geq 0``, and fact 2 gives ``w_i \\leq 0``. Or ``i_s = 1`` and ``\\ell_i \\geq 0``, which is the same on the short side. So each solution that the row removes has no book. When the row holds, ``i_l + i_s = 1``, and the bit of the asset is on a side that the bounds of the call open.
+
+The rows `ilb_eq` and `isb_eq` fail when the bundle of the call and the bundle of the weights give an asset two signs. Each bundle holds the asset with one bit, so one bundle has a long bit of zero and the other has a short bit of zero, and fact 1 gives ``lw_i = sw_i = 0``. When the rows hold, each bundle gives each asset the same sign, and the rows of each call keep that sign on a side that each call opens.
+
+A cardinality, a group cardinality, a threshold and an integer phylogeny add rows on the bits and on the weights, so they remove integer solutions and add none. The rule reads the weight bounds alone. A side that another row closes, such as a linear constraint ``w_i \\geq 0``, is not read here.
 
 # JuMP formulation
 
 ## Constraints
 
-  - `i_mip_lb`: ``s_c \\left(\\boldsymbol{o}_{l} \\odot \\boldsymbol{i}_{l} + \\boldsymbol{o}_{s} \\odot \\boldsymbol{i}_{s} - \\boldsymbol{1}\\right) \\geq \\boldsymbol{0}``, when `dc.held` is `true`.
+  - `i_mip_lb`: ``s_c \\left(\\boldsymbol{o}_{l} \\odot \\boldsymbol{i}_{l} + \\boldsymbol{o}_{s} \\odot \\boldsymbol{i}_{s} - \\boldsymbol{1}\\right) \\geq \\boldsymbol{0}``, on the entries of [`held_parts_entries`](@ref), when `dc.held` is `true` and the entries are not empty.
+  - `ilb_eq`: ``s_c \\left(\\boldsymbol{i}_{l} - \\boldsymbol{i}^{w}_{l}\\right) = \\boldsymbol{0}``, when `dc.held` is `true` and `ind` is not the bundle of the weights.
+  - `isb_eq`: ``s_c \\left(\\boldsymbol{i}_{s} - \\boldsymbol{i}^{w}_{s}\\right) = \\boldsymbol{0}``, under the same condition.
 
 Where:
 
   - $(math_dict[:sc_scale])
-  - ``\\boldsymbol{i}_{l}``, ``\\boldsymbol{i}_{s}``: The long and the short bits of the bundle.
-  - ``\\boldsymbol{o}_{l}``, ``\\boldsymbol{o}_{s}``: One where the bounds open the side, ``u_i > 0`` and ``\\ell_i < 0``, and zero elsewhere.
+  - ``\\boldsymbol{i}_{l}``, ``\\boldsymbol{i}_{s}``: The long and the short bits of `ind`, from [`long_bin`](@ref) and [`short_bin`](@ref).
+  - ``\\boldsymbol{i}^{w}_{l}``, ``\\boldsymbol{i}^{w}_{s}``: The long and the short bits of the bundle of the weights.
+  - ``\\boldsymbol{o}_{l}``, ``\\boldsymbol{o}_{s}``: One where the bounds of the call open the side, ``u_i > 0`` and ``\\ell_i < 0``, and zero elsewhere.
 
-With the row ``\\boldsymbol{i}_{l} + \\boldsymbol{i}_{s} \\leq \\boldsymbol{1}`` of the declaration, the row sets the bit of a closed side to zero and holds the asset on an open side. An asset with no open side makes the first mixed-integer problem infeasible.
+An asset that the bounds of a call close on both sides makes the first mixed-integer problem infeasible, as two calls that close opposite sides of one asset do.
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `sp::AbstractMIPSpace`: Weight space of the bits, from [`mip_bit_space`](@ref).
-  - `ind::AbstractMIPIndicators`: Indicator bundle that the pin binds.
+  - `sp::AbstractMIPSpace`: Weight space of the call, which names the rows.
+  - `ind::AbstractMIPIndicators`: Indicator bundle that the call reads.
   - $(arg_dict[:wb_arg]) The bounds of the call.
   - `dc`: The contract of the head, from [`decomposition_contract`](@ref).
 
@@ -1230,6 +1253,7 @@ With the row ``\\boldsymbol{i}_{l} + \\boldsymbol{i}_{s} \\leq \\boldsymbol{1}``
 # Related
 
   - [`pin_decomposition!`](@ref)
+  - [`held_parts_entries`](@ref)
   - [`WeightsFromParts`](@ref)
   - [`set_rb_mip_w!`](@ref)
 """
@@ -1239,19 +1263,68 @@ function set_held_parts_constraints!(::JuMP.Model, ::AbstractMIPSpace,
     return nothing
 end
 function set_held_parts_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
-                                     ind::LongShortIndicators, wb::WeightBounds,
+                                     ind::AbstractMIPIndicators, wb::WeightBounds,
                                      dc::WeightsFromParts)
-    if dc.held
-        sc = get_constraint_scale(model)
-        # The pin binds the bits of the asset space, as `pin_gate_scales` reads the bounds.
-        ol = wb.ub .> zero(eltype(wb.ub))
-        os = wb.lb .< zero(eltype(wb.lb))
+    if !dc.held
+        return nothing
+    end
+    sc = get_constraint_scale(model)
+    ol = wb.ub .> zero(eltype(wb.ub))
+    os = wb.lb .< zero(eltype(wb.lb))
+    j = held_parts_entries(ind, ol, os)
+    if !isempty(j)
+        il = view(long_bin(ind), j)
+        is = view(short_bin(ind), j)
+        olj = view(ol, j)
+        osj = view(os, j)
         model[mip_key(sp, :i_mip_lb)] = JuMP.@constraint(model,
-                                                         sc * (ol ⊙ long_bin(ind) +
-                                                               os ⊙ short_bin(ind) .- 1) >=
+                                                         sc * (olj ⊙ il + osj ⊙ is .- 1) >=
                                                          0)
     end
+    # A bundle that the call holds under its own prefix is not the bundle of the weights.
+    wsp = mip_bit_space(sp)
+    if mip_bit_space(sp, model, ind) != wsp
+        wind = mip_indicators(model, wsp.prefix)
+        model[mip_key(sp, :ilb_eq)] = JuMP.@constraint(model,
+                                                       sc *
+                                                       (long_bin(ind) - long_bin(wind)) ==
+                                                       0)
+        model[mip_key(sp, :isb_eq)] = JuMP.@constraint(model,
+                                                       sc *
+                                                       (short_bin(ind) - short_bin(wind)) ==
+                                                       0)
+    end
     return nothing
+end
+"""
+    held_parts_entries(ind::AbstractMIPIndicators, ol::AbstractVector{Bool}, os::AbstractVector{Bool})
+    held_parts_entries(ind::LongShortIndicators, ol::AbstractVector{Bool}, os::AbstractVector{Bool})
+
+Return the entries where the row `i_mip_lb` of [`set_held_parts_constraints!`](@ref) can remove an integer solution.
+
+A [`LongShortIndicators`](@ref) bundle has an inactive state, so the row binds each entry. The long and the short bit of a [`HeldIndicators`](@ref) or of a [`SignIndicators`](@ref) bundle sum to one. Where the bounds open both sides, the row is ``1 \\geq 1``, so the general method returns the entries with a closed side alone.
+
+# Arguments
+
+  - `ind::AbstractMIPIndicators`: Indicator bundle of the row.
+  - `ol::AbstractVector{Bool}`: Whether the bounds open the long side of each asset.
+  - `os::AbstractVector{Bool}`: Whether the bounds open the short side of each asset.
+
+# Returns
+
+  - The indices of the entries of the row.
+
+# Related
+
+  - [`set_held_parts_constraints!`](@ref)
+"""
+function held_parts_entries(::AbstractMIPIndicators, ol::AbstractVector{Bool},
+                            os::AbstractVector{Bool})
+    return findall(.!(ol .& os))
+end
+function held_parts_entries(::LongShortIndicators, ol::AbstractVector{Bool},
+                            ::AbstractVector{Bool})
+    return eachindex(ol)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1340,7 +1413,7 @@ A [`WeightsFromParts`](@ref) head takes the held builder, whose one bit is both 
 
 # Two calls on one weight vector
 
-The bits belong to the weights, as `lw`, `sw` and the lifted matrix `W` do. A call under a prefix whose weights another namespace owns ([`weights_prefix`](@ref)) reads the bundle of the owner, when that bundle serves its features ([`serves_mip_kind`](@ref)). So two calls under two prefixes share one bit for each asset. Each call adds its own gates of its bounds, ``w_i \\leq u_i z_i`` and ``w_i \\geq \\ell_i z_i``, its own threshold ``w_i \\geq t_i z_i``, and its own cardinality ``\\sum_i z_i \\leq c`` on the shared ``z``. The rows of the two calls then intersect exactly. A bundle of a kind that cannot serve the second call gives that call a bundle of its own under its prefix ([`mip_indicators!`](@ref)). The pin of the decomposition binds each bundle once: the bundle of the weights by the first call that asks for it, and the bundle of a call under its prefix by that call ([`pin_decomposition!`](@ref)). So a later block with a cardinality on a [`MixedIntegerRiskBudgeting`](@ref) head with a short side counts each side, also with an infinite bound.
+The bits belong to the weights, as `lw`, `sw` and the lifted matrix `W` do. A call under a prefix whose weights another namespace owns ([`weights_prefix`](@ref)) reads the bundle of the owner, when that bundle serves its features ([`serves_mip_kind`](@ref)). So two calls under two prefixes share one bit for each asset. Each call adds its own gates of its bounds, ``w_i \\leq u_i z_i`` and ``w_i \\geq \\ell_i z_i``, its own threshold ``w_i \\geq t_i z_i``, and its own cardinality ``\\sum_i z_i \\leq c`` on the shared ``z``. The rows of the two calls then intersect exactly. A bundle of a kind that cannot serve the second call gives that call a bundle of its own under its prefix ([`mip_indicators!`](@ref)). The pin of the decomposition binds each bundle once: the bundle of the weights by the first call that asks for it, and the bundle of a call under its prefix by that call ([`pin_decomposition!`](@ref)). So a later block with a cardinality on a [`MixedIntegerRiskBudgeting`](@ref) head with a short side counts each side, also with an infinite bound. Under a head that holds each asset, each call also holds each asset on a side that its bounds open, and the bits of a bundle of a call are the bits of the weights ([`set_held_parts_constraints!`](@ref)).
 
 # Arguments
 
