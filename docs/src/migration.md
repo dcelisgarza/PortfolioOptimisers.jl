@@ -1403,7 +1403,7 @@ Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such
 ### [A range builds each tail on its own side](@id migration-next-range-tail-side)
 
 - **A range of your own whose tail is a range, or an `OrderedWeightsArray` or `ValueatRiskRange` as its gain tail,** builds each tail on its own side. The previous release built both tails of an inner range on one side, and it built the loss side of an OWA measure with `ExactOrderedWeightsArray` or `SortingNetworkOrderedWeightsArray`, and of a `ValueatRiskRange` with `DistributionValueatRisk`. The model then optimised a value that was not the value of the range.
-- **A range of your own with an `UncertaintySetVariance` as a tail** takes an estimator as the `ucs` of that tail. The previous release raised a `MethodError`.
+- **A range of your own with an `UncertaintySetVariance` as a tail** takes an estimator as the `ucs` of that tail. The previous release raised a `MethodError`. The range fits the set before it builds the tail, so a `Frontier` on the tail spans the worst case of the fitted set, as the `Frontier` of a measure of the optimiser does.
 - **A `Frontier` on the gain tail of a range of your own** sweeps a tail that is a `LowOrderMoment` with one value on both sides, a range that reads the weights, or a `ValueatRiskRange` with `DistributionValueatRisk`. The previous release raised an `ArgumentError` for these tails, as [its text](@ref migration-next-frontier-range-tail-extending) states. Every other tail that reads the weights, the returns and the fees still raises it, and its message now names these tails.
 
 #### [If you extend the library](@id migration-next-range-tail-side-extending)
