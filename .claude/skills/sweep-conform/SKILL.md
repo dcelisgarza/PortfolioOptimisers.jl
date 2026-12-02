@@ -1,6 +1,6 @@
 ---
 name: sweep-conform
-description: "Make an addition under src/ or ext/ conform to the sweep of #404 before the commit: the manifest row, the unit count, the child map, the coverage entry, the include line, the gate baseline rows, the size headroom, and the two tracker steps no Julia test can reach. Then land the branch in the order that survives a busy base, by the route that the issue states (ADR 0240): dev, a map branch, or a pull request of its own. Use after adding or changing any file under src/ or ext/, before committing, and before any push."
+description: "Make an addition under src/ or ext/ conform to the sweep of #404 before the commit: the manifest row, the unit count, the child map, the coverage entry, the include line, the gate baseline rows, the size headroom, and the two tracker steps no Julia test can reach. Then run the gates in the order that survives a busy base. Use after adding or changing any file under src/ or ext/, before committing, and before any push."
 ---
 
 # Conforming to the sweep
@@ -36,16 +36,11 @@ file, the missing sub-issue is a failure.
 
 ## The four steps it checks
 
-They are `CLAUDE.md` § *Functionality you add*, and ADR 0084 is the decision behind steps 3 and 4.
-
-1. **The manifest row.** Every tracked `.jl` file under `src/` and `ext/` carries one row in
-   `code_health/sweep_manifest.toml`. A new file needs a new row with `swept = false`. A file that gained a
-   documented unit needs its `units` corrected, and a swept file whose unit set changed needs its
-   `bindings` list corrected too. `test/test_45_sweep_census.jl` fails the build on all three.
-2. **Coverage.** A new file enters with every line covered, or with a named Coverage Exemption in
-   `code_health/rulings.toml`. ADR 0082 owns that rule.
-3. **Reopen the child map** that owns the file, and reopen the umbrella, issue #404.
-4. **Open one sub-issue** of that child map for the addition.
+They are the four steps of `CLAUDE.md` § *Functionality you add*, and ADR 0084 is the decision
+behind steps 3 and 4. For step 1, a file that gained a documented unit also needs its `units`
+corrected, and a swept file whose unit set changed needs its `bindings` list corrected.
+`test/test_45_sweep_census.jl` fails the build on a missing row and on both cases. For step 2, a
+Coverage Exemption goes in `code_health/rulings.toml`, and ADR 0082 owns that rule.
 
 Steps 3 and 4 write to the tracker. The `sweep-file-issues` skill does them.
 
@@ -97,8 +92,10 @@ units.
 **A file whose row reads `swept = true` is held to the swept standard now.** The header of
 `code_health/sweep_manifest.toml` owns the six conditions of a sweep, and
 `.github/instructions/julia-docstrings.instructions.md` owns each docstring rule that they arm.
-`test/test_26_docs.jl` holds the docstring sections. No gate holds the `/unslop` pass, so review
-holds it. The test also holds the row's `algorithm` count as a floor. Raise
+`test/test_26_docs.jl` holds the docstring sections. `test/test_90_docstring_census.jl` holds
+the parts of the ASD-STE100 and `/unslop` rules that a parser reads, and review holds the rest. Run
+`julia --project=code_health code_health/docstrings.jl scan <file>` on each file that you change, and
+paste the row that it prints when a count fell. The test also holds the row's `algorithm` count as a floor. Raise
 that count in the same commit when the new unit carries the section. The check measures the count
 with `CodeHealth.algorithm_sections`, the function the test calls, and every row it prints carries
 the measured count. Paste that row. Do not count the sections by hand.
@@ -130,13 +127,8 @@ numbers, and a merge keeps one of them. Lower a ratchet in the commit that does 
 When `main` changed the ratchet after your branch started, rebase, so that you lower the number
 that is current. GitHub shows the conflict on the pull request.
 
-**The landing base.** The `**Lands on:**` line of the issue names the route (ADR 0240). A sweep
-sub-issue lands on `dev` unless its line names another route. `<base>` below is the landing
-base: `origin/main` for a branch of your own, and `origin/dev` or `origin/dev-<feature>` for a
-shared branch. A line that names `#<pr>` makes the head branch of that pull request a shared
-branch. On a shared branch, run
-`bash code_health/gate_stamp.sh base origin/<branch>` once, before the first gate. Every gate,
-stamp and check then measures against it.
+**The landing base.** `<base>` below is the landing base that the `land-work` skill stores for the
+route of the issue. Every gate, stamp and check measures against it.
 
 Sibling work lands on `<base>` while your gates run. A rebase makes a gate or a test stale only
 when the commits that it brings in change a file that the gate or the test reads. A fast gate that
@@ -174,16 +166,17 @@ of cost, the fast ones first, and the slow ones once, on the tree you will push:
    soon as the new file compiles. Do not keep JET for the end when a file is new.
 4. Run the census files that read the text of the source, in the foreground. They take seconds
    after the one-minute package load:
-   `julia -t 1 --project=test test/run_files.jl --done=<path> test_43_exported_abstract_type_census.jl test_45_sweep_census.jl test_46_standards_citation_census.jl test_47_alias_and_module_census.jl test_64_docs_page_metadata_census.jl test_66_public_declaration_census.jl test_71_process_citation_census.jl test_72_prose_census.jl test_74_source_citation_census.jl test_75_concrete_struct_census.jl`.
+   `julia -t 1 --project=test test/run_files.jl --done=<path> test_43_exported_abstract_type_census.jl test_45_sweep_census.jl test_46_standards_citation_census.jl test_47_alias_and_module_census.jl test_64_docs_page_metadata_census.jl test_66_public_declaration_census.jl test_71_process_citation_census.jl test_72_prose_census.jl test_74_source_citation_census.jl test_75_concrete_struct_census.jl test_90_docstring_census.jl`.
    `test_45` holds the manifest row and `test_47` the `include` line. `test_43` and `test_66` hold
    the `public` and `export` declarations, which `sweep_check.jl` does not read. `test_64` holds
    the `Description` line of a mirror page under `docs/src/`, `test_71` refuses an issue number in
-   a docstring, `test_72` holds the prose of every page and docstring, `docs/src/migration.md`
-   among them, `test_74` refuses a word for a mechanism of the code in a string, such as
-   `read-out`, `test_46` holds the names that a standards file cites, and `test_75` holds a new
-   concrete struct. Run them even when your targeted tests leave them out, and run the censuses
-   that `gate_stamp.sh reach` names on a change to any `.md` page too. The push guard refuses a
-   push without a green run of each census that reads a changed text. Each one once reached
+   a docstring, `test_72` holds the prose of every page, those of
+   `docs/src/next_release/` among them, `test_90` holds the prose of every docstring and
+   dictionary value, `test_74` refuses a word for a mechanism of the code in a
+   string, such as `read-out`, `test_46` holds the names that a standards file cites, and `test_75`
+   holds a new concrete struct. Run them even when your targeted tests leave them out, and run the
+   censuses that `gate_stamp.sh reach` names on a change to any `.md` page too. The push guard
+   refuses a push without a green run of each census that reads a changed text. Each one once reached
    `dev` red because a branch did not run it. `test_72` was red on 55 runs, because commits that
    added a row to the migration guide raised its glossary count.
 5. Run the targeted tests bare, with `run_in_background`, through the driver. It wakes you when
@@ -218,41 +211,17 @@ of cost, the fast ones first, and the slow ones once, on the tree you will push:
    block of another file prints. A change to docstring prose reaches neither, and the push needs
    neither.
 8. Commit and fetch. Run `gate_stamp.sh check` again.
-   - **Own branch.** Rebase only if the check names a stamp. Push with
-     `git push origin HEAD:dev-<feature>`. Open one pull request into `main`, with the
-     body that the `pr` skill writes and `Closes #<issue>` in it. Turn on auto-merge with
-     `gh pr merge <number> --auto --squash`. GitHub merges it when the required checks pass.
-   - **Shared branch.** Rebase onto `<base>` if it moved, and push with
-     `git push origin HEAD:<branch>`. The commit message names `Fix #<issue>: …`. Open no pull
-     request of your own.
-   - **Every route.** When the push holds the last part of the work, close the issue with
-     `gh issue close <issue> --comment "Fixed in <sha> on <branch>."`. Do not wait for the merge
-     into `main` (`CLAUDE.md` § *Repo etiquette*).
+   On your own branch, rebase only if the check names a stamp. On a shared branch, rebase onto
+   `<base>` if it moved. The `land-work` skill then gives the push, the pull request, the review and
+   the merge of the route.
 
-Each gate and each test file records a stamp of the tree it measured. The pre-push hook refuses
-the push in three cases, and the refusal names what to do:
-
-- The push goes to `dev`, and the landing base is not `origin/dev`. Store the base,
-  rebase, and run the gates again.
-- `<base>` moved, after a gate ran, in a file or a `src/` directory your branch changes. Re-run only
-  the gates your change can reach, and paste the `drop` line that the refusal prints for the rest.
-  Your own pushed commits and a sibling's edit to a ledger file that a gate does not read do not
-  count. A stamp goes stale only on a change that can alter what its gate measured. A sibling's
-  `.md` page stales the prose gate, the test files, and the full doctest run for a page under
-  `docs/src/`, and no gate that measures the code. A sibling's change to docstring prose under
-  `src/` stales neither `jet`, `coverage` nor a doctest stamp, and a changed `jldoctest` block
-  stales the doctest stamps alone of the three.
-- The push changes a `.jl` file under `src/` or `ext/`, and no stamp records a gate that the
-  change reaches: `size`, `complexity` and `perf` always, and `jet`, `doctest-files` or
-  `coverage` as `gate_stamp.sh reach` names them. Run the gate. If it cannot apply, record
-  the reason with `code_health/gate_stamp.sh waive <gate> <reason>`.
-- The push changes a text that a prose census reads, and no green run of that census records it.
-  This holds for every class of change, docstring prose too, and for a page with no change
-  under `src/`. `gate_stamp.sh censuses <file>` names the censuses of one file, and
-  `gate_stamp.sh reach` names those of the whole change. The refusal prints the `run_files.jl`
-  line that runs them. A red run records no stamp. A census that is a known red takes
-  `gate_stamp.sh waive test/<file> <issue>`.
-
+Each gate and each test file records a stamp of the tree it measured. The pre-push hook refuses a
+push to `dev` or `dev-sweep` whose landing base is not that branch on `origin`, and a push whose
+stamps do not cover each gate and census that the change reaches. A change under `src/` or `ext/`
+always reaches `size`, `complexity` and `perf`. The refusal names what to do, and it prints the `drop` line and the
+`run_files.jl` line that it needs. Step 6 states which changes make a stamp stale. A red run
+records no stamp. A gate that cannot apply takes `gate_stamp.sh waive <gate> <reason>`, and a
+census that is a known red takes `gate_stamp.sh waive test/<file> <issue>`.
 `code_health/gate_stamp.sh list` shows the stamps and the waivers.
 
 ## Where the rules live

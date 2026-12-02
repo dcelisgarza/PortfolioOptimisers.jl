@@ -265,3 +265,140 @@ then merges with a known defect, and its fix waits for the next batch.
 Two other forms were rejected. With `dev` for every small issue, the pull request merges without
 its fix. With the pull request for every issue, it grows past its one feature, and a fix that
 `main` needs waits for its review.
+
+## Amendment (2026-11-24)
+
+The `**Lands on:**` line could not say that work depends on an open pull request. Ten sweep tickets
+of the files of #2281, and two of #2277, said `dev`, and `dev` had none of the files. #2297 said
+`dev` and was blocked by #2277. #2307 needed code of #2308, and its line and its body named two
+different events to wait for. The tracker had eight spellings of `own branch`. The maintainer ruled
+that the line also states whether the work goes on a stacked pull request, on another branch, or on
+the same branch.
+
+1. **The ladder.** The table of § *The routes* sorts by the kind of the change. The place of the
+   change comes first now. The first true row of the table in `CLAUDE.md` § *Parallel sessions*
+   gives the value. The three tests of the amendment on issues from a review give `same branch`, and
+   they hold for an issue that any work gives rise to. A sweep sub-issue edits the files that a pull
+   request adds, so it is exempt. An independent issue from a review still takes `own branch`.
+2. **The values.** `own branch`, `dev`, `same branch #<pr>`, `stacked on <target>`, `map #<map>` and
+   `no code` for an issue. `own branch after <target>` and `dev after <target>` for work that waits.
+   `one branch dev-<feature>` and `each ticket` for a map. A target is `#<pr>`, or `dev-<feature>`
+   while the branch has no pull request. `same branch #<pr>` replaces `#<pr>`. The value ends the
+   line. `code_health/lands_on.sh` owns the grammar, and it refuses free text.
+3. **A sweep ticket.** `sweep_triage.jl` writes `dev` when `dev` or `main` has the file. When neither
+   has it, the plan is refused without `--after`, which gives `dev after <target>`.
+4. **A stack.** A pull request is standalone, with the base `main`, or it is a layer, with the branch
+   of another pull request as its base. GitHub applies the rules of `main` to each layer, shows the
+   diff of the layer alone, and merges from the bottom up, with one squash commit for each layer. A
+   layer takes the name `dev-<feature>`, because the required checks are the push checks. A stack has
+   three layers at most, because a push to a layer makes each layer above it run the CI again. One
+   session owns a stack and force-pushes its layers. `dev` and a map branch are never force-pushed.
+   The first stack is #2308 and #2311. Each push check ran on the upper layer, and GitHub marked that
+   layer `behind` while the live ruleset asked for a current base. So a stack needs item 2 of § *For
+   every route*, with `strict_required_status_checks_policy = false`.
+5. **The review.** A session that is not the author reviews each pull request. GitHub refuses the
+   approval of a pull request by its author, and one account does the work. So
+   `code_health/review_stamp.sh` records a review of the kind comment, and the commit status `Review`
+   on the head. The record holds the patch id of the diff against the base, so that the status goes to
+   a new head when the diff did not change. No ruleset requires the status yet.
+6. **The checks.** The workflow `Route` labels each issue with its route, compares a pull request
+   with the routes of the issues that it closes, and carries the review. No merge waits for it.
+7. **The steps.** The `land-work` skill owns the steps of each route. `CLAUDE.md` holds the ladder,
+   and the `sweep-conform` skill holds the gates.
+
+Two forms were rejected. With a label on the pull request alone, the session that files an issue
+makes no choice. With one value for work that depends, a sweep ticket that can wait makes a layer,
+and each layer costs a full run of the CI.
+
+## Amendment (2026-11-25)
+
+Sessions turned on auto-merge for #2323 and #2325, as § *Own branch* told them to. Both merged with no
+review. The maintainer ruled that `main` takes no commit from a session.
+
+1. **The merge.** The maintainer merges each pull request into `main`, whatever its route. A session
+   opens the pull request and stops. It runs no `gh pr merge`, with or without `--auto`. This replaces
+   the auto-merge of § *Own branch*, of § *Map*, and of the amendment on issues from a review.
+2. **The review of a known head.** `review_stamp.sh post` takes the sha that the reviewer read, and it
+   refuses another head. A change of the base of a pull request changes its diff and not its head, so
+   the status `Review` then becomes `pending`.
+3. **A target that is a branch.** A merge does not delete the branch now, so the state of a
+   `dev-<feature>` target is that of its newest pull request.
+
+## Amendment (2026-11-25, the runs of an old head)
+
+The amendment of 2026-11-24 of ADR 0220 changes what happens to the runs of a branch. It replaces
+two sentences of this decision, and it adds one step to the life of `dev`.
+
+1. **Own branch.** Item 2 of § *Own branch* says that each commit of the branch keeps a run that a
+   reader can trace. A newer push to a `dev-` branch now cancels the runs of the old head, so the new
+   head alone keeps its runs. A map branch has the same prefix, and the same rule holds for it.
+2. **The concurrency group.** § *Consequences* says that `Test.yml` has no concurrency group. It has
+   one for each `dev-` branch now, and so has `Aqua.yml`. On `main` and `dev`, each commit keeps its
+   run of both.
+3. **`dev` follows `main`.** `SyncDev.yml` merges `main` into `dev` after each push to `main`, and it
+   turns red on a conflict. A session on `dev` still rebases onto `origin/dev` and pushes a
+   fast-forward. The maintainer can still move `dev` to the squash commit of a batch, as the amendment
+   of 2026-11-21 says.
+
+ADR 0220 owns the rules of the runs and of the sync, so this section does not repeat them.
+
+## Amendment (2026-11-30)
+
+The maintainer ruled on 2026-11-26, in the merge queue #2340, that each pull request is one release.
+On 2026-11-30 the maintainer moved the work of the release into the review (#2436).
+
+1. **The release.** This replaces item 4 of § *Decision*. Each pull request that changes a file
+   under `src/` or `ext/` is one release: a patch when nothing breaks, and the next minor when it
+   breaks. The merge queue #2340 holds its place and its version. A pull request that changes no
+   such file, such as a change to CI, to a skill or to a page of the docs alone, takes no version
+   (#2376). The check `Version` (#2442) holds both rules.
+2. **No release branch.** The amendment of 2026-11-23 names a release branch `dev-release-x.y.z`. No
+   session makes one now. The review of the pull request folds its migration notes and writes its
+   release notes, and its turn push sets `version` in `Project.toml`.
+
+The `land-work` skill § *Review* and `docs/src/contribute/2-developer.md` § *Making a new release*
+own the steps, so this section does not repeat them.
+
+## Amendment (2026-11-30, the sweep branch)
+
+The maintainer ruled that the sweep tickets of #404 land on a shared branch of their own (#2457).
+The map #2410 adds 13 tickets of about 10600 breaks. On `dev`, they hold back each small fix of the
+batch, and each small fix holds back the sweep.
+
+1. **The branch.** `dev-sweep` is a shared branch, as `dev` is. It holds the sweep sub-issues of
+   #404 alone, the tickets of #2410 included. One draft pull request takes it into `main`, and the
+   maintainer merges it as a batch. Nobody force-pushes it.
+2. **The values.** The line of a sweep sub-issue holds `sweep`, or `sweep after <target>` when
+   neither `dev-sweep` nor `main` has its file. This replaces `dev` and `dev after <target>` for a
+   sweep sub-issue. `code_health/sweep_triage.jl` writes the new values. A pull request whose head
+   is `dev-sweep` gives `sweep` where the ladder names the pull request.
+3. **A defect that a sweep finds.** A session on a sweep ticket files each defect that it finds as
+   an issue with `own branch`, also a small one, and keeps its fix out of the sweep commit. The fix
+   waits for no sweep batch, and the sweep batch holds no fix to review.
+4. **The tools.** `code_health/lands_on.sh` reads `sweep` and checks that its pull request has the
+   head `dev-sweep`. The guard of `code_health/gate_stamp.sh` refuses a push to `dev-sweep` whose
+   landing base is not `origin/dev-sweep`. `SyncDev.yml` merges `main` into `dev-sweep` too.
+   `dev-sweep` matches the push filter `dev*` and the `dev-` concurrency groups, so a newer push
+   cancels the runs of the old head, and no other workflow changes.
+5. **The open tickets.** A sweep sub-issue that says `dev` or `dev after <target>` changes its line
+   to `sweep` or `sweep after <target>` when this amendment is on `main`.
+
+## Amendment (2026-11-30, a change of docstring prose)
+
+Item 1 of the first amendment of 2026-11-30 makes each change of a file under `src/` or `ext/` a
+release. The ruling of #2340 makes a change of docstring prose no release, and #2414 changed only
+the prose of three docstrings. The check `Version` asked it for a version (#2459).
+
+1. **A release changes code.** A pull request is one release when it changes the code of the
+   package under `src/` or `ext/`. A change of a `.md` file there is no release. A change of a
+   `.jl` file is no release when `code_health/gate_reach.jl` gives it the class `prose`: the
+   parsed code is the same once the docstrings are removed, and no `jldoctest` line changed.
+2. **A doctest line is a release.** The classes `block` and `literal` change no parsed code, but
+   the class does not show whether the change corrects an output. The maintainer can rule
+   otherwise.
+3. **The check reads the class.** `.github/version_check.sh` runs `gate_reach.jl` from the merge
+   base of `main` and the head, so `Version.yml` checks out the history and installs Julia. The
+   script fails when a file of the pull request has no class. `test/test_76_gate_tooling.jl`
+   tests it on a fixture repository.
+
+`CLAUDE.md` § *Parallel sessions* holds the ladder, and the `land-work` skill holds the steps.
