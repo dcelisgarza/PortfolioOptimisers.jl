@@ -1064,6 +1064,92 @@ end
     @test all(res.w .<= 0.2 + 1e-6)
 end
 
+@testset "A bound vector with an infinite entry writes no row for it (#2486)" begin
+    # Under MaximumRatio the budget scale `k` is a variable. A row `x - k * b` with an
+    # infinite entry of `b` gave `k` the coefficient `Inf`, and Clarabel stopped with
+    # NUMERICAL_ERROR. Each row now reads the finite entries alone, so the model solves, and
+    # a large finite bound in place of each infinite entry gives the same ratio.
+    rng = StableRNG(689)
+    F = 0.01 .* randn(rng, 300, 2)
+    L = [0.9 0.2; 0.5 0.8; 1.1 -0.3; 0.3 0.6; 0.7 0.4]
+    X = F * L' .+ 0.008 .* randn(rng, 300, 5) .+ 0.0005
+    rd5 = ReturnsResult(; nx = ["a$i" for i in 1:5], X = X)
+    pr5 = prior(EmpiricalPrior(), rd5)
+    slv5 = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                  check_sol = (; allow_local = true, allow_almost = true),
+                  settings = Dict("verbose" => false, "tol_gap_abs" => 1e-11,
+                                  "tol_gap_rel" => 1e-11, "tol_feas" => 1e-11))
+    rf5 = 1e-4
+    ratio(w) = (dot(pr5.mu, w) - rf5) / sqrt(dot(w, pr5.sigma * w))
+    nrows(c) = length(JuMP.constraint_object(c).func)
+    solve5(; kw...) = optimise(MeanRisk(; r = Variance(), obj = MaximumRatio(; rf = rf5),
+                                        opt = JuMPOptimiser(; pe = pr5, slv = slv5, kw...)),
+                               rd5)
+    w0 = fill(0.2, 5)
+
+    # The weight bounds, the rows `w_lb` and `w_ub`.
+    res = solve5(; sbgt = 1.0,
+                 wb = WeightBounds(; lb = [-Inf, -0.5, -0.5, -0.5, -0.5],
+                                   ub = [1.0, Inf, 1.0, 1.0, 1.0]))
+    ref = solve5(; sbgt = 1.0,
+                 wb = WeightBounds(; lb = [-10.0, -0.5, -0.5, -0.5, -0.5],
+                                   ub = [1.0, 10.0, 1.0, 1.0, 1.0]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test nrows(res.model[:w_lb]) == 4 && nrows(res.model[:w_ub]) == 4
+    @test isapprox(ratio(res.w), ratio(ref.w); rtol = 1e-6)
+    @test isapprox(res.w, ref.w; atol = 1e-3)
+    @test all(res.w[2:5] .>= -0.5 - 1e-6) && res.w[1] <= 1 + 1e-6
+    # A side with no finite entry writes no row, and the others keep each entry.
+    res = solve5(; wb = WeightBounds(; lb = fill(-Inf, 5), ub = fill(1.0, 5)), sbgt = 1.0)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test !haskey(res.model, :w_lb) && nrows(res.model[:w_ub]) == 5
+
+    # The turnover, the row `ctn_1`. An entry `+Inf` gives its asset no bound.
+    res = solve5(; tn = Turnover(; w = w0, val = [0.1, Inf, 0.1, 0.1, 0.1]))
+    ref = solve5(; tn = Turnover(; w = w0, val = [0.1, 10.0, 0.1, 0.1, 0.1]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test nrows(res.model[:ctn_1]) == 4
+    @test isapprox(res.w, ref.w; atol = 1e-6)
+    @test all(abs.(res.w[[1, 3, 4, 5]] - w0[[1, 3, 4, 5]]) .<= 0.1 + 1e-6)
+    res = solve5(; tn = Turnover(; w = w0, val = Inf))
+    @test isa(res.retcode, OptimisationSuccess) && !haskey(res.model, :ctn_1)
+
+    # The bounds of the trades of a budget that pays costs, the rows `wp_ub` and `wn_ub`.
+    for B in (BudgetCosts, BudgetMarketImpact)
+        res = solve5(;
+                     bgt = B(; bgt = 1.05, w = w0, vp = 0.01, vn = 0.01,
+                             up = [0.5, Inf, 0.5, 0.5, 0.5], un = Inf))
+        ref = solve5(;
+                     bgt = B(; bgt = 1.05, w = w0, vp = 0.01, vn = 0.01,
+                             up = [0.5, 10.0, 0.5, 0.5, 0.5], un = 10.0))
+        @test isa(res.retcode, OptimisationSuccess)
+        @test nrows(res.model[:wp_ub]) == 4 && !haskey(res.model, :wn_ub)
+        @test isapprox(res.w, ref.w; atol = 1e-5)
+    end
+    # The pin of `xbgt` gates each trade with a binary, and the gate needs a finite bound.
+    @test_throws DomainError BudgetCosts(; w = w0, up = [0.5, Inf, 0.5, 0.5, 0.5],
+                                         xbgt = true)
+    @test_throws DomainError BudgetCosts(; w = w0, un = Inf, xbgt = true)
+    @test BudgetCosts(; w = w0, up = Inf).up == Inf
+    # Both budgets that pay costs check `vp`, `vn`, `up` and `un` with the same assertions.
+    for B in (BudgetCosts, BudgetMarketImpact), s in (:vp, :vn, :up, :un)
+        @test_throws IsEmptyError B(; w = w0, s => Float64[])
+        @test_throws DomainError B(; w = w0, s => -0.1)
+        @test_throws DomainError B(; w = w0, s => [0.1, -0.1, 0.1, 0.1, 0.1])
+        @test_throws DomainError B(; w = w0, s => NaN)
+        @test getfield(B(; w = w0, s => [0.0, Inf, 0.1, 0.1, 0.1]), s)[2] == Inf
+    end
+
+    # The helper gives `f` the finite entries, and the arguments unchanged when each is
+    # finite.
+    x = [1, 2, 3]
+    @test PortfolioOptimisers.finite_bound_row((a, b) -> (a, b), x, [1.0, 2.0, 3.0]) ==
+          (x, [1.0, 2.0, 3.0])
+    @test PortfolioOptimisers.finite_bound_row((a, b) -> (a, b), x, [1.0, Inf, -Inf]) ==
+          ([1], [1.0])
+    @test PortfolioOptimisers.finite_bound_row((a, b) -> (a, b), x, 0.5) == (x, 0.5)
+end
+
 @testset "Name resolution does not edit the caller's Universe Sets" begin
     # `name_to_val!` used to call `unique!` on the member list it read out of `sets.dict`, so
     # resolving a group with a repeated member permanently shortened the user's Universe Sets.

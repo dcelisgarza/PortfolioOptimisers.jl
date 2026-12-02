@@ -30,7 +30,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add a single turnover constraint for a [`Turnover`](@ref) object to the JuMP optimisation model.
 
-Introduces auxiliary variable `t_tn_i`, expression `tn_i = w - wb * k`, and enforces `|w[i] - wb[i] * k| ≤ v[i] * k` for each asset `i`, one NormOneCone constraint per asset, where `v` is `val` broadcast to the assets. The bound is on the change of each asset, not on the sum of the changes.
+Introduces auxiliary variable `t_tn_i`, expression `tn_i = w - wb * k`, and enforces `|w[i] - wb[i] * k| ≤ v[i] * k` for each asset `i`, one NormOneCone constraint per asset, where `v` is `val` broadcast to the assets. The bound is on the change of each asset, not on the sum of the changes. An entry `+Inf` of `val` gives its asset no bound, so the row `ctn_i` leaves it out ([`finite_bound_row`](@ref)). A `val` with no finite entry writes no row `ctn_i`.
 
 # Mathematical definition
 
@@ -79,7 +79,12 @@ function _set_turnover_constraints!(model::JuMP.Model, tn::Turnover, i::Integer 
                JuMP.@constraint(model, [i = 1:N],
                                 [sc * t_tn[i]
                                  sc * tn[i]] in JuMP.MOI.NormOneCone(2)))
-    state_set!(model, prefix, :ctn_, i, JuMP.@constraint(model, sc * (t_tn ⊖ val * k) <= 0))
+    if w_finite_flag(val)
+        state_set!(model, prefix, :ctn_, i,
+                   finite_bound_row(t_tn, val) do x, b
+                       return JuMP.@constraint(model, sc * (x ⊖ b * k) <= 0)
+                   end)
+    end
     return nothing
 end
 function set_turnover_constraints!(model::JuMP.Model, tns::Tn_VecTn;
