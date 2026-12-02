@@ -578,13 +578,12 @@ $(DocStringExtensions.FIELDS)
 
 ```julia
 ProjectionStep(; rows::Option{<:ReturnsResult} = nothing, ts = nothing,
-               x_src::Option{<:AbstractReturnsSource} = nothing,
-               relist::AbstractRelistingAlgorithm = ResumeRelisting(),
-               restart::Option{<:AbstractBookRestart} = UniformRestart(),
-               w0::Option{<:AbstractVector} = nothing, held::Vector{HeldStep} = HeldStep[])
+               x_src::Option{<:AbstractReturnsSource} = nothing, relist = ResumeRelisting(),
+               restart = UniformRestart(), w0::Option{<:AbstractVector} = nothing,
+               held::Vector{HeldStep} = HeldStep[])
 ```
 
-Keywords correspond to the struct's fields. The defaults are those of [`OnlinePortfolioSelection`](@ref), whose constructor checks `relist` and `restart`.
+Keywords correspond to the struct's fields. The defaults are those of [`OnlinePortfolioSelection`](@ref). The constructor of the head checks `relist` and `restart`, and this constructor does not check them.
 
 # Examples
 
