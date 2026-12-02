@@ -402,3 +402,34 @@ the prose of three docstrings. The check `Version` asked it for a version (#2459
    tests it on a fixture repository.
 
 `CLAUDE.md` § *Parallel sessions* holds the ladder, and the `land-work` skill holds the steps.
+
+## Amendment (2026-12-02, an issue that a review finds)
+
+The maintainer ruled on 2026-12-02, in the merge queue #2340, that an issue that the review of a
+pull request finds lands on that pull request (#2506). The amendment on issues from a review sent
+such an issue to `own branch` when it was independent of the pull request, and row F of the ladder
+in `CLAUDE.md` § *Parallel sessions* held that rule. Since the amendment of 2026-11-30 each pull
+request is one release. A fix on its own branch then adds a release and a turn of about three hours
+of CI to the queue, while the pull request that found it is reviewed again anyway. The
+issues #2484, #2502 and #2503 moved to `same branch #2358`, and #2495 to `same branch #2369`.
+
+1. **An issue that a review finds.** An issue that the review of an open pull request, or the work
+   on it, finds takes `same branch #<pr>` (row B), also when the pull request does not make the
+   defect. The pull request waits for it, as item 6 of the amendment on issues from a review
+   states. This replaces item 3 of that amendment, and the rejected form "the pull request for
+   every issue" is chosen now: the extra review of a larger pull request costs less than one more
+   release.
+2. **The sweep keeps its rule.** A defect that a sweep ticket finds still takes `own branch`, as
+   item 3 of the amendment on the sweep branch states. So does an issue that the review of the
+   `dev-sweep` pull request finds, because `dev-sweep` holds the sweep alone.
+3. **A merged pull request.** An issue that the review of a merged pull request finds takes
+   `own branch`, because no open branch can take it, and row F gives it. An issue whose pull
+   request merged before its fix changes its line to `own branch`, as item 7 of the amendment on
+   issues from a review states.
+4. **Several issues on one branch.** One session can fix several issues whose files are related,
+   on one branch, when the fixes read better together. Issues that say `own branch` then share one
+   pull request, which closes each of them. Two sessions on one branch work one after the other.
+5. **The tools.** The values of the line do not change, so `code_health/lands_on.sh` does not
+   change.
+
+`CLAUDE.md` § *Parallel sessions* holds the ladder, and the `land-work` skill holds the steps.

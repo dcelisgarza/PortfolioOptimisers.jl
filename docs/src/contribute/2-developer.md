@@ -140,11 +140,11 @@ Each issue states its route in a `**Lands on:**` line, and every pull request me
 | True when | `**Lands on:**` | Branch |
 | :---------- | :---------------- | :------- |
 | A decision, a measurement or a research ticket | `no code` | none |
-| Not a sweep sub-issue, not an issue that a sweep ticket found, and an open pull request is wrong or incomplete without the work, or makes the defect, makes it worse or makes it reachable, or the work edits what that pull request adds or changes | `same branch #<pr>` | the head branch of the pull request |
+| Not a sweep sub-issue, not an issue that a sweep ticket or the review of `dev-sweep` found, and the review of an open pull request or the work on it found the issue, or that pull request is wrong or incomplete without the work, makes the defect, makes it worse or makes it reachable, or adds or changes what the work edits | `same branch #<pr>` | the head branch of the pull request |
 | The work needs code that only an open pull request has, and it is a review of its own | `stacked on #<pr>` | `dev-<feature>`, a layer above that pull request |
 | As the row above, but the work can wait for the merge | `sweep after #<pr>`, `dev after #<pr>`, `own branch after #<pr>` | as below, when the merge is there |
 | A ticket of a map whose tickets make sense on `main` only together | `map #<map>` | `dev-<feature>`, one pull request for the map |
-| An issue that the review of a pull request, or the work on a sweep ticket, found, and none of the rows above holds | `own branch` | `dev-<feature>`, with its own pull request |
+| An issue that a sweep ticket, the review of `dev-sweep` or the review of a merged pull request found | `own branch` | `dev-<feature>`, with its own pull request |
 | A sweep sub-issue of #404, and `dev-sweep` or `main` has the file | `sweep` | `dev-sweep`, which the maintainer merges as a batch |
 | An ergonomics change, a small performance fix, an unusual composition bug or a docs fix, and `dev` or `main` has the code | `dev` | `dev`, which the maintainer merges as a batch |
 | Anything else that lands, such as a standalone feature or an important correctness fix | `own branch` | `dev-<feature>`, with its own pull request |
