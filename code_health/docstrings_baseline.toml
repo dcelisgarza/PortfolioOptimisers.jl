@@ -302,7 +302,7 @@ commit = "5089588e70"
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { long_sentence = 48, long_paragraph = 3, modal = 4, so_opener = 9, rationale = 1, private_word = 9, unknown_section = 9, words = 7846 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { long_sentence = 2, so_opener = 2, section_order = 1, words = 1276 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { long_sentence = 5, long_paragraph = 1, so_opener = 1, words = 2073 }
-"src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { long_sentence = 10, so_opener = 5, words = 2658 }
+"src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { long_sentence = 11, so_opener = 5, words = 2852 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { so_opener = 5, rationale = 1, words = 1049 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { long_sentence = 21, long_paragraph = 1, so_opener = 25, section_order = 1, words = 6802 }
 "src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { long_sentence = 2, so_opener = 2, private_word = 1, summary_long = 1, words = 1994 }
@@ -311,7 +311,7 @@ commit = "5089588e70"
 "src/17_Optimisation/01_Base_Optimisation/07_ResultInvestableView.jl" = { long_sentence = 11, so_opener = 7, words = 1613 }
 "src/17_Optimisation/01_Base_Optimisation/08_UniverseAxisOrder.jl" = { long_sentence = 2, so_opener = 1, rationale = 1, summary_link = 1, summary_long = 1, words = 1234 }
 "src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_a.jl" = { long_sentence = 44, long_paragraph = 1, modal = 5, so_opener = 3, rationale = 1, summary_link = 1, summary_long = 1, unknown_section = 1, words = 6088 }
-"src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_b.jl" = { long_sentence = 25, modal = 2, semicolon = 2, so_opener = 1, rationale = 2, private_word = 9, summary_link = 1, unknown_section = 2, words = 3658 }
+"src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_b.jl" = { long_sentence = 28, modal = 3, semicolon = 2, so_opener = 2, rationale = 2, private_word = 9, summary_link = 1, unknown_section = 2, words = 4034 }
 "src/17_Optimisation/02_CrossValidation/02_KFold.jl" = { long_sentence = 4, modal = 3, aivocab = 1, summary_link = 1, words = 661 }
 "src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl" = { long_sentence = 10, modal = 3, aivocab = 1, summary_link = 1, summary_long = 2, words = 1575 }
 "src/17_Optimisation/02_CrossValidation/04_WalkForward.jl" = { long_sentence = 37, long_paragraph = 1, modal = 4, semicolon = 6, so_opener = 2, rationale = 1, history = 2, emdash = 3, summary_link = 1, summary_long = 3, words = 4318 }
@@ -334,7 +334,7 @@ commit = "5089588e70"
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/01_JuMPOptimisationTypes.jl" = { long_sentence = 14, modal = 1, so_opener = 1, words = 2558 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/02_JuMPModelAccessors.jl" = { long_sentence = 6, long_paragraph = 1, words = 1233 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/03_JuMPModelState.jl" = { long_sentence = 10, modal = 3, words = 1342 }
-"src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/04_FrontierSweep.jl" = { long_sentence = 7, long_paragraph = 1, modal = 1, words = 1827 }
+"src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/04_FrontierSweep.jl" = { long_sentence = 8, long_paragraph = 2, modal = 1, words = 1914 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl" = { long_sentence = 5, long_paragraph = 1, words = 1220 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/01_MIPIndicators.jl" = { long_sentence = 45, long_paragraph = 2, modal = 5, semicolon = 18, so_opener = 8, rationale = 1, history = 1, private_word = 2, emdash = 28, summary_long = 3, unknown_section = 2, words = 5124 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/01_ReturnEstimators.jl" = { long_sentence = 9, long_paragraph = 3, so_opener = 5, rationale = 1, private_word = 4, words = 2941 }
