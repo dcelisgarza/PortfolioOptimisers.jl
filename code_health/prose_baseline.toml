@@ -7,7 +7,7 @@
 
 [provenance]
 julia = "1.13.4"
-commit = "82bdb83e96"
+commit = "479e572b29"
 glossary_terms = 242
 
 [file]
