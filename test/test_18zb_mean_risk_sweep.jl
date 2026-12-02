@@ -989,6 +989,34 @@ end
     end
 end
 
+# A ceiling clears its `rke` through the keyword constructor of the range.
+MrsRange(; settings, loss, gain) = MrsRange(settings, loss, gain)
+@testset "A ceiling of a programme set fits the set of a tail on its rows" begin
+    # The bounds builder of the set gives its rows to the builder of each ceiling, so a range
+    # fits the set of its tail on them, as in a head.
+    off = RiskMeasureSettings(; rke = false)
+    cv = ConditionalValueatRisk(; settings = off)
+    q, w0 = [0.6, 0.25, 0.1, 0.03, 0.02], fill(0.2, 5)
+    project(r) = first(PO.with_projection_step(MRS_RD, 1) do
+                           set = ProgrammeAllocationSet(; slv = MRS_SLV, r = r)
+                           set = PO.resolve_allocation_set(set, 5, false, Float64)
+                           return PO.project(EuclideanProjection(), set, q, w0)
+                       end)
+    free = project(nothing)
+    for ue in MRS_UES, side in (:loss, :gain)
+        set = sigma_ucs(ue, MRS_RD, MRS_PR)
+        x = MRS_X * free
+        ub = 0.9 * (expected_risk(mrs_usv(set), free, MRS_PR) + cv(side === :loss ? -x : x))
+        ws = map((ue, set)) do u
+            g = mrs_usv(u; settings = off)
+            tails = side === :loss ? (g, cv) : (cv, g)
+            return project(MrsRange(RiskMeasureSettings(; ub = ub), tails...))
+        end
+        @test !isapprox(ws[2], free; atol = 1e-3)
+        @test isapprox(ws[1], ws[2]; rtol = 1e-6, atol = 1e-9)
+    end
+end
+
 @testset "The anchors, the trackers and the Result read the set of an estimator (#2318)" begin
     w0 = fill(0.2, 5)
     wt = WeightsTracking(; w = w0)
