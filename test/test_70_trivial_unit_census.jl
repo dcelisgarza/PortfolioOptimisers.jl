@@ -402,6 +402,7 @@ end
                                                :reprojection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :blend_projection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :loss_mask => "one method for each objective: the `LogWealth` method calls `relative_mask`, a shared public verb, because log wealth prices every active asset (rule 3, #2405)",
+                                               :beside_iterate! => "one method for each form of the forecaster state: a state of the type that the iterate state holds is written in place, a state of another type goes to the constructor of `AllocationIterateState`, and `nothing` keeps nothing. The write in place and the `nothing` are other answers than a new state, so the function dispatches over the forms and stays (rule 3, #2491)",
                                                # src/18_ExpectedReturns (#2104).
                                                :difference_risk => "its method of `ExpectedReturn` calls `resolved_expected_return`, which 5 functions share (rule 3, #2104)",
                                                # src/17_Optimisation outside the JuMP and the online optimisers (#2103).
