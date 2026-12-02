@@ -182,17 +182,24 @@ end
     @test any(<(0), free.w)
     # A finite negative bound and a long threshold gated a short with a held bit of zero, so
     # the book was long-only. The bounds bind no weight of `free`, so the book is the same.
-    for kw in ((; wb = fin), (; wb = inf, lt = Threshold(; val = 0.05)))
-        res = mi(; sbgt = sb, kw...)
-        @test isa(res.retcode, OptimisationSuccess)
-        @test PO.mip_indicators(res.model) isa PO.LongShortIndicators
-        @test isapprox(res.w, free.w; rtol = 1e-3)
+    for (name, kw) in (("finite bounds", (; wb = fin)),
+                       ("a long threshold", (; wb = inf, lt = Threshold(; val = 0.05))))
+        @testset "$name" begin
+            res = mi(; sbgt = sb, kw...)
+            @test isa(res.retcode, OptimisationSuccess)
+            @test PO.mip_indicators(res.model) isa PO.LongShortIndicators
+            @test isapprox(res.w, free.w; rtol = 1e-3)
+        end
     end
     # A risk budget makes each weight nonzero, so two assets of five admit no book. The
-    # cardinality counted the longs alone, and the book held five assets.
-    for wb in (inf, fin)
-        res = mi(; wb = wb, sbgt = sb, card = 2)
-        @test !isa(res.retcode, OptimisationSuccess)
+    # cardinality counted the longs alone, and the book held five assets. The held bit of
+    # each asset is one, so the first mixed-integer problem is infeasible (#2483).
+    for (name, wb) in (("infinite bounds", inf), ("finite bounds", fin))
+        @testset "card = 2, $name" begin
+            res = mi(; wb = wb, sbgt = sb, card = 2)
+            @test !isa(res.retcode, OptimisationSuccess)
+            @test termination_status(res.model) == JuMP.MOI.INFEASIBLE
+        end
     end
     # A later block on the weights of the head: the head holds one bit for each asset, and
     # the cardinality of the block takes a bundle of its own. With infinite bounds no gate
@@ -214,14 +221,15 @@ end
     @test PO.mip_indicators(res.model) isa PO.HeldIndicators
     @test PO.mip_indicators(res.model, :blk_2_) isa PO.LongShortIndicators
     @test haskey(res.model, :blk_2_xbgt_lw_ub)
+    @test haskey(res.model, :blk_2_i_mip_lb)
     @test !isa(res.retcode, OptimisationSuccess)
+    @test termination_status(res.model) == JuMP.MOI.INFEASIBLE
 end
 
 @testset "RiskBudgeting sweep: the pin of a long-short bundle scales each part by its finite bound (#2483)" begin
     # The gates of a long-short bundle scale with the budget, as the gates of the bounds do,
     # so a finite bound gives the scale of its part. The default big-M is 1000 times the
-    # bound. With it, the duals of the conic subproblem grew past 1e12, and HiGHS failed on
-    # the CI machine.
+    # bound, and the relaxation is tighter with the bound.
     # The book of the testset of #2478 with finite bounds of ten.
     sb = BudgetRange(; lb = 0.0, ub = 10.0)
     mi(wb) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, wb = wb,
@@ -251,6 +259,59 @@ end
     held = PO.mip_indicators(free.model)
     @test held isa PO.HeldIndicators
     @test PO.pin_gate_scales(held, wb, 1.0e4) == (1.0e4, 1.0e4)
+end
+
+@testset "RiskBudgeting sweep: the pin of a book that holds each asset sets one bit of each asset (#2483)" begin
+    # The row of the logarithm makes each weight nonzero. An integer solution with an
+    # inactive asset, or with the bit of a side that the bounds close, has no book, and its
+    # conic subproblem has no certificate of infeasibility. Clarabel gave duals above 1e15
+    # for such subproblems, and HiGHS refused the cuts of these duals on the CI machine. The
+    # row of the held bit removes these integer solutions, on any machine.
+    sb = BudgetRange(; lb = 0.0, ub = 10.0)
+    mi(wb) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, wb = wb,
+                       sbgt = sb)
+    free = mi(WeightBounds(; lb = -Inf, ub = Inf))
+    @test !haskey(free.model, :i_mip_lb)
+    # The book of `free` is long in the first asset and short in the second, so the bounds
+    # that close the short side of the first and the long side of the second bind nothing.
+    for (name, wb, ol, os) in
+        (("open sides", WeightBounds(; lb = -10.0, ub = 10.0), ones(5), ones(5)),
+         ("closed sides",
+          WeightBounds(; lb = [0.0, -10, -10, -10, -10], ub = [10.0, 0, 10, 10, 10]),
+          [1, 0, 1, 1, 1], [0, 1, 1, 1, 1]))
+        @testset "$name" begin
+            res = mi(wb)
+            @test PO.decomposition_contract(res.model) == PO.WeightsFromParts(; held = true)
+            ls = PO.mip_indicators(res.model)
+            @test ls isa PO.LongShortIndicators
+            sc = PO.get_constraint_scale(res.model)
+            row = constraint_object(res.model[:i_mip_lb])
+            @test row.set == JuMP.MOI.Nonnegatives(5)
+            f = row.func
+            @test [coefficient(f[i], ls.ilb[i]) for i in 1:5] == sc * ol
+            @test [coefficient(f[i], ls.isb[i]) for i in 1:5] == sc * os
+            @test all(i -> constant(f[i]) == -sc, 1:5)
+            @test isa(res.retcode, OptimisationSuccess)
+            @test isapprox(res.w, free.w; rtol = 1e-3)
+            @test all(isapprox.(value.(ls.ilb .+ ls.isb), 1; atol = 1e-6))
+        end
+    end
+    # A contract that does not hold each asset, and a bundle with no inactive state, add no
+    # row.
+    @test PO.WeightsFromParts() == PO.WeightsFromParts(false)
+    model = JuMP.Model()
+    ilb = @variable(model, [1:5], binary = true)
+    isb = @variable(model, [1:5], binary = true)
+    ls = PO.LongShortIndicators(ilb, isb, ilb, isb, ilb + isb)
+    sp = PO.AssetMIPSpace()
+    wb = WeightBounds(; lb = -10.0, ub = 10.0)
+    for dc in (PO.WeightsFromParts(), PO.PartsBoundWeights(), nothing)
+        @test isnothing(PO.set_held_parts_constraints!(model, sp, ls, wb, dc))
+    end
+    held = PO.HeldIndicators(ilb, ilb)
+    @test isnothing(PO.set_held_parts_constraints!(model, sp, held, wb,
+                                                   PO.WeightsFromParts(; held = true)))
+    @test num_constraints(model; count_variable_in_set_constraints = false) == 0
 end
 
 @testset "RiskBudgeting sweep: a number target of an even moment scales with the budget (#2275)" begin

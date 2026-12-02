@@ -984,7 +984,7 @@ The method dispatches on the formulation of `rb.rba`. Each method registers the 
 
   - The rows of [`_set_risk_budgeting_constraints!`](@ref), on ``\\boldsymbol{y}`` for [`LogRiskBudgeting`](@ref) with no orthant vector, on ``\\boldsymbol{z} \\odot \\boldsymbol{y}`` with an orthant vector, on ``\\boldsymbol{y}^{+} + \\boldsymbol{y}^{-}`` for [`MixedIntegerRiskBudgeting`](@ref), and on ``\\boldsymbol{y}_{f}`` for [`FactorRiskBudgeting`](@ref).
   - `orthcrkb`: ``\\boldsymbol{z} \\odot \\boldsymbol{y} \\geq \\boldsymbol{0}``, for [`LogRiskBudgeting`](@ref) with an orthant vector.
-  - For [`MixedIntegerRiskBudgeting`](@ref), the binary variables and the rows ``\\boldsymbol{y}^{+} \\leq M \\boldsymbol{g}`` and ``\\boldsymbol{y}^{-} \\leq M (\\boldsymbol{1} - \\boldsymbol{g})`` come later, from [`set_mip_constraints!`](@ref), which reads the [`WeightsFromParts`](@ref) contract that [`set_rb_mip_w!`](@ref) records. On a book with a short side and a row that reads the held bit of a short, the rows are ``\\boldsymbol{y}^{+} \\leq M \\boldsymbol{g}^{+}`` and ``\\boldsymbol{y}^{-} \\leq M \\boldsymbol{g}^{-}``, with ``\\boldsymbol{g}^{+} + \\boldsymbol{g}^{-} \\leq \\boldsymbol{1}``.
+  - For [`MixedIntegerRiskBudgeting`](@ref), the binary variables and the rows ``\\boldsymbol{y}^{+} \\leq M \\boldsymbol{g}`` and ``\\boldsymbol{y}^{-} \\leq M (\\boldsymbol{1} - \\boldsymbol{g})`` come later, from [`set_mip_constraints!`](@ref), which reads the [`WeightsFromParts`](@ref) contract that [`set_rb_mip_w!`](@ref) records. On a book with a short side and a row that reads the held bit of a short, the rows are ``\\boldsymbol{y}^{+} \\leq M \\boldsymbol{g}^{+}`` and ``\\boldsymbol{y}^{-} \\leq M \\boldsymbol{g}^{-}``, with ``\\boldsymbol{g}^{+} + \\boldsymbol{g}^{-} = \\boldsymbol{1}``, because the row of the logarithm makes each weight nonzero ([`set_held_parts_constraints!`](@ref)).
 
 Where:
 
@@ -1065,7 +1065,7 @@ end
 
 Register the long and short parts of the weights of [`MixedIntegerRiskBudgeting`](@ref), and the weights as their difference.
 
-The weights are an expression of the parts, so the function records the [`WeightsFromParts`](@ref) contract with [`set_decomposition_contract!`](@ref). [`set_mip_constraints!`](@ref) reads the contract, and gates the parts with one binary variable for each asset.
+The weights are an expression of the parts, so the function records the [`WeightsFromParts`](@ref) contract with [`set_decomposition_contract!`](@ref). [`set_mip_constraints!`](@ref) reads the contract, and gates the parts with one binary variable for each asset. The row of the logarithm reads the exponential cone of each entry of `w_obj`, so each entry is positive, and the contract records `held = true`.
 
 # JuMP formulation
 
@@ -1101,7 +1101,7 @@ function set_rb_mip_w!(model::JuMP.Model, X::MatNum)
     JuMP.@variable(model, sw[1:N] >= 0)
     JuMP.@expression(model, w, lw - sw)
     JuMP.@expression(model, w_obj, lw + sw)
-    set_decomposition_contract!(model, WeightsFromParts())
+    set_decomposition_contract!(model, WeightsFromParts(; held = true))
     return nothing
 end
 function set_risk_budgeting_constraints!(model::JuMP.Model,

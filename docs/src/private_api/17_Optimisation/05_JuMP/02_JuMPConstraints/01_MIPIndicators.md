@@ -37,6 +37,7 @@ mip_constraints
 sign_mip_constraints
 pin_gate_scales
 pin_decomposition!
+set_held_parts_constraints!
 run_mip_builder!
 set_mip_constraints!
 ```

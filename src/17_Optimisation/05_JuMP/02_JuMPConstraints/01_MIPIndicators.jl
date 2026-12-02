@@ -1188,6 +1188,69 @@ function pin_decomposition!(model::JuMP.Model, sp::AbstractMIPSpace,
         return nothing
     end
     set_exact_budget_constraints!(model, bsp, ind, wx, wb, ss)
+    set_held_parts_constraints!(model, bsp, ind, wb, decomposition_contract(model))
+    return nothing
+end
+"""
+    set_held_parts_constraints!(model::JuMP.Model, sp::AbstractMIPSpace, ind::AbstractMIPIndicators, wb::WeightBounds, dc)
+    set_held_parts_constraints!(model::JuMP.Model, sp::AbstractMIPSpace, ind::LongShortIndicators, wb::WeightBounds, dc::WeightsFromParts)
+
+Hold each asset with a bit of a side that its bounds open, when the head holds each asset.
+
+A [`LongShortIndicators`](@ref) bundle lets an asset be long, short or inactive. The rows of the pin, [`set_exact_budget_constraints!`](@ref), set both parts of an inactive asset to zero. The bit of a side that the bounds close gives no nonzero weight either. Under a long bit, the pin keeps the weight at zero or more, and the row of the gate, [`mip_wb`](@ref), keeps it at ``u_i k`` or less. So ``u_i \\leq 0`` admits no positive weight, and a short bit with ``\\ell_i \\geq 0`` admits no negative weight. A [`WeightsFromParts`](@ref) contract with `held = true` states that the rows of the head make each weight nonzero, as the row of the logarithm of [`MixedIntegerRiskBudgeting`](@ref) does. An integer solution with a zero weight then has no feasible book, and its continuous subproblem has no certificate of infeasibility: the exponential cone of a zero part is the limit of feasible points. An outer approximation solver can get duals above ``10^{15}`` from such a subproblem, and its cuts then stop the mixed-integer solver. The row removes these integer solutions before the solve, so a cardinality below the number of assets is infeasible in the first mixed-integer problem. The row reads the bounds of the call. A bound of another call on the same weights does not close a side here.
+
+The bits of a [`HeldIndicators`](@ref) or of a [`SignIndicators`](@ref) bundle have no inactive state in the pin, so the general method adds no row.
+
+# JuMP formulation
+
+## Constraints
+
+  - `i_mip_lb`: ``s_c \\left(\\boldsymbol{o}_{l} \\odot \\boldsymbol{i}_{l} + \\boldsymbol{o}_{s} \\odot \\boldsymbol{i}_{s} - \\boldsymbol{1}\\right) \\geq \\boldsymbol{0}``, when `dc.held` is `true`.
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - ``\\boldsymbol{i}_{l}``, ``\\boldsymbol{i}_{s}``: The long and the short bits of the bundle.
+  - ``\\boldsymbol{o}_{l}``, ``\\boldsymbol{o}_{s}``: One where the bounds open the side, ``u_i > 0`` and ``\\ell_i < 0``, and zero elsewhere.
+
+With the row ``\\boldsymbol{i}_{l} + \\boldsymbol{i}_{s} \\leq \\boldsymbol{1}`` of the declaration, the row sets the bit of a closed side to zero and holds the asset on an open side. An asset with no open side makes the first mixed-integer problem infeasible.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `sp::AbstractMIPSpace`: Weight space of the bits, from [`mip_bit_space`](@ref).
+  - `ind::AbstractMIPIndicators`: Indicator bundle that the pin binds.
+  - $(arg_dict[:wb_arg]) The bounds of the call.
+  - `dc`: The contract of the head, from [`decomposition_contract`](@ref).
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`pin_decomposition!`](@ref)
+  - [`WeightsFromParts`](@ref)
+  - [`set_rb_mip_w!`](@ref)
+"""
+function set_held_parts_constraints!(::JuMP.Model, ::AbstractMIPSpace,
+                                     ::AbstractMIPIndicators, ::WeightBounds,
+                                     ::Option{<:AbstractDecompositionContract})
+    return nothing
+end
+function set_held_parts_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
+                                     ind::LongShortIndicators, wb::WeightBounds,
+                                     dc::WeightsFromParts)
+    if dc.held
+        sc = get_constraint_scale(model)
+        # The pin binds the bits of the asset space, as `pin_gate_scales` reads the bounds.
+        ol = wb.ub .> zero(eltype(wb.ub))
+        os = wb.lb .< zero(eltype(wb.lb))
+        model[mip_key(sp, :i_mip_lb)] = JuMP.@constraint(model,
+                                                         sc * (ol ⊙ long_bin(ind) +
+                                                               os ⊙ short_bin(ind) .- 1) >=
+                                                         0)
+    end
     return nothing
 end
 """
