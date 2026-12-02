@@ -1422,6 +1422,21 @@ Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such
 
 - **A model with a number `k` and a bound vector or a scalar bound with an infinite entry has fewer entries in the row `w_lb`, `w_ub`, `ctn_<i>`, `wp_ub` or `wn_ub`.** The previous release wrote the infinite entries as constants of the row, and the feasible set does not change. The solver can take a different path to the same optimum. A `Turnover` whose `val` is the number `Inf` now writes no row `ctn_<i>`, and a scalar `up` or `un` of `Inf` writes no row `wp_ub` or `wn_ub`.
 
+## From v0.35.2 to v0.35.3
+
+### [The fitted set of an uncertainty set variance](@id migration-next-hierarchical-set-variance)
+
+#### [Results that move](@id migration-next-hierarchical-set-variance-numbers)
+
+Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such as the default `NormalUncertaintySet()`. A measure with a fitted set gives the numbers of the previous release. The previous release fitted the set in each `JuMP` optimiser, and the readers that build no model read the nominal variance.
+
+- **`HierarchicalRiskParity` and `HierarchicalEqualRiskContribution`** fit the set once on the returns data and the prior of the optimisation, and allocate on the worst case. The previous release allocated on the nominal variance, so the default `UncertaintySetVariance()` gave the weights of `Variance()`. The same holds for an `UncertaintySetVariance` inside a `RiskRatio`, a `RiskTrackingRiskMeasure` or a vector of measures. An estimator with its own `pe` reads the returns data, so a call with a prior result in `opt.pe` and no returns data raises an `IsNothingError`. Pass the returns data, or set `pe = nothing` in the estimator, which then reads the prior result. An estimator that draws samples gives other weights at each call, unless it states a seed.
+- **`RiskLoss`** takes the gradient of the worst case, for an `UncertaintySetVariance` and for an `ArithmeticReturn` with an estimator in `ucs` inside an `ExpectedReturn` or an `ExpectedReturnRiskRatio`. The previous release took the gradient of the nominal value.
+
+#### [If you extend the library](@id migration-next-hierarchical-set-variance-extending)
+
+- **`EllipsoidalUncertaintySet` has a fifth field, `chol`**, the optional factor of its shape matrix. The field comes last, and the type gains a fifth parameter, last. The keyword constructor keeps every keyword of the previous release and takes the new keyword `chol`, with the default `nothing`. The positional constructors of three and four arguments do not change. The show prints the row `chol ┴ nothing` last. `factory` and the `JuMP` optimisers of an `UncertaintySetVariance` fill it under the `mtx_sqrt` of the measure, so `factory(r, pr).ucs` is a new set and not the set that `r` holds. The value and the model read the factor, and a factor that you state wins over `mtx_sqrt`. A matrix with no square root under `mtx_sqrt` now raises its `LinearAlgebra.PosDefException` in `factory` or in the fit of the set, where the previous release raised it at the first value or at the build of the model.
+
 ## From v0.41.0 to v0.42.0
 
 ### [A meta-optimiser keeps the sub-portfolios that solved](@id migration-next-min-solved)
