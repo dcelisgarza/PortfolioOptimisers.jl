@@ -149,6 +149,30 @@ end
     @test Int.(sign.(res.w)) == zs[argmin(risk)]
 end
 
+@testset "RiskBudgeting sweep: a bound vector with an infinite entry under the mixed-integer form (#2486)" begin
+    # The weights are the solution divided by `k`, a variable, so the rows `w_lb` and `w_ub`
+    # gave `k` the coefficient `Inf` at an infinite entry, and Pajarito stopped. The rows now
+    # read the finite entries alone. Bounds that do not bind give the weights of the model
+    # with no bound.
+    kw = (; slv = RBS_MIP, so = 10_000, sbgt = BudgetRange(; lb = 0.0, ub = 10.0))
+    free = rbs_solve(MixedIntegerRiskBudgeting(); kw...,
+                     wb = WeightBounds(; lb = -Inf, ub = Inf))
+    res = rbs_solve(MixedIntegerRiskBudgeting(); kw...,
+                    wb = WeightBounds(; lb = [-Inf, -10.0, -10.0, -10.0, -10.0],
+                                      ub = [10.0, Inf, 10.0, 10.0, 10.0]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(res.w, free.w; atol = 1e-4)
+    @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
+    # Bounds that bind hold.
+    lb = [-Inf, -2.5, -1.5, -0.5, -3.0]
+    ub = [1.0, Inf, 0.5, 2.0, 3.0]
+    res = rbs_solve(MixedIntegerRiskBudgeting(); kw...,
+                    wb = WeightBounds(; lb = lb, ub = ub))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test all(res.w .>= lb .- 1e-6) && all(res.w .<= ub .+ 1e-6)
+    @test isapprox(sum(res.w), 1; atol = 1e-6)
+end
+
 @testset "RiskBudgeting sweep: a gate of a long-short bundle scales with the budget (#2275)" begin
     # The model solves for the weights times `k`, so the bound, the threshold and the gate of
     # a bit scale with `k`. An equal budget on this book holds a smallest weight of about

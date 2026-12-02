@@ -1375,6 +1375,68 @@ An optimiser with a frontier sweep and a fallback `fb` gave the result of the fa
 | `sort_by_measure` of a population whose paths hold a frontier sweep | An empty vector | `ArgumentError`. A path that holds a sweep has one score for each point and no rank. |
 | `quantile_by_measure` and `NearestQuantilePrediction` of such a population | `ArgumentError` that named an empty data vector | `ArgumentError` that names the sweep |
 
+## From v0.35.0 to v0.35.1
+
+### [One fitted set for an UncertaintySetVariance](@id migration-next-ucs-variance-fitted-set)
+
+#### [Results that move](@id migration-next-ucs-variance-fitted-set-numbers)
+
+Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such as the default `NormalUncertaintySet()`. A measure with a fitted set gives the same numbers as before. A `JuMP` optimiser now fits the set once, and every part of the optimisation reads it. In the previous release only the rows of the model read the set, and the other parts read the nominal variance.
+
+- **A `Frontier` in `settings.ub`** spans the worst-case variance of the two corner portfolios. The previous release took the levels from the nominal variance, so the first point of the sweep was infeasible.
+- **`RiskTrackingRiskMeasure` and `RiskTrackingError` with `DependentVariableTracking`** compare the worst-case variance of the portfolio with the worst-case variance of the benchmark. The previous release compared it with the nominal variance of the benchmark.
+- **The field `r` of the result of a `JuMP` optimiser** holds the fitted set. So `expected_risk(res.r, res.w, res.pr)` gives the worst case that the optimiser read, where the previous release gave the nominal variance.
+- **`NearOptimalCentering` with an estimator that reads the prior result**, such as `NormalUncertaintySet(; pe = nothing)` or `OrthogonalUncertaintySet()`, computes the risks of its anchors on the worst case. The previous release computed them on the nominal variance, and fitted the set again for each anchor.
+
+#### [Calls that now succeed](@id migration-next-ucs-variance-fitted-set-success)
+
+- **`NearOptimalCentering` with a risk measure that holds per-asset data, or an `UncertaintySetVariance` with an estimator, and an asset that is not investable.** The previous release raised a `DimensionMismatch`, because it did not cut the risk measure to the investable assets.
+- **A `ProgrammeAllocationSet` whose ceiling `r` or tracking error `tr` holds an `UncertaintySetVariance` with an estimator that has its own `pe`.** The previous release raised an `IsNothingError`, because the fit got no rows.
+- **A `RiskTrackingError` whose measure holds an estimator in a slot**, such as `Variance(; sigma = PortfolioOptimisersCovariance())`, raised a `MethodError` in the previous release.
+
+#### [If you extend the library](@id migration-next-ucs-variance-fitted-set-extending)
+
+- **`PortfolioOptimisers.ucs_risk_measure(r, rd)`**, an internal function, takes the prior result too: `ucs_risk_measure(r, rd, pr)`.
+
+## From v0.35.1 to v0.35.2
+
+### [A bound vector with an infinite entry writes no row for that entry](@id migration-next-infinite-bound-entry-row)
+
+#### [Calls that now answer](@id migration-next-infinite-bound-entry-row-answers)
+
+- **A model whose budget scale `k` is a variable, with a bound vector that holds finite entries and infinite entries, now solves.** Such a model is the model of a `MaximumRatio` objective, of a `MixedIntegerRiskBudgeting` or `LogRiskBudgeting` formulation, or of another objective that solves for the weights times `k`. The previous release wrote each entry of the vector into the row, also an infinite entry, so the row gave `k` the coefficient `Inf`. The solver then stopped with `NUMERICAL_ERROR`, and `optimise` returned an `OptimisationFailure`. Each row now reads the finite entries of its bound alone. The fix holds for these bounds:
+
+  - the `lb` and the `ub` of a `WeightBounds`, the rows `w_lb` and `w_ub`, also in a constraint block;
+  - the `val` of a `Turnover`, the row `ctn_<i>`, where `+Inf`, for example from `dval = Inf` of a `TurnoverEstimator`, gives its asset no bound;
+  - the `up` and the `un` of a `BudgetCosts` and of a `BudgetMarketImpact`, the rows `wp_ub` and `wn_ub`.
+
+  A `Turnover` whose `val` is `Inf` or holds only infinite entries, and a `BudgetCosts` or a `BudgetMarketImpact` whose `up` or `un` is `Inf` or holds only infinite entries, gave `k` the coefficient `Inf` too. These now write no row, and the model solves.
+
+  A bound whose entries are all finite gives the same row as before, with the same build time and allocation. A `WeightBounds` side whose entries are all infinite writes no row, as before.
+
+#### [Calls that now raise](@id migration-next-infinite-bound-entry-row-raises)
+
+- **`BudgetCosts(; xbgt = true)` with an infinite entry in `up` or in `un` raises a `DomainError`.** With `xbgt = true` a binary variable gates the buy and the sale of each asset, and the row of the gate multiplies the bound of the trade by the gate. An infinite bound gave the gate the coefficient `Inf`, and the solver failed. Give finite trade bounds, or set `xbgt = false`.
+
+#### [Results that move](@id migration-next-infinite-bound-entry-row-numbers)
+
+- **A model with a number `k` and a bound vector or a scalar bound with an infinite entry has fewer entries in the row `w_lb`, `w_ub`, `ctn_<i>`, `wp_ub` or `wn_ub`.** The previous release wrote the infinite entries as constants of the row, and the feasible set does not change. The solver can take a different path to the same optimum. A `Turnover` whose `val` is the number `Inf` now writes no row `ctn_<i>`, and a scalar `up` or `un` of `Inf` writes no row `wp_ub` or `wn_ub`.
+
+## From v0.35.2 to v0.35.3
+
+### [The fitted set of an uncertainty set variance](@id migration-next-hierarchical-set-variance)
+
+#### [Results that move](@id migration-next-hierarchical-set-variance-numbers)
+
+Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such as the default `NormalUncertaintySet()`. A measure with a fitted set gives the numbers of the previous release. The previous release fitted the set in each `JuMP` optimiser, and the readers that build no model read the nominal variance.
+
+- **`HierarchicalRiskParity` and `HierarchicalEqualRiskContribution`** fit the set once on the returns data and the prior of the optimisation, and allocate on the worst case. The previous release allocated on the nominal variance, so the default `UncertaintySetVariance()` gave the weights of `Variance()`. The same holds for an `UncertaintySetVariance` inside a `RiskRatio`, a `RiskTrackingRiskMeasure` or a vector of measures. An estimator with its own `pe` reads the returns data, so a call with a prior result in `opt.pe` and no returns data raises an `IsNothingError`. Pass the returns data, or set `pe = nothing` in the estimator, which then reads the prior result. An estimator that draws samples gives other weights at each call, unless it states a seed.
+- **`RiskLoss`** takes the gradient of the worst case, for an `UncertaintySetVariance` and for an `ArithmeticReturn` with an estimator in `ucs` inside an `ExpectedReturn` or an `ExpectedReturnRiskRatio`. The previous release took the gradient of the nominal value.
+
+#### [If you extend the library](@id migration-next-hierarchical-set-variance-extending)
+
+- **`EllipsoidalUncertaintySet` has a fifth field, `chol`**, the optional factor of its shape matrix. The field comes last, and the type gains a fifth parameter, last. The keyword constructor keeps every keyword of the previous release and takes the new keyword `chol`, with the default `nothing`. The positional constructors of three and four arguments do not change. The show prints the row `chol ┴ nothing` last. `factory` and the `JuMP` optimisers of an `UncertaintySetVariance` fill it under the `mtx_sqrt` of the measure, so `factory(r, pr).ucs` is a new set and not the set that `r` holds. The value and the model read the factor, and a factor that you state wins over `mtx_sqrt`. A matrix with no square root under `mtx_sqrt` now raises its `LinearAlgebra.PosDefException` in `factory` or in the fit of the set, where the previous release raised it at the first value or at the build of the model.
+
 ## From v0.35.3 to v0.36.0
 
 ### [Online steps that cannot price an asset](@id migration-next-unpriced-online-step)

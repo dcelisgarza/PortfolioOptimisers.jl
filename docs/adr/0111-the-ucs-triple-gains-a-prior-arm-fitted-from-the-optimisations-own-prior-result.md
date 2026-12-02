@@ -226,3 +226,50 @@ radii pass through. The projection of an l1 ball onto the coordinates of the mas
 the same radius on those coordinates, so the view at the mask recovers the reduced fit
 (ADR 0189). `test/test_10_uncertainty_set.jl` checks the five l1 configurations on the prior route
 and on the returns route.
+
+## Amendment (2026-11-24)
+
+The section on the near-optimal-centering pre-fit no longer holds (#2318, #2320). The pre-fit ran
+before the prior and before the reduction to the Investable Mask, so it passed a prior-reading
+estimator through, and it fitted every other estimator on the full universe. The builder then fitted
+the set for its own rows alone. The levels of a risk `Frontier`, the benchmark risk of a dependent
+tracker, the anchors of a prior-reading set and the risk measures of the Result read the nominal
+variance, beside rows that bound the worst case.
+
+Every JuMP head now fits the set once, after the view at the Investable Mask, with
+`ucs_risk_measure(est, rd, pr)`. The verb calls the three-argument `sigma_ucs` on the reduced
+returns data and the reduced prior, so it fits a prior-reading estimator too. It reaches the risk
+measures of the head, the measure that a tracker holds and the tracking errors of the optimiser, and
+an Allocation Set calls it for its ceilings and its tracking errors on the prior of its block. The
+corner solves of a centring read the reduced prior of the head as their own prior, so one fit serves
+them all, and the consequence "fits that set once per corner" no longer holds. The builder keeps its
+fit for a caller that gives it an estimator directly.
+
+## Amendment (2026-11-25)
+
+The section "The hierarchical route needs nothing" holds for the view alone (#2324). An estimator
+crosses a cluster boundary unchanged, but no head refitted it: `factory` of an
+`UncertaintySetVariance` kept the estimator, and the functor gave the nominal variance. So the two
+hierarchical heads allocated as a plain `Variance`, and a `RiskLoss` took the gradient of one.
+
+A reader that computes values and builds no model now resolves its measure with
+`resolve_ucs_measure(r, pr, slv, rd)`. These readers are `HierarchicalRiskParity`,
+`HierarchicalEqualRiskContribution` and `RiskLoss`. The verb passes the reduced returns data to
+`factory` in the place of the set, and only `UncertaintySetVariance` and `ArithmeticReturn` read it
+there. A composite measure and a vector already forward their arguments, so the data reaches every
+nested measure with no walk of its own.
+
+The maintainer ruled that no other measure pays for the repair. `holds_ucs_estimator` guards the
+call, and the types decide it, so it is a constant for a single measure and for a vector of one
+concrete type, and those calls run the code that they ran before. A vector of mixed measures pays
+about 15 ns for each measure and no allocation, once for each optimisation. Two other forms lost on
+the same measurement: a keyword of `factory`, and the data passed to every measure, each added 64
+bytes for each measure of a mixed vector.
+
+A hierarchical head evaluates about `3 N` portfolios, and the value over an ellipsoid took the root
+of the `N^2` by `N^2` matrix at each one. The set now holds the factor of its matrix as `chol`, and
+`factory` and `ucs_risk_measure` fill it one time under the `mtx_sqrt` of the measure. The value and
+the cone of the model read the same factor, so the value refuses every matrix that the model
+refuses. The quadratic form of the matrix needs no root, but it lost: it gave a number for an
+indefinite matrix, and for a singular one under the plain Cholesky factor, where the model raised
+(#2379).

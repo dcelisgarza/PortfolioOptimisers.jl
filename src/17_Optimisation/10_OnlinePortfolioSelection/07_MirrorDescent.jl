@@ -1279,13 +1279,16 @@ A leg that the window does not cover gets `NaN`, the mark of an asset that the l
 
 The measure reads the rows `rd` that the prior is fitted on: each [`DataBenchmarkTracking`](@ref) of the measure binds to their benchmark with [`bind_data_benchmark`](@ref), after the view at the mask. The constructor of the loss refuses a data benchmark under a prior that states `x_src = ExcessSource()`, so a data benchmark meets only a prior of the raw rows.
 
-When the mask is `nothing`, every asset is priced, and the method returns [`risk_gradient`](@ref) of the bound measure at `u`. Otherwise it runs these steps.
+[`resolve_ucs_measure`](@ref) resolves the bound measure against the prior, and it fits the uncertainty set of an [`UncertaintySetVariance`](@ref) or of an [`ArithmeticReturn`](@ref) on the rows `rd`, so the gradient is that of the worst case. An estimator of a set that draws samples draws them again at each step, unless it states a seed.
+
+When the mask is `nothing`, every asset is priced, and the method returns [`risk_gradient`](@ref) of the resolved measure at `u`. Otherwise it runs these steps.
 
  1. Find the indices `idx` of the assets on the mask.
  2. Make the vector `g` of the length of `u`, `NaN` at each entry.
  3. View the measure at `idx` with [`port_opt_view`](@ref). The view cuts a benchmark, a turnover reference or a moment that the measure holds to the legs on the mask.
  4. Bind the viewed measure to the rows viewed at `idx`.
- 5. Write [`risk_gradient`](@ref) of the bound measure at the slice of `u` at `idx`, renormalised to sum to one with [`renormalised_view`](@ref), against the prior viewed at `idx`, into `g[idx]`. So the gradient reads the book that the fund holds on the mask.
+ 5. Resolve the bound measure against the prior and the rows viewed at `idx`, with [`resolve_ucs_measure`](@ref).
+ 6. Write [`risk_gradient`](@ref) of the resolved measure at the slice of `u` at `idx`, renormalised to sum to one with [`renormalised_view`](@ref), on the returns of the viewed prior, into `g[idx]`. So the gradient reads the book that the fund holds on the mask.
 
 # Related
 
@@ -1295,13 +1298,16 @@ When the mask is `nothing`, every asset is priced, and the method returns [`risk
 """
 function investable_risk_gradient(obj::RiskLoss, u::AbstractVector, pr::AbstractPriorResult,
                                   ::Nothing, rd::ReturnsResult)
-    return risk_gradient(bind_data_benchmark(obj.r, rd), u, pr; sca = obj.sca)
+    r = resolve_ucs_measure(bind_data_benchmark(obj.r, rd), pr, nothing, rd)
+    return risk_gradient(r, u, pr.X; sca = obj.sca)
 end
 function investable_risk_gradient(obj::RiskLoss, u::AbstractVector, pr::AbstractPriorResult,
                                   imsk::BitVector, rd::ReturnsResult)
     idx = findall(imsk)
-    r = bind_data_benchmark(port_opt_view(obj.r, idx, pr.X), port_opt_view(rd, idx))
-    gr = risk_gradient(r, renormalised_view(u, idx), port_opt_view(pr, idx); sca = obj.sca)
+    r = port_opt_view(obj.r, idx, pr.X)
+    rd, pr = port_opt_view(rd, idx), port_opt_view(pr, idx)
+    r = resolve_ucs_measure(bind_data_benchmark(r, rd), pr, nothing, rd)
+    gr = risk_gradient(r, renormalised_view(u, idx), pr.X; sca = obj.sca)
     g = fill(convert(eltype(gr), NaN), length(u))
     g[idx] .= gr
     return g
