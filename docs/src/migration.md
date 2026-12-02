@@ -1355,3 +1355,69 @@ These changes touch only a panel that holds an asset whose variance is at or bel
 
 - **A view of a `UniverseSets` holds a view of each asset group, and copies no group.** The value type of the new dictionary is the type join of its entries. A dictionary of `Vector{String}` values gives `AbstractVector{String}` values, and each `xkey`-prefixed entry is a `SubArray` of the original group. The previous release copied each such entry into a `Vector`. Code that changes a group of the view in place now changes the group of the original `UniverseSets`. Call `collect` on the entry first.
 - **A view of an estimator or a prior that holds a `UniverseSets` has another type than the estimator**, such as `port_opt_view(pe, i)` of an `EntropyPoolingPrior` with `sets`, or of an optimiser whose `sets` is set. Its `sets` holds a dictionary of another value type, so the type parameter of the field changes. The previous release kept the type when each group was a `Vector`. A container whose element type you take from the estimator, such as `Union{typeof(pe1), typeof(pe2)}[...]` or `Vector{typeof(pe)}`, cannot hold the view and raises a `MethodError`. Take the element type from the views, or let Julia infer it, as `[port_opt_view(pe1, i), port_opt_view(pe2, i)]` does.
+
+## From v0.34.32 to v0.35.0
+
+### [A frontier sweep and its fallback](@id migration-next-frontier-fallback)
+
+#### [Return codes that change shape](@id migration-next-frontier-fallback-retcodes)
+
+- **`NearOptimalCentering` gives one return code for each point of a frontier sweep**, as every other optimiser that sweeps does. `res.retcode` of a sweep was one code, and it failed when one point failed. Write `all(rc -> rc isa OptimisationSuccess, res.retcode)` in place of `res.retcode isa OptimisationSuccess`. A solve of one portfolio keeps its one code. A point whose anchor is infeasible now fails alone. It made every point of the sweep fail in the previous release.
+
+#### [Calls that now raise](@id migration-next-frontier-fallback-raises)
+
+An optimiser with a frontier sweep and a fallback `fb` gave the result of the fallback, also when every point of the sweep solved. It now gives the sweep when one point or more solved, and the fallback runs only when no point solved. These calls get the sweep where they got the one portfolio of the fallback.
+
+| Call | The previous release | This release |
+| --- | --- | --- |
+| `NestedClustered` or `Stacking` with an inner optimiser that holds a frontier sweep and a fallback | Ran on the portfolio of the fallback | `ArgumentError`, as with no fallback. An inner optimiser gives one portfolio. |
+| A walk-forward of an optimiser that holds a frontier sweep and the fallback `PreviousWeights()` | Ran the fallback on every fold | `ArgumentError` at the fold after a solved sweep, because a sweep gives no one portfolio as the previous weights. Optimise one portfolio per fold, or use a fallback that reads no previous weights. |
+| `sort_by_measure` of a population whose paths hold a frontier sweep | An empty vector | `ArgumentError`. A path that holds a sweep has one score for each point and no rank. |
+| `quantile_by_measure` and `NearestQuantilePrediction` of such a population | `ArgumentError` that named an empty data vector | `ArgumentError` that names the sweep |
+
+## From v0.35.0 to v0.35.1
+
+### [One fitted set for an UncertaintySetVariance](@id migration-next-ucs-variance-fitted-set)
+
+#### [Results that move](@id migration-next-ucs-variance-fitted-set-numbers)
+
+Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such as the default `NormalUncertaintySet()`. A measure with a fitted set gives the same numbers as before. A `JuMP` optimiser now fits the set once, and every part of the optimisation reads it. In the previous release only the rows of the model read the set, and the other parts read the nominal variance.
+
+- **A `Frontier` in `settings.ub`** spans the worst-case variance of the two corner portfolios. The previous release took the levels from the nominal variance, so the first point of the sweep was infeasible.
+- **`RiskTrackingRiskMeasure` and `RiskTrackingError` with `DependentVariableTracking`** compare the worst-case variance of the portfolio with the worst-case variance of the benchmark. The previous release compared it with the nominal variance of the benchmark.
+- **The field `r` of the result of a `JuMP` optimiser** holds the fitted set. So `expected_risk(res.r, res.w, res.pr)` gives the worst case that the optimiser read, where the previous release gave the nominal variance.
+- **`NearOptimalCentering` with an estimator that reads the prior result**, such as `NormalUncertaintySet(; pe = nothing)` or `OrthogonalUncertaintySet()`, computes the risks of its anchors on the worst case. The previous release computed them on the nominal variance, and fitted the set again for each anchor.
+
+#### [Calls that now succeed](@id migration-next-ucs-variance-fitted-set-success)
+
+- **`NearOptimalCentering` with a risk measure that holds per-asset data, or an `UncertaintySetVariance` with an estimator, and an asset that is not investable.** The previous release raised a `DimensionMismatch`, because it did not cut the risk measure to the investable assets.
+- **A `ProgrammeAllocationSet` whose ceiling `r` or tracking error `tr` holds an `UncertaintySetVariance` with an estimator that has its own `pe`.** The previous release raised an `IsNothingError`, because the fit got no rows.
+- **A `RiskTrackingError` whose measure holds an estimator in a slot**, such as `Variance(; sigma = PortfolioOptimisersCovariance())`, raised a `MethodError` in the previous release.
+
+#### [If you extend the library](@id migration-next-ucs-variance-fitted-set-extending)
+
+- **`PortfolioOptimisers.ucs_risk_measure(r, rd)`**, an internal function, takes the prior result too: `ucs_risk_measure(r, rd, pr)`.
+
+## From v0.35.1 to v0.35.2
+
+### [A bound vector with an infinite entry writes no row for that entry](@id migration-next-infinite-bound-entry-row)
+
+#### [Calls that now answer](@id migration-next-infinite-bound-entry-row-answers)
+
+- **A model whose budget scale `k` is a variable, with a bound vector that holds finite entries and infinite entries, now solves.** Such a model is the model of a `MaximumRatio` objective, of a `MixedIntegerRiskBudgeting` or `LogRiskBudgeting` formulation, or of another objective that solves for the weights times `k`. The previous release wrote each entry of the vector into the row, also an infinite entry, so the row gave `k` the coefficient `Inf`. The solver then stopped with `NUMERICAL_ERROR`, and `optimise` returned an `OptimisationFailure`. Each row now reads the finite entries of its bound alone. The fix holds for these bounds:
+
+  - the `lb` and the `ub` of a `WeightBounds`, the rows `w_lb` and `w_ub`, also in a constraint block;
+  - the `val` of a `Turnover`, the row `ctn_<i>`, where `+Inf`, for example from `dval = Inf` of a `TurnoverEstimator`, gives its asset no bound;
+  - the `up` and the `un` of a `BudgetCosts` and of a `BudgetMarketImpact`, the rows `wp_ub` and `wn_ub`.
+
+  A `Turnover` whose `val` is `Inf` or holds only infinite entries, and a `BudgetCosts` or a `BudgetMarketImpact` whose `up` or `un` is `Inf` or holds only infinite entries, gave `k` the coefficient `Inf` too. These now write no row, and the model solves.
+
+  A bound whose entries are all finite gives the same row as before, with the same build time and allocation. A `WeightBounds` side whose entries are all infinite writes no row, as before.
+
+#### [Calls that now raise](@id migration-next-infinite-bound-entry-row-raises)
+
+- **`BudgetCosts(; xbgt = true)` with an infinite entry in `up` or in `un` raises a `DomainError`.** With `xbgt = true` a binary variable gates the buy and the sale of each asset, and the row of the gate multiplies the bound of the trade by the gate. An infinite bound gave the gate the coefficient `Inf`, and the solver failed. Give finite trade bounds, or set `xbgt = false`.
+
+#### [Results that move](@id migration-next-infinite-bound-entry-row-numbers)
+
+- **A model with a number `k` and a bound vector or a scalar bound with an infinite entry has fewer entries in the row `w_lb`, `w_ub`, `ctn_<i>`, `wp_ub` or `wn_ub`.** The previous release wrote the infinite entries as constants of the row, and the feasible set does not change. The solver can take a different path to the same optimum. A `Turnover` whose `val` is the number `Inf` now writes no row `ctn_<i>`, and a scalar `up` or `un` of `Inf` writes no row `wp_ub` or `wn_ub`.
