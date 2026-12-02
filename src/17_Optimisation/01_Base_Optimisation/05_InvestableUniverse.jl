@@ -99,9 +99,9 @@ Every optimisation family reduces through this one verb. That is why it is bound
 
 The branch is dispatch rather than a condition, over two methods. A call without the mask derives it with the default of the last slot, and dispatches to one of them. The `nothing` method is the all-investable path and returns its arguments unchanged. The `BitVector` method takes the three views. A universe with nothing to exclude therefore costs the derivation of the mask and nothing more: no view, no copy of the data and no expansion.
 
-The optimiser is viewed with `pr.X`, the *unreduced* returns matrix, because [`port_opt_view`](@ref) slices a tracking estimator against it by the same asset index. The prior is reduced after the optimiser, so the view reads the full matrix.
+The optimiser is viewed with `pr.X`, the *unreduced* returns matrix, because [`port_opt_view`](@ref) slices a tracking estimator against it by the same asset index. The view of the prior is a new object and does not change `pr`, so the view of the optimiser reads the full matrix.
 
-The mask stays a `BitVector` because the expansion needs the length of the full universe, and nothing else carries that length once the prior is reduced. The three views take the [`InvestableIndex`](@ref) of the mask instead. It holds the positions `findall(imsk)` and the mask. The view of a benchmark that pays its own exits reads the mask to tell a departure from a selection.
+The mask stays a `BitVector` because the expansion needs the length of the full universe, and nothing else carries that length once the prior is reduced. The view of the optimiser takes the [`InvestableIndex`](@ref) of the mask instead. It holds the positions `findall(imsk)` and the mask. The views of the prior and of the returns data take these positions. The view of a benchmark that pays its own exits reads the mask to tell a departure from a selection.
 
 # Algorithm
 
