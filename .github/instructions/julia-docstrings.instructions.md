@@ -55,6 +55,8 @@ Write the first sentence so that it reads correctly alone as an entry of a bulle
 - **Never leave a bare `_` outside a code span.** Markdown reads `_` as emphasis. It pairs the bare `_` with the underscore inside a neighbouring `` `snake_case` `` link, removes both, and breaks the link. In one docstring, `(f_μ vector)` next to `` [`plot_factor_mu`](@ref) `` rendered as ``(fμ vector … [`plotfactor_``. Documenter cannot resolve that dead link, and the site builder reports it only as one anonymous `./@ref`. Write `` `f_mu` `` instead.
 - **Do not give every sibling the same prefix.** If every algorithm in a family starts `Centrality algorithm type for ...`, the catalogue shows that text eight times. State what makes each one different.
 
+**The Gate.** [`test/test_90_docstring_census.jl`](../../test/test_90_docstring_census.jl) reads the first sentence of each type docstring. It counts a link or a citation in it, a sentence of more than 120 characters, a filler opener, the words "in `PortfolioOptimisers.jl`", and a type docstring that does not open with `$(DocStringExtensions.TYPEDEF)`. The count of each source file cannot rise above its row in [`code_health/docstrings_baseline.toml`](../../code_health/docstrings_baseline.toml), except at the turn push of a release that [The prose follows ASD-STE100](#the-prose-follows-asd-ste100) states. A sentence that does not lead with what the type does, and a prefix that every sibling shares, hold by review.
+
 ## The prose follows ASD-STE100
 
 The prose of a docstring follows ASD-STE100, Simplified Technical English, as the current issue of the specification states it. **The specification is the Authority for the words and the grammar.** This section states the Scope, the exception for the domain vocabulary, and the rules that a docstring adds to the specification.
@@ -92,7 +94,9 @@ The prose of a docstring follows ASD-STE100, Simplified Technical English, as th
 - The `/unslop` pass and this rule both apply to the same prose. One rewrite can satisfy both.
 - A dictionary value is one text with many users. Rewrite it once, in its dictionary.
 
-**The Gate.** None. No parser in the repository reads the dictionary of the specification, so the rule holds by review, in the sense of [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md).
+**The Gate.** [`test/test_90_docstring_census.jl`](../../test/test_90_docstring_census.jl) reads the four parts of the digest that a parser can read: a sentence of more than 25 words, a paragraph of more than six sentences, the words "should", "shall", "may", "might", "could" and "would", and a semicolon. The reader is [`code_health/docstrings.jl`](../../code_health/docstrings.jl). The count of each source file cannot rise above its row in [`code_health/docstrings_baseline.toml`](../../code_health/docstrings_baseline.toml), and a file at zero carries no row. Run `julia --project=code_health code_health/docstrings.jl scan <file>` before and after a rewrite, and paste the row that it prints. No parser in the repository reads the dictionary of the specification, the voice or the tense, so those parts hold by review, in the sense of [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md). ADR 0249 records the decision.
+
+**The turn push of a release is the one exception to the ratchet.** After the merge of `main`, it runs `scan` on the files under `src/` and `ext/` that its pull request changes, and it pastes each row that rose. It does not rewrite a docstring to keep a row flat. A row does not hold a Unit of the table of [Reference docstrings](#reference-docstrings), which stays at zero, so the turn push rewrites a docstring of such a Unit that breaks a counted rule. No other change raises a row, and the rewrite sub-issues of #2410 take the counts down later. The amendment of ADR 0249 of 2026-12-01 records the ruling (#2472).
 
 ## Markdown Guidelines
 
@@ -156,6 +160,8 @@ The dictionary exists to stop two copies of one sentence drifting apart. One cop
 - A description used by **exactly one field may be written as prose** in the struct body.
 - When a prose description gains a second user, move it into `arg_dict` and replace both copies with the interpolation.
 
+**The Gate.** [`test/test_90_docstring_census.jl`](../../test/test_90_docstring_census.jl) counts each field whose docstring is prose that another field of `src/` or `ext/` also carries word for word. Move that text into `arg_dict`, and interpolate it in both fields.
+
 The package derives `field_dict` from `arg_dict`. It removes the text up to and including the first `:`. So add a new field description to `arg_dict`. An edit to a value already in `arg_dict` changes every docstring that interpolates the key. So **add a new key, and do not rewrite a key that is in use**.
 
 **Example.**
@@ -192,6 +198,8 @@ A docstring has one home for each kind of fact. Put a sentence where its **subje
 | `# Examples` | a `jldoctest` block | prose that a section above owns |
 | `# Related` | one bullet per related unit, annotated when the relation is not obvious | a copy of the related unit's own text |
 | `# References` | one `ref_dict` interpolation per published work | reference prose written out |
+
+**The Gate.** [`test/test_90_docstring_census.jl`](../../test/test_90_docstring_census.jl) counts a top-level section that this table does not name, such as `# Functor`, `# Keyword arguments` or a sentence used as a heading, and a `# Related` bullet with no link. It counts a docstring whose sections break the order that this file states: `# Mathematical definition`, `# Algorithm` and `# JuMP formulation`, then `# Fields` or `# Arguments`, then the order of the templates, and `# References` last. A true sentence in the wrong section holds by review.
 
 ### `# Details` is abolished
 
@@ -275,7 +283,24 @@ The prose of a docstring reads as a person wrote it for a reader. The `unslop` s
 
 **How to apply it.** Invoke `/unslop` on the file. When the skill cannot be invoked, read its rules and apply them by hand. Rewrite the prose, keep the meaning, and end with the skill's self-audit, "What makes this obviously AI generated?". A pass changes prose alone. A line of code, a `jldoctest` block and its output, a LaTeX expression and an interpolated key stay as they are.
 
-**The Gate.** None. The rules that matter most, such as rules 27, 28 and 32, are judgements that no parser reads, so the rule holds by review, in the sense of [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md). A file whose sweep-manifest row reads `swept = true` owes the pass, and the file's sweep ticket carries it.
+**The Gate.** [`test/test_90_docstring_census.jl`](../../test/test_90_docstring_census.jl) reads the lexical rules 7, 8, 9, 13, 16, 19, 23, 26 and 31 with the patterns that the page census reads, and with a bold sentence that opens a paragraph counted under rule 16. Its baseline is the one of [The prose follows ASD-STE100](#the-prose-follows-asd-ste100). The rules that matter most, such as rules 27, 28 and 32, are judgements that no parser reads, so they hold by review, in the sense of [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md). A file whose sweep-manifest row reads `swept = true` owes the pass, and the file's sweep ticket carries it. The session that wrote the prose does not judge its own pass: another session reads it, as the review of a pull request does.
+
+---
+
+## A docstring states its unit, and does not argue for it
+
+A docstring tells a reader what the unit is, what it reads, what it returns and when it raises. It does not hold the argument that chose the design. That argument is for a contributor, and it belongs in an ADR under `docs/adr/`. A docstring that argues is long, and the reader must find the facts between the reasons.
+
+**Scope.** The Scope of [The prose passes `/unslop`](#the-prose-passes-unslop).
+
+- **State a fact as a fact.** Do not join a fact to the sentence before it with "So", "Thus", "Hence" or "Therefore". When a reader needs the reason, give it in the same sentence, after "because".
+- **Do not defend the design.** A sentence such as "It is a second function, and not a wider method of the first, for two reasons." answers a question that the reader did not ask. Write what the unit does, and put the reason for the design in its ADR.
+- **Do not tell the history of the unit.** Do not write "previously", "no longer", or a value that an earlier version gave. Describe the unit as it is now.
+- **Do not describe a sibling at length.** One sentence names the relation, and `# Related` links the sibling. The docstring of the sibling holds its own facts.
+- **Do not use a bold sentence as a heading.** A heading that a template fixes, or a list, gives a docstring its structure. Bold marks one word that the reader must not miss.
+- **Name a value by its argument, its type or a term of `GLOSSARY.md`.** "Site", "occupant", "route" and "slot owner" name the code, not the domain. Write "the risk measure that holds the slot", "the value in the slot" or "the build of the JuMP model". This adds four words to the words for the mechanism of the code that [A docstring names a source by its citation](#a-docstring-names-a-source-by-its-citation) forbids.
+
+**The Gate.** [`test/test_90_docstring_census.jl`](../../test/test_90_docstring_census.jl) counts a sentence that opens with "So", "Thus", "Hence" or "Therefore", the phrase "for two reasons" and its kin, the words of a history, a bold sentence that opens a paragraph, and the four words of the last bullet. Its baseline is the one of [The prose follows ASD-STE100](#the-prose-follows-asd-ste100). A defence of the design in other words, and a sibling described at length, hold by review.
 
 ---
 
@@ -291,12 +316,11 @@ $(DocStringExtensions.TYPEDEF)
 
 One-sentence description of what this abstract type represents.
 
-All concrete subtypes should subtype `MyAbstractType`.
+A second sentence states what the members of the family share, when the reader needs it.
 
 # Interfaces
 
-In order to implement a new concrete type that works seamlessly with the library, subtype
-`MyAbstractType` and implement the following methods:
+To add a member of the family, subtype `MyAbstractType` and add the methods below.
 
 ## Required method name
 
@@ -968,7 +992,7 @@ Where:
 
 ## Reference docstrings
 
-Read a real docstring, not a copy of one. Each row names a Unit whose file [`code_health/sweep_manifest.toml`](../../code_health/sweep_manifest.toml) marks `swept = true`. So a Gate holds the target, and the pointer cannot drift.
+Read a real docstring, not a copy of one. Each row names a Unit whose file [`code_health/sweep_manifest.toml`](../../code_health/sweep_manifest.toml) marks `swept = true`, and the pointer cannot drift. [`test/test_90_docstring_census.jl`](../../test/test_90_docstring_census.jl) holds each Unit of the table at zero on every counted rule of [`code_health/docstrings.jl`](../../code_health/docstrings.jl). A session copies the style of the docstring that it reads, so a reference that breaks a rule teaches the break.
 
 | Kind | Unit | File |
 | --- | --- | --- |

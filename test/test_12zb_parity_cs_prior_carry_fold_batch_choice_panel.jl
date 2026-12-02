@@ -142,12 +142,15 @@ end
     end
     # A move of a batch choice keeps the factor returns of the old basis and selects their
     # columns, where the batch fit solves each row in the new basis, so the two differ by
-    # rounding alone (#1605, #1613).
-    function near(x, b; tol = 1e-12)
-        return all(((p, q),) -> close_to(p, q; tol = tol),
-                   ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
-                    (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
+    # rounding alone (#1605, #1613). `mtol` is the tolerance of the mean, which a precision
+    # blend can scale more than the other fields.
+    function near(x, b; tol = 1e-12, mtol = tol)
+        return close_to(x.mu, b.mu; tol = mtol) &&
+               all(((p, q),) -> close_to(p, q; tol = tol),
+                   ((x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X), (x.fpr.X, b.fpr.X),
+                    (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs), (x.rr.Ms, b.rr.Ms),
+                    (x.rr.rw, b.rr.rw))) &&
+               x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
     style = (; grid_config("Base", rd)..., families = ["style" => nothing])
@@ -192,10 +195,14 @@ end
             @test [only(dropped(x.pr)) for x in xs] ==
                   ["industry=Software"; fill("industry=Energy", length(xs) - 1)]
             @test xs[mv].pe.cache.csr.f isa SubArray
+            # The factor prior reads each unfitted factor return of these panels as a gap
+            # (#2439), so the precision blend of the mean scales the rounding of the factor
+            # returns. Under the flags of CI (`--check-bounds=yes`), `mu` differs by 1.3e-12,
+            # and every other field by less than 1.1e-15.
             for (k, x) in enumerate(xs)
                 b = batch(pe, k, dl, de)
                 @test dropped(x.pr) == dropped(b)
-                @test near(x.pr, b)
+                @test near(x.pr, b; mtol = 1e-10)
             end
         end
     end

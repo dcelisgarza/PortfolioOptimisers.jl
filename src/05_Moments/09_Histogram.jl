@@ -707,8 +707,117 @@ function intrinsic_mutual_info(X::MatNum)
     return sum(mi)
 end
 """
+    gapped_columns(X::MatNum) -> Option{<:AbstractVector{Bool}}
+
+Find the columns of `X` that have a gap, a value that is not finite.
+
+It is the default of the argument `gaps` of [`variation_info`](@ref), [`mutual_info`](@ref) and [`mutual_variation_info`](@ref), so each of them calls it once, before its loop over the pairs, and gives the result to [`pair_entropies`](@ref). A sample with no gap returns `nothing`, and the loop then calls the method of [`pair_entropies`](@ref) that reads every row and checks no gap. That method is the loop body that the three functions had before they read a gap, so the pass of this function is the one cost that a sample with no gap pays. Julia selects the method of the loop from the type of `gaps` once, at the call, and not once for each pair.
+
+# Algorithm
+
+ 1. Return `nothing` when every value of `X` is finite.
+ 2. Otherwise return a flag for each column of `X`, which is `true` when the column has a value that is not finite.
+
+# Arguments
+
+  - $(arg_dict[:X])
+
+# Returns
+
+  - `gaps::Option{<:AbstractVector{Bool}}`: `nothing` when `X` has no gap, else a flag for each column, `true` for a column with a gap.
+
+# Related
+
+  - [`pair_entropies`](@ref)
+  - [`variation_info`](@ref)
+  - [`mutual_info`](@ref)
+  - [`mutual_variation_info`](@ref)
+"""
+function gapped_columns(X::MatNum)
+    return all(isfinite, X) ? nothing : vec(.!all(isfinite, X; dims = 1))
+end
+"""
+    pair_entropies(bins::Int_Bin, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
+                   T::Integer)
+    pair_entropies(bins::Int_Bin, ::Nothing, X::MatNum, j::Integer, i::Integer)
+    pair_entropies(bins::Int_Bin, gaps::AbstractVector{Bool}, X::MatNum, j::Integer,
+                   i::Integer)
+
+Compute the two marginal entropies and the mutual information of a pair of variables from their histograms.
+
+[`variation_info`](@ref), [`mutual_info`](@ref) and [`mutual_variation_info`](@ref) call it once for each pair of columns `(j, i)` of `X`, and each applies its own formula to the three values. The second argument of the matrix methods is the result of [`gapped_columns`](@ref), and it selects the method. The vector method is the kernel that both matrix methods call.
+
+A gap is a value that is not finite. The function bins a pair over the rows where both values are finite, as a pairwise-complete covariance reads a pair. The bin count, the histograms and the sample size `T` of [`HacineGharbiRavier`](@ref) then read those rows alone. A pair with no complete row has no histogram, so its three values are `NaN`, and so is each measure that the callers make from them. A pair with one complete row is a constant pair, and it gets the values of a constant pair.
+
+# Algorithm
+
+The vector method reads every row of `xj` and `xi`.
+
+ 1. Take the bin count of the pair from [`calc_num_bins`](@ref) into `nbins`.
+ 2. Take the two marginal entropies `ex` and `ey` and the joint histogram `hxy` from [`calc_hist_data`](@ref).
+ 3. Return `ex`, `ey` and the mutual information of `hxy` from [`intrinsic_mutual_info`](@ref).
+
+The `Nothing` method returns the result of the vector method on columns `j` and `i` of `X`, with `T` the number of rows of `X`.
+
+The method for the flags of the gaps reads the complete rows.
+
+ 1. When neither `gaps[j]` nor `gaps[i]` is `true`, return the result of the `Nothing` method. The pair has no gap, so it pays no copy.
+ 2. Find the rows `r` where both columns are finite, and count them into `n`.
+ 3. When `n` is zero, return three `NaN` values.
+ 4. Return the result of the vector method on the two columns cut to `r`, with `n` as `T`.
+
+# Arguments
+
+  - $(arg_dict[:bins])
+  - $(arg_dict[:xj])
+  - $(arg_dict[:xi])
+  - $(arg_dict[:jidx])
+  - $(arg_dict[:iidx])
+  - $(arg_dict[:Tobs])
+  - `gaps`: `nothing`, or the flag of a gap for each column of `X`, from [`gapped_columns`](@ref).
+  - $(arg_dict[:X])
+
+# Returns
+
+  - `ex::Number`: Shannon entropy of the marginal histogram of `xj`, in nats.
+  - `ey::Number`: Shannon entropy of the marginal histogram of `xi`, in nats.
+  - `mut_ixy::Number`: The mutual information of the pair, in nats, from [`intrinsic_mutual_info`](@ref).
+
+# Related
+
+  - [`gapped_columns`](@ref)
+  - [`calc_num_bins`](@ref)
+  - [`calc_hist_data`](@ref)
+  - [`intrinsic_mutual_info`](@ref)
+"""
+function pair_entropies(bins::Int_Bin, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
+                        T::Integer)
+    nbins = calc_num_bins(bins, xj, xi, j, i, T)
+    ex, ey, hxy = calc_hist_data(xj, xi, nbins)
+    return ex, ey, intrinsic_mutual_info(hxy)
+end
+function pair_entropies(bins::Int_Bin, ::Nothing, X::MatNum, j::Integer, i::Integer)
+    return pair_entropies(bins, view(X, :, j), view(X, :, i), j, i, size(X, 1))
+end
+function pair_entropies(bins::Int_Bin, gaps::AbstractVector{Bool}, X::MatNum, j::Integer,
+                        i::Integer)
+    if !(gaps[j] || gaps[i])
+        return pair_entropies(bins, nothing, X, j, i)
+    end
+    r = isfinite.(view(X, :, j)) .& isfinite.(view(X, :, i))
+    n = count(r)
+    if iszero(n)
+        # No complete row, no histogram: the pair has no entropy and no mutual information.
+        z = zero(eltype(X))
+        nan = z / z
+        return nan, nan, nan
+    end
+    return pair_entropies(bins, X[r, j], X[r, i], j, i, n)
+end
+"""
     variation_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
-                   normalise::Bool = true)
+                   normalise::Bool = true,
+                   gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X))
 
 Compute the variation of information (VI) matrix for a set of variables.
 
@@ -747,20 +856,21 @@ Equation 19 of Section 3 of [meila2007](@cite) states the unnormalised form and 
 
 # Algorithm
 
- 1. Read the shape of `X` into `T`, the number of observations, and `N`, the number of variables.
+ 1. Read the number of variables of `X` into `N`. The default of `gaps` finds the columns with a gap with [`gapped_columns`](@ref).
  2. Allocate the `N × N` result `var_mtx`.
  3. For each variable `j`, write an exact zero at `var_mtx[j, j]`. ``\\mathrm{VI}(X, X)`` is zero by definition. The histogram estimate of ``I(X; X)`` does not reproduce the estimate of ``H(X)`` bit for bit, so an estimate of the self pair leaves about `1e-16` on the diagonal. A matrix with a non-zero diagonal is not a distance matrix. The exact zero also saves `N` histogram computations.
- 4. For each pair `(j, i)` below the diagonal, take the bin count from [`calc_num_bins`](@ref) into `nbins`.
- 5. Take the two marginal entropies `ex` and `ey` and the joint histogram `hxy` from [`calc_hist_data`](@ref).
- 6. Take the mutual information of `hxy` from [`intrinsic_mutual_info`](@ref) into `mut_ixy`, and apply the definition above to get `var_ixy`.
- 7. When `normalise` is true, divide `var_ixy` by the joint entropy `vxy`.
- 8. Clamp `var_ixy` below at zero, and write it into both `var_mtx[j, i]` and `var_mtx[i, j]`.
+ 4. For each pair `(j, i)` below the diagonal, take the two marginal entropies `ex` and `ey` and the mutual information `mut_ixy` from [`pair_entropies`](@ref), and apply the definition above to get `var_ixy`.
+ 5. When `normalise` is true, divide `var_ixy` by the joint entropy `vxy`.
+ 6. Clamp `var_ixy` below at zero, and write it into both `var_mtx[j, i]` and `var_mtx[i, j]`.
+
+A gap is a value of `X` that is not finite. A pair is binned over the rows where both of its values are finite, and a pair with no such row gets `NaN`, as [`pair_entropies`](@ref) states. A sample with no gap reads every row.
 
 # Arguments
 
   - $(arg_dict[:X])
   - $(arg_dict[:bins])
   - $(arg_dict[:normalise])
+  - $(arg_dict[:hist_gaps])
 
 # Returns
 
@@ -784,11 +894,11 @@ Equation 19 of Section 3 of [meila2007](@cite) states the unnormalised form and 
   - $(ref_dict[:cajas2025]) Section 6.2.2, Equations 6.24 and 6.25.
 """
 function variation_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
-                        normalise::Bool = true)
-    T, N = size(X)
+                        normalise::Bool = true,
+                        gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X))
+    N = size(X, 2)
     var_mtx = Matrix{eltype(X)}(undef, N, N)
     for j in axes(X, 2)
-        xj = view(X, :, j)
         #=
         VI(X, X) = H(X) + H(X) - 2*I(X; X) = 0 exactly, by definition, so the self pair is
         set rather than estimated. An estimate leaves about 1e-16 on the diagonal of 7 of 12
@@ -800,11 +910,7 @@ function variation_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
         =#
         var_mtx[j, j] = zero(eltype(X))
         for i in 1:(j - 1)
-            xi = view(X, :, i)
-            nbins = calc_num_bins(bins, xj, xi, j, i, T)
-            ex, ey, hxy = calc_hist_data(xj, xi, nbins)
-
-            mut_ixy = intrinsic_mutual_info(hxy)
+            ex, ey, mut_ixy = pair_entropies(bins, gaps, X, j, i)
             var_ixy = ex + ey - 2 * mut_ixy
             if normalise
                 vxy = ex + ey - mut_ixy
@@ -848,7 +954,8 @@ function normalised_mutual_info(mut_ixy::Number, ex::Number, ey::Number)
     return iszero(h) ? h / h : mut_ixy / h
 end
 """
-    mutual_variation_info(X::MatNum, bins::Int_Bin = Knuth(), normalise::Bool = true)
+    mutual_variation_info(X::MatNum, bins::Int_Bin = Knuth(), normalise::Bool = true,
+                          gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X))
 
 Compute the pairwise mutual information and variation of information matrices from a data matrix.
 
@@ -885,20 +992,21 @@ The two unnormalised forms are the rate of transmission of Section 12 of [shanno
 
 # Algorithm
 
- 1. Read the shape of `X` into `T`, the number of observations, and `N`, the number of variables.
+ 1. Read the number of variables of `X` into `N`. The default of `gaps` finds the columns with a gap with [`gapped_columns`](@ref).
  2. Allocate the two `N × N` results `mut_mtx` and `var_mtx`.
- 3. For each pair `(j, i)` on or below the diagonal, take the bin count from [`calc_num_bins`](@ref) into `nbins`.
- 4. Take the two marginal entropies `ex` and `ey` and the joint histogram `hxy` from [`calc_hist_data`](@ref).
- 5. Take the mutual information of `hxy` from [`intrinsic_mutual_info`](@ref) into `mut_ixy`, and make `var_ixy` from it and the two entropies.
- 6. When `normalise` is true, divide `var_ixy` by the joint entropy `vxy`, and divide `mut_ixy` by the smaller of `ex` and `ey` with [`normalised_mutual_info`](@ref), which gives `NaN` for a zero entropy.
- 7. Clamp both below at zero, and write each into both of its symmetric positions.
- 8. After the inner loop, write an exact zero at `var_mtx[j, j]`, for the reason that [`variation_info`](@ref) gives. `mut_mtx[j, j]` keeps its estimate, because ``I(X; X) = H(X)`` is not zero.
+ 3. For each pair `(j, i)` on or below the diagonal, take the two marginal entropies `ex` and `ey` and the mutual information `mut_ixy` from [`pair_entropies`](@ref), and make `var_ixy` from them.
+ 4. When `normalise` is true, divide `var_ixy` by the joint entropy `vxy`, and divide `mut_ixy` by the smaller of `ex` and `ey` with [`normalised_mutual_info`](@ref), which gives `NaN` for a zero entropy.
+ 5. Clamp both below at zero, and write each into both of its symmetric positions.
+ 6. After the inner loop, write an exact zero at `var_mtx[j, j]`, for the reason that [`variation_info`](@ref) gives. `mut_mtx[j, j]` keeps its estimate, because ``I(X; X) = H(X)`` is not zero.
+
+A pair with a gap is binned over its complete rows, as in [`variation_info`](@ref).
 
 # Arguments
 
   - $(arg_dict[:X])
   - $(arg_dict[:bins])
   - $(arg_dict[:normalise])
+  - $(arg_dict[:hist_gaps])
 
 # Returns
 
@@ -922,18 +1030,14 @@ The two unnormalised forms are the rate of transmission of Section 12 of [shanno
   - $(ref_dict[:rajski1961]) Theorem, Equation 1.
   - $(ref_dict[:cajas2025]) Section 6.1.6, Equation 6.19. $(ref_dict[:no_original_source])
 """
-function mutual_variation_info(X::MatNum, bins::Int_Bin = Knuth(), normalise::Bool = true)
-    T, N = size(X)
+function mutual_variation_info(X::MatNum, bins::Int_Bin = Knuth(), normalise::Bool = true,
+                               gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X))
+    N = size(X, 2)
     mut_mtx = Matrix{eltype(X)}(undef, N, N)
     var_mtx = Matrix{eltype(X)}(undef, N, N)
     for j in axes(X, 2)
-        xj = view(X, :, j)
         for i in 1:j
-            xi = view(X, :, i)
-            nbins = calc_num_bins(bins, xj, xi, j, i, T)
-            ex, ey, hxy = calc_hist_data(xj, xi, nbins)
-
-            mut_ixy = intrinsic_mutual_info(hxy)
+            ex, ey, mut_ixy = pair_entropies(bins, gaps, X, j, i)
             var_ixy = ex + ey - 2 * mut_ixy
             if normalise
                 vxy = ex + ey - mut_ixy
@@ -964,7 +1068,8 @@ function mutual_variation_info(X::MatNum, bins::Int_Bin = Knuth(), normalise::Bo
 end
 """
     mutual_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
-                normalise::Bool = true)
+                normalise::Bool = true,
+                gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X))
 
 Compute the mutual information matrix for a set of variables.
 
@@ -1005,19 +1110,20 @@ Equation 18 of [meila2007](@cite) shows that the smaller marginal entropy is the
 
 # Algorithm
 
- 1. Read the shape of `X` into `T`, the number of observations, and `N`, the number of variables.
+ 1. Read the number of variables of `X` into `N`. The default of `gaps` finds the columns with a gap with [`gapped_columns`](@ref).
  2. Allocate the `N × N` result `mut_mtx`.
- 3. For each pair `(j, i)` on or below the diagonal, take the bin count from [`calc_num_bins`](@ref) into `nbins`.
- 4. Take the two marginal entropies `ex` and `ey` and the joint histogram `hxy` from [`calc_hist_data`](@ref).
- 5. Take the mutual information of `hxy` from [`intrinsic_mutual_info`](@ref) into `mut_ixy`.
- 6. When `normalise` is true, divide `mut_ixy` by the smaller of `ex` and `ey` with [`normalised_mutual_info`](@ref). A constant variable has an entropy of zero, so its normalised mutual information is `NaN`.
- 7. Clamp `mut_ixy` below at zero, and write it into both `mut_mtx[j, i]` and `mut_mtx[i, j]`.
+ 3. For each pair `(j, i)` on or below the diagonal, take the two marginal entropies `ex` and `ey` and the mutual information `mut_ixy` from [`pair_entropies`](@ref).
+ 4. When `normalise` is true, divide `mut_ixy` by the smaller of `ex` and `ey` with [`normalised_mutual_info`](@ref). A constant variable has an entropy of zero, so its normalised mutual information is `NaN`.
+ 5. Clamp `mut_ixy` below at zero, and write it into both `mut_mtx[j, i]` and `mut_mtx[i, j]`.
+
+A pair with a gap is binned over its complete rows, as in [`variation_info`](@ref). A column with a gap is binned over its finite rows on the diagonal.
 
 # Arguments
 
   - $(arg_dict[:X])
   - $(arg_dict[:bins])
   - $(arg_dict[:normalise])
+  - $(arg_dict[:hist_gaps])
 
 # Returns
 
@@ -1040,16 +1146,13 @@ Equation 18 of [meila2007](@cite) shows that the smaller marginal entropy is the
   - $(ref_dict[:cajas2025]) Section 6.1.6, Equation 6.19. $(ref_dict[:no_original_source])
 """
 function mutual_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
-                     normalise::Bool = true)
-    T, N = size(X)
+                     normalise::Bool = true,
+                     gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X))
+    N = size(X, 2)
     mut_mtx = Matrix{eltype(X)}(undef, N, N)
     for j in axes(X, 2)
-        xj = view(X, :, j)
         for i in 1:j
-            xi = view(X, :, i)
-            nbins = calc_num_bins(bins, xj, xi, j, i, T)
-            ex, ey, hxy = calc_hist_data(xj, xi, nbins)
-            mut_ixy = intrinsic_mutual_info(hxy)
+            ex, ey, mut_ixy = pair_entropies(bins, gaps, X, j, i)
             if normalise
                 mut_ixy = normalised_mutual_info(mut_ixy, ex, ey)
             end

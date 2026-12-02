@@ -419,3 +419,24 @@ such an asset only in a direct call of `set_allocation_set_constraints!`.
 
 The last paragraph of *The admissible constraints* and the last item of *Consequences* name the
 map of issue #1213 as the owner of the block. The map closed with this amendment (#2048).
+
+## Amendment (2026-11-30): every Risk Constraint Owner honours a number bound
+
+The Decision states that `set_risk_upper_bound!` honours the bound for a `RiskBoundOwner`, the
+optimisers outside factor risk contribution and the programme set. A `FactorRiskContribution`
+logged a warning and ignored a number bound. But that optimiser solves the mean-risk problem of
+`MeanRisk` over its decision vector, and the asset weights are a linear map of that vector. So a
+bound on the risk of the asset weights is a convex row on the decision vector, and it binds when it
+is below the risk of the unbounded solve. With `flag = true` the map is square and invertible, and
+a bounded solve gives the weights of the bounded `MeanRisk` (#2406).
+
+Now every Risk Constraint Owner honours a number bound and a `TrackedRiskBound`, and the warning is
+gone. A `FactorRiskContribution` and a programme set still refuse a frontier or a per-asset vector,
+because each solves its model once. The union of the owners whose bound is honoured was then the
+`RiskConstraintOwner` itself, so `RiskBoundOwner` is gone. Its other job stays, under the name of
+that job: `AssetWeightOwner` groups the owners whose decision variable is the vector of asset
+weights, and the asset formulation of a `Variance` dispatches on it. A `FactorRiskContribution`
+has its own method, which lifts its decision vector.
+
+This also removes the defect of #2406: a builder made the bound cone of a measure, and no row read
+it, because the owner ignored the bound after the cone was built.
