@@ -1,10 +1,10 @@
 ```@meta
-Description = "Every breaking change between releases of PortfolioOptimisers.jl and the replacement to write, one section per version."
+Description = "Every break or disruptive change between releases of PortfolioOptimisers.jl and what to write instead, one section per version."
 ```
 
 # [Migration guide](@id migration)
 
-This page lists every change that can break code written against an earlier release, and the code to write instead. Each version has its own section. Read the section for the version you upgrade from, and every section after it.
+This page lists every change that can break code written against an earlier release, or that changes a behaviour in a way that can disrupt you, and what to do instead. A bug fix that only corrects a result has no section here, and the release notes of its version say so. Each version that has a change of this kind has its own section. Read the section for the version you upgrade from, and every section after it.
 
 ## From v0.30 to v0.31
 

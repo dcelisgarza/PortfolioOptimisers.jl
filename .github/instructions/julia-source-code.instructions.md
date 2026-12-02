@@ -36,8 +36,13 @@ reaches.
 - **A change with no effect on the functionality takes no page and no version.** A change of the
   CI, of the docs or of the tools is one. Its commit states it.
 - **A bug fix is not a break.** A fix that makes the code do what its documentation states, such
-  as an option that a path ignored or a number that was wrong, ships in a patch release. The
-  commit states it, and no page of the next release lists it.
+  as an option that a path ignored or a number that was wrong, ships in a patch release, also
+  when it changes the API. The commit states it. It takes a page
+  `docs/src/next_release/<feature>.md` only when it breaks the API, or when it changes a behaviour
+  in a way that can disrupt the user, such as a call that now raises or a number that moves in a
+  way that a user acts on. A fix that only corrects a result takes no page, and the release notes
+  of its version say that the release has no section in the migration guide. The maintainer ruled
+  this on 2026-12-02 (#2490).
 - **An ADR binds by the reason that it states.** When that reason is a definition and not
   mathematics, correct the ADR in the fix, as `docs/adr/README.md` states. #1908 is the case:
   `RateRadius` and `RateSignificance` read the count of their siblings, against an amendment of
