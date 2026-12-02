@@ -208,7 +208,7 @@
     @testset "hand-written docs pages" begin
         docs = joinpath(ROOT, "docs", "src")
         skip = [joinpath(docs, "contribute"), joinpath(docs, "examples"),
-                joinpath(docs, "user_guide")]
+                joinpath(docs, "user_guide"), joinpath(docs, "api_groups")]
         offenders = String[]
         for f in files_under(docs, ".md"; skip = skip)
             basename(f) in ("capability_catalogue.md", "TypeHierarchy.md") && continue

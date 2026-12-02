@@ -39,6 +39,10 @@ To add a time-series regression estimator, subtype `AbstractTimeSeriesRegression
 
   - `reg::Regression`: The regression result, which carries the loadings matrix and the optional intercept.
 
+### Gaps and the active mask
+
+[`regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)`](@ref) passes the keyword `active_mask`, of the shape of `X`, when the Asset Panel of `rd` carries an active mask and [`reads_active_mask`](@ref) of the estimator is `true`, and no keyword otherwise. The fallback answers `false`, so a method with no keyword fits every returns data as before. To fit a panel with a mask, take the keyword, read [`asset_fit_rows`](@ref) for the rows of each asset, and add a method of `PortfolioOptimisers.reads_active_mask` that returns `true`, as [`StepwiseRegression`](@ref) and [`DimensionReductionRegression`](@ref) do.
+
 # Examples
 
 The example below defines a minimal regression estimator.
@@ -129,7 +133,8 @@ CrossSectionalRegression
      b ┼ nothing
     h1 ┼ nothing
     dc ┼ nothing
-    lv ┴ nothing
+    lv ┼ nothing
+    uf ┴ nothing
 ```
 
 # Related
@@ -1689,7 +1694,7 @@ end
 
 Return the threshold that a forward stepwise regression search starts from.
 
-The value is the worst score the criterion can take, so the first candidate model always improves on it. [`regression_polarity`](@ref) states which of `typemax` and `typemin` that is, and `typemax(Float64)` is `Inf`. Only [`ForwardSelection`](@ref) reads it. [`BackwardElimination`](@ref) starts from the score of the full model, because its first move must improve on a model that already exists.
+The value is the worst score the criterion can take, so the first candidate model that leaves a residual improves on it. A Saturated Fit scores the worst value too, as [`stepwise_score`](@ref) states, so it never improves on it. [`regression_polarity`](@ref) states which of `typemax` and `typemin` that is, and `typemax(Float64)` is `Inf`. Only [`ForwardSelection`](@ref) reads it. [`BackwardElimination`](@ref) starts from the score of the full model, because its first move must improve on a model that already exists.
 
 # Arguments
 
@@ -2039,7 +2044,8 @@ The method calls `regression(re, X, rd.F)` on the observations that it keeps. A 
  2. Read the source of `re` with [`returns_source`](@ref), and call it `x_src`. A regression that reads the returns data itself states its source in its `x_src` field.
  3. With [`shared_series_fit`](@ref), drop the observations at which a factor return is not finite. Under `x_src = ExcessSource()`, also drop the observations of a gap of a vector benchmark. A regression on such an observation has no regressor for any asset. Each fixed observation weight in the tree of `re` loses the same observations.
  4. Read the asset returns with [`benchmark_relative_returns`](@ref) under `x_src`, and call them `X`. `X` is `rd.X`, or `rd.X - rd.B` under `ExcessSource()`.
- 5. Call `regression(re, X, rd.F)` on the kept observations, and return its result.
+ 5. Read the active mask of `rd.pnl` with [`panel_moment_masks`](@ref).
+ 6. Call `regression(re, X, rd.F)` on the kept observations, and return its result. When the panel carries a mask and [`reads_active_mask`](@ref) of `re` is `true`, the call takes the keyword `active_mask`. Such a regression fits each asset on its cells that are finite and active, as [`asset_fit_rows`](@ref) states, so a cell that the mask turns off is a gap of that asset alone. A regression that does not read the mask gets `X` alone, as before.
 
 # Arguments
 
@@ -2066,7 +2072,18 @@ function regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult
     @argcheck(!isnothing(rd.F), IsNothingError)
     x_src = returns_source(re)
     re, rd = shared_series_fit(re, rd, x_src, true)
-    return regression(re, benchmark_relative_returns(rd, x_src), rd.F)
+    X = benchmark_relative_returns(rd, x_src)
+    amsk = first(panel_moment_masks(rd.pnl))
+    # The keyword goes only to an estimator that reads the mask, as a mask-aware variance does,
+    # so an estimator of a caller whose method takes no keyword fits every returns data.
+    return if isnothing(amsk) || !reads_active_mask(re)
+        regression(re, X, rd.F)
+    else
+        regression(re, X, rd.F; active_mask = amsk)
+    end
+end
+function reads_active_mask(::AbstractTimeSeriesRegressionEstimator)
+    return false
 end
 """
     assert_finite_factor_rows(F::MatNum) -> Nothing
@@ -2098,6 +2115,148 @@ function assert_finite_factor_rows(F::MatNum)::Nothing
     end
     rows = findall(t -> !all(isfinite, view(F, t, :)), axes(F, 1))
     return throw(IsNonFiniteError("a factor return is a regressor of every asset, and the factor returns are not finite at observation(s) $(first(rows, 5)) of $(size(F, 1)), so no asset has a regressor there. Fit through a ReturnsResult, which drops those observations, or drop them from X and F before the call."))
+end
+"""
+    asset_fit_rows(X::MatNum, active_mask::Option{<:AbstractMatrix{<:Bool}})
+        -> Vector{Option{Vector{Int}}}
+    asset_fit_rows(x::VecNum, a::Option{<:AbstractVector{<:Bool}}, i::Integer)
+        -> Option{Vector{Int}}
+
+Return the observations on which a time-series regression fits each asset: the rows where the return of the asset is finite and its active mask is `true`.
+
+A time-series regression fits each asset on its own, against factor returns that are finite at every row, as [`assert_finite_factor_rows`](@ref) checks. So a gap in the return of one asset removes that observation from the fit of that asset alone. An asset that lists late, or delists early, gets the loadings of its own history, and no other asset changes.
+
+A cell is in the fit when its return is finite and the active mask admits it, which is the rule of the Coverage Universe applied to each cell. The function reads both in one pass and copies nothing. An interior gap leaves an asset active with a missing return, so the finiteness is read under a mask too. With no mask, the rule is finiteness alone. The function does not read the estimation mask, as [`coverage_mask`](@ref) does not.
+
+When every cell of an asset is in the fit, its entry is `nothing`, and the fit takes the path of a complete column, with no copy and no cut of the observation weights.
+
+Each fit has an intercept, so an asset needs two cells in the fit: one for the intercept and one for the residual. A fit with more parameters than the cells less one is a Saturated Fit, and [`asset_fit_coefficients`](@ref) refits it on the intercept alone. So two cells are enough for every model.
+
+# Arguments
+
+  - $(arg_dict[:X])
+  - `active_mask`: The active mask of `X`, of the shape of `X`, or `nothing`.
+  - `x`: Returns of asset `i`, `observations × 1`.
+  - `a`: The column of the active mask of asset `i`, or `nothing`.
+  - `i`: Index of the asset, which names it in the message.
+
+# Validation
+
+  - `active_mask`, when it is not `nothing`, has the size of `X`. Otherwise, the function throws a `DimensionMismatch`.
+  - Each asset has at least two cells in the fit. Otherwise, the function throws an [`IsNonFiniteError`](@ref) that names the asset and its count, or an `ArgumentError` when the sample holds fewer than two observations and no gap.
+
+# Returns
+
+  - `rows::Vector{Option{Vector{Int}}}`: For each asset, its observations in the fit, or `nothing` when every observation is in it. The vector method returns the entry of one asset.
+
+# Related
+
+  - [`assert_finite_factor_rows`](@ref)
+  - [`coverage_mask`](@ref)
+  - [`shared_series_estimator`](@ref)
+  - [`regression`](@ref)
+"""
+function asset_fit_rows(X::MatNum, active_mask::Option{<:AbstractMatrix{<:Bool}})
+    @argcheck(isnothing(active_mask) || size(active_mask) == size(X),
+              DimensionMismatch("the active mask names one cell of the sample at each entry, so it must have the size of X, got $(size(active_mask)) for the active mask against $(size(X)) for X"))
+    rows = Vector{Option{Vector{Int}}}(undef, size(X, 2))
+    for i in axes(X, 2)
+        a = isnothing(active_mask) ? nothing : view(active_mask, :, i)
+        rows[i] = asset_fit_rows(view(X, :, i), a, i)
+    end
+    return rows
+end
+function asset_fit_rows(x::VecNum, a::Option{<:AbstractVector{<:Bool}},
+                        i::Integer)::Option{Vector{Int}}
+    # The method is compiled for the type of `a`, so the test of `nothing` folds away.
+    live = t -> (isnothing(a) || a[t]) && isfinite(x[t])
+    if all(live, eachindex(x))
+        @argcheck(length(x) >= 2,
+                  ArgumentError("a time-series regression fits an intercept for each asset, so it needs at least two observations, one for the intercept and one for the residual, and the sample holds $(length(x)). Fit over a longer sample."))
+        return nothing
+    end
+    rows = findall(live, eachindex(x))
+    @argcheck(length(rows) >= 2,
+              IsNonFiniteError("asset $i carries $(length(rows)) finite and active return(s) in the $(length(x)) observations of the sample, and a time-series regression needs at least two, one for the intercept and one for the residual. Remove the asset from the sample, or fit over a window in which it is listed."))
+    return rows
+end
+"""
+    is_saturated_fit(fri, x1::MatNum) -> Bool
+
+Return `true` when a fit is a Saturated Fit, which leaves less than one residual degree of freedom.
+
+The function reads the residual count of the fit with [`residual_count`](@ref), and compares it with one. An unpenalised fit has an integer count, so the test is the test of a count that is not positive. A penalised fit states a real count, and under a weak penalty that count goes to zero and not below it. So a count between zero and one spends less than one full parameter on the residual, and the fit interpolates the returns as a count of zero does. The fit of the intercept alone leaves at least one, because [`asset_fit_rows`](@ref) gives each asset two cells. So the rule needs no tolerance.
+
+[`asset_fit_coefficients`](@ref) reads it to refit a Saturated Fit, and the stepwise search of [`StepwiseRegression`](@ref) reads it to admit only a factor set that leaves a residual.
+
+# Arguments
+
+  - `fri`: The fitted model.
+  - `x1`: The design of the fit, `observations × parameters`.
+
+# Returns
+
+  - `flag::Bool`: `true` when `residual_count(fri, x1) < 1`.
+
+# Related
+
+  - [`residual_count`](@ref)
+  - [`asset_fit_coefficients`](@ref)
+  - [`StepwiseRegression`](@ref)
+"""
+function is_saturated_fit(fri, x1::MatNum)::Bool
+    nu = residual_count(fri, x1)
+    return nu < one(nu)
+end
+"""
+    asset_fit_coefficients(tgt::AbstractRegressionTarget, x1::MatNum, x::VecNum,
+                           i::Integer) -> Tuple{Vector, Real}
+
+Fits the model of one asset of a time-series regression, and refits a Saturated Fit on the intercept alone.
+
+A Saturated Fit leaves less than one residual degree of freedom: an asset with fewer cells in the fit than the parameters of its model plus one. Its coefficients interpolate the returns and are not an estimate, and its residual variance is zero, so a factor prior reads the asset as a pure factor bet. The function tests the fit with [`is_saturated_fit`](@ref). On a Saturated Fit, it warns, names the asset, and fits the intercept column alone. Each factor column then gets a coefficient of zero, as a column that the pivot of `GLM` drops. A fit that leaves a residual does not change. A penalised target states its own count, so a penalised fit on more columns than rows keeps its coefficients while its count is at least one.
+
+[`asset_fit_rows`](@ref) gives each asset at least two cells, so the fit of the intercept alone leaves a residual. The stepwise search admits only a factor set that leaves a residual, so for [`StepwiseRegression`](@ref) the refit guards only a factor set that a caller pins. A backward search whose full set has no admissible set of one removal takes the set of a forward search, as [`stepwise_search`](@ref) states.
+
+# Algorithm
+
+ 1. Fit `tgt` to `x1` and `x`. Return the coefficients and the residual count `nu` of the fit when [`is_saturated_fit`](@ref) is `false`.
+ 2. Otherwise warn, and fit `tgt` to the first column of `x1`, the column of ones, and `x`.
+ 3. Return a vector of zeros of the width of `x1` with the intercept of step 2 first, and the residual count of the fit of step 2.
+
+# Arguments
+
+  - `tgt`: Regression target, with its first column named by `factory(tgt, InterceptColumn(1))`.
+  - `x1`: The design of the asset, with the column of ones first, `observations × parameters`.
+  - `x`: Returns of asset `i`, `observations × 1`.
+  - `i`: Index of the asset, which names it in the warning.
+
+# Returns
+
+  - `params::Vector`: One coefficient for each column of `x1`, with the intercept first.
+  - `nu::Real`: The residual count of the fit whose coefficients the function returns.
+
+# Related
+
+  - [`residual_count`](@ref)
+  - [`asset_fit_rows`](@ref)
+  - [`StepwiseRegression`](@ref)
+  - [`DimensionReductionRegression`](@ref)
+"""
+function asset_fit_coefficients(tgt::AbstractRegressionTarget, x1::MatNum, x::VecNum,
+                                i::Integer)
+    fri = StatsAPI.fit(tgt, x1, x)
+    if !is_saturated_fit(fri, x1)
+        return StatsAPI.coef(fri), residual_count(fri, x1)
+    end
+    @warn("Asset $i: the fit spends every one of its $(size(x1, 1)) observations on its $(size(x1, 2)) parameters, and leaves less than one residual degree of freedom. The asset gets an intercept-only model, and its row of the loadings matrix is all zeros.",
+          maxlog = log_limit(:warn), _id = @log_id())
+    x0 = x1[:, 1:1]
+    f0 = StatsAPI.fit(tgt, x0, x)
+    c0 = StatsAPI.coef(f0)
+    params = zeros(eltype(c0), size(x1, 2))
+    params[1] = c0[1]
+    return params, residual_count(f0, x0)
 end
 """
     pin_regression_choice(re::AbstractTimeSeriesRegressionEstimator, X::MatNum, F::MatNum,
@@ -2133,6 +2292,9 @@ end
 export regression, Regression, LinearModel, GeneralisedLinearModel, BenchmarkWeightMetric,
        RegressionWeightMetric, InverseIdiosyncraticVarianceMetric
 public AbstractTimeSeriesRegressionEstimator, AbstractCrossSectionalRegressionEstimator
+# The `# Interfaces` section of AbstractTimeSeriesRegressionEstimator tells an estimator that
+# takes the `active_mask` keyword to call `asset_fit_rows` for the rows of each asset (#2370).
+public asset_fit_rows
 # The `# Interfaces`-marked type of #1145 (ADR 0154): AbstractOrthogonalityMetric names the two
 # verbs an extension must implement, whose concrete methods live under
 # src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl -- the same split #1137 already used.

@@ -66,6 +66,83 @@ function cross_sectional_live_factors(Z::Arr3Num, X::MatNum, W::MatNum)::BitVect
     return BitVector([any(c -> !iszero(Z[c[2], k, c[1]]), act) for k in axes(Z, 2)])
 end
 """
+    cross_sectional_unfitted(rule::AbstractUnseenMemberRule, fcb::Option{<:FactorFamilyBasis},
+                             B::Arr3Num, W::MatNum, dc::Option{<:AbstractMatrix{Bool}})
+        -> BitMatrix
+    cross_sectional_unfitted(dd::ChangedDesign, W::MatNum) -> BitMatrix
+
+Mark each Unfitted Factor Return of the regression of a [`CrossSectionalFactorPrior`](@ref): each pair of observation and estimated factor whose return the fit states with no data.
+
+The fit of an observation regresses on its design, changed by the Unseen Member rule and by the columns that [`DependentColumnDrop`](@ref) dropped, and maps the coefficients to the factor returns with the composed change ``\\mathbf{C}_{t}``, as [`cs_dropped_design`](@ref) states. A coefficient reads data when its column of the design is not zero at a pair of positive weight. A factor return is unfitted when every coefficient that it reads reads no data. So a factor that no asset of the sample loads on, an Unseen Member under [`ZeroUnseenMember`](@ref) and a dropped column are unfitted, whatever value the solve gives them. A member that carries the zero-sum condition of an observation whose dropped member is unseen reads the other members, so it is fitted.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+s_{tj} &= \\mathbb{1}\\left[\\exists\\, i : w_{ti} > 0,\\ \\tilde{B}_{tij} \\neq 0\\right]\\,, \\\\
+u_{tk} &= \\prod_{j : C_{t,kj} \\neq 0} \\left(1 - s_{tj}\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\tilde{B}_{tij}``: Exposure of asset ``i`` to column ``j`` of the changed design of observation ``t``.
+  - ``w_{ti}``: Regression weight of asset ``i`` at observation ``t``.
+  - ``\\mathbf{C}_{t}``: The composed change of observation ``t``, the identity when the design has none.
+  - ``u_{tk}``: The mark of factor ``k`` at observation ``t``.
+
+# Algorithm
+
+ 1. The method with a rule reduces `B` through `fcb` with [`reduce_exposures`](@ref), changes the design with [`unseen_member_design`](@ref) under `rule`, and drops the columns of `dc` with [`cs_dropped_design`](@ref), giving `dd`. The batch fit holds the design already, and calls the method over `dd`.
+ 2. For each observation, mark each column of `dd.B` that is not zero at a pair of positive weight in `W`.
+ 3. Read the change of the observation with [`unseen_member_change_at`](@ref). Without one, mark each factor whose own column has no data. With one, mark each factor whose row of the change reads only columns with no data.
+
+# Arguments
+
+  - `rule`: The Unseen Member rule of the prior.
+  - `fcb`: The Factor Family Basis of the rows of `B`, or `nothing`.
+  - `B`: The lagged exposures of the estimated factors on the raw axis, `assets × factors × observations`.
+  - `W`: Regression weights `observations × assets`.
+  - `dc`: The dropped-column mask of the fit, `observations × reduced factors`, or `nothing`.
+  - `dd`: The changed design of the fit and its composed changes.
+
+# Returns
+
+  - `uf::BitMatrix`: The mark, `observations × reduced factors`.
+
+# Related
+
+  - [`CrossSectionalRegression`](@ref)
+  - [`unfitted_factor_returns`](@ref)
+  - [`cs_dropped_design`](@ref)
+  - [`unseen_member_design`](@ref)
+"""
+function cross_sectional_unfitted(rule::AbstractUnseenMemberRule,
+                                  fcb::Option{<:FactorFamilyBasis}, B::Arr3Num, W::MatNum,
+                                  dc::Option{<:AbstractMatrix{Bool}})::BitMatrix
+    ud = unseen_member_design(rule, fcb, B, reduce_exposures(fcb, B), W)
+    return cross_sectional_unfitted(cs_dropped_design(ud.Z, ud.P, dc), W)
+end
+function cross_sectional_unfitted(dd::ChangedDesign, W::MatNum)::BitMatrix
+    B = dd.B
+    uf = falses(size(B, 3), size(B, 2))
+    s = falses(size(B, 2))
+    for t in axes(B, 3)
+        for j in axes(B, 2)
+            s[j] = any(i -> W[t, i] > zero(eltype(W)) && !iszero(B[i, j, t]), axes(B, 1))
+        end
+        Pt = unseen_member_change_at(dd.P, t)
+        for k in axes(B, 2)
+            uf[t, k] = if isnothing(Pt)
+                !s[k]
+            else
+                all(j -> iszero(Pt[k, j]) || !s[j], axes(Pt, 2))
+            end
+        end
+    end
+    return uf
+end
+"""
     cross_sectional_cold_factors(Ms::Arr3Num, nf::VecStr, Zo::Option{<:Arr3Num}) -> String
 
 Returns the sentence that names the factors whose exposure history holds no finite value, or an empty string where every factor holds one, so the refusal of [`cross_sectional_warmup`](@ref) can name the factor that consumed the whole history. The factors of `Zo` follow those of `Ms`.
@@ -126,4 +203,195 @@ function cross_sectional_lookback(pe::CrossSectionalFactorPrior, L::Option{<:Int
                                   f::Function)::Option{<:Integer}
     lr = isnothing(pe.rfe) ? 1 : f(pe.rfe)
     return isnothing(L) || isnothing(lr) ? nothing : max(L + pe.lag, lr)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Fit the factor prior of a Cross-Sectional Factor Prior on the factors that are not empty, and give every Empty Factor a zero mean and a zero variance.
+
+An Empty Factor has a return of zero at every fitted observation, from [`cross_sectional_live_regression`](@ref). A covariance estimator that turns the covariance into a correlation divides by the zero volatility of such a factor, and gives `NaN`. So the function fits `pe` and processes the covariance with `f_mp` on the other factors only. It then puts the answer on the whole factor axis, with a zero return in every scenario, a zero mean, and a zero row and column of the covariance at each Empty Factor. When no factor is empty, the moments are those that `pe` states over `f`.
+
+The method over `pr` takes the factor prior already fitted on the factors that are not empty. The carry fold of a [`CrossSectionalFactorPrior`](@ref) reads its folded factor prior out and gives the result to it, so both routes process and expand the moments with one code.
+
+# Algorithm
+
+ 1. Take the columns of `f` at `lv`, giving `fl`. When every factor is in `lv`, `fl` is `f`.
+ 2. Fit `pe` on `fl`, giving `pr`. The method over `pr` starts at step 1 and then goes to step 3.
+ 3. Process the covariance of `pr` in place with `f_mp`, over `fl`, with [`matrix_processing_block!`](@ref). So `pe` and `f_mp` read one sample, and a step of `f_mp` that reads the values of `fl` reads a gap of it as a gap. The denoising step reads the count of the covariance of `pr` from [`moment_observation_count`](@ref), and not the number of rows of `fl`. A factor prior with a warm-up can state `NaN` for one factor and finite moments for the others, so the processing reads the block of the finite variances, and every entry outside it keeps its `NaN`. A covariance with no finite variance has no block, and is not processed.
+ 4. When every factor is in `lv`, return the scenarios, the mean and the covariance of `pr`. Otherwise, write them into the columns at `lv` of a zero scenario matrix `X`, the entries at `lv` of a zero mean `mu`, and the block at `lv` of a zero covariance `sigma`.
+ 5. Divide the scenario weights of `pr` by their sum with [`cross_sectional_scenario_weights`](@ref).
+
+# Arguments
+
+  - `pe`: The factor prior estimator.
+  - `pr`: The factor prior that `pe` states over the columns of `f` at `lv`.
+  - `f_mp`: Matrix processing estimator of the factor covariance.
+  - `f`: The factor returns that `pe` and `f_mp` read, `observations × factors`. A caller passes the factor returns of the regression with the gaps of [`unfitted_factor_returns`](@ref).
+  - `lv`: `true` at each factor that is not empty.
+  - $(arg_dict[:strict]) It is forwarded to `pe`.
+  - `kwargs...`: Additional keyword arguments passed to `matrix_processing!`.
+
+# Validation
+
+  - `lv` has one entry per column of `f`. Raises a `DimensionMismatch`.
+  - The covariance of `pr` is a new matrix, because step 3 processes it in place.
+  - The rules of [`matrix_processing_block!`](@ref) and [`cross_sectional_scenario_weights`](@ref).
+
+# Returns
+
+  - `fm::FactorPriorMoments`: The factor return scenarios `X`, the expected factor returns `mu` and the processed factor covariance `sigma` of `pr` on the whole factor axis; the scenario weights `w` of `pr` divided by their sum, or `nothing`; the effective number of scenarios `ens`, the effective counts of the moments `eoc`, the Kullback-Leibler divergence `kld` and the original weights `ow` of `pr`; and the cache `pc` of an opinion pool. A mean that `pr` does not state is `NaN`, and so are the row and the column of a factor that the factor prior states no variance for.
+
+# Related
+
+  - [`FactorPriorMoments`](@ref)
+  - [`cross_sectional_live_regression`](@ref)
+  - [`cross_sectional_lift`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function cross_sectional_factor_moments(pe::AbstractLowOrderPriorEstimator_A_AF,
+                                        f_mp::AbstractMatrixProcessingEstimator, f::MatNum,
+                                        lv::AbstractVector{Bool}; strict::Bool = false,
+                                        cache_reg::Bool = false, kwargs...)
+    @argcheck(length(lv) == size(f, 2),
+              DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
+    return cross_sectional_factor_moments(prior(pe, all(lv) ? f : f[:, lv]; strict = strict,
+                                                cache_reg = cache_reg), f_mp, f, lv;
+                                          kwargs...)
+end
+function cross_sectional_factor_moments(pr::LowOrderPrior,
+                                        f_mp::AbstractMatrixProcessingEstimator, f::MatNum,
+                                        lv::AbstractVector{Bool}; kwargs...)
+    @argcheck(length(lv) == size(f, 2),
+              DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
+    live = all(lv)
+    fl = live ? f : f[:, lv]
+    # A factor with no variance has no row to process, so the processing reads the block of
+    # the finite variances, and the `NaN` frame around it stays as it is. With no finite
+    # variance there is no block, and the assembly refuses the fit by name (#1510).
+    if any(isfinite, LinearAlgebra.diag(pr.sigma))
+        matrix_processing_block!(f_mp, pr.sigma, fl, moment_observation_count(pr, 2);
+                                 kwargs...)
+    end
+    if live
+        X, mu, sigma = pr.X, pr.mu, pr.sigma
+    else
+        K = length(lv)
+        X = zeros(eltype(pr.X), size(pr.X, 1), K)
+        X[:, lv] = pr.X
+        mu = zeros(eltype(pr.mu), K)
+        mu[lv] = pr.mu
+        sigma = zeros(eltype(pr.sigma), K, K)
+        sigma[lv, lv] = pr.sigma
+    end
+    return FactorPriorMoments(X, mu, sigma, cross_sectional_scenario_weights(pr.w), pr.ens,
+                              pr.eoc, pr.kld, pr.ow, opinion_pooling_cache(pr))
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+A cross-sectional regression on the factors that are not empty, and the mark of those factors.
+
+This type is an implementation detail and is not intended for direct use. [`cross_sectional_live_regression`](@ref) and [`cross_sectional_fold_pass`](@ref) make it. The regression stage and the carry fold of a [`CrossSectionalFactorPrior`](@ref) read it.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`cross_sectional_live_regression`](@ref)
+  - [`cross_sectional_fold_pass`](@ref)
+  - [`CrossSectionalRegression`](@ref)
+"""
+@concrete struct LiveRegression
+    """
+    `csr`: The regression on every factor, a [`CrossSectionalRegression`](@ref), with `lv` in its field of the same name.
+    """
+    csr
+    """
+    `lv`: `true` at each factor that is not empty.
+    """
+    lv
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Regress each observation on the factors that are not empty, and give every Empty Factor a return of zero.
+
+A factor is empty when its exposure is zero at every pair of positive weight, which are the pairs that the regression reads. A sub-universe with no asset in one level of a one-hot factor leaves the factor of that level empty, and a meta-optimiser gives its sub-problems such sub-universes. The data then state nothing about the return of the factor. The function regresses on the other factors and writes a zero return, so the answer does not depend on how the solve algorithm of `cre` treats a rank-deficient design.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathcal{E} &= \\left\\{k : B_{tik} = 0 \\ \\forall (t, i) : u_{ti} > 0\\right\\}\\,, \\\\
+f_{tk} &= 0\\,, \\quad k \\in \\mathcal{E}\\,,\\ t = 1, \\ldots, T\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathcal{E}``: Empty Factors.
+  - $(math_dict[:B_tik_cs])
+  - $(math_dict[:u_ti_cs])
+  - $(math_dict[:f_t_att])
+  - $(math_dict[:T])
+
+A zero column of the design adds nothing to the fit, so the returns of the other factors are the returns of the regression on every factor. The minimum-norm solution of that regression gives the same zero to an Empty Factor.
+
+# Algorithm
+
+The method with `lv` regresses on the factors that a caller marks. The carry fold of a [`CrossSectionalFactorPrior`](@ref) calls it on its new observations, with the mark of every observation it fitted, so a factor that is empty at the new observations alone keeps its column, as it does in the batch fit. The fold also gives the number `t0` of observations it fitted before them, so a refusal names the observation that the batch fit names.
+
+ 1. Without `lv`, mark the factors that are not empty with [`cross_sectional_live_factors`](@ref), giving `lv`.
+ 2. If every factor is in `lv`, regress on `Z` with [`cross_sectional_block_regression`](@ref) after `t0` observations, record `lv` in the field of the same name of the regression, and return.
+ 3. Otherwise, regress on the columns of `Z` at `lv`, giving `csl`. Write its factor returns into the columns at `lv` of a zero matrix `f`, keep its residuals, its counts and its intercept, and record `lv`.
+
+# Arguments
+
+  - `cre`: Cross-sectional regression estimator.
+  - `Z`: Exposure tensor `assets × factors × observations`.
+  - `X`: Asset returns matrix `observations × assets`.
+  - `W`: Cross-sectional weights matrix `observations × assets`.
+  - `lv`: `true` at each factor to regress on.
+  - `t0`: Number of fitted observations before the first row of `X`, which a refusal adds to the row it names.
+
+# Validation
+
+  - Without `lv`, at least one factor is not empty. Raises an `ArgumentError`.
+  - The rules of [`cross_sectional_design_mask`](@ref) and of [`cross_sectional_regression`](@ref).
+
+# Returns
+
+  - `lr::LiveRegression`: The regression `csr` on every factor of `Z`, with `lv` in its field of the same name, and `lv`, `true` at each factor that is not empty.
+
+# Related
+
+  - [`LiveRegression`](@ref)
+  - [`cross_sectional_regression`](@ref)
+  - [`cross_sectional_factor_moments`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function cross_sectional_live_regression(cre::AbstractCrossSectionalRegressionEstimator,
+                                         Z::Arr3Num, X::MatNum, W::MatNum)
+    lv = cross_sectional_live_factors(Z, X, W)
+    @argcheck(any(lv),
+              ArgumentError("every one of the $(size(Z, 2)) factors is empty: no factor has a nonzero exposure at an (observation, asset) pair of positive weight, so the regression has nothing to fit. Widen the eligible cross-section, or give factors that the assets load on."))
+    return cross_sectional_live_regression(cre, Z, X, W, lv)
+end
+function cross_sectional_live_regression(cre::AbstractCrossSectionalRegressionEstimator,
+                                         Z::Arr3Num, X::MatNum, W::MatNum,
+                                         lv::AbstractVector{Bool}, t0::Integer = 0)
+    if all(lv)
+        csr = cross_sectional_block_regression(cre, Z, X, W, t0)
+        return LiveRegression(rebuild_struct(csr, (; lv = lv)), lv)
+    end
+    csl = cross_sectional_block_regression(cre, Z[:, lv, :], X, W, t0)
+    f = zeros(eltype(csl.f), size(csl.f, 1), size(Z, 2))
+    f[:, lv] = csl.f
+    return LiveRegression(CrossSectionalRegression(; f = f, eps = csl.eps, n = csl.n,
+                                                   edof = csl.edof, b = csl.b, h1 = csl.h1,
+                                                   dc = cross_sectional_live_dropped(csl.dc,
+                                                                                     lv),
+                                                   lv = lv), lv)
 end

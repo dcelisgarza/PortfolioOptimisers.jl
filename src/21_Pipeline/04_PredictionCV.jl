@@ -298,14 +298,16 @@ function cross_val_predict(pipe::Pipeline, data::Prices_RR, cv::CombCVER,
     return PopulationPredictionResult(; pred = sort_predictions(cv_res, predictions))
 end
 """
-    pipeline_path_fit_and_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, folds, path_id; ex, wd, hwd, fa, pws, store_weight_path, strict, cv) -> MultiPeriodPredictionResult
+    pipeline_path_fit_and_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, X::AbstractMatrix, folds, path_id; ex, wd, hwd, fa, pws, store_weight_path, strict, cv) -> MultiPeriodPredictionResult
 
 Run one path of [`MultipleRandomised`](@ref) over a [`Pipeline`](@ref) on price-level or returns-level data. The path is an inner walk-forward over a subset of the assets.
+
+The path views the pipeline at its assets, because the caller states each value for an asset of a step over the universe of `data`. [`path_fit_and_predict`](@ref) views an optimiser in the same way. `X` holds the returns of `data` over that universe, from [`input_universe_returns`](@ref).
 
 # Algorithm
 
  1. Read the training rows `train_idx` and the test rows `test_idx` of each fold from `folds`. `folds` holds one `(train, test, asset)` tuple for each fold of the path, in the order of the split.
- 2. For fold `i`, view `data` on the asset subset of the fold with `port_opt_view(data, :, cols)`, which takes the assets third at both levels. The pipeline fits again on each subset, so it never selects from a fitted universe.
+ 2. For fold `i`, view `data` on the asset subset `cols` of the fold with `port_opt_view(data, :, cols)`, which takes the assets third at both levels. View the pipeline at `cols` with [`pipeline_step_view`](@ref) and `X`, which views every step that writes no data slot. The pipeline fits again on each subset, so it never selects from a fitted universe.
  3. Through [`fold_loop`](@ref), fit the pipeline on the training rows of each fold with [`pipeline_fold_fit`](@ref), and predict its test rows. The loop resolves each schedule for the fold, and the context holds `path_id`. When the folds of `cv` are a timeline and the pipeline [`needs_previous_weights`](@ref), the loop runs the folds of the path in sequence and gives each fold the weights of the previous fold. This gives the predictions and `est`, the estimator that the online arm threaded.
  4. Sort the predictions by their test rows with [`sort_predictions`](@ref).
 
@@ -318,8 +320,8 @@ Run one path of [`MultipleRandomised`](@ref) over a [`Pipeline`](@ref) on price-
   - [`cross_val_predict(pipe::Pipeline, data::Prices_RR, cv::MultipleRandomised)`](@ref)
   - [`path_fit_and_predict`](@ref)
 """
-function pipeline_path_fit_and_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, folds,
-                                       path_id;
+function pipeline_path_fit_and_predict(pipe::Pipeline_OnlPipe, data::Prices_RR,
+                                       X::AbstractMatrix, folds, path_id;
                                        ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                                        wd::Option{<:AbstractWeightDrift} = nothing,
                                        hwd::Option{<:AbstractWeightDrift} = wd,
@@ -329,7 +331,10 @@ function pipeline_path_fit_and_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, 
                                        strict::Bool = false, cv = nothing)
     train_idx = map(x -> x[1], folds)
     test_idx = map(x -> x[2], folds)
-    asset_view(i) = (pipe, port_opt_view(data, :, folds[i][3]))
+    function asset_view(i)
+        cols = folds[i][3]
+        return (pipeline_step_view(pipe, cols, X), port_opt_view(data, :, cols))
+    end
     predictions, est = fold_loop(pipe, length(folds), ex; rd = data, train_idx = train_idx,
                                  test_idx = test_idx, path_id = path_id,
                                  fold_view = asset_view, pws = pws, cv = cv) do fold
@@ -348,7 +353,7 @@ Run asset-resampling cross-validation, [`MultipleRandomised`](@ref), over a [`Pi
 
 `pipe` is a [`Pipeline`](@ref), `Online(pipe)` or `Resume(res)`, the three roots that [`Pipeline_OnlPipe`](@ref) names. The entry check of each root runs first, so `Online(pipe)` is refused here unless `cv` is an Online Scheme, and `Resume(res)` is refused by [`assert_resume_scheme`](@ref).
 
-Each path is an inner walk-forward over a random subset of the assets. The subset applies to the input data as a view through [`port_opt_view`](@ref), and the pipeline fits again on the subset. So the pipeline never selects from its fitted universe. The scheme draws assets and not rows, so each window of observations stays contiguous. Unlike combinatorial cross-validation, the method adds no approximation on price-level data.
+Each path is an inner walk-forward over a random subset of the assets. The subset applies as a view through [`port_opt_view`](@ref) to the input data and to each step that writes no data slot. The pipeline fits again on the subset, and never selects from its fitted universe. A value for each asset that a step states over the assets of `data` reaches the right asset, as it does for an optimiser. The scheme draws assets and not rows, so each window of observations stays contiguous. Unlike combinatorial cross-validation, the method adds no approximation on price-level data.
 
 `cv` is the scheme or its split, a [`MultipleRandomisedResult`](@ref) from `split(cv, data)`. A split result runs the paths and the asset subsets it holds, and evaluates them with the defaults of [`fold_evaluation`](@ref), as the direct route does. The fourth argument `cv_res` takes the split of `data` by the scheme `cv`, and the default splits `data` there. A search splits once and passes the split to the call of each candidate, so every candidate scores the same folds and evaluates them with the settings of `cv`.
 
@@ -360,7 +365,8 @@ Each path is an inner walk-forward over a random subset of the assets. The subse
  2. Read `train_idx`, `test_idx`, `asset_idx` and `path_ids` from `cv_res`, and refuse shuffled folds with [`assert_unshuffled_folds`](@ref).
  3. Put the `(train, test, asset)` tuples of the folds into one vector for each path, giving `dict`.
  4. Read the evaluation keywords of `cv` with [`fold_evaluation`](@ref), and the drift of the held weights with [`held_weights_drift`](@ref), giving `hwd`.
- 5. Run each path with [`pipeline_path_fit_and_predict`](@ref) through [`parallel_folds`](@ref), and return the paths as a [`PopulationPredictionResult`](@ref).
+ 5. Read the returns of `data` over its assets once with [`input_universe_returns`](@ref), giving `X`, which views each step.
+ 6. Run each path with [`pipeline_path_fit_and_predict`](@ref) through [`parallel_folds`](@ref), and return the paths as a [`PopulationPredictionResult`](@ref).
 
 # Validation
 
@@ -392,8 +398,9 @@ function cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::MRCVR,
     end
     (; wd, pws, fa, store_weight_path, strict) = fold_evaluation(cv)
     hwd = held_weights_drift(wd, pws)
+    X = input_universe_returns(data)
     predictions = parallel_folds(length(unique_ids), ex, MultiPeriodPredictionResult) do i
-        return pipeline_path_fit_and_predict(pipe, data, dict[i], i; ex = ex, wd = wd,
+        return pipeline_path_fit_and_predict(pipe, data, X, dict[i], i; ex = ex, wd = wd,
                                              hwd = hwd, fa = fa, pws = pws,
                                              store_weight_path = store_weight_path,
                                              strict = strict, cv = cv)

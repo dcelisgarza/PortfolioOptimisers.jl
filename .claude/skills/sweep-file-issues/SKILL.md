@@ -24,6 +24,11 @@ code_health/sweep_issues.sh apply --dry-run
 code_health/sweep_issues.sh apply
 ```
 
+A sweep ticket lands on the shared branch `dev-sweep`, and its line says `sweep`. When neither
+`dev-sweep` nor `main` has the file, the first command refuses. Add `--after '#<pr>'`, or
+`--after dev-<feature>` while the branch has no pull request. The ticket then says
+`sweep after <target>`, so that no session takes it before the file is there.
+
 Drop `--file` to plan every file the weekly job would file, which is every row that reads
 `swept = false` under a **closed** child map. Repeat `--file` for more than one path.
 

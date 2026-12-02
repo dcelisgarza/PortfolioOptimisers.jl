@@ -26,11 +26,18 @@ reaches.
   maintainer's decision. Legacy and inertia are never a reason: a released spelling, a public
   name, the count of the callers or the size of the break does not keep a design that a better one
   replaces. A released number that moves is the same cost.
-- **Name the break.** State it in the commit and in `docs/src/migration.md`, where a user reads it.
-  A docstring states the current behaviour alone.
+- **Name the break.** State it in the commit and in `docs/src/next_release/<feature>.md`, where a
+  user reads it. The page is one change: a `@meta` block with its `Description` alone, one H1 with
+  the label `(@id migration-next-<feature>)`, and the text, with no relative link and no footnote.
+  It says "before" and "now", and names no version. A pull request that changes `version` folds the
+  pages into `docs/src/migration.md`, and no other change adds to that guide. A correction of its
+  text is permitted, such as a link that a rename moves. A docstring states the current behaviour
+  alone.
+- **A change with no effect on the functionality takes no page and no version.** A change of the
+  CI, of the docs or of the tools is one. Its commit states it.
 - **A bug fix is not a break.** A fix that makes the code do what its documentation states, such
   as an option that a path ignored or a number that was wrong, ships in a patch release. The
-  commit states it, and `docs/src/migration.md` does not list it.
+  commit states it, and no page of the next release lists it.
 - **An ADR binds by the reason that it states.** When that reason is a definition and not
   mathematics, correct the ADR in the fix, as `docs/adr/README.md` states. #1908 is the case:
   `RateRadius` and `RateSignificance` read the count of their siblings, against an amendment of
@@ -74,7 +81,8 @@ These three abstract hierarchies are the base of the library. A correct design k
 - **Struct types.**
 
   - Use `@concrete` from `ConcreteStructs.jl`. It writes the type parameters, so you do not write the `struct MyType{T1, T2}` boilerplate.
-  - Do not bound a type parameter in the header, neither as `struct MyType{T1 <: Real}` nor as a `@concrete` field `x <: Real`. Bound the argument of the inner constructor instead (see *Constructor Pattern*). A bound in the header is a bound that every signature that names the type must meet. Inference can fail on it, or take a long time. A struct that `@concrete` cannot write, because its parameters reach a parametric supertype or two fields share one, declares its parameters by hand with no bound. A recursive struct is such a case: a field that holds a node of the same type takes the parameters of the node itself, as `left::Union{Nothing, ClusterNode{T, H}}` does. With `@concrete`, the type of a node would hold the shape of its subtree, so each new tree would be a new type, and each method that reads a tree would compile again. `test/test_75_concrete_struct_census.jl` gates the rule and holds each exception with its reason.
+  - Do not bound a type parameter in the header of a struct that `@concrete` can write, neither as `struct MyType{T1 <: Real}` nor as a `@concrete` field `x <: Real`. Bound the argument of the inner constructor instead (see *Constructor Pattern*). A bound in the header is a bound that every signature that names the type must meet. Inference can fail on it, or take a long time. `test/test_75_concrete_struct_census.jl` gates the rule and holds each exception with its reason.
+  - A struct that `@concrete` cannot write, because its parameters reach a parametric supertype or two fields share one, declares its parameters by hand. A recursive struct is such a case: a field that holds a node of the same type takes the parameters of the node itself, as `left::Union{Nothing, ClusterNode{T, H}}` does. With `@concrete`, the type of a node would hold the shape of its subtree, so each new tree would be a new type, and each method that reads a tree would compile again. Such a struct bounds a parameter in the header when the bound is better to have than not (#2432): an `AbstractArray{T}` bounds its parent as `A <: AbstractArray{T}`, so that no instance states an element type that its parent does not hold. The same census holds each such struct with its reason.
   - **The common instance of a struct wastes no padding (#1754).** Julia lays out the fields in the order of their declaration. It aligns each field to the alignment of its type, so a narrow field before a wider one gets padding. A `Bool` before an `Int` or a pointer costs seven bytes.
     The common instance is the one that the keyword constructor builds from its defaults. Put its 8-byte fields first, and put its narrow fields together after them: `Bool`, `Int32`, `Float32`, a small isbits struct. Julia rounds the size of a struct up to its largest alignment, so a struct with one narrow field loses the same bytes in every order, and its narrow field can go anywhere. A field that holds a singleton, such as `nothing`, takes no bytes and never breaks the alignment, so it can go anywhere too.
     In the order that wastes no byte, keep a field next to the fields it relates to, then next to the fields of its category. The positional constructor follows the field order, and a new order of the fields is not a breaking change. `test/test_80_struct_layout_census.jl` gates the rule on every struct that has a constructor with no arguments.
@@ -632,8 +640,8 @@ keep it:
 - **The name is public, or a hub that callers reach through one name.** Give the hub the
   methods: each form of the input is a method of the public function. When the wrapper itself
   is the public name, remove it all the same. The break is the cost of the better form, and
-  `docs/src/migration.md` names it, as § *A design is chosen by the standing test* states. A
-  released spelling is never a reason by itself.
+  `docs/src/next_release/<feature>.md` names it, as § *A design is chosen by the standing test*
+  states. A released spelling is never a reason by itself.
 - **The target takes the slot as a keyword, by the precedent of its family.** Give the target a
   method for the form, and keep the keyword in that method.
 - **Another arm of the function holds logic, or owns a fallback.** The arm that only forwards
@@ -960,8 +968,8 @@ is the workflow that applies them.
   reaches, mixed element types among them, compares every output with the base bit for bit. One
   cause of a difference is accepted: a change of the order of a sum, or a BLAS call that now
   takes a contiguous slice, which moves the last few bits. The commit, the ADR of the change and
-  `docs/src/migration.md` then state the largest relative change and its cause. Any other
-  difference is a defect of the change.
+  `docs/src/next_release/<feature>.md` then state the largest relative change and its cause. Any
+  other difference is a defect of the change.
 - **A claim of speed is a measurement of one run.** The base and the change run in the same
   process order, single-threaded, as the median of five fits after a warm-up. A comparison with
   another library times that library in that same run.

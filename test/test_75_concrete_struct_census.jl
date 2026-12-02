@@ -36,11 +36,16 @@ end
     #=
     A struct that cannot be written with `@concrete`. The macro gives each untyped field its
     own parameter, so it cannot pass a parameter to a parametric supertype, and it cannot let
-    two fields share one parameter. None of these parameters carries a bound, and the check
-    below the census holds that.
+    two fields share one parameter. Such a struct can bound its parameters in the header when
+    the bound is better to have than not (#2432). An `AbstractArray{T}` bounds its parent
+    `A <: AbstractArray{T}`, so no instance can state an element type that its parent does not
+    hold. A bound is not better to have when it costs inference or compilation, as the
+    parameters of the old `ClusterNode{tid, tl, tr, td, tcnt}` did: each held the type of a
+    child, so each new dendrogram was a new type.
     =#
     hand_allowed = Dict(:ScopedConfig => "a `mutable` holder whose `@atomic` default and whose `ScopedValue{Union{Nothing, T}}` share one parameter",
                         :RepeatedObservations => "an `AbstractArray{T, N}`, whose supertype reads the element type and the rank",
+                        :UniverseMatrix => "an `AbstractMatrix{T}`, whose supertype reads the element type",
                         :MinimumSquaredDistance => "the parameter is the one of its supertype `SquaredOrderedWeightsArrayAlgorithm{T}`",
                         :MinimumSumSquares => "the parameter is the one of its supertype `SquaredOrderedWeightsArrayAlgorithm{T}`",
                         :CountOf => "#2013: the positional form is the main form of the type, and `@concrete` appends a generic positional constructor that skips the check of the inner one, so `CountOf(5.0)` would hold a count that is not an `Integer`. The inner constructor is the only one, and it holds the bound",
@@ -116,9 +121,8 @@ end
           String[]
     @test sort!(collect(setdiff(keys(bounded_allowed), keys(bounded)))) == Symbol[]
 
-    # A struct kept on the hand-written list takes its bounds from its constructors all the same.
-    for n in sort!(collect(keys(hand_allowed)))
-        U = Base.unwrap_unionall(getfield(PO, n))
-        @test all(p -> !(p isa TypeVar) || p.ub === Any, U.parameters)
-    end
+    # An array on the hand-written list ties its parent to the element type of its supertype,
+    # so the type cannot state an element type that the parent does not hold (#2432).
+    @test_throws TypeError PO.RepeatedObservations{Int, 2, Vector{Float64}}
+    @test_throws TypeError PO.UniverseMatrix{Int, Matrix{Float64}, Vector{Int}}
 end
