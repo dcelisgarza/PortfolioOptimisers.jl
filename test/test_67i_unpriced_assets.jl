@@ -31,7 +31,7 @@ function PortfolioOptimisers.predict_gradient!(pred::PartialHint, ps,
                                                ::PortfolioOptimisers.AbstractOnlineObjective,
                                                ::AbstractVector, ::AbstractVector,
                                                ::AbstractVector, ::AbstractVector, ::Any,
-                                               ::Integer)
+                                               ::Integer, ::Any)
     return ps, copy(pred.m)
 end
 
@@ -147,11 +147,11 @@ end
         # legs take the mass of a whole book (#2480).
         imsk = BitVector([1, 1, 0])
         v = [0.4, 0.6, 0.0]
-        @test po.parked_iterate([0.0, 0.0, 1.0], v, imsk) ≈ [0.2, 0.3, 0.5]
-        @test po.parked_iterate([0.25, 0.25, 0.5], v, imsk) ≈ [0.2, 0.3, 0.5]
-        @test po.parked_iterate([0.25, 0.25, 0.5], v, nothing) === v
-        @test po.investable_book([0.0, 0.0, 1.0], imsk) == [0.5, 0.5, 0.0]
-        @test po.investable_book(v, nothing) === v
+        @test po.parked_iterate([0.0, 0.0, 1.0], v, imsk, nothing) ≈ [0.2, 0.3, 0.5]
+        @test po.parked_iterate([0.25, 0.25, 0.5], v, imsk, nothing) ≈ [0.2, 0.3, 0.5]
+        @test po.parked_iterate([0.25, 0.25, 0.5], v, nothing, nothing) === v
+        @test po.investable_book([0.0, 0.0, 1.0], imsk, nothing) == [0.5, 0.5, 0.0]
+        @test po.investable_book(v, nothing, nothing) === v
         # A book on a leg that departs is sold, and the other legs take the whole mass.
         ad = trues(20, 4)
         ad[10:20, 1] .= false
@@ -318,23 +318,24 @@ end
         wh = [0.2, 0.4, 0.2, 0.2]
         simplex = resolve(BoundedAllocationSet(), 4)
         e = EuclideanProjection()
-        @test po.project(e, simplex, [0.4, 0.3, 0.2, 0.1], wh, nothing) ==
+        @test po.project(e, simplex, [0.4, 0.3, 0.2, 0.1], wh, nothing, nothing) ==
               po.project(e, simplex, [0.4, 0.3, 0.2, 0.1], wh)
-        wm = po.project(e, simplex, q, wh, imsk)
+        wm = po.project(e, simplex, q, wh, imsk, nothing)
         @test wm[2] == 0 &&
               wm[[1, 3, 4]] ==
               po.project(e, resolve(BoundedAllocationSet(), 3), q[[1, 3, 4]], wh[[1, 3, 4]])
         # A set of a user takes the same reduction.
-        @test po.project(e, OwnSimplex(), q, wh, imsk) == wm
+        @test po.project(e, OwnSimplex(), q, wh, imsk, nothing) == wm
         # The bounds bind on the assets of the mask.
         cap = WeightBounds(; lb = 0.0, ub = [0.5, 1.0, 0.5, 0.5])
         bset = resolve(BoundedAllocationSet(; wb = cap), 4)
-        wc = po.project(e, bset, q, wh, imsk)
+        wc = po.project(e, bset, q, wh, imsk, nothing)
         @test wc ≈ [0.5, 0.0, 0.3, 0.2]
         # Bounds that do not reach the budget on the mask hold the step.
         low = resolve(BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = 0.3)), 4)
-        out, held = po.with_projection_step(() -> po.project(e, low, q, wh, imsk), nothing,
-                                            1)
+        lstep = po.ProjectionStep(; ts = 1)
+        out = po.project(e, low, q, wh, imsk, lstep)
+        held = lstep.held
         @test out == wh && out !== wh && length(held) == 1
         @test occursin("the 3 assets that the step can price", only(held).reason)
         # A mirror-descent walk through such a step warns, and goes on.
@@ -343,29 +344,29 @@ end
         @test_logs (:warn, r"the 7 assets") match_mode = :any optimise(caps, rows(rd, 1:8))
         # A diagonal and a Gram geometry reduce with the raw step.
         h = [1.0, 2.0, 3.0, 4.0]
-        @test po.project(po.DiagonalProjection(h), simplex, q, wh, imsk)[[1, 3, 4]] ==
+        @test po.project(po.DiagonalProjection(h), simplex, q, wh, imsk, nothing)[[1, 3, 4]] ==
               po.project(po.DiagonalProjection(h[[1, 3, 4]]),
                          resolve(BoundedAllocationSet(), 3), q[[1, 3, 4]], wh[[1, 3, 4]])
         qg = [0.9, 0.0, 0.2, 0.1]
         gr = po.project(GramProjection(; slv = slv, A = Matrix(Diagonal(h))), simplex, qg,
-                        wh, imsk)
-        @test gr[2] == 0 &&
-              isapprox(gr, po.project(po.DiagonalProjection(h), simplex, q, wh, imsk);
-                       atol = 1e-6)
+                        wh, imsk, nothing)
+        @test gr[2] == 0 && isapprox(gr,
+                                     po.project(po.DiagonalProjection(h), simplex, q, wh, imsk, nothing);
+                                     atol = 1e-6)
         # A solve that does not answer holds the step over the full universe.
         bad = Solver(; name = :bad, solver = () -> error("refused"))
-        hb, hs = quiet() do
-            po.with_projection_step(() -> po.project(GramProjection(; slv = bad,
-                                                                    A = Matrix(Diagonal(h))),
-                                                     simplex, qg, wh, imsk), nothing, 1)
+        bstep = po.ProjectionStep(; ts = 1)
+        hb = quiet() do
+            po.project(GramProjection(; slv = bad, A = Matrix(Diagonal(h))), simplex, qg,
+                       wh, imsk, bstep)
         end
-        @test hb == wh && length(hs) == 1
+        @test hb == wh && length(bstep.held) == 1
         # The reprojection of a mix reads the bounds on the mask alone: a floor of 0.1 does
         # not bind on the second asset.
         floor = resolve(BoundedAllocationSet(; wb = WeightBounds(; lb = 0.1, ub = 1.0)), 4)
         qm = [0.4, 0.0, 0.3, 0.3]
-        @test po.reprojection(e, floor, qm, wh, imsk) ≈ qm
-        @test po.reprojection(e, floor, qm, wh) != qm
+        @test po.reprojection(e, floor, qm, wh, imsk, nothing) ≈ qm
+        @test po.reprojection(e, floor, qm, wh, nothing, nothing) != qm
     end
 
     @testset "A programme set intersects its mask with the one of the rule" begin
@@ -402,11 +403,10 @@ end
         only2 = BitVector([0, 1, 0, 0])
         @test_throws IsEmptyError po.resolve_projection_entry(set4, wh, rf, only2)
         # One row fits no prior, so the projection holds.
-        out, held = po.with_projection_step(() -> po.project(EuclideanProjection(), set4,
-                                                             wh, wh,
-                                                             BitVector([1, 1, 0, 0])),
-                                            rows(rf, 4:4), 1)
-        @test out == wh && length(held) == 1
+        ostep = po.ProjectionStep(; rows = rows(rf, 4:4), ts = 1)
+        out = po.project(EuclideanProjection(), set4, wh, wh, BitVector([1, 1, 0, 0]),
+                         ostep)
+        @test out == wh && length(ostep.held) == 1
         # A set that reads no rows takes a mask with none (#2346).
         imsk, setr, _ = po.resolve_projection_entry(resolve(plain, 4), wh, nothing,
                                                     BitVector([1, 1, 1, 1]))

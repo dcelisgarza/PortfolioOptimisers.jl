@@ -92,15 +92,18 @@ function SwitchingWeighting(; gamma::Real = 1 / 3,
     return SwitchingWeighting(gamma, proj)
 end
 function rule_state_seed(::SwitchingWeighting, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return AllocationIterateState(0, w)
 end
 function online_update!(alg::SwitchingWeighting, st::AllocationIterateState,
                         w::AbstractVector, x::AbstractVector, ::Any,
-                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
+                        set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
+                        ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
-    q = price_adjusted_iterate(st, w, wh, x, imsk)
+    q = price_adjusted_iterate(st, w, wh, x, imsk, step)
     K = length(investable_weights_view(imsk, q))
     # Over one expert there is nothing to switch to, and the share's denominator is zero.
     p = if K == 1
@@ -108,8 +111,8 @@ function online_update!(alg::SwitchingWeighting, st::AllocationIterateState,
     else
         (1 - alg.gamma) .* q .+ (alg.gamma / (K - 1)) .* (sum(q) .- q)
     end
-    wn = project(alg.proj, set, p, wh, imsk)
-    return step_iterate!(st, wn, imsk), wn
+    wn = project(alg.proj, set, p, wh, imsk, step)
+    return step_iterate!(st, wn, imsk, step), wn
 end
 """
     SwitchingPortfolio(; N::Integer, gamma::Real = 1/3, eset::Option{<:BoundedAllocationSet} = nothing, proj::EuclideanProjection = EuclideanProjection())

@@ -732,7 +732,7 @@ side that its classification names.
 
 **The H1 names the file of the page.** The H1 is the name of the page's file, without the numeric
 prefix and the extension, with its words separated. Split the words at each underscore and at each
-change of case: `01_Base_OnlinePortfolioSelection.md` takes `# Base Online Portfolio Selection`,
+change of case: `02_OnlineSelectionRules.md` takes `# Online Selection Rules`,
 and `03_GerberIQCovariance_a.md` takes `# Gerber IQ covariance (a)`. The case, the spaces and the
 punctuation are free, so `01_XatRisk.md` can take `# X at risk`. A word cannot change. Do not
 expand `Exp` to `Exponentially`, and do not write `ℓ1` for `L1`. The H1 does not describe the page.

@@ -271,7 +271,7 @@ The prior of a set reads the rows of the online head, and the prior of the head 
   - `imsk`: The Investable Mask of the head and of the blocks before this one, or `nothing` when every asset is investable.
   - `pmsk`: The Investable Mask of the prior of the set, [`investable_mask`](@ref).
   - `X`: The rows of the set, read for the asset names.
-  - `strict`: The `strict` flag of the online head that holds the set, [`projection_step_strict`](@ref).
+  - `strict`: The `strict` flag of the set, which holds the flag of the online head.
 
 # Validation
 
@@ -322,7 +322,7 @@ The shared entry [`resolve_block_entry`](@ref) folds the function over the entri
 # Algorithm
 
  1. When the prior `pr` of the entry is `nothing`, return `imsk`.
- 2. Read the `strict` flag of the online head with [`projection_step_strict`](@ref).
+ 2. Read the `strict` flag of the set, which holds the flag of the online head ([`resolve_allocation_set`](@ref)).
  3. Intersect `imsk` with the assets that `pr` prices, with [`allocation_set_priced_mask`](@ref).
  4. Compose the result with the assets that a [`FeatureDistance`](@ref) of the readers `ple` and `cte` of the set can read, [`feature_readable_mask`](@ref), on `X`.
  5. Compose the result with the assets that a plain graph reader of the set can read, [`graph_reader_mask`](@ref), on `pr` and `X`, and return it. Its warning names the Allocation Set as the owner of the reader.
@@ -334,7 +334,7 @@ The shared entry [`resolve_block_entry`](@ref) folds the function over the entri
 
 # Validation
 
-  - The rules of [`allocation_set_priced_mask`](@ref), [`feature_readable_mask`](@ref) and [`graph_reader_mask`](@ref), under the `strict` flag of the online head.
+  - The rules of [`allocation_set_priced_mask`](@ref), [`feature_readable_mask`](@ref) and [`graph_reader_mask`](@ref), under the `strict` flag of the set.
 
 # Returns
 
@@ -355,7 +355,7 @@ function allocation_set_entry_mask(imsk::Option{BitVector},
                                    b::Tuple{ProgrammeAllocationSet, ReturnsResult,
                                             AbstractPriorResult})
     set, X, pr = b
-    strict = projection_step_strict()
+    strict = set.strict
     readers = (set.ple, set.cte)
     pmsk = allocation_set_priced_mask(imsk, investable_mask(pr), X, strict)
     return graph_reader_mask(readers, feature_readable_mask(readers, pmsk, X), pr, X,
@@ -371,7 +371,7 @@ The shared entry [`resolve_block_entry`](@ref) calls it for each entry of its bl
 # Algorithm
 
  1. Reduce the set, its rows `X` and its prior `pr` to `imsk` with [`programme_investable_reduction`](@ref). The reduction declares the Non-Investable Axis on the `sets` of the set.
- 2. Resolve stage 2 of the reduced block with [`resolve_constraint_block`](@ref), through [`distance_reader_call`](@ref). The block reads the solver of the set, and the `strict` flag of the online head, [`projection_step_strict`](@ref).
+ 2. Resolve stage 2 of the reduced block with [`resolve_constraint_block`](@ref), through [`distance_reader_call`](@ref). The block reads the solver and the `strict` flag of the set.
  3. Return the block Result, or the refusal.
 
 # Arguments
@@ -400,7 +400,7 @@ function resolve_allocation_set_block(b::Tuple{ProgrammeAllocationSet, ReturnsRe
     set, X, pr = b
     setr, Xr, prr = programme_investable_reduction(imsk, set, X, pr)
     return distance_reader_call(resolve_constraint_block, setr.cbe, prr, Xr; slv = set.slv,
-                                strict = projection_step_strict())
+                                strict = set.strict)
 end
 """
     resolve_block_entry(f, args::Tuple, imsk::Option{BitVector}, blocks::Tuple,
@@ -417,7 +417,7 @@ A distance reader of a block, its `cte` or its `ple`, can refuse an asset that i
 
  1. On the first fit, intersect `imsk` with the mask of each entry of `blocks`, [`allocation_set_entry_mask`](@ref). On a fit again, take `rmsk`.
  2. Resolve the block of the head with `f(imsk, args...)`. Resolve each entry of `blocks` at the mask with [`resolve_allocation_set_block`](@ref).
- 3. If a block gives a [`DistanceReaderRefusalError`](@ref), take the `strict` flag of its owner: `strict` for the block of the head, and [`projection_step_strict`](@ref) for the block of a set. The message of the refusal names the owner, the optimiser or the Allocation Set. Fit again from step 1 with the mask of [`distance_reader_refusal_mask`](@ref), and return its value.
+ 3. If a block gives a [`DistanceReaderRefusalError`](@ref), take the `strict` flag of its owner: `strict` for the block of the head, and the `strict` flag of the set for the block of a set. The message of the refusal names the owner, the optimiser or the Allocation Set. Fit again from step 1 with the mask of [`distance_reader_refusal_mask`](@ref), and return its value.
  4. Return the mask, the values of the head and the Results of every block.
 
 # Arguments
@@ -457,12 +457,12 @@ function resolve_block_entry(f::F, args::Tuple, imsk::Option{BitVector}, blocks:
     end
     # A distance reader that refuses an asset the prior kept raises before it builds its
     # graph. The block of the head refuses under the flag of the head, and the block of a
-    # set under the flag of the online head that holds the set. The message names the owner
-    # of the reader, so the user can find the `ple` or the `cte` to change.
+    # set under the flag of the set. The message names the owner of the reader, so the user
+    # can find the `ple` or the `cte` to change.
     s, owner = if i <= length(hcbrs)
         (strict, "this optimiser")
     else
-        (projection_step_strict(), "the Allocation Set")
+        (blocks[i - length(hcbrs)][1].strict, "the Allocation Set")
     end
     return resolve_block_entry(f, args, imsk, blocks, rd, strict;
                                rmsk = distance_reader_refusal_mask(cbrs[i], imsk, rd, s,
@@ -666,7 +666,7 @@ end
 
 Resolves the risk-contribution rows of a [`Variance`](@ref) ceiling on a programme set.
 
-The set resolves `r.rc` over its own `sets`, under the `strict` of the head that runs the step, the same way an optimiser resolves its own rows. When there are rows, the shared builder takes the semidefinite formulation.
+The set resolves `r.rc` over its own `sets`, under its own `strict` flag, the same way an optimiser resolves its own rows. When there are rows, the shared builder takes the semidefinite formulation.
 
 Without a prior result the set reads no rows. [`risk_reads_rows`](@ref) sends a variance with rows to the prior, so `r.rc` is `nothing` here, and the method returns it.
 
@@ -688,8 +688,7 @@ Without a prior result the set reads no rows. [`risk_reads_rows`](@ref) sends a 
 """
 function risk_contribution_constraints(r::Variance, set::ProgrammeAllocationSet,
                                        pr::AbstractPriorResult)
-    return linear_constraints(r.rc, set.sets; datatype = eltype(pr.X),
-                              strict = projection_step_strict())
+    return linear_constraints(r.rc, set.sets; datatype = eltype(pr.X), strict = set.strict)
 end
 function risk_contribution_constraints(r::Variance, ::ProgrammeAllocationSet, ::Nothing)
     return r.rc

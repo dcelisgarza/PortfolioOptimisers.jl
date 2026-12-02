@@ -510,16 +510,18 @@ function ConfidenceWeightedMeanReversion(; eps::Real = 0.5, phi::Real = 2,
     return ConfidenceWeightedMeanReversion(eps, phi, formulation, proj)
 end
 function rule_state_seed(::ConfidenceWeightedMeanReversion, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     N = length(w)
     return ConfidenceWeightedMeanReversionState(0, fill(one(eltype(w)) / N^2, N), w)
 end
 function online_update!(alg::ConfidenceWeightedMeanReversion,
                         st::ConfidenceWeightedMeanReversionState, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
-    wr, xr = investable_start(st.u, imsk), investable_weights_view(imsk, x)
+    wr, xr = investable_start(st.u, imsk, step), investable_weights_view(imsk, x)
     sigma = investable_belief(st.sigma, imsk)
     M = LinearAlgebra.dot(wr, xr)
     V = LinearAlgebra.dot(sigma, xr .^ 2)
@@ -531,11 +533,11 @@ function online_update!(alg::ConfidenceWeightedMeanReversion,
     sigma .= inv.(inv.(sigma) .+ gain .* xr .^ 2)
     sigma ./= length(sigma) * sum(sigma)
     wn = project(alg.proj, set, expand_investable_weights(imsk, q),
-                 price_adjusted_allocation(w, x), imsk)
+                 price_adjusted_allocation(w, x), imsk, step)
     # The others keep their share of the trace, and the seed of a variance is uniform.
-    v = relisted_belief(st.sigma, sigma, imsk)
+    v = relisted_belief(st.sigma, sigma, imsk, step)
     return ConfidenceWeightedMeanReversionState(st.n + 1, v,
-                                                parked_iterate(st.u, wn, imsk)), wn
+                                                parked_iterate(st.u, wn, imsk, step)), wn
 end
 """
     investable_belief(sigma::AbstractVector, imsk::Nothing)
@@ -555,12 +557,12 @@ function investable_belief(sigma::AbstractVector, imsk::BitVector)
     return renormalised_view(sigma, imsk) ./ count(imsk)
 end
 """
-    relisted_belief(s::AbstractVector, sigma::AbstractVector, imsk::Nothing)
-    relisted_belief(s::AbstractVector, sigma::AbstractVector, imsk::BitVector)
+    relisted_belief(s::AbstractVector, sigma::AbstractVector, imsk::Nothing, step)
+    relisted_belief(s::AbstractVector, sigma::AbstractVector, imsk::BitVector, step::Option{<:ProjectionStep})
 
 Returns the belief variances of a [`ConfidenceWeightedMeanReversion`](@ref) rule after a step at the Investable Mask `imsk`, from the variances `s` before the step and the variances `sigma` of the step on the mask.
 
-The variances on the mask keep their share of the trace of `s`. An asset outside the mask follows the `relist` rule of the head, through [`relisted_iterate!`](@ref) with a uniform seed: under [`ResumeRelisting`](@ref) it keeps its variance, and under [`ResetRelisting`](@ref) it takes the seed variance ``1 / N^2``. A `nothing` mask returns `sigma`.
+The variances on the mask keep their share of the trace of `s`. An asset outside the mask follows the `relist` rule of the head, which the [`ProjectionStep`](@ref) `step` of the row carries, through [`relisted_iterate!`](@ref) with a uniform seed: under [`ResumeRelisting`](@ref) it keeps its variance, and under [`ResetRelisting`](@ref) it takes the seed variance ``1 / N^2``. A `nothing` mask returns `sigma`.
 
 # Related
 
@@ -568,13 +570,14 @@ The variances on the mask keep their share of the trace of `s`. An asset outside
   - [`investable_belief`](@ref)
   - [`relisted_iterate!`](@ref)
 """
-function relisted_belief(::AbstractVector, sigma::AbstractVector, ::Nothing)
+function relisted_belief(::AbstractVector, sigma::AbstractVector, ::Nothing, ::Any)
     return sigma
 end
-function relisted_belief(s::AbstractVector, sigma::AbstractVector, imsk::BitVector)
+function relisted_belief(s::AbstractVector, sigma::AbstractVector, imsk::BitVector,
+                         step::Option{<:ProjectionStep})
     out = similar(s)
-    relisted_iterate!(out, projection_step_relist(), s,
-                      expand_investable_weights(imsk, sigma), imsk, nothing)
+    relisted_iterate!(out, projection_step_relist(step), s,
+                      expand_investable_weights(imsk, sigma), imsk, nothing, step)
     return out
 end
 """
@@ -800,17 +803,20 @@ function wealth_transfer(w::AbstractVector, claim::AbstractMatrix)
     return q
 end
 function rule_state_seed(::AntiCorrelation, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return AllocationIterateState(0, w)
 end
 function online_update!(alg::AntiCorrelation, st::Option{<:AllocationIterateState},
                         w::AbstractVector, x::AbstractVector, rows::Option{<:ReturnsResult},
-                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
+                        set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
+                        ::Option{<:AbstractVector} = nothing)
     wn = alg.window
     # The transfers move the wealth held at the end of the period, the paper's `b̂_t`.
     wh = price_adjusted_allocation(w, x)
     imsk = relative_mask(x)
-    b = investable_start(price_adjusted_iterate(st, w, wh, x, nothing), imsk)
+    b = investable_start(price_adjusted_iterate(st, w, wh, x, nothing, step), imsk, step)
     q = if isnothing(rows) || size(rows.X, 1) < 2 * wn
         b
     else
@@ -819,15 +825,15 @@ function online_update!(alg::AntiCorrelation, st::Option{<:AllocationIterateStat
         # sat in cash, as the step reads it (see [`price_relative`](@ref)). The logarithm
         # of that relative is `log1p` of the return, which keeps the precision of a small
         # return that the correlation then cancels.
-        R = investable_weights_view(imsk, head_frame_returns(rows))
+        R = investable_weights_view(imsk, head_frame_returns(rows, step))
         Rw = view(R, (T - 2 * wn + 1):T, :)
         L = log1p.(ifelse.(isfinite.(Rw), Rw, zero(eltype(Rw))))
         cor, mu2 = lagged_window_correlation(view(L, 1:wn, :),
                                              view(L, (wn + 1):(2 * wn), :))
         wealth_transfer(b, anticorrelation_claims(cor, mu2))
     end
-    v = project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk)
-    return step_iterate!(st, v, imsk), v
+    v = project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk, step)
+    return step_iterate!(st, v, imsk, step), v
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -996,7 +1002,8 @@ function ExpectationMaximisation(; eta::Union{Real, AbstractLearningRateSchedule
     return ExpectationMaximisation(eta, proj)
 end
 function rule_state_seed(alg::ExpectationMaximisation, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return ExpectationMaximisationState(0, w, copy(w), schedule_state_seed(alg.eta, w))
 end
 """
@@ -1027,30 +1034,33 @@ function correction_ratio_cap(::Union{Real, AbstractLearningRateSchedule}, ::Int
 end
 function online_update!(alg::ExpectationMaximisation, st::ExpectationMaximisationState,
                         w::AbstractVector, x::AbstractVector, ::Any,
-                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
+                        set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
+                        ::Option{<:AbstractVector} = nothing)
     t = st.n + 1
     imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
     if restart(alg.eta, t)
         # The period count survives the restart: the schedule's stages are cumulative. The
         # start re-enters the set from the book the fund holds, on the active assets.
-        b = reprojection(alg.proj, set, investable_book(st.w1, imsk), wh, imsk)
-        return ExpectationMaximisationState(t, parked_iterate(st.w1, b, imsk), st.w1,
+        b = reprojection(alg.proj, set, investable_book(st.w1, imsk, step), wh, imsk, step)
+        return ExpectationMaximisationState(t, parked_iterate(st.w1, b, imsk, step), st.w1,
                                             schedule_state_seed(alg.eta, st.w1)), copy(b)
     end
     eta_t = learning_rate(alg.eta, t, st)
-    ur, xr = investable_start(st.u, imsk), investable_weights_view(imsk, x)
+    ur, xr = investable_start(st.u, imsk, step), investable_weights_view(imsk, x)
     g = xr ./ LinearAlgebra.dot(ur, xr)
     q = ur .* (one(eta_t) - eta_t .+ eta_t .* g)
     stn = ExpectationMaximisationState(t, st.u, st.w1,
-                                       schedule_update!(alg.eta, st.s, w, x))
+                                       schedule_update!(alg.eta, st.s, w, x, step))
     ratio = min(learning_rate(alg.eta, t + 1, stn) / eta_t,
                 correction_ratio_cap(alg.eta, t))
     if !isone(ratio)
         q .= ratio .* q .+ (one(ratio) - ratio) .* renormalised_view(st.w1, imsk)
     end
-    wn = project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk)
-    return ExpectationMaximisationState(t, parked_iterate(st.u, wn, imsk), st.w1, stn.s), wn
+    wn = project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk, step)
+    return ExpectationMaximisationState(t, parked_iterate(st.u, wn, imsk, step), st.w1,
+                                        stn.s), wn
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1141,38 +1151,42 @@ function AggregatingAlgorithm(; eta::Real = 1,
     return AggregatingAlgorithm(eta, proj)
 end
 function rule_state_seed(::AggregatingAlgorithm, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return AllocationIterateState(0, w)
 end
 function online_update!(alg::AggregatingAlgorithm, st::AllocationIterateState,
                         w::AbstractVector, x::AbstractVector, ::Any,
-                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
+                        set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
+                        ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
-    q = investable_book(st.u, imsk) .* x .^ alg.eta
-    wn = project(alg.proj, set, q, price_adjusted_allocation(w, x), imsk)
-    return step_iterate!(st, wn, imsk), wn
+    q = investable_book(st.u, imsk, step) .* x .^ alg.eta
+    wn = project(alg.proj, set, q, price_adjusted_allocation(w, x), imsk, step)
+    return step_iterate!(st, wn, imsk, step), wn
 end
 """
-    relisted_log_wealth!(G::AbstractVector, w::AbstractVector, x::AbstractVector)
-    relisted_log_wealth!(G::AbstractVector, w::AbstractVector, x::MarkedRelatives)
+    relisted_log_wealth!(G::AbstractVector, w::AbstractVector, x::AbstractVector, step)
+    relisted_log_wealth!(G::AbstractVector, w::AbstractVector, x::MarkedRelatives, step::Option{<:ProjectionStep})
 
 Adds the log of the price relative `x` of a row to the cumulative log wealth `G` of [`TopK`](@ref) or of [`WeakAggregatingAlgorithm`](@ref), in place, and returns `G`.
 
-An inactive asset follows the `relist` rule of the head. Under [`ResumeRelisting`](@ref) it adds the log of the return ``\\langle \\boldsymbol{w}, \\boldsymbol{x} \\rangle`` of the fund on the active assets, with `w` renormalised there by [`investable_start`](@ref). So it earns the return of the fund, as the parked weight of [`AggregatingAlgorithm`](@ref) does. Under [`ResetRelisting`](@ref) its log wealth goes back to the seed, zero. A plain vector has no inactive asset, so every asset adds the log of its price relative.
+An inactive asset follows the `relist` rule of the head, which the [`ProjectionStep`](@ref) `step` of the row carries. Under [`ResumeRelisting`](@ref) it adds the log of the return ``\\langle \\boldsymbol{w}, \\boldsymbol{x} \\rangle`` of the fund on the active assets, with `w` renormalised there by [`investable_start`](@ref). So it earns the return of the fund, as the parked weight of [`AggregatingAlgorithm`](@ref) does. Under [`ResetRelisting`](@ref) its log wealth goes back to the seed, zero. A plain vector has no inactive asset, so every asset adds the log of its price relative.
 
 # Related
 
   - [`CumulativeWealthState`](@ref)
   - [`AbstractRelistingAlgorithm`](@ref)
 """
-function relisted_log_wealth!(G::AbstractVector, ::AbstractVector, x::AbstractVector)
+function relisted_log_wealth!(G::AbstractVector, ::AbstractVector, x::AbstractVector, ::Any)
     G .+= log.(x)
     return G
 end
-function relisted_log_wealth!(G::AbstractVector, w::AbstractVector, x::MarkedRelatives)
+function relisted_log_wealth!(G::AbstractVector, w::AbstractVector, x::MarkedRelatives,
+                              step::Option{<:ProjectionStep})
     imsk, xv = x.imsk, x.x
-    reset = resets_parked(projection_step_relist())
-    lf = reset ? zero(eltype(G)) : log(masked_return(w, xv, imsk))
+    reset = resets_parked(projection_step_relist(step))
+    lf = reset ? zero(eltype(G)) : log(masked_return(w, xv, imsk, step))
     for i in eachindex(G, imsk, xv)
         G[i] = imsk[i] ? G[i] + log(xv[i]) : (reset ? lf : G[i] + lf)
     end
@@ -1305,7 +1319,8 @@ function TopK(; k::Integer = 5, proj::EuclideanProjection = EuclideanProjection(
     return TopK(k, proj)
 end
 function rule_state_seed(alg::TopK, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     @argcheck(alg.k <= length(w),
               DomainError(alg.k,
                           "k must be at most the number of assets or experts, $(length(w))"))
@@ -1313,9 +1328,10 @@ function rule_state_seed(alg::TopK, w::AbstractVector,
 end
 function online_update!(alg::TopK, st::CumulativeWealthState, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
-    relisted_log_wealth!(st.G, w, x)
+    relisted_log_wealth!(st.G, w, x, step)
     G = investable_weights_view(imsk, st.G)
     order = sortperm(G; rev = true, alg = Base.Sort.DEFAULT_STABLE)
     top = view(order, 1:min(alg.k, length(G)))
@@ -1325,7 +1341,7 @@ function online_update!(alg::TopK, st::CumulativeWealthState, w::AbstractVector,
     q[top] .= exp.(G[top] .- G[first(order)])
     q ./= sum(q)
     wn = project(alg.proj, set, expand_investable_weights(imsk, q),
-                 price_adjusted_allocation(w, x), imsk)
+                 price_adjusted_allocation(w, x), imsk, step)
     return CumulativeWealthState(st.n + 1, st.G, st.p0), wn
 end
 """
@@ -1406,14 +1422,17 @@ function WeakAggregatingAlgorithm(;
     return WeakAggregatingAlgorithm(proj)
 end
 function rule_state_seed(::WeakAggregatingAlgorithm, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return CumulativeWealthState(0, zeros(eltype(w), length(w)), copy(w))
 end
 function online_update!(alg::WeakAggregatingAlgorithm, st::CumulativeWealthState,
                         w::AbstractVector, x::AbstractVector, ::Any,
-                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
+                        set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
+                        ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
-    relisted_log_wealth!(st.G, w, x)
+    relisted_log_wealth!(st.G, w, x, step)
     n = st.n + 1
     G = investable_weights_view(imsk, st.G)
     # The exponent is shifted by its maximum, which the normalisation undoes, so a long run
@@ -1421,7 +1440,7 @@ function online_update!(alg::WeakAggregatingAlgorithm, st::CumulativeWealthState
     q = renormalised_view(st.p0, imsk) .*
         exp.((G .- maximum(G)) ./ sqrt((n + 1) * one(eltype(G))))
     wn = project(alg.proj, set, expand_investable_weights(imsk, q),
-                 price_adjusted_allocation(w, x), imsk)
+                 price_adjusted_allocation(w, x), imsk, step)
     return CumulativeWealthState(n, st.G, st.p0), wn
 end
 """

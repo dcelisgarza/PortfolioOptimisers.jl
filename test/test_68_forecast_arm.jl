@@ -1051,14 +1051,14 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         st = po.rule_state_seed(rprt, w)
         for t in 1:T
             rw = rows(rd, max(1, t - 3):t)
-            _, xr = po.forecast_relative(rprt.me, deepcopy(st.st), X[t, :], rw)
+            _, xr = po.forecast_relative(rprt.me, deepcopy(st.st), X[t, :], rw, nothing)
             @test dot(w, xr) < rprt.eps
             st, w = po.online_update!(rprt, st, w, X[t, :], rw, set)
             t > 1 && @test count(>(0.01), w) == 1
         end
         # With fewer rows than its window, the preconditioner is the moving average of the
         # levels that the head holds.
-        @test po.scale_relative(MovingAverage(), X[2, :], rows(rd, 1:2)) ≈
+        @test po.scale_relative(MovingAverage(), X[2, :], rows(rd, 1:2), nothing) ≈
               xhat(MovingAverage(; window = 3), R[1:2, :])
         # `ForecastTracking`: the projection is one-hot whenever `eps` times the gap of the
         # unit direction is at least two, from any book on the simplex. From a book on the

@@ -420,9 +420,9 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test v.relist === ResetRelisting() && isnothing(v.restart)
         @test isnothing(BuyAndHold().relist) &&
               BuyAndHold(; relist = ZeroRelisting()).relist === ZeroRelisting()
-        @test po.projection_step_relist() === ResumeRelisting() &&
-              po.projection_step_restart() === UniformRestart() &&
-              isnothing(po.projection_step_start())
+        @test po.projection_step_relist(nothing) === ResumeRelisting() &&
+              po.projection_step_restart(nothing) === UniformRestart() &&
+              isnothing(po.projection_step_start(nothing))
         reset = (; relist = ResetRelisting())
         # Every rule keeps an iterate: under the default rule the asset keeps its weight in
         # the gap, and under the reset it holds its share of the Start Allocation, 1 / 5.
@@ -554,30 +554,26 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         imsk = BitVector([0, 1, 1])
         out = zeros(3)
         @test po.relisted_iterate!(out, ResetRelisting(), [0.5, 0.25, 0.25], [0, 0.5, 0.5],
-                                   imsk, [2.0, 1.0, 1.0]) ≈ [0.5, 0.25, 0.25]
+                                   imsk, [2.0, 1.0, 1.0], nothing) ≈ [0.5, 0.25, 0.25]
         @test po.relisted_iterate!(out, ResetRelisting(), [0.5, 0.25, 0.25], [0, 0.5, 0.5],
-                                   imsk, [1.0, 1.0]) ≈ [1 / 3, 1 / 3, 1 / 3]
+                                   imsk, [1.0, 1.0], nothing) ≈ [1 / 3, 1 / 3, 1 / 3]
         @test po.relisted_iterate!(out, ZeroRelisting(), [0.5, 0.25, 0.25], [0, 0.2, 0.8],
-                                   imsk, nothing) ≈ [0, 0.2, 0.8]
+                                   imsk, nothing, nothing) ≈ [0, 0.2, 0.8]
         # A book with no mass on the active assets earns the return of the uniform start there.
         xg = po.MarkedRelatives([NaN, 1.1, 0.9], imsk)
-        @test po.relisted_log_wealth!(zeros(3), [1.0, 0, 0], xg) ≈ [0, log(1.1), log(0.9)]
-        @test po.relisted_log_wealth!(zeros(3), [0.2, 0.2, 0.6], xg) ≈
+        @test po.relisted_log_wealth!(zeros(3), [1.0, 0, 0], xg, nothing) ≈
+              [0, log(1.1), log(0.9)]
+        @test po.relisted_log_wealth!(zeros(3), [0.2, 0.2, 0.6], xg, nothing) ≈
               [log(0.2 * 1.1 / 0.8 + 0.6 * 0.9 / 0.8), log(1.1), log(0.9)]
         # A held step returns a book with no mass on the mask: the mask then takes its mass
         # at the start of the restart rule.
         @test po.relisted_iterate!(out, ResumeRelisting(), [0.5, 0.5, 0], [1.0, 0, 0], imsk,
-                                   nothing) ≈ [0.5, 0.25, 0.25]
-        st3 = first(po.with_projection_step(() -> po.investable_start([1.0, 0, 0], imsk),
-                                            nothing, 1; restart = StartAllocationRestart(),
-                                            w0 = [0.2, 0.2, 0.6]))
-        @test st3 ≈ [0.25, 0.75]
-        @test po.investable_start([1.0, 0, 0], imsk) == [0.5, 0.5]
-        bad = first(po.with_projection_step(() -> po.investable_start([1.0, 0, 0], imsk),
-                                            nothing, 1; restart = StartAllocationRestart(),
-                                            w0 = [0.5, 0.5]))
-        @test bad == [0.5, 0.5]
-        @test po.relisted_zero!([1.0, 2.0], nothing) == [1.0, 2.0]
+                                   nothing, nothing) ≈ [0.5, 0.25, 0.25]
+        rstep(w0) = po.ProjectionStep(; ts = 1, restart = StartAllocationRestart(), w0 = w0)
+        @test po.investable_start([1.0, 0, 0], imsk, rstep([0.2, 0.2, 0.6])) ≈ [0.25, 0.75]
+        @test po.investable_start([1.0, 0, 0], imsk, nothing) == [0.5, 0.5]
+        @test po.investable_start([1.0, 0, 0], imsk, rstep([0.5, 0.5])) == [0.5, 0.5]
+        @test po.relisted_zero!([1.0, 2.0], nothing, nothing) == [1.0, 2.0]
         @test !po.holds_book(nothing, [1.0, 0], [1.0, 1.0]) &&
               !po.holds_book(UniformRestart(), [1.0, 0], x)
     end
@@ -614,12 +610,12 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test po.renormalised_view([1.0, 1e-16, 3e-16], [2, 3]) == [0.5, 0.5]
         @test po.renormalised_view([1.0, 1e-14, 3e-14], [2, 3]) ≈ [0.25, 0.75]
         @test po.renormalised_view([1e-12, 1e-20, 3e-20], [2, 3]) ≈ [0.25, 0.75]
-        @test po.parked_iterate([1.0, 1e-16, 3e-16], [0.0, 0.2, 0.8],
-                                BitVector([0, 1, 1])) ≈ [0.5, 0.1, 0.4]
+        @test po.parked_iterate([1.0, 1e-16, 3e-16], [0.0, 0.2, 0.8], BitVector([0, 1, 1]),
+                                nothing) ≈ [0.5, 0.1, 0.4]
         @test po.investable_belief(w, nothing) === w
         @test po.investable_belief(w, imsk) == [1.0]
         b = copy(w)
-        @test po.rate_step!(b, 0.5, x, imsk) == 1.1 && b == w
+        @test po.rate_step!(b, 0.5, x, imsk, nothing) == 1.1 && b == w
         @test isequal(po.loss_gradient(LogWealth(), w, x, nothing), [-1.0, NaN])
         m3 = BitVector([1, 1, 0])
         xm = po.mixed_relatives(po.MarkedRelatives([1.2, 1.0, NaN], m3), 0.2)
@@ -628,13 +624,13 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test po.investable_gradient([NaN, 1.0], x) == ([0.0, 0.0], imsk)
         st = po.AllocationIterateState(0, w)
         wh = [0.3, 0.7]
-        @test po.price_adjusted_iterate(st, w, wh, [1.0, 1.0], nothing) === wh
-        @test po.price_adjusted_iterate(st, copy(w), wh, [1.0, 1.0], nothing) == w
-        @test po.price_adjusted_iterate(st, w, wh, x, imsk) == [1.0, 0.0]
+        @test po.price_adjusted_iterate(st, w, wh, [1.0, 1.0], nothing, nothing) === wh
+        @test po.price_adjusted_iterate(st, copy(w), wh, [1.0, 1.0], nothing, nothing) == w
+        @test po.price_adjusted_iterate(st, w, wh, x, imsk, nothing) == [1.0, 0.0]
         # A blend at a mask projects on every set, because a held expert can be outside it.
         set2 = resolve(BoundedAllocationSet(), 2)
         e = EuclideanProjection()
-        @test po.blend_projection(e, set2, w, wh, nothing) === w
-        @test po.blend_projection(e, set2, w, wh, imsk) == [1.0, 0.0]
+        @test po.blend_projection(e, set2, w, wh, nothing, nothing) === w
+        @test po.blend_projection(e, set2, w, wh, imsk, nothing) == [1.0, 0.0]
     end
 end

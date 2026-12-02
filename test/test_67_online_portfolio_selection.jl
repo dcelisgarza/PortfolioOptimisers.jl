@@ -890,12 +890,14 @@ end
         # adapter cuts it to its window first.
         win = rows(rdv, 1:12)
         x12 = 1 .+ R[12, :]
-        @test po.forecast_relative(fr, nothing, x12, win)[2] ≈ 1 .+ prior(pe_iv, win).mu
-        @test po.forecast_relative(wme, nothing, x12, win)[2] ≈
+        @test po.forecast_relative(fr, nothing, x12, win, nothing)[2] ≈
+              1 .+ prior(pe_iv, win).mu
+        @test po.forecast_relative(wme, nothing, x12, win, nothing)[2] ≈
               1 .+ prior(pe_iv, rows(rdv, 7:12)).mu
         # A forecaster that reads no surface ignores it.
-        @test po.forecast_relative(PriorExpectedReturns(), nothing, x12, win)[2] ==
-              po.forecast_relative(PriorExpectedReturns(), nothing, x12, rows(rd, 1:12))[2]
+        @test po.forecast_relative(PriorExpectedReturns(), nothing, x12, win, nothing)[2] ==
+              po.forecast_relative(PriorExpectedReturns(), nothing, x12, rows(rd, 1:12),
+                                   nothing)[2]
         for alg in (ForecastReversion(; me = fr), ForecastReversion(; me = wme),
                     ForecastTracking(; me = fr),
                     MirrorDescent(; obj = RiskLoss(; window = 8, pe = pe_iv)))
@@ -956,19 +958,19 @@ end
             end
             @test optimise(o).w == optimise(opt, rdm).w
         end
-        # Each reader of the rows reads the frame inside a step, and the raw rows outside.
+        # Each reader of the rows reads the frame of a step, and the raw rows with no step.
         win, wine = rows(rdm, 1:12), rows(exm, 1:12)
-        inside(f) = first(po.with_projection_step(f, win, 12; x_src = xs))
-        @test inside(() -> po.head_frame_returns(win)) == wine.X
-        @test po.head_frame_returns(win) === win.X
+        step = po.ProjectionStep(; rows = win, ts = 12, x_src = xs)
+        @test po.head_frame_returns(win, step) == wine.X
+        @test po.head_frame_returns(win, nothing) === win.X
         x12 = 1 .+ wine.X[12, :]
         me = SimpleExpectedReturns()
-        @test inside(() -> po.forecast_relative(me, nothing, x12, win))[2] ==
-              po.forecast_relative(me, nothing, x12, wine)[2]
-        @test inside(() -> po.forecast_relative(me, po.forecaster_seed(me), x12, win))[2] ==
-              po.forecast_relative(me, po.forecaster_seed(me), x12, wine)[2]
-        @test inside(() -> po.scale_relative(MovingAverage(), x12, win)) ==
-              po.scale_relative(MovingAverage(), x12, wine)
+        @test po.forecast_relative(me, nothing, x12, win, step)[2] ==
+              po.forecast_relative(me, nothing, x12, wine, nothing)[2]
+        @test po.forecast_relative(me, po.forecaster_seed(me), x12, win, step)[2] ==
+              po.forecast_relative(me, po.forecaster_seed(me), x12, wine, nothing)[2]
+        @test po.scale_relative(MovingAverage(), x12, win, step) ==
+              po.scale_relative(MovingAverage(), x12, wine, nothing)
         # A pattern selector reads the frame, and the leader reads the raw rows, so a
         # selector that reads no returns does not move.
         ftl(sel, x_src) = Logging.with_logger(Logging.NullLogger()) do

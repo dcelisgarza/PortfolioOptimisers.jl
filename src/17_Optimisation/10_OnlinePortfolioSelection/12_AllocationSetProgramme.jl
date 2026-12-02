@@ -103,7 +103,7 @@ The direct call of [`set_allocation_set_constraints!`](@ref) has a model of a fi
 
  1. Check that the prior prices every asset in `X` with [`assert_set_prior_priced`](@ref).
  2. Give the set the Price-Adjusted Allocation `w` with `factory(set, w)`, so a turnover ceiling, a tracking error, a risk ceiling, a custom constraint and a custom objective term that read the previous weights read the book of the step.
- 3. Resolve stage 2 of the block of the set against `pr` and `X` with [`resolve_constraint_block`](@ref). When `X` is `nothing`, the number of assets in `w` takes its place. The step runs under the solver of the set and the `strict` flag of the current [`ProjectionStep`](@ref).
+ 3. Resolve stage 2 of the block of the set against `pr` and `X` with [`resolve_constraint_block`](@ref). When `X` is `nothing`, the number of assets in `w` takes its place. The step runs under the solver and the `strict` flag of the set.
  4. Check the bounds of the step against the budget of one with [`assert_feasible_bounds`](@ref). A bound that reads the rows resolves only here ([`bounds_read_rows`](@ref)).
 
 # Arguments
@@ -132,7 +132,7 @@ function resolve_allocation_set_step(set::ProgrammeAllocationSet, w::AbstractVec
     assert_set_prior_priced(pr, X)
     setw = factory(set, w)
     cbr = resolve_constraint_block(setw.cbe, pr, something(X, length(w)); slv = setw.slv,
-                                   strict = projection_step_strict())
+                                   strict = setw.strict)
     assert_feasible_bounds(cbr.wb)
     return setw, cbr
 end
@@ -695,8 +695,9 @@ function allocation_set_ready(set::ProgrammeAllocationSet, X::Option{<:ReturnsRe
 end
 """
     project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet, q::AbstractVector, w::AbstractVector)
-    project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet, q::AbstractVector, w::AbstractVector, imsk::BitVector)
+    project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
     project(proj::GramProjection, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector)
+    project(proj::GramProjection, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Nothing, step::Option{<:ProjectionStep})
 
 Projects the raw step `q` onto the Allocation Set in the geometry's divergence, as a JuMP programme.
 
@@ -704,7 +705,7 @@ These are the programme arms of the Constrained Update. They cover every pair of
 
 Under [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrierProjection`](@ref), [`programme_answer`](@ref) sets every entry of the answer within the tolerance of its element type to zero. The solver gives a weight that the set forces to zero slightly above or slightly below zero, and the next step must read it as zero for either sign. A zero then stays zero at every later step, because the divergence from a zero entry is infinite. When the set later needs that asset, the step is a Held Step.
 
-A solved programme returns its weights. A programme that does not solve, or whose constraints cannot be built on the step's rows ([`allocation_set_ready`](@ref)), is a Held Step. Then [`record_held_step!`](@ref) writes the record to the current [`ProjectionStep`](@ref), and the function returns a copy of `w`, the book the fund already holds.
+A rule calls the six-argument form with its Investable Mask and the [`ProjectionStep`](@ref) `step` of the row. The four-argument form is a call outside a fold, with no mask and no step. A solved programme returns its weights. A programme that does not solve, or whose constraints cannot be built on the step's rows ([`allocation_set_ready`](@ref)), is a Held Step. Then [`record_held_step!`](@ref) writes the record to `step`, and the function returns a copy of `w`, the book the fund already holds. A Gram projection at a mask reaches its programme through the generic entry, which views the set at the mask.
 
 A set that reads the rows fits its prior on the rows of the step, as a batch head does. The programme then runs on the prior's Investable Mask, also as a batch head does. It solves over the assets the prior prices, and gives a zero weight to every other asset. Under a time-varying panel, an asset without a listing for part of the window is outside the universe of a plain prior until the window no longer holds that part. So the programme gives it a zero, which is the one zero in the recursion's allocation that the rule's step did not make. A batch head gives the same zero. The asset comes back at the first step at which the prior prices it, and the rule's geometry decides whether the raw step then gives it weight, as for a zero in the Start Allocation. A set that reads no rows fits no prior and solves over the full universe.
 
@@ -733,10 +734,10 @@ Where:
 
 # Algorithm
 
- 1. Read the rows `X` of the current [`ProjectionStep`](@ref).
+ 1. Read the rows `X` of `step`, with [`projection_step_rows`](@ref).
  2. When [`allocation_set_ready`](@ref) gives a reason, record the Held Step with it and return a copy of `w`. Stop.
- 3. Resolve the set for the step with [`resolve_projection_entry`](@ref). A programme set resolves its block through the shared entry of a bare head, [`resolve_block_entry`](@ref). The entry fits the set's prior on `X`, composes the Investable Mask `imsk`, resolves the block at the mask, and fits again without an asset that a distance reader of the set refuses.
- 4. Build and solve the programme at `imsk` with the five-argument method, which takes the entry of the step, and return its value. It reduces the geometry and `q` to the mask, adds the set's constraints, the custom objective terms and the objective, and solves on [`projection_solver`](@ref) with [`solve_projection_programme!`](@ref), which solves a second stage only under a geometry whose divergence has many minimisers. A solve that gives an allocation returns it with a zero at every asset outside the mask. Otherwise the method records the Held Step with the solver trials, and returns a copy of `w`.
+ 3. Resolve the set for the step with [`resolve_projection_entry`](@ref), under the `strict` flag of the set. A programme set resolves its block through the shared entry of a bare head, [`resolve_block_entry`](@ref). The entry fits the set's prior on `X`, composes the Investable Mask `imsk`, resolves the block at the mask, and fits again without an asset that a distance reader of the set refuses.
+ 4. Build and solve the programme at `imsk` with the method that takes the entry of the step and `step`, and return its value. It reduces the geometry and `q` to the mask, adds the set's constraints, the custom objective terms and the objective, and solves on [`projection_solver`](@ref) with [`solve_projection_programme!`](@ref), which solves a second stage only under a geometry whose divergence has many minimisers. A solve that gives an allocation returns it with a zero at every asset outside the mask. Otherwise the method records the Held Step with the solver trials, and returns a copy of `w`.
 
 # JuMP formulation
 
@@ -759,11 +760,12 @@ Where:
   - `set`: The set, resolved.
   - `q`: The raw step.
   - `w`: The Price-Adjusted Allocation the step trades from.
-  - `imsk`: The Investable Mask of the rule.
+  - `imsk`: The Investable Mask of the rule, or `nothing` when the step prices every asset.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
 
 # Validation
 
-  - Under [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrierProjection`](@ref): `all(>= 0, lb)` over the bounds of the step, through [`assert_geometry_admits_bounds`](@ref) in the five-argument method. A `DomainError` is thrown otherwise.
+  - Under [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrierProjection`](@ref): `all(>= 0, lb)` over the bounds of the step, through [`assert_geometry_admits_bounds`](@ref) in the method that takes the entry of the step. A `DomainError` is thrown otherwise.
 
 # Returns
 
@@ -778,42 +780,45 @@ Where:
   - [`optimise_JuMP_model!`](@ref)
 """
 function project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet,
-                 q::AbstractVector, w::AbstractVector)
-    X = projection_step_rows()
+                 q::AbstractVector, w::AbstractVector, ::Nothing = nothing,
+                 step::Option{<:ProjectionStep} = nothing)
+    X = projection_step_rows(step)
     reason = allocation_set_ready(set, X)
     if !isnothing(reason)
-        record_held_step!(reason, nothing)
+        record_held_step!(step, reason, nothing)
         return copy(w)
     end
-    return project(proj, resolve_projection_entry(set, w, X), q, w, X)
+    return project(proj, resolve_projection_entry(set, w, X, nothing), q, w, step)
 end
 function project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet,
-                 q::AbstractVector, w::AbstractVector, imsk::BitVector)
-    X = projection_step_rows()
+                 q::AbstractVector, w::AbstractVector, imsk::BitVector,
+                 step::Option{<:ProjectionStep})
+    X = projection_step_rows(step)
     reason = allocation_set_ready(set, X)
     if !isnothing(reason)
-        record_held_step!(reason, nothing)
+        record_held_step!(step, reason, nothing)
         return copy(w)
     end
-    return project(proj, resolve_projection_entry(set, w, X, imsk), q, w, X)
+    return project(proj, resolve_projection_entry(set, w, X, imsk), q, w, step)
 end
 function project(proj::GramProjection, set::BoundedAllocationSet, q::AbstractVector,
-                 w::AbstractVector)
-    X = projection_step_rows()
-    return project(proj, resolve_projection_entry(set, w, X), q, w, X)
+                 w::AbstractVector, ::Nothing = nothing,
+                 step::Option{<:ProjectionStep} = nothing)
+    return project(proj, resolve_projection_entry(set, w, projection_step_rows(step)), q, w,
+                   step)
 end
 """
     project(proj::AbstractProjectionGeometry, e::Tuple, q::AbstractVector,
-            w::AbstractVector, X::Option{<:ReturnsResult})
+            w::AbstractVector, step::Option{<:ProjectionStep})
 
-Builds and solves the projection programme of one step at the Investable Mask `imsk`, from the entry `e = (imsk, set, cbr)` that the shared entry resolved for the step.
+Builds and solves the projection programme of one step at the Investable Mask `imsk`, from the entry `e = (imsk, set, cbr)` that the shared entry resolved for the step, under the [`ProjectionStep`](@ref) `step`.
 
 [`resolve_projection_entry`](@ref) gives the entry. The method takes the three values as one `Tuple`, so a bounded set always comes with no block Result and a programme set with its own block Result. The entry already dropped every asset that a distance reader of the set refuses, so the model is built once, at the final mask. The refused asset takes a zero weight at the step, as an asset that the prior cannot price does. The Investable Mask of the Recursion Result does not change, because it is the active mask of the last row.
 
 # Algorithm
 
  1. Reduce the geometry and `q` to the mask with [`investable_geometry_view`](@ref).
- 2. Make a bare model with the set's two scales and the row count of `X`, zero when there are no rows. Register `k = 1`, and the vector `w` of weight variables.
+ 2. Make a bare model with the set's two scales and the row count of the rows `X` of `step`, zero when there are no rows. Register `k = 1`, and the vector `w` of weight variables.
  3. Add the set's constraints with the three-argument form of [`set_allocation_set_constraints!`](@ref). This gives the weight bounds `wb` of the step.
  4. Refuse a floor of `wb` that the geometry does not admit, with [`assert_geometry_admits_bounds`](@ref).
  5. Add the set's custom objective terms with the block builder [`set_block_objective_terms!`](@ref), with the geometry as the objective and the set as the owner. The terms read `cbr`.
@@ -859,11 +864,12 @@ Where:
   - [`resolve_jump_optimiser`](@ref)
 """
 function project(proj::AbstractProjectionGeometry, e::Tuple, q::AbstractVector,
-                 w::AbstractVector, X::Option{<:ReturnsResult})
+                 w::AbstractVector, step::Option{<:ProjectionStep})
     imsk, set, cbr = e
     projr, qr = investable_geometry_view(imsk, proj, q)
     model = JuMP.Model()
     set_model_scales!(model, projection_scale(set, :sc), projection_scale(set, :so))
+    X = projection_step_rows(step)
     set_model_observations!(model, isnothing(X) ? 0 : size(X.X, 1))
     JuMP.@expression(model, k, 1)
     state_set!(model, Symbol(""), :w,
@@ -878,7 +884,8 @@ function project(proj::AbstractProjectionGeometry, e::Tuple, q::AbstractVector,
     if !isnothing(wn)
         return expand_investable_weights(imsk, programme_answer(projr, wn, wb))
     end
-    record_held_step!("the projection onto the `$(nameof(typeof(set)))` in the `$(nameof(typeof(proj)))` geometry did not solve, and the step trades nothing",
+    record_held_step!(step,
+                      "the projection onto the `$(nameof(typeof(set)))` in the `$(nameof(typeof(proj)))` geometry did not solve, and the step trades nothing",
                       res.trials)
     return copy(w)
 end
@@ -897,7 +904,7 @@ The projection programme holds no block of its own, so it is a bare head of [`re
  2. Give the set the Price-Adjusted Allocation `w` with `factory(set, w)`, so a turnover ceiling, a tracking error, a risk ceiling, a custom constraint and a custom objective term that read the previous weights read the book of the step.
  3. With no rows, view the set at `imsk` with [`programme_investable_reduction`](@ref), resolve the block with [`resolve_constraint_block`](@ref) on no prior and the number of assets of the viewed set, `count(imsk)` under a mask and the length of `w` with no mask, check the bounds with [`assert_feasible_bounds`](@ref), and return `imsk`, the set and the block Result. Stop.
  4. Fit the prior of the set on `X` with [`fit_allocation_set_block`](@ref).
- 5. Resolve the block through [`resolve_block_entry`](@ref), from the intersection of `imsk` with the mask of the prior, [`investable_mask`](@ref), under the `strict` flag of the step, [`projection_step_strict`](@ref).
+ 5. Resolve the block through [`resolve_block_entry`](@ref), from the intersection of `imsk` with the mask of the prior, [`investable_mask`](@ref), under the `strict` flag of the set.
  6. Check the bounds of the step against the budget of one with [`assert_feasible_bounds`](@ref). A bound that reads the rows resolves only at stage 2 ([`bounds_read_rows`](@ref)).
  7. View the set at the mask with [`programme_investable_reduction`](@ref), for the builders. Return the mask, the viewed set and the block Result.
 
@@ -911,8 +918,8 @@ The projection programme holds no block of its own, so it is a bare head of [`re
 # Validation
 
   - The rules of [`allocation_set_prior`](@ref), [`resolve_block_entry`](@ref) and [`assert_feasible_bounds`](@ref).
-  - The prior of the set prices at least one asset of `imsk`, through [`allocation_set_priced_mask`](@ref). Raises an [`IsEmptyError`](@ref), or an [`IsNonFiniteError`](@ref) under the `strict` flag of the step.
-  - Under the `strict` flag of the step, no reader of the set drops an asset. Raises an [`IsNonFiniteError`](@ref).
+  - The prior of the set prices at least one asset of `imsk`, through [`allocation_set_priced_mask`](@ref). Raises an [`IsEmptyError`](@ref), or an [`IsNonFiniteError`](@ref) under the `strict` flag of the set.
+  - Under the `strict` flag of the set, no reader of the set drops an asset. Raises an [`IsNonFiniteError`](@ref).
 
 # Returns
 
@@ -932,8 +939,8 @@ function resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector
                                   imsk::Option{BitVector} = nothing)::Tuple
     b = fit_allocation_set_block((factory(set, w), X))
     imsk = investable_intersection(imsk, investable_mask(b[3]))
-    imsk, _, cbrs = resolve_block_entry(no_head_block, (), imsk, (b,), X,
-                                        projection_step_strict())
+    # A bare head holds no block, so the flag of the head is the flag of its set.
+    imsk, _, cbrs = resolve_block_entry(no_head_block, (), imsk, (b,), X, set.strict)
     # The entry returns after its last fit again, so the one block is resolved.
     cbr = only(cbrs)::ResolvedConstraintBlock
     assert_feasible_bounds(cbr.wb)
@@ -949,15 +956,15 @@ function resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector
     # A count cap of the block resolves against the assets of the viewed set.
     N = isnothing(imsk) ? length(w) : count(imsk)
     cbr = resolve_constraint_block(setw.cbe, allocation_set_prior(setw, nothing), N;
-                                   slv = setw.slv, strict = projection_step_strict())
+                                   slv = setw.slv, strict = setw.strict)
     assert_feasible_bounds(cbr.wb)
     return imsk, setw, cbr
 end
 """
-    project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Nothing)
-    project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::BitVector)
+    project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Nothing, step::Option{<:ProjectionStep})
+    project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::BitVector, step::Option{<:ProjectionStep})
 
-Projects the raw step `q` onto the Allocation Set at the Investable Mask of the step, and gives a zero weight to every asset outside it.
+Projects the raw step `q` onto the Allocation Set at the Investable Mask of the step, and gives a zero weight to every asset outside it. This is the entry that a rule calls, with the [`ProjectionStep`](@ref) `step` of the row.
 
 A rule passes the mask when the step cannot price every asset. An asset can be inactive at the row, or the loss of a first-order rule or the forecaster of a rule that reads a forecast can read no price of it. The projection then leaves such an asset out, as a batch optimiser leaves out an asset that its prior cannot price, and its answer holds a zero there. A `nothing` mask is the projection over every asset.
 
@@ -965,11 +972,13 @@ The method serves every set that [`port_opt_view`](@ref) views at the assets of 
 
 # Algorithm
 
+With no mask, project with the leaf of the geometry and the set. When the answer does not meet the budget, [`budget_or_held_step`](@ref) records a Held Step on `step` and returns a copy of `w`.
+
 With a mask:
 
  1. Reduce the geometry and `q` to the mask with [`investable_geometry_view`](@ref), and view the set at it.
- 2. When the bounds of the set at the mask do not reach the budget, by [`feasible_bounds`](@ref), record a Held Step with [`record_held_step!`](@ref), and return a copy of `w`. Stop.
- 3. Project onto the reduced set, from `w` cut to the mask and not renormalised. When the answer does not meet the budget, it is the Held Step of that projection, and the method returns a copy of `w`.
+ 2. When the bounds of the set at the mask do not reach the budget, by [`feasible_bounds`](@ref), record a Held Step on `step` with [`record_held_step!`](@ref), and return a copy of `w`. Stop.
+ 3. Project onto the reduced set with the entry with no mask, from `w` cut to the mask and not renormalised. When the answer does not meet the budget, that entry recorded the Held Step, and the method returns a copy of `w`.
  4. Return the answer with a zero at every asset outside the mask, with [`expand_investable_weights`](@ref).
 
 # Arguments
@@ -979,6 +988,7 @@ With a mask:
   - `q`: The raw step over the full universe. The method does not read an entry outside the mask.
   - `w`: The Price-Adjusted Allocation the step trades from, over the full universe. A Held Step returns it, so it trades nothing, also at an asset outside the mask.
   - `imsk`: The Investable Mask of the step, or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
 
 # Returns
 
@@ -991,18 +1001,22 @@ With a mask:
   - [`programme_investable_reduction`](@ref)
 """
 function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
-                 q::AbstractVector, w::AbstractVector, ::Nothing)
-    return project(proj, set, q, w)
+                 q::AbstractVector, w::AbstractVector, ::Nothing,
+                 step::Option{<:ProjectionStep})
+    return budget_or_held_step(project(proj, set, q, w), w, proj, set, step)
 end
 function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
-                 q::AbstractVector, w::AbstractVector, imsk::BitVector)
+                 q::AbstractVector, w::AbstractVector, imsk::BitVector,
+                 step::Option{<:ProjectionStep})
     projr, qr = investable_geometry_view(imsk, proj, q)
     setr = port_opt_view(set, findall(imsk))
     if !feasible_bounds(setr)
-        record_held_step!(infeasible_mask_msg(imsk), nothing)
+        record_held_step!(step, infeasible_mask_msg(imsk), nothing)
         return copy(w)
     end
-    wn = project(projr, setr, qr, w[imsk])
+    # The unmasked entry records the hold of the projection on the viewed set, so a held
+    # answer here records nothing more.
+    wn = project(projr, setr, qr, w[imsk], nothing, step)
     return if isapprox(sum(wn), one(eltype(wn)))
         expand_investable_weights(imsk, wn)
     else
@@ -1287,8 +1301,8 @@ function investable_sample(rows::ReturnsResult, idx, imsk::BitVector)
     return rebuild_struct(rd, (; pnl = AssetPanel(; amsk = M, emsk = M)))
 end
 """
-    reprojection(proj::AbstractProjectionGeometry, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector} = nothing)
-    reprojection(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector} = nothing)
+    reprojection(proj::AbstractProjectionGeometry, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
+    reprojection(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
 
 Projects onto the head's Allocation Set an allocation that a [`MirrorDescent`](@ref) rule plays without a step to it.
 
@@ -1303,6 +1317,7 @@ On a [`BoundedAllocationSet`](@ref), the function returns an allocation inside t
   - `q`: The allocation to play.
   - `w`: The Price-Adjusted Allocation the step trades from.
   - `imsk`: The Investable Mask of the step, or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, which takes the Held Step of the projection, or `nothing` outside a fold.
 
 # Returns
 
@@ -1315,24 +1330,24 @@ On a [`BoundedAllocationSet`](@ref), the function returns an allocation inside t
   - [`played_allocation`](@ref)
 """
 function reprojection(proj::AbstractProjectionGeometry, set::BoundedAllocationSet,
-                      q::AbstractVector, w::AbstractVector,
-                      imsk::Option{BitVector} = nothing)
+                      q::AbstractVector, w::AbstractVector, imsk::Option{BitVector},
+                      step::Option{<:ProjectionStep})
     wb = set.wb
     inside = isnothing(imsk) && all(wb.lb .<= q .<= wb.ub)
-    return inside ? q : project(proj, set, q, w, imsk)
+    return inside ? q : project(proj, set, q, w, imsk, step)
 end
 function reprojection(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
-                      q::AbstractVector, w::AbstractVector,
-                      imsk::Option{BitVector} = nothing)
-    return project(proj, set, q, w, imsk)
+                      q::AbstractVector, w::AbstractVector, imsk::Option{BitVector},
+                      step::Option{<:ProjectionStep})
+    return project(proj, set, q, w, imsk, step)
 end
 """
-    blend_projection(proj::EuclideanProjection, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector})
-    blend_projection(proj::EuclideanProjection, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector})
+    blend_projection(proj::EuclideanProjection, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
+    blend_projection(proj::EuclideanProjection, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
 
 Projects the blend of an [`ExpertMixture`](@ref) onto the head's set a second time, when the set needs it.
 
-On a [`BoundedAllocationSet`](@ref) with no mask, the function returns the blend unchanged. The bounds and the budget define a convex set, so a convex blend of allocations in it is in it too, and the projection is the identity. On every other set the function calls [`project`](@ref), which gives the repair that a turnover ceiling or a MIP kind needs. With an Investable Mask, the function projects the blend at the mask on every set, because the book of an expert that held its step can hold an asset outside it.
+On a [`BoundedAllocationSet`](@ref) with no mask, the function returns the blend unchanged. The bounds and the budget define a convex set, so a convex blend of allocations in it is in it too, and the projection is the identity. On every other set the function calls [`project`](@ref), which gives the repair that a turnover ceiling or a MIP kind needs. With an Investable Mask, the function projects the blend at the mask on every set, because the book of an expert that held its step can hold an asset outside it. A Held Step of the projection goes to the [`ProjectionStep`](@ref) `step` of the row.
 
 # Related
 
@@ -1340,12 +1355,14 @@ On a [`BoundedAllocationSet`](@ref) with no mask, the function returns the blend
   - [`project`](@ref)
 """
 function blend_projection(proj::EuclideanProjection, set::BoundedAllocationSet,
-                          q::AbstractVector, w::AbstractVector, imsk::Option{BitVector})
-    return isnothing(imsk) ? q : project(proj, set, q, w, imsk)
+                          q::AbstractVector, w::AbstractVector, ::Nothing,
+                          ::Option{<:ProjectionStep})
+    return q
 end
 function blend_projection(proj::EuclideanProjection, set::AbstractAllocationSet,
-                          q::AbstractVector, w::AbstractVector, imsk::Option{BitVector})
-    return project(proj, set, q, w, imsk)
+                          q::AbstractVector, w::AbstractVector, imsk::Option{BitVector},
+                          step::Option{<:ProjectionStep})
+    return project(proj, set, q, w, imsk, step)
 end
 function assert_rule_admits_set(alg::FollowTheLeader{<:Any, <:JuMPOptimisationEstimator},
                                 set::ProgrammeAllocationSet)::Nothing

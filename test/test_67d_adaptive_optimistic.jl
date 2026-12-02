@@ -48,7 +48,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
     struct ZeroHint <: po.AbstractGradientPredictor end
     function po.predict_gradient!(::ZeroHint, ::Nothing, ::po.AbstractOnlineObjective,
                                   g::AbstractVector, ::AbstractVector, ::AbstractVector,
-                                  ::AbstractVector, ::Any, ::Integer)
+                                  ::AbstractVector, ::Any, ::Integer, ::Any)
         return nothing, zero(g)
     end
     # A hint with equal entries, the hint of a flat forecast: the projection onto the budget
@@ -56,7 +56,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
     struct FlatHint <: po.AbstractGradientPredictor end
     function po.predict_gradient!(::FlatHint, ::Nothing, ::po.AbstractOnlineObjective,
                                   g::AbstractVector, ::AbstractVector, ::AbstractVector,
-                                  ::AbstractVector, ::Any, ::Integer)
+                                  ::AbstractVector, ::Any, ::Integer, ::Any)
         return nothing, fill(-1.3, length(g))
     end
     # The weighted projection onto a bounded set as a quadratic programme, independent of
@@ -558,7 +558,8 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         stg = po.forecaster_seed(algf.predictor.me)
         xhatf = nothing
         for t in 1:3
-            stg, xhatf = po.forecast_relative(algf.predictor.me, stg, X[t, :], nothing)
+            stg, xhatf = po.forecast_relative(algf.predictor.me, stg, X[t, :], nothing,
+                                              nothing)
         end
         @test isapprox(stf.m, -xhatf ./ dot(stf.v, xhatf); atol = 1e-12)
         # The Mirror-Prox hint reads the mixed relative at the secondary iterate: the loss
@@ -1035,7 +1036,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, StatsBas
         # A reference allocation away from uniform, so the fee binds.
         wref = [0.5, 0.3, 0.1, 0.1]
         set = po.resolve_allocation_set(BoundedAllocationSet(), N, false, Float64)
-        b, = po.leader_allocation(alg.opt, rd6, wref, set, rd6)
+        b, = po.leader_allocation(alg.opt, rd6, wref, set, rd6, nothing)
         @test isapprox(sum(b), 1; atol = 1e-8)
         @test minimum(b) >= -1e-8
         obj(b) = -dot(xhat, b) + gamma * dot(b, S, b) + xi * norm(b .- wref, 1)
@@ -1050,19 +1051,19 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, StatsBas
         # less from `wref` than without it.
         alg0 = LowDimensionEnsemblePortfolio(; N = N, gamma = gamma, xi = 0, slv = slv,
                                              pe = pe)
-        b0, = po.leader_allocation(alg0.opt, rd6, wref, set, rd6)
+        b0, = po.leader_allocation(alg0.opt, rd6, wref, set, rd6, nothing)
         @test norm(b .- wref, 1) <= norm(b0 .- wref, 1) + 1e-8
         # The variance term pulls towards the variance-minimising direction: at a large
         # risk aversion the answer moves away from the argmax.
         algg = LowDimensionEnsemblePortfolio(; N = N, gamma = 500, xi = 0, slv = slv,
                                              pe = pe)
-        bg, = po.leader_allocation(algg.opt, rd6, wref, set, rd6)
+        bg, = po.leader_allocation(algg.opt, rd6, wref, set, rd6, nothing)
         @test obj(bg) >= obj(b0) - 1e-9
         @test !isapprox(bg, b0; atol = 1e-3)
         # Without fee and variance the programme is the one-hot argmax of the forecast.
         alg00 = LowDimensionEnsemblePortfolio(; N = N, gamma = 0, xi = 0, slv = slv,
                                               pe = pe)
-        b00, = po.leader_allocation(alg00.opt, rd6, wref, set, rd6)
+        b00, = po.leader_allocation(alg00.opt, rd6, wref, set, rd6, nothing)
         onehot = zeros(N)
         onehot[argmax(xhat)] = 1
         @test isapprox(b00, onehot; atol = 1e-6)
@@ -1100,7 +1101,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, StatsBas
         X = 1 .+ R
         wh = prev .* X[T, :] ./ dot(prev, X[T, :])
         set = po.resolve_allocation_set(BoundedAllocationSet(), N, false, Float64)
-        bhand, = po.leader_allocation(alg.opt, rows(rd, (T - 5):T), wh, set, rd)
+        bhand, = po.leader_allocation(alg.opt, rows(rd, (T - 5):T), wh, set, rd, nothing)
         @test isapprox(res.w, bhand; atol = 1e-6)
         # The head's set enters the programme.
         wcap = optimise(OPS(; alg = alg,

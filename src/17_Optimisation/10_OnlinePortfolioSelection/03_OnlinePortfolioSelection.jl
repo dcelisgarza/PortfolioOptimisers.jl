@@ -494,7 +494,7 @@ The uniform start and a given `w0` meet the set in the same way. So the allocati
 
  1. Form `start`, which is `1/N` at each of the `N` pinned assets when `w0` is `nothing`, and `w0` otherwise.
  2. Project `start` once onto `set` in the rule's geometry through [`project_start`](@ref), giving `w0`. A set that reads rows returns `start` unchanged.
- 3. Seed the state of the rule on `w0` and `set` through [`rule_state_seed`](@ref), giving `st`. `st` is the state of the rule: what the rule keeps from one update to the next, such as a Gram matrix or a belief covariance, or `nothing` for a rule that keeps nothing. Steps 2 and 3 run inside one [`with_projection_step`](@ref) under the head's `strict`, which collects the holds in `held`.
+ 3. Seed the state of the rule on `w0` and `set` through [`rule_state_seed`](@ref), giving `st`. `st` is the state of the rule: what the rule keeps from one update to the next, such as a Gram matrix or a belief covariance, or `nothing` for a rule that keeps nothing. Steps 2 and 3 take one [`ProjectionStep`](@ref) of the head with no rows, which collects the holds in its `held`.
  4. Warn on a hold through [`report_held_steps`](@ref).
  5. Size the rows buffer `X`, a [`ReturnsBufferState`](@ref) that keeps the rows with every other field of the Returns Result, from [`rows_needed`](@ref). A count of `nothing` gives an uncapped buffer, a count of zero gives no buffer, and any other count caps the buffer at that count.
  6. Keep the panel of `rd` as `pnl` when it is static, and `nothing` otherwise. Keep the benchmark names of `rd` as `nb` when a reader of the head's group states [`ExcessSource`](@ref), and `nothing` otherwise, through [`pinned_benchmark_names`](@ref).
@@ -533,11 +533,10 @@ function online_selection_seed(opt::OnlinePortfolioSelection, rd::ReturnsResult,
     # the start is held as given and the first Online Update projects it; every other set
     # meets the start once, uniform or given. The rule's seed projects its experts' starts
     # in the same step, and a hold at the start is warned as a row's is.
-    (w0, st), held = with_projection_step(nothing, nothing; strict = opt.strict) do
-        w = project_start(projection_geometry(opt.alg), set, start)
-        return w, rule_state_seed(opt.alg, w, set)
-    end
-    report_held_steps(held, "the start")
+    step = ProjectionStep(opt, nothing, nothing)
+    w0 = project_start(projection_geometry(opt.alg), set, start, step)
+    st = rule_state_seed(opt.alg, w0, set, step)
+    report_held_steps(step.held, "the start")
     need = rows_needed(opt)
     X = if isnothing(need)
         ReturnsBufferState()
@@ -694,7 +693,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Takes one row of the recursion, inside a [`ProjectionStep`](@ref) that gives every projection of the row the rows it reads and a log for its holds.
+Takes one row of the recursion, with a [`ProjectionStep`](@ref) that gives every projection of the row the rows it reads and a log for its holds.
 
 The row's returns `r` are in the head's frame, in excess of the benchmark under `x_src = ExcessSource()`. The row's Returns Result `rd` is raw. The Online Update leaves out an asset that the row's active mask turns off, through the mark of [`row_relatives`](@ref). At a gap of an active asset it reads one, as if the leg held cash, which is the reading of a Held Gap. So the recursion stays over the full pinned universe, with a zero at an inactive asset. Every statistic over the rows reads them as a batch verb reads a Returns Result, with `NaN` where there was no return and the active mask beside it. Such a statistic is the mean of a forecaster, the prior of a Risk Loss or of a programme set, or the re-solve of a leader. It reduces to its own Coverage Universe. So a window over an unlisted span never meets a constant column, and returns that never happened never dilute the statistic of a relisted asset.
 
@@ -706,7 +705,7 @@ A row with a held projection warns once, with the row's timestamp and each hold,
  2. Fold the row's Returns Result `rd` into the rows buffer `X` through [`partial_fit!`](@ref), when the tree keeps one. The buffer keeps the raw returns of `rd` verbatim with its active mask, and every other field of `rd` beside it.
  3. Read the buffer out as `rows`, a [`ReturnsResult`](@ref) of the rows that the head holds, through [`buffer_returns_result`](@ref).
  4. Form the price relative `x` through [`row_relatives`](@ref), which is one at a gap of an active asset, and a [`MarkedRelatives`](@ref) with `NaN` at an inactive asset.
- 5. Take the Online Update through [`online_update!`](@ref) with [`online_selection_step`](@ref), inside a projection step over `rows`, the timestamp `ts`, the head's `strict` and the source `x_src` of its step, which [`with_projection_step`](@ref) opens. This gives the new state `st` of the rule, the allocation `w` and the log of holds `held`.
+ 5. Take the Online Update through [`online_update!`](@ref) with [`online_selection_step`](@ref), with a [`ProjectionStep`](@ref) over `rows`, the timestamp `ts` and the fields of the head. This gives the new state `st` of the rule, the allocation `w` and the log of holds `held`.
  6. Warn on a hold through [`report_held_steps`](@ref), which gives the row's hold record.
 
 # Arguments
@@ -730,7 +729,7 @@ A row with a held projection warns once, with the row's timestamp and each hold,
   - [`buffer_returns_result`](@ref)
   - [`row_relatives`](@ref)
   - [`online_update!`](@ref)
-  - [`with_projection_step`](@ref)
+  - [`ProjectionStep`](@ref)
   - [`HeldStep`](@ref)
 """
 function online_selection_row!(opt::OnlinePortfolioSelection, st, w::AbstractVector,
@@ -748,11 +747,11 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Takes the Online Update of one row inside a projection step, see [`with_projection_step`](@ref).
+Takes the Online Update of one row with the [`ProjectionStep`](@ref) of the row, and returns the state and the allocation with the Held Steps of the row.
 
 [`row_relatives`](@ref) gives a plain vector or a [`MarkedRelatives`](@ref). The call of this function is the barrier at which Julia splits that union, so each branch compiles with the concrete type of `x`. A closure that captured the union would carry it at every row of a panel that varies in time.
 
-The projection step carries the `relist` and `restart` rules of the head and its `w0`, which the rules read. Under `restart = nothing`, a book with no mass on an active asset of the row is held: the update does not run, and the state and the book stay as they are, see [`holds_book`](@ref).
+The step carries the rows, the timestamp, the source `x_src`, the `relist` and `restart` rules of the head and its `w0`, which the rules read. Under `restart = nothing`, a book with no mass on an active asset of the row is held: the update does not run, and the state and the book stay as they are, see [`holds_book`](@ref).
 
 # Related
 
@@ -766,9 +765,21 @@ function online_selection_step(opt::OnlinePortfolioSelection, st, w::AbstractVec
     if holds_book(opt.restart, w, x)
         return (st, w), HeldStep[]
     end
-    return with_projection_step(() -> online_update!(opt.alg, st, w, x, rows, set), rows,
-                                ts; strict = opt.strict, x_src = opt.x_src,
-                                relist = opt.relist, restart = opt.restart, w0 = opt.w0)
+    step = ProjectionStep(opt, rows, ts)
+    return online_update!(opt.alg, st, w, x, rows, set, step), step.held
+end
+"""
+    ProjectionStep(opt::OnlinePortfolioSelection, rows::Option{<:ReturnsResult}, ts)
+
+Builds the [`ProjectionStep`](@ref) of one row of the head `opt`, with the rows `rows` and the timestamp `ts`, and with no Held Step. The step takes the source `x_src`, the `relist` and `restart` rules and the Start Allocation `w0` of the head. The seed of the head builds one with no rows and no timestamp.
+
+# Related
+
+  - [`online_selection_step`](@ref)
+  - [`online_selection_seed`](@ref)
+"""
+function ProjectionStep(opt::OnlinePortfolioSelection, rows::Option{<:ReturnsResult}, ts)
+    return ProjectionStep(rows, ts, opt.x_src, opt.relist, opt.restart, opt.w0, HeldStep[])
 end
 """
     row_relatives(r::AbstractVector, amsk::Nothing)

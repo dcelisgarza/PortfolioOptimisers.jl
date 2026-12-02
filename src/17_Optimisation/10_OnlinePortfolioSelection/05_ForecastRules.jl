@@ -91,8 +91,8 @@ function forecaster_seed(me::AbstractExpectedReturnsEstimator)
     return ForecasterState(me)
 end
 """
-    forecast_relative(me::AbstractExpectedReturnsEstimator, st::Nothing, x::AbstractVector, rows)
-    forecast_relative(me::AbstractExpectedReturnsEstimator, st::ForecasterState, x::AbstractVector, rows)
+    forecast_relative(me::AbstractExpectedReturnsEstimator, st::Nothing, x::AbstractVector, rows, step::Option{<:ProjectionStep})
+    forecast_relative(me::AbstractExpectedReturnsEstimator, st::ForecasterState, x::AbstractVector, rows, step::Option{<:ProjectionStep})
 
 Advances the forecaster of a rule by the row `x`, and returns its Price Relative Forecast.
 
@@ -139,6 +139,7 @@ With a [`ForecasterState`](@ref), the fold arm:
   - `st`: The state of the rule, which is what the rule keeps from one update to the next. It is a [`ForecasterState`](@ref), or `nothing` for a rule that keeps nothing.
   - `x`: The price relative of the row.
   - `rows`: The rows that the head holds through the row, as a [`ReturnsResult`](@ref), or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, whose source `x_src` gives the head's frame, or `nothing` outside a fold.
 
 # Returns
 
@@ -152,8 +153,9 @@ With a [`ForecasterState`](@ref), the fold arm:
   - [`refit_rows`](@ref)
 """
 function forecast_relative(me::AbstractExpectedReturnsEstimator, ::Nothing,
-                           x::AbstractVector, rows::Option{<:ReturnsResult})
-    X, pnl, vols = refit_rows(rows, x)
+                           x::AbstractVector, rows::Option{<:ReturnsResult},
+                           step::Option{<:ProjectionStep})
+    X, pnl, vols = refit_rows(rows, x, step)
     if size(X, 1) < forecast_min_rows(me)
         return nothing, fill(one(eltype(x)), length(x))
     end
@@ -162,14 +164,15 @@ function forecast_relative(me::AbstractExpectedReturnsEstimator, ::Nothing,
                                   vec(Statistics.mean(me, X, pnl; dims = 1, vols...)))
 end
 function forecast_relative(::AbstractExpectedReturnsEstimator, st::ForecasterState,
-                           x::AbstractVector, ::Nothing)
+                           x::AbstractVector, ::Nothing, ::Option{<:ProjectionStep})
     me = partial_fit!(st.me, x .- one(eltype(x)))
     return ForecasterState(me),
            forecast_where_defined(one(eltype(x)) .+ vec(Statistics.mean(me)))
 end
 function forecast_relative(::AbstractExpectedReturnsEstimator, st::ForecasterState,
-                           x::AbstractVector, rows::ReturnsResult)
-    X = head_frame_returns(rows)
+                           x::AbstractVector, rows::ReturnsResult,
+                           step::Option{<:ProjectionStep})
+    X = head_frame_returns(rows, step)
     me = partial_fit!(st.me, view(X, size(X, 1), :);
                       active_mask = last_active_mask(rows.pnl))
     return ForecasterState(me),
@@ -286,12 +289,12 @@ function forecast_where_defined(xhat::AbstractVector)
     return [isfinite(v) ? v : oftype(v, NaN) for v in xhat]
 end
 """
-    refit_rows(rows::ReturnsResult, x::AbstractVector)
-    refit_rows(rows::Nothing, x::AbstractVector)
+    refit_rows(rows::ReturnsResult, x::AbstractVector, step::Option{<:ProjectionStep})
+    refit_rows(rows::Nothing, x::AbstractVector, step::Option{<:ProjectionStep})
 
 Returns the returns that the refit arm fits a forecaster on, the Asset Panel that explains them, and the implied volatilities of the rows as keywords of `mean`.
 
-When `rows` is a [`ReturnsResult`](@ref), these are its returns in the head's frame, which [`head_frame_returns`](@ref) gives, its `pnl`, and its `iv` and `ivpa`. The frame is `X - B` when the head's `x_src` is [`ExcessSource`](@ref), and `X` otherwise. Without a Returns Result, they are the current row as a matrix of one row, no panel and no keywords. The current row is in the head's frame already, because the head forms `x` from it.
+When `rows` is a [`ReturnsResult`](@ref), these are its returns in the head's frame, which [`head_frame_returns`](@ref) gives, its `pnl`, and its `iv` and `ivpa`. The frame is `X - B` when the `x_src` of the [`ProjectionStep`](@ref) `step` is [`ExcessSource`](@ref), and `X` otherwise. Without a Returns Result, they are the current row as a matrix of one row, no panel and no keywords. The current row is in the head's frame already, because the head forms `x` from it.
 
 The keywords go to every forecaster, as [`prior`](@ref) over a [`ReturnsResult`](@ref) gives them to every member. A [`PriorExpectedReturns`](@ref) gives them to its prior, so a member of the prior that reads them, such as an [`ImpliedVolatility`](@ref) covariance, reads the surface over the same rows. A [`WindowedExpectedReturns`](@ref) cuts `iv` to its window first. Every other forecaster ignores them.
 
@@ -300,32 +303,32 @@ The keywords go to every forecaster, as [`prior`](@ref) over a [`ReturnsResult`]
   - [`forecast_relative`](@ref)
   - [`scale_relative`](@ref)
 """
-function refit_rows(rows::ReturnsResult, ::AbstractVector)
-    return head_frame_returns(rows), rows.pnl, (; iv = rows.iv, ivpa = rows.ivpa)
+function refit_rows(rows::ReturnsResult, ::AbstractVector, step::Option{<:ProjectionStep})
+    return head_frame_returns(rows, step), rows.pnl, (; iv = rows.iv, ivpa = rows.ivpa)
 end
-function refit_rows(::Nothing, x::AbstractVector)
+function refit_rows(::Nothing, x::AbstractVector, ::Option{<:ProjectionStep})
     return reshape(x .- one(eltype(x)), 1, :), nothing, (;)
 end
 """
-    scale_relative(scale::Nothing, x::AbstractVector, rows)
-    scale_relative(scale::AbstractPriceLevelStatistic, x::AbstractVector, rows)
+    scale_relative(scale::Nothing, x::AbstractVector, rows, step)
+    scale_relative(scale::AbstractPriceLevelStatistic, x::AbstractVector, rows, step::Option{<:ProjectionStep})
 
 Returns the diagonal of the preconditioner of a [`ForecastReversion`](@ref) step, or `nothing` for the identity.
 
-The diagonal is the Price Relative Forecast of the `scale` statistic, fit on the rows that the head holds, or on the current row alone when `rows` is `nothing`. An entry that the statistic cannot give is one, through [`flat_where_undefined`](@ref), so the step on that asset is not scaled.
+The diagonal is the Price Relative Forecast of the `scale` statistic, fit on the rows that the head holds, or on the current row alone when `rows` is `nothing`, in the frame of the [`ProjectionStep`](@ref) `step`. An entry that the statistic cannot give is one, through [`flat_where_undefined`](@ref), so the step on that asset is not scaled.
 
 # Related
 
   - [`ForecastReversion`](@ref)
   - [`ReweightedPriceRelativeTracking`](@ref)
 """
-function scale_relative(::Nothing, ::AbstractVector, ::Any)
+function scale_relative(::Nothing, ::AbstractVector, ::Any, ::Any)
     return nothing
 end
 function scale_relative(scale::AbstractPriceLevelStatistic, x::AbstractVector,
-                        rows::Option{<:ReturnsResult})
+                        rows::Option{<:ReturnsResult}, step::Option{<:ProjectionStep})
     me = PriceLevelExpectedReturns(; alg = scale)
-    X, pnl, vols = refit_rows(rows, x)
+    X, pnl, vols = refit_rows(rows, x, step)
     return flat_where_undefined(one(eltype(x)) .+
                                 vec(Statistics.mean(me, X, pnl; dims = 1, vols...)))
 end
@@ -475,11 +478,11 @@ function rows_needed(alg::ForecastReversion)
     return rows_needed_max(rows_needed(alg.me), window_rows(alg.scale))
 end
 """
-    forecast_step(alg::ForecastReversion, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk::Option{BitVector}, x::AbstractVector, rows)
-    forecast_step(alg::ForecastTracking, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk, x::AbstractVector, rows)
-    forecast_step(alg::KernelTrendTracking, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk, x::AbstractVector, rows)
-    forecast_step(alg::TransactionCostOptimisation, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk, x::AbstractVector, rows)
-    forecast_step(alg::ShortTermSparsePortfolio, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk, x::AbstractVector, rows)
+    forecast_step(alg::ForecastReversion, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk::Option{BitVector}, x::AbstractVector, rows, step::Option{<:ProjectionStep})
+    forecast_step(alg::ForecastTracking, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk, x::AbstractVector, rows, step)
+    forecast_step(alg::KernelTrendTracking, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk, x::AbstractVector, rows, step)
+    forecast_step(alg::TransactionCostOptimisation, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk, x::AbstractVector, rows, step)
+    forecast_step(alg::ShortTermSparsePortfolio, w::AbstractVector, what::AbstractVector, xhat::AbstractVector, imsk, x::AbstractVector, rows, step)
 
 Returns the raw step of a rule that reads a Price Relative Forecast, over the assets that the forecaster prices.
 
@@ -494,6 +497,7 @@ The docstring of each rule states its step. [`online_update!`](@ref) reduces the
   - `imsk`: The Investable Mask of the forecast, or `nothing` when the forecaster prices every asset. [`ForecastReversion`](@ref) reduces its preconditioner to it.
   - `x`: The price relative of the row over the full universe.
   - `rows`: The rows that the head holds through the row, a [`ReturnsResult`](@ref), or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold. [`ForecastReversion`](@ref) reads the rows of its `scale` in the frame of the step.
 
 # Returns
 
@@ -507,7 +511,7 @@ The docstring of each rule states its step. [`online_update!`](@ref) reduces the
 """
 function forecast_step(alg::ForecastReversion, w::AbstractVector, ::AbstractVector,
                        xhat::AbstractVector, imsk::Option{BitVector}, x::AbstractVector,
-                       rows)
+                       rows, step::Option{<:ProjectionStep})
     dev = xhat .- Statistics.mean(xhat)
     denom = sum(abs2, dev)
     lam = if iszero(denom)
@@ -515,7 +519,7 @@ function forecast_step(alg::ForecastReversion, w::AbstractVector, ::AbstractVect
     else
         max(zero(denom), (alg.eps - LinearAlgebra.dot(w, xhat)) / denom)
     end
-    D = scale_relative(alg.scale, x, rows)
+    D = scale_relative(alg.scale, x, rows, step)
     return if isnothing(D)
         w .+ lam .* dev
     else
@@ -909,7 +913,7 @@ function ForecastTracking(;
     return ForecastTracking(me, eps, proj)
 end
 function forecast_step(alg::ForecastTracking, w::AbstractVector, ::AbstractVector,
-                       xhat::AbstractVector, ::Any, ::AbstractVector, ::Any)
+                       xhat::AbstractVector, ::Any, ::AbstractVector, ::Any, ::Any)
     dev = xhat .- Statistics.mean(xhat)
     nrm = LinearAlgebra.norm(dev)
     return iszero(nrm) ? w : w .+ alg.eps .* dev ./ nrm
@@ -1187,7 +1191,7 @@ function KernelTrendTracking(;
     return KernelTrendTracking(me, eta, q, proj)
 end
 function forecast_step(alg::KernelTrendTracking, w::AbstractVector, ::AbstractVector,
-                       xhat::AbstractVector, ::Any, ::AbstractVector, ::Any)
+                       xhat::AbstractVector, ::Any, ::AbstractVector, ::Any, ::Any)
     dev = xhat .- Statistics.mean(xhat)
     if all(iszero, dev)
         return w
@@ -1386,7 +1390,7 @@ function TransactionCostOptimisation(;
 end
 function forecast_step(alg::TransactionCostOptimisation, ::AbstractVector,
                        what::AbstractVector, xhat::AbstractVector, ::Any, ::AbstractVector,
-                       ::Any)
+                       ::Any, ::Any)
     g = xhat ./ LinearAlgebra.dot(what, xhat)
     v = alg.eta .* (g .- Statistics.mean(g))
     lam = 10 * alg.eta * alg.gamma
@@ -1559,7 +1563,7 @@ function ShortTermSparsePortfolio(;
     return ShortTermSparsePortfolio(me, alg, zeta, proj)
 end
 function forecast_step(alg::ShortTermSparsePortfolio, w::AbstractVector, ::AbstractVector,
-                       xhat::AbstractVector, ::Any, ::AbstractVector, ::Any)
+                       xhat::AbstractVector, ::Any, ::AbstractVector, ::Any, ::Any)
     @argcheck(all(v -> v > zero(v), xhat),
               DomainError(xhat,
                           "the short-term sparse portfolio takes the log of the Price Relative Forecast, which must be positive in every asset that it prices"))
@@ -1594,27 +1598,32 @@ function rows_needed(alg::ForecastReadingRule)
     return rows_needed(alg.me)
 end
 function rule_state_seed(alg::ForecastReadingRule, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return AllocationIterateState(0, w, forecaster_seed(alg.me))
 end
 function online_update!(alg::ForecastReadingRule, st::Option{<:AllocationIterateState},
                         w::AbstractVector, x::AbstractVector, rows,
-                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
-    fst, xhat = forecast_relative(alg.me, isnothing(st) ? nothing : st.st, x, rows)
+                        set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
+                        ::Option{<:AbstractVector} = nothing)
+    fst, xhat = forecast_relative(alg.me, isnothing(st) ? nothing : st.st, x, rows, step)
     st = beside_iterate!(st, fst)
     imsk = investable_intersection(relative_mask(x), investable_mask(xhat))
     wh = price_adjusted_allocation(w, x)
-    u, uh = rule_iterate(st, w), price_adjusted_iterate(st, w, wh, x, nothing)
+    u, uh = rule_iterate(st, w), price_adjusted_iterate(st, w, wh, x, nothing, step)
     if isnothing(imsk)
-        wn = project(alg.proj, set, forecast_step(alg, u, uh, xhat, nothing, x, rows), wh)
-        return step_iterate!(st, wn, imsk), wn
+        wn = project(alg.proj, set, forecast_step(alg, u, uh, xhat, nothing, x, rows, step),
+                     wh, nothing, step)
+        return step_iterate!(st, wn, imsk, step), wn
     end
     # The step of the rule runs on the active assets that the forecaster prices alone. It is
     # flat on the active assets when the forecaster prices none of them.
-    q = forecast_step(alg, investable_start(u, imsk), investable_start(uh, imsk),
-                      forecast_where_defined(xhat[imsk]), imsk, x, rows)
-    wn = project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk)
-    return step_iterate!(st, wn, imsk), wn
+    q = forecast_step(alg, investable_start(u, imsk, step),
+                      investable_start(uh, imsk, step), forecast_where_defined(xhat[imsk]),
+                      imsk, x, rows, step)
+    wn = project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk, step)
+    return step_iterate!(st, wn, imsk, step), wn
 end
 export ForecastReversion, MovingAverageReversion, ExponentialMovingAverageReversion,
        RobustMedianReversion, ReweightedPriceRelativeTracking, GaussianWeightingReversion,

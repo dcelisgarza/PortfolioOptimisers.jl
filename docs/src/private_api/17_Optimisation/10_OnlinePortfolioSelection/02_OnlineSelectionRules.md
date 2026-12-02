@@ -16,5 +16,6 @@ PortfolioOptimisers.relisted_gram!
 PortfolioOptimisers.ExpertMixtureState
 PortfolioOptimisers.expert_start_allocation
 PortfolioOptimisers.expert_start_weights
+PortfolioOptimisers.expert_weighting_step
 PortfolioOptimisers.gradient_point
 ```

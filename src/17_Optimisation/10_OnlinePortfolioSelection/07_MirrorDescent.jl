@@ -296,7 +296,7 @@ function schedule_state_seed(::SelfConfidentRate, w::AbstractVector)
     return s
 end
 function schedule_update!(::SelfConfidentRate, s::AbstractVector, w::AbstractVector,
-                          x::AbstractVector)
+                          x::AbstractVector, ::Any)
     imsk = relative_mask(x)
     xr = investable_weights_view(imsk, x)
     gross = LinearAlgebra.dot(renormalised_view(w, imsk), xr)
@@ -481,14 +481,15 @@ function ring_row(window::Integer, n::Integer)
     return mod1(n, window)
 end
 function schedule_update!(sched::WindowedBestRate, s::WindowedBestRateState,
-                          ::AbstractVector, x::AbstractVector)
+                          ::AbstractVector, x::AbstractVector,
+                          step::Option{<:ProjectionStep})
     n = s.n + 1
     imsk = relative_mask(x)
     row = ring_row(sched.window, n)
     # A ring row is overwritten; the one row of the whole history accumulates.
     keep = isnothing(sched.window)
     for (k, eta) in enumerate(sched.etas)
-        r = rate_step!(view(s.B, :, k), eta, x, imsk)
+        r = rate_step!(view(s.B, :, k), eta, x, imsk, step)
         s.L[row, k] = ifelse(keep, s.L[row, k], zero(r)) + log(r)
     end
     return WindowedBestRateState(n, s.B, s.L)
@@ -1374,7 +1375,7 @@ A [`MirrorDescent`](@ref) rule with a `predictor` takes its second half-step alo
 To implement a new predictor, subtype `AbstractGradientPredictor` and implement:
 
   - `predictor_state_seed(pred::AbstractGradientPredictor, w::AbstractVector)`: Returns the state that the predictor keeps on the Rule State before the first row, `nothing` by default. `w` is the Start Allocation, whose length and element type the state takes.
-  - `predict_gradient!(pred::AbstractGradientPredictor, ps, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer) -> Tuple`: Returns the state of the predictor after the period, and the hint. The arguments are the objective `obj` of the rule, the gradient `g` of the period at the played allocation, the secondary iterate `v` that the second half-step starts from, the price relative `x` of the period as traded, the same relative `xm` after the uniform mix of the rule, the rows that the head holds through the period, and the period count `t`. `g` reads `xm`, and `xm` is `x` where the rule does not mix. A predictor that reads the relative as a price folds `x`. A predictor that evaluates the loss of the rule again reads `xm`, so the hint sees the loss that `g` saw.
+  - `predict_gradient!(pred::AbstractGradientPredictor, ps, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer, step::Option{<:ProjectionStep}) -> Tuple`: Returns the state of the predictor after the period, and the hint. The arguments are the objective `obj` of the rule, the gradient `g` of the period at the played allocation, the secondary iterate `v` that the second half-step starts from, the price relative `x` of the period as traded, the same relative `xm` after the uniform mix of the rule, the rows that the head holds through the period, the period count `t`, and the [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold. A predictor that reads the rows reads them in the frame of the step. `g` reads `xm`, and `xm` is `x` where the rule does not mix. A predictor that reads the relative as a price folds `x`. A predictor that evaluates the loss of the rule again reads `xm`, so the hint sees the loss that `g` saw.
   - `rows_needed(pred::AbstractGradientPredictor)`: The rows the predictor reads at a step, `0` by default.
 
 A predictor whose state is not `nothing`, a vector or a Partial Fit State also implements:
@@ -1633,7 +1634,8 @@ function port_opt_view(alg::MirrorDescent, i, args...)
     return rebuild_struct(alg, (; predictor = port_opt_view(alg.predictor, i, args...)))
 end
 function rule_state_seed(alg::MirrorDescent, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return MirrorDescentState(0, copy(w), copy(w), schedule_state_seed(alg.eta, w),
                               gradient_state_seed(alg.grad, w))
 end
@@ -1733,6 +1735,7 @@ end
 # head and under `OwnPoint`, and the mixture's played blend under `BlendPoint`.
 function online_update!(alg::MirrorDescent, st::MirrorDescentState, w::AbstractVector,
                         x::AbstractVector, rows, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         point::Option{<:AbstractVector} = nothing)
     t = st.n + 1
     wh = price_adjusted_allocation(w, x)
@@ -1742,26 +1745,26 @@ function online_update!(alg::MirrorDescent, st::MirrorDescentState, w::AbstractV
         # start re-enters the set from the book the fund holds, as it entered at the seed,
         # on the assets that the loss prices.
         imsk = loss_mask(obj, st.u, x, rows)
-        u0 = reprojection(alg.proj, set, investable_book(st.w0, imsk), wh, imsk)
-        return MirrorDescentState(t, parked_iterate(st.w0, u0, imsk), st.w0,
+        u0 = reprojection(alg.proj, set, investable_book(st.w0, imsk, step), wh, imsk, step)
+        return MirrorDescentState(t, parked_iterate(st.w0, u0, imsk, step), st.w0,
                                   schedule_state_seed(alg.eta, st.w0),
                                   gradient_state_seed(alg.grad, st.w0)), copy(u0)
     end
     # A schedule that chooses the rate from the period's row writes its statistic here, and
     # every other one after the step; the state that `learning_rate` reads holds the answer.
-    st = MirrorDescentState(st.n, st.u, st.w0, statistic_before_rate(alg.eta, st.s, w, x),
-                            st.gs)
+    st = MirrorDescentState(st.n, st.u, st.w0,
+                            statistic_before_rate(alg.eta, st.s, w, x, step), st.gs)
     eta = learning_rate(alg.eta, t, st)
     alpha = mixing_share(alg.eta, t, alg.alpha)
     xm = mixed_relatives(x, alpha)
     g, imsk = investable_gradient(loss_gradient(obj, something(point, st.u), xm, rows), x)
     gs, gt = transform_gradient!(alg.grad, st.gs, g)::Tuple
-    q = mirror_step(alg.proj, investable_book(st.u, imsk), eta .* gt)
-    u = project(alg.proj, set, q, wh, imsk)
-    s = statistic_after_step(alg.eta, st.s, w, x)
+    q = mirror_step(alg.proj, investable_book(st.u, imsk, step), eta .* gt)
+    u = project(alg.proj, set, q, wh, imsk, step)
+    s = statistic_after_step(alg.eta, st.s, w, x, step)
     played = played_allocation(u, alpha, imsk)
-    return MirrorDescentState(t, parked_iterate(st.u, u, imsk), st.w0, s, gs),
-           iszero(alpha) ? played : reprojection(alg.proj, set, played, wh, imsk)
+    return MirrorDescentState(t, parked_iterate(st.u, u, imsk, step), st.w0, s, gs),
+           iszero(alpha) ? played : reprojection(alg.proj, set, played, wh, imsk, step)
 end
 """
     ExponentiatedGradient(; eta::Union{Real, AbstractLearningRateSchedule} = 0.05, alpha::Real = 0, obj::AbstractOnlineObjective = LogWealth(), grad::Option{<:AbstractGradientTransform} = nothing, predictor::Option{<:AbstractGradientPredictor} = nothing)

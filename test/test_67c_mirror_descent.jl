@@ -1112,7 +1112,8 @@ end
         # same object, and every other set projects it.
         wh = fill(0.25, 4)
         qin = [0.1, 0.4, 0.3, 0.2]
-        @test po.reprojection(EntropicProjection(), simplex, qin, wh) === qin
+        @test po.reprojection(EntropicProjection(), simplex, qin, wh, nothing, nothing) ===
+              qin
         slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                      settings = Dict("verbose" => false, "tol_gap_abs" => 1e-12,
                                      "tol_gap_rel" => 1e-12, "tol_feas" => 1e-12),
@@ -1120,7 +1121,7 @@ end
         cap = WeightBounds(; lb = 0, ub = [0.1, 1, 1, 1])
         pset = resolve(ProgrammeAllocationSet(; slv = slv, wb = cap), 4)
         q = [0.2, 0.3, 0.3, 0.2]
-        rp = po.reprojection(EuclideanProjection(), pset, q, wh)
+        rp = po.reprojection(EuclideanProjection(), pset, q, wh, nothing, nothing)
         @test rp == po.project(EuclideanProjection(), pset, q, wh)
         @test isapprox(rp,
                        po.project(EuclideanProjection(),
@@ -1296,19 +1297,19 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
                              grad = BlendPoint())
         ob = po.partial_fit!(OPS(; alg = mixb), rows(rd, 1:9))
         @test ob.cache.st.h[1] == optimise(OPS(; alg = BuyAndHold()), rows(rd, 1:9)).w
-        # The seven-argument update's generic method drops the point, and a `nothing` point
+        # The eight-argument update's generic method drops the point, and a `nothing` point
         # is the six-argument update.
         @test isnothing(po.gradient_point(OwnPoint(), [0.5, 0.5]))
         @test po.gradient_point(BlendPoint(), [0.5, 0.5]) == [0.5, 0.5]
         st0, w0 = po.online_update!(GradientProjection(),
                                     po.rule_state_seed(GradientProjection(),
                                                        fill(1 / N, N)), fill(1 / N, N),
-                                    X[1, :], nothing, simplex, nothing)
+                                    X[1, :], nothing, simplex, nothing, nothing)
         @test w0 == optimise(OPS(; alg = GradientProjection()), rows(rd, 1:1)).w
         ub = fill(1 / N, N)
         # The update writes the state in place, so each call takes a seed of its own.
         st1, w1 = po.online_update!(BuyAndHold(), po.rule_state_seed(BuyAndHold(), ub), ub,
-                                    X[1, :], nothing, simplex, [0.2, 0.3, 0.5])
+                                    X[1, :], nothing, simplex, nothing, [0.2, 0.3, 0.5])
         st2, w2 = po.online_update!(BuyAndHold(), po.rule_state_seed(BuyAndHold(), ub), ub,
                                     X[1, :], nothing, simplex)
         @test w1 == w2 == st1.u == st2.u
@@ -1485,12 +1486,12 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates
         md = MirrorDescent()
         s1, w1 = po.online_update!(md, po.rule_state_seed(md, u), u, x, nothing, capr)
         s2, w2 = po.online_update!(md, po.rule_state_seed(md, u), u, x, nothing, capr,
-                                   nothing)
+                                   nothing, nothing)
         s3, w3 = po.online_update!(md, po.rule_state_seed(md, u), u, x, nothing, capr,
-                                   po.rule_state_seed(md, u).u)
+                                   nothing, po.rule_state_seed(md, u).u)
         @test w1 == w2 == w3 && s1.u == s2.u == s3.u
         sb = po.rule_state_seed(BuyAndHold(), u)
-        @test po.online_update!(BuyAndHold(), copy(sb), u, x, nothing, capr, u)[2] ==
+        @test po.online_update!(BuyAndHold(), copy(sb), u, x, nothing, capr, nothing, u)[2] ==
               po.online_update!(BuyAndHold(), sb, u, x, nothing, capr)[2]
         # The oracle: a mixture whose experts already hold the projected allocations. The
         # head seeds on its set, so the expert weighting reads the same returns from the

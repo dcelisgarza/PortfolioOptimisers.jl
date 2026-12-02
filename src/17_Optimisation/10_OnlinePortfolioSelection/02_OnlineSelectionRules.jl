@@ -42,7 +42,7 @@ julia> function PortfolioOptimisers.parked_entries!(out, ::HalfRelisting, u, ims
        end;
 
 julia> PortfolioOptimisers.parked_iterate([0.5, 0.25, 0.25], [0.0, 0.5, 0.5], BitVector([0, 1, 1]),
-                                          HalfRelisting())
+                                          nothing, HalfRelisting())
 3-element Vector{Float64}:
  0.25
  0.375
@@ -268,8 +268,8 @@ function rule_iterate(st::AllocationIterateState, ::AbstractVector)
     return st.u
 end
 """
-    price_adjusted_iterate(st::Nothing, w::AbstractVector, wh::AbstractVector, x::AbstractVector, imsk::Nothing)
-    price_adjusted_iterate(st::AllocationIterateState, w::AbstractVector, wh::AbstractVector, x::AbstractVector, imsk::Option{BitVector})
+    price_adjusted_iterate(st::Nothing, w::AbstractVector, wh::AbstractVector, x::AbstractVector, imsk::Nothing, step::Option{<:ProjectionStep})
+    price_adjusted_iterate(st::AllocationIterateState, w::AbstractVector, wh::AbstractVector, x::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
 
 Returns the iterate of a rule, adjusted by the price relative `x` of the row and reduced to the Investable Mask `imsk`.
 
@@ -282,6 +282,7 @@ It is the [`price_adjusted_allocation`](@ref) of the iterate, which the [`invest
   - `wh`: The price-adjusted allocation of `w`.
   - `x`: The price relative of the period.
   - `imsk`: The Investable Mask of `x`, or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, whose restart rule [`investable_book`](@ref) reads, or `nothing` outside a fold.
 
 # Returns
 
@@ -292,16 +293,16 @@ It is the [`price_adjusted_allocation`](@ref) of the iterate, which the [`invest
   - [`AllocationIterateState`](@ref)
 """
 function price_adjusted_iterate(::Nothing, ::AbstractVector, wh::AbstractVector,
-                                ::AbstractVector, ::Nothing)
+                                ::AbstractVector, ::Nothing, ::Option{<:ProjectionStep})
     return wh
 end
 function price_adjusted_iterate(st::AllocationIterateState, w::AbstractVector,
                                 wh::AbstractVector, x::AbstractVector,
-                                imsk::Option{BitVector})
+                                imsk::Option{BitVector}, step::Option{<:ProjectionStep})
     if st.u === w && isnothing(imsk)
         return wh
     end
-    return price_adjusted_allocation(investable_book(st.u, imsk), x)
+    return price_adjusted_allocation(investable_book(st.u, imsk, step), x)
 end
 """
     beside_iterate!(st::Nothing, fst)
@@ -332,9 +333,10 @@ function beside_iterate!(st::AllocationIterateState, ::Any, fst)
     return AllocationIterateState(st.n, st.u, fst)
 end
 """
-    step_iterate!(st::Nothing, wn::AbstractVector, imsk::Option{BitVector}, relist = nothing)
+    step_iterate!(st::Nothing, wn::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep}, relist = nothing)
     step_iterate!(st::AllocationIterateState, wn::AbstractVector, imsk::Option{BitVector},
-                  relist::Option{<:AbstractRelistingAlgorithm} = nothing)
+                  step::Option{<:ProjectionStep},
+                  relist::AbstractRelistingAlgorithm = projection_step_relist(step))
 
 Writes the step of a rule that keeps an iterate into its state, and returns the state.
 
@@ -345,21 +347,23 @@ The period count rises by one, and the iterate becomes [`parked_iterate`](@ref) 
   - `st`: The state of the rule.
   - `wn`: The new allocation of the rule.
   - `imsk`: The Investable Mask of the step, or `nothing`.
-  - `relist`: The relisting rule of the rule, or `nothing` for the `relist` rule of the head.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
+  - `relist`: The relisting rule of the rule, by default the `relist` rule of the head that [`projection_step_relist`](@ref) reads from `step`.
 
 # Related
 
   - [`AllocationIterateState`](@ref)
   - [`parked_iterate`](@ref)
 """
-function step_iterate!(::Nothing, ::AbstractVector, ::Option{BitVector}, ::Any = nothing)
+function step_iterate!(::Nothing, ::AbstractVector, ::Option{BitVector},
+                       ::Option{<:ProjectionStep}, ::Any = nothing)
     return nothing
 end
 function step_iterate!(st::AllocationIterateState, wn::AbstractVector,
-                       imsk::Option{BitVector},
-                       relist::Option{<:AbstractRelistingAlgorithm} = nothing)
+                       imsk::Option{BitVector}, step::Option{<:ProjectionStep},
+                       relist::AbstractRelistingAlgorithm = projection_step_relist(step))
     st.n += 1
-    st.u = parked_iterate(st.u, wn, imsk, relist)
+    st.u = parked_iterate(st.u, wn, imsk, step, relist)
     return st
 end
 """
@@ -463,16 +467,21 @@ function BuyAndHold(; proj::EuclideanProjection = EuclideanProjection(),
     return BuyAndHold(proj, relist)
 end
 function rule_state_seed(::BuyAndHold, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return AllocationIterateState(0, w)
 end
 function online_update!(alg::BuyAndHold, st::AllocationIterateState, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
-    wn = project(alg.proj, set, price_adjusted_iterate(st, w, wh, x, imsk), wh, imsk)
-    return step_iterate!(st, wn, imsk, alg.relist), wn
+    wn = project(alg.proj, set, price_adjusted_iterate(st, w, wh, x, imsk, step), wh, imsk,
+                 step)
+    # The rule's own `relist` rule wins, and `nothing` follows the rule of the head.
+    relist = something(alg.relist, projection_step_relist(step))
+    return step_iterate!(st, wn, imsk, step, relist), wn
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -585,12 +594,13 @@ function port_opt_view(alg::ConstantRebalancedPortfolio, i, args...)
 end
 function online_update!(alg::ConstantRebalancedPortfolio, st, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
     b = isnothing(alg.w) ? fill(one(eltype(w)) / length(w), length(w)) : alg.w
     return st,
-           project(alg.proj, set, investable_book(b, imsk), price_adjusted_allocation(w, x),
-                   imsk)
+           project(alg.proj, set, investable_book(b, imsk, step),
+                   price_adjusted_allocation(w, x), imsk, step)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -763,32 +773,35 @@ function projection_geometry(::NewtonStep)
     return EuclideanProjection()
 end
 function rule_state_seed(::NewtonStep, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     N = length(w)
     return NewtonStepState(0, Matrix{eltype(w)}(LinearAlgebra.I, N, N), zeros(eltype(w), N))
 end
 function online_update!(alg::NewtonStep, st::NewtonStepState, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
     xr = investable_weights_view(imsk, x)
-    wr = investable_start(w, imsk)
-    g = relisted_gradient(xr ./ LinearAlgebra.dot(wr, xr), wr, imsk)
+    wr = investable_start(w, imsk, step)
+    relist = projection_step_relist(step)
+    g = relisted_gradient(xr ./ LinearAlgebra.dot(wr, xr), wr, imsk, relist)
     st.A .+= g * transpose(g)
     st.b .+= (1 + inv(alg.beta)) .* g
-    relisted_gram!(st, imsk)
+    relisted_gram!(st, imsk, relist)
     A, b = isnothing(imsk) ? (st.A, st.b) : (st.A[imsk, imsk], st.b[imsk])
     q = alg.delta .* (LinearAlgebra.Symmetric(A) \ b)
     if !iszero(alg.eta)
         q .= (1 - alg.eta) .* q .+ alg.eta / length(q)
     end
     wn = project(gram_geometry(alg.proj, st.A), set, expand_investable_weights(imsk, q),
-                 price_adjusted_allocation(w, x), imsk)
+                 price_adjusted_allocation(w, x), imsk, step)
     return NewtonStepState(st.n + 1, st.A, st.b), wn
 end
 """
-    relisted_gradient(g::AbstractVector, w::AbstractVector, imsk::Nothing)
-    relisted_gradient(g::AbstractVector, w::AbstractVector, imsk::BitVector)
+    relisted_gradient(g::AbstractVector, w::AbstractVector, imsk::Nothing, relist::AbstractRelistingAlgorithm)
+    relisted_gradient(g::AbstractVector, w::AbstractVector, imsk::BitVector, relist::AbstractRelistingAlgorithm)
 
 Expands the gradient of a [`NewtonStep`](@ref) on the active assets over the full universe, with the entry of an inactive asset that the `relist` rule of the head gives.
 
@@ -799,6 +812,7 @@ Under [`ResumeRelisting`](@ref) an inactive asset takes the gradient of the lear
   - `g`: The gradient on the active assets.
   - `w`: The allocation of the learner on the active assets.
   - `imsk`: The mask of the active assets, or `nothing`.
+  - `relist`: The `relist` rule of the head, from [`projection_step_relist`](@ref).
 
 # Returns
 
@@ -810,22 +824,24 @@ Under [`ResumeRelisting`](@ref) an inactive asset takes the gradient of the lear
   - [`relisted_gram!`](@ref)
   - [`AbstractRelistingAlgorithm`](@ref)
 """
-function relisted_gradient(g::AbstractVector, ::AbstractVector, ::Nothing)
+function relisted_gradient(g::AbstractVector, ::AbstractVector, ::Nothing,
+                           ::AbstractRelistingAlgorithm)
     return g
 end
-function relisted_gradient(g::AbstractVector, w::AbstractVector, imsk::BitVector)
+function relisted_gradient(g::AbstractVector, w::AbstractVector, imsk::BitVector,
+                           relist::AbstractRelistingAlgorithm)
     v = expand_investable_weights(imsk, g)
-    if !resets_parked(projection_step_relist())
+    if !resets_parked(relist)
         gw = LinearAlgebra.dot(w, g)
         v .= ifelse.(imsk, v, gw)
     end
     return v
 end
 """
-    relisted_gram!(st::NewtonStepState, imsk::Nothing)
-    relisted_gram!(st::NewtonStepState, imsk::BitVector)
+    relisted_gram!(st::NewtonStepState, imsk::Nothing, relist::AbstractRelistingAlgorithm)
+    relisted_gram!(st::NewtonStepState, imsk::BitVector, relist::AbstractRelistingAlgorithm)
 
-Puts the row and the column of the Gram matrix and the entry of the gradient sum of each inactive asset back at the seed, under the [`ResetRelisting`](@ref) rule of the head.
+Puts the row and the column of the Gram matrix and the entry of the gradient sum of each inactive asset back at the seed. It does so under the [`ResetRelisting`](@ref) rule of the head, which `relist` holds.
 
 The seed is the identity matrix and the zero vector of [`NewtonStepState`](@ref). So an asset that lists again starts with no gradient, as an asset that lists late. Every other rule, and a `nothing` mask, leave the state unchanged. The function writes `st` in place and returns it.
 
@@ -835,11 +851,12 @@ The seed is the identity matrix and the zero vector of [`NewtonStepState`](@ref)
   - [`relisted_gradient`](@ref)
   - [`ResetRelisting`](@ref)
 """
-function relisted_gram!(st::NewtonStepState, ::Nothing)
+function relisted_gram!(st::NewtonStepState, ::Nothing, ::AbstractRelistingAlgorithm)
     return st
 end
-function relisted_gram!(st::NewtonStepState, imsk::BitVector)
-    if resets_parked(projection_step_relist())
+function relisted_gram!(st::NewtonStepState, imsk::BitVector,
+                        relist::AbstractRelistingAlgorithm)
+    if resets_parked(relist)
         out = .!imsk
         st.A[out, :] .= zero(eltype(st.A))
         st.A[:, out] .= zero(eltype(st.A))
@@ -1227,23 +1244,26 @@ function PassiveAggressiveMeanReversion(; eps::Real = 0.5,
     return PassiveAggressiveMeanReversion(eps, slack, proj)
 end
 function rule_state_seed(::PassiveAggressiveMeanReversion, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return AllocationIterateState(0, w)
 end
 function online_update!(alg::PassiveAggressiveMeanReversion,
                         st::Option{<:AllocationIterateState}, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
-    wr, xr = investable_start(rule_iterate(st, w), imsk), investable_weights_view(imsk, x)
+    wr, xr = investable_start(rule_iterate(st, w), imsk, step),
+             investable_weights_view(imsk, x)
     dev = xr .- Statistics.mean(xr)
     denom = sum(abs2, dev)
     loss = max(zero(eltype(w)), LinearAlgebra.dot(wr, xr) - alg.eps)
     tau = iszero(denom) ? zero(loss) : passive_aggressive_step(alg.slack, loss, denom)
     q = wr .- tau .* dev
     wn = project(alg.proj, set, expand_investable_weights(imsk, q),
-                 price_adjusted_allocation(w, x), imsk)
-    return step_iterate!(st, wn, imsk), wn
+                 price_adjusted_allocation(w, x), imsk, step)
+    return step_iterate!(st, wn, imsk, step), wn
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1582,13 +1602,16 @@ function projection_geometry(alg::ExpertMixture)
     return alg.proj
 end
 function rule_state_seed(alg::ExpertMixture, w::AbstractVector,
-                         set::Option{<:AbstractAllocationSet} = nothing)
+                         set::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     K = length(alg.experts)
-    h = [project_start(projection_geometry(e), set, expert_start_allocation(e, w))
+    h = [project_start(projection_geometry(e), set, expert_start_allocation(e, w), step)
          for e in alg.experts]
-    p = expert_start_weights(alg, K, eltype(w))
-    return ExpertMixtureState(0, map(k -> rule_state_seed(alg.experts[k], h[k], set), 1:K),
-                              h, rule_state_seed(alg.alg, p), p)
+    pstep = expert_weighting_step(step)
+    p = expert_start_weights(alg, K, eltype(w), pstep)
+    return ExpertMixtureState(0,
+                              map(k -> rule_state_seed(alg.experts[k], h[k], set, step),
+                                  1:K), h, rule_state_seed(alg.alg, p, nothing, pstep), p)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1608,6 +1631,7 @@ The start is `p0`, or the uniform weights when `p0` is `nothing`. The projection
   - `alg`: The mixture.
   - `K`: The number of experts.
   - `datatype`: The numeric type of the weights.
+  - `step`: The step of the weighting, from [`expert_weighting_step`](@ref), which takes a Held Step of the projection.
 
 # Returns
 
@@ -1619,15 +1643,37 @@ The start is `p0`, or the uniform weights when `p0` is `nothing`. The projection
   - [`resolve_allocation_set`](@ref)
   - [`project`](@ref)
 """
-function expert_start_weights(alg::ExpertMixture, K::Integer, datatype::DataType)
+function expert_start_weights(alg::ExpertMixture, K::Integer, datatype::DataType,
+                              step::Option{<:ProjectionStep})
     p0 = something(alg.p0, fill(one(datatype) / K, K))
     return project(projection_geometry(alg.alg),
-                   resolve_allocation_set(alg.eset, K, false, datatype), p0, p0)
+                   resolve_allocation_set(alg.eset, K, false, datatype), p0, p0, nothing,
+                   step)
 end
 # No start and no set: the uniform start needs no projection.
 function expert_start_weights(::ExpertMixture{<:Any, <:Any, Nothing, <:Any, <:Any, Nothing},
-                              K::Integer, datatype::DataType)
+                              K::Integer, datatype::DataType, ::Option{<:ProjectionStep})
     return fill(one(datatype) / K, K)
+end
+"""
+    expert_weighting_step(step::Nothing)
+    expert_weighting_step(step::ProjectionStep)
+
+Returns the [`ProjectionStep`](@ref) of the weighting of an [`ExpertMixture`](@ref), from the step `step` of the row, or `nothing` outside a fold.
+
+The weighting moves on the Expert Set, over the experts and not over the assets. Its step holds no rows and no Start Allocation, because both are stated over the assets. It shares the log of Held Steps with `step`, so a hold of the weighting is a hold of the row. Its relatives have no Investable Mask, so it reads no `relist` or `restart` rule.
+
+# Related
+
+  - [`ExpertMixture`](@ref)
+  - [`expert_start_weights`](@ref)
+"""
+function expert_weighting_step(::Nothing)
+    return nothing
+end
+function expert_weighting_step(step::ProjectionStep)
+    return ProjectionStep(nothing, step.ts, nothing, step.relist, step.restart, nothing,
+                          step.held)
 end
 """
     expert_start_allocation(alg::AbstractOnlinePortfolioSelectionAlgorithm, w::AbstractVector)
@@ -1667,23 +1713,26 @@ function expert_start_allocation(alg::ConstantRebalancedPortfolio, w::AbstractVe
 end
 function online_update!(alg::ExpertMixture, st::ExpertMixtureState, w::AbstractVector,
                         x::AbstractVector, rows, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
     imsk = relative_mask(x)
     xc = cash_relative(x)
-    r = [LinearAlgebra.dot(investable_book(h, imsk), xc) for h in st.h]
+    r = [LinearAlgebra.dot(investable_book(h, imsk, step), xc) for h in st.h]
     point = gradient_point(alg.grad, w)
     for (k, e) in enumerate(alg.experts)
-        st.st[k], st.h[k] = online_update!(e, st.st[k], st.h[k], x, rows, set, point)
+        st.st[k], st.h[k] = online_update!(e, st.st[k], st.h[k], x, rows, set, step, point)
     end
     # The weighting moves on the Expert Set, the bare simplex over the experts by default.
+    # Its step holds no rows of assets, and it writes its holds into the log of the row.
     pst, p = online_update!(alg.alg, st.pst, st.p, r, nothing,
-                            resolve_allocation_set(alg.eset, length(r), false, eltype(w)))
+                            resolve_allocation_set(alg.eset, length(r), false, eltype(w)),
+                            expert_weighting_step(step))
     q = zeros(eltype(w), length(w))
     for (k, h) in enumerate(st.h)
-        q .+= p[k] .* investable_book(h, imsk)
+        q .+= p[k] .* investable_book(h, imsk, step)
     end
     # The blend meets the head's set once more, in the mixture's own geometry.
-    wn = blend_projection(alg.proj, set, q, price_adjusted_allocation(w, x), imsk)
+    wn = blend_projection(alg.proj, set, q, price_adjusted_allocation(w, x), imsk, step)
     return ExpertMixtureState(st.n + 1, st.st, st.h, pst, p), wn
 end
 """
