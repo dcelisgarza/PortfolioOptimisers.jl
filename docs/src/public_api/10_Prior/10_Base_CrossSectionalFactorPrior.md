@@ -25,4 +25,13 @@ UnmaskedLeverageOne
 PortfolioOptimisers.leverage_one_residuals
 ```
 
+The unfitted-return rule of a [`CrossSectionalFactorPrior`](@ref) says how its factor prior reads a factor return that the regression of an observation states with no data, such as the return of an industry after its last asset delists. [`MaskedUnfittedReturn`](@ref), the default, reads it as a gap, and [`UnmaskedUnfittedReturn`](@ref) reads the stated value as an observation.
+
+```@docs
+AbstractUnfittedReturnMask
+MaskedUnfittedReturn
+UnmaskedUnfittedReturn
+PortfolioOptimisers.unfitted_factor_returns
+```
+
 Every other name of this topic is private. The [private page](@ref private-api-base-cross-sectional-factor-prior) documents them.

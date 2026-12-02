@@ -330,8 +330,7 @@ const SymmetricLowOrderMoment = LowOrderMoment{<:Any, <:Any, <:Option{<:VecNum},
                                                        EvenMoment{<:Any, <:Any,
                                                                   <:FullMoment}}}
 """
-    gain_tail_risk(r::RiskMeasure, w::VecNum, X::MatNum, fees::Option{<:Fees})
-    gain_tail_risk(r::RiskMeasure, w, X, fees, kind::RiskInputKind)
+    gain_tail_risk(r::RiskMeasure, w, X, fees, kind::RiskInputKind = risk_input_kind(r))
     gain_tail_risk(r::SymmetricLowOrderMoment, w::VecNum, X::MatNum, fees::Option{<:Fees},
                    kind::WeightsReturnsFeesInput)
     gain_tail_risk(r::RangeRiskMeasure, w, X, fees, kind::WeightsReturnsFeesInput)
@@ -341,7 +340,6 @@ const SymmetricLowOrderMoment = LowOrderMoment{<:Any, <:Any, <:Option{<:VecNum},
 
 Evaluate the measure `r` as the gain tail of a range, on the portfolio `w`.
 
-  - The method with four arguments gives `r` and [`risk_input_kind`](@ref) of `r` to the method with five.
   - The method for a [`RiskMeasure`](@ref) evaluates [`gain_tail_measure`](@ref) of `r` on `-w` and on the negated net returns, with [`range_tail_risk`](@ref).
   - A [`SymmetricLowOrderMoment`](@ref) has one value on both sides, so the method evaluates `r` on `w`.
   - A range that reads the weights exchanges the sides of its tails, as the builder of a [`RangeRiskMeasure`](@ref) does. The method returns the sum of the value of its loss tail as a gain tail and of the value of its gain tail on the portfolio.
@@ -355,7 +353,7 @@ A measure of your own that reads the weights, the returns and the fees, and that
   - `w::VecNum`: Portfolio weights vector `assets × 1`, not negated.
   - `X::MatNum`: Returns matrix `observations × assets`.
   - `fees::Option{<:Fees}`: The fees that the net returns pay, or `nothing`.
-  - `kind::RiskInputKind`: Input kind of `r`, which selects the method.
+  - `kind::RiskInputKind`: Input kind of `r`, which selects the method (default: [`risk_input_kind`](@ref) of `r`).
 
 # Returns
 
@@ -370,12 +368,9 @@ A measure of your own that reads the weights, the returns and the fees, and that
   - [`range_tail_risk`](@ref)
   - [`risk_input_kind`](@ref)
 """
-function gain_tail_risk(r::RiskMeasure, w::VecNum, X::MatNum, fees::Option{<:Fees})
-    return gain_tail_risk(r, w, X, fees, risk_input_kind(r))
-end
-# The two methods that a method of a user meets type `r` and the kind alone, so that a method
-# of a user with untyped `w`, `X` and `fees` is more specific and not ambiguous.
-function gain_tail_risk(r::RiskMeasure, w, X, fees, ::RiskInputKind)
+function gain_tail_risk(r::RiskMeasure, w, X, fees, ::RiskInputKind = risk_input_kind(r))
+    # The two methods that a method of a user meets type `r` and the kind alone, so that a
+    # method of a user with untyped `w`, `X` and `fees` is more specific and not ambiguous.
     return range_tail_risk(gain_tail_measure(r), -w, -calc_net_returns(w, X, fees))
 end
 function gain_tail_risk(r::SymmetricLowOrderMoment, w::VecNum, X::MatNum,

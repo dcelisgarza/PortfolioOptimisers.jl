@@ -521,10 +521,10 @@ function allocation_set_block_step(b::Tuple{ProgrammeAllocationSet, ReturnsResul
             Xr, cbr.pr)
 end
 """
-    set_allocation_risk_ceiling!(model::JuMP.Model, r::Nothing, set::ProgrammeAllocationSet, pr, pl; prefix::Symbol = Symbol(""))
-    set_allocation_risk_ceiling!(model::JuMP.Model, r::RiskMeasure, set::ProgrammeAllocationSet, pr, pl; prefix::Symbol = Symbol(""))
-    set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM, set::ProgrammeAllocationSet, pr::Nothing, pl; prefix::Symbol = Symbol(""))
-    set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM, set::ProgrammeAllocationSet, pr::AbstractPriorResult, pl; prefix::Symbol = Symbol(""))
+    set_allocation_risk_ceiling!(model::JuMP.Model, r::Nothing, set::ProgrammeAllocationSet, pr, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
+    set_allocation_risk_ceiling!(model::JuMP.Model, r::RiskMeasure, set::ProgrammeAllocationSet, pr, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
+    set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM, set::ProgrammeAllocationSet, pr::Nothing, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
+    set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM, set::ProgrammeAllocationSet, pr::AbstractPriorResult, pl; prefix::Symbol = Symbol(""), rd::ReturnsResult = ReturnsResult())
 
 Adds a programme set's risk ceilings to the model, one row block for each measure, at the measure's index.
 
@@ -544,7 +544,7 @@ For a vector and a prior result:
 
  1. Resolve each measure against `pr` with [`factory`](@ref) and `set.slv`. A moment that the measure holds, such as its own covariance, stays. A cache that the head filled from another prior is not read.
  2. Clear the measure's `rke` with [`no_risk_expr_risk_measure`](@ref), so its expression joins no objective. The measure's `scale` weights its expression only in the objective, so a ceiling ignores it.
- 3. Call [`set_risk_constraints!`](@ref) on the vector of ceilings, with the set as owner, `pr`, `pl` and `prefix`.
+ 3. Call [`set_risk_constraints!`](@ref) on the vector of ceilings, with the set as owner, `pr`, `pl`, `prefix` and the rows `rd`. A range fits the uncertainty set of each tail on the rows, as in a head.
 
 For a vector and no prior result:
 
@@ -559,6 +559,7 @@ For a vector and no prior result:
   - `pr`: The set's prior result, or `nothing` when the set reads no rows.
   - `pl`: The set's resolved phylogeny constraints, or `nothing`.
   - `prefix`: The Model State namespace of the entries, `Symbol("")` on the bare projection model.
+  - `rd`: The rows of the set, or `nothing` when the set reads no rows. The builder of a range reads them to fit the uncertainty set of a tail.
 
 # Returns
 
@@ -573,18 +574,21 @@ For a vector and no prior result:
   - [`HeldStep`](@ref)
 """
 function set_allocation_risk_ceiling!(::JuMP.Model, ::Nothing, ::ProgrammeAllocationSet,
-                                      ::Any, ::Any; prefix::Symbol = Symbol(""))::Nothing
+                                      ::Any, ::Any; prefix::Symbol = Symbol(""),
+                                      rd::Option{<:ReturnsResult} = nothing)::Nothing
     return nothing
 end
 function set_allocation_risk_ceiling!(model::JuMP.Model, r::RiskMeasure,
                                       set::ProgrammeAllocationSet, pr, pl;
-                                      prefix::Symbol = Symbol(""))::Nothing
-    set_allocation_risk_ceiling!(model, [r], set, pr, pl; prefix = prefix)
+                                      prefix::Symbol = Symbol(""),
+                                      rd::Option{<:ReturnsResult} = nothing)::Nothing
+    set_allocation_risk_ceiling!(model, [r], set, pr, pl; prefix = prefix, rd = rd)
     return nothing
 end
 function set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM,
                                       set::ProgrammeAllocationSet, ::Nothing, pl;
-                                      prefix::Symbol = Symbol(""))::Nothing
+                                      prefix::Symbol = Symbol(""),
+                                      rd::Option{<:ReturnsResult} = nothing)::Nothing
     for (i, r) in enumerate(rs)
         set_risk_constraints!(model, i, no_risk_expr_risk_measure(r), set, nothing, pl,
                               nothing, nothing; prefix = prefix)
@@ -593,9 +597,11 @@ function set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM,
 end
 function set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM,
                                       set::ProgrammeAllocationSet, pr::AbstractPriorResult,
-                                      pl; prefix::Symbol = Symbol(""))::Nothing
+                                      pl; prefix::Symbol = Symbol(""),
+                                      rd::ReturnsResult = ReturnsResult())::Nothing
     ceilings = [no_risk_expr_risk_measure(factory(r, pr, set.slv)) for r in rs]
-    set_risk_constraints!(model, ceilings, set, pr, pl, nothing; prefix = prefix)
+    # A range fits the set of an `UncertaintySetVariance` tail in its builder, on the rows.
+    set_risk_constraints!(model, ceilings, set, pr, pl, nothing; prefix = prefix, rd = rd)
     return nothing
 end
 """
@@ -609,7 +615,7 @@ A JuMP head calls it after [`mark_risk_minimised!`](@ref), and the projection ca
 
 # Algorithm
 
- 1. Bind each [`DataBenchmarkTracking`](@ref) of the ceilings to the benchmark of the rows `cbr.rd`, and add the ceilings with [`set_allocation_risk_ceiling!`](@ref).
+ 1. Bind each [`DataBenchmarkTracking`](@ref) of the ceilings to the benchmark of the rows `cbr.rd`, and fit the uncertainty sets of the ceilings on the rows `cbr.rd` and the prior `cbr.pr` with [`ucs_risk_measure`](@ref). Add the ceilings with [`set_allocation_risk_ceiling!`](@ref), with the rows `cbr.rd`.
  2. Resolve the floor against the prior `cbr.pr` with [`factory`](@ref), and add it with [`set_allocation_return_floor!`](@ref), with the rows.
 
 # Arguments
@@ -633,8 +639,9 @@ A JuMP head calls it after [`mark_risk_minimised!`](@ref), and the projection ca
 function set_allocation_risk_return_bounds!(model::JuMP.Model, set::ProgrammeAllocationSet,
                                             cbr::ResolvedConstraintBlock;
                                             prefix::Symbol = Symbol(""))::Nothing
-    set_allocation_risk_ceiling!(model, bind_data_benchmark(set.r, cbr.rd), set, cbr.pr,
-                                 cbr.plr; prefix = prefix)
+    r = ucs_risk_measure(bind_data_benchmark(set.r, cbr.rd), cbr.rd, cbr.pr)
+    set_allocation_risk_ceiling!(model, r, set, cbr.pr, cbr.plr; prefix = prefix,
+                                 rd = cbr.rd)
     set_allocation_return_floor!(model, factory(set.ret, cbr.pr), cbr.pr; prefix = prefix,
                                  rd = cbr.rd)
     return nothing

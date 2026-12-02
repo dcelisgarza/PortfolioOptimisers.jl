@@ -981,3 +981,284 @@ end
     @test_throws DomainError Frontier(; N = 0)
     @test Frontier(; N = 2).N == 2
 end
+
+@testset "MeanRisk sweep: the fallback runs only when no point solved" begin
+    ok, bad = OptimisationSuccess(), OptimisationFailure(; res = "x")
+    @test PO.any_solved(ok) && !PO.any_solved(bad)
+    @test PO.any_solved([bad, ok]) && !PO.any_solved([bad, bad])
+    @test !PO.any_solved(OptimisationFailure[])
+    @test PO.member_retcode(ok, 3) === ok && PO.member_retcode([bad, ok], 2) === ok
+    rd = ReturnsResult(; nx = string.(1:5), X = MRS_X, ts = Date(2020) .+ Day.(1:300),
+                       iv = abs.(MRS_X) .+ 0.1, ivpa = 1.2)
+    top = maximum(MRS_PR.mu)
+    function swept(lb, fb = EqualWeighted())
+        return MeanRisk(; opt = JuMPOptimiser(; slv = MRS_SLV, ret = mrs_floor(lb)),
+                        fb = fb)
+    end
+    # Every point solved. The chain once ran here, and the fallback replaced the sweep.
+    for lb in (Frontier(; N = 3), [0.0, 0.5 * top])
+        res = optimise(swept(lb), rd)
+        @test isa(res, MeanRiskResult) && isnothing(res.fb)
+        @test res.w == optimise(swept(lb, nothing), rd).w
+    end
+    # An infeasible end keeps the other points, and its own code states the failure.
+    res = optimise(swept([0.0, 0.5 * top, 1.5 * top]), rd)
+    @test isa(res, MeanRiskResult) && isnothing(res.fb)
+    @test isa.(res.retcode, OptimisationSuccess) == [true, true, false]
+    @test all(isnan, res.w[3])
+    # No point solved.
+    res = optimise(swept([1.5 * top, 2 * top]), rd)
+    @test isa(res, NaiveOptimisationResult) && length(res.fb) == 1
+    @test !PO.any_solved(res.fb[1][2].retcode)
+    # The chain stops at the first fallback with a solved point.
+    res = optimise(swept([1.5 * top], swept([2 * top, 0.0])), rd)
+    @test isa(res, MeanRiskResult) && length(res.fb) == 1
+    @test isa.(res.retcode, OptimisationSuccess) == [false, true]
+
+    # A fold whose every point failed holds the one portfolio of the fallback. Its series
+    # stands at every member of the path. A fall of the returns in the rows of one training
+    # window alone puts that fold first, and then last.
+    train = [1:150, 51:200, 101:250]
+    for (fell, k) in ((1:50, 1), (201:250, 3)), wd in (nothing, SelfFinancingDrift())
+        X = copy(MRS_X)
+        X[fell, :] .-= 0.02
+        tops = [maximum(mean(X[t, :]; dims = 1)) for t in train]
+        level = (minimum(tops) + maximum(tops)) / 2
+        opt = swept([level, 1.0001 * level])
+        p = cross_val_predict(opt,
+                              ReturnsResult(; nx = rd.nx, X = X, ts = rd.ts, iv = rd.iv,
+                                            ivpa = 1.2), IndexWalkForward(150, 50; wd = wd))
+        reached = [f != k for f in 1:3]
+        @test [isa(f.res, MeanRiskResult) for f in p.pred] == reached
+        @test length(p.mrd.X) == 2 && all(x -> length(x) == 150, p.mrd.X)
+        for (f, r) in enumerate(reached), j in 1:2
+            rows = (50 * (f - 1) + 1):(50 * f)
+            x = p.pred[f].rd.X
+            @test p.mrd.X[j][rows] == (r ? x[j] : x)
+            iv = p.pred[f].rd.iv
+            @test p.mrd.iv[j][rows] == (r ? iv[j] : iv)
+        end
+        @test length(p.mrd.ivpa) == 2 && all(==(1.2), p.mrd.ivpa)
+    end
+    # Folds whose series have two types still make one series.
+    prd(x) = PO.PredictionReturnsResult(; X = x)
+    @test PO.mapreduce_RetMtx([prd([0.1, 0.2]), prd(view([0.3, 0.4], 1:1))]) ==
+          [0.1, 0.2, 0.3]
+    # A path of sweeps alone keeps one series, and one implied volatility, for each member.
+    p = cross_val_predict(swept([0.0, 1e-6], nothing), rd, IndexWalkForward(150, 50))
+    @test p.mrd.X[2] == reduce(vcat, f.rd.X[2] for f in p.pred)
+    @test p.mrd.iv[2] == reduce(vcat, f.rd.iv[2] for f in p.pred)
+
+    # One failed vector cannot hold the members of the fold before, so it keeps its `NaN`.
+    wn = fill(NaN, 5)
+    @test PO.held_start_weights(bad, wn, [fill(0.2, 5), fill(0.2, 5)]) === wn
+
+    # A solved sweep is a solved member, and a path of sweeps has no rank.
+    cv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)
+    pop = cross_val_predict(swept([0.0, 1e-6], nothing), rd, cv)
+    @test all(PO.member_solved, pop.pred)
+    f = pop.pred[1].pred[1]
+    @test !PO.member_solved(PredictionResult(; res = PO.set_retcode(f.res, [ok, bad]),
+                                             rd = f.rd))
+    r = ConditionalValueatRisk()
+    @test_throws ArgumentError PO.sort_by_measure(SumScalariser(), pop, r)
+    @test_throws ArgumentError PO.quantile_by_measure(SumScalariser(), pop, r, 0.5)
+end
+
+# A head fits the set of an `UncertaintySetVariance` once, so an estimator gives the
+# optimisation that its own fitted set gives (#2318).
+const MRS_RD = ReturnsResult(; nx = string.("A", 1:5), X = MRS_X)
+# Each estimator fits without a draw, or with a seed, so its set is the set of the head.
+const MRS_UES = (DeltaUncertaintySet(), DeltaUncertaintySet(; pe = nothing),
+                 NormalUncertaintySet(; seed = 2318,
+                                      alg = EllipsoidalUncertaintySetAlgorithm()))
+mrs_usv(u; kwargs...) = UncertaintySetVariance(; ucs = u, kwargs...)
+
+@testset "A Frontier on an UncertaintySetVariance spans the worst case of its estimator (#2318)" begin
+    st = RiskMeasureSettings(; ub = Frontier(; N = 4))
+    for ue in MRS_UES
+        set = sigma_ucs(ue, MRS_RD, MRS_PR)
+        res, ref = [optimise(MeanRisk(; r = mrs_usv(u; settings = st),
+                                      obj = MaximumReturn(), opt = mrs_opt()), MRS_RD)
+                    for u in (ue, set)]
+        @test all(rc -> isa(rc, OptimisationSuccess), res.retcode)
+        @test all(isapprox.(res.w, ref.w; rtol = 1e-6))
+        # The rows of a ratio sweep need a parametric solver, so the span is read from the
+        # model, which holds it before the first point.
+        spans = map((ue, set)) do u
+            x = optimise(MeanRisk(; r = mrs_usv(u; settings = st), obj = MaximumRatio(),
+                                  opt = mrs_opt()), MRS_RD)
+            return collect(only(x.model[:risk_frontier]).second[2])
+        end
+        @test isapprox(spans[1], spans[2]; rtol = 1e-8)
+        # The top of the span is the worst case of the last point of the sweep.
+        @test isapprox(spans[1][end], PO.ucs_variance(set, MRS_PR.sigma, res.w[end]);
+                       rtol = 1e-3)
+        res, ref = [optimise(NearOptimalCentering(; r = mrs_usv(u; settings = st),
+                                                  opt = mrs_opt(),
+                                                  alg = ConstrainedNearOptimalCentering()),
+                             MRS_RD) for u in (ue, set)]
+        @test isa.(res.noc_retcode, OptimisationSuccess) ==
+              isa.(ref.noc_retcode, OptimisationSuccess)
+        for (a, b, rc) in zip(res.w, ref.w, ref.noc_retcode)
+            @test !isa(rc, OptimisationSuccess) || isapprox(a, b; rtol = 1e-5)
+        end
+    end
+end
+
+@testset "A Frontier on an UncertaintySetVariance tail of a range spans its fitted set" begin
+    # A head fits the measures that it holds, and a range fits its own tails, so the owner of
+    # a sweep on a tail reads the set of the rows. Each side of the range is checked.
+    off = RiskMeasureSettings(; rke = false)
+    st = RiskMeasureSettings(; rke = false, ub = Frontier(; N = 4))
+    cv = ConditionalValueatRisk(; settings = off)
+    for ue in MRS_UES, side in (:loss, :gain)
+        rs = map((ue, sigma_ucs(ue, MRS_RD, MRS_PR))) do u
+            g = mrs_usv(u; settings = st)
+            tails = side === :loss ? (g, cv) : (cv, g)
+            return MrsRange(RiskMeasureSettings(), tails...)
+        end
+        res, ref = [optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = mrs_opt()),
+                             MRS_RD) for r in rs]
+        @test all(rc -> isa(rc, OptimisationSuccess), res.retcode)
+        @test all(isapprox.(res.w, ref.w; rtol = 1e-6, atol = 1e-9))
+    end
+end
+
+@testset "The objective and the bound of a range read the fitted set of a tail" begin
+    # The range fits the set of each tail before it builds the tail, and the request for the
+    # bound of the range rebuilds the fitted tail. So the objective, which reads the tail, and
+    # the bound of the range read the set of the rows, on each side.
+    off = RiskMeasureSettings(; rke = false)
+    cv = ConditionalValueatRisk(; settings = off)
+    function range_of(u, side, ub)
+        g = mrs_usv(u; settings = off)
+        tails = side === :loss ? (g, cv) : (cv, g)
+        return MrsRange(RiskMeasureSettings(; ub = ub), tails...)
+    end
+    solve(r, obj) = optimise(MeanRisk(; r = r, obj = obj, opt = mrs_opt()), MRS_RD)
+    for ue in MRS_UES, side in (:loss, :gain)
+        set = sigma_ucs(ue, MRS_RD, MRS_PR)
+        function value(w)
+            x = MRS_X * w
+            return expected_risk(mrs_usv(set), w, MRS_PR) + cv(side === :loss ? -x : x)
+        end
+        lo = value(solve(range_of(set, side, nothing), MinimumRisk()).w)
+        hi = value(solve(range_of(set, side, nothing), MaximumReturn()).w)
+        ub = (lo + hi) / 2
+        for (obj, b) in
+            ((MinimumRisk(), nothing), (MaximumReturn(), ub), (MaximumRatio(), ub))
+            res, ref = [solve(range_of(u, side, b), obj) for u in (ue, set)]
+            @test isa(res.retcode, OptimisationSuccess)
+            @test isapprox(res.w, ref.w; rtol = 1e-6, atol = 1e-9)
+            isnothing(b) || @test value(res.w) <= b * (1 + 1e-6)
+        end
+        # The bound binds, so the span reads the worst case of the fitted set.
+        @test isapprox(value(solve(range_of(ue, side, ub), MaximumReturn()).w), ub;
+                       rtol = 1e-5)
+    end
+end
+
+# A ceiling clears its `rke` through the keyword constructor of the range, which the tests of
+# #2345 above define.
+@testset "A ceiling of a programme set fits the set of a tail on its rows" begin
+    # The bounds builder of the set gives its rows to the builder of each ceiling, so a range
+    # fits the set of its tail on them, as in a head.
+    off = RiskMeasureSettings(; rke = false)
+    cv = ConditionalValueatRisk(; settings = off)
+    q, w0 = [0.6, 0.25, 0.1, 0.03, 0.02], fill(0.2, 5)
+    project(r) = first(PO.with_projection_step(MRS_RD, 1) do
+                           set = ProgrammeAllocationSet(; slv = MRS_SLV, r = r)
+                           set = PO.resolve_allocation_set(set, 5, false, Float64)
+                           return PO.project(EuclideanProjection(), set, q, w0)
+                       end)
+    free = project(nothing)
+    for ue in MRS_UES, side in (:loss, :gain)
+        set = sigma_ucs(ue, MRS_RD, MRS_PR)
+        x = MRS_X * free
+        ub = 0.9 * (expected_risk(mrs_usv(set), free, MRS_PR) + cv(side === :loss ? -x : x))
+        ws = map((ue, set)) do u
+            g = mrs_usv(u; settings = off)
+            tails = side === :loss ? (g, cv) : (cv, g)
+            return project(MrsRange(RiskMeasureSettings(; ub = ub), tails...))
+        end
+        @test !isapprox(ws[2], free; atol = 1e-3)
+        @test isapprox(ws[1], ws[2]; rtol = 1e-6, atol = 1e-9)
+    end
+end
+
+@testset "The anchors, the trackers and the Result read the set of an estimator (#2318)" begin
+    w0 = fill(0.2, 5)
+    wt = WeightsTracking(; w = w0)
+    for ue in MRS_UES
+        set = sigma_ucs(ue, MRS_RD, MRS_PR)
+        wc(w) = PO.ucs_variance(set, MRS_PR.sigma, w)
+        # The Result holds the fitted set.
+        res = optimise(MeanRisk(; r = mrs_usv(ue), opt = mrs_opt()), MRS_RD)
+        @test isapprox(expected_risk(res.r, res.w, res.pr), wc(res.w); rtol = 1e-12)
+        @test expected_risk(res.r, res.w, res.pr) > dot(res.w, MRS_PR.sigma, res.w)
+        # The anchors of a centring.
+        for alg in (UnconstrainedNearOptimalCentering(), ConstrainedNearOptimalCentering())
+            noc = NearOptimalCentering(; alg = alg, r = mrs_usv(ue), opt = mrs_opt())
+            s = PO.near_optimal_centering_setup(noc, MRS_RD)
+            @test isapprox(s.rk_opt - s.rk_delta, wc(s.w_opt); rtol = 1e-10)
+        end
+        # The benchmark risk of a dependent tracker, in the objective and as a constraint.
+        for alg in (DependentVariableTracking(), IndependentVariableTracking())
+            rtr(u) = RiskTrackingRiskMeasure(; tr = wt, r = mrs_usv(u), alg = alg)
+            res, ref = [optimise(MeanRisk(; r = rtr(u), opt = mrs_opt()), MRS_RD)
+                        for u in (ue, set)]
+            @test isapprox(expected_risk(res.r, res.w, res.pr),
+                           expected_risk(ref.r, ref.w, ref.pr); atol = 1e-8)
+            te = RiskTrackingError(; tr = wt, r = mrs_usv(ue), alg = alg, err = 2e-6)
+            res = optimise(MeanRisk(; obj = MaximumReturn(), opt = mrs_opt(; tr = te)),
+                           MRS_RD)
+            @test isa(res.retcode, OptimisationSuccess)
+            risk = if isa(alg, DependentVariableTracking)
+                wc(res.w) - wc(w0)
+            else
+                wc(res.w - w0)
+            end
+            # The solver can lower the slack of the lifted matrix, so the value level of the
+            # ellipsoid is at or above the model expression.
+            if isa(set, BoxUncertaintySet)
+                @test isapprox(risk, 2e-6; rtol = 1e-3)
+            end
+        end
+    end
+end
+
+@testset "NearOptimalCentering views its risk measures at the Investable Mask (#2320)" begin
+    Xn = copy(MRS_X)
+    Xn[1:100, 3] .= NaN
+    rdn = ReturnsResult(; nx = string.("A", 1:5), X = Xn)
+    keep = [1, 2, 4, 5]
+    rdk = ReturnsResult(; nx = rdn.nx[keep], X = Xn[:, keep])
+    opt = JuMPOptimiser(; pe = EmpiricalPrior(), slv = MRS_SLV)
+    sds(i) = StandardDeviation(; sigma = MRS_PR.sigma[i, i])
+    for (r, rk) in ((sds(1:5), sds(keep)), map(x -> (x, x), mrs_usv.(MRS_UES))...)
+        for alg in (UnconstrainedNearOptimalCentering(), ConstrainedNearOptimalCentering())
+            res = optimise(NearOptimalCentering(; r = r, opt = opt, alg = alg), rdn)
+            ref = optimise(NearOptimalCentering(; r = rk, opt = opt, alg = alg), rdk)
+            @test isa(res.retcode, OptimisationSuccess) ==
+                  isa(ref.retcode, OptimisationSuccess)
+            @test iszero(res.w[3])
+            @test isapprox(res.w[keep], ref.w; rtol = 1e-5)
+        end
+    end
+end
+
+@testset "A RiskTrackingError resolves the Deferred Quantity of its measure" begin
+    wt = WeightsTracking(; w = fill(0.2, 5))
+    for alg in (DependentVariableTracking(), IndependentVariableTracking())
+        ws = map((PortfolioOptimisersCovariance(), MRS_PR.sigma)) do sigma
+            te = RiskTrackingError(; tr = wt, r = Variance(; sigma = sigma), alg = alg,
+                                   err = 2e-6)
+            res = optimise(MeanRisk(; obj = MaximumReturn(), opt = mrs_opt(; tr = te)),
+                           MRS_RD)
+            @test isa(res.retcode, OptimisationSuccess)
+            return res.w
+        end
+        @test isapprox(ws[1], ws[2]; rtol = 1e-6)
+    end
+end

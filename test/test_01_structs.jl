@@ -2759,6 +2759,45 @@ end
         @test v.dict["features"] === alt.dict["features"]
         @test v.cfkey == "styles"
         @test v.ucfkey == "ustyles"
+
+        # The value type of the view comes from its entries, not from `sets.dict` (#2469).
+        # A dict of views takes a view of another index type. The row view of a
+        # `ReturnsResult` gives such a dict, and a dict typed by its first value raised a
+        # `MethodError` here.
+        names = ["A", "B", "C"]
+        vsets = UniverseSets(;
+                             dict = Dict("nx" => view(names, :),
+                                         "nx_sector" => view(["Tech", "Fin", "Tech"], :),
+                                         "ni" => view(["D"], :)))
+        v = PortfolioOptimisers.port_opt_view(vsets, [1, 3])
+        @test v.dict["nx"] == ["A", "C"]
+        @test v.dict["nx_sector"] == ["Tech", "Tech"]
+        @test parent(v.dict["nx"]) === names
+        @test !haskey(v.dict, "ni")
+        # A dict of vectors keeps each view a view, so the slice copies no group, and the
+        # entries that the view does not slice stay the same objects.
+        v = PortfolioOptimisers.port_opt_view(sets, [1, 3])
+        @test parent(v.dict["nx"]) === sets.dict["nx"]
+        @test v.dict["ux_sector"] isa Vector{String}
+        @test v.dict["defensive"] === sets.dict["defensive"]
+        @test typeof(v.dict) <: Dict{String}
+        # A view of a view slices the selected assets again.
+        @test PortfolioOptimisers.port_opt_view(v, [2]).dict["nx"] == ["JPM"]
+
+        # A write into a copy takes a value type that holds the new entry. A view whose
+        # groups are all views gives a dict of views, and the entry of a fit then writes a
+        # `Vector` of departed names on it (#2469).
+        v = PortfolioOptimisers.port_opt_view(vsets, [1, 3])
+        w = PortfolioOptimisers.non_investable_sets(v, ["B"])
+        @test w.dict["ni"] == ["B"]
+        @test w.dict["nx"] === v.dict["nx"]
+        @test !haskey(v.dict, "ni")
+        @test valtype(w.dict) == AbstractVector{String}
+        # A value type that holds the entry stays as it is.
+        w = PortfolioOptimisers.sets_with_entry(sets, "defensive", ["QUAL"])
+        @test typeof(w.dict) === typeof(sets.dict)
+        @test w.dict["defensive"] == ["QUAL"]
+        @test sets.dict["defensive"] == ["VLUE", "QUAL"]
     end
     @testset "factor_axis_key" begin
         sets = UniverseSets(;

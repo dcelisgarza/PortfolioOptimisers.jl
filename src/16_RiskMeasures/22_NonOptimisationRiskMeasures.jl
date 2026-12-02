@@ -172,6 +172,10 @@ Keywords correspond to the struct's fields.
 
 `rk` takes one risk measure or a vector of them. `sca` scalarises a vector into **one** number, and weights each element by its own `settings.scale`. The field beats the `sca` keyword of a caller, so a value that this type reports always uses the scalariser that the type names.
 
+!!! warning
+
+    A vector `rk` of one measure type whose elements differ in a type parameter has a `UnionAll` element type. When the elements differ in the type of a part that the bind of a data benchmark reads, the bind cannot find from the type whether the vector holds a data benchmark. Such a part is a slot that takes a Deferred Quantity, such as `sigma` in `[Variance(), Variance(; sigma = S)]`, the `tr` of a [`TrackingRiskMeasure`](@ref), or a side of a nested ratio. Then each bind of a data benchmark allocates, also when the vector holds none, and Julia cannot infer the type of the bound ratio. A vector whose elements differ in another part only, such as two [`ConditionalValueatRisk`](@ref) with different `w`, costs nothing. To get the compiled path, narrow the vector yourself with [`concrete_typed_array`](@ref), such as `rk = concrete_typed_array([Variance(), Variance(; sigma = S)])`. The ratio keeps the vector that you give, and does not narrow it, because each [`factory`](@ref) and each [`port_opt_view`](@ref) of the ratio rebuilds `rk` and would pay the copy again. A [`port_opt_view`](@ref) can give a narrowed `rk` back with the `UnionAll` element type. A head takes that view before the bind when an asset is not investable, so there the narrowing gives no gain.
+
 ## Validation
 
   - If `rk` is a vector: `!isempty(rk)`.
@@ -183,6 +187,12 @@ Keywords correspond to the struct's fields.
 
   - `rt`: Recursively updated through [`factory`](@ref).
   - `rk`: Recursively updated through [`factory`](@ref).
+
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `rk`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -231,7 +241,7 @@ MeanReturnRiskRatio
     """
     $(field_dict[:rk])
     """
-    @fprop rk
+    @fprop @vprop rk
     """
     $(field_dict[:sca_rk])
     """
@@ -271,7 +281,7 @@ deferred_slots(r::MeanReturnRiskRatio) = (; rk = r.rk)
 
 Return the frames of the readers inside the risk side of a [`MeanReturnRiskRatio`](@ref), for the frame walk of a head.
 
-The risk side `rk` can hold a risk measure with a reader, such as an [`UncertaintySetVariance`](@ref). Each of those readers belongs to the group of the head that holds the measure, so the method walks every field of `r` with [`field_frames`](@ref). A field that holds no reader adds nothing.
+The risk side `rk` can hold a risk measure with a reader, such as an [`UncertaintySetVariance`](@ref). Each of those readers belongs to the group of the head that holds the measure, so the method walks every field of `r` with [`composite_frames`](@ref). A field that holds no reader adds nothing, and a measure with no reader builds no path.
 
 # Arguments
 
@@ -286,11 +296,11 @@ The risk side `rk` can hold a risk measure with a reader, such as an [`Uncertain
 # Related
 
   - [`reader_frames`](@ref)
-  - [`field_frames`](@ref)
+  - [`composite_frames`](@ref)
   - [`MeanReturnRiskRatio`](@ref)
 """
 function reader_frames(r::MeanReturnRiskRatio, path::AbstractString, refit::Bool)
-    return field_frames(r, path, refit)
+    return composite_frames(r, path, refit)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
