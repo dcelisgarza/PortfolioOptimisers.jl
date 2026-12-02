@@ -479,14 +479,20 @@ give the weight of that asset after row 59, and after row 121, the first row bac
 | `GradientProjection, LastGradient` | iterate, additive | 0.1647 | 0.1667 | 0.1667 | 0.1681 |
 | `MAEG` | iterate and expert rates | 0.1653 | 0.1653 | 0.1653 | 0.1667 |
 | `AdaptiveSubgradient` | book and gradient mass, now an iterate | 0.153 | 0.0012 | 0.1542 | 0.1704 |
-| `FollowTheLeader(gamma = 0.5)` | leader and damped book, now an iterate | 0.0037 | 0.0 | 0.0019 | 0.0833 |
+| `FollowTheLeader(gamma = 0.5)` | leader and damped book, now an iterate | 0.0037 | 0.0 | 0.0 | 0.0 |
 | `FollowTheLeadingHistory` | the experts (Newton step) | 0.1666 | 0.1269 | 0.1667 | 0.1266 |
 | `SwitchingWeighting` | iterate, multiplicative | 0.1647 | 0.1669 | 0.1669 | 0.1681 |
 
 `NewtonStep` and `FollowTheLeadingHistory` (whose base rule is the Newton step) come back at the weight of
 the rule with no gap, 0.1667, where the zero gradient gave 0.126. `AntiCorrelation`,
-`AdaptiveSubgradient`, `FollowTheLeader` and `TransactionCostOptimisation` come back at the weight that
-their iterate kept, where they stepped from zero. `PassiveAggressiveMeanReversion`,
+`AdaptiveSubgradient` and `TransactionCostOptimisation` come back at the weight that
+their iterate kept, where they stepped from zero. The leader of `FollowTheLeader`, `LastRows(; W = 20)`,
+cannot price the asset while its sample holds a row at which the asset was inactive, so the asset stays
+out of the step to row 139, as it does for any reader that cannot price an asset, and the iterate keeps
+its entry. At row 140 the leader gives it 0.0118, and the damped mix gives 0.0078 under resume and
+0.0892 under reset. Before the review of 2026-12-02, the step read the mask of the row alone, so the mix
+bought the asset at row 121 (0.0019 and 0.0833) although the leader could not price it, and the factor
+`gamma` per row took the parked entry to zero before row 140. `PassiveAggressiveMeanReversion`,
 `ConfidenceWeightedMeanReversion`, `MovingAverageReversion` and `ForecastTracking` hold their book on one
 or two assets, so their iterate keeps the weight (0.52, 0.67, 0.5 and 0.5 at row 120), and the step of
 the rule at row 121 moves it to a corner without the asset. `WeakAggregatingAlgorithm` and `TopK` move by

@@ -33,7 +33,7 @@ Reduces an allocation to the Investable Mask of a step: the entries on the mask 
 
 A step whose reader cannot price every asset starts from this allocation, so it is the step of the same rule over the assets that the reader prices. A `nothing` mask returns `w`.
 
-An allocation with no mass on the mask, or with a mass that is a rounding by [`below_rounding`](@ref), has no proportion there. The start is then the one of the `restart` rule of the head, which [`projection_step_restart`](@ref) reads. [`StartAllocationRestart`](@ref) gives the Start Allocation on the mask, renormalised, and [`UniformRestart`](@ref) gives the uniform allocation over the mask. Under `restart = nothing` the head holds a book of departed assets before the step, so a start with no mass meets a rule only when its reader prices none of the assets of the book, and it is the uniform allocation.
+An allocation with no mass on the mask, or with a mass that is a rounding by [`below_rounding`](@ref), has no proportion there. The start is then the one of the `restart` rule of the head, which [`projection_step_restart`](@ref) reads. [`StartAllocationRestart`](@ref) gives the Start Allocation on the mask, renormalised, and [`UniformRestart`](@ref) gives the uniform allocation over the mask. Under `restart = nothing` the head holds a book of departed assets before the step. A start with no mass still meets a rule whose reader prices none of the assets of the book, and a rule whose own allocation is not the book of the head, such as the target of a [`ConstantRebalancedPortfolio`](@ref) or the book of an expert of an [`ExpertMixture`](@ref). That start is the uniform allocation.
 
 # Mathematical definition
 

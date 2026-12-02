@@ -898,13 +898,13 @@ The steps of the Online Update:
 
  1. Compute `wh`, the Price-Adjusted Allocation of `w` over `x`.
  2. Select `idx`, the rows of the sample, with `select_rows` on `alg.sel` and the price relatives of the active assets of `rows` in the head's frame, which [`head_frame_returns`](@ref) gives. The leader in step 3 reads the raw rows, and its prior states its own source.
- 3. When `idx` holds fewer rows than `leader_min_rows(alg.opt)`, set `wstar` to the uniform portfolio projected onto `set` with `alg.proj`, from `wh`. When the bounds of the set at the active assets do not reach the budget, record a Held Step, with `wstar` as `nothing`. Otherwise set `wstar` to the result of `leader_allocation` on `alg.opt`, the sample that [`investable_sample`](@ref) gives, `wh`, `set` and `rows`.
+ 3. When `idx` holds fewer rows than `leader_min_rows(alg.opt)`, set `wstar` to the uniform portfolio projected onto `set` with `alg.proj`, from `wh`. When the bounds of the set at the active assets do not reach the budget, record a Held Step, with `wstar` as `nothing`. Otherwise set `wstar` and the mask of the leader to the result of `leader_allocation` on `alg.opt`, the sample that [`investable_sample`](@ref) gives, `wh`, `set` and `rows`. The mask of the step is then the intersection of the active mask of the row with the mask of the leader, so an asset that the leader cannot price leaves the step.
  4. When `wstar` is `nothing`, the step is a Held Step, and the new allocation is a copy of `wh`.
  5. When `alg.gamma` is zero, the new allocation is `wstar`.
  6. Otherwise set `mix` to `(1 - alg.gamma) .* wstar .+ alg.gamma .* u`, where `u` is the iterate of `st`, which is `w` while every asset is active. The new allocation is the result of `blend_projection` of `mix` onto `set` with `alg.proj`, from `wh`.
  7. Write the new allocation into `st` with [`step_iterate!`](@ref), and return the state and the new allocation. `st` is the state of the rule: what the rule keeps from one update to the next, here an [`AllocationIterateState`](@ref).
 
-At a row with an asset outside the step, the iterate keeps the entry of the asset that the `relist` rule of the head gives it, through [`parked_iterate`](@ref). So at `gamma > 0` the damped mix gives the asset that weight when it comes back.
+At a row with an asset outside the step, the iterate keeps the entry of the asset that the `relist` rule of the head gives it, through [`parked_iterate`](@ref). So at `gamma > 0` the damped mix gives the asset that weight when it comes back. An asset that lists again stays out of the step until the leader can price it on its sample, and the iterate keeps its entry until then.
 
 # Fields
 
@@ -1308,9 +1308,9 @@ end
     leader_allocation(opt::BestConstantRebalancedPortfolio, rd::ReturnsResult, w::AbstractVector, set::BoundedAllocationSet, X)
     leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult, w::AbstractVector, set::AbstractAllocationSet, X::ReturnsResult)
 
-Re-solves the held estimator on the sample under the head's Allocation Set, and returns the leader, or `nothing` on a Held Step.
+Re-solves the held estimator on the sample under the head's Allocation Set, and returns the leader and the Investable Mask of its Result, or `(nothing, nothing)` on a Held Step.
 
-The estimator runs the batch path that it runs on any `ReturnsResult`. An estimator with no prior reduces to the Coverage Universe of the sample, an estimator with a prior reduces to the Investable Mask of its prior, and both return a zero at every asset outside it. A JuMP estimator takes the set as a second block of its entry, so the one refusal branch of the entry covers the readers of the set, and an asset that the prior of the set cannot price departs with a warning, as in a batch fit with two blocks. A leader that stopped short of its certificate still trades, so the solver-free method warns and plays the fixed point.
+The estimator runs the batch path that it runs on any `ReturnsResult`. An estimator with no prior reduces to the Coverage Universe of the sample, an estimator with a prior reduces to the Investable Mask of its prior, and both return a zero at every asset outside it. That mask, from [`result_investable_mask`](@ref), names the assets that the leader can price, so the step of [`FollowTheLeader`](@ref) leaves out every other asset. A JuMP estimator takes the set as a second block of its entry, so the one refusal branch of the entry covers the readers of the set, and an asset that the prior of the set cannot price departs with a warning, as in a batch fit with two blocks. A leader that stopped short of its certificate still trades, so the solver-free method warns and plays the fixed point.
 
 # Algorithm
 
@@ -1319,14 +1319,14 @@ The solver-free method:
  1. Give `opt` and each member of its chain the bounds and the `sets` of `set` with [`leader_chain`](@ref).
  2. Optimise the result of `factory` with `w` on `rd`, giving `res`.
  3. When the fixed point stopped at `iters` before its certificate met `tol`, warn once and name the certificate.
- 4. Return `res.w`.
+ 4. Return `res.w` and the mask of `res`.
 
 The JuMP method:
 
  1. Pass `w` into `opt` with [`factory`](@ref).
  2. Set the net budget of `opt` and of each member of its chain to one with [`leader_chain`](@ref).
- 3. Optimise on `rd` with the entry of the set, [`leader_block`](@ref), as the keyword `blocks`, giving `res`. When its retcode is an [`OptimisationSuccess`](@ref), return `res.w`.
- 4. Otherwise record a Held Step through [`record_held_step!`](@ref) with the trials of the solver, and return `nothing`.
+ 3. Optimise on `rd` with the entry of the set, [`leader_block`](@ref), as the keyword `blocks`, giving `res`. When its retcode is an [`OptimisationSuccess`](@ref), return `res.w` and the mask of `res`.
+ 4. Otherwise record a Held Step through [`record_held_step!`](@ref) with the trials of the solver, and return `(nothing, nothing)`.
 
 # Arguments
 
@@ -1338,11 +1338,12 @@ The JuMP method:
 
 # Returns
 
-  - `w::Union{Nothing, AbstractVector}`: The leader, or `nothing` on a Held Step.
+  - `(w, imsk)::Tuple`: The leader, or `nothing` on a Held Step, and the Investable Mask of its Result, or `nothing` when the leader prices every asset or holds.
 
 # Related
 
   - [`FollowTheLeader`](@ref)
+  - [`result_investable_mask`](@ref)
   - [`leader_block`](@ref)
   - [`leader_chain`](@ref)
   - [`HeldStep`](@ref)
@@ -1355,18 +1356,18 @@ function leader_allocation(opt::BestConstantRebalancedPortfolio, rd::ReturnsResu
         @warn("the solver-free leader stopped at `iters = $(opt.iters)` on $(size(rd.X, 1)) selected rows, $(fp.gap) or less short of the optimal log wealth; later short steps at this `iters` are not reported. The exact leader is `MeanRisk` under `LogarithmicReturn` and `MaximumReturn` on a solver.",
               maxlog = log_limit(:warn, 1), _id = @log_id(opt.iters))
     end
-    return res.w
+    return res.w, result_investable_mask(res)
 end
 function leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult,
                            w::AbstractVector, set::AbstractAllocationSet, X::ReturnsResult)
     lead = leader_chain(factory(opt, w), set, one(eltype(w)))
     res = optimise(lead, rd; blocks = (leader_block(set, opt, w, X),))
     if isa(res.retcode, OptimisationSuccess)
-        return res.w
+        return res.w, result_investable_mask(res)
     end
     record_held_step!("the follow-the-leader programme of the `$(nameof(typeof(opt)))` did not solve on the $(size(rd.X, 1)) selected rows, and the step trades nothing",
                       res.retcode.res)
-    return nothing
+    return nothing, nothing
 end
 function rule_state_seed(::FollowTheLeader, w::AbstractVector,
                          ::Option{<:AbstractAllocationSet} = nothing)
@@ -1379,14 +1380,17 @@ function online_update!(alg::FollowTheLeader, st::Option{<:AllocationIterateStat
     wh = price_adjusted_allocation(w, x)
     R = investable_weights_view(imsk, head_frame_returns(rows))
     idx = select_rows(alg.sel, price_relative.(R))
-    wstar = if length(idx) < leader_min_rows(alg.opt)
+    wstar, lmsk = if length(idx) < leader_min_rows(alg.opt)
         u = fill(one(eltype(w)) / length(w), length(w))
-        project(alg.proj, set, investable_book(u, imsk), wh, imsk)
+        project(alg.proj, set, investable_book(u, imsk), wh, imsk), nothing
     elseif !isnothing(imsk) && !feasible_bounds(port_opt_view(set, findall(imsk)))
-        record_held_step!(infeasible_mask_msg(imsk), nothing)
+        record_held_step!(infeasible_mask_msg(imsk), nothing), nothing
     else
         leader_allocation(alg.opt, investable_sample(rows, idx, imsk), wh, set, rows)
     end
+    # An asset that the leader cannot price leaves the step, as an inactive asset does, so the
+    # iterate parks it until the leader prices it again.
+    imsk = investable_intersection(imsk, lmsk)
     wn = if isnothing(wstar)
         copy(wh)
     elseif iszero(alg.gamma)

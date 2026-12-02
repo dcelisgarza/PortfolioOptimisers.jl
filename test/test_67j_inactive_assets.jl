@@ -442,6 +442,20 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
             @test r20.cache.st.u[1] ≈ sum(r20.cache.st.u) / 5 && r20.cache.w[1] == 0
             @test sum(o20.cache.st.u) ≈ 1 && sum(r20.cache.st.u) ≈ 1
         end
+        # A leader cannot price the asset while its sample holds a row at which the asset was
+        # inactive, so the asset stays out of the step to row 24, and the iterate keeps its
+        # entry. At row 25 the damped mix gives it the parked entry (#2358 review).
+        ftl = FollowTheLeader(; sel = LastRows(; W = 5), gamma = 0.5)
+        wlead, _ = quiet(() -> books(FollowTheLeader(; sel = LastRows(; W = 5)), rq, 25))
+        for kw in ((;), reset)
+            wf, _ = quiet(() -> books(ftl, rq, 25; kw...))
+            _, o24 = quiet(() -> books(ftl, rq, 24; kw...))
+            u24 = o24.cache.st.u
+            @test all(t -> iszero(wf[t][1]), 11:24) && sum(u24) ≈ 1
+            u10 = quiet(() -> books(ftl, rq, 10))[2].cache.st.u[1]
+            @test u24[1] ≈ (isempty(kw) ? u10 : 1 / 5)
+            @test wf[25][1] ≈ 0.5 * wlead[25][1] + 0.5 * u24[1]
+        end
         # The confidence-weighted reversion keeps the variance and the mean, or resets both.
         s10 = books(ConfidenceWeightedMeanReversion(), rq, 10)[2].cache.st
         s11 = books(ConfidenceWeightedMeanReversion(), rq, 11)[2].cache.st
