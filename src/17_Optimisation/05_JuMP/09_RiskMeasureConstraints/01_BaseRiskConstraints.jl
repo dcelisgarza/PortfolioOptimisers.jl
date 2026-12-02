@@ -10,7 +10,8 @@ Groups the JuMP optimisers that do not use factor risk contribution.
   - [`MeanRisk`](@ref)
   - [`NearOptimalCentering`](@ref)
   - [`RiskBudgeting`](@ref)
-  - [`RiskBoundOwner`](@ref)
+  - [`AssetWeightOwner`](@ref)
+  - [`RiskConstraintOwner`](@ref)
 """
 const NonFRCJuMPOpt = Union{MeanRisk, NearOptimalCentering, RiskBudgeting}
 """
@@ -18,11 +19,12 @@ const NonFRCJuMPOpt = Union{MeanRisk, NearOptimalCentering, RiskBudgeting}
 
 Groups the owners of the risk constraints that a builder writes. An owner is a JuMP optimiser, whose programme the constraint joins, or a programme Allocation Set, whose projection the constraint joins.
 
-Every `set_risk_constraints!` and `set_risk!` method takes the owner in its `opt` slot. A builder reads the owner through three methods and no others. [`risk_constraint_solver`](@ref) gives the solver that resolves a Deferred Quantity. [`risk_contribution_constraints`](@ref) gives the risk contribution rows of a [`Variance`](@ref). [`set_risk_upper_bound!`](@ref) writes the bound on the risk expression. A [`RiskBoundOwner`](@ref) honours the bound. A [`FactorRiskContribution`](@ref) ignores a number bound with a warning, and refuses a frontier or a per-asset vector.
+Every `set_risk_constraints!` and `set_risk!` method takes the owner in its `opt` slot. A builder reads the owner through three methods and no others. [`risk_constraint_solver`](@ref) gives the solver that resolves a Deferred Quantity. [`risk_contribution_constraints`](@ref) gives the risk contribution rows of a [`Variance`](@ref). [`set_risk_upper_bound!`](@ref) writes the bound on the risk expression. Every owner honours a number bound and a [`TrackedRiskBound`](@ref). On a programme Allocation Set, a number bound is the ceiling of its projection. A [`FactorRiskContribution`](@ref) and a programme Allocation Set refuse a frontier or a per-asset vector, because each solves its model once.
 
 # Related
 
-  - [`RiskBoundOwner`](@ref)
+  - [`AssetWeightOwner`](@ref)
+  - [`NonFRCJuMPOpt`](@ref)
   - [`RiskJuMPOptimisationEstimator`](@ref)
   - [`AbstractProgrammeAllocationSet`](@ref)
   - [`set_risk_constraints!`](@ref)
@@ -30,19 +32,19 @@ Every `set_risk_constraints!` and `set_risk!` method takes the owner in its `opt
 const RiskConstraintOwner = Union{RiskJuMPOptimisationEstimator,
                                   AbstractProgrammeAllocationSet}
 """
-    const RiskBoundOwner = Union{NonFRCJuMPOpt, AbstractProgrammeAllocationSet}
+    const AssetWeightOwner = Union{NonFRCJuMPOpt, AbstractProgrammeAllocationSet}
 
-Groups the owners that honour the `settings.ub` of a risk measure.
+Groups the Risk Constraint Owners whose decision variable is the vector of asset weights.
 
-The group holds every JuMP optimiser except [`FactorRiskContribution`](@ref), and the programme Allocation Set. On a programme Allocation Set, `ub` is the ceiling of its projection.
+The group holds every [`RiskConstraintOwner`](@ref) except [`FactorRiskContribution`](@ref). The decision vector of that optimiser holds the factor weights, and the off-factor weights under `flag = true`, and a basis maps it to the asset weights. The methods of [`set_risk!`](@ref) and [`set_risk_constraints!`](@ref) for a [`Variance`](@ref) dispatch on it, and they lift the asset weights. A factor risk contribution optimiser has a method of its own, which lifts its decision vector.
 
 # Related
 
   - [`RiskConstraintOwner`](@ref)
   - [`NonFRCJuMPOpt`](@ref)
-  - [`set_risk_upper_bound!`](@ref)
+  - [`Variance`](@ref)
 """
-const RiskBoundOwner = Union{NonFRCJuMPOpt, AbstractProgrammeAllocationSet}
+const AssetWeightOwner = Union{NonFRCJuMPOpt, AbstractProgrammeAllocationSet}
 """
     risk_constraint_solver(opt::JuMPOptimisationEstimator)
 
@@ -541,7 +543,7 @@ Where:
 
 # Validation
 
-  - An owner outside [`RiskBoundOwner`](@ref), a [`FactorRiskContribution`](@ref), ignores a number bound, and the method warns. Without the warning the bound has no effect and nothing says so. It raises `ArgumentError` for a [`Front_NumVec`](@ref) bound, because it solves its model once, as [`assert_frontier_sweep_owner`](@ref) refuses a frontier of every other such optimiser.
+  - A [`FactorRiskContribution`](@ref) raises `ArgumentError` for a [`Front_NumVec`](@ref) bound, because it solves its model once, as [`assert_frontier_sweep_owner`](@ref) refuses a frontier of every other such optimiser.
   - A programme Allocation Set raises `ArgumentError` for a [`Front_NumVec`](@ref) bound. Its ceiling is one number. The constructor of the set refuses such a bound first, and this method refuses a set that reaches the builder without that check.
 
 # Returns
@@ -550,7 +552,7 @@ Where:
 
 # Related
 
-  - [`RiskBoundOwner`](@ref)
+  - [`RiskConstraintOwner`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
   - [`set_risk_expression!`](@ref)
   - [`set_risk_frontier_owner!`](@ref)
@@ -560,20 +562,10 @@ function set_risk_upper_bound!(::JuMP.Model, ::RiskConstraintOwner, r_expr, ::No
                                flag::Bool = true)
     return nothing
 end
-function set_risk_upper_bound!(model::JuMP.Model, ::JuMPOptimisationEstimator, r_expr,
+function set_risk_upper_bound!(model::JuMP.Model, ::RiskConstraintOwner, r_expr,
                                ub::TrackedRiskBound, key, flag::Bool = true)
     state_set!(model, ub.prefix, :tracked_risk_bound, (r_expr, ub))
     return nothing
-end
-function set_risk_upper_bound!(model::JuMP.Model, ::AbstractProgrammeAllocationSet, r_expr,
-                               ub::TrackedRiskBound, key, flag::Bool = true)
-    state_set!(model, ub.prefix, :tracked_risk_bound, (r_expr, ub))
-    return nothing
-end
-function set_risk_upper_bound!(::JuMP.Model, opt::JuMPOptimisationEstimator, r_expr, ub,
-                               key, flag::Bool = true)
-    return @warn("Risk upper bound `settings.ub = $ub` ($key) is not supported by `$(typeof(opt).name.name)` and would be silently ignored. Remove `ub` from the risk measure settings, or use an optimiser that supports risk upper bounds (`MeanRisk`, `NearOptimalCentering`, `RiskBudgeting`).",
-                 maxlog = log_limit(:warn), _id = @log_id(key, typeof(opt)))
 end
 function set_risk_upper_bound!(::JuMP.Model, opt::FactorRiskContribution, r_expr,
                                ub::Front_NumVec, key, flag::Bool = true)
@@ -610,7 +602,7 @@ function set_risk_upper_bound!(model::JuMP.Model, ::NonFRCJuMPOpt,
     end
     return nothing
 end
-function set_risk_upper_bound!(model::JuMP.Model, ::RiskBoundOwner,
+function set_risk_upper_bound!(model::JuMP.Model, ::RiskConstraintOwner,
                                r_expr::JuMP.AbstractJuMPScalar, ub::Number, key,
                                flag::Bool = true)
     k = get_k(model)
@@ -737,7 +729,7 @@ A measure whose settings hold no bound and set `rke` to `false` changes nothing,
  1. When `settings.ub` is `nothing` and `settings.rke` is `false`, return.
  2. When the presence flag `<name>_settings` is registered under `prefix`, log a warning that names the type of `r` and its settings, and return.
  3. Register the presence flag with [`mark_state!`](@ref).
- 4. Bound `r_expr_ub` by `ub` with [`set_risk_upper_bound!`](@ref), under the key of `name`.
+ 4. Get the expression that the bound acts on from `bound_expr(r_expr)`, and bound it by `ub` with [`set_risk_upper_bound!`](@ref), under the key of `name`.
  5. Add `r_expr` times `settings.scale` to `risk_vec` with [`set_risk_expression!`](@ref).
 
 # JuMP formulation
@@ -757,8 +749,8 @@ A measure whose settings hold no bound and set `rke` to `false` changes nothing,
 # Keyword arguments
 
   - `prefix::Symbol`: Model State namespace for `name` (default: empty, i.e. the bare key).
-  - `r_expr_ub::JuMP.AbstractJuMPScalar`: The expression that the bound row acts on (default: `r_expr`). A builder whose risk has degree two passes its square root, of degree one, as [`set_variance_risk_bounds_and_expression!`](@ref) states.
-  - `ub`: The bound, in the units of `r_expr_ub` (default: `r.settings.ub`).
+  - `bound_expr`: A function of `r_expr` that returns the expression that the bound row acts on (default: `identity`). A builder whose risk has degree two passes a function that builds its square root, of degree one, as [`set_variance_risk_bounds_and_expression!`](@ref) states. The function runs only after step 2, so a measure whose settings have no effect adds nothing to `model`.
+  - `ub`: The bound, in the units of the expression that `bound_expr` returns (default: `r.settings.ub`).
 
 # Returns
 
@@ -777,7 +769,7 @@ function set_unindexed_risk_bounds_and_expression!(model::JuMP.Model,
                                                    r_expr::JuMP.AbstractJuMPScalar,
                                                    r::RiskMeasure, name::Symbol;
                                                    prefix::Symbol = Symbol(""),
-                                                   r_expr_ub::JuMP.AbstractJuMPScalar = r_expr,
+                                                   bound_expr = identity,
                                                    ub::Option{<:RkRtBounds} = r.settings.ub)
     settings = r.settings
     if isnothing(settings.ub) && !settings.rke
@@ -792,7 +784,7 @@ function set_unindexed_risk_bounds_and_expression!(model::JuMP.Model,
         return nothing
     end
     mark_state!(model, prefix, flag_name)
-    set_risk_upper_bound!(model, opt, r_expr_ub, ub, state_key(prefix, name))
+    set_risk_upper_bound!(model, opt, bound_expr(r_expr), ub, state_key(prefix, name))
     set_risk_expression!(model, r_expr, settings.scale, settings.rke)
     return nothing
 end

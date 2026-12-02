@@ -250,7 +250,7 @@ The rows state shares of the lifted variance, so any row needs it. The method on
 # Arguments
 
   - $(arg_dict[:model])
-  - `opt::RiskBoundOwner`: The owner of the constraint.
+  - `opt::AssetWeightOwner`: The owner of the constraint.
   - `rc`: The resolved rows, `nothing` or a [`LinearConstraint`](@ref).
 
 # Returns
@@ -262,10 +262,10 @@ The rows state shares of the lifted variance, so any row needs it. The method on
   - [`sdp_variance_flag!`](@ref)
   - [`risk_contribution_constraints`](@ref)
 """
-function sdp_rc_variance_flag!(::JuMP.Model, ::RiskBoundOwner, ::Nothing)
+function sdp_rc_variance_flag!(::JuMP.Model, ::AssetWeightOwner, ::Nothing)
     return false
 end
-function sdp_rc_variance_flag!(::JuMP.Model, ::RiskBoundOwner, ::LinearConstraint)
+function sdp_rc_variance_flag!(::JuMP.Model, ::AssetWeightOwner, ::LinearConstraint)
     return true
 end
 """
@@ -758,7 +758,7 @@ function rc_variance_constraints!(::JuMP.Model, ::Any, ::Nothing, ::Any;
                                   prefix::Symbol = Symbol(""))
     return nothing
 end
-function set_risk!(model::JuMP.Model, i::Any, r::Variance, opt::RiskBoundOwner,
+function set_risk!(model::JuMP.Model, i::Any, r::Variance, opt::AssetWeightOwner,
                    pr::Option{<:AbstractPriorResult}, pl::Option{<:PlC_VecPlC}, args...;
                    prefix::Symbol = Symbol(""), kwargs...)
     rc = risk_contribution_constraints(r, opt, pr)
@@ -782,7 +782,7 @@ When the variance is a positive term of the objective's risk, the builder marks 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
   - `r::Variance`: The measure.
-  - `opt::RiskBoundOwner`: The owner of the constraint.
+  - `opt::AssetWeightOwner`: The owner of the constraint.
   - `pr`: The prior result, or `nothing` when `r` holds its covariance matrix and has no risk-contribution rows.
   - $(arg_dict[:pl_opt])
 
@@ -797,9 +797,10 @@ When the variance is a positive term of the objective's risk, the builder marks 
   - [`set_variance_deviation!`](@ref)
   - [`set_variance_risk_bounds_and_expression!`](@ref)
 """
-function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance, opt::RiskBoundOwner,
-                               pr::Option{<:AbstractPriorResult}, pl::Option{<:PlC_VecPlC},
-                               args...; prefix::Symbol = Symbol(""), kwargs...)
+function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance,
+                               opt::AssetWeightOwner, pr::Option{<:AbstractPriorResult},
+                               pl::Option{<:PlC_VecPlC}, args...;
+                               prefix::Symbol = Symbol(""), kwargs...)
     mark_objective_variance!(model, prefix, r.settings)
     variance_risk, sdp_flag = set_risk!(model, i, r, opt, pr, pl, args...; prefix = prefix,
                                         kwargs...)

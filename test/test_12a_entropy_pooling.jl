@@ -3033,12 +3033,11 @@ end
     @test isa(opv.pes, PO.VecEP)
     Xi = X[:, i]
     pv = prior(opv, Xi)
-    pf = prior(OpinionPoolingPrior(;
-                                   pes = Union{typeof(ep), typeof(mep)}[PO.port_opt_view(ep,
-                                                                                         i),
-                                                                        PO.port_opt_view(mep,
-                                                                                         i)]),
-               Xi)
+    # A view of a `UniverseSets` holds a view of each group, so a viewed prior has another type
+    # than the prior. The reference pool takes the types of the views.
+    epv = PO.port_opt_view(ep, i)
+    mepv = PO.port_opt_view(mep, i)
+    pf = prior(OpinionPoolingPrior(; pes = Union{typeof(epv), typeof(mepv)}[epv, mepv]), Xi)
     @test pv.w == pf.w
     @test pv.mu == pf.mu
     # A vector of prior results views each member on the asset axis too.
