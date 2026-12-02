@@ -622,7 +622,7 @@ $(DocStringExtensions.FIELDS)
   - [`observation_axis`](@ref)
   - [`PortfolioOptimisers.panel_values_vcat`](@ref)
 """
-struct RepeatedObservations{T, N, A} <: AbstractArray{T, N}
+struct RepeatedObservations{T, N, A <: AbstractArray{T}} <: AbstractArray{T, N}
     """
     The static array, stored once.
     """

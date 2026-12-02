@@ -1702,6 +1702,12 @@ end
         @test count(PO.rule_keep(RankRule(; best = FractionOf(0.05)), s10, false)) == 1
         @test count(PO.rule_keep(RankRule(; best = FractionOf(0.04)), s10, false)) == 0
         @test PO.rule_tail_count(FractionOf(0.625), 4) == 3
+        # An exact half is found where the product rounds it away: 0.575 * 100 is
+        # 57.49999999999999.
+        @test all(k -> PO.rule_tail_count(FractionOf(k / 100), 100) == k, 1:100)
+        @test all(k -> PO.rule_tail_count(FractionOf((2k - 1) / 200), 100) == k, 1:100)
+        @test PO.rule_tail_count(FractionOf(prevfloat(0.575)), 100) == 57
+        @test PO.rule_tail_count(FractionOf(1 // 2), 0) == 0
         @test PO.rule_tail_count(CountOf(50), 30) == 50
         @test isnothing(PO.rule_tail_count(nothing, 30))
 
@@ -2804,7 +2810,7 @@ end
         carrying a risk-budgeting algorithm accept it.
         =#
         jump = [:pe, :wb, :lcse, :cte, :ple, :lt, :st, :slt, :sst, :sglt, :sgst, :smtx,
-                :sgmtx]
+                :sgmtx, :conc]
         expected = Dict("JuMPOptimiser" => [jump; :mu_ucs],
                         "HierarchicalOptimiser" => [:pe, :cle, :wb],
                         "MeanRisk" => [jump; :mu_ucs; :sigma_ucs],
@@ -2882,10 +2888,13 @@ end
         @test PO.pipe_route(j, Val(:cle), nothing) === j
         # Everything else would silently change the solved portfolio, so it throws.
         for t in
-            (:lcse, :cte, :ple, :lt, :st, :slt, :sst, :sglt, :sgst, :smtx, :sgmtx, :rkb,
-             :mu_ucs, :sigma_ucs)
+            (:lcse, :cte, :ple, :lt, :st, :slt, :sst, :sglt, :sgst, :smtx, :sgmtx, :conc,
+             :rkb, :mu_ucs, :sigma_ucs)
             @test_throws ArgumentError PO.pipe_route(ew, Val(t), nothing)
         end
+        # A concentration rule lands in the slot of the same name.
+        cl = ConcentrationLimit()
+        @test PO.pipe_route(j, Val(:conc), cl).conc === cl
         @test_throws ArgumentError PO.pipe_route(HierarchicalOptimiser(), Val(:lcse),
                                                  nothing)
     end
@@ -3053,7 +3062,8 @@ end
                   :sst => (; sst = [thr, thr], smtx = [mtx, mtx]),
                   :sglt => (; sglt = [thr, thr], sgmtx = [mtx, mtx]),
                   :sgst => (; sgst = [thr, thr], sgmtx = [mtx, mtx]),
-                  :smtx => (; smtx = [mtx, mtx]), :sgmtx => (; sgmtx = [mtx, mtx]))
+                  :smtx => (; smtx = [mtx, mtx]), :sgmtx => (; sgmtx = [mtx, mtx]),
+                  :conc => (; conc = [ConcentrationLimit(), ConcentrationLimit()]))
         for (target, kwargs) in packed
             @test JuMPOptimiser(; slv = slv, kwargs...) isa JuMPOptimiser
             @test target in PO.PIPELINE_ACCUMULATING_TARGETS
@@ -3221,6 +3231,8 @@ end
                  # The scalar resolves to `RiskBudget(1.0)`, which `test_01_structs.jl`
                  # asserts. This row asserts the routing target only.
                  "RiskBudgetEstimator" => (RiskBudgetEstimator(; val = 0.2), nothing, :rkb),
+                 "ConcentrationLimitEstimator" =>
+                     (ConcentrationLimitEstimator(), nothing, :conc),
                  "CentralityConstraint" => (CentralityConstraint(), nothing, :cte),
                  "IntegerPhylogenyEstimator" =>
                      (IntegerPhylogenyEstimator(; B = 1), nothing, :ple)]
@@ -3886,5 +3898,201 @@ end
              PO.assert_pipeline_data_benchmark, PO.assert_slot_order)
             @test allocs(f, pt.steps) == 0
         end
+    end
+end
+@testset "A Pipeline views each step at the assets that a universe step keeps (#2383)" begin
+    using Dates, StableRNGs, TimeSeries, Clarabel
+    PO = PortfolioOptimisers
+    X6 = randn(StableRNG(1), 120, 6) ./ 100 .+ 0.0005
+    nx = string.("A", 1:6)
+    rd6 = ReturnsResult(; nx = nx, X = X6, ts = Date(2024, 1, 1) .+ Day.(0:119))
+    sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
+    W(r) = hcat([p.res.w for p in r.pred]...)
+    N(r) = [collect(p.rd.nx) for p in r.pred]
+    pos(names) = [findfirst(==(n), nx) for n in names]
+    @testset "a risk measure that holds the coskewness of the input universe" begin
+        # The selector keeps three assets, and the measure holds the coskewness of six. The
+        # walk raised a `DimensionMismatch` in the risk constraint before the view.
+        prh = prior(HighOrderPriorEstimator(), rd6)
+        slv = Solver(; name = :cl, solver = Clarabel.Optimizer,
+                     check_sol = (; allow_local = true, allow_almost = true),
+                     settings = Dict("verbose" => false))
+        opn = MeanRisk(; r = NegativeSkewness(; sk = prh.sk, V = prh.V),
+                       opt = JuMPOptimiser(; pe = HighOrderPriorEstimator(), slv = slv,
+                                           wb = WeightBounds(; lb = 0.0, ub = 1.0)))
+        cv = IndexWalkForward(60, 20; expand_train = true)
+        res = cross_val_predict(Pipeline(; steps = (sel, opn)), rd6, cv)
+        # Each fold equals the optimiser viewed by hand at the assets that the selector keeps
+        # over the training window.
+        for p in res.pred
+            rdt = PO.port_opt_view(rd6, 1:(first(p.idx) - 1), :)
+            idx = pos(fit_preprocessing(sel, rdt).nx)
+            ref = optimise(PO.port_opt_view(opn, idx, rdt.X), PO.port_opt_view(rdt, :, idx))
+            @test length(p.res.w) == 3
+            @test isapprox(p.res.w, ref.w; atol = 1e-10)
+        end
+    end
+    @testset "a vector bound of the input universe, batch and online" begin
+        rdl = ReturnsResult(; nx = nx, X = X6[1:60, :], ts = rd6.ts[1:60])
+        ub = [0.9, 0.12, 0.9, 0.12, 0.9, 0.12]
+        ivb = InverseVolatility(; wb = WeightBounds(; lb = 0.0, ub = ub))
+        expanding = IndexWalkForward(20, 5; expand_train = true)
+        online = OnlineIndexWalkForward(20, 5)
+        # The prior owns the rows in the first pipeline, so the online read-out runs the
+        # optimiser after the owner. The optimiser owns them in the second.
+        for p in (Pipeline(; steps = (sel, EmpiricalPrior(), ivb)),
+                  Pipeline(; steps = (sel, ivb)))
+            b = cross_val_predict(p, rdl, expanding)
+            o = cross_val_predict(p, rdl, online)
+            @test isapprox(W(o), W(b); atol = 1e-12)
+            @test N(o) == N(b)
+            for q in b.pred
+                @test all(q.res.w .<= ub[pos(q.rd.nx)] .+ 1e-12)
+            end
+            @test length(unique(N(b))) > 1
+        end
+        # A wrapped optimiser takes the view too.
+        ps = PipelineStep(; est = ivb, writes = :opt)
+        @test isapprox(fit(Pipeline(; steps = (sel, EmpiricalPrior(), ps)), rdl).w,
+                       fit(Pipeline(; steps = (sel, EmpiricalPrior(), ivb)), rdl).w)
+        # A nested pipeline takes the view too. It raised a `DimensionMismatch` before the
+        # view of its steps.
+        flat = fit(Pipeline(; steps = (sel, EmpiricalPrior(), ivb)), rdl)
+        nested = fit(Pipeline(; steps = (sel, Pipeline(; steps = (EmpiricalPrior(), ivb)))),
+                     rdl)
+        @test length(nested.w) == 3
+        @test isapprox(nested.w, flat.w)
+    end
+    @testset "a price filter cuts the universe before any returns data" begin
+        P = vcat(fill(100.0, 1, 6), cumprod(1 .+ X6; dims = 1) .* 100)
+        P[2:100, 2] .= NaN
+        prs = PricesResult(; X = TimeArray(Date(2020, 1, 1) .+ Day.(0:120), P, Symbol.(nx)))
+        ub = [0.9, 0.9, 0.9, 0.15, 0.9, 0.2]
+        ivb = InverseVolatility(; wb = WeightBounds(; lb = 0.0, ub = ub))
+        r = fit(Pipeline(;
+                         steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns(),
+                                  EmpiricalPrior(), ivb)), prs)
+        @test r.ctx.returns.nx == ["A1", "A3", "A4", "A5", "A6"]
+        @test all(r.w .<= ub[pos(r.ctx.returns.nx)] .+ 1e-12)
+        # A vector of the kept assets alone fitted in the previous release, when the cut was
+        # the same at each fit. The values now go over the input universe, so it raises.
+        wb5 = WeightBounds(; lb = 0.0, ub = ub[[1, 3, 4, 5, 6]])
+        pipe5 = Pipeline(;
+                         steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns(),
+                                  EmpiricalPrior(), InverseVolatility(; wb = wb5)))
+        @test_throws BoundsError fit(pipe5, prs)
+    end
+    @testset "the helpers of the view" begin
+        rd = ReturnsResult(; nx = ["A3", "A1"], X = [1.0 2.0; 3.0 4.0])
+        ctx = PO.PipelineContext(; returns = rd)
+        # No cut, an empty slot, no names, or a name outside the input universe: no view.
+        @test isnothing(PO.universe_index(["A3", "A1"], rd))
+        @test isnothing(PO.universe_index(nx, nothing))
+        @test isnothing(PO.universe_index(nothing, rd))
+        @test isnothing(PO.universe_index(nx,
+                                          ReturnsResult(; nf = ["f"], F = [1.0; 2.0;;])))
+        @test isnothing(PO.universe_index(["A1", "A2"], rd))
+        @test PO.universe_index(nx, rd) == [3, 1]
+        Xu = PO.UniverseMatrix(rd.X, [3, 1], 4)
+        @test Xu == [2.0 0.0 1.0 0.0; 4.0 0.0 3.0 0.0]
+        # A view of the surviving columns reads `X` with no copy, and a view of any other
+        # column reads the zeros of the matrix.
+        @test parent(view(Xu, 2:2, [1, 3])) === rd.X
+        @test view(Xu, 2:2, [1, 3]) == [4.0 3.0]
+        @test view(Xu, :, [2, 3]) == [0.0 1.0; 0.0 3.0]
+        @test_throws DimensionMismatch PO.UniverseMatrix(rd.X, [3], 4)
+        @test_throws BoundsError PO.UniverseMatrix(rd.X, [3, 5], 4)
+        @test PO.input_universe(rd) == ["A3", "A1"]
+        # A step with no cut before it, and a data step, run unchanged.
+        iv = InverseVolatility()
+        @test PO.universe_step_view(iv, ["A3", "A1"], ctx) === iv
+        @test PO.universe_step_view(sel, nx, ctx) === sel
+        # A callable, a wrapped callable and a precomputed result run unchanged.
+        f = c -> c.returns
+        @test PO.pipeline_step_view(f, [3, 1], rd.X) === f
+        fps = PipelineStep(; est = f, writes = :opt)
+        @test PO.pipeline_step_view(fps, [3, 1], rd.X).est === f
+        res = optimise(EqualWeighted(), rd)
+        @test PO.universe_step_view(res, nx, ctx) === res
+        # A vector bound keeps the values of the kept assets, in the order of the slot.
+        wb = WeightBounds(; lb = 0.0, ub = collect(0.1:0.1:0.6))
+        v = PO.universe_step_view(InverseVolatility(; wb = wb), nx, ctx)
+        @test v.wb.ub == [0.3, 0.1]
+    end
+end
+@testset "MultipleRandomised views a Pipeline at the assets of each path (#2408)" begin
+    using Dates, StableRNGs, TimeSeries
+    PO = PortfolioOptimisers
+    X6 = randn(StableRNG(1), 120, 6) ./ 100 .+ 0.0005
+    nx = string.("A", 1:6)
+    rd6 = ReturnsResult(; nx = nx, X = X6, ts = Date(2024, 1, 1) .+ Day.(0:119))
+    ub = [0.9, 0.12, 0.9, 0.12, 0.9, 0.12]
+    ivb = InverseVolatility(; wb = WeightBounds(; lb = 0.0, ub = ub))
+    # Each call to `split` draws from the state of the generator, so one split serves the
+    # calls that a test compares.
+    mr(cv; k = 3) = MultipleRandomised(; cv = cv, n_subsets = 2, subset_size = k,
+                                       rng = StableRNG(3))
+    W(r) = [hcat([q.res.w for q in p.pred]...) for p in r.pred]
+    subsets(s) = unique(s.asset_idx)
+    @testset "a vector bound of the input universe, batch and online" begin
+        sb = split(mr(IndexWalkForward(40, 20)), rd6)
+        pipe = Pipeline(; steps = (EmpiricalPrior(), ivb))
+        # The pipeline raised a `DimensionMismatch` before the view, and the optimiser ran.
+        # Both now give the same weights.
+        bare = cross_val_predict(ivb, rd6, sb)
+        viewed = cross_val_predict(pipe, rd6, sb)
+        @test W(viewed) == W(bare)
+        for (w, cols) in zip(W(viewed), subsets(sb))
+            @test all(w .<= ub[cols] .+ 1e-12)
+        end
+        # The online walk and `Online(pipe)` give the weights of the expanding batch walk.
+        se = split(mr(IndexWalkForward(40, 20; expand_train = true)), rd6)
+        so = split(mr(OnlineIndexWalkForward(40, 20)), rd6)
+        @test subsets(so) == subsets(se)
+        batch = W(cross_val_predict(pipe, rd6, se))
+        onl = mr(OnlineIndexWalkForward(40, 20))
+        for p in (pipe, Online(pipe))
+            @test all(isapprox.(W(cross_val_predict(p, rd6, onl, so)), batch; atol = 1e-12))
+        end
+        # A vector of `subset_size` entries fitted each path before the view, at other
+        # assets on each path. The path now reads the entries of its own assets, and the
+        # path at assets 2, 5 and 6 raises.
+        iv3 = InverseVolatility(; wb = WeightBounds(; lb = 0.0, ub = fill(0.9, 3)))
+        @test [2, 5, 6] in subsets(sb)
+        @test_throws BoundsError cross_val_predict(Pipeline(;
+                                                            steps = (EmpiricalPrior(), iv3)),
+                                                   rd6, sb)
+    end
+    @testset "a data step runs unchanged, and price data takes the view" begin
+        sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
+        s4 = split(mr(IndexWalkForward(40, 20); k = 4), rd6)
+        res = cross_val_predict(Pipeline(; steps = (sel, EmpiricalPrior(), ivb)), rd6, s4)
+        for p in res.pred, q in p.pred
+            @test length(q.res.w) == 3
+            @test all(q.res.w .<= ub[[findfirst(==(n), nx) for n in q.rd.nx]] .+ 1e-12)
+        end
+        P = vcat(fill(100.0, 1, 6), cumprod(1 .+ X6; dims = 1) .* 100)
+        prs = PricesResult(; X = TimeArray(Date(2024, 1, 1) .+ Day.(0:120), P, Symbol.(nx)))
+        sp = split(mr(IndexWalkForward(40, 20)), prs)
+        rp = cross_val_predict(Pipeline(;
+                                        steps = (PricesToReturns(), EmpiricalPrior(), ivb)),
+                               prs, sp)
+        for (w, cols) in zip(W(rp), subsets(sp))
+            @test size(w, 1) == 3
+            @test all(w .<= ub[cols] .+ 1e-12)
+        end
+    end
+    @testset "the helpers of the view" begin
+        @test PO.input_universe_returns(rd6) === X6
+        P = vcat(fill(100.0, 1, 6), cumprod(1 .+ X6; dims = 1) .* 100)
+        prs = PricesResult(; X = TimeArray(Date(2024, 1, 1) .+ Day.(0:120), P, Symbol.(nx)))
+        @test isapprox(PO.input_universe_returns(prs), X6)
+        sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
+        v = PO.pipeline_step_view(Online(Pipeline(; steps = (sel, ivb)); max_history = 50),
+                                  [3, 2], X6)
+        @test v isa Online
+        @test v.max_history == 50
+        @test v.est.steps[1] === sel
+        @test v.est.steps[2].wb.ub == [0.9, 0.12]
     end
 end

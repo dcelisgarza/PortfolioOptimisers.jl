@@ -98,7 +98,9 @@
     `# Interfaces` section the same day under the rule of #1489, after #1676 exported its two
     members. `AbstractLeverageOneMask`, the family of the Leverage-One Mask of the
     Cross-Sectional Factor Prior, joined with its `# Interfaces` section and its two members the
-    same day (issue #1720). `AbstractShrunkExpectedReturnsIntensity`, the family of the rule
+    same day (issue #1720). `AbstractUnfittedReturnMask`, the family of the Unfitted Return Mask
+    of the same prior, joined with its `# Interfaces` section and its two members on 2026-11-30
+    (issue #2439). `AbstractShrunkExpectedReturnsIntensity`, the family of the rule
     that clamps the intensity of `JamesStein` and `BayesStein`, joined with its `# Interfaces`
     section and its three members on 2026-10-21 (issue #1784, the maintainer's ruling).
     `AbstractHighOrderPriorEstimator`, the fifth family that `AbstractPriorEstimator`'s own
@@ -118,7 +120,9 @@
     holds one of them.
     `AbstractSearchReduction` joined with its `# Interfaces` section on 2026-11-15 (issue
     #2002): `EachValue` and `PerCandidate` subtype it, and the slot `r_sca` of a search holds
-    one of them.
+    one of them. `AbstractPositionReading` and `AbstractConcentrationAlgorithm` joined with
+    their `# Interfaces` sections on 2026-11-23 (issue #2018): the readings and the forms of
+    a `ConcentrationLimit` subtype them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -137,6 +141,7 @@
         :AbstractChoiceRule,
         :AbstractCollateralAlgorithm,
         :AbstractCompactRadiusAlgorithm,
+        :AbstractConcentrationAlgorithm,
         :AbstractConfidenceUpdate,
         :AbstractConstraintEstimator,
         :AbstractConstraintResult,
@@ -158,6 +163,7 @@
         :AbstractDiagonalConstruction,
         :AbstractDistanceAlgorithm,
         :AbstractDistanceEstimator,
+        :AbstractEfficiencyTarget,
         :AbstractEmptyPairAlgorithm,
         :AbstractEntropyPoolingViewFormulation,
         :AbstractEstimatorValueAlgorithm,
@@ -218,6 +224,7 @@
         :AbstractPipelineEstimator,
         :AbstractPipelineResult,
         :AbstractPosdefEstimator,
+        :AbstractPositionReading,
         :AbstractPreorderBy,
         :AbstractPreprocessingEstimator,
         :AbstractPreprocessingResult,
@@ -245,6 +252,8 @@
         :AbstractRobustCovarianceEstimator,
         :AbstractRobustReweighting,
         :AbstractRobustShrinkageIntensity,
+        :AbstractSAlgorithm,
+        :AbstractSRho,
         :AbstractSampleSelector,
         :AbstractSearchCrossValidationResult,
         :AbstractSearchReduction,
@@ -268,6 +277,7 @@
         :AbstractUncertaintySetClass,
         :AbstractUncertaintySetEstimator,
         :AbstractUncertaintySetResult,
+        :AbstractUnfittedReturnMask,
         :AbstractUnknownEntryRule,
         :AbstractUnpenalisedRegressionTarget,
         :AbstractUnpricedWeightAlgorithm,

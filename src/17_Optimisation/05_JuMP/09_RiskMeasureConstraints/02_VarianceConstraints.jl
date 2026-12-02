@@ -250,7 +250,7 @@ The rows state shares of the lifted variance, so any row needs it. The method on
 # Arguments
 
   - $(arg_dict[:model])
-  - `opt::RiskBoundOwner`: The owner of the constraint.
+  - `opt::AssetWeightOwner`: The owner of the constraint.
   - `rc`: The resolved rows, `nothing` or a [`LinearConstraint`](@ref).
 
 # Returns
@@ -262,10 +262,10 @@ The rows state shares of the lifted variance, so any row needs it. The method on
   - [`sdp_variance_flag!`](@ref)
   - [`risk_contribution_constraints`](@ref)
 """
-function sdp_rc_variance_flag!(::JuMP.Model, ::RiskBoundOwner, ::Nothing)
+function sdp_rc_variance_flag!(::JuMP.Model, ::AssetWeightOwner, ::Nothing)
     return false
 end
-function sdp_rc_variance_flag!(::JuMP.Model, ::RiskBoundOwner, ::LinearConstraint)
+function sdp_rc_variance_flag!(::JuMP.Model, ::AssetWeightOwner, ::LinearConstraint)
     return true
 end
 """
@@ -758,7 +758,7 @@ function rc_variance_constraints!(::JuMP.Model, ::Any, ::Nothing, ::Any;
                                   prefix::Symbol = Symbol(""))
     return nothing
 end
-function set_risk!(model::JuMP.Model, i::Any, r::Variance, opt::RiskBoundOwner,
+function set_risk!(model::JuMP.Model, i::Any, r::Variance, opt::AssetWeightOwner,
                    pr::Option{<:AbstractPriorResult}, pl::Option{<:PlC_VecPlC}, args...;
                    prefix::Symbol = Symbol(""), kwargs...)
     rc = risk_contribution_constraints(r, opt, pr)
@@ -782,7 +782,7 @@ When the variance is a positive term of the objective's risk, the builder marks 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
   - `r::Variance`: The measure.
-  - `opt::RiskBoundOwner`: The owner of the constraint.
+  - `opt::AssetWeightOwner`: The owner of the constraint.
   - `pr`: The prior result, or `nothing` when `r` holds its covariance matrix and has no risk-contribution rows.
   - $(arg_dict[:pl_opt])
 
@@ -797,9 +797,10 @@ When the variance is a positive term of the objective's risk, the builder marks 
   - [`set_variance_deviation!`](@ref)
   - [`set_variance_risk_bounds_and_expression!`](@ref)
 """
-function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance, opt::RiskBoundOwner,
-                               pr::Option{<:AbstractPriorResult}, pl::Option{<:PlC_VecPlC},
-                               args...; prefix::Symbol = Symbol(""), kwargs...)
+function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance,
+                               opt::AssetWeightOwner, pr::Option{<:AbstractPriorResult},
+                               pl::Option{<:PlC_VecPlC}, args...;
+                               prefix::Symbol = Symbol(""), kwargs...)
     mark_objective_variance!(model, prefix, r.settings)
     variance_risk, sdp_flag = set_risk!(model, i, r, opt, pr, pl, args...; prefix = prefix,
                                         kwargs...)
@@ -1308,7 +1309,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add the worst-case variance of an uncertainty set to `model`, bound it by `settings.ub`, and add it to the risk that the objective reads.
 
-The set is the measure's own `ucs`, fitted with [`sigma_ucs`](@ref) when it is an estimator. The fit reads the optimisation's returns `rd` and its prior, because an `AbstractPriorUncertaintySetEstimator` fits from the prior result, and an estimator that carries its own `pe` drops it. The centre falls back to the measure's `sigma` and then to the prior's. The bound `settings.ub` is in the units of a variance, and [`ucs_variance_risk_bounds!`](@ref) names the expression of degree one that it acts on.
+The set is the measure's own `ucs`. A head and an Allocation Set fit an estimator before the build with [`ucs_risk_measure`](@ref), so the owner of a [`Frontier`](@ref) and the benchmark risk of a tracker read the set that the rows state. An estimator that another caller gives is fitted here with [`sigma_ucs`](@ref), for the rows alone. The fit reads the optimisation's returns `rd` and its prior, because an `AbstractPriorUncertaintySetEstimator` fits from the prior result, and an estimator that carries its own `pe` drops it. The centre falls back to the measure's `sigma` and then to the prior's. The bound `settings.ub` is in the units of a variance, and [`ucs_variance_risk_bounds!`](@ref) names the expression of degree one that it acts on.
 
 When [`sdp_lifted_set`](@ref) and [`sdp_objective_lift_flag`](@ref) are both `true`, the objective term of the box, the ellipsoid or the norm ball reads the lift with a constant corner of [`set_sdp_objective_lift!`](@ref), so it has degree two under [`MaximumRatio`](@ref). [`set_ucs_variance_risk!`](@ref) then builds the term on that lift, with its own names under the namespace `lift_`, and builds the worst case on the lift of [`set_sdp_constraints!`](@ref) for the bound only when `settings.ub` holds one.
 
@@ -1338,6 +1339,7 @@ Under a unit budget the lift of the objective has the corner `1`, so its worst c
   - [`set_ucs_variance_risk!`](@ref)
   - [`ucs_variance_risk_bounds!`](@ref)
   - [`set_risk_epigraphs!`](@ref)
+  - [`ucs_risk_measure`](@ref)
   - [`sigma_ucs`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::UncertaintySetVariance,

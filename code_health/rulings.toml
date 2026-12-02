@@ -315,7 +315,8 @@ metric = "arg"
 rationale = "keyword-constructor-arity"
 
 # The Constraint Block of ADR 0237 takes the 32 slots that `JuMPOptimiser` held before it, so its
-# constructor carries the arity that the constructor of `JuMPOptimiser` carried.
+# constructor carries the arity that the constructor of `JuMPOptimiser` carried. The slot `conc`
+# of ADR 0246 makes it 33 (#2018).
 [[exemption]]
 path = "src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl"
 definition = "ConstraintBlock"
@@ -323,7 +324,7 @@ metric = "arg"
 rationale = "keyword-constructor-arity"
 
 # The Resolved Constraint Block of ADR 0237 holds one field for each slot of the block, and its
-# prior and rows, so its constructor takes 32 arguments (#2042).
+# prior and rows, so its constructor takes 32 arguments (#2042), and 33 with the slot `conc` (#2018).
 [[exemption]]
 path = "src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl"
 definition = "ResolvedConstraintBlock"
@@ -979,13 +980,14 @@ definition = "undefined_correlation_diagonal!"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
-# Run 43814236929 (c51fe04fa1, G1 of #1817, extension 7): the `function` line of
-# `port_opt_view(::FactorRiskContribution, i, X, args...)` reads 0 while each line of its body runs
-# 5 times. The line has read 0 on every run since 16f9f5b233 (#2101) removed the shortcut
-# `optimise` method of the file. The file had no miss before it.
+# Run 46682693591 (958652b258, #2481): the `function` line of
+# `non_investable_universe(::BestConstantRebalancedPortfolio, ::VecStr)` reads 0 while its `return`
+# line runs 877 times. The body calls `non_investable_sets`, which #2470 changed. The file had no
+# miss before it. The same run moved the counter of `port_opt_view(::FactorRiskContribution, ...)`
+# from 0 to 4, so its row of run 43814236929 went.
 [[coverage_exemption]]
-path = "src/17_Optimisation/05_JuMP/05_FactorRiskContribution.jl"
-definition = "port_opt_view"
+path = "src/17_Optimisation/03_NaiveOptimisation.jl"
+definition = "non_investable_universe"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 

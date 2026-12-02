@@ -557,7 +557,7 @@ end
 """
     horizon_location(c::VecNum, pr::AbstractPriorResult, horizon::Number)
 
-Map the log location of a covariance estimator to the arithmetic location at an investment horizon, as [`horizon_moments!`](@ref) maps the log mean.
+Map the log location of a covariance estimator to the arithmetic location at an investment horizon, as [`horizon_moments`](@ref) maps the log mean.
 
 # Mathematical definition
 
@@ -572,7 +572,7 @@ Where:
 
   - ``h``: Investment horizon.
   - ``\\mu_i``, ``\\sigma_{ii}``: The arithmetic mean and variance that the prior publishes.
-  - ``\\sigma_{\\log, ii}``: The log-return variance that the prior fitted. The first line inverts the second closed form of [`horizon_moments!`](@ref) on the diagonal.
+  - ``\\sigma_{\\log, ii}``: The log-return variance that the prior fitted. The first line inverts the second closed form of [`horizon_moments`](@ref) on the diagonal.
   - ``c_{\\log, i}``: The log location of the covariance estimator.
 
 When `c` is the log mean of the prior, ``c_i = \\mu_i``.
@@ -589,7 +589,7 @@ When `c` is the log mean of the prior, ``c_i = \\mu_i``.
 
 # Related
 
-  - [`horizon_moments!`](@ref)
+  - [`horizon_moments`](@ref)
   - [`prior_forecast_location`](@ref)
 """
 function horizon_location(c::VecNum, pr::AbstractPriorResult, horizon::Number)

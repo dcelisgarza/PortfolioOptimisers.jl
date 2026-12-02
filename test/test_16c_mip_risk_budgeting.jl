@@ -1,5 +1,26 @@
 include(joinpath(@__DIR__, "test16_setup.jl"))
 
+# The exact risk budgeting portfolio of the budget `b`: damped Newton steps on
+# `min y' Σ y / 2 - Σ b_i log(y_i)`, whose stationary point has the risk contribution
+# `y_i (Σ y)_i = b_i`, then `w = y / sum(y)`. The step halves until `y` stays positive. On
+# the data of this file it meets the budget `1:20` to 1e-13 (#2435).
+function exact_risk_budget_weights(sigma::AbstractMatrix, b::AbstractVector)
+    y = b ./ sqrt.(diag(sigma))
+    for _ in 1:100
+        g = sigma * y .- b ./ y
+        if norm(g) <= 1e-13 * norm(b)
+            break
+        end
+        d = -((sigma + Diagonal(b ./ y .^ 2)) \ g)
+        t = 1.0
+        while any(<=(0), y .+ t .* d)
+            t /= 2
+        end
+        y = y .+ t .* d
+    end
+    return y ./ sum(y)
+end
+
 @testset "MIP Risk Budgeting" begin
     r = StandardDeviation()
     r = factory(r, pr, mip_slv)
@@ -40,14 +61,13 @@ include(joinpath(@__DIR__, "test16_setup.jl"))
     @test success
     @test m1 == 1
     @test m2 == 20
-    @test isapprox(res.w,
-                   [0.003291670890764884, 0.0048310396898406495, 0.012062367227361308,
-                    0.013372410078120452, 0.02313267450027435, 0.02417219040979293,
-                    0.028449321750264458, 0.05828809852572409, 0.0382423448854881,
-                    0.05607985937522164, 0.0523858066047695, 0.08241709539390478,
-                    0.04482404375427151, 0.07812672108647016, 0.07296166947749294,
-                    0.08910512294473034, 0.04281741172335355, 0.0840529450637892,
-                    0.10412048295611062, 0.08726672366225435], rtol = 5e-5)
+    # Pajarito stops at its gap, so a MIP solve lands within 3e-4 of the exact weights, and a
+    # change of the model moves it inside that band (#2372). The old pin was one solve,
+    # 1.3e-4 from the exact weights, and its `5e-5` was tighter than the solver.
+    w_exact = exact_risk_budget_weights(pr.sigma, collect(1.0:20.0))
+    @test isapprox(w_exact .* (pr.sigma * w_exact) ./ dot(w_exact, pr.sigma * w_exact),
+                   (1:20) ./ 210; atol = 1e-12)
+    @test isapprox(res.w, w_exact; rtol = 5e-4)
 
     rd2 = PortfolioOptimisers.port_opt_view(rd, 1:2:20)
     pr2 = prior(EmpiricalPrior(), rd2)
