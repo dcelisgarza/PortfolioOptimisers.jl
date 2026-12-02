@@ -54,7 +54,13 @@ function _build610(T)
 end
 
 # The same measure with a bound, `rke = true` and a scale of 2.5, where its settings hold them.
+# Every measure holds `settings`, so a new measure without them fails here. `GainTail` is the one
+# leaf with no `settings`: it is not public, and the builders of a range record it only as the
+# owner of the `Frontier` of a gain tail, so no vector of measures holds it.
 function _bounded610(r)
+    if r isa PO.GainTail
+        return r
+    end
     s = r.settings
     if s isa RiskMeasureSettings
         return PO.rebuild_struct(r,
