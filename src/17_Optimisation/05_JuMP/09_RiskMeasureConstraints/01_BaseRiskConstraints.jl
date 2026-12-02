@@ -10,7 +10,8 @@ Groups the JuMP optimisers that do not use factor risk contribution.
   - [`MeanRisk`](@ref)
   - [`NearOptimalCentering`](@ref)
   - [`RiskBudgeting`](@ref)
-  - [`RiskBoundOwner`](@ref)
+  - [`AssetWeightOwner`](@ref)
+  - [`RiskConstraintOwner`](@ref)
 """
 const NonFRCJuMPOpt = Union{MeanRisk, NearOptimalCentering, RiskBudgeting}
 """
@@ -18,11 +19,12 @@ const NonFRCJuMPOpt = Union{MeanRisk, NearOptimalCentering, RiskBudgeting}
 
 Groups the owners of the risk constraints that a builder writes. An owner is a JuMP optimiser, whose programme the constraint joins, or a programme Allocation Set, whose projection the constraint joins.
 
-Every `set_risk_constraints!` and `set_risk!` method takes the owner in its `opt` slot. A builder reads the owner through three methods and no others. [`risk_constraint_solver`](@ref) gives the solver that resolves a Deferred Quantity. [`risk_contribution_constraints`](@ref) gives the risk contribution rows of a [`Variance`](@ref). [`set_risk_upper_bound!`](@ref) writes the bound on the risk expression. A [`RiskBoundOwner`](@ref) honours the bound. A [`FactorRiskContribution`](@ref) ignores a number bound with a warning, and refuses a frontier or a per-asset vector.
+Every `set_risk_constraints!` and `set_risk!` method takes the owner in its `opt` slot. A builder reads the owner through three methods and no others. [`risk_constraint_solver`](@ref) gives the solver that resolves a Deferred Quantity. [`risk_contribution_constraints`](@ref) gives the risk contribution rows of a [`Variance`](@ref). [`set_risk_upper_bound!`](@ref) writes the bound on the risk expression. Every owner honours a number bound and a [`TrackedRiskBound`](@ref). On a programme Allocation Set, a number bound is the ceiling of its projection. A [`FactorRiskContribution`](@ref) and a programme Allocation Set refuse a frontier or a per-asset vector, because each solves its model once.
 
 # Related
 
-  - [`RiskBoundOwner`](@ref)
+  - [`AssetWeightOwner`](@ref)
+  - [`NonFRCJuMPOpt`](@ref)
   - [`RiskJuMPOptimisationEstimator`](@ref)
   - [`AbstractProgrammeAllocationSet`](@ref)
   - [`set_risk_constraints!`](@ref)
@@ -30,19 +32,19 @@ Every `set_risk_constraints!` and `set_risk!` method takes the owner in its `opt
 const RiskConstraintOwner = Union{RiskJuMPOptimisationEstimator,
                                   AbstractProgrammeAllocationSet}
 """
-    const RiskBoundOwner = Union{NonFRCJuMPOpt, AbstractProgrammeAllocationSet}
+    const AssetWeightOwner = Union{NonFRCJuMPOpt, AbstractProgrammeAllocationSet}
 
-Groups the owners that honour the `settings.ub` of a risk measure.
+Groups the Risk Constraint Owners whose decision variable is the vector of asset weights.
 
-The group holds every JuMP optimiser except [`FactorRiskContribution`](@ref), and the programme Allocation Set. On a programme Allocation Set, `ub` is the ceiling of its projection.
+The group holds every [`RiskConstraintOwner`](@ref) except [`FactorRiskContribution`](@ref). The decision vector of that optimiser holds the factor weights, and the off-factor weights under `flag = true`, and a basis maps it to the asset weights. The methods of [`set_risk!`](@ref) and [`set_risk_constraints!`](@ref) for a [`Variance`](@ref) dispatch on it, and they lift the asset weights. A factor risk contribution optimiser has a method of its own, which lifts its decision vector.
 
 # Related
 
   - [`RiskConstraintOwner`](@ref)
   - [`NonFRCJuMPOpt`](@ref)
-  - [`set_risk_upper_bound!`](@ref)
+  - [`Variance`](@ref)
 """
-const RiskBoundOwner = Union{NonFRCJuMPOpt, AbstractProgrammeAllocationSet}
+const AssetWeightOwner = Union{NonFRCJuMPOpt, AbstractProgrammeAllocationSet}
 """
     risk_constraint_solver(opt::JuMPOptimisationEstimator)
 
@@ -229,7 +231,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Records `r` as the owner of every `:risk_frontier` entry after position `first` that has no owner yet.
 
-[`rebuild_risk_frontier`](@ref) resolves a [`Frontier`](@ref) bound into a span of numbers, and it values the corner portfolios with the measure that owns the entry. The owner is the measure that the bounded expression measures, and [`expected_risk`](@ref) values it. The functor of each owner gives the value of its bounded expression, in the units that the `bound` of the `Frontier` converts. For a plain measure, that is the measure itself. A composite measure bounds the expression of a term, so its builder records the measure of that term first. The `vr`, `sk` and `kt` terms of [`VarianceSkewKurtosis`](@ref) are the example. The position of an entry does not give its measure: a measure registers an entry only when its `settings.ub` is a [`Front_NumVec`](@ref), and one measure can register several entries.
+[`rebuild_risk_frontier`](@ref) resolves a [`Frontier`](@ref) bound into a span of numbers, and it values the corner portfolios with the measure that owns the entry. The owner is the measure that the bounded expression measures, and [`expected_risk`](@ref) values it. The functor of each owner gives the value of its bounded expression, in the units that the `bound` of the `Frontier` converts. For a plain measure, that is the measure itself. A composite measure bounds the expression of a term, so its builder records the measure of that term first. The `vr`, `sk` and `kt` terms of [`VarianceSkewKurtosis`](@ref) and the two tails of a [`GenericValueatRiskRange`](@ref) are the examples. The gain tail reads the negated portfolio, so its owner is a [`GainTail`](@ref). The position of an entry does not give its measure: a measure registers an entry only when its `settings.ub` is a [`Front_NumVec`](@ref), and one measure can register several entries.
 
 # Algorithm
 
@@ -252,6 +254,7 @@ Records `r` as the owner of every `:risk_frontier` entry after position `first` 
   - [`risk_frontier_length`](@ref)
   - [`rebuild_risk_frontier`](@ref)
   - [`set_risk_upper_bound!`](@ref)
+  - [`GainTail`](@ref)
 """
 function set_risk_frontier_owner!(model::JuMP.Model, first::Integer,
                                   r::AbstractBaseRiskMeasure)
@@ -540,7 +543,7 @@ Where:
 
 # Validation
 
-  - An owner outside [`RiskBoundOwner`](@ref), a [`FactorRiskContribution`](@ref), ignores a number bound, and the method warns. Without the warning the bound has no effect and nothing says so. It raises `ArgumentError` for a [`Front_NumVec`](@ref) bound, because it solves its model once, as [`assert_frontier_sweep_owner`](@ref) refuses a frontier of every other such optimiser.
+  - A [`FactorRiskContribution`](@ref) raises `ArgumentError` for a [`Front_NumVec`](@ref) bound, because it solves its model once, as [`assert_frontier_sweep_owner`](@ref) refuses a frontier of every other such optimiser.
   - A programme Allocation Set raises `ArgumentError` for a [`Front_NumVec`](@ref) bound. Its ceiling is one number. The constructor of the set refuses such a bound first, and this method refuses a set that reaches the builder without that check.
 
 # Returns
@@ -549,7 +552,7 @@ Where:
 
 # Related
 
-  - [`RiskBoundOwner`](@ref)
+  - [`RiskConstraintOwner`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
   - [`set_risk_expression!`](@ref)
   - [`set_risk_frontier_owner!`](@ref)
@@ -559,20 +562,10 @@ function set_risk_upper_bound!(::JuMP.Model, ::RiskConstraintOwner, r_expr, ::No
                                flag::Bool = true)
     return nothing
 end
-function set_risk_upper_bound!(model::JuMP.Model, ::JuMPOptimisationEstimator, r_expr,
+function set_risk_upper_bound!(model::JuMP.Model, ::RiskConstraintOwner, r_expr,
                                ub::TrackedRiskBound, key, flag::Bool = true)
     state_set!(model, ub.prefix, :tracked_risk_bound, (r_expr, ub))
     return nothing
-end
-function set_risk_upper_bound!(model::JuMP.Model, ::AbstractProgrammeAllocationSet, r_expr,
-                               ub::TrackedRiskBound, key, flag::Bool = true)
-    state_set!(model, ub.prefix, :tracked_risk_bound, (r_expr, ub))
-    return nothing
-end
-function set_risk_upper_bound!(::JuMP.Model, opt::JuMPOptimisationEstimator, r_expr, ub,
-                               key, flag::Bool = true)
-    return @warn("Risk upper bound `settings.ub = $ub` ($key) is not supported by `$(typeof(opt).name.name)` and would be silently ignored. Remove `ub` from the risk measure settings, or use an optimiser that supports risk upper bounds (`MeanRisk`, `NearOptimalCentering`, `RiskBudgeting`).",
-                 maxlog = log_limit(:warn), _id = @log_id(key, typeof(opt)))
 end
 function set_risk_upper_bound!(::JuMP.Model, opt::FactorRiskContribution, r_expr,
                                ub::Front_NumVec, key, flag::Bool = true)
@@ -609,7 +602,7 @@ function set_risk_upper_bound!(model::JuMP.Model, ::NonFRCJuMPOpt,
     end
     return nothing
 end
-function set_risk_upper_bound!(model::JuMP.Model, ::RiskBoundOwner,
+function set_risk_upper_bound!(model::JuMP.Model, ::RiskConstraintOwner,
                                r_expr::JuMP.AbstractJuMPScalar, ub::Number, key,
                                flag::Bool = true)
     k = get_k(model)
@@ -736,7 +729,7 @@ A measure whose settings hold no bound and set `rke` to `false` changes nothing,
  1. When `settings.ub` is `nothing` and `settings.rke` is `false`, return.
  2. When the presence flag `<name>_settings` is registered under `prefix`, log a warning that names the type of `r` and its settings, and return.
  3. Register the presence flag with [`mark_state!`](@ref).
- 4. Bound `r_expr_ub` by `ub` with [`set_risk_upper_bound!`](@ref), under the key of `name`.
+ 4. Get the expression that the bound acts on from `bound_expr(r_expr)`, and bound it by `ub` with [`set_risk_upper_bound!`](@ref), under the key of `name`.
  5. Add `r_expr` times `settings.scale` to `risk_vec` with [`set_risk_expression!`](@ref).
 
 # JuMP formulation
@@ -756,8 +749,8 @@ A measure whose settings hold no bound and set `rke` to `false` changes nothing,
 # Keyword arguments
 
   - `prefix::Symbol`: Model State namespace for `name` (default: empty, i.e. the bare key).
-  - `r_expr_ub::JuMP.AbstractJuMPScalar`: The expression that the bound row acts on (default: `r_expr`). A builder whose risk has degree two passes its square root, of degree one, as [`set_variance_risk_bounds_and_expression!`](@ref) states.
-  - `ub`: The bound, in the units of `r_expr_ub` (default: `r.settings.ub`).
+  - `bound_expr`: A function of `r_expr` that returns the expression that the bound row acts on (default: `identity`). A builder whose risk has degree two passes a function that builds its square root, of degree one, as [`set_variance_risk_bounds_and_expression!`](@ref) states. The function runs only after step 2, so a measure whose settings have no effect adds nothing to `model`.
+  - `ub`: The bound, in the units of the expression that `bound_expr` returns (default: `r.settings.ub`).
 
 # Returns
 
@@ -776,7 +769,7 @@ function set_unindexed_risk_bounds_and_expression!(model::JuMP.Model,
                                                    r_expr::JuMP.AbstractJuMPScalar,
                                                    r::RiskMeasure, name::Symbol;
                                                    prefix::Symbol = Symbol(""),
-                                                   r_expr_ub::JuMP.AbstractJuMPScalar = r_expr,
+                                                   bound_expr = identity,
                                                    ub::Option{<:RkRtBounds} = r.settings.ub)
     settings = r.settings
     if isnothing(settings.ub) && !settings.rke
@@ -791,7 +784,7 @@ function set_unindexed_risk_bounds_and_expression!(model::JuMP.Model,
         return nothing
     end
     mark_state!(model, prefix, flag_name)
-    set_risk_upper_bound!(model, opt, r_expr_ub, ub, state_key(prefix, name))
+    set_risk_upper_bound!(model, opt, bound_expr(r_expr), ub, state_key(prefix, name))
     set_risk_expression!(model, r_expr, settings.scale, settings.rke)
     return nothing
 end
@@ -1026,9 +1019,9 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Adds the constraints of a range risk measure to `model`, as the sum of its loss tail and its gain tail.
 
-This is the build of every [`RangeRiskMeasure`](@ref) formulation that decomposes. The two tails from [`range_tails`](@ref) carry `rke = false` and no bound, so the sum alone reaches the objective and the bound. Each tail builds under its own index, which [`nested_index`](@ref) composes from the side and `i`. The keys of the two tails therefore differ, also when a range holds a range. A formulation that fuses its tails has a method of its own, which is more specific.
+This is the build of every [`RangeRiskMeasure`](@ref) formulation that decomposes. The two tails from [`range_tails`](@ref) carry `rke = false`, so the sum alone reaches the objective. A bound of a tail bounds that tail alone. Each tail builds under its own index, which [`nested_index`](@ref) composes from the side and `i`. The keys of the two tails therefore differ, also when a range holds a range. A formulation that fuses its tails has a method of its own, which is more specific.
 
-Two decomposed formulations do work of their own before the tails: [`OrderedWeightsArrayRange`](@ref) under [`ApproxOrderedWeightsArray`](@ref) checks `w1` and `w2` under their names, and [`GenericValueatRiskRange`](@ref) of two [`DistributionValueatRisk`](@ref) tails builds the cone that the tails share. Their methods hold a copy of the five steps below, and the copies agree with this method.
+Two decomposed formulations do work of their own before the tails: [`OrderedWeightsArrayRange`](@ref) under [`ApproxOrderedWeightsArray`](@ref) checks `w1` and `w2` under their names, and [`GenericValueatRiskRange`](@ref) of two [`DistributionValueatRisk`](@ref) tails builds the cone that the tails share. Their methods hold a copy of the steps below, and the copies agree with this method. The tails of an [`OrderedWeightsArrayRange`](@ref) hold no bound, so its copy records no owner.
 
 # Mathematical definition
 
@@ -1048,8 +1041,8 @@ Where:
 # Algorithm
 
  1. Read the tails `loss` and `gain` of `r` with [`range_tails`](@ref), and the key `name` of the sum with [`range_risk_key`](@ref).
- 2. Build `loss` at index `nested_index(:loss_, i)` with `loss = true`, giving `loss_risk`.
- 3. Build `gain` at index `nested_index(:gain_, i)` with `loss = false`, giving `gain_risk`. The builder then reads the negated net portfolio returns.
+ 2. Build `loss` at index `nested_index(:loss_, i)` with `loss = true`, giving `loss_risk`. Record `loss` as the owner of the frontier entries that it added with [`set_risk_frontier_owner!`](@ref), so that a sweep on the tail takes its span from the tail.
+ 3. Build `gain` at index `nested_index(:gain_, i)` with `loss = false`, giving `gain_risk`. The builder then reads the negated net portfolio returns. Record the [`GainTail`](@ref) of `gain` as the owner of the entries that it added.
  4. Register `range_risk = loss_risk + gain_risk` under the Model State key of `name` and `i`.
  5. Bound `range_risk` and add it to `risk_vec` with [`set_risk_bounds_and_expression!`](@ref), from `r.settings`.
 
@@ -1085,6 +1078,8 @@ Where:
   - [`range_tails`](@ref)
   - [`range_risk_key`](@ref)
   - [`nested_index`](@ref)
+  - [`set_risk_frontier_owner!`](@ref)
+  - [`GainTail`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::RangeRiskMeasure,
@@ -1092,10 +1087,16 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::RangeRiskMeasure,
                                prefix::Symbol = Symbol(""), kwargs...)
     (; loss, gain) = range_tails(r)
     name = range_risk_key(r)
+    # A sweep on a tail takes its span from that tail, so each tail records the measure of its
+    # own side as the owner of its entry before the whole range claims the rest.
+    first = risk_frontier_length(model)
     loss_risk = set_risk_constraints!(model, nested_index(:loss_, i), loss, opt, pr,
                                       args...; loss = true, prefix = prefix, kwargs...)
+    set_risk_frontier_owner!(model, first, loss)
+    first = risk_frontier_length(model)
     gain_risk = set_risk_constraints!(model, nested_index(:gain_, i), gain, opt, pr,
                                       args...; loss = false, prefix = prefix, kwargs...)
+    set_risk_frontier_owner!(model, first, GainTail(gain))
     range_risk = state_set!(model, prefix, name, i,
                             JuMP.@expression(model, loss_risk + gain_risk))
     set_risk_bounds_and_expression!(model, opt, range_risk, r.settings, name, i;

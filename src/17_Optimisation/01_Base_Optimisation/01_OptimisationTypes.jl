@@ -65,13 +65,14 @@ All concrete optimisation results must subtype `OptimisationResult`.
 A subtype declares no method, but [`optimise`](@ref) and [`factory`](@ref) read three of its properties. A subtype holds them as fields, or forwards them from an embedded core, as the JuMP results and the hierarchical results do.
 
   - `w`: The portfolio weights.
-  - `retcode`: An [`OptimisationReturnCode`](@ref). [`optimise`](@ref) runs the fallback chain until it reads an [`OptimisationSuccess`](@ref).
+  - `retcode`: An [`OptimisationReturnCode`](@ref). [`optimise`](@ref) runs the fallback chain until it reads an [`OptimisationSuccess`](@ref). A result with a population of weight vectors can hold one code for each member, and then the chain stops at a result with one success.
   - `fb`: The record of the fallbacks that ran. It must be the last field of the struct, because [`factory`](@ref) rebuilds the result with a new last field.
 
 # Related
 
   - [`NonFiniteAllocationOptimisationResult`](@ref)
   - [`OptimisationReturnCode`](@ref)
+  - [`any_solved`](@ref)
 """
 abstract type OptimisationResult <: AbstractResult end
 """
@@ -204,6 +205,7 @@ A subtype declares no method. It has one field, `res`, which holds the diagnosti
 
   - [`OptimisationSuccess`](@ref)
   - [`OptimisationFailure`](@ref)
+  - [`any_solved`](@ref)
 """
 abstract type OptimisationReturnCode <: AbstractResult end
 """
@@ -229,7 +231,65 @@ A result that holds a population of weight vectors holds one return code for eac
   - [`VecOptRetCode`](@ref)
 """
 const OptRetCode_VecOptRetCode = Union{OptimisationReturnCode, VecOptRetCode}
+"""
+    any_solved(retcode::OptimisationReturnCode)
+    any_solved(retcode::VecOptRetCode)
 
+Says whether an optimisation gave an answer: its return code is an [`OptimisationSuccess`](@ref), or the code of at least one member of its population is.
+
+The fallback chain of [`optimise`](@ref) runs when this predicate is `false`. A frontier sweep with an infeasible end keeps its other points, and the caller reads the code of each point. [`fold_solved`](@ref) is the stricter predicate, which holds when every member solved.
+
+# Arguments
+
+  - `retcode`: The return code, or one return code for each member of the population.
+
+# Returns
+
+  - `flag::Bool`: `true` when one code is an [`OptimisationSuccess`](@ref). An empty vector gives `false`.
+
+# Related
+
+  - [`fold_solved`](@ref)
+  - [`member_retcode`](@ref)
+  - [`optimise`](@ref)
+  - [`read_out_fallback`](@ref)
+"""
+function any_solved(retcode::OptimisationReturnCode)
+    return isa(retcode, OptimisationSuccess)
+end
+function any_solved(retcode::VecOptRetCode)
+    return any(any_solved, retcode)
+end
+"""
+    member_retcode(retcode::OptimisationReturnCode, j::Integer)
+    member_retcode(retcode::VecOptRetCode, j::Integer)
+
+Gives the return code of member `j` of a population.
+
+A population with one return code for each member reads entry `j`. A single code stands for every member, as a single weight vector does in [`member_vector`](@ref).
+
+# Arguments
+
+  - `retcode`: The return code, or one return code for each member of the population.
+  - `j`: The index of the member.
+
+# Returns
+
+  - `retcode::OptimisationReturnCode`: The return code of member `j`.
+
+# Related
+
+  - [`member_vector`](@ref)
+  - [`any_solved`](@ref)
+  - [`subset_resampling_finaliser`](@ref)
+  - [`get_overall_retcode`](@ref)
+"""
+function member_retcode(retcode::OptimisationReturnCode, ::Integer)
+    return retcode
+end
+function member_retcode(retcode::VecOptRetCode, j::Integer)
+    return retcode[j]
+end
 """
     set_retcode(res::NonFiniteAllocationOptimisationResult, retcode::OptRetCode_VecOptRetCode)
 
@@ -510,6 +570,69 @@ function field_frames(x, path::AbstractString, refit::Bool)
     return merge_frames(map(f -> reader_frames(getfield(x, f), join_path(path, f),
                                                refit)::ReturnsFrames,
                             fieldnames(typeof(x)))...)
+end
+"""
+    composite_frames(x, path::AbstractString, refit::Bool) -> ReturnsFrames
+
+Return the frames that the fields of a composite risk measure add to the group of a head, and build no path when no field holds a reader.
+
+A composite, such as a ratio measure or an [`ExpectedReturn`](@ref), holds other measures, and one of them can hold a reader, such as an [`UncertaintySetVariance`](@ref) with a prior of its own. Most composites hold none. [`field_frames`](@ref) builds a path for each field, so the function asks [`holds_reader`](@ref) first, and a composite with no reader pays nothing for the walk. A head keeps [`field_frames`](@ref), because a head holds a reader in most cases. A new field that holds a reader joins the walk with no edit here.
+
+# Algorithm
+
+ 1. Ask [`holds_reader`](@ref) of each field of `x`.
+ 2. When no field holds a reader, return the empty [`ReturnsFrames`](@ref).
+ 3. Otherwise return the frames of [`field_frames`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:frame_x])
+  - $(arg_dict[:frame_path])
+  - $(arg_dict[:frame_refit])
+
+# Returns
+
+  - `fr::ReturnsFrames`: The frames of the fields of `x`.
+
+# Related
+
+  - [`field_frames`](@ref)
+  - [`holds_reader`](@ref)
+  - [`reader_frames`](@ref)
+"""
+function composite_frames(x, path::AbstractString, refit::Bool)
+    held = ntuple(i -> holds_reader(getfield(x, i), refit), Val(fieldcount(typeof(x))))
+    return any(held) ? field_frames(x, path, refit) : ReturnsFrames()
+end
+"""
+    holds_reader(x, refit::Bool) -> Bool
+    holds_reader(v::AbstractVector, refit::Bool) -> Bool
+
+Return whether `x` adds a frame to the group of the head that holds it.
+
+The function asks [`reader_frames`](@ref) at the empty path and drops the paths of the answer, so it needs no list of the types that hold a reader. A vector answers for its elements and builds no path for them. A vector of numbers holds no reader, and the function does not visit each number.
+
+# Arguments
+
+  - $(arg_dict[:frame_x])
+  - $(arg_dict[:frame_refit])
+
+# Returns
+
+  - `flag::Bool`: Whether `x` states the Excess Frame or holds a raw reader.
+
+# Related
+
+  - [`composite_frames`](@ref)
+  - [`reader_frames`](@ref)
+  - [`ReturnsFrames`](@ref)
+"""
+function holds_reader(x, refit::Bool)::Bool
+    fr = reader_frames(x, "", refit)
+    return fr.excess || !isempty(fr.raw)
+end
+function holds_reader(v::AbstractVector, refit::Bool)::Bool
+    return eltype(v) <: Number ? false : any(x -> holds_reader(x, refit), v)
 end
 """
     reader_frames(v::AbstractVector{<:Number}, path::AbstractString, refit::Bool) -> ReturnsFrames

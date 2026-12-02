@@ -196,6 +196,11 @@ const NOT_A_CHOICE = Dict{Symbol, Symbol}(
                                           # capability is the range risk measure, and its
                                           # constraint builder reads the tails.
                                           :RangeTails => :internal,
+                                          # The gain tail of such a range on the portfolio
+                                          # (#2319). Its builder records it as the owner of
+                                          # a frontier on the gain tail. The capability is
+                                          # the range risk measure.
+                                          :GainTail => :internal,
                                           # The sub-portfolio enumerations that `Stacking`
                                           # and `NestedClustered` pass to the module that
                                           # they share (ADR 0066). The capability is the
@@ -222,6 +227,9 @@ const CATALOGUE = [Section("Core abstractions",
                                   [Cap(:MissingDataFilter, :MissingDataFilterResult),
                                    Group("Rules for the column shares of the missing-data filter",
                                          [Cap(:FixedPointFilter), Cap(:SinglePassFilter)]),
+                                   Group("Price jumps",
+                                         [Cap(:price_jumps, :PriceJump),
+                                          Cap(:PriceJumpFilter, :PriceJumpFilterResult)]),
                                    Group("Price gap conventions",
                                          [Cap(:PriceGapFill, :PriceGapFillResult),
                                           Cap(:CarriedPrice)]),
@@ -550,6 +558,14 @@ const CATALOGUE = [Section("Core abstractions",
                                                    Cap(:MCDReweighting),
                                                    Cap(:MCDSmallSampleCorrection),
                                                    Cap(:MCDShrinkage)]),
+                                            Group(Cap(:SCovariance),
+                                                  [Cap(:BisquareRho), Cap(:RockeRho),
+                                                   Cap(:DetS), Cap(:FastS),
+                                                   Cap(:RobustStartS)]),
+                                            Group(Cap(:MMCovariance),
+                                                  [Group(Cap(:BisquareReweighting),
+                                                         [Cap(:ShapeEfficiency),
+                                                          Cap(:LocationEfficiency)])]),
                                             Group(Cap(:TylerCovariance),
                                                   [Group(Cap(:TylerShrinkage),
                                                          [Cap(:TraceNormalisedShrinkage),
@@ -846,6 +862,9 @@ const CATALOGUE = [Section("Core abstractions",
                                           Prose("An asset that is the only member of its level of a one-hot factor at an observation has a residual of zero whatever its return, so that residual says nothing about its specific risk. The `l1mask` field says how the prior reads it when it scales the residuals into its scenarios. [`MaskedLeverageOne`](@ref), the default, reads it as a gap, so the scenario takes the mean scaled residual of the other assets of that observation, and the idiosyncratic correlation leaves it out. [`UnmaskedLeverageOne`](@ref) reads the zero as it stands."),
                                           Cap(:MaskedLeverageOne),
                                           Cap(:UnmaskedLeverageOne),
+                                          Prose("At an observation where no asset of the regression loads on a factor, for example an industry after its last asset delists, the regression states the return of the factor with no data. The `ufmask` field says how the factor prior reads that return. [`MaskedUnfittedReturn`](@ref), the default, reads it as a gap, so a factor prior that accepts gaps estimates the factor from the observations it has. [`UnmaskedUnfittedReturn`](@ref) reads the stated value, often zero, as an observation."),
+                                          Cap(:MaskedUnfittedReturn),
+                                          Cap(:UnmaskedUnfittedReturn),
                                           Prose("`lambda` and `c` take a rule in place of the number. `lambda` gives the weight of the fitted factor mean against the spanned part of the return forecast, and its default is a rule. [`PrecisionBlend`](@ref) weighs the two estimates by the error of each. With no return forecast, it shrinks the factor mean towards zero. [`SteinShrinkage`](@ref) reads the shrinkage intensity of a shrunk expected-returns algorithm instead. `c` scales the part of the forecast that the factors do not span, and it stays one unless you state [`ForecastCalibrationSlope`](@ref). That rule reads the history of the return forecast, which a fitted forecast makes slowly. Each variation of a rule is the type of one of its fields."),
                                           Group(Cap(:PrecisionBlend),
                                                 [Cap(:CurrentForecastError),

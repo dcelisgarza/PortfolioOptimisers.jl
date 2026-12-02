@@ -74,8 +74,11 @@ function grid_config(name::AbstractString, rd::ReturnsResult)
     # The oracle keeps an Unseen Member in the zero-sum condition of its observation, and
     # solves the rank-deficient row by its pseudo-inverse, so every case states the solved
     # rule. The default rule differs at such a row alone (#1606), which test_12x checks.
+    # The oracle hands its factor prior the return that the regression states for a factor
+    # that no asset of the observation loads on, so every case states the unmasked rule. The
+    # default reads that return as a gap (#2439), which test_12zh checks.
     kw = (; factors = base, minra = 5, pe = GRID_PE, ve = GRID_VE,
-          unseen = SolvedUnseenMember())
+          unseen = SolvedUnseenMember(), ufmask = UnmaskedUnfittedReturn())
     cfg = if name == "Base"
         kw
     elseif name == "Lag2"
