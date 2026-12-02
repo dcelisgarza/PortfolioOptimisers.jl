@@ -305,6 +305,7 @@ function price_adjusted_iterate(st::AllocationIterateState, w::AbstractVector,
 end
 """
     beside_iterate!(st::Nothing, fst)
+    beside_iterate!(st::AllocationIterateState{<:Any, <:Any, T}, fst::T) where {T}
     beside_iterate!(st::AllocationIterateState, fst)
 
 Puts the state `fst` that a rule keeps beside its iterate into the state `st`, and returns the state.
@@ -319,11 +320,11 @@ The state is written in place when `fst` has the type of the state that `st` hol
 function beside_iterate!(::Nothing, ::Any)
     return nothing
 end
+function beside_iterate!(st::AllocationIterateState{<:Any, <:Any, T}, fst::T) where {T}
+    st.st = fst
+    return st
+end
 function beside_iterate!(st::AllocationIterateState, fst)
-    if isa(fst, typeof(st.st))
-        st.st = fst
-        return st
-    end
     return AllocationIterateState(st.n, st.u, fst)
 end
 """
