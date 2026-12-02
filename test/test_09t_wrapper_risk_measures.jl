@@ -457,8 +457,13 @@ end
             @test !PO.holds_reader([sd, Variance()], false)
             @test !PO.holds_reader([0.5, 0.5], false)
             # A composite with no reader builds no path, so its walk costs what the walk of a
-            # single measure costs.
-            frb(r) = @allocated PO.reader_frames(r, "r", false)
+            # single measure costs. The answer is stored in `sink`, so each walk pays for the
+            # empty answer it returns. Without the store, the compiler drops that answer from
+            # a walk that it inlines, but not from a method that a coverage run instruments:
+            # under `--code-coverage=@src/16_RiskMeasures` the ratio paid 32 bytes and the
+            # single measure 0 (#2488).
+            sink = Ref{Any}()
+            frb(r) = @allocated sink[] = PO.reader_frames(r, "r", false)
             frb(Variance())
             for r in (RiskRatio(), MeanReturnRiskRatio())
                 frb(r)
