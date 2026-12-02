@@ -28,7 +28,7 @@ The solver-free default runs Cover's fixed point, which stops on a certificate, 
 
 **The re-solve takes the head's Allocation Set as its feasible region.** The rule passes the set as a second block of the entry of the held JuMP estimator, the keyword `blocks` of [`resolve_jump_optimiser`](@ref), with the rows that the head holds, see [`leader_block`](@ref). The block of the set reads the prior of the set on those rows, and the block of the held estimator reads its own prior on the sample. The rule passes the Price-Adjusted Allocation through [`factory`](@ref) to the held estimator and to the set, as a fold loop does, so a turnover term or a fee on `opt` reads the same book as the set. It plays the optimum with no projection, because the projected leader is not the leader. A constraint of the set and one of the held estimator meet in one model as two constraints, each in its own namespace. So the leader is the optimum over the set and the feasible set of the held estimator together. The constraints of the held estimator restrict the leader, but they do not bind the allocation that the rule plays. At `gamma > 0` the rule projects the damped mix onto the set alone, so the mix can leave the feasible set of the held estimator. A held estimator with no constraint of its own gives the leader over the set alone, which is the rule of the literature. The default `wb` of a [`JuMPOptimiser`](@ref) is `WeightBounds()`, the long-only bounds. So on a set that admits a negative weight, state `wb = nothing` on the held estimator, or the leader stays long-only. The budget is the exception, because the head owns it. The re-solve sets the net budget of the held estimator, and of each member of its fallback chain, to the budget of one, so the leader's model holds the row `Σw = k`, see [`leader_chain`](@ref). So the held estimator takes `bgt = nothing`, a budget of one, or a [`BudgetRange`](@ref) that holds one, and a gross budget that the budget of one can reach. The constructor refuses every other budget and every [`BudgetCostEstimator`](@ref), see [`assert_leader_budget`](@ref). The fallback chain passes the block to each member. So the constructor refuses a member that cannot take the set, see [`assert_leader_chain`](@ref). The solver-free estimator has no model. So a [`BoundedAllocationSet`](@ref) goes into its `wb` and `sets`, and the rule plays its repaired fixed point. The head refuses a [`ProgrammeAllocationSet`](@ref) over the solver-free estimator at construction. The centring model of a [`NearOptimalCentering`](@ref) under [`UnconstrainedNearOptimalCentering`](@ref) holds the bounds and the budgets of a later block alone, so the head also refuses a programme set over a chain that holds one, see [`assert_leader_keeps_programme_set`](@ref). Under a programme set the constrained leader is [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref). A semidefinite phylogeny of the set marks the weights in phase 1 of its block, so a [`Variance`](@ref) of the held estimator takes the semidefinite formulation, see [`mark_sdp_phylogeny!`](@ref). A variance that the objective minimises then holds down the lift that the rows of the phylogeny bind, as in a head with the same phylogeny in its own `ple`. A [`FactorRiskContribution`](@ref) writes no term on the lift of the asset weights, so the head refuses a programme set with a semidefinite phylogeny when any member of the chain of the held estimator is one.
 
-**The rule projects the damped mix alone.** It uses the Euclidean geometry on `proj`, with the Price-Adjusted Allocation as the reference. On a static convex set the projection returns the mix unchanged. A turnover ceiling or a MIP kind needs the repair on a day when the mix leaves the set. The rule skips the projection by type on a [`BoundedAllocationSet`](@ref), and at `gamma = 0`. An empty sample, or a sample too small for the estimator, gives the uniform portfolio projected onto the set, as in [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn](@cite). A JuMP head fits a covariance, so it needs two rows. A re-solve that fails after the fallback chain of the held estimator is a Held Step. The rule then plays the Price-Adjusted Allocation, so the fund trades nothing that period.
+**The rule projects the damped mix alone.** It uses the Euclidean geometry on `proj`, with the Price-Adjusted Allocation as the reference. On a static convex set the projection returns the mix unchanged. A turnover ceiling or a MIP kind needs the repair on a day when the mix leaves the set. The rule skips the projection by type on a [`BoundedAllocationSet`](@ref), and at `gamma = 0`. An empty sample, or a sample too small for the estimator, gives the uniform portfolio projected onto the set, as in [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn](@cite). A JuMP head fits a covariance, so it needs two rows. A sample is too small also when each active asset of the row has a gap or an inactive row in it. An asset that listed after the first row of the sample is an example. The leader then prices no asset. A re-solve that fails after the fallback chain of the held estimator is a Held Step. The rule then plays the Price-Adjusted Allocation, so the fund trades nothing that period.
 
 **Under a time-varying panel the re-solve is the batch path on the active assets.** The sample marks every asset that is inactive at the last row as inactive at each of its rows, see [`investable_sample`](@ref), and the leader holds a zero there. So the leader of a sample of past rows holds no asset that departed after them. The estimator reads the head's rows viewed at the sample, with the returns as they are, `NaN` where no return exists, and the active mask. So the estimator reduces to its own universe, as it does on any `ReturnsResult`, and writes a zero at every asset outside it. That universe is the Coverage Universe of the sample for the solver-free leader and for a head with no prior, and the Investable Mask of its prior for a JuMP head. An asset that is not listed for a part of the sample stays outside the universe of a plain estimator until the sample clears that span. A [`Prefix`](@ref) sample never clears it, and a [`LastRows`](@ref) sample clears it when its window has passed the listing. A prior that reads the mask admits the asset after its own warm-up. The selector reads a gap as a price relative of one, as if the asset sat in cash, so it compares a window that spans a listing and does not drop it. The damped mix and the projection read a zero from the leader at such an asset as they read any other zero.
 
@@ -73,7 +73,7 @@ The steps of the Online Update:
 
  1. Compute `wh`, the Price-Adjusted Allocation of `w` over `x`.
  2. Select `idx`, the rows of the sample, with `select_rows` on `alg.sel` and the price relatives of the active assets of `rows` in the head's frame, which [`head_frame_returns`](@ref) gives. The leader in step 3 reads the raw rows, and its prior states its own source.
- 3. When `idx` holds fewer rows than `leader_min_rows(alg.opt)`, set `wstar` to the uniform portfolio projected onto `set` with `alg.proj`, from `wh`. When the bounds of the set at the active assets do not reach the budget, record a Held Step, with `wstar` as `nothing`. Otherwise set `wstar` and the mask of the leader to the result of `leader_allocation` on `alg.opt`, the sample that [`investable_sample`](@ref) gives, `wh`, `set` and `rows`. The mask of the step is then the intersection of the active mask of the row with the mask of the leader, so an asset that the leader cannot price leaves the step.
+ 3. When `idx` holds fewer rows than `leader_min_rows(alg.opt)`, set `wstar` to the uniform portfolio projected onto `set` with `alg.proj`, from `wh`, through [`leader_start`](@ref). When the bounds of the set at the active assets do not reach the budget, record a Held Step, with `wstar` as `nothing`. Otherwise set `wstar` and the mask of the leader to the result of `leader_allocation` on `alg.opt`, the sample that [`investable_sample`](@ref) gives, `wh`, `set` and `rows`. The call runs through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the sample, the sample is too small for the leader. Then `wstar` is the result of [`leader_start`](@ref), and the leader has no mask. The mask of the step is then the intersection of the active mask of the row with the mask of the leader, so an asset that the leader cannot price leaves the step.
  4. When `wstar` is `nothing`, the step is a Held Step, and the new allocation is a copy of `wh`.
  5. When `alg.gamma` is zero, the new allocation is `wstar`.
  6. Otherwise set `mix` to `(1 - alg.gamma) .* wstar .+ alg.gamma .* u`, where `u` is the iterate of `st`, which is `w` while every asset is active. The new allocation is the result of `blend_projection` of `mix` onto `set` with `alg.proj`, from `wh`.
@@ -548,6 +548,48 @@ function leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult,
                       res.retcode.res)
     return nothing, nothing
 end
+"""
+    leader_start(proj::EuclideanProjection, set::AbstractAllocationSet, w::AbstractVector,
+                 wh::AbstractVector, imsk::Option{BitVector},
+                 step::Option{<:ProjectionStep})
+
+Gives the uniform start of a [`FollowTheLeader`](@ref) rule on a sample that is too small, projected onto the Allocation Set.
+
+The start is the uniform portfolio over the Investable Mask of the row.
+
+The literature plays the uniform portfolio on an empty sample [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn](@cite). A sample is too small when it holds fewer rows than [`leader_min_rows`](@ref) of the held estimator. It is too small also when no asset is in its Coverage Universe, see [`covered_window_fit`](@ref). In both cases the leader prices no asset and states no universe. The rule then plays the start on every asset of the mask.
+
+# Algorithm
+
+ 1. Take the uniform portfolio over the assets of `w`, in the element type of `w`.
+ 2. Renormalise it on the mask with [`investable_book`](@ref).
+ 3. Project it onto `set` with `proj`, from `wh`, at the mask, with [`project`](@ref).
+
+# Arguments
+
+  - `proj`: The geometry of the rule.
+  - `set`: The resolved Allocation Set of the head.
+  - `w`: The allocation that the rule played at the last row.
+  - `wh`: The Price-Adjusted Allocation of the step.
+  - `imsk`: The Investable Mask of the row, or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
+
+# Returns
+
+  - `w'::AbstractVector`: The projected uniform portfolio, or a copy of `wh` on a Held Step of the projection.
+
+# Related
+
+  - [`FollowTheLeader`](@ref)
+  - [`leader_min_rows`](@ref)
+  - [`covered_window_fit`](@ref)
+"""
+function leader_start(proj::EuclideanProjection, set::AbstractAllocationSet,
+                      w::AbstractVector, wh::AbstractVector, imsk::Option{BitVector},
+                      step::Option{<:ProjectionStep})
+    u = fill(one(eltype(w)) / length(w), length(w))
+    return project(proj, set, investable_book(u, imsk, step), wh, imsk, step)
+end
 function rule_state_seed(::FollowTheLeader, w::AbstractVector,
                          ::Option{<:AbstractAllocationSet} = nothing,
                          step::Option{<:ProjectionStep} = nothing)
@@ -563,27 +605,32 @@ function online_update!(alg::FollowTheLeader, st::Option{<:AllocationIterateStat
     R = investable_weights_view(imsk, head_frame_returns(rows, step))
     idx = select_rows(alg.sel, price_relative.(R))
     wstar, lmsk = if length(idx) < leader_min_rows(alg.opt)
-        u = fill(one(eltype(w)) / length(w), length(w))
-        project(alg.proj, set, investable_book(u, imsk, step), wh, imsk, step), nothing
+        leader_start(alg.proj, set, w, wh, imsk, step), nothing
     elseif !isnothing(imsk) && !feasible_bounds(port_opt_view(set, findall(imsk)))
         record_held_step!(step, infeasible_mask_msg(imsk), nothing), nothing
     else
-        leader_allocation(alg.opt, investable_sample(rows, idx, imsk), wh, set, rows, step)
+        # A sample that covers no asset is a sample too small for the leader.
+        rd = investable_sample(rows, idx, imsk)
+        start = () -> (leader_start(alg.proj, set, w, wh, imsk, step), nothing)
+        covered_window_fit(start, rd.X, rd.iv, rd.pnl) do
+            return leader_allocation(alg.opt, rd, wh, set, rows, step)
+        end
     end
     # An asset that the leader cannot price leaves the step, as an inactive asset does, so the
-    # iterate parks it until the leader prices it again.
-    imsk = investable_intersection(imsk, lmsk)
+    # iterate parks it until the leader prices it again. A new name, because the closure
+    # above captures `imsk`, and a captured binding that is assigned again is boxed.
+    smsk = investable_intersection(imsk, lmsk)
     wn = if isnothing(wstar)
         copy(wh)
     elseif iszero(alg.gamma)
         wstar
     else
-        u = investable_book(rule_iterate(st, w), imsk, step)
+        u = investable_book(rule_iterate(st, w), smsk, step)
         blend_projection(alg.proj, set,
-                         (one(alg.gamma) - alg.gamma) .* wstar .+ alg.gamma .* u, wh, imsk,
+                         (one(alg.gamma) - alg.gamma) .* wstar .+ alg.gamma .* u, wh, smsk,
                          step)
     end
-    return step_iterate!(st, wn, imsk, step), wn
+    return step_iterate!(st, wn, smsk, step), wn
 end
 """
     ShortTermLossControlPortfolio(; window::Integer = 5, gamma::Real = 0.025, slv::Slv_VecSlv, pe::AbstractPriorEstimator = EmpiricalPrior(; ce = RankOneCovariance()), proj::EuclideanProjection = EuclideanProjection(), sc::Number = 1, so::Number = 1)

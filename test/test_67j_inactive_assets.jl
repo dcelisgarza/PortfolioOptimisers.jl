@@ -578,6 +578,60 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
               !po.holds_book(UniformRestart(), [1.0, 0], x)
     end
 
+    @testset "A window that covers no asset states no universe (#2501)" begin
+        # The sixth asset lists at row 16, the fifth departs at row 25, and the first four
+        # depart at rows 30 to 35. From row 30 on, no asset that is active at the row is
+        # listed and quoted at every row that the head holds.
+        Tc, Nc = 40, 6
+        Xc = 0.01 .* randn(StableRNG(2485), Tc, Nc)
+        ac = trues(Tc, Nc)
+        ac[1:15, 6] .= false
+        ac[25:40, 5] .= false
+        ac[30:35, 1:4] .= false
+        Xc[.!ac] .= NaN
+        rc = ReturnsResult(; nx = nx[1:Nc], X = Xc, ts = ts[1:Tc], pnl = panel(ac))
+        ma50 = MovingAverage(; window = 50)
+        leaders = [FollowTheLeader(),
+                   FollowTheLeader(; sel = KernelMatch(; window = 2, radius = 0.05),
+                                   gamma = 0.1),
+                   FollowTheLeader(; sel = CorrelationMatch(; window = 2)),
+                   FollowTheLeader(; opt = MeanRisk(; opt = JuMPOptimiser(; slv = slv)))]
+        readers = [LocalAdaptiveLearning(), AdaptiveInputCompositeTrend(),
+                   ForecastTracking(; me = PriceLevelExpectedReturns(; alg = ma50)),
+                   ForecastReversion(; scale = ma50),
+                   ExponentiatedGradient(; obj = RiskLoss()),
+                   GradientProjection(; eta = 1.0, obj = RiskLoss(; window = 40))]
+        for alg in [leaders; readers]
+            w, o = quiet(() -> books(alg, rc, Tc))
+            @test success(o)
+            # At row 30 the sixth asset is the one active asset.
+            @test w[30] ≈ [0, 0, 0, 0, 0, 1]
+            @test all(t -> iszero(w[t][5]), 25:Tc)
+        end
+        # The leader of a sample that covers no asset plays the uniform start on the mask, as
+        # on a sample with too few rows. At row 36 the prefix holds an inactive row of each of
+        # the first four assets, and a gap of the sixth.
+        @test books(FollowTheLeader(), rc, 36)[1][36] ≈ [0.2, 0.2, 0.2, 0.2, 0, 0.2]
+        # A reader that prices no asset states no universe.
+        r37 = rows(rc, 1:37)
+        x37 = po.row_relatives(Xc[37, :], ac[37, :])
+        u = fill(1 / Nc, Nc)
+        @test po.forecast_relative(LocalAdaptiveLearning().me, nothing, x37, r37,
+                                   nothing) == (nothing, ones(Nc))
+        @test po.scale_relative(ma50, x37, r37, nothing) == ones(Nc)
+        @test po.loss_gradient(RiskLoss(; window = 40), u, x37, r37) == zeros(Nc)
+        @test po.loss_mask(RiskLoss(; window = 40), u, x37, r37) == ac[37, :]
+        # The refusal of a window that covers an asset, and every other error, pass through.
+        refuse = () -> throw(IsEmptyError("no asset"))
+        none = () -> 0
+        @test po.covered_window_fit(refuse, none, fill(NaN, 3, 2), nothing, nothing) == 0
+        @test po.covered_window_fit(() -> 1, none, ones(3, 2), nothing, nothing) == 1
+        @test_throws IsEmptyError po.covered_window_fit(refuse, none, ones(3, 2), nothing,
+                                                        nothing)
+        @test_throws DomainError po.covered_window_fit(() -> throw(DomainError(1)), none,
+                                                       fill(NaN, 3, 2), nothing, nothing)
+    end
+
     @testset "The helpers" begin
         r = [0.1, NaN, 0.2]
         @test po.row_relatives(r, nothing) == [1.1, 1.0, 1.2]

@@ -219,11 +219,11 @@ A restart of a Learning-Rate Schedule re-enters the Start Allocation on the asse
  2. For [`LogWealth`](@ref), return [`relative_mask`](@ref) of `x`. Its gradient is `NaN` exactly at an inactive asset.
  3. For a [`RiskLoss`](@ref), return the mask of `x` when [`loss_window`](@ref) gives no view.
  4. Return the mask of `x` when [`mask_reads_returns`](@ref) of the prior of the loss is `true` and [`window_without_gap`](@ref) of the view is `true`. The prior then prices every asset, so the restart fits no prior, as on rows with no gap before the mask existed.
- 5. Otherwise fit the prior of the loss on the view, and return the intersection of its [`investable_mask`](@ref) with the mask of `x`. The gradient is `NaN` exactly off that intersection.
+ 5. Otherwise fit the prior of the loss on the view, and return the intersection of its [`investable_mask`](@ref) with the mask of `x`. The gradient is `NaN` exactly off that intersection. The step runs through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the view, return the mask of `x`. It is the mask of the zero gradient of [`loss_gradient`](@ref).
 
 !!! warning
 
-    Step 4 changes one result. A prior whose Coverage Policy or `min_obs` needs more rows than the view holds prices no asset, even on a view with no gap. The fit of step 5 raises an `IsEmptyError` for such a prior. After step 4 the restart returns the Start Allocation, and the next step raises the error.
+    Step 4 changes one result. A prior whose Coverage Policy or `min_obs` needs more rows than the view holds prices no asset, even on a view with no gap. The fit of step 5 raises an `IsEmptyError` for such a prior, because the view covers an asset. After step 4 the restart returns the Start Allocation, and the next step raises the error.
 
 # Related
 
@@ -246,7 +246,9 @@ function loss_mask(obj::RiskLoss, ::AbstractVector, x::AbstractVector,
     if isnothing(window) || (mask_reads_returns(obj.pe) && window_without_gap(window))
         return xmsk
     end
-    return investable_intersection(investable_mask(prior(obj.pe, window)), xmsk)
+    return covered_window_fit(() -> xmsk, window.X, window.iv, window.pnl) do
+        return investable_intersection(investable_mask(prior(obj.pe, window)), xmsk)
+    end
 end
 """
     mask_reads_returns(pe::AbstractPriorEstimator) -> Bool
@@ -336,6 +338,54 @@ function window_without_gap(rows::ReturnsResult)
     return all(coverage_flags(rows.X, pnl; dims = 1)) &&
            (isnothing(rows.B) || all(isfinite, rows.B)) &&
            (isnothing(pnl) || isnothing(pnl.emsk) || all(pnl.emsk))
+end
+"""
+    covered_window_fit(f, g, X::MatNum, iv::Option{<:MatNum}, pnl::Option{<:AssetPanel})
+
+Runs the step `f` of an online reader that fits a window, or runs `g` when the window covers no asset.
+
+A plain moment estimator reduces its window to the Coverage Universe. [`coverage_sentinel`](@ref) refuses a window with no asset that is listed and quoted through it. A reader of an Online Update reads a window of the rows that the head holds, and such a window can cover no asset. An asset that lists late has a gap at the first rows of the window, and an asset that departs has an inactive row. The reader then prices no asset, so it states no universe, as a forecast with no finite entry does. `g` gives the answer to such a window: a flat forecast, an identity scale, a zero gradient, or the uniform start of a leader.
+
+The function catches that refusal alone. It rethrows every other error, and an `IsEmptyError` on a window that covers an asset. The function reads the Coverage Universe only after an error, so a window that covers an asset pays nothing for the check. `f` also holds the work of the reader after the fit. Then `f` and `g` return the same type, and the caller reads no `Union` with a sentinel.
+
+# Algorithm
+
+ 1. Return the value of `f()`.
+ 2. When `f()` throws an `IsEmptyError`, and [`coverage_flags`](@ref) of `X`, `iv` and `pnl` holds no `true`, return the value of `g()`.
+ 3. Otherwise, rethrow the error.
+
+# Arguments
+
+  - `f`: The step of the reader, a function of no argument that fits the window.
+  - `g`: The answer of the reader to a window that covers no asset, a function of no argument.
+  - $(arg_dict[:X])
+  - `iv`: The implied volatility surface of the window, or `nothing`.
+  - $(arg_dict[:pnl_moment])
+
+# Returns
+
+  - `val`: The value of `f()`, or the value of `g()` when no asset is in the Coverage Universe of the window.
+
+# Related
+
+  - [`coverage_sentinel`](@ref)
+  - [`coverage_flags`](@ref)
+  - [`forecast_relative`](@ref)
+  - [`loss_gradient`](@ref)
+  - [`FollowTheLeader`](@ref)
+"""
+@inline function covered_window_fit(f, g, X::MatNum, iv::Option{<:MatNum},
+                                    pnl::Option{<:AssetPanel})
+    # Inlined, so that the two closures of the caller allocate nothing.
+    return try
+        f()
+    catch err
+        if isa(err, IsEmptyError) && !any(coverage_flags(X, iv, pnl; dims = 1))
+            g()
+        else
+            rethrow()
+        end
+    end
 end
 """
     parked_iterate(u::AbstractVector, v::AbstractVector, imsk::Nothing, args...)

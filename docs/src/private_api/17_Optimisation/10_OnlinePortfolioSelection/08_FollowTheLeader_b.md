@@ -14,6 +14,7 @@ PortfolioOptimisers.assert_leader_chain
 PortfolioOptimisers.leader_chain
 PortfolioOptimisers.leader_block
 PortfolioOptimisers.leader_allocation
+PortfolioOptimisers.leader_start
 PortfolioOptimisers.loss_control_programme
 PortfolioOptimisers.ensemble_programme
 PortfolioOptimisers.FollowTheLeadingHistoryState

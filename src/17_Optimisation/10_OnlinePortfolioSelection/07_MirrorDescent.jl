@@ -1254,6 +1254,8 @@ The [`LogWealth`](@ref) method returns `-x ./ dot(u, x)`, with `u` and the `x` o
  4. Read the Investable Mask of `pr`, and intersect it with the active assets of `x`.
  5. Compute the gradient of the measure on that mask with [`investable_risk_gradient`](@ref), against the rows of the view. It is `NaN` at every other leg.
 
+Steps 3 to 5 run through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the view, the loss prices no asset. The method then returns the zero vector, as in step 1.
+
 # Related
 
   - [`AbstractOnlineObjective`](@ref)
@@ -1269,11 +1271,13 @@ function loss_gradient(obj::RiskLoss, u::AbstractVector, x::AbstractVector,
                        rows::Option{<:ReturnsResult})
     window = loss_window(obj, rows)
     if isnothing(window)
-        return zeros(eltype(u), length(u))
+        return zero(u)
     end
-    pr = prior(obj.pe, window)
-    imsk = investable_intersection(investable_mask(pr), relative_mask(x))
-    return investable_risk_gradient(obj, u, pr, imsk, window)
+    return covered_window_fit(() -> zero(u), window.X, window.iv, window.pnl) do
+        pr = prior(obj.pe, window)
+        imsk = investable_intersection(investable_mask(pr), relative_mask(x))
+        return investable_risk_gradient(obj, u, pr, imsk, window)
+    end
 end
 """
     investable_risk_gradient(obj::RiskLoss, u::AbstractVector, pr::AbstractPriorResult, imsk::Nothing, rd::ReturnsResult)

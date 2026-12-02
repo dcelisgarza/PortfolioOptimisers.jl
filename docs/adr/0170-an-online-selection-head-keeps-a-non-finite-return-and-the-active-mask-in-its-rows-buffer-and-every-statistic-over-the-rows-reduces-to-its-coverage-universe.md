@@ -313,6 +313,17 @@ fund over the listed names, and it read a stale finite return of an inactive ass
 - **The Recursion Result fails when the bounds at the active assets admit no allocation on the budget**
   (`feasible_bounds`). The step at such a row holds the book of the departed assets, and no
   renormalisation of it lies in the set, whatever its mass on the active assets.
+- **A window that covers no asset states no universe** (#2501). A reader over many rows can meet a
+  window in which no active asset is listed and quoted at every row, such as a row where only a late
+  listing is active. The plain moment fit of the reader then raises the refusal of an empty Coverage
+  Universe, `coverage_sentinel`. The reader catches that refusal alone (`covered_window_fit`), and
+  reads the window as a vector with no finite entry: a forecast is flat, a `scale` is the identity, the
+  gradient of a `RiskLoss` is zero, and a `FollowTheLeader` plays the uniform start on the mask, as on a
+  sample with too few rows. The leader takes the start and not a Held Step. The start is the answer
+  that the rule and its sources give to a sample that tells the leader nothing, and a Held Step is the
+  answer to a re-solve that fails. No re-solve runs on such a sample, and a hold would keep the book of
+  the assets that departed. A window that covers an asset pays nothing: the reader reads the
+  universe only after the refusal.
 
 So on a panel with an asset that never lists, the book of every rule is the book of the same rule over
 the other assets, to rounding.

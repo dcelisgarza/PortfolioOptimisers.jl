@@ -12,6 +12,7 @@ PortfolioOptimisers.investable_gradient
 PortfolioOptimisers.loss_window
 PortfolioOptimisers.loss_mask
 PortfolioOptimisers.window_without_gap
+PortfolioOptimisers.covered_window_fit
 PortfolioOptimisers.relisted_iterate!
 PortfolioOptimisers.masked_sum
 PortfolioOptimisers.masked_return

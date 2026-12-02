@@ -116,7 +116,7 @@ Where:
   - ``\\hat{\\mu}_i``: Expected return of asset ``i`` that the forecaster estimates after the row of period ``t``.
   - $(math_dict[:t_period])
 
-An entry of `NaN` marks an asset that the forecaster cannot price, and [`investable_mask`](@ref) reads it. A forecast of one in every asset is flat, and the step of every rule holds on a flat forecast. The refit arm also gives a flat forecast while it has fewer rows than [`forecast_min_rows`](@ref).
+An entry of `NaN` marks an asset that the forecaster cannot price, and [`investable_mask`](@ref) reads it. A forecast of one in every asset is flat, and the step of every rule holds on a flat forecast. The refit arm also gives a flat forecast while it has fewer rows than [`forecast_min_rows`](@ref). It gives a flat forecast too when no asset is in the Coverage Universe of a plain forecaster, through [`covered_window_fit`](@ref). A forecaster over every row of the head can meet such rows, because an asset that lists late has a gap at its first rows.
 
 # Algorithm
 
@@ -124,7 +124,7 @@ With no state, the refit arm:
 
  1. Take the returns `X`, the Asset Panel `pnl` and the implied-volatility keywords `vols` with [`refit_rows`](@ref).
  2. When `X` has fewer rows than [`forecast_min_rows`](@ref), return `nothing` and a flat forecast. Stop.
- 3. Estimate the expected returns with `mean(me, X, pnl; dims = 1, vols...)`.
+ 3. Estimate the expected returns with `mean(me, X, pnl; dims = 1, vols...)`, through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the rows, return `nothing` and a flat forecast. Stop.
  4. Return `nothing` and one plus the expected returns, through [`forecast_where_defined`](@ref).
 
 With a [`ForecasterState`](@ref), the fold arm:
@@ -156,12 +156,14 @@ function forecast_relative(me::AbstractExpectedReturnsEstimator, ::Nothing,
                            x::AbstractVector, rows::Option{<:ReturnsResult},
                            step::Option{<:ProjectionStep})
     X, pnl, vols = refit_rows(rows, x, step)
+    flat = () -> fill(one(eltype(x)), length(x))
     if size(X, 1) < forecast_min_rows(me)
-        return nothing, fill(one(eltype(x)), length(x))
+        return nothing, flat()
     end
-    return nothing,
-           forecast_where_defined(one(eltype(x)) .+
-                                  vec(Statistics.mean(me, X, pnl; dims = 1, vols...)))
+    return nothing, covered_window_fit(flat, X, get(vols, :iv, nothing), pnl) do
+               mu = Statistics.mean(me, X, pnl; dims = 1, vols...)
+               return forecast_where_defined(one(eltype(x)) .+ vec(mu))
+           end
 end
 function forecast_relative(::AbstractExpectedReturnsEstimator, st::ForecasterState,
                            x::AbstractVector, ::Nothing, ::Option{<:ProjectionStep})
@@ -315,7 +317,7 @@ end
 
 Returns the diagonal of the preconditioner of a [`ForecastReversion`](@ref) step, or `nothing` for the identity.
 
-The diagonal is the Price Relative Forecast of the `scale` statistic, fit on the rows that the head holds, or on the current row alone when `rows` is `nothing`, in the frame of the [`ProjectionStep`](@ref) `step`. An entry that the statistic cannot give is one, through [`flat_where_undefined`](@ref), so the step on that asset is not scaled.
+The diagonal is the Price Relative Forecast of the `scale` statistic, fit on the rows that the head holds, or on the current row alone when `rows` is `nothing`, in the frame of the [`ProjectionStep`](@ref) `step`. An entry that the statistic cannot give is one, through [`flat_where_undefined`](@ref), so the step on that asset is not scaled. When no asset is in the Coverage Universe of the rows, every entry is one, through [`covered_window_fit`](@ref).
 
 # Related
 
@@ -329,8 +331,11 @@ function scale_relative(scale::AbstractPriceLevelStatistic, x::AbstractVector,
                         rows::Option{<:ReturnsResult}, step::Option{<:ProjectionStep})
     me = PriceLevelExpectedReturns(; alg = scale)
     X, pnl, vols = refit_rows(rows, x, step)
-    return flat_where_undefined(one(eltype(x)) .+
-                                vec(Statistics.mean(me, X, pnl; dims = 1, vols...)))
+    flat = () -> fill(one(eltype(x)), length(x))
+    return covered_window_fit(flat, X, get(vols, :iv, nothing), pnl) do
+        mu = Statistics.mean(me, X, pnl; dims = 1, vols...)
+        return flat_where_undefined(one(eltype(x)) .+ vec(mu))
+    end
 end
 """
 $(DocStringExtensions.TYPEDEF)
