@@ -886,11 +886,11 @@ The outer optimiser of a [`NestedClustered`](@ref) sees one synthetic asset for 
 
 # Algorithm
 
- 1. When `nco.opto` has an `opt` field whose `sets` is present, and the `xkey` entry of those sets is not the vector `rdo.nx` itself, copy the dictionary of the sets to `ndict` and set `ndict[xkey] = rdo.nx`. Return `nco` with `ndict` in `nco.opto.opt.sets`.
+ 1. When `nco.opto` has an `opt` field whose `sets` is present, and the `xkey` entry of those sets is not the vector `rdo.nx` itself, write `rdo.nx` under `xkey` with [`sets_with_entry`](@ref). Return `nco` with the new sets in `nco.opto.opt.sets`.
  2. Otherwise, when `nco.opto` has a `sets` field that meets the same condition, do step 1 on `nco.opto.sets`.
  3. Otherwise, return `nco` unchanged.
 
-The method copies the dictionary, so the [`UniverseSets`](@ref) of the caller does not change.
+The method copies the dictionary, so the [`UniverseSets`](@ref) of the caller does not change. The copy takes a value type that holds `rdo.nx`, because a viewed inner optimiser can hold a dictionary of views.
 
 # Arguments
 
@@ -912,17 +912,13 @@ function _update_asset_sets(nco::NestedClustered, rdo::ReturnsResult)
                hasproperty(nco.opto.opt, :sets) &&
                !isnothing(nco.opto.opt.sets) &&
                get(nco.opto.opt.sets.dict, nco.opto.opt.sets.xkey, nothing) !== rdo.nx)
-        ndict = copy(nco.opto.opt.sets.dict)
-        ndict[nco.opto.opt.sets.xkey] = rdo.nx
-        sets = rebuild_struct(nco.opto.opt.sets, (; dict = ndict))
+        sets = sets_with_entry(nco.opto.opt.sets, nco.opto.opt.sets.xkey, rdo.nx)
         opt = rebuild_struct(nco.opto.opt, (; sets = sets))
         rebuild_struct(nco, (; opto = rebuild_struct(nco.opto, (; opt = opt))))
     elseif (hasproperty(nco.opto, :sets) &&
             !isnothing(nco.opto.sets) &&
             get(nco.opto.sets.dict, nco.opto.sets.xkey, nothing) !== rdo.nx)
-        ndict = copy(nco.opto.sets.dict)
-        ndict[nco.opto.sets.xkey] = rdo.nx
-        sets = rebuild_struct(nco.opto.sets, (; dict = ndict))
+        sets = sets_with_entry(nco.opto.sets, nco.opto.sets.xkey, rdo.nx)
         rebuild_struct(nco, (; opto = rebuild_struct(nco.opto, (; sets = sets))))
     else
         nco

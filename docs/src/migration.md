@@ -1342,6 +1342,20 @@ These changes touch only a panel that holds an asset whose variance is at or bel
 - **`CrossSectionalRegression` has the field `uf`**, the mark of each unfitted factor return, `observations × factors`. A `CrossSectionalFactorPrior` writes it. A result of `cross_sectional_regression` and a result that a caller builds leave it at `nothing`. The field comes last, so the positional constructor takes nine arguments, where the previous release took eight, and the type gains a ninth parameter, last. Pass `nothing` after `lv`, or use the keyword constructor, which keeps every keyword of the previous release. The show prints the row `uf ┴ nothing` last.
 - **`CrossSectionalFactorPrior` has the field `ufmask` after `l1mask`**, so its positional constructor takes 32 arguments, where the previous release took 31. The keyword constructor keeps every keyword of the previous release. The type parameters gain one entry after the one of `l1mask`, so a method that dispatches on the position of a later type parameter moves. The show prints the row `ufmask` after `l1mask`.
 
+## From v0.34.31 to v0.34.32
+
+### [A view of a UniverseSets takes the value type of its entries](@id migration-next-universe-sets-view-value-type)
+
+#### [Calls that now answer](@id migration-next-universe-sets-view-value-type-answers)
+
+- **`port_opt_view` of a `UniverseSets` whose dictionary holds views no longer raises.** The previous release made the dictionary of the view with the value type of the old dictionary. A view of a group has another index type, so the view raised a `MethodError`. A user meets it with `UniverseSets(; dict = Dict("nx" => rd.nx))`, when `rd` is a row view of a `ReturnsResult`. An `EntropyPoolingPrior` with such a `sets` raised in its fit.
+- **A fit no longer raises when it writes an entry on such a `sets`.** The entry of a fit writes the names of the assets that it cannot invest in, and a `NestedClustered` writes the names of its synthetic assets on the sets of its outer optimiser. Each write copied the dictionary with its old value type, and a `Vector` of names raised a `MethodError` in a dictionary of views. The copy now takes a value type that holds the new entry.
+
+#### [Calls that return another type](@id migration-next-universe-sets-view-value-type-returns)
+
+- **A view of a `UniverseSets` holds a view of each asset group, and copies no group.** The value type of the new dictionary is the type join of its entries. A dictionary of `Vector{String}` values gives `AbstractVector{String}` values, and each `xkey`-prefixed entry is a `SubArray` of the original group. The previous release copied each such entry into a `Vector`. Code that changes a group of the view in place now changes the group of the original `UniverseSets`. Call `collect` on the entry first.
+- **A view of an estimator or a prior that holds a `UniverseSets` has another type than the estimator**, such as `port_opt_view(pe, i)` of an `EntropyPoolingPrior` with `sets`, or of an optimiser whose `sets` is set. Its `sets` holds a dictionary of another value type, so the type parameter of the field changes. The previous release kept the type when each group was a `Vector`. A container whose element type you take from the estimator, such as `Union{typeof(pe1), typeof(pe2)}[...]` or `Vector{typeof(pe)}`, cannot hold the view and raises a `MethodError`. Take the element type from the views, or let Julia infer it, as `[port_opt_view(pe1, i), port_opt_view(pe2, i)]` does.
+
 ## From v0.40.0 to v0.41.0
 
 ### [A view of a finite allocation has no idx, and a view of a fee is a selection](@id migration-next-finite-allocation-view)
