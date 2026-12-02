@@ -340,13 +340,13 @@ commit = "5089588e70"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/01_ReturnEstimators.jl" = { long_sentence = 9, long_paragraph = 3, so_opener = 5, rationale = 1, private_word = 4, words = 2941 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/02_ObjectiveFunctions.jl" = { long_sentence = 6, long_paragraph = 3, so_opener = 5, rationale = 1, words = 3370 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/03_ReturnConstraints.jl" = { so_opener = 5, words = 2823 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { long_sentence = 32, modal = 4, semicolon = 7, so_opener = 8, emdash = 5, bold_label = 4, words = 4585 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/04_WeightConstraints.jl" = { long_sentence = 10, modal = 1, semicolon = 6, so_opener = 2, words = 1628 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { long_sentence = 32, modal = 4, semicolon = 7, so_opener = 7, emdash = 5, bold_label = 4, words = 4702 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/04_WeightConstraints.jl" = { long_sentence = 10, modal = 1, semicolon = 6, so_opener = 2, words = 1973 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/05_SDPConstraints.jl" = { long_sentence = 8, long_paragraph = 1, modal = 3, so_opener = 10, unknown_section = 2, words = 2975 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/06_IntegerPhylogenyConstraints.jl" = { long_sentence = 3, summary_link = 1, words = 907 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/07_CardinalityConstraints.jl" = { long_sentence = 6, so_opener = 2, words = 2095 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/08_ThresholdConstraints.jl" = { long_sentence = 5, emdash = 2, words = 307 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/09_TurnoverConstraints.jl" = { long_sentence = 1, history = 1, words = 143 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/09_TurnoverConstraints.jl" = { long_sentence = 1, history = 1, words = 171 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/10_FeesConstraints.jl" = { long_sentence = 8, modal = 1, so_opener = 4, rationale = 1, section_order = 1, words = 2408 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/11_TrackingErrorConstraints.jl" = { long_sentence = 3, words = 590 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/12_RegularisationConstraints.jl" = { long_sentence = 14, long_paragraph = 1, modal = 2, so_opener = 2, private_word = 16, summary_link = 2, words = 3250 }

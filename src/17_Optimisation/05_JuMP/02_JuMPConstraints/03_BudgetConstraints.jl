@@ -126,7 +126,7 @@ Add budget constraints to the JuMP optimisation model.
 
 The method on `nothing` adds no row. The other methods add the portfolio budget constraint that the type of the budget states. Any other type or arity is a `MethodError`.
 
-A number and a [`BudgetRange`](@ref) register their rows under `prefix`, the namespace of the block whose owner states the budget. A budget that pays costs registers its trade variables, its cost expression and its rows in the shared Model State, because they measure the trade of the one weight vector. The rows are `wp_ub` and `wn_ub`, the bounds of the trades, `cost_bgt_trade`, the trade of the weights from the reference, and for [`BudgetMarketImpact`](@ref) the power cones `wip_pcone` and `win_pcone`. So it goes on the first block of a model, the block of its owner, and refuses a non-empty `prefix`.
+A number and a [`BudgetRange`](@ref) register their rows under `prefix`, the namespace of the block whose owner states the budget. A budget that pays costs registers its trade variables, its cost expression and its rows in the shared Model State, because they measure the trade of the one weight vector. The rows are `wp_ub` and `wn_ub`, the bounds of the trades ([`set_trade_bound_constraints!`](@ref)), `cost_bgt_trade`, the trade of the weights from the reference, and for [`BudgetMarketImpact`](@ref) the power cones `wip_pcone` and `win_pcone`. So it goes on the first block of a model, the block of its owner, and refuses a non-empty `prefix`.
 
 # Mathematical definition
 
@@ -243,7 +243,7 @@ Where:
   - ``\\boldsymbol{w}_0``: Reference portfolio the trade starts from (`w`). [`factory`](@ref factory(bgt::BudgetCosts, w::VecNum)) replaces it with the weights of the previous fold or step, unless `fixed` is `true`.
   - ``\\boldsymbol{w}_p``, ``\\boldsymbol{w}_n``: Positive and negative weight increments.
   - ``\\boldsymbol{v}_p``, ``\\boldsymbol{v}_n``: Cost coefficient vectors for positive and negative changes.
-  - ``\\boldsymbol{u}_p``, ``\\boldsymbol{u}_n``: Upper limits on the positive and negative increments.
+  - ``\\boldsymbol{u}_p``, ``\\boldsymbol{u}_n``: Upper limits on the positive and negative increments. An entry `Inf` gives its increment no limit, see [`set_trade_bound_constraints!`](@ref).
   - ``\\mathrm{ub}``: Ceiling of the weights and their costs. A scalar `bgt` gives it, and a [`BudgetRange`](@ref) gives its `ub`. A `ub` of `nothing` writes no ceiling.
   - ``\\mathrm{lb}``: Floor of the invested weights, the `lb` of a [`BudgetRange`](@ref). A scalar `bgt`, and a `lb` of `nothing`, write no floor.
 
@@ -300,6 +300,7 @@ Keywords correspond to the struct's fields.
   - If `vn` is a vector: `!isempty(vn)` and all elements `>= 0`. If scalar: `>= 0`.
   - If `up` is a vector: `!isempty(up)` and all elements `>= 0`. If scalar: `>= 0`.
   - If `un` is a vector: `!isempty(un)` and all elements `>= 0`. If scalar: `>= 0`.
+  - If `xbgt` is `true`: each entry of `up` and of `un` is finite. A `DomainError` is thrown otherwise.
 
 ## View parameters
 
@@ -362,33 +363,18 @@ Keywords correspond to the struct's fields.
     function BudgetCosts(bgt::Num_BgtRg, w::VecNum, vp::Num_VecNum, vn::Num_VecNum,
                          up::Num_VecNum, un::Num_VecNum, fixed::Bool, xbgt::Bool)
         @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
-        if isa(vp, VecNum)
-            @argcheck(!isempty(vp), IsEmptyError("vp cannot be empty"))
-            @argcheck(all(x -> zero(x) <= x, vp),
-                      DomainError(vp, "all elements of vp must be >= 0"))
-        else
-            @argcheck(vp >= zero(vp), DomainError(vp, "vp must be >= 0"))
-        end
-        if isa(vn, VecNum)
-            @argcheck(!isempty(vn), IsEmptyError("vn cannot be empty"))
-            @argcheck(all(x -> zero(x) <= x, vn),
-                      DomainError(vn, "all elements of vn must be >= 0"))
-        else
-            @argcheck(vn >= zero(vn), DomainError(vn, "vn must be >= 0"))
-        end
-        if isa(up, VecNum)
-            @argcheck(!isempty(up), IsEmptyError("up cannot be empty"))
-            @argcheck(all(x -> zero(x) <= x, up),
-                      DomainError(up, "all elements of up must be >= 0"))
-        else
-            @argcheck(up >= zero(up), DomainError(up, "up must be >= 0"))
-        end
-        if isa(un, VecNum)
-            @argcheck(!isempty(un), IsEmptyError("un cannot be empty"))
-            @argcheck(all(x -> zero(x) <= x, un),
-                      DomainError(un, "all elements of un must be >= 0"))
-        else
-            @argcheck(un >= zero(un), DomainError(un, "un must be >= 0"))
+        assert_nonempty(vp, :vp)
+        assert_nonneg(vp, :vp)
+        assert_nonempty(vn, :vn)
+        assert_nonneg(vn, :vn)
+        assert_nonempty(up, :up)
+        assert_nonneg(up, :up)
+        assert_nonempty(un, :un)
+        assert_nonneg(un, :un)
+        if xbgt
+            @argcheck(all(isfinite, up) && all(isfinite, un),
+                      DomainError((up, un),
+                                  "xbgt = true gates the buy and the sale of each asset with a binary variable, and the row of each gate needs a finite bound of the trade. Give finite up and un, or set xbgt = false"))
         end
         return new{typeof(bgt), typeof(w), typeof(vp), typeof(vn), typeof(up), typeof(un),
                    typeof(fixed), typeof(xbgt)}(bgt, w, vp, vn, up, un, fixed, xbgt)
@@ -436,7 +422,7 @@ Where:
   - ``\\boldsymbol{w}_p``, ``\\boldsymbol{w}_n``: Positive and negative weight increments.
   - ``\\boldsymbol{\\iota}_p``, ``\\boldsymbol{\\iota}_n``: Auxiliary variables the power cone bounds below by ``w_p^{1/\\beta}`` and ``w_n^{1/\\beta}``.
   - ``\\boldsymbol{v}_p``, ``\\boldsymbol{v}_n``: Market impact cost coefficients for positive and negative trades.
-  - ``\\boldsymbol{u}_p``, ``\\boldsymbol{u}_n``: Upper limits on the positive and negative increments.
+  - ``\\boldsymbol{u}_p``, ``\\boldsymbol{u}_n``: Upper limits on the positive and negative increments. An entry `Inf` gives its increment no limit, see [`set_trade_bound_constraints!`](@ref).
   - ``\\mathcal{K}_{\\mathrm{pow}}^\\beta``: Three-dimensional power cone of exponent ``\\beta``.
   - ``\\mathrm{ub}``: Ceiling of the weights and their costs. A scalar `bgt` gives it, and a [`BudgetRange`](@ref) gives its `ub`. A `ub` of `nothing` writes no ceiling.
   - ``\\mathrm{lb}``: Floor of the invested weights, the `lb` of a [`BudgetRange`](@ref). A scalar `bgt`, and a `lb` of `nothing`, write no floor.
@@ -1183,8 +1169,7 @@ function set_budget_constraints!(model::JuMP.Model, bgt::BudgetCosts, w::VecNum;
     N = length(w)
     JuMP.@variable(model, wp[1:N], lower_bound = 0)
     JuMP.@variable(model, wn[1:N], lower_bound = 0)
-    JuMP.@constraint(model, wp_ub, sc * (wp ⊖ up * k) <= 0)
-    JuMP.@constraint(model, wn_ub, sc * (wn ⊖ un * k) <= 0)
+    set_trade_bound_constraints!(model, wp, wn, up, un)
     JuMP.@constraint(model, cost_bgt_trade, sc * (w - wb * k - wp + wn) == 0)
     set_cost_budget_constraints!(model, bgt.vp, bgt.vn, bgt.bgt, w, wp, wn, bgt.xbgt)
     return nothing
@@ -1203,8 +1188,7 @@ function set_budget_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, w::
     JuMP.@variable(model, wn[1:N], lower_bound = 0)
     JuMP.@variable(model, wip[1:N])
     JuMP.@variable(model, win[1:N])
-    JuMP.@constraint(model, wp_ub, sc * (wp ⊖ up * k) <= 0)
-    JuMP.@constraint(model, wn_ub, sc * (wn ⊖ un * k) <= 0)
+    set_trade_bound_constraints!(model, wp, wn, up, un)
     JuMP.@constraint(model, cost_bgt_trade, sc * (w - wb * k - wp + wn) == 0)
     JuMP.@constraint(model, wip_pcone[i = 1:N],
                      [sc * wip[i], sc * k, sc * wp[i]] in JuMP.MOI.PowerCone(beta))
