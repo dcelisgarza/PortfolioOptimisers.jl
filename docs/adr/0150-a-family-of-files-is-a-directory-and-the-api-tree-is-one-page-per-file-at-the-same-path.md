@@ -133,3 +133,37 @@ named one had to be rewritten in the same change.
   the files for the same reason.
 - **Keep the positional `walkdir` indexing in `docs/make.jl`** and add the eighteen new indices
   by hand. The list would be rewritten by the next directory anyone adds.
+
+## Amendment (2026-11-30)
+
+**The sidebar lists one entry for each API tree, and the path to the page of the reader**
+(#2375, #2463). Each page of the site repeats the whole sidebar. With one entry for each API
+page, the sidebar was 142 242 of the 150 730 bytes of an API page, and about 45 % of a build of
+0.285 GiB.
+
+1. `public_api/` and `private_api/` are each one top-level entry, and each links its tree page.
+   The tree page lists the first level of the tree: each page, and the group page of each
+   directory, in the order of the tree.
+2. A directory at the first level links its group page. A `@contents` block lists the pages of
+   the directory, and each subdirectory follows under a heading of its label.
+3. `docs/generate_group_pages.jl` writes the tree pages and the group pages to
+   `docs/src/api_groups/`.
+4. `docs/make.jl` hides the first level of each tree with `Documenter.hide`. A hidden entry with
+   children is the 4-tuple of `hide(root, children)` with the flag `false`. `hide(root, children)`
+   keeps the root visible, and it takes no nested children. Documenter hides each entry under a
+   hidden entry, and shows a hidden entry only on the path to the page of the reader.
+5. `collapselevel = 3`. In Documenter, an entry at or below the fold level that has visible
+   children is a toggle with no link. So no entry of the first two levels folds, and on the path
+   to an API page, the tree entry and the group entry each link their page.
+
+The walk of the tree is unchanged: a file is a page, a directory is a group labelled by its name,
+and nothing is positional. On a page below the first level, the sidebar shows the path to the
+page, but not its siblings. The tree page and the group page on that path list them. Documenter
+has no setting that shows the siblings of a hidden page, and a script that loads the sidebar
+would depend on the HTML of Documenter.
+
+The first form folded each top-level entry with `collapselevel = 1`. On an API page, the group
+entry on the path was then a toggle with no link. A phone shows no breadcrumb links, so a reader
+there had no route from a page to its siblings (#2463). `collapselevel = 3` with the first form
+opened each top-level entry on each page, about 147 entries. With the tree pages, and with the
+group pages of the examples (ADR 0014 § Amendment (2026-12-01)), each page shows about 34.

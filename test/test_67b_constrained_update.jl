@@ -542,6 +542,13 @@ end
         wc = po.project(EuclideanProjection(), cset, q, wh)
         @test count(x -> x > 1e-6, wc) == 1
         @test wc[1] ≈ 1 atol = 1e-6
+        # A fraction of the assets reads no row and no prior, so it resolves on the number of
+        # assets of the step, on both routes of a set with no rows (#2305).
+        fset = resolve(ProgrammeAllocationSet(; slv = mip, card = FractionOf(0.34)), 3)
+        @test po.rows_needed(fset) == 0
+        @test po.project(EuclideanProjection(), fset, q, wh) ≈ wc atol = 1e-6
+        @test last(po.resolve_projection_entry(fset, wh, nothing)).card == 1
+        @test last(po.resolve_allocation_set_step(fset, wh, nothing, nothing)).card == 1
         # The set builders add to a model a head did not build (ADR 0164).
         m = JuMP.Model()
         po.set_model_scales!(m, 1, 1)
@@ -838,7 +845,7 @@ end
         # resolved over its sets.
         cset = resolve(ProgrammeAllocationSet(; slv = slv, r = cvar), 4)
         @test isa(cset, po.AbstractProgrammeAllocationSet)
-        @test isa(cset, po.RiskConstraintOwner) && isa(cset, po.RiskBoundOwner)
+        @test isa(cset, po.RiskConstraintOwner) && isa(cset, po.AssetWeightOwner)
         @test po.risk_constraint_solver(cset) === slv
         @test isnothing(po.risk_contribution_constraints(Variance(), cset,
                                                          prior(EmpiricalPrior(),
@@ -2432,6 +2439,54 @@ end
                                                              alg = PassiveAggressiveMeanReversion(),
                                                              set = set(rtw)), rd,
                                                          IndexWalkForward(10, 5))
+        end
+    end
+
+    @testset "The set fits the uncertainty set of a ceiling and of a tracking error (#2318)" begin
+        # A set with an estimator in an `UncertaintySetVariance` gives the portfolio of the
+        # fitted set, with its own `pe` too, whose fit reads the rows of the block.
+        R = 0.02 .* randn(StableRNG(2318), 40, 3)
+        X = ReturnsResult(; nx = ["A", "B", "C"], X = R)
+        pr = prior(EmpiricalPrior(), X)
+        w0 = [0.5, 0.3, 0.2]
+        wt = WeightsTracking(; w = w0, fixed = true)
+        ues = (DeltaUncertaintySet(; pe = EmpiricalPrior()),
+               DeltaUncertaintySet(; pe = nothing))
+        box = sigma_ucs(ues[2], pr)
+        wc(w) = po.ucs_variance(box, pr.sigma, w)
+        usv(u; kw...) = UncertaintySetVariance(; ucs = u, kw...)
+        bnd(ub) = RiskMeasureSettings(; ub = ub)
+        dv = DependentVariableTracking()
+        ub = wc(w0)
+        function solve_set(; kw...)
+            set = resolve(ProgrammeAllocationSet(; slv = slv, kw...), 3)
+            model = JuMP.Model(Clarabel.Optimizer)
+            JuMP.set_silent(model)
+            po.set_model_scales!(model, 1, 1)
+            po.set_model_observations!(model, 40)
+            po.set_maximum_ratio_factor_variables!(model, MinimumRisk())
+            po.set_w!(model, R, nothing)
+            po.set_allocation_set_constraints!(model, set, w0, X)
+            JuMP.@objective(model, Max, sum([0.0, 0.0, 1.0] .* model[:w]))
+            JuMP.optimize!(model)
+            @test JuMP.termination_status(model) == JuMP.MOI.OPTIMAL
+            return JuMP.value.(model[:w])
+        end
+        for ue in ues
+            # The ceiling binds at the worst case.
+            w = solve_set(; r = usv(ue; settings = bnd(ub)))
+            @test isapprox(w, solve_set(; r = usv(box; settings = bnd(ub))); atol = 1e-6)
+            @test isapprox(wc(w), ub; rtol = 1e-5)
+            # The dependent trackers compare two worst cases.
+            for k in (u -> (;
+                            r = RiskTrackingRiskMeasure(; tr = wt, r = usv(u), alg = dv,
+                                                        settings = bnd(ub / 100))),
+                      u -> (;
+                            tr = RiskTrackingError(; tr = wt, r = usv(u), alg = dv, err = ub / 100)))
+                w = solve_set(; k(ue)...)
+                @test isapprox(w, solve_set(; k(box)...); atol = 1e-6)
+                @test isapprox(wc(w), 1.01 * ub; rtol = 1e-5)
+            end
         end
     end
 

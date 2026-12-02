@@ -117,7 +117,7 @@ Under [`Variance`](@ref) the `rc` rows sit on the semidefinite relaxation of For
 
 A [`Variance`](@ref) always takes this semidefinite formulation here, with or without rows. Under [`MaximumRatio`](@ref) the `ratio_alg` of the variance selects the degree of its objective term, and so the ratio. The default gives the Sharpe ratio, and [`LinearRatio`](@ref) gives the excess return per unit of variance. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule, and [`set_sdp_frc_objective_lift!`](@ref) states the lift.
 
-The optimiser solves its model once. A number in `settings.ub` of a risk measure logs a warning, and the model ignores the bound. A [`Frontier`](@ref) or a vector in `settings.ub` raises an `ArgumentError`, see [`set_risk_upper_bound!`](@ref). A return term with a [`Frontier`](@ref) or a vector floor raises an `ArgumentError`, see [`assert_frontier_sweep_owner`](@ref). [`MeanRisk`](@ref) sweeps a frontier.
+A number in `settings.ub` of a risk measure bounds the risk of the returned asset weights, and a number in `settings.lb` of a return term bounds their return, as under [`MeanRisk`](@ref). The asset weights are a linear map of the decision variables, so each bound is a convex row on them. A bound binds when the unbounded solve violates it. A bound that no weights of the constraints meet makes the model infeasible. With `flag = false` the weights stay in the column space of ``\\mathbf{B}``, so the least risk and the largest return can be worse than under [`MeanRisk`](@ref). The optimiser solves its model once. A [`Frontier`](@ref) or a vector in `settings.ub` raises an `ArgumentError`, see [`set_risk_upper_bound!`](@ref). A return term with a [`Frontier`](@ref) or a vector floor raises an `ArgumentError`, see [`assert_frontier_sweep_owner`](@ref). [`MeanRisk`](@ref) sweeps a frontier.
 
 # Mathematical definition
 
@@ -507,8 +507,8 @@ Build the model of a [`FactorRiskContribution`](@ref), solve it, and return its 
  1. Replace each schedule of `frc` with its static default through [`reset_time_dependent_estimator`](@ref).
  2. Resolve `frc.opt` against `rd` with [`resolve_jump_optimiser`](@ref), with the blocks of `blocks`, giving `attrs`.
  3. Take the view of `frc` and of `rd` at the investable assets with [`investable_view`](@ref). Both are unchanged when every asset is investable.
- 4. Bind the benchmark of each [`DataBenchmarkTracking`](@ref) measure to `rd` with [`bind_data_benchmark`](@ref).
- 5. Build a new model. Register the scales with [`set_model_scales!`](@ref), the number of observations with [`set_model_observations!`](@ref), the homogenisation variables of a ratio with [`set_maximum_ratio_factor_variables!`](@ref) and the corner of a lifted variance with [`set_sdp_lift_corner!`](@ref).
+ 4. Bind the benchmark of each [`DataBenchmarkTracking`](@ref) measure to `rd` with [`bind_data_benchmark`](@ref). Fit the uncertainty set of each [`UncertaintySetVariance`](@ref) on `rd` and the reduced prior with [`ucs_risk_measure`](@ref).
+ 5. Build a new model. Register the scales with [`set_model_scales!`](@ref), the number of observations with [`set_model_observations!`](@ref), the homogenisation variables of a ratio with [`set_maximum_ratio_factor_variables!`](@ref), the corner of a lifted variance with [`set_sdp_lift_corner!`](@ref) and the ceiling on ``k`` with [`set_maximum_ratio_scale_ceiling!`](@ref).
  6. Create the factor weights and register `w` with [`set_factor_risk_contribution_constraints!`](@ref), giving `b1`, `b2` and `rr`. `b` is `b1`, or `[b1 b2]` when `flag = true`, the basis of the whole decision vector.
  7. Add the weight bounds, the budgets, the constraints, the return terms and the risk measures of every block with [`assemble_jump_model!`](@ref), which reads `b`. The constructor refuses an asset phylogeny of the semidefinite kind, so the assembly adds the rows of an integer one alone.
  8. Resolve `frc.frc_ple` on the factor returns with [`phylogeny_constraints`](@ref), giving `frc_plr`. Add its rows with [`set_sdp_frc_phylogeny_constraints!`](@ref) and [`set_frc_iplg_constraints!`](@ref).
@@ -546,12 +546,16 @@ function _optimise(frc::FactorRiskContribution, rd::ReturnsResult = ReturnsResul
     # `rd`. Both are unchanged when every asset is investable.
     frc, rd = investable_view(frc, rd, attrs.pr, attrs.imsk)
     frc = bind_data_benchmark(frc, rd)
+    frc = ucs_risk_measure(frc, rd, attrs.pr)
     model = JuMP.Model()
     JuMP.set_string_names_on_creation(model, str_names)
     set_model_scales!(model, frc.opt.sc, frc.opt.so)
     set_model_observations!(model, size(attrs.pr.X, 1))
     set_maximum_ratio_factor_variables!(model, frc.obj)
     set_sdp_lift_corner!(model, frc.obj, attrs.pr)
+    g = book_size_estimate(attrs.wb, frc.opt.bgt, frc.opt.sbgt, frc.opt.gbgt,
+                           size(attrs.pr.X, 2))
+    set_maximum_ratio_scale_ceiling!(model, frc.obj, attrs.ret, attrs.pr, g)
     b1, b2, rr = set_factor_risk_contribution_constraints!(model, frc.re, rd, attrs.pr,
                                                            frc.flag, frc.wi)
     # The risk builders read the basis of the whole decision vector, so a variance under
