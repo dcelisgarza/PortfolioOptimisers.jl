@@ -361,7 +361,7 @@ commit = "5089588e70"
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_b.jl" = { long_sentence = 6, long_paragraph = 1, semicolon = 2, so_opener = 1, emdash = 2, words = 1082 }
 "src/17_Optimisation/05_JuMP/07_RiskBudgeting.jl" = { long_sentence = 10, long_paragraph = 1, so_opener = 4, private_word = 1, summary_link = 4, summary_long = 1, field_prose_repeat = 1, words = 3751 }
 "src/17_Optimisation/05_JuMP/08_RelaxedRiskBudgeting.jl" = { long_sentence = 5, so_opener = 11, summary_link = 4, summary_long = 4, field_prose_repeat = 1, words = 2728 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/01_BaseRiskConstraints.jl" = { long_sentence = 10, long_paragraph = 3, so_opener = 2, private_word = 2, unknown_section = 7, section_order = 3, words = 4546 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/01_BaseRiskConstraints.jl" = { long_sentence = 10, long_paragraph = 3, so_opener = 2, private_word = 2, unknown_section = 7, section_order = 3, words = 4612 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/02_VarianceConstraints.jl" = { long_sentence = 29, long_paragraph = 1, semicolon = 1, so_opener = 2, unknown_section = 10, words = 4617 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/03_MomentRiskMeasureConstraints.jl" = { long_sentence = 5, long_paragraph = 1, semicolon = 5, so_opener = 2, notjust = 1, aivocab = 1, unknown_section = 4, words = 1625 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl" = { long_sentence = 4, so_opener = 3, unknown_section = 3, words = 1681 }

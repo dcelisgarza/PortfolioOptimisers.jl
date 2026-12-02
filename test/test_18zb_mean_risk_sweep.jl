@@ -970,6 +970,25 @@ mrs_usv(u; kwargs...) = UncertaintySetVariance(; ucs = u, kwargs...)
     end
 end
 
+@testset "A Frontier on an UncertaintySetVariance tail of a range spans its fitted set" begin
+    # A head fits the measures that it holds, and a range fits its own tails, so the owner of
+    # a sweep on a tail reads the set of the rows. Each side of the range is checked.
+    off = RiskMeasureSettings(; rke = false)
+    st = RiskMeasureSettings(; rke = false, ub = Frontier(; N = 4))
+    cv = ConditionalValueatRisk(; settings = off)
+    for ue in MRS_UES, side in (:loss, :gain)
+        rs = map((ue, sigma_ucs(ue, MRS_RD, MRS_PR))) do u
+            g = mrs_usv(u; settings = st)
+            tails = side === :loss ? (g, cv) : (cv, g)
+            return MrsRange(RiskMeasureSettings(), tails...)
+        end
+        res, ref = [optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = mrs_opt()),
+                             MRS_RD) for r in rs]
+        @test all(rc -> isa(rc, OptimisationSuccess), res.retcode)
+        @test all(isapprox.(res.w, ref.w; rtol = 1e-6, atol = 1e-9))
+    end
+end
+
 @testset "The anchors, the trackers and the Result read the set of an estimator (#2318)" begin
     w0 = fill(0.2, 5)
     wt = WeightsTracking(; w = w0)
