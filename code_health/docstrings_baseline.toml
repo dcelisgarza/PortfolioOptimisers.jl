@@ -286,7 +286,7 @@ commit = "5089588e70"
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { long_sentence = 1, unknown_section = 2, words = 666 }
 "src/16_RiskMeasures/09_UlcerIndex.jl" = { long_sentence = 2, unknown_section = 2, words = 649 }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { long_sentence = 2, summary_long = 1, unknown_section = 2, words = 409 }
-"src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { long_sentence = 2, modal = 1, summary_link = 3, summary_long = 1, unknown_section = 1, words = 688 }
+"src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { long_sentence = 10, long_paragraph = 1, modal = 1, so_opener = 1, summary_link = 3, unknown_section = 1, words = 1249 }
 "src/16_RiskMeasures/12_WorstRealisation.jl" = { long_sentence = 1, unknown_section = 1, words = 110 }
 "src/16_RiskMeasures/13_NoRisk.jl" = { so_opener = 2, unknown_section = 1, words = 1104 }
 "src/16_RiskMeasures/14_Range.jl" = { long_sentence = 1, unknown_section = 1, words = 109 }
@@ -372,7 +372,7 @@ commit = "5089588e70"
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { so_opener = 1, unknown_section = 3, words = 938 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { unknown_section = 1, words = 275 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/07_OWARiskMeasuresConstraints.jl" = { long_sentence = 8, modal = 1, semicolon = 1, emdash = 2, summary_long = 1, unknown_section = 7, words = 2078 }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { long_sentence = 3, so_opener = 2, unknown_section = 4, words = 1171 }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/11_BrownianDistanceVarianceConstraints.jl" = { long_sentence = 2, so_opener = 3, unknown_section = 6, words = 1541 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/13_NoRiskConstraints.jl" = { emdash = 1, words = 85 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/15_TurnoverRiskMeasureConstraints.jl" = { long_sentence = 1, unknown_section = 1, words = 232 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/16_TrackingRiskMeasureConstraints.jl" = { long_sentence = 9, so_opener = 1, bold_label = 3, unknown_section = 1, words = 1527 }
