@@ -660,6 +660,19 @@ end
                              opto = InverseVolatility(; sets = same))
         @test PO._update_asset_sets(n3, rdo) === n3
         @test PO._update_asset_sets(nco, rdo) === nco
+        # Sets whose dictionary holds views take the vector of the synthetic names (#2469).
+        # A viewed inner `NestedClustered` holds such sets, and a copy typed by the view
+        # raised a `MethodError`.
+        vsets = UniverseSets(; dict = Dict("nx" => view(["X", "Y"], :)))
+        n4 = PO._update_asset_sets(NestedClustered(; opti = InverseVolatility(),
+                                                   opto = InverseVolatility(; sets = vsets)),
+                                   rdo)
+        @test n4.opto.sets.dict["nx"] === rdo.nx
+        @test vsets.dict["nx"] == ["X", "Y"]
+        vopt = MeanRisk(; opt = JuMPOptimiser(; slv = slv, sets = vsets))
+        n5 = PO._update_asset_sets(NestedClustered(; opti = InverseVolatility(),
+                                                   opto = vopt), rdo)
+        @test n5.opto.opt.sets.dict["nx"] === rdo.nx
     end
 
     @testset "the weight bounds of the meta-optimiser bind the final weights" begin

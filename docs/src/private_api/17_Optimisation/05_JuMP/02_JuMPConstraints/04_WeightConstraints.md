@@ -1,5 +1,5 @@
 ```@meta
-Description = "Weight Constraints, private API of PortfolioOptimisers.jl: w_neg_flag, w_finite_flag, set_weight_constraints!, set_weight_parts!, weight_parts!, …"
+Description = "Weight Constraints, private API of PortfolioOptimisers.jl: w_neg_flag, w_finite_flag, finite_bound_row, set_trade_bound_constraints!, …"
 ```
 
 # [Weight Constraints: private API](@id private-api-weight-constraints)
@@ -7,6 +7,8 @@ Description = "Weight Constraints, private API of PortfolioOptimisers.jl: w_neg_
 ```@docs
 w_neg_flag
 w_finite_flag
+finite_bound_row
+set_trade_bound_constraints!
 set_weight_constraints!
 set_weight_parts!
 weight_parts!

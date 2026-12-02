@@ -56,6 +56,100 @@ function w_finite_flag(wb::VecNum)
     return any(isfinite, wb)
 end
 """
+    finite_bound_row(f, x::AbstractVector, b::Number)
+    finite_bound_row(f, x::AbstractVector, b::VecNum)
+
+Write the bound row of `x` with `f`, on the entries where the bound `b` is finite, and return the row.
+
+A bound row multiplies the bound by the budget scale ``k``. When ``k`` is a variable, as in the model of a [`MaximumRatio`](@ref) objective, an infinite entry of `b` gives ``k`` the coefficient `Inf`, and the solver fails. An infinite entry bounds nothing, so the row reads the finite entries alone. The caller writes no row when no entry is finite, see [`w_finite_flag`](@ref).
+
+`f` writes the row in its own `JuMP.@constraint` call. Each branch calls it with arguments of one concrete type, so a bound whose entries are all finite gets the same row as `f(x, b)`, with no added allocation.
+
+# Algorithm
+
+ 1. A number, or a vector whose entries are all finite, gives `f(x, b)`.
+ 2. Otherwise, the function gives `f` views of `x` and of `b` at the finite entries of `b`.
+
+# Arguments
+
+  - `f`: A function of the bounded expression and of its bound that writes the row and returns it.
+  - `x::AbstractVector`: The bounded expression, for example the weights.
+  - `b`: The bound of `x`, a finite number or a vector of the length of `x`.
+
+# Returns
+
+  - `row`: The row that `f` returns.
+
+# Related
+
+  - [`w_finite_flag`](@ref)
+  - [`set_weight_constraints!`](@ref)
+  - [`set_trade_bound_constraints!`](@ref)
+  - [`set_turnover_constraints!`](@ref)
+"""
+function finite_bound_row(f, x::AbstractVector, b::Number)
+    return f(x, b)
+end
+function finite_bound_row(f, x::AbstractVector, b::VecNum)
+    if all(isfinite, b)
+        return f(x, b)
+    end
+    i = findall(isfinite, b)
+    return f(view(x, i), view(b, i))
+end
+"""
+    set_trade_bound_constraints!(model::JuMP.Model, wp::AbstractVector, wn::AbstractVector, up, un)
+
+Add the bounds of the buys and the sales of a budget that pays costs, the rows `wp_ub` and `wn_ub`.
+
+[`set_budget_constraints!`](@ref) calls it for a [`BudgetCosts`](@ref) and for a [`BudgetMarketImpact`](@ref). Each row reads the finite entries of its bound alone ([`finite_bound_row`](@ref)), because an entry `Inf` gives its trade no bound. A bound with no finite entry writes no row.
+
+# JuMP formulation
+
+## Constraints
+
+  - `wp_ub`: ``s_c \\left(\\boldsymbol{w}_p - k\\, \\boldsymbol{u}_p\\right) \\leq \\boldsymbol{0}``, at the finite entries of ``\\boldsymbol{u}_p``.
+  - `wn_ub`: ``s_c \\left(\\boldsymbol{w}_n - k\\, \\boldsymbol{u}_n\\right) \\leq \\boldsymbol{0}``, at the finite entries of ``\\boldsymbol{u}_n``.
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - $(math_dict[:k_budget])
+  - ``\\boldsymbol{w}_p``, ``\\boldsymbol{w}_n``: The buys `wp` and the sales `wn`.
+  - ``\\boldsymbol{u}_p``, ``\\boldsymbol{u}_n``: The bounds `up` and `un`, as in [`BudgetCosts`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `wp`, `wn`: The buys and the sales.
+  - `up`, `un`: The bounds of the buys and of the sales, a number or a vector each.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`finite_bound_row`](@ref)
+  - [`set_budget_constraints!`](@ref)
+"""
+function set_trade_bound_constraints!(model::JuMP.Model, wp::AbstractVector,
+                                      wn::AbstractVector, up::Num_VecNum, un::Num_VecNum)
+    k = get_k(model)
+    sc = get_constraint_scale(model)
+    if w_finite_flag(up)
+        finite_bound_row(wp, up) do x, b
+            return JuMP.@constraint(model, wp_ub, sc * (x ⊖ b * k) <= 0)
+        end
+    end
+    if w_finite_flag(un)
+        finite_bound_row(wn, un) do x, b
+            return JuMP.@constraint(model, wn_ub, sc * (x ⊖ b * k) <= 0)
+        end
+    end
+    return nothing
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add weight bound constraints to the JuMP optimisation model.
@@ -78,7 +172,7 @@ Where:
 
   - $(math_dict[:w_port])
   - $(math_dict[:k_budget])
-  - ``\\boldsymbol{\\ell}``, ``\\boldsymbol{u}``: Lower and upper bound vectors from `wb`.
+  - ``\\boldsymbol{\\ell}``, ``\\boldsymbol{u}``: Lower and upper bound vectors from `wb`. An infinite entry bounds nothing, so the rows `w_lb` and `w_ub` leave it out ([`finite_bound_row`](@ref)), and a side with no finite entry writes no row.
 
 # Arguments
 
@@ -105,6 +199,7 @@ Where:
 
   - [`w_neg_flag`](@ref)
   - [`w_finite_flag`](@ref)
+  - [`finite_bound_row`](@ref)
   - [`WeightBounds`](@ref)
   - [`set_budget_constraints!`](@ref)
   - [`set_gross_budget_constraints!`](@ref)
@@ -122,10 +217,16 @@ function set_weight_constraints!(model::JuMP.Model, wb::WeightBounds,
     k = get_k(model)
     sc = get_constraint_scale(model)
     if w_finite_flag(lb)
-        state_set!(model, prefix, :w_lb, JuMP.@constraint(model, sc * (w ⊖ k * lb) >= 0))
+        state_set!(model, prefix, :w_lb,
+                   finite_bound_row(w, lb) do x, b
+                       return JuMP.@constraint(model, sc * (x ⊖ k * b) >= 0)
+                   end)
     end
     if w_finite_flag(ub)
-        state_set!(model, prefix, :w_ub, JuMP.@constraint(model, sc * (w ⊖ k * ub) <= 0))
+        state_set!(model, prefix, :w_ub,
+                   finite_bound_row(w, ub) do x, b
+                       return JuMP.@constraint(model, sc * (x ⊖ k * b) <= 0)
+                   end)
     end
     set_budget_constraints!(model, bgt, w; prefix = prefix)
     set_gross_exposure_bound!(model, gross_exposure_bound(wb, bgt, sbgt, gbgt, N))
