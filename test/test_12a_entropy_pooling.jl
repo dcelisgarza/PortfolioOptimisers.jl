@@ -1184,7 +1184,35 @@ end
     end
 end
 
-# #573: `Optim`'s default stopping rule leaves the entropy pooling dual short of its own
+@testset "The Clarabel settings of the tip of JuMPEntropyPooling meet a CVaR view at the worst loss (#2508)" begin
+    #=
+    On this sample, one Clarabel solver at its defaults stops at `SLOW_PROGRESS` on the view
+    at the worst loss, and the view raises. The test does not assert the stall, because it is
+    a property of the Clarabel release, not of this library. It asserts that each setting of
+    the tip meets the view.
+    =#
+    nx3 = ["A", "B", "C"]
+    sets3 = UniverseSets(; dict = Dict("nx" => nx3))
+    rng = StableRNG(1)
+    X = reshape([0.01 * randn(rng) / sqrt(sum(abs2, randn(rng, 4)) / 4) for _ in 1:750],
+                250, 3)
+    h = maximum(-X[:, 1])
+    v = ConditionalValueatRiskView(; alpha = 0.2,
+                                   views = LinearConstraintEstimator(; val = "A == $h"))
+    clarabel(i, f, msw) = Solver(; name = Symbol(:clarabel, i), solver = Clarabel.Optimizer,
+                                 settings = Dict("verbose" => false,
+                                                 "max_step_fraction" => f,
+                                                 "min_switch_step_length" => msw))
+    for s in (clarabel(1, 0.99, 1e-3),
+              [clarabel(i, f, 0.1) for (i, f) in enumerate((0.99, 0.95, 0.9, 0.85))])
+        pr = prior(EntropyPoolingPrior(; sets = sets3, opt = JuMPEntropyPooling(; slv = s),
+                                       cvar_views = v), ReturnsResult(; nx = nx3, X = X))
+        @test isapprox(ConditionalValueatRisk(; alpha = 0.2, w = pr.w)(X[:, 1]), h;
+                       rtol = 1e-6)
+    end
+end
+
+# #573:`Optim`'s default stopping rule leaves the entropy pooling dual short of its own
 # optimum, and the two testsets below read the answer through a statistic that magnifies the
 # shortfall. The staged chain misses the mean view it binds by 9e-4 of the bound, against a
 # tolerance of 1e-3, and the outer CVaR search re-solves the whole problem at each candidate
