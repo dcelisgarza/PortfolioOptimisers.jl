@@ -162,9 +162,10 @@ end
                                       ub = [10.0, Inf, 10.0, 10.0, 10.0]))
     @test isa(res.retcode, OptimisationSuccess)
     # The two models differ in the rows of the bounds alone, so the path of the solver
-    # differs. Each solve is within 1.3e-5, relative, of the log form at tight tolerances, and
-    # the weights have a size of 1 to 3, so the norm compares relative to the weights (#2499).
-    # A bound that binds by 0.7 % moves the weights by 7e-3 relative, another orthant by 0.8.
+    # differs. Each solve is within 1.3e-5, relative, of the log form at tight tolerances.
+    # The weights have a size of 1 to 3, so the test compares the norm of the difference
+    # with the norm of the weights (#2499). A bound that binds by 0.7 % moves the weights by
+    # 7e-3, relative, and another orthant moves them by 0.8.
     @test isapprox(res.w, free.w; rtol = 1e-4)
     @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
     # Bounds that bind hold.
