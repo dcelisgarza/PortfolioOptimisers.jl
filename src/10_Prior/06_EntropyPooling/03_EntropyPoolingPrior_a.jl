@@ -1409,7 +1409,7 @@ Where:
 
 $(val_dict[:relax])
 
-The block is exact. The set that it adds is the dual description of the measure, so the largest value of the returned expression is the measure of the asset under `pw`.
+The block is exact. The set that it adds is the dual description of the measure. The largest value of the returned expression is therefore the measure of the asset under `pw`.
 
 # Arguments
 

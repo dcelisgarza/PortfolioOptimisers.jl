@@ -23,6 +23,10 @@ prints one line per file and one line for the run, and it exits 0 only when ever
 
 `--done=<path>` writes the same lines to `<path>` when the run ends, red, green, crashed or timed
 out. A background wait on that file wakes the moment the run ends, where a fixed timer guesses.
+At the start, before the wait for a machine slot, it writes the PID of the driver to
+`<path>.pid`, so a session waits on the run with `timeout 270 tail --pid=$(cat <path>.pid) -f
+/dev/null` and searches no process table (#2442). It also removes the `<path>` of an earlier run,
+unless `--resume` names it.
 
 `--testset=<regex>` runs only the test sets whose name the regex matches (`occursin`), at any
 depth, so a fix to one test set is rechecked without the rest of its file. The driver prunes the
@@ -100,7 +104,9 @@ changed file, such as `<worktree>/src`.
 `--ci` runs the files in a child process under the flags of `Pkg.test` on CI,
 `--check-bounds=yes --code-coverage=user`. A test that pins solver output can pass locally and fail
 on CI only, because the two flags change the compiled code. The coverage goes to one scratch
-tracefile, which the parent deletes, so no `.cov` file lands next to a source file.
+tracefile, which the parent deletes, so no `.cov` file lands next to a source file. The driver
+refuses `--ci` together with `--coverage`, because the coverage report then reads no counter and
+gives each added line as a miss (#2475). Do the two runs one after the other.
 
 `--case=<regex>` sets `ENV["RUN_FILES_CASE"]` for the run. A file whose test sets come from one
 `for` loop over named cases, whose one interpolated name `--testset` cannot select, filters its
@@ -850,7 +856,7 @@ function run_coverage(dir::AbstractString, rest::Vector{String})
     return success(p) ? 0 : max(p.exitcode, 1)
 end
 
-const USAGE = "usage: run_files.jl [--done=<path>] [--coverage=<absolute dir>] [--ci] " *
+const USAGE = "usage: run_files.jl [--done=<path>] [--coverage=<absolute dir> | --ci] " *
               "[--testset=<regex>] [--case=<regex>] [--resume=<path>] [--time-depth=<N>] " *
               "[--timeout=<seconds>] test_X.jl..."
 
@@ -899,7 +905,52 @@ function parse_args(args::Vector{String})
     if isempty(names)
         error(USAGE)
     end
+    if ci && coverage !== nothing
+        # The tests of a `--ci` run go to a grandchild that writes no `.cov` file, so the
+        # coverage child counts nothing and each added line reads as a miss (#2475).
+        error("`--ci` and `--coverage` do not run together: the tests of `--ci` run in a " *
+              "grandchild that the coverage report does not read, so each added line reads " *
+              "as a miss. Do two runs: `--ci` for a red that only CI shows, and " *
+              "`--coverage=<absolute dir>` for the `PATCH` lines and the `coverage` stamp.\n" *
+              USAGE)
+    end
     return (; done, coverage, testset, time_depth, timeout, names, ci, case, resume)
+end
+
+"""
+    write_pid(args; env = ENV) -> Union{Nothing, String}
+
+Write the PID of this process to `<done>.pid` when `args` holds `--done=<done>`, and return the
+path of the file. A session then waits on the run with `tail --pid=\$(cat <done>.pid)`.
+
+The call first removes the `<done>` file of an earlier run, unless `--resume` names the same file
+(`samefile`), in any spelling of its path or through a link. A session that waits until `<done>`
+exists then reads no verdict of an earlier run (#2442).
+
+The children that the driver starts for `--coverage` and `--ci` run this file again with the same
+arguments. The first call sets `RUN_FILES_ROOT_PID` in `env`, a child inherits it, and a call that
+finds it writes nothing, so the file names the root process, which outlives each child.
+"""
+function write_pid(args::Vector{String}; env::AbstractDict = ENV)
+    if haskey(env, "RUN_FILES_ROOT_PID")
+        return nothing
+    end
+    env["RUN_FILES_ROOT_PID"] = string(getpid())
+    function value(key)
+        i = findlast(startswith(key), args)
+        return i === nothing ? nothing : args[i][(length(key) + 1):end]
+    end
+    done = value("--done=")
+    if done === nothing
+        return nothing
+    end
+    resume = value("--resume=")
+    if resume === nothing || !samefile(resume, done)
+        rm(done; force = true)
+    end
+    path = done * ".pid"
+    write(path, string(getpid(), '\n'))
+    return path
 end
 
 """
@@ -1032,5 +1083,6 @@ end # module
 # runs that test, `PROGRAM_FILE` is still this file.
 if @__MODULE__() === Main && abspath(PROGRAM_FILE) == @__FILE__
     RunFiles.OWNS_PROCESS[] = true
+    RunFiles.write_pid(ARGS)
     exit(RunFiles.main(ARGS))
 end

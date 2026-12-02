@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "ca0f9b36eb"
+commit = "f87f755dce"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 35, doc = 0, comment = 5, blank = 4, total = 44 }
@@ -205,6 +205,9 @@ commit = "ca0f9b36eb"
 "src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 179, doc = 201, comment = 2, blank = 105, total = 487 }
 "src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 119, doc = 259, comment = 0, blank = 117, total = 495 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { code = 24, doc = 59, comment = 2, blank = 29, total = 114 }
+"src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 94, doc = 264, comment = 0, blank = 132, total = 490 }
+"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 166, doc = 432, comment = 0, blank = 189, total = 787 }
+"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 77, doc = 202, comment = 0, blank = 91, total = 370 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 24, doc = 228, comment = 0, blank = 93, total = 345 }
 "src/06_Distance/02_Distance.jl" = { code = 162, doc = 350, comment = 0, blank = 157, total = 669 }
 "src/06_Distance/03_DistanceDistance.jl" = { code = 39, doc = 132, comment = 0, blank = 58, total = 229 }
@@ -428,11 +431,11 @@ commit = "ca0f9b36eb"
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { code = 405, doc = 897, comment = 4, blank = 318, total = 1624 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { code = 383, doc = 779, comment = 12, blank = 314, total = 1488 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { code = 458, doc = 1115, comment = 8, blank = 428, total = 2009 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader.jl" = { code = 492, doc = 1039, comment = 3, blank = 437, total = 1971 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader.jl" = { code = 493, doc = 1041, comment = 5, blank = 437, total = 1976 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { code = 306, doc = 438, comment = 27, blank = 172, total = 943 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { code = 58, doc = 283, comment = 1, blank = 111, total = 453 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { code = 205, doc = 365, comment = 3, blank = 188, total = 761 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 347, doc = 569, comment = 16, blank = 272, total = 1204 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 423, doc = 651, comment = 24, blank = 317, total = 1415 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 100, doc = 236, comment = 1, blank = 88, total = 425 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { code = 189, doc = 293, comment = 10, blank = 128, total = 620 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 91, doc = 222, comment = 11, blank = 111, total = 435 }
@@ -459,4 +462,4 @@ commit = "ca0f9b36eb"
 "src/24_Report/02_ReportModel.jl" = { code = 123, doc = 192, comment = 2, blank = 83, total = 400 }
 "src/24_Report/03_ReportWriters.jl" = { code = 317, doc = 231, comment = 2, blank = 130, total = 680 }
 "src/24_Report/04_PortfolioReport.jl" = { code = 306, doc = 377, comment = 4, blank = 179, total = 866 }
-"src/PortfolioOptimisers.jl" = { code = 470, doc = 3, comment = 29, blank = 5, total = 507 }
+"src/PortfolioOptimisers.jl" = { code = 476, doc = 3, comment = 29, blank = 5, total = 513 }

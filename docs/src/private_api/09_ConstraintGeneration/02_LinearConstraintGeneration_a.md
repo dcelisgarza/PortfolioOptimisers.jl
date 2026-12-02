@@ -25,6 +25,7 @@ _collect_terms
 eval_numeric_functions
 factor_universe
 factor_axis_key
+sets_with_entry
 non_investable_sets
 non_investable_names
 record_non_investable_drop!

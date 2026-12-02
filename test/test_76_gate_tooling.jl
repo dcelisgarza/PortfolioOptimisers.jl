@@ -18,14 +18,17 @@ Each session wrote its own driver for one test file, and one of those drivers le
     readers against the tests that name each ledger file.
   - `code_health/gate_reach.jl` names the class of a change, so the guard demands `jet` and
     `doctest` only of a change they can reach. The test checks each class on a fixture file, and
-    the demand of the guard for each.
+    the demand of the guard for each. `.github/version_check.sh` reads the same class, so a pull
+    request that changes only docstring prose under src/ takes no version (#2459). The test runs
+    it on a fixture repository with a stand-in `gh`.
   - `code_health/julia_slot.jl` is the machine-wide slot that a run which loads the package takes,
     and `code_health/manifest_provenance.jl` refuses a commit that moves an analyser in the
     Manifest without the refresh of its baselines.
   - `test/run_files.jl` runs named test files after the preamble and counts each one. It prunes
     a file to the test sets `--testset` selects, times the sets, bounds a file with a watchdog,
     and names a red that `test/known_red.toml` lists. It takes a file by a unique prefix, a case
-    regex, a resume log, and the flags of CI. `test/known_red.jl` holds the rows for it and for
+    regex, a resume log, and the flags of CI, and it writes the PID of its root process beside the
+    done file (#2442). `test/known_red.jl` holds the rows for it and for
     `test/runtests.jl`, whose filter passes a CI run when a row covers every failure (#1781).
   - `code_health/sweep_check.jl` names `code_health/census_preview.jl` when a branch adds a
     declaration that the two package-level censuses read. The test checks which diff lines name one.
@@ -175,6 +178,59 @@ function reach_repo(text::AbstractString)
     put(dir, "src/a/one.jl", text)
     c1 = commit(dir, "c1")
     return dir, c0, c1
+end
+
+const VERSION_CHECK = joinpath(@__DIR__, "..", ".github", "version_check.sh")
+
+# A stand-in for `gh`: it reads `Project.toml` at a ref, and the files that the head changes from
+# the merge base, out of the fixture repository.
+const GH_STUB = raw"""
+                #!/usr/bin/env bash
+                for a in "$@"; do
+                    case "$a" in
+                    *contents/Project.toml\?ref=*) exec git show "${a#*ref=}:Project.toml" ;;
+                    */pulls/*/files) exec git diff --name-only "$(git merge-base "$MAIN_REF" "$HEAD_SHA")" "$HEAD_SHA" ;;
+                    esac
+                done
+                exit 1
+                """
+
+"""
+A repository whose `trunk` holds version 0.1.0, `src/a/one.jl` as `reach_text()`, `src/CLAUDE.md`
+and `src/r.js`. Its `work` branch sets `version` and writes each pair of `files`. Return the
+directory and the head.
+"""
+function version_repo(files::Pair...; version::AbstractString = "0.1.0")
+    dir = mktempdir()
+    git(dir, "init", "-q", "-b", "trunk")
+    put(dir, "Project.toml", "name = \"X\"\nversion = \"0.1.0\"\n")
+    put(dir, "src/a/one.jl", reach_text())
+    put(dir, "src/CLAUDE.md", "Rules.\n")
+    put(dir, "src/r.js", "let a = 1;\n")
+    commit(dir, "c0")
+    git(dir, "checkout", "-q", "-b", "work")
+    put(dir, "Project.toml", "name = \"X\"\nversion = \"$version\"\n")
+    for (path, text) in files
+        put(dir, path, text)
+    end
+    return dir, commit(dir, "c1")
+end
+
+"""
+Run `.github/version_check.sh` in `dir` against the head `head`, with `trunk` as `main` and the
+stand-in `gh` first on the `PATH`. Return the exit code and the output.
+"""
+function version_check(dir::AbstractString, head::AbstractString; body::AbstractString = "")
+    bin = mktempdir()
+    write(joinpath(bin, "gh"), GH_STUB)
+    chmod(joinpath(bin, "gh"), 0o755)
+    vars = ["NUMBER" => "1", "HEAD_SHA" => head, "GH_REPO" => "o/r", "MAIN_REF" => "trunk",
+            "BODY" => body, "JULIA" => joinpath(Sys.BINDIR, Base.julia_exename()),
+            "PATH" => bin * ":" * ENV["PATH"]]
+    io = IOBuffer()
+    cmd = addenv(Cmd(`bash $VERSION_CHECK`; dir), vars...)
+    p = run(pipeline(ignorestatus(cmd); stdout = io, stderr = io))
+    return p.exitcode, String(take!(io))
 end
 
 @testset "Gate tooling: scope, stamps and driver" begin
@@ -438,6 +494,13 @@ end
         @test code == 1
         @test occursin("This push lands on dev, and the landing base is $c3.", out)
         @test occursin("code_health/gate_stamp.sh base origin/dev", out)
+        # The sweep has a shared branch of its own, `dev-sweep`, and the same guard (#2457).
+        code, out = stamp(dir, "check"; shared..., GATE_STAMP_REF = "origin/dev",
+                          PRE_COMMIT_REMOTE_BRANCH = "refs/heads/dev-sweep")
+        @test code == 1
+        @test occursin("This push lands on dev-sweep, and the landing base is origin/dev.",
+                       out)
+        @test occursin("code_health/gate_stamp.sh base origin/dev-sweep", out)
     end
 
     @testset "a push that changes src/ needs the required gates or a waiver" begin
@@ -487,6 +550,35 @@ end
         @test R.file_class(dicts, d("w", "a"), d("w", "a") * "x = 1\n") == "code"
     end
 
+    @testset "the check Version asks a version of a change of code alone (#2459)" begin
+        one = "src/a/one.jl"
+        # Docstring prose and a page under src/ need no version.
+        code, out = version_check(version_repo(one => reach_text(; doc = "Other prose."))...)
+        @test code == 0
+        @test occursin("prose src/a/one.jl", out)
+        @test occursin("only docstring prose", out)
+        code, out = version_check(version_repo("src/CLAUDE.md" => "Other rules.\n")...)
+        @test code == 0
+        @test occursin("no code file", out)
+        # Code, a `jldoctest` line and a file that is not Julia source need one.
+        for (file, text) in
+            (one => reach_text(; body = "x + 2"), one => reach_text(; out = "3"),
+             "src/r.js" => "let a = 2;\n")
+            code, out = version_check(version_repo(file => text)...)
+            @test code == 1
+            @test occursin("must be above 0.1.0", out)
+            code, out = version_check(version_repo(file => text; version = "0.1.1")...)
+            @test code == 0
+            @test occursin("its version is above the one of main", out)
+        end
+        # Rule 2 still reads the release notes of a change of prose.
+        dir, head = version_repo(one => reach_text(; doc = "Other prose."))
+        code, out = version_check(dir, head;
+                                  body = "Release notes:\n\nv0.1.1 is a patch.\n")
+        @test code == 1
+        @test occursin("name v0.1.1, but Project.toml holds 0.1.0", out)
+    end
+
     @testset "the push guard demands only the gates a change reaches" begin
         guard(dir, from, to) = stamp(dir, "check"; GATE_STAMP_REF = from,
                                      PRE_COMMIT_TO_REF = to,
@@ -527,16 +619,24 @@ end
         c64, c71 = t("64_docs_page_metadata_census"), t("71_process_citation_census")
         c72, c74 = t("72_prose_census"), t("74_source_citation_census")
         c46 = t("46_standards_citation_census")
+        c90 = t("90_docstring_census")
         any_repo = first(fixture_repo())
         read_by(path) = Set(split(last(stamp(any_repo, "censuses", path))))
-        @test read_by("src/a/b.jl") == Set([c64, c71, c74])
-        @test read_by("ext/X.jl") == Set([c64, c71, c74])
+        @test read_by("src/a/b.jl") == Set([c64, c71, c74, c90])
+        @test read_by("ext/X.jl") == Set([c64, c71, c74, c90])
+        @test read_by("code_health/docstrings_baseline.toml") == Set([c90])
         @test read_by("docs/src/migration.md") == Set([c64, c71, c72, c74])
         @test read_by("examples/01_x.jl") == Set([c64, c71, c72, c74])
         @test read_by("docs/src/contribute/3-code-health.md") == Set([c64])
         @test read_by("docs/paper/CLAUDE.md") == Set([c64, c46])
         @test read_by("GLOSSARY.md") == Set([c46, c72, c74])
         @test read_by(".github/instructions/a.md") == Set([c46])
+        # `test_90` reads the table of reference docstrings in the standard, and the three
+        # censuses include the patterns of `prose.jl`.
+        @test read_by(".github/instructions/julia-docstrings.instructions.md") ==
+              Set([c46, c90])
+        @test read_by("code_health/prose.jl") == Set([c72, c74, c90])
+        @test read_by("code_health/docstrings.jl") == Set([c90])
         @test isempty(read_by("test/x.jl"))
         # A change of docstring prose needs no gate of the code, and needs the censuses of the
         # library. The demand stands whatever the class of the change.
@@ -547,11 +647,12 @@ end
         dir, c0, c1 = reach_repo(reach_text(; doc = "Other prose."))
         code, out = guard(dir, c0, c1)
         @test code == 1
-        @test occursin("no green run records\nthem: $c64 $c71 $c74\n", out)
+        @test occursin("no green run records\nthem: $c64 $c71 $c74 $c90\n", out)
         @test occursin("run_files.jl --done=<path> " *
                        "test_64_docs_page_metadata_census.jl test_71_process_citation_census.jl " *
-                       "test_74_source_citation_census.jl\n", out)
-        @test first(stamp(dir, "record", c64, c71)) == 0
+                       "test_74_source_citation_census.jl test_90_docstring_census.jl\n",
+                       out)
+        @test first(stamp(dir, "record", c64, c71, c90)) == 0
         code, out = guard(dir, c0, c1)
         @test code == 1
         @test occursin("them: $c74\n", out)
@@ -568,7 +669,7 @@ end
         put(dir, "GLOSSARY.md", "a term\n")
         code, out = stamp(dir, "reach"; GATE_STAMP_CENSUS = "on")
         @test code == 0
-        @test occursin("censuses $c46 $c64 $c71 $c72 $c74\n", out)
+        @test occursin("censuses $c46 $c64 $c71 $c72 $c74 $c90\n", out)
     end
 
     @testset "a stamp goes stale only on a change that can alter what the gate measured" begin
@@ -660,6 +761,7 @@ end
                    "GLOSSARY.md" => ["GLOSSARY"],
                    "code_health/size_baseline.toml" => ["size_baseline"],
                    "code_health/prose_baseline.toml" => ["prose_baseline"],
+                   "code_health/docstrings_baseline.toml" => ["docstrings_baseline"],
                    "code_health/jet_baseline.toml" => ["jet_baseline"],
                    "code_health/complexity_baseline.toml" => ["complexity_baseline"],
                    "code_health/perf_baseline.toml" => ["perf_baseline"]]
@@ -681,6 +783,48 @@ end
                 end
             end
         end
+    end
+
+    @testset "run_files writes the PID of the root process beside the done file" begin
+        RF = DriverSeam.RunFiles
+        dir = mktempdir()
+        done = joinpath(dir, "run.done")
+        env = Dict{String, String}()
+        @test RF.write_pid(["--done=$(done)", "test_04"]; env) == done * ".pid"
+        @test readchomp(done * ".pid") == string(getpid())
+        @test env["RUN_FILES_ROOT_PID"] == string(getpid())
+        # A child of `--coverage` or `--ci` inherits the variable and keeps the file of the root.
+        write(done * ".pid", "1\n")
+        @test RF.write_pid(["--done=$(done)", "test_04"]; env) === nothing
+        @test readchomp(done * ".pid") == "1"
+        # A run with no `--done` writes no file.
+        @test RF.write_pid(["test_04"]; env = Dict{String, String}()) === nothing
+        @test readdir(dir) == ["run.done.pid"]
+        # A new root removes the verdict of an earlier run at the same path (#2442).
+        write(done, "DONE files=1 status=ok\n")
+        @test RF.write_pid(["--done=$(done)", "test_04"]; env = Dict{String, String}()) ==
+              done * ".pid"
+        @test !isfile(done)
+        # It keeps a done file that `--resume` reads.
+        write(done, "RESULT test_04.jl pass=1\n")
+        @test RF.write_pid(["--resume=$(done)", "--done=$(done)", "test_04"];
+                           env = Dict{String, String}()) == done * ".pid"
+        @test isfile(done)
+        # Also when `--resume` spells the path in another form.
+        other = joinpath(dir, ".", "run.done")
+        @test RF.write_pid(["--resume=$(other)", "--done=$(done)", "test_04"];
+                           env = Dict{String, String}()) == done * ".pid"
+        @test isfile(done)
+        # And through a link to its folder, which `abspath` does not resolve.
+        link = joinpath(mktempdir(), "link")
+        symlink(dir, link)
+        @test RF.write_pid(["--resume=$(joinpath(link, "run.done"))", "--done=$(done)",
+                            "test_04"]; env = Dict{String, String}()) == done * ".pid"
+        @test isfile(done)
+        # A `--resume` that names another file removes the verdict.
+        @test RF.write_pid(["--resume=$(joinpath(dir, "other.done"))", "--done=$(done)",
+                            "test_04"]; env = Dict{String, String}()) == done * ".pid"
+        @test !isfile(done)
     end
 
     @testset "run_files counts each file after the preamble" begin
@@ -1058,6 +1202,20 @@ end
         o = RF.parse_args(["test_x.jl"])
         @test !(o.ci) && o.case === nothing && o.resume === nothing
         @test_throws Exception RF.parse_args(["--case=(", "test_x.jl"])
+        # `--ci` runs the tests in a grandchild that the coverage report does not read, so the
+        # two options together would report each added line as a miss (#2475).
+        for args in (["--ci", "--coverage=/src", "test_x.jl"],
+                     ["--coverage=/src", "--ci", "test_x.jl"])
+            err = try
+                RF.parse_args(args)
+                nothing
+            catch e
+                e
+            end
+            @test err isa ErrorException
+            @test occursin("`--ci` and `--coverage` do not run together", err.msg)
+        end
+        @test RF.parse_args(["--coverage=/src", "test_x.jl"]).coverage == "/src"
 
         dir = mktempdir()
         for f in ("test_01_a.jl", "test_01b_b.jl", "test_02_c.jl")
@@ -1331,8 +1489,14 @@ end
             c = ST.Candidate("src/a.jl", ST.ChildMap(9, 423, open, "Risk measures"), 3, 10,
                              1)
             body = ST.body_of(c, "abc")
-            # A sweep ticket states its route of ADR 0240 when the job files it.
-            @test startswith(body, "**Lands on:** dev\n")
+            # A sweep ticket states its route of ADR 0240 when the job files it, and the sweep
+            # has a shared branch of its own (#2457).
+            @test startswith(body, "**Lands on:** sweep\n")
+            @test startswith(ST.body_of(c, "abc"; landing = "sweep after #7"),
+                             "**Lands on:** sweep after #7\n")
+            # A defect that the sweep finds gets its own branch (#2457).
+            @test occursin("A defect that you find in this file gets an issue of its own, " *
+                           "with `**Lands on:** own branch`.", body)
             @test occursin("This file is not swept yet.", body)
             @test !occursin("This file is swept.", body)
             @test occursin(open ? "after that map was charted" : "after that map closed",
@@ -1346,6 +1510,213 @@ end
             @test occursin("`code_health/forward_survey.jl src/a.jl` reports no candidate " *
                            "without a ruling.", body)
         end
+    end
+    @testset "a sweep ticket of a file that only open work has waits for that work" begin
+        #=
+        Twelve sub-issues named `dev` for a file that `dev` did not have. The file was on the branch
+        of an open pull request, so a session that took the ticket found no file.
+        =#
+        ST = SweepTriageSeam
+        dir = mktempdir()
+        git(dir, "init", "-q", "-b", "main")
+        put(dir, "src/a.jl", "a = 1\n")
+        c0 = commit(dir, "c0")
+        # With no remote ref there is nothing to compare with.
+        @test ST.landing_of("src/new.jl", ""; root = dir) == "sweep"
+        git(dir, "update-ref", "refs/remotes/origin/main", c0)
+        put(dir, "src/b.jl", "b = 1\n")
+        c1 = commit(dir, "c1")
+        # The sweep lands on `dev-sweep`, not on `dev` (#2457).
+        git(dir, "update-ref", "refs/remotes/origin/dev-sweep", c1)
+        put(dir, "src/new.jl", "n = 1\n")
+        c2 = commit(dir, "c2")
+        git(dir, "update-ref", "refs/remotes/origin/dev", c2)
+        @test ST.landing_of("src/a.jl", ""; root = dir) == "sweep"
+        @test ST.landing_of("src/b.jl", "#7"; root = dir) == "sweep"
+        @test ST.landing_of("src/new.jl", "#7"; root = dir) == "sweep after #7"
+        @test ST.landing_of("src/new.jl", "dev-x"; root = dir) == "sweep after dev-x"
+        @test_throws ErrorException ST.landing_of("src/new.jl", ""; root = dir)
+        @test ST.parse_options(["--fetch", "--after", "#7"]).after == "#7"
+        @test ST.parse_options(["--fetch"]).after == ""
+        @test_throws ErrorException ST.parse_options(["--fetch", "--after", "after #7"])
+    end
+    @testset "lands_on.sh reads one route of one line, and refuses free text" begin
+        #=
+        The line of ADR 0240 is the one fact that the session, the sweep job and the workflow
+        `Route` read, and eight spellings of `own branch` were in the tracker.
+        =#
+        script = joinpath(@__DIR__, "..", "code_health", "lands_on.sh")
+        function lands_on(body)
+            out = IOBuffer()
+            cmd = pipeline(ignorestatus(`bash $script parse`); stdin = IOBuffer(body),
+                           stdout = out, stderr = devnull)
+            return run(cmd).exitcode, String(take!(out))
+        end
+        line(x) = lands_on("text\n\n**Lands on:** $x\r\n\nThe reason is here.\n")
+        for (value, route, target) in
+            (("own branch", "own branch", ""), ("`own branch`", "own branch", ""),
+             ("own branch after `dev-a-b`", "own branch", "dev-a-b"), ("dev", "dev", ""),
+             ("dev after #12", "dev", "#12"), ("sweep", "sweep", ""),
+             ("sweep after #12", "sweep", "#12"), ("same branch #12", "same branch", "#12"),
+             ("stacked on #12", "stacked on", "#12"),
+             ("stacked on dev-a.b", "stacked on", "dev-a.b"), ("map #3", "map", "#3"),
+             ("one branch dev-a", "one branch", "dev-a"),
+             ("each ticket", "each ticket", ""), ("no code", "no code", ""))
+            @test line(value) == (0, "$route\t$target\n")
+        end
+        for value in ("", "#12", "own branch (dev-a)", "dev-a", "dev after the merge",
+                      "same branch dev-a", "stacked on main", "map", "dev, then main", "dev-sweep",
+                      "sweep the file")
+            @test line(value) == (1, "")
+        end
+        @test lands_on("no line\n") == (3, "")
+        @test first(lands_on("**Lands on:** dev\n**Lands on:** own branch\n")) == 1
+    end
+    @testset "lands_on.sh checks a pull request against the route of its issue" begin
+        #=
+        The check reads the tracker through `target_state`, so the test sources the script and
+        gives the state of each target.
+        =#
+        script = joinpath(@__DIR__, "..", "code_health", "lands_on.sh")
+        bash = """
+               source "\$1"
+               target_state() { case "\$1" in
+                   "#1") echo "open dev-one" ;;
+                   "#2") echo "merged dev-two" ;;
+                   dev-gone) echo "gone dev-gone" ;;
+               esac; }
+               shift
+               pr_agrees "\$@" 2>/dev/null
+               """
+        agrees(args...) = success(`bash -c $bash _ $script $(collect(args))`)
+        @test agrees("9", "dev-x", "main", "own branch", "")
+        @test !agrees("9", "dev-x", "dev-one", "own branch", "")
+        @test !agrees("9", "dev-x", "main", "own branch", "#1")
+        @test agrees("9", "dev-x", "main", "own branch", "#2")
+        @test agrees("9", "dev-x", "dev-one", "stacked on", "#1")
+        @test !agrees("9", "dev-x", "main", "stacked on", "#1")
+        @test agrees("9", "dev-x", "main", "stacked on", "#2")
+        @test !agrees("9", "dev-x", "dev-two", "stacked on", "#2")
+        @test agrees("9", "dev-x", "main", "stacked on", "dev-gone")
+        @test agrees("9", "dev-x", "main", "same branch", "#9")
+        @test !agrees("9", "dev-x", "main", "same branch", "#1")
+        @test agrees("9", "dev", "main", "dev", "")
+        @test !agrees("9", "dev-x", "main", "dev", "")
+        @test agrees("9", "dev-sweep", "main", "sweep", "")
+        @test !agrees("9", "dev", "main", "sweep", "")
+        @test !agrees("9", "dev-sweep", "main", "dev", "")
+        @test agrees("9", "dev-x", "main", "map", "#3")
+    end
+    @testset "lands_on.sh reads the pull request of a branch before the branch" begin
+        #=
+        A merge does not delete the branch, so the state of `dev-robust-covariance` was `open` after
+        its pull request merged, and work that waited for it waited forever. A failure of `gh` was
+        also read as a body with no line, which the workflow lets pass.
+        =#
+        script = joinpath(@__DIR__, "..", "code_health", "lands_on.sh")
+        function state(pull, ref)
+            bash = """
+                   source "\$1"
+                   gh() { case "\$2" in
+                       *pulls\\?state=all*head=*dev-x) printf '%s' "$pull" ;;
+                       *matching-refs/heads/dev-x) printf '%s' "$ref" ;;
+                       *) return 1 ;;
+                   esac; }
+                   target_state dev-x
+                   """
+            return readchomp(`bash -c $bash _ $script`)
+        end
+        @test state("merged dev-x", "refs/heads/dev-x") == "merged dev-x"
+        @test state("open dev-x", "refs/heads/dev-x") == "open dev-x"
+        @test state("", "refs/heads/dev-x") == "open dev-x"
+        @test state("", "") == "gone dev-x"
+        bash = """
+               source "\$1"
+               gh() { [[ \$* == *title* ]] && echo a title; }
+               check_issue 1 2>/dev/null
+               """
+        @test run(ignorestatus(`bash -c $bash _ $script`)).exitcode == 1
+    end
+    @testset "review_stamp.sh stamps the head that was read, and carries its patch" begin
+        #=
+        The patch id came from `git diff`, whose text follows the `diff.*` settings, so a session and
+        a runner gave two ids to one diff. `post` stamped the head of the moment, and not the head
+        that the review read. A change of the base kept the status of the old diff.
+        =#
+        script = abspath(joinpath(@__DIR__, "..", "code_health", "review_stamp.sh"))
+        origin, dir = mktempdir(), mktempdir()
+        git(origin, "init", "-q", "-b", "main")
+        put(origin, "a.txt", join(1:20, '\n'))
+        put(origin, "old.md", "one\ntwo\nthree\n")
+        write(joinpath(origin, "b.bin"), UInt8[0, 1, 2, 0])
+        commit(origin, "c0")
+        git(origin, "checkout", "-q", "-b", "lower")
+        put(origin, "lower.txt", "lower\n")
+        commit(origin, "c1")
+        git(origin, "checkout", "-q", "-b", "upper")
+        put(origin, "a.txt", join([1:9; 99; 11:20], '\n'))
+        git(origin, "mv", "old.md", "new.md")
+        write(joinpath(origin, "b.bin"), UInt8[0, 3, 4, 0])
+        head = commit(origin, "c2")
+        git(origin, "update-ref", "refs/pull/9/head", head)
+        git(dir, "init", "-q", "-b", "main")
+        git(dir, "remote", "add", "origin", origin)
+        # The stub answers from `$BASE`, `$HEAD`, `$REVIEWS` and `$SEEN`, and logs each status.
+        stub = """
+               source "\$1"; shift
+               gh() { case "\$*" in
+                   *--jq\\ .base.ref*) echo "\$BASE" ;;
+                   *--jq\\ .head.sha*) echo "\$HEAD" ;;
+                   *statuses/*) echo "STATUS \$4 \$8" ;;
+                   *--paginate*reviews*) printf '%s\\n' "\$REVIEWS" ;;
+                   *event=COMMENT*) echo "REVIEW \$6" ;;
+                   *commits/*/status*) printf '%s\\n' "\$SEEN" ;;
+                   *) return 1 ;;
+               esac; }
+               main "\$@"
+               """
+        function stamp(args...; base = "lower", reviews = "", seen = "", config = ())
+            env = ["BASE" => base, "HEAD" => head, "REVIEWS" => reviews, "SEEN" => seen,
+                   "GIT_CONFIG_COUNT" => string(length(config))]
+            for (i, (k, v)) in enumerate(config)
+                push!(env, "GIT_CONFIG_KEY_$(i - 1)" => k, "GIT_CONFIG_VALUE_$(i - 1)" => v)
+            end
+            out = IOBuffer()
+            cmd = addenv(Cmd(ignorestatus(`bash -c $stub _ $script $(collect(args))`); dir),
+                         env...)
+            p = run(pipeline(cmd; stdout = out, stderr = devnull))
+            return p.exitcode, chomp(String(take!(out)))
+        end
+        rc, patch = stamp("patch", "9")
+        @test rc == 0 && occursin(r"^[0-9a-f]{40}$", patch)
+        for config in
+            ("diff.context" => "5", "diff.noprefix" => "true", "diff.renames" => "false",
+             "diff.external" => "false", "color.ui" => "always", "core.abbrev" => "12")
+            @test stamp("patch", "9"; config = (config,)) == (0, patch)
+        end
+        @test last(stamp("patch", "9"; base = "main")) != patch
+
+        body = joinpath(mktempdir(), "review.md")
+        write(body, "No defect.\n")
+        rc, out = stamp("post", "9", head[1:10], "success", body)
+        @test rc == 0
+        @test occursin("REVIEW commit_id=$head", out)
+        @test occursin("STATUS state=success description=The review of patch $(patch[1:12])",
+                       out)
+        @test stamp("post", "9", "0"^40, "success", body) == (1, "")
+        @test first(stamp("post", "9", "success", body)) == 2
+
+        reviews = "<!-- review-patch $patch success -->"
+        seen = "success The review of patch $(patch[1:12])"
+        @test !occursin("STATUS", last(stamp("carry", "9")))
+        @test occursin("STATUS state=success", last(stamp("carry", "9"; reviews)))
+        @test !occursin("STATUS", last(stamp("carry", "9"; reviews, seen)))
+        @test !occursin("STATUS", last(stamp("carry", "9"; reviews, base = "main")))
+        @test occursin("STATUS state=pending",
+                       last(stamp("carry", "9"; reviews, seen, base = "main")))
+        @test occursin("STATUS state=success",
+                       last(stamp("carry", "9"; reviews,
+                                  seen = "pending The patch changed after the review")))
     end
     @testset "a sweep title that names no current path is reported and refused" begin
         #=

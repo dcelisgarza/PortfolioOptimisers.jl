@@ -571,6 +571,23 @@ end
         wc = po.project(EuclideanProjection(), cset, q, wh)
         @test count(x -> x > 1e-6, wc) == 1
         @test wc[1] ≈ 1 atol = 1e-6
+        # A fraction of the assets reads no row and no prior, so it resolves on the number of
+        # assets of the step, on both routes of a set with no rows (#2305).
+        fset = resolve(ProgrammeAllocationSet(; slv = mip, card = FractionOf(0.34)), 3)
+        @test po.rows_needed(fset) == 0
+        @test po.project(EuclideanProjection(), fset, q, wh) ≈ wc atol = 1e-6
+        @test last(po.resolve_projection_entry(fset, wh, nothing)).card == 1
+        @test last(po.resolve_allocation_set_step(fset, wh, nothing, nothing)).card == 1
+        # With no rows and a mask, a count cap resolves on the assets of the viewed set
+        # (#2489): a half of four assets is two, and a half of the three in the mask is one.
+        w4 = fill(0.25, 4)
+        m4 = BitVector([1, 1, 1, 0])
+        hset = resolve(ProgrammeAllocationSet(; slv = mip, card = FractionOf(0.5)), 4)
+        @test last(po.resolve_projection_entry(hset, w4, nothing)).card == 2
+        @test last(po.resolve_projection_entry(hset, w4, nothing, m4)).card == 1
+        oset = resolve(ProgrammeAllocationSet(; slv = mip, card = CountOf(1)), 4)
+        @test last(po.resolve_projection_entry(oset, w4, nothing)).card == 1
+        @test last(po.resolve_projection_entry(oset, w4, nothing, m4)).card == 1
         # The set builders add to a model a head did not build (ADR 0164).
         m = JuMP.Model()
         po.set_model_scales!(m, 1, 1)
@@ -867,7 +884,7 @@ end
         # resolved over its sets.
         cset = resolve(ProgrammeAllocationSet(; slv = slv, r = cvar), 4)
         @test isa(cset, po.AbstractProgrammeAllocationSet)
-        @test isa(cset, po.RiskConstraintOwner) && isa(cset, po.RiskBoundOwner)
+        @test isa(cset, po.RiskConstraintOwner) && isa(cset, po.AssetWeightOwner)
         @test po.risk_constraint_solver(cset) === slv
         @test isnothing(po.risk_contribution_constraints(Variance(), cset,
                                                          prior(EmpiricalPrior(),

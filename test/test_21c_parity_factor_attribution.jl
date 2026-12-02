@@ -189,11 +189,14 @@ end
                                             min_obs = 1)
     lz = KindwiseUnknown(; leverage = ZeroUnknown())
     # The oracle keeps an Unseen Member in the zero-sum condition of its observation, so every
-    # case states the solved rule, as `grid_config` does (#1606).
+    # case states the solved rule, as `grid_config` does (#1606). It hands its factor prior the
+    # return that the regression states for a factor that no asset loads on, so every case
+    # states the unmasked rule, as `grid_config` does (#2439).
     fit(; kw...) = prior(CrossSectionalFactorPrior(; lambda = 1, factors = base, minra = 5,
                                                    pe = GRID_PE, ve = GRID_VE,
-                                                   unseen = SolvedUnseenMember(), kw...),
-                         rd)
+                                                   unseen = SolvedUnseenMember(),
+                                                   ufmask = UnmaskedUnfittedReturn(),
+                                                   kw...), rd)
     load(c, o) = parity_load(FA_UNIT, replace(c, "Arr" => ""), o)
     cmp(a, b, name; kw...) = parity_compare(a, b; name = name, kw...).ok
     prb = fit()

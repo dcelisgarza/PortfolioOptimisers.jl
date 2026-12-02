@@ -11,7 +11,6 @@ PortfolioOptimisers.SplitReturnForecast
 PortfolioOptimisers.CalibrationValues
 PortfolioOptimisers.ExposureSeries
 PortfolioOptimisers.BenchmarkSeries
-PortfolioOptimisers.LiveRegression
 ```
 
 ## Functions
@@ -34,7 +33,6 @@ PortfolioOptimisers.cross_sectional_history_observed
 PortfolioOptimisers.cross_sectional_observed_rebacked
 PortfolioOptimisers.cross_sectional_benchmark_stage
 PortfolioOptimisers.cross_sectional_minra
-PortfolioOptimisers.cross_sectional_live_regression
 PortfolioOptimisers.cross_sectional_pin_choice
 PortfolioOptimisers.cross_sectional_pinned_families
 PortfolioOptimisers.cross_sectional_axis_pairs

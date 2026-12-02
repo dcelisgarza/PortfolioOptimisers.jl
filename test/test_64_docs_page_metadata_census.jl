@@ -27,6 +27,11 @@ using Test
 
 const REPO_ROOT = normpath(joinpath(@__DIR__, ".."))
 include(joinpath(REPO_ROOT, "docs", "page_metadata.jl"))
+include(joinpath(REPO_ROOT, "docs", "generate_group_pages.jl"))
+
+module FoldSeam
+include(joinpath(@__DIR__, "..", "docs", "fold_next_release.jl"))
+end
 
 #=
 The source of every page that states its own description, keyed by the path the page
@@ -50,11 +55,14 @@ function described_page_sources(repo::AbstractString)
             sources[file] = path
         end
     end
-    for file in readdir(joinpath(docs_src, "contribute"))
+    # `next_release/` is absent after a release.
+    for dir in ("contribute", "next_release"),
+        file in (isdir(joinpath(docs_src, dir)) ? readdir(joinpath(docs_src, dir)) : [])
+
         if !(endswith(file, ".md"))
             continue
         end
-        sources[joinpath("contribute", file)] = joinpath(docs_src, "contribute", file)
+        sources[joinpath(dir, file)] = joinpath(docs_src, dir, file)
     end
     sources["capability_catalogue.md"] = joinpath(repo, "docs",
                                                   "generate_capability_catalogue.jl")
@@ -126,7 +134,7 @@ the walk skips them (ADR 0151).
 function published_text_files(repo::AbstractString)
     docs_src = joinpath(repo, "docs", "src")
     generated = (joinpath(repo, "docs", "build"), joinpath(docs_src, "examples"),
-                 joinpath(docs_src, "user_guide"))
+                 joinpath(docs_src, "user_guide"), joinpath(docs_src, "api_groups"))
     generated_pages = (joinpath(docs_src, "capability_catalogue.md"),
                        joinpath(docs_src, "TypeHierarchy.md"))
     files = [joinpath(repo, "README.md")]
@@ -276,6 +284,127 @@ end
         @test count(p -> startswith(p, "examples"), keys(sources)) >= 60
     end
 
+    @testset "a fragment of the next release folds into the migration guide" begin
+        #=
+        Each change once added its section at the end of `migration.md`, so every two open pull
+        requests conflicted there. A fragment is a page of its own, and the release folds it.
+        =#
+        fragment = """
+        ```@meta
+        Description = "x"
+        ```
+
+        # [A cap](@id migration-next-cap)
+
+        Text.
+
+        ## Calls
+
+        ```julia
+        # not a heading
+        ```
+        """
+        @test FoldSeam.fold_fragment(fragment) == """
+        ### [A cap](@id migration-next-cap)
+
+        Text.
+
+        #### Calls
+
+        ```julia
+        # not a heading
+        ```"""
+        guide = "# [Migration guide](@id migration)\n\n## From v0.1.0 to v0.2.0\n\nOld.\n"
+        out = FoldSeam.fold(guide, ["# [B](@id b)\n\nB.\n", "# [C](@id c)\n\nC.\n"],
+                            "0.2.0", "0.3.0")
+        @test out ==
+              guide *
+              "\n## From v0.2.0 to v0.3.0\n\n### [B](@id b)\n\nB.\n\n### [C](@id c)\n\nC.\n"
+        @test_throws ErrorException FoldSeam.fold(out, ["# [D](@id d)\n"], "0.2.0", "0.3.0")
+        @test FoldSeam.fragment_paths(joinpath(mktempdir(), "absent")) == String[]
+        # A section that does not follow the last one of the guide has a wrong argument.
+        for (from, to) in (("0.1.9", "0.2.0"), ("0.1.0", "0.3.0"), ("0.3.0", "0.2.5"))
+            @test_throws ErrorException FoldSeam.fold(guide, ["# [D](@id d)\n"], from, to)
+        end
+        @test FoldSeam.fold_fragment("# [A](@id a)\n\n  ## B\n\n#5 is text.") ==
+              "### [A](@id a)\n\n#### B\n\n#5 is text."
+        # A line that starts with inline code opens no block, and a longer fence ends one.
+        for block in ("```` ```x``` ````", "```julia\na\n`````", "~~~\n# a\n~~~")
+            @test endswith(FoldSeam.fold_fragment("# [A](@id a)\n\n$block\n\n## Calls\n"),
+                           "\n\n#### Calls")
+        end
+        # The script writes the guide and deletes the pages, or it changes nothing.
+        mktempdir() do dir
+            migration_path = joinpath(dir, "migration.md")
+            pages = mkdir(joinpath(dir, "next_release"))
+            run_fold() = redirect_stdout(devnull) do
+                FoldSeam.main(["0.2.0", "0.3.0"]; migration_path = migration_path,
+                              dir = pages)
+            end
+            write(migration_path, guide)
+            run_fold()
+            @test read(migration_path, String) == guide
+            write(joinpath(pages, "cap.md"), "# No label\n")
+            @test_throws ErrorException run_fold()
+            @test read(migration_path, String) == guide
+            write(joinpath(pages, "cap.md"), fragment)
+            run_fold()
+            @test read(migration_path, String) ==
+                  FoldSeam.fold(guide, [fragment], "0.2.0", "0.3.0")
+            @test isempty(readdir(pages))
+            @test_throws ErrorException FoldSeam.main(["0.3.0"])
+        end
+    end
+
+    @testset "a fragment of the next release has the form that the fold reads" begin
+        guide = "# [Migration guide](@id migration)\n\n## [Old](@id migration-next-old)\n"
+        head = "```@meta\nDescription = \"x\"\n```\n\n# [A cap](@id migration-next-cap)\n"
+        @test isempty(FoldSeam.fragment_defects("cap", head, guide))
+        @test isempty(FoldSeam.fragment_defects("cap",
+                                                head *
+                                                "\n## [B](@id migration-next-cap-b)\n\n#### C\n",
+                                                guide))
+        # A `#` in a code block is a comment, and not a second H1.
+        @test isempty(FoldSeam.fragment_defects("cap",
+                                                head *
+                                                "\n```bash\n# Install.\n##### x\n```\n",
+                                                guide))
+        # A label, a URL, and a call in inline code are not a relative link or a footnote.
+        @test isempty(FoldSeam.fragment_defects("cap",
+                                                head *
+                                                "\n[`A`](@ref) [b](@ref migration) " *
+                                                "[c](https://x.org) `a[i](x)` ``y[^2]``\n\n---\n",
+                                                guide))
+        # Each text has one defect. Two pages with one label, or a link that needs the
+        # `CurrentModule` that the fold drops, stop the docs build.
+        for (text, word) in
+            ((replace(head, "```@meta" => "```@meta\nCurrentModule = X"), "`@meta`"),
+             (head * "\n# Second\n", "one H1"),
+             (replace(head, "[A cap](@id migration-next-cap)" => "A cap"), "one H1"),
+             (head * "\n##### Deep\n", "level four"), (head * "\n```julia\na\n", "no end"),
+             (head * "\n## [B](@id calls)\n", "`calls`"),
+             (head * "\n| Call | v0.34.5 | Now |\n", "`v0.34.5`"),
+             # An indented heading is a heading, and an indented `@meta` block is a `@meta` block.
+             (head * "\n  # Second\n", "one H1"), (head * "\n ##### Deep\n", "level four"),
+             (head * "\nSecond\n======\n", "underline"),
+             (replace(head, "```@meta" => " ```@meta"), "`@meta`"),
+             # A target that the move of the page breaks, and a name that two pages can hold.
+             (head * "\n![Plot](../assets/plot.png)\n", "`../assets/plot.png`"),
+             (head * "\n[Calls](#Calls)\n", "`#Calls`"),
+             (head * "\nText[^1].\n", "a footnote"))
+            found = FoldSeam.fragment_defects("cap", text, guide)
+            @test length(found) == 1 && occursin(word, only(found))
+        end
+        @test FoldSeam.fragment_defects("old", replace(head, "next-cap" => "next-old"),
+                                        guide) ==
+              ["the migration guide holds the label `migration-next-old`"]
+        @test any(contains("the name of the file"),
+                  FoldSeam.fragment_defects("A_cap", head, guide))
+        # The fragments of the tree.
+        migration = read(joinpath(REPO_ROOT, "docs", "src", "migration.md"), String)
+        @test FoldSeam.tree_defects(FoldSeam.fragment_paths(), migration) == String[]
+    end
+
     @testset "every page states a description" begin
         missing_desc = sort([p for (p, d) in descriptions if isnothing(d)])
         if !isempty(missing_desc)
@@ -355,6 +484,110 @@ end
                        make)
         @test occursin("description = SITE_DESCRIPTION", make)
         @test !isnothing(landing)
+    end
+
+    #=
+    The group pages of the API trees (#2375). The sidebar lists only the first level of each
+    tree, so the group page of a directory of the first level is the one list of the pages
+    under it. Each page under the directory is in the list exactly once, and a `@contents`
+    block with no `Pages` would list the whole site. Each group page states its own line.
+    The line fits the band of a hand-written line, because the label of a new directory
+    makes it longer.
+    =#
+    @testset "the group page of an API directory lists each page under it once" begin
+        src = joinpath(REPO_ROOT, "docs", "src")
+        texts = Dict{String, String}()
+        function group(label, rel, pages)
+            texts[rel] = group_page_text(rel, label, pages)
+            return label => pages
+        end
+        for side in (:public, :private)
+            api_pages(joinpath(src, MIRROR_TREES[side]), MIRROR_TREES[side]; group = group)
+        end
+        @test !isempty(texts)
+        for (rel, text) in sort(collect(texts); by = first)
+            page_dir = dirname(api_group_page(rel))
+            listed = [normpath(joinpath(page_dir, m[1]))
+                      for m in eachmatch(r"\"([^\"]+\.md)\"", text)]
+            under = [relpath(joinpath(dir, f), src)
+                     for (dir, _, files) in walkdir(joinpath(src, rel))
+                     for f in files if endswith(f, ".md")]
+            @test sort(listed) == sort(under)
+            @test !occursin("Pages = []", text)
+            h1 = page_h1(text)
+            @test endswith(h1, PRIVATE_API_SUFFIX) ==
+                  startswith(rel, MIRROR_TREES[:private])
+        end
+        descriptions = [meta_description(t) for t in values(texts)]
+        @test !any(isnothing, descriptions) && allunique(descriptions)
+        @test all(d -> DESCRIPTION_MIN_LENGTH <= length(d) <= DESCRIPTION_MAX_LENGTH,
+                  descriptions)
+    end
+
+    #=
+    The tree pages of the API trees (#2463). The sidebar lists one entry for each tree, and
+    hides the first level under it, so the tree page is the one list of that level: each page
+    of the first level, and the group page of each directory, exactly once and in the order of
+    the tree.
+    =#
+    @testset "the tree page of an API tree lists its first level once, in order" begin
+        src = joinpath(REPO_ROOT, "docs", "src")
+        texts = String[]
+        for (side, label) in ((:public, "Public API"), (:private, "Private API"))
+            rel = MIRROR_TREES[side]
+            if !isdir(joinpath(src, rel))
+                continue
+            end
+            entries = api_pages(joinpath(src, rel), rel;
+                                group = (_, dir, _) -> api_group_page(dir))
+            text = tree_page_text(side, label, entries)
+            listed = [normpath(joinpath(dirname(api_group_page(rel)), m[1]))
+                      for m in eachmatch(r"\"([^\"]+\.md)\"", text)]
+            first_level = [if isdir(joinpath(src, rel, e))
+                               api_group_page(joinpath(rel, e))
+                           else
+                               joinpath(rel, e)
+                           end
+                           for e in sort(readdir(joinpath(src, rel)))
+                           if isdir(joinpath(src, rel, e)) || endswith(e, ".md")]
+            @test listed == first_level
+            @test page_h1(text) == label
+            push!(texts, text)
+        end
+        @test !isempty(texts)
+        descriptions = [meta_description(t) for t in texts]
+        @test !any(isnothing, descriptions) && allunique(descriptions)
+        @test all(d -> DESCRIPTION_MIN_LENGTH <= length(d) <= DESCRIPTION_MAX_LENGTH,
+                  descriptions)
+    end
+
+    #=
+    The group pages of the examples (#2463). The sidebar lists one entry for each group of
+    examples, and hides the examples under it, so its group page is the one list of them:
+    each example of the directory exactly once, in the order of its files.
+    =#
+    @testset "the group page of a group of examples lists each example once, in order" begin
+        root = joinpath(REPO_ROOT, "examples")
+        texts = String[]
+        for d in sort(filter(x -> isdir(joinpath(root, x)), readdir(root)))
+            rel = joinpath("examples", d)
+            pages = [joinpath(rel, replace(f, r"\.jl$" => ".md"))
+                     for f in sort(readdir(joinpath(root, d))) if endswith(f, ".jl")]
+            if isempty(pages)
+                continue
+            end
+            text = example_group_page_text(rel, group_label(d), pages)
+            listed = [normpath(joinpath(dirname(example_group_page(rel)), m[1]))
+                      for m in eachmatch(r"\"([^\"]+\.md)\"", text)]
+            @test listed == pages
+            @test page_h1(text) == group_label(d)
+            push!(texts, text)
+        end
+        @test length(texts) >= 7
+        descriptions = [meta_description(t) for t in texts]
+        @test !any(isnothing, descriptions) && allunique(descriptions)
+        @test all(d -> DESCRIPTION_MIN_LENGTH <= length(d) <= DESCRIPTION_MAX_LENGTH,
+                  descriptions)
     end
 
     #=
