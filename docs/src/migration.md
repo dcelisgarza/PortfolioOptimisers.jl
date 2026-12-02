@@ -1,10 +1,10 @@
 ```@meta
-Description = "Every breaking change between releases of PortfolioOptimisers.jl and the replacement to write, one section per version."
+Description = "Every break or disruptive change between releases of PortfolioOptimisers.jl and what to write instead, one section per version."
 ```
 
 # [Migration guide](@id migration)
 
-This page lists every change that can break code written against an earlier release, and the code to write instead. Each version has its own section. Read the section for the version you upgrade from, and every section after it.
+This page lists every change that can break code written against an earlier release, or that changes a behaviour in a way that can disrupt you, and what to do instead. A bug fix that only corrects a result has no section here, and the release notes of its version say so. Each version that has a change of this kind has its own section. Read the section for the version you upgrade from, and every section after it.
 
 ## From v0.30 to v0.31
 
@@ -1397,6 +1397,69 @@ Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such
 #### [If you extend the library](@id migration-next-ucs-variance-fitted-set-extending)
 
 - **`PortfolioOptimisers.ucs_risk_measure(r, rd)`**, an internal function, takes the prior result too: `ucs_risk_measure(r, rd, pr)`.
+
+## From v0.35.1 to v0.35.2
+
+### [A bound vector with an infinite entry writes no row for that entry](@id migration-next-infinite-bound-entry-row)
+
+#### [Calls that now answer](@id migration-next-infinite-bound-entry-row-answers)
+
+- **A model whose budget scale `k` is a variable, with a bound vector that holds finite entries and infinite entries, now solves.** Such a model is the model of a `MaximumRatio` objective, of a `MixedIntegerRiskBudgeting` or `LogRiskBudgeting` formulation, or of another objective that solves for the weights times `k`. The previous release wrote each entry of the vector into the row, also an infinite entry, so the row gave `k` the coefficient `Inf`. The solver then stopped with `NUMERICAL_ERROR`, and `optimise` returned an `OptimisationFailure`. Each row now reads the finite entries of its bound alone. The fix holds for these bounds:
+
+  - the `lb` and the `ub` of a `WeightBounds`, the rows `w_lb` and `w_ub`, also in a constraint block;
+  - the `val` of a `Turnover`, the row `ctn_<i>`, where `+Inf`, for example from `dval = Inf` of a `TurnoverEstimator`, gives its asset no bound;
+  - the `up` and the `un` of a `BudgetCosts` and of a `BudgetMarketImpact`, the rows `wp_ub` and `wn_ub`.
+
+  A `Turnover` whose `val` is `Inf` or holds only infinite entries, and a `BudgetCosts` or a `BudgetMarketImpact` whose `up` or `un` is `Inf` or holds only infinite entries, gave `k` the coefficient `Inf` too. These now write no row, and the model solves.
+
+  A bound whose entries are all finite gives the same row as before, with the same build time and allocation. A `WeightBounds` side whose entries are all infinite writes no row, as before.
+
+#### [Calls that now raise](@id migration-next-infinite-bound-entry-row-raises)
+
+- **`BudgetCosts(; xbgt = true)` with an infinite entry in `up` or in `un` raises a `DomainError`.** With `xbgt = true` a binary variable gates the buy and the sale of each asset, and the row of the gate multiplies the bound of the trade by the gate. An infinite bound gave the gate the coefficient `Inf`, and the solver failed. Give finite trade bounds, or set `xbgt = false`.
+
+#### [Results that move](@id migration-next-infinite-bound-entry-row-numbers)
+
+- **A model with a number `k` and a bound vector or a scalar bound with an infinite entry has fewer entries in the row `w_lb`, `w_ub`, `ctn_<i>`, `wp_ub` or `wn_ub`.** The previous release wrote the infinite entries as constants of the row, and the feasible set does not change. The solver can take a different path to the same optimum. A `Turnover` whose `val` is the number `Inf` now writes no row `ctn_<i>`, and a scalar `up` or `un` of `Inf` writes no row `wp_ub` or `wn_ub`.
+
+## From v0.35.2 to v0.35.3
+
+### [The fitted set of an uncertainty set variance](@id migration-next-hierarchical-set-variance)
+
+#### [Results that move](@id migration-next-hierarchical-set-variance-numbers)
+
+Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such as the default `NormalUncertaintySet()`. A measure with a fitted set gives the numbers of the previous release. The previous release fitted the set in each `JuMP` optimiser, and the readers that build no model read the nominal variance.
+
+- **`HierarchicalRiskParity` and `HierarchicalEqualRiskContribution`** fit the set once on the returns data and the prior of the optimisation, and allocate on the worst case. The previous release allocated on the nominal variance, so the default `UncertaintySetVariance()` gave the weights of `Variance()`. The same holds for an `UncertaintySetVariance` inside a `RiskRatio`, a `RiskTrackingRiskMeasure` or a vector of measures. An estimator with its own `pe` reads the returns data, so a call with a prior result in `opt.pe` and no returns data raises an `IsNothingError`. Pass the returns data, or set `pe = nothing` in the estimator, which then reads the prior result. An estimator that draws samples gives other weights at each call, unless it states a seed.
+- **`RiskLoss`** takes the gradient of the worst case, for an `UncertaintySetVariance` and for an `ArithmeticReturn` with an estimator in `ucs` inside an `ExpectedReturn` or an `ExpectedReturnRiskRatio`. The previous release took the gradient of the nominal value.
+
+#### [If you extend the library](@id migration-next-hierarchical-set-variance-extending)
+
+- **`EllipsoidalUncertaintySet` has a fifth field, `chol`**, the optional factor of its shape matrix. The field comes last, and the type gains a fifth parameter, last. The keyword constructor keeps every keyword of the previous release and takes the new keyword `chol`, with the default `nothing`. The positional constructors of three and four arguments do not change. The show prints the row `chol ┴ nothing` last. `factory` and the `JuMP` optimisers of an `UncertaintySetVariance` fill it under the `mtx_sqrt` of the measure, so `factory(r, pr).ucs` is a new set and not the set that `r` holds. The value and the model read the factor, and a factor that you state wins over `mtx_sqrt`. A matrix with no square root under `mtx_sqrt` now raises its `LinearAlgebra.PosDefException` in `factory` or in the fit of the set, where the previous release raised it at the first value or at the build of the model.
+
+## From v0.35.3 to v0.36.0
+
+### [Online steps that cannot price an asset](@id migration-next-unpriced-online-step)
+
+An online step removes an asset that its loss or its forecaster cannot price, and the allocation holds a zero there, as a batch optimiser does. This happens under a `RiskLoss`, and under a rule that reads a forecast, when the rows hold no return of the asset or a gap that the prior or the forecaster does not read. Runs on rows with no gap do not move.
+
+- **A `MirrorDescent` or an `AdaptiveSubgradient` on a `RiskLoss`.** The previous release gave the asset a zero gradient, so a step could move the book to it. The Result then held `NaN` weights, or the whole book on that asset when the returns had no asset panel. This release gives the book of the same rule over the assets that the loss prices. The gradient reads that book, renormalised, where the previous release read the weights of those assets with no renormalisation. The iterate of a `MirrorDescent` keeps its weight at the asset, and the asset comes back at that weight.
+- **`ForecastReversion`, `ForecastTracking`, `KernelTrendTracking`, `TransactionCostOptimisation`, `ShortTermSparsePortfolio` and every rule that builds one of them, such as `MovingAverageReversion`.** The previous release read the forecast of the asset as one. This release takes the step over the other assets. A plain forecaster with a gap in its window gives the asset no forecast, so the asset stays out until the window clears. A plain forecaster that folds gives it none from the first gap on. Give the rule a mask-aware forecaster, such as `ExpWeightedExpectedReturns`, to keep it.
+- **Bounds that do not reach the budget over the priced assets** hold the step, and the head warns.
+- **`PortfolioOptimisers.loss_gradient` of a `RiskLoss`** is `NaN` at an asset that the loss cannot price, where the previous release gave zero. An objective of your own can give `NaN` too, and the rule then removes the asset.
+- **`PortfolioOptimisers.forecast_relative`** is `NaN` at an asset that the forecaster cannot price, where the previous release gave one. It is one in every asset when the forecaster prices none. A rule of your own that reads it takes `PortfolioOptimisers.investable_mask` of the forecast, and passes the mask to `PortfolioOptimisers.project` as the last argument.
+- **A moment estimator of your own in the prior of a `RiskLoss`** whose answer for an asset reads an input other than the returns and the masks of the asset panel adds the method `PortfolioOptimisers.mask_reads_returns(est::MyEstimator) = false`. A restart of a first-order rule skips the fit of the prior on a window with no gap when the new public trait `mask_reads_returns` of the prior is `true`, which it is for the default `EmpiricalPrior`.
+- **A set of your own in the `set` slot of the head** needs a method of `PortfolioOptimisers.port_opt_view(set, i, args...)`, because such a step projects onto the view of the set at the assets that it prices.
+
+## From v0.36.0 to v0.37.0
+
+### [Settings of a risk ratio](@id migration-next-risk-ratio-settings)
+
+`RiskRatio` has the field `settings` before `r1`, with the default `HierarchicalRiskMeasureSettings()`, as `NonOptimisationRiskRatio` has. Code that builds it by keyword does not change.
+
+- **`RiskRatio`** takes three positional arguments, where the previous release took two. Write `RiskRatio(HierarchicalRiskMeasureSettings(), r1, r2)`, or use the keyword constructor. The type parameters gain one entry before the one of `r1`.
+- **The show** of a `RiskRatio` prints the rows of `settings` first. A doctest of your own that prints the measure gains the rows.
+- **A vector of measures that holds a `RiskRatio`** in `HierarchicalRiskParity`, `HierarchicalEqualRiskContribution`, `expected_risk`, `risk_contribution`, `risk_gradient` or a score of a search raised a `FieldError`. It now runs, and `settings.scale` weights the ratio. A single `RiskRatio` gives the same numbers as before.
 
 ## From v0.37.0 to v0.38.0
 
