@@ -583,6 +583,9 @@ struct MrsWeightRange{T1, T2, T3} <: PO.RangeRiskMeasure
     gain::T3
 end
 PO.risk_input_kind(::MrsWeightRange) = PO.WeightsReturnsFeesInput()
+# A `WeightsReturnsFeesInput` measure declares the predicate. The census of `test_09` sees the
+# types of this file when a worker runs both files.
+PO.supports_precomputed_returns(::MrsWeightRange) = false
 PO.range_tails(r::MrsWeightRange) = PO.RangeTails(r.loss, r.gain)
 PO.range_risk_key(::MrsWeightRange) = :mrs_weight_range_risk_
 function PO.factory(r::MrsWeightRange, args...; kwargs...)
@@ -594,6 +597,7 @@ struct MrsFusedRange{T1} <: PO.RangeRiskMeasure
     settings::T1
 end
 PO.risk_input_kind(::MrsFusedRange) = PO.WeightsReturnsFeesInput()
+PO.supports_precomputed_returns(::MrsFusedRange) = false
 # A range of a user's own that fuses its tails into one standard deviation, and reads the
 # weights, the returns and the fees. It declares the trait and its value on the negated
 # portfolio, so it can be a gain tail with a `Frontier`.
@@ -602,6 +606,7 @@ struct MrsFusedWeightRange{T1, T2} <: PO.RangeRiskMeasure
     sd::T2
 end
 PO.risk_input_kind(::MrsFusedWeightRange) = PO.WeightsReturnsFeesInput()
+PO.supports_precomputed_returns(::MrsFusedWeightRange) = false
 PO.supports_gain_tail(::MrsFusedWeightRange) = true
 function PO.factory(r::MrsFusedWeightRange, args...; kwargs...)
     return MrsFusedWeightRange(r.settings, factory(r.sd, args...; kwargs...))
