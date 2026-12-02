@@ -356,7 +356,7 @@ commit = "391be5e"
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { lines = 135, misses = 0 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { lines = 91, misses = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { lines = 165, misses = 0 }
-"src/17_Optimisation/03_NaiveOptimisation.jl" = { lines = 201, misses = 0 }
+"src/17_Optimisation/03_NaiveOptimisation.jl" = { lines = 191, misses = 1 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { lines = 73, misses = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { lines = 118, misses = 0 }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { lines = 214, misses = 0 }
@@ -386,7 +386,7 @@ commit = "391be5e"
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { lines = 97, misses = 0 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { lines = 116, misses = 3 }
 "src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { lines = 167, misses = 0 }
-"src/17_Optimisation/05_JuMP/05_FactorRiskContribution.jl" = { lines = 73, misses = 1 }
+"src/17_Optimisation/05_JuMP/05_FactorRiskContribution.jl" = { lines = 75, misses = 0 }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl" = { lines = 220, misses = 0 }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_b.jl" = { lines = 75, misses = 0 }
 "src/17_Optimisation/05_JuMP/07_RiskBudgeting.jl" = { lines = 138, misses = 0 }
