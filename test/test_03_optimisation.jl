@@ -131,24 +131,25 @@ end
     end
 end
 
-@testset "Risk upper bound with unsupported optimiser" begin
-    using PortfolioOptimisers, JuMP, Test, Clarabel
+@testset "Risk upper bound under FactorRiskContribution (#2406)" begin
+    using PortfolioOptimisers, JuMP, Test, Clarabel, Logging
     slv = Solver(; name = :c1, solver = Clarabel.Optimizer,
                  settings = Dict("verbose" => false))
     frc = FactorRiskContribution(; opt = JuMPOptimiser(; slv = slv))
     model = JuMP.Model()
-    # A user-set `settings.ub` must warn instead of being silently dropped.
-    logger = SimpleLogger()
-    with_logger(logger) do
-        @test_logs (:warn, r"Risk upper bound") PortfolioOptimisers.set_risk_upper_bound!(model,
-                                                                                          frc,
-                                                                                          1.0,
-                                                                                          1.0,
-                                                                                          :risk)
-    end
+    PortfolioOptimisers.set_model_scales!(model, 1, 1)
+    model[:k] = 1
+    JuMP.@variable(model, x)
+    # A number bound writes its row, with no warning, as under every other owner.
+    @test_logs min_level = Logging.Warn PortfolioOptimisers.set_risk_upper_bound!(model,
+                                                                                  frc, x,
+                                                                                  1.0,
+                                                                                  :risk)
+    @test haskey(model, :risk_ub)
     # No bound requested: no-op.
-    @test isnothing(PortfolioOptimisers.set_risk_upper_bound!(model, frc, 1.0, nothing,
-                                                              :risk))
+    @test isnothing(PortfolioOptimisers.set_risk_upper_bound!(model, frc, x, nothing,
+                                                              :risk_none))
+    @test !haskey(model, :risk_none_ub)
 end
 
 @testset "L1 uncertainty set: robust best-characteristic portfolios" begin
@@ -2018,6 +2019,45 @@ end
                                     gbgt = BudgetRange(; lb = 1.2, ub = nothing), wb = ls),
                       JuMPOptimiser)
             @test PortfolioOptimisers.gross_budget_ceiling(nothing) === nothing
+            # With no short budget the long parts sum to the net budget, so a net budget
+            # below zero needs `sbgt`. A cost budget writes no row on the long parts.
+            @test_throws "sbgt cannot be nothing" JuMPOptimiser(; slv, bgt = -1.0, wb = ls)
+            @test_throws IsNothingError JuMPOptimiser(; slv,
+                                                      bgt = BudgetRange(; lb = -2.0,
+                                                                        ub = -0.5), wb = ls)
+            # The message gives a short budget for a short-only book: the net budget for a
+            # number, and a range that keeps the range of the net budget for a range, with or
+            # without `lb` (#2435, #2461).
+            @test_throws "sbgt = 1.0 for a short-only book" JuMPOptimiser(; slv, bgt = -1.0,
+                                                                          wb = ls)
+            @test_throws "sbgt = BudgetRange(; lb = 0.5, ub = 2.0) for a short-only book" JuMPOptimiser(;
+                                                                                                        slv,
+                                                                                                        bgt = BudgetRange(;
+                                                                                                                          lb = -2.0,
+                                                                                                                          ub = -0.5),
+                                                                                                        wb = ls)
+            @test_throws "sbgt = BudgetRange(; lb = 0.5, ub = nothing) for a short-only book" JuMPOptimiser(;
+                                                                                                            slv,
+                                                                                                            bgt = BudgetRange(;
+                                                                                                                              lb = nothing,
+                                                                                                                              ub = -0.5),
+                                                                                                            wb = ls)
+            # The no-op method takes the types of the slots of `bgt` and `sbgt` alone.
+            @test_throws MethodError PortfolioOptimisers.assert_net_budget_admissible(-1.0,
+                                                                                      "1")
+            # A call that breaks both guards raises the error of the gross budget first.
+            @test_throws ArgumentError JuMPOptimiser(; slv, bgt = -1.0, gbgt = 0.5, wb = ls)
+            @test_throws IsNothingError JuMPOptimiser(; slv,
+                                                      bgt = TimeDependent([1.0, -1.0]),
+                                                      wb = ls)
+            @test isa(JuMPOptimiser(; slv, bgt = -1.0, sbgt = 1.0, wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = BudgetRange(; lb = -2.0, ub = -0.5),
+                                    sbgt = 1.0, wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = 0.0, wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = BudgetRange(; lb = -0.5, ub = nothing),
+                                    wb = ls), JuMPOptimiser)
+            @test isa(JuMPOptimiser(; slv, bgt = BudgetCosts(; bgt = -0.5, w = zeros(3)),
+                                    wb = ls), JuMPOptimiser)
         end
         # Two numbers pin the gross budget of the model, not the realised gross exposure,
         # which is smaller under `xbgt = false` (#685, R14 of #1817).

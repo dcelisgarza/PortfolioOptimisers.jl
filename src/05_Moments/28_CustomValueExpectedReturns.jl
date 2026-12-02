@@ -139,7 +139,7 @@ Where:
  3. Take the branch that the type of `me.val` selects.
 
       + `me.val::Number`: Fill a vector of length `_ncols` with `me.val`.
-      + `me.val::VecNum`: Check the stored `me.val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref), and take it unchanged.
+      + `me.val::VecNum`: Check the stored `me.val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref), and take a copy of it. The copy shares no memory with the estimator, so a consumer that writes into the mean does not change `me.val`.
       + `me.val::Function` or `me.val::CustomExpectedReturnsValueAlgorithm`: Call `me.val(X; dims = dims, kwargs...)`. The result is `val`. Check `val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref).
 
  4. On the first two branches, insert the reduced dimension with `insertdims`. The callable branch returns `val` unchanged, and inserts no dimension.
@@ -211,14 +211,14 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The vector method of [`mean(me::CustomValueExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref). It returns the stored vector `me.val` as a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
+The vector method of [`mean(me::CustomValueExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref). It returns a copy of the stored vector `me.val` as a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`. The result shares no memory with `me.val`.
 """
 function Statistics.mean(me::CustomValueExpectedReturns{<:VecNum}, X::MatNum; dims::Int = 1,
                          kwargs...)
     assert_dims(dims)
     _ncols = size(X, setdiff((1, 2), (dims,))[1])
     assert_custom_expected_returns_val(me.val, _ncols)
-    return insertdims(me.val; dims = dims)
+    return insertdims(copy(me.val); dims = dims)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -617,6 +617,49 @@ the other assets take their row.
 end
 
 #=
+An asset with no variance has no scale. The regime statistic scored a constant asset: the
+diagonal target floored its variance and counted it, and the portfolio target gave it an
+inverse-volatility weight of about 1e6, so the direction had a variance near zero and each row was
+refused. Now the statistic leaves the asset out, so the regime state is the state of the other
+assets alone. On the separate path, the report normalised a correlation state whose diagonal was
+at or below `min_val` by a floor of `min_val`, which turned a small off-diagonal mean into a
+correlation of one. Now that asset has a zero correlation.
+=#
+@testset "an asset with no variance moves no regime statistic and reports no correlation" begin
+    Xc = 0.01 .* randn(StableRNG(2401), 60, 4)
+    Xc[:, 4] .= 0
+    for target in (PO.PortfolioTarget(), PO.DiagonalTarget()), cor_decay in (nothing, 0.95)
+        ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = cor_decay,
+                                                 min_obs = 3, regime_min_obs = 1,
+                                                 regime_target = target,
+                                                 centring = PreCentred())
+        with = partial_fit!(ce, Xc).cache
+        alone = partial_fit!(ce, Xc[:, 1:3]).cache
+        @test with.n_regime_obs == alone.n_regime_obs > 0
+        @test isapprox(with.regime_state, alone.regime_state; rtol = 1e-12)
+    end
+
+    X = 0.01 .* randn(StableRNG(2402), 40, 3)
+    ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.95, min_obs = 2,
+                                             centring = PreCentred())
+    cache = partial_fit!(ce, X).cache
+    # A diagonal mean at the floor beside an off-diagonal mean that is not near zero.
+    cache.cor_state[3, 3] = 1e-14
+    cache.cor_state[1, 3] = cache.cor_state[3, 1] = 0.3 * cache.cor_weight[1, 3]
+    rho = PO.pair_weighted_correlation(cache, collect(1:3), ce.min_val)
+    @test iszero(rho[3, 1:2]) && iszero(rho[1:2, 3])
+    @test rho[3, 3] == 1
+    # A variance at or below `min_val` keeps its diagonal and loses its off-diagonals.
+    cache = partial_fit!(ce, X).cache
+    cache.variance[2] = 1e-14
+    S = PO.bias_corrected_covariance(cache, ce)
+    @test iszero(S[2, [1, 3]]) && iszero(S[[1, 3], 2])
+    K = PO.centring_terms(ce.centring, cache.obs_count[2])
+    @test S[2, 2] ≈ 1e-14 / (1 - ce.decay^K)
+    @test S[1, 3] != 0
+end
+
+#=
 Issue #1736. Under HAC a built block in the warm-up can be indefinite, and a direction with a
 small positive variance on it scores a large statistic. On seed 28 of the case below the
 inverse-volatility direction read, after 6 rows, a block with the smallest eigenvalue -0.31 and a

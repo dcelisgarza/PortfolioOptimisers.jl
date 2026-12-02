@@ -984,17 +984,17 @@ end
 function set_long_short_budget_constraints!(model::JuMP.Model, bgt::Number,
                                             sbgt::BudgetRange; prefix::Symbol = Symbol(""))
     lw, sw = weight_parts!(model, prefix)
-    budget_row!(model, prefix, :lbgt_lb, offset_bound(sbgt.lb, bgt), >=, lw)
+    budget_row!(model, prefix, :lbgt_lb, offset_bound(bgt, sbgt.lb), >=, lw)
     budget_row!(model, prefix, :sbgt_lb, sbgt.lb, >=, sw)
-    budget_row!(model, prefix, :lbgt_ub, offset_bound(sbgt.ub, bgt), <=, lw)
+    budget_row!(model, prefix, :lbgt_ub, offset_bound(bgt, sbgt.ub), <=, lw)
     budget_row!(model, prefix, :sbgt_ub, sbgt.ub, <=, sw)
     return nothing
 end
 function set_long_short_budget_constraints!(model::JuMP.Model, bgt::BudgetRange,
                                             sbgt::BudgetRange; prefix::Symbol = Symbol(""))
     lw, sw = weight_parts!(model, prefix)
-    # A bound of the long part needs the bound of the net budget, and it adds the bound of
-    # the short budget on the same side when there is one.
+    # A bound of the long part needs the bound of the net budget and the bound of the short
+    # budget on the same side.
     budget_row!(model, prefix, :lbgt_lb, offset_bound(bgt.lb, sbgt.lb), >=, lw)
     budget_row!(model, prefix, :sbgt_lb, sbgt.lb, >=, sw)
     budget_row!(model, prefix, :lbgt_ub, offset_bound(bgt.ub, sbgt.ub), <=, lw)
@@ -1077,27 +1077,27 @@ function budget_row_set(model::JuMP.Model, ::typeof(<=))
     return JuMP.MOI.LessThan(zero(JuMP.value_type(typeof(model))))
 end
 """
-    offset_bound(b::Nothing, s)
-    offset_bound(b::Number, s::Nothing)
+    offset_bound(b::Option{<:Number}, s::Option{<:Number})
     offset_bound(b::Number, s::Number)
 
-Return the bound `b` of the long part of the weights, offset by the short budget `s` on the same side.
+Return the bound on one side of the sum of the long parts of the weights, or `nothing` for no row.
 
-The long part holds the net budget plus the short budget, `sum(lw) = sum(w) + sum(sw)`. So a side of the long part is the side of the net budget plus the side of the short budget. A missing side of the net budget gives no row, and a missing side of the short budget adds nothing.
+The bound is the side `b` of the net budget plus the same side `s` of the short budget. The rows `w_lw` and `w_sw` of [`weight_parts!`](@ref) make `lw` and `sw` upper bounds of the positive and the negative parts of `w`. When the parts are tight, `sum(lw)` is `sum(w)` plus `sum(sw)`. A side of `sum(lw)` thus needs the same side of both budgets, and a missing side of either budget gives no row:
+
+  - A missing upper side of the short budget gives `sum(sw)`, and thus `sum(lw)`, no upper bound.
+  - A missing lower side of the short budget leaves `sum(lw)` the lower bound `b` of the net budget. The net row and `w_lw` give that bound, `sum(lw) >= sum(w) >= b`, and the row is not necessary.
+  - A missing side of the net budget gives `sum(lw)` no bound on that side.
 
 # Returns
 
-  - `nothing` when `b` is `nothing`, `b` when `s` is `nothing`, and `b + s` otherwise.
+  - `b + s` when both are numbers, and `nothing` otherwise.
 
 # Related
 
   - [`set_long_short_budget_constraints!`](@ref)
 """
-function offset_bound(::Nothing, ::Any)::Nothing
+function offset_bound(::Option{<:Number}, ::Option{<:Number})::Nothing
     return nothing
-end
-function offset_bound(b::Number, ::Nothing)::Number
-    return b
 end
 function offset_bound(b::Number, s::Number)::Number
     return b + s
@@ -1367,11 +1367,29 @@ gives `lw_i == sw_i == 0`, hence `w_i == 0`.
 Under [`WeightsFromParts`](@ref) the pair alone is enough and the slack-closing constraints are
 not emitted: `w = lw - sw` is an identity, so `sw_i = 0` already leaves `lw_i == w_i`.
 
-A [`HeldIndicators`](@ref) bundle takes the [`WeightsFromParts`](@ref) method alone. The held
-builder pins the decomposition only for that head, because [`run_mip_builder!`](@ref) gives an
-explicit `xbgt` on a model with a short side to the sign or the long-short builder. A held bundle
-under any other contract is a `MethodError`. So the [`PartsBoundWeights`](@ref) method takes the
-two bundles that carry binaries: [`LongShortIndicators`](@ref) and [`SignIndicators`](@ref).
+A [`HeldIndicators`](@ref) bundle takes a [`WeightsFromParts`](@ref) method of its own. The
+held builder pins the decomposition only for that head, because [`run_mip_builder!`](@ref) gives
+an explicit `xbgt` on a model with a short side to the sign or the long-short builder. A held
+bundle under any other contract is a `MethodError`. So the [`PartsBoundWeights`](@ref) method
+takes the two bundles that carry binaries: [`LongShortIndicators`](@ref) and
+[`SignIndicators`](@ref).
+
+The held bit carries no sign, and the bounds of the call give the side of each entry, so the
+gates of the held method are linear forms of the held bit:
+
+```math
+\\begin{align}
+g^l_i &= s_i + (1 - 2 s_i)\\, ib_i\\,, & g^s_i &= 1 - g^l_i\\,.
+\\end{align}
+```
+
+``ib_i`` is the held bit of entry ``i``. ``s_i`` is one on an entry whose bounds admit a short
+weight and no long one, and zero on every other entry. So a long entry has the gates ``ib_i`` and ``1 - ib_i``, and a short entry has the
+reverse, as the sign bit of [`SignIndicators`](@ref) gives. A held entry opens the part of its own
+side. An entry that is not held opens the other part, and the rows of [`mip_wb`](@ref) keep that
+part at zero, because the bounds of the entry admit no weight of that sign. A long entry with the
+row ``sw_i \\leq 0`` has the same feasible set, but Pajarito repeated one integer solution on it
+under a tight big-M.
 
 The contract `dc` defaults to [`decomposition_contract`](@ref) of `model`, so a call with five
 arguments reads the contract off the model.
@@ -1406,6 +1424,29 @@ function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                                        sc * (lw - ss * long_gate(ind)) <= 0)
     model[mip_key(sp, :xbgt_sw_ub)] = JuMP.@constraint(model,
                                                        sc * (sw - ss * short_gate(ind)) <=
+                                                       0)
+    return nothing
+end
+function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
+                                       ind::HeldIndicators, wx::VecNum, ss,
+                                       ::WeightsFromParts = decomposition_contract(model))
+    lw = shared_get(model, :lw)
+    sw = shared_get(model, :sw)
+    sc = get_constraint_scale(model)
+    # The gates are linear forms of the held bit with constant coefficients: `ib` on the side
+    # of the bounds of an entry, `1 - ib` on the other. One fused broadcast in the macro of
+    # each row builds them with no temporary vector of expressions. The short row writes
+    # `1 - s` of the docstring as `.!s`, which builds 8 bytes less for each entry (#2435).
+    s = ind.sht
+    c = 1 .- 2 .* s
+    ib = ind.ib
+    model[mip_key(sp, :xbgt_lw_ub)] = JuMP.@constraint(model,
+                                                       sc *
+                                                       (lw .- ss .* s .- ss .* c .* ib) <=
+                                                       0)
+    model[mip_key(sp, :xbgt_sw_ub)] = JuMP.@constraint(model,
+                                                       sc *
+                                                       (sw .- ss .* .!s .+ ss .* c .* ib) <=
                                                        0)
     return nothing
 end
