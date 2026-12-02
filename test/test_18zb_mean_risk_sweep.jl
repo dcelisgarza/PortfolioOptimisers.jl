@@ -839,6 +839,52 @@ end
 end
 # A range rebuilds a tail to ask for its bound, so a range that is a tail needs this constructor.
 MrsRange(; settings, loss, gain) = MrsRange(settings, loss, gain)
+@testset "A range reads the deviation of a BrownianDistanceVariance tail beside a head" begin
+    # #2391 builds the deviation of a `BrownianDistanceVariance` only when its settings take
+    # effect, and #2359 registers a request before that check. So the request of a range
+    # builds the deviation that it reads, a later measure of the type keeps its bound, and
+    # the second call of `bound_expr` builds no second cone.
+    X = MRS_X[1:30, 1:4]
+    opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), X),
+                        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                                     settings = Dict("verbose" => false)))
+    solve(r, obj = MaximumReturn()) = optimise(MeanRisk(; r = r, obj = obj, opt = opt))
+    off(; kwargs...) = RiskMeasureSettings(; rke = false, kwargs...)
+    cv = ConditionalValueatRisk(; settings = off())
+    bdv = BrownianDistanceVariance()
+    tail(; kwargs...) = BrownianDistanceVariance(; settings = off(; kwargs...))
+    function range_of(ub; kwargs...)
+        return MrsRange(RiskMeasureSettings(; ub = ub), tail(; kwargs...), cv)
+    end
+    free = range_of(nothing)
+    lo = free(X * solve(free, MinimumRisk()).w)
+    top = solve(free).w
+    ub = (lo + free(X * top)) / 2
+    socs(m) = JuMP.num_constraints(m, Vector{JuMP.AffExpr}, JuMP.MOI.SecondOrderCone)
+    # A head with no bound comes first, so the request of the tail builds the deviation.
+    res = @test_logs(min_level = Logging.Warn, solve([bdv, range_of(ub)]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test haskey(res.model, :bdvariance_dev)
+    @test free(X * res.w) <= ub * (1 + 1e-5)
+    # The tail with no bound of its own comes first, and the bound of the head still binds.
+    hb = bdv(X * res.w) / 2
+    head = BrownianDistanceVariance(; settings = RiskMeasureSettings(; ub = hb))
+    res = @test_logs(min_level = Logging.Warn, solve([range_of(ub), head]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(bdv(X * res.w), hb; rtol = 1e-4)
+    @test free(X * res.w) <= ub * (1 + 1e-5)
+    # A tail with a bound of its own calls `bound_expr` twice, and the model holds one cone.
+    res = solve(range_of(ub; ub = hb))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test socs(res.model) == socs(solve(range_of(nothing; ub = hb)).model) == 1
+    @test bdv(X * res.w) <= hb * (1 + 1e-5)
+    # After a head with a bound, the bound of the tail has no effect and logs a warning. The
+    # bound of the range still holds.
+    msg = r"`BrownianDistanceVariance` takes effect once in a model"
+    res = @test_logs((:warn, msg), match_mode = :any, solve([head, range_of(ub; ub = hb)]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test free(X * res.w) <= ub * (1 + 1e-5)
+end
 # A measure of a user's own whose builder states no bound, so it answers no request for one.
 struct MrsUnboundedRisk{T1} <: PO.RiskMeasure
     settings::T1
