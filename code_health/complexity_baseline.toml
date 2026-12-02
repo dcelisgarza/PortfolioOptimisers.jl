@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "846b6e30e0"
+commit = "8380a57279"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 2, arg = 6, cyc_sum = 6, cog_sum = 4, arg_sum = 16, macros = [] }
@@ -424,7 +424,7 @@ commit = "846b6e30e0"
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { cyc = 2, cog = 2, arg = 2, cyc_sum = 15, cog_sum = 6, arg_sum = 15, macros = [] }
 "src/17_Optimisation/09_OnlineOptimisation.jl" = { cyc = 5, cog = 4, arg = 6, cyc_sum = 89, cog_sum = 32, arg_sum = 142, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection.jl" = { cyc = 7, cog = 7, arg = 10, cyc_sum = 123, cog_sum = 76, arg_sum = 147, macros = ["@propagatable"] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { cyc = 4, cog = 3, arg = 7, cyc_sum = 80, cog_sum = 34, arg_sum = 158, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { cyc = 4, cog = 3, arg = 7, cyc_sum = 81, cog_sum = 35, arg_sum = 162, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { cyc = 8, cog = 8, arg = 10, cyc_sum = 116, cog_sum = 74, arg_sum = 124, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { cyc = 8, cog = 4, arg = 7, cyc_sum = 51, cog_sum = 19, arg_sum = 56, macros = ["@forward_properties"] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { cyc = 3, cog = 4, arg = 7, cyc_sum = 74, cog_sum = 32, arg_sum = 144, macros = [] }

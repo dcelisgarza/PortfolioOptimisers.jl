@@ -305,12 +305,13 @@ function price_adjusted_iterate(st::AllocationIterateState, w::AbstractVector,
 end
 """
     beside_iterate!(st::Nothing, fst)
-    beside_iterate!(st::AllocationIterateState{<:Any, <:Any, T}, fst::T) where {T}
     beside_iterate!(st::AllocationIterateState, fst)
+    beside_iterate!(st::AllocationIterateState, ::T, fst::T) where {T}
+    beside_iterate!(st::AllocationIterateState, ::Any, fst)
 
 Puts the state `fst` that a rule keeps beside its iterate into the state `st`, and returns the state.
 
-The state is written in place when `fst` has the type of the state that `st` holds. A forecaster that folds its first row changes the type of its state, so the function then returns a new state with the same count and iterate. A `nothing` state keeps nothing, so it returns `nothing`.
+The method on two arguments passes the state `st.st` that `st` holds as the second argument. The state is written in place when `fst` has the type of `st.st`. A forecaster that folds its first row changes the type of its state, so the function then returns a new state with the same count and iterate. A `nothing` state keeps nothing, so it returns `nothing`.
 
 # Related
 
@@ -320,11 +321,14 @@ The state is written in place when `fst` has the type of the state that `st` hol
 function beside_iterate!(::Nothing, ::Any)
     return nothing
 end
-function beside_iterate!(st::AllocationIterateState{<:Any, <:Any, T}, fst::T) where {T}
+function beside_iterate!(st::AllocationIterateState, fst)
+    return beside_iterate!(st, st.st, fst)
+end
+function beside_iterate!(st::AllocationIterateState, ::T, fst::T) where {T}
     st.st = fst
     return st
 end
-function beside_iterate!(st::AllocationIterateState, fst)
+function beside_iterate!(st::AllocationIterateState, ::Any, fst)
     return AllocationIterateState(st.n, st.u, fst)
 end
 """
