@@ -293,7 +293,7 @@ commit = "5089588e70"
 "src/16_RiskMeasures/15_TurnoverRiskMeasure.jl" = { so_opener = 1, unknown_section = 1, words = 522 }
 "src/16_RiskMeasures/16_TrackingRiskMeasure.jl" = { long_sentence = 5, so_opener = 2, history = 2, unknown_section = 2, words = 2538 }
 "src/16_RiskMeasures/17_VarianceSkewKurtosis.jl" = { long_sentence = 11, modal = 4, so_opener = 1, summary_long = 1, unknown_section = 2, words = 2330 }
-"src/16_RiskMeasures/18_GenericValueatRiskRange.jl" = { long_sentence = 10, long_paragraph = 1, so_opener = 1, summary_long = 1, unknown_section = 2, words = 1793 }
+"src/16_RiskMeasures/18_GenericValueatRiskRange.jl" = { long_sentence = 10, long_paragraph = 1, so_opener = 1, summary_long = 1, unknown_section = 2, words = 1781 }
 "src/16_RiskMeasures/19_RatioRiskMeasure.jl" = { long_sentence = 6, long_paragraph = 1, modal = 1, so_opener = 1, words = 1032 }
 "src/16_RiskMeasures/20_EqualRiskMeasure.jl" = { long_sentence = 2, unknown_section = 1, words = 209 }
 "src/16_RiskMeasures/21_MedianAbsoluteDeviationRisk.jl" = { long_sentence = 4, so_opener = 2, unknown_section = 1, words = 1169 }
