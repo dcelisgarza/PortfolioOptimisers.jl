@@ -770,7 +770,9 @@ function cross_sectional_fold_pass(pe::CrossSectionalFactorPrior, blk::NamedTupl
     else
         csr = unseen_member_returns(cross_sectional_live_regression(pe.cre, ud.Z, Xr, W, lv,
                                                                     t0).csr, ud.P)
-        LiveRegression(assert_cross_sectional_no_intercept(csr), lv)
+        uf = cross_sectional_unfitted(cs_dropped_design(ud.Z, ud.P, csr.dc), W)
+        LiveRegression(assert_cross_sectional_no_intercept(rebuild_struct(csr, (; uf = uf))),
+                       lv)
     end
 end
 """
@@ -1124,7 +1126,7 @@ This is the first fit, and the fit after a step where a factor comes alive and t
  1. Build the Factor Family Basis of every observation with [`cross_sectional_family_basis`](@ref), under `families`, or under the families of `pe` at the first fit, and name its dropped members with [`cross_sectional_dropped_names`](@ref).
  2. Take the observed factors of every fitted observation with [`cross_sectional_observed_block`](@ref), which refuses an infinite observed return.
  3. Run the regression passes over every fitted observation with [`cross_sectional_fold_regression`](@ref), on the returns net of the observed factors.
- 4. Fold `ve` over the residuals with [`cross_sectional_fold_variance`](@ref), and the factor prior over the factor returns of [`cross_sectional_fold_factor_returns`](@ref) with [`cross_sectional_fold_factors`](@ref).
+ 4. Fold `ve` over the residuals with [`cross_sectional_fold_variance`](@ref), and the factor prior over the factor returns of [`cross_sectional_fold_factor_returns`](@ref) with [`cross_sectional_fold_factors`](@ref). The factor prior reads the factor returns under the Unfitted Return Mask of `pe`, with [`unfitted_factor_returns`](@ref) and the mark that each regression pass writes with [`cross_sectional_unfitted`](@ref).
 
 # Arguments
 
@@ -1159,7 +1161,8 @@ function cross_sectional_fold_refit(pe::CrossSectionalFactorPrior,
                                           (; lv1 = nothing, lv = nothing, ve1 = nothing,
                                            seed = seed))
     V, ve = cross_sectional_fold_variance(pe.ve, reg.csr.eps, blk.em, blk.am, seed)
-    f = cross_sectional_fold_factor_returns(reg.csr.f, reg.lv, cb)
+    f = cross_sectional_fold_factor_returns(unfitted_factor_returns(pe.ufmask, reg.csr.uf,
+                                                                    reg.csr.f), reg.lv, cb)
     pf = cross_sectional_refold_factors(pe.pe, f, seed)
     return cross_sectional_carry_with(st,
                                       (;
@@ -1416,7 +1419,7 @@ function fold_prior_step(pe::CrossSectionalFactorPrior{<:Any, <:Any, <:Any, <:An
                                                        <:Any, <:Any, <:Any, <:Any, <:Any,
                                                        <:Any, <:Any, <:Any, <:Any, <:Any,
                                                        <:Any, <:Any, <:Any, <:Any, <:Any,
-                                                       <:Any, <:Any, <:Any, <:Any,
+                                                       <:Any, <:Any, <:Any, <:Any, <:Any,
                                                        <:Option{<:CrossSectionalCarryState}},
                          rd::ReturnsResult, gaps::Option{<:AbstractVector{Bool}})
     assert_cold_carry_entry(pe, pe.cache, "CrossSectionalFactorPrior")

@@ -845,7 +845,7 @@ end
         # resolved over its sets.
         cset = resolve(ProgrammeAllocationSet(; slv = slv, r = cvar), 4)
         @test isa(cset, po.AbstractProgrammeAllocationSet)
-        @test isa(cset, po.RiskConstraintOwner) && isa(cset, po.RiskBoundOwner)
+        @test isa(cset, po.RiskConstraintOwner) && isa(cset, po.AssetWeightOwner)
         @test po.risk_constraint_solver(cset) === slv
         @test isnothing(po.risk_contribution_constraints(Variance(), cset,
                                                          prior(EmpiricalPrior(),

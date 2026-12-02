@@ -763,12 +763,13 @@ The view slices the asset axis and no other. An asset index has no meaning on a 
 
 # Algorithm
 
- 1. Read `xkey` and `uxkey` from `sets`, and open an empty dictionary `dict` of the type `sets.dict` has.
+ 1. Read `xkey` and `uxkey` from `sets`. Steps 2 to 5 make the entries of the view.
  2. For an entry of `sets.dict` whose key starts with `xkey`, take `view(v, i)`, the group restricted to the selected assets.
  3. For an entry whose key starts with `uxkey`, take the unique entries of the `xkey`-prefixed partition it names, restricted to `i`. The unique-entry group is therefore derived from the sliced partition and never from the original one.
  4. Skip the entry whose key equals `nikey`. Only the entry of a fit writes the Non-Investable Axis, so a view never carries one. Otherwise a cluster of a nested optimisation inherits the departures of its parent and charges each of them again, once per cluster. The match is exact and not by prefix, so the view keeps a plain group such as `"nikkei225"`, whose name starts with the default `"ni"`.
- 5. Copy every other entry unchanged into the same `dict`. The `tfkey`-, `utfkey`-, `cfkey`- and `ucfkey`-prefixed entries and every plain group come back bit-identical.
- 6. Return the [`UniverseSets`](@ref) built from `dict` and the seven unchanged key prefixes, which revalidates the prefix grammar over the viewed universe.
+ 5. Keep every other entry unchanged. The `tfkey`-, `utfkey`-, `cfkey`- and `ucfkey`-prefixed entries and every plain group come back bit-identical.
+ 6. Put the entries into `dict`, an empty dictionary of the kind of `sets.dict`. Its value type is the type join of the entries. A view keeps its index type, so the step copies no group. A `sets.dict` whose values are views also takes a view of another index type.
+ 7. Return the [`UniverseSets`](@ref) built from `dict` and the seven unchanged key prefixes, which revalidates the prefix grammar over the viewed universe.
 
 # Arguments
 
@@ -789,20 +790,61 @@ function port_opt_view(sets::UniverseSets, i, args...)::UniverseSets
     xkey = sets.xkey
     uxkey = sets.uxkey
     nikey = sets.nikey
-    dict = typeof(sets.dict)()
-    for (k, v) in sets.dict
-        if startswith(k, xkey)
-            v = view(v, i)
-        elseif startswith(k, uxkey)
-            v = unique(view(sets.dict[xkey * chopprefix(k, uxkey)], i))
-        elseif k == nikey
-            continue
-        end
-        push!(dict, k => v)
+    # The constructor refuses a `nikey` that starts with `xkey` or `uxkey`, so the filter
+    # skips the same entry that a check after the two prefixes skips.
+    ks = [k for k in keys(sets.dict) if k != nikey]
+    vs = [if startswith(k, xkey)
+              view(sets.dict[k], i)
+          elseif startswith(k, uxkey)
+              unique(view(sets.dict[xkey * chopprefix(k, uxkey)], i))
+          else
+              sets.dict[k]
+          end
+          for k in ks]
+    # The value type is the type join of the values. The old one cannot hold a view whose
+    # index type differs, and a `convert` to it copies each view.
+    dict = empty(sets.dict, keytype(sets.dict), eltype(vs))
+    for (k, v) in zip(ks, vs)
+        dict[k] = v
     end
     return UniverseSets(; xkey = xkey, uxkey = uxkey, tfkey = sets.tfkey,
                         utfkey = sets.utfkey, cfkey = sets.cfkey, ucfkey = sets.ucfkey,
                         nikey = nikey, dict = dict)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return a [`UniverseSets`](@ref) whose dictionary is a copy of `sets.dict` with `val` under `key`.
+
+The value type of the copy holds `val`. A copy with the value type of `sets.dict` cannot hold a value of another type. When each value is an asset group, the view of a [`UniverseSets`](@ref) gives a dictionary of views. A `Vector` of names is then of another type. The original `sets` does not change.
+
+# Algorithm
+
+ 1. Open an empty dictionary of the kind of `sets.dict`. Its value type is the type join of the value type of `sets.dict` and the type of `val`.
+ 2. Copy each entry of `sets.dict` into it, and write `val` under `key`.
+ 3. Rebuild `sets` with the new dictionary by [`rebuild_struct`](@ref). The keyword constructor checks the dictionary again.
+
+# Arguments
+
+  - `sets`: The [`UniverseSets`](@ref) to copy.
+  - `key`: The key of the entry to write.
+  - `val`: The value of the entry to write.
+
+# Returns
+
+  - `sets::UniverseSets`: A new [`UniverseSets`](@ref) whose dictionary holds `val` under `key`, with the seven key prefixes of `sets`.
+
+# Related
+
+  - [`UniverseSets`](@ref)
+  - [`non_investable_sets`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function sets_with_entry(sets::UniverseSets, key::AbstractString, val)::UniverseSets
+    dict = empty(sets.dict, keytype(sets.dict), typejoin(valtype(sets.dict), typeof(val)))
+    merge!(dict, sets.dict)
+    dict[key] = val
+    return rebuild_struct(sets, (; dict = dict))
 end
 """
     non_investable_sets(sets::Nothing, ni) -> Nothing
@@ -819,7 +861,7 @@ An empty `ni` returns `sets` unchanged. No asset left the universe, and an empty
 # Algorithm
 
  1. Return `sets` unchanged when `ni` is empty.
- 2. Otherwise copy `sets.dict`, write `ni` under `sets.nikey`, and rebuild the [`UniverseSets`](@ref) from it and the seven unchanged key prefixes with [`rebuild_struct`](@ref). The keyword constructor revalidates uniqueness and disjointness over the minted axis.
+ 2. Otherwise write `ni` under `sets.nikey` with [`sets_with_entry`](@ref). The copy of `sets.dict` takes a value type that holds `ni`. The keyword constructor revalidates uniqueness and disjointness over the minted axis.
 
 # Arguments
 
@@ -845,9 +887,7 @@ function non_investable_sets(sets::UniverseSets, ni::VecStr)::UniverseSets
     if isempty(ni)
         return sets
     end
-    dict = copy(sets.dict)
-    dict[sets.nikey] = ni
-    return rebuild_struct(sets, (; dict = dict))
+    return sets_with_entry(sets, sets.nikey, ni)
 end
 """
     non_investable_names(nx::Nothing, imsk::BitVector) -> VecStr

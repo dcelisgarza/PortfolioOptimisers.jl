@@ -358,6 +358,7 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own. This c
   - If `bgt` is a number: `isfinite(bgt)`.
   - If `bgt` is a [`BudgetCostEstimator`](@ref): `isnothing(sbgt)`. Otherwise the constructor raises a `ConflictingArgumentError`.
   - If `sbgt` or `gbgt` is a number: it is finite and `>= 0`.
+  - If `bgt` is a number below zero, or a [`BudgetRange`](@ref) whose `ub` is below zero: `!isnothing(sbgt)`, see [`assert_net_budget_admissible`](@ref). With no short budget the long parts sum to the net budget, and they cannot sum below zero. A [`BudgetCostEstimator`](@ref) writes no row on the long parts, so it passes. Otherwise the constructor raises an `IsNothingError`.
   - If `gbgt` is not `nothing`: `bgt` and `sbgt` are not both numbers, see [`assert_gross_budget_admissible`](@ref). Two numbers fix the gross budget of the model at `bgt + 2 * sbgt`, which is the row that `gbgt` writes. The realised gross exposure `norm(w, 1)` equals this budget when `xbgt` is `true`, and it can be smaller when `xbgt` is `false`.
   - If `gbgt` is not `nothing` and `wb` is a [`WeightBounds`](@ref): `wb` admits a negative weight. The check of an [`AbstractWeightBoundsEstimator`](@ref) waits for the solve.
   - If `gbgt` has an upper end: it is non-negative, and it is at least the least magnitude that `bgt` admits, see [`assert_gross_budget_reaches_net`](@ref). The gross exposure is at least `abs(sum(w))`, so a smaller gross budget leaves no feasible weights. An `ArgumentError` is thrown otherwise.
@@ -441,6 +442,7 @@ A value outside its bound raises an `IsEmptyError`, an `IsNonFiniteError`, a `Do
         # The checks below read a field of the optimiser and a slot of its block. The
         # constructor of the block checks each slot on its own.
         assert_gross_budget_admissible(bgt, cbe.sbgt, cbe.gbgt, cbe.wb)
+        assert_net_budget_admissible(bgt, cbe.sbgt)
         assert_data_benchmark_prior(cbe.tr, pe, :tr, :JuMPOptimiser)
         if isa(fees, FeesEstimator)
             @argcheck(!isnothing(cbe.sets),

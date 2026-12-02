@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base Risk Constraints, private API of PortfolioOptimisers.jl: AbstractRiskSeriesAlgorithm, NonFRCJuMPOpt, RiskConstraintOwner, RiskBoundOwner, …"
+Description = "Base Risk Constraints, private API of PortfolioOptimisers.jl: AbstractRiskSeriesAlgorithm, NonFRCJuMPOpt, RiskConstraintOwner, AssetWeightOwner, …"
 ```
 
 # Base Risk Constraints: private API
@@ -8,7 +8,7 @@ Description = "Base Risk Constraints, private API of PortfolioOptimisers.jl: Abs
 AbstractRiskSeriesAlgorithm
 NonFRCJuMPOpt
 RiskConstraintOwner
-RiskBoundOwner
+AssetWeightOwner
 NetReturnsRiskSeries
 DrawdownRiskSeries
 set_resolved_risk_constraints!

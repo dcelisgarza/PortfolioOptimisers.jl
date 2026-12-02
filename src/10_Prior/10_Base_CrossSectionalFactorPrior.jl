@@ -873,88 +873,6 @@ function FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc)::FactorPri
     return FactorPriorMoments(X, mu, sigma, w, ens, eoc, kld, ow, pc)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Fit the factor prior of a Cross-Sectional Factor Prior on the factors that are not empty, and give every Empty Factor no mean and no variance.
-
-An Empty Factor has a return of zero at every fitted observation, from [`cross_sectional_live_regression`](@ref). A covariance estimator that turns the covariance into a correlation divides by the zero volatility of such a factor, and gives `NaN`. So the function fits `pe` and processes the covariance with `f_mp` on the other factors only. It then puts the answer on the whole factor axis, with a zero return in every scenario, a zero mean, and a zero row and column of the covariance at each Empty Factor. When no factor is empty, the moments are those that `pe` states over `f`.
-
-The method over `pr` takes the factor prior already fitted on the factors that are not empty. The carry fold of a [`CrossSectionalFactorPrior`](@ref) reads its folded factor prior out and gives the result to it, so both routes process and expand the moments with one code.
-
-# Algorithm
-
- 1. Take the columns of `f` at `lv`, giving `fl`. When every factor is in `lv`, `fl` is `f`.
- 2. Fit `pe` on `fl`, giving `pr`. The method over `pr` starts at step 3.
- 3. Process the covariance of `pr` in place with `f_mp`, over `fl`, with [`matrix_processing_block!`](@ref). The denoising step reads the count of the covariance of `pr` from [`moment_observation_count`](@ref), and not the number of rows of `fl`. A factor prior with a warm-up can state `NaN` for one factor and finite moments for the others, so the processing reads the block of the finite variances, and every entry outside it keeps its `NaN`. A covariance with no finite variance has no block, and is not processed.
- 4. When every factor is in `lv`, return the scenarios, the mean and the covariance of `pr`. Otherwise, write them into the columns at `lv` of a zero scenario matrix `X`, the entries at `lv` of a zero mean `mu`, and the block at `lv` of a zero covariance `sigma`.
- 5. Divide the scenario weights of `pr` by their sum with [`cross_sectional_scenario_weights`](@ref).
-
-# Arguments
-
-  - `pe`: The factor prior estimator.
-  - `pr`: The factor prior that `pe` states over the columns of `f` at `lv`.
-  - `f_mp`: Matrix processing estimator of the factor covariance.
-  - `f`: The factor returns, `observations × factors`.
-  - `lv`: `true` at each factor that is not empty.
-  - $(arg_dict[:strict]) It is forwarded to `pe`.
-  - `kwargs...`: Additional keyword arguments passed to `matrix_processing!`.
-
-# Validation
-
-  - `lv` has one entry per column of `f`. Raises a `DimensionMismatch`.
-  - The covariance of `pr` is a new matrix, because step 3 processes it in place.
-  - The rules of [`matrix_processing_block!`](@ref) and [`cross_sectional_scenario_weights`](@ref).
-
-# Returns
-
-  - `fm::FactorPriorMoments`: The factor return scenarios `X`, the expected factor returns `mu` and the processed factor covariance `sigma` of `pr` on the whole factor axis; the scenario weights `w` of `pr` divided by their sum, or `nothing`; the effective number of scenarios `ens`, the effective counts of the moments `eoc`, the Kullback-Leibler divergence `kld` and the original weights `ow` of `pr`; and the cache `pc` of an opinion pool. A mean that `pr` does not state is `NaN`, and so are the row and the column of a factor that the factor prior states no variance for.
-
-# Related
-
-  - [`FactorPriorMoments`](@ref)
-  - [`cross_sectional_live_regression`](@ref)
-  - [`cross_sectional_lift`](@ref)
-  - [`CrossSectionalFactorPrior`](@ref)
-"""
-function cross_sectional_factor_moments(pe::AbstractLowOrderPriorEstimator_A_AF,
-                                        f_mp::AbstractMatrixProcessingEstimator, f::MatNum,
-                                        lv::AbstractVector{Bool}; strict::Bool = false,
-                                        cache_reg::Bool = false, kwargs...)
-    @argcheck(length(lv) == size(f, 2),
-              DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
-    return cross_sectional_factor_moments(prior(pe, all(lv) ? f : f[:, lv]; strict = strict,
-                                                cache_reg = cache_reg), f_mp, f, lv;
-                                          kwargs...)
-end
-function cross_sectional_factor_moments(pr::LowOrderPrior,
-                                        f_mp::AbstractMatrixProcessingEstimator, f::MatNum,
-                                        lv::AbstractVector{Bool}; kwargs...)
-    @argcheck(length(lv) == size(f, 2),
-              DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
-    live = all(lv)
-    fl = live ? f : f[:, lv]
-    # A factor with no variance has no row to process, so the processing reads the block of
-    # the finite variances, and the `NaN` frame around it stays as it is. With no finite
-    # variance there is no block, and the assembly refuses the fit by name (#1510).
-    if any(isfinite, LinearAlgebra.diag(pr.sigma))
-        matrix_processing_block!(f_mp, pr.sigma, fl, moment_observation_count(pr, 2);
-                                 kwargs...)
-    end
-    if live
-        X, mu, sigma = pr.X, pr.mu, pr.sigma
-    else
-        K = length(lv)
-        X = zeros(eltype(pr.X), size(pr.X, 1), K)
-        X[:, lv] = pr.X
-        mu = zeros(eltype(pr.mu), K)
-        mu[lv] = pr.mu
-        sigma = zeros(eltype(pr.sigma), K, K)
-        sigma[lv, lv] = pr.sigma
-    end
-    return FactorPriorMoments(X, mu, sigma, cross_sectional_scenario_weights(pr.w), pr.ens,
-                              pr.eoc, pr.kld, pr.ow, opinion_pooling_cache(pr))
-end
-"""
     cross_sectional_variance_counts(cnt::Nothing, csr::CrossSectionalRegression)
         -> ResidualVarianceCounts
     cross_sectional_variance_counts(cnt::VarianceCount, csr::CrossSectionalRegression)
@@ -1234,6 +1152,126 @@ end
 function leverage_one_residuals(::UnmaskedLeverageOne, ::Option{<:AbstractMatrix{Bool}},
                                 eps::MatNum)::MatNum
     return eps
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype for the Unfitted Return Mask rules of a [`CrossSectionalFactorPrior`](@ref).
+
+An Unfitted Factor Return, which the `uf` field of [`CrossSectionalRegression`](@ref) marks, is a factor return that the regression of one observation states with no data. A rule of this family states how the factor prior `pe` of the prior reads it. The block, the factor returns `fr` and the scenarios of the assets keep the stated value, so the exposures times the factor returns still give the fitted returns.
+
+# Interfaces
+
+A rule is a marker for dispatch, and it holds no data. The prior holds it in its `ufmask` field. In order to implement a new rule, subtype `AbstractUnfittedReturnMask` and implement the following method:
+
+## `unfitted_factor_returns`
+
+  - `unfitted_factor_returns(ufmask::MyUnfittedReturnMask, uf::Option{<:AbstractMatrix{Bool}}, f::MatNum) -> MatNum`: The factor returns that `pe` reads. The batch fit, the refit under new scenario weights and the carry fold all call it before they fit or fold `pe`.
+
+### Arguments
+
+  - `ufmask`: The concrete subtype instance.
+  - `uf`: The unfitted-return mask of [`CrossSectionalRegression`](@ref), `observations × estimated factors`, or `nothing`.
+  - `f`: The factor returns, `observations × factors`, the estimated factors first and the observed factors after them.
+
+### Returns
+
+  - `f::MatNum`: The factor returns that `pe` reads.
+
+# Related
+
+  - [`MaskedUnfittedReturn`](@ref)
+  - [`UnmaskedUnfittedReturn`](@ref)
+  - [`unfitted_factor_returns`](@ref)
+  - [`cross_sectional_unfitted`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+  - [`AbstractAlgorithm`](@ref)
+"""
+abstract type AbstractUnfittedReturnMask <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Read an Unfitted Factor Return as a gap of the factor prior.
+
+This is the default Unfitted Return Mask of a [`CrossSectionalFactorPrior`](@ref). The stated value of the return is not an observation of the factor, so the prior gives `pe` and `f_mp` a `NaN` there. A mask-aware `pe`, such as the default, estimates the moments of the factor from the observations it has. A plain `pe` states no moment for the factor, so the assets that load on it leave the Investable Mask, as for a gap of an observed factor.
+
+!!! warning
+
+    Two factors can have no fitted observation in common. Under [`DependentColumnDrop`](@ref), the dropped member of a family can move from one level to another, so the two levels are fitted at different observations. A step of `f_mp` that reads the values of the factor returns then has no sample for that pair. [`LoGo`](@ref) under a [`VariationInfoDistance`](@ref) gets a `NaN` distance, and raises a `DomainError`. Use a distance that reads the correlation matrix alone, or [`UnmaskedUnfittedReturn`](@ref), which reads the stated values as observations.
+
+# Related
+
+  - [`AbstractUnfittedReturnMask`](@ref)
+  - [`UnmaskedUnfittedReturn`](@ref)
+  - [`unfitted_factor_returns`](@ref)
+"""
+struct MaskedUnfittedReturn <: AbstractUnfittedReturnMask end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Read an Unfitted Factor Return as it stands.
+
+The prior gives `pe` the value that the regression states: zero for a factor that no asset loads on, for an Unseen Member under [`ZeroUnseenMember`](@ref) and for a column that [`DependentColumnDrop`](@ref) dropped, and the answer of the solve algorithm otherwise. `pe` then reads the value as an observation, so a long run of zeros pulls down the variance of the factor. This is the form of the oracle that the library is measured against. It stays one keyword away.
+
+# Related
+
+  - [`AbstractUnfittedReturnMask`](@ref)
+  - [`MaskedUnfittedReturn`](@ref)
+"""
+struct UnmaskedUnfittedReturn <: AbstractUnfittedReturnMask end
+"""
+    unfitted_factor_returns(ufmask::MaskedUnfittedReturn, uf::Nothing, f::MatNum) -> MatNum
+    unfitted_factor_returns(ufmask::MaskedUnfittedReturn, uf::AbstractMatrix{Bool},
+                            f::MatNum) -> MatNum
+    unfitted_factor_returns(ufmask::UnmaskedUnfittedReturn,
+                            uf::Option{<:AbstractMatrix{Bool}}, f::MatNum) -> MatNum
+
+Return the factor returns that the factor prior of a Cross-Sectional Factor Prior reads, under its Unfitted Return Mask.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`MaskedUnfittedReturn`](@ref) and a `nothing` `uf`: return `f`. A regression that writes no mark states no Unfitted Factor Return.
+ 2. [`MaskedUnfittedReturn`](@ref) and a matrix `uf`: when `uf` marks a pair, return a copy of `f` with `NaN` at every pair that `uf` marks. The marks cover the first `size(uf, 2)` columns, the estimated factors. Otherwise return `f`.
+ 3. [`UnmaskedUnfittedReturn`](@ref): return `f`.
+
+# Arguments
+
+  - `ufmask`: The Unfitted Return Mask of the prior.
+  - `uf`: The unfitted-return mask of [`CrossSectionalRegression`](@ref), `observations × estimated factors`, or `nothing`.
+  - `f`: The factor returns, `observations × factors`, the estimated factors first.
+
+# Validation
+
+  - `size(uf, 1) == size(f, 1)` and `size(uf, 2) <= size(f, 2)` under [`MaskedUnfittedReturn`](@ref), when `uf` is a matrix, also when it marks no pair. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `f::MatNum`: The factor returns that the factor prior reads.
+
+# Related
+
+  - [`AbstractUnfittedReturnMask`](@ref)
+  - [`cross_sectional_unfitted`](@ref)
+"""
+function unfitted_factor_returns(::MaskedUnfittedReturn, ::Nothing, f::MatNum)::MatNum
+    return f
+end
+function unfitted_factor_returns(::MaskedUnfittedReturn, uf::AbstractMatrix{Bool},
+                                 f::MatNum)::MatNum
+    @argcheck(size(uf, 1) == size(f, 1) && size(uf, 2) <= size(f, 2),
+              DimensionMismatch("uf ($(size(uf, 1))×$(size(uf, 2))) must match the rows of f ($(size(f, 1))×$(size(f, 2))) and cover no more than its columns"))
+    if !any(uf)
+        return f
+    end
+    fi = typeof(sqrt(one(real(eltype(f))))).(f)
+    view(fi, :, axes(uf, 2))[uf] .= NaN
+    return fi
+end
+function unfitted_factor_returns(::UnmaskedUnfittedReturn, ::Option{<:AbstractMatrix{Bool}},
+                                 f::MatNum)::MatNum
+    return f
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -2016,5 +2054,6 @@ function cross_sectional_lift(srep::Option{<:AbstractSystematicRepair},
     return LiftedMoments(mu, sigma, chol)
 end
 
-export MaskedLeverageOne, UnmaskedLeverageOne
-public AbstractLeverageOneMask, leverage_one_residuals
+export MaskedLeverageOne, UnmaskedLeverageOne, MaskedUnfittedReturn, UnmaskedUnfittedReturn
+public AbstractLeverageOneMask, leverage_one_residuals, AbstractUnfittedReturnMask,
+       unfitted_factor_returns
