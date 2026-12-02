@@ -217,6 +217,42 @@ end
     @test !isa(res.retcode, OptimisationSuccess)
 end
 
+@testset "RiskBudgeting sweep: the pin of a long-short bundle scales each part by its finite bound (#2483)" begin
+    # The gates of a long-short bundle scale with the budget, as the gates of the bounds do,
+    # so a finite bound gives the scale of its part. The default big-M is 1000 times the
+    # bound. With it, the duals of the conic subproblem grew past 1e12, and HiGHS failed on
+    # the CI machine.
+    # The book of the testset of #2478 with finite bounds of ten.
+    sb = BudgetRange(; lb = 0.0, ub = 10.0)
+    mi(wb) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, wb = wb,
+                       sbgt = sb)
+    res = mi(WeightBounds(; lb = -10.0, ub = 10.0))
+    free = mi(WeightBounds(; lb = -Inf, ub = Inf))
+    ls = PO.mip_indicators(res.model)
+    @test ls isa PO.LongShortIndicators
+    @test value(res.model[:ss]) == 1.0e4
+    for (row, gate) in ((:xbgt_lw_ub, :il), (:xbgt_sw_ub, :is))
+        f = constraint_object(res.model[row]).func
+        g = res.model[gate]
+        @test all(i -> isapprox(coefficient(f[i], g[i]), -10), eachindex(g))
+    end
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(res.w, free.w; rtol = 1e-3)
+    # A bound that is not finite, or that admits no weight on its side, keeps the big-M. A
+    # big-M below the bound stays the scale.
+    wb = WeightBounds(; lb = [-Inf, -2.0, 0.0, -3.0, 1.0],
+                      ub = [Inf, 5.0, 4.0, -1.0, 2.0e4])
+    ml, ms = PO.pin_gate_scales(ls, wb, 1.0e4)
+    @test ml == [1.0e4, 5.0, 4.0, 1.0e4, 1.0e4]
+    @test ms == [1.0e4, 2.0, 1.0e4, 3.0, 1.0e4]
+    @test eltype(ml) == eltype(ms) == Float64
+    @test PO.pin_gate_scales(ls, WeightBounds(; lb = -2.0, ub = 3.0), 1000) == (3.0, 2.0)
+    # The gates of a held bundle are its bits, so a bound on the weights is no scale of them.
+    held = PO.mip_indicators(free.model)
+    @test held isa PO.HeldIndicators
+    @test PO.pin_gate_scales(held, wb, 1.0e4) == (1.0e4, 1.0e4)
+end
+
 @testset "RiskBudgeting sweep: a number target of an even moment scales with the budget (#2275)" begin
     # `k` is the sum of the unscaled weights, so a target `mu` is the target zero on the
     # returns less `mu`.

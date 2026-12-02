@@ -35,6 +35,7 @@ mip_wb
 short_mip_threshold_constraints
 mip_constraints
 sign_mip_constraints
+pin_gate_scales
 pin_decomposition!
 run_mip_builder!
 set_mip_constraints!

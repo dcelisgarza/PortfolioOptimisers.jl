@@ -1348,9 +1348,11 @@ short side:
 
 ```math
 \\begin{align}
-lw_i - M\\, g^l_i &\\leq 0\\,, & sw_i - M\\, g^s_i &\\leq 0\\,.
+lw_i - M^l_i\\, g^l_i &\\leq 0\\,, & sw_i - M^s_i\\, g^s_i &\\leq 0\\,.
 \\end{align}
 ```
+
+The scales ``M^l_i`` and ``M^s_i`` come from [`pin_gate_scales`](@ref). They are ``M`` for a bundle whose gates are bits, and the finite bound of the side for a [`LongShortIndicators`](@ref) bundle, whose gates scale with the budget.
 
 Under [`PartsBoundWeights`](@ref) that leaves the *held* side free to overstate itself (`lw_i`
 may exceed `w_i`), so two more constraints close the slack:
@@ -1367,6 +1369,7 @@ Where:
   - ``b^l_i``, ``b^s_i``: Long and short *binaries* ([`long_bin`](@ref), [`short_bin`](@ref)). The slack-closing pair keys on these rather than the gates, because it must key on a bit that is exactly 0 or 1 even when the gates relax.
   - ``w_i``: Weight expression for position ``i`` in the space of `sp`.
   - ``M``: Big-M constant.
+  - ``M^l_i``, ``M^s_i``: Scales of the long and the short part of position ``i``, from [`pin_gate_scales`](@ref).
 
 Together they give `lw_i == max(w_i, 0)` and `sw_i == max(-w_i, 0)`: `b^l_i = 1` turns the
 first into `lw_i <= w_i`, which against the head's `lw_i >= w_i` is an equality; both bits zero
@@ -1381,7 +1384,7 @@ explicit `xbgt` on a model with a short side to the sign or the long-short build
 under any other contract is a `MethodError`. So the [`PartsBoundWeights`](@ref) method takes the
 two bundles that carry binaries: [`LongShortIndicators`](@ref) and [`SignIndicators`](@ref).
 
-The contract `dc` defaults to [`decomposition_contract`](@ref) of `model`, so a call with five
+The contract `dc` defaults to [`decomposition_contract`](@ref) of `model`, so a call with six
 arguments reads the contract off the model.
 
 # Arguments
@@ -1390,6 +1393,7 @@ arguments reads the contract off the model.
   - `sp::AbstractMIPSpace`: Weight space the constraints act on.
   - `ind::AbstractMIPIndicators`: Indicator bundle supplying the sign.
   - `wx::VecNum`: Weight expression in the space of `sp`.
+  - $(arg_dict[:wb_arg]) [`pin_gate_scales`](@ref) reads it.
   - `ss`: Big-M expression, as registered by [`set_mip_ss_expr!`](@ref).
   - `dc::AbstractDecompositionContract`: The head's contract. There is deliberately no method for `nothing` — a model with no head contract has no short side, so there is no decomposition to pin and a caller that got here is confused.
 
@@ -1405,28 +1409,32 @@ arguments reads the contract off the model.
   - [`AbstractMIPIndicators`](@ref)
 """
 function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
-                                       ind::AbstractMIPIndicators, wx::VecNum, ss,
+                                       ind::AbstractMIPIndicators, wx::VecNum,
+                                       wb::WeightBounds, ss,
                                        ::WeightsFromParts = decomposition_contract(model))
     lw = shared_get(model, :lw)
     sw = shared_get(model, :sw)
     sc = get_constraint_scale(model)
+    ml, ms = pin_gate_scales(ind, wb, ss)
     model[mip_key(sp, :xbgt_lw_ub)] = JuMP.@constraint(model,
-                                                       sc * (lw - ss * long_gate(ind)) <= 0)
+                                                       sc * (lw - ml ⊙ long_gate(ind)) <= 0)
     model[mip_key(sp, :xbgt_sw_ub)] = JuMP.@constraint(model,
-                                                       sc * (sw - ss * short_gate(ind)) <=
+                                                       sc * (sw - ms ⊙ short_gate(ind)) <=
                                                        0)
     return nothing
 end
 function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                        ind::Union{LongShortIndicators, SignIndicators},
-                                       wx::VecNum, ss, ::PartsBoundWeights)
+                                       wx::VecNum, wb::WeightBounds, ss,
+                                       ::PartsBoundWeights)
     lw = shared_get(model, :lw)
     sw = shared_get(model, :sw)
     sc = get_constraint_scale(model)
+    ml, ms = pin_gate_scales(ind, wb, ss)
     model[mip_key(sp, :xbgt_lw_ub)] = JuMP.@constraint(model,
-                                                       sc * (lw - ss * long_gate(ind)) <= 0)
+                                                       sc * (lw - ml ⊙ long_gate(ind)) <= 0)
     model[mip_key(sp, :xbgt_sw_ub)] = JuMP.@constraint(model,
-                                                       sc * (sw - ss * short_gate(ind)) <=
+                                                       sc * (sw - ms ⊙ short_gate(ind)) <=
                                                        0)
     model[mip_key(sp, :xbgt_lw_eq)] = JuMP.@constraint(model,
                                                        sc *

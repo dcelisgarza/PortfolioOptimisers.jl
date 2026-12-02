@@ -985,7 +985,7 @@ function short_mip_threshold_constraints(model::JuMP.Model, sp::AbstractMIPSpace
     set_threshold_constraints!(model, sp, ind, wx, lt, lt_flag, st, st_flag, ss)
     set_fixed_fees!(model, sp, ind, ffl, ffs, ffl_flag, ffs_flag)
     if xbgt_flag
-        pin_decomposition!(model, sp, ind, wx, ss)
+        pin_decomposition!(model, sp, ind, wx, wb, ss)
     end
     return ind
 end
@@ -1072,7 +1072,7 @@ function mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBoun
         # big-M expression on its free-budget branch, so under a constant budget `ss` is still
         # the raw argument. `set_mip_ss_expr!` is idempotent.
         ss = set_mip_ss_expr!(model, ss, wb)
-        pin_decomposition!(model, sp, ind, wx, ss)
+        pin_decomposition!(model, sp, ind, wx, wb, ss)
     end
     return ind
 end
@@ -1110,7 +1110,7 @@ function sign_mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::Weigh
     wx = mip_wx!(model, sp)
     ind = mip_indicators!(model, sp, SignIndicators, wb, wx, ss)
     ss = set_mip_ss_expr!(model, ss, wb)
-    pin_decomposition!(model, sp, ind, wx, ss)
+    pin_decomposition!(model, sp, ind, wx, wb, ss)
     return ind
 end
 function mip_bit_space(sp::AbstractMIPSpace, ::JuMP.Model, ::AbstractMIPIndicators)
@@ -1121,7 +1121,41 @@ function mip_bit_space(sp::AssetMIPSpace, model::JuMP.Model, ind::AbstractMIPInd
     return mip_indicators(model, bsp.prefix) === ind ? bsp : AssetMIPSpace(sp.prefix)
 end
 """
-    pin_decomposition!(model::JuMP.Model, sp::AbstractMIPSpace, ind::AbstractMIPIndicators, wx::VecNum, ss)
+    pin_gate_scales(ind::AbstractMIPIndicators, wb::WeightBounds, ss::Number)
+    pin_gate_scales(ind::LongShortIndicators, wb::WeightBounds, ss::Number)
+
+Return the big-M scales of the long and the short part in the sign pair of [`set_exact_budget_constraints!`](@ref).
+
+The gates of a [`LongShortIndicators`](@ref) bundle are the bits times the budget scale ``k``, as the gates of the bounds in [`mip_wb`](@ref) are. So the row of a finite bound, ``w_i \\leq u_i g^{l}_i``, already holds the long part of asset ``i`` under ``u_i g^{l}_i`` at each integer point, and the scale of the long part is ``\\min(u_i, M)`` for a positive ``u_i``. The short part takes ``\\min(-\\ell_i, M)`` for a negative ``\\ell_i`` in the same way. Each other entry takes ``M``. The rows then cut the same integer points as the rows with ``M``, and the relaxation is tighter. With ``M = 1000 u_i``, the default of [`get_mip_ss`](@ref), the duals of the conic subproblem of an outer approximation grew past ``10^{12}``, and the solver failed.
+
+The gates of a [`HeldIndicators`](@ref) and of a [`SignIndicators`](@ref) bundle are the bits alone. A bound on the weights does not bound a part of the unscaled weights by a bit when ``k`` is a variable, so the general method returns ``M`` for each side.
+
+# Arguments
+
+  - `ind::AbstractMIPIndicators`: Indicator bundle whose gates the sign pair reads.
+  - $(arg_dict[:wb_arg])
+  - `ss::Number`: Big-M constant, as registered by [`set_mip_ss_expr!`](@ref).
+
+# Returns
+
+  - `(ml, ms)::Tuple`: The scales of the long and the short part, each a number or a vector with one entry for each asset.
+
+# Related
+
+  - [`set_exact_budget_constraints!`](@ref)
+  - [`pin_decomposition!`](@ref)
+  - [`get_mip_ss`](@ref)
+"""
+function pin_gate_scales(::AbstractMIPIndicators, ::WeightBounds, ss::Number)
+    return ss, ss
+end
+function pin_gate_scales(::LongShortIndicators, wb::WeightBounds, ss::Number)
+    # `max(b, ss)` is `ss` when `b` is not positive, in the type of `min(b, ss)`.
+    scale = b -> ifelse(b > zero(b), min(b, ss), max(b, ss))
+    return scale.(wb.ub), scale.(-wb.lb)
+end
+"""
+    pin_decomposition!(model::JuMP.Model, sp::AbstractMIPSpace, ind::AbstractMIPIndicators, wx::VecNum, wb::WeightBounds, ss)
 
 Pin the long/short decomposition of the weights with [`set_exact_budget_constraints!`](@ref), once for each bundle of bits.
 
@@ -1133,6 +1167,7 @@ The rows bind the bits of the bundle `ind` to the shared parts `lw` and `sw`. Th
   - `sp::AbstractMIPSpace`: Weight space of the call.
   - `ind::AbstractMIPIndicators`: Indicator bundle of the call.
   - `wx::VecNum`: Weight expression from [`mip_wx!`](@ref).
+  - $(arg_dict[:wb_arg]) The bounds of the call, which [`pin_gate_scales`](@ref) reads.
   - `ss`: Big-M expression, as registered by [`set_mip_ss_expr!`](@ref).
 
 # Returns
@@ -1143,15 +1178,16 @@ The rows bind the bits of the bundle `ind` to the shared parts `lw` and `sw`. Th
 
   - [`set_exact_budget_constraints!`](@ref)
   - [`mip_bit_space`](@ref)
+  - [`pin_gate_scales`](@ref)
 """
 function pin_decomposition!(model::JuMP.Model, sp::AbstractMIPSpace,
-                            ind::AbstractMIPIndicators, wx::VecNum, ss)
+                            ind::AbstractMIPIndicators, wx::VecNum, wb::WeightBounds, ss)
     bsp = mip_bit_space(sp, model, ind)
     # `mip_key` composes the whole key, so the interface reads it under the empty prefix.
     if state_has(model, Symbol(""), mip_key(bsp, :xbgt_lw_ub))
         return nothing
     end
-    set_exact_budget_constraints!(model, bsp, ind, wx, ss)
+    set_exact_budget_constraints!(model, bsp, ind, wx, wb, ss)
     return nothing
 end
 """
