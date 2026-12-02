@@ -1421,3 +1421,20 @@ Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such
 #### [Results that move](@id migration-next-infinite-bound-entry-row-numbers)
 
 - **A model with a number `k` and a bound vector or a scalar bound with an infinite entry has fewer entries in the row `w_lb`, `w_ub`, `ctn_<i>`, `wp_ub` or `wn_ub`.** The previous release wrote the infinite entries as constants of the row, and the feasible set does not change. The solver can take a different path to the same optimum. A `Turnover` whose `val` is the number `Inf` now writes no row `ctn_<i>`, and a scalar `up` or `un` of `Inf` writes no row `wp_ub` or `wn_ub`.
+
+## From v0.41.0 to v0.42.0
+
+### [A meta-optimiser keeps the sub-portfolios that solved](@id migration-next-min-solved)
+
+#### [A field that is new](@id migration-next-min-solved-field)
+
+- **`NestedClustered`, `Stacking` and `SubsetResampling` take `min_solved = FractionOf(1)`**, the number of sub-portfolios that must solve. The default asks for every one, as the previous release did. With `min_solved = FractionOf(0.5)` or `CountOf(1)`, a meta-optimiser drops the sub-portfolios that failed and gives an answer from the others. The field is after `wf`, so a positional constructor call takes one more argument. Write the call with keywords.
+
+#### [Calls that now answer](@id migration-next-min-solved-answers)
+
+| Call | Previous release | This release |
+| --- | --- | --- |
+| A fold of a cross-validation whose optimiser failed, or a `NestedClustered` or a `Stacking` with a failed inner solve, when the returns data has `iv` | `DomainError` | A failed fold with a zero `iv`, or a failed result whose fallback runs. |
+| A `NestedClustered` or a `Stacking` under `CombinatorialCrossValidation`, when a candidate has a failed fold in every path | `ArgumentError` that named an empty data vector | The outer problem drops the candidate. The return code reads its full-sample solve alone, so a candidate whose full-sample solve succeeds gives a success with no warning. |
+| A `NestedClustered` or a `Stacking` whose every inner solve fails | `IsEmptyError` from the prior of the outer optimiser | A failed result whose fallback runs. |
+| A portfolio with no position, when the returns data has a vector `ivpa` | `DomainError` | Its collapsed `ivpa` is the mean of the vector. |
