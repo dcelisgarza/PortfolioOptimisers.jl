@@ -12,7 +12,9 @@ Description = "A bound vector with an infinite entry writes no row for that entr
   - the `val` of a `Turnover`, the row `ctn_<i>`, where `+Inf`, for example from `dval = Inf` of a `TurnoverEstimator`, gives its asset no bound;
   - the `up` and the `un` of a `BudgetCosts` and of a `BudgetMarketImpact`, the rows `wp_ub` and `wn_ub`.
 
-  A bound whose entries are all finite gives the same row as before, with the same build time and allocation. A side whose entries are all infinite writes no row, as before.
+  A `Turnover` whose `val` is `Inf` or holds only infinite entries, and a `BudgetCosts` or a `BudgetMarketImpact` whose `up` or `un` is `Inf` or holds only infinite entries, gave `k` the coefficient `Inf` too. These now write no row, and the model solves.
+
+  A bound whose entries are all finite gives the same row as before, with the same build time and allocation. A `WeightBounds` side whose entries are all infinite writes no row, as before.
 
 ## [Calls that now raise](@id migration-next-infinite-bound-entry-row-raises)
 

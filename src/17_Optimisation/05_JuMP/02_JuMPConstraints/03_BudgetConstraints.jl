@@ -546,34 +546,14 @@ Keywords correspond to the struct's fields.
     function BudgetMarketImpact(bgt::Num_BgtRg, w::VecNum, vp::Num_VecNum, vn::Num_VecNum,
                                 up::Num_VecNum, un::Num_VecNum, beta::Number, fixed::Bool)
         @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
-        if isa(vp, VecNum)
-            @argcheck(!isempty(vp), IsEmptyError("vp cannot be empty"))
-            @argcheck(all(x -> zero(x) <= x, vp),
-                      DomainError(vp, "all elements of vp must be >= 0"))
-        else
-            @argcheck(vp >= zero(vp), DomainError(vp, "vp must be >= 0"))
-        end
-        if isa(vn, VecNum)
-            @argcheck(!isempty(vn), IsEmptyError("vn cannot be empty"))
-            @argcheck(all(x -> zero(x) <= x, vn),
-                      DomainError(vn, "all elements of vn must be >= 0"))
-        else
-            @argcheck(vn >= zero(vn), DomainError(vn, "vn must be >= 0"))
-        end
-        if isa(up, VecNum)
-            @argcheck(!isempty(up), IsEmptyError("up cannot be empty"))
-            @argcheck(all(x -> zero(x) <= x, up),
-                      DomainError(up, "all elements of up must be >= 0"))
-        else
-            @argcheck(up >= zero(up), DomainError(up, "up must be >= 0"))
-        end
-        if isa(un, VecNum)
-            @argcheck(!isempty(un), IsEmptyError("un cannot be empty"))
-            @argcheck(all(x -> zero(x) <= x, un),
-                      DomainError(un, "all elements of un must be >= 0"))
-        else
-            @argcheck(un >= zero(un), DomainError(un, "un must be >= 0"))
-        end
+        assert_nonempty(vp, :vp)
+        assert_nonneg(vp, :vp)
+        assert_nonempty(vn, :vn)
+        assert_nonneg(vn, :vn)
+        assert_nonempty(up, :up)
+        assert_nonneg(up, :up)
+        assert_nonempty(un, :un)
+        assert_nonneg(un, :un)
         @argcheck(zero(beta) < beta < one(beta),
                   DomainError(beta,
                               "beta must satisfy 0 < beta < 1; the power cone is degenerate at both endpoints, and a solver reports SLOW_PROGRESS. The realised power law exponent is 1/beta, so beta = 2/3 charges the volume raised to 3/2"))

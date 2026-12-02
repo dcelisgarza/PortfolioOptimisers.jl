@@ -1131,6 +1131,14 @@ end
                                          xbgt = true)
     @test_throws DomainError BudgetCosts(; w = w0, un = Inf, xbgt = true)
     @test BudgetCosts(; w = w0, up = Inf).up == Inf
+    # Both budgets that pay costs check `vp`, `vn`, `up` and `un` with the same assertions.
+    for B in (BudgetCosts, BudgetMarketImpact), s in (:vp, :vn, :up, :un)
+        @test_throws IsEmptyError B(; w = w0, s => Float64[])
+        @test_throws DomainError B(; w = w0, s => -0.1)
+        @test_throws DomainError B(; w = w0, s => [0.1, -0.1, 0.1, 0.1, 0.1])
+        @test_throws DomainError B(; w = w0, s => NaN)
+        @test getfield(B(; w = w0, s => [0.0, Inf, 0.1, 0.1, 0.1]), s)[2] == Inf
+    end
 
     # The helper gives `f` the finite entries, and the arguments unchanged when each is
     # finite.
