@@ -185,9 +185,12 @@ end
     @test parity_compare(S, EW_COV_RAW_STATE; rtol = 1e-14, name = "raw state").ok
 
     # 1. Each pair is divided by the weight it holds, and the weight of a variance is the
-    #    per-asset correction `1 - λ^n`. No repair runs on this fixture.
+    #    per-asset correction `1 - λ^n`. No repair runs on this fixture. The update keeps both
+    #    states exactly symmetric, so the read is the quotient itself, with no symmetrising
+    #    (#2529).
     @test isapprox(diag(W), 1 .- EW_DECAY .^ n; rtol = 1e-14)
-    @test isapprox((S ./ W + transpose(S ./ W)) / 2, sigma; atol = 1e-18)
+    @test S == transpose(S) && W == transpose(W)
+    @test sigma == S ./ W
 
     # 2. Where the histories agree the division is the congruence `D S D`, which moves no
     #    correlation. On the pairs of asset 4, which lists late, the congruence would divide by
@@ -250,6 +253,45 @@ end
     @test isapprox(fm.cache.mu ./ (1 .- EW_DECAY .^ fm.cache.obs_count),
                    mean(ExpWeightedExpectedReturns(; decay = EW_DECAY, min_obs = 1), Xg;
                         active_mask = amsk); atol = 1e-18)
+end
+
+# A panel with every gap that the update meets: a late listing, a delisting, an inactive spell
+# with a return after it, holidays of one and of two assets on one row, and a zero return.
+function symmetry_panel()
+    T, N = 80, 6
+    X = 0.01 .* randn(StableRNG(2529), T, N) .+ 0.002
+    A = trues(T, N)
+    A[1:12, 4] .= false
+    A[50:end, 5] .= false
+    A[30:41, 6] .= false
+    X[.!A] .= NaN
+    X[20, 2] = NaN
+    X[33, 1] = NaN
+    X[60, 2:3] .= NaN
+    X[44, 1] = 0.0
+    return X, A
+end
+
+@testset "Exponentially weighted covariance: the update keeps the state exactly symmetric (#2529)" begin
+    # Entries `(i, j)` and `(j, i)` are one number after each row, under every centring and on
+    # every gap. So the read is exactly symmetric, and it does not symmetrise the block.
+    X, A = symmetry_panel()
+    for centring in (PreCentred(), ZeroStartCentring(), EstimatedCentring())
+        ce = ExpWeightedCovariance(; decay = 0.9, min_obs = 3, centring = centring)
+        exact = true
+        for t in axes(X, 1)
+            ce = partial_fit!(ce, view(X, t, :); active_mask = view(A, t, :))
+            c = ce.cache
+            for m in (c.covariance, c.weight, c.overlap)
+                exact &= isnothing(m) || m == transpose(m)
+            end
+            for repair in (false, true)
+                sigma = PortfolioOptimisers.exp_weighted_moment(c, ce; repair = repair)
+                exact &= isequal(sigma, permutedims(sigma))
+            end
+        end
+        @test exact
+    end
 end
 
 @testset "Exponentially weighted expected returns: debias = nothing keeps the undivided state (#2134)" begin
