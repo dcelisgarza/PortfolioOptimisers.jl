@@ -662,7 +662,7 @@ Answer whether the distance estimator `de` reads the returns matrix that its con
 
 The method that Julia selects is the algorithm.
 
- 1. A [`FeatureDistance`](@ref) answers `false`.
+ 1. A [`FeatureDistance`](@ref) and a [`PrecomputedDistance`](@ref) answer `false`.
  2. A [`BlendDistance`](@ref) answers `true` when one of its parts with a positive weight answers `true`. A nested blend answers through its own parts.
  3. Every other distance estimator answers `true`.
 
