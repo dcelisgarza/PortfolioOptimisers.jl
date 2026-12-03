@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base meta optimisation, private API of PortfolioOptimisers.jl: FullUniverse, ClusterUniverse, sub_portfolio_cv, FinaliserContext, …"
+Description = "Base meta optimisation, private API of PortfolioOptimisers.jl: FullUniverse, ClusterUniverse, sub_portfolio_cv, FinaliserContext, enough_solved, …"
 ```
 
 # Base meta optimisation: private API
@@ -9,6 +9,10 @@ FullUniverse
 ClusterUniverse
 sub_portfolio_cv
 FinaliserContext
+enough_solved
+dropped_sub_portfolios
+warn_dropped_sub_portfolios
+failed_outer_result
 outer_optimisation_finaliser
 combination_weights
 prepare_outer_rd

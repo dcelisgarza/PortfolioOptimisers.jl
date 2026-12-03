@@ -282,14 +282,14 @@ end
     wf = JuMPWeightFinaliser(; slv = hslv, card = 3)
     ctx = (nothing, nothing, nothing, nothing, false)
     rc, w = PO.outer_optimisation_finaliser(wb, wf, [ok, ok], OptimisationSuccess(),
-                                            [0.5, 0.5], W, ctx)
+                                            [0.5, 0.5], W, false, ctx)
     @test isa(rc, OptimisationSuccess)
     @test isapprox(sum(w), 1.5; atol = tol)
     @test held(w) <= 3
     rcs, ws = PO.outer_optimisation_finaliser(wb, wf, [ok, ok],
                                               [OptimisationSuccess(),
                                                OptimisationSuccess()],
-                                              [[0.5, 0.5], [1.0, 0.0]], W, ctx)
+                                              [[0.5, 0.5], [1.0, 0.0]], W, false, ctx)
     @test all(x -> isapprox(sum(x), 1.5; atol = tol) && held(x) <= 3, ws)
     # A short stays without a short budget, and `sbgt` and `gbgt` cap it.
     ws0 = [0.6, 0.5, -0.4, 0.2, 0.1]
