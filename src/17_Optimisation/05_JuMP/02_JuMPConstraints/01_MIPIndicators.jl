@@ -1272,8 +1272,7 @@ function set_held_parts_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
     sc = get_constraint_scale(model)
     ol = wb.ub .> zero(eltype(wb.ub))
     os = wb.lb .< zero(eltype(wb.lb))
-    set_open_side_row!(model, mip_key(sp, :i_mip_lb), ind, ol, os,
-                       held_parts_entries(ind, ol, os))
+    set_open_side_row!(model, sp, :i_mip_lb, ind, ol, os, held_parts_entries(ind, ol, os))
     # A bundle that the call holds under its own prefix is not the bundle of the weights.
     wsp = mip_bit_space(sp)
     if mip_bit_space(sp, model, ind) != wsp
@@ -1320,16 +1319,17 @@ function held_parts_entries(::LongShortIndicators, ol::AbstractVector{Bool},
     return eachindex(ol)
 end
 """
-    set_open_side_row!(model::JuMP.Model, key::Symbol, ind::AbstractMIPIndicators, ol::AbstractVector{Bool}, os::AbstractVector{Bool}, j::AbstractVector{<:Integer})
+    set_open_side_row!(model::JuMP.Model, sp::AbstractMIPSpace, name::Symbol, ind::AbstractMIPIndicators, ol::AbstractVector{Bool}, os::AbstractVector{Bool}, j::AbstractVector{<:Integer})
 
-Hold each asset of `j` on a side that `ol` and `os` open, and register the row under the model key `key`.
+Hold each asset of `j` on a side that `ol` and `os` open, and register the row.
 
 The row is ``s_c \\left(\\boldsymbol{o}_{l} \\odot \\boldsymbol{i}_{l} + \\boldsymbol{o}_{s} \\odot \\boldsymbol{i}_{s} - \\boldsymbol{1}\\right) \\geq \\boldsymbol{0}`` on the entries `j`, with the long and the short bits of `ind` from [`long_bin`](@ref) and [`short_bin`](@ref). [`set_held_parts_constraints!`](@ref) states its proof. The function adds no row when `j` is empty.
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `key::Symbol`: Model key of the row.
+  - `sp::AbstractMIPSpace`: Weight space of the call, which names the row.
+  - `name::Symbol`: Logical name of the row. [`mip_key`](@ref) gives its model key from `sp` and `name`.
   - `ind::AbstractMIPIndicators`: Indicator bundle of the row.
   - `ol::AbstractVector{Bool}`: Whether the long side of each asset is open.
   - `os::AbstractVector{Bool}`: Whether the short side of each asset is open.
@@ -1344,9 +1344,9 @@ The row is ``s_c \\left(\\boldsymbol{o}_{l} \\odot \\boldsymbol{i}_{l} + \\bolds
   - [`set_held_parts_constraints!`](@ref)
   - [`set_held_side_constraints!`](@ref)
 """
-function set_open_side_row!(model::JuMP.Model, key::Symbol, ind::AbstractMIPIndicators,
-                            ol::AbstractVector{Bool}, os::AbstractVector{Bool},
-                            j::AbstractVector{<:Integer})
+function set_open_side_row!(model::JuMP.Model, sp::AbstractMIPSpace, name::Symbol,
+                            ind::AbstractMIPIndicators, ol::AbstractVector{Bool},
+                            os::AbstractVector{Bool}, j::AbstractVector{<:Integer})
     if isempty(j)
         return nothing
     end
@@ -1355,7 +1355,7 @@ function set_open_side_row!(model::JuMP.Model, key::Symbol, ind::AbstractMIPIndi
     is = view(short_bin(ind), j)
     olj = view(ol, j)
     osj = view(os, j)
-    model[key] = JuMP.@constraint(model, sc * (olj ⊙ il + osj ⊙ is .- 1) >= 0)
+    model[mip_key(sp, name)] = JuMP.@constraint(model, sc * (olj ⊙ il + osj ⊙ is .- 1) >= 0)
     return nothing
 end
 """
@@ -1413,13 +1413,13 @@ function set_held_cost_constraints!(model::JuMP.Model, z::AbstractVector, w0::Ve
     if !isempty(jb)
         zb = view(z, jb)
         il = view(long_bin(ind), jb)
-        model[:cost_bgt_buy] = JuMP.@constraint(model, sc * (zb - il) >= 0)
+        JuMP.@constraint(model, cost_bgt_buy, sc * (zb - il) >= 0)
     end
     js = findall(x -> x >= zero(x), w0)
     if !isempty(js)
         zs = view(z, js)
         is = view(short_bin(ind), js)
-        model[:cost_bgt_sell] = JuMP.@constraint(model, sc * (zs + is .- 1) <= 0)
+        JuMP.@constraint(model, cost_bgt_sell, sc * (zs + is .- 1) <= 0)
     end
     return nothing
 end

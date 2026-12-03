@@ -1,12 +1,11 @@
 ```@meta
-Description = "JuMP model accessors, private API of PortfolioOptimisers.jl: AbstractDecompositionContract, HeldSideFormulation, WeightsFromParts, PartsBoundWeights, …"
+Description = "JuMP model accessors, private API of PortfolioOptimisers.jl: AbstractDecompositionContract, WeightsFromParts, PartsBoundWeights, set_model_scales!, …"
 ```
 
 # JuMP model accessors: private API
 
 ```@docs
 AbstractDecompositionContract
-HeldSideFormulation
 WeightsFromParts
 PartsBoundWeights
 set_model_scales!

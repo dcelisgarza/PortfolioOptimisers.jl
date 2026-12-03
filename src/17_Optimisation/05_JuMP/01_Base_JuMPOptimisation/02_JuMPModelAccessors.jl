@@ -266,6 +266,26 @@ The row of the logarithm of [`MixedIntegerRiskBudgeting`](@ref) makes each weigh
 
 All concrete types that select such a rule should subtype `HeldSideFormulation`.
 
+# Interfaces
+
+To add a rule, subtype `HeldSideFormulation` and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.set_held_side_constraints!`.
+
+## `set_held_side_constraints!`
+
+  - `set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, dc::WeightsFromParts, alg::MyFormulation) -> Nothing`: Holds each asset on a side that the rows of `model` leave open. The build calls it once, after every row of every block, on a head whose contract records `held = true`. The verb has no fallback for a subtype, so a subtype with no method of its own raises. A row that it adds removes only integer solutions with no book, so the optimum does not change. Register each row in the model.
+
+### Arguments
+
+  - `model`: The JuMP model, with every row of every block.
+  - `slv`: The solvers of the head.
+  - `wbs`: The weight bounds of each block.
+  - `dc`: The contract of the head.
+  - `alg`: The concrete subtype instance, the field `dc.alg`.
+
+### Returns
+
+  - `nothing`. The method adds rows to `model`.
+
 # Related
 
   - [`WeightBoundsHeldSide`](@ref)
@@ -539,4 +559,4 @@ function get_net_X(model::JuMP.Model, prefix::Symbol = Symbol(""))
 end
 
 export WeightBoundsHeldSide, LinearRelaxationHeldSide
-public get_w, get_k, get_constraint_scale
+public get_w, get_k, get_constraint_scale, HeldSideFormulation

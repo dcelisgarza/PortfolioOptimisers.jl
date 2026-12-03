@@ -11,4 +11,5 @@ get_k
 NonJuMPOptimisationResult
 WeightBoundsHeldSide
 LinearRelaxationHeldSide
+HeldSideFormulation
 ```

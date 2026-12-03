@@ -565,7 +565,7 @@ function set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tup
         return nothing
     end
     ol, os = linear_open_sides(model, something(alg.slv, slv), i)
-    set_open_side_row!(model, :held_side, mip_indicators(model), ol, os,
+    set_open_side_row!(model, AssetMIPSpace(), :held_side, mip_indicators(model), ol, os,
                        findall(.!(ol .& os)))
     return nothing
 end
@@ -723,3 +723,5 @@ end
 function linear_part(::Any)
     return false
 end
+
+public set_held_side_constraints!
