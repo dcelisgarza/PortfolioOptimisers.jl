@@ -82,9 +82,11 @@ map_steps(f, ests::AbstractVector) = [f(e) for e in ests]
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Validate that a [`TrainTestSplit`](@ref) is the first step of a [`Pipeline`](@ref), and that no nested step contains one.
+Validate that a [`TrainTestSplit`](@ref) and an [`ObservationWindow`](@ref) are first steps of a [`Pipeline`](@ref), and that no nested step contains a split.
 
-The split keeps the test window away from every fitted step. A stateful step before the split reads the rows of the test window. A [`MissingDataFilter`](@ref) selects the universe from them, and a [`PriceGapFill`](@ref) computes fill values from them, so the fitted state carries test data into the training workflow. At the first position, no step runs before the split. The check refuses a split inside a nested pipeline at any position, because [`holdout_window`](@ref) reads the steps of the outer pipeline only.
+The split keeps the test window away from every fitted step. A stateful step before the split reads the rows of the test window. A [`MissingDataFilter`](@ref) selects the universe from them, and a [`PriceGapFill`](@ref) computes fill values from them, so the fitted state carries test data into the training workflow. At the first position, no step runs before the split. A window before the split cuts rows and fits no state, so the split can follow a window. The check refuses a split inside a nested pipeline at any position, because [`holdout_window`](@ref) reads the steps of the outer pipeline only.
+
+A window acts as a slice of the input by hand, so it is the first step. A nested pipeline that starts with a window cuts the data that it reads, and only its result reaches the outer pipeline. Its last step must write the `:opt` slot, else the cut rows reach the later steps of the outer pipeline.
 
 # Arguments
 
@@ -92,8 +94,9 @@ The split keeps the test window away from every fitted step. A stateful step bef
 
 # Validation
 
-  - A `TrainTestSplit` step is at index 1. Raises an `ArgumentError`.
+  - A `TrainTestSplit` step is at index 1, or at index 2 after an `ObservationWindow`. Raises an `ArgumentError`.
   - No nested `Pipeline` and no [`PipelineStep`](@ref) contains a `TrainTestSplit`. Raises an `ArgumentError`.
+  - Each condition of [`assert_window_step_position`](@ref). Raises an `ArgumentError`.
 
 # Returns
 
@@ -108,11 +111,12 @@ The split keeps the test window away from every fitted step. A stateful step bef
 function assert_split_position(ests)::Nothing
     foreach_step(ests) do e, i
         if isa(e, TrainTestSplit)
-            @argcheck(i == 1,
-                      ArgumentError("a TrainTestSplit step must be the first step of a Pipeline, but one appears at step $i; a stateful step fitted before the split would have seen the held-out test rows, leaking them into the fitted workflow"))
+            @argcheck(i == 1 || (i == 2 && is_window_step(ests[1])),
+                      ArgumentError("a TrainTestSplit step must be the first step of a Pipeline, or the second after an ObservationWindow, but one appears at step $i; a stateful step fitted before the split would have seen the held-out test rows, leaking them into the fitted workflow"))
         elseif has_split(e)
             throw(ArgumentError("a TrainTestSplit step is nested inside a $(Base.typename(typeof(e)).wrapper) step of a Pipeline; the holdout must be the first step of the outermost Pipeline, where no step has yet touched the data"))
         end
+        assert_window_step_position(e, i)
         return nothing
     end
     return nothing
@@ -1114,16 +1118,21 @@ Fit a [`Pipeline`](@ref) on price data or returns data.
  2. Fill the slot of the input type, giving `ctx`. A [`PricesResult`](@ref) fills `prices`, and a [`ReturnsResult`](@ref) fills `returns`. So a pipeline for returns data has no price steps, because a price step raises an `IsNothingError` when the `prices` slot is empty.
  3. Find the source of the gap drop of each step with [`pipeline_gap_sources`](@ref). The steps whose values the last optimiser receives, and the optimiser, drop a gap of a vector benchmark when a reader of their group states `ExcessSource()`, as the readers of one head do.
  4. For each step in order, view the step at the assets of the `returns` slot with [`universe_step_view`](@ref). The view applies when a universe step before it cut the input universe. A value for each asset of the step is stated over the input universe, so the view keeps the values of the assets that survive. Then inject `ctx` into an optimisation step with [`maybe_inject_step`](@ref). Run the step with [`run_group_step`](@ref) under its source. It gives the fitted result of the step and the new `ctx`.
- 5. Return the step names, the fitted results in step order and the last `ctx` as a [`PipelineResult`](@ref).
+ 5. Stop when the first step is an [`ObservationWindow`](@ref) that kept no row, see [`stops_pipeline`](@ref). Return the failed fit of [`empty_window_fit`](@ref).
+ 6. Return the step names, the fitted results in step order and the last `ctx` as a [`PipelineResult`](@ref).
 
 # Arguments
 
   - `pipe`: The pipeline.
   - `data`: The input data, a [`PricesResult`](@ref) or a [`ReturnsResult`](@ref).
 
+# Validation
+
+  - A window that kept no row needs an optimisation step at the end of the pipeline. Raises an `IsEmptyError`, see [`empty_window_fit`](@ref).
+
 # Returns
 
-  - `res::PipelineResult`: The named fitted result of each step, and the last context.
+  - `res::PipelineResult`: The named fitted result of each step, and the last context. Its optimisation result is an [`OptimisationFailure`](@ref) when a window kept no row.
 
 # Examples
 
@@ -1165,6 +1174,10 @@ function StatsAPI.fit(pipe::Pipeline, data::Prices_RR)::PipelineResult
     for (i, est) in enumerate(pipe.steps)
         step = maybe_inject_step(universe_step_view(est, nx0, ctx), ctx)
         fitted[i], ctx = run_group_step(step, ctx, gsrcs[i])
+        # Only a first step can stop the fit, so no later step pays the call (#2534).
+        if i == 1 && stops_pipeline(fitted[i])
+            return empty_window_fit(pipe, fitted, i, data)
+        end
     end
     return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx)
 end

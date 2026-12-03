@@ -352,6 +352,7 @@ The rolling window through a Pipeline is `Online(pipe; max_history = w)`. A capp
 On the fold route, in this order:
 
   - The pipeline carries no state, in its own `cache` or under a step ([`online_entry_state`](@ref)), because the loop starts cold.
+  - The first step is not an [`ObservationWindow`](@ref), see [`assert_window_refit`](@ref).
   - The pipeline has a row owner ([`pipeline_row_owner`](@ref)), a prior step or an optimisation step.
   - The row owner passes [`assert_online_owner`](@ref). It is not a [`TimeDependent`](@ref) schedule and not an [`OnlinePortfolioSelection`](@ref) head, and an optimisation step that owns the rows passes the checks of [`assert_online_entry`](@ref) for an optimiser. A schedule owns the rows only when no prior step precedes it. With a prior step before it, the schedule swaps a stateless step and composes.
   - Every data step before the owner can fold or defer. The check refuses a nested `Pipeline`, a data step that is not a preprocessing estimator, and a preprocessing estimator with no online form ([`supports_partial_fit`](@ref)). A callable [`PipelineStep`](@ref) that writes `:prices` or `:returns` is not a preprocessing estimator. [`PriceGapFill`](@ref) with a statistic fill and [`MissingDataFilter`](@ref) with `row_thr < 1` are window-valued, and have no online form. The message names both ways out, a [`partial_fit_transform`](@ref) for the step or a refit with `Online(pipe)`.
@@ -377,6 +378,7 @@ function assert_online_entry(p::Pipeline)
     path = online_entry_state(p)
     @argcheck(isnothing(path),
               ArgumentError("`Pipeline` enters the online arm of the fold loop carrying a partial-fit state at `$(path)`, and the loop starts cold: its argument is the configuration alone, and the warm-up folds the first training window into a pipeline that has folded nothing. Hand the loop the pipeline with every `cache` at `nothing`, or read the stepped pipeline out by hand with `fit_and_predict(pipe, data, nothing, test_idx)`."))
+    assert_window_refit(p)
     k = pipeline_row_owner(p)
     @argcheck(k > 0,
               ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into. Add a prior or an optimiser, or refit every fold with `ff = nothing`."))
@@ -682,6 +684,7 @@ On the refit route, append `data` to the buffer through [`partial_fit!`](@ref), 
 On the fold route:
 
   - The pipeline has a row owner. An `ArgumentError` is thrown otherwise.
+  - The first step is not an [`ObservationWindow`](@ref), see [`assert_window_refit`](@ref). An `ArgumentError` that names `Online(pipe)` is thrown otherwise.
   - No step holds an [`Online`](@ref) declaration ([`pipeline_online_member`](@ref)), because the warm-up resolves each one. A wrapper that no warm-up resolved would fold the estimator that it wraps with no buffer, and its cap would have no effect. An `ArgumentError` that names the step is thrown otherwise.
   - The rows reach the owner as a [`ReturnsResult`](@ref). An `ArgumentError` is thrown otherwise.
   - Everything the folds of the steps refuse.
@@ -706,6 +709,7 @@ function partial_fit!(pipe::Pipeline{<:Any, <:Any,
     k = pipeline_row_owner(pipe)
     @argcheck(k > 0,
               ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into."))
+    assert_window_refit(pipe)
     member = pipeline_online_member(pipe)
     @argcheck(isnothing(member),
               ArgumentError("the `$(member)` step holds an `Online` declaration that no warm-up resolved, and `partial_fit!(pipe, data)` would fold the estimator it wraps with no buffer, so its `max_history` would be ignored. Run the pipeline through an Online Scheme (`OnlineIndexWalkForward` or `OnlineDateWalkForward`), whose warm-up resolves the declaration, or hand the step the plain estimator."))

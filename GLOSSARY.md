@@ -122,6 +122,10 @@ The evaluation protocol that reserves the tail of the time-ordered observations 
 **Embargo**
 The deliberate gap between the training and test windows of a Holdout Split. It belongs to neither window.
 
+**Observation Window**
+The rows of the data that a whole strategy fits on, stated as the first step of a Pipeline, `ObservationWindow`. One equality defines it: the Pipeline with the window equals the Pipeline without it on the data sliced by hand at `window_rows(w, data)`. The window is a range of rows with a unit step, from a `start`, a `stop` and a `length`. A bound is a timestamp or a position, and a length is a `CountOf`, a `FractionOf` or a period. A prediction reads every row that it gets. Each fold of a cross-validation fits on the window of its own training rows. A window that keeps no row makes the optimisation step return an `OptimisationFailure`. The window lets the members of a `Blend` read one data set, each on its own window. ADR 0251, #2520, #2534.
+*Avoid*: the training window of a fold, which a cross-validation scheme sets. A Windowed Estimator (§3), a window on one moment estimator. A Rolling Window, the rule of a Windowed Estimator on the online step. A Scenario Cap (§1), which bounds the rows that a Prior Result carries. `max_history`, the cap of the `Online` wrapper, which nests with a window under `Online(pipe; max_history = w)`. A Holdout Split, which keeps a test window aside: a split can follow a window.
+
 **Asset Selector**
 The Preprocessing Estimator subfamily that restricts the asset universe from returns data. Its fitted state is the set of surviving asset columns.
 *Avoid*: Filter, Screen. These words belong to `MissingDataFilter` and `PriceJumpFilter`, which drop and never select.

@@ -18,7 +18,7 @@ implicit_constraint_target
 
 ## Holdout splitting
 
-A [`TrainTestSplit`](@ref) step keeps a test window aside before any other step runs. It must be the first step, because a fitted step before it would see the rows of the test window. You cannot use it with cross-validation, which makes its own training and test windows. `fit_predict(pipe, data)` predicts on the test window that the split kept aside.
+A [`TrainTestSplit`](@ref) step keeps a test window aside before any other step runs. It must be the first step, because a fitted step before it would see the rows of the test window. An [`ObservationWindow`](@ref) is the one step that can come before it, because a window cuts rows and fits no state. You cannot use it with cross-validation, which makes its own training and test windows. `fit_predict(pipe, data)` predicts on the test window that the split kept aside.
 
 ```@docs
 PortfolioOptimisers.assert_split_position
