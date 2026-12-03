@@ -88,8 +88,13 @@ and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps
 1. Read the diff of the layer, and each issue that it closes. Note the sha of the head.
 2. Check each row of `CODING_STANDARDS.md` that says review. A row with a check in CI needs no
    reader.
-3. Fix each defect on the branch, or file an issue, with a route from the ladder. Leave none.
-4. Fold the migration notes. Move each text of the pull request that is still in
+3. Fix each defect on the branch, or file an issue. Leave none. An issue that the review finds
+   takes row B of the ladder, `same branch #<pr>` on a `dev-<feature>` head, and the pull request
+   waits for it. On the `dev-sweep` pull request it takes `own branch`, by row F.
+4. Fold the migration notes. First apply the bullet *A bug fix is not a break* of
+   `.github/instructions/julia-source-code.instructions.md` § *A design is chosen by the standing
+   test*: write a page of `docs/src/next_release/` for each bug fix that it gives a page, and
+   delete the page of each other bug fix. Move each text of the pull request that is still in
    `docs/src/migration.md` to a page of `docs/src/next_release/`. Then run
    `julia docs/fold_next_release.jl <version before it in #2340> <its version in #2340>` and
    `julia --project=code_health code_health/prose.jl refresh`. The step is done when
@@ -97,14 +102,14 @@ and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps
    *From v<version before it> to v<its version>*. A pull request with no migration text or no
    version has nothing to fold.
 5. Write the release notes in the description, in the form of the registration comment on #50.
-   The registration comments of v0.34.20 and v0.34.21 there are the model. Put the notes in one
-   fenced block, so that the maintainer copies them with no edit. A pull request with no version
-   has no release notes:
+   The registration comments of v0.34.20, v0.34.21 and v0.34.29 there are the model. Put the notes
+   in one fenced block, so that the maintainer copies them with no edit. A pull request with no
+   version has no release notes:
 
    ````text
    Release notes:
 
-   v0.34.22 is a patch release. The migration guide holds the details under *From v0.34.21 to v0.34.22*.
+   v0.34.22 is a patch release. It has no section in the migration guide, because no call changes and no behaviour changes in a way that can disrupt you.
 
    ## Bug fixes
 
@@ -117,10 +122,11 @@ and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps
    Closed issues: #2372.
    ````
 
-   The first paragraph gives the kind of the release, `patch` or `breaking`, and names the section
-   of the migration guide. The headings come in this order, each one only when it has an item:
-   *Breaking changes*, *New features*, *Bug fixes*, *Improvements*, *Results that move*,
-   *Maintenance*. Each item names its issue. The step is done when each section of the folded text
+   The first paragraph gives the kind of the release, `patch` or `breaking`. When step 4 folded a
+   section, the paragraph names it: `The migration guide holds the details under *From v0.34.21 to
+   v0.34.22*.` When step 4 folded none, the paragraph says so, as the model does. The headings
+   come in this order, each one only when it has an item: *Breaking changes*, *New features*,
+   *Bug fixes*, *Improvements*, *Results that move*, *Maintenance*. Each item names its issue. The step is done when each section of the folded text
    and each issue that the pull request closes has an item. The check `Version` reads the first
    `vX.Y.Z` after `Release notes:` as the version of the release, so the first paragraph names it
    first. The check stays red until the turn push sets that version in `Project.toml`.

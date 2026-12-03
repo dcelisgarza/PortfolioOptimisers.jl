@@ -133,6 +133,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :reso => "`reso`: Outer optimisation results.",#
                  :opti => "`opti`: Inner optimiser.",#
                  :opto => "`opto`: Outer optimiser.",#
+                 :min_solved => "`min_solved`: Number of sub-portfolios that must solve for the meta-optimiser to give an answer, as a [`CountOf`](@ref) or a [`FractionOf`](@ref) of its sub-portfolios. A count above their number asks for every one, and a fraction is the least share of them that solved, with no rounding. A plain number is read through [`count_or_fraction`](@ref). When enough sub-portfolios solve, the meta-optimiser drops the others. With fewer, its return code is an [`OptimisationFailure`](@ref), and its own fallback runs.",#
                  :pcol => "`pcol`: Rule of the panel collapse, an [`AbstractPanelCollapseAlgorithm`](@ref). It states how the collapse of the Asset Panel onto the sub-portfolios weighs a member at an observation where the member is outside the universe. [`RenormaliseActive`](@ref) divides by the weight of the active members, and [`InactiveAsCash`](@ref) reads the missing weight as cash with a zero feature.",#
                  # Cross-validation.
                  :n_folds => "`n`: Number of folds.",#
@@ -219,8 +220,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :cash_alloc => "`cash`: Remaining uninvested cash after allocation, from the third method of the collateral algorithm of the input. It includes the cash that no side received, and it is negative when the book borrows.",#
                  :fees_alloc => "`fees`: Fee the allocation paid over the whole horizon. It is the sum of the two sides' charges, and it is never signed.",#
                  :unit => "`unit`: Lot unit of each asset, the number of shares that one purchase buys. A [`LotUnit`](@ref) states it, and a [`LotUnitEstimator`](@ref) resolves it against `sets`. A share count is a non-negative integer multiple of the lot unit of its asset. The default `LotUnit(1)` buys whole shares.",#
-                 :sets_alloc => "`sets`: Universe sets that a [`LotUnitEstimator`](@ref) in `unit` resolves against, or `nothing`. The universe must name the assets of the input in the order of `w`, unless `idx` selects the assets of the input from it.",#
-                 :idx_alloc => "`idx`: Positions, in the universe of `sets`, of the assets of the input in the order of `w`, a mask of that universe, or `nothing` when the input holds the whole universe. [`port_opt_view`](@ref) writes it, so that a [`LotUnitEstimator`](@ref) in `unit` resolves on the whole universe before the cut.",#
+                 :sets_alloc => "`sets`: Universe sets that a [`LotUnitEstimator`](@ref) in `unit` resolves against, or `nothing`. The universe must name the assets of the input in the order of `w`.",#
                  # Hierarchical and Schur complement optimisers.
                  :ri => "`ri`: Inner risk measure.",#
                  :ri_res => "`ri`: The intra-cluster risk measure the optimisation ran under, or a vector of them, stored resolved.",#
