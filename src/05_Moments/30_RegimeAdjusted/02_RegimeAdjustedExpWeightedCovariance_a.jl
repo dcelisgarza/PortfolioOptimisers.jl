@@ -1312,7 +1312,10 @@ regime statistic reads.
     of every other active asset with a positive variance, so that
     [`regime_block_built`](@ref) marks it as not built.
  5. Normalise each pair of the built block by its weight with [`pair_weighted_correlation`](@ref),
-    and multiply the correlation by the running volatilities into `cache.covariance`.
+    and multiply the correlation by the running volatilities into `cache.covariance`. The
+    product of the two volatilities of a pair comes first, and the correlation scales it.
+    Then the entries ``(i, j)`` and ``(j, i)`` are one number, and the state stays exactly
+    symmetric.
 
 # Arguments
 
@@ -1370,7 +1373,7 @@ function update_var_cor!(cache::RegimeAdjustedCovarianceState,
     # refuses a block that is not positive definite, so the block takes no repair.
     rho = pair_weighted_correlation(cache, idx, ce.min_val)
     sigma = sqrt.(view(cache.variance, idx))
-    cache.covariance[idx, idx] = rho .* sigma .* transpose(sigma)
+    cache.covariance[idx, idx] = rho .* (sigma .* transpose(sigma))
 
     return nothing
 end
@@ -1443,7 +1446,7 @@ function bias_corrected_covariance(cache::RegimeAdjustedCovarianceState,
                   zero(T))
     vol = sqrt.(var_bc) .* (var_bc .> ce.min_val)
     rho = pair_weighted_correlation(cache, idx, ce.min_val)
-    sigma[idx, idx] = rho .* vol .* transpose(vol)
+    sigma[idx, idx] = rho .* (vol .* transpose(vol))
     sigma[CartesianIndex.(idx, idx)] .= var_bc
 
     return sigma
