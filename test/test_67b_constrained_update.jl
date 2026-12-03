@@ -939,8 +939,7 @@ end
         for r in
             (ranged(tail(0.1); ub = 0.8 * value), ranged(tail(0.1; ub = 0.02); ub = value))
             rset = resolve(ProgrammeAllocationSet(; slv = slv, r = r), 4)
-            (wr, hr) = po.with_projection_step(() -> po.project(EuclideanProjection(), rset,
-                                                                q4, w4), rdR, 1)
+            (wr, hr) = at_row(rset, q4, w4)
             @test isempty(hr)
             if isnothing(r.loss.settings.ub)
                 @test isapprox(expected_risk(r, wr, R), 0.8 * value; rtol = 1e-4)
