@@ -646,6 +646,39 @@ end
                                                RBS_RD).model)))
 end
 
+@testset "RiskBudgeting sweep: a block that reads the held bits of the head pins them once" begin
+    # The head and the block each hold a cardinality on long-only bounds, so the head takes
+    # a held bundle and the block reads it with its own sides (`held_sides`), a new bundle on
+    # the same bits. The pin of the head binds these bits. Before, the block added the pin a
+    # second time under its prefix, and two rows `0 == 0` that linked the bits to themselves.
+    sb = BudgetRange(; lb = 0.0, ub = 10.0)
+    lo = WeightBounds(; lb = 0.0, ub = 10.0)
+    opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_MIP, so = 10_000, wb = lo, sbgt = sb,
+                        card = 5)
+    rb = RiskBudgeting(; opt = opt, r = Variance(),
+                       rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
+                                                alg = MixedIntegerRiskBudgeting()))
+    set = PO.resolve_allocation_set(ProgrammeAllocationSet(; slv = RBS_MIP, sbgt = sb,
+                                                           wb = lo, card = 5), 5, false,
+                                    Float64)
+    res = optimise(rb, RBS_RD; blocks = ((set, RBS_RD),))
+    m = res.model
+    held = PO.mip_indicators(m)
+    @test held isa PO.HeldIndicators
+    @test PO.mip_bit_space(PO.AssetMIPSpace(:blk_2_, Symbol("")), m,
+                           PO.held_sides(held, falses(5))) == PO.AssetMIPSpace()
+    @test haskey(m, :xbgt_lw_ub)
+    @test !any(k -> haskey(m, k),
+               (:blk_2_xbgt_lw_ub, :blk_2_xbgt_sw_ub, :blk_2_ilb_eq, :blk_2_isb_eq))
+    # The block still holds each asset on a side that its bounds open, on the bits of the
+    # head.
+    sc = PO.get_constraint_scale(m)
+    f = constraint_object(m[:blk_2_i_mip_lb]).func
+    @test [coefficient(f[i], held.ib[i]) for i in 1:5] == fill(sc, 5)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(rbs_share(res.w), RBS_B; atol = 1e-4)
+end
+
 @testset "RiskBudgeting sweep: the bits of a sub-group, of a cost budget and of a side that a linear row closes read the signs of the weights (#2495)" begin
     # The head holds each asset, so an integer solution that sets a weight to zero has no
     # book, and its conic subproblem gave duals up to 3e42 before. A sub-group bit of zero

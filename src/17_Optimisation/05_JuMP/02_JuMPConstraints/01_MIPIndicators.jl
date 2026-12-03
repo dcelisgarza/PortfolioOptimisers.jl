@@ -93,7 +93,7 @@ Return the space whose keys name the bits of `sp` and the rows that define them.
 
 The bits of the asset space belong to the weights, so the method for [`AssetMIPSpace`](@ref) returns the space of `sp.owner`. Two calls on one weight vector under two prefixes then read one bit for each asset. The bits of every other space belong to the call, so the general method returns `sp`.
 
-The methods with `model` and `ind` return the space of the bundle `ind` of a call. In the asset space, a call whose features the bundle of the weights cannot serve holds a bundle of its own under `sp.prefix` ([`mip_indicators!`](@ref)), so the method returns the space of `sp.prefix` when the bundle of the weights is not `ind`.
+The methods with `model` and `ind` return the space of the bundle `ind` of a call. In the asset space, a call whose features the bundle of the weights cannot serve holds a bundle of its own under `sp.prefix` ([`mip_indicators!`](@ref)), so the method returns the space of `sp.prefix` when the call registered a bundle there. Otherwise it returns the space of `sp.owner`. Then `ind` is the bundle of the weights, or that bundle with the sides of the call ([`held_sides`](@ref)).
 
 # Related
 
@@ -1255,9 +1255,15 @@ end
 function mip_bit_space(sp::AbstractMIPSpace, ::JuMP.Model, ::AbstractMIPIndicators)
     return sp
 end
-function mip_bit_space(sp::AssetMIPSpace, model::JuMP.Model, ind::AbstractMIPIndicators)
-    bsp = mip_bit_space(sp)
-    return mip_indicators(model, bsp.prefix) === ind ? bsp : AssetMIPSpace(sp.prefix)
+function mip_bit_space(sp::AssetMIPSpace, model::JuMP.Model, ::AbstractMIPIndicators)
+    # A call that reads the held bundle of the weights reads it with its own sides
+    # (`held_sides`), which is a new bundle on the same bits. So the test reads the bundle
+    # that the call registered, not the identity of `ind`.
+    return if state_has(model, sp.prefix, :mip_indicators)
+        AssetMIPSpace(sp.prefix)
+    else
+        mip_bit_space(sp)
+    end
 end
 """
     pin_gate_scales(ind::AbstractMIPIndicators, wb::WeightBounds, ss::Number)
