@@ -1283,11 +1283,11 @@ The measure reads the rows `rd` that the prior is fitted on: each [`DataBenchmar
 
 When the mask is `nothing`, every asset is priced, and the method returns [`risk_gradient`](@ref) of the resolved measure at `u`. Otherwise it runs these steps.
 
- 1. Find the indices `idx` of the assets on the mask.
+ 1. Make the [`InvestableIndex`](@ref) `idx` of the mask. It holds the positions `idx.idx` of the assets on the mask.
  2. Make the vector `g` of the length of `u`, `NaN` at each entry.
  3. View the measure at `idx` with [`port_opt_view`](@ref). The view cuts a benchmark, a turnover reference or a moment that the measure holds to the legs on the mask.
- 4. Bind the viewed measure to the rows viewed at `idx`.
- 5. Resolve the bound measure against the prior and the rows viewed at `idx`, with [`resolve_ucs_measure`](@ref).
+ 4. Bind the viewed measure to the rows viewed at the positions `idx.idx`.
+ 5. Resolve the bound measure against the prior and the rows viewed at the positions `idx.idx`, with [`resolve_ucs_measure`](@ref).
  6. Write [`risk_gradient`](@ref) of the resolved measure at the slice of `u` at `idx`, renormalised to sum to one with [`renormalised_view`](@ref), on the returns of the viewed prior, into `g[idx]`. So the gradient reads the book that the fund holds on the mask.
 
 # Related
@@ -1303,13 +1303,13 @@ function investable_risk_gradient(obj::RiskLoss, u::AbstractVector, pr::Abstract
 end
 function investable_risk_gradient(obj::RiskLoss, u::AbstractVector, pr::AbstractPriorResult,
                                   imsk::BitVector, rd::ReturnsResult)
-    idx = findall(imsk)
+    idx = InvestableIndex(imsk)
     r = port_opt_view(obj.r, idx, pr.X)
-    rd, pr = port_opt_view(rd, idx), port_opt_view(pr, idx)
+    rd, pr = port_opt_view(rd, idx.idx), port_opt_view(pr, idx.idx)
     r = resolve_ucs_measure(bind_data_benchmark(r, rd), pr, nothing, rd)
-    gr = risk_gradient(r, renormalised_view(u, idx), pr.X; sca = obj.sca)
+    gr = risk_gradient(r, renormalised_view(u, idx.idx), pr.X; sca = obj.sca)
     g = fill(convert(eltype(gr), NaN), length(u))
-    g[idx] .= gr
+    g[idx.idx] .= gr
     return g
 end
 """
