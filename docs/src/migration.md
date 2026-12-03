@@ -1,10 +1,10 @@
 ```@meta
-Description = "Every breaking change between releases of PortfolioOptimisers.jl and the replacement to write, one section per version."
+Description = "Every break or disruptive change between releases of PortfolioOptimisers.jl and what to write instead, one section per version."
 ```
 
 # [Migration guide](@id migration)
 
-This page lists every change that can break code written against an earlier release, and the code to write instead. Each version has its own section. Read the section for the version you upgrade from, and every section after it.
+This page lists every change that can break code written against an earlier release, or that changes a behaviour in a way that can disrupt you, and what to do instead. A bug fix that only corrects a result has no section here, and the release notes of its version say so. Each version that has a change of this kind has its own section. Read the section for the version you upgrade from, and every section after it.
 
 ## From v0.30 to v0.31
 
@@ -1375,23 +1375,69 @@ An optimiser with a frontier sweep and a fallback `fb` gave the result of the fa
 | `sort_by_measure` of a population whose paths hold a frontier sweep | An empty vector | `ArgumentError`. A path that holds a sweep has one score for each point and no rank. |
 | `quantile_by_measure` and `NearestQuantilePrediction` of such a population | `ArgumentError` that named an empty data vector | `ArgumentError` that names the sweep |
 
+## From v0.35.0 to v0.35.1
+
+### [One fitted set for an UncertaintySetVariance](@id migration-next-ucs-variance-fitted-set)
+
+#### [Results that move](@id migration-next-ucs-variance-fitted-set-numbers)
+
+Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such as the default `NormalUncertaintySet()`. A measure with a fitted set gives the same numbers as before. A `JuMP` optimiser now fits the set once, and every part of the optimisation reads it. In the previous release only the rows of the model read the set, and the other parts read the nominal variance.
+
+- **A `Frontier` in `settings.ub`** spans the worst-case variance of the two corner portfolios. The previous release took the levels from the nominal variance, so the first point of the sweep was infeasible.
+- **`RiskTrackingRiskMeasure` and `RiskTrackingError` with `DependentVariableTracking`** compare the worst-case variance of the portfolio with the worst-case variance of the benchmark. The previous release compared it with the nominal variance of the benchmark.
+- **The field `r` of the result of a `JuMP` optimiser** holds the fitted set. So `expected_risk(res.r, res.w, res.pr)` gives the worst case that the optimiser read, where the previous release gave the nominal variance.
+- **`NearOptimalCentering` with an estimator that reads the prior result**, such as `NormalUncertaintySet(; pe = nothing)` or `OrthogonalUncertaintySet()`, computes the risks of its anchors on the worst case. The previous release computed them on the nominal variance, and fitted the set again for each anchor.
+
+#### [Calls that now succeed](@id migration-next-ucs-variance-fitted-set-success)
+
+- **`NearOptimalCentering` with a risk measure that holds per-asset data, or an `UncertaintySetVariance` with an estimator, and an asset that is not investable.** The previous release raised a `DimensionMismatch`, because it did not cut the risk measure to the investable assets.
+- **A `ProgrammeAllocationSet` whose ceiling `r` or tracking error `tr` holds an `UncertaintySetVariance` with an estimator that has its own `pe`.** The previous release raised an `IsNothingError`, because the fit got no rows.
+- **A `RiskTrackingError` whose measure holds an estimator in a slot**, such as `Variance(; sigma = PortfolioOptimisersCovariance())`, raised a `MethodError` in the previous release.
+
+#### [If you extend the library](@id migration-next-ucs-variance-fitted-set-extending)
+
+- **`PortfolioOptimisers.ucs_risk_measure(r, rd)`**, an internal function, takes the prior result too: `ucs_risk_measure(r, rd, pr)`.
+
+## From v0.35.1 to v0.35.2
+
+### [A bound vector with an infinite entry writes no row for that entry](@id migration-next-infinite-bound-entry-row)
+
+#### [Calls that now answer](@id migration-next-infinite-bound-entry-row-answers)
+
+- **A model whose budget scale `k` is a variable, with a bound vector that holds finite entries and infinite entries, now solves.** Such a model is the model of a `MaximumRatio` objective, of a `MixedIntegerRiskBudgeting` or `LogRiskBudgeting` formulation, or of another objective that solves for the weights times `k`. The previous release wrote each entry of the vector into the row, also an infinite entry, so the row gave `k` the coefficient `Inf`. The solver then stopped with `NUMERICAL_ERROR`, and `optimise` returned an `OptimisationFailure`. Each row now reads the finite entries of its bound alone. The fix holds for these bounds:
+
+  - the `lb` and the `ub` of a `WeightBounds`, the rows `w_lb` and `w_ub`, also in a constraint block;
+  - the `val` of a `Turnover`, the row `ctn_<i>`, where `+Inf`, for example from `dval = Inf` of a `TurnoverEstimator`, gives its asset no bound;
+  - the `up` and the `un` of a `BudgetCosts` and of a `BudgetMarketImpact`, the rows `wp_ub` and `wn_ub`.
+
+  A `Turnover` whose `val` is `Inf` or holds only infinite entries, and a `BudgetCosts` or a `BudgetMarketImpact` whose `up` or `un` is `Inf` or holds only infinite entries, gave `k` the coefficient `Inf` too. These now write no row, and the model solves.
+
+  A bound whose entries are all finite gives the same row as before, with the same build time and allocation. A `WeightBounds` side whose entries are all infinite writes no row, as before.
+
+#### [Calls that now raise](@id migration-next-infinite-bound-entry-row-raises)
+
+- **`BudgetCosts(; xbgt = true)` with an infinite entry in `up` or in `un` raises a `DomainError`.** With `xbgt = true` a binary variable gates the buy and the sale of each asset, and the row of the gate multiplies the bound of the trade by the gate. An infinite bound gave the gate the coefficient `Inf`, and the solver failed. Give finite trade bounds, or set `xbgt = false`.
+
+#### [Results that move](@id migration-next-infinite-bound-entry-row-numbers)
+
+- **A model with a number `k` and a bound vector or a scalar bound with an infinite entry has fewer entries in the row `w_lb`, `w_ub`, `ctn_<i>`, `wp_ub` or `wn_ub`.** The previous release wrote the infinite entries as constants of the row, and the feasible set does not change. The solver can take a different path to the same optimum. A `Turnover` whose `val` is the number `Inf` now writes no row `ctn_<i>`, and a scalar `up` or `un` of `Inf` writes no row `wp_ub` or `wn_ub`.
+
+## From v0.35.2 to v0.35.3
+
+### [The fitted set of an uncertainty set variance](@id migration-next-hierarchical-set-variance)
+
+#### [Results that move](@id migration-next-hierarchical-set-variance-numbers)
+
+Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such as the default `NormalUncertaintySet()`. A measure with a fitted set gives the numbers of the previous release. The previous release fitted the set in each `JuMP` optimiser, and the readers that build no model read the nominal variance.
+
+- **`HierarchicalRiskParity` and `HierarchicalEqualRiskContribution`** fit the set once on the returns data and the prior of the optimisation, and allocate on the worst case. The previous release allocated on the nominal variance, so the default `UncertaintySetVariance()` gave the weights of `Variance()`. The same holds for an `UncertaintySetVariance` inside a `RiskRatio`, a `RiskTrackingRiskMeasure` or a vector of measures. An estimator with its own `pe` reads the returns data, so a call with a prior result in `opt.pe` and no returns data raises an `IsNothingError`. Pass the returns data, or set `pe = nothing` in the estimator, which then reads the prior result. An estimator that draws samples gives other weights at each call, unless it states a seed.
+- **`RiskLoss`** takes the gradient of the worst case, for an `UncertaintySetVariance` and for an `ArithmeticReturn` with an estimator in `ucs` inside an `ExpectedReturn` or an `ExpectedReturnRiskRatio`. The previous release took the gradient of the nominal value.
+
+#### [If you extend the library](@id migration-next-hierarchical-set-variance-extending)
+
+- **`EllipsoidalUncertaintySet` has a fifth field, `chol`**, the optional factor of its shape matrix. The field comes last, and the type gains a fifth parameter, last. The keyword constructor keeps every keyword of the previous release and takes the new keyword `chol`, with the default `nothing`. The positional constructors of three and four arguments do not change. The show prints the row `chol ┴ nothing` last. `factory` and the `JuMP` optimisers of an `UncertaintySetVariance` fill it under the `mtx_sqrt` of the measure, so `factory(r, pr).ucs` is a new set and not the set that `r` holds. The value and the model read the factor, and a factor that you state wins over `mtx_sqrt`. A matrix with no square root under `mtx_sqrt` now raises its `LinearAlgebra.PosDefException` in `factory` or in the fit of the set, where the previous release raised it at the first value or at the build of the model.
+
 ## From v0.35.3 to v0.36.0
-
-### [Online steps at an inactive asset](@id migration-0-35-inactive)
-
-An online step removes an asset that the asset panel marks inactive at the row, and the allocation holds a zero there. v0.34 read the asset as cash, with a price relative of one, so a step could move the book to it and the Result then held `NaN` weights. A finite return of an inactive asset is not read either, where v0.34 read it. On a panel with an asset that never lists, the book of every rule is now the book of the same rule over the other assets. Runs on a panel with no inactive asset, and runs with no panel, do not move, except the restart below.
-
-- **Every rule of an `OnlinePortfolioSelection` head** moves on a panel with an inactive asset. `BuyAndHold` on the default set moves only when an asset lists again: it enters at the weight that the iterate kept, where v0.34 compared that weight with the growth of the other assets.
-- **A `FollowTheLeader`** holds no asset that is inactive at the row, also when the sample has every return of it. It also holds no asset that its leader cannot price on the sample, also at `gamma > 0`, so an asset that lists again comes back when the leader prices it.
-- **`SelfConfidentRate`** reads the log of the number of active assets.
-- **A rule of your own** gets a `PortfolioOptimisers.MarkedRelatives` in `x` at a row with an inactive asset. It holds `NaN` at that asset, where v0.34 gave one. A row with no inactive asset gives a plain vector, as in v0.34. Take `imsk = PortfolioOptimisers.relative_mask(x)`, which is `nothing` for a plain vector, take the step on the assets of the mask, and pass the mask and the step of the row to `PortfolioOptimisers.project` as its last two arguments. `PortfolioOptimisers.price_adjusted_allocation` reads the `NaN` as one. A `NaN` that the rule does not remove gives an `OptimisationFailure`. A direct call of `online_update!` marks an inactive asset with `PortfolioOptimisers.MarkedRelatives(x, imsk)`, and a plain vector with `NaN` in it is not marked.
-- **`online_update!` of `BuyAndHold`, `AggregatingAlgorithm` and `SwitchingWeighting`** reads a state. Write `PortfolioOptimisers.rule_state_seed(alg, w)` where you wrote `nothing`. The update writes the state in place and returns it, so copy a state that you keep with `copy`.
-- **An asset that lists again comes back at the weight that the state of the rule kept, under every rule.** The new field `relist` of `OnlinePortfolioSelection` holds the rule, `ResumeRelisting()` by default. `PassiveAggressiveMeanReversion`, `ConfidenceWeightedMeanReversion`, `AntiCorrelation`, `AdaptiveSubgradient`, `FollowTheLeader` at `gamma > 0` and every rule that reads a forecast now keep an iterate, where they stepped from the zero of the book. `WeakAggregatingAlgorithm` and `TopK` add the log of the return of the fund to the wealth of an inactive asset, where they added zero. `NewtonStep` gives an inactive asset the gradient of the learner, one under log wealth. An asset that a `RiskLoss` or a forecaster of the rule cannot price is parked in the same way. Write `relist = ResetRelisting()` to put the asset back at its share of `w0`, or of the uniform start, and `BuyAndHold(; relist = ZeroRelisting())` to never buy it again.
-- **The state of `PassiveAggressiveMeanReversion`, `AntiCorrelation`, `FollowTheLeader` and every rule that reads a forecast** is an `AllocationIterateState`, where it was `nothing` or the `ForecasterState` of the forecaster. The state of a forecaster is in its field `st`. A direct call of `online_update!` with the state `nothing` still runs, keeps no iterate, and returns `nothing` as the state. `ConfidenceWeightedMeanReversionState` and `AdaptiveSubgradientState` gain the iterate as their last field `u`.
-- **A book whose every asset departs** restarts on the active assets, and the iterate keeps the weights of the departed assets in proportion beside the mass of a whole book on the active assets, so an asset of the book comes back with a weight that is not zero. v0.34 held such a book of `BuyAndHold` in cash, so its Result failed and the fallback answered. The new field `restart` of `OnlinePortfolioSelection` decides where the step starts: `UniformRestart()` by default, at the uniform allocation over the active assets, or `StartAllocationRestart()`, at `w0` over them. `restart = nothing` holds the book, as v0.34 did, so the fallback answers.
-- **A restart of an `ExpectationMaximisation` on a `DoublingTrickRate`** projects the start onto the set again, as the restart of a `MirrorDescent` does. So it meets a turnover ceiling of a `ProgrammeAllocationSet`.
-- **`optimise(opt)` with no data, on a head whose bounds at the active assets do not reach the budget,** gives an `OptimisationFailure`, and the fallback answers it. v0.34 renormalised the held book over the active assets, so the Result broke the bounds of its own set.
-- **The Euclidean and diagonal projections under bounds other than the simplex** renormalise a raw step that is in the set up to rounding, as the projection onto the simplex does. A zero weight then stays exactly zero, and the weights move by a rounding at most.
 
 ### [Online steps that cannot price an asset](@id migration-next-unpriced-online-step)
 
@@ -1404,3 +1450,133 @@ An online step removes an asset that its loss or its forecaster cannot price, an
 - **`PortfolioOptimisers.forecast_relative`** is `NaN` at an asset that the forecaster cannot price, where the previous release gave one. It is one in every asset when the forecaster prices none. A rule of your own that reads it takes `PortfolioOptimisers.investable_mask` of the forecast, and passes the mask to `PortfolioOptimisers.project` as the last argument.
 - **A moment estimator of your own in the prior of a `RiskLoss`** whose answer for an asset reads an input other than the returns and the masks of the asset panel adds the method `PortfolioOptimisers.mask_reads_returns(est::MyEstimator) = false`. A restart of a first-order rule skips the fit of the prior on a window with no gap when the new public trait `mask_reads_returns` of the prior is `true`, which it is for the default `EmpiricalPrior`.
 - **A set of your own in the `set` slot of the head** needs a method of `PortfolioOptimisers.port_opt_view(set, i, args...)`, because such a step projects onto the view of the set at the assets that it prices.
+
+## From v0.36.0 to v0.37.0
+
+### [Settings of a risk ratio](@id migration-next-risk-ratio-settings)
+
+`RiskRatio` has the field `settings` before `r1`, with the default `HierarchicalRiskMeasureSettings()`, as `NonOptimisationRiskRatio` has. Code that builds it by keyword does not change.
+
+- **`RiskRatio`** takes three positional arguments, where the previous release took two. Write `RiskRatio(HierarchicalRiskMeasureSettings(), r1, r2)`, or use the keyword constructor. The type parameters gain one entry before the one of `r1`.
+- **The show** of a `RiskRatio` prints the rows of `settings` first. A doctest of your own that prints the measure gains the rows.
+- **A vector of measures that holds a `RiskRatio`** in `HierarchicalRiskParity`, `HierarchicalEqualRiskContribution`, `expected_risk`, `risk_contribution`, `risk_gradient` or a score of a search raised a `FieldError`. It now runs, and `settings.scale` weights the ratio. A single `RiskRatio` gives the same numbers as before.
+
+## From v0.37.0 to v0.38.0
+
+### [A range builds each tail on its own side](@id migration-next-range-tail-side)
+
+- **A range of your own whose tail is a range, or an `OrderedWeightsArray` or `ValueatRiskRange` as its gain tail,** builds each tail on its own side. The previous release built both tails of an inner range on one side, and it built the loss side of an OWA measure with `ExactOrderedWeightsArray` or `SortingNetworkOrderedWeightsArray`, and of a `ValueatRiskRange` with `DistributionValueatRisk`. The model then optimised a value that was not the value of the range.
+- **A range of your own with an `UncertaintySetVariance` as a tail** takes an estimator as the `ucs` of that tail. The previous release raised a `MethodError`. The range fits the set before it builds the tail, so a `Frontier` on the tail spans the worst case of the fitted set, as the `Frontier` of a measure of the optimiser does.
+- **A `Frontier` on the gain tail of a range of your own** sweeps a tail that is a `LowOrderMoment` with one value on both sides, a range that reads the weights, or a `ValueatRiskRange` with `DistributionValueatRisk`. The previous release raised an `ArgumentError` for these tails, as [its text](@ref migration-next-frontier-range-tail-extending) states. Every other tail that reads the weights, the returns and the fees still raises it, and its message now names these tails.
+
+#### [If you extend the library](@id migration-next-range-tail-side-extending)
+
+- **The gain tail of a `PortfolioOptimisers.RangeTails`** must be a measure that `PortfolioOptimisers.supports_gain_tail` answers `true` for. The constructor refuses any other with an `ArgumentError`, such as a drawdown measure, a `LowOrderMoment` that reads one side of the deviations or a target that holds a scalar, `NegativeSkewness`, a tracking measure or `TurnoverRiskMeasure`, whose builder built the loss tail a second time in the previous release. A measure of your own whose `set_risk_constraints!` reads the keyword `loss` declares `PortfolioOptimisers.supports_gain_tail(::MyRisk) = true`, and so does a range of your own that fuses its tails.
+- **`PortfolioOptimisers.gain_tail_risk` is public.** It gives the value of a tail on the negated portfolio, which a `Frontier` on the gain tail reads at its corners. A fee keeps its sign when the weights change sign, so the library has no generic value of a measure that reads the weights, the returns and the fees. A measure of your own of that kind, also a range of your own that fuses its tails, declares `PortfolioOptimisers.gain_tail_risk(r::MyRisk, w, X, fees, ::PortfolioOptimisers.WeightsReturnsFeesInput)` to be the gain tail of a range with a `Frontier`. The error of `range_tails` for a range that fuses names this method.
+
+## From v0.38.0 to v0.39.0
+
+### [The objective and the bound of a range read each tail](@id migration-next-range-tail-objective)
+
+- **A range of your own with a tail of degree two, such as a `Kurtosis`, a `Variance` or an even `LowOrderMoment`,** gives the objective the risk of that tail when the tail has a `ub`. The previous release gave the `RiskBudgeting` objective the model of the bound, so the weights moved with a bound that did not bind. A lifted variance in such a range maximises the Sharpe ratio under `MaximumRatio`, and it removes the penalty of a `SemiDefinitePhylogeny`, as a `Variance` alone does.
+- **The `ub` of a range of your own with a tail of degree two** bounds the value of the range under `RiskBudgeting` and `MaximumRatio`. The previous release compared a risk of the unscaled weights with it, so a bound above the value of the range could make the model infeasible.
+
+#### [If you extend the library](@id migration-next-range-tail-objective-extending)
+
+- **A tail of a range of your own that has a `ub`** needs a keyword constructor, because the range rebuilds the tail to ask for the expression of its bound. The risk measures of the library have one.
+- **A risk measure of your own whose `set_risk_constraints!` reads `settings.rke` to choose its model** takes the keyword `term::RiskMeasureSettings = r.settings`, and reads `rke` and `scale` from `term`. A range gives its own settings to its tails in that keyword.
+- **`PortfolioOptimisers.TrackedRiskBound`** has a seventh field, `ub`, the own bound of the measure.
+
+## From v0.39.1 to v0.40.0
+
+### [A view of a finite allocation has no idx, and a view of a fee is a selection](@id migration-next-finite-allocation-view)
+
+#### [Views of a finite allocation](@id migration-next-finite-allocation-view-allocators)
+
+`DiscreteAllocation` and `GreedyAllocation` no longer have the field `idx`. A view of an allocator is the view of every other optimiser: `port_opt_view` slices `unit` and `sets` and views `fb`. `FiniteAllocationInput` has a view too, so give one index to both.
+
+- **`DiscreteAllocation`** takes eight positional arguments, where the previous release took nine. Remove the argument after `sets`, or use the keyword constructor. The type parameters lose the entry after the one of `sets`.
+- **`GreedyAllocation`** takes four positional arguments, where the previous release took five. Remove the argument after `sets`, or use the keyword constructor. The type parameters lose the entry after the one of `sets`.
+- **The show** of both types loses the row `idx ┼ nothing`.
+- **The keyword `idx`** raises a `MethodError`. View the allocator instead.
+- **A `LotUnitEstimator` that names an asset that the view left out** raises an `ArgumentError` under `strict`, and logs a warning otherwise, as a name-keyed constraint of a viewed `MeanRisk` does. The previous release gave no diagnostic. A group keeps the members that the view kept, and a member that the view left out gives the same diagnostic. Resolve the unit on the whole universe first: `LotUnit` from `lot_unit_constraints(unit, sets; strict = true)` has no name left to resolve.
+- **A `key` of a `LotUnitEstimator`** that names another universe must start with the `xkey` of the `sets`, so that the view slices it, as the docstring of `UniverseSets` states. The previous release also followed a view with any key.
+- **`UniformValues` as a lot unit** reads the number of assets of the view.
+
+#### [The fee of a finite allocation](@id migration-next-finite-allocation-view-fee)
+
+`FiniteAllocationInput` sends its fee through `investable_fees_view`, as every continuous optimisation does.
+
+- **A fee that you reduced by hand** states its mask in its own field: `Fees(; l, lq, imsk)`. The previous release marked it with the `imsk` of the input. An unmarked fee with a vector that is not as long as `w` raises a `DimensionMismatch` at the construction.
+- **An unmarked fee with `lq` or `flq`, and no mask,** charges no exit, because no asset left. The previous release charged the whole book as a forced exit.
+- **An unmarked fee over the whole universe, with a mask,** now answers. The previous release raised a `DimensionMismatch` in `optimise`.
+- **The internal functions** `mark_fees` and `two_axis_fees_view` are gone.
+
+#### [The view of a fee](@id migration-next-finite-allocation-view-fee-view)
+
+`port_opt_view` of a `Fees` or a `FeesEstimator` slices every term at the index, `lq` and `flq` included. The previous release sliced `lq` and `flq` at the assets outside the index when the call had a matrix, and kept them whole when it had none. `investable_fees_view` is the one function that puts them on the assets that left, and it raises a `DimensionMismatch` for a mask or a fee of another width.
+
+- **Results that move.** An optimiser with `lq` or `flq`, viewed at a selection of assets, in a window that an asset of the selection leaves. This is the case of `cross_val_predict` with `cols`, and of a view by hand. It charged the exit at the rate of another asset. A `WeightsTracking` with `lq` or `flq` in its fees charged the whole book in a window that no asset left, and the other assets in a cluster. It now charges the exits of its own universe.
+- **`MultipleRandomised`, `cross_val_predict` with `cols`, and a `Pipeline` with an asset selector under an online walk-forward** give the view of the optimiser the matrix before the cut. A `NegativeSkewness` with its own `sk` and `V` raised a `BoundsError`, or read the columns of other assets.
+- **A `port_opt_view` method of your own** that slices a fee needs no matrix. A method that must know that the assets outside the index left can dispatch on `PortfolioOptimisers.InvestableIndex`.
+
+## From v0.40.0 to v0.41.0
+
+### [A meta-optimiser keeps the sub-portfolios that solved](@id migration-next-min-solved)
+
+#### [A field that is new](@id migration-next-min-solved-field)
+
+- **`NestedClustered`, `Stacking` and `SubsetResampling` take `min_solved = FractionOf(1)`**, the number of sub-portfolios that must solve. The default asks for every one, as the previous release did. With `min_solved = FractionOf(0.5)` or `CountOf(1)`, a meta-optimiser drops the sub-portfolios that failed and gives an answer from the others. The field is after `wf`, so a positional constructor call takes one more argument. Write the call with keywords. The type parameters gain one entry after the one of `wf`, so a method that dispatches on the position of a later type parameter moves. The show prints the row `min_solved` after `wf`.
+
+#### [Calls that now answer](@id migration-next-min-solved-answers)
+
+| Call | Previous release | This release |
+| --- | --- | --- |
+| A fold of a cross-validation whose optimiser failed, or a `NestedClustered` or a `Stacking` with a failed inner solve, when the returns data has `iv` | `DomainError` | A failed fold with a zero `iv`, or a failed result whose fallback runs. |
+| A `NestedClustered` or a `Stacking` under `CombinatorialCrossValidation`, when a candidate has a failed fold in every path | `ArgumentError` that named an empty data vector | The outer problem drops the candidate. The return code reads its full-sample solve alone, so a candidate whose full-sample solve succeeds gives a success with no warning. |
+| A `NestedClustered` or a `Stacking` whose every inner solve fails | `IsEmptyError` from the prior of the outer optimiser | A failed result whose fallback runs. |
+| A portfolio with no position, when the returns data has a vector `ivpa` | `DomainError` | Its collapsed `ivpa` is the mean of the vector. |
+
+## From v0.42.0 to v0.43.0
+
+### [Online steps at an inactive asset](@id migration-next-inactive-online-step)
+
+An online step removes an asset that the asset panel marks inactive at the row, and the allocation holds a zero there. The previous release read the asset as cash, with a price relative of one, so a step could move the book to it and the Result then held `NaN` weights. A finite return of an inactive asset is not read either, where the previous release read it. On a panel with an asset that never lists, the book of every rule is now the book of the same rule over the other assets. Runs on a panel with no inactive asset, and runs with no panel, do not move, except the restart below.
+
+- **Every rule of an `OnlinePortfolioSelection` head** moves on a panel with an inactive asset. `BuyAndHold` on the default set moves only when an asset lists again: it enters at the weight that the iterate kept, where the previous release compared that weight with the growth of the other assets.
+- **A `FollowTheLeader`** holds no asset that is inactive at the row, also when the sample has every return of it. It also holds no asset that its leader cannot price on the sample, also at `gamma > 0`, so an asset that lists again comes back when the leader prices it.
+- **`SelfConfidentRate`** reads the log of the number of active assets.
+- **A rule of your own** gets a `PortfolioOptimisers.MarkedRelatives` in `x` at a row with an inactive asset. It holds `NaN` at that asset, where the previous release gave one. A row with no inactive asset gives a plain vector, as in the previous release. Take `imsk = PortfolioOptimisers.relative_mask(x)`, which is `nothing` for a plain vector, take the step on the assets of the mask, and pass the mask and the step of the row to `PortfolioOptimisers.project` as its last two arguments. `PortfolioOptimisers.price_adjusted_allocation` reads the `NaN` as one. A `NaN` that the rule does not remove gives an `OptimisationFailure`. A direct call of `online_update!` marks an inactive asset with `PortfolioOptimisers.MarkedRelatives(x, imsk)`, and a plain vector with `NaN` in it is not marked.
+- **`online_update!` of `BuyAndHold`, `AggregatingAlgorithm` and `SwitchingWeighting`** reads a state. Write `PortfolioOptimisers.rule_state_seed(alg, w)` where you wrote `nothing`. The update writes the state in place and returns it, so copy a state that you keep with `copy`.
+- **An asset that lists again comes back at the weight that the state of the rule kept, under every rule.** The new field `relist` of `OnlinePortfolioSelection` holds the rule, `ResumeRelisting()` by default. `PassiveAggressiveMeanReversion`, `ConfidenceWeightedMeanReversion`, `AntiCorrelation`, `AdaptiveSubgradient`, `FollowTheLeader` at `gamma > 0` and every rule that reads a forecast now keep an iterate, where they stepped from the zero of the book. `WeakAggregatingAlgorithm` and `TopK` add the log of the return of the fund to the wealth of an inactive asset, where they added zero. `NewtonStep` gives an inactive asset the gradient of the learner, one under log wealth. An asset that a `RiskLoss` or a forecaster of the rule cannot price is parked in the same way. Write `relist = ResetRelisting()` to put the asset back at its share of `w0`, or of the uniform start, and `BuyAndHold(; relist = ZeroRelisting())` to never buy it again.
+- **The state of `PassiveAggressiveMeanReversion`, `AntiCorrelation`, `FollowTheLeader` and every rule that reads a forecast** is an `AllocationIterateState`, where it was `nothing` or the `ForecasterState` of the forecaster. The state of a forecaster is in its field `st`. A direct call of `online_update!` with the state `nothing` still runs, keeps no iterate, and returns `nothing` as the state. `ConfidenceWeightedMeanReversionState` and `AdaptiveSubgradientState` gain the iterate as their last field `u`.
+- **A book whose every asset departs** restarts on the active assets, and the iterate keeps the weights of the departed assets in proportion beside the mass of a whole book on the active assets, so an asset of the book comes back with a weight that is not zero. The previous release held such a book of `BuyAndHold` in cash, so its Result failed and the fallback answered. The new field `restart` of `OnlinePortfolioSelection` decides where the step starts: `UniformRestart()` by default, at the uniform allocation over the active assets, or `StartAllocationRestart()`, at `w0` over them. `restart = nothing` holds the book, as the previous release did, so the fallback answers.
+- **A restart of an `ExpectationMaximisation` on a `DoublingTrickRate`** projects the start onto the set again, as the restart of a `MirrorDescent` does. So it meets a turnover ceiling of a `ProgrammeAllocationSet`.
+- **`optimise(opt)` with no data, on a head whose bounds at the active assets do not reach the budget,** gives an `OptimisationFailure`, and the fallback answers it. The previous release renormalised the held book over the active assets, so the Result broke the bounds of its own set.
+- **The Euclidean and diagonal projections under bounds other than the simplex** renormalise a raw step that is in the set up to rounding, as the projection onto the simplex does. A zero weight then stays exactly zero, and the weights move by a rounding at most.
+
+### [The step of an online head is an argument](@id migration-next-projection-step-argument)
+
+The head of an `OnlinePortfolioSelection` gives each rule the step of the row as an argument. The previous release put the step in a task-scoped value, which each reader of the step looked up. The lookup cost time and memory at each row with an inactive asset. No result moves. A rule, a schedule or a gradient predictor of your own changes its signature.
+
+- **`online_update!` of a rule of your own** takes the step of the row as the slot after `set`, and the gradient point moves after it: `online_update!(alg, st, w, x, rows, set, step = nothing, point = nothing)`. The head and an `ExpertMixture` call the method with the step, so a method without the slot gives a `MethodError`. Pass `step` on to each call that takes it.
+- **`PortfolioOptimisers.project` at a mask** takes the mask and the step as its last two arguments: `project(proj, set, q, w, imsk, step)`. Write `nothing` for the mask of a row with no inactive asset. A set of your own still adds the method `project(proj, set, q, w)`, and the six-argument form calls it.
+- **The four-argument `project` onto a `BoundedAllocationSet`** returns the root of the projection, in each geometry with no programme: `EuclideanProjection`, `EntropicProjection`, `LogBarrierProjection`, `TsallisProjection` and `DiagonalProjection`. The six-argument form checks the budget of the root and holds the step when the root misses it. The previous release checked the budget in the four-argument form. A direct call of the four-argument form gives the root, also when its sum misses one, and no warning.
+- **`rule_state_seed` of a rule that holds allocations of its own** takes the step as its fourth argument: `rule_state_seed(alg, w, set = nothing, step = nothing)`. It projects each allocation with `step`.
+- **`schedule_update!` of a learning-rate schedule of your own** takes the step as its fifth argument: `schedule_update!(sched, s, w, x, step)`.
+- **`predict_gradient!` of a gradient predictor of your own** takes the step as its last argument.
+- **`PortfolioOptimisers.forecast_relative`** takes the step as its fifth argument, `forecast_relative(me, st, x, rows, step)`. With the step, it reads the rows in the frame of the head. Write `nothing` outside a fold.
+- **`ProgrammeAllocationSet`** has the new keyword `strict`, `false` by default. Under `strict = true`, no distance reader of the set refuses an asset, and the prior of the set prices every asset that the head keeps. The online head that holds the set adds its own `strict` flag, so the head refuses as in the previous release. A set with `strict = true` now refuses outside an online head too, for example in the `blocks` of a JuMP head.
+
+### [A window in which no asset can be priced gives a failed solve](@id migration-next-uncovered-window-failure)
+
+A fit prices only the assets that hold a finite return and an active listing at every row of its window. When the window holds no such asset, an optimiser now returns an `OptimisationFailure`. The previous release raised an `IsEmptyError`, and one such fold stopped a whole walk-forward. The failure lets the fallback chain run, and a fold with no fallback that succeeds holds its book. An online reader falls back on the same window, so batch and online now follow one rule. A direct call of a prior or of a moment verb still raises the `IsEmptyError`.
+
+- **`optimise(opt, rd)` over a window in which no asset can be priced** returns a `NaiveOptimisationResult` whose `retcode` is an `OptimisationFailure`. Its weights are `NaN` at every asset, and `retcode.res` states the reason with the message of the refusal. The previous release raised an `IsEmptyError` from the fit. Code that caught that error from `optimise` reads the return code instead: `isa(res.retcode, OptimisationFailure)`. A fallback in `fb` now answers such a window. This holds for every optimiser, for example `MeanRisk`, `HierarchicalRiskParity`, `EqualWeighted`, `RandomWeighted`, `BestConstantRebalancedPortfolio` and `BudgetedHindsightPath`.
+- **The optimiser reads the window as its prior does.** A prior that states `x_src = ExcessSource()` reads the returns less a matrix benchmark. A gap of the benchmark at a cell is then a gap of the asset of the cell. A window where each asset has a gap of the benchmark at some row prices no asset for that prior, and the solve fails. The same window solves for a prior that reads the raw returns.
+- **An online walk-forward over a prior that folds its moments** follows the same rule. `optimise(opt)` with no data, after `partial_fit!` steps, gives the failure of the batch solve over the folded rows. The previous release raised an `ArgumentError` from the repair of a covariance that held no finite entry. `prior(pe)` with no data raises the `IsEmptyError` of the batch prior over the same rows.
+- **A refusal for another reason still raises.** When the window prices an asset, an `IsEmptyError` of the solve passes through unchanged.
+- **`split(mrcv::MultipleRandomised, rd, opt)`** draws each subset from the assets that `opt` can price over the window of the path. `cross_val_predict(opt, rd, mrcv)` passes its optimiser. With a prior that reads the returns less a matrix benchmark, an asset with a gap of the benchmark is no longer drawn. A seeded split on such data gives different subsets from the previous release. `split(mrcv, rd)` with no optimiser reads the raw window, as before.
+- **A `Pipeline` under `MultipleRandomised`** draws each subset from the assets that its prior step can price, or its optimiser when it has no prior step. `cross_val_predict(pipe, rd, mrcv)` passes the pipeline, and `split(mrcv, rd, pipe)` takes it. A step before the prior that changes the returns, such as a filter of missing data, keeps the raw draw. Price data keeps the raw draw too.
+- **A grid search and a `WeightMassScorer` under `MultipleRandomised`** draw each subset from the assets that every candidate can price, because the candidates share one split. A `WeightMassScorer` offers a candidate only the assets that every candidate can price, under any scheme. An asset with a gap of the benchmark for a prior that reads the returns less a matrix benchmark then gets no score, where the previous release scored it as a weight of zero.
+- **The message of the refusal of a window in which no asset can be priced** names a gap of a matrix benchmark as a gap of the asset, for a prior that reads the returns less the benchmark. The error type is the same.

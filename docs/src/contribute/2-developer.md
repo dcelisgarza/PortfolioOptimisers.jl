@@ -140,11 +140,11 @@ Each issue states its route in a `**Lands on:**` line, and every pull request me
 | True when | `**Lands on:**` | Branch |
 | :---------- | :---------------- | :------- |
 | A decision, a measurement or a research ticket | `no code` | none |
-| Not a sweep sub-issue, not an issue that a sweep ticket found, and an open pull request is wrong or incomplete without the work, or makes the defect, makes it worse or makes it reachable, or the work edits what that pull request adds or changes | `same branch #<pr>` | the head branch of the pull request |
+| Not a sweep sub-issue, not an issue that a sweep ticket or the review of `dev-sweep` found, and the review of an open pull request or the work on it found the issue, or that pull request is wrong or incomplete without the work, makes the defect, makes it worse or makes it reachable, or adds or changes what the work edits | `same branch #<pr>` | the head branch of the pull request |
 | The work needs code that only an open pull request has, and it is a review of its own | `stacked on #<pr>` | `dev-<feature>`, a layer above that pull request |
 | As the row above, but the work can wait for the merge | `sweep after #<pr>`, `dev after #<pr>`, `own branch after #<pr>` | as below, when the merge is there |
 | A ticket of a map whose tickets make sense on `main` only together | `map #<map>` | `dev-<feature>`, one pull request for the map |
-| An issue that the review of a pull request, or the work on a sweep ticket, found, and none of the rows above holds | `own branch` | `dev-<feature>`, with its own pull request |
+| An issue that a sweep ticket, the review of `dev-sweep` or the review of a merged pull request found | `own branch` | `dev-<feature>`, with its own pull request |
 | A sweep sub-issue of #404, and `dev-sweep` or `main` has the file | `sweep` | `dev-sweep`, which the maintainer merges as a batch |
 | An ergonomics change, a small performance fix, an unusual composition bug or a docs fix, and `dev` or `main` has the code | `dev` | `dev`, which the maintainer merges as a batch |
 | Anything else that lands, such as a standalone feature or an important correctness fix | `own branch` | `dev-<feature>`, with its own pull request |
@@ -277,13 +277,13 @@ The same workflow keeps the documentation of the five newest minor series online
 
 A release can come from any commit of `main` whose push checks are green. Never register a commit whose checks are red.
 
-Each pull request into `main` that changes a file under `src/` or `ext/` is one release, and the merge queue of issue #2340 holds its place and its version. A release that breaks an interface takes the next minor version, for example `0.35.0` after `0.34.24`. Each other release takes the next patch, for example `0.34.25`. A bug fix is not a break, as § *A design is chosen by the standing test* of `.github/instructions/julia-source-code.instructions.md` states.
+Each pull request into `main` that changes a file under `src/` or `ext/` is one release, and the merge queue of issue #2340 holds its place and its version. A release that breaks an interface takes the next minor version, for example `0.35.0` after `0.34.24`. Each other release takes the next patch, for example `0.34.25`. A bug fix is not a break, and § *A design is chosen by the standing test* of `.github/instructions/julia-source-code.instructions.md` states its version and when it takes a page of the migration guide.
 
 A pull request that changes no file under `src/` or `ext/`, such as a change to CI, to a skill or to a page of the docs alone, takes no version and is no release. It has no fold, no release notes and no turn push.
 
 A release takes these steps:
 
-1. The review of the pull request folds its pages of `docs/src/next_release/` into the migration guide with `julia docs/fold_next_release.jl <from> <to>`, for example with `0.34.21 0.34.22`, and refreshes the prose baseline with `julia --project=code_health code_health/prose.jl refresh`.
+1. The review of the pull request checks that it has a page of `docs/src/next_release/` for each break and for each bug fix that § *A design is chosen by the standing test* of `.github/instructions/julia-source-code.instructions.md` gives a page, and no page for another bug fix. Then the review folds the pages into the migration guide with `julia docs/fold_next_release.jl <from> <to>`, for example with `0.34.21 0.34.22`, and refreshes the prose baseline with `julia --project=code_health code_health/prose.jl refresh`. A release with no page has no fold.
 2. The review also writes the release notes in the description of the pull request, in one fenced block that starts with `Release notes:`. The notes have the form of the registration comment on issue #50, and § *Review* of the `land-work` skill gives the form.
 3. When the pull request before it has merged, its turn push merges `main` and sets `version` in `Project.toml`. When the queue moved after the review, the turn push also corrects the heading of the folded section. After the merge of `main`, it runs `julia --project=code_health code_health/docstrings.jl scan` on the files under `src/` and `ext/` that the pull request changes. It pastes each row that rose into `code_health/docstrings_baseline.toml`, and it runs `test/test_90_docstring_census.jl`. § *The prose follows ASD-STE100*, *The Gate*, of `.github/instructions/julia-docstrings.instructions.md` owns this exception to the ratchet. Wait for the checks to pass.
 4. Squash-merge the pull request.

@@ -99,9 +99,9 @@ Every optimisation family reduces through this one verb. That is why it is bound
 
 The branch is dispatch rather than a condition, over two methods. A call without the mask derives it with the default of the last slot, and dispatches to one of them. The `nothing` method is the all-investable path and returns its arguments unchanged. The `BitVector` method takes the three views. A universe with nothing to exclude therefore costs the derivation of the mask and nothing more: no view, no copy of the data and no expansion.
 
-The optimiser is viewed with `pr.X`, the *unreduced* returns matrix, because [`port_opt_view`](@ref) slices a tracking estimator against it by the same asset index. The prior is reduced after the optimiser, so the view reads the full matrix.
+The optimiser is viewed with `pr.X`, the *unreduced* returns matrix, because [`port_opt_view`](@ref) slices a tracking estimator against it by the same asset index. The view of the prior is a new object and does not change `pr`, so the view of the optimiser reads the full matrix.
 
-The mask stays a `BitVector` because the expansion needs the length of the full universe, and nothing else carries that length once the prior is reduced. The three views take `findall(imsk)` instead, which is the integer index that every other caller of [`port_opt_view`](@ref) passes.
+The mask stays a `BitVector` because the expansion needs the length of the full universe, and nothing else carries that length once the prior is reduced. The view of the optimiser takes the [`InvestableIndex`](@ref) of the mask instead. It holds the positions `findall(imsk)` and the mask. The views of the prior and of the returns data take these positions. The view of a benchmark that pays its own exits reads the mask to tell a departure from a selection.
 
 # Algorithm
 
@@ -109,7 +109,7 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
  2. Check that every [`UniverseSets`](@ref) in the tree of the optimiser names the columns of the *unreduced* `rd`, in order, with [`assert_universe_axis_order`](@ref). Both methods that take a mask do it, because a caller can pass a mask that it composed itself.
  3. Return the mask, the prior, the optimiser and the returns data unchanged when the mask is `nothing`.
  4. Otherwise read the departed names `ni` off the *unreduced* `rd.nx` with [`non_investable_names`](@ref), and announce them once with [`announce_non_investable`](@ref).
- 5. Take a [`port_opt_view`](@ref) of each of the three at `findall(imsk)`.
+ 5. Take a [`port_opt_view`](@ref) of the optimiser at `InvestableIndex(imsk)`, and of the prior and the returns data at its positions `findall(imsk)`.
  6. Declare the Non-Investable Axis on the viewed optimiser with [`non_investable_universe`](@ref), and return it beside the mask and the other two views. The axis is declared after the view because the view drops it, so a name-keyed constraint stated for a departed asset resolves here and nowhere deeper.
 
 # Arguments
@@ -145,15 +145,15 @@ end
 function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
                               rd::ReturnsResult, imsk::BitVector = investable_mask(pr))
     assert_universe_axis_order(opt, rd)
-    idx = findall(imsk)
+    idx = InvestableIndex(imsk)
     # Read the departed names before the view, declare them after it: the view drops the
     # Non-Investable Axis, so this function is the one place a name-keyed constraint stated
     # for an asset that left can still be resolved.
     ni = non_investable_names(rd.nx, imsk)
     announce_non_investable(ni)
-    return imsk, port_opt_view(pr, idx),
+    return imsk, port_opt_view(pr, idx.idx),
            non_investable_universe(port_opt_view(opt, idx, pr.X), ni),
-           port_opt_view(rd, idx)
+           port_opt_view(rd, idx.idx)
 end
 # The estimators that hold a distance estimator, each forwarded to the estimator it holds, so
 # that `feature_readable_mask` finds each `FeatureDistance` of a fit. They load after the
@@ -232,7 +232,7 @@ The branch is dispatch rather than a condition, over three methods, as in [`inve
  2. Check the universes of the optimiser against the *unreduced* `rd` with [`assert_universe_axis_order`](@ref), as in [`investable_reduction`](@ref).
  3. Return the mask, the optimiser and the returns data unchanged when the mask is `nothing`.
  4. Otherwise read the departed names `ni` off the *unreduced* `rd.nx` with [`non_investable_names`](@ref), and announce them once with [`announce_non_investable`](@ref).
- 5. Take a [`port_opt_view`](@ref) of the optimiser and of the returns data at `findall(cmsk)`.
+ 5. Take a [`port_opt_view`](@ref) of the optimiser at `InvestableIndex(cmsk)`, and of the returns data at its positions `findall(cmsk)`.
  6. Declare the Non-Investable Axis on the viewed optimiser with [`non_investable_universe`](@ref), and return it beside the mask and the viewed returns data.
 
 # Arguments
@@ -267,14 +267,14 @@ end
 function coverage_reduction(cmsk::BitVector, opt::AbstractOptimisationEstimator,
                             rd::ReturnsResult)
     assert_universe_axis_order(opt, rd)
-    idx = findall(cmsk)
+    idx = InvestableIndex(cmsk)
     # As in `investable_reduction`: the Coverage Universe and the Investable Mask are the
     # same object downstream, so a prior-free head declares the Non-Investable Axis exactly
     # as a prior-fitting one does, and a departure behaves the same in every family.
     ni = non_investable_names(rd.nx, cmsk)
     announce_non_investable(ni)
     return cmsk, non_investable_universe(port_opt_view(opt, idx, rd.X), ni),
-           port_opt_view(rd, idx)
+           port_opt_view(rd, idx.idx)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
