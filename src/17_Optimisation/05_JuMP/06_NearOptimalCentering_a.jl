@@ -105,7 +105,7 @@ A property that is a field of this type reads the field. Every other property, t
     """
     Shared JuMP result core, see [`JuMPOptimisationResult`](@ref).
     """
-    jr
+    jr <: JuMPOptimisationResult
     """
     $(field_dict[:r_res])
     """
