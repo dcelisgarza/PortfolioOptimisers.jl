@@ -1212,7 +1212,7 @@ end
     end
 end
 
-# #573:`Optim`'s default stopping rule leaves the entropy pooling dual short of its own
+# #573: `Optim`'s default stopping rule leaves the entropy pooling dual short of its own
 # optimum, and the two testsets below read the answer through a statistic that magnifies the
 # shortfall. The staged chain misses the mean view it binds by 9e-4 of the bound, against a
 # tolerance of 1e-3, and the outer CVaR search re-solves the whole problem at each candidate

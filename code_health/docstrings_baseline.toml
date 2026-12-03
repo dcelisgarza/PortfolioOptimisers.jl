@@ -238,7 +238,7 @@ commit = "5089588e70"
 "src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { long_sentence = 21, long_paragraph = 3, so_opener = 10, private_word = 12, words = 6391 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { long_sentence = 16, long_paragraph = 1, so_opener = 6, bold_label = 6, summary_long = 6, section_order = 7, words = 7004 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { long_sentence = 18, so_opener = 7, rationale = 1, words = 5619 }
-"src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { long_sentence = 40, long_paragraph = 2, so_opener = 13, private_word = 5, words = 7384 }
+"src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { long_sentence = 40, long_paragraph = 2, so_opener = 13, private_word = 5, words = 7359 }
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { long_sentence = 10, modal = 1, so_opener = 5, private_word = 2, bold_label = 1, words = 2999 }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { long_sentence = 5, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 3, words = 3448 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { long_sentence = 18, long_paragraph = 1, so_opener = 6, private_word = 4, unknown_section = 7, words = 3645 }
