@@ -126,6 +126,19 @@ end
     @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
     zm = Int.(sign.(res.w))
     @test zm * zm[1] == zs[argmin(risk)]
+    # Finite bounds that do not bind reach the same orthant. The held bit, read as a long
+    # sign, forbade every short under them (#2372). With nothing that reads a held bit the
+    # pin takes one sign bit for each asset, and a cardinality takes a long and a short bit.
+    fkw = merge(kw, (; wb = WeightBounds(; lb = -1.0, ub = 1.0)))
+    for (extra, kind) in (((;), PO.SignIndicators), ((; card = 5), PO.LongShortIndicators))
+        resb = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, fkw...,
+                         extra...)
+        @test isa(resb.retcode, OptimisationSuccess)
+        @test PO.mip_indicators(resb.model) isa kind
+        @test isapprox(rbs_share(resb.w), RBS_B; atol = 5e-5)
+        zb = Int.(sign.(resb.w))
+        @test zb * zb[1] == zs[argmin(risk)]
+    end
     # Under a budget, a short budget range leaves the short exposure free, so the search
     # reaches the same orthant.
     res = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000,
@@ -134,6 +147,35 @@ end
     @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
     @test isapprox(sum(res.w), 1; atol = 1e-8)
     @test Int.(sign.(res.w)) == zs[argmin(risk)]
+end
+
+@testset "RiskBudgeting sweep: a bound vector with an infinite entry under the mixed-integer form (#2486)" begin
+    # The weights are the solution divided by `k`, a variable, so the rows `w_lb` and `w_ub`
+    # gave `k` the coefficient `Inf` at an infinite entry, and Pajarito stopped. The rows now
+    # read the finite entries alone. Bounds that do not bind give the weights of the model
+    # with no bound.
+    kw = (; slv = RBS_MIP, so = 10_000, sbgt = BudgetRange(; lb = 0.0, ub = 10.0))
+    free = rbs_solve(MixedIntegerRiskBudgeting(); kw...,
+                     wb = WeightBounds(; lb = -Inf, ub = Inf))
+    res = rbs_solve(MixedIntegerRiskBudgeting(); kw...,
+                    wb = WeightBounds(; lb = [-Inf, -10.0, -10.0, -10.0, -10.0],
+                                      ub = [10.0, Inf, 10.0, 10.0, 10.0]))
+    @test isa(res.retcode, OptimisationSuccess)
+    # The two models differ in the rows of the bounds alone, so the path of the solver
+    # differs. Each solve is within 1.3e-5, relative, of the log form at tight tolerances.
+    # The weights have a size of 1 to 3, so the test compares the norm of the difference
+    # with the norm of the weights (#2499). A bound that binds by 0.7 % moves the weights by
+    # 7e-3, relative, and another orthant moves them by 0.8.
+    @test isapprox(res.w, free.w; rtol = 1e-4)
+    @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
+    # Bounds that bind hold.
+    lb = [-Inf, -2.5, -1.5, -0.5, -3.0]
+    ub = [1.0, Inf, 0.5, 2.0, 3.0]
+    res = rbs_solve(MixedIntegerRiskBudgeting(); kw...,
+                    wb = WeightBounds(; lb = lb, ub = ub))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test all(res.w .>= lb .- 1e-6) && all(res.w .<= ub .+ 1e-6)
+    @test isapprox(sum(res.w), 1; atol = 1e-6)
 end
 
 @testset "RiskBudgeting sweep: a gate of a long-short bundle scales with the budget (#2275)" begin
@@ -146,7 +188,11 @@ end
     th = Threshold(; val = 0.18)
     free = rbs_solve(MixedIntegerRiskBudgeting(); kw...)
     held = rbs_solve(MixedIntegerRiskBudgeting(); kw..., lt = th)
-    both = rbs_solve(MixedIntegerRiskBudgeting(); kw..., lt = th, st = th)
+    # The bounds of each asset give the sign of its held bit, so a long-short bundle needs an
+    # asset whose bounds admit both signs (#2372). The budget keeps the book long.
+    both = rbs_solve(MixedIntegerRiskBudgeting();
+                     merge(kw, (; wb = WeightBounds(; lb = -1.0, ub = 1.0)))..., lt = th,
+                     st = th)
     @test minimum(free.w) < 0.18 - 1e-3
     for res in (held, both)
         @test isa(res.retcode, OptimisationSuccess)
@@ -168,6 +214,158 @@ end
     @test isapprox(sum(res.w), 1; atol = 1e-6)
     @test all(x -> 0.18 - 1e-5 <= x <= 0.8 + 1e-5 || -0.6 - 1e-5 <= x <= -0.18 + 1e-5,
               res.w)
+
+    # The held pin on short entries: each entry admits one sign, so a threshold takes the held
+    # bundle, and the bounds give the side of each bit (#2372). With no budget the solver sets
+    # the scale, so the weights compare over their gross exposure.
+    nw(w) = w ./ sum(abs, w)
+    t2 = Threshold(; val = 0.022)
+    long = rbs_solve(MixedIntegerRiskBudgeting(); kw..., bgt = nothing, lt = t2)
+    short = rbs_solve(MixedIntegerRiskBudgeting();
+                      merge(kw, (; wb = WeightBounds(; lb = -1.0, ub = 0.0)))...,
+                      bgt = nothing, st = t2)
+    wbm = WeightBounds(; lb = [0.0, 0.0, 0.0, -1.0, -1.0], ub = [1.0, 1.0, 1.0, 0.0, 0.0])
+    mixed = rbs_solve(MixedIntegerRiskBudgeting(); merge(kw, (; wb = wbm))...,
+                      bgt = nothing, lt = t2, st = t2)
+    # An explicit `xbgt` takes the long-short bundle on the same feasible set.
+    mixedx = rbs_solve(MixedIntegerRiskBudgeting(); merge(kw, (; wb = wbm))...,
+                       bgt = nothing, lt = t2, st = t2, xbgt = true)
+    # The shares hold to the tolerance of the conic solver of Pajarito. The row of the held
+    # bits (#2483) changes the path of the solve, and `mixed` ends 7.6e-5 from its shares at
+    # the default tolerances of Clarabel, and 7.8e-8 at a tolerance of 1e-11.
+    for res in (long, short, mixed, mixedx)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isapprox(rbs_share(res.w), b; atol = 1e-4)
+    end
+    @test all(res -> PO.mip_indicators(res.model) isa PO.HeldIndicators,
+              (long, short, mixed))
+    @test PO.mip_indicators(mixedx.model) isa PO.LongShortIndicators
+    @test isapprox(nw(short.w), -nw(long.w); rtol = 1e-3)
+    @test Int.(sign.(mixed.w)) == [1, 1, 1, -1, -1]
+    @test isapprox(nw(mixed.w), nw(mixedx.w); rtol = 1e-3)
+
+    # A net budget below zero with a short budget: the long parts sum to zero and the short
+    # parts to `k`, so the book is short-only at the net budget.
+    budget = rbs_solve(MixedIntegerRiskBudgeting();
+                       merge(kw, (; wb = WeightBounds(; lb = -1.0, ub = 0.0)))..., bgt = -1,
+                       sbgt = 1, st = t2)
+    @test isa(budget.retcode, OptimisationSuccess)
+    @test PO.mip_indicators(budget.model) isa PO.HeldIndicators
+    @test isapprox(rbs_share(budget.w), b; atol = 5e-5)
+    @test isapprox(sum(budget.w), -1; atol = 1e-8)
+    @test isapprox(nw(budget.w), nw(short.w); rtol = 1e-3)
+    @test isapprox(sum(value.(budget.model[:sw])), value(budget.model[:k]); rtol = 1e-8)
+    # The held rows make the parts the positive and the negative parts of the weights, on the
+    # scale of the model, `k` times the weights (#2435).
+    for res in (short, mixed, budget)
+        m = res.model
+        y = value.(m[:w])
+        @test haskey(m, :xbgt_lw_ub) && haskey(m, :xbgt_sw_ub)
+        @test isapprox(value.(m[:lw]), max.(y, 0); atol = 1e-6)
+        @test isapprox(value.(m[:sw]), max.(-y, 0); atol = 1e-6)
+    end
+end
+
+@testset "RiskBudgeting sweep: the default big-M is above the scale of k (#2302)" begin
+    # A book of `N` assets solves at a `k` near `N / bgt`, and the gate rows keep `k` at or
+    # below the big-M. `1000` times a cap below `N / 1000` was smaller than `k`, so a
+    # feasible book failed.
+    N, cap, lt = 40, 0.035, 0.005
+    X = 0.01 .* randn(StableRNG(1), 200, N) .* range(0.5, 2.0; length = N)' .+ 0.0005
+    rdk = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X)
+    slvk = Solver(; name = :pajarito,
+                  solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
+                                                     "oa_solver" =>
+                                                         optimizer_with_attributes(HiGHS.Optimizer,
+                                                                                   JuMP.MOI.Silent() =>
+                                                                                       true),
+                                                     "conic_solver" =>
+                                                         optimizer_with_attributes(Clarabel.Optimizer,
+                                                                                   "verbose" =>
+                                                                                       false,
+                                                                                   "max_step_fraction" =>
+                                                                                       0.9)),
+                  check_sol = (; allow_local = true, allow_almost = true))
+    function solve_k(; bgt = 1.0, g = 1.0, kw...)
+        opt = JuMPOptimiser(; slv = slvk, so = 1e4, bgt = bgt,
+                            wb = WeightBounds(; lb = 0.0, ub = cap * g),
+                            lt = Threshold(; val = lt * g), kw...)
+        rba = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting())
+        return optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt, rba = rba), rdk)
+    end
+    res = solve_k()
+    @test isa(res.retcode, OptimisationSuccess)
+    @test res.model[:ss] == 400
+    k = value(res.model[:k])
+    @test 1000 * cap < k < 400
+    @test isapprox(sum(res.w), 1; atol = 1e-6)
+    @test all(x -> lt - 1e-6 <= x <= cap + 1e-6, res.w)
+    # A stated big-M far above `k` gives the same book, and the stated number stays.
+    res1 = solve_k(; ss = 1e4)
+    @test res1.model[:ss] == 1e4
+    @test isapprox(res.w, res1.w; rtol = 1e-3)
+    # The long and short bits read the same constant. The bounds of this book admit no short
+    # weight, so a short threshold alone takes the held bundle (#2372), and an explicit `xbgt`
+    # takes the long-short bundle on the same book.
+    res1 = solve_k(; st = Threshold(; val = lt), xbgt = true)
+    @test isa(res1.retcode, OptimisationSuccess)
+    @test PO.mip_indicators(res1.model) isa PO.LongShortIndicators
+    @test isapprox(res.w, res1.w; rtol = 1e-3)
+    # A small budget scales `k` up.
+    res1 = solve_k(; bgt = 0.1, g = 0.1)
+    @test isa(res1.retcode, OptimisationSuccess)
+    @test isapprox(res1.model[:ss], 4000)
+    @test value(res1.model[:k]) > 400 - 1
+    @test isapprox(10 * res1.w, res.w; rtol = 1e-3)
+    # The formula: no ceiling on the sum of the weights reads a budget of one. A negative
+    # budget needs a short budget, and `sbgt = 0.5` leaves the gross bound at 0.5.
+    for (bgt, v, sbgt) in ((1.0, 400, nothing), (2.0, 200, nothing), (-0.5, 800, 0.5),
+                           (nothing, 400, nothing), (0.0, 400, nothing),
+                           (BudgetRange(; lb = 0.5, ub = 0.8), 500, nothing),
+                           (BudgetRange(; lb = 0.5, ub = nothing), 400, nothing),
+                           (BudgetCosts(; bgt = 0.5, w = zeros(N)), 800, nothing))
+        opt = JuMPOptimiser(; slv = slvk, bgt = bgt, sbgt = sbgt,
+                            wb = WeightBounds(; lb = -1.0, ub = 1.0))
+        attrs = PO.resolve_jump_optimiser(opt, rdk)
+        @test PO.risk_budgeting_scale_ceiling(RiskBudgeting(; opt = opt), attrs) ≈ v
+    end
+    # With no budget that sets the size of the book, a small cap sets it (#2309).
+    for bgt in (nothing, BudgetRange(; lb = 0.01, ub = 1.0),
+                BudgetCosts(; bgt = 1.0, w = fill(1e-4, N), vp = 1e-3, vn = 1e-3))
+        kw = (; bgt = bgt, wb = WeightBounds(; lb = 0.0, ub = 0.001),
+              lt = Threshold(; val = 1e-4))
+        res1 = solve_k(; kw...)
+        @test isa(res1.retcode, OptimisationSuccess)
+        @test res1.model[:ss] ≈ 10 * N / 0.04
+        @test 10 * N < value(res1.model[:k]) < res1.model[:ss]
+        @test all(x -> 1e-4 - 1e-7 <= x <= 1e-3 + 1e-7, res1.w)
+    end
+end
+
+@testset "RiskBudgeting sweep: the default big-M is the bound of the gated terms (#2373)" begin
+    # With no budget, no row fixes `k`, so the solver moves it up toward the big-M. The old
+    # constant, 1000 times the largest bound, left the rows of a long-short bundle so far
+    # above the gated terms that the solve failed with Pajarito (ADR 0021). The ceiling
+    # 10 N / 1 = 50 times the bound 10 is the constant now. The model with the old constant
+    # is feasible, so another solver or version can solve it, and the test does not pin
+    # that failure.
+    th = Threshold(; val = 0.01)
+    kw = (; slv = RBS_MIP, so = 10_000, bgt = nothing, sbgt = nothing, card = 5, lt = th,
+          st = th)
+    wb = WeightBounds(; lb = -10.0, ub = 10.0)
+    res = rbs_solve(MixedIntegerRiskBudgeting(); kw..., wb = wb)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test PO.mip_indicators(res.model) isa PO.LongShortIndicators
+    @test res.model[:ss] == 500
+    @test value(res.model[:k]) < 500
+    @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
+    # The bounds do not bind, so the book takes the orthant of the book with no bound, where
+    # an infinite bound keeps the fallback constant.
+    free = rbs_solve(MixedIntegerRiskBudgeting(); kw...,
+                     wb = WeightBounds(; lb = -Inf, ub = Inf))
+    @test free.model[:ss] == 1000
+    z, zf = Int.(sign.(res.w)), Int.(sign.(free.w))
+    @test z * z[1] == zf * zf[1]
 end
 
 @testset "RiskBudgeting sweep: a row that reads the held bit of a short splits the bit (#2478)" begin
@@ -175,19 +373,22 @@ end
     inf = WeightBounds(; lb = -Inf, ub = Inf)
     fin = WeightBounds(; lb = -10.0, ub = 10.0)
     mi(; kw...) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, kw...)
-    # No row reads the held bit of a short, so the book keeps one bit for each asset.
+    # No row reads the held bit of a short, so the book keeps one sign bit for each asset.
     free = mi(; wb = inf, sbgt = sb)
     @test isa(free.retcode, OptimisationSuccess)
-    @test PO.mip_indicators(free.model) isa PO.HeldIndicators
+    @test PO.mip_indicators(free.model) isa PO.SignIndicators
     @test any(<(0), free.w)
     # A finite negative bound and a long threshold gated a short with a held bit of zero, so
-    # the book was long-only. The bounds bind no weight of `free`, so the book is the same.
-    for (name, kw) in (("finite bounds", (; wb = fin)),
-                       ("a long threshold", (; wb = inf, lt = Threshold(; val = 0.05))))
+    # the book was long-only. A finite bound reads no held bit, so the book keeps its sign
+    # bits, and a threshold on assets that admit both signs takes the long-short bundle
+    # (#2372). The bounds bind no weight of `free`, so the book is the same.
+    for (name, kw, kind) in (("finite bounds", (; wb = fin), PO.SignIndicators),
+                             ("a long threshold", (; wb = inf, lt = Threshold(; val = 0.05)),
+                              PO.LongShortIndicators))
         @testset "$name" begin
             res = mi(; sbgt = sb, kw...)
             @test isa(res.retcode, OptimisationSuccess)
-            @test PO.mip_indicators(res.model) isa PO.LongShortIndicators
+            @test PO.mip_indicators(res.model) isa kind
             @test isapprox(res.w, free.w; rtol = 1e-3)
         end
     end
@@ -201,8 +402,8 @@ end
             @test termination_status(res.model) == JuMP.MOI.INFEASIBLE
         end
     end
-    # A later block on the weights of the head: the head holds one bit for each asset, and
-    # the cardinality of the block takes a bundle of its own. With infinite bounds no gate
+    # A later block on the weights of the head: the head holds one sign bit for each asset,
+    # and the cardinality of the block takes a bundle of its own. With infinite bounds no gate
     # binds its bits, so its pin does. With no pin, the cardinality bound nothing, and the
     # book held five assets.
     opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_MIP, so = 10_000, wb = inf, sbgt = sb)
@@ -218,7 +419,7 @@ end
     @test isa(res.retcode, OptimisationSuccess)
     @test isapprox(res.w, free.w; rtol = 1e-3)
     res = blk(; card = 2)
-    @test PO.mip_indicators(res.model) isa PO.HeldIndicators
+    @test PO.mip_indicators(res.model) isa PO.SignIndicators
     @test PO.mip_indicators(res.model, :blk_2_) isa PO.LongShortIndicators
     @test haskey(res.model, :blk_2_xbgt_lw_ub)
     @test haskey(res.model, :blk_2_i_mip_lb)
@@ -230,15 +431,16 @@ end
     # The gates of a long-short bundle scale with the budget, as the gates of the bounds do,
     # so a finite bound gives the scale of its part. The default big-M is 1000 times the
     # bound, and the relaxation is tighter with the bound.
-    # The book of the testset of #2478 with finite bounds of ten.
+    # The book of the testset of #2478 with finite bounds of ten. A cardinality of five
+    # holds each asset, so it keeps the book, and it takes the long-short bundle.
     sb = BudgetRange(; lb = 0.0, ub = 10.0)
-    mi(wb) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, wb = wb,
-                       sbgt = sb)
-    res = mi(WeightBounds(; lb = -10.0, ub = 10.0))
+    mi(wb; kw...) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000,
+                              wb = wb, sbgt = sb, kw...)
+    res = mi(WeightBounds(; lb = -10.0, ub = 10.0); card = 5)
     free = mi(WeightBounds(; lb = -Inf, ub = Inf))
     ls = PO.mip_indicators(res.model)
     @test ls isa PO.LongShortIndicators
-    @test value(res.model[:ss]) == 1.0e4
+    @test value(res.model[:ss]) > 10
     for (row, gate) in ((:xbgt_lw_ub, :il), (:xbgt_sw_ub, :is))
         f = constraint_object(res.model[row]).func
         g = res.model[gate]
@@ -255,10 +457,13 @@ end
     @test ms == [1.0e4, 2.0, 1.0e4, 3.0, 1.0e4]
     @test eltype(ml) == eltype(ms) == Float64
     @test PO.pin_gate_scales(ls, WeightBounds(; lb = -2.0, ub = 3.0), 1000) == (3.0, 2.0)
-    # The gates of a held bundle are its bits, so a bound on the weights is no scale of them.
-    held = PO.mip_indicators(free.model)
-    @test held isa PO.HeldIndicators
-    @test PO.pin_gate_scales(held, wb, 1.0e4) == (1.0e4, 1.0e4)
+    # The gates of a sign or a held bundle are its bits, so a bound on the weights is no
+    # scale of them.
+    sgn = PO.mip_indicators(free.model)
+    @test sgn isa PO.SignIndicators
+    @test PO.pin_gate_scales(sgn, wb, 1.0e4) == (1.0e4, 1.0e4)
+    @test PO.pin_gate_scales(PO.HeldIndicators(sgn.xb, sgn.xb, falses(5)), wb, 1.0e4) ==
+          (1.0e4, 1.0e4)
 end
 
 @testset "RiskBudgeting sweep: the pin of a book that holds each asset sets one bit of each asset (#2483)" begin
@@ -266,10 +471,12 @@ end
     # inactive asset, or with the bit of a side that the bounds close, has no book, and its
     # conic subproblem has no certificate of infeasibility. Clarabel gave duals above 1e15
     # for such subproblems, and HiGHS refused the cuts of these duals on the CI machine. The
-    # row of the held bit removes these integer solutions, on any machine.
+    # row of the held bit removes these integer solutions, on any machine. A cardinality of
+    # five holds each asset, so it keeps the book, and it takes the long-short bundle, whose
+    # inactive state the row removes.
     sb = BudgetRange(; lb = 0.0, ub = 10.0)
-    mi(wb) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, wb = wb,
-                       sbgt = sb)
+    mi(wb; kw...) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000,
+                              wb = wb, sbgt = sb, kw...)
     free = mi(WeightBounds(; lb = -Inf, ub = Inf))
     @test !haskey(free.model, :i_mip_lb)
     # The book of `free` is long in the first asset and short in the second, so the bounds
@@ -280,7 +487,7 @@ end
           WeightBounds(; lb = [0.0, -10, -10, -10, -10], ub = [10.0, 0, 10, 10, 10]),
           [1, 0, 1, 1, 1], [0, 1, 1, 1, 1]))
         @testset "$name" begin
-            res = mi(wb)
+            res = mi(wb; card = 5)
             @test PO.decomposition_contract(res.model) == PO.WeightsFromParts(; held = true)
             ls = PO.mip_indicators(res.model)
             @test ls isa PO.LongShortIndicators
@@ -305,7 +512,7 @@ end
     isb = @variable(model, [1:5], binary = true)
     ib = @variable(model, [1:5], binary = true)
     ls = PO.LongShortIndicators(ilb, isb, ilb, isb, ilb + isb)
-    held = PO.HeldIndicators(ib, ib)
+    held = PO.HeldIndicators(ib, ib, falses(5))
     sp = PO.AssetMIPSpace()
     wb = WeightBounds(; lb = fill(-10.0, 5), ub = fill(10.0, 5))
     for dc in (PO.WeightsFromParts(), PO.PartsBoundWeights(), nothing), ind in (ls, held)
@@ -322,33 +529,42 @@ end
 rbs_row_at(row, point) = [value(v -> point[v], f) for f in constraint_object(row).func]
 
 @testset "RiskBudgeting sweep: a held bit takes a side that the bounds open (#2494)" begin
-    # A book with one bit for each asset: the bit is long at one and short at zero. The bit
-    # of a closed side gives a zero weight, so the integer solution has no book, and its
-    # conic subproblem gave duals from 5e9 to 3e15 (default bounds, lb = 0 and ub = 0 on one
+    # A book with one bit for each asset. A sign bit is long at one and short at zero, and
+    # a held bit is on the side that the bounds of its asset open (#2372). The bit of a
+    # closed side gives a zero weight, so the integer solution has no book, and its conic
+    # subproblem gave duals from 5e9 to 3e15 (default bounds, lb = 0 and ub = 0 on one
     # asset). The row of the held bit removes it.
     sb = BudgetRange(; lb = 0.0, ub = 10.0)
     mi(; kw...) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, kw...)
     free = mi(; wb = WeightBounds(; lb = -Inf, ub = Inf), sbgt = sb)
     @test !haskey(free.model, :i_mip_lb)
     ub2 = WeightBounds(; lb = -Inf, ub = [10.0, 0, 10, 10, 10])
-    # Each case: the bounds, the entries of the row, the coefficient of the bit and the
-    # constant of each entry, and an integer solution with no book.
-    for (name, kw, j, a, c, bad) in
-        (("a closed long side", (; wb = ub2, sbgt = sb), [2], [-1], [0], [1, 1, 1, 1, 0]),
-         ("long-only bounds", (; wb = WeightBounds(; lb = 0.0, ub = 10.0), sbgt = sb), 1:5,
-          ones(5), -ones(5), [1, 1, 1, 0, 1]),
-         ("the default bounds", (;), 1:5, ones(5), -ones(5), [1, 1, 1, 1, 0]))
+    # One long side and one short side: asset 2 is short, and each other asset is long.
+    ls2 = WeightBounds(; lb = [0.0, -10, 0, 0, 0], ub = [10.0, 0, 10, 10, 10])
+    # Each case: the bounds, the bundle, the entries of the row, the coefficient of the bit
+    # and the constant of each entry, and an integer solution with no book. A cardinality of
+    # five holds each asset, so it keeps the book, and it takes the held bundle.
+    for (name, kw, kind, j, a, c, bad) in
+        (("a closed long side", (; wb = ub2, sbgt = sb), PO.SignIndicators, [2], [-1], [0],
+          [1, 1, 1, 1, 0]),
+         ("long-only bounds", (; wb = WeightBounds(; lb = 0.0, ub = 10.0), sbgt = sb),
+          PO.SignIndicators, 1:5, ones(5), -ones(5), [1, 1, 1, 0, 1]),
+         ("the default bounds", (;), PO.SignIndicators, 1:5, ones(5), -ones(5),
+          [1, 1, 1, 1, 0]),
+         ("a held bundle with a short side", (; wb = ls2, sbgt = sb, card = 5),
+          PO.HeldIndicators, 1:5, ones(5), -ones(5), [1, 0, 1, 1, 1]))
         @testset "$name" begin
             res = mi(; kw...)
             ind = PO.mip_indicators(res.model)
-            @test ind isa PO.HeldIndicators
+            @test ind isa kind
+            bits = kind === PO.HeldIndicators ? ind.ib : ind.xb
             sc = PO.get_constraint_scale(res.model)
             row = res.model[:i_mip_lb]
             f = constraint_object(row).func
             @test constraint_object(row).set == JuMP.MOI.Nonnegatives(length(j))
-            @test [coefficient(f[n], ind.ib[i]) for (n, i) in enumerate(j)] == sc * a
+            @test [coefficient(f[n], bits[i]) for (n, i) in enumerate(j)] == sc * a
             @test constant.(f) == sc * c
-            @test any(<(0), rbs_row_at(row, Dict(zip(ind.ib, bad))))
+            @test any(<(0), rbs_row_at(row, Dict(zip(bits, bad))))
             @test isa(res.retcode, OptimisationSuccess)
             @test all(>(0), value.(res.model[:lw] .+ res.model[:sw]))
         end
@@ -359,7 +575,7 @@ rbs_row_at(row, point) = [value(v -> point[v], f) for f in constraint_object(row
 end
 
 @testset "RiskBudgeting sweep: the bits of a block are the bits of the weights (#2493)" begin
-    # The head holds one bit for each asset, and a block with a cardinality holds a
+    # The head holds one sign bit for each asset, and a block with a cardinality holds a
     # long-short bundle of its own. Before, the bits of the block did not read the bits of
     # the head: a short bit of the head and a long bit of the block on one asset set both
     # parts to zero (duals up to 5e20), and the block read its own bounds alone (dual 3e16).
@@ -387,36 +603,34 @@ end
             res = blk(wb; wb = inf, card = 5)
             head = PO.mip_indicators(res.model)
             own = PO.mip_indicators(res.model, :blk_2_)
-            @test head isa PO.HeldIndicators
+            @test head isa PO.SignIndicators
             @test own isa PO.LongShortIndicators
             sc = PO.get_constraint_scale(res.model)
-            for (key, bl, bh) in
-                ((:blk_2_ilb_eq, own.ilb, head.ib), (:blk_2_isb_eq, own.isb, 1 .- head.ib))
+            for (key, bl) in ((:blk_2_ilb_eq, own.ilb), (:blk_2_isb_eq, own.isb))
                 row = constraint_object(res.model[key])
                 @test row.set == JuMP.MOI.Zeros(5)
                 @test all(i -> coefficient(row.func[i], bl[i]) == sc, 1:5)
-                @test all(i -> coefficient(row.func[i], head.ib[i]) ==
+                @test all(i -> coefficient(row.func[i], head.xb[i]) ==
                                (key == :blk_2_ilb_eq ? -sc : sc), 1:5)
             end
-            point = Dict(zip([head.ib; own.ilb; own.isb], [ib; ilb; isb]))
+            point = Dict(zip([head.xb; own.ilb; own.isb], [ib; ilb; isb]))
             @test any(!iszero, rbs_row_at(res.model[:blk_2_ilb_eq], point))
             @test isa(res.retcode, OptimisationSuccess)
             @test isapprox(res.w, free.w; rtol = 1e-3)
         end
     end
     # A block that reads the bits of the head adds the row of its own bounds to them. The
-    # head has a long-short bundle, and the block closes the short side of the first asset.
+    # head has a sign bundle, and the block closes the short side of the first asset.
     lb1 = WeightBounds(; lb = [0.0, -10, -10, -10, -10], ub = 10.0)
     res = blk(WeightBounds(; lb = -10.0, ub = 10.0); wb = lb1)
-    ls = PO.mip_indicators(res.model)
-    @test ls isa PO.LongShortIndicators
+    sgn = PO.mip_indicators(res.model)
+    @test sgn isa PO.SignIndicators
     @test isnothing(PO.mip_indicators(res.model, :blk_2_)) ||
-          PO.mip_indicators(res.model, :blk_2_) === ls
+          PO.mip_indicators(res.model, :blk_2_) === sgn
     row = res.model[:blk_2_i_mip_lb]
     sc = PO.get_constraint_scale(res.model)
-    @test coefficient(constraint_object(row).func[1], ls.isb[1]) == 0
-    @test coefficient(constraint_object(row).func[1], ls.ilb[1]) == sc
-    point = Dict(zip([ls.ilb; ls.isb], [[0, 1, 1, 1, 1]; [1, 0, 0, 0, 0]]))
+    @test coefficient(constraint_object(row).func[1], sgn.xb[1]) == sc
+    point = Dict(zip(sgn.xb, [0, 1, 1, 1, 1]))
     @test rbs_row_at(row, point)[1] < 0
     @test isa(res.retcode, OptimisationSuccess)
     @test isapprox(res.w, free.w; rtol = 1e-3)
@@ -492,7 +706,8 @@ end
     @testset "cost budget" begin
         res = mi(; bgt = BudgetCosts(; bgt = 1.0, w = zeros(5), xbgt = true))
         m = res.model
-        ib = PO.mip_indicators(m).ib
+        # No slot reads a held bit, so the book takes a sign bit for each asset, its long bit.
+        ib = PO.mip_indicators(m).xb
         z = m[:cost_bgt_z]
         sc = PO.get_constraint_scale(m)
         f = constraint_object(m[:cost_bgt_buy]).func
@@ -508,12 +723,13 @@ end
         w0 = [0.2, -0.1, 0.0, 0.3, 0.2]
         res = mi(; wb = w10, bgt = BudgetCosts(; bgt = 1.0, w = w0, xbgt = true))
         m = res.model
-        ls = PO.mip_indicators(m)
+        # The long bit of a sign bundle is `xb`, and its short bit is `1 - xb`.
+        xb = PO.mip_indicators(m).xb
         f = constraint_object(m[:cost_bgt_buy]).func
-        @test [coefficient(f[n], ls.ilb[i]) for (n, i) in enumerate([2, 3])] == [-sc, -sc]
+        @test [coefficient(f[n], xb[i]) for (n, i) in enumerate([2, 3])] == [-sc, -sc]
         f = constraint_object(m[:cost_bgt_sell]).func
-        @test [coefficient(f[n], ls.isb[i]) for (n, i) in enumerate([1, 3, 4, 5])] ==
-              fill(sc, 4)
+        @test [coefficient(f[n], xb[i]) for (n, i) in enumerate([1, 3, 4, 5])] ==
+              fill(-sc, 4)
         @test isa(res.retcode, OptimisationSuccess)
         @test held(res)
     end
@@ -601,11 +817,10 @@ end
                                                            wb = w10, lcse = lc1), 5, false,
                                     Float64)
     res = optimise(rb, RBS_RD; blocks = ((set, RBS_RD),))
-    ls = PO.mip_indicators(res.model)
+    sgn = PO.mip_indicators(res.model)
     f = constraint_object(res.model[:held_side]).func
     @test length(f) == 1
-    @test coefficient(f[1], ls.ilb[1]) == PO.get_constraint_scale(res.model)
-    @test coefficient(f[1], ls.isb[1]) == 0
+    @test coefficient(f[1], sgn.xb[1]) == PO.get_constraint_scale(res.model)
     @test isa(res.retcode, OptimisationSuccess)
     @test held(res)
     # A book whose bounds close a side of each asset solves no presolve, and a model that
@@ -621,7 +836,7 @@ end
     model = JuMP.Model()
     PO.set_model_scales!(model, 1.0, 1.0)
     ib = @variable(model, [1:5], binary = true)
-    hi = PO.HeldIndicators(ib, ib)
+    hi = PO.HeldIndicators(ib, ib, falses(5))
     no = PO.WeightsFromParts()
     @test isnothing(PO.set_held_side_constraints!(model, RBS_MIP, (w10,), no))
     @test isnothing(PO.set_held_side_constraints!(model, RBS_MIP, (w10,),

@@ -1,64 +1,4 @@
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Return the big-M style scaling constant used by MIP constraints.
-
-When `ss` is a number it is returned directly. When `nothing`, the value is derived from the largest finite bound magnitude in `wb` multiplied by 1000, defaulting to `1000.0` when all bounds are infinite. The optimiser expands an absent bound to a vector before the MIP builders run, so both sides of `wb` are vectors.
-
-# Arguments
-
-  - `ss::Number`: Scaling constant. Returned as-is.
-
-# Returns
-
-  - `ss::Number`: The scaling constant.
-
-# Related
-
-  - [`mip_constraints`](@ref)
-  - [`set_mip_ss_expr!`](@ref)
-  - [`WeightBounds`](@ref)
-"""
-function get_mip_ss(ss::Number, args...)
-    return ss
-end
-function get_mip_ss(::Nothing, wb::WeightBounds)
-    lbv = view(wb.lb, isfinite.(wb.lb))
-    ubv = view(wb.ub, isfinite.(wb.ub))
-    lb_mag = isempty(lbv) ? 0.0 : maximum(abs, lbv)
-    ub_mag = isempty(ubv) ? 0.0 : maximum(abs, ubv)
-    return (iszero(lb_mag) && iszero(ub_mag)) ? 1000.0 : max(lb_mag, ub_mag) * 1000.0
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Register the big-M scaling constant as the model expression `:ss` and return it.
-
-Asset-space and sub-group MIP builders share the single `:ss` key; the first caller registers it via [`get_mip_ss`](@ref), subsequent callers reuse the registered expression.
-
-# Arguments
-
-  - $(arg_dict[:model])
-  - $(arg_dict[:ss_arg])
-  - $(arg_dict[:wb_arg])
-
-# Returns
-
-  - `ss`: The registered scaling-constant expression.
-
-# Related
-
-  - [`get_mip_ss`](@ref)
-  - [`short_mip_threshold_constraints`](@ref)
-  - [`mip_constraints`](@ref)
-"""
-function set_mip_ss_expr!(model::JuMP.Model, ss::Option{<:Number}, wb::WeightBounds)
-    if shared_has(model, :ss)
-        return shared_get(model, :ss)
-    end
-    return shared_set!(model, :ss, JuMP.@expression(model, get_mip_ss(ss, wb)))
-end
-"""
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the weight space a MIP constraint builder acts on.
@@ -219,6 +159,157 @@ function mip_bounds(sp::SubsetMIPSpace, b::VecNum)
     return gb
 end
 """
+    mip_sides(sp::AbstractMIPSpace, wb::WeightBounds) -> Tuple
+    mip_sides(sp::SubsetMIPSpace, wb::WeightBounds) -> Tuple
+
+Return the entries of the space `sp` whose bounds admit a long weight, and the entries whose bounds admit a short weight.
+
+An entry admits a long weight when its upper bound is above zero, and a short weight when its lower bound is below zero. The general method reads `wb` on the axis of `sp`, which is the case of the asset space and of the factor space ([`factor_weight_bounds`](@ref)). The optimiser expands an absent bound to an infinite one ([`weight_bounds_constraints`](@ref)), so an absent bound admits its side. A sub-group admits a side when one of its members admits that side. The selection matrix holds no negative coefficient, as [`mip_bounds`](@ref) also takes, so the method maps each side through the matrix.
+
+The sign of an entry is a fact of the bounds, and not of the model. So [`run_mip_builder!`](@ref) reads these two vectors to choose the indicator bundle, and not the short part `sw` of the model. An entry that admits both signs needs a long bit and a short bit for a sign-specific feature. An entry that admits one sign needs one held bit, and its bounds give the sign ([`HeldIndicators`](@ref)).
+
+# Arguments
+
+  - `sp::AbstractMIPSpace`: Weight space of the entries.
+  - $(arg_dict[:wb_arg])
+
+# Returns
+
+  - `(lng, sht)::Tuple`: Two `BitVector`s with one entry for each entry of `sp`. `lng` marks the entries that admit a long weight, and `sht` the entries that admit a short weight.
+
+# Related
+
+  - [`mip_bounds`](@ref)
+  - [`run_mip_builder!`](@ref)
+  - [`HeldIndicators`](@ref)
+"""
+function mip_sides(::AbstractMIPSpace, wb::WeightBounds)::Tuple
+    return wb.ub .> 0, wb.lb .< 0
+end
+function mip_sides(sp::SubsetMIPSpace, wb::WeightBounds)::Tuple
+    lng, sht = mip_sides(AssetMIPSpace(), wb)
+    return sp.smtx * lng .> 0, sp.smtx * sht .> 0
+end
+"""
+    get_mip_ss(ss::Number, args...)
+    get_mip_ss(ss::Nothing, wb::WeightBounds, model::JuMP.Model,
+               sp::AbstractMIPSpace = AssetMIPSpace())
+
+Return the big-M constant of the MIP constraints in the space `sp`.
+
+A stated `ss` is returned as it is. A `nothing` takes the bound that the model holds on each term that the constant releases, with no factor of its own.
+
+A row on the weights of the space, such as a threshold or the pin of the decomposition, is slack when its bit is off only if the constant is at or above the size of the gated term. That term is the expression of [`mip_wx!`](@ref), ``k \\boldsymbol{x}``, where ``\\boldsymbol{x}`` is the weights of the asset space or the sums of the groups of a sub-group space. A row that makes a gate ``k z`` from a binary ``z`` needs a constant at or above ``k``. When every weight bound is finite, the bounds hold ``\\lvert x_i \\rvert \\leq B``, so ``B`` is the constant when ``k`` is a number, and the constant is exact. When ``k`` is a variable, ``k \\leq \\bar{k}`` gives ``\\lvert k x_i \\rvert \\leq \\bar{k} B``, and the constant is ``\\bar{k} \\max(1, B)``, which also holds the gate. A sub-group space gates the sum of a group, so its ``B`` is the bound of the largest group sum, which can be larger than the bound of one asset. The bound holds because a selection matrix has no negative entry.
+
+A constant far above the gated terms is not a safe margin. It loosens the relaxation, and a solver can then fail on a book that meets every constraint. A `MixedIntegerRiskBudgeting` with bounds of `±10`, no budget and a cardinality failed as `INFEASIBLE` with Pajarito at the old constant `1000 b = 10^4`, and it solved at every constant from `2` to `1000`.
+
+An infinite bound holds nothing, so the constant then falls back to ``1000 b``, the largest finite magnitude ``b`` times `1000`, and to at least ``\\bar{k} \\max(1, b)`` when ``k`` is a variable. ``\\bar{k}`` is not exact, because the solution sets ``k``. The gate rows keep ``k`` at or below the constant, so state a larger `ss` when ``k`` of the solution is near it, or when a book that meets every constraint fails.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+M &= \\begin{cases}
+B & \\text{if every bound is finite and } k \\text{ is a number}\\,, \\\\
+\\bar{k} \\max\\left(1,\\, B\\right) & \\text{if every bound is finite and } k \\text{ is a variable}\\,, \\\\
+1000\\, b & \\text{if a bound is infinite and } k \\text{ is a number}\\,, \\\\
+\\max\\left(1000\\, b,\\, \\bar{k} \\max\\left(1,\\, b\\right)\\right) & \\text{otherwise}\\,,
+\\end{cases} \\\\
+B &= \\max_{i} \\left(\\mathbf{S} \\boldsymbol{m}\\right)_{i}\\,, \\quad m_{j} = \\max\\left(\\lvert \\ell_{j} \\rvert,\\, \\lvert u_{j} \\rvert\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``M``: Big-M constant.
+  - ``B``: The bound on the size of each gated term of `sp`, and ``1`` when it is zero.
+  - ``\\mathbf{S}``: The map of `sp` from the bounds of the assets to the bounds of its terms, [`mip_bounds`](@ref). It is the identity for the asset space, and the selection matrix `smtx` for a [`SubsetMIPSpace`](@ref).
+  - ``\\ell_{j}``, ``u_{j}``: The lower and upper bounds of asset ``j``.
+  - ``b``: The largest magnitude of a finite bound of `wb`, and ``1`` when no bound is finite or every finite bound is zero.
+  - $(math_dict[:k_budget])
+  - $(math_dict[:k_ceil])
+
+# Arguments
+
+  - $(arg_dict[:ss_arg])
+  - $(arg_dict[:wb_arg]) The optimiser expands an absent bound to a vector before the MIP builders run, so both sides are vectors.
+  - $(arg_dict[:model])
+  - `sp::AbstractMIPSpace`: The space of the gated terms. Every space except a [`SubsetMIPSpace`](@ref) gates the weights or reads the gate rows alone, so it takes the asset space.
+
+# Returns
+
+  - `ss::Number`: The big-M constant.
+
+# Related
+
+  - [`mip_constraints`](@ref)
+  - [`set_mip_ss_expr!`](@ref)
+  - [`set_maximum_ratio_scale_ceiling!`](@ref)
+  - [`risk_budgeting_scale_ceiling`](@ref)
+  - [`WeightBounds`](@ref)
+"""
+function get_mip_ss(ss::Number, args...)
+    return ss
+end
+function get_mip_ss(::Nothing, wb::WeightBounds, model::JuMP.Model,
+                    sp::AbstractMIPSpace = AssetMIPSpace())
+    finite = all(isfinite, wb.lb) && all(isfinite, wb.ub)
+    # With every bound finite, the bound of each gated term of `sp`, exact for a number `k`.
+    # An infinite bound holds nothing, so the largest finite magnitude stands in for it.
+    m = if finite
+        mip_bounds(sp, max.(abs.(wb.lb), abs.(wb.ub)))
+    else
+        abs.(filter(isfinite, vcat(wb.lb, wb.ub)))
+    end
+    B = maximum(m; init = zero(eltype(m)))
+    B = ifelse(iszero(B), one(B), B)
+    M = isa(get_k(model), Number) ? B : shared_get(model, :k_ceil) * max(one(B), B)
+    return finite ? M : max(1000 * B, M)
+end
+"""
+    set_mip_ss_expr!(model::JuMP.Model, sp::AbstractMIPSpace, ss::Option{<:Number}, wb::WeightBounds)
+    set_mip_ss_expr!(model::JuMP.Model, sp::SubsetMIPSpace, ss::Option{<:Number}, wb::WeightBounds)
+
+Register the big-M constant of the space `sp` as a model expression and return it.
+
+The first caller registers the constant with [`get_mip_ss`](@ref), and every later caller reads the registered expression. The asset space, the factor space and the concentration space share the key `:ss`, with the constant of the asset space: their rows gate the weights, or they read the constant in the gate rows of [`declare_mip_gate!`](@ref) alone. A [`SubsetMIPSpace`](@ref) gates the sums of its groups, which can be larger than the bound of one asset, so it registers its own constant under `mip_key(sp, :ss)`.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `sp::AbstractMIPSpace`: The space of the rows that read the constant.
+  - $(arg_dict[:ss_arg])
+  - $(arg_dict[:wb_arg])
+
+# Returns
+
+  - `ss`: The registered expression of the big-M constant.
+
+# Related
+
+  - [`get_mip_ss`](@ref)
+  - [`short_mip_threshold_constraints`](@ref)
+  - [`mip_constraints`](@ref)
+"""
+function set_mip_ss_expr!(model::JuMP.Model, ::AbstractMIPSpace, ss::Option{<:Number},
+                          wb::WeightBounds)
+    if shared_has(model, :ss)
+        return shared_get(model, :ss)
+    end
+    return shared_set!(model, :ss, JuMP.@expression(model, get_mip_ss(ss, wb, model)))
+end
+function set_mip_ss_expr!(model::JuMP.Model, sp::SubsetMIPSpace, ss::Option{<:Number},
+                          wb::WeightBounds)
+    # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
+    pfx = Symbol("")
+    key = mip_key(sp, :ss)
+    if state_has(model, pfx, key)
+        return state_get(model, pfx, key)
+    end
+    return state_set!(model, pfx, key,
+                      JuMP.@expression(model, get_mip_ss(ss, wb, model, sp)))
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for a declared set of MIP binary indicators.
@@ -233,11 +324,11 @@ The bits divide into two kinds, and conflating them is a bug — a *held* bit sa
 in the portfolio (what cardinality counts), a *sign* bit says which side it is on. Bundles
 differ in which of the two they carry:
 
-| bundle                        | binaries    | states                  |
-|:----------------------------- |:----------- |:----------------------- |
-| [`HeldIndicators`](@ref)      | `ib`        | held / not              |
-| [`LongShortIndicators`](@ref) | `ilb`,`isb` | long / short / inactive |
-| [`SignIndicators`](@ref)      | `xb`        | long / short            |
+| bundle                        | binaries    | states                         |
+|:----------------------------- |:----------- |:------------------------------ |
+| [`HeldIndicators`](@ref)      | `ib`        | held / not, side of the bounds |
+| [`LongShortIndicators`](@ref) | `ilb`,`isb` | long / short / inactive        |
+| [`SignIndicators`](@ref)      | `xb`        | long / short                   |
 
 # Related
 
@@ -250,20 +341,29 @@ abstract type AbstractMIPIndicators end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Long-only indicators: one *held* bit per asset, and no sign.
+Held indicators: one *held* bit per entry, whose sign the bounds of the entry give.
+
+The bit of an entry carries no sign of its own. When the bounds of the entry admit one sign, a held entry is on that side, so the bit serves the threshold, the fixed fee and the decomposition pin of that side. [`run_mip_builder!`](@ref) gives this bundle to a call with a sign-specific feature only when no entry admits both signs ([`mip_sides`](@ref)). So a short-only book takes `N` bits, as a long-only book does.
 
 # Fields
 
   - `ib`: Binary held bit.
   - `i_mip`: Held gate — `ib` itself, or its continuous relaxation `ibf` when the budget is free.
+  - `sht`: `BitVector` of the entries whose bounds admit a short weight and no long one. A held entry of `sht` is short, and every other held entry is long. The bits belong to the weights and the sides to the bounds of a call, so [`held_sides`](@ref) sets `sht` for each call that reads the bundle.
 
 # Related
 
   - [`AbstractMIPIndicators`](@ref)
+  - [`held_sides`](@ref)
+  - [`mip_sides`](@ref)
 """
 @concrete struct HeldIndicators <: AbstractMIPIndicators
     ib
     i_mip
+    sht
+end
+function HeldIndicators(; ib, i_mip, sht::AbstractVector{Bool})
+    return HeldIndicators(ib, i_mip, sht)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -339,7 +439,7 @@ Return the *held binary* — the 0/1 per-asset quantity that cardinality sums, g
 gates, and integer phylogeny multiplies.
 
 Unlike [`held`](@ref), which returns the held *gate* (`i_mip`, the continuous relaxation `ibf`
-when the budget is free), this is always the raw binary: `ib` for the long-only bundle,
+when the budget is free), this is always the raw binary: `ib` for the held bundle,
 `ilb + isb` for the long-short one. Counting must key on a bit that is exactly 0 or 1 even when
 the budget is free and the gate relaxes — the same reason [`long_bin`](@ref) exists alongside
 [`long_gate`](@ref).
@@ -418,7 +518,7 @@ end
 
 Return `true` when the bundle `ind` can serve a call whose features ask for a bundle of type `kind`.
 
-A bundle serves a call of its own kind. A [`LongShortIndicators`](@ref) bundle serves every call: its held indicator is `ilb + isb`, its long and short bits give the sign, and its gates carry each threshold. A [`HeldIndicators`](@ref) bundle has no sign, and a [`SignIndicators`](@ref) bundle has no held bit, so neither serves a call of another kind.
+A bundle serves a call of its own kind. A [`LongShortIndicators`](@ref) bundle serves every call: its held indicator is `ilb + isb`, its long and short bits give the sign, and its gates carry each threshold. A [`HeldIndicators`](@ref) bundle has no sign bit, because the bounds of each call give the side of its held bit ([`held_sides`](@ref)). A [`SignIndicators`](@ref) bundle has no held bit. So neither serves a call of another kind.
 
 # Related
 
@@ -473,11 +573,40 @@ function mip_indicators!(model::JuMP.Model, sp::AssetMIPSpace,
     return ind
 end
 """
+    held_sides(ind::AbstractMIPIndicators, sht::AbstractVector{Bool})
+    held_sides(ind::HeldIndicators, sht::AbstractVector{Bool})
+
+Return the bundle `ind` with the sides of the call that reads it.
+
+The bits of the asset space belong to the weights, and two calls can read one bundle ([`mip_indicators!`](@ref)). The side of a held entry is a fact of the bounds of each call. So the method for [`HeldIndicators`](@ref) returns a bundle on the same bits with the short entries `sht` of the call. Every other bundle carries its sign in its bits, and the general method returns it unchanged.
+
+# Arguments
+
+  - `ind::AbstractMIPIndicators`: Indicator bundle that the call reads.
+  - `sht::AbstractVector{Bool}`: The entries of the call whose bounds admit a short weight and no long one, from [`mip_sides`](@ref).
+
+# Returns
+
+  - `ind::AbstractMIPIndicators`: The bundle of the call.
+
+# Related
+
+  - [`HeldIndicators`](@ref)
+  - [`mip_sides`](@ref)
+  - [`mip_constraints`](@ref)
+"""
+function held_sides(ind::AbstractMIPIndicators, ::AbstractVector{Bool})
+    return ind
+end
+function held_sides(ind::HeldIndicators, sht::AbstractVector{Bool})
+    return rebuild_struct(ind, (; sht = sht))
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the gate gating the *lower* weight bound in [`mip_wb`](@ref).
 
-The long-only bundle gates it with the held indicator (`w = 0` unless held); the long-short
+The held bundle gates it with the held indicator (`w = 0` unless held); the long-short
 bundle gates it with the short gate. See [`ub_gate`](@ref) for the upper bound.
 
 # Related
@@ -493,7 +622,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the gate gating the *upper* weight bound in [`mip_wb`](@ref).
 
-The long-only bundle gates it with the held indicator (`w = 0` unless held); the long-short
+The held bundle gates it with the held indicator (`w = 0` unless held); the long-short
 bundle gates it with the long gate. See [`lb_gate`](@ref) for the lower bound.
 
 # Related
@@ -519,17 +648,17 @@ Return the gates and binaries the exact-decomposition constraints key on.
 are always the binaries themselves, because the slack-closing constraints must key on a bit
 that is exactly 0 or 1 even when the budget is free and the gates relax.
 
-For [`HeldIndicators`](@ref) the held bit doubles as the sign. This bundle is asked for a
-decomposition only under a [`WeightsFromParts`](@ref) head with no row that reads the held bit
-of a short ([`set_mip_constraints!`](@ref)). Its sign pair reads the gates alone, so the bundle
-has gates and no binaries.
+A [`HeldIndicators`](@ref) bundle has no method. The bounds of each call give the side of its
+held bit, so the gate of a part is a linear form of the held bit, and the pin of that bundle
+writes the form in the macro of its rows ([`set_exact_budget_constraints!`](@ref)).
 
 # Related
 
   - [`AbstractMIPIndicators`](@ref)
+  - [`set_exact_budget_constraints!`](@ref)
 """
-function long_gate(ind::HeldIndicators)
-    return ind.ib
+function long_gate(ind::LongShortIndicators)
+    return ind.il
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -542,12 +671,6 @@ counterpart of [`long_gate`](@ref), which carries the full explanation.
   - [`long_gate`](@ref)
   - [`AbstractMIPIndicators`](@ref)
 """
-function short_gate(ind::HeldIndicators)
-    return 1 .- ind.ib
-end
-function long_gate(ind::LongShortIndicators)
-    return ind.il
-end
 function short_gate(ind::LongShortIndicators)
     return ind.is
 end
@@ -558,7 +681,7 @@ Return the long *binary* the slack-closing exact-decomposition constraints key o
 bit itself, never a continuous relaxation (see [`long_gate`](@ref) for why the binaries and
 gates differ).
 
-The slack-closing rows belong to a [`PartsBoundWeights`](@ref) head, and the held builder pins the decomposition only for a [`WeightsFromParts`](@ref) head, see [`set_exact_budget_constraints!`](@ref). So the slack-closing rows read the long-short and the sign bundles alone. The rows of [`set_held_parts_constraints!`](@ref) read the long and the short bit of each bundle under a [`WeightsFromParts`](@ref) head. Under that head, the held bit of a [`HeldIndicators`](@ref) bundle is also its long bit, as for [`long_gate`](@ref), so its long bit is `ib` and its short bit is `1 - ib`.
+The slack-closing rows belong to a [`PartsBoundWeights`](@ref) head, and the held builder pins the decomposition only for a [`WeightsFromParts`](@ref) head, see [`set_exact_budget_constraints!`](@ref). So the slack-closing rows read the long-short and the sign bundles alone. The rows of [`set_held_parts_constraints!`](@ref) read the long and the short bit of each bundle under a [`WeightsFromParts`](@ref) head. Under that head, the bounds of the call give the side of the held bit of a [`HeldIndicators`](@ref) bundle (`sht`), so its long bit is the linear form ``s_i + (1 - 2 s_i) ib_i`` of the held bit, the long gate of its pin ([`set_exact_budget_constraints!`](@ref)), and its short bit is one minus the long bit. A long entry has the bits `ib` and `1 - ib`, and a short entry the reverse.
 
 # Related
 
@@ -567,7 +690,7 @@ The slack-closing rows belong to a [`PartsBoundWeights`](@ref) head, and the hel
   - [`set_held_parts_constraints!`](@ref)
 """
 function long_bin(ind::HeldIndicators)
-    return ind.ib
+    return ind.sht .+ (1 .- 2 .* ind.sht) .* ind.ib
 end
 function long_bin(ind::LongShortIndicators)
     return ind.ilb
@@ -587,7 +710,7 @@ Each bundle has a method, as for [`long_bin`](@ref).
   - [`long_gate`](@ref)
 """
 function short_bin(ind::HeldIndicators)
-    return 1 .- ind.ib
+    return .!ind.sht .- (1 .- 2 .* ind.sht) .* ind.ib
 end
 function short_bin(ind::LongShortIndicators)
     return ind.isb
@@ -609,7 +732,7 @@ end
 
 Return the weights, the bounds and the gates of the gate row of one side of the bounds, in the space of `sp`.
 
-The gate row ties a binary variable to its weight through a finite bound. An infinite entry has no finite big-M, so its row would hold an `Inf` coefficient, and with no row the binary binds nothing: a cardinality, a threshold or a fixed fee on it then constrains nothing. So an infinite entry needs another row that binds its binary. The rows that pin the long and short parts of the weights do that, with the big-M `ss` ([`pin_decomposition!`](@ref)). A long-short or a sign bundle binds both sides this way. A held bundle binds the upper side alone, because its held bit is also its long bit, and a short has a zero held bit. So a pinned head takes a held bundle only when no row reads the held bit of a short ([`set_mip_constraints!`](@ref)).
+The gate row ties a binary variable to its weight through a finite bound. An infinite entry has no finite big-M, so its row would hold an `Inf` coefficient, and with no row the binary binds nothing: a cardinality, a threshold or a fixed fee on it then constrains nothing. So an infinite entry needs another row that binds its binary. The rows that pin the long and short parts of the weights do that, with the big-M `ss` ([`pin_decomposition!`](@ref)). A long-short or a sign bundle binds both sides this way. A held bundle binds the side that the bounds of each entry open, because the gate of the pin on that side is the held bit ([`set_exact_budget_constraints!`](@ref)), and the bounds keep the other side at zero.
 
 In a sub-group space, the index of an entry in the message of the error is the index of a group.
 
@@ -779,7 +902,7 @@ function declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol,
         return z, z
     end
     sc = get_constraint_scale(model)
-    ssx = set_mip_ss_expr!(model, ss, wb)
+    ssx = set_mip_ss_expr!(model, sp, ss, wb)
     g = state_set!(model, pfx, mip_key(sp, gate),
                    JuMP.@variable(model, [1:N], lower_bound = 0))
     state_set!(model, pfx, mip_key(sp, Symbol(gate, :_ub)),
@@ -793,7 +916,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Declare the long-only *held* indicators and the constraints that give them meaning.
+Declare the *held* indicators and the constraints that give them meaning.
 
 Creates one binary per asset and its gate with [`declare_mip_gate!`](@ref). When the budget `k` is
 a free variable, the gate is the continuous relaxation `ibf = ib * k`. The caller then applies [`mip_wb`](@ref), which
@@ -825,7 +948,8 @@ function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ss::Option{<:Number})
     ib, g = declare_mip_gate!(model, sp, :ib, :ibf, length(wx), wb, ss)
     i_mip = model[mip_key(sp, :i_mip)] = JuMP.@expression(model, g)
-    return HeldIndicators(ib, i_mip)
+    lng, sht = mip_sides(sp, wb)
+    return HeldIndicators(ib, i_mip, sht .& .!lng)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -862,7 +986,7 @@ function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
     sc = get_constraint_scale(model)
     # The threshold rows read the big-M expression under every budget, and the gates only under
     # a free one.
-    set_mip_ss_expr!(model, ss, wb)
+    set_mip_ss_expr!(model, sp, ss, wb)
     N = length(wx)
     ilb, ilg = declare_mip_gate!(model, sp, :ilb, :ilf, N, wb, ss)
     isb, isg = declare_mip_gate!(model, sp, :isb, :isf, N, wb, ss)
@@ -901,7 +1025,7 @@ only chosen when nothing in the model consumes a held indicator.
 function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ::Type{SignIndicators}, wb::WeightBounds, wx::VecNum,
                                  ss::Option{<:Number})
-    set_mip_ss_expr!(model, ss, wb)
+    set_mip_ss_expr!(model, sp, ss, wb)
     N = length(wx)
     xb = model[mip_key(sp, :xbgt_ib)] = JuMP.@variable(model, [1:N], binary = true)
     return SignIndicators(xb)
@@ -986,7 +1110,7 @@ function short_mip_threshold_constraints(model::JuMP.Model, sp::AbstractMIPSpace
     wx = mip_wx!(model, sp)
     ind = mip_indicators!(model, sp, LongShortIndicators, wb, wx, ss)
     mip_wb(model, sp, wb, wx, ind, xbgt_flag)
-    ss = set_mip_ss_expr!(model, ss, wb)
+    ss = set_mip_ss_expr!(model, sp, ss, wb)
     set_threshold_constraints!(model, sp, ind, wx, lt, lt_flag, st, st_flag, ss)
     set_fixed_fees!(model, sp, ind, ffl, ffs, ffl_flag, ffs_flag)
     if xbgt_flag
@@ -997,9 +1121,11 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Add a long-only MIP binary indicator variable and associated constraints to the JuMP optimisation model.
+Add a held MIP binary indicator variable and associated constraints to the JuMP optimisation model.
 
 Creates a binary variable per position indicating whether it is held. When `k` is a JuMP variable, introduces a continuous relaxation with big-M linking constraints. Optionally applies minimum-holding threshold, fixed-fee, and rebalancing constraints. The weight expression, bound mapping, and model key naming are selected by `sp`, so the same builder serves asset-space and sub-group constraints.
+
+The bounds of a position give its side ([`mip_sides`](@ref), [`held_sides`](@ref)). A position whose bounds admit a short weight and no long one takes the short threshold and the short fixed fee, and every other position takes the long ones. [`run_mip_builder!`](@ref) runs this builder with a sign-specific feature only when no position admits both signs, so a short-only book is the mirror of a long-only book.
 
 # Mathematical definition
 
@@ -1022,7 +1148,8 @@ Minimum-holding threshold and cardinality:
 
 ```math
 \\begin{align}
-w_i &\\geq ibf_i\\, \\ell_i\\,, \\\\
+w_i &\\geq ibf_i\\, \\ell_i\\,, \\quad i \\notin \\mathcal{S}\\,, \\\\
+w_i &\\leq -ibf_i\\, s_i\\,, \\quad i \\in \\mathcal{S}\\,, \\\\
 \\sum_i ib_i &\\leq \\mathrm{card}\\,.
 \\end{align}
 ```
@@ -1031,7 +1158,8 @@ Where:
 
   - ``w_i``: Weight expression for position ``i`` in the space of `sp`.
   - ``ibf_i``: Continuous relaxation of ``ib_i \\cdot k``.
-  - ``\\ell_i``: Minimum-holding threshold for position ``i``.
+  - ``\\ell_i``, ``s_i``: Long and short minimum-holding thresholds for position ``i``.
+  - ``\\mathcal{S}``: The positions whose bounds admit a short weight and no long one.
   - ``\\mathrm{card}``: Maximum number of non-zero positions (cardinality bound).
 
 # Arguments
@@ -1039,12 +1167,16 @@ Where:
   - $(arg_dict[:model])
   - `sp::AbstractMIPSpace`: Weight space the constraints act on.
   - $(arg_dict[:wb_arg])
-  - `ffl::Option{<:Num_VecNum}`: Long-side fixed fee rate(s).
   - $(arg_dict[:lt_arg])
+  - $(arg_dict[:st_arg])
+  - `ffl::Option{<:Num_VecNum}`: Long-side fixed fee rate(s).
+  - `ffs::Option{<:Num_VecNum}`: Short-side fixed fee rate(s).
   - $(arg_dict[:ss_arg])
   - $(arg_dict[:lt_flag_arg])
-  - `ffl_flag::Bool`: Whether to add fixed fee expressions. Emitted by [`set_fixed_fees!`](@ref) against `ib`.
-  - $(arg_dict[:xbgt_flag_arg]) [`run_mip_builder!`](@ref) sets it here only for a [`WeightsFromParts`](@ref) head, whose sign pair this builder's `ib` serves.
+  - $(arg_dict[:st_flag_arg])
+  - `ffl_flag::Bool`: Whether to add long fixed fee expressions. Emitted by [`set_fixed_fees!`](@ref) against `ib`.
+  - `ffs_flag::Bool`: Whether to add short fixed fee expressions. Emitted by [`set_fixed_fees!`](@ref) against `ib`.
+  - $(arg_dict[:xbgt_flag_arg]) [`run_mip_builder!`](@ref) sets it here only for a [`WeightsFromParts`](@ref) head, whose sign pair this builder's `ib` serves with the sides of the bounds.
 
 # Returns
 
@@ -1062,21 +1194,23 @@ Where:
   - [`WeightBounds`](@ref)
 """
 function mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds,
-                         ffl::Option{<:Num_VecNum}, lt::Option{<:Threshold},
-                         ss::Option{<:Number}, lt_flag::Bool, ffl_flag::Bool,
-                         xbgt_flag::Bool)
+                         lt::Option{<:Threshold}, st::Option{<:Threshold},
+                         ffl::Option{<:Num_VecNum}, ffs::Option{<:Num_VecNum},
+                         ss::Option{<:Number}, lt_flag::Bool, st_flag::Bool, ffl_flag::Bool,
+                         ffs_flag::Bool, xbgt_flag::Bool)
     wx = mip_wx!(model, sp)
+    lng, sht = mip_sides(sp, wb)
     # The bundle of the weights can be a long-short one that an earlier call declared. The
     # gate, the threshold and the fee each have a method for it.
-    ind = mip_indicators!(model, sp, HeldIndicators, wb, wx, ss)
+    ind = held_sides(mip_indicators!(model, sp, HeldIndicators, wb, wx, ss), sht .& .!lng)
     mip_wb(model, sp, wb, wx, ind, xbgt_flag)
-    set_threshold_constraints!(model, sp, ind, wx, lt, lt_flag)
-    set_fixed_fees!(model, sp, ind, ffl, nothing, ffl_flag, false)
+    set_threshold_constraints!(model, sp, ind, wx, lt, lt_flag, st, st_flag)
+    set_fixed_fees!(model, sp, ind, ffl, ffs, ffl_flag, ffs_flag)
     if xbgt_flag
         # Registered here rather than read from a local: the held declaration only builds the
         # big-M expression on its free-budget branch, so under a constant budget `ss` is still
         # the raw argument. `set_mip_ss_expr!` is idempotent.
-        ss = set_mip_ss_expr!(model, ss, wb)
+        ss = set_mip_ss_expr!(model, sp, ss, wb)
         pin_decomposition!(model, sp, ind, wx, wb, ss)
     end
     return ind
@@ -1114,7 +1248,7 @@ function sign_mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::Weigh
                               ss::Option{<:Number})
     wx = mip_wx!(model, sp)
     ind = mip_indicators!(model, sp, SignIndicators, wb, wx, ss)
-    ss = set_mip_ss_expr!(model, ss, wb)
+    ss = set_mip_ss_expr!(model, sp, ss, wb)
     pin_decomposition!(model, sp, ind, wx, wb, ss)
     return ind
 end
@@ -1212,7 +1346,7 @@ Each call that pins the decomposition adds the rows under its own prefix, for th
 
 Two facts give each integer solution that has no book:
 
- 1. The pin, [`set_exact_budget_constraints!`](@ref), binds each pinned bundle: a long bit of zero gives ``lw_i = 0``, and a short bit of zero gives ``sw_i = 0``. The bits of a [`HeldIndicators`](@ref) bundle are ``i_l = z`` and ``i_s = 1 - z`` ([`long_bin`](@ref)), so it has no inactive state.
+ 1. The pin, [`set_exact_budget_constraints!`](@ref), binds each pinned bundle: a long bit of zero gives ``lw_i = 0``, and a short bit of zero gives ``sw_i = 0``. The long and the short bit of a [`HeldIndicators`](@ref) bundle are ``z`` and ``1 - z`` on a long entry, and the reverse on a short entry ([`long_bin`](@ref)), so it has no inactive state.
  2. The bounds of each call hold on the weights: ``u_i \\leq 0`` gives ``w_i \\leq 0``, and ``\\ell_i \\geq 0`` gives ``w_i \\geq 0``.
 
 The row `i_mip_lb` fails at asset ``i`` in one of three cases, because ``i_l + i_s \\leq 1``. Both bits are zero, so fact 1 gives ``lw_i = sw_i = 0``. Or ``i_l = 1`` and ``u_i \\leq 0``: fact 1 gives ``sw_i = 0``, so ``w_i = lw_i \\geq 0``, and fact 2 gives ``w_i \\leq 0``. Or ``i_s = 1`` and ``\\ell_i \\geq 0``, which is the same on the short side. So each solution that the row removes has no book. When the row holds, ``i_l + i_s = 1``, and the bit of the asset is on a side that the bounds of the call open.
@@ -1430,12 +1564,21 @@ Run the MIP indicator builder the requested features call for and return its ind
 
 Selects among the three builders on flags shared by the asset space and every sub-group:
 
-  - [`sign_mip_constraints`](@ref) when `sign_only` — an explicit `xbgt` with nothing else to
-    consume a held indicator, so a single sign bit per asset suffices (returns a
-    [`SignIndicators`](@ref), which has no held indicator).
-  - [`short_mip_threshold_constraints`](@ref) when a short side exists (`shared_get(model, :sw)`) and
-    something needs it — a short threshold, a fixed fee, or a sign bit apart from the held bit (`sign_flag`).
-  - [`mip_constraints`](@ref) otherwise — the long-only held builder.
+  - [`sign_mip_constraints`](@ref) when `sign_only` — a pin, from an explicit `xbgt` or from a
+    [`WeightsFromParts`](@ref) head, with nothing else to consume a held indicator, so a single
+    sign bit per asset suffices (returns a [`SignIndicators`](@ref), which has no held
+    indicator).
+  - [`short_mip_threshold_constraints`](@ref) when an explicit `xbgt` pins the decomposition, or
+    when an entry of `sp` admits both signs ([`mip_sides`](@ref)) and a sign-specific feature
+    needs the sign — a threshold, a fixed fee, or a pinned decomposition.
+  - [`mip_constraints`](@ref) otherwise — the held builder, whose bounds give the side of each
+    entry ([`HeldIndicators`](@ref)).
+
+The sides come from the bounds of the call and not from the short part `sw` of the model. A
+long threshold beside an entry that admits both signs then binds the long side alone, and it
+does not forbid the short side. A short-only book takes one held bit for each entry, and its
+short threshold and short fixed fee bind each held entry, as the long ones do in a long-only
+book.
 
 The asset caller ([`set_mip_constraints!`](@ref)) and the sub-group callers
 ([`set_all_smip_constraints!`](@ref), [`set_scardmip_constraints!`](@ref),
@@ -1457,7 +1600,7 @@ branch — differing from the asset space only through `sp`.
   - `ffs::Option{<:Num_VecNum} = nothing`: Short-side fixed fee rate(s).
   - `ffl_flag::Bool = false`: Whether to emit long fixed fees.
   - `ffs_flag::Bool = false`: Whether to emit short fixed fees.
-  - `sign_flag::Bool = false`: Whether the pinned decomposition needs a sign bit apart from the held bit (asset space only): an explicit `xbgt`, or a [`WeightsFromParts`](@ref) head with a row that reads the held bit of a short. [`set_mip_constraints!`](@ref) states when.
+  - `xbgt_flag::Bool = false`: Whether an explicit `xbgt` asked to pin the decomposition (asset space only).
   - `pin_flag::Bool = false`: Whether the running builder should pin the long/short decomposition.
   - `sign_only::Bool = false`: Whether to use the lean sign-bit builder (asset space only).
 
@@ -1477,15 +1620,19 @@ function run_mip_builder!(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBou
                           ss::Option{<:Number}, lt_flag::Bool, st_flag::Bool;
                           ffl::Option{<:Num_VecNum} = nothing,
                           ffs::Option{<:Num_VecNum} = nothing, ffl_flag::Bool = false,
-                          ffs_flag::Bool = false, sign_flag::Bool = false,
+                          ffs_flag::Bool = false, xbgt_flag::Bool = false,
                           pin_flag::Bool = false, sign_only::Bool = false)
-    return if sign_only
-        sign_mip_constraints(model, sp, wb, ss)
-    elseif (st_flag || ffl_flag || ffs_flag || sign_flag) && shared_has(model, :sw)
+    if sign_only
+        return sign_mip_constraints(model, sp, wb, ss)
+    end
+    lng, sht = mip_sides(sp, wb)
+    signed = lt_flag || st_flag || ffl_flag || ffs_flag || pin_flag
+    return if xbgt_flag || signed && any(lng[i] && sht[i] for i in eachindex(lng, sht))
         short_mip_threshold_constraints(model, sp, wb, lt, st, ffl, ffs, ss, lt_flag,
                                         st_flag, ffl_flag, ffs_flag, pin_flag)
     else
-        mip_constraints(model, sp, wb, ffl, lt, ss, lt_flag, ffl_flag, pin_flag)
+        mip_constraints(model, sp, wb, lt, st, ffl, ffs, ss, lt_flag, st_flag, ffl_flag,
+                        ffs_flag, pin_flag)
     end
 end
 """
@@ -1504,9 +1651,9 @@ Two callers want the decomposition pinned, and they are the same request:
 
 Both route to [`set_exact_budget_constraints!`](@ref), which reads the contract back off the model and emits what that contract needs.
 
-Pinning needs a per-asset *sign* bit, which the long-only [`mip_constraints`](@ref) does not have — its `ib` marks an asset as *held* and is what cardinality counts. So an explicit `xbgt` is served by [`sign_mip_constraints`](@ref) when nothing else in the model needs binaries (`N` of them), and otherwise routed to [`short_mip_threshold_constraints`](@ref), whose `ilb`/`isb` it reuses for free. It is ignored when the model has no short side, there being no decomposition to pin.
+Pinning needs a per-asset *sign* bit. The `ib` of the held builder [`mip_constraints`](@ref) marks an asset as *held* and is what cardinality counts, and only the bounds of an asset give it a sign. So either request is served by [`sign_mip_constraints`](@ref) when nothing else in the model needs binaries (`N` of them). Otherwise an explicit `xbgt` goes to [`short_mip_threshold_constraints`](@ref), whose `ilb`/`isb` it reuses for free, and a [`WeightsFromParts`](@ref) head goes there when an asset admits both signs. A [`WeightsFromParts`](@ref) head whose assets each admit one sign takes the held builder, whose bit gives the side of the bounds ([`HeldIndicators`](@ref)). An explicit `xbgt` is ignored when the model has no short side, there being no decomposition to pin.
 
-A [`WeightsFromParts`](@ref) head takes the held builder, whose one bit is both the held bit and the long bit, so a short has a zero held bit. That is sound while no row reads the held bit of a short. Four rows do: the gate of a finite negative bound, ``w_i \\geq \\ell_i z_i``, which then forbids the short; a long threshold, ``w_i \\geq t_i z_i``, which does too; and a cardinality, a group cardinality or an integer phylogeny, which counts no short. With one of them on a model with a short side, the head takes the long-short builder (`sign_flag` of [`run_mip_builder!`](@ref)). Its held indicator `ilb + isb` counts both sides, and each side keeps its own gate and threshold. A book whose bounds admit no short has no short to read, so it keeps the held builder and its ``N`` binaries.
+So a row that reads the held bit of a short reads a bit of that side: the gate of a finite negative bound, ``w_i \\geq \\ell_i z_i``, a long threshold, ``w_i \\geq t_i z_i``, and a cardinality, a group cardinality or an integer phylogeny, which count each side. An asset that admits both signs has a long bit and a short bit, and the held indicator `ilb + isb` of the long-short builder counts both sides. An asset that admits one sign has a held bit on that side.
 
 # Two calls on one weight vector
 
@@ -1557,11 +1704,8 @@ function set_mip_constraints!(model::JuMP.Model, wb::WeightBounds, card::Option{
     # the weights are their own long part and the budgets are already exact.
     xbgt_flag = xbgt && shared_has(model, :sw)
     # A `WeightsFromParts` head needs no flag of its own to ask for the decomposition to be
-    # pinned: `w = lw - sw` is what its parts are *for*. It stays distinct from `xbgt_flag`
-    # because it also picks the builder below -- its `lw`/`sw` are the primitive variables,
-    # so it wants a builder with a held bit on them, not a sign builder.
-    wfp_flag = isa(decomposition_contract(model), WeightsFromParts)
-    pin_flag = xbgt_flag || wfp_flag
+    # pinned: `w = lw - sw` is what its parts are *for*.
+    pin_flag = xbgt_flag || isa(decomposition_contract(model), WeightsFromParts)
     ffl_flag, ffs_flag, ffl, ffs = if !isnothing(fees)
         non_zero_real_or_vec(fees.fl), non_zero_real_or_vec(fees.fs), fees.fl, fees.fs
     else
@@ -1569,29 +1713,18 @@ function set_mip_constraints!(model::JuMP.Model, wb::WeightBounds, card::Option{
     end
     # The features that read the held bit of each asset.
     held_flag = card_flag || gcard_flag || iplg_flag || lt_flag
-    # The held builder pins with one bit that is both the held bit and the long bit. A row
-    # that reads the held bit of a short gets a zero: the gate of a finite negative bound and
-    # a long threshold then forbid the short, and a cardinality counts no short (#2478). Such a
-    # head needs a sign bit apart from the held bit, as an explicit `xbgt` does, so it takes
-    # the long-short builder, whose held bit `ilb + isb` counts each side. A book whose bounds
-    # admit no short has no short to read.
-    fneg = x -> isfinite(x) & (x < zero(x))
-    split_flag = wfp_flag &&
-                 (w_neg_flag(wb.lb) || w_neg_flag(wb.ub)) &&
-                 (held_flag || any(fneg, wb.lb) || any(fneg, wb.ub))
     if !(held_flag || st_flag || ffl_flag || ffs_flag || pin_flag)
         return nothing
     end
     # The rows of this call take `prefix`, and the bits take the owner of the weights, so a
     # second call on the same weights reads the bits of the first.
     sp = AssetMIPSpace(prefix, weights_prefix(model, prefix))
-    # `xbgt` needs a per-asset *sign* bit, which only the long-short builder has: the
-    # long-only builder's `ib` marks an asset as held and carries no sign. When nothing here
-    # consumes a held indicator, the long-short builder's third state (inactive) is dead
-    # weight, so the lean sign-bit builder does the job with half the binaries. That branch
-    # returns `nothing` -- there is no held indicator, and by its own condition nothing below
-    # would read one.
-    sign_only = xbgt_flag && !(held_flag || st_flag || ffl_flag || ffs_flag || wfp_flag)
+    # A pin needs a per-asset *sign* bit. The held builder's `ib` marks an asset as held, and
+    # only the bounds give it a sign. When nothing here consumes a held indicator, the
+    # long-short builder's third state (inactive) is dead weight, so the lean sign-bit builder
+    # does the job with half the binaries, whatever sides the bounds admit. Its bundle has no
+    # held indicator, and by its own condition nothing below would read one.
+    sign_only = pin_flag && !(held_flag || st_flag || ffl_flag || ffs_flag)
     # `mip_indicators!` registers the bundle in Model State, so integer phylogeny can gate on
     # the held indicator from its own emitter, called late in `assemble_jump_model!` beside
     # the semidefinite one, without the bundle being hand-threaded back. Only a bundle that
@@ -1599,8 +1732,7 @@ function set_mip_constraints!(model::JuMP.Model, wb::WeightBounds, card::Option{
     # sign-only bundle rules out any integer phylogeny -- so the late `held_bin` read is never
     # reached for it.
     ind = run_mip_builder!(model, sp, wb, lt, st, ss, lt_flag, st_flag; ffl, ffs, ffl_flag,
-                           ffs_flag, sign_flag = xbgt_flag || split_flag, pin_flag,
-                           sign_only)
+                           ffs_flag, xbgt_flag, pin_flag, sign_only)
     set_card_constraints!(model, sp, ind, card)
     set_gcard_constraints!(model, sp, ind, gcard)
     return nothing

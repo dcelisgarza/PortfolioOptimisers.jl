@@ -69,7 +69,7 @@ Where:
 
   - $(arg_dict[:model])
   - `prefix`: The Model State namespace of the build. The mark goes to its owner, [`weights_prefix`](@ref).
-  - `settings`: The variance's settings. The mark needs `settings.rke` and `settings.scale > 0`.
+  - `settings`: The settings of the term that holds the variance, which are the settings of its range when the variance is a tail. The mark needs `settings.rke` and `settings.scale > 0`.
 
 # Returns
 
@@ -368,6 +368,7 @@ Where:
   - [`set_sdp_objective_lift!`](@ref)
   - [`SquareRootRatio`](@ref)
   - [`set_maximum_ratio_normalisation!`](@ref)
+  - [`maximum_ratio_normalisation`](@ref)
 """
 function set_sdp_lift_corner!(::JuMP.Model, ::ObjectiveFunction, ::AbstractPriorResult)
     return nothing
@@ -376,8 +377,7 @@ function set_sdp_lift_corner!(model::JuMP.Model, obj::MaximumRatio, pr::Abstract
     c = if isnothing(obj.ohf)
         one(eltype(pr.mu))
     else
-        m = Statistics.mean(abs, pr.mu)
-        obj.ohf / clamp(m, inv(oftype(m, 1000)), oftype(m, 1000))
+        obj.ohf / maximum_ratio_normalisation(nothing, pr.mu)
     end
     shared_set!(model, :sdp_corner, c)
     return nothing
@@ -394,7 +394,7 @@ The term needs that lift only when it is a positive term of the objective of a [
 
   - $(arg_dict[:model])
   - `ratio_alg`: The `ratio_alg` of the measure.
-  - `settings`: The settings of the measure.
+  - `settings`: The settings of the term that holds the measure, which are the settings of its range when the measure is a tail.
 
 # Returns
 

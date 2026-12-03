@@ -1,8 +1,8 @@
 # Working agreements for PortfolioOptimisers.jl
 
 A Julia portfolio-optimisation library. Estimators are configuration, Results are data, and the
-domain vocabulary is normative. Read `GLOSSARY.md` before you touch anything that you cannot already
-name.
+domain vocabulary is normative. Search `GLOSSARY.md` for the term before you touch anything that you
+cannot already name. Do not read the whole file. It holds about 250k characters.
 
 ## Orientation
 
@@ -33,18 +33,23 @@ name.
   | | True when | `**Lands on:**` |
   | --- | --- | --- |
   | A | A decision, a measurement or a research ticket that lands nothing | `no code` |
-  | B | Not a sweep sub-issue, and an open pull request is wrong or incomplete without the work, or makes the defect, makes it worse or makes it reachable, or the work edits what that pull request adds or changes | `same branch #<pr>` |
+  | B | Not a sweep sub-issue, not an issue that a sweep ticket or the review of `dev-sweep` found, and the review of an open pull request or the work on it found the issue, or that pull request is wrong or incomplete without the work, makes the defect, makes it worse or makes it reachable, or adds or changes what the work edits | `same branch #<pr>` |
   | C | The work needs code that only an open pull request has, it is a review of its own, and it starts now | `stacked on #<pr>` |
-  | D | As row C, but the work can wait for the merge, as a sweep sub-issue can | `own branch after #<pr>`, `dev after #<pr>` |
+  | D | As row C, but the work can wait for the merge | `sweep after #<pr>` for a sweep sub-issue, `dev after #<pr>` for the kinds of row H, else `own branch after #<pr>` |
   | E | A ticket of a map whose tickets make sense on `main` only together | `map #<map>` |
-  | F | An issue that the review of a pull request found, so it is independent of that pull request | `own branch` |
-  | G | A sweep sub-issue, an ergonomics change, a small performance fix, an unusual composition bug or a docs fix, and `dev` or `main` has the code that it changes | `dev` |
-  | H | Anything else that lands: a standalone feature, an important correctness fix, a large performance fix | `own branch` |
+  | F | An issue that a sweep ticket, the review of `dev-sweep` or the review of a merged pull request found | `own branch` |
+  | G | A sweep sub-issue of #404, the map #2410 included, and `dev-sweep` or `main` has the file that it sweeps | `sweep` |
+  | H | An ergonomics change, a small performance fix, an unusual composition bug or a docs fix, and `dev` or `main` has the code that it changes | `dev` |
+  | I | Anything else that lands: a standalone feature, an important correctness fix, a large performance fix | `own branch` |
 
   Write `dev-<feature>` in place of `#<pr>` while that branch has no pull request. The value ends the
-  line, and the reason goes below it. For a pull request whose head is `dev`, rows B to D give `dev`.
+  line, and the reason goes below it. For a pull request whose head is `dev`, rows B to D give `dev`,
+  and for one whose head is `dev-sweep`, they give `sweep`.
   A map issue holds `one branch dev-<feature>` or `each ticket`.
   `bash code_health/lands_on.sh issue <number>` checks the line.
+- **One session can fix several issues whose files are related, on one branch**, when the fixes
+  read better together. Issues that say `own branch` then share one pull request, which closes
+  each of them. Two sessions on one branch work one after the other.
 - **Load the `land-work` skill before the first edit of work that lands**, and before you open,
   stack or review a pull request. It holds the branch, the base and the push of each route.
 - **Never merge a pull request into `main`, and never turn on auto-merge.** Open it, and stop. The
@@ -57,10 +62,11 @@ name.
   Leave with `ExitWorktree` `remove`. When `git status --short` is empty and
   `git branch -r --contains HEAD` lists the remote branch that you pushed to, pass
   `discard_changes: true`.
-- **Never force-push `dev` or the branch of a map.** Only the session that owns a stack force-pushes
-  its layers.
+- **Never force-push `dev`, `dev-sweep` or the branch of a map.** Only the session that owns a
+  stack force-pushes its layers.
 - **A change to `CLAUDE.md`, to a skill or to the landing rules lands on `own branch`.** Sessions
-  read these files from `main` and from `dev`, and a job merges `main` into `dev`.
+  read these files from `main`, `dev` and `dev-sweep`, and a job merges `main` into `dev` and
+  into `dev-sweep`.
 - **Never commit a change you did not make.** Check `git status`, and stage the files you edited
   by name, never with `git add -A`.
 - **Do not edit a file at the same time as another session.** The session that finishes last
@@ -88,9 +94,10 @@ name.
 
 - **Only edit `.jl`.** The docs build writes these files, and git does not track them:
   `examples/**/*.ipynb`, `docs/src/examples/**`, `docs/src/user_guide/**`,
-  `docs/src/capability_catalogue.md`, `docs/src/TypeHierarchy.md`. Their sources are
-  `examples/**/*.jl`, `user_guide/*.jl`, `docs/capability_catalogue.jl` and
-  `docs/generate_type_hierarchy.jl`. `docs/src/public_api/**` and `docs/src/private_api/**` are
+  `docs/src/capability_catalogue.md`, `docs/src/TypeHierarchy.md`, `docs/src/api_groups/**`.
+  Their sources are `examples/**/*.jl`, `user_guide/*.jl`, `docs/capability_catalogue.jl`,
+  `docs/generate_type_hierarchy.jl` and `docs/generate_group_pages.jl`.
+  `docs/src/public_api/**` and `docs/src/private_api/**` are
   hand-written. Fix a broken link in a generated page at its `.jl` source alone (ADR 0151).
 - **Edit a `.jl` file with the Edit tool.** A change at many sites goes through the kaimon edit
   tool with an absolute file path. A Python replace from a Bash heredoc halves a backslash.
@@ -107,6 +114,9 @@ name.
   reproduction, the file and the line, the cause, the fix you would make, and the reason you did
   not make it. Name the work that found it in the issue, and name the issue in the pull request,
   the commit or the report of that work. Write its `**Lands on:**` line (§ *Parallel sessions*).
+- **A defect that you find on a sweep ticket gets an issue and its own branch, also when it is
+  small.** `dev-sweep` holds the sweep alone, and a fix waits for no sweep batch. Keep the fix out
+  of the sweep commit.
 - **A name or an interface that a library precedent settles is not the maintainer's decision**,
   and a breaking change is not either (`.github/instructions/julia-source-code.instructions.md`
   § *A design is chosen by the standing test*). A case that the same mechanism reaches belongs to

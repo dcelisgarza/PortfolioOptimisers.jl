@@ -37,6 +37,8 @@ A `prior(...)` reference in a skewness or kurtosis view reads the sample statist
 
     With more than one view, the default `dm_opt` stops when the candidate value at risk moves by less than `1e-4`. A target whose value at risk is below zero, or a view that lowers the CVaR beside a view that raises it, can then miss by more than `1e-5` relative. In one measurement on five pairs of views, the largest miss was `4.2e-5` relative under the default. Under `dm_opt = OptimEntropyPooling(; args = (Optim.Fminbox(), Optim.Options(; outer_x_abstol = 1e-6, x_abstol = 1e-6)))`, it was `1.1e-5`, at 3 to 9 times the time. On ten scenarios, a pair with an asset whose every loss is above zero missed by `1.7e-3` relative under the default, and by `5.5e-6` under the tighter rule. A tighter rule than `1e-6` gave no smaller miss, because the inner solves set the floor. For a smaller miss than that floor, give `opt` a tighter rule too.
 
+    A view whose target is within `sqrt(eps)` relative below the worst loss of its asset on the support is not searched. [`ep_cvar_views_setup`](@ref) writes it as a row that holds the CVaR at that worst loss. The miss is then at most `sqrt(eps)` times that worst loss, about `1.5e-8` relative for `Float64`. This holds with one view and with more.
+
 # Algorithm
 
 The constructor derives the prior probabilities and validates every other field.
@@ -427,7 +429,7 @@ $(DocStringExtensions.FIELDS)
     """
     d_opt
     """
-    `edge`: The `(lhs, rhs)` block of the views whose target is the worst loss of their asset on the support, or `nothing` when no view has such a target. Each row states `-sum(p[W]) <= -alpha`, where `W` holds the scenarios of that loss.
+    `edge`: The `(lhs, rhs)` block of the views at the edge, or `nothing` when no view is at the edge. A view is at the edge when its target is at least `1 - sqrt(eps)` times the worst loss of its asset on the support. Each row states `-sum(p[W]) <= -alpha`, where `W` holds the scenarios of that loss.
     """
     edge
 end
@@ -481,6 +483,8 @@ The conditional value at risk of a loss is never larger than the worst loss ``L_
 
 When the prior mass ``\\sum_{t \\in W} q_{t}`` is at least ``\\alpha``, the prior meets the row, and the row adds no divergence. The search of [`ep_cvar_views_solve!`](@ref) cannot write such a view. Its row at every candidate value at risk below ``L_{w}`` forces ``\\sum_{t \\in W} p_{t} = \\alpha``, so its residual is zero only up to rounding.
 
+A target one or two ulps below ``L_{w}`` gives the search the same residual. The row also takes every target ``\\bar{c} \\geq L_{w} (1 - \\sqrt{\\varepsilon})``. This bound is the shrink of the bracket of the search for one view. The posterior then has the CVaR ``L_{w}``, and it misses ``\\bar{c}`` by at most ``\\sqrt{\\varepsilon} L_{w}``. For `Float64`, ``\\sqrt{\\varepsilon}`` is about `1.5e-8`.
+
 Where:
 
   - $(math_dict[:ep_post_probs])
@@ -489,6 +493,8 @@ Where:
   - $(math_dict[:alpha_rm])
   - ``L_{w}``: Worst loss of asset ``i`` on the support of the prior.
   - ``W``: Scenarios of the support at the loss ``L_{w}``.
+  - $(math_dict[:cvar_target])
+  - $(math_dict[:eps_machine])
 
 # Algorithm
 
@@ -499,7 +505,7 @@ Where:
  5. Check that each row of `lcs` names one asset, and that each target is not negative.
  6. For each row of the block, add the asset that it names to `cols`, its target to `B`, its level to `alphas` and its text to `eqns`. All the groups go into one search, because each level is only the divisor of the positive part of its own view.
  7. Read the worst realisation of every named asset on the support of `w` into `min_X`. Raise an error when a target is larger than it.
- 8. Write each view whose target equals `min_X` as one row of the block `edge`. The row is `-sum(p[W]) <= -alpha`, where `W` holds the scenarios of the support at that loss. Keep the other views for the search.
+ 8. Write each view whose target is at least `min_X * (1 - sqrt(eps))` as one row of the block `edge`. The row is `-sum(p[W]) <= -alpha`, where `W` holds the scenarios of the support at that loss. Keep the other views for the search.
  9. Select the search `d_opt` from the number of kept views. No kept view takes `nothing`. One kept view takes `ds_opt`, or a default [`ConditionalValueatRiskEntropyPooling`](@ref). More than one kept view takes `dm_opt`, or a default [`OptimEntropyPooling`](@ref) over `Optim.Fminbox`.
 10. Return `nothing` when no group states a view, so the stage uses the plain solve. Otherwise, return the loss columns `X`, the targets `B` and the levels `alphas` of the kept views, the search `d_opt` and the block `edge`.
 
@@ -612,7 +618,14 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
     #! force that mass to `alpha`, so the residual is zero up to rounding over the top of the
     #! bracket. The search then finds no bracket when the rounding has the sign of the
     #! bottom, and it cannot reach the prior when the prior meets the view. See issue #2160.
-    edge = B .== min_X
+    #! A target one or two ulps below the worst loss reads the same residual. One view raised
+    #! on 13 to 40 of 40 panels. Beside a second view, it missed by up to 1.1e-3 with no
+    #! error, and a pair that no posterior meets missed by 17 % and did not raise. So a target
+    #! within the shrink of the bracket, `min_X * (1 - sqrt(eps))`, is an edge view too. Its
+    #! posterior has the CVaR `min_X`, which misses the target by `sqrt(eps) * min_X` at
+    #! most. A target `sqrt(eps)` below the worst loss solves through the search on every
+    #! measured panel. See issue #2454.
+    edge = B .>= min_X .* (one(eltype(B)) - sqrt(eps(eltype(B))))
     erows = if any(edge)
         sup = w .> zero(eltype(w))
         lhs = -transpose(sup .& (view(X, :, edge) .== -transpose(min_X[edge])))
@@ -681,7 +694,7 @@ end
 
 Solve the entropy pooling problem with conditional value at risk (CVaR) views.
 
-`ep_cvar_views_solve!` reads the targets, the levels, the search and the rows that [`ep_cvar_views_setup`](@ref) resolved. A view whose target is the worst loss of its asset on the support is a linear row, and every solve holds it. For the other views, it finds the posterior probability weights with a root search for one CVaR view, and with an optimisation for more than one. With no other view, it solves once. It parses nothing and resolves nothing, because the staged route calls it once for each stage, and every stage must read the same targets.
+`ep_cvar_views_solve!` reads the targets, the levels, the search and the rows that [`ep_cvar_views_setup`](@ref) resolved. A view at the edge of [`ep_cvar_views_setup`](@ref) is a linear row, and every solve holds it. For the other views, it finds the posterior probability weights with a root search for one CVaR view, and with an optimisation for more than one. With no other view, it solves once. It parses nothing and resolves nothing, because the staged route calls it once for each stage, and every stage must read the same targets.
 
 The search is over the value at risk levels `etas`, one for each searched view. A candidate is in `[lo, B]`, where `lo` is the lowest loss of its asset on the support. A target is not negative, but the value at risk is below zero when the posterior puts less than `alpha` on the losses above zero. This search is a continuous relaxation of the recursive algorithm, which searches over discrete tail sizes. It gets the same target, and it also takes more than one view.
 

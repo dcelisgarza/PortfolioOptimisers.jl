@@ -10,7 +10,7 @@ When the two tails read the same factor of the covariance matrix, they read one 
 
 The cone bounds ``g`` from below only, so a model is bounded when the coefficient of ``g`` is not negative. With a cone for each tail, that is ``z_{\\mathrm{loss}} \\geq 0`` and ``z_{\\mathrm{gain}} \\geq 0``. A `Normal` with a mean ``m`` far from zero makes one of the two negative, and the minimisation then has no finite solution. With one cone, the condition is ``z_{\\mathrm{loss}} + z_{\\mathrm{gain}} \\geq 0``, the condition of [`ValueatRiskRange`](@ref), which does not depend on ``m``.
 
-The tails keep their expressions, so the `ub` of each tail bounds its own value. A bound on a tail whose coefficient is negative lets ``g`` rise above the standard deviation, so the model holds a relaxation of that bound.
+The tails keep their expressions, so the `ub` of each tail bounds its own value, and a [`Frontier`](@ref) in that `ub` spans the values of its own tail. A bound on a tail whose coefficient is negative lets ``g`` rise above the standard deviation, so the model holds a relaxation of that bound.
 
 # Mathematical definition
 
@@ -44,6 +44,7 @@ Where:
 
 # Keyword arguments
 
+  - `loss::Bool`: `true` builds the range on the net portfolio returns, and `false` on their negation, as a range that is itself the gain tail of a range does (default: `true`).
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Returns
@@ -56,6 +57,8 @@ Where:
   - [`ValueatRiskRange`](@ref)
   - [`RangeRiskMeasure`](@ref)
   - [`range_risk_key`](@ref)
+  - [`set_risk_frontier_owner!`](@ref)
+  - [`GainTail`](@ref)
   - [`set_distribution_var_cone!`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
@@ -65,25 +68,33 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                                           <:ValueatRisk{<:Any, <:Any, <:Any,
                                                                         <:DistributionValueatRisk}},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
-                               prefix::Symbol = Symbol(""), kwargs...)
-    (; loss, gain) = range_tails(r)
+                               loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
+    tails = range_tails(r)
     name = range_risk_key(r)
-    G = chol_sigma_selector(model, pr, loss.alg)
+    G = chol_sigma_selector(model, pr, tails.loss.alg)
     # The cone bounds the standard deviation, which reads `G` and not `mu`. Tails that read
     # different covariance matrices have different standard deviations, so each keeps a cone of
     # its own.
-    g_var = if G == chol_sigma_selector(model, pr, gain.alg)
+    g_var = if G == chol_sigma_selector(model, pr, tails.gain.alg)
         set_distribution_var_cone!(model, i, G, get_w(model, prefix), :g_var_range_,
                                    :cvar_range_soc_; prefix = prefix)
     else
         nothing
     end
-    loss_risk = set_risk_constraints!(model, nested_index(:loss_, i), loss, opt, pr,
-                                      args...; loss = true, prefix = prefix, g_var = g_var,
+    # A sweep on a tail takes its span from that tail, so each tail records the measure of its
+    # own side as the owner of its entry before the whole range claims the rest. A range that
+    # is itself a gain tail reads the negated portfolio, so its tails exchange their sides. The
+    # cone is symmetric in `w`, so both sides read the same one.
+    first = risk_frontier_length(model)
+    loss_risk = set_risk_constraints!(model, nested_index(:loss_, i), tails.loss, opt, pr,
+                                      args...; loss = loss, prefix = prefix, g_var = g_var,
                                       kwargs...)
-    gain_risk = set_risk_constraints!(model, nested_index(:gain_, i), gain, opt, pr,
-                                      args...; loss = false, prefix = prefix, g_var = g_var,
+    set_risk_frontier_owner!(model, first, loss ? tails.loss : GainTail(tails.loss))
+    first = risk_frontier_length(model)
+    gain_risk = set_risk_constraints!(model, nested_index(:gain_, i), tails.gain, opt, pr,
+                                      args...; loss = !loss, prefix = prefix, g_var = g_var,
                                       kwargs...)
+    set_risk_frontier_owner!(model, first, loss ? GainTail(tails.gain) : tails.gain)
     range_risk = state_set!(model, prefix, name, i,
                             JuMP.@expression(model, loss_risk + gain_risk))
     set_risk_bounds_and_expression!(model, opt, range_risk, r.settings, name, i;

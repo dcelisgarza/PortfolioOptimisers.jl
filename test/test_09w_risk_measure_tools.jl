@@ -39,7 +39,7 @@ function _leaves610(T)
     return out
 end
 
-# The default instance of each leaf. Three leaves have a keyword with no default.
+# The default instance of each leaf. Four leaves have a keyword with no default.
 function _build610(T)
     nm = nameof(T)
     wb = fill(0.2, 5)
@@ -47,13 +47,18 @@ function _build610(T)
         return T(; tr = WeightsTracking(; w = wb))
     elseif nm === :TurnoverRiskMeasure
         return T(; w = wb)
+    elseif nm === :GainTail
+        return T(; r = ConditionalValueatRisk())
     end
     return T()
 end
 
 # The same measure with a bound, `rke = true` and a scale of 2.5, where its settings hold them.
+# Every measure holds `settings`, so a new measure without them fails here. `GainTail` is the one
+# leaf with no `settings`: it is not public, and the builders of a range record it only as the
+# owner of the `Frontier` of a gain tail, so no vector of measures holds it.
 function _bounded610(r)
-    if !hasproperty(r, :settings)
+    if r isa PO.GainTail
         return r
     end
     s = r.settings
