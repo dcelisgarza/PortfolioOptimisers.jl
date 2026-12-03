@@ -307,3 +307,24 @@ carriers already pins it, and a later step with another `ivpa` is refused by nam
   `step_active_mask` no longer refuses `iv`. The step of a covariance estimator in
   `covariance_forecast_evaluation` refuses it itself, because its exact fold keeps numbers alone
   ([#1646](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1646), ADR 0204).
+
+## Amendment (2026-12-03, #2513)
+
+**A read-out over a window that covers no asset refits the prior in the batch path.** The read-out
+puts `prior(pe)` in the place of the folded prior. The carry of `EmpiricalPrior` read a mean and a
+covariance that were `NaN` at every asset when every asset had a gap in the folded rows, and the
+positive definite repair of that matrix raised a LAPACK error that named no cause. Batch and online
+then differed: the batch prior refuses such a window with `IsEmptyError`, and the solve turns that
+refusal into an `OptimisationFailure` (ADR 0117, amendment of #2503).
+
+- **The carry read refuses as the batch prior does.** A folded member has no reduction to the
+  Coverage Universe, so its estimate is `NaN` off that universe. The read refuses a mean or a
+  covariance with no finite entry with the `IsEmptyError` of `coverage_sentinel`
+  (`assert_carry_covers_an_asset`). The shape form of `matrix_processing_block!` repairs nothing on
+  a matrix with no finite diagonal entry, as a plain folded covariance answers `NaN` there.
+- **The read-out refits on that refusal alone.** `read_folded_prior` catches the `IsEmptyError` of
+  the read and leaves the folded estimator in `pe`. The batch path then fits it over the rebuilt
+  carrier, which holds every folded observation, and a batch fit reads no partial-fit state. So the
+  solve meets the refusal of the batch fit inside `optimise`, the fallback chain runs, and the
+  online walk-forward holds the same folds as the batch expanding walk-forward. A read that covers
+  an asset is unchanged, and it costs no time and no byte more.

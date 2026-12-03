@@ -522,6 +522,100 @@ PO._optimise(::EmptyRefusal2503, x::Symbol; kwargs...) = x
           0
 end
 
+@testset "An online walk-forward with a prior carry reads a gap as the batch walk-forward (#2513)" begin
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    ex = PO.FLoops.SequentialEx()
+    mr(pe; fb = nothing) = MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv), fb = fb)
+    epx = EmpiricalPrior(; x_src = ExcessSource())
+    online = OnlineIndexWalkForward(20, 5)
+    # The online walk-forward reaches the batch expanding walk-forward, fold for fold.
+    expanding = IndexWalkForward(20, 5; expand_train = true)
+    trains = split(expanding, ReturnsResult(; nx = nx, X = X0)).train_idx
+    function same_folds(opt, rd)
+        a = [p.res for p in cross_val_predict(opt, rd, online).pred]
+        b = [p.res for p in cross_val_predict(opt, rd, expanding; ex = ex).pred]
+        @test length(a) == length(b) == length(trains)
+        for (x, y) in zip(a, b)
+            @test typeof(x.retcode) == typeof(y.retcode)
+            @test isequal(isnan.(x.w), isnan.(y.w))
+            fin = isfinite.(x.w)
+            @test isapprox(x.w[fin], y.w[fin]; atol = 1e-8)
+        end
+        return [isa(x.retcode, OptimisationFailure) for x in a], a
+    end
+    # A listing gap of one asset, in the raw returns and under an Asset Panel, and a gap of a
+    # matrix benchmark at one asset in the Excess Frame. The fold of the carry reads the
+    # asset as `NaN` from the row of the gap on, as the expanding batch fit leaves it out.
+    Xl = copy(X0)
+    Xl[25, 2] = NaN
+    am = trues(T, N)
+    am[21:35, 3] .= false
+    Xp = copy(X0)
+    Xp[.!am] .= NaN
+    Bs = copy(Bm0)
+    Bs[25, 1] = NaN
+    for (opt, rd, k) in
+        ((mr(EmpiricalPrior()), ReturnsResult(; nx = nx, X = Xl, ts = ts0), 2),
+         (mr(EmpiricalPrior()),
+          ReturnsResult(; nx = nx, X = Xp, ts = ts0,
+                        pnl = AssetPanel(; amsk = am, emsk = copy(am))), 3),
+         (mr(epx), ReturnsResult(; nx = nx, X = X0, nb = nx, B = Bs, ts = ts0), 1))
+        fails, res = same_folds(opt, rd)
+        @test !any(fails)
+        @test all(r -> r.w[k] == 0, res[last.(trains) .>= 25])
+    end
+    # A gap at every asset, each at its own row, so a training window that holds rows 31 to
+    # 33 covers no asset: in the raw returns, and in the Excess Frame of a matrix benchmark.
+    Xa = copy(X0)
+    Bg = copy(Bm0)
+    for k in 1:N
+        Xa[30 + k, k] = NaN
+        Bg[30 + k, k] = NaN
+    end
+    rda = ReturnsResult(; nx = nx, X = Xa, ts = ts0)
+    rdg = ReturnsResult(; nx = nx, X = X0, nb = nx, B = Bg, ts = ts0)
+    uncovered = last.(trains) .>= 33
+    @test any(uncovered) && !all(uncovered)
+    for (pe, rd) in
+        ((EmpiricalPrior(), rda), (EmpiricalPrior(; horizon = 1), rda), (epx, rdg),
+         (HighOrderPriorEstimator(), rda))
+        # The walk runs to the end, and each such fold fails as the batch fold fails.
+        fails, res = same_folds(mr(pe), rd)
+        @test fails == uncovered
+        @test all(r -> all(isnan, r.w), res[uncovered])
+        # A hold-only fallback holds the weights of the fold before it, in both walks.
+        fails, res = same_folds(mr(pe; fb = PreviousWeights()), rd)
+        @test !any(fails)
+        i = findfirst(uncovered)
+        @test res[i].w ≈ res[i - 1].w
+        # A direct read of the carry keeps the refusal of the batch prior.
+        pf = PO.partial_fit!(pe, rd)
+        @test_throws PO.IsEmptyError prior(pf)
+        @test_throws PO.IsEmptyError prior(pe, rd)
+        # The solve over the carry refits the prior, and fails as the batch solve does.
+        @test PO.read_folded_prior(pf) === pf
+        @test isa(optimise(PO.partial_fit!(PO.update_online_estimator(mr(pe)), rd)).retcode,
+                  OptimisationFailure)
+    end
+    # A folded covariance with matrix processing reads `NaN` at every asset of such a window,
+    # as a plain folded covariance does, and repairs nothing.
+    ce = PO.partial_fit!(PortfolioOptimisersCovariance(), Xa)
+    @test all(isnan, cov(ce))
+    @test all(isnan, cov(PO.partial_fit!(Covariance(), Xa)))
+    sig = fill(NaN, N, N)
+    @test PO.matrix_processing_block!(MatrixProcessing(), sig, nothing, N) === sig
+    # The read refuses a mean or a covariance with no finite entry, and passes one that
+    # prices an asset.
+    @test isnothing(PO.assert_carry_covers_an_asset([NaN, 1.0], [NaN 0; 0 1.0]))
+    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([NaN, NaN], [1.0 0; 0 1])
+    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([1.0, NaN],
+                                                                 fill(NaN, 2, 2))
+    # A read that raises any other error passes it on.
+    @test_throws ArgumentError PO.read_folded_prior(EmpiricalPrior())
+end
+
 @testset "A wrapped ImpliedVolatility on a gapped panel" begin
     # `CorrelationCovariance` has no panel method of its own, so it reaches the generic root.
     ce = CorrelationCovariance(;

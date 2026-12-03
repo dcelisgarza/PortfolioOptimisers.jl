@@ -1272,7 +1272,7 @@ The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `
  1. A JuMP head or a hierarchical head reads out the bundle it holds in `opt`, and rebuilds itself around the bundle.
  2. An optimiser with no state goes to [`batch_without_state`](@ref).
  3. Rebuild `rd` with [`returns_result`](@ref).
- 4. Rebuild the optimiser with `cache = nothing`. An optimiser that holds a prior also replaces `pe` with `prior(pe)`, the result of the folded prior.
+ 4. Rebuild the optimiser with `cache = nothing`. An optimiser that holds a prior also replaces `pe` with the result of the folded prior, through [`read_folded_prior`](@ref). When the read refuses a window that covers no asset, `pe` stays, and the solve refits it over `rd`.
  5. Return the optimiser and `rd`.
 
 # Arguments
@@ -1295,6 +1295,7 @@ The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `
   - [`partial_fit!`](@ref)
   - [`prior`](@ref)
   - [`prior_shared_series_rows`](@ref)
+  - [`read_folded_prior`](@ref)
 """
 function batch_from_state(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
                                      InverseVolatility, NestedClustered,
@@ -1317,7 +1318,41 @@ function batch_from_state(opt, ::AbstractPartialFitState, ::Nothing)
 end
 function batch_from_state(opt, ::AbstractPartialFitState, pe)
     rd = returns_result(opt)
-    return rebuild_struct(opt, (; pe = prior(pe), cache = nothing)), rd
+    return rebuild_struct(opt, (; pe = read_folded_prior(pe), cache = nothing)), rd
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Reads the folded prior `pe` out for the batch call of [`batch_from_state`](@ref), or returns `pe` to refit when the read refuses its window.
+
+A prior read refuses a window with no asset in its Coverage Universe with an `IsEmptyError`, as the batch prior refuses it, see [`assert_carry_covers_an_asset`](@ref). The batch solve meets that refusal inside [`optimise`](@ref), where [`covered_solve`](@ref) turns it into an [`OptimisationFailure`](@ref) and the fallback chain runs.
+
+The function therefore returns the estimator itself. The solve refits it over the rebuilt returns, which hold every observation that the step folded. A batch fit reads no partial-fit state, so the refit is the batch fit over those rows. The online read then answers the window as the batch walk-forward answers it. A read that covers an asset pays nothing for the check.
+
+# Arguments
+
+  - `pe`: The folded prior estimator.
+
+# Returns
+
+  - `pr::Union{AbstractPriorResult, AbstractPriorEstimator}`: The prior that the state gives, or `pe` when its read refuses the window with an `IsEmptyError`.
+
+# Related
+
+  - [`batch_from_state`](@ref)
+  - [`prior`](@ref)
+  - [`assert_carry_covers_an_asset`](@ref)
+  - [`covered_solve`](@ref)
+"""
+function read_folded_prior(pe)
+    return try
+        prior(pe)
+    catch err
+        if !(isa(err, IsEmptyError))
+            rethrow()
+        end
+        pe
+    end
 end
 function batch_from_state(opt::JuMPOptimisationEstimator)
     inner, rd = batch_from_state(opt.opt)

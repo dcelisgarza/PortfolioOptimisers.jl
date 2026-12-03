@@ -36,7 +36,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
  1. Read the carry state with [`partial_fit_cache`](@ref), giving `state`.
  2. Resolve the fill limit against the coverage floor of the members with [`resolve_fill_limit`](@ref), as the batch method does, giving `fill_limit`.
  3. Drop the carried rows of a Shared Series gap with [`shared_series_buffer`](@ref), and read the rows that remain with [`sample_buffer`](@ref), giving `X`. Under the horizon method, take `log1p` of the rows, giving `Xl`.
- 4. Read `mu` and `sigma` through [`read_member`](@ref), which refits a member that did not fold over `X`, or over `Xl` under the horizon method. The mean comes from [`mean_with_count`](@ref), with the count `T_mu` that its fit states. A member that it refits also takes the panel of [`buffer_asset_panel`](@ref), and the implied volatilities and `ivpa` that [`implied_volatility_buffer_kwargs`](@ref) reads from the carried buffer, as the batch verb gives `rd.pnl`, `rd.iv` and `rd.ivpa` to both members. A covariance that it refits is the [`library_covariance_estimator`](@ref) of `pe.ce`, as in the batch verb. An [`ImpliedVolatility`](@ref) has no fold, so it is such a member.
+ 4. Read `mu` and `sigma` through [`read_member`](@ref), which refits a member that did not fold over `X`, or over `Xl` under the horizon method. The mean comes from [`mean_with_count`](@ref), with the count `T_mu` that its fit states. A member that it refits also takes the panel of [`buffer_asset_panel`](@ref), and the implied volatilities and `ivpa` that [`implied_volatility_buffer_kwargs`](@ref) reads from the carried buffer, as the batch verb gives `rd.pnl`, `rd.iv` and `rd.ivpa` to both members. A covariance that it refits is the [`library_covariance_estimator`](@ref) of `pe.ce`, as in the batch verb. An [`ImpliedVolatility`](@ref) has no fold, so it is such a member. Refuse a window that covers no asset with [`assert_carry_covers_an_asset`](@ref), as the batch prior refuses it.
  5. Under the horizon method, convert `mu` and `sigma` with [`horizon_moments`](@ref).
  6. Cut the carried rows to `pe.max_scenarios` with [`scenario_window`](@ref), and copy them into a new matrix `Xs`, because the next fold writes into the storage of the buffer.
  7. Fill `Xs` with [`scenario_fill`](@ref), and build a [`LowOrderPrior`](@ref) whose `eoc` [`scenario_moment_counts`](@ref) reads from `T_mu` and the rows before the cut, the log-returns under a horizon.
@@ -53,6 +53,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
   - `pe.cache` is not `nothing`. An `ArgumentError` is thrown otherwise.
   - Under `strict`, no investable column needs a fill. An `ArgumentError` is thrown otherwise.
   - The rules of [`shared_series_buffer`](@ref).
+  - The rows that the read reads cover an asset, see [`assert_carry_covers_an_asset`](@ref). An `IsEmptyError` is thrown otherwise, as the batch prior throws over the same rows.
 
 # Returns
 
@@ -85,6 +86,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
     sigma = read_member(Statistics.cov, pb.ce, X, pnl;
                         batch = library_covariance_estimator(pb.ce), shared = shared,
                         vols..., kwargs...)
+    assert_carry_covers_an_asset(mu, sigma)
     # Materialised, not viewed: the buffer's backing matrix is written and reallocated by the
     # next fold, and a Result holding a view of it would change under its holder.
     Xs = Matrix(scenario_window(pe.max_scenarios, X))
@@ -114,6 +116,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     sigma = read_member(Statistics.cov, pb.ce, Xl, pnl;
                         batch = library_covariance_estimator(pb.ce), shared = shared,
                         vols..., kwargs...)
+    assert_carry_covers_an_asset(mu, sigma)
     mu, sigma = horizon_moments(mu, sigma, pe.horizon)
     Xs = Matrix(scenario_window(pe.max_scenarios, X))
     pr = LowOrderPrior(; X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named),
@@ -121,6 +124,42 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                        eoc = scenario_moment_counts(pb, Xl, size(Xs, 1), T_mu; vols...,
                                                     kwargs...), x_src = pe.x_src)
     return shared_series_record(pr, state.buf)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuses the moments that a carry read gives over a window that covers no asset, as the batch prior refuses that window.
+
+A batch fit reduces each statistic to the Coverage Universe of its window, and [`coverage_sentinel`](@ref) refuses a window that covers no asset. A member that folds has no reduction. Its estimate is `NaN` at an asset outside the Coverage Universe of the rows that it folded. A window that covers no asset then gives a mean or a covariance with no finite entry.
+
+For such an estimate, this function raises the refusal of the batch fit. The call with no data then meets the error of the batch prior over the same rows. [`batch_from_state`](@ref) catches the refusal and gives the prior to the solve to refit. A solve over such a window then fails as a batch solve fails. A member that refits meets the refusal in its own verb.
+
+The check stops at the first finite entry of `mu` and of the diagonal of `sigma`. An estimate that covers an asset costs nothing.
+
+# Arguments
+
+  - `mu`: The expected returns of the read.
+  - `sigma`: The covariance of the read.
+
+# Validation
+
+  - `mu` and the diagonal of `sigma` each hold a finite entry. [`coverage_sentinel`](@ref) throws its `IsEmptyError` otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`prior`](@ref)
+  - [`coverage_sentinel`](@ref)
+  - [`batch_from_state`](@ref)
+"""
+function assert_carry_covers_an_asset(mu::VecNum, sigma::MatNum)::Nothing
+    if !any(isfinite, mu) || !any(i -> isfinite(sigma[i, i]), axes(sigma, 1))
+        coverage_sentinel(falses(length(mu)))
+    end
+    return nothing
 end
 """
     partial_fit!(pe::BlackLittermanPrior, X, F = nothing; kwargs...)

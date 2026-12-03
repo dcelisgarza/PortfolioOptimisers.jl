@@ -934,9 +934,11 @@ This is the shape form of [`matrix_processing_block!`](@ref). An incremental fit
 
 An estimate from the state calls this method, and not the plain one, for the same reason as the [`AssetPanel`](@ref) methods. An estimator fitted over a changing universe gives `NaN` for an asset outside the Coverage Universe. A positive definite repair of a frame that holds such an entry gets a LAPACK error that does not name the cause. A complete matrix has no frame. For it, the body first refuses a non-finite off-diagonal entry with an error that names it, and then runs the plain method on the whole matrix.
 
+A state whose window covers no asset gives a matrix with no finite diagonal entry. The block is then empty, and the method returns the matrix as it is. The estimate from the state is then `NaN` at every asset, as the estimate of a plain [`Covariance`](@ref) state is. The matrix method differs here, because its caller has already reduced the window and refused an empty Coverage Universe. A prior that reads the state refuses the window, see [`assert_carry_covers_an_asset`](@ref).
+
 # Algorithm
 
- 1. Read the finite rows from the diagonal of `sigma`. When no asset is finite, run the plain method and return.
+ 1. Read the finite rows from the diagonal of `sigma`. When no asset is finite, return `sigma`.
  2. Refuse a non-finite entry inside the finite rows with an `IsNonFiniteError`, as the matrix method does.
  3. Set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref), and take the block as the finite rows whose variance is not zero. A zero variance has no correlation, so no step reads it.
  4. When every asset is in the block, run the plain method and return. When no asset is in the block, return `sigma`.
@@ -964,8 +966,8 @@ An estimate from the state calls this method, and not the plain one, for the sam
 function matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator},
                                   sigma::MatNum, T::Option{<:Real}, N::Integer; kwargs...)
     fin = isfinite.(LinearAlgebra.diag(sigma))
+    # A state whose window covers no asset has an empty block, and nothing to repair (#2513).
     if !any(fin)
-        matrix_processing!(mp, sigma, T, N; kwargs...)
         return sigma
     end
     assert_finite_block(view(sigma, fin, fin))
