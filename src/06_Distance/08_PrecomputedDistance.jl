@@ -11,6 +11,10 @@ The subset can be a cluster of a [`NestedClustered`](@ref), a view of an optimis
 
 A `NaN` diagonal entry of `D` marks an asset that is not investable. The reader refuses that asset with a [`DistanceReaderRefusalError`](@ref), and a fit drops it and solves over the other assets.
 
+!!! warning "A reader that no view reaches needs `nx`"
+
+    Without `nx`, only a view of the estimator that holds this member cuts `D` to a subset of the assets. Some readers get no view. Examples are a part of a [`BlendDistance`](@ref), a [`NetworkClustersEstimator`](@ref), a network in a constraint, a [`PhylogenyPanel`](@ref) and a [`LoGo`](@ref) in a prior. In a fit over a subset, the drop of a `NaN` asset included, such a reader raises a `DimensionMismatch`. Give `nx` to read the subset by name.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -242,7 +246,7 @@ end
 
 Copy the rows and the columns `idx` of a stored matrix of a [`PrecomputedDistance`](@ref).
 
-`idx` comes from [`precomputed_rows`](@ref). When it is `Colon()`, the call reads every stored asset in its order, and the method copies the whole matrix. A whole copy takes about a third of the time of `M[:, :]`, which reads each entry. The read of a call with no names then costs the same as a plain copy.
+`idx` comes from [`precomputed_rows`](@ref). When it is `Colon()`, the call reads every stored asset in its order, and the method copies the whole matrix with `copy`.
 
 # Arguments
 
