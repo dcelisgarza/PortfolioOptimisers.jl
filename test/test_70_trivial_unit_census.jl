@@ -403,6 +403,7 @@ end
                                                :blend_projection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :loss_mask => "one method for each objective: the `LogWealth` method calls `relative_mask`, a shared public verb, because log wealth prices every active asset (rule 3, #2405)",
                                                :beside_iterate! => "one method for each form of the forecaster state: a state of the type that the iterate state holds is written in place, a state of another type goes to the constructor of `AllocationIterateState`, and `nothing` keeps nothing. The write in place and the `nothing` are other answers than a new state, so the function dispatches over the forms and stays (rule 3, #2491)",
+                                               :optimiser_coverage_flags => "one method for each kind of optimiser: an optimiser with no prior, or a result, calls `window_coverage_flags`, which 3 functions share, on the raw rows, and the other methods read the frame of the prior of the fit (rule 3, #2503)",
                                                # src/18_ExpectedReturns (#2104).
                                                :difference_risk => "its method of `ExpectedReturn` calls `resolved_expected_return`, which 5 functions share (rule 3, #2104)",
                                                # src/17_Optimisation outside the JuMP and the online optimisers (#2103).
@@ -410,6 +411,7 @@ end
                                                :with_position_id => "its callee is the constructor of a type, `MultiPeriodPredictionResult` (rule 3, #2103)",
                                                :herc_unitary_risks => "2 functions share its callee `unitary_expected_risks` (rule 3, #2103)",
                                                :fold_evaluation => "one method for each scheme: each builds the record `FoldEvaluation`, the constructor of a type (rule 3, #2103)",
+                                               :reader_coverage_flags => "one method for each form of a reader of a split: any reader calls `coverage_flags`, which 7 functions share, an optimiser calls `optimiser_coverage_flags`, which 4 functions share, and a vector of candidates intersects their flags (rule 3, #2503)",
                                                :scorer_ranking => "one method for each form of the return of a member under `s_sca = EachValue()`: a value vector is checked and scaled, an index keeps one candidate whatever `n_best` is, and any other form meets the refusal. Its callee `finite_candidate_order` is the verb of the order, which 2 functions share (rule 3, #2001)",
                                                # src/19_FactorAttribution (#2105).
                                                :attribution_idiosyncratic_covariance => "4 functions share its callee `assert_attribution_field`, the check of a field of the block (rule 3, #2105)",
@@ -431,6 +433,7 @@ end
                                                :assert_online_owner => "3 functions share its callee `assert_online_entry` (rule 3, #2106)",
                                                :window_bigger_is_better => "its callee `bigger_is_better` is a shared public verb (rule 3, #2106)",
                                                :window_values => "its callee `asset_scores` is a shared public verb (rule 3, #2106)",
+                                               :owner_coverage_flags => "one method for each owner of the rows of a pipeline: a prior reads its own frame, an optimiser calls `optimiser_coverage_flags`, which 4 functions share, and any other owner calls `coverage_flags`, which 7 functions share (rule 3, #2503)",
                                                :weight_mass_grid => "2 functions share its callee `pipeline_lens_val_grid` (rule 3, #2106)")
     # The debt that #2072 removes. Do not add a pair: fix the wrapper. #2107 removed the last
     # pair.
