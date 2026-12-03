@@ -1219,7 +1219,7 @@ The row `i_mip_lb` fails at asset ``i`` in one of three cases, because ``i_l + i
 
 The rows `ilb_eq` and `isb_eq` fail when the bundle of the call and the bundle of the weights give an asset two signs. Each bundle holds the asset with one bit, so one bundle has a long bit of zero and the other has a short bit of zero, and fact 1 gives ``lw_i = sw_i = 0``. When the rows hold, each bundle gives each asset the same sign, and the rows of each call keep that sign on a side that each call opens.
 
-A cardinality, a group cardinality, a threshold and an integer phylogeny add rows on the bits and on the weights, so they remove integer solutions and add none. The rule reads the weight bounds alone. Three other sources of bits read the bits of the weights under the same contract: the bits of a sub-group ([`set_held_group_constraints!`](@ref)), the bits of an exact cost budget ([`set_held_cost_constraints!`](@ref)), and a side that a linear row other than a bound closes, such as a linear constraint ``w_i \\geq 0`` ([`set_held_side_constraints!`](@ref)).
+A cardinality, a group cardinality, a threshold and an integer phylogeny add rows on the bits and on the weights, so they remove integer solutions and add none. The rule reads the weight bounds alone. Three other sources of bits read the bits of the weights under the same contract: the bits of a sub-group ([`set_held_group_constraints!`](@ref)), the bits of an exact cost budget ([`set_held_cost_constraints!`](@ref)), and, under the rule [`LinearRelaxationHeldSide`](@ref), a side that a linear row other than a bound closes, such as a linear constraint ``w_i \\geq 0`` ([`set_held_side_constraints!`](@ref)).
 
 # JuMP formulation
 

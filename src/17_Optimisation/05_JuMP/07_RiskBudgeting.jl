@@ -281,17 +281,34 @@ The solve gives the orthant whose solution has the least risk at the scale ``\\b
 
 The parts are the weights, so the budget rows bound them exactly. With a long budget and no short budget, the long parts sum to the budget, and the book stays long. A long-short solution needs `bgt = nothing`, or a short budget that leaves the short exposure free.
 
-The row of the logarithm makes each weight nonzero, so the model holds each asset on a side that its rows leave open ([`set_held_parts_constraints!`](@ref)). An asset whose weight bounds open both sides can still have a side that another linear row closes, such as a linear constraint or a short budget of zero. So the build solves two linear programmes for each such asset, with the solvers of the optimiser, before the mixed-integer solve ([`set_held_side_constraints!`](@ref)). A book whose bounds close a side of each asset, such as a long-only book, solves none.
+The row of the logarithm makes each weight nonzero, so the model holds each asset on a side that its rows leave open ([`set_held_parts_constraints!`](@ref)). An asset whose weight bounds open both sides can still have a side that another linear row closes, such as a linear constraint or a short budget of zero. `alg` selects whether the build finds such a side. [`WeightBoundsHeldSide`](@ref), the default, reads the weight bounds alone and costs the build nothing. [`LinearRelaxationHeldSide`](@ref) solves two linear programmes for each asset whose bounds open both sides, with the solvers of the optimiser, before the mixed-integer solve ([`set_held_side_constraints!`](@ref)). The docstring of each states the measured trade.
 
 !!! warning
 
     The search stops when the bound of the solver is near the objective, so a small objective can stop it in the wrong orthant. Measured on five assets with [`Variance`](@ref), Pajarito with HiGHS and Clarabel at their default tolerances, and `so = 1`: the solve stopped in an orthant with 5.8 % more variance than the best one, and with a largest gap of 0.17 between a share of the risk and its budget. At `so = 10_000`, or with [`StandardDeviation`](@ref), it found the best orthant, and the largest gap was below `2e-5`. Scale the objective through the `so` field of [`JuMPOptimiser`](@ref).
+
+!!! warning
+
+    The outer approximation of Pajarito with HiGHS can stall when the model holds two assets on one side beside a [`BudgetCosts`](@ref) budget with `xbgt = true`. The bounds can close the other side of the two assets, and so can the costs under [`LinearRelaxationHeldSide`](@ref). The bound of the solver then stops below the optimum by a relative gap of `7.5e-5`, and the solve ends at its time limit with no solution. Measured on five assets with [`Variance`](@ref), initial weights that sum to the budget, `so = 10_000`, Pajarito with HiGHS (seeds 0 to 15) and Clarabel, and a time limit of 20 s: 3 of 16 seeds stalled with the bounds closing the long side of two assets, and 6 of 16 under [`LinearRelaxationHeldSide`](@ref) with the bounds ``\\pm 10``. Each of these settings solved each seed of both models, at the optimum to a relative `1.2e-9`: the Pajarito option `tol_rel_gap = 1e-4`, the HiGHS options `mip_feasibility_tolerance`, `primal_feasibility_tolerance` and `dual_feasibility_tolerance` at `1e-9`, the Pajarito option `use_extended_form = false`, `sc = 0.1`, and `so` at `1_000`, `100_000` or `1_000_000`. At `sc = 10` or `sc = 100`, 7 to 8 seeds of each model stalled. Tighter Clarabel tolerances, `ss = 100` and `ss = 1_000` each solved one model on each seed and stalled on 7 to 8 seeds of the other. The library sets none of these. Give the options to the [`Solver`](@ref), and `sc`, `so` and `ss` to [`JuMPOptimiser`](@ref).
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    MixedIntegerRiskBudgeting(;
+        alg::HeldSideFormulation = WeightBoundsHeldSide()
+    ) -> MixedIntegerRiskBudgeting
+
+Keywords correspond to the struct's fields.
 
 # Related
 
   - [`RiskBudgetingFormulation`](@ref)
   - [`LogRiskBudgeting`](@ref)
   - [`RiskBudgeting`](@ref)
+  - [`HeldSideFormulation`](@ref)
   - [`set_rb_mip_w!`](@ref)
   - [`set_mip_constraints!`](@ref)
 
@@ -300,7 +317,19 @@ The row of the logarithm makes each weight nonzero, so the model holds each asse
   - $(ref_dict[:mosek2023c]) Section 9.3.3, Problem 9.9.
   - $(ref_dict[:cajas2025]) Section 10.1.4, Equation 10.11, for the logarithm as a row and one binary variable for each asset.
 """
-struct MixedIntegerRiskBudgeting <: RiskBudgetingFormulation end
+@concrete struct MixedIntegerRiskBudgeting <: RiskBudgetingFormulation
+    """
+    The rule that finds the sides on which the model holds each asset, [`WeightBoundsHeldSide`](@ref) or [`LinearRelaxationHeldSide`](@ref). See [`HeldSideFormulation`](@ref).
+    """
+    alg
+    function MixedIntegerRiskBudgeting(alg::HeldSideFormulation)
+        return new{typeof(alg)}(alg)
+    end
+end
+function MixedIntegerRiskBudgeting(;
+                                   alg::HeldSideFormulation = WeightBoundsHeldSide())::MixedIntegerRiskBudgeting
+    return MixedIntegerRiskBudgeting(alg)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1063,11 +1092,11 @@ function set_risk_budgeting_constraints!(model::JuMP.Model,
     return ResolvedFactorRiskBudgeting(; rkb = rkb, b1 = b1, rr = rr)
 end
 """
-    set_rb_mip_w!(model::JuMP.Model, X::MatNum)
+    set_rb_mip_w!(model::JuMP.Model, X::MatNum, alg::HeldSideFormulation)
 
 Register the long and short parts of the weights of [`MixedIntegerRiskBudgeting`](@ref), and the weights as their difference.
 
-The weights are an expression of the parts, so the function records the [`WeightsFromParts`](@ref) contract with [`set_decomposition_contract!`](@ref). [`set_mip_constraints!`](@ref) reads the contract, and gates the parts with one binary variable for each asset. The row of the logarithm reads the exponential cone of each entry of `w_obj`, so each entry is positive, and the contract records `held = true`.
+The weights are an expression of the parts, so the function records the [`WeightsFromParts`](@ref) contract with [`set_decomposition_contract!`](@ref). [`set_mip_constraints!`](@ref) reads the contract, and gates the parts with one binary variable for each asset. The row of the logarithm reads the exponential cone of each entry of `w_obj`, so each entry is positive, and the contract records `held = true` and the rule `alg`, which [`set_held_side_constraints!`](@ref) reads.
 
 # JuMP formulation
 
@@ -1085,6 +1114,7 @@ The weights are an expression of the parts, so the function records the [`Weight
 
   - `model::JuMP.Model`: The model.
   - `X::MatNum`: Returns matrix. The function reads its number of columns.
+  - `alg::HeldSideFormulation`: The rule of the formulation, its field `alg`.
 
 # Returns
 
@@ -1097,13 +1127,13 @@ The weights are an expression of the parts, so the function records the [`Weight
   - [`WeightsFromParts`](@ref)
   - [`RiskBudgeting`](@ref)
 """
-function set_rb_mip_w!(model::JuMP.Model, X::MatNum)
+function set_rb_mip_w!(model::JuMP.Model, X::MatNum, alg::HeldSideFormulation)
     N = size(X, 2)
     JuMP.@variable(model, lw[1:N] >= 0)
     JuMP.@variable(model, sw[1:N] >= 0)
     JuMP.@expression(model, w, lw - sw)
     JuMP.@expression(model, w_obj, lw + sw)
-    set_decomposition_contract!(model, WeightsFromParts(; held = true))
+    set_decomposition_contract!(model, WeightsFromParts(; held = true, alg = alg))
     return nothing
 end
 function set_risk_budgeting_constraints!(model::JuMP.Model,
@@ -1113,7 +1143,7 @@ function set_risk_budgeting_constraints!(model::JuMP.Model,
                                                                                 <:MixedIntegerRiskBudgeting},
                                                            <:Any}, pr::AbstractPriorResult,
                                          wb::WeightBounds, args...)
-    set_rb_mip_w!(model, pr.X)
+    set_rb_mip_w!(model, pr.X, rb.rba.alg.alg)
     rkb = _set_risk_budgeting_constraints!(model, rb, shared_get(model, :w_obj);
                                            strict = rb.opt.strict)
     return ResolvedAssetRiskBudgeting(; rkb = rkb)

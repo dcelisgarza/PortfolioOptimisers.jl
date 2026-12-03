@@ -504,12 +504,14 @@ end
 """
     set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, dc)
     set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, dc::WeightsFromParts)
+    set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, dc::WeightsFromParts, alg::WeightBoundsHeldSide)
+    set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, dc::WeightsFromParts, alg::LinearRelaxationHeldSide)
 
-Hold each asset on a side that the linear rows of the model leave open, when the head holds each asset.
+Hold each asset on a side that the linear rows of the model leave open, when the head holds each asset and its rule is [`LinearRelaxationHeldSide`](@ref).
 
 The rows of [`set_held_parts_constraints!`](@ref) read the weight bounds of each call. A linear row other than a bound can close a side too, such as a linear constraint ``w_i \\geq 0`` or a short budget of zero. Its bit has no book, as the bit of a side that a bound closes. [`assemble_jump_model!`](@ref) calls this function once, after every row of every block, so a presolve can read each row.
 
-The presolve runs on the assets whose bounds, in each call, open both sides, because an asset with a side that a bound closes is held on its other side already. A [`WeightsFromParts`](@ref) contract with `held = false`, another contract, and a book whose bounds close a side of each asset, such as a long-only book, pay nothing. [`linear_open_sides`](@ref) solves two linear programmes for each such asset with the solvers of the head.
+The method for a [`WeightsFromParts`](@ref) contract with `held = true` passes its rule `dc.alg`, a [`HeldSideFormulation`](@ref), to the method with five arguments, which dispatches on it. A contract with `held = false`, another contract, and the rule [`WeightBoundsHeldSide`](@ref) add no row and solve no programme. Under [`LinearRelaxationHeldSide`](@ref), the presolve runs on the assets whose bounds, in each call, open both sides, because an asset with a side that a bound closes is held on its other side already. A book whose bounds close a side of each asset, such as a long-only book, pays nothing. [`linear_open_sides`](@ref) solves two linear programmes for each such asset with the solvers of the head.
 
 # Rule and proof
 
@@ -527,6 +529,7 @@ When the linear relaxation has no point with ``w_i > 0``, no feasible point of t
   - `slv::Slv_VecSlv`: The solvers of the head.
   - `wbs::Tuple`: The weight bounds of each block.
   - `dc`: The contract of the head, from [`decomposition_contract`](@ref). The method for a contract other than [`WeightsFromParts`](@ref) adds no row.
+  - `alg`: The rule `dc.alg` of a contract with `held = true`.
 
 # Returns
 
@@ -534,6 +537,7 @@ When the linear relaxation has no point with ``w_i > 0``, no feasible point of t
 
 # Related
 
+  - [`HeldSideFormulation`](@ref)
   - [`linear_open_sides`](@ref)
   - [`set_held_parts_constraints!`](@ref)
   - [`set_open_side_row!`](@ref)
@@ -547,6 +551,14 @@ function set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tup
     if !dc.held
         return nothing
     end
+    return set_held_side_constraints!(model, slv, wbs, dc, dc.alg)
+end
+function set_held_side_constraints!(::JuMP.Model, ::Slv_VecSlv, ::Tuple, ::WeightsFromParts,
+                                    ::WeightBoundsHeldSide)
+    return nothing
+end
+function set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple,
+                                    ::WeightsFromParts, ::LinearRelaxationHeldSide)
     both = wb -> (wb.lb .< zero(eltype(wb.lb))) .& (wb.ub .> zero(eltype(wb.ub)))
     i = findall(mapreduce(both, (a, b) -> a .& b, wbs))
     if isempty(i)

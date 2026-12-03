@@ -298,7 +298,7 @@ end
     end
     # A contract that does not hold each asset adds no row, for each bundle. A held bundle
     # whose bounds open both sides of each asset adds no row either: its row is 1 >= 1.
-    @test PO.WeightsFromParts() == PO.WeightsFromParts(false)
+    @test PO.WeightsFromParts() == PO.WeightsFromParts(false, WeightBoundsHeldSide())
     model = JuMP.Model()
     PO.set_model_scales!(model, 1.0, 1.0)
     ilb = @variable(model, [1:5], binary = true)
@@ -445,6 +445,10 @@ end
     lc1 = LinearConstraint(;
                            ineq = PartialLinearConstraint(; A = [-1.0 0 0 0 0], B = [0.0]))
     mi(; kw...) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, kw...)
+    # The presolve of a side that a linear row closes is the rule LinearRelaxationHeldSide
+    # (#2511). The default rule reads the weight bounds alone.
+    lr = MixedIntegerRiskBudgeting(; alg = LinearRelaxationHeldSide())
+    mr(; kw...) = rbs_solve(lr; slv = RBS_MIP, so = 10_000, kw...)
     held(res) = all(>(0), value.(res.model[:lw] .+ res.model[:sw]))
     # The value of each entry of a row at the integer point whose bits in `on` are one.
     function at(row, on)
@@ -523,8 +527,10 @@ end
                                                              sbgt = BudgetRange(; lb = 0.0,
                                                                                 ub = 0.0)),
                                                             trues(5), falses(5)))
-        res = mi(; kw...)
+        res = mr(; kw...)
         m = res.model
+        @test PO.decomposition_contract(m) ==
+              PO.WeightsFromParts(; held = true, alg = LinearRelaxationHeldSide())
         ind = PO.mip_indicators(m)
         sc = PO.get_constraint_scale(m)
         j = findall(.!(ol .& os))
@@ -537,14 +543,21 @@ end
         @test held(res)
     end
     # The book of the bounds `inf` is long in the first asset, so the linear constraint binds
-    # nothing, and the optimum does not move.
-    @test isapprox(mi(; wb = inf, sbgt = sb, lcse = lc1).w, mi(; wb = inf, sbgt = sb).w;
-                   rtol = 1e-3)
+    # nothing, and the optimum does not move. The default rule adds no row for the side that
+    # the linear constraint closes, and gives the same book.
+    w = mr(; wb = inf, sbgt = sb, lcse = lc1).w
+    @test isapprox(w, mi(; wb = inf, sbgt = sb).w; rtol = 1e-3)
+    res = mi(; wb = inf, sbgt = sb, lcse = lc1)
+    @test PO.decomposition_contract(res.model) == PO.WeightsFromParts(; held = true)
+    @test !haskey(res.model, :held_side)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test held(res)
+    @test isapprox(res.w, w; rtol = 1e-3)
     # A linear constraint of a later block is a row of the model too.
     opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_MIP, so = 10_000, wb = w10, sbgt = sb)
     rb = RiskBudgeting(; opt = opt, r = Variance(),
                        rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
-                                                alg = MixedIntegerRiskBudgeting()))
+                                                alg = lr))
     set = PO.resolve_allocation_set(ProgrammeAllocationSet(; slv = RBS_MIP, sbgt = sb,
                                                            wb = w10, lcse = lc1), 5, false,
                                     Float64)
@@ -558,7 +571,7 @@ end
     @test held(res)
     # A book whose bounds close a side of each asset solves no presolve, and a model that
     # does not hold each asset adds none of these rows.
-    @test !haskey(mi().model, :held_side)
+    @test !haskey(mr().model, :held_side)
     m = optimise(MeanRisk(;
                           opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_MIP, wb = w10,
                                               lcse = lc1, smtx = smtx, scard = 2,
@@ -572,6 +585,8 @@ end
     hi = PO.HeldIndicators(ib, ib)
     no = PO.WeightsFromParts()
     @test isnothing(PO.set_held_side_constraints!(model, RBS_MIP, (w10,), no))
+    @test isnothing(PO.set_held_side_constraints!(model, RBS_MIP, (w10,),
+                                                  PO.WeightsFromParts(; held = true)))
     @test isnothing(PO.set_held_cost_constraints!(model, ib, zeros(5), no))
     @test isnothing(PO.set_held_group_constraints!(model, PO.SubsetMIPSpace(smtx, :s, 1),
                                                    hi, no))
@@ -1025,6 +1040,12 @@ end
 @testset "RiskBudgeting sweep: views, validation and the result" begin
     a = AssetRiskBudgeting(; alg = MixedIntegerRiskBudgeting())
     @test PO.port_opt_view(a, 1:3).alg === MixedIntegerRiskBudgeting()
+    # The default rule of the held sides reads the weight bounds alone (#2511).
+    @test a.alg.alg === WeightBoundsHeldSide()
+    lr = MixedIntegerRiskBudgeting(; alg = LinearRelaxationHeldSide())
+    @test lr === MixedIntegerRiskBudgeting(LinearRelaxationHeldSide())
+    a = AssetRiskBudgeting(; alg = lr)
+    @test PO.port_opt_view(a, 1:3).alg === lr
     a = AssetRiskBudgeting(; alg = LogRiskBudgeting())
     @test PO.port_opt_view(a, 1:3).alg === a.alg
     a = AssetRiskBudgeting(; alg = LogRiskBudgeting(; z = [1, -1, 1, 1, -1]))
