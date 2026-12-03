@@ -299,23 +299,50 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds each asset of a head that holds each asset on a side that the linear relaxation of the model opens.
 
-After every row of every block, the build copies the linear rows of the model, relaxes each binary to ``[0, 1]``, and drops each cone. For each asset whose weight bounds open both sides, it maximises ``w_i`` and ``-w_i`` in that relaxation with the solvers of the head ([`linear_open_sides`](@ref)). When the maximum of a side is zero, no feasible point of the model has a weight on that side, because the relaxation holds each feasible point. The row `held_side` then holds the asset on its other side, as the row `i_mip_lb` does for a side that a bound closes ([`set_held_side_constraints!`](@ref)). The row removes only integer solutions with no book, so the optimum does not change. A book whose bounds close a side of each asset, such as a long-only book, solves no programme.
+After every row of every block, the build copies the linear rows of the model, relaxes each binary to ``[0, 1]``, and drops each cone. For each asset whose weight bounds open both sides, it maximises ``w_i`` and ``-w_i`` in that relaxation ([`linear_open_sides`](@ref)). It attaches the solver to the relaxation once and changes the objective of each programme in place. When the maximum of a side is zero, no feasible point of the model has a weight on that side, because the relaxation holds each feasible point. The row `held_side` then holds the asset on its other side, as the row `i_mip_lb` does for a side that a bound closes ([`set_held_side_constraints!`](@ref)). The row removes only integer solutions with no book, so the optimum does not change. A book whose bounds close a side of each asset, such as a long-only book, solves no programme.
 
 !!! note
 
-    The rule removes each integer solution with no book that a linear row makes, and the build pays for it. Measured on five assets with Pajarito, HiGHS (seeds 0 to 15) and Clarabel: with the bounds ``\\pm 10`` and a short budget of zero, 16 of 16 seeds solved under this rule and 14 of 16 under [`WeightBoundsHeldSide`](@ref). The build of a book with the bounds ``\\pm 10``, the median of repeated builds on one thread, took these times and bytes, against 0.33, 0.71 and 1.9 ms under [`WeightBoundsHeldSide`](@ref):
+    The rule removes each integer solution with no book that a linear row makes, and the build pays for it. Measured on five assets with [`Variance`](@ref), `so = 10_000`, and Pajarito with HiGHS (seeds 0 to 15) and Clarabel: with the bounds ``\\pm 10`` and a short budget of zero, 16 of 16 seeds solved under this rule and 14 of 16 under [`WeightBoundsHeldSide`](@ref). With the bounds ``\\pm 10`` and a [`BudgetCosts`](@ref) budget with `xbgt = true` whose initial weights sum to the budget, 10 of 16 seeds solved under this rule and 16 of 16 under [`WeightBoundsHeldSide`](@ref). Seven other cases of sub-group, cost and linear rows solved on each seed under both rules.
 
-    | Solvers of the head | 5 assets      | 20 assets     | 50 assets      |
-    |:------------------- |:------------- |:------------- |:-------------- |
-    | HiGHS               | 79 ms, 3.2 MB | 414 ms, 24 MB | 1.4 s, 116 MB  |
-    | Clarabel            | 77 ms, 8.7 MB | 447 ms, 97 MB | 1.9 s, 543 MB  |
-    | Pajarito            | 234 ms, 19 MB | 1.2 s, 206 MB | 4.0 s, 1.16 GB |
+    The build of a book with the bounds ``\\pm 10``, the median of repeated builds on one thread, took these times and bytes. Under [`WeightBoundsHeldSide`](@ref) it took 0.3, 0.7 and 1.7 ms.
 
-    Use the rule when a linear row closes a side of an asset whose bounds open both sides, and the solver fails on the integer solutions with no book.
+    | Solvers of the presolve       | 5 assets      | 20 assets      | 50 assets      |
+    |:----------------------------- |:------------- |:-------------- |:-------------- |
+    | HiGHS                         | 18 ms, 0.7 MB | 67 ms, 1.9 MB  | 257 ms, 4.9 MB |
+    | Clarabel                      | 14 ms, 3.7 MB | 97 ms, 36 MB   | 566 ms, 195 MB |
+    | Pajarito with HiGHS, Clarabel | 69 ms, 11 MB  | 398 ms, 133 MB | 1.66 s, 779 MB |
+
+    With `slv = nothing`, the rule takes the solvers of the optimiser, so a book solved with Pajarito pays the last row: Pajarito runs an outer approximation of its own on each linear programme. Give the rule a linear programming solver in `slv`. With HiGHS, the same book took 17, 67 and 262 ms.
 
 !!! warning
 
     The row `held_side` can hold two assets on one side beside a [`BudgetCosts`](@ref) budget with `xbgt = true`, and Pajarito with HiGHS can then stall. With the bounds ``\\pm 10`` and initial weights that sum to the budget, 10 of 16 seeds solved under this rule and 16 of 16 under [`WeightBoundsHeldSide`](@ref). The warning of [`MixedIntegerRiskBudgeting`](@ref) gives the settings that solved each seed.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    LinearRelaxationHeldSide(;
+        slv::Option{<:Slv_VecSlv} = nothing
+    ) -> LinearRelaxationHeldSide
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - If `slv` is a `VecSlv`: `!isempty(slv)`.
+
+# Examples
+
+```jldoctest
+julia> MixedIntegerRiskBudgeting(; alg = LinearRelaxationHeldSide())
+MixedIntegerRiskBudgeting
+  alg ┼ LinearRelaxationHeldSide
+      │   slv ┴ nothing
+```
 
 # Related
 
@@ -325,7 +352,22 @@ After every row of every block, the build copies the linear rows of the model, r
   - [`set_held_side_constraints!`](@ref)
   - [`linear_open_sides`](@ref)
 """
-struct LinearRelaxationHeldSide <: HeldSideFormulation end
+@concrete struct LinearRelaxationHeldSide <: HeldSideFormulation
+    """
+    The solvers of the linear programmes. `nothing` takes the solvers of the optimiser. A solver of the vector solves each programme that the solvers before it did not solve.
+    """
+    slv
+    function LinearRelaxationHeldSide(slv::Option{<:Slv_VecSlv})
+        if isa(slv, VecSlv)
+            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
+        end
+        return new{typeof(slv)}(slv)
+    end
+end
+function LinearRelaxationHeldSide(;
+                                  slv::Option{<:Slv_VecSlv} = nothing)::LinearRelaxationHeldSide
+    return LinearRelaxationHeldSide(slv)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 

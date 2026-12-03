@@ -542,6 +542,45 @@ end
         @test isa(res.retcode, OptimisationSuccess)
         @test held(res)
     end
+    @testset "the solvers of the presolve" begin
+        # The presolve holds its own solvers, and `nothing` takes the solvers of the head
+        # (#2511). Each solver of a vector is attached once, and it solves each programme that
+        # the solvers before it did not: one that cannot attach, one that cannot read a row
+        # with no bridges, and one that stops at its time limit pass the programmes on.
+        kw = (; wb = w10, sbgt = BudgetRange(; lb = 0.0, ub = 0.0))
+        hs = Solver(; name = :highs,
+                    solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                       JuMP.MOI.Silent() => true))
+        bad = Solver(; name = :bad, solver = () -> error("no solver"))
+        raw = Solver(; name = :raw, solver = Clarabel.Optimizer, add_bridges = false,
+                     settings = Dict("verbose" => false))
+        slow = Solver(; name = :slow,
+                      solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                         JuMP.MOI.Silent() => true,
+                                                         "time_limit" => 0.0))
+        m = mi(; kw...).model
+        @test !haskey(m, :held_side)
+        # A solver after the one that solves each programme is not attached.
+        for slv in (hs, RBS_MIP, [bad, raw, slow, hs], [hs, bad])
+            @test PO.linear_open_sides(m, slv, 1:5) == (trues(5), falses(5))
+        end
+        # A side that no solver solves stays open, so a failure adds no row.
+        @test PO.linear_open_sides(m, [bad, raw, slow], 1:5) == (trues(5), trues(5))
+        @test PO.linear_open_sides(m, hs, [2, 4]) ==
+              (trues(5), [true, false, true, false, true])
+        res = rbs_solve(MixedIntegerRiskBudgeting(;
+                                                  alg = LinearRelaxationHeldSide(;
+                                                                                 slv = hs));
+                        slv = RBS_MIP, so = 10_000, kw...)
+        @test length(constraint_object(res.model[:held_side]).func) == 5
+        @test isa(res.retcode, OptimisationSuccess)
+        @test held(res)
+        @test isapprox(res.w, mr(; kw...).w; rtol = 1e-3)
+        alg = MixedIntegerRiskBudgeting(;
+                                        alg = LinearRelaxationHeldSide(; slv = [bad, slow]))
+        res = rbs_solve(alg; slv = RBS_MIP, so = 10_000, kw...)
+        @test !haskey(res.model, :held_side)
+    end
     # The book of the bounds `inf` is long in the first asset, so the linear constraint binds
     # nothing, and the optimum does not move. The default rule adds no row for the side that
     # the linear constraint closes, and gives the same book.
@@ -1044,6 +1083,8 @@ end
     @test a.alg.alg === WeightBoundsHeldSide()
     lr = MixedIntegerRiskBudgeting(; alg = LinearRelaxationHeldSide())
     @test lr === MixedIntegerRiskBudgeting(LinearRelaxationHeldSide())
+    @test isnothing(lr.alg.slv)
+    @test_throws IsEmptyError LinearRelaxationHeldSide(; slv = Solver[])
     a = AssetRiskBudgeting(; alg = lr)
     @test PO.port_opt_view(a, 1:3).alg === lr
     a = AssetRiskBudgeting(; alg = LogRiskBudgeting())

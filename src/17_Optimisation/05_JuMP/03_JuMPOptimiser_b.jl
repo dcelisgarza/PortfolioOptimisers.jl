@@ -442,8 +442,8 @@ owner is its [`ProgrammeAllocationSet`](@ref), see [`later_constraint_blocks`](@
     and `attrs`, and a block of a set gives the set and the Result of its block.
  5. Under a head that holds each asset with the rule [`LinearRelaxationHeldSide`](@ref),
     [`set_held_side_constraints!`](@ref) reads the linear rows of every block with the
-    solvers `opt.slv`, and holds each asset on a side that they leave open. Every other
-    model adds nothing here.
+    solvers of the rule, or `opt.slv`, and holds each asset on a side that they leave open.
+    Every other model adds nothing here.
 
 A frontier corner solves this model again with another objective. Every custom objective term
 keeps the `obj` of the assembly, as the penalties do, and counts once in each solve.
