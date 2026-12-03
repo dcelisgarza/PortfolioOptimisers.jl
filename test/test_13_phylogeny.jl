@@ -4814,6 +4814,79 @@ end
     @test_throws MethodError V(nothing, collect(1:99))
     @test_throws MethodError V(NetworkEstimator())
 end
+@testset "A rule in `max_k` and the centre count of `SecondOrderDifference` (#2239)" begin
+    using PortfolioOptimisers, Test, StableRNGs
+    onc_of = PortfolioOptimisers.optimal_number_clusters
+    X = randn(StableRNG(2239), 300, 30)
+    clr = clusterise(ClustersEstimator(), X)
+    res, D = clr.res, clr.D
+    @testset "A rule sets the ceiling from the number of assets" begin
+        # An integer `max_k` stays under `floor(Int, sqrt(30)) == 5`, and a rule does not.
+        @test onc_of(OptimalNumberClusters(; alg = 9), res, D) == 5
+        @test onc_of(OptimalNumberClusters(; alg = 9, max_k = N -> N), res, D) == 9
+        # The selection lowers a rule above `N` to `N`.
+        @test onc_of(OptimalNumberClusters(; alg = 40, max_k = N -> 100), res, D) == 30
+        @test PortfolioOptimisers.cluster_count_ceiling(N -> 100, 30) == 30
+        @test PortfolioOptimisers.cluster_count_ceiling(nothing, 30) == 5
+        @test PortfolioOptimisers.cluster_count_ceiling(3, 30) == 3
+        # A rule returns an integer of at least one.
+        @test_throws DomainError onc_of(OptimalNumberClusters(; max_k = N -> 0), res, D)
+        @test_throws DomainError onc_of(OptimalNumberClusters(; max_k = N -> 2.5), res, D)
+        # Both scores read it, on both branches.
+        @test onc_of(OptimalNumberClusters(; max_k = N -> 8, alg = SilhouetteScore()), res,
+                     D) == 2
+        km = KMeansAlgorithm(; rng = StableRNG(1), seed = 1)
+        @test onc_of(OptimalNumberClusters(; alg = 7, max_k = N -> 8), km, D)[2] == 7
+        @test onc_of(OptimalNumberClusters(; max_k = N -> 8, alg = SilhouetteScore()), km,
+                     D)[2] <= 8
+        # A rule states no count before the number of assets is known, so it sets no bound
+        # on the `B` of an integer phylogeny.
+        V = PortfolioOptimisers.validate_length_integer_phylogeny_constraint_B
+        @test isnothing(V(ClustersEstimator(;
+                                            onc = OptimalNumberClusters(; max_k = N -> 2)),
+                          collect(1:9)))
+    end
+    @testset "`centre` names the centre count of the three counts" begin
+        sod(; kw...) = OptimalNumberClusters(; max_k = N -> 8,
+                                             alg = SecondOrderDifference(;
+                                                                         alg = MeanValue(),
+                                                                         kw...))
+        # The hierarchical branch. Under `centre` the method reads the cuts into 1 to 9
+        # clusters, so 7 differences, and the difference at `i` names `i + 1`. By default it
+        # reads the cuts into 1 to 10 clusters, and the difference at `i >= 2` names `i`.
+        W = [PortfolioOptimisers.cut_dispersion(MeanValue(), D, cut_dendrogram(res, c))
+             for c in 1:10]
+        gaps = W[1:(end - 2)] .+ W[3:end] .- 2 .* W[2:(end - 1)]
+        @test onc_of(sod(; centre = true), res, D) == argmax(gaps[1:7]) + 1
+        @test onc_of(sod(), res, D) == argmax(gaps[2:8]) + 1
+        # The two choices differ on this tree.
+        @test onc_of(sod(; centre = true), res, D) != onc_of(sod(), res, D)
+        # The non-hierarchical branch, on the same reference over the costs of k-means.
+        km = KMeansAlgorithm(; rng = StableRNG(1), seed = 1)
+        Wk = [PortfolioOptimisers.vec_to_real_measure(MeanValue(),
+                                                      PortfolioOptimisers.get_k_clusters_from_alg(km,
+                                                                                                  D,
+                                                                                                  c).costs)
+              for c in 1:9]
+        gk = Wk[1:(end - 2)] .+ Wk[3:end] .- 2 .* Wk[2:(end - 1)]
+        clk, kk = onc_of(sod(; centre = true), km, D)
+        @test kk == argmax(gk) + 1
+        @test maximum(clk.assignments) == kk
+        # A ceiling of one leaves two cuts under `centre`, so no difference: the ceiling.
+        X3 = randn(StableRNG(2239), 200, 3)
+        onc1 = OptimalNumberClusters(; alg = SecondOrderDifference(; centre = true))
+        @test clusterise(ClustersEstimator(; onc = onc1), X3).k == 1
+        @test clusterise(ClustersEstimator(; alg = km, onc = onc1), X3).k == 1
+        # Two assets under the rule of the oracle give its two singleton clusters.
+        X2 = randn(StableRNG(2239), 200, 2)
+        onc2 = OptimalNumberClusters(; max_k = N -> max(7, round(Int, sqrt(N)) - 1),
+                                     alg = SecondOrderDifference(; alg = MeanValue(),
+                                                                 centre = true))
+        @test clusterise(ClustersEstimator(; onc = onc2), X2).k == 2
+        # `factory` keeps the field.
+        @test factory(SecondOrderDifference(; centre = true), nothing).centre
+    end
+end
 @testset "`phylogeny_constraints` passes a result through and keeps a vector in order" begin
     using PortfolioOptimisers, Test, StableRNGs
     #=

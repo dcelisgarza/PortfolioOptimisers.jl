@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "551dff19c9"
+commit = "87e5d8b0520"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, cyc_sum = 8, cog_sum = 8, arg_sum = 20, macros = [] }
@@ -228,7 +228,7 @@ commit = "551dff19c9"
 "src/08_Phylogeny/02_Clusters.jl" = { cyc = 3, cog = 2, arg = 5, cyc_sum = 29, cog_sum = 12, arg_sum = 34, macros = ["@propagatable"] }
 "src/08_Phylogeny/03_Hierarchical_a.jl" = { cyc = 17, cog = 32, arg = 5, cyc_sum = 106, cog_sum = 142, arg_sum = 68, macros = [] }
 "src/08_Phylogeny/03_Hierarchical_b.jl" = { cyc = 8, cog = 14, arg = 7, cyc_sum = 82, cog_sum = 87, arg_sum = 80, macros = [] }
-"src/08_Phylogeny/04_NonHierarchicalClustering.jl" = { cyc = 5, cog = 8, arg = 4, cyc_sum = 18, cog_sum = 17, arg_sum = 20, macros = [] }
+"src/08_Phylogeny/04_NonHierarchicalClustering.jl" = { cyc = 6, cog = 10, arg = 4, cyc_sum = 17, cog_sum = 16, arg_sum = 20, macros = [] }
 "src/08_Phylogeny/05_Phylogeny.jl" = { cyc = 3, cog = 2, arg = 3, cyc_sum = 6, cog_sum = 3, arg_sum = 7, macros = [] }
 "src/08_Phylogeny/06_DBHT/01_DBHT.jl" = { cyc = 1, cog = 1, arg = 3, cyc_sum = 2, cog_sum = 1, arg_sum = 3, macros = [] }
 "src/08_Phylogeny/06_DBHT/02_PMFG.jl" = { cyc = 7, cog = 11, arg = 2, cyc_sum = 10, cog_sum = 14, arg_sum = 2, macros = [] }

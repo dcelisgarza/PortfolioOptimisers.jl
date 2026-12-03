@@ -891,7 +891,7 @@ Every method returns `k` alone. The non-hierarchical methods of the same name re
 
 The `Integer` method runs these steps. It replaces a stated count that is not valid with the nearest valid count, and it never refuses one.
 
- 1. Read the stated count `onc.alg` into `k`, and the ceiling into `max_k`. The ceiling is `min(floor(Int, sqrt(N)), onc.max_k)`, where `N` is the number of assets. A `max_k` of `nothing` gives `floor(Int, sqrt(N))`.
+ 1. Read the stated count `onc.alg` into `k`, and the ceiling of [`cluster_count_ceiling`](@ref) into `max_k`.
  2. Lower `k` to `max_k` when it is larger.
  3. Rebuild the tree and order its nodes from the tallest into `nodes`, with [`tall_first_nodes`](@ref).
  4. Ask [`validate_k_value`](@ref) whether the tree has a valid cut at `k`, and return `k` when it has.
@@ -899,14 +899,14 @@ The `Integer` method runs these steps. It replaces a stated count that is not va
  6. Search downward from `k - 1` to `1` for the first valid count `kl`, at the distance `dl = k - kl`. This search always finds one when `k > 1`, because `k = 1` is always a valid cut.
  7. Select the count. If one search alone found a count, take it. If both found one and `du != dl`, take the nearer. If both found one and `du == dl`, take `ku` when `max_k - ku > kl - 1` and `kl` otherwise. So a tie goes to the side with more candidate counts beyond the count it found.
 
-The `SecondOrderDifference` and `SilhouetteScore` methods run the steps that their own algorithm types state. Both pass the array of scores to [`valid_k_clusters`](@ref), which takes the highest score at which the dendrogram has a valid cut. With two assets or fewer, the `SecondOrderDifference` method has no second-order difference to take and returns the number of assets.
+The `SecondOrderDifference` and `SilhouetteScore` methods run the steps that their own algorithm types state. Both pass the array of scores to [`valid_k_clusters`](@ref), which takes the highest score at which the dendrogram has a valid cut. When it reads fewer than three cuts, the `SecondOrderDifference` method has no second-order difference to take and returns the ceiling. This happens with two assets or fewer, and with a ceiling of `1` under `centre = true`.
 
 # Arguments
 
   - `onc`: The estimator of the number of clusters.
 
       + `onc::OptimalNumberClusters{<:Any, <:Integer}`: Takes the stated `k`, lowered to the ceiling. If that `k` is not valid, it takes the nearest valid count above or below, as steps 5 to 7 state.
-      + `onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference}`: Scores each count by the second-order difference of the within-cluster dispersions, then passes the scores to [`valid_k_clusters`](@ref). The dispersion of a cut is the sum over its clusters of `onc.alg.alg` applied to the pairwise distances of the cluster.
+      + `onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference}`: Scores each count by the second-order difference of the within-cluster dispersions, then passes the scores to [`valid_k_clusters`](@ref). [`cut_dispersion`](@ref) gives the dispersion of a cut, the sum over its clusters of `onc.alg.alg` applied to the pairwise distances of the cluster. `onc.alg.centre` states the count that each difference names.
       + `onc::OptimalNumberClusters{<:Any, <:SilhouetteScore}`: Scores each count by `onc.alg.alg` applied to the vector of per-asset silhouettes, then passes the scores to [`valid_k_clusters`](@ref).
 
   - `res`: The dendrogram.
@@ -926,12 +926,7 @@ The `SecondOrderDifference` and `SilhouetteScore` methods run the steps that the
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:Integer},
                                  res::Clustering.Hclust, args...)
     k = onc.alg
-    max_k = onc.max_k
-    N = length(res.order)
-    if isnothing(max_k)
-        max_k = floor(Int, sqrt(N))
-    end
-    max_k = min(floor(Int, sqrt(N)), max_k)
+    max_k = cluster_count_ceiling(onc.max_k, length(res.order))
     if k > max_k
         k = max_k
     end
@@ -981,60 +976,85 @@ end
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference},
                                  res::Clustering.Hclust, D::MatNum)
     N = size(D, 1)
-    max_k = isnothing(onc.max_k) ? floor(Int, sqrt(N)) : onc.max_k
-    max_k = min(floor(Int, sqrt(N)), max_k)
-    c1 = min(max_k + 2, N)
-    cluster_lvls = [cut_dendrogram(res, k) for k in 1:c1]
+    max_k = cluster_count_ceiling(onc.max_k, N)
+    centre = onc.alg.centre
+    c1 = min(max_k + (centre ? 1 : 2), N)
     measure_alg = onc.alg.alg
     W_list = Vector{eltype(D)}(undef, c1)
-    W_list[1] = typemin(eltype(D))
+    W_list[1] = if centre
+        cut_dispersion(measure_alg, D, cut_dendrogram(res, 1))
+    else
+        typemin(eltype(D))
+    end
     for i in 2:c1
-        lvl = cluster_lvls[i]
-        c2 = maximum(unique(lvl))
-        D_list = Vector{eltype(D)}(undef, c2)
-        for j in 1:c2
-            cluster = lvl .== j
-            cluster_D = D[cluster, cluster]
-            # No `isempty` guard. `cut_dendrogram` labels the assets `1:c2`, so no `j`
-            # selects an empty submatrix; and an empty one would fall through to the
-            # `isone(k)` arm below and contribute a zero, where the guard it replaced left
-            # `D_list[j]` undefined for `sum` to read.
-            M = size(cluster_D, 1)
-            C_list = Vector{eltype(D)}(undef, M * (M - 1) ÷ 2)
-            k = 1
-            for col in 1:M
-                for row in (col + 1):M
-                    C_list[k] = cluster_D[row, col]
-                    k += 1
-                end
-            end
-            D_list[j] = if isone(k)
-                zero(eltype(D))
-            else
-                vec_to_real_measure(measure_alg, C_list)
-            end
-        end
-        W_list[i] = sum(D_list)
+        W_list[i] = cut_dispersion(measure_alg, D, cut_dendrogram(res, i))
     end
     return if c1 > 2
         gaps = @views W_list[1:(end - 2)] .+ W_list[3:end] .- 2 .* W_list[2:(end - 1)]
-        valid_k_clusters(res, gaps)
+        # Under `centre` the difference at `i` names `i + 1`, and no difference names `1`.
+        valid_k_clusters(res, centre ? pushfirst!(gaps, typemin(eltype(gaps))) : gaps)
     else
-        # `c1 <= 2` only when `N <= 2`, where the ceiling is `1`. `c1` itself can be `2`.
+        # `c1 <= 2` when `N <= 2`, or when the ceiling is `1` under `centre`.
         max_k
     end
 end
+"""
+    cut_dispersion(measure_alg::Num_VecToScaM, D::MatNum, lvl::VecInt)
+
+Reduce one cut of a dendrogram to its within-cluster dispersion.
+
+The dispersion is the sum over the clusters of `measure_alg` applied to the pairwise distances of the cluster. A cluster of one asset has no pairwise distance and contributes ``0``. [`SecondOrderDifference`](@ref) states the definition.
+
+# Arguments
+
+  - `measure_alg`: The vector-to-scalar measure, the `alg` field of the [`SecondOrderDifference`](@ref).
+  - `D`: The distance matrix of the clustering.
+  - `lvl`: The labels of the cut, one per asset, from [`cut_dendrogram`](@ref). They are `1:c` for a cut into `c` clusters.
+
+# Returns
+
+  - `W::Number`: The dispersion of the cut.
+
+# Related
+
+  - [`SecondOrderDifference`](@ref)
+  - [`optimal_number_clusters`](@ref)
+"""
+function cut_dispersion(measure_alg::Num_VecToScaM, D::MatNum, lvl::VecInt)
+    c2 = maximum(lvl)
+    D_list = Vector{eltype(D)}(undef, c2)
+    for j in 1:c2
+        cluster = lvl .== j
+        cluster_D = D[cluster, cluster]
+        # No `isempty` guard. `cut_dendrogram` labels the assets `1:c2`, so no `j`
+        # selects an empty submatrix; and an empty one would fall through to the
+        # `isone(k)` arm below and contribute a zero, where the guard it replaced left
+        # `D_list[j]` undefined for `sum` to read.
+        M = size(cluster_D, 1)
+        C_list = Vector{eltype(D)}(undef, M * (M - 1) ÷ 2)
+        k = 1
+        for col in 1:M
+            for row in (col + 1):M
+                C_list[k] = cluster_D[row, col]
+                k += 1
+            end
+        end
+        D_list[j] = if isone(k)
+            zero(eltype(D))
+        else
+            vec_to_real_measure(measure_alg, C_list)
+        end
+    end
+    return sum(D_list)
+end
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SilhouetteScore},
                                  res::Clustering.Hclust, D::MatNum)
-    N = size(D, 1)
-    max_k = isnothing(onc.max_k) ? floor(Int, sqrt(N)) : onc.max_k
-    c1 = min(floor(Int, sqrt(N)), max_k)
-    cluster_lvls = [cut_dendrogram(res, i) for i in 1:c1]
+    c1 = cluster_count_ceiling(onc.max_k, size(D, 1))
     measure_alg = onc.alg.alg
     W_list = Vector{eltype(D)}(undef, c1)
     W_list[1] = typemin(eltype(D))
     for i in 2:c1
-        sl = Clustering.silhouettes(cluster_lvls[i], D)
+        sl = Clustering.silhouettes(cut_dendrogram(res, i), D)
         W_list[i] = vec_to_real_measure(measure_alg, sl)
     end
     return valid_k_clusters(res, W_list)

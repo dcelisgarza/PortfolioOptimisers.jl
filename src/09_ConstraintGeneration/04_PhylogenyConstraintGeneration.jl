@@ -394,7 +394,7 @@ Only the [`ClustersEstimator`](@ref) method checks `B`. The method on [`NwE_ClE`
 
 # Validation
 
-  - `length(B) <= cle.onc.max_k`, when `max_k` is set. A breach raises a `DomainError`.
+  - `length(B) <= cle.onc.max_k`, when `max_k` is an `Integer`. A breach raises a `DomainError`. A `Function` in `max_k` gives the ceiling from the number of assets, which is not known here, so it sets no bound.
   - `length(B) <= cle.onc.alg`, through [`_validate_length_integer_phylogeny_constraint_B`](@ref), when `alg` is an `Integer`.
   - The default `OptimalNumberClusters()` sets neither bound. Its `max_k` is `nothing` and its `alg` is a [`SecondOrderDifference`](@ref), so a `B` of any length passes.
 
@@ -409,7 +409,7 @@ Only the [`ClustersEstimator`](@ref) method checks `B`. The method on [`NwE_ClE`
 """
 function validate_length_integer_phylogeny_constraint_B(cle::ClustersEstimator,
                                                         B::VecReal_CountFraction)
-    if !isnothing(cle.onc.max_k)
+    if isa(cle.onc.max_k, Integer)
         @argcheck(length(B) <= cle.onc.max_k,
                   DomainError((length(B), cle.onc.max_k),
                               "`B` holds $(length(B)) entries, and `cle.onc.max_k` caps the clustering at $(cle.onc.max_k) clusters. Each entry of `B` bounds one cluster, so `length(B) <= cle.onc.max_k` must hold."))

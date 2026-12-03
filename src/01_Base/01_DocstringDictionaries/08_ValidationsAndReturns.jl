@@ -41,7 +41,7 @@ unique_key_dict!(val_dict, :val_dict, :oow => "If `w` is not `nothing`, `!isempt
                  :a_sim_ge2 => "`a_sim >= 2`. The quadrature grid needs its two ends.",#
                  :S_D => "`size(S) == size(D)`.",#
                  :S_P => "If `P` is not `nothing`, `!isempty(P)` and `size(S) == size(P)`.",#
-                 :max_k => "If `max_k` is not `nothing`, `max_k >= 1`.",#
+                 :max_k => "If `max_k` is an `Integer`, `max_k >= 1`. If `max_k` is a `Function`, the selection checks that `max_k(N)` is an `Integer` and that `max_k(N) >= 1`.",#
                  :kalg => "If `alg` is an `Integer`, `alg >= 1`.",#
                  :dbhtpower => "`power > 0`.",#
                  :dbhtcoef => "`isfinite(coef) && coef > 0`.",#

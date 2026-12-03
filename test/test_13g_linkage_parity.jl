@@ -33,8 +33,13 @@ The verdicts:
     `Parity_Linkage_Corr_Nco`, made by `graph2162/nco2238/stage.py` and `stage_tight.py` under the
     oracle at v1.15.10). Both sides stop within 4.4e-4 of the exact optimum at the default
     tolerances of the solver, and within 3.9e-6 of it and of each other at 1e-12 (#2238).
-  - Not compared: the number of clusters of the library, whose rule differs from the oracle's
-    (#2239). The cut that NCO reads is check 3.
+  - Parity: the oracle's automatic number of clusters (check 12, #2239), under
+    `SecondOrderDifference(; alg = MeanValue(), centre = true)` and the rule
+    `max_k = N -> max(7, round(Int, sqrt(N)) - 1)`, on all seven linkages, n = 7, 10, 20 and
+    50 as above and n = 77, 99 with 5 seeds (`Parity_OptimalNumberClusters_Corr_*`, made by
+    `graph2162/onc2239/oracle_gen.py` under the oracle at v1.15.10). The count equals the
+    oracle's in each case whose cuts the oracle's `cut_tree` does not garble, and HERC at the
+    oracle's defaults equals it to 2.2e-16. The default rule of the library stays its own.
 =#
 using PortfolioOptimisers, Test, Clustering, LinearAlgebra, StableRNGs, Statistics, Clarabel
 include(joinpath(@__DIR__, "parity_harness.jl"))
@@ -607,4 +612,85 @@ end
     @test ours_t <= 1e-5
     @test oracle_t <= 1e-5
     @test pair_t <= 1e-5
+end
+
+@testset "12. The automatic number of clusters: `centre` and a rule in `max_k` (#2239)" begin
+    #=
+    `Parity_OptimalNumberClusters_Corr_NClusters`: keys `n`, `s` and the linkage `li` (1 single,
+    2 complete, 3 average, 4 Ward, 5 WPGMA, 6 centroid, 7 median), then `clean`, the oracle's
+    count and the count of its fitted clustering. `clean` is 1 when the oracle's `cut_tree` is
+    the partition after the first `n - k` merges at every count that its rule reads.
+    `..._Corr_D`: the oracle's distance at n = 77 and 99, seeds 0 to 4, where the rounded square
+    root is above its floor. `..._Corr_Herc`: HERC at the oracle's defaults with each linkage,
+    so with its automatic count, at n <= 20.
+    =#
+    Xs = parity_load("Linkage", "Corr", "X")
+    D50 = parity_load("Linkage", "Corr50", "D")
+    DL = parity_load("OptimalNumberClusters", "Corr", "D")
+    NC = parity_load("OptimalNumberClusters", "Corr", "NClusters")
+    HE = parity_load("OptimalNumberClusters", "Corr", "Herc")
+    links = (SingleLinkage(), CompleteLinkage(), AverageLinkage(), WardLinkage(),
+             WeightedLinkage(), CentroidLinkage(), MedianLinkage())
+    # The oracle reads the cuts into 1 to `min(n, max(8, round(sqrt(n))))` clusters, so the
+    # largest count that it names is one less.
+    onc = OptimalNumberClusters(; max_k = N -> max(7, round(Int, sqrt(N)) - 1),
+                                alg = SecondOrderDifference(; alg = MeanValue(),
+                                                            centre = true))
+    function onc_distance(n, s)
+        n <= 50 && return lnk_distance(n, s, Xs, D50)
+        y = lnk_rows(DL, n, s)[1, :]
+        D = zeros(n, n)
+        k = 0
+        for j in 1:n, i in (j + 1):n
+            k += 1
+            D[i, j] = D[j, i] = y[k]
+        end
+        return D
+    end
+    cases = vcat(LNK_CASES, [(n, s) for n in (77, 99) for s in 0:4])
+    # The cases where the oracle's `cut_tree` garbles a cut that its rule reads, on 2026-12-03.
+    garbled_expected = (0, 0, 0, 0, 0, 124, 130)
+    for (li, l) in enumerate(links)
+        garbled = 0
+        miss_on_garbled = 0
+        herc = 0.0
+        hercs = 0
+        for (n, s) in cases
+            D = onc_distance(n, s)
+            res = lnk_tree(l, D)
+            row = lnk_rows(NC, n, s)
+            row = row[row[:, 1] .== li, :][1, :]
+            ko = Int(row[3])
+            k = PortfolioOptimisers.optimal_number_clusters(onc, res, D)
+            # The reference port of the oracle's rule on the cut of the library.
+            @test lnk_oracle_nclusters(D, c -> cut_dendrogram(res, c)) == k
+            if isone(row[2])
+                @test k == ko
+            else
+                garbled += 1
+                miss_on_garbled += k != ko
+                continue
+            end
+            n > 20 && continue
+            X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
+            rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
+            cle = ClustersEstimator(; alg = HClustAlgorithm(; linkage = l), onc = onc)
+            w = optimise(HierarchicalEqualRiskContribution(; cle = cle), rd).w
+            wo = lnk_rows(HE, n, s)
+            wo = wo[wo[:, 1] .== li, 2:(1 + n)][1, :]
+            herc = max(herc, maximum(abs, w - wo))
+            hercs += 1
+        end
+        @test garbled == garbled_expected[li]
+        # 2.2e-16 on 2026-12-03.
+        @test herc <= 1e-14
+        @test hercs > 0
+        if iszero(garbled)
+            @test iszero(miss_on_garbled)
+        else
+            # The oracle orders the nodes of `cut_tree` by raw height (check 4).
+            @test_broken iszero(garbled)
+            @test_broken iszero(miss_on_garbled)
+        end
+    end
 end

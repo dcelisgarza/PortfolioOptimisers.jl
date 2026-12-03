@@ -266,8 +266,9 @@ This score is the two-difference gap statistic. The second-order difference find
 
 ```math
 \\begin{align}
-c^{\\star} &= \\underset{c}{\\arg\\max} \\left(W_{c+2} + W_{c} - 2 W_{c+1}\\right)\\,,\\\\
-&\\mathrm{s.t.} \\quad 1 \\leq c \\leq \\sqrt{N}\\,,\\\\
+c^{\\star} &= i^{\\star} + \\delta\\,,\\\\
+i^{\\star} &= \\underset{i}{\\arg\\max} \\left(W_{i+2} + W_{i} - 2 W_{i+1}\\right)\\,,\\\\
+&\\mathrm{s.t.} \\quad 1 \\leq i + \\delta \\leq K\\,,\\\\
 W_{c} &= \\sum_{j=1}^{c} g\\left(\\left\\{d_{uv} : u, v \\in \\mathcal{C}_{j},\\, u < v\\right\\}\\right)\\,.
 \\end{align}
 ```
@@ -275,13 +276,20 @@ W_{c} &= \\sum_{j=1}^{c} g\\left(\\left\\{d_{uv} : u, v \\in \\mathcal{C}_{j},\\
 Where:
 
   - $(math_dict[:c_star_clusters])
+  - ``i^{\\star}``: Smallest of the three counts of the largest difference.
+  - ``\\delta``: ``1`` when `centre` is `true`, and ``0`` when it is `false`.
+  - ``K``: Ceiling of the [`OptimalNumberClusters`](@ref) that holds the score. It is ``\\lfloor \\sqrt{N} \\rfloor`` by default.
   - ``W_{c}``: Within-cluster dispersion of a cut into ``c`` clusters.
   - ``\\mathcal{C}_{j}``: Set of assets in the ``j``-th cluster of that cut.
   - ``d_{uv}``: Entry of the distance matrix that the clustering used.
   - ``g``: Vector-to-scalar measure `alg`. It reduces the pairwise distances of one cluster to one number. A cluster of one asset has no pairwise distance and contributes ``0``.
   - $(math_dict[:N])
 
-The selected ``c`` is the left end of the triple, not its centre. Equation 12.15 of [cajas2025](@cite) prints it so, and the code maximises the equation as printed. The equation admits ``c = 1``, and step 3 of the algorithm below excludes it.
+With `centre = false`, the default, the selected count is the smallest of the three counts, not the centre count. Equation 12.15 of [cajas2025](@cite) prints it so, and the code maximises the equation as printed. The equation admits ``i = 1``. Step 3 of the algorithm below excludes it, because a cut into one cluster is not a selection.
+
+With `centre = true`, the selected count is the centre count ``i + 1``. The difference is then the central second difference of the dispersion at the count that it names, the discrete curvature of the elbow. The difference at ``i = 1`` names ``2``. Step 3 then excludes no difference, and the method reads the dispersion of the cut into one cluster.
+
+The two choices can select different counts on the same tree. A common implementation of the statistic takes `centre = true` and `alg = MeanValue()`. Its ceiling is the rule `max_k = N -> max(7, round(Int, sqrt(N)) - 1)` of [`OptimalNumberClusters`](@ref). That implementation reads the cuts into ``1`` to ``\\min(N, \\max(8, \\mathrm{round}(\\sqrt{N})))`` clusters and does not test a count against the tree.
 
 # The measure defines the dispersion
 
@@ -299,12 +307,12 @@ The three definitions can select three different counts. On the sample `randn(St
 
 [`optimal_number_clusters`](@ref) does these steps on both branches. Its methods are in `03_Hierarchical_a.jl` and in `04_NonHierarchicalClustering.jl`.
 
- 1. Take the ceiling `min(floor(Int, sqrt(N)), max_k)` from the [`OptimalNumberClusters`](@ref) that holds the score. Add ``2`` to it and cap the sum at ``N``. The result is `c1`, the number of candidate counts. The difference at ``c`` also reads the dispersions at ``c + 1`` and ``c + 2``, so the method builds two more counts.
- 2. Cluster the universe at every count from ``1`` to `c1`. The cuts are `cluster_lvls`.
- 3. Set `W_list[1]` to `typemin`, so that the difference at ``c = 1`` cannot win.
+ 1. Take the ceiling ``K`` from the [`OptimalNumberClusters`](@ref) that holds the score, with [`cluster_count_ceiling`](@ref). Add ``2`` to it, or ``1`` when `centre` is `true`, and cap the sum at ``N``. The result is `c1`, the number of cuts that the method reads. The difference that names a count also reads the dispersions of the counts above it. The method builds one or two more counts for them.
+ 2. Cluster the universe at every count from ``1`` to `c1`. The hierarchical branch cuts the tree at a count when it reads the count. It makes no cut into one cluster when `centre` is `false`.
+ 3. Set `W_list[1]` to `typemin` when `centre` is `false`, so that the difference at ``i = 1`` cannot win. When `centre` is `true`, reduce the cut into one cluster to its dispersion instead.
  4. Reduce every cut from ``2`` to `c1` to one dispersion with `alg`, and write it into `W_list`. On the hierarchical branch, `alg` runs once for each cluster over the pairwise distances of that cluster, and the method sums the results. On the non-hierarchical branch, `alg` runs once over the per-point costs of the k-means run.
- 5. Take the second-order difference of `W_list`. The result is `gaps`, one entry for each candidate count up to the ceiling. If `c1` is ``2`` or less, there is no such difference. This happens only when ``N \\leq 2``, where the ceiling is ``1``, and both branches return the ceiling.
- 6. Select the count. The hierarchical branch gives `gaps` to [`valid_k_clusters`](@ref). That function moves down from the largest entry until the dendrogram accepts the count. The non-hierarchical branch has no dendrogram to reject a count, so it takes the `argmax` of `gaps`. If no entry of the scores is finite, both branches take the length of the score array in place of the `argmax`.
+ 5. Take the second-order difference of `W_list`. The result is `gaps`. When `centre` is `true`, put `typemin` before its first entry. The entry at position ``c`` is then the score of the count ``c``. If `c1` is ``2`` or less, there is no such difference, and both branches return the ceiling. This happens when ``N \\leq 2``, and when the ceiling is ``1`` and `centre` is `true`.
+ 6. Select the count. The hierarchical branch gives the scores to [`valid_k_clusters`](@ref). That function moves down from the largest entry until the dendrogram accepts the count. The non-hierarchical branch has no dendrogram to reject a count, so it takes the `argmax` of the scores. If no entry of the scores is finite, both branches take the length of the score array in place of the `argmax`.
 
 # Fields
 
@@ -313,7 +321,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     SecondOrderDifference(;
-        alg::Num_VecToScaM = StandardisedValue()
+        alg::Num_VecToScaM = StandardisedValue(),
+        centre::Bool = false
     ) -> SecondOrderDifference
 
 Keywords correspond to the struct's fields.
@@ -329,12 +338,13 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> SecondOrderDifference()
 SecondOrderDifference
-  alg ┼ StandardisedValue
-      │   mv ┼ MeanValue
-      │      │   w ┴ nothing
-      │   sv ┼ StdValue
-      │      │           w ┼ nothing
-      │      │   corrected ┴ Bool: true
+     alg ┼ StandardisedValue
+         │   mv ┼ MeanValue
+         │      │   w ┴ nothing
+         │   sv ┼ StdValue
+         │      │           w ┼ nothing
+         │      │   corrected ┴ Bool: true
+  centre ┴ Bool: false
 ```
 
 # Related
@@ -360,13 +370,17 @@ SecondOrderDifference
     $(field_dict[:vsalg])
     """
     @fprop alg
-    function SecondOrderDifference(alg::Num_VecToScaM)
-        return new{typeof(alg)}(alg)
+    """
+    $(field_dict[:sodcentre])
+    """
+    centre
+    function SecondOrderDifference(alg::Num_VecToScaM, centre::Bool)
+        return new{typeof(alg), typeof(centre)}(alg, centre)
     end
 end
-function SecondOrderDifference(;
-                               alg::Num_VecToScaM = StandardisedValue())::SecondOrderDifference
-    return SecondOrderDifference(alg)
+function SecondOrderDifference(; alg::Num_VecToScaM = StandardisedValue(),
+                               centre::Bool = false)::SecondOrderDifference
+    return SecondOrderDifference(alg, centre)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -411,8 +425,8 @@ The reduction runs over one vector of length ``N``, not over one cluster at a ti
 
 [`optimal_number_clusters`](@ref) does these steps on both branches. Its methods are in `03_Hierarchical_a.jl` and in `04_NonHierarchicalClustering.jl`.
 
- 1. Take the ceiling `min(floor(Int, sqrt(N)), max_k)` from the [`OptimalNumberClusters`](@ref) that holds the score. The result is `c1`, the largest candidate count. The score at ``c`` reads only the cut at ``c``, so the method builds no count above the ceiling.
- 2. Cluster the universe at every count from ``1`` to `c1`. The cuts are `cluster_lvls`.
+ 1. Take the ceiling from the [`OptimalNumberClusters`](@ref) that holds the score, with [`cluster_count_ceiling`](@ref). The result is `c1`, the largest candidate count. The score at ``c`` reads only the cut at ``c``, so the method builds no count above the ceiling.
+ 2. Cluster the universe at every count from ``1`` to `c1`. The hierarchical branch cuts the tree at a count when it reads the count. It makes no cut into one cluster.
  3. Set `W_list[1]` to `typemin`, so that a single cluster cannot win.
  4. Calculate the silhouettes of the assets for every cut from ``2`` to `c1` with `Clustering.silhouettes`. The result for one cut is `sl`, with one entry for each asset.
  5. Reduce each `sl` to one score with `alg`, and write it into `W_list`.
@@ -486,7 +500,11 @@ Selects the number of clusters of a dendrogram or a flat partition, under a ceil
 
 # The ceiling and a stated `k`
 
-The ceiling is `min(floor(Int, sqrt(N)), max_k)` on every branch. A `max_k` above ``\\sqrt{N}`` has no effect, and `max_k = nothing` sets the ceiling to `floor(Int, sqrt(N))`. The selection lowers a stated `k` above the ceiling to the ceiling.
+Every branch takes the ceiling from [`cluster_count_ceiling`](@ref). An integer `max_k` gives `min(floor(Int, sqrt(N)), max_k)`, and a `max_k` above ``\\sqrt{N}`` has no effect. `max_k = nothing` sets the ceiling to `floor(Int, sqrt(N))`. The selection lowers a stated `k` above the ceiling to the ceiling.
+
+A `Function` in `max_k` is a rule. The selection calls it with the number of assets `N`. The value is the ceiling, lowered to `N` when it is larger. A rule can set a ceiling above ``\\sqrt{N}``. It follows a universe whose size the caller does not know in advance, such as a fold of a cross-validation.
+
+A callable struct that subtypes `Function` holds the parameters of a rule. [`SecondOrderDifference`](@ref) states the rule `N -> max(7, round(Int, sqrt(N)) - 1)` of a common implementation of its statistic.
 
 On the hierarchical branch, [`validate_k_value`](@ref) also tests a stated `k` against the tree. If no node of the dendrogram supports a cut into `k` clusters, [`optimal_number_clusters`](@ref) searches up and down for the nearest valid count and takes the nearer one. On the same branch, the two scores apply the same test through [`valid_k_clusters`](@ref). That function moves down the score array from the largest entry until a count passes.
 
@@ -499,7 +517,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     OptimalNumberClusters(;
-        max_k::Option{<:Integer} = nothing,
+        max_k::Option{<:Union{Integer, Function}} = nothing,
         alg::Int_ONC = SecondOrderDifference()
     ) -> OptimalNumberClusters
 
@@ -523,12 +541,13 @@ julia> OptimalNumberClusters(; max_k = 10)
 OptimalNumberClusters
   max_k ┼ Int64: 10
     alg ┼ SecondOrderDifference
-        │   alg ┼ StandardisedValue
-        │       │   mv ┼ MeanValue
-        │       │      │   w ┴ nothing
-        │       │   sv ┼ StdValue
-        │       │      │           w ┼ nothing
-        │       │      │   corrected ┴ Bool: true
+        │      alg ┼ StandardisedValue
+        │          │   mv ┼ MeanValue
+        │          │      │   w ┴ nothing
+        │          │   sv ┼ StdValue
+        │          │      │           w ┼ nothing
+        │          │      │   corrected ┴ Bool: true
+        │   centre ┴ Bool: false
 ```
 
 # Related
@@ -555,11 +574,11 @@ OptimalNumberClusters
     $(field_dict[:kalg])
     """
     @fprop alg
-    function OptimalNumberClusters(max_k::Option{<:Integer}, alg::Int_ONC)
-        if !isnothing(max_k)
+    function OptimalNumberClusters(max_k::Option{<:Union{Integer, Function}}, alg::Int_ONC)
+        if isa(max_k, Integer)
             @argcheck(one(max_k) <= max_k,
                       DomainError(max_k,
-                                  "`OptimalNumberClusters.max_k` is $max_k, and the search needs at least one cluster to choose from. State an integer greater than or equal to `1`, or `nothing` for the default cap."))
+                                  "`OptimalNumberClusters.max_k` is $max_k, and the search needs at least one cluster to choose from. State an integer greater than or equal to `1`, a function of the number of assets, or `nothing` for the default cap."))
         end
         if isa(alg, Integer)
             @argcheck(one(alg) <= alg,
@@ -569,9 +588,50 @@ OptimalNumberClusters
         return new{typeof(max_k), typeof(alg)}(max_k, alg)
     end
 end
-function OptimalNumberClusters(; max_k::Option{<:Integer} = nothing,
+function OptimalNumberClusters(; max_k::Option{<:Union{Integer, Function}} = nothing,
                                alg::Int_ONC = SecondOrderDifference())::OptimalNumberClusters
     return OptimalNumberClusters(max_k, alg)
+end
+"""
+    cluster_count_ceiling(max_k::Nothing, N::Integer)
+    cluster_count_ceiling(max_k::Integer, N::Integer)
+    cluster_count_ceiling(max_k::Function, N::Integer)
+
+Give the largest number of clusters that [`optimal_number_clusters`](@ref) can select from `N` assets.
+
+Every method of [`optimal_number_clusters`](@ref) reads the ceiling here, so one rule serves the stated count and both scores, on both branches.
+
+# Arguments
+
+  - `max_k`: The `max_k` field of an [`OptimalNumberClusters`](@ref).
+
+      + `max_k::Nothing`: The ceiling is `floor(Int, sqrt(N))`.
+      + `max_k::Integer`: The ceiling is `min(floor(Int, sqrt(N)), max_k)`.
+      + `max_k::Function`: The ceiling is `min(max_k(N), N)`.
+
+  - `N`: The number of assets.
+
+# Validation
+
+  - When `max_k` is a `Function`, `max_k(N)` is an `Integer` and `max_k(N) >= 1`. A breach raises a `DomainError`.
+
+# Returns
+
+  - `K::Integer`: The ceiling.
+
+# Related
+
+  - [`OptimalNumberClusters`](@ref)
+  - [`optimal_number_clusters`](@ref)
+"""
+cluster_count_ceiling(::Nothing, N::Integer) = floor(Int, sqrt(N))
+cluster_count_ceiling(max_k::Integer, N::Integer) = min(floor(Int, sqrt(N)), max_k)
+function cluster_count_ceiling(max_k::Function, N::Integer)
+    K = max_k(N)
+    @argcheck(isa(K, Integer) && one(K) <= K,
+              DomainError(K,
+                          "`OptimalNumberClusters.max_k` is a rule, and it returned $K for $N assets. A rule returns the largest number of clusters that the search considers. It returns an integer greater than or equal to `1`."))
+    return min(K, N)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1180,12 +1240,13 @@ ClustersEstimator
     onc ┼ OptimalNumberClusters
         │   max_k ┼ nothing
         │     alg ┼ SecondOrderDifference
-        │         │   alg ┼ StandardisedValue
-        │         │       │   mv ┼ MeanValue
-        │         │       │      │   w ┴ nothing
-        │         │       │   sv ┼ StdValue
-        │         │       │      │           w ┼ nothing
-        │         │       │      │   corrected ┴ Bool: true
+        │         │      alg ┼ StandardisedValue
+        │         │          │   mv ┼ MeanValue
+        │         │          │      │   w ┴ nothing
+        │         │          │   sv ┼ StdValue
+        │         │          │      │           w ┼ nothing
+        │         │          │      │   corrected ┴ Bool: true
+        │         │   centre ┴ Bool: false
   x_src ┴ nothing
 ```
 

@@ -998,6 +998,10 @@ The rule that flips the merges of a dendrogram to give its leaf permutation. It 
 The rule that sets the distance between two clusters from the distances between their members. It is the field `linkage` of `HClustAlgorithm`, a member of the Open Family `AbstractLinkage`: `SingleLinkage()`, `CompleteLinkage()`, `AverageLinkage()` (UPGMA), `WeightedLinkage()` (WPGMA), `CentroidLinkage()` (UPGMC), `MedianLinkage()` (WPGMC) and `WardLinkage(; presquared)`. The single, complete, average and Ward linkages run in Clustering.jl. WPGMA, centroid and median run in the Lance-Williams kernel of the library, a port of SciPy, with the trees of SciPy. See ADR 0241.
 *Avoid*: a Symbol such as `:ward`.
 
+**Cluster Count Ceiling**
+The largest number of clusters that `OptimalNumberClusters` can select from `N` assets. Every branch reads it from `cluster_count_ceiling`. The field `max_k` sets it: `nothing` gives `floor(Int, sqrt(N))`, an integer caps that value, and a `Function` of `N` is a rule that returns the ceiling, lowered to `N`. A rule is the only form above `sqrt(N)`. `SecondOrderDifference` reads the dispersions of one or two counts above the ceiling, because the difference that names a count reads the counts above it. Under `centre = true` it names the centre count of its three counts, and otherwise the smallest (#2239).
+*Avoid*: "the number of candidates" for the ceiling, because the score reads more cuts than it can select.
+
 **Inversion**
 A merge of a dendrogram that is lower than a merge below it. Only `CentroidLinkage()` and `MedianLinkage()` make one, and on correlation distances they make one in almost every tree. The raw heights keep it, so a plot shows it. A reader that needs a monotone tree reads the Cophenetic Height.
 

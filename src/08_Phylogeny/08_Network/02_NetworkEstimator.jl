@@ -271,12 +271,13 @@ NetworkClustersEstimator
     onc ┼ OptimalNumberClusters
         │   max_k ┼ nothing
         │     alg ┼ SecondOrderDifference
-        │         │   alg ┼ StandardisedValue
-        │         │       │   mv ┼ MeanValue
-        │         │       │      │   w ┴ nothing
-        │         │       │   sv ┼ StdValue
-        │         │       │      │           w ┼ nothing
-        │         │       │      │   corrected ┴ Bool: true
+        │         │      alg ┼ StandardisedValue
+        │         │          │   mv ┼ MeanValue
+        │         │          │      │   w ┴ nothing
+        │         │          │   sv ┼ StdValue
+        │         │          │      │           w ┼ nothing
+        │         │          │      │   corrected ┴ Bool: true
+        │         │   centre ┴ Bool: false
   x_src ┴ nothing
 ```
 

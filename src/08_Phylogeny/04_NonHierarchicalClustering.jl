@@ -144,7 +144,7 @@ The dispersion under [`SecondOrderDifference`](@ref) is also a different quantit
 
 The `Integer` method runs these steps.
 
- 1. Read the stated count `onc.alg` into `k`, and the ceiling into `max_k`. The ceiling is `min(floor(Int, sqrt(N)), onc.max_k)`, where `N` is the number of assets. A `max_k` of `nothing` gives `floor(Int, sqrt(N))`.
+ 1. Read the stated count `onc.alg` into `k`, and the ceiling of [`cluster_count_ceiling`](@ref) into `max_k`.
  2. Lower `k` to `max_k` when it is larger.
  3. Cluster `D` once at `k` into `res` with [`get_k_clusters_from_alg`](@ref).
  4. Return `res` and `k`.
@@ -179,12 +179,7 @@ The method returns the two as a tuple. The hierarchical methods of the same name
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:Integer},
                                  alg::AbstractNonHierarchicalClusteringAlgorithm, D::MatNum)
     k = onc.alg
-    max_k = onc.max_k
-    N = size(D, 1)
-    if isnothing(max_k)
-        max_k = floor(Int, sqrt(N))
-    end
-    max_k = min(floor(Int, sqrt(N)), max_k)
+    max_k = cluster_count_ceiling(onc.max_k, size(D, 1))
     if k > max_k
         k = max_k
     end
@@ -194,31 +189,35 @@ end
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference},
                                  alg::AbstractNonHierarchicalClusteringAlgorithm, D::MatNum)
     N = size(D, 1)
-    max_k = isnothing(onc.max_k) ? floor(Int, sqrt(N)) : onc.max_k
-    max_k = min(floor(Int, sqrt(N)), max_k)
-    c1 = min(max_k + 2, N)
+    max_k = cluster_count_ceiling(onc.max_k, N)
+    centre = onc.alg.centre
+    c1 = min(max_k + (centre ? 1 : 2), N)
     cluster_lvls = [get_k_clusters_from_alg(alg, D, k) for k in 1:c1]
     measure_alg = onc.alg.alg
     W_list = Vector{eltype(D)}(undef, c1)
-    W_list[1] = typemin(eltype(D))
+    W_list[1] = if centre
+        vec_to_real_measure(measure_alg, cluster_lvls[1].costs)
+    else
+        typemin(eltype(D))
+    end
     for i in 2:c1
         costs = cluster_lvls[i].costs
         W_list[i] = vec_to_real_measure(measure_alg, costs)
     end
     k = if c1 > 2
         gaps = @views W_list[1:(end - 2)] .+ W_list[3:end] .- 2 .* W_list[2:(end - 1)]
-        all(!isfinite, gaps) ? length(gaps) : argmax(gaps)
+        # Under `centre` the difference at `i` names `i + 1`. A shift and not a `typemin`
+        # in front, because a `pushfirst!` costs the default path 32 bytes (measured).
+        (all(!isfinite, gaps) ? length(gaps) : argmax(gaps)) + centre
     else
-        # `c1 <= 2` only when `N <= 2`, where the ceiling is `1`. `c1` itself can be `2`.
+        # `c1 <= 2` when `N <= 2`, or when the ceiling is `1` under `centre`.
         max_k
     end
     return cluster_lvls[k], k
 end
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SilhouetteScore},
                                  alg::AbstractNonHierarchicalClusteringAlgorithm, D::MatNum)
-    N = size(D, 1)
-    max_k = isnothing(onc.max_k) ? floor(Int, sqrt(N)) : onc.max_k
-    c1 = min(floor(Int, sqrt(N)), max_k)
+    c1 = cluster_count_ceiling(onc.max_k, size(D, 1))
     cluster_lvls = [get_k_clusters_from_alg(alg, D, k) for k in 1:c1]
     measure_alg = onc.alg.alg
     W_list = Vector{eltype(D)}(undef, c1)

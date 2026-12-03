@@ -14,6 +14,7 @@ hclust_merges
 branch_ordered_hclust
 validate_k_value
 valid_k_clusters
+cut_dispersion
 ```
 
 ## References

@@ -29,7 +29,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :D => "`D`: Distance matrix.",#
                  :ck => "`k`: Selected number of clusters.",#
                  :vsalg => "`alg`: Vector-to-scalar measure that the score applies at each candidate count.",#
-                 :max_k => "`max_k`: Largest number of clusters that the selection considers. The ceiling is `min(floor(Int, sqrt(N)), max_k)`, where `N` is the number of assets. `nothing` sets the ceiling to `floor(Int, sqrt(N))`.",#
+                 :max_k => "`max_k`: Largest number of clusters that the selection considers. An `Integer` sets the ceiling to `min(floor(Int, sqrt(N)), max_k)`, where `N` is the number of assets. A `Function` of `N` returns the ceiling, and the selection lowers it to `N` when it is larger. `nothing` sets the ceiling to `floor(Int, sqrt(N))`.",#
+                 :sodcentre => "`centre`: If `true`, each second-order difference names the centre count of its three counts. If `false`, it names the smallest of the three counts.",#
                  :kalg => "`alg`: Algorithm that selects the number of clusters, or an `Integer` that states it.",#
                  :clalg => "`alg`: Clustering algorithm.",#
                  :onc => "`onc`: Estimator of the optimal number of clusters.",#
