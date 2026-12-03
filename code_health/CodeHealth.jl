@@ -1128,7 +1128,8 @@ files (issue #336).
 """
 function tracked_jl_files(; root = REPO_ROOT)
     out = read(Cmd(`git ls-files -z -- '*.jl'`; dir = root), String)
-    return sort!(filter!(!isempty, split(out, '\0')))
+    # An index with a merge conflict lists an unmerged file once per stage, so the list is unique.
+    return sort!(unique!(String[f for f in split(out, '\0') if !isempty(f)]))
 end
 
 """

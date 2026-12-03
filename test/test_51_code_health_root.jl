@@ -208,6 +208,29 @@ quietly(f) = withenv(f, "GITHUB_ACTIONS" => nothing, "GITHUB_STEP_SUMMARY" => no
         end
     end
 
+    @testset "An unmerged file is listed once (#2537)" begin
+        mktempdir() do dir
+            git(args...) = run(pipeline(`git -C $dir -c user.name=t -c user.email=t@t $args`;
+                                        stdout = devnull, stderr = devnull))
+            git("init", "-q", "-b", "main")
+            write(joinpath(dir, "a.jl"), "x = 0\n")
+            git("add", "a.jl")
+            git("commit", "-q", "-m", "base")
+            git("checkout", "-q", "-b", "other")
+            write(joinpath(dir, "a.jl"), "x = 1\n")
+            git("commit", "-q", "-am", "other")
+            git("checkout", "-q", "main")
+            write(joinpath(dir, "a.jl"), "x = 2\n")
+            git("commit", "-q", "-am", "main")
+            # The merge conflicts, so the index holds stages 1, 2 and 3 of `a.jl`.
+            @test !success(pipeline(`git -C $dir merge other`; stdout = devnull,
+                                    stderr = devnull))
+            @test length(split(read(`git -C $dir ls-files -z -- '*.jl'`, String), '\0';
+                               keepempty = false)) == 3
+            @test CH.tracked_jl_files(; root = dir) == ["a.jl"]
+        end
+    end
+
     @testset "The live checkout is still the default adapter" begin
         # The second adapter must not move the first. Every default is the live value, which is
         # what lets the four entry scripts go on calling `measure()` with no argument.
