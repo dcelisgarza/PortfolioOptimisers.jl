@@ -199,38 +199,130 @@ function observation_weight_count(w::AbstractVector, ::Integer)
     return weight_observation_count(KishObservationCount(), w)
 end
 """
-    weighted_moment_guard(val::Number, w::StatsBase.AbstractWeights, corrected::Bool) -> Number
-    weighted_moment_guard(val::AbstractArray, w::StatsBase.AbstractWeights,
-                          corrected::Bool) -> AbstractArray
+    weighted_moment_correction(w::StatsBase.AbstractWeights, corrected::Bool) -> Number
+    weighted_moment_correction(w::StatsBase.AbstractWeights, corrected::Bool, f::Real) -> Number
+    weighted_moment_correction(w::StatsBase.AnalyticWeights, corrected::Bool,
+                               f::AbstractFloat) -> Number
 
-Return a weighted variance or covariance that `StatsBase` computed, or `NaN` in each entry when the divisor of the weights is not positive.
+Return the factor ``1 / D`` of a weighted sum of squares, with all its digits also when one analytic weight holds almost all of the total.
 
-`StatsBase` divides a weighted sum of squares by the divisor ``D`` of the weights. A corrected fit on one observation of positive weight has ``D = 0``, as an unweighted corrected fit on one observation does. But the weighted mean of one observation can differ from it by one unit in the last place. So the sum of squares is about ``10^{-36}`` and not zero, and the fit is `Inf` in place of the `NaN` of the unweighted fit. Frequency weights that sum to less than one give ``D < 0``, and a variance below zero. A divisor that is not positive gives no variance, so the function returns `NaN`, as the unweighted fit on one observation does.
+The factor is `StatsBase.varcorrection(w, corrected)`, except for one case. `StatsBase` computes the divisor of corrected analytic weights as ``s r``, with ``r = 1 - \\sum_t (w_t / s)^2``. The subtraction loses a factor ``1 / r`` of the precision of ``D``. It gives ``D = 0`` when the other weights hold less than half of one unit in the last place of the total.
+
+``1 / (1 - r)`` is the Kish count of the weights, so ``r < 1/2`` when that count is below two. In that case the function computes ``D`` from the sum over the pairs of observations, which has no subtraction. Every other set of weights keeps the factor of `StatsBase`, bit for bit. One observation of positive weight still gives ``D = 0``, as the unweighted divisor of one observation does.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
 D &= \\begin{cases}
-\\sum_{t} w_{t} & \\textrm{uncorrected}\\\\
-\\sum_{t} w_{t} - \\dfrac{\\sum_{t} w_{t}^{2}}{\\sum_{t} w_{t}} & \\textrm{corrected analytic weights}\\\\
-\\sum_{t} w_{t} - 1 & \\textrm{corrected frequency weights}\\\\
-\\dfrac{\\left(\\sum_{t} w_{t}\\right) \\left(n_{+} - 1\\right)}{n_{+}} & \\textrm{corrected probability weights}
-\\end{cases}\\,.
+s & \\textrm{uncorrected}\\\\
+s - \\dfrac{\\sum_{t} w_{t}^{2}}{s} = \\dfrac{2}{s} \\sum_{i < j} w_{i} w_{j} & \\textrm{corrected analytic weights}\\\\
+s - 1 & \\textrm{corrected frequency weights}\\\\
+\\dfrac{s \\left(n_{+} - 1\\right)}{n_{+}} & \\textrm{corrected probability weights}
+\\end{cases}\\,,\\\\
+s &= \\sum_{t} w_{t}\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``D``: The divisor of the weighted sum of squares. It is the inverse of `StatsBase.varcorrection(w, corrected)`.
+  - ``D``: The divisor of the weighted sum of squares.
+  - ``s``: The sum of the weights.
   - $(math_dict[:w_t_obs])
   - ``n_{+}``: The number of observations of positive weight.
 
+# Algorithm
+
+ 1. Read the factor `f` of `StatsBase` with `StatsBase.varcorrection(w, corrected)`, unless the caller gives it.
+ 2. Return `f` for weights that are not analytic, for an uncorrected moment, and for a factor that is not a floating-point number.
+ 3. Read ``r = 1 / (f s)``. Return `f` when ``r \\geq 1/2``.
+ 4. Otherwise sum ``w_j \\sum_{i < j} w_i`` over the observations in one pass, and return ``s`` over twice that sum.
+
 # Arguments
 
-  - `val`: The variance or the covariance matrix that `StatsBase` computed with `w`. The array method writes into it. A caller that needs a standard deviation takes the square root after the guard, because a variance below zero has no square root.
   - `w`: The resolved observation weights of the fit. [`get_observation_weights`](@ref) resolves them.
   - `corrected`: The bias correction of the fit.
+  - `f`: The factor that `StatsBase.varcorrection(w, corrected)` returned. A caller that compares the two factors passes it, so that the function does not compute it twice.
+
+# Returns
+
+  - `f::Number`: The factor ``1 / D``. It is `Inf` when ``D = 0``.
+
+# Related
+
+  - [`weighted_moment`](@ref)
+  - [`weighted_moment_guard`](@ref)
+  - [`observation_weight_count`](@ref)
+"""
+function weighted_moment_correction(w::StatsBase.AbstractWeights, corrected::Bool)
+    return weighted_moment_correction(w, corrected, StatsBase.varcorrection(w, corrected))
+end
+function weighted_moment_correction(::StatsBase.AbstractWeights, ::Bool, f::Real)
+    return f
+end
+function weighted_moment_correction(w::StatsBase.AnalyticWeights, corrected::Bool,
+                                    f::AbstractFloat)
+    s = sum(w)
+    if !corrected || inv(f * s) >= one(f) / 2
+        return f
+    end
+    p = acc = zero(f)
+    for x in w
+        acc += p * x
+        p += x
+    end
+    return s / (2 * acc)
+end
+"""
+    weighted_moment(moment, w::StatsBase.AbstractWeights, corrected::Bool) -> Num_ArrNum
+
+Return the weighted variance or covariance that `moment` computes, with the factor of the divisor that the library states for the weights.
+
+`moment(c)` computes the moment with `StatsBase` under the bias correction `c`. `StatsBase` multiplies its weighted sum of squares by `StatsBase.varcorrection(w, c)`. When that factor is the factor of [`weighted_moment_correction`](@ref), the function returns `moment(corrected)`, bit for bit. Otherwise it computes the uncorrected moment, which divides by the sum of the weights. Then it multiplies that moment by the sum of the weights and the corrected factor. The result is `NaN` in each entry when the divisor of the weights is not positive.
+
+# Algorithm
+
+ 1. Read the factor `f` of `StatsBase` and the factor `g` of [`weighted_moment_correction`](@ref).
+ 2. When `g === f`, compute `moment(corrected)`. Otherwise compute `moment(false)` and multiply it by ``s g``, where ``s`` is the sum of the weights.
+ 3. Write `NaN` where the divisor ``1 / g`` is not positive, with [`weighted_moment_guard`](@ref).
+
+# Arguments
+
+  - `moment`: A function of the bias correction that returns the moment of `StatsBase` with `w`, a number or an array that the caller owns.
+  - `w`: The resolved observation weights of the fit. [`get_observation_weights`](@ref) resolves them.
+  - `corrected`: The bias correction of the fit.
+
+# Returns
+
+  - `val::Num_ArrNum`: The moment, or `NaN` in each entry.
+
+# Related
+
+  - [`weighted_moment_correction`](@ref)
+  - [`weighted_moment_guard`](@ref)
+  - [`SimpleVariance`](@ref)
+  - [`GeneralCovariance`](@ref)
+  - [`StdValue`](@ref)
+  - [`VarValue`](@ref)
+"""
+function weighted_moment(moment::F, w::StatsBase.AbstractWeights, corrected::Bool) where {F}
+    f = StatsBase.varcorrection(w, corrected)
+    g = weighted_moment_correction(w, corrected, f)
+    val = g === f ? moment(corrected) : moment(false) * (sum(w) * g)
+    return weighted_moment_guard(val, g)
+end
+"""
+    weighted_moment_guard(val::Number, f::Number) -> Number
+    weighted_moment_guard(val::AbstractArray, f::Number) -> AbstractArray
+
+Return a weighted variance or covariance, or `NaN` in each entry when the divisor of the weights is not positive.
+
+A corrected fit on one observation of positive weight has the divisor ``D = 0``, as an unweighted corrected fit on one observation does. But the weighted mean of one observation can differ from it by one unit in the last place. So the sum of squares is about ``10^{-36}`` and not zero, and the fit is `Inf` in place of the `NaN` of the unweighted fit. Frequency weights that sum to less than one give ``D < 0``, and a variance below zero. A divisor that is not positive gives no variance, so the function returns `NaN`, as the unweighted fit on one observation does.
+
+# Arguments
+
+  - `val`: The variance or the covariance matrix of the fit. The array method writes into it. A caller that needs a standard deviation takes the square root after the guard, because a variance below zero has no square root.
+  - `f`: The factor ``1 / D`` of the fit, from [`weighted_moment_correction`](@ref).
 
 # Returns
 
@@ -238,22 +330,18 @@ Where:
 
 # Related
 
-  - [`get_observation_weights`](@ref)
-  - [`SimpleVariance`](@ref)
-  - [`GeneralCovariance`](@ref)
-  - [`StdValue`](@ref)
-  - [`VarValue`](@ref)
+  - [`weighted_moment`](@ref)
+  - [`weighted_moment_correction`](@ref)
 """
-function weighted_moment_guard(val::Number, w::StatsBase.AbstractWeights, corrected::Bool)
-    return if inv(StatsBase.varcorrection(w, corrected)) > zero(val)
+function weighted_moment_guard(val::Number, f::Number)
+    return if inv(f) > zero(val)
         val
     else
         convert(typeof(val), NaN)
     end
 end
-function weighted_moment_guard(val::AbstractArray, w::StatsBase.AbstractWeights,
-                               corrected::Bool)
-    return if inv(StatsBase.varcorrection(w, corrected)) > zero(eltype(val))
+function weighted_moment_guard(val::AbstractArray, f::Number)
+    return if inv(f) > zero(eltype(val))
         val
     else
         fill!(val, convert(eltype(val), NaN))

@@ -8,6 +8,7 @@ Description = "Moment risk measure constraints, private API of PortfolioOptimise
 calc_risk_constraint_target
 set_second_moment_risk!
 second_moment_bound_val
+second_moment_weights
 set_even_moment_deviations!
 set_even_moment_risk!
 even_moment_bound_val

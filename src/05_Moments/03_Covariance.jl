@@ -220,13 +220,23 @@ end
         mean = nothing,
         kwargs...
     ) -> MatNum
+    robust_cov(
+        ce::StatsBase.SimpleCovariance,
+        X::MatNum,
+        w::StatsBase.AbstractWeights;
+        dims::Int = 1,
+        mean = nothing,
+        kwargs...
+    ) -> MatNum
 
 Computes the weighted or unweighted covariance with [`compat_cov`](@ref) on dense observations. The unweighted method retries once with a densified `Matrix` after a `MethodError`. The weighted method calls [`densify`](@ref) before the estimator.
+
+The library knows the divisor of the weighted `StatsBase.SimpleCovariance` alone, so its method takes the divisor of [`weighted_moment`](@ref). That divisor keeps its digits when one analytic weight holds almost all of the total. The covariance is `NaN` in each entry when the divisor is not positive. A corrected fit on one observation of positive weight is then `NaN`, as the unweighted fit is.
 
 # Algorithm
 
  1. Without `w`, call [`compat_cov`](@ref) on `X` as the caller gave it. When that call raises a `MethodError`, call [`compat_cov`](@ref) once more on `Matrix(X)`. Any other error propagates to the caller.
- 2. With `w`, densify `X` with [`densify`](@ref), then call [`compat_cov`](@ref) once. The method does no retry, because [`densify`](@ref) already removes the only failure that the retry handles.
+ 2. With `w`, densify `X` with [`densify`](@ref), then call [`compat_cov`](@ref) once. The method does no retry, because [`densify`](@ref) already removes the only failure that the retry handles. A `StatsBase.SimpleCovariance` makes the call through [`weighted_moment`](@ref), with the bias correction that it asks for.
  3. Return the matrix that [`compat_cov`](@ref) returned.
 
 # Arguments
@@ -251,6 +261,7 @@ Computes the weighted or unweighted covariance with [`compat_cov`](@ref) on dens
   - [`MatNum`](@ref)
   - [`densify`](@ref)
   - [`compat_cov`](@ref)
+  - [`weighted_moment`](@ref)
   - [`Statistics.cov`](https://juliastats.org/StatsBase.jl/stable/cov/)
 """
 function robust_cov(ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1,
@@ -269,6 +280,15 @@ function robust_cov(ce::StatsBase.CovarianceEstimator, X::MatNum,
                     w::StatsBase.AbstractWeights; dims::Int = 1, mean = nothing, kwargs...)
     assert_dims(dims)
     return compat_cov(ce, densify(X), w; dims = dims, mean = mean, kwargs...)
+end
+function robust_cov(ce::StatsBase.SimpleCovariance, X::MatNum, w::StatsBase.AbstractWeights;
+                    dims::Int = 1, mean = nothing, kwargs...)
+    assert_dims(dims)
+    Xd = densify(X)
+    return weighted_moment(w, ce.corrected) do c
+        return compat_cov(StatsBase.SimpleCovariance(; corrected = c), Xd, w; dims = dims,
+                          mean = mean, kwargs...)
+    end
 end
 """
     compat_cor(
@@ -403,52 +423,41 @@ function robust_cor(ce::StatsBase.CovarianceEstimator, X::MatNum,
     return compat_cor(ce, densify(X), w; dims = dims, mean = mean, kwargs...)
 end
 """
-    weighted_comoment_guard(f::typeof(Statistics.cov), ce::StatsBase.SimpleCovariance,
-                            sigma::AbstractMatrix, w::StatsBase.AbstractWeights) -> AbstractMatrix
-    weighted_comoment_guard(f::typeof(Statistics.cor), ce::StatsBase.SimpleCovariance,
-                            rho::AbstractMatrix, w::StatsBase.AbstractWeights) -> AbstractMatrix
-    weighted_comoment_guard(f, ce::StatsBase.CovarianceEstimator, val::AbstractMatrix,
-                            w::StatsBase.AbstractWeights) -> AbstractMatrix
+    weighted_correlation_guard(ce::StatsBase.SimpleCovariance, rho::AbstractMatrix,
+                               w::StatsBase.AbstractWeights) -> AbstractMatrix
+    weighted_correlation_guard(ce::StatsBase.CovarianceEstimator, rho::AbstractMatrix,
+                               w::StatsBase.AbstractWeights) -> AbstractMatrix
 
-Return the weighted covariance or correlation matrix that `ce` computed, or `NaN` where the sample gives the moment no value.
+Return the weighted correlation matrix that `ce` computed, or `NaN` at every entry when the sample has fewer than two observations of positive weight.
 
-The weighted mean of one observation can differ from it by one unit in the last place, so the deviations of a weighted fit on one observation are not zero. The unweighted fit on one observation has deviations of exactly zero, and its moments are `NaN` where a division by zero makes them undefined. The function gives the weighted fit the same values.
-
-  - **Covariance.** The method returns `NaN` in each entry when the divisor of the weights is not positive, with [`weighted_moment_guard`](@ref). Without the guard, a corrected fit on one observation of positive weight is `Inf`.
-  - **Correlation.** A correlation needs two observations of positive weight. With fewer, the method writes `NaN` at every entry, as the unweighted fit on one observation does: its variances are zero, so each correlation is `0 / 0`. Without the guard, the rounding gives an entry of `1` or `-1`.
-  - **Other estimators.** The library does not know the divisor of a `StatsBase.CovarianceEstimator` other than `StatsBase.SimpleCovariance`, so the fallback returns `val` without change.
+The weighted mean of one observation can differ from it by one unit in the last place, so the deviations of a weighted fit on one observation are not zero. The unweighted fit on one observation has deviations of exactly zero. Its variances are zero, so each correlation is `0 / 0`, and the function gives the weighted fit the same `NaN`. Without the guard, the rounding gives an entry of `1` or `-1`. The library does not know the divisor of a `StatsBase.CovarianceEstimator` other than `StatsBase.SimpleCovariance`, so the fallback returns `rho` without change. The weighted covariance takes its guard in [`robust_cov`](@ref).
 
 # Arguments
 
-  - `f`: `Statistics.cov` or `Statistics.cor`.
   - `ce`: The `StatsBase` estimator that computed the matrix.
-  - `val`: The matrix that `ce` computed with `w`. The `StatsBase.SimpleCovariance` methods write into it.
+  - `rho`: The matrix that `ce` computed with `w`. The `StatsBase.SimpleCovariance` method writes into it.
   - `w`: The resolved observation weights of the fit.
 
 # Returns
 
-  - `val::AbstractMatrix`: The matrix, with `NaN` in each entry that has no value.
+  - `rho::AbstractMatrix`: The matrix, with `NaN` at every entry when it has no value.
 
 # Related
 
+  - [`weighted_correlation_estimator`](@ref)
   - [`weighted_moment_guard`](@ref)
-  - [`cov(ce::GeneralCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)`](@ref)
   - [`cor(ce::GeneralCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)`](@ref)
 """
-function weighted_comoment_guard(::typeof(Statistics.cov), ce::StatsBase.SimpleCovariance,
-                                 sigma::AbstractMatrix, w::StatsBase.AbstractWeights)
-    return weighted_moment_guard(sigma, w, ce.corrected)
-end
-function weighted_comoment_guard(::typeof(Statistics.cor), ::StatsBase.SimpleCovariance,
-                                 rho::AbstractMatrix, w::StatsBase.AbstractWeights)
+function weighted_correlation_guard(::StatsBase.SimpleCovariance, rho::AbstractMatrix,
+                                    w::StatsBase.AbstractWeights)
     if count(>(zero(eltype(w))), w) < 2
         rho .= convert(eltype(rho), NaN)
     end
     return rho
 end
-function weighted_comoment_guard(::Any, ::StatsBase.CovarianceEstimator,
-                                 val::AbstractMatrix, ::StatsBase.AbstractWeights)
-    return val
+function weighted_correlation_guard(::StatsBase.CovarianceEstimator, rho::AbstractMatrix,
+                                    ::StatsBase.AbstractWeights)
+    return rho
 end
 """
     Statistics.cov(
@@ -468,7 +477,7 @@ The method calls [`robust_cov`](@ref) with or without observation weights, as `c
  1. Refuse a gapped sample with [`assert_finite_sample`](@ref).
  2. Get the observation weights `w` from `ce.w` and `X`.
  3. When `w` is `nothing`, call [`robust_cov`](@ref) with `ce.ce` and `X` only.
- 4. Otherwise call [`robust_cov`](@ref) with `ce.ce`, `X` and `w`. Write `NaN` where the sample gives the covariance no value, with [`weighted_comoment_guard`](@ref). A corrected `StatsBase.SimpleCovariance` on one observation of positive weight is then `NaN`, as the unweighted fit is.
+ 4. Otherwise call [`robust_cov`](@ref) with `ce.ce`, `X` and `w`. A `StatsBase.SimpleCovariance` takes the divisor of [`weighted_moment`](@ref) there, so a corrected fit on one observation of positive weight is `NaN`, as the unweighted fit is.
 
 # Arguments
 
@@ -507,9 +516,7 @@ function Statistics.cov(ce::GeneralCovariance, X::MatNum; dims::Int = 1, mean = 
     return if isnothing(w)
         robust_cov(ce.ce, X; dims = dims, mean = mean, kwargs...)
     else
-        weighted_comoment_guard(Statistics.cov, ce.ce,
-                                robust_cov(ce.ce, X, w; dims = dims, mean = mean,
-                                           kwargs...), w)
+        robust_cov(ce.ce, X, w; dims = dims, mean = mean, kwargs...)
     end
 end
 """
@@ -530,7 +537,7 @@ The method calls [`robust_cor`](@ref) with or without observation weights, as `c
  1. Refuse a gapped sample with [`assert_finite_sample`](@ref).
  2. Get the observation weights `w` from `ce.w` and `X`.
  3. When `w` is `nothing`, call [`robust_cor`](@ref) with `ce.ce` and `X` only.
- 4. Otherwise call [`robust_cor`](@ref) with the estimator of [`weighted_correlation_estimator`](@ref), `X` and `w`. Write `NaN` where the sample gives the correlation no value, with [`weighted_comoment_guard`](@ref). A `StatsBase.SimpleCovariance` on one observation of positive weight is then `NaN` at every entry, as the unweighted fit is.
+ 4. Otherwise call [`robust_cor`](@ref) with the estimator of [`weighted_correlation_estimator`](@ref), `X` and `w`. Write `NaN` where the sample gives the correlation no value, with [`weighted_correlation_guard`](@ref). A `StatsBase.SimpleCovariance` on one observation of positive weight is then `NaN` at every entry, as the unweighted fit is.
  5. Give each constant return the `NaN` row and column of an undefined correlation with [`mark_constant_correlation!`](@ref). Under the Pearson estimator `StatsBase.SimpleCovariance`, it tests the data, because the variance of a constant can be about `1e-38` and not zero. Another estimator keeps its values, and only a zero variance in a matrix that holds a `NaN` gets a `NaN` diagonal entry.
 
 # Arguments
@@ -570,9 +577,9 @@ function Statistics.cor(ce::GeneralCovariance, X::MatNum; dims::Int = 1, mean = 
     rho = if isnothing(w)
         robust_cor(ce.ce, X; dims = dims, mean = mean, kwargs...)
     else
-        weighted_comoment_guard(Statistics.cor, ce.ce,
-                                robust_cor(weighted_correlation_estimator(ce.ce, w), X, w;
-                                           dims = dims, mean = mean, kwargs...), w)
+        weighted_correlation_guard(ce.ce,
+                                   robust_cor(weighted_correlation_estimator(ce.ce, w), X,
+                                              w; dims = dims, mean = mean, kwargs...), w)
     end
     return mark_constant_correlation!(ce.ce, ce, rho, X, w; dims = dims, mean = mean,
                                       kwargs...)
