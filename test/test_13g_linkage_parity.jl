@@ -29,10 +29,14 @@ The verdicts:
     median cuts, and its number of clusters reads it (check 4). Each is `@test_broken`.
   - Better: `Clustering.cutree` throws a `BoundsError` on an inverted tree, and the library's
     cut does not (check 2).
+  - Parity: NCO on Ward at `max_clusters = 2, 3`, n = 10, 20, seeds 0 to 4 (check 11,
+    `Parity_Linkage_Corr_Nco`, made by `graph2162/nco2238/stage.py` and `stage_tight.py` under the
+    oracle at v1.15.10). Both sides stop within 4.4e-4 of the exact optimum at the default
+    tolerances of the solver, and within 3.9e-6 of it and of each other at 1e-12 (#2238).
   - Not compared: the number of clusters of the library, whose rule differs from the oracle's
-    (#2239), and NCO (#2238). The cut that NCO reads is check 3.
+    (#2239). The cut that NCO reads is check 3.
 =#
-using PortfolioOptimisers, Test, Clustering, LinearAlgebra, StableRNGs, Statistics
+using PortfolioOptimisers, Test, Clustering, LinearAlgebra, StableRNGs, Statistics, Clarabel
 include(joinpath(@__DIR__, "parity_harness.jl"))
 
 const LNK_MEMBERS = ("Weighted" => WeightedLinkage(), "Centroid" => CentroidLinkage(),
@@ -516,4 +520,91 @@ end
     # The rule takes no square, so the default method merges at `Inf`.
     D = [0 1 Inf; 1 0 Inf; Inf Inf 0]
     @test PortfolioOptimisers.linkage_merges(LnkMinimumLinkage(), D).heights == [1, Inf]
+end
+
+# The minimum variance of `S` over the simplex, by an active-set loop on the KKT conditions. It
+# gives the exact optimum that an interior-point solver approaches (check 11).
+function lnk_min_variance(S::AbstractMatrix)
+    n = size(S, 1)
+    act = trues(n)
+    while true
+        idx = findall(act)
+        z = S[idx, idx] \ ones(length(idx))
+        w = zeros(n)
+        w[idx] = z / sum(z)
+        if any(<(0), w)
+            act[idx[argmin(w[idx])]] = false
+            continue
+        end
+        g = S * w .- dot(w, S * w)
+        j = findall(i -> !act[i] && g[i] < -1e-15, 1:n)
+        if isempty(j)
+            return w
+        end
+        act[j[argmin(g[j])]] = true
+    end
+end
+# The exact NCO of minimum variance inside and outside the clusters `a`.
+function lnk_nco(X::AbstractMatrix, a::AbstractVector{<:Integer})
+    S = cov(X)
+    W = zeros(size(X, 2), maximum(a))
+    for c in 1:maximum(a)
+        idx = findall(==(c), a)
+        W[idx, c] = length(idx) == 1 ? [1.0] : lnk_min_variance(S[idx, idx])
+    end
+    return W * lnk_min_variance(W' * S * W)
+end
+
+@testset "11. NCO on Ward: both sides solve the same problem to the tolerance of the solver (#2238)" begin
+    # `Parity_Linkage_Corr_Nco`: the oracle's NCO weights, keys `n`, `s`, `k` and `tight`. The
+    # inner and outer optimisers are minimum variance, `cv = "ignore"`, the clustering is Ward at
+    # `max_clusters = k`. `tight = 0` solves at the default tolerances of Clarabel, `tight = 1`
+    # at 1e-12 (gap and feasibility), `tol_ktratio = 1e-10`.
+    Xs = parity_load("Linkage", "Corr", "X")
+    NC = parity_load("Linkage", "Corr", "Nco")
+    tset(t) = Dict("verbose" => false, "tol_gap_abs" => t, "tol_gap_rel" => t,
+                   "tol_feas" => t, "tol_ktratio" => 100t, "max_iter" => 500)
+    mrd = MeanRisk(;
+                   opt = JuMPOptimiser(;
+                                       slv = Solver(; solver = Clarabel.Optimizer,
+                                                    settings = Dict("verbose" => false))))
+    # 1e-12 stops at ALMOST_OPTIMAL in 2 inner problems of n = 20, s = 1, so 1e-11 follows.
+    mrt = MeanRisk(;
+                   opt = JuMPOptimiser(;
+                                       slv = [Solver(; name = :t12,
+                                                     solver = Clarabel.Optimizer,
+                                                     settings = tset(1e-12)),
+                                              Solver(; name = :t11,
+                                                     solver = Clarabel.Optimizer,
+                                                     settings = tset(1e-11))]))
+    ours_d = ours_t = oracle_d = oracle_t = pair_d = pair_t = 0.0
+    for n in (10, 20), s in 0:4, k in (2, 3)
+        X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
+        rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
+        cle = ClustersEstimator(; alg = HClustAlgorithm(; linkage = WardLinkage()),
+                                onc = OptimalNumberClusters(; alg = k))
+        wd = optimise(NestedClustered(; cle = cle, opti = mrd, opto = mrd), rd)
+        wt = optimise(NestedClustered(; cle = cle, opti = mrt, opto = mrt), rd)
+        we = lnk_nco(X, assignments(wd.clr))
+        rows = NC[(NC[:, 1] .== n) .& (NC[:, 2] .== s) .& (NC[:, 3] .== k), :]
+        od = rows[rows[:, 4] .== 0, 5:(4 + n)][1, :]
+        ot = rows[rows[:, 4] .== 1, 5:(4 + n)][1, :]
+        ours_d = max(ours_d, maximum(abs, wd.w - we))
+        ours_t = max(ours_t, maximum(abs, wt.w - we))
+        oracle_d = max(oracle_d, maximum(abs, od - we))
+        oracle_t = max(oracle_t, maximum(abs, ot - we))
+        pair_d = max(pair_d, maximum(abs, wd.w - od))
+        pair_t = max(pair_t, maximum(abs, wt.w - ot))
+    end
+    # At the default tolerances both sides stop within 4.4e-4 of the exact optimum, ours at
+    # 4.4e-4 and the oracle at 3.7e-4 on 2026-12-03, and they differ by 4.1e-4. The variance of a
+    # weight error grows with its square, so a gap tolerance of 1e-8 leaves the weights loose to
+    # about 1e-4. At 1e-12 both meet the exact optimum, ours at 3.9e-6 and the oracle at 3.0e-6,
+    # and each other at 3.3e-6.
+    @test ours_d <= 1e-3
+    @test oracle_d <= 1e-3
+    @test pair_d <= 1e-3
+    @test ours_t <= 1e-5
+    @test oracle_t <= 1e-5
+    @test pair_t <= 1e-5
 end
