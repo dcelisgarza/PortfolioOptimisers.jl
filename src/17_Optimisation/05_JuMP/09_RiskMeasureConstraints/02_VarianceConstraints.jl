@@ -397,7 +397,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Build the variance expression of the formulation that `flag` or `r.alg` selects.
 
-The methods on [`LinearBound`](@ref) build the semidefinite formulation, and the next docstring states them. The methods on [`SquareRootBound`](@ref) dispatch on `r.alg`. Both second-order cone methods build the deviation ``\\sigma`` with its cone, because the bound acts on ``\\sigma`` in the units of a standard deviation. [`SquaredSOCRiskExpr`](@ref) states the variance as ``\\sigma^2``, and [`QuadRiskExpr`](@ref) states it as the quadratic form.
+The methods on [`LinearBound`](@ref) build the semidefinite formulation, and the next docstring states them. The methods on [`SquareRootBound`](@ref) dispatch on `r.alg`, and they ignore the keyword `term`. Both second-order cone methods build the deviation ``\\sigma`` with its cone, because the bound acts on ``\\sigma`` in the units of a standard deviation. [`SquaredSOCRiskExpr`](@ref) states the variance as ``\\sigma^2``, and [`QuadRiskExpr`](@ref) states it as the quadratic form.
 
 # JuMP formulation
 
@@ -459,14 +459,14 @@ $(val_dict[:relax])
 function set_variance_risk!(model::JuMP.Model, i::Any,
                             r::Variance{<:Any, <:Any, <:Any, <:Any, <:SquaredSOCRiskExpr},
                             pr::Option{<:AbstractPriorResult}, ::SquareRootBound;
-                            prefix::Symbol = Symbol(""))
+                            prefix::Symbol = Symbol(""), kwargs...)
     dev = set_variance_deviation!(model, i, r, pr; prefix = prefix)
     return state_set!(model, prefix, :variance_risk_, i, JuMP.@expression(model, dev^2))
 end
 function set_variance_risk!(model::JuMP.Model, i::Any,
                             r::Variance{<:Any, <:Any, <:Any, <:Any, <:QuadRiskExpr},
                             pr::Option{<:AbstractPriorResult}, ::SquareRootBound;
-                            prefix::Symbol = Symbol(""))
+                            prefix::Symbol = Symbol(""), kwargs...)
     w = get_w(model, prefix)
     sigma = isnothing(r.sigma) ? pr.sigma : r.sigma
     set_variance_deviation!(model, i, r, pr; prefix = prefix)
@@ -478,7 +478,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Build the semidefinite variance expression, the trace of the covariance matrix times the lifted weight matrix.
 
-The trace on the lift of [`set_sdp_constraints!`](@ref) has degree one in the weights and ``k``, where the second-order cone expressions have degree two. So when [`sdp_objective_lift_flag`](@ref) is `true`, under [`MaximumRatio`](@ref) with [`SquareRootRatio`](@ref), the objective term reads the lift with a constant corner of [`set_sdp_objective_lift!`](@ref), which has degree two, and the model maximises the Sharpe ratio. The bound then reads the trace on the first lift, and the method builds that trace only when `settings.ub` holds a bound. Otherwise the term and the bound read one trace. The slot `ratio_alg` defaults to `r.ratio_alg`, and the method dispatches on it: under [`LinearRatio`](@ref) the term never reads the lift with a constant corner, so that method builds the one trace. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule. The bound acts on the trace in the units of a variance.
+The trace on the lift of [`set_sdp_constraints!`](@ref) has degree one in the weights and ``k``, where the second-order cone expressions have degree two. So when [`sdp_objective_lift_flag`](@ref) is `true` for `term`, under [`MaximumRatio`](@ref) with [`SquareRootRatio`](@ref), the objective term reads the lift with a constant corner of [`set_sdp_objective_lift!`](@ref), which has degree two, and the model maximises the Sharpe ratio. The bound then reads the trace on the first lift, and the method builds that trace only when `settings.ub` holds a bound. Otherwise the term and the bound read one trace. The slot `ratio_alg` defaults to `r.ratio_alg`, and the method dispatches on it: under [`LinearRatio`](@ref) the term never reads the lift with a constant corner, so that method builds the one trace. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule. The bound acts on the trace in the units of a variance.
 
 # JuMP formulation
 
@@ -521,6 +521,7 @@ $(val_dict[:relax])
 
 # Keyword arguments
 
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key).
 
 # Returns
@@ -534,7 +535,7 @@ $(val_dict[:relax])
 """
 function set_variance_risk!(model::JuMP.Model, i::Any, r::Variance,
                             pr::Option{<:AbstractPriorResult}, ::LinearBound, ::LinearRatio;
-                            prefix::Symbol = Symbol(""))
+                            prefix::Symbol = Symbol(""), kwargs...)
     sigma = isnothing(r.sigma) ? pr.sigma : r.sigma
     W = set_sdp_constraints!(model; prefix = prefix)
     sigma_W = state_set!(model, prefix, :sigma_W_, i, JuMP.@expression(model, sigma * W))
@@ -544,11 +545,12 @@ end
 function set_variance_risk!(model::JuMP.Model, i::Any, r::Variance,
                             pr::Option{<:AbstractPriorResult}, ::LinearBound,
                             ratio_alg::RatioFormulation = r.ratio_alg;
+                            term::RiskMeasureSettings = r.settings,
                             prefix::Symbol = Symbol(""))
     # `RatioFormulation` is an extension point whose members implement only the flag, so
     # this method takes the root. Outside a positive term of `MaximumRatio` the term reads
     # the lift with the corner `k`, which is the term of `LinearRatio`.
-    if !sdp_objective_lift_flag(model, ratio_alg, r.settings)
+    if !sdp_objective_lift_flag(model, ratio_alg, term)
         return set_variance_risk!(model, i, r, pr, LinearBound(), LinearRatio();
                                   prefix = prefix)
     end
@@ -760,11 +762,13 @@ function rc_variance_constraints!(::JuMP.Model, ::Any, ::Nothing, ::Any;
 end
 function set_risk!(model::JuMP.Model, i::Any, r::Variance, opt::AssetWeightOwner,
                    pr::Option{<:AbstractPriorResult}, pl::Option{<:PlC_VecPlC}, args...;
-                   prefix::Symbol = Symbol(""), kwargs...)
+                   term::RiskMeasureSettings = r.settings, prefix::Symbol = Symbol(""),
+                   kwargs...)
     rc = risk_contribution_constraints(r, opt, pr)
     rc_flag = sdp_rc_variance_flag!(model, opt, rc)
     sdp_flag = sdp_variance_flag!(model, rc_flag, pl; prefix = prefix)
-    variance_risk = set_variance_risk!(model, i, r, pr, sdp_flag; prefix = prefix)
+    variance_risk = set_variance_risk!(model, i, r, pr, sdp_flag; term = term,
+                                       prefix = prefix)
     rc_variance_constraints!(model, i, rc, variance_risk; prefix = prefix)
     return variance_risk, sdp_flag
 end
@@ -786,6 +790,11 @@ When the variance is a positive term of the objective's risk, the builder marks 
   - `pr`: The prior result, or `nothing` when `r` holds its covariance matrix and has no risk-contribution rows.
   - $(arg_dict[:pl_opt])
 
+# Keyword arguments
+
+  - $(arg_dict[:term_rm])
+  - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key).
+
 # Returns
 
   - `variance_risk`: The variance expression.
@@ -800,10 +809,11 @@ When the variance is a positive term of the objective's risk, the builder marks 
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance,
                                opt::AssetWeightOwner, pr::Option{<:AbstractPriorResult},
                                pl::Option{<:PlC_VecPlC}, args...;
+                               term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""), kwargs...)
-    mark_objective_variance!(model, prefix, r.settings)
-    variance_risk, sdp_flag = set_risk!(model, i, r, opt, pr, pl, args...; prefix = prefix,
-                                        kwargs...)
+    mark_objective_variance!(model, prefix, term)
+    variance_risk, sdp_flag = set_risk!(model, i, r, opt, pr, pl, args...; term = term,
+                                        prefix = prefix, kwargs...)
     # Under a unit budget the trace has degree two in the weights and degree zero in `k`, so
     # the bound acts on the deviation, which has degree one.
     if isa(sdp_flag, LinearBound) && !isnothing(r.settings.ub) && is_unit_budget(model)
@@ -877,6 +887,11 @@ $(val_dict[:relax])
   - $(arg_dict[:pr])
   - `b::MatNum`: ``\\mathbf{P}``, the basis that maps the decision vector to the asset weights.
 
+# Keyword arguments
+
+  - $(arg_dict[:term_rm])
+  - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key).
+
 # Validation
 
   - `r.rc` is `nothing` when the namespace owns its weights, because its rows state the contributions of the factors to the variance of the portfolio. Raises an `ArgumentError`.
@@ -894,8 +909,9 @@ $(val_dict[:relax])
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance,
                                opt::FactorRiskContribution, pr::AbstractPriorResult, ::Any,
-                               ::Any, b::MatNum, args...; prefix::Symbol = Symbol(""),
-                               kwargs...)
+                               ::Any, b::MatNum, args...;
+                               term::RiskMeasureSettings = r.settings,
+                               prefix::Symbol = Symbol(""), kwargs...)
     # A build that owns its weights, the weight difference of a tracking measure, is not a
     # function of the decision vector alone, so no lift of that vector states its variance.
     if weights_prefix(model, prefix) !== Symbol("")
@@ -909,7 +925,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance,
                                                  variance_risk, r.settings; prefix = prefix)
         return variance_risk
     end
-    mark_objective_variance!(model, prefix, r.settings)
+    mark_objective_variance!(model, prefix, term)
     rc = linear_constraints(r.rc, opt.sets; datatype = eltype(pr.X),
                             strict = opt.opt.strict)
     Nf = length(shared_get(model, :w1))
@@ -918,7 +934,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance,
     # the rest, present under `flag = true`, price the off-factor weights (#1350).
     sigma_z = transpose(b) * sigma * b
     ub = variance_risk_bounds_val(LinearBound(), r.settings.ub)
-    lift = sdp_objective_lift_flag(model, r.ratio_alg, r.settings)
+    lift = sdp_objective_lift_flag(model, r.ratio_alg, term)
     # The bound reads the lift with the corner `k`, and so does the objective term unless
     # it reads the lift with a constant corner, which gives it degree two (#1676).
     if !lift || !isnothing(ub)
@@ -988,7 +1004,7 @@ Where:
   - ``\\mathbf{A}_l``, ``\\mathbf{A}_u``: Dual matrices of the two sides of the box.
   - ``\\hat{\\mathbf{\\Sigma}}``: Centre of the set, the set's `val` when it states one and `sigma` otherwise.
   - ``\\mathbf{E}``: Dual matrix of the condition that the worst covariance is positive semidefinite.
-  - ``k_{e}``, ``\\mathbf{G}_{\\Omega}``: Radius of the ellipsoid, `k`, and the transpose of the square root of its matrix ``\\mathbf{\\Omega}``, `sigma`, that [`matrix_square_root`](@ref) takes under `mtx_sqrt`, so ``\\mathbf{G}_{\\Omega}^\\intercal \\mathbf{G}_{\\Omega} = \\mathbf{\\Omega}``.
+  - ``k_{e}``, ``\\mathbf{G}_{\\Omega}``: Radius of the ellipsoid, `k`, and the factor of its matrix ``\\mathbf{\\Omega}``, `sigma`, so ``\\mathbf{G}_{\\Omega}^\\intercal \\mathbf{G}_{\\Omega} = \\mathbf{\\Omega}``. It is the `chol` of the set when the set states one, and otherwise the transpose of the square root that [`matrix_square_root`](@ref) takes under `mtx_sqrt`. [`ellipsoid_chol`](@ref) reads it, as [`ucs_variance`](@ref) does.
   - ``\\kappa_{b}``, ``\\mathbf{L}``, ``p^{*}``: Radius of the norm ball, its map, and the dual order of its norm.
   - ``\\mathbf{C}``, ``\\mathbf{Q}``, ``\\mathbf{R}``, ``\\boldsymbol{z}``: Diagonal metric of the compact set, its basis, the factor of the rows a view dropped from the basis, and the free coefficients of the basis. A fitted set has no row in ``\\mathbf{R}``.
   - ``\\langle \\mathbf{X}, \\mathbf{Y} \\rangle = \\mathrm{Tr}(\\mathbf{X}^\\intercal \\mathbf{Y})``: Inner product of two matrices.
@@ -1051,7 +1067,7 @@ $(val_dict[:relax])
   - $(arg_dict[:ci])
   - `ucs`: The uncertainty set, a [`BoxUncertaintySet`](@ref), an [`EllipsoidalUncertaintySet`](@ref), a [`CompactCovarianceUncertaintySet`](@ref) or a covariance [`NormBallUncertaintySet`](@ref).
   - `sigma::MatNum`: The fallback centre. The set's own `val` wins over it, and the box ignores both, because it names no centre.
-  - `mtx_sqrt`: Square-root algorithm of the matrix of an ellipsoid and of the centre of a compact set, the `mtx_sqrt` of the [`UncertaintySetVariance`](@ref), or `nothing` for the plain Cholesky factor. The box and the norm ball ignore it.
+  - `mtx_sqrt`: Square-root algorithm of the matrix of an ellipsoid and of the centre of a compact set, the `mtx_sqrt` of the [`UncertaintySetVariance`](@ref), or `nothing` for the plain Cholesky factor. An ellipsoid that states its factor `chol`, the box and the norm ball ignore it. [`ellipsoid_chol`](@ref) reads the factor of an ellipsoid.
 
 # Keyword arguments
 
@@ -1121,7 +1137,7 @@ function set_ucs_variance_risk!(model::JuMP.Model, i::Any, ucs::EllipsoidalUncer
     # centre. The risk measure's field and then the prior are the fallbacks (ADR 0050).
     sigma = something(ucs.val, sigma)
     k = ucs.k
-    G = transpose(matrix_square_root(mtx_sqrt, ucs.sigma))
+    G = ellipsoid_chol(ucs, mtx_sqrt)
     t_eucs = state_set!(model, prefix, :t_eucs, i, JuMP.@variable(model))
     x_eucs = state_set!(model, prefix, :x_eucs, i, JuMP.@expression(model, G * vec(WpE)))
     ucs_variance_risk = state_set!(model, prefix, :eucs_variance_risk_, i,
@@ -1309,7 +1325,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add the worst-case variance of an uncertainty set to `model`, bound it by `settings.ub`, and add it to the risk that the objective reads.
 
-The set is the measure's own `ucs`, fitted with [`sigma_ucs`](@ref) when it is an estimator. The fit reads the optimisation's returns `rd` and its prior, because an `AbstractPriorUncertaintySetEstimator` fits from the prior result, and an estimator that carries its own `pe` drops it. The centre falls back to the measure's `sigma` and then to the prior's. The bound `settings.ub` is in the units of a variance, and [`ucs_variance_risk_bounds!`](@ref) names the expression of degree one that it acts on.
+The set is the measure's own `ucs`. A head and an Allocation Set fit an estimator before the build with [`ucs_risk_measure`](@ref), so the owner of a [`Frontier`](@ref) and the benchmark risk of a tracker read the set that the rows state. An estimator that another caller gives is fitted here with [`sigma_ucs`](@ref), for the rows alone. The fit reads the optimisation's returns `rd` and its prior, because an `AbstractPriorUncertaintySetEstimator` fits from the prior result, and an estimator that carries its own `pe` drops it. The centre falls back to the measure's `sigma` and then to the prior's. The bound `settings.ub` is in the units of a variance, and [`ucs_variance_risk_bounds!`](@ref) names the expression of degree one that it acts on.
 
 When [`sdp_lifted_set`](@ref) and [`sdp_objective_lift_flag`](@ref) are both `true`, the objective term of the box, the ellipsoid or the norm ball reads the lift with a constant corner of [`set_sdp_objective_lift!`](@ref), so it has degree two under [`MaximumRatio`](@ref). [`set_ucs_variance_risk!`](@ref) then builds the term on that lift, with its own names under the namespace `lift_`, and builds the worst case on the lift of [`set_sdp_constraints!`](@ref) for the bound only when `settings.ub` holds one.
 
@@ -1325,9 +1341,10 @@ Under a unit budget the lift of the objective has the corner `1`, so its worst c
 
 # Keyword arguments
 
+  - $(arg_dict[:term_rm])
   - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key).
   - `rd::ReturnsResult`: The optimisation's returns, read by an estimator of the set (default: an empty `ReturnsResult`).
-  - `kwargs...`: Passed to [`sigma_ucs`](@ref).
+  - `kwargs...`: The keywords of the caller that this method does not read, such as the side `loss` of a tail of a range.
 
 # Returns
 
@@ -1339,17 +1356,20 @@ Under a unit budget the lift of the objective has the corner `1`, so its worst c
   - [`set_ucs_variance_risk!`](@ref)
   - [`ucs_variance_risk_bounds!`](@ref)
   - [`set_risk_epigraphs!`](@ref)
+  - [`ucs_risk_measure`](@ref)
   - [`sigma_ucs`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any, r::UncertaintySetVariance,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
+                               term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""),
                                rd::ReturnsResult = ReturnsResult(), kwargs...)
-    mark_objective_variance!(model, prefix, r.settings)
+    mark_objective_variance!(model, prefix, term)
     sigma = nothing_scalar_array_selector(r.sigma, pr.sigma)
     # The prior travels beside the returns, because an `AbstractPriorUncertaintySetEstimator`
     # is fitted from the optimisation's own prior result rather than from returns data.
-    ucs = sigma_ucs(r.ucs, rd, pr; kwargs...)
+    # The keywords of a tail of a range, such as `loss`, state no option of the fit.
+    ucs = sigma_ucs(r.ucs, rd, pr)
     if !sdp_lifted_set(ucs)
         ucs_variance_risk, name = set_ucs_variance_risk!(model, i, ucs, sigma, r.mtx_sqrt;
                                                          prefix = prefix)
@@ -1357,9 +1377,9 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::UncertaintySetVaria
                                                                ucs_variance_risk, name,
                                                                r.settings.ub;
                                                                prefix = prefix)
-    elseif !sdp_objective_lift_flag(model, r.ratio_alg, r.settings)
+    elseif !sdp_objective_lift_flag(model, r.ratio_alg, term)
         ub = r.settings.ub
-        objective, bounds = set_risk_epigraphs!(model, reads_risk_term(r.settings),
+        objective, bounds = set_risk_epigraphs!(model, reads_risk_term(term),
                                                 !isnothing(ub); prefix = prefix) do k, p
             return set_ucs_variance_risk!(model, i, ucs, sigma, r.mtx_sqrt; prefix = p,
                                           W = set_sdp_constraints!(model, k;
