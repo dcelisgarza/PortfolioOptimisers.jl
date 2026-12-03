@@ -1,10 +1,10 @@
 ```@meta
-Description = "Every breaking change between releases of PortfolioOptimisers.jl and the replacement to write, one section per version."
+Description = "Every break or disruptive change between releases of PortfolioOptimisers.jl and what to write instead, one section per version."
 ```
 
 # [Migration guide](@id migration)
 
-This page lists every change that can break code written against an earlier release, and the code to write instead. Each version has its own section. Read the section for the version you upgrade from, and every section after it.
+This page lists every change that can break code written against an earlier release, or that changes a behaviour in a way that can disrupt you, and what to do instead. A bug fix that only corrects a result has no section here, and the release notes of its version say so. Each version that has a change of this kind has its own section. Read the section for the version you upgrade from, and every section after it.
 
 ## From v0.30 to v0.31
 
@@ -1437,19 +1437,52 @@ Each entry is about an `UncertaintySetVariance` with an estimator in `ucs`, such
 
 - **`EllipsoidalUncertaintySet` has a fifth field, `chol`**, the optional factor of its shape matrix. The field comes last, and the type gains a fifth parameter, last. The keyword constructor keeps every keyword of the previous release and takes the new keyword `chol`, with the default `nothing`. The positional constructors of three and four arguments do not change. The show prints the row `chol ┴ nothing` last. `factory` and the `JuMP` optimisers of an `UncertaintySetVariance` fill it under the `mtx_sqrt` of the measure, so `factory(r, pr).ucs` is a new set and not the set that `r` holds. The value and the model read the factor, and a factor that you state wins over `mtx_sqrt`. A matrix with no square root under `mtx_sqrt` now raises its `LinearAlgebra.PosDefException` in `factory` or in the fit of the set, where the previous release raised it at the first value or at the build of the model.
 
-## From v0.41.0 to v0.42.0
+## From v0.35.3 to v0.36.0
 
-### [A meta-optimiser keeps the sub-portfolios that solved](@id migration-next-min-solved)
+### [Online steps that cannot price an asset](@id migration-next-unpriced-online-step)
 
-#### [A field that is new](@id migration-next-min-solved-field)
+An online step removes an asset that its loss or its forecaster cannot price, and the allocation holds a zero there, as a batch optimiser does. This happens under a `RiskLoss`, and under a rule that reads a forecast, when the rows hold no return of the asset or a gap that the prior or the forecaster does not read. Runs on rows with no gap do not move.
 
-- **`NestedClustered`, `Stacking` and `SubsetResampling` take `min_solved = FractionOf(1)`**, the number of sub-portfolios that must solve. The default asks for every one, as the previous release did. With `min_solved = FractionOf(0.5)` or `CountOf(1)`, a meta-optimiser drops the sub-portfolios that failed and gives an answer from the others. The field is after `wf`, so a positional constructor call takes one more argument. Write the call with keywords.
+- **A `MirrorDescent` or an `AdaptiveSubgradient` on a `RiskLoss`.** The previous release gave the asset a zero gradient, so a step could move the book to it. The Result then held `NaN` weights, or the whole book on that asset when the returns had no asset panel. This release gives the book of the same rule over the assets that the loss prices. The gradient reads that book, renormalised, where the previous release read the weights of those assets with no renormalisation. The iterate of a `MirrorDescent` keeps its weight at the asset, and the asset comes back at that weight.
+- **`ForecastReversion`, `ForecastTracking`, `KernelTrendTracking`, `TransactionCostOptimisation`, `ShortTermSparsePortfolio` and every rule that builds one of them, such as `MovingAverageReversion`.** The previous release read the forecast of the asset as one. This release takes the step over the other assets. A plain forecaster with a gap in its window gives the asset no forecast, so the asset stays out until the window clears. A plain forecaster that folds gives it none from the first gap on. Give the rule a mask-aware forecaster, such as `ExpWeightedExpectedReturns`, to keep it.
+- **Bounds that do not reach the budget over the priced assets** hold the step, and the head warns.
+- **`PortfolioOptimisers.loss_gradient` of a `RiskLoss`** is `NaN` at an asset that the loss cannot price, where the previous release gave zero. An objective of your own can give `NaN` too, and the rule then removes the asset.
+- **`PortfolioOptimisers.forecast_relative`** is `NaN` at an asset that the forecaster cannot price, where the previous release gave one. It is one in every asset when the forecaster prices none. A rule of your own that reads it takes `PortfolioOptimisers.investable_mask` of the forecast, and passes the mask to `PortfolioOptimisers.project` as the last argument.
+- **A moment estimator of your own in the prior of a `RiskLoss`** whose answer for an asset reads an input other than the returns and the masks of the asset panel adds the method `PortfolioOptimisers.mask_reads_returns(est::MyEstimator) = false`. A restart of a first-order rule skips the fit of the prior on a window with no gap when the new public trait `mask_reads_returns` of the prior is `true`, which it is for the default `EmpiricalPrior`.
+- **A set of your own in the `set` slot of the head** needs a method of `PortfolioOptimisers.port_opt_view(set, i, args...)`, because such a step projects onto the view of the set at the assets that it prices.
 
-#### [Calls that now answer](@id migration-next-min-solved-answers)
+## From v0.36.0 to v0.37.0
 
-| Call | Previous release | This release |
-| --- | --- | --- |
-| A fold of a cross-validation whose optimiser failed, or a `NestedClustered` or a `Stacking` with a failed inner solve, when the returns data has `iv` | `DomainError` | A failed fold with a zero `iv`, or a failed result whose fallback runs. |
-| A `NestedClustered` or a `Stacking` under `CombinatorialCrossValidation`, when a candidate has a failed fold in every path | `ArgumentError` that named an empty data vector | The outer problem drops the candidate. The return code reads its full-sample solve alone, so a candidate whose full-sample solve succeeds gives a success with no warning. |
-| A `NestedClustered` or a `Stacking` whose every inner solve fails | `IsEmptyError` from the prior of the outer optimiser | A failed result whose fallback runs. |
-| A portfolio with no position, when the returns data has a vector `ivpa` | `DomainError` | Its collapsed `ivpa` is the mean of the vector. |
+### [Settings of a risk ratio](@id migration-next-risk-ratio-settings)
+
+`RiskRatio` has the field `settings` before `r1`, with the default `HierarchicalRiskMeasureSettings()`, as `NonOptimisationRiskRatio` has. Code that builds it by keyword does not change.
+
+- **`RiskRatio`** takes three positional arguments, where the previous release took two. Write `RiskRatio(HierarchicalRiskMeasureSettings(), r1, r2)`, or use the keyword constructor. The type parameters gain one entry before the one of `r1`.
+- **The show** of a `RiskRatio` prints the rows of `settings` first. A doctest of your own that prints the measure gains the rows.
+- **A vector of measures that holds a `RiskRatio`** in `HierarchicalRiskParity`, `HierarchicalEqualRiskContribution`, `expected_risk`, `risk_contribution`, `risk_gradient` or a score of a search raised a `FieldError`. It now runs, and `settings.scale` weights the ratio. A single `RiskRatio` gives the same numbers as before.
+
+## From v0.37.0 to v0.38.0
+
+### [A range builds each tail on its own side](@id migration-next-range-tail-side)
+
+- **A range of your own whose tail is a range, or an `OrderedWeightsArray` or `ValueatRiskRange` as its gain tail,** builds each tail on its own side. The previous release built both tails of an inner range on one side, and it built the loss side of an OWA measure with `ExactOrderedWeightsArray` or `SortingNetworkOrderedWeightsArray`, and of a `ValueatRiskRange` with `DistributionValueatRisk`. The model then optimised a value that was not the value of the range.
+- **A range of your own with an `UncertaintySetVariance` as a tail** takes an estimator as the `ucs` of that tail. The previous release raised a `MethodError`. The range fits the set before it builds the tail, so a `Frontier` on the tail spans the worst case of the fitted set, as the `Frontier` of a measure of the optimiser does.
+- **A `Frontier` on the gain tail of a range of your own** sweeps a tail that is a `LowOrderMoment` with one value on both sides, a range that reads the weights, or a `ValueatRiskRange` with `DistributionValueatRisk`. The previous release raised an `ArgumentError` for these tails, as [its text](@ref migration-next-frontier-range-tail-extending) states. Every other tail that reads the weights, the returns and the fees still raises it, and its message now names these tails.
+
+#### [If you extend the library](@id migration-next-range-tail-side-extending)
+
+- **The gain tail of a `PortfolioOptimisers.RangeTails`** must be a measure that `PortfolioOptimisers.supports_gain_tail` answers `true` for. The constructor refuses any other with an `ArgumentError`, such as a drawdown measure, a `LowOrderMoment` that reads one side of the deviations or a target that holds a scalar, `NegativeSkewness`, a tracking measure or `TurnoverRiskMeasure`, whose builder built the loss tail a second time in the previous release. A measure of your own whose `set_risk_constraints!` reads the keyword `loss` declares `PortfolioOptimisers.supports_gain_tail(::MyRisk) = true`, and so does a range of your own that fuses its tails.
+- **`PortfolioOptimisers.gain_tail_risk` is public.** It gives the value of a tail on the negated portfolio, which a `Frontier` on the gain tail reads at its corners. A fee keeps its sign when the weights change sign, so the library has no generic value of a measure that reads the weights, the returns and the fees. A measure of your own of that kind, also a range of your own that fuses its tails, declares `PortfolioOptimisers.gain_tail_risk(r::MyRisk, w, X, fees, ::PortfolioOptimisers.WeightsReturnsFeesInput)` to be the gain tail of a range with a `Frontier`. The error of `range_tails` for a range that fuses names this method.
+
+## From v0.38.0 to v0.39.0
+
+### [The objective and the bound of a range read each tail](@id migration-next-range-tail-objective)
+
+- **A range of your own with a tail of degree two, such as a `Kurtosis`, a `Variance` or an even `LowOrderMoment`,** gives the objective the risk of that tail when the tail has a `ub`. The previous release gave the `RiskBudgeting` objective the model of the bound, so the weights moved with a bound that did not bind. A lifted variance in such a range maximises the Sharpe ratio under `MaximumRatio`, and it removes the penalty of a `SemiDefinitePhylogeny`, as a `Variance` alone does.
+- **The `ub` of a range of your own with a tail of degree two** bounds the value of the range under `RiskBudgeting` and `MaximumRatio`. The previous release compared a risk of the unscaled weights with it, so a bound above the value of the range could make the model infeasible.
+
+#### [If you extend the library](@id migration-next-range-tail-objective-extending)
+
+- **A tail of a range of your own that has a `ub`** needs a keyword constructor, because the range rebuilds the tail to ask for the expression of its bound. The risk measures of the library have one.
+- **A risk measure of your own whose `set_risk_constraints!` reads `settings.rke` to choose its model** takes the keyword `term::RiskMeasureSettings = r.settings`, and reads `rke` and `scale` from `term`. A range gives its own settings to its tails in that keyword.
+- **`PortfolioOptimisers.TrackedRiskBound`** has a seventh field, `ub`, the own bound of the measure.
