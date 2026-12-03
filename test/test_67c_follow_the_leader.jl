@@ -815,7 +815,12 @@ end
         # SPOLC and OLDEM give their prior to the `MeanRisk` they build, so each equals the
         # walk-forward of its own leader over the window of its selector, fold for fold. The
         # turnover fee of OLDEM measures from the head's book, and that of a walk-forward
-        # from its own last weights, so the parity takes `xi = 0`.
+        # from its own last weights, so the parity takes `xi = 0`. The prior of OLDEM draws
+        # its subsystems at random, and a `seed` draws the same ones at every fit, so the
+        # walk-forward and the rule read one prior. Without it each fit draws its own, and
+        # the leader of the first fold moves between the first and the third asset from one
+        # draw to the next (#2524). Under this seed the benchmark moves the book of OLDEM from
+        # the fourth asset to the third.
         Bm = 0.01 .* randn(StableRNG(1663), T, N)
         rdm = ReturnsResult(; nx = nx, X = R, ts = ts, nb = nx .* "_b", B = Bm)
         sp(xs) = ShortTermLossControlPortfolio(; slv = slv,
@@ -824,7 +829,8 @@ end
                                                                    x_src = xs))
         ld(xs; xi = 0.002) = LowDimensionEnsemblePortfolio(; N = N, slv = slv,
                                                            pe = LowDimensionEnsemblePrior(;
-                                                                                          x_src = xs),
+                                                                                          x_src = xs,
+                                                                                          seed = 2),
                                                            xi = xi)
         @test po.returns_source(sp(ExcessSource()).opt.opt.pe) === ExcessSource()
         @test isnothing(po.returns_source(sp(nothing).opt.opt.pe))
