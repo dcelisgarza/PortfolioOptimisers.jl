@@ -1250,6 +1250,8 @@ Where:
   - ``\\boldsymbol{g}``: The gate ``k\\,\\boldsymbol{z}`` of the binaries ``\\boldsymbol{z}``. [`declare_mip_gate!`](@ref) declares both, under the names `cost_bgt_z` and `cost_bgt_g`.
   - ``\\mathrm{lb}``: The scalar `bgt`, or the `lb` of a [`BudgetRange`](@ref). A `lb` of `nothing` adds no floor.
 
+Under a head that holds each asset, [`set_held_cost_constraints!`](@ref) gives each binary the side of the trade that the sign of its asset leaves.
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -1268,6 +1270,7 @@ Where:
   - [`set_cost_budget_constraints!`](@ref)
   - [`set_block_constraints!`](@ref)
   - [`set_exact_budget_constraints!`](@ref): Pins the long and short parts of the weights in the same way.
+  - [`set_held_cost_constraints!`](@ref)
 """
 function set_cost_budget_mip_constraints!(::JuMP.Model, ::Option{<:Num_BgtRg},
                                           ::WeightBounds, ::Option{<:Number})::Nothing
@@ -1286,10 +1289,11 @@ function set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts,
     sc = get_constraint_scale(model)
     wp = shared_get(model, :wp)
     wn = shared_get(model, :wn)
-    _, g = declare_mip_gate!(model, AssetMIPSpace(), :cost_bgt_z, :cost_bgt_g, length(wp),
+    z, g = declare_mip_gate!(model, AssetMIPSpace(), :cost_bgt_z, :cost_bgt_g, length(wp),
                              wb, ss)
     JuMP.@constraint(model, cost_bgt_wp_xbgt, sc * (wp ⊖ bgt.up ⊙ g) <= 0)
     JuMP.@constraint(model, cost_bgt_wn_xbgt, sc * (wn ⊖ bgt.un ⊙ (k .- g)) <= 0)
+    set_held_cost_constraints!(model, z, bgt.w, decomposition_contract(model))
     lb = isa(bgt.bgt, Number) ? bgt.bgt : bgt.bgt.lb
     if !isnothing(lb)
         JuMP.@constraint(model, cost_bgt_lb,

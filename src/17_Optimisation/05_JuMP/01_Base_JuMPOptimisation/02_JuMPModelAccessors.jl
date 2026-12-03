@@ -266,7 +266,7 @@ The relation is ``\\boldsymbol{w} = \\boldsymbol{w}^{l} - \\boldsymbol{w}^{s}``,
 
 The identity always holds, so a long-or-short sign pattern pins the parts. With `sw = 0` the identity gives `lw == w`, and `lw >= 0` makes that ``\\max(w_i, 0)``. No slack is left to close.
 
-A head whose rows make each weight nonzero records `held = true`. Each call that pins the decomposition then holds each asset with one sign, on a side that its bounds open, and links the bits of a bundle of its own to the bits of the weights ([`set_held_parts_constraints!`](@ref)). An integer solution with an inactive asset, with the bit of a closed side, or with two signs for one asset makes no feasible book for such a head, and its continuous subproblem can be infeasible with no certificate. The rows remove these integer solutions before the solve.
+A head whose rows make each weight nonzero records `held = true`. Each call that pins the decomposition then holds each asset with one sign, on a side that its bounds open, and links the bits of a bundle of its own to the bits of the weights ([`set_held_parts_constraints!`](@ref)). An integer solution with an inactive asset, with the bit of a closed side, or with two signs for one asset makes no feasible book for such a head, and its continuous subproblem can be infeasible with no certificate. The rows remove these integer solutions before the solve. The bits of a sub-group ([`set_held_group_constraints!`](@ref)) and of an exact cost budget ([`set_held_cost_constraints!`](@ref)) read the signs of the weights in the same way, and a presolve finds a side that a linear row other than a bound closes ([`set_held_side_constraints!`](@ref)).
 
 $(DocStringExtensions.FIELDS)
 

@@ -432,6 +432,161 @@ end
                                                RBS_RD).model)))
 end
 
+@testset "RiskBudgeting sweep: the bits of a sub-group, of a cost budget and of a side that a linear row closes read the signs of the weights (#2495)" begin
+    # The head holds each asset, so an integer solution that sets a weight to zero has no
+    # book, and its conic subproblem gave duals up to 3e42 before. A sub-group bit of zero
+    # on a group whose assets have one sign, a cost bit that closes the one side of the
+    # trade of an asset, and the bit of a side that a linear row other than a bound closes
+    # each gave such solutions. The rows of the fix remove them.
+    sb = BudgetRange(; lb = 0.0, ub = 10.0)
+    w10 = WeightBounds(; lb = -10.0, ub = 10.0)
+    inf = WeightBounds(; lb = -Inf, ub = Inf)
+    smtx = [1.0 1 0 0 0; 0 0 1 1 1]
+    lc1 = LinearConstraint(;
+                           ineq = PartialLinearConstraint(; A = [-1.0 0 0 0 0], B = [0.0]))
+    mi(; kw...) = rbs_solve(MixedIntegerRiskBudgeting(); slv = RBS_MIP, so = 10_000, kw...)
+    held(res) = all(>(0), value.(res.model[:lw] .+ res.model[:sw]))
+    # The value of each entry of a row at the integer point whose bits in `on` are one.
+    function at(row, on)
+        bits = filter(is_binary, all_variables(owner_model(row)))
+        return rbs_row_at(row, Dict(v => (v in on ? 1 : 0) for v in bits))
+    end
+    @testset "sub-group, $name" for (name, kw, pfx, ls) in
+                                    (("held, long-only", (; smtx = smtx, scard = 2), "s",
+                                      false),
+                                     ("held, ±10",
+                                      (; wb = w10, sbgt = sb, smtx = smtx, scard = 2), "s",
+                                      false),
+                                     ("long-short, ±10",
+                                      (; wb = w10, sbgt = sb, smtx = smtx,
+                                       sst = Threshold(; val = 0.01)), "s", true),
+                                     ("group cardinality, ±10",
+                                      (; wb = w10, sbgt = sb, sgmtx = smtx,
+                                       sgcarde = LinearConstraint(;
+                                                                  ineq = PartialLinearConstraint(;
+                                                                                                 A = [1.0 1.0],
+                                                                                                 B = [1.0]))),
+                                      "sg", false))
+        res = mi(; kw...)
+        m = res.model
+        key(s) = Symbol(pfx, s, "_1_")
+        il = PO.long_bin(PO.mip_indicators(m))
+        # Group 1 holds assets 1 and 2, so its count of positive terms is their long bits.
+        @test isequal_canonical(m[key("npos")][1], 1.0 * il[1] + il[2])
+        # Each asset long, group 1 inactive: its weight is zero, so the point has no book.
+        zg = ls ? m[key("ilb")] : m[key("ib")]
+        @test at(m[key("nneg_lb")], Set([il; zg[2]]))[1] < 0
+        if ls
+            # Each asset long, group 1 short: no book either.
+            @test at(m[key("nneg_ub")], Set([il; m[key("isb")][1]; zg[2]]))[1] > 0
+        else
+            @test !haskey(m, key("nneg_ub"))
+        end
+        @test isa(res.retcode, OptimisationSuccess)
+        @test held(res)
+    end
+    @testset "cost budget" begin
+        res = mi(; bgt = BudgetCosts(; bgt = 1.0, w = zeros(5), xbgt = true))
+        m = res.model
+        ib = PO.mip_indicators(m).ib
+        z = m[:cost_bgt_z]
+        sc = PO.get_constraint_scale(m)
+        f = constraint_object(m[:cost_bgt_buy]).func
+        @test all(i -> coefficient(f[i], z[i]) == sc && coefficient(f[i], ib[i]) == -sc,
+                  1:5)
+        # Asset 1 is long, and its bit closes the buy: no book.
+        @test at(m[:cost_bgt_buy], Set([ib; z[2:5]]))[1] < 0
+        @test isa(res.retcode, OptimisationSuccess)
+        @test held(res)
+        @test all(isapprox.(value.(z), 1; atol = 1e-6))
+        # The rows read the sign of the initial weight of each asset: a buy where it is not
+        # positive, and a sale where it is not negative.
+        w0 = [0.2, -0.1, 0.0, 0.3, 0.2]
+        res = mi(; wb = w10, bgt = BudgetCosts(; bgt = 1.0, w = w0, xbgt = true))
+        m = res.model
+        ls = PO.mip_indicators(m)
+        f = constraint_object(m[:cost_bgt_buy]).func
+        @test [coefficient(f[n], ls.ilb[i]) for (n, i) in enumerate([2, 3])] == [-sc, -sc]
+        f = constraint_object(m[:cost_bgt_sell]).func
+        @test [coefficient(f[n], ls.isb[i]) for (n, i) in enumerate([1, 3, 4, 5])] ==
+              fill(sc, 4)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test held(res)
+    end
+    @testset "a side that a linear row closes, $name" for (name, kw, ol, os) in
+                                                          (("a linear constraint",
+                                                            (; wb = inf, sbgt = sb,
+                                                             lcse = lc1), trues(5),
+                                                            [false; trues(4)]),
+                                                           ("a short budget of zero",
+                                                            (; wb = w10,
+                                                             sbgt = BudgetRange(; lb = 0.0,
+                                                                                ub = 0.0)),
+                                                            trues(5), falses(5)))
+        res = mi(; kw...)
+        m = res.model
+        ind = PO.mip_indicators(m)
+        sc = PO.get_constraint_scale(m)
+        j = findall(.!(ol .& os))
+        f = constraint_object(m[:held_side]).func
+        @test length(f) == length(j)
+        @test [coefficient(f[n], PO.long_bin(ind)[i]) for (n, i) in enumerate(j)] ==
+              sc * ol[j]
+        @test all(n -> constant(f[n]) == -sc, eachindex(f))
+        @test isa(res.retcode, OptimisationSuccess)
+        @test held(res)
+    end
+    # The book of the bounds `inf` is long in the first asset, so the linear constraint binds
+    # nothing, and the optimum does not move.
+    @test isapprox(mi(; wb = inf, sbgt = sb, lcse = lc1).w, mi(; wb = inf, sbgt = sb).w;
+                   rtol = 1e-3)
+    # A linear constraint of a later block is a row of the model too.
+    opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_MIP, so = 10_000, wb = w10, sbgt = sb)
+    rb = RiskBudgeting(; opt = opt, r = Variance(),
+                       rba = AssetRiskBudgeting(; rkb = RiskBudget(; val = RBS_B),
+                                                alg = MixedIntegerRiskBudgeting()))
+    set = PO.resolve_allocation_set(ProgrammeAllocationSet(; slv = RBS_MIP, sbgt = sb,
+                                                           wb = w10, lcse = lc1), 5, false,
+                                    Float64)
+    res = optimise(rb, RBS_RD; blocks = ((set, RBS_RD),))
+    ls = PO.mip_indicators(res.model)
+    f = constraint_object(res.model[:held_side]).func
+    @test length(f) == 1
+    @test coefficient(f[1], ls.ilb[1]) == PO.get_constraint_scale(res.model)
+    @test coefficient(f[1], ls.isb[1]) == 0
+    @test isa(res.retcode, OptimisationSuccess)
+    @test held(res)
+    # A book whose bounds close a side of each asset solves no presolve, and a model that
+    # does not hold each asset adds none of these rows.
+    @test !haskey(mi().model, :held_side)
+    m = optimise(MeanRisk(;
+                          opt = JuMPOptimiser(; pe = RBS_PR, slv = RBS_MIP, wb = w10,
+                                              lcse = lc1, smtx = smtx, scard = 2,
+                                              bgt = BudgetCosts(; bgt = 1.0, w = zeros(5),
+                                                                xbgt = true))), RBS_RD).model
+    @test !any(k -> occursin(r"npos|nneg|held_side|cost_bgt_buy|cost_bgt_sell", String(k)),
+               keys(object_dictionary(m)))
+    model = JuMP.Model()
+    PO.set_model_scales!(model, 1.0, 1.0)
+    ib = @variable(model, [1:5], binary = true)
+    hi = PO.HeldIndicators(ib, ib)
+    no = PO.WeightsFromParts()
+    @test isnothing(PO.set_held_side_constraints!(model, RBS_MIP, (w10,), no))
+    @test isnothing(PO.set_held_cost_constraints!(model, ib, zeros(5), no))
+    @test isnothing(PO.set_held_group_constraints!(model, PO.SubsetMIPSpace(smtx, :s, 1),
+                                                   hi, no))
+    # A group with no asset has a zero weight at each bit, so it gets no row.
+    @test isnothing(PO.set_held_group_constraints!(model,
+                                                   PO.SubsetMIPSpace(zeros(1, 5), :s, 1),
+                                                   hi, PO.WeightsFromParts(; held = true)))
+    @test num_constraints(model; count_variable_in_set_constraints = false) == 0
+    @test !PO.linear_part((JuMP.MOI.VectorAffineFunction{Float64},
+                           JuMP.MOI.SecondOrderCone))
+    @test !PO.linear_part(JuMP.MOI.ObjectiveSense())
+    # A later version of the filter can ask for each variable, and the copy keeps each one.
+    @test PO.linear_part(JuMP.MOI.VariableIndex(1))
+end
+
 @testset "RiskBudgeting sweep: a number target of an even moment scales with the budget (#2275)" begin
     # `k` is the sum of the unscaled weights, so a target `mu` is the target zero on the
     # returns less `mu`.

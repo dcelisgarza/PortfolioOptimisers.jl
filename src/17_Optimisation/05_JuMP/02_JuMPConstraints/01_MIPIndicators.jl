@@ -1219,7 +1219,7 @@ The row `i_mip_lb` fails at asset ``i`` in one of three cases, because ``i_l + i
 
 The rows `ilb_eq` and `isb_eq` fail when the bundle of the call and the bundle of the weights give an asset two signs. Each bundle holds the asset with one bit, so one bundle has a long bit of zero and the other has a short bit of zero, and fact 1 gives ``lw_i = sw_i = 0``. When the rows hold, each bundle gives each asset the same sign, and the rows of each call keep that sign on a side that each call opens.
 
-A cardinality, a group cardinality, a threshold and an integer phylogeny add rows on the bits and on the weights, so they remove integer solutions and add none. The rule reads the weight bounds alone. A side that another row closes, such as a linear constraint ``w_i \\geq 0``, is not read here.
+A cardinality, a group cardinality, a threshold and an integer phylogeny add rows on the bits and on the weights, so they remove integer solutions and add none. The rule reads the weight bounds alone. Three other sources of bits read the bits of the weights under the same contract: the bits of a sub-group ([`set_held_group_constraints!`](@ref)), the bits of an exact cost budget ([`set_held_cost_constraints!`](@ref)), and a side that a linear row other than a bound closes, such as a linear constraint ``w_i \\geq 0`` ([`set_held_side_constraints!`](@ref)).
 
 # JuMP formulation
 
@@ -1254,6 +1254,7 @@ An asset that the bounds of a call close on both sides makes the first mixed-int
 
   - [`pin_decomposition!`](@ref)
   - [`held_parts_entries`](@ref)
+  - [`set_open_side_row!`](@ref)
   - [`WeightsFromParts`](@ref)
   - [`set_rb_mip_w!`](@ref)
 """
@@ -1271,16 +1272,8 @@ function set_held_parts_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
     sc = get_constraint_scale(model)
     ol = wb.ub .> zero(eltype(wb.ub))
     os = wb.lb .< zero(eltype(wb.lb))
-    j = held_parts_entries(ind, ol, os)
-    if !isempty(j)
-        il = view(long_bin(ind), j)
-        is = view(short_bin(ind), j)
-        olj = view(ol, j)
-        osj = view(os, j)
-        model[mip_key(sp, :i_mip_lb)] = JuMP.@constraint(model,
-                                                         sc * (olj ⊙ il + osj ⊙ is .- 1) >=
-                                                         0)
-    end
+    set_open_side_row!(model, mip_key(sp, :i_mip_lb), ind, ol, os,
+                       held_parts_entries(ind, ol, os))
     # A bundle that the call holds under its own prefix is not the bundle of the weights.
     wsp = mip_bit_space(sp)
     if mip_bit_space(sp, model, ind) != wsp
@@ -1325,6 +1318,110 @@ end
 function held_parts_entries(::LongShortIndicators, ol::AbstractVector{Bool},
                             ::AbstractVector{Bool})
     return eachindex(ol)
+end
+"""
+    set_open_side_row!(model::JuMP.Model, key::Symbol, ind::AbstractMIPIndicators, ol::AbstractVector{Bool}, os::AbstractVector{Bool}, j::AbstractVector{<:Integer})
+
+Hold each asset of `j` on a side that `ol` and `os` open, and register the row under the model key `key`.
+
+The row is ``s_c \\left(\\boldsymbol{o}_{l} \\odot \\boldsymbol{i}_{l} + \\boldsymbol{o}_{s} \\odot \\boldsymbol{i}_{s} - \\boldsymbol{1}\\right) \\geq \\boldsymbol{0}`` on the entries `j`, with the long and the short bits of `ind` from [`long_bin`](@ref) and [`short_bin`](@ref). [`set_held_parts_constraints!`](@ref) states its proof. The function adds no row when `j` is empty.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `key::Symbol`: Model key of the row.
+  - `ind::AbstractMIPIndicators`: Indicator bundle of the row.
+  - `ol::AbstractVector{Bool}`: Whether the long side of each asset is open.
+  - `os::AbstractVector{Bool}`: Whether the short side of each asset is open.
+  - `j::AbstractVector{<:Integer}`: The entries of the row.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`set_held_parts_constraints!`](@ref)
+  - [`set_held_side_constraints!`](@ref)
+"""
+function set_open_side_row!(model::JuMP.Model, key::Symbol, ind::AbstractMIPIndicators,
+                            ol::AbstractVector{Bool}, os::AbstractVector{Bool},
+                            j::AbstractVector{<:Integer})
+    if isempty(j)
+        return nothing
+    end
+    sc = get_constraint_scale(model)
+    il = view(long_bin(ind), j)
+    is = view(short_bin(ind), j)
+    olj = view(ol, j)
+    osj = view(os, j)
+    model[key] = JuMP.@constraint(model, sc * (olj ⊙ il + osj ⊙ is .- 1) >= 0)
+    return nothing
+end
+"""
+    set_held_cost_constraints!(model::JuMP.Model, z::AbstractVector, w0::VecNum, dc)
+    set_held_cost_constraints!(model::JuMP.Model, z::AbstractVector, w0::VecNum, dc::WeightsFromParts)
+
+Give each binary of an exact cost budget the side of the trade that the sign of its asset leaves, when the head holds each asset.
+
+[`set_cost_budget_mip_constraints!`](@ref) declares one binary ``z_i`` for each asset: ``z_i = 0`` keeps the buy at zero, so ``w_i \\leq k w_{0,i}``, and ``z_i = 1`` keeps the sale at zero, so ``w_i \\geq k w_{0,i}``, with ``k \\geq 0``. Under a [`WeightsFromParts`](@ref) contract with `held = true`, each weight is nonzero, and the bits of the weights give its sign ([`set_held_parts_constraints!`](@ref)). Where ``w_{0,i} \\leq 0``, a long asset buys, and where ``w_{0,i} \\geq 0``, a short asset sells.
+
+# Rule and proof
+
+The pin binds each bit of the weights: a long bit of one sets ``sw_i = 0``, so ``w_i \\geq 0``, and a short bit of one sets ``lw_i = 0``, so ``w_i \\leq 0``. The row `cost_bgt_buy` fails at asset ``i`` when ``i_{l,i} = 1`` and ``z_i = 0``. Then ``0 \\leq w_i \\leq k w_{0,i} \\leq 0``, so ``w_i = 0``, and the integer solution has no book. The row `cost_bgt_sell` fails when ``i_{s,i} = 1`` and ``z_i = 1``. Then ``0 \\geq w_i \\geq k w_{0,i} \\geq 0``, which is the same on the side of the sale. Each other integer solution stays, so the optimum does not change. Where ``w_{0,i} = 0``, the two rows give ``z_i = i_{l,i}``.
+
+# JuMP formulation
+
+## Constraints
+
+  - `cost_bgt_buy`: ``s_c \\left(z_i - i_{l,i}\\right) \\geq 0`` where ``w_{0,i} \\leq 0``.
+  - `cost_bgt_sell`: ``s_c \\left(z_i + i_{s,i} - 1\\right) \\leq 0`` where ``w_{0,i} \\geq 0``.
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - ``i_{l,i}``, ``i_{s,i}``: The long and the short bit of the bundle of the weights, from [`long_bin`](@ref) and [`short_bin`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `z::AbstractVector`: The binaries `cost_bgt_z`.
+  - `w0::VecNum`: The initial weights of the [`BudgetCosts`](@ref).
+  - `dc`: The contract of the head, from [`decomposition_contract`](@ref). The method for a contract other than [`WeightsFromParts`](@ref) adds no row, and so does a contract with `held = false`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`set_cost_budget_mip_constraints!`](@ref)
+  - [`set_held_parts_constraints!`](@ref)
+"""
+function set_held_cost_constraints!(::JuMP.Model, ::AbstractVector, ::VecNum,
+                                    ::Option{<:AbstractDecompositionContract})
+    return nothing
+end
+function set_held_cost_constraints!(model::JuMP.Model, z::AbstractVector, w0::VecNum,
+                                    dc::WeightsFromParts)
+    if !dc.held
+        return nothing
+    end
+    ind = mip_indicators(model)
+    sc = get_constraint_scale(model)
+    jb = findall(x -> x <= zero(x), w0)
+    if !isempty(jb)
+        zb = view(z, jb)
+        il = view(long_bin(ind), jb)
+        model[:cost_bgt_buy] = JuMP.@constraint(model, sc * (zb - il) >= 0)
+    end
+    js = findall(x -> x >= zero(x), w0)
+    if !isempty(js)
+        zs = view(z, js)
+        is = view(short_bin(ind), js)
+        model[:cost_bgt_sell] = JuMP.@constraint(model, sc * (zs + is .- 1) <= 0)
+    end
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

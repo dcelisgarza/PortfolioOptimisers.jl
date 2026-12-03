@@ -281,6 +281,8 @@ The solve gives the orthant whose solution has the least risk at the scale ``\\b
 
 The parts are the weights, so the budget rows bound them exactly. With a long budget and no short budget, the long parts sum to the budget, and the book stays long. A long-short solution needs `bgt = nothing`, or a short budget that leaves the short exposure free.
 
+The row of the logarithm makes each weight nonzero, so the model holds each asset on a side that its rows leave open ([`set_held_parts_constraints!`](@ref)). An asset whose weight bounds open both sides can still have a side that another linear row closes, such as a linear constraint or a short budget of zero. So the build solves two linear programmes for each such asset, with the solvers of the optimiser, before the mixed-integer solve ([`set_held_side_constraints!`](@ref)). A book whose bounds close a side of each asset, such as a long-only book, solves none.
+
 !!! warning
 
     The search stops when the bound of the solver is near the objective, so a small objective can stop it in the wrong orthant. Measured on five assets with [`Variance`](@ref), Pajarito with HiGHS and Clarabel at their default tolerances, and `so = 1`: the solve stopped in an orthant with 5.8 % more variance than the best one, and with a largest gap of 0.17 between a share of the risk and its budget. At `so = 10_000`, or with [`StandardDeviation`](@ref), it found the best orthant, and the largest gap was below `2e-5`. Scale the objective through the `so` field of [`JuMPOptimiser`](@ref).

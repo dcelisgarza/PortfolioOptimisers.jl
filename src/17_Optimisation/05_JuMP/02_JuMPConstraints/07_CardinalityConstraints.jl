@@ -119,6 +119,145 @@ function set_gcard_constraints!(::JuMP.Model, ::AbstractMIPSpace, ::Any, ::Nothi
     return nothing
 end
 """
+    set_held_group_constraints!(model::JuMP.Model, sp::SubsetMIPSpace, sib::AbstractMIPIndicators, dc)
+    set_held_group_constraints!(model::JuMP.Model, sp::SubsetMIPSpace, sib::AbstractMIPIndicators, dc::WeightsFromParts)
+
+Give each bit of a sub-group a value that the signs of its assets admit, when the head holds each asset.
+
+A sub-group bit gates the weight of its group, ``x_g = \\sum_j a_{gj} w_j``, through the bounds of the group ([`mip_wb`](@ref)), which are finite. A held bit of zero gives ``x_g = 0``. A long bit of one in a [`LongShortIndicators`](@ref) bundle has a short bit of zero, so ``x_g \\geq 0``, and a short bit of one gives ``x_g \\leq 0``. Under a [`WeightsFromParts`](@ref) contract with `held = true`, each weight is nonzero, and the bits of the weights give its sign ([`set_held_parts_constraints!`](@ref)). The rows read these bits from the bundle of the weights, on the groups with at least one asset.
+
+# Rule and proof
+
+The pin binds each bit of the weights: a long bit of one gives ``w_j \\geq 0``, and a short bit of one gives ``w_j \\leq 0``. A term ``a_{gj} w_j`` is positive when the sign of ``a_{gj}`` is the side of the bit of asset ``j``, so `npos` counts the bits that make a term positive, and `nneg` the bits that make one negative. When `npos` is zero, each term of the group is at most zero, and so the group weight is at most zero. The same holds for `nneg`, with the other sign.
+
+  - `npos_lb` fails when ``b_g = 0`` and `npos` is zero. Then ``x_g = 0``, so each term is zero, and each weight of the group is zero: the integer solution has no book. `nneg_lb` is the same with the other sign.
+  - `npos_ub` fails when the long bit of the group is one and `npos` is zero. Then ``0 \\leq x_g \\leq 0``, and each weight of the group is zero. `nneg_ub` is the same on the short bit.
+
+Each other integer solution stays, so the optimum does not change. A group with no asset gets no row, because its weight is zero at each bit.
+
+# JuMP formulation
+
+## Expressions
+
+  - `npos`: ``\\mathbf{P} \\boldsymbol{i}_{l} + \\mathbf{N} \\boldsymbol{i}_{s}``.
+  - `nneg`: ``\\mathbf{P} \\boldsymbol{i}_{s} + \\mathbf{N} \\boldsymbol{i}_{l}``.
+
+## Constraints
+
+  - `npos_lb`: ``s_c \\left(\\boldsymbol{b} + \\boldsymbol{n}_{+} - \\boldsymbol{1}\\right) \\geq \\boldsymbol{0}``.
+  - `nneg_lb`: ``s_c \\left(\\boldsymbol{b} + \\boldsymbol{n}_{-} - \\boldsymbol{1}\\right) \\geq \\boldsymbol{0}``.
+  - `npos_ub`: ``s_c \\left(\\boldsymbol{b}_{l} - \\boldsymbol{n}_{+}\\right) \\leq \\boldsymbol{0}``, for a [`LongShortIndicators`](@ref) bundle of the sub-group.
+  - `nneg_ub`: ``s_c \\left(\\boldsymbol{b}_{s} - \\boldsymbol{n}_{-}\\right) \\leq \\boldsymbol{0}``, under the same condition.
+
+[`mip_key`](@ref) adds the prefix and the index of the space to each name.
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - ``\\mathbf{P}``, ``\\mathbf{N}``: Where the entries of the rows of `sp.smtx` with an asset are positive and negative.
+  - ``\\boldsymbol{i}_{l}``, ``\\boldsymbol{i}_{s}``: The long and the short bits of the bundle of the weights, from [`long_bin`](@ref) and [`short_bin`](@ref).
+  - ``\\boldsymbol{n}_{+}``, ``\\boldsymbol{n}_{-}``: The expressions `npos` and `nneg`.
+  - ``\\boldsymbol{b}``: The held bits of `sib`, from [`held_bin`](@ref).
+  - ``\\boldsymbol{b}_{l}``, ``\\boldsymbol{b}_{s}``: The long and the short bits of `sib`.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `sp::SubsetMIPSpace`: The space of the sub-group.
+  - `sib::AbstractMIPIndicators`: The indicator bundle of the sub-group.
+  - `dc`: The contract of the head, from [`decomposition_contract`](@ref). The method for a contract other than [`WeightsFromParts`](@ref) adds no row, and so does a contract with `held = false`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`set_all_smip_constraints!`](@ref)
+  - [`set_scardmip_constraints!`](@ref)
+  - [`set_sgcardmip_constraints!`](@ref)
+  - [`set_held_parts_constraints!`](@ref)
+"""
+function set_held_group_constraints!(::JuMP.Model, ::SubsetMIPSpace,
+                                     ::AbstractMIPIndicators,
+                                     ::Option{<:AbstractDecompositionContract})
+    return nothing
+end
+function set_held_group_constraints!(model::JuMP.Model, sp::SubsetMIPSpace,
+                                     sib::AbstractMIPIndicators, dc::WeightsFromParts)
+    if !dc.held
+        return nothing
+    end
+    smtx = sp.smtx
+    j = findall(g -> any(!iszero, view(smtx, g, :)), axes(smtx, 1))
+    if isempty(j)
+        return nothing
+    end
+    ind = mip_indicators(model, weights_prefix(model, sp.prefix))
+    il = long_bin(ind)
+    is = short_bin(ind)
+    P = view(smtx, j, :) .> zero(eltype(smtx))
+    N = view(smtx, j, :) .< zero(eltype(smtx))
+    sc = get_constraint_scale(model)
+    npos = model[mip_key(sp, :npos)] = JuMP.@expression(model, P * il + N * is)
+    nneg = model[mip_key(sp, :nneg)] = JuMP.@expression(model, P * is + N * il)
+    b = view(held_bin(sib), j)
+    model[mip_key(sp, :npos_lb)] = JuMP.@constraint(model, sc * (b + npos .- 1) >= 0)
+    model[mip_key(sp, :nneg_lb)] = JuMP.@constraint(model, sc * (b + nneg .- 1) >= 0)
+    set_held_group_sign_constraints!(model, sp, sib, j, npos, nneg)
+    return nothing
+end
+"""
+    set_held_group_sign_constraints!(model::JuMP.Model, sp::SubsetMIPSpace, sib::AbstractMIPIndicators, j, npos, nneg)
+    set_held_group_sign_constraints!(model::JuMP.Model, sp::SubsetMIPSpace, sib::LongShortIndicators, j, npos, nneg)
+
+Add the rows `npos_ub` and `nneg_ub` of [`set_held_group_constraints!`](@ref), which states them and their proof, on the long and the short bits of a [`LongShortIndicators`](@ref) bundle of a sub-group. Another bundle has no sign bit, so its method adds no row.
+
+# JuMP formulation
+
+## Constraints
+
+  - `npos_ub`: ``s_c \\left(\\boldsymbol{b}_{l} - \\boldsymbol{n}_{+}\\right) \\leq \\boldsymbol{0}``.
+  - `nneg_ub`: ``s_c \\left(\\boldsymbol{b}_{s} - \\boldsymbol{n}_{-}\\right) \\leq \\boldsymbol{0}``.
+
+[`mip_key`](@ref) adds the prefix and the index of the space to each name.
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - ``\\boldsymbol{b}_{l}``, ``\\boldsymbol{b}_{s}``: The long and the short bits of `sib` on the groups `j`.
+  - ``\\boldsymbol{n}_{+}``, ``\\boldsymbol{n}_{-}``: The expressions `npos` and `nneg`.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `sp::SubsetMIPSpace`: The space of the sub-group, which names the rows.
+  - `sib::AbstractMIPIndicators`: The indicator bundle of the sub-group.
+  - `j`: The groups of the rows.
+  - `npos`, `nneg`: The expressions `npos` and `nneg` on the groups `j`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`set_held_group_constraints!`](@ref)
+"""
+function set_held_group_sign_constraints!(::JuMP.Model, ::SubsetMIPSpace,
+                                          ::AbstractMIPIndicators, ::Any, ::Any, ::Any)
+    return nothing
+end
+function set_held_group_sign_constraints!(model::JuMP.Model, sp::SubsetMIPSpace,
+                                          sib::LongShortIndicators, j, npos, nneg)
+    sc = get_constraint_scale(model)
+    bl = view(sib.ilb, j)
+    bs = view(sib.isb, j)
+    model[mip_key(sp, :npos_ub)] = JuMP.@constraint(model, sc * (bl - npos) <= 0)
+    model[mip_key(sp, :nneg_ub)] = JuMP.@constraint(model, sc * (bs - nneg) <= 0)
+    return nothing
+end
+"""
     subgroup_entry(x, i)
 
 Return the entry of a sub-group slot that belongs to the `i`-th selection matrix.
@@ -148,7 +287,7 @@ The rows act on the sub-group weights `smtx * w`, so a held position is a held s
 
  1. Return `nothing` when `card`, `gcard`, `lt` and `st` are all `nothing`.
  2. Make `sp`, a [`SubsetMIPSpace`](@ref) over `smtx` with the prefix `:s` and the index `i`.
- 3. Run [`run_mip_builder!`](@ref) on `sp`, which gives `sib`, the indicator bundle of the sub-group weights. The builder adds the rows of the long threshold `lt` and of the short threshold `st`.
+ 3. Run [`run_mip_builder!`](@ref) on `sp`, which gives `sib`, the indicator bundle of the sub-group weights. The builder adds the rows of the long threshold `lt` and of the short threshold `st`. Under a head that holds each asset, [`set_held_group_constraints!`](@ref) then gives each bit of `sib` a value that the signs of the assets of its group admit.
  4. Add the cardinality row of `card` with [`set_card_constraints!`](@ref).
  5. Add the group-cardinality rows of `gcard` with [`set_gcard_constraints!`](@ref).
 
@@ -190,6 +329,7 @@ Where:
   - [`set_scardmip_constraints!`](@ref)
   - [`set_sgcardmip_constraints!`](@ref)
   - [`run_mip_builder!`](@ref)
+  - [`set_held_group_constraints!`](@ref)
   - [`WeightBounds`](@ref)
 """
 function set_all_smip_constraints!(model::JuMP.Model, wb::WeightBounds,
@@ -207,6 +347,7 @@ function set_all_smip_constraints!(model::JuMP.Model, wb::WeightBounds,
     end
     sp = SubsetMIPSpace(smtx, :s, i, prefix)
     sib = run_mip_builder!(model, sp, wb, lt, st, ss, lt_flag, st_flag)
+    set_held_group_constraints!(model, sp, sib, decomposition_contract(model))
     set_card_constraints!(model, sp, sib, card)
     set_gcard_constraints!(model, sp, sib, gcard)
     return nothing
@@ -234,7 +375,7 @@ The row acts on the sub-group weights `smtx * w`, so a held position is a held s
 
  1. Return `nothing` when `card`, `lt` and `st` are all `nothing`.
  2. Make `sp`, a [`SubsetMIPSpace`](@ref) over `smtx` with the prefix `:s` and the index `i`.
- 3. Run [`run_mip_builder!`](@ref) on `sp`, which gives `sib`, the indicator bundle of the sub-group weights. The builder adds the rows of the long threshold `lt` and of the short threshold `st`.
+ 3. Run [`run_mip_builder!`](@ref) on `sp`, which gives `sib`, the indicator bundle of the sub-group weights. The builder adds the rows of the long threshold `lt` and of the short threshold `st`. Under a head that holds each asset, [`set_held_group_constraints!`](@ref) then gives each bit of `sib` a value that the signs of the assets of its group admit.
  4. Add the cardinality row of `card` with [`set_card_constraints!`](@ref).
 
 The vector method gives the `i`-th entry of each vector slot to the `i`-th matrix, through [`subgroup_entry`](@ref). A slot that is not a vector applies to every matrix.
@@ -288,6 +429,7 @@ function set_scardmip_constraints!(model::JuMP.Model, wb::WeightBounds,
     end
     sp = SubsetMIPSpace(smtx, :s, i, prefix)
     sib = run_mip_builder!(model, sp, wb, lt, st, ss, lt_flag, st_flag)
+    set_held_group_constraints!(model, sp, sib, decomposition_contract(model))
     set_card_constraints!(model, sp, sib, card)
     return nothing
 end
@@ -313,7 +455,7 @@ The rows act on the sub-group weights `sgmtx * w`, so a held position is a held 
 
  1. Return `nothing` when `gcard`, `lt` and `st` are all `nothing`.
  2. Make `sp`, a [`SubsetMIPSpace`](@ref) over `sgmtx` with the prefix `:sg` and the index `i`.
- 3. Run [`run_mip_builder!`](@ref) on `sp`, which gives `sib`, the indicator bundle of the sub-group weights. The builder adds the rows of the long threshold `lt` and of the short threshold `st`.
+ 3. Run [`run_mip_builder!`](@ref) on `sp`, which gives `sib`, the indicator bundle of the sub-group weights. The builder adds the rows of the long threshold `lt` and of the short threshold `st`. Under a head that holds each asset, [`set_held_group_constraints!`](@ref) then gives each bit of `sib` a value that the signs of the assets of its group admit.
  4. Add the group-cardinality rows of `gcard` with [`set_gcard_constraints!`](@ref).
 
 The vector method gives the `i`-th entry of each vector slot to the `i`-th matrix, through [`subgroup_entry`](@ref). A slot that is not a vector applies to every matrix.
@@ -367,6 +509,7 @@ function set_sgcardmip_constraints!(model::JuMP.Model, wb::WeightBounds,
     end
     sp = SubsetMIPSpace(sgmtx, :sg, i, prefix)
     sib = run_mip_builder!(model, sp, wb, lt, st, ss, lt_flag, st_flag)
+    set_held_group_constraints!(model, sp, sib, decomposition_contract(model))
     set_gcard_constraints!(model, sp, sib, gcard)
     return nothing
 end

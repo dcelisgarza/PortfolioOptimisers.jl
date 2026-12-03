@@ -16,4 +16,8 @@ gross_exposure_bound
 set_gross_exposure_bound!
 non_zero_real_or_vec
 set_linear_weight_constraints!
+set_held_side_constraints!
+linear_open_sides
+linear_relaxation
+linear_part
 ```
