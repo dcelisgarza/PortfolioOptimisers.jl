@@ -272,15 +272,14 @@ To add a rule, subtype `HeldSideFormulation` and implement the method below. The
 
 ## `set_held_side_constraints!`
 
-  - `set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, dc::WeightsFromParts, alg::MyFormulation) -> Nothing`: Holds each asset on a side that the rows of `model` leave open. The build calls it once, after every row of every block, on a head whose contract records `held = true`. The verb has no fallback for a subtype, so a subtype with no method of its own raises. A row that it adds removes only integer solutions with no book, so the optimum does not change. Register each row in the model.
+  - `set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, alg::MyFormulation) -> Nothing`: Holds each asset on a side that the rows of `model` leave open. The build calls it once, after every row of every block, on a head whose contract records `held = true`. The verb has no fallback for a subtype, so a subtype with no method of its own raises. A row that it adds removes only integer solutions with no book, so the optimum does not change. Register each row in the model.
 
 ### Arguments
 
   - `model`: The JuMP model, with every row of every block.
   - `slv`: The solvers of the head.
   - `wbs`: The weight bounds of each block.
-  - `dc`: The contract of the head.
-  - `alg`: The concrete subtype instance, the field `dc.alg`.
+  - `alg`: The concrete subtype instance, the field `alg` of the contract of the head.
 
 ### Returns
 
