@@ -1526,7 +1526,7 @@ An online step removes an asset that its loss or its forecaster cannot price, an
 
 #### [A field that is new](@id migration-next-min-solved-field)
 
-- **`NestedClustered`, `Stacking` and `SubsetResampling` take `min_solved = FractionOf(1)`**, the number of sub-portfolios that must solve. The default asks for every one, as the previous release did. With `min_solved = FractionOf(0.5)` or `CountOf(1)`, a meta-optimiser drops the sub-portfolios that failed and gives an answer from the others. The field is after `wf`, so a positional constructor call takes one more argument. Write the call with keywords.
+- **`NestedClustered`, `Stacking` and `SubsetResampling` take `min_solved = FractionOf(1)`**, the number of sub-portfolios that must solve. The default asks for every one, as the previous release did. With `min_solved = FractionOf(0.5)` or `CountOf(1)`, a meta-optimiser drops the sub-portfolios that failed and gives an answer from the others. The field is after `wf`, so a positional constructor call takes one more argument. Write the call with keywords. The type parameters gain one entry after the one of `wf`, so a method that dispatches on the position of a later type parameter moves. The show prints the row `min_solved` after `wf`.
 
 #### [Calls that now answer](@id migration-next-min-solved-answers)
 
