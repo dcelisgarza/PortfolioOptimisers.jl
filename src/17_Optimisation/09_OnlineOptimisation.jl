@@ -604,19 +604,19 @@ end
 """
     optimiser_coverage_flags(rd::ReturnsResult,
                              opt::Union{OptimisationEstimator, OptimisationResult},
-                             iv::Bool = true) -> BitVector
+                             iv::Bool = true, grp = nothing) -> BitVector
     optimiser_coverage_flags(rd::ReturnsResult,
                              opt::Union{JuMPOptimisationEstimator,
                                         HierarchicalRiskParity,
                                         HierarchicalEqualRiskContribution,
                                         SchurComplementHierarchicalRiskParity},
-                             iv::Bool = true) -> BitVector
+                             iv::Bool = true, grp = opt) -> BitVector
     optimiser_coverage_flags(rd::ReturnsResult,
                              opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
                                         InverseVolatility, NestedClustered,
                                         BaseStackingOptimisationEstimator,
                                         BaseSubsetResamplingOptimisationEstimator},
-                             iv::Bool = true) -> BitVector
+                             iv::Bool = true, grp = opt) -> BitVector
 
 Flags each asset that is in the Coverage Universe of the returns data `rd` in the frame of one solve of `opt`.
 
@@ -629,13 +629,14 @@ The method that Julia selects is the algorithm.
  1. An optimiser with no prior, or a result: return [`window_coverage_flags`](@ref) of the raw rows.
  2. An outer estimator: read the prior `opt.opt.pe`.
  3. A configuration or a meta-optimiser: read the prior `opt.pe`.
- 4. With the prior: drop the rows at the source of [`optimiser_gap_source`](@ref), which reads the group of `opt` and the prior. Frame the rows at the source of the prior, and return `window_coverage_flags`.
+ 4. With the prior: drop the rows at the source of [`optimiser_gap_source`](@ref), which reads the group `grp` and the prior. Frame the rows at the source of the prior, and return `window_coverage_flags`.
 
 # Arguments
 
   - $(arg_dict[:rd])
   - `opt`: The estimator of the solve, or a precomputed result.
   - `iv`: `true` when a gap of the implied volatilities puts the asset out.
+  - `grp`: The head whose group decides the drop of a gap of a vector benchmark. It is `opt` alone, and the [`Pipeline`](@ref) when `opt` is the last step of one.
 
 # Returns
 
@@ -649,7 +650,7 @@ The method that Julia selects is the algorithm.
 """
 function optimiser_coverage_flags(rd::ReturnsResult,
                                   ::Union{OptimisationEstimator, OptimisationResult},
-                                  iv::Bool = true)
+                                  iv::Bool = true, ::Any = nothing)
     return window_coverage_flags(rd, nothing, nothing, false, iv)
 end
 function optimiser_coverage_flags(rd::ReturnsResult,
@@ -657,10 +658,10 @@ function optimiser_coverage_flags(rd::ReturnsResult,
                                              HierarchicalRiskParity,
                                              HierarchicalEqualRiskContribution,
                                              SchurComplementHierarchicalRiskParity},
-                                  iv::Bool = true)
+                                  iv::Bool = true, grp = opt)
     pe = opt.opt.pe
     x_src = returns_source(pe)
-    return window_coverage_flags(rd, optimiser_gap_source(rd, opt, x_src), x_src,
+    return window_coverage_flags(rd, optimiser_gap_source(rd, grp, x_src), x_src,
                                  reads_factor_returns(pe), iv)
 end
 function optimiser_coverage_flags(rd::ReturnsResult,
@@ -669,9 +670,9 @@ function optimiser_coverage_flags(rd::ReturnsResult,
                                              InverseVolatility, NestedClustered,
                                              BaseStackingOptimisationEstimator,
                                              BaseSubsetResamplingOptimisationEstimator},
-                                  iv::Bool = true)
+                                  iv::Bool = true, grp = opt)
     x_src = returns_source(opt.pe)
-    return window_coverage_flags(rd, optimiser_gap_source(rd, opt, x_src), x_src,
+    return window_coverage_flags(rd, optimiser_gap_source(rd, grp, x_src), x_src,
                                  reads_factor_returns(opt.pe), iv)
 end
 """
@@ -690,8 +691,8 @@ The source is [`gap_source`](@ref) of the group of `opt` and of `x_src`, the sou
 # Arguments
 
   - $(arg_dict[:rd])
-  - `opt`: The estimator of the solve.
-  - `x_src`: The source of the prior of `opt`.
+  - `opt`: The head of the solve: the estimator, or the [`Pipeline`](@ref) that holds it.
+  - `x_src`: The source of the prior that fits the window.
 
 # Returns
 

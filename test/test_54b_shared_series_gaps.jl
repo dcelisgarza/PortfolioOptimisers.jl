@@ -479,6 +479,47 @@ PO._optimise(::EmptyRefusal2503, x::Symbol; kwargs...) = x
     @test any(!=([3]), split(mrcv, rds).asset_idx)
     predm = cross_val_predict(mrx, rds, mrcv; ex = ex)
     @test all(p -> isa(p.res.retcode, OptimisationSuccess), predm.pred[1].pred)
+    # A Pipeline draws in the frame of the step that owns its rows: a prior step, or the
+    # optimiser when it has no prior step. An asset selector before the owner keeps the
+    # frame. Any other step before it changes the data, so the draw reads the raw window,
+    # and so does a pipeline with no owner or a schedule as its owner.
+    px = Pipeline(; steps = (epx, mrr))
+    @test PO.cv_live_assets(rds, px) == [3]
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (EmpiricalPrior(), mrr))) == 1:N
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (mrx,))) == [3]
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (CompleteAssetSelector(), epx, mrr))) ==
+          [3]
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (MissingDataFilter(), epx, mrr))) == 1:N
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (MissingDataFilter(),))) == 1:N
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (TimeDependent([mrx, mrx]),))) == 1:N
+    @test all(==([3]), split(mrcv, rds, px).asset_idx)
+    predp = cross_val_predict(px, rds, mrcv; ex = ex)
+    @test all(p -> p.rd.nx == ["c"], predp.pred[1].pred)
+    # The candidates of a search share one split, so a draw holds only the assets that
+    # every candidate can price. The raw candidate then scores the asset of the Excess
+    # candidate, and neither candidate fails on a draw that the other can price.
+    cands = [mrx, mrr]
+    @test PO.cv_live_assets(rds, cands) == [3]
+    @test PO.cv_live_assets(rds, [mrr, mrr]) == 1:N
+    @test all(==([3]), PO.reader_split(mrcv, rds, cands).asset_idx)
+    wfr = PO.reader_split(IndexWalkForward(15, 5), rds, cands)
+    @test wfr.train_idx == split(IndexWalkForward(15, 5), rds).train_idx
+    gs = search_cross_validation(mrr,
+                                 GridSearchCrossValidation(["opt.pe" =>
+                                                                [epx, EmpiricalPrior()]];
+                                                           cv = mrcv, ex = ex), rds)
+    @test all(isfinite, gs.test_scores)
+    gsp = search_cross_validation(px,
+                                  GridSearchCrossValidation(["steps[1]" =>
+                                                                 [epx, EmpiricalPrior()]];
+                                                            cv = mrcv, ex = ex), rds)
+    @test all(isfinite, gsp.test_scores)
+    # A split offers the assets that every candidate can price, so an asset with a gap of
+    # the benchmark in the Excess Frame is not scored as a weight of zero.
+    wms = PO.asset_scores(WeightMassScorer(; opt = mrx, cv = KFold(; n = 3), ex = ex), rds)
+    @test isnan(wms[1]) && isnan(wms[2]) && wms[3] ≈ 1
+    @test PO.asset_scores(WeightMassScorer(; opt = mrr, cv = KFold(; n = 3), ex = ex), rds)[1] >=
+          0
 end
 
 @testset "A wrapped ImpliedVolatility on a gapped panel" begin

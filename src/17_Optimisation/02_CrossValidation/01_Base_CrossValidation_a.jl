@@ -184,24 +184,24 @@ This is the sibling of [`cv_nobs`](@ref) for the asset axis. A fold that draws a
 
 The two data-level methods differ only in how they reach the numeric matrix. Returns data holds it directly, and price data holds a `TimeArray`. The two mask-level methods take the `nothing` sentinel of an all-covered window and the mask of a window with gaps.
 
-The methods with a `reader` read the window in the frame of the optimiser that fits it, see [`optimiser_coverage_flags`](@ref). A gap of a matrix benchmark is then a gap of the asset in the Excess Frame, as in the fit. They leave out the implied volatilities, as a plain prior does. Price data, and a `reader` that is not an optimiser, such as `nothing` or a schedule, read the raw window.
+Returns data is read in the frame of `reader`, see [`reader_coverage_flags`](@ref). An optimiser, a [`Pipeline`](@ref), or a vector of the candidates of a search reads the frame of its fit. A gap of a matrix benchmark is then a gap of the asset in the Excess Frame, as in the fit. Price data, and a `reader` such as `nothing` or a schedule, read the raw window.
 
 # Algorithm
 
- 1. Derive the Coverage Universe of the window's asset matrix and its panel with [`coverage_mask`](@ref). With an optimiser as `reader`, take the flags of `optimiser_coverage_flags` instead, and refuse an empty set with [`coverage_sentinel`](@ref).
+ 1. Derive the Coverage Universe of the window: the flags of `reader_coverage_flags` for returns data, and [`coverage_mask`](@ref) for price data. Refuse an empty set with [`coverage_sentinel`](@ref).
  2. Return every position of the asset axis on the `nothing` sentinel.
  3. Return `findall(cmsk)` otherwise.
 
 # Arguments
 
   - `data`: Returns-level or price-level data ([`Prices_RR`](@ref)).
-  - `reader`: The optimiser that fits the window, or `nothing`.
+  - `reader`: The optimiser or the [`Pipeline`](@ref) that fits the window, a vector of the candidates of a search, or `nothing`.
   - `cmsk`: The Coverage Universe, or `nothing`.
   - `N`: The number of assets of the window.
 
 # Validation
 
-  - At least one asset must be in the Coverage Universe of the window. [`coverage_mask`](@ref) throws an `IsEmptyError` on a window in which every asset is dead.
+  - At least one asset must be in the Coverage Universe of the window. [`coverage_sentinel`](@ref) throws an `IsEmptyError` on a window in which every asset is dead.
 
 # Returns
 
@@ -213,8 +213,9 @@ The methods with a `reader` read the window in the frame of the optimiser that f
   - [`coverage_mask`](@ref)
   - [`MultipleRandomised`](@ref)
 """
-function cv_live_assets(rd::AbstractReturnsResult, ::Any = nothing)
-    return cv_live_assets(coverage_mask(rd.X, rd.pnl; dims = 1), size(rd.X, 2))
+function cv_live_assets(rd::AbstractReturnsResult, reader = nothing)
+    return cv_live_assets(coverage_sentinel(reader_coverage_flags(rd, reader)),
+                          size(rd.X, 2))
 end
 function cv_live_assets(pr::AbstractPricesResult, ::Any = nothing)
     X = TimeSeries.values(pr.X)
@@ -222,11 +223,6 @@ function cv_live_assets(pr::AbstractPricesResult, ::Any = nothing)
 end
 cv_live_assets(::Nothing, N::Integer) = collect(one(N):N)
 cv_live_assets(cmsk::BitVector, ::Integer) = findall(cmsk)
-function cv_live_assets(rd::ReturnsResult,
-                        reader::Union{OptimisationEstimator, OptimisationResult})
-    return cv_live_assets(coverage_sentinel(optimiser_coverage_flags(rd, reader, false)),
-                          size(rd.X, 2))
-end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 

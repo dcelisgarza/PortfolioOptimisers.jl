@@ -169,8 +169,19 @@ the frame of the optimiser that fits the path: `split(mrcv, rd, opt)`, which `fi
 calls. In the Excess Frame a gap of a matrix benchmark puts the asset out, so a subset is still
 `subset_size` assets that the fit can price. Before, the draw read the raw returns, so such an
 asset could be drawn, and `subset_size` was a ceiling again. `split(mrcv, rd)` with no optimiser
-reads the raw window, as released. A `Pipeline` splits its input data before its steps run, so it
-draws on the raw window.
+reads the raw window, as released.
+
+A `Pipeline` draws in the frame of the step that owns its rows: its first prior step, or its
+optimiser when it has none, with the gap drop of the group of the pipeline. A step before the owner
+that changes the values or the rows of the input, anything but an asset selector, makes the draw read
+the raw window, because the owner then reads data that the split does not hold.
+
+The candidates of a search share one split (ADR 0141), so `GridSearchCrossValidation` and
+`WeightMassScorer` draw from the assets that every candidate can price, the intersection of the
+Coverage Universes of the candidates. A union would hand a candidate an asset that it cannot price,
+and it could lose the search on the draw alone. The rows-only schemes never build the candidates.
+`WeightMassScorer` offers a split only the assets that every candidate can price, under any scheme,
+so an asset that a candidate cannot price is not scored as a weight of zero.
 
 Pre-selection keeps the raw window. A selector fits before a prior or a benchmark frame exists, and
 it states no source, so the raw Coverage Universe is the one in its frame.

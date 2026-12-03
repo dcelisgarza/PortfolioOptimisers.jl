@@ -416,7 +416,7 @@ commit = "5089588e70"
 "src/21_Pipeline/01_Base_Pipeline.jl" = { long_sentence = 35, modal = 10, semicolon = 7, so_opener = 1, emdash = 32, aivocab = 1, bold_label = 6, summary_link = 1, words = 3109 }
 "src/21_Pipeline/02_StepExecution.jl" = { long_sentence = 39, long_paragraph = 4, modal = 1, semicolon = 12, so_opener = 2, private_word = 1, emdash = 36, words = 4793 }
 "src/21_Pipeline/03_Pipeline.jl" = { long_sentence = 16, so_opener = 10, history = 1, private_word = 6, unknown_section = 2, words = 5452 }
-"src/21_Pipeline/04_PredictionCV.jl" = { long_sentence = 14, long_paragraph = 3, modal = 1, so_opener = 5, private_word = 7, unknown_section = 1, words = 3231 }
+"src/21_Pipeline/04_PredictionCV.jl" = { long_sentence = 14, long_paragraph = 3, modal = 1, so_opener = 4, private_word = 7, unknown_section = 1, words = 3587 }
 "src/21_Pipeline/05_SearchCrossValidation.jl" = { long_sentence = 6, so_opener = 2, words = 2403 }
 "src/21_Pipeline/06_OnlinePipeline.jl" = { long_sentence = 21, long_paragraph = 1, modal = 6, so_opener = 3, private_word = 22, summary_long = 1, words = 4552 }
 "src/21_Pipeline/07_AssetScorers.jl" = { long_sentence = 15, so_opener = 3, summary_link = 2, summary_long = 4, words = 4857 }
