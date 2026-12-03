@@ -255,4 +255,59 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
             @test r.order == sortperm(v)
         end
     end
+
+    @testset "Check 9: a given distance through the public entry points (#2515)" begin
+        # The oracle's `fit(D)` of its spectral seriation is `seriate` with a
+        # `PrecomputedDistance`. The reader passes `D` only for its number of assets.
+        for c in ("Random2", "Random3", "Random6", "Random7", "Random12", "Zero2", "Zero3",
+                  "Zero6", "Equal2", "Equal3", "Equal6", "Equal6b", "Disconnected", "Gap",
+                  "Repeated")
+            k = "Kernel$c"
+            D = load(k, "D")
+            r = seriate(SpectralSeriation(; de = PrecomputedDistance(; D = D)), D)
+            @test r.order == Int.(vec(load(k, "Order")))
+            @test isapprox(r.coordinates, vec(load(k, "Coordinates")); atol = 1e-10)
+        end
+        # Its `partial_fit(D)` chain is `partial_fit!`. A `NaN` diagonal entry marks an asset
+        # that is not investable: the memory gives it the coordinate `NaN`, and the order
+        # leaves it out. Measured 4.5e-15 on 2026-12-03.
+        n = 7
+        Dall, O, C = load("Chain", "D"), Int.(load("Chain", "Order")),
+                     load("Chain", "Coordinates")
+        ser = SpectralSeriation()
+        for f in 1:7
+            D = Dall[((f - 1) * n) .+ (1:n), :]
+            ser = partial_fit!(SpectralSeriation(; de = PrecomputedDistance(; D = D),
+                                                 cache = ser.cache), D)
+            o = O[:, f]
+            @test ser.cache.order == o[o .> 0]
+            @test isequal(isnan.(ser.cache.coordinates), isnan.(C[:, f]))
+            @test isapprox(filter(!isnan, ser.cache.coordinates), filter(!isnan, C[:, f]);
+                           atol = 1e-10)
+        end
+        # A direct `seriate` has no entry of a fit, so it refuses the asset by name.
+        D = Dall[(2n) .+ (1:n), :]
+        @test_throws DistanceReaderRefusalError seriate(SpectralSeriation(;
+                                                                          de = PrecomputedDistance(;
+                                                                                                   D = D)),
+                                                        D)
+        # A fit drops it: HRP over the other assets, with their distances.
+        X = load("Chain", "X")[1:60, :]
+        rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
+        idx = findall(i -> !isnan(D[i, i]), 1:n)
+        w = optimise(HierarchicalRiskParity(;
+                                            ser = SpectralSeriation(;
+                                                                    de = PrecomputedDistance(;
+                                                                                             D = D))),
+                     rd).w
+        rdi = ReturnsResult(; nx = rd.nx[idx], X = X[:, idx])
+        wi = optimise(HierarchicalRiskParity(;
+                                             ser = SpectralSeriation(;
+                                                                     de = PrecomputedDistance(;
+                                                                                              D = D[idx,
+                                                                                                    idx]))),
+                      rdi).w
+        @test all(iszero, w[setdiff(1:n, idx)])
+        @test w[idx] ≈ wi
+    end
 end

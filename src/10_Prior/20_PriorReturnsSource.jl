@@ -449,7 +449,7 @@ function distance_reader_refusal_mask(err::DistanceReaderRefusalError,
     cols = findall(keep)[err.idx]
     keep[cols] .= false
     assets = isnothing(rd.nx) ? cols : rd.nx[cols]
-    msg = "a distance reader of $(owner) cannot estimate the correlation of $(length(cols)) asset(s) that the prior kept: $(assets). An asset with zero variance gives such a row, and so does an asset that the `CoveragePolicy` of the `ce` of the reader refuses"
+    msg = "a distance reader of $(owner) cannot estimate the correlation of $(length(cols)) asset(s) that the prior kept: $(assets). An asset with zero variance gives such a row, so does an asset that the `CoveragePolicy` of the `ce` of the reader refuses, and so does an asset whose diagonal entry of a `PrecomputedDistance` is `NaN`"
     remedy = "To keep an asset that the `CoveragePolicy` refuses, give the reader the `CoveragePolicy` of the prior, or state the prior as its source, `x_src = PriorSource()`. To keep an asset with zero variance, give the reader an estimator that defines the dependence of a constant, such as `GerberCovariance`."
     @argcheck(!strict,
               IsNonFiniteError("$(msg), and `strict = true` refuses them. $(remedy)"))

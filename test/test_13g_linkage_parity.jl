@@ -694,3 +694,60 @@ end
         end
     end
 end
+
+@testset "13. A given distance through the clustering entry point (#2515)" begin
+    # The oracle's `fit(D)` of its hierarchical clustering is `clusterise` with a
+    # `PrecomputedDistance`, on the oracle's distance at n = 50.
+    D50 = parity_load("Linkage", "Corr50", "D")
+    for (m, l) in LNK_MEMBERS
+        Zs = parity_load("$(m)Linkage", "Corr", "Z")
+        for s in 0:9
+            D = lnk_distance(50, s, nothing, D50)
+            cle = ClustersEstimator(; de = PrecomputedDistance(; D = D),
+                                    alg = HClustAlgorithm(; linkage = l))
+            clr = clusterise(cle, D)
+            Z = lnk_rows(Zs, 50, s)
+            @test lnk_sets(clr.res.merges) == lnk_sets(Z, 50)
+            @test maximum(abs.(clr.res.heights .- Z[:, 3]) ./ Z[:, 3]) <= 1e-12
+            @test clr.D == D
+        end
+    end
+    # The member: its checks, its similarity and its view.
+    D = [0.0 0.2 0.9; 0.2 0.0 0.8; 0.9 0.8 0.0]
+    @test_throws DimensionMismatch PrecomputedDistance(; D = D[:, 1:2])
+    @test_throws DimensionMismatch PrecomputedDistance(; D = zeros(0, 0))
+    @test_throws DimensionMismatch PrecomputedDistance(; D = D, S = ones(2, 2))
+    de = PrecomputedDistance(; D = D)
+    S, Dc = cor_and_dist(de, nothing, D)
+    @test Dc == D && Dc !== de.D
+    @test S == 1 .- D
+    @test distance(de, nothing, D) == D
+    @test distance(de, nothing, nothing) == D
+    @test_throws DimensionMismatch distance(de, nothing, D[:, 1:2])
+    @test_throws DimensionMismatch cor_and_dist(de, nothing, D[1:2, :]; dims = 2)
+    dS = PrecomputedDistance(; D = D, S = 2 .* D)
+    @test cor_and_dist(dS, nothing, D)[1] == 2 .* D
+    v = PortfolioOptimisers.port_opt_view(dS, [1, 3])
+    @test v.D == D[[1, 3], [1, 3]] && v.S == 2 .* D[[1, 3], [1, 3]]
+    @test isnothing(PortfolioOptimisers.port_opt_view(de, [2, 3]).S)
+    @test !PortfolioOptimisers.reads_returns_matrix(de)
+    @test !PortfolioOptimisers.reads_sample_values(de)
+    # A fit drops an asset whose diagonal entry is `NaN`, for HERC and NCO too.
+    Xs = parity_load("Linkage", "Corr", "X")
+    X = lnk_rows(Xs, 10, 0)[:, 2:11]
+    Dn = cor_and_dist(Distance(; alg = CanonicalDistance()),
+                      PortfolioOptimisersCovariance(), X)[2]
+    Dn[4, 4] = NaN
+    idx = setdiff(1:10, 4)
+    rd = ReturnsResult(; nx = ["a$i" for i in 1:10], X = X)
+    rdi = ReturnsResult(; nx = rd.nx[idx], X = X[:, idx])
+    cle(D) = ClustersEstimator(; de = PrecomputedDistance(; D = D),
+                               onc = OptimalNumberClusters(; alg = 3))
+    for opt in (D -> HierarchicalEqualRiskContribution(; cle = cle(D)),
+                D -> HierarchicalRiskParity(; ser = HierarchicalSeriation(; cle = cle(D))))
+        w = optimise(opt(Dn), rd).w
+        @test iszero(w[4])
+        @test w[idx] ≈ optimise(opt(Dn[idx, idx]), rdi).w
+    end
+    @test_throws DistanceReaderRefusalError clusterise(cle(Dn), X)
+end

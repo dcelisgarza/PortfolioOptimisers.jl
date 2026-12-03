@@ -102,7 +102,8 @@ Keywords correspond to the struct's fields. Fields typed [`TD`](@ref) or [`TDO_O
   - `ri`, `ro` and `opt` recurse through [`port_opt_view`](@ref) with that matrix.
   - When `ri` and `ro` are the same object, the method views it once and gives the view to both fields, so the two fields stay one object on the subset.
   - `fb` recurses through [`view_child`](@ref) with that matrix.
-  - `cle`, `scai`, `scao` and `ex` stay unchanged. A clustering estimator fits again on the view, and a precomputed clustering is used as it is.
+  - `cle` is viewed through [`port_opt_view`](@ref). A clustering estimator fits again on the view, and its [`PrecomputedDistance`](@ref) keeps the assets of the view. A precomputed clustering is used as it is.
+  - `scai`, `scao` and `ex` stay unchanged.
 
 ## Observation weight parameters
 
@@ -357,7 +358,8 @@ function port_opt_view(hec::HierarchicalEqualRiskContribution, i, X::MatNum,
         ro = port_opt_view(ro, i, X)
     end
     opt = port_opt_view(hec.opt, i, X)
-    return HierarchicalEqualRiskContribution(; ri = ri, ro = ro, opt = opt, cle = hec.cle,
+    return HierarchicalEqualRiskContribution(; ri = ri, ro = ro, opt = opt,
+                                             cle = port_opt_view(hec.cle, i, X),
                                              scai = hec.scai, scao = hec.scao, ex = hec.ex,
                                              fb = view_child(hec.fb, i, X))
 end

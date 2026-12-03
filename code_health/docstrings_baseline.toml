@@ -219,8 +219,8 @@ commit = "614c777d24"
 "src/08_Phylogeny/10_PhylogenyClustering.jl" = { long_sentence = 1, modal = 3, rationale = 1, unknown_section = 2, words = 1039 }
 "src/08_Phylogeny/11_PhylogenyMatrix.jl" = { long_sentence = 2, so_opener = 1, rationale = 1, bold_label = 3, unknown_section = 6, words = 1235 }
 "src/08_Phylogeny/12_AssetPhylogeny.jl" = { long_sentence = 1, words = 295 }
-"src/08_Phylogeny/13_Seriation.jl" = { long_sentence = 8, modal = 1, summary_link = 1, words = 1208 }
-"src/08_Phylogeny/14_SpectralSeriation.jl" = { long_sentence = 10, modal = 2, so_opener = 3, private_word = 1, summary_link = 2, summary_long = 1, words = 2157 }
+"src/08_Phylogeny/13_Seriation.jl" = { long_sentence = 8, modal = 1, summary_link = 1, words = 1325 }
+"src/08_Phylogeny/14_SpectralSeriation.jl" = { long_sentence = 10, modal = 2, so_opener = 3, private_word = 1, summary_link = 2, summary_long = 1, words = 2267 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { long_paragraph = 2, so_opener = 3, words = 1465 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { long_sentence = 50, modal = 3, so_opener = 1, rationale = 2, private_word = 7, notjust = 1, words = 8433 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { long_sentence = 20, long_paragraph = 1, modal = 2, semicolon = 1, rationale = 4, words = 4816 }

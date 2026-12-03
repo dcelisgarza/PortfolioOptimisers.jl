@@ -685,7 +685,7 @@ An entry of a schedule in `opti` or `opto` must be an estimator, as the static v
   - The method reads the returns matrix `X`. When `pe` holds a prior result, the method uses `pe.X` in place of `X`, so the fields that read a matrix read the observations of the prior.
   - `pe`, `wb`, `sets` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
   - `fees` and `opti` recurse through [`port_opt_view`](@ref) with the index and the matrix, and `fb` through [`view_child`](@ref).
-  - `cle` passes through unchanged, because the clustering runs again over the viewed assets.
+  - `cle` is viewed through [`port_opt_view`](@ref), because the clustering runs again over the viewed assets. A [`PrecomputedDistance`](@ref) in it keeps the assets of the view.
   - `opto` passes through unchanged. It solves over one synthetic asset for each cluster, so an asset index of the universe does not index it.
 
 ## Observation weight parameters
@@ -976,11 +976,11 @@ function port_opt_view(nco::NestedClustered, i, X::MatNum, args...)
     fees = port_opt_view(nco.fees, i, X)
     sets = port_opt_view(nco.sets, i)
     opti = port_opt_view(nco.opti, i, X)
-    return NestedClustered(; pe = pe, cle = nco.cle, wb = wb, fees = fees, sets = sets,
-                           opti = opti, opto = nco.opto, cv = nco.cv, scorer = nco.scorer,
-                           wf = nco.wf, ex = nco.ex, fb = view_child(nco.fb, i, X),
-                           strict = nco.strict, pcol = nco.pcol,
-                           cache = port_opt_view(nco.cache, i))
+    return NestedClustered(; pe = pe, cle = port_opt_view(nco.cle, i, X), wb = wb,
+                           fees = fees, sets = sets, opti = opti, opto = nco.opto,
+                           cv = nco.cv, scorer = nco.scorer, wf = nco.wf, ex = nco.ex,
+                           fb = view_child(nco.fb, i, X), strict = nco.strict,
+                           pcol = nco.pcol, cache = port_opt_view(nco.cache, i))
 end
 function non_investable_universe(nco::NestedClustered, ni::VecStr)::NestedClustered
     return rebuild_struct(nco, (; sets = non_investable_sets(nco.sets, ni)))

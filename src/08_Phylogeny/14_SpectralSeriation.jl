@@ -227,6 +227,7 @@ Keywords correspond to the struct's fields.
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
+  - `de`: Recursively viewed through [`port_opt_view`](@ref). A [`PrecomputedDistance`](@ref) keeps the rows and the columns of the selected assets, and an estimator that reads the returns stays unchanged.
   - `cache`: Sliced to the selected assets through [`port_opt_view`](@ref).
 
 # Examples
@@ -280,7 +281,7 @@ SpectralSeriation
     """
     $(field_dict[:de])
     """
-    @fprop de
+    @fprop @vprop de
     """
     The similarity matrix algorithm that maps the distances to the similarities whose Laplacian gives the coordinates.
     """
@@ -672,8 +673,9 @@ This is the step of the memory. [`seriate`](@ref) reads the memory and keeps non
 
 # Algorithm
 
- 1. Order the assets of `X` with [`seriate`](@ref), giving `res`.
- 2. Return `ser` with `cache` set to the [`SpectralSeriationState`](@ref) of the coordinates and the order of `res`.
+ 1. Order the assets of `X` with [`seriate`](@ref), giving `res`, and set the Investable Mask `imsk` to `nothing`.
+ 2. The reader can refuse assets with a [`DistanceReaderRefusalError`](@ref), such as an asset with a `NaN` diagonal entry in a [`PrecomputedDistance`](@ref). Then set `imsk` to the other assets. View `ser` and `X` at them with [`port_opt_view`](@ref), and order them, giving `res`. The view keeps those assets in the memory and in the distance.
+ 3. Set `cache` to the [`SpectralSeriationState`](@ref) of `res` over the universe of `X`, through [`seriation_state`](@ref), and return `ser`. A refused asset takes the coordinate `NaN`, so the next fit reads no memory for it. The order does not hold it.
 
 # Arguments
 
@@ -695,8 +697,17 @@ This is the step of the memory. [`seriate`](@ref) reads the memory and keeps non
 function partial_fit!(ser::SpectralSeriation{<:Any, <:Any, <:Any, <:Any,
                                              <:Option{<:SpectralSeriationState}}, X::MatNum;
                       dims::Int = 1, kwargs...)
-    res = seriate(ser, X; dims = dims, kwargs...)
-    return rebuild_struct(ser, (; cache = seriation_state(res, nothing)))
+    res = distance_reader_call(seriate, ser, X; dims = dims, kwargs...)
+    imsk = nothing
+    if res isa DistanceReaderRefusalError
+        N = size(X, dims == 1 ? 2 : 1)
+        imsk = trues(N)
+        imsk[res.idx] .= false
+        idx = findall(imsk)
+        Xv = dims == 1 ? view(X, :, idx) : view(X, idx, :)
+        res = seriate(port_opt_view(ser, idx), Xv; dims = dims, kwargs...)
+    end
+    return rebuild_struct(ser, (; cache = seriation_state(res, imsk)))
 end
 """
     seriation_state(res::SpectralSeriationResult, imsk::Option{<:BitVector}) -> SpectralSeriationState

@@ -98,6 +98,12 @@ Keywords correspond to the struct's fields.
 
   - `cle`: Recursively indexed through [`obs_weights_view`](@ref).
 
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `cle`: Recursively viewed through [`port_opt_view`](@ref). A clustering estimator views its distance estimator, and a clustering result stays unchanged.
+
 # Examples
 
 ```jldoctest
@@ -156,7 +162,7 @@ HierarchicalSeriation
     """
     The hierarchical clustering estimator, or a precomputed hierarchical clustering result. Its dendrogram gives the order.
     """
-    @oprop cle
+    @oprop @vprop cle
     function HierarchicalSeriation(cle::HClE_HCl)
         return new{typeof(cle)}(cle)
     end
@@ -362,6 +368,32 @@ This is the rule of the interface of [`AbstractSeriationResult`](@ref) for a res
 """
 function port_opt_view(ser::AbstractSeriationResult, i, args...)
     return ser
+end
+"""
+    port_opt_view(clr::AbstractClusteringResult, i, args...) -> AbstractClusteringResult
+
+Keep a clustering result as it is in the view of an optimiser.
+
+The view of an optimiser views its clustering estimator. Then a [`PrecomputedDistance`](@ref) in that estimator keeps the assets of the view. A clustering result in the same field is over the universe that the caller stated. The optimiser refuses it on a smaller universe through [`assert_clustering_universe`](@ref). This is the rule of [`port_opt_view`](@ref) for a seriation result too.
+
+# Arguments
+
+  - `clr`: The clustering result.
+  - `i`: Not read.
+  - `args...`: Not read.
+
+# Returns
+
+  - `clr`: The same result.
+
+# Related
+
+  - [`AbstractClusteringResult`](@ref)
+  - [`assert_clustering_universe`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function port_opt_view(clr::AbstractClusteringResult, i, args...)
+    return clr
 end
 """
     port_opt_view(ser::FixedSeriationResult, i, X::MatNum, args...) -> FixedSeriationResult

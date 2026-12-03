@@ -1208,6 +1208,12 @@ Keywords correspond to the struct's fields.
   - `ce`: Recursively updated through [`factory`](@ref).
   - `de`: Recursively updated through [`factory`](@ref).
 
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `de`: Recursively viewed through [`port_opt_view`](@ref). A [`PrecomputedDistance`](@ref) keeps the rows and the columns of the selected assets, and an estimator that reads the returns stays unchanged.
+
 # Examples
 
 ```jldoctest
@@ -1268,7 +1274,7 @@ ClustersEstimator
     """
     $(field_dict[:de])
     """
-    @fprop de
+    @fprop @vprop de
     """
     $(field_dict[:clalg])
     """
