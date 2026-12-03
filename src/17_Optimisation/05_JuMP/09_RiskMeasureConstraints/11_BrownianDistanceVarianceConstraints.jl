@@ -189,7 +189,7 @@ The build is keyed on `prefix` alone, with no measure index. A second call with 
  4. Register the risk expression of `r.alg1` with [`set_brownian_distance_risk_constraint!`](@ref).
  5. Add the rows of `r.alg2` with [`set_brownian_distance_variance_constraints!`](@ref).
  6. Convert the bound in `r.settings` to the units of a deviation with [`variance_risk_bounds_val`](@ref). The risk expression has degree two in the weights, and the row of [`set_risk_upper_bound!`](@ref) multiplies the bound by ``k``, so under a ratio objective the bound holds only on an expression of degree one.
- 7. Add the bound on the deviation and the risk expression with [`set_unindexed_risk_bounds_and_expression!`](@ref), and return the risk expression. The setter takes the expression that the bound acts on from [`set_brownian_distance_bounds_expr!`](@ref), and only when the settings of `r` take effect. So a second measure in the model builds no deviation.
+ 7. Add the bound on the deviation and the risk expression with [`set_unindexed_risk_bounds_and_expression!`](@ref), and return the risk expression. The setter takes the expression that the bound acts on from [`set_brownian_distance_bounds_expr!`](@ref), and only when the settings of `r` take effect. So a second measure in the model builds no deviation. A [`TrackedRiskBound`](@ref) of a range is the exception: the range reads the deviation, so the setter builds it also for a second measure.
 
 # JuMP formulation
 
@@ -263,7 +263,9 @@ function set_risk_constraints!(model::JuMP.Model, ::Any, r::BrownianDistanceVari
     end
     ub = variance_risk_bounds_val(SquareRootBound(), r.settings.ub)
     # The setter calls `bound_expr` only when the settings of `r` take effect, so a second
-    # measure builds no deviation cone (#2391).
+    # measure builds no deviation cone (#2391). A request of a range is the exception,
+    # because the range reads the deviation (#2359). The build is keyed on `prefix`, so a
+    # second call returns the registered deviation.
     bound_expr = risk -> set_brownian_distance_bounds_expr!(model, ub, risk;
                                                             prefix = prefix)
     set_unindexed_risk_bounds_and_expression!(model, opt, bdvariance_risk, r,

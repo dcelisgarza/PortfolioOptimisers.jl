@@ -165,3 +165,55 @@ the single-tail seam builds them. Only the name of the builder and the place of 
 A new range that decomposes now costs a `range_tails` method and a one-line `range_risk_key`
 method, and a range of a user takes the same path. Before this amendment, a range of a user had
 no builder of its own to call.
+
+## Amendment (2026-11-25) — a range can be a tail, and a gain tail is a measure that has that side
+
+The decision above builds `loss` with `loss = true` and `gain` with `loss = false`. Each builder
+then splatted its keywords after that value, so a range that was itself a tail gave the side of
+the outer range to both of its tails. The model optimised a value that was not the value of the
+functor (#2328). The three builders now take `loss::Bool = true`. They build the loss tail on that
+side and the gain tail on the other, and they record the owner of each frontier entry by the same
+side.
+
+A builder that takes no `loss` keyword gave the loss tail in place of the gain tail, and nothing
+objected. Each such measure now has one of three answers:
+
+- `OrderedWeightsArray` and `OrderedWeightsArrayRange` under `ExactOrderedWeightsArray` and
+    `SortingNetworkOrderedWeightsArray`, and `ValueatRiskRange` under `DistributionValueatRisk`,
+    build the side. They take no second block: an OWA builder negates and reverses its weight
+    vector, and the parametric range negates the mean and reflects the law over the same cone.
+- `Range`, the variances, `Kurtosis`, `BrownianDistanceVariance` and a full `LowOrderMoment`
+    about the mean have one value on the two sides, so their builders need no keyword.
+- Every other measure has no gain tail. `supports_gain_tail` is a public trait with the fallback
+    `false` on `RiskMeasure`, and `RangeTails` refuses a gain tail whose answer is `false`. The
+    configuration alone decides the refusal, so it is in the constructor.
+
+`NegativeSkewness` has one value on `w` and `-w`, but its matrix reads the negative side of the
+coskewness alone, so it has no gain tail. The matrix of a variance or of a `Kurtosis` is the choice
+of the caller, so a lower semi-moment in that matrix keeps its side. A range that decomposes answers
+for its loss tail, which moves to the negated portfolio with the range.
+
+The trait fails closed. A measure of a user whose builder reads `loss` declares it, where no
+declaration was necessary before. A default of `true` would keep the silent defect for each measure
+that a user or a later ticket adds.
+
+## Amendment (2026-11-25) — the objective reads a tail, and the bound of a range reads expressions of degree one
+
+A tail carries `rke = false`, because the range registers the sum once. Some builders read `rke` to
+choose between the model of the objective and the model of the bound, so they took a tail for a
+measure that is only a bound (#2345). Under `RiskBudgeting` the weights moved with a bound of a tail
+that did not bind, and a lifted variance in a tail took no lift of the objective under
+`MaximumRatio`. The range builder now gives its tails the keyword `term`, the settings of the term
+that an objective reads. A range that is a tail passes on the settings of the outer range. The
+builders that choose a model read `term` in place of `r.settings`. A boolean keyword was rejected,
+because a variance reads the `scale` of the term too. A tracking builder takes the keyword and
+does not pass it on, because the tracked measure has its own request.
+
+The bound of the range has the twin of the same defect. The range bounded the sum of the two
+expressions of the objective, and the bound row needs degree one in the weights and `k`. Under
+`RiskBudgeting` a bound at twice the value of the range was infeasible. A range with a bound now
+puts a `TrackedRiskBound` into the bound slot of each tail, as a tracking builder does (ADR 0033),
+and bounds the sum of the two expressions of degree one. The request carries the own bound of the
+tail in its `ub` field, and `set_risk_upper_bound!` states that bound too. A tail of degree one
+answers with its risk expression, so no range of the library gains a row or a variable. A second
+build of each tail was rejected, because it doubles the model of a tail of degree one.
