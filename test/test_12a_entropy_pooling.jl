@@ -1082,6 +1082,136 @@ end
     @test isapprox(cvar(a, pr.w, Xs[:, 3]), v; rtol = 1e-2)
 end
 
+@testset "MeucciEntropyPoolingPrior writes a CVaR view ulps below the worst loss as a row (#2454)" begin
+    #=
+    A target one or two ulps below the worst loss went to the search, which read the
+    degenerate residual of #2160. One view raised on every panel below at `alpha = 0.2` and
+    `k = 1`. Beside a second view it missed by up to 1.1e-3 with no error. A target at
+    `min_X * (1 - sqrt(eps))` or above is now the row of the edge, so the posterior has the
+    CVaR `min_X`, at most `sqrt(eps) * min_X` from the target. A target just below that
+    bound still goes to the search, which solves it.
+    =#
+    nx3 = ["A", "B", "C"]
+    sets3 = UniverseSets(; dict = Dict("nx" => nx3))
+    cvar(a, w, x) = ConditionalValueatRisk(; alpha = a, w = w)(x)
+    view_at(a, v) = ConditionalValueatRiskView(; alpha = a,
+                                               views = LinearConstraintEstimator(; val = v))
+    meucci(a, v) = MeucciEntropyPoolingPrior(; sets = sets3, cvar_views = view_at(a, v))
+    function setup(a, v, X)
+        pr0 = prior(EmpiricalPrior(), ReturnsResult(; nx = nx3, X = X))
+        return PortfolioOptimisers.ep_cvar_views_setup(view_at(a, v), pr0, sets3,
+                                                       StatsBase.pweights(fill(1 /
+                                                                               size(X, 1),
+                                                                               size(X, 1))),
+                                                       nothing, nothing)
+    end
+    # Student-t draws of four degrees of freedom, from normal draws alone.
+    function tpanel(s, T)
+        rng = StableRNG(s)
+        return reshape([0.01 * randn(rng) / sqrt(sum(abs2, randn(rng, 4)) / 4)
+                        for _ in 1:(3 * T)], T, 3)
+    end
+    # The bound of the miss is `sqrt(eps) * min_X`. The 1 % slack below holds the rounding of
+    # the target `min_X * (1 - sqrt(eps))`, a few ulps of the miss.
+    tol = sqrt(eps())
+    panels = [0.01 .* randn(StableRNG(s), 250, 3) for s in 1:3]
+    append!(panels, [tpanel(s, 250) for s in 1:3])
+    for X in panels, a in (0.05, 0.2)
+        rdX = ReturnsResult(; nx = nx3, X = X)
+        m = maximum(-X[:, 1])
+        for k in 0:4
+            h = prevfloat(m, k)
+            cvv = setup(a, "A == $h", X)
+            @test isempty(cvv.B)
+            @test size(cvv.edge[1], 1) == 1
+            pr = prior(meucci(a, "A == $h"), rdX)
+            @test abs(cvar(a, pr.w, X[:, 1]) - h) <= 1.01 * tol * m
+        end
+        # The bound of the edge and the float below it: the first is a row, the second goes
+        # to the search of one view.
+        b = m * (1 - tol)
+        @test isempty(setup(a, "A == $b", X).B)
+        pr = prior(meucci(a, "A == $b"), rdX)
+        @test abs(cvar(a, pr.w, X[:, 1]) - b) <= 1.01 * tol * m
+        @test length(setup(a, "A == $(prevfloat(b))", X).B) == 1
+        pr = prior(meucci(a, "A == $(prevfloat(b))"), rdX)
+        @test isapprox(cvar(a, pr.w, X[:, 1]), prevfloat(b); rtol = 1e-7)
+    end
+    # Beside a searched view, the view one ulp below the worst loss is the row too, with one
+    # searched view and with two.
+    X = 0.01 .* randn(StableRNG(1), 250, 3)
+    rdX = ReturnsResult(; nx = nx3, X = X)
+    m = maximum(-X[:, 1])
+    for a in (0.05, 0.2), k in 1:2
+        h = prevfloat(m, k)
+        vb = 1.1 * cvar(a, nothing, X[:, 2])
+        vc = 1.1 * cvar(a, nothing, X[:, 3])
+        for views in (["A == $h", "C == $vc"], ["A == $h", "B == $vb", "C == $vc"])
+            cvv = setup(a, views, X)
+            @test length(cvv.B) == length(views) - 1
+            pr = prior(meucci(a, views), rdX)
+            @test abs(cvar(a, pr.w, X[:, 1]) - h) <= 1.01 * tol * m
+            @test isapprox(cvar(a, pr.w, X[:, 3]), vc; rtol = 1e-4)
+            length(views) == 3 && @test isapprox(cvar(a, pr.w, X[:, 2]), vb; rtol = 1e-4)
+        end
+    end
+    # No posterior meets this pair: the worst scenario of `A` holds a loss of `C` above the
+    # target of `C`. Such a pair raised at the worst loss and missed by 17 % one ulp below
+    # it. Both now raise.
+    X = 0.01 .* randn(StableRNG(1), 250, 3)
+    X[argmax(-X[:, 1]), 3] = -0.05
+    @test 0.05 > 1.1 * cvar(0.2, nothing, X[:, 3])
+    for k in 0:1
+        views = ["A == $(prevfloat(maximum(-X[:, 1]), k))",
+                 "C == $(1.1 * cvar(0.2, nothing, X[:, 3]))"]
+        @test_throws ErrorException prior(meucci(0.2, views),
+                                          ReturnsResult(; nx = nx3, X = X))
+    end
+    #=
+    A view at the prior CVaR of a short panel at `alpha < 1/T`. The prior CVaR is the worst
+    loss, so the posterior is the prior. A computed target can land one ulp below it, which
+    raised on 34 of 100 Student-t panels of `T = 23` at `alpha = 0.022`.
+    =#
+    for s in 1:3
+        X = tpanel(s, 23)
+        rdX = ReturnsResult(; nx = nx3, X = X)
+        m = maximum(-X[:, 1])
+        for v in ("A == prior(A)", "A == $(prevfloat(m))")
+            pr = prior(meucci(0.022, v), rdX)
+            @test abs(cvar(0.022, pr.w, X[:, 1]) - m) <= 1.01 * tol * m
+            @test isapprox(pr.kld, 0; atol = 1e-12)
+        end
+    end
+end
+
+@testset "The Clarabel settings of the tip of JuMPEntropyPooling meet a CVaR view at the worst loss (#2508)" begin
+    #=
+    On this sample, one Clarabel solver at its defaults stops at `SLOW_PROGRESS` on the view
+    at the worst loss, and the view raises. The test does not assert the stall, because it is
+    a property of the Clarabel release, not of this library. It asserts that each setting of
+    the tip meets the view.
+    =#
+    nx3 = ["A", "B", "C"]
+    sets3 = UniverseSets(; dict = Dict("nx" => nx3))
+    rng = StableRNG(1)
+    X = reshape([0.01 * randn(rng) / sqrt(sum(abs2, randn(rng, 4)) / 4) for _ in 1:750],
+                250, 3)
+    h = maximum(-X[:, 1])
+    v = ConditionalValueatRiskView(; alpha = 0.2,
+                                   views = LinearConstraintEstimator(; val = "A == $h"))
+    clarabel(i, f, msw) = Solver(; name = Symbol(:clarabel, i), solver = Clarabel.Optimizer,
+                                 settings = Dict("verbose" => false,
+                                                 "max_step_fraction" => f,
+                                                 "min_switch_step_length" => msw))
+    for s in (clarabel(1, 0.99, 1e-3),
+              [clarabel(i, f, 0.1) for (i, f) in enumerate((0.99, 0.95, 0.9, 0.85))])
+        pr = prior(EntropyPoolingPrior(; sets = sets3, opt = JuMPEntropyPooling(; slv = s),
+                                       cvar_views = v), ReturnsResult(; nx = nx3, X = X))
+        @test isapprox(ConditionalValueatRisk(; alpha = 0.2, w = pr.w)(X[:, 1]), h;
+                       rtol = 1e-6)
+    end
+end
+
 # #573: `Optim`'s default stopping rule leaves the entropy pooling dual short of its own
 # optimum, and the two testsets below read the answer through a statistic that magnifies the
 # shortfall. The staged chain misses the mean view it binds by 9e-4 of the bound, against a
