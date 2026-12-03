@@ -1764,12 +1764,13 @@ end
 """
     feature_asset_names(pr, rd)
 
-Give the asset names that a refusal of a [`FeatureDistance`](@ref) quotes. These are the names of the returns data `rd`, or the names of `pr` when `pr` is a `ReturnsResult` and `rd` is `nothing`. When `rd` is `nothing` and `pr` is not a `ReturnsResult`, the function returns `nothing`, and the refusal quotes positions. Any other `rd` is a `MethodError`.
+Give the asset names of the call of a distance reader. A refusal of a [`FeatureDistance`](@ref) quotes them, and a [`PrecomputedDistance`](@ref) selects its rows by them. These are the names of the returns data `rd`, or the names of `pr` when `pr` is a `ReturnsResult` and `rd` is `nothing`. When `rd` is `nothing` and `pr` is not a `ReturnsResult`, the function returns `nothing`. Then the refusal quotes positions, and the precomputed distance reads its rows in their order. Any other `rd` is a `MethodError`.
 
 # Related
 
   - [`feature_asset_labels`](@ref)
   - [`distance`](@ref)
+  - [`precomputed_rows`](@ref)
 """
 function feature_asset_names(::Any, rd::ReturnsResult)
     return rd.nx
