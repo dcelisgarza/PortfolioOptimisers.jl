@@ -217,6 +217,10 @@ A tail view group also holds `alg`, the formulation. For an [`EntropicValueatRis
 
     To refuse such a view set before the solve, give `diagnose` a solver of linear programmes. [`ep_diagnose_views`](@ref) then decides with one linear programme for each stage whether the views can hold together, and its error names the view fields.
 
+!!! tip "Clarabel can stall on a CVaR view near the worst loss"
+
+    A `cvar_views` target at or near the worst loss of its asset can stop Clarabel at `SLOW_PROGRESS` at its default settings. The view then raises an error, although a posterior meets it. The tip of [`JuMPEntropyPooling`](@ref) states the measurement and the two settings of the solver that remove the stall.
+
 # Algorithm
 
 The constructor derives the prior probabilities and validates every other field.

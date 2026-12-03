@@ -350,6 +350,31 @@ Solves the primal of the entropy pooling problem with JuMP.jl.
 
 The primal problem has one variable for each observation, and it writes the divergence as a relative entropy cone. It is the only optimiser that can express a tail view, because a tail view needs auxiliary variables that the dual problem cannot hold. This optimiser uses [`JuMP.jl`](https://jump.dev/JuMP.jl/stable/) and accepts both optimisation algorithms. [meucci2008](@citet) states this primal problem and solves its dual. The library solves the primal problem with a conic solver, and adds the slack that relaxes the fixed equality rows.
 
+!!! tip "Clarabel can stall on a CVaR view near the worst loss"
+
+    A conditional value at risk view of [`EntropyPoolingPrior`](@ref) can have a target at or near the worst loss of its asset. The posterior then needs almost `alpha` on the scenario of that loss. The exponential cones of the divergence are then badly scaled, and Clarabel at its default settings can stop at `SLOW_PROGRESS`. The view raises an error, although a posterior meets it.
+
+    Two sets of 20 Student-t samples of 250 observations each were measured. At `alpha = 0.2`, one Clarabel solver at its defaults stopped in 10 to 12 of 20 cases at the worst loss. It stopped as often at `1e-6` relative below it, and in 5 or 6 cases at `1e-2` relative below it. At `alpha = 0.05`, it stopped in 2 to 5 cases.
+
+    Two settings of the solver remove the stall. The library sets neither, because the solver and its settings are the choice of the caller.
+
+      - `"min_switch_step_length" => 1e-3`. Clarabel changes its scaling of the exponential cones when a step is shorter than this length, `0.1` by default. On one set, every case solved. On the other set, one case at `alpha = 0.2` still stopped.
+      - A vector of Clarabel solvers with a falling `max_step_fraction`, `0.99` to `0.85`. When one solver stops, [`optimise_JuMP_model!`](@ref) solves the model with the next one. On both sets of samples, every case solved.
+
+    Each solve that answered met its view to `2e-7` relative. The block below combines the two settings, and every case of both sets solved with it:
+
+    ```julia
+    using Clarabel
+
+    slv = [Solver(; name = Symbol(:clarabel, i), solver = Clarabel.Optimizer,
+                  settings = Dict(\"verbose\" => false, \"max_step_fraction\" => f,
+                                  \"min_switch_step_length\" => 1e-3))
+           for (i, f) in enumerate((0.99, 0.95, 0.9, 0.85))]
+    JuMPEntropyPooling(; slv = slv)
+    ```
+
+    A [`MeucciEntropyPoolingPrior`](@ref) writes a view at the worst loss as a linear row, so its solves did not stall on these samples.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
