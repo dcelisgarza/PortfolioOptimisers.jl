@@ -250,25 +250,29 @@ end
     group_frames(opt::OnlinePortfolioSelection) -> ReturnsFrames
     reader_frames(alg::AbstractOnlinePortfolioSelectionAlgorithm, path::AbstractString,
                   refit::Bool) -> ReturnsFrames
+    slot_frames(x::Union{AbstractRelistingAlgorithm, AbstractBookRestart},
+                path::AbstractString, name::Union{Symbol, Int}, refit::Bool) -> Nothing
 
 Walk the group of an [`OnlinePortfolioSelection`](@ref) head, for the warning of a forgotten raw reader and the benchmark names that the state pins.
 
-The group is the source of the step, the readers of each [`RiskLoss`](@ref) in the rule tree, and the readers of a [`ProgrammeAllocationSet`](@ref) on `set`. The step is the outermost reader of the rows, so at `x_src = nothing` it reads the raw returns data, and the walk names it by the type of the head. [`field_frames`](@ref) walks every field of the head and of each rule. A rule over rules walks its sub-rules, and a vector of rules walks each one. The walk stops at a leader and at the fallback, because each is a head with its own group. It stops at a forecaster and at a sample selector too: these read the frame of the step through [`head_frame_returns`](@ref), so they are inner readers and state no source. A Risk Loss and a programme set walk their own fields under the refit rule of their own prior, see [`refits_regression`](@ref).
+The group is the source of the step, the readers of each [`RiskLoss`](@ref) in the rule tree, and the readers of a [`ProgrammeAllocationSet`](@ref) on `set`. The step is the outermost reader of the rows, so at `x_src = nothing` it reads the raw returns data, and the walk names it by the type of the head. [`field_frames`](@ref) walks every field of the head and of each rule. A rule over rules walks its sub-rules, and a vector of rules walks each one. The walk stops at a leader and at the fallback, because each is a head with its own group. It stops at a forecaster and at a sample selector too: these read the frame of the step through [`head_frame_returns`](@ref), so they are inner readers and state no source. A Risk Loss and a programme set walk their own fields under the refit rule of their own prior, see [`refits_regression`](@ref). A relisting rule and a restart rule decide what a step does with the book, and they hold no reader. The step into their field, [`slot_frames`](@ref), thus builds no path for them.
 
 # Arguments
 
   - `opt`: The head.
   - `alg`: An Online Selection Rule.
+  - `x`: A relisting rule or a restart rule, in the field `name` of the value at `path`.
   - $(arg_dict[:frame_path])
   - $(arg_dict[:frame_refit])
 
 # Returns
 
-  - `fr::ReturnsFrames`: The frames of the group of `opt`, or the frames that `alg` adds.
+  - `fr::Option{ReturnsFrames}`: The frames of the group of `opt`, the frames that `alg` adds, or `nothing` for `x`.
 
 # Related
 
   - [`field_frames`](@ref)
+  - [`slot_frames`](@ref)
   - [`source_frames`](@ref)
   - [`warn_raw_readers`](@ref)
   - [`group_source`](@ref)
@@ -280,6 +284,10 @@ end
 function reader_frames(alg::AbstractOnlinePortfolioSelectionAlgorithm, path::AbstractString,
                        refit::Bool)
     return field_frames(alg, path, refit)
+end
+function slot_frames(::Union{AbstractRelistingAlgorithm, AbstractBookRestart},
+                     ::AbstractString, ::Union{Symbol, Int}, ::Bool)
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

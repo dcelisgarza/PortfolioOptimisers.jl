@@ -287,9 +287,11 @@ function ReturnsFrames()
     return ReturnsFrames(false, String[])
 end
 """
-    merge_frames(fs::ReturnsFrames...) -> ReturnsFrames
+    merge_frames(fs::Option{ReturnsFrames}...) -> ReturnsFrames
 
 Join the frames of the parts of one group.
+
+A part that [`slot_frames`](@ref) skips by its type is `nothing`, and it adds nothing.
 
 # Algorithm
 
@@ -298,7 +300,7 @@ Join the frames of the parts of one group.
 
 # Arguments
 
-  - `fs`: The frames of the parts.
+  - `fs`: The frames of the parts, or `nothing` for a part that holds no reader.
 
 # Returns
 
@@ -309,14 +311,43 @@ Join the frames of the parts of one group.
   - [`ReturnsFrames`](@ref)
   - [`reader_frames`](@ref)
 """
-function merge_frames(fs::ReturnsFrames...)
+function merge_frames(fs::Option{ReturnsFrames}...)
     excess = false
     raw = String[]
     for f in fs
-        excess |= f.excess
-        append!(raw, f.raw)
+        excess |= append_frames!(raw, f)
     end
     return ReturnsFrames(excess, raw)
+end
+"""
+    append_frames!(raw::Vector{String}, fr::ReturnsFrames) -> Bool
+    append_frames!(raw::Vector{String}, fr::Nothing) -> Bool
+
+Append the raw readers of the frames `fr` of one part of a group to `raw`, and return whether the part states the Excess Frame.
+
+A walk that joins the parts of a group collects the raw readers of every part in one vector, see [`merge_frames`](@ref) and [`field_frames`](@ref). A part that [`slot_frames`](@ref) skips by its type answers `nothing`, which adds no reader and does not state the Excess Frame.
+
+# Arguments
+
+  - `raw`: The paths of the raw readers of the group, so far. It is modified in place.
+  - `fr`: The frames of the part, or `nothing`.
+
+# Returns
+
+  - `excess::Bool`: Whether the part states the Excess Frame.
+
+# Related
+
+  - [`ReturnsFrames`](@ref)
+  - [`merge_frames`](@ref)
+  - [`slot_frames`](@ref)
+"""
+function append_frames!(raw::Vector{String}, fr::ReturnsFrames)
+    append!(raw, fr.raw)
+    return fr.excess
+end
+function append_frames!(::Vector{String}, ::Nothing)
+    return false
 end
 """
     join_path(path::AbstractString, name) -> String
@@ -339,6 +370,70 @@ julia> PortfolioOptimisers.join_path(\"opt\", :pe)
 """
 function join_path(path::AbstractString, name)
     return isempty(path) ? string(name) : string(path, ".", name)
+end
+"""
+    const NoReaderValue = Union{Nothing, Number, ArrNum, AbstractReturnsSource}
+
+The values that hold no reader of the returns by their type, so the frame walk builds no path for them.
+
+`nothing`, a number and an array of numbers are data. A source in a field is the source of the value that holds it, and it is never a reader, see [`AbstractReturnsSource`](@ref). A singleton of any other type is not here, because a prior estimator with no field is a raw reader.
+
+# Related
+
+  - [`slot_frames`](@ref)
+  - [`reader_frames`](@ref)
+"""
+const NoReaderValue = Union{Nothing, Number, ArrNum, AbstractReturnsSource}
+"""
+    slot_frames(x, path::AbstractString, name::Union{Symbol, Int}, refit::Bool) -> ReturnsFrames
+    slot_frames(x::NoReaderValue, path::AbstractString, name::Union{Symbol, Int}, refit::Bool) -> Nothing
+
+Return the frames that the field `name` of the value at `path` adds to the group of a head. Return `nothing` when the type of `x` holds no reader.
+
+This is the step of the frame walk into one field. The function builds the path of the field only for a value that can hold a reader. A field that holds a [`NoReaderValue`](@ref), such as `nothing`, costs the walk no path and no frames. A role whose values hold no reader adds a method that answers `nothing`, as the relisting and the restart rules of [`OnlinePortfolioSelection`](@ref) do. A walk that joins the frames of the fields, [`field_frames`](@ref), skips the answer `nothing`. A walk into one field returns `@something(slot_frames(x, path, name, refit), ReturnsFrames())`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `x` holds no reader by its type: return `nothing`.
+ 2. Otherwise return `reader_frames(x, join_path(path, name), refit)`.
+
+# Arguments
+
+  - $(arg_dict[:frame_x])
+  - $(arg_dict[:frame_path])
+  - `name`: The name of the field of the value at `path` that holds `x`, or its position in a `Tuple`, as `fieldname` gives it.
+  - $(arg_dict[:frame_refit])
+
+# Returns
+
+  - `fr::Option{ReturnsFrames}`: The frames of the field, or `nothing`.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.slot_frames(nothing, \"opt\", :pe, false) === nothing
+true
+
+julia> PortfolioOptimisers.slot_frames(EmpiricalPrior(), \"opt\", :pe, false).raw
+1-element Vector{String}:
+ "opt.pe"
+```
+
+# Related
+
+  - [`reader_frames`](@ref)
+  - [`join_path`](@ref)
+  - [`field_frames`](@ref)
+  - [`NoReaderValue`](@ref)
+  - [`ReturnsFrames`](@ref)
+"""
+function slot_frames(x, path::AbstractString, name::Union{Symbol, Int}, refit::Bool)
+    return reader_frames(x, join_path(path, name), refit)
+end
+function slot_frames(::NoReaderValue, ::AbstractString, ::Union{Symbol, Int}, ::Bool)
+    return nothing
 end
 """
     source_frames(x_src::ExcessSource, path::AbstractString, raw::Bool) -> ReturnsFrames
@@ -391,7 +486,7 @@ Return the frames that `x` adds to the group of the head that holds it.
 This is the verb of the frame walk. The default method answers that `x` adds nothing, which is correct for a value that holds no reader, and for an inner optimiser, a fallback and a leader, where the walk stops. A vector adds the frames of each element, at the path of its position. Two kinds of types add a method:
 
   - A reader of the returns returns `source_frames(x.x_src, path, raw)`, see [`source_frames`](@ref). It does not walk its own nesting fields, because an inner reader states no source, see [`assert_inner_reader`](@ref).
-  - A value that holds readers, such as a risk measure, a constraint, an uncertainty set or a loss, joins the frames of each field that can hold a reader with [`merge_frames`](@ref), at the path that [`join_path`](@ref) gives.
+  - A value that holds readers, such as a risk measure, a constraint, an uncertainty set or a loss, walks each field that can hold a reader with [`slot_frames`](@ref). That function builds the path of the field with [`join_path`](@ref) only when the type of its value can hold a reader.
 
 # Arguments
 
@@ -417,9 +512,9 @@ function reader_frames(v::AbstractVector, path::AbstractString, refit::Bool)
     excess = false
     raw = String[]
     for (i, x) in enumerate(v)
-        f = reader_frames(x, string(path, "[", i, "]"), refit)::ReturnsFrames
-        excess |= f.excess
-        append!(raw, f.raw)
+        excess |= append_frames!(raw,
+                                 reader_frames(x, string(path, "[", i, "]"),
+                                               refit)::ReturnsFrames)
     end
     return ReturnsFrames(excess, raw)
 end

@@ -802,7 +802,7 @@ An uncertainty set holds no source of its own. It gives the returns to its `pe`,
 """
 function reader_frames(ue::AbstractUncertaintySetEstimator, path::AbstractString,
                        refit::Bool)
-    return reader_frames(ue.pe, join_path(path, :pe), refit)
+    return @something(slot_frames(ue.pe, path, :pe, refit), ReturnsFrames())
 end
 function reader_frames(::AbstractPriorUncertaintySetEstimator, ::AbstractString, ::Bool)
     return ReturnsFrames()

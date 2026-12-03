@@ -1395,8 +1395,8 @@ A schedule gives one value to each fold, so the group of the head can read the f
 
 # Algorithm
 
- 1. Walk the entries of a vector schedule at `"path.val[i]"` with [`reader_frames`](@ref), giving `fv`. A function schedule gives no frames.
- 2. Walk the `default` at `"path.default"`, giving `fd`. [`NoDefault`](@ref) gives no frames.
+ 1. Walk the entries of a vector schedule at `"path.val[i]"` with [`slot_frames`](@ref), giving `fv`. A function schedule gives no frames.
+ 2. Walk the `default` at `"path.default"` with [`slot_frames`](@ref), giving `fd`. [`NoDefault`](@ref) and a value that holds no reader by its type, such as `nothing`, give no frames.
  3. Join `fv` and `fd` with [`merge_frames`](@ref).
 
 # Arguments
@@ -1417,15 +1417,11 @@ A schedule gives one value to each fold, so the group of the head can read the f
   - [`group_frames`](@ref)
 """
 function reader_frames(td::TimeDependent, path::AbstractString, refit::Bool)
-    fv = if isa(td.val, AbstractVector)
-        reader_frames(td.val, join_path(path, :val), refit)
-    else
-        ReturnsFrames()
-    end
+    fv = isa(td.val, AbstractVector) ? slot_frames(td.val, path, :val, refit) : nothing
     fd = if isa(td.default, NoDefault)
-        ReturnsFrames()
+        nothing
     else
-        reader_frames(td.default, join_path(path, :default), refit)
+        slot_frames(td.default, path, :default, refit)
     end
     return merge_frames(fv, fd)
 end
