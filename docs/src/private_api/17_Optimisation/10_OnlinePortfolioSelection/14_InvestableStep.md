@@ -11,6 +11,7 @@ PortfolioOptimisers.investable_intersection
 PortfolioOptimisers.investable_gradient
 PortfolioOptimisers.loss_window
 PortfolioOptimisers.loss_mask
+PortfolioOptimisers.investable_risk_gradient
 PortfolioOptimisers.window_without_gap
 PortfolioOptimisers.covered_window_fit
 PortfolioOptimisers.window_covers_an_asset
