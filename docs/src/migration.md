@@ -1486,3 +1486,36 @@ An online step removes an asset that its loss or its forecaster cannot price, an
 - **A tail of a range of your own that has a `ub`** needs a keyword constructor, because the range rebuilds the tail to ask for the expression of its bound. The risk measures of the library have one.
 - **A risk measure of your own whose `set_risk_constraints!` reads `settings.rke` to choose its model** takes the keyword `term::RiskMeasureSettings = r.settings`, and reads `rke` and `scale` from `term`. A range gives its own settings to its tails in that keyword.
 - **`PortfolioOptimisers.TrackedRiskBound`** has a seventh field, `ub`, the own bound of the measure.
+
+## From v0.39.1 to v0.40.0
+
+### [A view of a finite allocation has no idx, and a view of a fee is a selection](@id migration-next-finite-allocation-view)
+
+#### [Views of a finite allocation](@id migration-next-finite-allocation-view-allocators)
+
+`DiscreteAllocation` and `GreedyAllocation` no longer have the field `idx`. A view of an allocator is the view of every other optimiser: `port_opt_view` slices `unit` and `sets` and views `fb`. `FiniteAllocationInput` has a view too, so give one index to both.
+
+- **`DiscreteAllocation`** takes eight positional arguments, where the previous release took nine. Remove the argument after `sets`, or use the keyword constructor. The type parameters lose the entry after the one of `sets`.
+- **`GreedyAllocation`** takes four positional arguments, where the previous release took five. Remove the argument after `sets`, or use the keyword constructor. The type parameters lose the entry after the one of `sets`.
+- **The show** of both types loses the row `idx ┼ nothing`.
+- **The keyword `idx`** raises a `MethodError`. View the allocator instead.
+- **A `LotUnitEstimator` that names an asset that the view left out** raises an `ArgumentError` under `strict`, and logs a warning otherwise, as a name-keyed constraint of a viewed `MeanRisk` does. The previous release gave no diagnostic. A group keeps the members that the view kept, and a member that the view left out gives the same diagnostic. Resolve the unit on the whole universe first: `LotUnit` from `lot_unit_constraints(unit, sets; strict = true)` has no name left to resolve.
+- **A `key` of a `LotUnitEstimator`** that names another universe must start with the `xkey` of the `sets`, so that the view slices it, as the docstring of `UniverseSets` states. The previous release also followed a view with any key.
+- **`UniformValues` as a lot unit** reads the number of assets of the view.
+
+#### [The fee of a finite allocation](@id migration-next-finite-allocation-view-fee)
+
+`FiniteAllocationInput` sends its fee through `investable_fees_view`, as every continuous optimisation does.
+
+- **A fee that you reduced by hand** states its mask in its own field: `Fees(; l, lq, imsk)`. The previous release marked it with the `imsk` of the input. An unmarked fee with a vector that is not as long as `w` raises a `DimensionMismatch` at the construction.
+- **An unmarked fee with `lq` or `flq`, and no mask,** charges no exit, because no asset left. The previous release charged the whole book as a forced exit.
+- **An unmarked fee over the whole universe, with a mask,** now answers. The previous release raised a `DimensionMismatch` in `optimise`.
+- **The internal functions** `mark_fees` and `two_axis_fees_view` are gone.
+
+#### [The view of a fee](@id migration-next-finite-allocation-view-fee-view)
+
+`port_opt_view` of a `Fees` or a `FeesEstimator` slices every term at the index, `lq` and `flq` included. The previous release sliced `lq` and `flq` at the assets outside the index when the call had a matrix, and kept them whole when it had none. `investable_fees_view` is the one function that puts them on the assets that left, and it raises a `DimensionMismatch` for a mask or a fee of another width.
+
+- **Results that move.** An optimiser with `lq` or `flq`, viewed at a selection of assets, in a window that an asset of the selection leaves. This is the case of `cross_val_predict` with `cols`, and of a view by hand. It charged the exit at the rate of another asset. A `WeightsTracking` with `lq` or `flq` in its fees charged the whole book in a window that no asset left, and the other assets in a cluster. It now charges the exits of its own universe.
+- **`MultipleRandomised`, `cross_val_predict` with `cols`, and a `Pipeline` with an asset selector under an online walk-forward** give the view of the optimiser the matrix before the cut. A `NegativeSkewness` with its own `sk` and `V` raised a `BoundsError`, or read the columns of other assets.
+- **A `port_opt_view` method of your own** that slices a fee needs no matrix. A method that must know that the assets outside the index left can dispatch on `PortfolioOptimisers.InvestableIndex`.
