@@ -1519,3 +1519,20 @@ An online step removes an asset that its loss or its forecaster cannot price, an
 - **Results that move.** An optimiser with `lq` or `flq`, viewed at a selection of assets, in a window that an asset of the selection leaves. This is the case of `cross_val_predict` with `cols`, and of a view by hand. It charged the exit at the rate of another asset. A `WeightsTracking` with `lq` or `flq` in its fees charged the whole book in a window that no asset left, and the other assets in a cluster. It now charges the exits of its own universe.
 - **`MultipleRandomised`, `cross_val_predict` with `cols`, and a `Pipeline` with an asset selector under an online walk-forward** give the view of the optimiser the matrix before the cut. A `NegativeSkewness` with its own `sk` and `V` raised a `BoundsError`, or read the columns of other assets.
 - **A `port_opt_view` method of your own** that slices a fee needs no matrix. A method that must know that the assets outside the index left can dispatch on `PortfolioOptimisers.InvestableIndex`.
+
+## From v0.40.0 to v0.41.0
+
+### [A meta-optimiser keeps the sub-portfolios that solved](@id migration-next-min-solved)
+
+#### [A field that is new](@id migration-next-min-solved-field)
+
+- **`NestedClustered`, `Stacking` and `SubsetResampling` take `min_solved = FractionOf(1)`**, the number of sub-portfolios that must solve. The default asks for every one, as the previous release did. With `min_solved = FractionOf(0.5)` or `CountOf(1)`, a meta-optimiser drops the sub-portfolios that failed and gives an answer from the others. The field is after `wf`, so a positional constructor call takes one more argument. Write the call with keywords. The type parameters gain one entry after the one of `wf`, so a method that dispatches on the position of a later type parameter moves. The show prints the row `min_solved` after `wf`.
+
+#### [Calls that now answer](@id migration-next-min-solved-answers)
+
+| Call | Previous release | This release |
+| --- | --- | --- |
+| A fold of a cross-validation whose optimiser failed, or a `NestedClustered` or a `Stacking` with a failed inner solve, when the returns data has `iv` | `DomainError` | A failed fold with a zero `iv`, or a failed result whose fallback runs. |
+| A `NestedClustered` or a `Stacking` under `CombinatorialCrossValidation`, when a candidate has a failed fold in every path | `ArgumentError` that named an empty data vector | The outer problem drops the candidate. The return code reads its full-sample solve alone, so a candidate whose full-sample solve succeeds gives a success with no warning. |
+| A `NestedClustered` or a `Stacking` whose every inner solve fails | `IsEmptyError` from the prior of the outer optimiser | A failed result whose fallback runs. |
+| A portfolio with no position, when the returns data has a vector `ivpa` | `DomainError` | Its collapsed `ivpa` is the mean of the vector. |
