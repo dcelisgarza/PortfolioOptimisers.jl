@@ -1150,7 +1150,10 @@ end
     end
     rd_all = ReturnsResult(; nx = nx, X = Xall, pnl = make_panel(amsk_all))
     @test isnothing(PO.investable_mask(prior(pe, rd_all)))
-    @test_throws IsEmptyError optimise(hrp(), rd_all)
+    # The window covers no asset, so the solve states no universe and fails.
+    res_all = optimise(hrp(), rd_all)
+    @test isa(res_all.retcode, OptimisationFailure)
+    @test all(isnan, res_all.w)
 
     # A direct call has no entry of a fit, so it refuses the gap and names the remedies.
     pr = prior(pe, rd)

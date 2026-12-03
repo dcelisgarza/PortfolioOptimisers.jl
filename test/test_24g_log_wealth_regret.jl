@@ -945,11 +945,15 @@ be-the-leader's own path length, which is the gap the issue measured.
                                                        wb = WeightBounds(; lb = [0.0, 0.1],
                                                                          ub = 1.0)), 2:2)
         @test est_v.wb.lb == [0.1] && est_v.sets.dict["nx"] == ["B"]
-        # A row with no asset in its Coverage Universe has no asset to hold, and the
-        # refusal names the row.
+        # A row with no asset in its Coverage Universe has no asset to hold. The window then
+        # covers no asset, so the solve fails, and the reason names the row.
         rdn = ReturnsResult(; nx = ["A", "B"], X = [0.1 0.2; NaN NaN; 0.0 0.1], ts = ts3)
+        resn = optimise(BudgetedHindsightPath(; L = 1.0, slv = slv), rdn)
+        @test isa(resn.retcode, OptimisationFailure)
+        @test all(isnan, resn.w)
+        @test occursin("row 2", resn.retcode.res)
         err = try
-            path_of(rdn, 1.0; slv = slv)
+            po.row_coverage_mask(rdn, 2)
         catch e
             e
         end
@@ -1063,12 +1067,15 @@ be-the-leader's own path length, which is the gap the issue measured.
         @test pnl_res.imsk == amsk
         @test isapprox(pnl_res.w[2, :], [1.0, 0.0]; atol = 1e-6) && pnl_res.w[2, 2] == 0.0
         @test [p.rd.nx for p in predict(pnl_res, rdp).pred] == [["A"], ["A"], ["B"]]
-        # An inactive row over every asset is refused by name, finite returns or not.
+        # An inactive row over every asset is refused by name, finite returns or not. The
+        # window then covers no asset, so the solve fails and names the row (#2503).
         amsk0 = BitMatrix([true true; false false; true true])
         rdp0 = ReturnsResult(; nx = ["A", "B"], X = X3, ts = ts3,
                              pnl = AssetPanel(; amsk = amsk0, emsk = copy(amsk0)))
-        @test_throws po.IsEmptyError optimise(BudgetedHindsightPath(; L = 1.0, slv = slv),
-                                              rdp0)
+        res0 = optimise(BudgetedHindsightPath(; L = 1.0, slv = slv), rdp0)
+        @test isa(res0.retcode, OptimisationFailure)
+        @test occursin("row 2", res0.retcode.res)
+        @test all(isnan, res0.w)
     end
 
     # The interior volatility-pumping fixture of the regret test file, folds `21:60`, and

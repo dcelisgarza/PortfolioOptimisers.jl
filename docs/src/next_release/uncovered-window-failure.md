@@ -1,0 +1,13 @@
+```@meta
+Description = "Migration notes: an optimiser over a window that prices no asset returns an OptimisationFailure, and a random subset follows the optimiser."
+```
+
+# [A window in which no asset can be priced gives a failed solve](@id migration-next-uncovered-window-failure)
+
+A fit prices only the assets that hold a finite return and an active listing at every row of its window. When the window holds no such asset, an optimiser now returns an `OptimisationFailure`. The previous release raised an `IsEmptyError`, and one such fold stopped a whole walk-forward. The failure lets the fallback chain run, and a fold with no fallback that succeeds holds its book. An online reader falls back on the same window, so batch and online now follow one rule. A direct call of a prior or of a moment verb still raises the `IsEmptyError`.
+
+- **`optimise(opt, rd)` over a window in which no asset can be priced** returns a `NaiveOptimisationResult` whose `retcode` is an `OptimisationFailure`. Its weights are `NaN` at every asset, and `retcode.res` states the reason with the message of the refusal. The previous release raised an `IsEmptyError` from the fit. Code that caught that error from `optimise` reads the return code instead: `isa(res.retcode, OptimisationFailure)`. A fallback in `fb` now answers such a window. This holds for every optimiser, for example `MeanRisk`, `HierarchicalRiskParity`, `EqualWeighted`, `RandomWeighted`, `BestConstantRebalancedPortfolio` and `BudgetedHindsightPath`.
+- **The optimiser reads the window as its prior does.** A prior that states `x_src = ExcessSource()` reads the returns less a matrix benchmark. A gap of the benchmark at a cell is then a gap of the asset of the cell. A window where each asset has a gap of the benchmark at some row prices no asset for that prior, and the solve fails. The same window solves for a prior that reads the raw returns.
+- **A refusal for another reason still raises.** When the window prices an asset, an `IsEmptyError` of the solve passes through unchanged.
+- **`split(mrcv::MultipleRandomised, rd, opt)`** draws each subset from the assets that `opt` can price over the window of the path. `cross_val_predict(opt, rd, mrcv)` passes its optimiser. With a prior that reads the returns less a matrix benchmark, an asset with a gap of the benchmark is no longer drawn. A seeded split on such data gives different subsets from the previous release. `split(mrcv, rd)` with no optimiser reads the raw window, as before.
+- **The message of the refusal of a window in which no asset can be priced** names a gap of a matrix benchmark as a gap of the asset, for a prior that reads the returns less the benchmark. The error type is the same.

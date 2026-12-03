@@ -330,7 +330,10 @@ fund over the listed names, and it read a stale finite return of an inactive ass
   at a cell puts the asset of the cell out of the Coverage Universe of the Excess Frame, and a window
   whose every row has a gap of a vector benchmark keeps no row, so it covers no asset. The reader of a
   `RiskLoss` and of a programme set is its prior, and each member of the fallback chain of a JuMP leader
-  reads its own prior on the rows that its group drops.
+  reads its own prior on the rows that its group drops. A batch solve reads the same frame
+  (`optimiser_coverage_flags`), and over such a window it gives an `OptimisationFailure`, so its
+  fallback answers (ADR 0117, amendment of #2503). Batch and online then take one rule: a window that
+  covers no asset in the frame of the reader states no universe, and the next answer in line serves it.
 - **The refit of a forecaster cuts the rows as the batch prior does** (#2503). A gap of a vector
   benchmark in the Excess Frame of the head is a `NaN` of every asset at its row, so the refit arm of a
   forecaster and the `scale` of a `ForecastReversion` read every window that held the row as a window

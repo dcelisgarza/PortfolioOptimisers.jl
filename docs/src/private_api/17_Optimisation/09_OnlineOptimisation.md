@@ -29,6 +29,9 @@ PortfolioOptimisers.optimiser_shared_series_rows
 PortfolioOptimisers.prior_shared_series_rows
 PortfolioOptimisers.intersect_kept_rows
 PortfolioOptimisers.optimiser_shared_series_view
+PortfolioOptimisers.window_coverage_flags
+PortfolioOptimisers.optimiser_coverage_flags
+PortfolioOptimisers.optimiser_gap_source
 PortfolioOptimisers.fits_prior
 PortfolioOptimisers.set_result_prior
 ```

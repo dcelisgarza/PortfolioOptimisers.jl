@@ -335,17 +335,19 @@ rds = ReturnsResult(; nx = nx, X = X, nf = nf, F = F, pnl = naive_panel(stale_am
     @test iszero(res.w[k])
     @test isapprox(res.w[5], 0.1)
     @test isapprox(sum(res.w), 1)
-    # An all-dead window has no universe to weight, and the refusal is the one the mask is
-    # derived with.
+    # An all-dead window has no universe to weight. The solve fails with the reason of the
+    # refusal that the mask is derived with, and the derivation still refuses.
     Xdead = copy(X)
     Xdead[1, :] .= NaN
-    @test_throws PortfolioOptimisers.IsEmptyError optimise(EqualWeighted(),
-                                                           ReturnsResult(; nx = nx,
-                                                                         X = Xdead))
-    @test_throws PortfolioOptimisers.IsEmptyError optimise(EqualWeighted(),
-                                                           ReturnsResult(; nx = nx, X = X,
-                                                                         pnl = naive_panel(falses(T,
-                                                                                                  N))))
+    for rdead in (ReturnsResult(; nx = nx, X = Xdead),
+                  ReturnsResult(; nx = nx, X = X, pnl = naive_panel(falses(T, N))))
+        resd = optimise(EqualWeighted(), rdead)
+        @test isa(resd.retcode, OptimisationFailure)
+        @test occursin("Coverage Universe", resd.retcode.res)
+        @test all(isnan, resd.w)
+        @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.coverage_reduction(EqualWeighted(),
+                                                                                             rdead)
+    end
 end
 
 @testset "RandomWeighted draws over the Coverage Universe" begin

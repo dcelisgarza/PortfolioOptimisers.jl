@@ -486,6 +486,8 @@ end
 
 Re-solves the held estimator on the sample under the head's Allocation Set, and returns the leader and the Investable Mask of its Result, or `(nothing, nothing)` on a Held Step.
 
+A sample in which the held estimator covers no asset gives `nothing`. A batch solve over such a sample returns an [`OptimisationFailure`](@ref), see [`covered_solve`](@ref). The step of [`FollowTheLeader`](@ref) then plays its start, as on a sample that is too small.
+
 The estimator runs the batch path that it runs on any `ReturnsResult`. An estimator with no prior reduces to the Coverage Universe of the sample, an estimator with a prior reduces to the Investable Mask of its prior, and both return a zero at every asset outside it. That mask, from [`result_investable_mask`](@ref), names the assets that the leader can price, so the step of [`FollowTheLeader`](@ref) leaves out every other asset. A JuMP estimator takes the set as a second block of its entry, so the one refusal branch of the entry covers the readers of the set, and an asset that the prior of the set cannot price departs with a warning, as in a batch fit with two blocks. A leader that stopped short of its certificate still trades, so the solver-free method warns and plays the fixed point.
 
 # Algorithm
@@ -493,7 +495,7 @@ The estimator runs the batch path that it runs on any `ReturnsResult`. An estima
 The solver-free method:
 
  1. Give `opt` and each member of its chain the bounds and the `sets` of `set` with [`leader_chain`](@ref).
- 2. Optimise the result of `factory` with `w` on `rd`, giving `res`.
+ 2. Optimise the result of `factory` with `w` on `rd`, giving `res`. When `res` is an [`OptimisationFailure`](@ref) and the sample covers no asset, see [`window_covers_an_asset`](@ref), return `nothing`.
  3. When the fixed point stopped at `iters` before its certificate met `tol`, warn once and name the certificate.
  4. Return `res.w` and the mask of `res`.
 
@@ -503,7 +505,8 @@ The JuMP method:
  2. Pass `w` into `opt` with [`factory`](@ref).
  3. Set the net budget of `opt` and of each member of its chain to one with [`leader_chain`](@ref).
  4. Optimise on `rd` with the entry of the set and its prior as the keyword `blocks`, giving `res`. Each member of the chain reads the one fitted prior of the set. When its retcode is an [`OptimisationSuccess`](@ref), return `res.w` and the mask of `res`.
- 5. Otherwise record a Held Step on `step` through [`record_held_step!`](@ref) with the trials of the solver, and return `(nothing, nothing)`.
+ 5. Otherwise return `nothing` when the sample covers no asset in the frame of `opt`, see [`window_covers_an_asset`](@ref).
+ 6. Otherwise record a Held Step on `step` through [`record_held_step!`](@ref) with the trials of the solver, and return `(nothing, nothing)`.
 
 # Arguments
 
@@ -517,6 +520,7 @@ The JuMP method:
 # Returns
 
   - `(w, imsk)::Tuple`: The leader, or `nothing` on a Held Step, and the Investable Mask of its Result, or `nothing` when the leader prices every asset or holds.
+  - `nothing`: The sample covers no asset of the held estimator.
 
 # Related
 
@@ -529,6 +533,9 @@ The JuMP method:
 function leader_allocation(opt::BestConstantRebalancedPortfolio, rd::ReturnsResult,
                            w::AbstractVector, set::BoundedAllocationSet, ::Any, ::Any)
     res = optimise(factory(leader_chain(opt, set, one(eltype(w))), w), rd)
+    if isa(res.retcode, OptimisationFailure) && !window_covers_an_asset(rd, opt)
+        return nothing
+    end
     fp = isa(res.retcode, OptimisationSuccess) ? res.retcode.res : nothing
     if isa(fp, NamedTuple) && !get(fp, :converged, true)
         @warn("the solver-free leader stopped at `iters = $(opt.iters)` on $(size(rd.X, 1)) selected rows, $(fp.gap) or less short of the optimal log wealth; later short steps at this `iters` are not reported. The exact leader is `MeanRisk` under `LogarithmicReturn` and `MaximumReturn` on a solver.",
@@ -552,6 +559,9 @@ function leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult,
     res = solve(pr)
     if isa(res.retcode, OptimisationSuccess)
         return res.w, result_investable_mask(res)
+    end
+    if !window_covers_an_asset(rd, opt)
+        return nothing
     end
     record_held_step!(step,
                       "the follow-the-leader programme of the `$(nameof(typeof(opt)))` did not solve on the $(size(rd.X, 1)) selected rows, and the step trades nothing",
@@ -623,7 +633,8 @@ function online_update!(alg::FollowTheLeader, st::Option{<:AllocationIterateStat
         rd = investable_sample(rows, idx, imsk)
         start = () -> (leader_start(alg.proj, set, w, wh, imsk, step), nothing)
         covered_window_fit(start, rd, alg.opt) do
-            return leader_allocation(alg.opt, rd, wh, set, rows, step)
+            lead = leader_allocation(alg.opt, rd, wh, set, rows, step)
+            return isnothing(lead) ? start() : lead
         end
     end
     # An asset that the leader cannot price leaves the step, as an inactive asset does, so the

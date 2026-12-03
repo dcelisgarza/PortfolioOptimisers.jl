@@ -698,6 +698,13 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test po.window_covers_an_asset(rbm, jraw)
         @test !po.window_covers_an_asset(rbm, MeanRisk(; opt = jraw.opt, fb = jex))
         @test po.window_covers_an_asset(rbm, nothing)
+        # The batch solve reads the same frame: where the leader falls back, the batch solve
+        # fails and its fallback answers. The raw frame covers every asset and solves.
+        @test isa(optimise(jex, rbm).retcode, OptimisationFailure)
+        @test isa(optimise(jraw, rbm).retcode, OptimisationSuccess)
+        jfb = optimise(MeanRisk(; opt = jex.opt, fb = EqualWeighted()), rbm)
+        @test jfb.w == fill(1 / Nb, Nb)
+        @test isa(jfb.fb[1][2].retcode, OptimisationFailure)
         # Whole folds: each reader in the Excess Frame runs, where it raised before #2503.
         for alg in [LocalAdaptiveLearning(), ExponentialMovingAverageReversion(),
                     ForecastReversion(; scale = ma50),

@@ -152,3 +152,25 @@ Under an expanding window it never joins, unless a mask-aware estimator carries 
 - A seeded `MultipleRandomised` split gives different indices from the released one.
 - The two prior-free heads read the panel's active mask, so a stale finite price during an
   inactive spell no longer weights an asset.
+
+## Amendment (2026-12-03, #2503)
+
+**An all-dead window gives a failed solve, not a refusal.** The decision above says that a
+prior-free head throws `IsEmptyError` over an all-dead window. The head now returns an
+`OptimisationFailure` with `NaN` weights, as every optimiser does over a window with no asset in its
+Coverage Universe (ADR 0117, amendment of #2503). So the fallback chain runs, and the fold holds by
+ADR 0145, where the refusal stopped the run. `coverage_reduction(opt, rd)` itself still refuses.
+The head reads the raw returns, so its Coverage Universe is the one of `rd.X`, and a gap of a
+benchmark does not narrow it.
+
+**A random asset subset is drawn in the frame of the optimiser.** `MultipleRandomised` draws each
+subset from the Coverage Universe of the window of its path, and that universe is now the one in
+the frame of the optimiser that fits the path: `split(mrcv, rd, opt)`, which `fit_and_predict`
+calls. In the Excess Frame a gap of a matrix benchmark puts the asset out, so a subset is still
+`subset_size` assets that the fit can price. Before, the draw read the raw returns, so such an
+asset could be drawn, and `subset_size` was a ceiling again. `split(mrcv, rd)` with no optimiser
+reads the raw window, as released. A `Pipeline` splits its input data before its steps run, so it
+draws on the raw window.
+
+Pre-selection keeps the raw window. A selector fits before a prior or a benchmark frame exists, and
+it states no source, so the raw Coverage Universe is the one in its frame.

@@ -396,6 +396,91 @@ end
     @test PO.benchmark_cells(rdv) === rdv.B
 end
 
+# An estimator whose solve refuses for a reason that is not the window, for the testset below.
+struct EmptyRefusal2503 <: PO.OptimisationEstimator end
+function PO._optimise(::EmptyRefusal2503, ::ReturnsResult; kwargs...)
+    return throw(PO.IsEmptyError("a refusal that is not the window"))
+end
+PO._optimise(::EmptyRefusal2503, x::Symbol; kwargs...) = x
+
+@testset "A batch solve over a window with no covered asset fails, and the fold holds (#2503)" begin
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    epx = EmpiricalPrior(; x_src = ExcessSource())
+    mrx = MeanRisk(; opt = JuMPOptimiser(; pe = epx, slv = slv))
+    mrr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
+    # A gap of the matrix benchmark at every asset, each at its own observation, so every
+    # window that holds rows 31 to 33 covers no asset in the Excess Frame.
+    Bg = copy(Bm0)
+    for k in 1:N
+        Bg[30 + k, k] = NaN
+    end
+    rdg = ReturnsResult(; nx = nx, X = X0, nb = nx, B = Bg, ts = ts0)
+    # A direct call of the prior keeps the refusal, and its message names the benchmark.
+    err = try
+        prior(epx, rdg)
+    catch e
+        e
+    end
+    @test isa(err, PO.IsEmptyError)
+    @test occursin("matrix benchmark", err.msg)
+    # The solve fails, with `NaN` weights and the reason of the refusal. The raw frame
+    # covers every asset and solves.
+    res = optimise(mrx, rdg)
+    @test isa(res.retcode, OptimisationFailure)
+    @test all(isnan, res.w)
+    @test occursin("matrix benchmark", res.retcode.res)
+    @test isa(optimise(mrr, rdg).retcode, OptimisationSuccess)
+    # The fallback chain runs.
+    resf = optimise(MeanRisk(; opt = mrx.opt, fb = EqualWeighted()), rdg)
+    @test resf.w == fill(1 / N, N)
+    @test isa(resf.fb[1][2].retcode, OptimisationFailure)
+    # A walk-forward runs to the end. Each fold whose training rows hold the gaps fails, and
+    # the hold-only fallback holds the weights of the fold before it.
+    cv = IndexWalkForward(20, 5)
+    ex = PO.FLoops.SequentialEx()
+    pred = cross_val_predict(mrx, rdg, cv; ex = ex)
+    fails = [isa(p.res.retcode, OptimisationFailure) for p in pred.pred]
+    trains = split(cv, rdg).train_idx
+    @test fails == [any(in(t), 31:33) for t in trains]
+    @test any(fails) && !all(fails)
+    predh = cross_val_predict(MeanRisk(; opt = mrx.opt, fb = PreviousWeights()), rdg, cv;
+                              ex = ex)
+    @test all(p -> isa(p.res.retcode, OptimisationSuccess), predh.pred)
+    i = findfirst(fails)
+    @test predh.pred[i].res.w ≈ predh.pred[i - 1].res.w
+    # A refusal of a solve whose window covers an asset is not a window with no asset, so
+    # it passes through.
+    @test_throws PO.IsEmptyError PO.covered_solve(EmptyRefusal2503(), rdg)
+    @test isa(PO.covered_solve(EmptyRefusal2503(),
+                               ReturnsResult(; nx = nx, X = fill(NaN, T, N))).retcode,
+              OptimisationFailure)
+    @test_throws PO.IsEmptyError PO.covered_solve(EmptyRefusal2503(), ReturnsResult())
+    # Data that is not a `ReturnsResult` reaches the solve unchanged.
+    @test PO.covered_solve(EmptyRefusal2503(), :data) === :data
+    # The random subsets of a path are drawn in the frame of the optimiser. A gap of the
+    # matrix benchmark at assets 1 and 2 in every window leaves asset 3 alone in the Excess
+    # Frame, where the raw draw takes any asset.
+    Bs = copy(Bm0)
+    Bs[5:10:end, 1] .= NaN
+    Bs[7:10:end, 2] .= NaN
+    rds = ReturnsResult(; nx = nx, X = X0, nb = nx, B = Bs, ts = ts0)
+    @test PO.cv_live_assets(rds, mrx) == [3]
+    @test PO.cv_live_assets(rds, mrr) == 1:N
+    @test PO.cv_live_assets(rds, nothing) == 1:N
+    # Price data reads the raw window, whatever the reader.
+    dp = Date(2020, 1, 1):Day(1):Date(2020, 1, 4)
+    prl = PricesResult(; X = TimeArray(dp, [100.0 50; 101 NaN; 102 52; 103 53], ["A", "B"]))
+    @test PO.cv_live_assets(prl, mrx) == PO.cv_live_assets(prl) == [1]
+    mrcv = MultipleRandomised(IndexWalkForward(15, 5); subset_size = CountOf(1),
+                              n_subsets = 4, window_size = 40, rng = StableRNG(1), seed = 7)
+    @test all(==([3]), split(mrcv, rds, mrx).asset_idx)
+    @test any(!=([3]), split(mrcv, rds).asset_idx)
+    predm = cross_val_predict(mrx, rds, mrcv; ex = ex)
+    @test all(p -> isa(p.res.retcode, OptimisationSuccess), predm.pred[1].pred)
+end
+
 @testset "A wrapped ImpliedVolatility on a gapped panel" begin
     # `CorrelationCovariance` has no panel method of its own, so it reaches the generic root.
     ce = CorrelationCovariance(;

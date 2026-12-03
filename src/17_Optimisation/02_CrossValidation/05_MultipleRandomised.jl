@@ -614,7 +614,7 @@ function get_n_subsets(n_subsets::NumberSubsetsEC, rd::Union{Pr_RR, AbstractPric
     return res
 end
 """
-    Base.split(mrcv::MultipleRandomised, rd::Prices_RR) -> MultipleRandomisedResult
+    Base.split(mrcv::MultipleRandomised, rd::Prices_RR, reader = nothing) -> MultipleRandomisedResult
 
 Split the price- or returns-level data `rd` by drawing multiple random asset subsets and
 applying the internal walk-forward estimator to each subset. Each combination of a random
@@ -634,6 +634,11 @@ whose active mask in the [`AssetPanel`](@ref) is `true` at every row of it. A su
 therefore always `subset_size` live assets, and a dead asset is never drawn, so no inner
 optimisation is handed a column it could not have traded.
 
+The Coverage Universe is the one of the frame of `reader`, the optimiser that fits the paths, see
+[`cv_live_assets`](@ref). In the Excess Frame a gap of a matrix benchmark is a gap of the asset.
+The draw then leaves out each asset that the fit cannot price. [`fit_and_predict`](@ref) passes
+its optimiser. With `reader = nothing` the draw reads the raw window.
+
 `max_comb` applies **per path**, because the combination count is now
 `binomial(live_assets, subset_size)` of that path's window rather than one number for the
 whole sample. A window whose Coverage Universe is smaller than `subset_size` throws an
@@ -649,6 +654,7 @@ whole sample. A window whose Coverage Universe is smaller than `subset_size` thr
 
   - `mrcv::MultipleRandomised`: Multiple randomised cross-validation estimator.
   - `rd::Prices_RR`: Price- or returns-level data to split.
+  - `reader`: The optimiser that fits the paths, or `nothing`.
 
 # Validation
 
@@ -668,7 +674,7 @@ whole sample. A window whose Coverage Universe is smaller than `subset_size` thr
   - [`sample_unique_assets`](@ref)
   - [`n_splits`](@ref)
 """
-function Base.split(mrcv::MultipleRandomised, rd::Prices_RR)
+function Base.split(mrcv::MultipleRandomised, rd::Prices_RR, reader = nothing)
     T, N = size(rd.X)
     (; cv, subset_size, n_subsets, max_comb, window_size, rng, seed) = mrcv
     subset_size = get_subset_size(subset_size, rd)
@@ -694,7 +700,7 @@ function Base.split(mrcv::MultipleRandomised, rd::Prices_RR)
             idx = start_obs:(start_obs + window_size - 1)
             rdi = port_opt_view(rd, idx, :)
         end
-        live = cv_live_assets(rdi)
+        live = cv_live_assets(rdi, reader)
         @argcheck(subset_size <= length(live),
                   IsEmptyError("path $i draws $subset_size assets from the Coverage Universe of its own window, which holds $(length(live)) of the $N assets; lower subset_size, widen window_size, or give the window assets that are listed and quoted throughout it"))
         cols = live[vec(sample_unique_assets(length(live), subset_size, 1;
@@ -776,7 +782,8 @@ function path_fit_and_predict(opt::OptE_TD, rd::ReturnsResult, train_idx, test_i
 end
 function fit_and_predict(opt::OptE_TD, rd::ReturnsResult, cv::MRCVR,
                          cv_res::NonOptimisationSequentialCrossValidationResult = split(cv,
-                                                                                        rd);
+                                                                                        rd,
+                                                                                        opt);
                          ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(), kwargs...)
     (; train_idx, test_idx, asset_idx, path_ids) = cv_res
     assert_unshuffled_folds(cv, train_idx)

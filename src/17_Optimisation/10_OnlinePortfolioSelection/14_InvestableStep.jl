@@ -412,12 +412,10 @@ end
     window_covers_an_asset(rows::ReturnsResult, pe)
     window_covers_an_asset(rows::ReturnsResult, opt::JuMPOptimisationEstimator)
     window_covers_an_asset(rows::ReturnsResult, opt::Nothing)
-    window_covers_an_asset(rows::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
-                           x_src::Option{<:AbstractReturnsSource}, rf::Bool)
 
 Answers whether an asset is in the Coverage Universe of the rows `rows` in the frame of the reader that fits them.
 
-The frame is the one of the batch fit. [`shared_series_rows`](@ref) drops each row with a gap of a Shared Series. [`benchmark_relative_returns`](@ref) reads the returns at the source of the reader. A gap of a matrix benchmark is then a gap of the asset of its cell. [`coverage_flags`](@ref) reads the framed returns, the implied volatilities and the Asset Panel of the kept rows. A window whose every row has a gap of a Shared Series keeps no row, so it covers no asset.
+The frame is the one of the batch fit, and [`window_coverage_flags`](@ref) reads the rows in it. A gap of a matrix benchmark is a gap of the asset of its cell. A window whose every row has a gap of a Shared Series keeps no row, so it covers no asset. A batch solve reads the same frame, see [`covered_solve`](@ref).
 
 [`covered_window_fit`](@ref) calls the function only after a fit raised, so a fit that covers an asset never pays for it.
 
@@ -425,18 +423,14 @@ The frame is the one of the batch fit. [`shared_series_rows`](@ref) drops each r
 
 The method that Julia selects is the algorithm.
 
- 1. A prior estimator, or any other reader: drop and frame at its own source, [`returns_source`](@ref), with the factor returns when [`reads_factor_returns`](@ref) answers `true`. A solver-free leader states no source, so it reads the raw rows.
- 2. A JuMP leader: each member of its fallback chain fits its own prior. The source of its group drops the rows, see [`group_source`](@ref) and [`gap_source`](@ref). Answer `true` when the window covers an asset in the frame of every member, so a member that refused its window is seen. The end of the chain, `nothing`, answers `true`.
- 3. The sources: keep the rows of `shared_series_rows` at `gsrc`. Answer `false` when it keeps none. Otherwise frame the kept rows at `x_src`, and answer whether `coverage_flags` flags an asset.
+ 1. A prior estimator, or any other reader: drop and frame at its own source, [`returns_source`](@ref), with the factor returns when [`reads_factor_returns`](@ref) answers `true`. Answer whether `window_coverage_flags` flags an asset. A solver-free leader states no source, so it reads the raw rows.
+ 2. A JuMP leader: each member of its fallback chain fits its own prior, and reads the rows in the frame of [`optimiser_coverage_flags`](@ref). Answer `true` when the window covers an asset in the frame of every member, so a member that refused its window is seen. The end of the chain, `nothing`, answers `true`.
 
 # Arguments
 
   - `rows`: The rows of the window, as the head holds them.
   - `pe`: The reader of the rows, such as the prior of a [`RiskLoss`](@ref) or of a [`ProgrammeAllocationSet`](@ref), or the solver-free leader of a [`FollowTheLeader`](@ref).
   - `opt`: The JuMP leader of a [`FollowTheLeader`](@ref), a member of its chain, or `nothing` at the end of the chain.
-  - `gsrc`: The source whose Shared Series gaps drop a row.
-  - `x_src`: The source of the frame of the reader.
-  - `rf`: `true` when the reader reads the factor returns of `rows`.
 
 # Returns
 
@@ -445,32 +439,18 @@ The method that Julia selects is the algorithm.
 # Related
 
   - [`covered_window_fit`](@ref)
-  - [`shared_series_view`](@ref)
-  - [`coverage_flags`](@ref)
+  - [`window_coverage_flags`](@ref)
+  - [`optimiser_coverage_flags`](@ref)
 """
 function window_covers_an_asset(rows::ReturnsResult, pe)
     x_src = returns_source(pe)
-    return window_covers_an_asset(rows, x_src, x_src, reads_factor_returns(pe))
+    return any(window_coverage_flags(rows, x_src, x_src, reads_factor_returns(pe)))
 end
 function window_covers_an_asset(rows::ReturnsResult, opt::JuMPOptimisationEstimator)
-    pe = opt.opt.pe
-    x_src = returns_source(pe)
-    gsrc = gap_source(group_source(opt), x_src)
-    return window_covers_an_asset(rows, gsrc, x_src, reads_factor_returns(pe)) &&
-           window_covers_an_asset(rows, opt.fb)
+    return any(optimiser_coverage_flags(rows, opt)) && window_covers_an_asset(rows, opt.fb)
 end
 function window_covers_an_asset(::ReturnsResult, ::Nothing)
     return true
-end
-function window_covers_an_asset(rows::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
-                                x_src::Option{<:AbstractReturnsSource}, rf::Bool)
-    kept = shared_series_rows(rows, gsrc, rf)
-    if !isnothing(kept) && isempty(kept)
-        return false
-    end
-    rd = shared_series_cut(rows, x_src, kept)
-    return any(coverage_flags(benchmark_relative_returns(rd, x_src), rd.iv, rd.pnl;
-                              dims = 1))
 end
 """
     parked_iterate(u::AbstractVector, v::AbstractVector, imsk::Nothing, args...)

@@ -552,3 +552,27 @@ observation one time, and it gives the values of a refit at each row.
 needs no declaration, and that stays true. A wrapper must know whether the estimator that it holds
 reads the window itself, so each mask-aware family answers `true` to the public trait, and a user
 type that overrides the panel methods adds a method of it.
+
+## Amendment (2026-12-03, #2503)
+
+**A solve over a window with no covered asset fails, and a direct fit still refuses.** The
+decision above says that a window with no asset in the Coverage Universe throws `IsEmptyError`, as
+`investable_mask` does. That stays true for a direct call of a prior or of a moment verb: no data
+is left, and nothing can serve the call. An Optimisation Estimator is different. A fold of a
+walk-forward can meet such a window, for example when every asset has a gap at some row of it, and
+before this amendment the refusal stopped the whole run. An online reader falls back on the same
+window (ADR 0170). So `optimise` catches the refusal of each attempt of its fallback chain, reads
+the window in the frame of that attempt (`optimiser_coverage_flags`), and gives an
+`OptimisationFailure` with `NaN` weights when no asset is covered (`covered_solve`). The fallback
+chain then runs, and a fold with no fallback that succeeds holds its book (ADR 0145). A refusal of
+a solve whose window covers an asset still passes through, so a defect is not hidden.
+
+The frame is the frame of the prior of the attempt, on the rows that the attempt keeps under the
+Shared Series rule. In the Excess Frame a gap of a matrix benchmark at a cell is a gap of the asset
+of the cell, as the section on per-asset series above sets. A head that fits no prior reads the raw
+returns, so a gap of the benchmark does not touch it. The message of `coverage_sentinel` names the
+benchmark gap, so that a caller of a direct fit finds that cause.
+
+Rejected: a prior that prices no asset and returns all `NaN`. It changes every reader of a Prior
+Result, and a direct fit would answer with a result that holds no estimate. The refusal of the fit
+stays, and only the solve of an optimiser turns it into a failure.
