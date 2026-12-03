@@ -680,14 +680,33 @@ function projection_step_rows(step::ProjectionStep)
     return step.rows
 end
 """
-    head_frame_returns(rows::ReturnsResult, step::Nothing)
-    head_frame_returns(rows::ReturnsResult, step::ProjectionStep)
+    projection_step_source(step::Nothing)
+    projection_step_source(step::ProjectionStep)
+
+Returns the source `x_src` of the head that the [`ProjectionStep`](@ref) `step` holds, or `nothing` outside a fold.
+
+The source gives the frame of the head, in which a rule reads the rows, see [`head_frame_returns`](@ref) and [`refit_rows`](@ref).
+
+# Related
+
+  - [`ProjectionStep`](@ref)
+  - [`head_frame_returns`](@ref)
+  - [`refit_rows`](@ref)
+"""
+function projection_step_source(::Nothing)
+    return nothing
+end
+function projection_step_source(step::ProjectionStep)
+    return step.x_src
+end
+"""
+    head_frame_returns(rows::ReturnsResult, step::Option{<:ProjectionStep})
 
 Returns the returns of the rows that a rule reads, in the frame of the head.
 
 The returns are in excess of the benchmark when the head's `x_src` is [`ExcessSource`](@ref), and as they arrived otherwise.
 
-The head's `x_src` comes from the [`ProjectionStep`](@ref) `step`, and it is `nothing` outside a fold. The rows themselves stay raw, so a prior or a leader that reads them reads its own source. The function never builds a [`ReturnsResult`](@ref): it gives the matrix of [`benchmark_relative_returns`](@ref).
+The head's `x_src` comes from the [`ProjectionStep`](@ref) `step`, through [`projection_step_source`](@ref), and it is `nothing` outside a fold. The rows themselves stay raw, so a prior or a leader that reads them reads its own source. The function never builds a [`ReturnsResult`](@ref): it gives the matrix of [`benchmark_relative_returns`](@ref).
 
 # Validation
 
@@ -700,12 +719,9 @@ The head's `x_src` comes from the [`ProjectionStep`](@ref) `step`, and it is `no
   - [`benchmark_relative_returns`](@ref)
   - [`OnlinePortfolioSelection`](@ref)
 """
-function head_frame_returns(rows::ReturnsResult, ::Nothing)
+function head_frame_returns(rows::ReturnsResult, step::Option{<:ProjectionStep})
     # The rows of the head always hold returns, so the frame is a matrix and never `nothing`.
-    return benchmark_relative_returns(rows, nothing)::MatNum
-end
-function head_frame_returns(rows::ReturnsResult, step::ProjectionStep)
-    return benchmark_relative_returns(rows, step.x_src)::MatNum
+    return benchmark_relative_returns(rows, projection_step_source(step))::MatNum
 end
 """
     project(proj::EuclideanProjection, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector)

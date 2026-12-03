@@ -323,10 +323,34 @@ fund over the listed names, and it read a stale finite return of an inactive ass
   that the rule and its sources give to a sample that tells the leader nothing, and a Held Step is the
   answer to a re-solve that fails. No re-solve runs on such a sample, and a hold would keep the book of
   the assets that departed. A window that covers an asset pays nothing: the reader reads the
-  universe only after the refusal. The check reads the rows as the head holds them, not the frame of
-  the reader. A gap of the benchmark is not a gap of an asset, so a reader in the Excess Frame that
-  refuses its window for such a gap raises, as it did before #2501. #2503 holds the gap of the
-  benchmark.
+  universe only after the refusal. The check reads the window in the frame of the reader, as its fit
+  reads it (#2503): the rows that the Shared Series rule keeps at the source of the reader, framed at
+  that source (`window_covers_an_asset`). A gap of the benchmark in that frame is a gap of the asset,
+  as in a batch fit, so the reader falls back for it as for a listing gap. A gap of a matrix benchmark
+  at a cell puts the asset of the cell out of the Coverage Universe of the Excess Frame, and a window
+  whose every row has a gap of a vector benchmark keeps no row, so it covers no asset. The reader of a
+  `RiskLoss` and of a programme set is its prior, and each member of the fallback chain of a JuMP leader
+  reads its own prior on the rows that its group drops.
+- **The refit of a forecaster cuts the rows as the batch prior does** (#2503). A gap of a vector
+  benchmark in the Excess Frame of the head is a `NaN` of every asset at its row, so the refit arm of a
+  forecaster and the `scale` of a `ForecastReversion` read every window that held the row as a window
+  with no asset. The batch prior drops the row under the Shared Series rule, and keeps every asset. So
+  `refit_rows` drops it too, with `shared_series_rows` at the source of the head, and cuts the fixed
+  observation weights of the forecaster at the kept rows (`shared_series_estimator`). The forecast is the
+  forecast of the rows with no gap, and a price-level forecaster reads the kept rows in their order. The
+  fold arm folds nothing at such a row, as the carry fold of a prior skips it, so the two arms read the
+  same rows. A window whose every row has a gap keeps no row, and the refit arm reads it as a window with
+  too few rows.
+- **A programme set whose prior covers no asset holds the step** (#2502). A set whose prior reads every
+  row of the head can meet rows that cover no asset, as a reader of a window can. The set then cannot
+  build its constraints, so the step is a Held Step, as on a head with fewer than two rows
+  (`allocation_set_ready`, which fits the prior through `covered_window_fit`). The projection and the
+  block of a `FollowTheLeader` leader record it with its reason. When the held book holds an asset that
+  departed, the Recursion Result of the row is an `OptimisationFailure` that the fallback answers. A leader takes the start on a sample that tells it
+  nothing, but the set states the feasible region of every step, and a region that cannot be built has
+  no start to project onto. A prior that prices assets of the rows, but none of the mask of the rule,
+  still raises the refusal of `allocation_set_priced_mask`: the rows tell the set something, and the
+  rule and the set disagree. A caller states a window on the `pe` of the set to forget a gap.
 
 So on a panel with an asset that never lists, the book of every rule is the book of the same rule over
 the other assets, to rounding.

@@ -154,6 +154,7 @@ The set fits its `pe` on the rows that the head holds, the same way a batch head
 
   - A slot reads the rows and `X` is `nothing`. An `ArgumentError` is thrown.
   - The rules of [`benchmark_relative_returns`](@ref), under the source of `set.pe`.
+  - The rules of [`prior`](@ref). A plain prior raises an [`IsEmptyError`](@ref) on rows that cover no asset. The Online Update fits through [`allocation_set_ready`](@ref), which holds the step on such rows.
 
 # Returns
 

@@ -116,20 +116,22 @@ Where:
   - ``\\hat{\\mu}_i``: Expected return of asset ``i`` that the forecaster estimates after the row of period ``t``.
   - $(math_dict[:t_period])
 
-An entry of `NaN` marks an asset that the forecaster cannot price, and [`investable_mask`](@ref) reads it. A forecast of one in every asset is flat, and the step of every rule holds on a flat forecast. The refit arm also gives a flat forecast while it has fewer rows than [`forecast_min_rows`](@ref). It gives a flat forecast too when no asset is in the Coverage Universe of a plain forecaster, through [`covered_window_fit`](@ref). A forecaster over every row of the head can meet such rows, because an asset that lists late has a gap at its first rows.
+An entry of `NaN` marks an asset that the forecaster cannot price, and [`investable_mask`](@ref) reads it. A forecast of one in every asset is flat, and the step of every rule holds on a flat forecast. The refit arm also gives a flat forecast while it has fewer rows than [`forecast_min_rows`](@ref). It gives a flat forecast too when no asset is in the Coverage Universe of a plain forecaster in the head's frame, through [`covered_window_fit`](@ref). A forecaster over every row of the head can meet such rows, because an asset that lists late has a gap at its first rows.
+
+A gap of the benchmark in the head's frame is a gap of an asset, as in the batch fit. A gap of a matrix benchmark at a cell is a gap of its asset. A gap of a vector benchmark, a Shared Series, drops its row from the fit of both arms.
 
 # Algorithm
 
 With no state, the refit arm:
 
- 1. Take the returns `X`, the Asset Panel `pnl` and the implied-volatility keywords `vols` with [`refit_rows`](@ref).
+ 1. Take the forecaster `me` cut at the kept rows, the returns `X`, the Asset Panel `pnl` and the implied-volatility keywords `vols` with [`refit_rows`](@ref). The cut drops each row with a gap of a vector benchmark in the head's frame, as the batch [`prior`](@ref) does.
  2. When `X` has fewer rows than [`forecast_min_rows`](@ref), return `nothing` and a flat forecast. Stop.
- 3. Estimate the expected returns with `mean(me, X, pnl; dims = 1, vols...)`, through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the rows as the head holds them, return `nothing` and a flat forecast. Stop. The check reads the rows, not the head's frame, so a gap of the benchmark in that frame raises.
+ 3. Estimate the expected returns with `mean(me, X, pnl; dims = 1, vols...)`, through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of `X`, `iv` and `pnl`, return `nothing` and a flat forecast. Stop. `X` is in the head's frame, so a gap of a matrix benchmark there is a gap of its asset, as a listing gap is.
  4. Return `nothing` and one plus the expected returns, through [`forecast_where_defined`](@ref).
 
 With a [`ForecasterState`](@ref), the fold arm:
 
- 1. Fold the forecaster `st.me` with [`partial_fit!`](@ref). When `rows` holds the rows, fold the last row of their returns in the head's frame, which [`head_frame_returns`](@ref) gives, under the mask of [`last_active_mask`](@ref). When `rows` is `nothing`, fold `x .- 1`, which is in the head's frame too.
+ 1. Fold the forecaster `st.me` with [`partial_fit!`](@ref). When `rows` holds the rows, fold the last row of their returns in the head's frame, which [`head_frame_returns`](@ref) gives, under the mask of [`last_active_mask`](@ref). When that row has a gap of a vector benchmark in the head's frame, fold nothing, as the refit arm drops the row. When `rows` is `nothing`, fold `x .- 1`, which is in the head's frame too.
  2. Read the expected returns from the state of the folded forecaster.
  3. Return the new [`ForecasterState`](@ref) and one plus the expected returns, through [`forecast_where_defined`](@ref).
 
@@ -155,14 +157,15 @@ With a [`ForecasterState`](@ref), the fold arm:
 function forecast_relative(me::AbstractExpectedReturnsEstimator, ::Nothing,
                            x::AbstractVector, rows::Option{<:ReturnsResult},
                            step::Option{<:ProjectionStep})
-    X, pnl, vols = refit_rows(rows, x, step)
     flat = () -> fill(one(eltype(x)), length(x))
-    if size(X, 1) < forecast_min_rows(me)
-        return nothing, flat()
-    end
-    return nothing, covered_window_fit(flat, something(rows, X)) do
-               mu = Statistics.mean(me, X, pnl; dims = 1, vols...)
-               return forecast_where_defined(one(eltype(x)) .+ vec(mu))
+    return nothing, refit_rows(me, rows, x, step) do mec, X, pnl, vols
+               if size(X, 1) < forecast_min_rows(mec)
+                   return flat()
+               end
+               return covered_window_fit(flat, X, get(vols, :iv, nothing), pnl) do
+                   mu = Statistics.mean(mec, X, pnl; dims = 1, vols...)
+                   return forecast_where_defined(one(eltype(x)) .+ vec(mu))
+               end
            end
 end
 function forecast_relative(::AbstractExpectedReturnsEstimator, st::ForecasterState,
@@ -174,9 +177,15 @@ end
 function forecast_relative(::AbstractExpectedReturnsEstimator, st::ForecasterState,
                            x::AbstractVector, rows::ReturnsResult,
                            step::Option{<:ProjectionStep})
-    X = head_frame_returns(rows, step)
-    me = partial_fit!(st.me, view(X, size(X, 1), :);
-                      active_mask = last_active_mask(rows.pnl))
+    # A gap of a Shared Series at the row leaves no asset a value there. The refit arm drops
+    # such a row, so the fold skips it, as the carry fold of a prior does.
+    t = size(rows.X, 1)
+    me = if shared_row_finite(shared_benchmark(rows.B, projection_step_source(step)), t)
+        partial_fit!(st.me, view(head_frame_returns(rows, step), t, :);
+                     active_mask = last_active_mask(rows.pnl))
+    else
+        st.me
+    end
     return ForecasterState(me),
            forecast_where_defined(one(eltype(x)) .+ vec(Statistics.mean(me)))
 end
@@ -291,25 +300,58 @@ function forecast_where_defined(xhat::AbstractVector)
     return [isfinite(v) ? v : oftype(v, NaN) for v in xhat]
 end
 """
-    refit_rows(rows::ReturnsResult, x::AbstractVector, step::Option{<:ProjectionStep})
-    refit_rows(rows::Nothing, x::AbstractVector, step::Option{<:ProjectionStep})
+    refit_rows(f, me, rows::ReturnsResult, x::AbstractVector, step::Option{<:ProjectionStep})
+    refit_rows(f, me, rows::Nothing, x::AbstractVector, step::Option{<:ProjectionStep})
+    refit_rows(f, me, rows::ReturnsResult, x_src::Option{<:AbstractReturnsSource}, kept::Option{<:VecInt})
 
-Returns the returns that the refit arm fits a forecaster on, the Asset Panel that explains them, and the implied volatilities of the rows as keywords of `mean`.
+Calls `f` with the forecaster of the refit arm, its returns, their Asset Panel, and the implied volatilities of the rows as keywords of `mean`.
 
-When `rows` is a [`ReturnsResult`](@ref), these are its returns in the head's frame, which [`head_frame_returns`](@ref) gives, its `pnl`, and its `iv` and `ivpa`. The frame is `X - B` when the `x_src` of the [`ProjectionStep`](@ref) `step` is [`ExcessSource`](@ref), and `X` otherwise. Without a Returns Result, they are the current row as a matrix of one row, no panel and no keywords. The current row is in the head's frame already, because the head forms `x` from it.
+When `rows` is a [`ReturnsResult`](@ref), the arm reads the rows as the batch [`prior`](@ref) reads its returns data, under the Shared Series rule. [`shared_series_rows`](@ref) at the source of the head finds the rows with no gap of a Shared Series, a vector benchmark under [`ExcessSource`](@ref). [`port_opt_view`](@ref) views every field of `rows` at them, as [`shared_series_cut`](@ref) does, and the rows take the estimation mask of [`benchmark_estimation_mask`](@ref). [`shared_series_estimator`](@ref) cuts each fixed observation weight of `me` at the same rows. A gap of the benchmark at a row leaves no asset an excess return there. The cut thus removes no value that an asset still had, and the forecast is the forecast of the rows with no gap.
+
+The returns are the returns of the kept rows in the head's frame, through [`benchmark_relative_returns`](@ref) at the source of the head, [`projection_step_source`](@ref). The frame is `X - B` when the `x_src` of the [`ProjectionStep`](@ref) `step` is [`ExcessSource`](@ref), and `X` otherwise. The panel and the keywords `iv` and `ivpa` are those of the kept rows. A gap of a matrix benchmark is a series of one asset. The cut keeps its row, and the gap is a gap of the asset in the frame.
+
+The method on `kept` takes the rows that [`shared_series_rows`](@ref) keeps, or `nothing` for every row. A window whose every row has a gap keeps no row. A Returns Result of no row does not exist, so `f` then gets a matrix of no row, no panel and no implied volatilities. The arm reads it as a window with too few rows, and [`scale_relative`](@ref) gives the identity on it.
+
+Without a Returns Result, they are `me`, the current row as a matrix of one row, no panel and no keywords. The current row is in the head's frame already, because the head forms `x` from it.
 
 The keywords go to every forecaster, as [`prior`](@ref) over a [`ReturnsResult`](@ref) gives them to every member. A [`PriorExpectedReturns`](@ref) gives them to its prior, so a member of the prior that reads them, such as an [`ImpliedVolatility`](@ref) covariance, reads the surface over the same rows. A [`WindowedExpectedReturns`](@ref) cuts `iv` to its window first. Every other forecaster ignores them.
+
+# Returns
+
+  - `f(me', X, pnl, vols)`: The value of `f`. Its arguments are the forecaster and the returns at the kept rows in the head's frame, their Asset Panel or `nothing`, and the keywords. Each method calls `f` on arguments of concrete types, so a cut costs the common path no `Union` of the rows.
 
 # Related
 
   - [`forecast_relative`](@ref)
   - [`scale_relative`](@ref)
+  - [`shared_series_view`](@ref)
 """
-function refit_rows(rows::ReturnsResult, ::AbstractVector, step::Option{<:ProjectionStep})
-    return head_frame_returns(rows, step), rows.pnl, (; iv = rows.iv, ivpa = rows.ivpa)
+function refit_rows(f::F, me, rows::ReturnsResult, ::AbstractVector,
+                    step::Option{<:ProjectionStep}) where {F}
+    x_src = projection_step_source(step)
+    # A barrier on the kept rows: each method calls `f` on arguments of concrete types, so the
+    # caller reads no `Union` of the cut and the whole rows, and boxes nothing.
+    return refit_rows(f, me, rows, x_src, shared_series_rows(rows, x_src, false))
 end
-function refit_rows(::Nothing, x::AbstractVector, ::Option{<:ProjectionStep})
-    return reshape(x .- one(eltype(x)), 1, :), nothing, (;)
+function refit_rows(f::F, me, rows::ReturnsResult, x_src::Option{<:AbstractReturnsSource},
+                    ::Nothing) where {F}
+    rd = benchmark_estimation_mask(rows, x_src)
+    return f(me, benchmark_relative_returns(rd, x_src)::MatNum, rd.pnl,
+             (; iv = rd.iv, ivpa = rd.ivpa))
+end
+function refit_rows(f::F, me, rows::ReturnsResult, x_src::Option{<:AbstractReturnsSource},
+                    kept::VecInt) where {F}
+    if isempty(kept)
+        # A Returns Result of no row does not exist.
+        return f(me, similar(rows.X, 0, size(rows.X, 2)), nothing,
+                 (; iv = nothing, ivpa = nothing))
+    end
+    return refit_rows(f, shared_series_estimator(me, kept, size(rows.X, 1)),
+                      port_opt_view(rows, kept, :), x_src, nothing)
+end
+function refit_rows(f::F, me, ::Nothing, x::AbstractVector,
+                    ::Option{<:ProjectionStep}) where {F}
+    return f(me, reshape(x .- one(eltype(x)), 1, :), nothing, (;))
 end
 """
     scale_relative(scale::Nothing, x::AbstractVector, rows, step)
@@ -317,7 +359,7 @@ end
 
 Returns the diagonal of the preconditioner of a [`ForecastReversion`](@ref) step, or `nothing` for the identity.
 
-The diagonal is the Price Relative Forecast of the `scale` statistic, fit on the rows that the head holds, or on the current row alone when `rows` is `nothing`, in the frame of the [`ProjectionStep`](@ref) `step`. An entry that the statistic cannot give is one, through [`flat_where_undefined`](@ref), so the step on that asset is not scaled. When no asset is in the Coverage Universe of the rows, every entry is one, through [`covered_window_fit`](@ref).
+The diagonal is the Price Relative Forecast of the `scale` statistic, fit on the rows that the head holds, or on the current row alone when `rows` is `nothing`, in the frame of the [`ProjectionStep`](@ref) `step`. The rows drop each row with a gap of a vector benchmark in that frame, through [`refit_rows`](@ref), as the refit arm of [`forecast_relative`](@ref) does. An entry that the statistic cannot give is one, through [`flat_where_undefined`](@ref), so the step on that asset is not scaled. When the cut keeps no row, every entry is one. Every entry is one too when no asset is in the Coverage Universe of the rows in that frame, through [`covered_window_fit`](@ref).
 
 # Related
 
@@ -329,12 +371,16 @@ function scale_relative(::Nothing, ::AbstractVector, ::Any, ::Any)
 end
 function scale_relative(scale::AbstractPriceLevelStatistic, x::AbstractVector,
                         rows::Option{<:ReturnsResult}, step::Option{<:ProjectionStep})
-    me = PriceLevelExpectedReturns(; alg = scale)
-    X, pnl, vols = refit_rows(rows, x, step)
     flat = () -> fill(one(eltype(x)), length(x))
-    return covered_window_fit(flat, something(rows, X)) do
-        mu = Statistics.mean(me, X, pnl; dims = 1, vols...)
-        return flat_where_undefined(one(eltype(x)) .+ vec(mu))
+    return refit_rows(PriceLevelExpectedReturns(; alg = scale), rows, x, step
+                      ) do me, X, pnl, vols
+        if isempty(X)
+            return flat()
+        end
+        return covered_window_fit(flat, X, get(vols, :iv, nothing), pnl) do
+            mu = Statistics.mean(me, X, pnl; dims = 1, vols...)
+            return flat_where_undefined(one(eltype(x)) .+ vec(mu))
+        end
     end
 end
 """

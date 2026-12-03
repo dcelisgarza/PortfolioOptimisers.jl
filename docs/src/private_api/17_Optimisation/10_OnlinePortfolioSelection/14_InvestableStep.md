@@ -13,6 +13,7 @@ PortfolioOptimisers.loss_window
 PortfolioOptimisers.loss_mask
 PortfolioOptimisers.window_without_gap
 PortfolioOptimisers.covered_window_fit
+PortfolioOptimisers.window_covers_an_asset
 PortfolioOptimisers.relisted_iterate!
 PortfolioOptimisers.masked_sum
 PortfolioOptimisers.masked_return

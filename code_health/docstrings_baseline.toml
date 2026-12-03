@@ -392,7 +392,7 @@ commit = "5089588e70"
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { long_sentence = 40, long_paragraph = 6, modal = 2, so_opener = 14, filler = 2, summary_link = 1, summary_long = 8, words = 7040 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { long_sentence = 74, long_paragraph = 13, modal = 3, so_opener = 17, private_word = 1, notjust = 2, bold_label = 7, words = 8041 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { long_sentence = 29, long_paragraph = 5, modal = 1, semicolon = 1, so_opener = 6, endash = 2, bold_label = 1, summary_long = 1, words = 4592 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { long_sentence = 33, long_paragraph = 1, modal = 2, so_opener = 7, words = 5679 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { long_sentence = 32, long_paragraph = 1, modal = 2, so_opener = 7, words = 6209 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { long_sentence = 29, long_paragraph = 4, so_opener = 2, summary_long = 2, words = 5019 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { long_sentence = 36, long_paragraph = 7, modal = 1, so_opener = 13, rationale = 1, filler = 2, bold_label = 3, summary_link = 2, summary_long = 2, field_prose_repeat = 4, words = 8100 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_a.jl" = { long_sentence = 3, long_paragraph = 2, so_opener = 4, filler = 2, field_prose_repeat = 5, words = 2206 }

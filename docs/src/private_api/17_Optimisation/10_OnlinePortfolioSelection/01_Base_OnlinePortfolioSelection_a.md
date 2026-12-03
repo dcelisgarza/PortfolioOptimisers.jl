@@ -23,6 +23,7 @@ PortfolioOptimisers.gram_geometry
 PortfolioOptimisers.HeldStep
 PortfolioOptimisers.record_held_step!
 PortfolioOptimisers.projection_step_rows
+PortfolioOptimisers.projection_step_source
 PortfolioOptimisers.head_frame_returns
 ```
 

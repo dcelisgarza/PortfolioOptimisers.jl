@@ -219,7 +219,7 @@ A restart of a Learning-Rate Schedule re-enters the Start Allocation on the asse
  2. For [`LogWealth`](@ref), return [`relative_mask`](@ref) of `x`. Its gradient is `NaN` exactly at an inactive asset.
  3. For a [`RiskLoss`](@ref), return the mask of `x` when [`loss_window`](@ref) gives no view.
  4. Return the mask of `x` when [`mask_reads_returns`](@ref) of the prior of the loss is `true` and [`window_without_gap`](@ref) of the view is `true`. The prior then prices every asset, so the restart fits no prior, as on rows with no gap before the mask existed.
- 5. Otherwise fit the prior of the loss on the view, and return the intersection of its [`investable_mask`](@ref) with the mask of `x`. The gradient is `NaN` exactly off that intersection. The step runs through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the view, return the mask of `x`. It is the mask of the zero gradient of [`loss_gradient`](@ref).
+ 5. Otherwise fit the prior of the loss on the view, and return the intersection of its [`investable_mask`](@ref) with the mask of `x`. The gradient is `NaN` exactly off that intersection. The step runs through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the view in the frame of the prior, return the mask of `x`. It is the mask of the zero gradient of [`loss_gradient`](@ref).
 
 !!! warning
 
@@ -246,7 +246,7 @@ function loss_mask(obj::RiskLoss, ::AbstractVector, x::AbstractVector,
     if isnothing(window) || (mask_reads_returns(obj.pe) && window_without_gap(window))
         return xmsk
     end
-    return covered_window_fit(() -> xmsk, window) do
+    return covered_window_fit(() -> xmsk, window, obj.pe) do
         return investable_intersection(investable_mask(prior(obj.pe, window)), xmsk)
     end
 end
@@ -340,22 +340,24 @@ function window_without_gap(rows::ReturnsResult)
            (isnothing(pnl) || isnothing(pnl.emsk) || all(pnl.emsk))
 end
 """
-    covered_window_fit(f, g, rows::ReturnsResult)
+    covered_window_fit(f, g, rows::ReturnsResult, reader)
     covered_window_fit(f, g, X::MatNum, iv::Option{<:MatNum} = nothing,
                        pnl::Option{<:AssetPanel} = nothing)
 
-Runs the step `f` of an online reader that fits a window, or runs `g` when the window covers no asset.
+Runs the fit `f` of an online reader on a window, or `g` when the window covers no asset in the frame of the reader.
 
-A plain moment estimator reduces its window to the Coverage Universe. [`coverage_sentinel`](@ref) refuses a window with no asset that is listed and quoted through it. A reader of an Online Update reads a window of the rows that the head holds, and such a window can cover no asset. An asset that lists late has a gap at the first rows of the window, and an asset that departs has an inactive row. The reader then prices no asset, so it states no universe, as a forecast with no finite entry does. `g` gives the answer to such a window: a flat forecast, an identity scale, a zero gradient, or the uniform start of a leader.
+A plain moment estimator reduces its window to the Coverage Universe. [`coverage_sentinel`](@ref) refuses a window with no asset that is listed and quoted through it. A reader of an Online Update reads a window of the rows that the head holds, and such a window can cover no asset. An asset that lists late has a gap at the first rows of the window, and an asset that departs has an inactive row. The reader then prices no asset, so it states no universe, as a forecast with no finite entry does. `g` answers such a window with a flat forecast, an identity scale, a zero gradient, the uniform start of a leader, or a Held Step.
 
 The function catches that refusal alone. It rethrows every other error, and an `IsEmptyError` on a window that covers an asset. The function reads the Coverage Universe only after an error, so a window that covers an asset pays nothing for the check. `f` also holds the work of the reader after the fit. Then `f` and `g` return the same type, and the caller reads no `Union` with a sentinel.
 
-The check reads the raw window: the returns, the implied volatilities and the Asset Panel of the rows, not the frame that the reader fits. A gap of the benchmark is not a gap of an asset. A reader in the Excess Frame that refuses its window for a gap of the benchmark raises. A flat answer hides the gap at every later row whose window holds it.
+The check reads the window in the frame of the reader, as the fit reads it. A gap of the benchmark in that frame is a gap of the asset, as in a batch fit. A gap of a matrix benchmark at a cell is a gap of the asset of the cell in the Excess Frame. A gap of a vector benchmark, a Shared Series, drops its row from the window. The reader thus falls back on a window whose every row has such a gap, as on a listing gap.
+
+The matrix method reads a window that is in the frame of the reader already, such as the refit rows of a forecaster, see [`refit_rows`](@ref). The method on `rows` frames the rows with [`window_covers_an_asset`](@ref).
 
 # Algorithm
 
  1. Return the value of `f()`.
- 2. When `f()` throws an `IsEmptyError`, and [`coverage_flags`](@ref) of `X`, `iv` and `pnl` holds no `true`, return the value of `g()`. The method on `rows` reads its `X`, `iv` and `pnl`.
+ 2. When `f()` throws an `IsEmptyError`, and the window covers no asset, return the value of `g()`. The matrix method reads [`coverage_flags`](@ref) of `X`, `iv` and `pnl`. The method on `rows` reads [`window_covers_an_asset`](@ref) of `rows` and `reader`.
  3. Otherwise, rethrow the error.
 
 # Arguments
@@ -363,6 +365,7 @@ The check reads the raw window: the returns, the implied volatilities and the As
   - `f`: The step of the reader, a function of no argument that fits the window.
   - `g`: The answer of the reader to a window that covers no asset, a function of no argument.
   - `rows`: The rows of the window, as the head holds them.
+  - `reader`: The estimator that fits the rows, which states the frame, see [`window_covers_an_asset`](@ref).
   - $(arg_dict[:X])
   - `iv`: The implied volatility surface of the window, or `nothing`.
   - $(arg_dict[:pnl_moment])
@@ -375,16 +378,26 @@ The check reads the raw window: the returns, the implied volatilities and the As
 
   - [`coverage_sentinel`](@ref)
   - [`coverage_flags`](@ref)
+  - [`window_covers_an_asset`](@ref)
   - [`forecast_relative`](@ref)
   - [`loss_gradient`](@ref)
   - [`FollowTheLeader`](@ref)
+  - [`allocation_set_ready`](@ref)
 """
-@inline function covered_window_fit(f, g, rows::ReturnsResult)
-    return covered_window_fit(f, g, rows.X, rows.iv, rows.pnl)
+@inline function covered_window_fit(f, g, rows::ReturnsResult, reader)
+    # Inlined, so that the two closures of the caller allocate nothing.
+    return try
+        f()
+    catch err
+        if isa(err, IsEmptyError) && !window_covers_an_asset(rows, reader)
+            g()
+        else
+            rethrow()
+        end
+    end
 end
 @inline function covered_window_fit(f, g, X::MatNum, iv::Option{<:MatNum} = nothing,
                                     pnl::Option{<:AssetPanel} = nothing)
-    # Inlined, so that the two closures of the caller allocate nothing.
     return try
         f()
     catch err
@@ -394,6 +407,70 @@ end
             rethrow()
         end
     end
+end
+"""
+    window_covers_an_asset(rows::ReturnsResult, pe)
+    window_covers_an_asset(rows::ReturnsResult, opt::JuMPOptimisationEstimator)
+    window_covers_an_asset(rows::ReturnsResult, opt::Nothing)
+    window_covers_an_asset(rows::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                           x_src::Option{<:AbstractReturnsSource}, rf::Bool)
+
+Answers whether an asset is in the Coverage Universe of the rows `rows` in the frame of the reader that fits them.
+
+The frame is the one of the batch fit. [`shared_series_rows`](@ref) drops each row with a gap of a Shared Series. [`benchmark_relative_returns`](@ref) reads the returns at the source of the reader. A gap of a matrix benchmark is then a gap of the asset of its cell. [`coverage_flags`](@ref) reads the framed returns, the implied volatilities and the Asset Panel of the kept rows. A window whose every row has a gap of a Shared Series keeps no row, so it covers no asset.
+
+[`covered_window_fit`](@ref) calls the function only after a fit raised, so a fit that covers an asset never pays for it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A prior estimator, or any other reader: drop and frame at its own source, [`returns_source`](@ref), with the factor returns when [`reads_factor_returns`](@ref) answers `true`. A solver-free leader states no source, so it reads the raw rows.
+ 2. A JuMP leader: each member of its fallback chain fits its own prior. The source of its group drops the rows, see [`group_source`](@ref) and [`gap_source`](@ref). Answer `true` when the window covers an asset in the frame of every member, so a member that refused its window is seen. The end of the chain, `nothing`, answers `true`.
+ 3. The sources: keep the rows of `shared_series_rows` at `gsrc`. Answer `false` when it keeps none. Otherwise frame the kept rows at `x_src`, and answer whether `coverage_flags` flags an asset.
+
+# Arguments
+
+  - `rows`: The rows of the window, as the head holds them.
+  - `pe`: The reader of the rows, such as the prior of a [`RiskLoss`](@ref) or of a [`ProgrammeAllocationSet`](@ref), or the solver-free leader of a [`FollowTheLeader`](@ref).
+  - `opt`: The JuMP leader of a [`FollowTheLeader`](@ref), a member of its chain, or `nothing` at the end of the chain.
+  - `gsrc`: The source whose Shared Series gaps drop a row.
+  - `x_src`: The source of the frame of the reader.
+  - `rf`: `true` when the reader reads the factor returns of `rows`.
+
+# Returns
+
+  - `flag::Bool`: `true` when an asset is in the Coverage Universe of the framed window.
+
+# Related
+
+  - [`covered_window_fit`](@ref)
+  - [`shared_series_view`](@ref)
+  - [`coverage_flags`](@ref)
+"""
+function window_covers_an_asset(rows::ReturnsResult, pe)
+    x_src = returns_source(pe)
+    return window_covers_an_asset(rows, x_src, x_src, reads_factor_returns(pe))
+end
+function window_covers_an_asset(rows::ReturnsResult, opt::JuMPOptimisationEstimator)
+    pe = opt.opt.pe
+    x_src = returns_source(pe)
+    gsrc = gap_source(group_source(opt), x_src)
+    return window_covers_an_asset(rows, gsrc, x_src, reads_factor_returns(pe)) &&
+           window_covers_an_asset(rows, opt.fb)
+end
+function window_covers_an_asset(::ReturnsResult, ::Nothing)
+    return true
+end
+function window_covers_an_asset(rows::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                                x_src::Option{<:AbstractReturnsSource}, rf::Bool)
+    kept = shared_series_rows(rows, gsrc, rf)
+    if !isnothing(kept) && isempty(kept)
+        return false
+    end
+    rd = shared_series_cut(rows, x_src, kept)
+    return any(coverage_flags(benchmark_relative_returns(rd, x_src), rd.iv, rd.pnl;
+                              dims = 1))
 end
 """
     parked_iterate(u::AbstractVector, v::AbstractVector, imsk::Nothing, args...)

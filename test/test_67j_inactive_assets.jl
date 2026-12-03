@@ -4,7 +4,7 @@ of every rule leaves the asset out, and the book holds a zero there. The referen
 blocks is the same rule over the other assets, a run that never meets the reduction.
 =#
 using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates, Clarabel,
-      JuMP, Logging
+      JuMP, Logging, StatsBase
 
 # A forecaster with stated expected returns, and a loss that prices a part of the assets.
 struct StatedMean <: PortfolioOptimisers.AbstractExpectedReturnsEstimator
@@ -630,22 +630,126 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
                                                         nothing)
         @test_throws DomainError po.covered_window_fit(() -> throw(DomainError(1)), none,
                                                        fill(NaN, 3, 2), nothing, nothing)
-        @test po.covered_window_fit(refuse, none, r37) == 0
-        # The check reads the rows, not the frame of the reader. A gap of a vector benchmark
-        # in the Excess Frame of the head is not a gap of an asset, so the refit arm raises
-        # as it did before #2501, and does not read the window as flat. #2503 holds the cut
-        # of such a row, which changes these two lines.
-        Bb = 0.005 .* randn(StableRNG(1), 25)
+        @test po.covered_window_fit(refuse, none, r37, EmpiricalPrior()) == 0
+    end
+
+    @testset "A gap of the benchmark in the frame of a reader (#2503)" begin
+        Tb, Nb = 25, 6
+        Xb = 0.01 .* randn(StableRNG(7), Tb, Nb)
+        Bb = 0.005 .* randn(StableRNG(1), Tb)
         Bb[20] = NaN
-        rb = ReturnsResult(; nx = nx[1:Nc], X = 0.01 .* randn(StableRNG(7), 25, Nc),
-                           nb = ["BM"], B = Bb, ts = ts[1:25])
+        rb = ReturnsResult(; nx = nx[1:Nb], X = Xb, nb = ["BM"], B = Bb, ts = ts[1:Tb])
+        keep = setdiff(1:Tb, 20)
         sb = po.ProjectionStep(OPS(; alg = LocalAdaptiveLearning(), x_src = ExcessSource()),
                                rb, rb.ts[end])
-        xb = po.row_relatives(rb.X[25, :] .- Bb[25], nothing)
-        @test_throws IsEmptyError po.forecast_relative(LocalAdaptiveLearning().me, nothing,
-                                                       xb, rb, sb)
-        @test_throws IsEmptyError po.scale_relative(ma50, xb, rb, sb)
-        @test_throws IsEmptyError po.covered_window_fit(refuse, none, rb)
+        xb = po.row_relatives(Xb[Tb, :] .- Bb[Tb], nothing)
+        ma50 = MovingAverage(; window = 50)
+        lal = LocalAdaptiveLearning().me
+        refuse = () -> throw(IsEmptyError("no asset"))
+        none = () -> 0
+        # (a) The refit arm cuts the row of a gap of a vector benchmark, as the batch prior
+        # does under the Shared Series rule, so the forecast is the forecast of the other
+        # rows. Before #2503 every window that held the row raised.
+        @test po.forecast_relative(lal, nothing, xb, rb, sb) ==
+              po.forecast_relative(lal, nothing, xb, rows(rb, keep), sb)
+        @test po.scale_relative(ma50, xb, rb, sb) ==
+              po.scale_relative(ma50, xb, rows(rb, keep), sb)
+        # A fixed observation weight of the forecaster loses the row too.
+        mew = SimpleExpectedReturns(; w = StatsBase.aweights(collect(1.0:Tb)))
+        mek = SimpleExpectedReturns(; w = StatsBase.aweights(collect(1.0:Tb)[keep]))
+        @test po.forecast_relative(mew, nothing, xb, rb, sb) ==
+              po.forecast_relative(mek, nothing, xb, rows(rb, keep), sb)
+        # A window whose every row has a gap keeps no row: the forecast is flat, and the
+        # scale is the identity.
+        r20 = rows(rb, 20:20)
+        @test po.forecast_relative(lal, nothing, xb, r20, sb) == (nothing, ones(Nb))
+        @test po.scale_relative(ma50, xb, r20, sb) == ones(Nb)
+        # The fold arm folds nothing at such a row, so its state is the state of the rows
+        # with no gap.
+        ema = ExponentialMovingAverageReversion().me
+        fold(r) = foldl((st, t) -> first(po.forecast_relative(ema, st, xb, rows(r, 1:t),
+                                                              sb)), 1:size(r.X, 1);
+                        init = po.forecaster_seed(ema))
+        @test isequal(fold(rb).me.cache.stat, fold(rows(rb, keep)).me.cache.stat)
+        # (b) A gap of a matrix benchmark at every asset of row 10 is a gap of each asset in
+        # the Excess Frame, so a window that holds it covers no asset, and the reader falls
+        # back as for a listing gap. The raw frame covers every asset.
+        Bm = 0.005 .* randn(StableRNG(3), Tb, Nb)
+        Bm[10, :] .= NaN
+        rbm = ReturnsResult(; nx = nx[1:Nb], X = Xb, nb = nx[1:Nb], B = Bm, ts = ts[1:Tb])
+        pex = EmpiricalPrior(; x_src = ExcessSource())
+        u = fill(1 / Nb, Nb)
+        @test po.loss_gradient(RiskLoss(; pe = pex), u, xb, rbm) == zeros(Nb)
+        @test isnothing(po.loss_mask(RiskLoss(; pe = pex), u, xb, rbm))
+        @test all(isfinite, po.loss_gradient(RiskLoss(; pe = pex), u, xb, rows(rbm, 11:Tb)))
+        @test po.forecast_relative(lal, nothing, xb, rbm, sb) == (nothing, ones(Nb))
+        @test !po.window_covers_an_asset(rbm, pex)
+        @test po.window_covers_an_asset(rbm, EmpiricalPrior())
+        @test po.covered_window_fit(refuse, none, rbm, pex) == 0
+        @test_throws IsEmptyError po.covered_window_fit(refuse, none, rbm, EmpiricalPrior())
+        # A window whose every row has a gap of a vector benchmark covers no asset in the
+        # Excess Frame.
+        @test !po.window_covers_an_asset(r20, pex)
+        @test po.window_covers_an_asset(r20, EmpiricalPrior())
+        # A JuMP leader reads the frame of each member of its chain, and the end of the
+        # chain covers.
+        jraw = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
+        jex = MeanRisk(; opt = JuMPOptimiser(; slv = slv, pe = pex))
+        @test po.window_covers_an_asset(rbm, jraw)
+        @test !po.window_covers_an_asset(rbm, MeanRisk(; opt = jraw.opt, fb = jex))
+        @test po.window_covers_an_asset(rbm, nothing)
+        # Whole folds: each reader in the Excess Frame runs, where it raised before #2503.
+        for alg in [LocalAdaptiveLearning(), ExponentialMovingAverageReversion(),
+                    ForecastReversion(; scale = ma50),
+                    ExponentiatedGradient(; obj = RiskLoss(; pe = pex)),
+                    FollowTheLeader(; opt = jex)], r in (rb, rbm)
+
+            _, o = quiet(() -> books(alg, r, Tb; x_src = ExcessSource()))
+            @test success(o)
+        end
+    end
+
+    @testset "A programme set whose prior covers no asset holds the step (#2502)" begin
+        # The fixture of #2501: from row 30 on, every asset has a gap or an inactive row in
+        # the rows that the head holds, so the prior of the set over them prices no asset.
+        Tc, Nc = 40, 6
+        Xc = 0.01 .* randn(StableRNG(2485), Tc, Nc)
+        ac = trues(Tc, Nc)
+        ac[1:15, 6] .= false
+        ac[25:40, 5] .= false
+        ac[30:35, 1:4] .= false
+        Xc[.!ac] .= NaN
+        rc = ReturnsResult(; nx = nx[1:Nc], X = Xc, ts = ts[1:Tc], pnl = panel(ac))
+        set = ProgrammeAllocationSet(; slv = slv,
+                                     r = Variance(;
+                                                  settings = RiskMeasureSettings(;
+                                                                                 ub = 1.0)))
+        leader = FollowTheLeader(; opt = MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
+                                 sel = LastRows(; W = 5))
+        for alg in (ExponentiatedGradient(), leader)
+            o = OPS(; alg = alg, set = set)
+            rcs = map(1:Tc) do t
+                o = quiet(() -> po.partial_fit!(o, rows(rc, t:t)))
+                return optimise(o).retcode
+            end
+            # The step at row 30 holds the book of the departed fifth asset, so the
+            # Recursion Result fails there, and the fallback answers it. At row 36 the first
+            # four assets are active again, and the held book lies on them.
+            @test isa(rcs[29], OptimisationSuccess)
+            @test isa(rcs[30], OptimisationFailure)
+            @test isa(rcs[36], OptimisationSuccess)
+            @test occursin("Coverage Universe", o.cache.hold.reason)
+        end
+        rset = resolve(set, Nc)
+        reason, pr = po.allocation_set_ready(rset, rows(rc, 1:30))
+        @test occursin("Coverage Universe", reason) && isnothing(pr)
+        reason, pr = po.allocation_set_ready(rset, rows(rc, 1:29))
+        @test isnothing(reason) && isa(pr, po.AbstractPriorResult)
+        @test po.allocation_set_ready(rset, nothing) == (nothing, nothing)
+        @test occursin("two", first(po.allocation_set_ready(rset, rows(rc, 1:1))))
+        # A direct call of the entry still raises the refusal of the fit.
+        @test_throws IsEmptyError po.resolve_projection_entry(rset, fill(1 / Nc, Nc),
+                                                              rows(rc, 1:30))
     end
 
     @testset "The helpers" begin
