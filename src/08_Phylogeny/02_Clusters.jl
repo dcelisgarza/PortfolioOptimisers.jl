@@ -396,7 +396,7 @@ The silhouette of an asset compares its mean distance to its own cluster with it
 s_{i} &= \\frac{b_{i} - a_{i}}{\\max\\left(a_{i},\\, b_{i}\\right)}\\,,\\\\
 a_{i} &= \\sum_{j \\in \\mathcal{C}_{I},\\, j \\neq i} \\frac{d_{ij}}{\\left|\\mathcal{C}_{I}\\right| - 1}\\,,\\\\
 b_{i} &= \\underset{J \\neq I}{\\min} \\sum_{j \\in \\mathcal{C}_{J}} \\frac{d_{ij}}{\\left|\\mathcal{C}_{J}\\right|}\\,,\\\\
-c^{\\star} &= \\underset{c}{\\arg\\max} \\; g\\left(\\boldsymbol{s}\\right)\\,, \\quad 1 \\leq c \\leq \\sqrt{N}\\,.
+c^{\\star} &= \\underset{c}{\\arg\\max} \\; g\\left(\\boldsymbol{s}\\right)\\,, \\quad 1 \\leq c \\leq K\\,.
 \\end{align}
 ```
 
@@ -408,6 +408,7 @@ Where:
   - ``d_{ij}``: Entry of the distance matrix that the clustering used.
   - ``\\boldsymbol{s}``: Vector of silhouettes over all assets, one per asset.
   - ``g``: Vector-to-scalar measure `alg`.
+  - ``K``: Ceiling of the [`OptimalNumberClusters`](@ref) that holds the score. It is ``\\lfloor \\sqrt{N} \\rfloor`` by default.
   - $(math_dict[:c_star_clusters])
   - $(math_dict[:N])
 
@@ -417,7 +418,7 @@ Where:
 
 `alg = MeanValue()` gives the rule of [rousseeuw1987](@cite), which selects the count with the largest mean silhouette. The mean and the standardised score can select different counts. On the sample `randn(StableRNG(987654321), 400, 40)`, the mean selects 6 and the standardised score selects 4.
 
-Neither [rousseeuw1987](@cite) nor [lopezdeprado2019](@cite) bounds ``c`` by ``\\sqrt{N}``, and the second tries every count from ``2`` to ``N - 1``. The bound is the ceiling of [`OptimalNumberClusters`](@ref), which applies to both scores.
+Neither [rousseeuw1987](@cite) nor [lopezdeprado2019](@cite) bounds ``c`` by ``\\sqrt{N}``, and the second tries every count from ``2`` to ``N - 1``. The bound is the ceiling ``K`` of [`OptimalNumberClusters`](@ref), which applies to both scores.
 
 The reduction runs over one vector of length ``N``, not over one cluster at a time as in [`SecondOrderDifference`](@ref). So a cluster of one or two assets needs no special case here.
 
@@ -500,9 +501,9 @@ Selects the number of clusters of a dendrogram or a flat partition, under a ceil
 
 # The ceiling and a stated `k`
 
-Every branch takes the ceiling from [`cluster_count_ceiling`](@ref). An integer `max_k` gives `min(floor(Int, sqrt(N)), max_k)`, and a `max_k` above ``\\sqrt{N}`` has no effect. `max_k = nothing` sets the ceiling to `floor(Int, sqrt(N))`. The selection lowers a stated `k` above the ceiling to the ceiling.
+Every branch takes the ceiling from [`cluster_count_ceiling`](@ref). `max_k = nothing` sets the ceiling to `floor(Int, sqrt(N))`. An integer `max_k` is the ceiling, lowered to `N` when it is larger, so it can be above ``\\sqrt{N}``. The selection lowers a stated `k` above the ceiling to the ceiling. A stated `k` above ``\\sqrt{N}`` then needs a `max_k` of at least `k`.
 
-A `Function` in `max_k` is a rule. The selection calls it with the number of assets `N`. The value is the ceiling, lowered to `N` when it is larger. A rule can set a ceiling above ``\\sqrt{N}``. It follows a universe whose size the caller does not know in advance, such as a fold of a cross-validation.
+A `Function` in `max_k` is a rule. The selection calls it with the number of assets `N`. The value is the ceiling, lowered to `N` when it is larger. A rule follows a universe whose size the caller does not know in advance, such as a fold of a cross-validation.
 
 A callable struct that subtypes `Function` holds the parameters of a rule. [`SecondOrderDifference`](@ref) states the rule `N -> max(7, round(Int, sqrt(N)) - 1)` of a common implementation of its statistic.
 
@@ -606,7 +607,7 @@ Every method of [`optimal_number_clusters`](@ref) reads the ceiling here, so one
   - `max_k`: The `max_k` field of an [`OptimalNumberClusters`](@ref).
 
       + `max_k::Nothing`: The ceiling is `floor(Int, sqrt(N))`.
-      + `max_k::Integer`: The ceiling is `min(floor(Int, sqrt(N)), max_k)`.
+      + `max_k::Integer`: The ceiling is `min(max_k, N)`.
       + `max_k::Function`: The ceiling is `min(max_k(N), N)`.
 
   - `N`: The number of assets.
@@ -625,7 +626,7 @@ Every method of [`optimal_number_clusters`](@ref) reads the ceiling here, so one
   - [`optimal_number_clusters`](@ref)
 """
 cluster_count_ceiling(::Nothing, N::Integer) = floor(Int, sqrt(N))
-cluster_count_ceiling(max_k::Integer, N::Integer) = min(floor(Int, sqrt(N)), max_k)
+cluster_count_ceiling(max_k::Integer, N::Integer) = min(max_k, N)
 function cluster_count_ceiling(max_k::Function, N::Integer)
     K = max_k(N)
     @argcheck(isa(K, Integer) && one(K) <= K,

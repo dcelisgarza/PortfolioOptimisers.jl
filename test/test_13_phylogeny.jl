@@ -1101,7 +1101,9 @@
                                                                                      alg = SecondOrderDifference(),
                                                                                      max_k = 1),
                                                                clr.res, clr.D)
-        @test 4 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
+        # An integer `max_k` is the ceiling, lowered to `N = 20`, so the score reads every cut
+        # (#2526). Under `nothing` the ceiling is `floor(Int, sqrt(20)) == 4`.
+        @test 8 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
                                                                                      alg = SecondOrderDifference(),
                                                                                      max_k = 100),
                                                                clr.res, clr.D)
@@ -4821,9 +4823,16 @@ end
     clr = clusterise(ClustersEstimator(), X)
     res, D = clr.res, clr.D
     @testset "A rule sets the ceiling from the number of assets" begin
-        # An integer `max_k` stays under `floor(Int, sqrt(30)) == 5`, and a rule does not.
+        # `nothing` stays under `floor(Int, sqrt(30)) == 5`, and an integer and a rule do not
+        # (#2526).
         @test onc_of(OptimalNumberClusters(; alg = 9), res, D) == 5
+        @test onc_of(OptimalNumberClusters(; alg = 9, max_k = 9), res, D) == 9
+        @test onc_of(OptimalNumberClusters(; alg = 9, max_k = 7), res, D) == 7
         @test onc_of(OptimalNumberClusters(; alg = 9, max_k = N -> N), res, D) == 9
+        # The selection lowers an integer above `N` to `N`.
+        @test onc_of(OptimalNumberClusters(; alg = 40, max_k = 100), res, D) == 30
+        @test PortfolioOptimisers.cluster_count_ceiling(9, 30) == 9
+        @test PortfolioOptimisers.cluster_count_ceiling(100, 30) == 30
         # The selection lowers a rule above `N` to `N`.
         @test onc_of(OptimalNumberClusters(; alg = 40, max_k = N -> 100), res, D) == 30
         @test PortfolioOptimisers.cluster_count_ceiling(N -> 100, 30) == 30
@@ -4837,6 +4846,8 @@ end
                      D) == 2
         km = KMeansAlgorithm(; rng = StableRNG(1), seed = 1)
         @test onc_of(OptimalNumberClusters(; alg = 7, max_k = N -> 8), km, D)[2] == 7
+        @test onc_of(OptimalNumberClusters(; alg = 7, max_k = 8), km, D)[2] == 7
+        @test onc_of(OptimalNumberClusters(; alg = 7), km, D)[2] == 5
         @test onc_of(OptimalNumberClusters(; max_k = N -> 8, alg = SilhouetteScore()), km,
                      D)[2] <= 8
         # A rule states no count before the number of assets is known, so it sets no bound

@@ -40,6 +40,11 @@ The verdicts:
     `graph2162/onc2239/oracle_gen.py` under the oracle at v1.15.10). The count equals the
     oracle's in each case whose cuts the oracle's `cut_tree` does not garble, and HERC at the
     oracle's defaults equals it to 2.2e-16. The default rule of the library stays its own.
+  - Parity: HERC and NCO at a stated count above `floor(sqrt(n))`, with `max_k` stated (check 14,
+    #2526, `Parity_OptimalNumberClusters_Corr_HercK` and `_NcoK`, made by
+    `graph2162/onc2526/oracle_gen.py` under the oracle at v1.15.10). HERC on all seven linkages
+    to 3.3e-16, where the oracle's `fcluster` gives `k`, and NCO on Ward within 5.8e-6 of the
+    oracle at 1e-12.
 =#
 using PortfolioOptimisers, Test, Clustering, LinearAlgebra, StableRNGs, Statistics, Clarabel
 include(joinpath(@__DIR__, "parity_harness.jl"))
@@ -750,4 +755,90 @@ end
         @test w[idx] ≈ optimise(opt(Dn[idx, idx]), rdi).w
     end
     @test_throws DistanceReaderRefusalError clusterise(cle(Dn), X)
+end
+
+@testset "14. HERC and NCO at a stated count above the square root, with `max_k` stated (#2526)" begin
+    #=
+    `Parity_OptimalNumberClusters_Corr_HercK`: keys `n`, `s`, the linkage `li` (as in check 12),
+    `k` and `nfit`, the count of the oracle's fitted clustering, then HERC at `max_clusters = k`
+    for each `k` above `floor(sqrt(n))`, n = 7, 10, 20, seeds 0 to 9.
+    `..._Corr_NcoK`: keys `n`, `s`, `k` and `tight`, then NCO on Ward at `max_clusters = k`, as in
+    check 11, n = 10, 20, seeds 0 to 4. Both are made by `graph2162/onc2526/oracle_gen.py` in the
+    parity folder, under the oracle at v1.15.10. The oracle takes `k` as given, and the library
+    takes it when `max_k` states a ceiling of at least `k`.
+    =#
+    Xs = parity_load("Linkage", "Corr", "X")
+    HK = parity_load("OptimalNumberClusters", "Corr", "HercK")
+    NK = parity_load("OptimalNumberClusters", "Corr", "NcoK")
+    links = (SingleLinkage(), CompleteLinkage(), AverageLinkage(), WardLinkage(),
+             WeightedLinkage(), CentroidLinkage(), MedianLinkage())
+    stated(l, k) = ClustersEstimator(; alg = HClustAlgorithm(; linkage = l),
+                                     onc = OptimalNumberClusters(; max_k = k, alg = k))
+    herc = zeros(length(links))
+    hercs = zeros(Int, length(links))
+    fewer = zeros(Int, length(links))
+    for r in eachrow(HK)
+        n, s, li, k, nfit = Int.(r[1:5])
+        X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
+        cle = stated(links[li], k)
+        @test k > floor(Int, sqrt(n))
+        @test clusterise(cle, X).k == k
+        if nfit < k
+            # The oracle's `fcluster` gives fewer than `k` clusters on an inverted tree (check 3).
+            fewer[li] += 1
+            continue
+        end
+        rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
+        w = optimise(HierarchicalEqualRiskContribution(; cle = cle), rd).w
+        herc[li] = max(herc[li], maximum(abs, w - r[6:(5 + n)]))
+        hercs[li] += 1
+    end
+    # 3.3e-16 over 792 cases on 2026-12-03. The oracle's `fcluster` gives fewer than `k` in 23
+    # centroid and 25 median cases.
+    @test all(<=(1e-14), herc)
+    @test hercs == [120, 120, 120, 120, 120, 97, 95]
+    @test fewer == [0, 0, 0, 0, 0, 23, 25]
+    tset(t) = Dict("verbose" => false, "tol_gap_abs" => t, "tol_gap_rel" => t,
+                   "tol_feas" => t, "tol_ktratio" => 100t, "max_iter" => 500)
+    mrd = MeanRisk(;
+                   opt = JuMPOptimiser(;
+                                       slv = Solver(; solver = Clarabel.Optimizer,
+                                                    settings = Dict("verbose" => false))))
+    mrt = MeanRisk(;
+                   opt = JuMPOptimiser(;
+                                       slv = [Solver(; name = :t12,
+                                                     solver = Clarabel.Optimizer,
+                                                     settings = tset(1e-12)),
+                                              Solver(; name = :t11,
+                                                     solver = Clarabel.Optimizer,
+                                                     settings = tset(1e-11))]))
+    ours_d = ours_t = oracle_d = oracle_t = pair_d = pair_t = 0.0
+    for n in (10, 20), s in 0:4, k in (n == 10 ? (4, 6) : (5, 8))
+        X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
+        rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
+        cle = stated(WardLinkage(), k)
+        wd = optimise(NestedClustered(; cle = cle, opti = mrd, opto = mrd), rd)
+        wt = optimise(NestedClustered(; cle = cle, opti = mrt, opto = mrt), rd)
+        @test maximum(assignments(wd.clr)) == k
+        we = lnk_nco(X, assignments(wd.clr))
+        rows = NK[(NK[:, 1] .== n) .& (NK[:, 2] .== s) .& (NK[:, 3] .== k), :]
+        od = rows[rows[:, 4] .== 0, 5:(4 + n)][1, :]
+        ot = rows[rows[:, 4] .== 1, 5:(4 + n)][1, :]
+        ours_d = max(ours_d, maximum(abs, wd.w - we))
+        ours_t = max(ours_t, maximum(abs, wt.w - we))
+        oracle_d = max(oracle_d, maximum(abs, od - we))
+        oracle_t = max(oracle_t, maximum(abs, ot - we))
+        pair_d = max(pair_d, maximum(abs, wd.w - od))
+        pair_t = max(pair_t, maximum(abs, wt.w - ot))
+    end
+    # At the default tolerances ours stops within 1.2e-3 of the exact optimum and the oracle
+    # within 4.0e-4, and they differ by 8.4e-4, on 2026-12-03 (check 11 states why). At 1e-12
+    # both meet the exact optimum, ours at 6.5e-6 and the oracle at 5.0e-6, and each other at
+    # 5.8e-6.
+    @test ours_d <= 2e-3
+    @test oracle_d <= 2e-3
+    @test pair_d <= 2e-3
+    @test ours_t <= 1e-5
+    @test oracle_t <= 1e-5
+    @test pair_t <= 1e-5
 end

@@ -1003,7 +1003,7 @@ The rule that sets the distance between two clusters from the distances between 
 *Avoid*: a Symbol such as `:ward`.
 
 **Cluster Count Ceiling**
-The largest number of clusters that `OptimalNumberClusters` can select from `N` assets. Every branch reads it from `cluster_count_ceiling`. The field `max_k` sets it: `nothing` gives `floor(Int, sqrt(N))`, an integer caps that value, and a `Function` of `N` is a rule that returns the ceiling, lowered to `N`. A rule is the only form above `sqrt(N)`. `SecondOrderDifference` reads the dispersions of one or two counts above the ceiling, because the difference that names a count reads the counts above it. Under `centre = true` it names the centre count of its three counts, and otherwise the smallest (#2239).
+The largest number of clusters that `OptimalNumberClusters` can select from `N` assets. Every branch reads it from `cluster_count_ceiling`. The field `max_k` sets it: `nothing` gives `floor(Int, sqrt(N))`, an integer is the ceiling, and a `Function` of `N` is a rule that returns the ceiling. The selection lowers an integer or the value of a rule to `N` (#2526). `SecondOrderDifference` reads the dispersions of one or two counts above the ceiling, because the difference that names a count reads the counts above it. Under `centre = true` it names the centre count of its three counts, and otherwise the smallest (#2239).
 *Avoid*: "the number of candidates" for the ceiling, because the score reads more cuts than it can select.
 
 **Inversion**
