@@ -925,10 +925,17 @@ function declared_kind(@nospecialize(T))
     return reduce(typejoin, Base.return_types(PO.risk_input_kind, (T,)); init = Union{})
 end
 
+# Every concrete measure that the package defines. Test files share a worker, and `subtypes`
+# sees the measures that another file defines in its own module, so the walk keeps the types
+# of the package alone: the result does not depend on the files that ran before (#2498).
 function all_concrete(@nospecialize(T))
     acc = Any[]
     for S in InteractiveUtils.subtypes(T)
-        isabstracttype(S) ? append!(acc, all_concrete(S)) : push!(acc, S)
+        if isabstracttype(S)
+            append!(acc, all_concrete(S))
+        elseif parentmodule(S) === PO
+            push!(acc, S)
+        end
     end
     return acc
 end
@@ -954,8 +961,8 @@ function declared_kinds(@nospecialize(T))
     return unique(Base.return_types(PO.risk_input_kind, (T,)))
 end
 
-# The census reads every concrete subtype in the process, so a type that another test file of
-# the same worker defines is read too. A red names each type and the kinds that it infers.
+# The census reads every concrete measure of the package. A red names each type and the kinds
+# that it infers.
 @testset "risk_input_kind — every concrete measure is classified" begin
     unclassified = Pair{Any, Vector{Any}}[]
     for T in all_concrete(PO.AbstractBaseRiskMeasure)
@@ -2975,14 +2982,19 @@ end
         @test factory(usv, pr, nothing, ell).ucs === box
         @test factory(usv, pr, ell).ucs === box
         @test factory(usv, ell, pr).ucs === box
-        @test factory(usv0, pr, nothing, ell).ucs === ell
-        @test factory(usv0, pr, ell).ucs === ell
+        # An ellipsoid takes the factor of its matrix, so the value and the model read one
+        # root.
+        same_ell(u) = u.sigma === ell.sigma &&
+                      u.k === ell.k &&
+                      transpose(u.chol) * u.chol ≈ Om
+        @test same_ell(factory(usv0, pr, nothing, ell).ucs)
+        @test same_ell(factory(usv0, pr, ell).ucs)
         @test factory(usv0, pr).sigma === pr.sigma
         # Without a prior the uncertainty-set-first method keeps `sigma` as it stands.
         r = factory(usv0, ell)
-        @test r.ucs === ell && isnothing(r.sigma)
+        @test same_ell(r.ucs) && isnothing(r.sigma)
         r = factory(usv0, ell, pr)
-        @test r.ucs === ell && r.sigma === pr.sigma
+        @test same_ell(r.ucs) && r.sigma === pr.sigma
         @test factory(UncertaintySetVariance(; ucs = nothing, sigma = S), ell, pr).sigma ===
               S
     end
