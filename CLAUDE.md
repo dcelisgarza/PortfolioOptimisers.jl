@@ -33,11 +33,11 @@ cannot already name. Do not read the whole file. It holds about 250k characters.
   | | True when | `**Lands on:**` |
   | --- | --- | --- |
   | A | A decision, a measurement or a research ticket that lands nothing | `no code` |
-  | B | Not a sweep sub-issue, not an issue that a sweep ticket found, and an open pull request is wrong or incomplete without the work, or makes the defect, makes it worse or makes it reachable, or the work edits what that pull request adds or changes | `same branch #<pr>` |
+  | B | Not a sweep sub-issue, not an issue that a sweep ticket or the review of `dev-sweep` found, and the review of an open pull request or the work on it found the issue, or that pull request is wrong or incomplete without the work, makes the defect, makes it worse or makes it reachable, or adds or changes what the work edits | `same branch #<pr>` |
   | C | The work needs code that only an open pull request has, it is a review of its own, and it starts now | `stacked on #<pr>` |
   | D | As row C, but the work can wait for the merge | `sweep after #<pr>` for a sweep sub-issue, `dev after #<pr>` for the kinds of row H, else `own branch after #<pr>` |
   | E | A ticket of a map whose tickets make sense on `main` only together | `map #<map>` |
-  | F | An issue that the review of a pull request, or the work on a sweep ticket, found, so it is independent of that work | `own branch` |
+  | F | An issue that a sweep ticket, the review of `dev-sweep` or the review of a merged pull request found | `own branch` |
   | G | A sweep sub-issue of #404, the map #2410 included, and `dev-sweep` or `main` has the file that it sweeps | `sweep` |
   | H | An ergonomics change, a small performance fix, an unusual composition bug or a docs fix, and `dev` or `main` has the code that it changes | `dev` |
   | I | Anything else that lands: a standalone feature, an important correctness fix, a large performance fix | `own branch` |
@@ -47,6 +47,9 @@ cannot already name. Do not read the whole file. It holds about 250k characters.
   and for one whose head is `dev-sweep`, they give `sweep`.
   A map issue holds `one branch dev-<feature>` or `each ticket`.
   `bash code_health/lands_on.sh issue <number>` checks the line.
+- **One session can fix several issues whose files are related, on one branch**, when the fixes
+  read better together. Issues that say `own branch` then share one pull request, which closes
+  each of them. Two sessions on one branch work one after the other.
 - **Load the `land-work` skill before the first edit of work that lands**, and before you open,
   stack or review a pull request. It holds the branch, the base and the push of each route.
 - **Never merge a pull request into `main`, and never turn on auto-merge.** Open it, and stop. The
