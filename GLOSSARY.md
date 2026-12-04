@@ -1171,6 +1171,10 @@ For an Online Portfolio Selection head, the source reaches only the turnover fee
 A frontier sweep gives no previous weights to thread. Its fold holds one portfolio for each sweep point, and each fold resolves its own span, so no one portfolio is the previous one. The Fold Loop refuses an estimator that sweeps a frontier and reads the previous weights, whichever source is set. ADR 0174.
 *Avoid*: Turnover, which measures the trade a source implies and does not choose the source.
 
+**Weights Source**
+Which weights of a portfolio a consumer reads: its target weights, the weights that it held after the returns of a fold moved them, or the weights that the share counts of a finite allocation realise. The Previous-Weights Source is the branch that the Fold Loop threads, the target or the drifted weights. A Blend reads the target or the realised weights of each member.
+*Avoid*: Held Weights, the record of one fold, which a source reads.
+
 **Held Weights**
 The record that a fold keeps of what the portfolio held, as opposed to its target: the asset returns that the fold scored, the weights that its drift started from, the weights after its last observation, and the Weight Drift form that produced them. The library rebuilds the weight path from that record on demand. It stores the path only when `store_weight_path` of the scheme asks for it.
 On a solved fold the start weights are the target of the fold. On a failed fold they are the previous weights that the fold received. A fold that could not rebalance holds what it held, so its record is finite while its target and its series stay `NaN`. A failed fold with nothing to hold records `NaN` and drifts nothing. ADR 0145.

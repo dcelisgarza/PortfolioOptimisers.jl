@@ -2327,6 +2327,18 @@
             @test PO.previous_weights(dw, p) === p.hw.w
             @test PO.previous_weights(dw, p) != PO.previous_weights(nothing, p)
         end
+        @testset "RealisedWeights is a Weights Source that no fold threads" begin
+            @test RealisedWeights() isa PO.AbstractWeightsSource
+            @test !(RealisedWeights() isa PO.AbstractPreviousWeightsSource)
+            @test TargetWeights() isa PO.AbstractPreviousWeightsSource
+            @test DriftedWeights() isa PO.AbstractWeightsSource
+            @test TargetWeights() isa PO.TargetW_RealisedW
+            @test RealisedWeights() isa PO.TargetW_RealisedW
+            @test !(DriftedWeights() isa PO.TargetW_RealisedW)
+            # The fold loop has no allocation of its own, so `pws` refuses the source.
+            @test_throws Union{TypeError, MethodError} IndexWalkForward(500, 250;
+                                                                        pws = RealisedWeights())
+        end
         @testset "The source threads the held weights into the next fold" begin
             w0 = fill(inv(size(rd.X, 2)), size(rd.X, 2))
             optn = JuMPOptimiser(; slv = slv, tn = Turnover(; w = w0, val = 0.02))
