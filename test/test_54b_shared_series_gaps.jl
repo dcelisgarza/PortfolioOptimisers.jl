@@ -618,28 +618,133 @@ end
     @test all(isnan, cov(PO.partial_fit!(Covariance(), Xa)))
     sig = fill(NaN, N, N)
     @test PO.matrix_processing_block!(MatrixProcessing(), sig, nothing, N) === sig
-    # The read refuses a mean or a covariance with no finite entry over rows that cover no
-    # asset, and passes one that prices an asset.
-    Xn = [NaN 1.0; 1.0 NaN]
-    @test isnothing(PO.assert_carry_covers_an_asset([NaN, 1.0], [NaN 0; 0 1.0], Xn,
-                                                    nothing))
+    # The read refuses a mean or a covariance with no finite entry when the folded rows
+    # cover no asset, and passes one that prices an asset.
+    @test isnothing(PO.assert_carry_covers_an_asset([NaN, 1.0], [NaN 0; 0 1.0], falses(2)))
     @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([NaN, NaN], [1.0 0; 0 1],
-                                                                 Xn, nothing)
-    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([1.0, NaN],
-                                                                 fill(NaN, 2, 2), Xn,
-                                                                 nothing)
-    # An inactive row of the Asset Panel leaves the asset out, as a gap does.
-    amn = BitMatrix([false true; true true])
-    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([NaN, NaN], [1.0 0; 0 1],
-                                                                 [1.0 1.0; 1.0 NaN],
-                                                                 AssetPanel(; amsk = amn,
-                                                                            emsk = copy(amn)))
+                                                                 falses(2))
     # A member in its own warm-up gives `NaN` at every asset of a covered window, and the
     # batch prior returns that estimate, so the read passes it on.
     @test isnothing(PO.assert_carry_covers_an_asset([NaN, NaN], fill(NaN, 2, 2),
-                                                    [1.0 NaN; 1.0 1.0], nothing))
+                                                    BitVector([false, true])))
     # A read that raises any other error passes it on.
     @test_throws ArgumentError PO.read_folded_prior(EmpiricalPrior())
+end
+
+@testset "The carry check reads the coverage of every folded row (#2547)" begin
+    # A carry whose buffer keeps the last 20 rows. The members fold every row.
+    function capped(; kwargs...)
+        buf = PO.SampleBufferState(; max_history = 20)
+        return EmpiricalPrior(; cache = PO.PriorCarryState(; buf = buf), kwargs...)
+    end
+    function stream(pe, X)
+        for t in axes(X, 1)
+            pe = PO.partial_fit!(pe, X[t, :])
+        end
+        return pe
+    end
+    # Every asset has a gap at an early row, and the last 20 rows cover every asset. The
+    # batch fit over the folded rows covers no asset. Before #2547 the read took the
+    # coverage of the 20 buffer rows, and passed a prior that was `NaN` at every asset.
+    Xe = copy(X0)
+    for k in 1:N
+        Xe[1 + k, k] = NaN
+    end
+    # Under a horizon, a return of -1 has no finite log, so it is a gap of the log rows.
+    Xr = copy(X0)
+    for k in 1:N
+        Xr[1 + k, k] = -1.0
+    end
+    for (X, kw) in ((Xe, (;)), (Xe, (; horizon = 1)), (Xr, (; horizon = 1)))
+        pf = PO.partial_fit!(capped(; kw...), X)
+        @test pf.cache.buf.n == 20
+        @test all(PO.coverage_flags(PO.sample_buffer(pf.cache), nothing))
+        @test !any(pf.cache.cmsk)
+        @test_throws PO.IsEmptyError prior(EmpiricalPrior(; kw...), X)
+        @test_throws PO.IsEmptyError prior(pf)
+        @test_throws PO.IsEmptyError prior(stream(capped(; kw...), X))
+    end
+    # The arithmetic rows of the same returns cover every asset, in batch and in the stream.
+    @test all(isfinite, prior(EmpiricalPrior(), Xr).mu)
+    @test all(isfinite, prior(PO.partial_fit!(capped(), Xr)).mu)
+    # The buffer rows give a gap at every asset, and the earlier rows cover them. Every
+    # folded row then covers no asset either, and both reads refuse.
+    Xb = copy(X0)
+    for k in 1:N
+        Xb[T - 5 + k, k] = NaN
+    end
+    @test_throws PO.IsEmptyError prior(EmpiricalPrior(), Xb)
+    @test_throws PO.IsEmptyError prior(PO.partial_fit!(capped(), Xb))
+    # The record holds the rule of `coverage_flags` over every row that the members fold:
+    # with no panel, with a mask, with an Asset Panel, and with implied volatilities.
+    cm(pe) = pe.cache.cmsk
+    Xg = copy(X0)
+    Xg[5, 1] = NaN
+    @test cm(PO.partial_fit!(EmpiricalPrior(), Xg)) ==
+          PO.coverage_flags(Xg, nothing) ==
+          [false, true, true]
+    @test cm(PO.partial_fit!(EmpiricalPrior(), permutedims(Xg); dims = 2)) ==
+          PO.coverage_flags(Xg, nothing)
+    @test cm(stream(EmpiricalPrior(), Xg)) == PO.coverage_flags(Xg, nothing)
+    am = trues(T, N)
+    am[7, 2] = false
+    @test cm(PO.partial_fit!(EmpiricalPrior(), X0; active_mask = am)) ==
+          PO.coverage_flags(X0, am) ==
+          [true, false, true]
+    pv = EmpiricalPrior()
+    for t in 1:T
+        pv = PO.partial_fit!(pv, X0[t, :]; active_mask = am[t, :])
+    end
+    @test cm(pv) == PO.coverage_flags(X0, am)
+    pnl = AssetPanel(; amsk = am, emsk = copy(am))
+    rdp = ReturnsResult(; nx = nx, X = X0, ts = ts0, pnl = pnl)
+    @test cm(PO.partial_fit!(EmpiricalPrior(), rdp)) == PO.coverage_flags(X0, pnl)
+    # No member that folds reads the implied volatilities, so a gap of them leaves the
+    # record as the form with no surface gives it.
+    ivg = copy(iv0)
+    ivg[3, 3] = NaN
+    rdv = ReturnsResult(; nx = nx, X = X0, ts = ts0, iv = ivg)
+    @test cm(PO.partial_fit!(EmpiricalPrior(), rdv)) ==
+          PO.coverage_flags(X0, nothing, nothing) ==
+          trues(N)
+    @test PO.coverage_flags(X0, ivg, nothing) == [true, true, false]
+    # The members drop an observation with a Shared Series gap, and the record drops it too.
+    sg = falses(T)
+    sg[5] = true
+    @test cm(PO.partial_fit!(EmpiricalPrior(), Xg; gaps = sg)) == trues(N)
+    @test cm(PO.partial_fit!(EmpiricalPrior(; horizon = 1), Xg; gaps = sg)) == trues(N)
+    # A state built from a buffer records the coverage of the rows that the buffer keeps.
+    buf = PO.partial_fit!(PO.SampleBufferState(), Xg; active_mask = am)
+    @test PO.PriorCarryState(; buf = buf).cmsk ==
+          PO.coverage_flags(Xg, am) ==
+          [false, false, true]
+    bufg = PO.partial_fit!(PO.SampleBufferState(), Xg; gaps = sg)
+    @test PO.PriorCarryState(; buf = bufg).cmsk == trues(N)
+    @test isempty(PO.PriorCarryState().cmsk)
+    # A merge joins two records, a copy shares none, and a view slices the record.
+    a = PO.partial_fit!(PO.PriorCarryState(), Xg[1:30, :])
+    b = PO.partial_fit!(PO.PriorCarryState(), X0[31:end, :]; active_mask = am[31:end, :])
+    @test a.cmsk == [false, true, true]
+    @test b.cmsk == trues(N)
+    b = PO.partial_fit!(b, X0[1:2, :];
+                        active_mask = BitMatrix([true true false; true true true]))
+    @test b.cmsk == [true, true, false]
+    m = PO.merge_states(a, b)
+    @test m.cmsk == [false, true, false]
+    @test PO.partial_fit!(PO.PriorCarryState(), permutedims(X0); dims = 2,
+                          active_mask = permutedims(am)).cmsk == PO.coverage_flags(X0, am)
+    @test PO.merge_states(PO.PriorCarryState(), a).cmsk == a.cmsk
+    @test PO.merge_states(PO.PriorCarryState(), a).cmsk !== a.cmsk
+    @test PO.merge_states(a, PO.PriorCarryState()).cmsk == a.cmsk
+    @test PO.merge_states(a, PO.PriorCarryState()).cmsk !== a.cmsk
+    c = copy(a)
+    @test c.cmsk == a.cmsk && c.cmsk !== a.cmsk
+    @test PO.port_opt_view(b, [1, 3]).cmsk == [true, false]
+    @test PO.port_opt_view(b, [false, true, true]).cmsk == [true, false]
+    # The check reads the record alone, and only for an estimate with no finite entry.
+    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([1.0, NaN],
+                                                                 fill(NaN, 2, 2), falses(2))
+    @test isnothing(PO.assert_carry_covers_an_asset([1.0, NaN], [1.0 0; 0 NaN], falses(2)))
 end
 
 @testset "A wrapped ImpliedVolatility on a gapped panel" begin

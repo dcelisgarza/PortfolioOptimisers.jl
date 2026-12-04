@@ -245,8 +245,8 @@ commit = "5089588e70"
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { long_sentence = 48, long_paragraph = 1, modal = 7, so_opener = 5, filler = 4, summary_link = 4, summary_long = 7, words = 7492 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { long_sentence = 102, long_paragraph = 3, modal = 6, semicolon = 26, so_opener = 8, private_word = 9, filler = 2, summary_link = 4, summary_long = 2, field_prose_repeat = 13, words = 11151 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { long_sentence = 22, semicolon = 3, so_opener = 3, private_word = 1, words = 1876 }
-"src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 58, long_paragraph = 3, modal = 6, so_opener = 16, rationale = 1, private_word = 37, words = 9042 }
-"src/10_Prior/12_PriorPartialFit_b.jl" = { long_sentence = 9, modal = 1, so_opener = 2, rationale = 1, words = 1155 }
+"src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 57, long_paragraph = 3, modal = 5, so_opener = 16, rationale = 1, private_word = 37, words = 9321 }
+"src/10_Prior/12_PriorPartialFit_b.jl" = { long_sentence = 9, modal = 1, so_opener = 2, rationale = 1, words = 2014 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { long_sentence = 5, words = 784 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { long_sentence = 2, so_opener = 1, endash = 1, summary_long = 1, words = 1184 }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { long_sentence = 62, long_paragraph = 4, modal = 4, semicolon = 14, so_opener = 6, history = 1, private_word = 4, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 6838 }
