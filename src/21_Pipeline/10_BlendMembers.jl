@@ -1,6 +1,6 @@
 function assert_blend_member(p::Pipeline)::Nothing
-    @argcheck(pipe_writes(p) === :opt,
-              ArgumentError("a Pipeline member of a Blend must end with an optimisation step, so that the Blend can read its weights, but its last step writes the :$(pipe_writes(p)) slot"))
+    @argcheck(pipe_writes(p) in PIPELINE_TERMINAL_SLOTS,
+              ArgumentError("a Pipeline member of a Blend must end with an optimisation step or an allocation step, so that the Blend can read its weights, but its last step writes the :$(pipe_writes(p)) slot"))
     return nothing
 end
 function assert_blend_member(res::PipelineResult)::Nothing
@@ -55,9 +55,8 @@ function blend_member_result(res::PipelineResult, ::ReturnsResult; kwargs...)
     return res
 end
 function blend_member_output(mws::TargetW_RealisedW, res::PipelineResult)
-    ctx = getfield(res, :ctx)
-    (rc, w, _) = blend_member_output(mws, ctx.opt)
-    return rc, w, ctx.returns.nx
+    src = weights_source_result(mws, res)
+    return src.retcode, src.w, getfield(res, :ctx).returns.nx
 end
 """
     fit_blend_pipelines(bl::Blend, ctx::PipelineContext)

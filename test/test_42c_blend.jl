@@ -19,7 +19,9 @@
       `Pipeline`, at any depth. A `Pipeline` that starts from prices is refused on returns.
     - `min_solved` drops a failed member, a zero entry of `scale` fits no member, and `fb`
       runs when the mean fails.
-    - `mws` reads the target or the realised weights of a finite allocation.
+    - `mws` reads the target or the realised weights of a finite allocation, and of a
+      `Pipeline` member that ends in `WeightsToShares`. A `Blend` before `WeightsToShares`
+      gives share counts of its weights.
     - Each field takes a schedule, a fold refits each estimator member and keeps each
       fitted member, and the online step is refused.
     =#
@@ -170,6 +172,45 @@
                                          members = [fit(Pipeline(;
                                                                  steps = [PricesToReturns()]),
                                                         pr)])
+    end
+
+    @testset "a member that ends in WeightsToShares, and a Blend before the step" begin
+        Tp, Np = 80, 4
+        tsp = Date(2020, 1, 1) .+ Day.(0:(Tp - 1))
+        P = 100 .* cumprod(1 .+ 0.01 .* randn(StableRNG(11), Tp, Np); dims = 1)
+        pr = PricesResult(; X = TimeArray(tsp, P, string.("A", 1:Np)))
+        rdp = prices_to_returns(pr)
+        alloc(opt) = Pipeline(;
+                              steps = (PricesToReturns(), opt,
+                                       WeightsToShares(; cash = 1e4)))
+        p1, p2 = alloc(InverseVolatility()), alloc(EqualWeighted())
+        r1, r2 = fit(p1, pr), fit(p2, pr)
+        realised = (r1.ctx.allocation.w + r2.ctx.allocation.w) / 2
+        target = (r1.ctx.opt.w + r2.ctx.opt.w) / 2
+        @test !(realised ≈ target)
+        # A PipelineResult member gives the weights of its allocation under RealisedWeights.
+        @test optimise(Blend(; members = [r1, r2], mws = RealisedWeights(), ex = seq),
+                       rdp).w ≈ realised
+        @test optimise(Blend(; members = [r1, r2], ex = seq), rdp).w ≈ target
+        # A Pipeline member fits on the prices of the outer Pipeline, and gives the same.
+        outer(mws) = Pipeline(;
+                              steps = [PricesToReturns(),
+                                       Blend(; members = [p1, p2], mws = mws, ex = seq)])
+        @test fit(outer(RealisedWeights()), pr).w ≈ realised
+        @test fit(outer(TargetWeights()), pr).w ≈ target
+        # A member with no allocation has no realised weights.
+        bare = fit(Pipeline(; steps = (PricesToReturns(), InverseVolatility())), pr)
+        @test_throws ArgumentError optimise(Blend(; members = [bare],
+                                                  mws = RealisedWeights()), rdp)
+        # A Blend writes the :opt slot, so an allocation step after it gives share counts.
+        bl = Blend(; members = [InverseVolatility(), EqualWeighted()], ex = seq)
+        rb = fit(Pipeline(; steps = (PricesToReturns(), bl, WeightsToShares(; cash = 1e4))),
+                 pr)
+        hand = optimise(GreedyAllocation(),
+                        FiniteAllocationInput(rb.ctx.opt; prices = P[end, :], cash = 1e4))
+        @test rb.ctx.opt isa BlendResult
+        @test rb.ctx.allocation.shares == hand.shares
+        @test rb.ctx.allocation.w ≈ hand.w
     end
 
     @testset "a failed member, a fallback and the validation" begin
