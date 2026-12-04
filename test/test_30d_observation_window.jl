@@ -230,6 +230,11 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
         b = fit(Pipeline(; steps = rtail()), hand(w, rd))
         @test isequal(predict(a, rd).rd.X, predict(b, rd).rd.X)
         @test isequal(predict(a, rd, 10:20).rd.X, predict(b, rd, 10:20).rd.X)
+        # A period keeps the rows of its timestamps at each level: 10 price rows give 9
+        # returns, and 10 return rows are 10 returns.
+        w10 = ObservationWindow(; length = Day(10))
+        @test size(fit(Pipeline(; steps = (w10, tail(pr)...)), pr).ctx.returns.X, 1) == 9
+        @test size(fit(Pipeline(; steps = (w10, rtail()...)), rd).ctx.returns.X, 1) == 10
         # The window keeps the factors and the benchmark of the same rows.
         rdf = ReturnsResult(; nx = nx, X = Matrix(rd.X), nf = ["f"],
                             F = Matrix(rd.X)[:, 1:1], nb = ["b"], B = Matrix(rd.X)[:, 2],
