@@ -8,6 +8,8 @@
 
     - The mean of three fitted Results under `scale` is `W c`, and it equals a `Stacking`
       with a fixed outer optimiser. `wb` and `wf` act after the mean.
+    - A `ThresholdWeightFinaliser` in `wf` acts on the mean, as by hand, and its thresholds
+      in asset names resolve against `sets`. A view slices a vector threshold.
     - A member that carries names is put on the assets of the call by name. The rule `wr`
       moves the weight of an asset outside the call, `nothing` warns and `strict` raises.
       A bare Result of another length raises a `DimensionMismatch`.
@@ -17,7 +19,9 @@
       `Pipeline`, at any depth. A `Pipeline` that starts from prices is refused on returns.
     - `min_solved` drops a failed member, a zero entry of `scale` fits no member, and `fb`
       runs when the mean fails.
-    - `mws` reads the target or the realised weights of a finite allocation.
+    - `mws` reads the target or the realised weights of a finite allocation, and of a
+      `Pipeline` member that ends in `WeightsToShares`. A `Blend` before `WeightsToShares`
+      gives share counts of its weights.
     - Each field takes a schedule, and a fold refits each estimator member and keeps each
       fitted member. `test_42e_blend_online.jl` holds the online step.
     =#
@@ -67,6 +71,31 @@
         @test !PO.needs_previous_weights(Blend(; members = mems))
         @test PO.factory(fbl, fill(1 / N, N)) isa Blend
         @test PO.obs_weights_view(fbl, 1:10) isa Blend
+    end
+
+    @testset "a threshold finaliser acts on the mean, and resolves in asset names" begin
+        a = [1.0, 2.0, 3.0]
+        tw(lt) = ThresholdWeightFinaliser(; lt = lt)
+        sets = UniverseSets(; dict = Dict("nx" => nx))
+        te = ThresholdEstimator(; val = Dict("A1" => 0.085, "A2" => 0.085), dval = 0.083)
+        tv = Threshold([0.085; 0.085; fill(0.083, N - 2)])
+        rv = optimise(Blend(; members = mems, scale = a, wf = tw(tv)), rd)
+        ra = optimise(Blend(; members = mems, scale = a, sets = sets, wf = tw(te)), rd)
+        rc, wh = PO.finalise_weight_bounds(tw(tv), rv.wb, W * a / sum(a))
+        @test rc isa OptimisationSuccess
+        @test rv.retcode isa OptimisationSuccess
+        @test ra.retcode isa OptimisationSuccess
+        # The finaliser applied by hand to the mean, and the mean loses its smallest weight.
+        @test rv.w ≈ wh
+        @test ra.w ≈ wh
+        @test iszero(ra.w[8]) && (W * a / sum(a))[8] > 0
+        @test PO.weights_meet_thresholds(tw(tv), ra.w)
+        @test all(x -> iszero(x) || x >= 0.083, ra.w)
+        # A finaliser in asset names needs the universe, and the view slices a vector.
+        @test_throws IsNothingError Blend(; members = mems, wf = tw(te))
+        v = PO.port_opt_view(Blend(; members = [InverseVolatility()], wf = tw(tv)),
+                             [1, 3, 5], X)
+        @test v.wf.lt.val == [0.085, 0.083, 0.083]
     end
 
     @testset "the universe of a member is read by name" begin
@@ -123,6 +152,9 @@
         ew = optimise(EqualWeighted(), rdp).w
         @test optimise(Blend(; members = [pret, EqualWeighted()]), rdp).w ≈ (iv + ew) / 2
         @test_throws ArgumentError optimise(Blend(; members = [pp]), rdp)
+        # The refusal names the remedy that runs below, with a step that writes the returns.
+        remedy = "fit(Pipeline(; steps = [PricesToReturns(), blend]), prices)"
+        @test_throws remedy optimise(Blend(; members = [pp]), rdp)
         # A zero entry of scale fits no member, so the refusal does not run.
         @test optimise(Blend(; members = [pp, EqualWeighted()], scale = [0, 1]), rdp).w ≈ ew
         inner = Blend(; members = [pp, EqualWeighted()])
@@ -143,6 +175,45 @@
                                          members = [fit(Pipeline(;
                                                                  steps = [PricesToReturns()]),
                                                         pr)])
+    end
+
+    @testset "a member that ends in WeightsToShares, and a Blend before the step" begin
+        Tp, Np = 80, 4
+        tsp = Date(2020, 1, 1) .+ Day.(0:(Tp - 1))
+        P = 100 .* cumprod(1 .+ 0.01 .* randn(StableRNG(11), Tp, Np); dims = 1)
+        pr = PricesResult(; X = TimeArray(tsp, P, string.("A", 1:Np)))
+        rdp = prices_to_returns(pr)
+        alloc(opt) = Pipeline(;
+                              steps = (PricesToReturns(), opt,
+                                       WeightsToShares(; cash = 1e4)))
+        p1, p2 = alloc(InverseVolatility()), alloc(EqualWeighted())
+        r1, r2 = fit(p1, pr), fit(p2, pr)
+        realised = (r1.ctx.allocation.w + r2.ctx.allocation.w) / 2
+        target = (r1.ctx.opt.w + r2.ctx.opt.w) / 2
+        @test !(realised ≈ target)
+        # A PipelineResult member gives the weights of its allocation under RealisedWeights.
+        @test optimise(Blend(; members = [r1, r2], mws = RealisedWeights(), ex = seq),
+                       rdp).w ≈ realised
+        @test optimise(Blend(; members = [r1, r2], ex = seq), rdp).w ≈ target
+        # A Pipeline member fits on the prices of the outer Pipeline, and gives the same.
+        outer(mws) = Pipeline(;
+                              steps = [PricesToReturns(),
+                                       Blend(; members = [p1, p2], mws = mws, ex = seq)])
+        @test fit(outer(RealisedWeights()), pr).w ≈ realised
+        @test fit(outer(TargetWeights()), pr).w ≈ target
+        # A member with no allocation has no realised weights.
+        bare = fit(Pipeline(; steps = (PricesToReturns(), InverseVolatility())), pr)
+        @test_throws ArgumentError optimise(Blend(; members = [bare],
+                                                  mws = RealisedWeights()), rdp)
+        # A Blend writes the :opt slot, so an allocation step after it gives share counts.
+        bl = Blend(; members = [InverseVolatility(), EqualWeighted()], ex = seq)
+        rb = fit(Pipeline(; steps = (PricesToReturns(), bl, WeightsToShares(; cash = 1e4))),
+                 pr)
+        hand = optimise(GreedyAllocation(),
+                        FiniteAllocationInput(rb.ctx.opt; prices = P[end, :], cash = 1e4))
+        @test rb.ctx.opt isa BlendResult
+        @test rb.ctx.allocation.shares == hand.shares
+        @test rb.ctx.allocation.w ≈ hand.w
     end
 
     @testset "a failed member, a fallback and the validation" begin

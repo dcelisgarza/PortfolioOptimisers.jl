@@ -104,13 +104,13 @@ The online form of a row-local step is one verb, `partial_fit_transform`. It fol
 *Avoid*: Workflow, Workbench. And using "pipeline" for the informal order of stages in the library. And reading `fit(pipe)` with no data as a step of its own. It rebuilds the context and runs the ordinary steps, as `optimise(opt)` does one layer down.
 
 **Pipeline Context**
-The blackboard that the steps of a Pipeline pass along and add to. It is a set of coarse typed slots that each step reads from and writes to.
+The blackboard that the steps of a Pipeline pass along and add to. It is a set of coarse typed slots that each step reads from and writes to: `prices`, `returns`, `prior`, `phylogeny`, `uncertainty`, `constraints`, `opt` and `allocation`. The last two are the terminal slots, the output of the workflow: the target weights in `opt`, and their share counts in `allocation`. A step that writes `opt` comes after every other step, except the step that writes `allocation`, which comes last. #2533.
 
 **Routing Target**
 The field inside the optimisation step that receives a computed Pipeline Context slot. A target is finer than a slot. A slot names a stage of the workflow, and a target names a destination field.
 
 **Data Slot**
-A Pipeline Context slot whose write changes the asset universe: prices and returns. The opposite is a *derived slot* (prior, phylogeny, uncertainty, constraints, weights), which a step computes from the data.
+A Pipeline Context slot whose write changes the asset universe: prices and returns. The opposite is a *derived slot* (prior, phylogeny, uncertainty, constraints, weights, allocation), which a step computes from the data.
 
 **Preprocessing Estimator**
 The family of Estimators that transform price or returns data inside a Pipeline. The fit of one gives a Result that carries its fitted state. A later call applies that state to unseen data.
@@ -1050,7 +1050,7 @@ The user-facing utilities that convert high-level specifications into the numeri
 - **WeightBounds**: per-asset lower and upper bounds. Group-level sum bounds are linear constraints, not Weight Bounds. An `AbstractWeightBoundsEstimator` resolves to them in each fit, after the fit narrows the universe to its investable assets. `WeightBoundsEstimator` reads only the names of the universe. `ScoreWeightBounds` bounds the magnitude of each weight by a multiple `val` of the score of its asset, on the returns of the fit, and joins that bound with its static `wb`. Each fit reads the scores of its own window, so a fold has no look-ahead. An asset with no finite score takes `nonfinite`, `0` by default, so it holds no position. A `BoundedAllocationSet` of an Online Portfolio Selection head refuses it, because it would read rows after each Online Update. A `ProgrammeAllocationSet` takes it and resolves it at each step, on the head's rows of that step.
 - **RiskBudget**: per-name or per-group risk-contribution targets.
 - **Phylogeny constraints**: `SemiDefinitePhylogeny` (SDP coupling) and `IntegerPhylogeny` (cardinality and grouping). `CentralityConstraint` constrains by centrality. Both phylogeny kinds also apply to the factor weights of a `FactorRiskContribution` through its `frc_ple` field, where an `IntegerPhylogeny` takes the bounds of its gate from the asset weight bounds.
-- **Threshold**: buy-in thresholds, the minimum non-zero position size.
+- **Threshold**: buy-in thresholds, the minimum non-zero position size. Two consumers read it: the `lt` and `st` of a `JuMPOptimiser`, which state it with one binary for each asset, and the `lt` and `st` of a Threshold Weight Finaliser, which holds it after the solve with no binary.
 - **AssetSetsMatrixEstimator**: builds binary group-membership matrices.
 
 **JuMP Constraints**
@@ -1087,9 +1087,13 @@ The per-fold information that the Fold Loop hands to a function-form Time-Depend
 A struct, not a bare function, that computes the per-fold value of a Time-Dependent Input from the Time-Dependent Context. Its parameters are data, and it declares as a trait whether it needs the previous weights. A member declares what it returns: a constraint value, or an optimiser.
 
 **Weight Finaliser**
-A post-solve adjustment that forces weights into the feasible region at the budget that they carry. There are four. `IterativeWeightFinaliser` is the default. It redistributes the weights and keeps the ratios of the free weights, and it falls back to the Euclidean projection when it cannot reach the bounds. `EuclideanWeightFinaliser` is the exact Euclidean projection. `EntropicWeightFinaliser` is the exact entropic projection for long-only weights, and it keeps the ratios of the free weights. `JuMPWeightFinaliser` solves again.
+A post-solve adjustment that forces weights into the feasible region at the budget that they carry. There are five. `IterativeWeightFinaliser` is the default. It redistributes the weights and keeps the ratios of the free weights, and it falls back to the Euclidean projection when it cannot reach the bounds. `EuclideanWeightFinaliser` is the exact Euclidean projection. `EntropicWeightFinaliser` is the exact entropic projection for long-only weights, and it keeps the ratios of the free weights. `JuMPWeightFinaliser` solves again. `ThresholdWeightFinaliser` is the Threshold Weight Finaliser. The first four change no weight that lies in its bounds. A JuMP optimiser has no Weight Finaliser, because its Result states that the weights meet each constraint of its model.
 The programme of `JuMPWeightFinaliser` minimises an `ErrorWeightFinaliser`: a norm of the LxNorm error family (`alg`) over a Weight Deviation (`dev`). The Weight Deviation is `RelativeWeightDeviation`, the target ratio less one, or `AbsoluteWeightDeviation`, the plain difference. `DiscreteAllocation` reads the same struct for its tracking error. Issue #1870.
 *Avoid*: a separate type for each pair of a norm and a deviation, which the four `…ErrorWeightFinaliser` singletons were.
+
+**Threshold Weight Finaliser**
+A Weight Finaliser, `ThresholdWeightFinaliser`, that removes each held weight under a least absolute weight, holds the Weight Bounds, and moves the mass inside each side with a Weight Redistribution Algorithm, its `wr`. It needs no binary variable. Its least weights are the Thresholds `lt` and `st`, and its greatest absolute weight is the cap of the Weight Bounds. Its feasible set is that of the mixed-integer Threshold: a cap under the threshold excludes the asset, and a bound that excludes one sign forces a holding at the greater of the bound and the threshold. A side that cannot keep its sum keeps the nearest sum that it can hold, and the other side takes the difference, so the budget stays. With caps alone, `ProportionalRedistribution` gives the entropic projection of each side, and `EvenRedistribution` the Euclidean projection of the held weights of each side. ADR 0253, #2539.
+*Avoid*: Threshold for the finaliser, because the Threshold is the constraint that `JuMPOptimiser` states with one binary for each asset. `EntropicWeightFinaliser`, which keeps the budget and not each side, removes no weight, and falls back to the Euclidean projection.
 
 **Turnover**
 The change in the portfolio relative to a reference, either the previous weights or a static target. It can be a soft penalty or a hard constraint.
@@ -1216,6 +1220,10 @@ Finite Allocation turns continuous weights into whole shares for a fixed cash bu
 The problem data fed to a Finite Allocation optimiser: target weights, asset prices, cash budget, the cash held before the trade, and optional horizon and fees.
 *Avoid*: FiniteAllocation (that is the family), AllocationProblem, AllocationInput.
 
+**WeightsToShares**
+The last step of a Pipeline, after its optimisation step. It turns the target weights of the `opt` slot into share counts at the last price of the `prices` slot, and writes the Result of a Finite Allocation to the `allocation` slot, so one `fit` goes from price data to share counts. `alg` holds the allocator whole. Its other fields are the fields of the FiniteAllocationInput except `w` and `prices`, generated from that input at load, so the two cannot desync. `mws` is the Weights Source that a prediction scores: `RealisedWeights()`, the default, or `TargetWeights()`. `in_folds = false` skips the step in the folds of a cross-validation, and a plain `fit` still allocates. A bare allocator in the steps runs as `WeightsToShares(; alg = it)`. Returns data holds no price, so a pipeline with the step refuses it at every entry. #2533, decided on #2525.
+*Avoid*: FiniteAllocation (that is the family), AllocationStep, and a step that reads a price from a returns series.
+
 **Allocation Fee**
 A fee charged inside a Finite Allocation, on the money in each position rather than on a weight. The allocator holds the share counts and the prices, so `shares ⊙ prices` is that money exactly. The charge enters the budget constraint of each sub-problem and never its objective. So every unit of fee competes with a unit of position. The result carries the charge that it paid. The cash held before the trade is a field of the FiniteAllocationInput, because the turnover term prices the money traded. See ADR 0123.
 *Avoid*: a fee taken out of the cash before the allocation runs, and any fee priced as a rate times a weight times a price, which names no quantity.
@@ -1233,7 +1241,7 @@ A rule that moves the target weight of the masked assets of a book to the other 
 *Avoid*: unpriced weight algorithm (the old name, from when the Unpriced Asset was the one mask), a field name that reads as the returns data of a signature, and a Weight Finaliser (it moves weight to meet bounds, not away from a mask).
 
 **Lot Unit**
-The number of shares in one lot of an asset of a Finite Allocation. Both allocators buy each asset in whole lots, so a share count is a non-negative integer multiple of the lot unit of its asset. A lot unit below one buys fractional shares, and a lot unit above one buys board lots. One book can mix both. The `unit` field of the allocator holds it: a `LotUnit` states one number for every asset or one value for each asset, and a `LotUnitEstimator` names it by asset or group and resolves against the `sets` of the allocator. Its `nothing` fill is one whole share. A view of an allocator slices the lot unit and the `sets`, as the view of every other optimiser does, so a name that the selection left out is a name outside the universe of the view. The integer variable of `DiscreteAllocation` counts lots, and the share count is the lot count times the lot unit. A lot unit is not a Pipeline step, because no optimiser of a pipeline buys shares.
+The number of shares in one lot of an asset of a Finite Allocation. Both allocators buy each asset in whole lots, so a share count is a non-negative integer multiple of the lot unit of its asset. A lot unit below one buys fractional shares, and a lot unit above one buys board lots. One book can mix both. The `unit` field of the allocator holds it: a `LotUnit` states one number for every asset or one value for each asset, and a `LotUnitEstimator` names it by asset or group and resolves against the `sets` of the allocator. Its `nothing` fill is one whole share. A view of an allocator slices the lot unit and the `sets`, as the view of every other optimiser does, so a name that the selection left out is a name outside the universe of the view. The integer variable of `DiscreteAllocation` counts lots, and the share count is the lot count times the lot unit. A lot unit is not a Pipeline step: the allocator of a WeightsToShares step holds it.
 *Avoid*: lot size (the same idea, but the field is `unit`), and `unit` alone for the type, which is `LotUnit`.
 
 ## 5. Risk Measures

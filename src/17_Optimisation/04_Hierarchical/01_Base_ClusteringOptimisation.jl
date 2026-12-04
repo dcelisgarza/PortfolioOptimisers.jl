@@ -471,7 +471,7 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_O
 
 ## Validation
 
-  - If `wb` is keyed by name ([`name_keyed`](@ref)): `!isnothing(sets)`. A [`ScoreWeightBounds`](@ref) with a number or a vector of numbers in `val` names no asset and needs no sets.
+  - If `wb` or `wf` is keyed by name ([`name_keyed`](@ref)): `!isnothing(sets)`. A [`ScoreWeightBounds`](@ref) with a number or a vector of numbers in `val` names no asset and needs no sets.
   - If a field holds a [`TimeDependent`](@ref) schedule: the constructor runs again with each value of the schedule in that field, so a value that the constructor refuses raises here and not in a later fold.
 
 ## Propagated parameters
@@ -489,6 +489,7 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_O
   - `wb`: Recursively viewed through [`port_opt_view`](@ref).
   - `fees`: Recursively viewed through [`port_opt_view`](@ref).
   - `sets`: Sliced to the selected indices through [`port_opt_view`](@ref).
+  - `wf`: Recursively viewed through [`port_opt_view`](@ref).
   - `cache`: Sliced to the selected assets through [`port_opt_view`](@ref).
 
 ## Observation weight parameters
@@ -610,7 +611,7 @@ HierarchicalOptimiser
     """
     $(field_dict[:wf])
     """
-    wf
+    @vprop wf
     """
     $(field_dict[:strict_opt]) Under `true` the fit also refuses an asset with a gap in the rows that a plain graph reader reads, which it otherwise drops with a warning, see [`graph_reader_mask`](@ref). It also refuses an asset that a distance reader of the fit cannot estimate, which it otherwise drops with a warning, see [`distance_reader_refusal_mask`](@ref).
     """
@@ -625,7 +626,7 @@ HierarchicalOptimiser
                                    sets::TD_Option{<:UniverseSets},
                                    wf::TD{<:WeightFinaliser}, strict::Bool,
                                    cache::Option{<:ReturnsBufferState})
-        if name_keyed(wb)
+        if name_keyed(wb) || name_keyed(wf)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
         end
         assert_time_dependent_substitution(HierarchicalOptimiser,

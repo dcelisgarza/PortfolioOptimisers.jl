@@ -715,7 +715,9 @@ function _optimise(hec::HierarchicalEqualRiskContribution,
     end
     wb = weight_bounds_constraints(hec.opt.wb, hec.opt.sets; rd = rd, N = N,
                                    strict = hec.opt.strict, datatype = T)
-    retcode, w = finalise_weight_bounds(hec.opt.wf, wb, w / sum(w))
+    wf = weight_finaliser_constraints(hec.opt.wf, hec.opt.sets; strict = hec.opt.strict,
+                                      datatype = T)
+    retcode, w = finalise_weight_bounds(wf, wb, w / sum(w))
     return HierarchicalEqualRiskContributionResult(;
                                                    hr = HierarchicalResult(; pr = pr,
                                                                            clr = clr,

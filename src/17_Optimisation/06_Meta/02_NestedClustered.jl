@@ -558,7 +558,7 @@ An entry of a schedule in `opti` or `opto` must be an estimator, as the static v
   - When `cv` is present, `opti` passes `assert_external_optimiser`.
   - `scorer` is `nothing` unless `cv` is a [`CombinatorialCrossValidation`](@ref). The constructor throws an `ArgumentError` otherwise, through [`assert_meta_scorer`](@ref).
   - A schedule in `opto` or `fb` does not bind `:nearest`. A schedule in `opti` that binds `:nearest` has an explicit `default`, and `cv` is present.
-  - A `wb` that is keyed by name ([`name_keyed`](@ref)), or a `FeesEstimator` in `fees`, needs `sets`. The constructor throws an `IsNothingError` otherwise.
+  - A `wb` or a `wf` that is keyed by name ([`name_keyed`](@ref)), or a `FeesEstimator` in `fees`, needs `sets`. The constructor throws an `IsNothingError` otherwise.
   - A plain number in `min_solved` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
   - A vector schedule holds no precomputed result, see [`assert_time_dependent_substitution`](@ref).
   - A reader that states no source and reads the raw returns data, beside a reader that states `x_src = ExcessSource()`, logs one warning that names its path, see [`warn_raw_readers`](@ref). The head then builds as configured.
@@ -580,7 +580,7 @@ $(val_dict[:count_fraction_grid])
 `NestedClustered` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
   - The method reads the returns matrix `X`. When `pe` holds a prior result, the method uses `pe.X` in place of `X`, so the fields that read a matrix read the observations of the prior.
-  - `pe`, `wb`, `sets` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
+  - `pe`, `wb`, `sets`, `wf` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
   - `fees`, `opti` and `opto` recurse through [`port_opt_view`](@ref) with the index and the matrix, and `fb` through [`view_child`](@ref).
   - `cle` passes through unchanged, because the clustering runs again over the viewed assets.
 
@@ -703,7 +703,7 @@ $(val_dict[:count_fraction_grid])
         if !isnothing(cv)
             assert_external_optimiser(opti)
         end
-        if name_keyed(wb)
+        if name_keyed(wb) || name_keyed(wf)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
         end
         if isa(fees, FeesEstimator)
@@ -871,8 +871,8 @@ function port_opt_view(nco::NestedClustered, i, X::MatNum, args...)
     opto = port_opt_view(nco.opto, j, X)
     return NestedClustered(; pe = pe, cle = nco.cle, wb = wb, fees = fees, sets = sets,
                            opti = opti, opto = opto, cv = nco.cv, scorer = nco.scorer,
-                           wf = nco.wf, min_solved = nco.min_solved, ex = nco.ex,
-                           fb = view_child(nco.fb, i, X), strict = nco.strict,
+                           wf = port_opt_view(nco.wf, i), min_solved = nco.min_solved,
+                           ex = nco.ex, fb = view_child(nco.fb, i, X), strict = nco.strict,
                            pcol = nco.pcol, cache = port_opt_view(nco.cache, i))
 end
 function non_investable_universe(nco::NestedClustered, ni::VecStr)::NestedClustered
@@ -1051,7 +1051,8 @@ function _optimise(nco::NestedClustered, rd::ReturnsResult; branchorder::Symbol 
     end
     wb = weight_bounds_constraints(nco.wb, nco.sets; rd = rdr, N = size(X, 2),
                                    strict = nco.strict, datatype = Tf)
-    retcode, w = outer_optimisation_finaliser(wb, nco.wf, resi, reso.retcode, reso.w, wi,
+    wf = weight_finaliser_constraints(nco.wf, nco.sets; strict = nco.strict, datatype = Tf)
+    retcode, w = outer_optimisation_finaliser(wb, wf, resi, reso.retcode, reso.w, wi,
                                               any(dropped))
     return NestedClusteredResult(; pr = pr, clr = clr, wb = wb, fees = fees, resi = resi,
                                  reso = reso, cv = nco.cv, scorer = nco.scorer,

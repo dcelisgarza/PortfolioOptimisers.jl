@@ -125,7 +125,7 @@ The online step of a `Blend` takes the rows of a [`ReturnsResult`](@ref). A memb
 """
 function assert_blend_member_returns(p::Pipeline, k::Integer)::Nothing
     @argcheck(!(:prices in pipe_reads(p)),
-              ArgumentError("member $k of the Blend is a Pipeline that starts from prices, and the online step of a Blend takes returns alone, so the member has no prices to step on. Make the Blend the optimisation step of a Pipeline that starts from prices, and declare the refit of that Pipeline, `Online(Pipeline(; steps = [blend]))`, which fits every member on the prices that it buffers."))
+              ArgumentError("member $k of the Blend is a Pipeline that starts from prices, and the online step of a Blend takes returns alone, so the member has no prices to step on. Make the Blend the optimisation step of a Pipeline that starts from prices, and declare the refit of that Pipeline, `Online(Pipeline(; steps = [PricesToReturns(), blend]))`, which fits every member on the prices that it buffers."))
     return nothing
 end
 """

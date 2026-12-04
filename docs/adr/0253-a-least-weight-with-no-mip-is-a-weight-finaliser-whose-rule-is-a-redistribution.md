@@ -1,0 +1,71 @@
+---
+status: accepted
+---
+
+# A least weight with no MIP is a weight finaliser whose rule is a redistribution
+
+## Context
+
+A mean of several fitted portfolios holds many positions of a fraction of a percent (map #2518).
+The library had a least weight only as the mixed-integer thresholds `lt` and `st` of a
+`JuMPOptimiser`, and a solve with binary variables is too much for a post-process. The maintainer
+decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
+
+## Decision
+
+1. **A member of the `WeightFinaliser` family.** `ThresholdWeightFinaliser(; lt, st, wr)` works in
+   every `wf` slot: the naive optimisers, the hierarchical optimisers, the outer finaliser of a
+   meta-optimiser, `SubsetResampling`, and `Blend` (#2531). A wrapper of another finaliser was
+   refused, because `IterativeWeightFinaliser` and `EuclideanWeightFinaliser` move weight across
+   the sides and give weight back to a removed position, so the threshold breaks again. A change of
+   `EntropicWeightFinaliser` was refused, because it changes the answer and the fallback of an
+   existing type.
+2. **One rule moves all mass.** The field `wr` holds a member of the redistribution family of
+   #2538. It states where the weight of a removed position, the excess of a capped position and
+   the deficit of a position lifted to its floor go. A second field for an inner finaliser was
+   refused: its rule would replace the rule of `wr` each time a bound binds. `wr = nothing` is
+   refused by the type, because a finaliser keeps the budget. The family gains an internal method,
+   `redistribute_side_mass!`, that takes the receivers and the mass of one side, so a member moves
+   a deficit. A plain function goes through the public functor, which reads the side of a masked
+   weight from its sign, so it moves no deficit, and a book that needs one fails with a message
+   that names the cause.
+3. **Two measured equalities** (`blend2518/measure2522.jl`). When only the caps bind on a side, the
+   clip-and-redistribute loop with `ProportionalRedistribution()` equals the entropic projection
+   of the side (`5.1e-16` on 16 338 random sides), and with `EvenRedistribution()` it equals the
+   Euclidean projection of the held positions of the side (`2.2e-16`). The test file holds both.
+4. **The MIP rules of a threshold and a bound.** The feasible set is that of the MIP `lt` and
+   `st`. A long with `ub < lt` must be zero, and the finaliser removes it first. A long with
+   `lb > 0` must be held, gets the floor `max(lb, lt)`, and is never removed. The bounds give the
+   side of an asset when they exclude one sign, as `mip_sides` does. The short side is the mirror.
+5. **The order of a pass.** Each pass masks one kind of asset: the assets whose cap is under their
+   threshold, then the forced assets under their floor, then the assets over their cap, then the
+   smallest held asset under its threshold. A masked asset takes no more mass, so the loop ends
+   after at most `N` passes. The greedy order keeps each position that a rescale lifts over its
+   threshold: `[0.9, 0.035, 0.034, 0.031]` under `lt = 0.035` keeps three positions, and a cut of
+   all positions under the threshold keeps two. Floors come before caps, because a deficit lowers
+   the scale of the side, and a cap found after it is a cap of the projection.
+   A removal reads a weight within `sqrt(eps)` under its threshold as at the threshold, as the
+   final check does, so a rescale that lands a rounding error under the threshold removes nothing.
+6. **The gap side.** A side that cannot keep its sum keeps the nearest sum that it can hold, and
+   the other side takes the difference, so the budget stays. The feasible set wins over the side
+   split (the maintainer: "the feasible set should win"). `OptimisationFailure` comes only when the
+   other side cannot take the difference, and then the fallback chain of the optimiser runs.
+7. **The JuMP optimisers get no `wf`.** A JuMP Result states that `w` meets each constraint of its
+   model, and a finaliser knows only `wb` and the budget, so it can break a linear constraint, a
+   risk limit, a turnover or a tracking constraint with a success code. Code reads the model after
+   the solve. A JuMP book with a threshold uses the MIP `lt` and `st`. A user who accepts the
+   post-process puts the JuMP optimiser in a `Blend` of one member.
+8. **The resolution.** `lt` and `st` take a `ThresholdEstimator` in asset names. Each optimiser
+   with a `wf` field resolves it with `weight_finaliser_constraints(wf, sets; strict, datatype)`
+   beside `weight_bounds_constraints`, after the fit narrows `sets` to its investable assets.
+   `name_keyed` reads the finaliser, so the constructor of each such optimiser refuses
+   `sets = nothing`. `lt` and `st` are `@vprop`, and the `wf` field of each optimiser is viewed, so
+   a sub-portfolio views a vector threshold.
+
+## Consequences
+
+- The default path pays nothing: `weight_finaliser_constraints` returns any other finaliser
+  itself, and `finalise_weight_bounds` keeps its method for the other members.
+- The `WeightFinaliser` docstring no longer states that a member changes no weight in its bounds.
+  That is now a property of each member, because this member removes small positions in the
+  bounds.

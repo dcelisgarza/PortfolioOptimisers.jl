@@ -256,11 +256,16 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         @test PortfolioOptimisers.PIPELINE_INVALIDATES ==
               (prices = (:returns, :prior, :phylogeny, :uncertainty, :constraints),
                returns = (:prior, :phylogeny, :uncertainty, :constraints))
-        # only data slots are keys; every other slot (incl. terminal :opt) invalidates nothing
+        # only data slots are keys; every other slot (incl. the terminal :opt and
+        # :allocation) invalidates nothing
         @test keys(PortfolioOptimisers.PIPELINE_INVALIDATES) ==
               PortfolioOptimisers.PIPELINE_DATA_SLOTS
         @test all(s -> get(PortfolioOptimisers.PIPELINE_INVALIDATES, s, ()) == (),
-                  (:prior, :phylogeny, :uncertainty, :constraints, :opt))
+                  (:prior, :phylogeny, :uncertainty, :constraints, :opt, :allocation))
+        @test PortfolioOptimisers.PIPELINE_SLOTS ==
+              (:prices, :returns, :prior, :phylogeny, :uncertainty, :constraints, :opt,
+               :allocation)
+        @test PortfolioOptimisers.PIPELINE_TERMINAL_SLOTS == (:opt, :allocation)
     end
 
     @testset "optimiser must be last" begin
@@ -3892,10 +3897,10 @@ end
     end
     @testset "the checks of a tuple of steps allocate nothing" begin
         allocs(f, s) = (f(s); @allocated f(s))
-        for f in
-            (PO.assert_split_position, PO.assert_opt_last, PO.assert_step_declarations,
-             PO.assert_nested_data_slots, PO.assert_constraint_targets, PO.assert_routable,
-             PO.assert_pipeline_data_benchmark, PO.assert_slot_order)
+        for f in (PO.assert_split_position, PO.assert_terminal_order,
+                  PO.assert_step_declarations, PO.assert_nested_data_slots,
+                  PO.assert_constraint_targets, PO.assert_routable,
+                  PO.assert_pipeline_data_benchmark, PO.assert_slot_order)
             @test allocs(f, pt.steps) == 0
         end
     end

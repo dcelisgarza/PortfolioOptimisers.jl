@@ -699,6 +699,10 @@ On the refit route, append `data` to the buffer through [`partial_fit!`](@ref), 
 
 # Validation
 
+On every block:
+
+  - A pipeline with an allocation step folds price data, see [`assert_allocation_input`](@ref). An `ArgumentError` is thrown otherwise.
+
 On the fold route:
 
   - The pipeline has a row owner. An `ArgumentError` is thrown otherwise.
@@ -724,6 +728,7 @@ function partial_fit!(pipe::Pipeline{<:Any, <:Any,
                                      <:Option{<:Union{PipelineBufferState,
                                                       ReturnsBufferState}}},
                       data::Prices_RR)
+    assert_allocation_input(pipe, data)
     k = pipeline_row_owner(pipe)
     @argcheck(k > 0,
               ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into."))
@@ -756,6 +761,7 @@ function partial_fit!(pipe::Pipeline{<:Any, <:Any,
     return rebuild_struct(pipe, (; steps = steps, cache = cache))
 end
 function partial_fit!(pipe::Pipeline{<:Any, <:Any, <:PipelineBufferState}, data::Prices_RR)
+    assert_allocation_input(pipe, data)
     return rebuild_struct(pipe, (; cache = partial_fit!(pipe.cache, data)))
 end
 """
@@ -832,7 +838,7 @@ This is the call with no data of the online step of the Pipeline, as `optimise(o
  2. Walk the data steps before the owner in order, through [`fit_data_step_from_state`](@ref). A row-local step reads its fitted Result out of its state, restricted to the assets that survive so far. A universe-only step runs its batch verb over `rd₀` viewed to the surviving assets, and narrows the surviving set. The index `idx` of the surviving assets into `rd₀` is the column map, and `rd = port_opt_view(rd₀, :, idx)` is the context's returns.
  3. Run every other step before the owner over that context, as batch runs it, viewed at the surviving assets through [`universe_step_view`](@ref). Such a step is a phylogeny step, an uncertainty-set step or a constraint step.
  4. Read the owner out over the surviving assets through [`fit_owner_from_state`](@ref). A prior owner reads out through `prior(port_opt_view(pe, idx))`, which views its state by asset and never slices its rows again. An optimisation owner reads out through `optimise(opt)` on the viewed estimator, with the context injected.
- 5. View each step after the owner at the surviving assets of `rd₀`, and run it as batch. Inject the context into the optimisation step. Return the result.
+ 5. View each step after the owner at the surviving assets of `rd₀`, and run it as batch. Inject the context into the optimisation step. An allocation step reads the last price row that the [`PricesToReturns`](@ref) step before the owner holds, through [`held_prices`](@ref). Return the result.
 
 So a selection that moves between two steps is a view of a state fitted over the whole universe, which is the batch fit over those columns. The selector ranks the assets again at every step, as the batch loop refits it at every fold.
 
@@ -896,7 +902,7 @@ function fit_pipeline_from_state(pipe::Pipeline, cache::Option{<:ReturnsBufferSt
         fitted[i], idx = fit_data_step_from_state(step_estimator(step), rd0, idx)
     end
     rd = port_opt_view(rd0, :, idx)
-    ctx = PipelineContext(; returns = rd)
+    ctx = PipelineContext(; prices = held_prices(pipe, k), returns = rd)
     gsrcs = pipeline_gap_sources(pipe.steps)
     for i in 1:(k - 1)
         step = pipe.steps[i]
@@ -911,7 +917,8 @@ function fit_pipeline_from_state(pipe::Pipeline, cache::Option{<:ReturnsBufferSt
         step = universe_step_view(pipe.steps[i], rd0.nx, ctx)
         fitted[i], ctx = run_group_step(maybe_inject_step(step, ctx), ctx, gsrcs[i])
     end
-    return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx)
+    return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx,
+                          pipeline_weights_source(pipe.steps, ctx))
 end
 """
     pipeline_returns_result(pe::AbstractPriorEstimator, cache::ReturnsBufferState, name)
@@ -1067,6 +1074,8 @@ The fit of one fold of a pipeline, by whether the fold carries a training window
 
 This is the pipeline form of [`fit_fold_result`](@ref). A window fits the workflow over it, `fit(pipe, data[train_idx])`, which is the refit that every fold of the batch arms runs. `nothing` means that the pipeline holds its window, because the online arm of [`fold_loop`](@ref) folded every row of it. The fold then reads the pipeline out through `fit(pipe)` with no data. The two methods call only `fit`, so they serve every [`AbstractPipelineEstimator`](@ref). The second method needs `fit(pipe)`, which only a pipeline that holds a partial-fit state implements.
 
+A fold drops an allocation step that states `in_folds = false`, through [`pipeline_of_fold`](@ref).
+
 # Related
 
   - [`fit_fold_result`](@ref)
@@ -1075,11 +1084,11 @@ This is the pipeline form of [`fit_fold_result`](@ref). A window fits the workfl
 """
 function pipeline_fold_fit(pipe::AbstractPipelineEstimator, data::Prices_RR,
                            train_idx::VecInt, cols = :)
-    return StatsAPI.fit(pipe, port_opt_view(data, train_idx, cols))
+    return StatsAPI.fit(pipeline_of_fold(pipe), port_opt_view(data, train_idx, cols))
 end
 function pipeline_fold_fit(pipe::AbstractPipelineEstimator, ::Prices_RR, ::Nothing,
                            ::Any = :)
-    return StatsAPI.fit(pipe)
+    return StatsAPI.fit(pipeline_of_fold(pipe))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

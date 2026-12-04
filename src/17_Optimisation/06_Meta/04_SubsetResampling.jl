@@ -321,7 +321,7 @@ The loop inside `SubsetResampling` is over asset subsets, not over time folds. N
 ## Validation
 
   - `opt` passes [`assert_internal_optimiser`](@ref). A schedule applies the check to each entry and to its `default`.
-  - If `wb` is keyed by name ([`name_keyed`](@ref)), `sets` is not `nothing`. The constructor throws an [`IsNothingError`](@ref) otherwise.
+  - If `wb` or `wf` is keyed by name ([`name_keyed`](@ref)), `sets` is not `nothing`. The constructor throws an [`IsNothingError`](@ref) otherwise.
   - If `fees` is a [`FeesEstimator`](@ref), `sets` is not `nothing`. The constructor throws an [`IsNothingError`](@ref) otherwise.
   - A plain number in `min_solved` or `subset_size` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
   - If `n_subsets` is an `Integer`: `n_subsets >= 2`.
@@ -345,7 +345,7 @@ $(val_dict[:count_fraction_grid])
 `SubsetResampling` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
   - The method reads the returns matrix `X` as its third argument. When `pe` is a prior result, the method uses `pe.X` in place of `X`.
-  - `pe`, `wb`, `sets` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
+  - `pe`, `wb`, `sets`, `wf` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
   - `fees` and `opt` recurse with the index and `X`.
   - `fb` recurses through [`view_child`](@ref) with the index and `X`.
 
@@ -454,7 +454,7 @@ $(val_dict[:count_fraction_grid])
         assert_no_nearest_bind_optimiser_schedule(opt, :opt, :SubsetResampling)
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :SubsetResampling)
         assert_internal_optimiser(opt)
-        if name_keyed(wb)
+        if name_keyed(wb) || name_keyed(wf)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
         end
         if isa(fees, FeesEstimator)
@@ -631,11 +631,11 @@ function port_opt_view(sr::SubsetResampling, i, X::MatNum, args...)::SubsetResam
     # An inner head reads no departure of its parent, so its view takes a plain index.
     opt = port_opt_view(sr.opt, selection_index(i), X)
     return SubsetResampling(; pe = pe, wb = wb, fees = fees, sets = sets, opt = opt,
-                            wf = sr.wf, min_solved = sr.min_solved, ex = sr.ex,
-                            subset_size = sr.subset_size, n_subsets = sr.n_subsets,
-                            max_comb = sr.max_comb, rng = sr.rng, seed = sr.seed,
-                            fb = view_child(sr.fb, i, X), strict = sr.strict,
-                            cache = port_opt_view(sr.cache, i))
+                            wf = port_opt_view(sr.wf, i), min_solved = sr.min_solved,
+                            ex = sr.ex, subset_size = sr.subset_size,
+                            n_subsets = sr.n_subsets, max_comb = sr.max_comb, rng = sr.rng,
+                            seed = sr.seed, fb = view_child(sr.fb, i, X),
+                            strict = sr.strict, cache = port_opt_view(sr.cache, i))
 end
 function non_investable_universe(sr::SubsetResampling, ni::VecStr)::SubsetResampling
     return rebuild_struct(sr, (; sets = non_investable_sets(sr.sets, ni)))
@@ -866,7 +866,8 @@ function _optimise(sr::SubsetResampling, rd::ReturnsResult; branchorder::Symbol 
     # the first subset does not state whether the others hold a frontier.
     i = findfirst(res -> isa(res.w, VecVecNum), ress)
     points = isnothing(i) ? 1 : ress[i].w
-    retcode, w, dropped = subset_resampling_finaliser(N, n_subsets, asset_idx, wb, sr.wf,
+    wf = weight_finaliser_constraints(sr.wf, sr.sets; strict = sr.strict, datatype = Tf)
+    retcode, w, dropped = subset_resampling_finaliser(N, n_subsets, asset_idx, wb, wf,
                                                       sr.min_solved, ress, points)
     warn_dropped_sub_portfolios(dropped)
     return SubsetResamplingResult(; pr = pr, wb = wb, fees = fees, ress = ress,

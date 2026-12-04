@@ -178,10 +178,11 @@
               1e-12
         pprice = Pipeline(; steps = [PricesToReturns(), InverseVolatility()])
         bpp = Blend(; members = [pprice, EqualWeighted()], ex = seq)
-        @test_throws "Online(Pipeline(; steps = [blend]))" cross_val_predict(Pipeline(;
-                                                                                      steps = [PricesToReturns(),
-                                                                                               bpp]),
-                                                                             pr, owf)
+        @test_throws "Online(Pipeline(; steps = [PricesToReturns(), blend]))" cross_val_predict(Pipeline(;
+                                                                                                         steps = [PricesToReturns(),
+                                                                                                                  bpp]),
+                                                                                                pr,
+                                                                                                owf)
         @test_throws "starts from prices" PO.assert_online_entry(Blend(;
                                                                        members = [Online(pprice),
                                                                                   EqualWeighted()]))

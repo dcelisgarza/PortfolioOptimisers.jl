@@ -1,6 +1,6 @@
 function assert_blend_member(p::Pipeline)::Nothing
-    @argcheck(pipe_writes(p) === :opt,
-              ArgumentError("a Pipeline member of a Blend must end with an optimisation step, so that the Blend can read its weights, but its last step writes the :$(pipe_writes(p)) slot"))
+    @argcheck(pipe_writes(p) in PIPELINE_TERMINAL_SLOTS,
+              ArgumentError("a Pipeline member of a Blend must end with an optimisation step or an allocation step, so that the Blend can read its weights, but its last step writes the :$(pipe_writes(p)) slot"))
     return nothing
 end
 function assert_blend_member(res::PipelineResult)::Nothing
@@ -51,16 +51,15 @@ A `Pipeline` that starts from returns fits on `rd`. A `Pipeline` that starts fro
 """
 function blend_member_result(p::Pipeline, rd::ReturnsResult; kwargs...)
     @argcheck(!(:prices in pipe_reads(p)),
-              ArgumentError("a Pipeline member of the Blend starts from prices, and a call on returns alone has no prices to give it. Make the Blend the optimisation step of a Pipeline that starts from prices, `fit(Pipeline(; steps = [blend]), prices)`, and the member reads the prices of that Pipeline."))
+              ArgumentError("a Pipeline member of the Blend starts from prices, and a call on returns alone has no prices to give it. Make the Blend the optimisation step of a Pipeline that starts from prices, `fit(Pipeline(; steps = [PricesToReturns(), blend]), prices)`, and the member reads the prices of that Pipeline."))
     return StatsAPI.fit(p, rd)
 end
 function blend_member_result(res::PipelineResult, ::ReturnsResult; kwargs...)
     return res
 end
 function blend_member_output(mws::TargetW_RealisedW, res::PipelineResult)
-    ctx = getfield(res, :ctx)
-    (rc, w, _) = blend_member_output(mws, ctx.opt)
-    return rc, w, ctx.returns.nx
+    src = weights_source_result(mws, res)
+    return src.retcode, src.w, getfield(res, :ctx).returns.nx
 end
 """
     fit_blend_pipelines(bl::Blend, ctx::PipelineContext)

@@ -250,6 +250,8 @@ The members are all predictions, a `Blend` of predictions among them, or none is
 
 `mws` selects the weights of each member. [`TargetWeights`](@ref) reads the weights of the optimisation step. [`RealisedWeights`](@ref) reads the weights that the share counts of a finite allocation realise. A finite allocation Result has its realised weights alone, so it gives them under both sources. A member with no finite allocation has no realised weights, and `RealisedWeights` refuses it.
 
+A `Pipeline` or a `PipelineResult` that ends in a [`WeightsToShares`](@ref) step has both. [`weights_source_result`](@ref) reads its target weights under `TargetWeights`, and the realised weights of its allocation under `RealisedWeights`.
+
 A member whose weights carry names is put on the assets of the call by name. An asset of the call that the member does not hold gets a zero. An asset of the member that the call does not hold is masked, and `wr` moves its weight to the other assets of its side. With `wr = nothing`, the weight stays as cash, and the `Blend` logs a warning that names the member and the assets. With `strict = true`, it throws an `ArgumentError` instead. A member whose weights carry no names is read by position, so it must hold one weight for each asset of the call.
 
 ## Compositions
@@ -257,9 +259,10 @@ A member whose weights carry names is put on the assets of the call by name. An 
 | Composition                                                                                                   | Accepted                                                                                                          |
 |:------------------------------------------------------------------------------------------------------------- |:----------------------------------------------------------------------------------------------------------------- |
 | `optimise(blend, rd)` with estimators, Results, a `Pipeline` that starts from returns, and a `PipelineResult` | yes                                                                                                               |
-| `optimise(blend, rd)` with a `Pipeline` that starts from prices                                               | no, `fit(Pipeline(; steps = [blend]), prices)` gives it the prices                                                |
+| `optimise(blend, rd)` with a `Pipeline` that starts from prices                                               | no, `fit(Pipeline(; steps = [PricesToReturns(), blend]), prices)` gives it the prices                             |
 | A `Blend` as the optimisation step of a `Pipeline`, with members that start from prices or from returns       | yes, each member reads the Data Slot that its first step reads                                                    |
 | A `Blend` inside a `Pipeline` inside a `Blend`                                                                | yes, at any depth                                                                                                 |
+| A `Blend` before an allocation step, `steps = [..., blend, WeightsToShares()]`                                | yes, the `Blend` writes the `:opt` slot, and the step allocates its weights                                       |
 | A `Blend` as an inner optimiser of a meta-optimiser                                                           | yes, with members that a view of a subset of the assets can read: estimators, a `Pipeline` and a `PipelineResult` |
 | A member that is an efficient frontier                                                                        | no                                                                                                                |
 | Prediction members and members of another kind in one `Blend`                                                 | no                                                                                                                |
@@ -339,7 +342,7 @@ Keywords correspond to the struct's fields.
   - Each member passes [`assert_blend_member`](@ref). Both constructors store a vector `members` as a `Vector{Union{AbstractEstimator, AbstractResult}}`, through [`erase_blend_members`](@ref).
   - No schedule in `members`, in an element of `members`, or in `fb` binds `:nearest`. The constructor throws an `ArgumentError` otherwise.
   - When `scale` is a vector, it passes [`assert_blend_scale`](@ref).
-  - When `wb` is keyed by name ([`name_keyed`](@ref)) or `fees` is a [`FeesEstimator`](@ref): `!isnothing(sets)`. The constructor throws an `IsNothingError` otherwise.
+  - When `wb` or `wf` is keyed by name ([`name_keyed`](@ref)) or `fees` is a [`FeesEstimator`](@ref): `!isnothing(sets)`. The constructor throws an `IsNothingError` otherwise.
   - A plain number in `min_solved` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
   - Each entry and the `default` of each schedule give a valid `Blend`. [`assert_time_dependent_substitution`](@ref) runs the constructor on each of them.
 
@@ -358,7 +361,7 @@ $(val_dict[:count_fraction_grid])
 
 `Blend` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
-  - `wb` and `sets` recurse through [`port_opt_view`](@ref) with the index alone.
+  - `wb`, `wf` and `sets` recurse through [`port_opt_view`](@ref) with the index alone.
   - `fees` recurses through [`port_opt_view`](@ref) with the returns matrix.
   - Each member recurses through [`blend_member_view`](@ref) with the returns matrix. A member whose weights carry names stays unchanged, because the `Blend` puts it on the assets of the view by name. A `Pipeline` member that folded rows is the exception, see [`blend_member_view(p::Pipeline, i, X::MatNum)`](@ref).
   - `cache` is sliced to the selected assets through [`port_opt_view`](@ref).
@@ -468,7 +471,7 @@ true
         assert_no_nearest_bind_optimiser_schedule(members, :members, :Blend)
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :Blend)
         assert_blend_scale(scale, members)
-        if name_keyed(wb)
+        if name_keyed(wb) || name_keyed(wf)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
         end
         if isa(fees, FeesEstimator)
@@ -700,6 +703,7 @@ function port_opt_view(bl::Blend, i, X::MatNum, args...)::Blend
     end
     return rebuild_struct(bl,
                           (; members = members, wb = port_opt_view(bl.wb, i),
+                           wf = port_opt_view(bl.wf, i),
                            fees = port_opt_view(bl.fees, i, X),
                            sets = port_opt_view(bl.sets, i), fb = view_child(bl.fb, i, X),
                            cache = port_opt_view(bl.cache, j)))
@@ -849,8 +853,8 @@ Run the blend.
  4. Find the members to drop with [`dropped_sub_portfolios`](@ref) under `bl.min_solved`, and name them in one warning.
  5. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
  6. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
- 7. Resolve the weight bounds `wb` from `bl.wb` and `bl.sets`, and the fees from `bl.fees` and `bl.sets`.
- 8. Finalise `wi * c` under `wb` and `bl.wf` with [`finalise_weight_bounds`](@ref), and merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
+ 7. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`weight_finaliser_constraints`](@ref).
+ 8. Finalise `wi * c` under `wb` and `wf` with [`finalise_weight_bounds`](@ref), and merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
  9. Return a [`BlendResult`](@ref).
 
 # Arguments
@@ -913,7 +917,8 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
                                                  strict = bl.strict), nothing, nothing)
     wb = weight_bounds_constraints(bl.wb, bl.sets; rd = rd, N = N, strict = bl.strict,
                                    datatype = Tf)
-    retcode, w = finalise_weight_bounds(bl.wf, wb, wi * c)
+    wf = weight_finaliser_constraints(bl.wf, bl.sets; strict = bl.strict, datatype = Tf)
+    retcode, w = finalise_weight_bounds(wf, wb, wi * c)
     retcode = subset_resampling_retcode(rcs, retcode, any(dropped))
     return BlendResult(; pr = rd, wb = wb, fees = fees, res = res, wi = wi, scale = c,
                        retcode = retcode, w = w, fb = nothing)
