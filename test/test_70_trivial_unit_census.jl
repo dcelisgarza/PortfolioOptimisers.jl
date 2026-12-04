@@ -230,6 +230,7 @@ end
     and the forward census reads it too.
     =#
     kept_forwards = Dict{Tuple{Symbol, Symbol}, String}(#
+                                                        (:set_clustering_weight_finaliser_alg!, :set_projection_objective!) => "public: the verb that a deviation of a `JuMPWeightFinaliser` implements; its method for a Projection Geometry is the objective of the projection programme, which the programme of an Allocation Set also writes (#2257)",
                                                         (:performance_summary, :summarise_input) => "(interface) the shared driver of the keyword methods of the exported verb: it takes their keyword bundle, and no one method can hold its body (rule 3, the review of #2072)",
                                                         (:performance_summary, :candidate_summary) => "(interface) the shared driver of the keyword methods of the exported verb that take candidates: it takes their keyword bundle, and no one method can hold its body (rule 3, the review of #2072)",
                                                         (:set_compact_show!, :set_default!) => "public: (a) a configuration verb that a user calls (#2071)",
@@ -353,7 +354,6 @@ end
                                                :orthogonal_forecast_rescale => "an interface verb: its default, for a rule that keeps the orthogonal part, calls the constructor of `ForecastSplitResult`, the public type of its contract, and the method of `OrthogonalPartCalibration` scales the part (rule 3, #2093)",
                                                :unseen_member_design => "an interface verb: its methods that change no observation call the constructor of `UnseenMemberDesignResult`, the public type of its contract, and the method of `ZeroUnseenMember` builds each change (rule 3, #2093)",
                                                # src/05_Moments (#2092).
-                                               :weighted_comoment_guard => "4 functions share its callee `weighted_moment_guard` (rule 3, #2092)",
                                                :library_covariance_estimator => "its callee is the constructor of `GeneralCovariance` (rule 3, #2092)",
                                                :standardisation_mean => "a public verb that a variance estimator with a mean estimator of its own extends: its generic method calls the constructor of `SimpleExpectedReturns` (rule 3, #2282)",
                                                :comovement_finalise => "2 functions share its callee `comovement_ratio` (rule 3, #2092)",
