@@ -96,6 +96,8 @@ julia> pipe.names
     stop
     """
     The size of the window: a [`CountOf`](@ref) of rows, a [`FractionOf`](@ref) of the rows, a `Dates.Period` or a `Dates.CompoundPeriod`. With `stop`, the window is `(stop - length, stop]`. With `start`, it is `[start, start + length)`. Alone, it ends at the last row. `nothing` takes the rows between `start` and `stop`.
+
+    A period from a position outside the data counts from the nearest row, because the data holds no timestamp for that position. With 79 daily rows, `stop = 100` and `Day(5)` keep the last five rows. A [`CountOf`](@ref) counts from the position itself, so `stop = 100` and `CountOf(5)` keep no row.
     """
     length
     """

@@ -141,6 +141,12 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
                                                                                           3,
                                                                                           5)),
                                                            rdz)
+        # A period from a position after the last row counts from the last row. A count
+        # counts from the position itself.
+        @test observation_window_rows(ObservationWindow(; stop = 100, length = Day(5)),
+                                      rd) == 75:79
+        @test isempty(observation_window_rows(ObservationWindow(; stop = 100,
+                                                                length = CountOf(5)), rd))
         # A window with no row.
         @test isempty(observation_window_rows(ObservationWindow(; start = Date(2030, 1, 1)),
                                               pr))
