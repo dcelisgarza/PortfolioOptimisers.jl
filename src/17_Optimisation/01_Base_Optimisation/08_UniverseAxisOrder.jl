@@ -204,6 +204,7 @@ function factor_axis_fields(::AugmentedBlackLittermanPrior)
 end
 """
     universe_axis_children!(seen::IdSet{UniverseSets}, x, ax::UniverseAxes) -> Nothing
+    universe_axis_children!(seen::IdSet{UniverseSets}, x, ax::UniverseAxes, fs::Tuple{Vararg{Symbol}}) -> Nothing
 
 Walk the fields of an estimator, and check each [`UniverseSets`](@ref) in them on the axes `ax`, for [`assert_universe_axis_order`](@ref).
 
@@ -214,12 +215,14 @@ Walk the fields of an estimator, and check each [`UniverseSets`](@ref) in them o
  1. `x` is a [`UniverseSets`](@ref) that `seen` holds: return. Any other universe: add it to `seen`, and check it with [`assert_universe_axis_order`](@ref). A universe at the root of the walk and a universe in a field both reach this method, because [`universe_axis_visit!`](@ref) walks an estimator with `universe_axis_children!`, and a universe is an estimator.
  2. Any other `x`: visit the value of each field of [`asset_axis_fields`](@ref) on `ax`.
  3. When `ax.nf` holds names, visit the value of each field of [`factor_axis_fields`](@ref) on the factor axes `UniverseAxes(ax, Val(:factor))`, see [`UniverseAxes`](@ref), with a new `IdSet`. A universe on the factor axis names other columns than a universe on the asset axis, so the two do not share a set.
+ 4. The method with `fs` visits the field that `first(fs)` names, then calls itself on `Base.tail(fs)`, and returns at the empty tuple. The names come from the type of `x`, so the compiler unrolls the walk and reads each field with its concrete type. A loop over the names would box each value that it reads.
 
 # Arguments
 
   - `seen`: The universes that the walk checked.
   - `x`: The estimator whose fields to walk, or a universe to check.
   - `ax`: The axes, from [`UniverseAxes`](@ref).
+  - `fs`: The names of the fields of `x` to visit.
 
 # Validation
 
@@ -237,19 +240,22 @@ Walk the fields of an estimator, and check each [`UniverseSets`](@ref) in them o
   - [`factor_axis_fields`](@ref)
 """
 function universe_axis_children!(seen::IdSet{UniverseSets}, x, ax::UniverseAxes)
-    for f in asset_axis_fields(x)
-        universe_axis_visit!(seen, getfield(x, f), ax)
-    end
+    universe_axis_children!(seen, x, ax, asset_axis_fields(x))
     ffs = factor_axis_fields(x)
     if isempty(ffs) || isnothing(ax.nf)
         return nothing
     end
-    fseen = IdSet{UniverseSets}()
-    fax = UniverseAxes(ax, Val(:factor))
-    for f in ffs
-        universe_axis_visit!(fseen, getfield(x, f), fax)
-    end
+    universe_axis_children!(IdSet{UniverseSets}(), x, UniverseAxes(ax, Val(:factor)), ffs)
     return nothing
+end
+@inline function universe_axis_children!(::IdSet{UniverseSets}, x, ::UniverseAxes,
+                                         ::Tuple{})
+    return nothing
+end
+@inline function universe_axis_children!(seen::IdSet{UniverseSets}, x, ax::UniverseAxes,
+                                         fs::Tuple{Symbol, Vararg{Symbol}})
+    universe_axis_visit!(seen, getfield(x, first(fs)), ax)
+    return universe_axis_children!(seen, x, ax, Base.tail(fs))
 end
 function universe_axis_children!(seen::IdSet{UniverseSets}, sets::UniverseSets,
                                  ax::UniverseAxes)
