@@ -438,7 +438,6 @@ end
     holds_node_reader(nte::ExogenousNetwork) -> Bool
     holds_node_reader(ape::WalkProfilePanel) -> Bool
     holds_node_reader(space::DependencySpace) -> Bool
-    holds_node_reader(v::AbstractArray{<:Number}) -> Bool
     holds_node_reader(v::AbstractVector{<:Number}) -> Bool
     holds_node_reader(v::AbstractVector) -> Bool
     holds_node_reader(v::Tuple) -> Bool
@@ -455,10 +454,10 @@ The method that Julia selects is the algorithm.
 
  1. An [`ExogenousNetwork`](@ref), a [`WalkProfilePanel`](@ref) or a [`DependencySpace`](@ref): `true`.
  2. An estimator, an algorithm or a covariance estimator: walk each field.
- 3. An array of numbers: `false`.
- 4. A vector or a tuple: walk each element, and no undefined element of a vector.
+ 3. A vector of numbers: `false`, with no walk.
+ 4. Any other vector, or a tuple: walk each element, and no undefined element of a vector.
  5. A Pair: walk its value.
- 6. Any other value: `false`.
+ 6. Any other value, such as a matrix of numbers: `false`.
 
 # Related
 
@@ -473,9 +472,6 @@ function holds_node_reader(est::Union{AbstractEstimator, AbstractAlgorithm,
 end
 function holds_node_reader(::Union{ExogenousNetwork, WalkProfilePanel})::Bool
     return true
-end
-function holds_node_reader(::AbstractArray{<:Number})::Bool
-    return false
 end
 function holds_node_reader(::AbstractVector{<:Number})::Bool
     return false

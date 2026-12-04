@@ -274,6 +274,9 @@ end
     @test PO.holds_node_reader(WalkProfilePanel(; ng = "g"))
     @test PO.holds_node_reader([WalkProfilePanel(; ng = "g"), 1.0])
     @test !PO.holds_node_reader(ones(2, 2)) && !PO.holds_node_reader([1, 2])
+    # A matrix of numbers takes the fallback, which gives the same answer (#2583).
+    @test which(PO.holds_node_reader, (Matrix{Float64},)).sig ==
+          Tuple{typeof(PO.holds_node_reader), Any}
     @test !PO.holds_node_reader([[1.0, 2.0], [3.0]])
     @test isnothing(PO.assert_graph_walk((log, jo), ["g"], [DS_G1], ""))
 end
