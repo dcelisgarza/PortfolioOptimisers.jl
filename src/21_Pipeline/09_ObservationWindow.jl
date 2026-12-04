@@ -411,17 +411,6 @@ function observation_window_rows(w::ObservationWindow, data::Prices_RR)::UnitRan
     return fit_preprocessing(w, data).rows
 end
 """
-    window_row_count(data::Prices_RR) -> Int
-
-Return the number of rows of price data or returns data.
-
-# Related
-
-  - [`observation_window_rows`](@ref)
-"""
-window_row_count(rd::AbstractReturnsResult) = size(rd.X, 1)
-window_row_count(pr::AbstractPricesResult) = size(TimeSeries.values(pr.X), 1)
-"""
     window_span(w::ObservationWindow, n::Integer, ts) -> Tuple{UnitRange{Int}, Bool}
 
 Return the rows that a window keeps of `n` rows with the timestamps `ts`, and whether the data fills the window.
@@ -728,7 +717,7 @@ Find the rows of `data` that the window `w` keeps.
 """
 function fit_preprocessing(w::ObservationWindow, data::Prices_RR)::ObservationWindowResult
     ts = cv_timestamps(data)
-    rows, clamped = window_span(w, window_row_count(data), ts)
+    rows, clamped = window_span(w, cv_nobs(data), ts)
     if (clamped && !w.partial) || length(rows) < min_window_rows(data)
         rows = 1:0
     end

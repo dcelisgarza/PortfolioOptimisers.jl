@@ -19,7 +19,6 @@ assert_window_order
 ## The rows of a window
 
 ```@docs
-window_row_count
 window_span
 assert_window_timestamps
 window_ends

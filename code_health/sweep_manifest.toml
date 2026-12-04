@@ -508,7 +508,7 @@
 "src/21_Pipeline/06_OnlinePipeline.jl" = { map = 12, units = 38, algorithm = 6, swept = true, bindings = ["PipelineBufferState", "PipelineResume", "assert_online_entry", "assert_online_owner", "assert_pipeline_entry", "copy_states", "copy_states", "fit", "fit_data_step_from_state", "fit_owner_from_state", "fit_pipeline_from_state", "fold_pipeline_owner", "held_timestamps", "held_timestamps", "is_data_step", "is_row_owner", "is_time_dependent", "is_universe_step", "online_entry_state", "partial_fit!", "partial_fit!", "pipe_writes", "pipeline_fold_fit", "pipeline_online_member", "pipeline_returns_result", "pipeline_row_owner", "rebuild_struct", "replace_step", "rewrap_step", "run_step", "show_fields", "step_declaration", "step_estimator", "step_online_cap", "step_online_member", "update_online_estimator", "update_online_estimator", "view_owner"] }
 "src/21_Pipeline/07_AssetScorers.jl" = { map = 12, units = 29, swept = false }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { map = 12, units = 5, swept = false }
-"src/21_Pipeline/09_ObservationWindow.jl" = { map = 12, units = 36, swept = false }
+"src/21_Pipeline/09_ObservationWindow.jl" = { map = 12, units = 35, swept = false }
 "src/21_Pipeline/10_BlendMembers.jl" = { map = 12, units = 3, swept = false }
 "src/21_Pipeline/11_WeightsToShares.jl" = { map = 12, units = 21, swept = false }
 "src/21_Pipeline/12_OnlineBlend.jl" = { map = 12, units = 24, swept = false }
