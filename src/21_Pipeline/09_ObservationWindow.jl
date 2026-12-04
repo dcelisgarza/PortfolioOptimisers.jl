@@ -784,13 +784,13 @@ end
 
 Return the failed fit of a pipeline whose window at step `k` kept no row.
 
-No step after the window can run on no row. The optimisation step of the pipeline gives the failure in their place, through [`empty_window_answer`](@ref). A [`search_cross_validation`](@ref) then scores the candidate as a failure, and a fallback of the optimiser that is a precomputed result answers.
+No step after the window can run on no row. The optimisation step of the pipeline gives the failure in their place, through [`empty_window_answer`](@ref). A [`search_cross_validation`](@ref) then scores the candidate as a failure, and a fallback of the optimiser that is a precomputed result answers. An allocation step after the optimiser has no price to read, so it runs no allocation, and the prediction scores the answer of the optimiser.
 
 # Algorithm
 
- 1. Check that the last step writes the `:opt` slot.
- 2. Find the answer of the optimiser of the last step with [`empty_window_answer`](@ref), with one `NaN` weight for each asset of the input.
- 3. Store `nothing` for each step between the window and the last step, and the answer for the last step.
+ 1. Find the optimisation step, the last step that is not an allocation step, at `m`. Check that it writes the `:opt` slot.
+ 2. Find the answer of the optimiser of step `m` with [`empty_window_answer`](@ref), with one `NaN` weight for each asset of the input.
+ 3. Store `nothing` for each step between the window and step `m`, and for an allocation step after it, and the answer for step `m`.
  4. Return a [`PipelineResult`](@ref) whose context holds the answer alone.
 
 # Arguments
@@ -802,7 +802,7 @@ No step after the window can run on no row. The optimisation step of the pipelin
 
 # Validation
 
-  - The last step of `pipe` writes the `:opt` slot. Raises an `IsEmptyError`, because a pipeline with no optimisation step has no failure to return.
+  - The last step of `pipe` that is not an allocation step writes the `:opt` slot. Raises an `IsEmptyError`, because a pipeline with no optimisation step has no failure to return.
 
 # Returns
 
@@ -816,14 +816,15 @@ No step after the window can run on no row. The optimisation step of the pipelin
 function empty_window_fit(pipe::Pipeline, fitted::AbstractVector, k::Integer,
                           data::Prices_RR)::PipelineResult
     n = length(pipe.steps)
-    last_step = pipe.steps[n]
-    @argcheck(n > k && pipe_writes(last_step) === :opt,
+    m = is_allocation_step(pipe.steps[n]) ? n - 1 : n
+    opt_step = pipe.steps[m]
+    @argcheck(m > k && pipe_writes(opt_step) === :opt,
               IsEmptyError("the ObservationWindow step keeps no row of the data, and the pipeline has no optimisation step to return a failure. Give the window rows of the data, or end the pipeline with an optimisation step."))
-    res = empty_window_answer(step_estimator(last_step), failed_window_weights(data))
-    for j in (k + 1):(n - 1)
+    res = empty_window_answer(step_estimator(opt_step), failed_window_weights(data))
+    for j in (k + 1):n
         fitted[j] = nothing
     end
-    fitted[n] = res
+    fitted[m] = res
     return PipelineResult(pipe.names, steps_form(pipe.steps, fitted),
                           PipelineContext(; opt = res))
 end

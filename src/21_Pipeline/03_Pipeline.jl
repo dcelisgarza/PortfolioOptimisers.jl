@@ -124,41 +124,6 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Validate that an optimisation step of a [`Pipeline`](@ref) is the last step.
-
-The optimiser writes the `:opt` slot, which is the output of the workflow. No step reads `:opt`. A step after the optimiser changes the context after the weights were computed, so the weights no longer describe the context. With the optimiser last, [`PIPELINE_INVALIDATES`](@ref) can omit `:opt` from the slots that a write makes stale. A pipeline with no optimiser, such as a prior-only pipeline, passes.
-
-# Arguments
-
-  - `ests`: The step estimators.
-
-# Validation
-
-  - Only the last step writes `:opt`. Raises an `ArgumentError`. A nested [`Pipeline`](@ref) writes the slot of its own last step, and its own constructor checks the steps inside it.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`Pipeline`](@ref)
-  - [`PIPELINE_INVALIDATES`](@ref)
-  - [`pipe_writes`](@ref)
-"""
-function assert_opt_last(ests)::Nothing
-    n = length(ests)
-    foreach_step(ests) do e, i
-        if i < n && pipe_writes(e) === :opt
-            throw(ArgumentError("an optimisation step writes the terminal :opt slot, so it must be the last step of a Pipeline, but one appears at step $i of $n; move it to the end, or drop the steps that follow it"))
-        end
-        return nothing
-    end
-    return nothing
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
 Validate that each constraint step of a [`Pipeline`](@ref) resolves to one [routing target](@ref PIPELINE_ROUTING_TARGETS).
 
 The check calls [`resolve_constraint_target`](@ref) on each constraint step. [`run_step`](@ref) makes the same call when the step runs, so three failures move from the fold loop to the constructor. The first is a family that computes nothing for the `constraints` slot. The second is a family that names several targets when the step names none. The third is a declared target that another family owns.
@@ -206,7 +171,7 @@ Validate that each step of a [`Pipeline`](@ref) declares the slot and the target
 # Validation
 
   - An uncertainty-set estimator is wrapped in a `PipelineStep` whose `target` is `:mu`, `:sigma` or `:both`. Raises an `ArgumentError`.
-  - A `PipelineStep` that wraps a preprocessing, prior, phylogeny, uncertainty-set, constraint or optimisation estimator declares the slot of that family in `writes`, see [`pipe_writes`](@ref). Raises an `ArgumentError`.
+  - A `PipelineStep` that wraps a preprocessing, prior, phylogeny, uncertainty-set, constraint, optimisation or allocation estimator declares the slot of that family in `writes`, see [`pipe_writes`](@ref). Raises an `ArgumentError`.
 
 # Returns
 
@@ -224,7 +189,7 @@ function assert_step_declarations(ests)::Nothing
     families = Union{AbstractPricesPreprocessingEstimator,
                      AbstractReturnsPreprocessingEstimator, AbstractPriorEstimator,
                      AbstractPhylogenyEstimator, AbstractUncertaintySetEstimator,
-                     AbstractConstraintEstimator, OptimisationEstimator}
+                     AbstractConstraintEstimator, OptimisationEstimator, WeightsToShares}
     foreach_step(ests) do e, i
         est = isa(e, PipelineStep) ? e.est : e
         if isa(est, AbstractUncertaintySetEstimator)
@@ -340,13 +305,13 @@ The check is structural. It finds whether the optimiser family can receive the t
 
 # Algorithm
 
- 1. Read the optimiser `opt` of the last step with [`pipe_terminal_optimiser`](@ref). Stop when there is none. A [`TimeDependent`](@ref) schedule and a precomputed result have none, and the fold loop resolves them later.
+ 1. Drop a last allocation step with [`optimisation_steps`](@ref). Read the optimiser `opt` of the last step with [`pipe_terminal_optimiser`](@ref). Stop when there is none. A [`TimeDependent`](@ref) schedule and a precomputed result have none, and the fold loop resolves them later.
  2. Read the targets of each earlier step with [`pipe_required_targets`](@ref).
  3. Check each target with [`pipe_accepts`](@ref).
 
 # Arguments
 
-  - `ests`: The step estimators, with the optimisation step last, see [`assert_opt_last`](@ref).
+  - `steps`: The step estimators, with the optimisation step last or before a last allocation step, see [`assert_terminal_order`](@ref).
 
 # Validation
 
@@ -362,7 +327,9 @@ The check is structural. It finds whether the optimiser family can receive the t
   - [`pipe_accepts`](@ref)
   - [`Pipeline`](@ref)
 """
-function assert_routable(ests)::Nothing
+function assert_routable(steps)::Nothing
+    # The allocation step reads no routing target, so the checks read the steps before it.
+    ests = optimisation_steps(steps)
     opt = pipe_terminal_optimiser(ests)
     if isnothing(opt)
         return nothing
@@ -498,7 +465,7 @@ Runs an ordered list of steps as one end-to-end portfolio workflow.
 
 The steps run from left to right over a [`PipelineContext`](@ref). A step is an ordinary estimator. It is a preprocessing, prior, phylogeny, uncertainty-set, constraint or optimisation estimator, a nested `Pipeline`, or a [`PipelineStep`](@ref) wrapper. [`pipe_writes`](@ref) and [`pipe_reads`](@ref) give the slots that the family of a step writes and reads. [`fit`](@ref) runs the steps in order, and the computed slots replace the configuration of the last optimiser, see [`inject_context`](@ref). When the pipeline has no step for a stage, the optimiser computes that value itself, so each stage is optional.
 
-A last optimiser is optional too. A prior-only pipeline is valid, but a prediction needs weights.
+A last optimiser is optional too. A prior-only pipeline is valid, but a prediction needs weights. A [`WeightsToShares`](@ref) step after the optimiser turns its target weights into share counts at the last price of the `prices` slot. One `fit` then goes from price data to share counts. A bare finite allocator, such as a [`GreedyAllocation`](@ref), runs as that step.
 
 # Algorithm
 
@@ -530,8 +497,8 @@ The steps keep the form that you give, a `Tuple` or a vector, and the names and 
   - `!isempty(steps)`. Raises an `IsEmptyError`.
   - [`pipe_writes`](@ref) is defined for each step. Raises an `ArgumentError`.
   - A [`TrainTestSplit`](@ref) is the first step only, see [`assert_split_position`](@ref).
-  - An optimisation step is the last step only, see [`assert_opt_last`](@ref). It writes the `:opt` slot, and no step runs after it.
   - Each step declares the slot and the target that it writes, see [`assert_step_declarations`](@ref).
+  - An optimisation step is the last step, or the step before an allocation step that is last, see [`assert_terminal_order`](@ref). It writes the `:opt` slot. The allocation step writes the `:allocation` slot, and no step runs after it.
   - A nested pipeline changes no Data Slot that the outer pipeline does not receive, see [`assert_nested_data_slots`](@ref).
   - Each constraint step resolves to one routing target, see [`assert_constraint_targets`](@ref).
   - The last optimiser can receive each target that an earlier step writes, see [`assert_routable`](@ref).
@@ -587,8 +554,9 @@ julia> pipe.names
         @argcheck(!isempty(steps), IsEmptyError("steps cannot be empty"))
         @argcheck(length(names) == length(steps), DimensionMismatch)
         assert_split_position(steps)
-        assert_opt_last(steps)
+        # A wrong `writes` declaration is named before the slot order that it misreads.
         assert_step_declarations(steps)
+        assert_terminal_order(steps)
         assert_nested_data_slots(steps)
         assert_constraint_targets(steps)
         assert_routable(steps)
@@ -735,11 +703,13 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Holds the fitted result of each step of a pipeline, and the last Pipeline Context.
+Holds the fitted result of each step of a pipeline, the last Pipeline Context, and the weights that a prediction scores.
 
-The context is a [`PipelineContext`](@ref). Its slots hold the computed data, prior, phylogeny, uncertainty sets, constraints and optimisation result of the [`Pipeline`](@ref).
+The context is a [`PipelineContext`](@ref). Its slots hold the computed data, prior, phylogeny, uncertainty sets, constraints, optimisation result and finite allocation result of the [`Pipeline`](@ref).
 
-Read the result of a step by its name with `getindex`, as in `res["prior"]`, or by its position through the `results` field, as in `res.results[2]`. A name that no step has raises an `ArgumentError` that suggests the nearest name. An integer index keeps the length-1 container behaviour of the package, so `res[1] === res`. The `w` property returns the weights of the optimisation result, `res.ctx.opt.w`. It raises a [`PropertyPathError`](@ref) when the pipeline has no optimisation result.
+Read the result of a step by its name with `getindex`, as in `res["prior"]`, or by its position through the `results` field, as in `res.results[2]`. A name that no step has raises an `ArgumentError` that suggests the nearest name. An integer index keeps the length-1 container behaviour of the package, so `res[1] === res`. The `w` property returns the target weights of the optimisation result, `res.ctx.opt.w`, also when the pipeline allocates. It raises a [`PropertyPathError`](@ref) when the pipeline has no optimisation result. The allocation result of a [`WeightsToShares`](@ref) step is `res.ctx.allocation`, and its step name gives it too.
+
+`mws` is the `mws` of the allocation step that ran, and `nothing` when no allocation step ran. [`predict`](@ref) scores the weights that [`weights_source_result`](@ref) reads under it: the realised weights of the allocation under [`RealisedWeights`](@ref), and the target weights otherwise.
 
 # Fields
 
@@ -750,7 +720,8 @@ $(DocStringExtensions.FIELDS)
     PipelineResult(;
         names::Union{Tuple{Vararg{String}}, AbstractVector{<:String}},
         results::Union{Tuple, AbstractVector},
-        ctx::PipelineContext
+        ctx::PipelineContext,
+        mws::Option{<:TargetW_RealisedW} = nothing
     ) -> PipelineResult
 
 Keywords correspond to the struct's fields. [`fit`](@ref) builds the Result, and `Accessors.set` builds it again through this constructor.
@@ -774,11 +745,21 @@ Keywords correspond to the struct's fields. [`fit`](@ref) builds the Result, and
     The last [`PipelineContext`](@ref).
     """
     ctx
+    """
+    The Weights Source of the weights that [`predict`](@ref) scores, the `mws` of the allocation step that ran, or `nothing` when no allocation step ran ([`TargetW_RealisedW`](@ref)).
+    """
+    mws
+    function PipelineResult(names::Union{Tuple{Vararg{String}}, AbstractVector{<:String}},
+                            results::Union{Tuple, AbstractVector}, ctx::PipelineContext,
+                            mws::Option{<:TargetW_RealisedW} = nothing)
+        return new{typeof(names), typeof(results), typeof(ctx), typeof(mws)}(names, results,
+                                                                             ctx, mws)
+    end
 end
 function PipelineResult(; names::Union{Tuple{Vararg{String}}, AbstractVector{<:String}},
-                        results::Union{Tuple, AbstractVector},
-                        ctx::PipelineContext)::PipelineResult
-    return PipelineResult(names, results, ctx)
+                        results::Union{Tuple, AbstractVector}, ctx::PipelineContext,
+                        mws::Option{<:TargetW_RealisedW} = nothing)::PipelineResult
+    return PipelineResult(names, results, ctx, mws)
 end
 @forward_properties PipelineResult begin
     compute(w, ctx.opt.w; broadcast)
@@ -1114,12 +1095,13 @@ Fit a [`Pipeline`](@ref) on price data or returns data.
 
 # Algorithm
 
+ 0. Refuse returns data when the pipeline has an allocation step, with [`assert_allocation_input`](@ref).
  1. When the pipeline has a schedule step, reset each schedule to its `default`.
  2. Fill the slot of the input type, giving `ctx`. A [`PricesResult`](@ref) fills `prices`, and a [`ReturnsResult`](@ref) fills `returns`. So a pipeline for returns data has no price steps, because a price step raises an `IsNothingError` when the `prices` slot is empty.
  3. Find the source of the gap drop of each step with [`pipeline_gap_sources`](@ref). The steps whose values the last optimiser receives, and the optimiser, drop a gap of a vector benchmark when a reader of their group states `ExcessSource()`, as the readers of one head do.
  4. For each step in order, view the step at the assets of the `returns` slot with [`universe_step_view`](@ref). The view applies when a universe step before it cut the input universe. A value for each asset of the step is stated over the input universe, so the view keeps the values of the assets that survive. Then inject `ctx` into an optimisation step with [`maybe_inject_step`](@ref). Run the step with [`run_group_step`](@ref) under its source. It gives the fitted result of the step and the new `ctx`.
  5. Stop when the first step is an [`ObservationWindow`](@ref) that kept no row, see [`stops_pipeline`](@ref). Return the failed fit of [`empty_window_fit`](@ref).
- 6. Return the step names, the fitted results in step order and the last `ctx` as a [`PipelineResult`](@ref).
+ 6. Return the step names, the fitted results in step order, the last `ctx` and the Weights Source as a [`PipelineResult`](@ref). [`pipeline_weights_source`](@ref) gives the Weights Source of the allocation step that ran.
 
 # Arguments
 
@@ -1128,7 +1110,8 @@ Fit a [`Pipeline`](@ref) on price data or returns data.
 
 # Validation
 
-  - A window that kept no row needs an optimisation step at the end of the pipeline. Raises an `IsEmptyError`, see [`empty_window_fit`](@ref).
+  - A pipeline with an allocation step fits on price data, see [`assert_allocation_input`](@ref). Raises an `ArgumentError`.
+  - A window that kept no row needs an optimisation step at the end of the pipeline, or before its allocation step. Raises an `IsEmptyError`, see [`empty_window_fit`](@ref).
 
 # Returns
 
@@ -1158,6 +1141,7 @@ julia> res.w
   - [`inject_context`](@ref)
 """
 function StatsAPI.fit(pipe::Pipeline, data::Prices_RR)::PipelineResult
+    assert_allocation_input(pipe, data)
     if is_time_dependent(pipe)
         pipe = reset_time_dependent_estimator(pipe)
     end
@@ -1179,7 +1163,8 @@ function StatsAPI.fit(pipe::Pipeline, data::Prices_RR)::PipelineResult
             return empty_window_fit(pipe, fitted, i, data)
         end
     end
-    return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx)
+    return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx,
+                          pipeline_weights_source(pipe.steps, ctx))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1325,7 +1310,7 @@ A vector of index vectors predicts on each window and returns one result per win
 
 # Algorithm
 
- 1. Read the optimisation result `opt` of the pipeline.
+ 1. Read the optimisation result `opt` whose weights the prediction scores, with [`weights_source_result`](@ref). It is the optimisation result of the pipeline, with the realised weights of its finite allocation when the allocation step states [`RealisedWeights`](@ref).
  2. Take the rows `test_idx` and the columns `cols` of `data` with [`port_opt_view`](@ref), giving the window. Returns data with `:` for both is the window as it is.
  3. Apply the fitted steps to the window with [`apply_fitted_steps`](@ref), giving `rd`. For price data, check that `rd` is returns data.
  4. Check the asset axis of `rd` with [`assert_universe_aligned`](@ref).
@@ -1367,9 +1352,9 @@ function StatsAPI.predict(res::PipelineResult, data::AbstractPricesResult,
                           fa::Option{<:AbstractFeeAmortisation} = nothing,
                           store_weight_path::Bool = false, strict::Bool = false,
                           w_prev::Option{<:VecNum_VecVecNum} = nothing)
-    opt = res.ctx.opt
-    @argcheck(!isnothing(opt),
+    @argcheck(!isnothing(res.ctx.opt),
               IsNothingError("the pipeline produced no optimisation result; add a terminal optimisation step before predicting"))
+    opt = weights_source_result(res)
     pr = port_opt_view(data, test_idx, cols)
     rd = apply_fitted_steps(res.results, pr)
     @argcheck(isa(rd, AbstractReturnsResult),
@@ -1391,9 +1376,9 @@ function StatsAPI.predict(res::PipelineResult, data::AbstractReturnsResult,
                           fa::Option{<:AbstractFeeAmortisation} = nothing,
                           store_weight_path::Bool = false, strict::Bool = false,
                           w_prev::Option{<:VecNum_VecVecNum} = nothing)
-    opt = res.ctx.opt
-    @argcheck(!isnothing(opt),
+    @argcheck(!isnothing(res.ctx.opt),
               IsNothingError("the pipeline produced no optimisation result; add a terminal optimisation step before predicting"))
+    opt = weights_source_result(res)
     rd = if isa(test_idx, Colon) && isa(cols, Colon)
         data
     else

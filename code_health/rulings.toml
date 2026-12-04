@@ -194,6 +194,20 @@ neighbours show: `MIN_VAL_STEPWISE_REGRESSION_CRITERIA` and `MAX_VAL_STEPWISE_RE
 hold a tuple literal, `STEPWISE_REGRESSION_CRITERIA` holds a splat of the two, none of them holds \
 a function body, and none of them reaches `lcov.info`."""
 
+[rationale.a-method-whose-body-is-a-symbol-literal]
+text = """
+A method whose whole body is a `Symbol` literal, such as `pipe_writes(::S) = :allocation`, gets \
+no counter. Julia emits no statement for a body that returns a quoted constant, so no call \
+increments the line, also a dynamic call through `Base.invokelatest`. `CoverageTools` then reads \
+the body as a method with no counter and writes a synthetic `0` over it while it converts the \
+`.cov` files into `lcov.info`, which `function_body_lines` of `test/run_files.jl` models. No test \
+can move it. Measured for #2533 with Julia 1.13.4, on a scratch module run under \
+`--code-coverage=user`: after a dynamic call of each method, `f(::S) = :a` carries a bare `-`, \
+and `g(::S) = (:a, :b)` and `h(x::S) = (x; :c)` each carry `1`. The tuple is the shape that keeps \
+a counter, so a row here is keyed to a method whose body is one `Symbol` and nothing else. The \
+value of each such method is still checked: the test of the method compares the `Symbol`, and a \
+wrong one fails it."""
+
 [rationale.a-definition-a-file-split-moved-unchanged]
 text = """
 A file split moves a definition byte-for-byte into a new file, and ADR 0074's entry test reads \
@@ -990,6 +1004,15 @@ path = "src/17_Optimisation/03_NaiveOptimisation.jl"
 definition = "non_investable_universe"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
+# #2533: the one-line `pipe_writes` method of the allocation step returns the `Symbol`
+# `:allocation`. `test_30e_weights_to_shares.jl` compares that value, and a mutation of it to
+# `:opt` fails 16 tests, while the line reads 0.
+[[coverage_exemption]]
+path = "src/21_Pipeline/11_WeightsToShares.jl"
+definition = "pipe_writes"
+misses = 1
+rationale = "a-method-whose-body-is-a-symbol-literal"
 
 # --- JET dismissals --------------------------------------------------------
 #

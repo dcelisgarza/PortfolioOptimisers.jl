@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "2614913d09a"
+commit = "89b760eef15"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 35, doc = 0, comment = 5, blank = 4, total = 44 }
@@ -447,15 +447,16 @@ commit = "2614913d09a"
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { code = 467, doc = 1018, comment = 7, blank = 412, total = 1904 }
 "src/19_FactorAttribution/03_FactorAttributionRealisedMethods.jl" = { code = 341, doc = 464, comment = 2, blank = 233, total = 1040 }
 "src/20_AssetSelection.jl" = { code = 312, doc = 805, comment = 1, blank = 401, total = 1519 }
-"src/21_Pipeline/01_Base_Pipeline.jl" = { code = 158, doc = 449, comment = 0, blank = 200, total = 807 }
-"src/21_Pipeline/02_StepExecution.jl" = { code = 389, doc = 513, comment = 11, blank = 288, total = 1201 }
+"src/21_Pipeline/01_Base_Pipeline.jl" = { code = 190, doc = 496, comment = 2, blank = 223, total = 911 }
+"src/21_Pipeline/02_StepExecution.jl" = { code = 469, doc = 625, comment = 13, blank = 341, total = 1448 }
 "src/21_Pipeline/03_Pipeline.jl" = { code = 446, doc = 555, comment = 9, blank = 306, total = 1316 }
 "src/21_Pipeline/04_PredictionCV.jl" = { code = 242, doc = 269, comment = 2, blank = 139, total = 652 }
-"src/21_Pipeline/05_SearchCrossValidation.jl" = { code = 136, doc = 276, comment = 22, blank = 109, total = 543 }
+"src/21_Pipeline/05_SearchCrossValidation.jl" = { code = 145, doc = 277, comment = 22, blank = 109, total = 553 }
 "src/21_Pipeline/06_OnlinePipeline.jl" = { code = 397, doc = 499, comment = 4, blank = 237, total = 1137 }
 "src/21_Pipeline/07_AssetScorers.jl" = { code = 296, doc = 708, comment = 1, blank = 323, total = 1328 }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { code = 81, doc = 205, comment = 1, blank = 75, total = 362 }
 "src/21_Pipeline/09_ObservationWindow.jl" = { code = 293, doc = 440, comment = 0, blank = 216, total = 949 }
+"src/21_Pipeline/11_WeightsToShares.jl" = { code = 227, doc = 294, comment = 0, blank = 125, total = 646 }
 "src/22_Plotting.jl" = { code = 181, doc = 3086, comment = 111, blank = 1024, total = 4402 }
 "src/23_Aliases.jl" = { code = 265, doc = 591, comment = 24, blank = 161, total = 1041 }
 "src/24_Report/01_PredictionWeights.jl" = { code = 37, doc = 54, comment = 0, blank = 31, total = 122 }

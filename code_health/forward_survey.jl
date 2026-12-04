@@ -1164,6 +1164,8 @@ const RULED_DEFAULTS = Dict{Symbol, Tuple{String, String}}(#
                                                                refusal_check("a norm ceiling or a count of effective assets in a penalty slot"),
                                                            :assert_norm_ceiling_role =>
                                                                refusal_check("an ambiguity radius in a norm-ceiling slot"),
+                                                           :assert_allocation_folds =>
+                                                               refusal_check("a `WeightsToShares` step that skips the folds and scores the realised weights"),
                                                            :_wprop => ("keep (default)",
                                                                        "one step of the `factory` traversal: a field that no threaded argument replaces keeps its value (#2108)"),
                                                            :bind_data_benchmark =>

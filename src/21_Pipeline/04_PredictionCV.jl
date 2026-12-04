@@ -264,7 +264,7 @@ The training rows of a split can be non-contiguous, because a test group that th
 
 # Algorithm
 
- 1. Check the entry with [`assert_pipeline_entry`](@ref).
+ 1. Check the entry with [`assert_pipeline_entry`](@ref) and [`assert_allocation_entry`](@ref).
  2. Read `train_idx` and `test_idx` from `cv_res`, and refuse shuffled folds with [`assert_unshuffled_folds`](@ref).
  3. Read the evaluation keywords of `cv` with [`fold_evaluation`](@ref), giving `wd`, `pws`, `fa`, `store_weight_path` and `strict`. Read the drift of the held weights with [`held_weights_drift`](@ref), giving `hwd`.
  4. Through [`fold_loop`](@ref), fit the pipeline on the training rows of each split with [`pipeline_fold_fit`](@ref), and predict each test group of the split. This gives one vector of predictions for each split.
@@ -272,7 +272,7 @@ The training rows of a split can be non-contiguous, because a test group that th
 
 # Validation
 
-  - Everything [`assert_pipeline_entry`](@ref), [`assert_unshuffled_folds`](@ref) and [`fold_loop`](@ref) refuse.
+  - Everything [`assert_pipeline_entry`](@ref), [`assert_allocation_entry`](@ref), [`assert_unshuffled_folds`](@ref) and [`fold_loop`](@ref) refuse.
 
 # Related
 
@@ -283,6 +283,7 @@ function cross_val_predict(pipe::Pipeline, data::Prices_RR, cv::CombCVER,
                            cv_res::CombinatorialCrossValidationResult = split(cv, data);
                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(), kwargs...)
     assert_pipeline_entry(pipe, cv)
+    assert_allocation_entry(pipe, data)
     (; train_idx, test_idx) = cv_res
     assert_unshuffled_folds(cv, train_idx)
     (; wd, pws, fa, store_weight_path, strict) = fold_evaluation(cv)
@@ -361,7 +362,7 @@ Each path is an inner walk-forward over a random subset of the assets. The subse
 
 # Algorithm
 
- 1. Check the entry with [`assert_pipeline_entry`](@ref).
+ 1. Check the entry with [`assert_pipeline_entry`](@ref) and [`assert_allocation_entry`](@ref).
  2. Read `train_idx`, `test_idx`, `asset_idx` and `path_ids` from `cv_res`, and refuse shuffled folds with [`assert_unshuffled_folds`](@ref).
  3. Put the `(train, test, asset)` tuples of the folds into one vector for each path, giving `dict`.
  4. Read the evaluation keywords of `cv` with [`fold_evaluation`](@ref), and the drift of the held weights with [`held_weights_drift`](@ref), giving `hwd`.
@@ -370,7 +371,7 @@ Each path is an inner walk-forward over a random subset of the assets. The subse
 
 # Validation
 
-  - Everything [`assert_pipeline_entry`](@ref), [`assert_unshuffled_folds`](@ref) and [`fold_loop`](@ref) refuse.
+  - Everything [`assert_pipeline_entry`](@ref), [`assert_allocation_entry`](@ref), [`assert_unshuffled_folds`](@ref) and [`fold_loop`](@ref) refuse.
 
 # Returns
 
@@ -388,6 +389,7 @@ function cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::MRCVR,
                                                                                           data);
                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(), kwargs...)
     assert_pipeline_entry(pipe, cv)
+    assert_allocation_entry(pipe, data)
     (; train_idx, test_idx, asset_idx, path_ids) = cv_res
     assert_unshuffled_folds(cv, train_idx)
     unique_ids = unique(path_ids)
@@ -442,7 +444,7 @@ Under an Online Scheme, the loop takes its online arm. The loop warms the pipeli
 
 # Algorithm
 
- 1. Check the entry with [`assert_pipeline_entry`](@ref).
+ 1. Check the entry with [`assert_pipeline_entry`](@ref) and [`assert_allocation_entry`](@ref).
  2. Read `train_idx` and `test_idx` from `cv_res`, and refuse shuffled folds with [`assert_unshuffled_folds`](@ref).
  3. Read the evaluation keywords of `cv` with [`fold_evaluation`](@ref), and the drift of the held weights with [`held_weights_drift`](@ref), giving `hwd`.
  4. Run the folds through [`fold_loop`](@ref). Each fold fits with [`pipeline_fold_fit`](@ref) and predicts its test rows. The online arm of the loop resolves `Online(pipe)` at its warm-up, and passes the pipeline from each fold to the next.
@@ -460,6 +462,7 @@ Under an Online Scheme, the loop takes its online arm. The loop warms the pipeli
 # Validation
 
   - The pipeline holds no holdout step, an `Online(pipe)` runs only under an Online Scheme, and a `Resume(res)` runs only under a scheme that [`assert_resume_scheme`](@ref) accepts ([`assert_pipeline_entry`](@ref)).
+  - A pipeline with an allocation step takes price data, and an allocation step that skips the folds scores the target weights ([`assert_allocation_entry`](@ref)).
   - The folds of `cv` are not shuffled ([`assert_unshuffled_folds`](@ref)).
   - The number of entries of each schedule is the number of folds, and the batch arms hold no [`Online`](@ref) ([`fold_loop`](@ref)).
   - Everything [`assert_online_entry`](@ref) refuses on the refit route of `Online(pipe)`, and everything the resumed arm of the fold loop refuses ([`Resume`](@ref)).
@@ -488,6 +491,7 @@ function cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::CVER = K
                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                            id = nothing)
     assert_pipeline_entry(pipe, cv)
+    assert_allocation_entry(pipe, data)
     (; train_idx, test_idx) = cv_res
     assert_unshuffled_folds(cv, train_idx)
     (; wd, pws, fa, store_weight_path, strict) = fold_evaluation(cv)
