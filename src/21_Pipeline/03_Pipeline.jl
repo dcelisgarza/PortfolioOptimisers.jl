@@ -628,7 +628,17 @@ function Pipeline(; steps::Union{Tuple, AbstractVector},
     return pipe
 end
 pipe_writes(p::Pipeline) = pipe_writes(p.steps[end])
-pipe_reads(p::Pipeline) = pipe_reads(p.steps[1])
+# A window or a split reads no slot, because it cuts whichever data slot the input fills, so
+# the slots that a pipeline reads are those of its first step that reads one.
+function pipe_reads(p::Pipeline)
+    for s in p.steps
+        r = pipe_reads(s)
+        if !isempty(r)
+            return r
+        end
+    end
+    return ()
+end
 step_prior(p::Pipeline) = step_prior(p.steps[end])
 pipe_step_targets(p::Pipeline) = pipe_step_targets(p.steps[end])
 """

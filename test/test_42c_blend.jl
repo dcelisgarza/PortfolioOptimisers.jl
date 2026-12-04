@@ -285,4 +285,26 @@
                                                            members = [InverseVolatility()]),
                                                      rd, OnlineIndexWalkForward(200, 100))
     end
+
+    @testset "a member that starts with a window reads the slot of its next step" begin
+        # A window reads no slot, so the pipeline reads the slot of its next step (#2546).
+        ts = collect(Date(2020, 1, 1):Day(1):(Date(2020, 1, 1) + Day(T)))
+        P = vcat(ones(1, N), cumprod(1 .+ X; dims = 1)) .* 100
+        pr = PricesResult(; X = TimeArray(ts, P, Symbol.(nx)))
+        rdp = prices_to_returns(pr)
+        pw = Pipeline(;
+                      steps = [ObservationWindow(; length = 200), PricesToReturns(),
+                               InverseVolatility()])
+        @test PO.pipe_reads(pw) == (:prices,)
+        @test PO.pipe_reads(Pipeline(;
+                                     steps = [ObservationWindow(; length = 200),
+                                              InverseVolatility()])) == (:returns,)
+        @test PO.pipe_reads(Pipeline(; steps = [ObservationWindow(; length = 200)])) == ()
+        ew = optimise(EqualWeighted(), rdp).w
+        res = fit(Pipeline(;
+                           steps = [PricesToReturns(),
+                                    Blend(; members = [pw, EqualWeighted()])]), pr)
+        @test res.w ≈ (fit(pw, pr).w + ew) / 2
+        @test_throws ArgumentError optimise(Blend(; members = [pw]), rdp)
+    end
 end
