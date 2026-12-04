@@ -336,7 +336,7 @@ After every row of every block, the build copies the linear rows of the model, r
 
 !!! warning
 
-    The row `held_side` can hold two assets on one side beside a [`BudgetCosts`](@ref) budget with `xbgt = true`, and Pajarito with HiGHS can then stall. With the bounds ``\\pm 10`` and initial weights that sum to the budget, 10 of 16 seeds solved under this rule and 16 of 16 under [`WeightBoundsHeldSide`](@ref). The warning of [`MixedIntegerRiskBudgeting`](@ref) gives the settings that solved each seed.
+    Pajarito with HiGHS can stall on a book with a short side beside a [`BudgetCosts`](@ref) budget with `xbgt = true`, under this rule and under [`WeightBoundsHeldSide`](@ref). On the book of the warning of [`MixedIntegerRiskBudgeting`](@ref), 5 of 16 seeds stalled under each rule. That warning gives the cause and the settings that solved each seed.
 
 # Fields
 
