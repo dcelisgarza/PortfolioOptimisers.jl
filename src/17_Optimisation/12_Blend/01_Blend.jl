@@ -394,7 +394,7 @@ A rule also leaves the weight of a side as cash when that side holds no other as
 
 ## Online step
 
-[`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref) takes one of two forms, and [`optimise(bl::Blend)`](@ref) with no returns reads out the result of the state.
+[`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref) takes one of two forms, and [`optimise(bl::Blend)`](@ref) with no returns reads out the result of the state.
 
 By default each member steps by its own rule, as each step of a [`Pipeline`](@ref) does. The `Blend` keeps the rows that it folds, as [`EqualWeighted`](@ref) does. Its result equals the batch `Blend` whose members are the results of the members, over every row folded so far.
 

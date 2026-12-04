@@ -159,7 +159,7 @@ function pipeline_member_view(p::Pipeline, ::Any, ::Any)
     return p
 end
 """
-    partial_fit!(bl::Blend, rd::ReturnsResult)
+    partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)
 
 Fold a block of observations into a [`Blend`](@ref), and solve nothing.
 
@@ -204,7 +204,10 @@ For the refit, append `rd` to the buffer with [`partial_fit!`](@ref), and rebuil
   - [`update_online_estimator(bl::Blend)`](@ref)
   - [`assert_online_entry(bl::Blend)`](@ref)
 """
-function partial_fit!(bl::Blend, rd::ReturnsResult)
+function partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
+                                <:Any, <:Any, <:Any, <:Any,
+                                <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}},
+                      rd::ReturnsResult)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     return fold_blend(bl, bl.cache, rd)
 end
@@ -212,11 +215,11 @@ end
     fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult)
     fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult)
 
-The two forms of [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref), selected by dispatch on the state that the [`Blend`](@ref) carries. The steps and the refusals are those of the verb.
+The two forms of [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref), selected by dispatch on the state that the [`Blend`](@ref) carries. The steps and the refusals are those of the verb.
 
 # Related
 
-  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+  - [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref)
 """
 function fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult)
     members = bl.members
@@ -246,7 +249,7 @@ Build the error that refuses a [`TimeDependent`](@ref) schedule on the members o
 # Related
 
   - [`assert_stateless_schedule(bl::Blend)`](@ref)
-  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+  - [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref)
 """
 function member_schedule_error(field::AbstractString)::ArgumentError
     return ArgumentError("`Blend.$(field)` holds a `TimeDependent` schedule, and the online step of a Blend folds each member into its own state: a schedule replaces the member at every fold, so the member that a fold is handed never saw the rows folded before it. Declare the refit of the whole Blend with `Online(blend; max_history = …)`, under which no member folds and a schedule on the members passes, or hold one member and schedule a field that carries no state.")
@@ -282,7 +285,7 @@ The method writes no state, so `min_solved` applies at each call. A member that 
 
 # Related
 
-  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+  - [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref)
   - [`_optimise(bl::Blend, rd::ReturnsResult)`](@ref)
   - [`read_out_blend_member`](@ref)
 """
@@ -431,7 +434,7 @@ The buffer holds the input of the [`Blend`](@ref), so `optimise(blend)` is the b
 # Related
 
   - [`Online`](@ref)
-  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+  - [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref)
 """
 function online_state_seed(::Blend, max_history::Option{<:Integer})
     return PipelineBufferState(; max_history = max_history)
@@ -571,7 +574,7 @@ Under `Online(blend)`, the `Blend` carries no state, and no member or field hold
 
   - [`assert_online_entry`](@ref)
   - [`assert_online_blend_member`](@ref)
-  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+  - [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref)
 """
 function assert_online_entry(bl::Blend)
     invoke(assert_online_entry,
