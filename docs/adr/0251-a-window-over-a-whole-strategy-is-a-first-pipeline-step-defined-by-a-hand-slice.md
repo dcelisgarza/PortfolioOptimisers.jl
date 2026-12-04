@@ -22,7 +22,7 @@ optimiser, and a step of a `Pipeline`. Decision #2520 records the grilling.
 
 ```julia
 fit(Pipeline(; steps = (ObservationWindow(w), rest...)), data) ==
-    fit(Pipeline(; steps = rest), port_opt_view(data, window_rows(w, data), :))
+    fit(Pipeline(; steps = rest), port_opt_view(data, observation_window_rows(w, data), :))
 ```
 
 The pipeline acts as if it got the data sliced by hand. Each other rule follows from the equality.

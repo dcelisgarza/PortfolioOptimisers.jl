@@ -1,11 +1,11 @@
 #=
 `ObservationWindow`, the first step of a `Pipeline` that keeps a window of the rows of the
 data. One equality defines it: a pipeline with the window equals the pipeline without it on
-the data sliced by hand at `window_rows(w, data)`. Every testset below checks one consequence
-of that equality, or one refusal.
+the data sliced by hand at `observation_window_rows(w, data)`. Every testset below checks one
+consequence of that equality, or one refusal.
 =#
 using Test, PortfolioOptimisers, TimeSeries, Dates, StableRNGs, TimeZones, LinearAlgebra
-using PortfolioOptimisers: port_opt_view, window_rows
+using PortfolioOptimisers: port_opt_view, observation_window_rows
 
 @testset "ObservationWindow" begin
     po = PortfolioOptimisers
@@ -19,12 +19,12 @@ using PortfolioOptimisers: port_opt_view, window_rows
     rd_nots = ReturnsResult(; nx = nx, X = Matrix(rd.X))
     tail(p) = (PricesToReturns(), EmpiricalPrior(), InverseVolatility())
     rtail() = (EmpiricalPrior(), InverseVolatility())
-    hand(w, d) = port_opt_view(d, window_rows(w, d), :)
+    hand(w, d) = port_opt_view(d, observation_window_rows(w, d), :)
     function same_fit(w, d)
         steps = isa(d, PricesResult) ? tail(d) : rtail()
         a = fit(Pipeline(; steps = (w, steps...)), d)
         b = fit(Pipeline(; steps = steps), hand(w, d))
-        return isequal(a.w, b.w) && a.results[1].rows == window_rows(w, d)
+        return isequal(a.w, b.w) && a.results[1].rows == observation_window_rows(w, d)
     end
 
     @testset "construction" begin
@@ -56,53 +56,76 @@ using PortfolioOptimisers: port_opt_view, window_rows
               ("window", "prior", "opt")
     end
 
+    @testset "the rows function is not the price-level `window_rows`" begin
+        # `window_rows` counts the return rows that a price-level statistic reads. The rows
+        # of a window are another function, so one generic function holds no two meanings.
+        @test observation_window_rows !== po.window_rows
+        @test !hasmethod(po.window_rows, Tuple{ObservationWindow, typeof(rd)})
+        @test !hasmethod(observation_window_rows, Tuple{Nothing})
+    end
+
     @testset "rows of each form" begin
-        @test window_rows(ObservationWindow(; length = CountOf(10)), rd) == 70:79
-        @test window_rows(ObservationWindow(; length = CountOf(10)), pr) == 71:80
-        @test window_rows(ObservationWindow(; length = FractionOf(0.25)), pr) == 61:80
-        @test window_rows(ObservationWindow(; start = 5, length = CountOf(3)), rd) == 5:7
-        @test window_rows(ObservationWindow(; start = 5, length = FractionOf(0.1)), pr) ==
+        @test observation_window_rows(ObservationWindow(; length = CountOf(10)), rd) ==
+              70:79
+        @test observation_window_rows(ObservationWindow(; length = CountOf(10)), pr) ==
+              71:80
+        @test observation_window_rows(ObservationWindow(; length = FractionOf(0.25)), pr) ==
+              61:80
+        @test observation_window_rows(ObservationWindow(; start = 5, length = CountOf(3)),
+                                      rd) == 5:7
+        @test observation_window_rows(ObservationWindow(; start = 5,
+                                                        length = FractionOf(0.1)), pr) ==
               5:12
-        @test window_rows(ObservationWindow(; stop = 20, length = CountOf(5)), rd) == 16:20
-        @test window_rows(ObservationWindow(; stop = 20, length = FractionOf(0.1)), pr) ==
+        @test observation_window_rows(ObservationWindow(; stop = 20, length = CountOf(5)),
+                                      rd) == 16:20
+        @test observation_window_rows(ObservationWindow(; stop = 20,
+                                                        length = FractionOf(0.1)), pr) ==
               13:20
-        @test window_rows(ObservationWindow(; start = 3, stop = 9), rd) == 3:9
-        @test window_rows(ObservationWindow(; start = 70), rd) == 70:79
-        @test window_rows(ObservationWindow(; stop = 4), rd) == 1:4
+        @test observation_window_rows(ObservationWindow(; start = 3, stop = 9), rd) == 3:9
+        @test observation_window_rows(ObservationWindow(; start = 70), rd) == 70:79
+        @test observation_window_rows(ObservationWindow(; stop = 4), rd) == 1:4
         # A period ending at the last row, at a date, and at a position: `(t - p, t]`.
-        @test window_rows(ObservationWindow(; length = Day(10)), pr) == 71:80
-        @test window_rows(ObservationWindow(; stop = Date(2020, 1, 20), length = Day(5)),
-                          pr) == 16:20
-        @test window_rows(ObservationWindow(; stop = 20, length = Week(1)), pr) == 14:20
-        @test window_rows(ObservationWindow(; length = Week(1) + Day(2)), pr) == 72:80
+        @test observation_window_rows(ObservationWindow(; length = Day(10)), pr) == 71:80
+        @test observation_window_rows(ObservationWindow(; stop = Date(2020, 1, 20),
+                                                        length = Day(5)), pr) == 16:20
+        @test observation_window_rows(ObservationWindow(; stop = 20, length = Week(1)),
+                                      pr) == 14:20
+        @test observation_window_rows(ObservationWindow(; length = Week(1) + Day(2)), pr) ==
+              72:80
         # A period from a date and from a position: `[t, t + p)`.
-        @test window_rows(ObservationWindow(; start = Date(2020, 1, 5), length = Day(5)),
-                          pr) == 5:9
-        @test window_rows(ObservationWindow(; start = 5, length = Day(5)), pr) == 5:9
-        @test window_rows(ObservationWindow(; start = Date(2020, 1, 5),
-                                            stop = Date(2020, 1, 9)), pr) == 5:9
+        @test observation_window_rows(ObservationWindow(; start = Date(2020, 1, 5),
+                                                        length = Day(5)), pr) == 5:9
+        @test observation_window_rows(ObservationWindow(; start = 5, length = Day(5)),
+                                      pr) == 5:9
+        @test observation_window_rows(ObservationWindow(; start = Date(2020, 1, 5),
+                                                        stop = Date(2020, 1, 9)), pr) == 5:9
         # A `Date` bound selects the rows of `DateTime` timestamps from midnight.
         tsd = DateTime(2020, 1, 1, 12) .+ Day.(0:(T - 1))
         rdt = ReturnsResult(; nx = nx, X = Matrix(rd.X)[:, :], ts = tsd[2:end])
-        @test window_rows(ObservationWindow(; start = Date(2020, 1, 5),
-                                            stop = Date(2020, 1, 9)), rdt) == 4:7
-        @test window_rows(ObservationWindow(; stop = DateTime(2020, 1, 9, 12),
-                                            length = Hour(48)), rdt) == 7:8
+        @test observation_window_rows(ObservationWindow(; start = Date(2020, 1, 5),
+                                                        stop = Date(2020, 1, 9)), rdt) ==
+              4:7
+        @test observation_window_rows(ObservationWindow(; stop = DateTime(2020, 1, 9, 12),
+                                                        length = Hour(48)), rdt) == 7:8
         # A zoned clock, with a calendar period.
         tz = tz"America/New_York"
         tsz = ZonedDateTime(2020, 3, 1, 12, tz) .+ Day.(0:(T - 2))
         rdz = ReturnsResult(; nx = nx, X = Matrix(rd.X), ts = tsz)
         wz = ObservationWindow(; start = ZonedDateTime(2020, 3, 5, 12, tz),
                                length = Day(10))
-        @test window_rows(wz, rdz) == 5:14
+        @test observation_window_rows(wz, rdz) == 5:14
         @test same_fit(wz, rdz)
-        @test_throws ArgumentError window_rows(ObservationWindow(;
-                                                                 start = Date(2020, 3, 5)),
-                                               rdz)
+        @test_throws ArgumentError observation_window_rows(ObservationWindow(;
+                                                                             start = Date(2020,
+                                                                                          3,
+                                                                                          5)),
+                                                           rdz)
         # A window with no row.
-        @test isempty(window_rows(ObservationWindow(; start = Date(2030, 1, 1)), pr))
-        @test isempty(window_rows(ObservationWindow(; start = 200), rd))
-        @test isempty(window_rows(ObservationWindow(; stop = Date(2010, 1, 1)), pr))
+        @test isempty(observation_window_rows(ObservationWindow(; start = Date(2030, 1, 1)),
+                                              pr))
+        @test isempty(observation_window_rows(ObservationWindow(; start = 200), rd))
+        @test isempty(observation_window_rows(ObservationWindow(; stop = Date(2010, 1, 1)),
+                                              pr))
     end
 
     @testset "partial and the record of the kept rows" begin
@@ -134,10 +157,11 @@ using PortfolioOptimisers: port_opt_view, window_rows
         for w in (ObservationWindow(; length = Day(5)),
                   ObservationWindow(; start = Date(2020, 1, 5)),
                   ObservationWindow(; stop = Date(2020, 1, 5)))
-            @test_throws ArgumentError window_rows(w, rd_nots)
+            @test_throws ArgumentError observation_window_rows(w, rd_nots)
             @test_throws ArgumentError fit(Pipeline(; steps = (w, rtail()...)), rd_nots)
         end
-        @test window_rows(ObservationWindow(; start = 2, stop = 4), rd_nots) == 2:4
+        @test observation_window_rows(ObservationWindow(; start = 2, stop = 4), rd_nots) ==
+              2:4
     end
 
     @testset "fit and predict equal a slice by hand" begin

@@ -151,7 +151,7 @@
     @testset "three windows of one strategy equal three fits on rows sliced by hand" begin
         # Each member keeps the last rows of the call: one, three and five years of daily
         # returns in the case of the ticket, 100, 300 and 500 rows here.
-        hand(w, d) = PO.port_opt_view(d, PO.window_rows(w, d), :)
+        hand(w, d) = PO.port_opt_view(d, PO.observation_window_rows(w, d), :)
         ws = [ObservationWindow(; length = n) for n in (100, 300, 500)]
         p1y, p3y, p5y = [Pipeline(; steps = [w, InverseVolatility()]) for w in ws]
         res = optimise(Blend(; members = [p1y, p3y, p5y]), rd)

@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Keeps a window of the rows of the data that a pipeline gets, as the first step of the pipeline.
 
-The step acts as a slice of the data by hand. `fit(Pipeline(; steps = (ObservationWindow(w), rest...)), data)` equals `fit(Pipeline(; steps = rest), port_opt_view(data, window_rows(w, data), :))`. Every other rule follows from this equality. A [`predict`](@ref) reads every row of the data that it gets, because a hand slice does not cut the test data. The step lets several pipelines read one data set, and each pipeline fits on its own window.
+The step acts as a slice of the data by hand. `fit(Pipeline(; steps = (ObservationWindow(w), rest...)), data)` equals `fit(Pipeline(; steps = rest), port_opt_view(data, observation_window_rows(w, data), :))`. Every other rule follows from this equality. A [`predict`](@ref) reads every row of the data that it gets, because a hand slice does not cut the test data. The step lets several pipelines read one data set, and each pipeline fits on its own window.
 
 The window is a range of rows, as `Base.range` gives one, with a unit step. `start` and `stop` take a timestamp or a position. `length` takes a [`CountOf`](@ref), a [`FractionOf`](@ref), a `Dates.Period` or a `Dates.CompoundPeriod`. The step compares each timestamp of the data with the bounds of the window, so irregular and intraday data need no step size.
 
@@ -63,7 +63,7 @@ julia> X = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 10), collect(100.0:10
 
 julia> pr = PricesResult(; X = X);
 
-julia> PortfolioOptimisers.window_rows(ObservationWindow(; length = Day(4)), pr)
+julia> PortfolioOptimisers.observation_window_rows(ObservationWindow(; length = Day(4)), pr)
 7:10
 
 julia> pipe = Pipeline(;
@@ -77,7 +77,7 @@ julia> pipe.names
 # Related
 
   - [`ObservationWindowResult`](@ref)
-  - [`window_rows`](@ref)
+  - [`observation_window_rows`](@ref)
   - [`Pipeline`](@ref)
   - [`TrainTestSplit`](@ref)
 """
@@ -294,11 +294,11 @@ function ObservationWindowResult(; rows::AbstractUnitRange{<:Integer}, ts_first 
     return ObservationWindowResult(rows, ts_first, ts_last, clamped)
 end
 """
-    window_rows(w::ObservationWindow, data::Prices_RR) -> UnitRange{Int}
+    observation_window_rows(w::ObservationWindow, data::Prices_RR) -> UnitRange{Int}
 
 Return the positions of the rows of `data` that the window `w` keeps.
 
-The rows are those that `w` keeps under `partial = true`. A slice by hand, `port_opt_view(data, window_rows(w, data), :)`, is the data that the steps after `w` read.
+The rows are those that `w` keeps under `partial = true`. A slice by hand, `port_opt_view(data, observation_window_rows(w, data), :)`, is the data that the steps after `w` read.
 
 # Arguments
 
@@ -318,7 +318,7 @@ The rows are those that `w` keeps under `partial = true`. A slice by hand, `port
   - [`ObservationWindow`](@ref)
   - [`window_span`](@ref)
 """
-function window_rows(w::ObservationWindow, data::Prices_RR)::UnitRange{Int}
+function observation_window_rows(w::ObservationWindow, data::Prices_RR)::UnitRange{Int}
     return first(window_span(w, window_row_count(data), cv_timestamps(data)))
 end
 """
@@ -328,7 +328,7 @@ Return the number of rows of price data or returns data.
 
 # Related
 
-  - [`window_rows`](@ref)
+  - [`observation_window_rows`](@ref)
 """
 window_row_count(rd::AbstractReturnsResult) = size(rd.X, 1)
 window_row_count(pr::AbstractPricesResult) = size(TimeSeries.values(pr.X), 1)
@@ -359,7 +359,7 @@ Return the rows that a window keeps of `n` rows with the timestamps `ts`, and wh
 
 # Related
 
-  - [`window_rows`](@ref)
+  - [`observation_window_rows`](@ref)
   - [`window_ends`](@ref)
 """
 function window_span(w::ObservationWindow, n::Integer, ts)::Tuple{UnitRange{Int}, Bool}
@@ -947,4 +947,4 @@ function time_dependent_field_defaults(::ObservationWindow)::NamedTuple
 end
 
 export ObservationWindow, ObservationWindowResult
-public window_rows
+public observation_window_rows
