@@ -661,3 +661,51 @@ end
     @test !PO.block_reads_prior(set.cbe)
     @test isnothing(PO.rows_needed(set))
 end
+
+@testset "A head that fits no prior takes a factor row whose space states its loadings" begin
+    # A stated basis, or a regression estimator under a source of the returns data, reads
+    # no prior. Before, a head that fits no prior and a pipeline with no prior step
+    # refused both.
+    fx = ["A", "B", "C", "D", "E", "F"]
+    M = [1.0 0.0; 0.5 0.5; 0.0 1.0; 0.8 0.2; 0.2 0.8; 0.3 0.3]
+    F = 0.01 .* randn(StableRNG(5), 120, 2)
+    fd = ReturnsResult(; nx = fx,
+                       X = F * transpose(M) .+ 0.001 .* randn(StableRNG(6), 120, 6),
+                       nf = ["f1", "f2"], F = F)
+    fsets = UniverseSets(; dict = Dict("nx" => fx, "nf" => ["f1", "f2"]))
+    fac(re) = ExposureConstraintEstimator(;
+                                          lce = LinearConstraintEstimator(;
+                                                                          val = "f1 <= 0.2"),
+                                          space = FactorSpace(; re = re))
+    stated = fac(Regression(; M = M))
+    for lcse in (stated, PositionConstraintEstimator(; lce = stated))
+        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lcse)
+        @test !PO.block_reads_prior(wf.cbe)
+        res = optimise(EqualWeighted(; sets = fsets, wf), fd)
+        @test success(res)
+        @test dot(M[:, 1], res.w) <= 0.2 + 1e-6
+    end
+    for src in (DataSource(), ExcessSource())
+        e = fac(StepwiseRegression(; x_src = src))
+        @test PO.pipe_reads(e) == (:returns,)
+        @test !PO.block_reads_prior(JuMPWeightFinaliser(; slv = cslv, lcse = e).cbe)
+    end
+    res = optimise(EqualWeighted(; sets = fsets,
+                                 wf = JuMPWeightFinaliser(; slv = cslv,
+                                                          lcse = fac(StepwiseRegression(;
+                                                                                        x_src = DataSource())))),
+                   fd)
+    @test success(res)
+    # The source `nothing` and `PriorSource()` read the loadings of the prior.
+    for re in (nothing, StepwiseRegression(), StepwiseRegression(; x_src = PriorSource()))
+        @test PO.pipe_reads(fac(re)) == (:returns, :prior)
+        @test_throws r"reads a prior" EqualWeighted(; sets = fsets,
+                                                    wf = JuMPWeightFinaliser(; slv = cslv,
+                                                                             lcse = fac(re)))
+    end
+    # A pipeline step over a stated basis needs no prior step.
+    pipe = Pipeline(; steps = (stated, MeanRisk(; opt = JuMPOptimiser(; slv = cslv))))
+    @test pipe.names == ("constraints", "opt")
+    res = fit(pipe, fd)
+    @test dot(M[:, 1], res.w) <= 0.2 + 1e-6
+end

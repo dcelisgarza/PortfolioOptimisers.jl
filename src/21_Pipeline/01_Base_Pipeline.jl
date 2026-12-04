@@ -534,7 +534,7 @@ Return the [`PipelineContext`](@ref) slots a pipeline step requires to be popula
 
 These are the *required* reads used for construction-time dependency validation, not every slot the step may consume. Slots an estimator can compute internally when absent (for example a phylogeny-constraint estimator's own phylogeny) are not listed.
 
-Constraint estimators read `:returns` — the minimal [`UniverseSets`](@ref) a bare constraint step resolves against is built from the returns' names (see [`pipeline_asset_sets`](@ref)). An [`ExposureConstraintEstimator`](@ref) reads the slots that its space states through its own method: `:prior` too for a [`FactorSpace`](@ref), because the basis it re-bases through is the prior's regression loadings.
+Constraint estimators read `:returns` — the minimal [`UniverseSets`](@ref) a bare constraint step resolves against is built from the returns' names (see [`pipeline_asset_sets`](@ref)). An [`ExposureConstraintEstimator`](@ref) reads the slots that its space states through its own method: `:prior` too for a [`FactorSpace`](@ref) that reads the loadings of the prior. Such a space states no `re`, or a regression estimator under the source `nothing` or [`PriorSource`](@ref). A space that states its loadings as a result, or a regression estimator under [`DataSource`](@ref) or [`ExcessSource`](@ref), reads no prior, and neither does a [`DependencySpace`](@ref). A head that fits no prior reads the same answer, see [`exposure_reads_prior`](@ref).
 
 # Arguments
 
@@ -568,6 +568,17 @@ pipe_reads(::AbstractUncertaintySetEstimator) = (:returns,)
 pipe_reads(::AbstractConstraintEstimator) = (:returns,)
 pipe_reads(ce::ExposureConstraintEstimator) = pipe_reads(ce.space)
 pipe_reads(::AbstractConstraintSpace) = (:returns, :prior)
+# A stated basis reads no prior, see `factor_space_regression`.
+pipe_reads(::FactorSpace{<:AbstractLoadingsRegressionResult}) = (:returns,)
+function pipe_reads(space::FactorSpace{<:AbstractTimeSeriesRegressionEstimator})
+    # A source of the returns data fits the loadings on the returns and reads no prior, see
+    # `source_loadings`. The source `nothing` reads the loadings of a prior that holds them.
+    return if isa(returns_source(space.re), Option{<:PriorSource})
+        (:returns, :prior)
+    else
+        (:returns,)
+    end
+end
 function pipe_reads(pce::PositionConstraintEstimator)
     # `vcat` gives a one-entry vector for one entry. Only a space reads more than the returns.
     reads = (pipe_reads(x) for x in vcat(pce.lce) if isa(x, ExposureConstraintEstimator))
