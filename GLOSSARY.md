@@ -1118,8 +1118,16 @@ A sub-portfolio whose inner solve failed, its own fallback included, in a run wh
 *Avoid*: reading a drop as a substitution. A fallback on the inner optimiser substitutes a portfolio, and a drop holds none (ADR 0247).
 
 **Blend**
-A portfolio that holds the weighted mean of the weights of its members, under a fixed Combination Weight. A member is an optimiser, a fitted portfolio, a pipeline, a fitted pipeline or a finite allocation. The Blend puts each member on the assets of the call by name, and a Weight Redistribution Algorithm moves the weight of a member on an asset that the call does not hold. It fits no prior and solves no outer problem. A member that fails leaves the mean as a Dropped Sub-Portfolio leaves its meta-optimiser. The budget of the mean is the mean of the budgets, and the sum of each side is not kept. ADR 0252.
+A portfolio that holds the weighted mean of the weights of its members, under a fixed Combination Weight. A member is an optimiser, a fitted portfolio, a pipeline, a fitted pipeline or a finite allocation. The Blend puts each member on the assets of the call by name, and a Weight Redistribution Algorithm moves the weight of a member on an asset that the call does not hold. It fits no prior and solves no outer problem. A member that fails leaves the mean as a Dropped Sub-Portfolio leaves its meta-optimiser. The budget of the mean is the mean of the budgets, and the sum of each side is not kept. A Blend of Prediction Members blends a backtest, and `Blend(res; ...)` takes the kept candidates of a search, or their predictions, as the members. ADR 0252.
 *Avoid*: Stacking, which learns the weight of each member from the returns of the members. The blend of two distance matrices, which is a distance and not a portfolio. `BlendPoint` and the played blend of the Expert Mixture, which mix experts online. Sub-Portfolio for a member: a member is a whole portfolio, not a unit of an inner problem.
+
+**Prediction Member**
+A member of a Blend that is a cross-validation prediction: one fold, the folds of one path, or the paths of a population, or a Blend of such members. `predict(blend, rd)` blends one fold of each member at a time into one portfolio, the Blend of the held fold Results, and rebuilds its returns from `rd`, so the blended weights drift and pay fees as one portfolio. The members of one Blend are all Prediction Members or none is, and they cover the same folds. ADR 0252.
+*Avoid*: the mean of the return series of the members, which applies no weight bound, no finaliser and no fee.
+
+**Candidate Weight Rule**
+The rule that gives the Combination Weight of the kept candidates of a search from their ranks or from their scores, a member of `AbstractCandidateWeightAlgorithm`: `InverseRankWeight`, `LinearRankWeight`, `ExponentialScoreWeight` and `ProportionalScoreWeight`. `Blend(res; scale)` runs it once, and the Blend holds the vector. A score is bigger for a better candidate and often negative, so a rule that reads it in proportion refuses a score that is not positive. ADR 0252.
+*Avoid*: Weight Redistribution Algorithm, which moves the weight of an asset inside one portfolio.
 
 **Panel Collapse**
 The Asset Panel of the outer problem of a meta-optimiser. It holds each Panel Field of the inner panel, and `iv` and `ivpa`, collapsed onto the sub-portfolios with the normalised inner weights. These weights divide out the gross exposure of each sub-portfolio. `collapse_asset_panel` and `prepare_outer_rd` do the collapse.

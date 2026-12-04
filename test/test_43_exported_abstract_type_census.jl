@@ -138,6 +138,7 @@
         :AbstractBins,
         :AbstractBootstrapDraws,
         :AbstractCalibrationWarmup,
+        :AbstractCandidateWeightAlgorithm,
         :AbstractCarryRule,
         :AbstractCentring,
         :AbstractChoiceRule,

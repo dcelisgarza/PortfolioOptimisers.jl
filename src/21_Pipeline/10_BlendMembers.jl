@@ -18,6 +18,9 @@ end
 function blend_member_view(member::Union{Pipeline, PipelineResult}, ::Any, ::MatNum)
     return member
 end
+function assert_prediction_blend_bounds(::ScoreWeightBounds)::Nothing
+    return throw(ArgumentError("a `ScoreWeightBounds` scores the assets on the returns of the fit, and a Blend of predictions holds the fold Results of its members, which record no training rows. Bound the weights of the Blend with `WeightBounds` or a `WeightBoundsEstimator`, or blend the members by `cross_val_predict` of a Blend whose members are the held fold Results."))
+end
 """
     blend_member_result(p::Pipeline, rd::ReturnsResult; kwargs...)
     blend_member_result(res::PipelineResult, rd::ReturnsResult; kwargs...)

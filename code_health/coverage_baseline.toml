@@ -437,6 +437,8 @@ commit = "391be5e"
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { lines = 63, misses = 0 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { lines = 63, misses = 0 }
 "src/17_Optimisation/12_Blend.jl" = { lines = 151, misses = 0 }
+"src/17_Optimisation/13_BlendCandidates.jl" = { lines = 47, misses = 0 }
+"src/17_Optimisation/14_BlendPredictions.jl" = { lines = 107, misses = 0 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { lines = 110, misses = 0 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { lines = 28, misses = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { lines = 183, misses = 0 }
@@ -455,7 +457,7 @@ commit = "391be5e"
 "src/21_Pipeline/07_AssetScorers.jl" = { lines = 139, misses = 1 }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { lines = 32, misses = 0 }
 "src/21_Pipeline/09_ObservationWindow.jl" = { lines = 157, misses = 0 }
-"src/21_Pipeline/10_BlendMembers.jl" = { lines = 37, misses = 0 }
+"src/21_Pipeline/10_BlendMembers.jl" = { lines = 39, misses = 0 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { lines = 113, misses = 1 }
 "src/22_Plotting.jl" = { lines = 48, misses = 0 }
 "src/23_Aliases.jl" = { lines = 43, misses = 0 }

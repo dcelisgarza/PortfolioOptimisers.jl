@@ -91,7 +91,7 @@ end
 
 Check that `x` can be a member of a [`Blend`](@ref).
 
-A member is a portfolio whose weights the `Blend` reads. The table of member kinds in the docstring of `Blend` lists them. This file holds the methods for an optimisation estimator, an optimisation Result, a [`TimeDependent`](@ref) schedule of them and a finite allocation Result. The pipeline file holds the methods for a [`Pipeline`](@ref) and a [`PipelineResult`](@ref).
+A member is a portfolio whose weights the `Blend` reads. The table of member kinds in the docstring of `Blend` lists them. This file holds the methods for an optimisation estimator, an optimisation Result, a [`TimeDependent`](@ref) schedule of them and a finite allocation Result. The pipeline file holds the methods for a [`Pipeline`](@ref) and a [`PipelineResult`](@ref), and the file of the prediction members holds the methods for an [`AbstractPredictionResult`](@ref).
 
 # Arguments
 
@@ -112,7 +112,7 @@ A member is a portfolio whose weights the `Blend` reads. The table of member kin
   - [`erase_blend_members`](@ref)
 """
 function assert_blend_member(x)::Nothing
-    return throw(ArgumentError("a $(typeof(x)) cannot be a member of a Blend. A member is an optimisation estimator, an optimisation Result, a Pipeline, a PipelineResult, a Blend, a finite allocation Result, or a TimeDependent schedule of optimisers."))
+    return throw(ArgumentError("a $(typeof(x)) cannot be a member of a Blend. A member is an optimisation estimator, an optimisation Result, a Pipeline, a PipelineResult, a Blend, a finite allocation Result, a cross-validation prediction, or a TimeDependent schedule of optimisers."))
 end
 function assert_blend_member(::Union{NonFiniteAllocationOptimisationEstimator, TD_OptE_Opt})::Nothing
     return nothing
@@ -134,7 +134,8 @@ The element type is erased, as [`erase_optimiser_vector`](@ref) states. The type
 # Algorithm
 
  1. Check each member with [`assert_blend_member`](@ref).
- 2. Convert `members` to a `Vector{Union{AbstractEstimator, AbstractResult}}`. A vector of that type returns unchanged.
+ 2. Check that the members are of one kind, predictions or not, with [`assert_blend_member_kinds`](@ref).
+ 3. Convert `members` to a `Vector{Union{AbstractEstimator, AbstractResult}}`. A vector of that type returns unchanged.
 
 The method for a [`TimeDependent`](@ref) returns the schedule unchanged. The constructor checks each entry of the schedule with [`assert_time_dependent_substitution`](@ref).
 
@@ -145,6 +146,7 @@ The method for a [`TimeDependent`](@ref) returns the schedule unchanged. The con
 # Validation
 
   - Each member passes [`assert_blend_member`](@ref).
+  - The members pass [`assert_blend_member_kinds`](@ref).
 
 # Returns
 
@@ -158,6 +160,7 @@ The method for a [`TimeDependent`](@ref) returns the schedule unchanged. The con
 """
 function erase_blend_members(members::AbstractVector)
     foreach(assert_blend_member, members)
+    assert_blend_member_kinds(members)
     return convert(Vector{Union{AbstractEstimator, AbstractResult}}, members)
 end
 function erase_blend_members(members::TimeDependent)
@@ -238,8 +241,12 @@ Holds the weighted mean of the target weights of its members, which are fitted p
 | A [`PipelineResult`](@ref)                       | reads the weights of its optimisation step                                                          | the assets of its own returns   |
 | A finite allocation Result                       | reads its realised weights                                                                          | none, so it is read by position |
 | A [`TimeDependent`](@ref) schedule of optimisers | resolves it, then reads it as its entry                                                             | as its entry                    |
+| A [`PredictionResult`](@ref), one fold           | reads the target weights of its Result                                                              | the assets of its fold          |
+| A prediction of many folds or of many paths      | [`predict`](@ref) blends it fold by fold, and `optimise` refuses it                                 | the assets of each fold         |
 
 A Result and a `PipelineResult` keep their weights in a fold of a cross-validation, and the fold predicts with them. An estimator and a `Pipeline` fit on the training rows of the fold.
+
+The members are all predictions, a `Blend` of predictions among them, or none is. [`predict(bl::Blend, rd::ReturnsResult)`](@ref) blends the predictions of the members fold by fold into one backtest. [`Blend(res::SearchCrossValidationResult)`](@ref) takes the kept candidates of a search, or their predictions, as the members, with a Combination Weight from their ranks or their scores.
 
 `mws` selects the weights of each member. [`TargetWeights`](@ref) reads the weights of the optimisation step. [`RealisedWeights`](@ref) reads the weights that the share counts of a finite allocation realise. A finite allocation Result has its realised weights alone, so it gives them under both sources. A member with no finite allocation has no realised weights, and `RealisedWeights` refuses it.
 
@@ -258,6 +265,8 @@ A member whose weights carry names is put on the assets of the call by name. An 
 | A `Blend` before an allocation step, `steps = [..., blend, WeightsToShares()]`                                | yes, the `Blend` writes the `:opt` slot, and the step allocates its weights                                       |
 | A `Blend` as an inner optimiser of a meta-optimiser                                                           | yes, with members that a view of a subset of the assets can read: estimators, a `Pipeline` and a `PipelineResult` |
 | A member that is an efficient frontier                                                                        | no                                                                                                                |
+| Prediction members and members of another kind in one `Blend`                                                 | no                                                                                                                |
+| A nested `Blend` of the predictions of several searches                                                       | yes, `predict` blends each inner `Blend` first, and the members of every search share one split                   |
 | [`partial_fit!`](@ref) and an Online Scheme                                                                   | no, the online step of a `Blend` is not available                                                                 |
 
 # Mathematical definition
@@ -698,7 +707,7 @@ end
 
 Give the Result of one member of a [`Blend`](@ref) on the returns `rd`.
 
-An optimisation estimator fits on `rd` through [`optimise`](@ref), and a Result returns itself. The pipeline file holds the methods for a [`Pipeline`](@ref), which fits on `rd` when it starts from returns, and for a [`PipelineResult`](@ref), which returns itself.
+An optimisation estimator fits on `rd` through [`optimise`](@ref), and a Result returns itself. The pipeline file holds the methods for a [`Pipeline`](@ref), which fits on `rd` when it starts from returns, and for a [`PipelineResult`](@ref), which returns itself. The file of the prediction members holds the method for a [`PredictionResult`](@ref), which returns itself. It also holds the method that refuses a [`MultiPeriodPredictionResult`](@ref) and a [`PopulationPredictionResult`](@ref), because each holds one portfolio for each fold.
 
 # Arguments
 
@@ -725,7 +734,7 @@ end
 
 Read the return code, the weights and the names of the weights of one member Result of a [`Blend`](@ref), under the Weights Source `mws`.
 
-An optimisation Result gives its target weights under [`TargetWeights`](@ref), and it has no realised weights. A finite allocation Result gives its realised weights under both sources. Neither carries the names of its weights. The pipeline file holds the method for a [`PipelineResult`](@ref), which carries the names of its returns.
+An optimisation Result gives its target weights under [`TargetWeights`](@ref), and it has no realised weights. A finite allocation Result gives its realised weights under both sources. Neither carries the names of its weights. The pipeline file holds the method for a [`PipelineResult`](@ref), which carries the names of its returns. The file of the prediction members holds the method for a [`PredictionResult`](@ref), which carries the names of the assets of its fold.
 
 # Arguments
 

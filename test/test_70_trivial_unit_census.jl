@@ -404,6 +404,7 @@ end
                                                :predictor_state_view => "its callee `port_opt_view` is a shared public verb, and no other method of `predictor_state_view` calls it, so no driver gives the same answer (rule 3, #2089, #2102)",
                                                :blend_member_view => "its callee `port_opt_view` is a shared public verb, and the method of a `Pipeline` member returns the member, where the verb refuses a `Pipeline` (rule 3, #2531)",
                                                :blend_member_result => "its callee `optimise` is a shared public verb, and the methods of a `Pipeline` and a `PipelineResult` member fit or return the member, where the verb refuses a `Pipeline` (rule 3, #2531)",
+                                               :blend_prediction => "2 methods of `blend_prediction` share the callee `blend_fold`, one for a fold and one for each fold of a path, so no one method can hold its body (rule 3, #2535)",
                                                :reprojection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :blend_projection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                # src/18_ExpectedReturns (#2104).

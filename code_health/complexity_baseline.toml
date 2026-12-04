@@ -438,6 +438,8 @@ commit = "89b760eef15"
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { cyc = 3, cog = 3, arg = 5, cyc_sum = 17, cog_sum = 10, arg_sum = 26, macros = [] }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 10, cog = 15, arg = 5, cyc_sum = 85, cog_sum = 88, arg_sum = 61, macros = ["@propagatable"] }
 "src/17_Optimisation/12_Blend.jl" = { cyc = 7, cog = 10, arg = 12, cyc_sum = 61, cog_sum = 40, arg_sum = 54, macros = ["@propagatable"] }
+"src/17_Optimisation/13_BlendCandidates.jl" = { cyc = 5, cog = 8, arg = 4, cyc_sum = 21, cog_sum = 9, arg_sum = 43, macros = [] }
+"src/17_Optimisation/14_BlendPredictions.jl" = { cyc = 6, cog = 10, arg = 7, cyc_sum = 43, cog_sum = 31, arg_sum = 61, macros = [] }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { cyc = 3, cog = 4, arg = 9, cyc_sum = 55, cog_sum = 27, arg_sum = 179, macros = ["@propagatable"] }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { cyc = 4, cog = 4, arg = 7, cyc_sum = 4, cog_sum = 4, arg_sum = 7, macros = [] }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 29, cyc_sum = 77, cog_sum = 45, arg_sum = 121, macros = [] }
