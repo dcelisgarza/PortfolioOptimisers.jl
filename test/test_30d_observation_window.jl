@@ -257,6 +257,21 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
         wf = ObservationWindow(; length = CountOf(100), partial = false)
         @test fit(Pipeline(; steps = (wf, rtail()...)), rd).ctx.opt.retcode isa
               OptimisationFailure
+        # One price row gives no return, so the window keeps no row. Two price rows give
+        # one return, and one return row is an observation.
+        w1 = ObservationWindow(; length = CountOf(1))
+        @test observation_window_rows(w1, pr) == 1:0
+        @test observation_window_rows(w1, rd) == 79:79
+        @test observation_window_rows(ObservationWindow(; length = CountOf(2)), pr) == 79:80
+        res = fit(Pipeline(; steps = (w1, tail(pr)...)), pr)
+        @test res.results[1].rows == 1:0 && res.ctx.opt.retcode isa OptimisationFailure
+        # The fourth fold keeps one price row: it fails, and the loop runs on.
+        late = Pipeline(;
+                        steps = (ObservationWindow(; start = Date(2020, 2, 29)),
+                                 tail(pr)...))
+        cvr = cross_val_predict(late, pr, IndexWalkForward(30, 10))
+        @test [p.res.retcode isa OptimisationFailure for p in cvr.pred] ==
+              [true, true, true, true, false]
         # No optimisation step: no failure to return.
         @test_throws po.IsEmptyError fit(Pipeline(;
                                                   steps = (we, PricesToReturns(),

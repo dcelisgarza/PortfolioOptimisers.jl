@@ -18,6 +18,8 @@ The window is a range of rows, as `Base.range` gives one, with a unit step. `sta
 
 The step slices the prices or the returns, the slot that the input of the pipeline fills. [`port_opt_view`](@ref) cuts every series with rows, such as the factors, the benchmark and the asset panel. A `CountOf(n)` on prices gives `n - 1` returns after a [`PricesToReturns`](@ref) step. A timestamp or a period gives the same rows at both levels. An integer `start` or `stop` is a position in the data that the step gets. In a fold of a cross-validation, the position counts in the training rows of the fold.
 
+A window keeps no row when it keeps no observation: no return row, or fewer than two price rows. The fit of the pipeline then fails, as for a window that keeps no row of the data.
+
 A `Dates.Period` moves a `ZonedDateTime` by the rules of TimeZones.jl. A calendar period, such as `Day(1)` or `Month(1)`, keeps the wall-clock time across a change of daylight saving time. A fixed period, such as `Hour(24)`, adds an absolute duration. Use a calendar period for zoned timestamps.
 
 | Composition                                                              | Answer                                                      |
@@ -265,7 +267,7 @@ Keywords correspond to the struct's fields.
 """
 @concrete struct ObservationWindowResult <: AbstractResult
     """
-    The positions of the kept rows in the data of the fit. An empty range states that the window kept no row.
+    The positions of the kept rows in the data of the fit. An empty range states that the window kept no row, see [`min_window_rows`](@ref).
     """
     rows
     """
@@ -626,7 +628,8 @@ Find the rows of `data` that the window `w` keeps.
 
  1. Find the rows and the flag `clamped` with [`window_span`](@ref).
  2. Keep no row when `clamped` is `true` and `w.partial` is `false`.
- 3. Read the timestamps of the first and the last kept row.
+ 3. Keep no row when the rows hold no observation, that is fewer rows than [`min_window_rows`](@ref) gives for `data`.
+ 4. Read the timestamps of the first and the last kept row.
 
 # Validation
 
@@ -640,12 +643,25 @@ Find the rows of `data` that the window `w` keeps.
 function fit_preprocessing(w::ObservationWindow, data::Prices_RR)::ObservationWindowResult
     ts = cv_timestamps(data)
     rows, clamped = window_span(w, window_row_count(data), ts)
-    if clamped && !w.partial
+    if (clamped && !w.partial) || length(rows) < min_window_rows(data)
         rows = 1:0
     end
     return ObservationWindowResult(rows, window_timestamp(ts, rows, first),
                                    window_timestamp(ts, rows, last), clamped)
 end
+"""
+    min_window_rows(data::Prices_RR) -> Int
+
+Return the least number of rows of `data` that hold one observation. One return row is an observation. Two price rows give one return.
+
+A window that keeps fewer rows keeps no observation, so it keeps no row.
+
+# Related
+
+  - [`fit_preprocessing`](@ref)
+"""
+min_window_rows(::AbstractReturnsResult)::Int = 1
+min_window_rows(::AbstractPricesResult)::Int = 2
 """
     window_timestamp(ts, rows, f) -> Option{<:Dates.AbstractTime}
 

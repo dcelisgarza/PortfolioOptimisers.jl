@@ -27,6 +27,7 @@ window_back
 window_forward
 window_count
 window_anchor
+min_window_rows
 window_timestamp
 ```
 
