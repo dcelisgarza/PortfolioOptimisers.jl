@@ -991,16 +991,6 @@ definition = "non_investable_universe"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
-# Runs 46346639147, 46371124854 and 46380424499 (b5ec630e4f to 457fefb075, the review of #2296):
-# the `function` line of `non_investable_universe(::ProgrammeAllocationSet, ::VecStr)` reads 0
-# while its `return` line runs 4496 times. Run 46078388196 (3dda9d4d11) and the runs of `main`
-# give the line no counter, with the same 4496 on the body. b5ec630e4f changed no line of the file.
-[[coverage_exemption]]
-path = "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl"
-definition = "non_investable_universe"
-misses = 1
-rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
-
 # --- JET dismissals --------------------------------------------------------
 #
 # Keyed (file, kind, message), ADR 0071. A Dismissal matches every report of its fingerprint in
