@@ -450,6 +450,18 @@ PO._optimise(::EmptyRefusal2503, x::Symbol; kwargs...) = x
     @test all(p -> isa(p.res.retcode, OptimisationSuccess), predh.pred)
     i = findfirst(fails)
     @test predh.pred[i].res.w ≈ predh.pred[i - 1].res.w
+    # The flags of an optimiser read the frame of its prior, for an outer estimator and for
+    # its configuration. The forms with the defaults read the implied volatilities and take
+    # the optimiser as its own group.
+    for o in (mrx, mrx.opt)
+        @test !any(PO.optimiser_coverage_flags(rdg, o))
+        @test PO.optimiser_coverage_flags(rdg, o) ==
+              PO.optimiser_coverage_flags(rdg, o, true, o)
+        @test PO.optimiser_coverage_flags(rdg, o, false) ==
+              PO.optimiser_coverage_flags(rdg, o, false, o)
+    end
+    @test all(PO.optimiser_coverage_flags(rdg, mrr))
+    @test all(PO.optimiser_coverage_flags(rdg, mrr.opt, false))
     # A refusal of a solve whose window covers an asset is not a window with no asset, so
     # it passes through.
     @test_throws PO.IsEmptyError PO.covered_solve(EmptyRefusal2503(), rdg)
