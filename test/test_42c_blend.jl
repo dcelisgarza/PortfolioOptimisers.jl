@@ -242,6 +242,8 @@
         r1 = optimise(Blend(; members = [mems[3], bad]), rd)
         @test !PO.any_solved(r1.retcode)
         @test all(isnan, r1.w)
+        # The mean reads the failed member, so it keeps its coefficient.
+        @test r1.scale == [0.5, 0.5]
         r2 = @test_logs (:warn, r"drops") match_mode = :any optimise(Blend(;
                                                                            members = [mems[3],
                                                                                       bad],

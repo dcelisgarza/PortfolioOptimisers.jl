@@ -55,7 +55,7 @@ Keywords correspond to the struct's fields.
     """
     wi
     """
-    Coefficient of each member in the mean. The coefficients of the members that solved sum to one, and the others are zero.
+    Coefficient of each member in the mean. The coefficients of the members that the mean reads sum to one, and a member that the mean does not read has a zero. A member that failed keeps its coefficient when `min_solved` drops no member, so the mean fails.
     """
     scale
     """
