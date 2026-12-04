@@ -320,4 +320,94 @@ end
         @test v <= ub + 1e-7
         @test v >= ub - 1e-4
     end
+
+    # Issue 2516. Under analytic weights `[1, q]` the corrected divisor `s - sum(w .^ 2) / s`
+    # cancels: it lost digits from `q = 1e-12` and was zero, so `NaN`, at `q = 1e-18`. The
+    # moment of `[0.01, -0.02]` is `0.03^2 / 2 = 4.5e-4` for every `q`.
+    @testset "A concentrated set of analytic weights keeps the digits of the divisor" begin
+        x = [0.01, -0.02]
+        X2 = [x x]
+        for q in (1e-6, 1e-12, 1e-14, 1e-18)
+            w = aweights([1.0, q])
+            ve = SimpleVariance(; w = w)
+            @test isapprox(var(ve, x), 4.5e-4; rtol = 1e-12)
+            @test isapprox(std(ve, x), sqrt(4.5e-4); rtol = 1e-12)
+            @test all(v -> isapprox(v, 4.5e-4; rtol = 1e-12), var(ve, X2))
+            @test all(v -> isapprox(v, 4.5e-4; rtol = 1e-12),
+                      cov(GeneralCovariance(; w = w), X2))
+            @test var(ve, [-0.01, -0.01]) == 0.0
+            @test isapprox(PO.vec_to_real_measure(VarValue(; w = w), x), 4.5e-4;
+                           rtol = 1e-12)
+            @test isapprox(PO.vec_to_real_measure(StdValue(; w = w), x), sqrt(4.5e-4);
+                           rtol = 1e-12)
+            # The available-case arms read the same divisor.
+            cvg = CoveragePolicy()
+            @test all(v -> isapprox(v, 4.5e-4; rtol = 1e-12),
+                      var(SimpleVariance(; w = w, cvg = cvg), X2))
+            @test all(v -> isapprox(v, 4.5e-4; rtol = 1e-12),
+                      cov(Covariance(; w = w, cvg = cvg), X2))
+            # The divisor of the count is `n D / s`, with `D = 2q / (1 + q)`.
+            cnt = PO.variance_count(ve, X2)
+            n = (1 + q)^2 / (1 + q^2)
+            @test all(m -> isapprox(m, n * 2q / (1 + q)^2; rtol = 1e-12), cnt.m)
+            # A correlation does not read the divisor.
+            @test cor(GeneralCovariance(; w = w), [x -x]) ≈ [1.0 -1.0; -1.0 1.0]
+        end
+        q = 1e-18
+        w = aweights([1.0, q])
+        xm = reshape(x, :, 1)
+        rv = LowOrderMoment(; w = w, alg = SecondMoment())
+        rs = LowOrderMoment(; w = w, mu = 0.0, alg = SecondMoment(; alg1 = SemiMoment()))
+        @test isapprox(rv([1.0], xm), 4.5e-4; rtol = 1e-12)
+        @test isapprox(rs([1.0], xm), 2.0e-4; rtol = 1e-12)
+        # A single precision set keeps its digits too, and one observation of positive weight
+        # has no corrected variance.
+        @test isapprox(var(SimpleVariance(; w = aweights(Float32[1, 1.0f-10])),
+                           Float32.(x)), 4.5f-4; rtol = 1.0f-5)
+        @test isnan(var(SimpleVariance(; w = aweights([1.0, 0.0])), x))
+        # An exact type has no cancellation, and an uncorrected moment divides by the sum.
+        wr = aweights([1 // 1, 1 // 1000])
+        @test PO.weighted_moment_correction(wr, true) === StatsBase.varcorrection(wr, true)
+        @test PO.weighted_moment_correction(w, false) === StatsBase.varcorrection(w, false)
+        # The model puts the factor inside the norm, and finds the second asset, whose
+        # semi-deviation is `0.01 / sqrt(2)`.
+        Xj = zeros(100, 2)
+        Xj[1, :] = [0.01, 0.01]
+        Xj[2, :] = [-0.02, -0.01]
+        p = zeros(100)
+        p[1:2] = [1.0, 1e-18]
+        prj = prior(EmpiricalPrior(), Xj)
+        for (alg2, val) in ((SquaredSOCRiskExpr(), 5e-5), (SOCRiskExpr(), sqrt(5e-5)),
+                            (QuadRiskExpr(), 5e-5), (RSOCRiskExpr(), 5e-5))
+            r = LowOrderMoment(; w = aweights(p), mu = 0.0,
+                               alg = SecondMoment(; alg1 = SemiMoment(), alg2 = alg2))
+            sol = optimise(MeanRisk(; r = r,
+                                    opt = JuMPOptimiser(; pe = prj, slv = _slv598)))
+            @test isa(sol.retcode, OptimisationSuccess)
+            @test isapprox(sol.w, [0.0, 1.0]; atol = 1e-4)
+            @test isapprox(expected_risk(r, sol.w, Xj), val; rtol = 1e-5)
+        end
+        # A set of weights whose Kish count is two or more keeps the factor of `StatsBase`, bit
+        # for bit, and so does every moment that reads it.
+        rng = StableRNG(2516)
+        Xr = randn(rng, 50, 3) .* 0.02
+        for wr in (aweights(rand(rng, 50)), aweights([1.0, 1.0]))
+            @test PO.weighted_moment_correction(wr, true) ===
+                  StatsBase.varcorrection(wr, true)
+            @test PO.second_moment_weights(wr, true) ==
+                  (StatsBase.varcorrection(wr, true), sqrt.(wr))
+        end
+        wr = aweights(rand(rng, 50))
+        @test var(SimpleVariance(; w = wr), Xr) == var(Xr, wr, 1; corrected = true)
+        @test cov(GeneralCovariance(; w = wr), Xr) == cov(Xr, wr, 1; corrected = true)
+        @test PO.vec_to_real_measure(VarValue(; w = wr), Xr[:, 1]) ==
+              var(Xr[:, 1], wr; corrected = true)
+        # Frequency weights keep the divisor of `StatsBase`, `sum(w) - 1`.
+        @test PO.variance_count(SimpleVariance(; w = fweights([2, 3])), X2).m == [4.0, 4.0]
+        # Below a Kish count of two the factor is the sum over the pairs, `1.5 / (2 * 0.5)`,
+        # which agrees with the factor of `StatsBase` where that factor still holds its digits.
+        wk = aweights([1.0, 0.5])
+        @test PO.weighted_moment_correction(wk, true) == 1.5
+        @test PO.weighted_moment_correction(wk, true) ≈ StatsBase.varcorrection(wk, true)
+    end
 end
