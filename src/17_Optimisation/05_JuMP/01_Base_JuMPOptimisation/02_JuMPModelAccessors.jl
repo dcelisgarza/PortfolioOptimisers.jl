@@ -303,7 +303,7 @@ This is the default. A side that a linear row other than a bound closes keeps it
 
 !!! note
 
-    The rule costs the build nothing. A side that a linear row closes keeps the integer solutions that have no book, and the solver must refute each one. Measured on five assets with Pajarito, HiGHS (seeds 0 to 15) and Clarabel: with the bounds ``\\pm 10`` and a short budget of zero, 14 of 16 seeds solved under this rule and 16 of 16 under [`LinearRelaxationHeldSide`](@ref). With the bounds ``\\pm 10`` and a [`BudgetCosts`](@ref) budget with `xbgt = true` whose initial weights sum to the budget, 16 of 16 seeds solved under this rule and 10 of 16 under the other. Seven other cases of sub-group, cost and linear rows solved on each seed under both rules.
+    The rule costs the build nothing. A side that a linear row closes keeps the integer solutions that have no book, and the solver must refute each one. Measured on five assets with Pajarito, HiGHS (seeds 0 to 15) and Clarabel, and a time limit of 20 s, two books solved on each seed under this rule and under [`LinearRelaxationHeldSide`](@ref). The first has the bounds ``\\pm 10`` and a short budget of zero. The second has the bounds ``\\pm 10`` and a [`BudgetCosts`](@ref) budget with `xbgt = true` whose initial weights sum to the budget. Seven other cases of sub-group, cost and linear rows solved on each seed under both rules.
 
 # Related
 
@@ -322,7 +322,7 @@ After every row of every block, the build copies the linear rows of the model, r
 
 !!! note
 
-    The rule removes each integer solution with no book that a linear row makes, and the build pays for it. Measured on five assets with [`Variance`](@ref), `so = 10_000`, and Pajarito with HiGHS (seeds 0 to 15) and Clarabel: with the bounds ``\\pm 10`` and a short budget of zero, 16 of 16 seeds solved under this rule and 14 of 16 under [`WeightBoundsHeldSide`](@ref). With the bounds ``\\pm 10`` and a [`BudgetCosts`](@ref) budget with `xbgt = true` whose initial weights sum to the budget, 10 of 16 seeds solved under this rule and 16 of 16 under [`WeightBoundsHeldSide`](@ref). Seven other cases of sub-group, cost and linear rows solved on each seed under both rules.
+    The rule removes each integer solution with no book that a linear row makes, and the build pays for it. Measured on five assets with [`Variance`](@ref), `so = 10_000`, Pajarito with HiGHS (seeds 0 to 15) and Clarabel, and a time limit of 20 s, two books solved on each seed under this rule and under [`WeightBoundsHeldSide`](@ref). The first has the bounds ``\\pm 10`` and a short budget of zero. The second has the bounds ``\\pm 10`` and a [`BudgetCosts`](@ref) budget with `xbgt = true` whose initial weights sum to the budget. Seven other cases of sub-group, cost and linear rows solved on each seed under both rules.
 
     The build of a book with the bounds ``\\pm 10``, the median of repeated builds on one thread, took these times and bytes. Under [`WeightBoundsHeldSide`](@ref) it took 0.3, 0.7 and 1.7 ms.
 
