@@ -640,14 +640,17 @@ function weight_finaliser_constraints(wf::ThresholdWeightFinaliser,
                                                           strict = strict), wf.wr)
 end
 """
-    finaliser_threshold_values(t::BtE_Bt, w::VecNum, name::Symbol) -> VecNum
+    finaliser_threshold_values(t::Threshold, w::VecNum, name::Symbol) -> VecNum
     finaliser_threshold_values(::Nothing, w::VecNum, ::Symbol) -> VecNum
+    finaliser_threshold_values(::ThresholdEstimator, ::VecNum, name::Symbol)
 
 Spread a resolved threshold over the assets of `w`, with a zero for `nothing`.
 
+A [`ThresholdEstimator`](@ref) names assets, and the finaliser has no asset names. Its method raises.
+
 # Arguments
 
-  - `t`: A [`Threshold`](@ref) or `nothing`.
+  - `t`: A [`Threshold`](@ref), `nothing`, or a [`ThresholdEstimator`](@ref), which raises.
   - `w::VecNum`: The weights.
   - `name::Symbol`: The name of the field, for the error text.
 
@@ -665,15 +668,16 @@ Spread a resolved threshold over the assets of `w`, with a zero for `nothing`.
   - [`ThresholdWeightFinaliser`](@ref)
   - [`threshold_weight_finalise`](@ref)
 """
-function finaliser_threshold_values(t::BtE_Bt, w::VecNum, name::Symbol)
-    @argcheck(!isa(t, ThresholdEstimator),
-              ArgumentError("the $name of a ThresholdWeightFinaliser is a ThresholdEstimator, which names assets. Resolve it against the sets of the fit with weight_finaliser_constraints first."))
+function finaliser_threshold_values(t::Threshold, w::VecNum, name::Symbol)
     @argcheck(isa(t.val, Number) || length(t.val) == length(w),
               DimensionMismatch("the $name of a ThresholdWeightFinaliser has $(length(t.val)) entries, and the weights have $(length(w))"))
     return zero(w) .+ t.val
 end
 function finaliser_threshold_values(::Nothing, w::VecNum, ::Symbol)
     return zero(w)
+end
+function finaliser_threshold_values(::ThresholdEstimator, ::VecNum, name::Symbol)
+    return throw(ArgumentError("the $name of a ThresholdWeightFinaliser is a ThresholdEstimator, which names assets. Resolve it against the sets of the fit with weight_finaliser_constraints first."))
 end
 """
 $(DocStringExtensions.TYPEDEF)

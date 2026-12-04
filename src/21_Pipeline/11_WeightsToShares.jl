@@ -393,14 +393,19 @@ function assert_pipeline_step_fold_count(s::WeightsToShares, n::Integer,
     assert_time_dependent_fields_fold_count(s, n, all_binds)
     return nothing
 end
+# The default of `prev_cash` is the cash of the step, so a method reads each form of `cash`.
 function time_dependent_field_defaults(s::WeightsToShares)::NamedTuple
-    cash = s.cash
-    prev_cash = if isa(cash, TimeDependent)
-        isa(cash.default, NoDefault) ? 1e6 : cash.default
-    else
-        cash
-    end
-    return merge(weights_to_shares_td_defaults(), (; prev_cash))
+    return time_dependent_field_defaults(s, s.cash)
+end
+function time_dependent_field_defaults(::WeightsToShares, cash::Number)::NamedTuple
+    return merge(weights_to_shares_td_defaults(), (; prev_cash = cash))
+end
+function time_dependent_field_defaults(s::WeightsToShares, cash::TimeDependent)::NamedTuple
+    return time_dependent_field_defaults(s, cash.default)
+end
+# A schedule with no default keeps the default cash.
+function time_dependent_field_defaults(::WeightsToShares, ::NoDefault)::NamedTuple
+    return weights_to_shares_td_defaults()
 end
 """
     step_weights_source(step) -> TargetW_RealisedW
