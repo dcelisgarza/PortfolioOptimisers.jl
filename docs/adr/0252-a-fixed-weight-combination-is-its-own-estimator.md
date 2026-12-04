@@ -38,6 +38,8 @@ weighted mean of the weights of its members, and `Stacking` does not change.
 | What it reads | Returns alone, as `PreviousWeights`: no prior and no coverage cut. `pr` is the returns of the call. |
 | Pipelines | `optimise(blend, rd)` fits a `Pipeline` that starts from returns, and refuses one that starts from prices with the remedy `fit(Pipeline(; steps = [blend]), prices)`. As the optimisation step of a `Pipeline`, the step fits each member `Pipeline` on the Data Slot that its first step reads. The methods for pipelines live in `src/21_Pipeline` (ADR 0028). |
 | The online step | Refused until its build. |
+| The kept candidates of a search | `Blend(res; v, ranks, scale, pred, kwargs...)` equals `Blend(; members = (pred ? res.rank_predictions : res.ranked)[v][ranks], scale = candidate_weights(scale, res.rank_scores[v][ranks], ranks, n), kwargs...)`, as `FiniteAllocationInput(res; ...)` reads a Result (#2521). `scale` takes `nothing` (equal, the default), a vector, or a rule of `AbstractCandidateWeightAlgorithm`, which runs once. The `Blend` keeps no search Result. |
+| Prediction members | A member can be a cross-validation prediction. `predict(blend, rd; wd, pws, fa, store_weight_path, strict)` blends one fold of each member at a time: the `Blend` of the held fold Results, predicted over the rows of the fold, equal to `cross_val_predict` of that `Blend` on the same split. The members are all predictions or none is, and they cover the same folds. `optimise` refuses a prediction of many folds, and reads a single fold as a held Result with the names of its assets. A fold records no training rows, so `predict` refuses `fb` and a `ScoreWeightBounds`. |
 
 ## Considered options
 
@@ -49,6 +51,13 @@ weighted mean of the weights of its members, and `Stacking` does not change.
   fields `pe`, `cv`, `scorer` and `pcol` mean nothing on that path, and the type cannot refuse them.
 - **A function `blend(results, a)` on fitted Results.** Rejected: it is not an estimator, so it
   takes no part in a fold, a search, a pipeline or a fallback chain.
+
+- **`predict(blend, rd, cv)`, with the scheme of the members.** Rejected: the members carry their
+  folds, so the scheme repeats them, and a prediction of a pipeline from prices or of a
+  `MultipleRandomised` path does not index the returns by the rows of the scheme. The keywords of
+  `predict` on a Result state the evaluation, and the timestamps of a fold find its rows.
+- **The mean of the return series of the members.** Rejected: it applies no `wb`, no `wf` and no
+  fee, and it does not drift as one portfolio.
 
 ## Consequences
 
