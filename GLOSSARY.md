@@ -104,13 +104,13 @@ The online form of a row-local step is one verb, `partial_fit_transform`. It fol
 *Avoid*: Workflow, Workbench. And using "pipeline" for the informal order of stages in the library. And reading `fit(pipe)` with no data as a step of its own. It rebuilds the context and runs the ordinary steps, as `optimise(opt)` does one layer down.
 
 **Pipeline Context**
-The blackboard that the steps of a Pipeline pass along and add to. It is a set of coarse typed slots that each step reads from and writes to.
+The blackboard that the steps of a Pipeline pass along and add to. It is a set of coarse typed slots that each step reads from and writes to: `prices`, `returns`, `prior`, `phylogeny`, `uncertainty`, `constraints`, `opt` and `allocation`. The last two are the terminal slots, the output of the workflow: the target weights in `opt`, and their share counts in `allocation`. A step that writes `opt` comes after every other step, except the step that writes `allocation`, which comes last. #2533.
 
 **Routing Target**
 The field inside the optimisation step that receives a computed Pipeline Context slot. A target is finer than a slot. A slot names a stage of the workflow, and a target names a destination field.
 
 **Data Slot**
-A Pipeline Context slot whose write changes the asset universe: prices and returns. The opposite is a *derived slot* (prior, phylogeny, uncertainty, constraints, weights), which a step computes from the data.
+A Pipeline Context slot whose write changes the asset universe: prices and returns. The opposite is a *derived slot* (prior, phylogeny, uncertainty, constraints, weights, allocation), which a step computes from the data.
 
 **Preprocessing Estimator**
 The family of Estimators that transform price or returns data inside a Pipeline. The fit of one gives a Result that carries its fitted state. A later call applies that state to unseen data.
@@ -1212,6 +1212,10 @@ Finite Allocation turns continuous weights into whole shares for a fixed cash bu
 The problem data fed to a Finite Allocation optimiser: target weights, asset prices, cash budget, the cash held before the trade, and optional horizon and fees.
 *Avoid*: FiniteAllocation (that is the family), AllocationProblem, AllocationInput.
 
+**WeightsToShares**
+The last step of a Pipeline, after its optimisation step. It turns the target weights of the `opt` slot into share counts at the last price of the `prices` slot, and writes the Result of a Finite Allocation to the `allocation` slot, so one `fit` goes from price data to share counts. `alg` holds the allocator whole. Its other fields are the fields of the FiniteAllocationInput except `w` and `prices`, generated from that input at load, so the two cannot desync. `mws` is the Weights Source that a prediction scores: `RealisedWeights()`, the default, or `TargetWeights()`. `in_folds = false` skips the step in the folds of a cross-validation, and a plain `fit` still allocates. A bare allocator in the steps runs as `WeightsToShares(; alg = it)`. Returns data holds no price, so a pipeline with the step refuses it at every entry. #2533, decided on #2525.
+*Avoid*: FiniteAllocation (that is the family), AllocationStep, and a step that reads a price from a returns series.
+
 **Allocation Fee**
 A fee charged inside a Finite Allocation, on the money in each position rather than on a weight. The allocator holds the share counts and the prices, so `shares ⊙ prices` is that money exactly. The charge enters the budget constraint of each sub-problem and never its objective. So every unit of fee competes with a unit of position. The result carries the charge that it paid. The cash held before the trade is a field of the FiniteAllocationInput, because the turnover term prices the money traded. See ADR 0123.
 *Avoid*: a fee taken out of the cash before the allocation runs, and any fee priced as a rate times a weight times a price, which names no quantity.
@@ -1229,7 +1233,7 @@ A rule that moves the target weight of the masked assets of a book to the other 
 *Avoid*: unpriced weight algorithm (the old name, from when the Unpriced Asset was the one mask), a field name that reads as the returns data of a signature, and a Weight Finaliser (it moves weight to meet bounds, not away from a mask).
 
 **Lot Unit**
-The number of shares in one lot of an asset of a Finite Allocation. Both allocators buy each asset in whole lots, so a share count is a non-negative integer multiple of the lot unit of its asset. A lot unit below one buys fractional shares, and a lot unit above one buys board lots. One book can mix both. The `unit` field of the allocator holds it: a `LotUnit` states one number for every asset or one value for each asset, and a `LotUnitEstimator` names it by asset or group and resolves against the `sets` of the allocator. Its `nothing` fill is one whole share. A view of an allocator slices the lot unit and the `sets`, as the view of every other optimiser does, so a name that the selection left out is a name outside the universe of the view. The integer variable of `DiscreteAllocation` counts lots, and the share count is the lot count times the lot unit. A lot unit is not a Pipeline step, because no optimiser of a pipeline buys shares.
+The number of shares in one lot of an asset of a Finite Allocation. Both allocators buy each asset in whole lots, so a share count is a non-negative integer multiple of the lot unit of its asset. A lot unit below one buys fractional shares, and a lot unit above one buys board lots. One book can mix both. The `unit` field of the allocator holds it: a `LotUnit` states one number for every asset or one value for each asset, and a `LotUnitEstimator` names it by asset or group and resolves against the `sets` of the allocator. Its `nothing` fill is one whole share. A view of an allocator slices the lot unit and the `sets`, as the view of every other optimiser does, so a name that the selection left out is a name outside the universe of the view. The integer variable of `DiscreteAllocation` counts lots, and the share count is the lot count times the lot unit. A lot unit is not a Pipeline step: the allocator of a WeightsToShares step holds it.
 *Avoid*: lot size (the same idea, but the field is `unit`), and `unit` alone for the type, which is `LotUnit`.
 
 ## 5. Risk Measures

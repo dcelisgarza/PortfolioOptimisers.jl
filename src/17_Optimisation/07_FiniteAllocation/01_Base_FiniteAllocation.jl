@@ -1048,6 +1048,55 @@ function assert_redistribution_rule(wr::SideRedistribution, N::Integer)::Nothing
     assert_redistribution_rule(wr.s, N)
     return nothing
 end
+"""
+    port_opt_view(wr::AssetRedistribution, i, args...) -> Option{<:AssetRedistribution}
+    port_opt_view(wr::SideRedistribution, i, args...) -> SideRedistribution
+
+Return the redistribution rule of the assets `i`, the book in which only these assets trade.
+
+An [`AssetRedistribution`](@ref) states positions in the book. The view maps each position that `i` keeps to its position among the assets `i`, and drops the others. `i` is a vector of positions or a mask, and `:` keeps the rule.
+
+A rule that keeps no position is `nothing`. It reads the weight of an Unpriced Asset as a zero weight, as an empty side of a [`SideRedistribution`](@ref) does. A `SideRedistribution` views each side. Every other rule reads no position, so the generic view keeps it.
+
+A [`WeightsToShares`](@ref) step after a universe step of a [`Pipeline`](@ref) views its rule with this method.
+
+# Arguments
+
+  - `wr`: The rule to view.
+  - `i`: Indices of the assets that the view keeps.
+  - `args...`: Ignored.
+
+# Returns
+
+  - The rule of the assets `i`.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.port_opt_view(AssetRedistribution(; idx = [2, 4]), [1, 4]).idx
+1-element Vector{Int64}:
+ 2
+```
+
+# Related
+
+  - [`AssetRedistribution`](@ref)
+  - [`SideRedistribution`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function port_opt_view(wr::AssetRedistribution, i, args...)
+    keep = selection_index(i)
+    if eltype(keep) === Bool
+        keep = findall(keep)
+    end
+    idx = findall(in(wr.idx), keep)
+    return isempty(idx) ? nothing : AssetRedistribution(idx)
+end
+port_opt_view(wr::AssetRedistribution, ::Colon, args...) = wr
+function port_opt_view(wr::SideRedistribution, i, args...)
+    return SideRedistribution(port_opt_view(wr.l, i, args...),
+                              port_opt_view(wr.s, i, args...))
+end
 export ProportionalRedistribution, EvenRedistribution, AssetRedistribution,
        SideRedistribution
 public redistribute_weights

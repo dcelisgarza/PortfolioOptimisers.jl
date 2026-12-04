@@ -187,3 +187,21 @@ and which is what the user meant.
 `src/23_Precompilation.jl` was removed and `src/24_Pipeline/` became `src/22_Pipeline/`
 (mirrored by `docs/src/api/22_Pipeline/`), freeing `24` for `src/23_AssetSelection.jl`.
 References to the old paths above are retained as written at the time of the decision.
+
+## Amendment (2026-12-04): the terminal pair `(:opt, :allocation)`
+
+Decision 1 gets a second terminal slot
+([#2533](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2533)). The Pipeline Context
+holds `allocation` after `opt`, and the terminal slots are `(:opt, :allocation)`.
+`PIPELINE_INVALIDATES` excludes both, as it excluded `opt`. One check, `assert_terminal_order`
+(the old `assert_opt_last`), fixes their order: at most one step writes `:opt`, after every step
+that is not terminal, and at most one step writes `:allocation`, last, after the step that writes
+`:opt`. A nested pipeline that ends in an allocation step is refused, because it fits on the one data
+slot that it reads and so has no price.
+
+Decision 7, "its terminal step need not be an optimiser forever", gets its first case: a
+`WeightsToShares` step, or a bare finite allocator, turns the target weights into share counts at
+the last price, so one `fit` goes from price data to share counts. `res.w` stays the target weights,
+and `PipelineResult` records the Weights Source `mws` that `predict` scores. Returns data holds no
+price, so every entry refuses it for a pipeline with an allocation step: `fit`, `cross_val_predict`,
+`search_cross_validation` and `partial_fit!`.

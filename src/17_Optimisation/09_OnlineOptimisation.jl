@@ -746,7 +746,7 @@ function read_out_fallback(opt::OptimisationEstimator, res::OptimisationResult; 
     return factory(fbres, fb)
 end
 function partial_fit!(opt::FiniteAllocationOptimisationEstimator, ::ReturnsResult)
-    return throw(ArgumentError("a `$(typeof(opt))` has no online step: a finite allocation converts a weight vector and prices into share counts and reads no returns window, so there is nothing to fold. Take the step on the optimiser that produces the weights, and allocate its weights with `optimise(da, w, p)`."))
+    return throw(ArgumentError("a `$(typeof(opt))` has no online step: a finite allocation converts a weight vector and prices into share counts and reads no returns window, so there is nothing to fold. Take the step on the optimiser that produces the weights, and allocate its result with `optimise(da, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."))
 end
 function partial_fit!(::TD_OptE_Opt, ::ReturnsResult)
     return throw(ArgumentError("a `TimeDependent` schedule of optimisers has no online step: a schedule swaps the optimiser that carries the state, and no loop resolves a schedule before stepping — a schedule reaches stateless fields only. Step one optimiser, and schedule a field that carries no state."))
@@ -1202,7 +1202,7 @@ function batch_without_state(opt, ::Any)
     return throw(ArgumentError("`optimise(opt)` with no returns reads the state the online step wrote, and this `$(typeof(opt).name.name)` has taken no step: its `cache` is `nothing`. Fold observations with `partial_fit!(opt, rd)` first, or pass the returns to `optimise(opt, rd)`."))
 end
 function batch_from_state(opt::FiniteAllocationOptimisationEstimator)
-    return throw(ArgumentError("a `$(typeof(opt))` has no online step, so `optimise(opt)` with no returns has no state to read: a finite allocation reads no returns window. Allocate a weight vector with `optimise(da, w, p)`."))
+    return throw(ArgumentError("a `$(typeof(opt))` has no online step, so `optimise(opt)` with no returns has no state to read: a finite allocation reads no returns window. Allocate the result `res` of an optimiser with `optimise(da, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."))
 end
 function batch_from_state(opt::OptimisationEstimator)
     return opt, ReturnsResult()
