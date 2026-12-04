@@ -834,10 +834,10 @@ scenario mean.
         end
     end
     @testset "A composite as ve fits as its inner estimator, with or without a step in mp" begin
-        # The note of `PortfolioOptimisersCovariance`: the variance series of the composite
-        # runs `mp` on the `NaN` fit of row 1, and `mp` returns a matrix with no finite
-        # diagonal entry as it is (#2551), so the series has `NaN` in row 1, as the series of
-        # the inner estimator has. Before #2551 a step in `mp` raised there.
+        # The note of `PortfolioOptimisersCovariance`: the fit of row 1 of the variance series
+        # has no finite diagonal entry, and the composite returns it as it is, without `mp`
+        # (#2551), so the series has `NaN` in row 1, as the series of the inner estimator has.
+        # Before #2551 a step in `mp` raised there.
         csv(ve) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
                                             minra = 5, ve = ve)
         pw = prior(csv(WindowedCovariance()), rd)
