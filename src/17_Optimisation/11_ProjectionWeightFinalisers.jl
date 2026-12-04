@@ -446,6 +446,8 @@ A side that cannot keep its sum is a gap side. Its held weights can all be under
 
 The failure names the step that failed. It does not state that no feasible vector exists. The finaliser keeps each side and each zero, so it searches a smaller set than the bounds allow. Under `ub = 0.4`, the long-only book `[0.6, 0.4, 0.0]` fails, and `[0.4, 0.4, 0.2]` is feasible. [`IterativeWeightFinaliser`](@ref) finds that vector. The greedy order also never brings back an asset that it removed, and a feasible point of the same set can need one.
 
+A [`JuMPWeightFinaliser`](@ref) with `lt` and `st` is the exact path over the same feasible set. It needs a mixed-integer solver.
+
 A side whose last held weight is under its threshold keeps the nearer of zero and that threshold. When the other side cannot take that difference, the finaliser tries the other sum.
 
 A JuMP optimiser has no `wf` field, and a JuMP book has two forms of a threshold. A [`JuMPOptimiser`](@ref) with a threshold states `lt` and `st` as mixed-integer constraints of its model, so its weights are those of the solve. A [`Blend`](@ref) of one member, `Blend(; members = [opt], wf = ThresholdWeightFinaliser(; lt))`, runs this finaliser on the weights of a JuMP optimiser `opt` after the solve, and needs no binary variable.
