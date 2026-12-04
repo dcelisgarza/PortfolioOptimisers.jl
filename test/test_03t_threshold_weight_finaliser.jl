@@ -319,7 +319,7 @@ using HiGHS, JuMP
                                            [0.5, 0.3, 0.2])
         @test_throws DomainError owb(tf(; wr = AssetRedistribution(; idx = 4)), wb01,
                                      [0.5, 0.3, 0.2])
-        @test_throws TypeError ThresholdWeightFinaliser(; wr = nothing)
+        @test_throws TypeError ThresholdWeightFinaliser(; wr = 1)
         @test PO.name_keyed(tf(; lt = te)) && !PO.name_keyed(tf(; lt = Threshold(0.1)))
         # The resolution: a Threshold and every other finaliser come back themselves.
         wf = tf(; lt = Threshold(0.1))
@@ -440,12 +440,24 @@ using HiGHS, JuMP
         wf = tf(; lt = Threshold(0.21), wr = AssetRedistribution(; idx = 5))
         @test optimise(EqualWeighted(; wf = wf), rd).w ≈ [0, 0, 0, 0, 1, 0]
         @test PO.port_opt_view(wf, [2, 5, 6]).wr.idx == [2]
-        # A view that keeps no asset of idx moves no mass, so each move is a gap.
+        # A view that keeps no asset of idx gives `nothing`, which moves no mass, so each
+        # move is a gap, and the finaliser fails when the other side cannot take it.
         v = PO.port_opt_view(wf, [1, 2])
-        @test isempty(v.wr.idx)
+        @test isnothing(v.wr)
         rc, _ = PO.finalise_weight_bounds(v, wb01, [0.9, 0.1])
         @test isa(rc, OptimisationFailure)
         @test PO.opt_weight_bounds(v, wb01, [0.7, 0.3]) == [0.7, 0.3]
+        # Both forms take `wr = nothing`. A book that needs no move passes, a long-short book
+        # that removes a long fails, and a vector threshold moves nothing either.
+        @test isnothing(tf(; lt = Threshold(0.21), wr = nothing).wr)
+        @test isnothing(ThresholdWeightFinaliser(Threshold(0.21), nothing, nothing).wr)
+        wbls = WeightBounds(; lb = -1.0, ub = 1.0)
+        rc, w = PO.finalise_weight_bounds(tf(; lt = Threshold(0.2), wr = nothing), wbls,
+                                          [0.8, 0.1, 0.4, -0.3])
+        @test isa(rc, OptimisationFailure)
+        rc, w = PO.finalise_weight_bounds(tf(; lt = Threshold(0.2), wr = nothing), wbls,
+                                          [0.8, 0.5, -0.3])
+        @test isa(rc, OptimisationSuccess) && w == [0.8, 0.5, -0.3]
         # Under NestedClustered, each sub-portfolio views the rule. The cluster that holds
         # asset 6 meets its thresholds, and a cluster with no asset of idx fails alone.
         X = 0.01 .* randn(StableRNG(5), 250, 6) .+ 0.0005

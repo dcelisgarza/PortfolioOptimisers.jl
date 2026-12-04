@@ -23,12 +23,13 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
 2. **One rule moves all mass.** The field `wr` holds a member of the redistribution family of
    #2538. It states where the weight of a removed position, the excess of a capped position and
    the deficit of a position lifted to its floor go. A second field for an inner finaliser was
-   refused: its rule would replace the rule of `wr` each time a bound binds. `wr = nothing` is
-   refused by the type, because a finaliser keeps the budget. The family gains an internal method,
-   `redistribute_side_mass!`, that takes the receivers and the mass of one side, so a member moves
-   a deficit. A plain function goes through the public functor, which reads the side of a masked
-   weight from its sign, so it moves no deficit, and a book that needs one fails with a message
-   that names the cause.
+   refused: its rule would replace the rule of `wr` each time a bound binds. `wr = nothing` moves
+   no mass, as in every other slot of a rule, and the finaliser still keeps the budget: each move
+   is a gap, so it fails unless the weights need no move (#2566). The family gains an internal
+   method, `redistribute_side_mass!`, that takes the receivers and the mass of one side, so a
+   member moves a deficit. A plain function goes through the public functor, which reads the side
+   of a masked weight from its sign, so it moves no deficit, and a book that needs one fails with a
+   message that names the cause.
 3. **Two measured equalities** (`blend2518/measure2522.jl`). When only the caps bind on a side, the
    clip-and-redistribute loop with `ProportionalRedistribution()` equals the entropic projection
    of the side (`5.1e-16` on 16 338 random sides), and with `EvenRedistribution()` it equals the
@@ -82,8 +83,9 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
    `name_keyed` reads the finaliser, so the constructor of each such optimiser refuses
    `sets = nothing`. `lt`, `st` and `wr` are `@vprop`, and the `wf` field of each optimiser is
    viewed, so a sub-portfolio views a vector threshold, and an `AssetRedistribution` maps its
-   positions to the assets of the sub-portfolio. A view that keeps no asset of `idx` gives an
-   `AssetRedistribution` with an empty `idx` (#2566). It moves no mass, so each move is a gap,
+   positions to the assets of the sub-portfolio. A view that keeps no asset of `idx` gives
+   `nothing` (#2566), as it does in every other slot of a rule, so `wr` takes `nothing`, and
+   `AssetRedistribution` refuses an empty `idx`. `nothing` moves no mass, so each move is a gap,
    and the finaliser fails when the other side cannot take it. The fallback chain then runs.
 
 ## Consequences

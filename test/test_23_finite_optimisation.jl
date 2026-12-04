@@ -1119,6 +1119,8 @@ end
         @test collect(optimise(alg, ffun).shares) == collect(optimise(alg, fai).shares)
     end
 end
+# `Accessors.@set` expands when the test set is lowered, before a `using` inside it runs.
+using Accessors: Accessors
 @testset "A NaN price marks an Unpriced Asset, and both allocators read one rule (#1950)" begin
     using PortfolioOptimisers, Test, HiGHS
     PO = PortfolioOptimisers
@@ -1226,11 +1228,14 @@ end
 
     # Validation.
     @test_throws DomainError FiniteAllocationInput(; w = [1.0], prices = [Inf])
-    # An empty `idx` names no asset, so the rule moves no weight, as `nothing` does, and a
-    # lens write takes the form that the keyword constructor takes.
-    @test AssetRedistribution(; idx = Int[])([0.5, 0.5], [false, true]) == [0.5, 0.0]
-    @test PortfolioOptimisers.rebuild_struct(AssetRedistribution(; idx = 1),
-                                             (; idx = Int[])).idx == Int[]
+    # A rule that moves the weight to no asset is `nothing`, so an empty `idx` is refused in
+    # the inner constructor, and the keyword form, the positional form and a lens write all
+    # run the check (#2566, #2197).
+    @test_throws IsEmptyError AssetRedistribution(; idx = Int[])
+    @test_throws IsEmptyError AssetRedistribution(Int[])
+    ar = AssetRedistribution(; idx = 1)
+    @test_throws IsEmptyError Accessors.@set ar.idx = Int[]
+    @test_throws IsEmptyError PortfolioOptimisers.rebuild_struct(ar, (; idx = Int[]))
     @test_throws DomainError AssetRedistribution(; idx = 0)
     @test_throws BoundsError AssetRedistribution(; idx = 9)([0.5, 0.5], [false, true])
 end

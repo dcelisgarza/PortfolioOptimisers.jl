@@ -438,7 +438,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Removes each held position under a least weight, holds the bounds, and moves the mass inside each side by a rule.
 
-It needs no solver and no binary variable. The least weight of a long is `lt`, and the least absolute weight of a short is `st`. The greatest absolute weight is the cap that the weight bounds give: `ub` for a long and `-lb` for a short. The rule `wr` is a member of [`AbstractWeightRedistributionAlgorithm`](@ref), and it states where every moved mass goes. Each side keeps its sign, and a zero weight stays zero unless its bounds force a holding. Unlike the other members of [`WeightFinaliser`](@ref), it changes weights that lie in their bounds when a held weight is under its threshold.
+It needs no solver and no binary variable. The least weight of a long is `lt`, and the least absolute weight of a short is `st`. The greatest absolute weight is the cap that the weight bounds give: `ub` for a long and `-lb` for a short. The rule `wr` is a member of [`AbstractWeightRedistributionAlgorithm`](@ref), or `nothing`, and it states where every moved mass goes. Each side keeps its sign, and a zero weight stays zero unless its bounds force a holding. Unlike the other members of [`WeightFinaliser`](@ref), it changes weights that lie in their bounds when a held weight is under its threshold.
 
 The rules of a threshold and a bound are those of the mixed-integer threshold of a [`JuMPOptimiser`](@ref), so the feasible set is the same. A long with `ub < lt` must be zero, and the finaliser removes it first. A long with `lb > 0` must be held, so its floor is `max(lb, lt)`, and the finaliser never removes it. The bounds give the side of an asset when they exclude one sign. The short side is the mirror.
 
@@ -471,6 +471,7 @@ The fourth row removes the smallest weight first. The rescale lifts `0.034` over
 | [`AssetRedistribution`](@ref)        | to the free held weights of the side that `idx` names, in equal parts     |
 | [`SideRedistribution`](@ref)         | by the rule of `l` on the long side and the rule of `s` on the short side |
 | a plain function                     | through its functor, which moves a surplus and no deficit                 |
+| `nothing`                            | to no asset, so each move is a gap                                        |
 
 A plain function, or a rule with the functor alone, cannot move the deficit of a weight that the finaliser lifts to its floor. [`finalise_weight_bounds`](@ref) then reports an [`OptimisationFailure`](@ref) that names the cause.
 
@@ -519,10 +520,10 @@ $(DocStringExtensions.FIELDS)
     ThresholdWeightFinaliser(;
         lt::Option{<:BtE_Bt} = nothing,
         st::Option{<:BtE_Bt} = nothing,
-        wr::RedistributionAlg_Func = ProportionalRedistribution()
+        wr::Option{<:RedistributionAlg_Func} = ProportionalRedistribution()
     ) -> ThresholdWeightFinaliser
 
-Keywords correspond to the struct's fields. With `lt` and `st` both `nothing`, the finaliser is a repair of the bounds that keeps each side and each zero. `wr` cannot be `nothing`, because a finaliser keeps the budget.
+Keywords correspond to the struct's fields. With `lt` and `st` both `nothing`, the finaliser is a repair of the bounds that keeps each side and each zero. With `wr = nothing`, the finaliser moves no mass, and it still keeps the budget. Each move is a gap that the other side cannot take either. [`finalise_weight_bounds`](@ref) then reports an [`OptimisationFailure`](@ref) unless the weights need no move, and the fallback chain runs.
 
 ## Validation
 
@@ -535,7 +536,7 @@ Keywords correspond to the struct's fields. With `lt` and `st` both `nothing`, t
 
   - `lt`: Recursively viewed through [`port_opt_view`](@ref).
   - `st`: Recursively viewed through [`port_opt_view`](@ref).
-  - `wr`: Viewed through [`port_opt_view`](@ref). An [`AssetRedistribution`](@ref) maps its positions to the selected assets. When it keeps none, it moves no mass, and each move of the view is a gap.
+  - `wr`: Viewed through [`port_opt_view`](@ref). An [`AssetRedistribution`](@ref) maps its positions to the selected assets. When it keeps none, the view is `nothing`, which moves no mass, so each move of the view is a gap.
 
 # Examples
 
@@ -578,17 +579,17 @@ julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Thr
     """
     @vprop st
     """
-    Rule that moves mass to the other held assets of the side. The mass is the weight of a removed asset, the excess over a cap, or the deficit under a floor.
+    Rule that moves mass to the other held assets of the side, or `nothing`, which moves no mass. The mass is the weight of a removed asset, the excess over a cap, or the deficit under a floor.
     """
     @vprop wr
     function ThresholdWeightFinaliser(lt::Option{<:BtE_Bt}, st::Option{<:BtE_Bt},
-                                      wr::RedistributionAlg_Func)
+                                      wr::Option{<:RedistributionAlg_Func})
         return new{typeof(lt), typeof(st), typeof(wr)}(lt, st, wr)
     end
 end
 function ThresholdWeightFinaliser(; lt::Option{<:BtE_Bt} = nothing,
                                   st::Option{<:BtE_Bt} = nothing,
-                                  wr::RedistributionAlg_Func = ProportionalRedistribution())::ThresholdWeightFinaliser
+                                  wr::Option{<:RedistributionAlg_Func} = ProportionalRedistribution())::ThresholdWeightFinaliser
     return ThresholdWeightFinaliser(lt, st, wr)
 end
 function name_keyed(wf::ThresholdWeightFinaliser)

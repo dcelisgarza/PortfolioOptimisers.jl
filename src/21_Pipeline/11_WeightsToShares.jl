@@ -44,7 +44,7 @@ The fees of the optimisation result price the scored weights in both cases. The 
 
 The realised weights of each side sum to the budget of that side of the target weights. The rounding leftover of the share counts is spread over the positions. Only the weight of an Unpriced Asset under `wr = nothing` leaves the positions, and that cash earns a zero return.
 
-The step has no state. Under an Online Scheme, `partial_fit!(pipe, data)` folds the row owner, and `fit(pipe)` allocates at the last price row that the [`PricesToReturns`](@ref) step holds. A universe step that cuts the assets views the step at the kept assets. `alg` takes its own [`port_opt_view`](@ref), the fees and the Investable Mask take the kept positions, and an [`AssetRedistribution`](@ref) maps its positions to the kept assets.
+The step has no state. Under an Online Scheme, `partial_fit!(pipe, data)` folds the row owner, and `fit(pipe)` allocates at the last price row that the [`PricesToReturns`](@ref) step holds. A universe step that cuts the assets views the step at the kept assets. `alg` takes its own [`port_opt_view`](@ref), the fees and the Investable Mask take the kept positions, and an [`AssetRedistribution`](@ref) maps its positions to the kept assets. A rule that keeps none of them becomes `nothing`.
 
 # Fields
 

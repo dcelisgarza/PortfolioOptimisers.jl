@@ -639,6 +639,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
+  - `idx` is not empty, else an [`IsEmptyError`](@ref). A rule that moves the weight to no asset is `nothing`, and [`port_opt_view`](@ref) gives `nothing` when the view keeps no asset of `idx`.
   - No entry of `idx` is a `Bool`, else an `ArgumentError`. The entries are positions, and a mask is not.
   - Every entry of `idx` is positive, else a `DomainError`.
   - [`FiniteAllocationInput`](@ref) checks that no entry of `idx` is larger than the length of `w`, with [`assert_redistribution_rule`](@ref).
@@ -670,10 +671,12 @@ julia> AssetRedistribution(; idx = 4)([0.5, 0.3, 0.2, 0.0], [false, false, true,
 """
 @concrete struct AssetRedistribution <: AbstractWeightRedistributionAlgorithm
     """
-    Index, or vector of indices, of the assets that take the weight of the masked assets, in the order of `w`. An empty vector names no asset, so the rule moves no weight, as `nothing` does. [`port_opt_view`](@ref) gives it when the view keeps no asset of `idx`.
+    Index, or vector of indices, of the assets that take the weight of the masked assets, in the order of `w`.
     """
     idx
     function AssetRedistribution(idx::Union{Integer, VecInt})
+        @argcheck(!isempty(idx),
+                  IsEmptyError("idx cannot be empty. A rule that moves the weight to no asset is `nothing`."))
         @argcheck(!any(i -> isa(i, Bool), idx),
                   ArgumentError("idx holds the positions of assets, so no entry can be a Bool. Got\nidx => $idx. Write findall(idx) for a mask."))
         @argcheck(all(>(0), idx), DomainError(idx, "every entry of idx must be > 0"))
@@ -1033,14 +1036,14 @@ function assert_redistribution_rule(wr::SideRedistribution, N::Integer)::Nothing
     return nothing
 end
 """
-    port_opt_view(wr::AssetRedistribution, i, args...) -> AssetRedistribution
+    port_opt_view(wr::AssetRedistribution, i, args...) -> Option{<:AssetRedistribution}
     port_opt_view(wr::SideRedistribution, i, args...) -> SideRedistribution
 
 Return the redistribution rule of the assets `i`, the book in which only these assets trade.
 
 An [`AssetRedistribution`](@ref) states positions in the book. The view maps each position that `i` keeps to its position among the assets `i`, and drops the others. `i` is a vector of positions or a mask, and `:` keeps the rule.
 
-A rule that keeps no position has an empty `idx`. It moves the weight to no asset, as `nothing` does, and it stays a rule. The `wr` of a [`ThresholdWeightFinaliser`](@ref) cannot be `nothing`, and it takes this view too. A `SideRedistribution` views each side. Every other rule reads no position, so the generic view keeps it.
+A rule that keeps no position is `nothing`, which moves the weight to no asset. Every slot that holds a rule takes `nothing`: the `wr` of [`FiniteAllocationInput`](@ref), of [`WeightsToShares`](@ref) and of [`ThresholdWeightFinaliser`](@ref), and each side of a [`SideRedistribution`](@ref). A `SideRedistribution` views each side. Every other rule reads no position, so the generic view keeps it.
 
 A [`WeightsToShares`](@ref) step after a universe step of a [`Pipeline`](@ref) views its rule with this method.
 
@@ -1060,6 +1063,9 @@ A [`WeightsToShares`](@ref) step after a universe step of a [`Pipeline`](@ref) v
 julia> PortfolioOptimisers.port_opt_view(AssetRedistribution(; idx = [2, 4]), [1, 4]).idx
 1-element Vector{Int64}:
  2
+
+julia> isnothing(PortfolioOptimisers.port_opt_view(AssetRedistribution(; idx = 2), [1, 3]))
+true
 ```
 
 # Related
@@ -1073,7 +1079,8 @@ function port_opt_view(wr::AssetRedistribution, i, args...)
     if eltype(keep) === Bool
         keep = findall(keep)
     end
-    return AssetRedistribution(findall(in(wr.idx), keep))
+    idx = findall(in(wr.idx), keep)
+    return isempty(idx) ? nothing : AssetRedistribution(idx)
 end
 port_opt_view(wr::AssetRedistribution, ::Colon, args...) = wr
 function port_opt_view(wr::SideRedistribution, i, args...)
