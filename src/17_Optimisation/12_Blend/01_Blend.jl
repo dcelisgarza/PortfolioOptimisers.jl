@@ -353,7 +353,9 @@ The members are all predictions, a `Blend` of predictions among them, or none is
 
 A `Pipeline` or a `PipelineResult` that ends in a [`WeightsToShares`](@ref) step has both. [`weights_source_result`](@ref) reads its target weights under `TargetWeights`, and the realised weights of its allocation under `RealisedWeights`.
 
-A member whose weights carry names is put on the assets of the call by name. An asset of the call that the member does not hold gets a zero. An asset of the member that the call does not hold is masked, and `wr` moves its weight to the other assets of its side. With `wr = nothing`, the weight stays as cash. A rule also leaves the weight of a side as cash when that side holds no other asset of the call. In both cases the `Blend` logs a warning that names the member and the assets. With `strict = true`, it throws an `ArgumentError` instead. A member whose weights carry no names is read by position, so it must hold one weight for each asset of the call.
+A member whose weights carry names is put on the assets of the call by name. An asset of the call that the member does not hold gets a zero. An asset of the member that the call does not hold is masked, and `wr` moves its weight to the other assets of its side. With `wr = nothing`, the weight stays as cash.
+
+A rule also leaves the weight of a side as cash when that side holds no other asset of the call. In both cases the `Blend` logs a warning that names the member and the assets. With `strict = true`, it throws an `ArgumentError` instead. A member whose weights carry no names is read by position, so it must hold one weight for each asset of the call.
 
 ## Compositions
 
@@ -784,7 +786,9 @@ end
 
 View a member of a [`Blend`](@ref) at the asset indices `i`.
 
-A member whose weights carry no names takes the view of [`port_opt_view`](@ref), because the `Blend` reads it by position. An estimator is viewed. An optimisation Result and a finite allocation Result refuse a view of a subset of their assets. A [`Pipeline`](@ref), a [`PipelineResult`](@ref) and an [`AbstractPredictionResult`](@ref) carry the names of their weights. The `Blend` puts them on the assets of the view by name, and the view leaves them unchanged. The pipeline file holds the method for a `PipelineResult`, and the file of the prediction members holds the method for a prediction. The file of the online step holds the method for a `Pipeline`. It slices the rows that `Online(pipe)` buffered, and refuses the state of a bare `Pipeline` that folded rows.
+A member whose weights carry no names takes the view of [`port_opt_view`](@ref), because the `Blend` reads it by position. An estimator is viewed. An optimisation Result and a finite allocation Result refuse a view of a subset of their assets. A [`Pipeline`](@ref), a [`PipelineResult`](@ref) and an [`AbstractPredictionResult`](@ref) carry the names of their weights. The `Blend` puts them on the assets of the view by name, and the view leaves them unchanged.
+
+The pipeline file holds the method for a `PipelineResult`, and the file of the prediction members holds the method for a prediction. The file of the online step holds the method for a `Pipeline`. It slices the rows that `Online(pipe)` buffered, and refuses the state of a bare `Pipeline` that folded rows.
 
 # Arguments
 
@@ -965,7 +969,7 @@ end
 
 Log a warning when the redistribution rule of a [`Blend`](@ref) leaves a part of the weight of member `k` as cash. Under `strict`, throw an `ArgumentError` instead.
 
-The masked assets of the member are outside the call. With `wr = nothing`, their weight stays as cash. A rule moves the weight of a side to the other assets of that side, and it moves nothing when the side holds no other asset of the call. The function compares the sum of each side of the member before and after the rule, so it finds both losses.
+The masked assets of the member are outside the call. With `wr = nothing`, their weight stays as cash. A rule moves the weight of a side to the other assets of that side. It moves nothing when the side holds no other asset of the call. The function compares the sum of each side of the member before and after the rule, so it finds both losses.
 
 # Arguments
 
