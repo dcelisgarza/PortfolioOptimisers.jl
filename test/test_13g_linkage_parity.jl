@@ -32,8 +32,9 @@ The verdicts:
   - Parity: NCO on Ward at `max_clusters = 2, 3`, n = 10, 20, seeds 0 to 4 (check 11,
     `Parity_Linkage_Corr_Nco`, made by `graph2162/nco2238/stage.py` and `stage_tight.py` under the
     oracle at v1.15.10). Both sides stop within 4.4e-4 of the exact optimum at the default
-    tolerances of the solver. At 1e-12, with the variance as a quadratic objective, ours meets
-    it to 1.1e-7 and the oracle to 3.0e-6, and the two differ by 3.0e-6 (#2238).
+    tolerances of the solver. With the step fraction of the oracle's solver, about 0.85, ours
+    meets it to 2.7e-5. At 1e-12, with the variance as a quadratic objective, ours meets it to
+    1.1e-7 and the oracle to 3.0e-6, and the two differ by 3.0e-6 (#2238).
   - Parity: the oracle's automatic number of clusters (check 12, #2239), under
     `SecondOrderDifference(; alg = MeanValue(), centre = true)` and the rule
     `max_k = N -> max(7, round(Int, sqrt(N)) - 1)`, on all seven linkages, n = 7, 10, 20 and
@@ -45,7 +46,8 @@ The verdicts:
     #2526, `Parity_OptimalNumberClusters_Corr_HercK` and `_NcoK`, made by
     `graph2162/onc2526/oracle_gen.py` under the oracle at v1.15.10). HERC on all seven linkages
     to 3.3e-16, where the oracle's `fcluster` gives `k`, and NCO on Ward within 5.0e-6 of the
-    oracle and 6.0e-8 of the exact optimum at 1e-12.
+    oracle and 6.0e-8 of the exact optimum at 1e-12. At the default tolerances and the step
+    fraction of the oracle's solver, ours is within 6.4e-5 of it and the oracle within 4.0e-4.
 =#
 using PortfolioOptimisers, Test, Clustering, LinearAlgebra, StableRNGs, Statistics, Clarabel
 include(joinpath(@__DIR__, "parity_harness.jl"))
@@ -579,6 +581,14 @@ end
                    opt = JuMPOptimiser(;
                                        slv = Solver(; solver = Clarabel.Optimizer,
                                                     settings = Dict("verbose" => false))))
+    # The default solver with the step fraction of the oracle's solver, about 0.85. Clarabel
+    # takes 0.99 by default.
+    mrm = MeanRisk(;
+                   opt = JuMPOptimiser(;
+                                       slv = Solver(; solver = Clarabel.Optimizer,
+                                                    settings = Dict("verbose" => false,
+                                                                    "max_step_fraction" =>
+                                                                        0.85))))
     # The strict solves state the variance as a quadratic objective. Under the default
     # `SquaredSOCRiskExpr`, Clarabel minimises the square of a cone variable: at 1e-12 it stops
     # 3.9e-6 from the exact optimum (7.7e-6 under the flags of CI), at 1e-13 1.9e-6, and at
@@ -601,7 +611,7 @@ end
                                                      solver = Clarabel.Optimizer,
                                                      settings = tset(1e-11),
                                                      check_sol = almost)]))
-    ours_d = ours_t = oracle_d = oracle_t = pair_d = pair_t = 0.0
+    ours_d = ours_t = ours_m = oracle_d = oracle_t = pair_d = pair_t = 0.0
     for n in (10, 20), s in 0:4, k in (2, 3)
         X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
         rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
@@ -609,6 +619,7 @@ end
                                 onc = OptimalNumberClusters(; alg = k))
         wd = optimise(NestedClustered(; cle = cle, opti = mrd, opto = mrd), rd)
         wt = optimise(NestedClustered(; cle = cle, opti = mrt, opto = mrt), rd)
+        wm = optimise(NestedClustered(; cle = cle, opti = mrm, opto = mrm), rd)
         # A failed solve gives NaN weights, and `max` would carry the NaN into the bounds.
         @test all(isfinite, wt.w)
         we = lnk_nco(X, assignments(wd.clr))
@@ -617,22 +628,35 @@ end
         ot = rows[rows[:, 4] .== 1, 5:(4 + n)][1, :]
         ours_d = max(ours_d, maximum(abs, wd.w - we))
         ours_t = max(ours_t, maximum(abs, wt.w - we))
+        ours_m = max(ours_m, maximum(abs, wm.w - we))
         oracle_d = max(oracle_d, maximum(abs, od - we))
         oracle_t = max(oracle_t, maximum(abs, ot - we))
         pair_d = max(pair_d, maximum(abs, wd.w - od))
         pair_t = max(pair_t, maximum(abs, wt.w - ot))
     end
-    # At the default tolerances both sides stop within 4.4e-4 of the exact optimum, ours at
-    # 4.4e-4 and the oracle at 3.7e-4 on 2026-12-03, and they differ by 4.1e-4. The variance of a
-    # weight error grows with its square, so a gap tolerance of 1e-8 leaves the weights loose to
-    # about 1e-4. At 1e-12 both meet the exact optimum, ours at 1.1e-7 and the oracle at 3.0e-6,
-    # and each other at 3.0e-6, on 2026-12-04, in a plain process and under the flags of CI alike.
+    # The variance of a weight error grows with its square, so a gap tolerance of 1e-8 leaves
+    # the weights loose to about 1e-4. Most of the gap at the default tolerances is the step
+    # fraction of the solver: Clarabel takes 0.99, and the oracle's solver about 0.85. The
+    # largest distance to the exact optimum, on 2026-12-04, in a plain process and under the
+    # flags of CI alike:
+    #
+    # | Solve                                        | ours   | the oracle |
+    # | :------------------------------------------- | :----- | :--------- |
+    # | default tolerances                           | 4.4e-4 | 3.7e-4     |
+    # | default tolerances, `max_step_fraction` 0.85 | 2.7e-5 |            |
+    # | 1e-12, variance as a quadratic objective     | 1.1e-7 | 3.0e-6     |
+    #
+    # The two sides differ by 4.1e-4 at the default tolerances and by 3.0e-6 at 1e-12.
     @test ours_d <= 1e-3
     @test oracle_d <= 1e-3
     @test pair_d <= 1e-3
     @test ours_t <= 1e-6
     @test oracle_t <= 1e-5
     @test pair_t <= 1e-5
+    # At the step fraction of the oracle's solver, ours is at least as close as the oracle at
+    # its default tolerances.
+    @test ours_m <= oracle_d
+    @test ours_m <= 2e-4
 end
 
 @testset "12. The automatic number of clusters: `centre` and a rule in `max_k` (#2239)" begin
@@ -820,6 +844,14 @@ end
                    opt = JuMPOptimiser(;
                                        slv = Solver(; solver = Clarabel.Optimizer,
                                                     settings = Dict("verbose" => false))))
+    # The default solver with the step fraction of the oracle's solver, about 0.85. Clarabel
+    # takes 0.99 by default.
+    mrm = MeanRisk(;
+                   opt = JuMPOptimiser(;
+                                       slv = Solver(; solver = Clarabel.Optimizer,
+                                                    settings = Dict("verbose" => false,
+                                                                    "max_step_fraction" =>
+                                                                        0.85))))
     # The strict solves state the variance as a quadratic objective and take an ALMOST_OPTIMAL
     # point, as in check 11, which states why.
     almost = (; allow_local = true, allow_almost = true)
@@ -833,13 +865,14 @@ end
                                                      solver = Clarabel.Optimizer,
                                                      settings = tset(1e-11),
                                                      check_sol = almost)]))
-    ours_d = ours_t = oracle_d = oracle_t = pair_d = pair_t = 0.0
+    ours_d = ours_t = ours_m = oracle_d = oracle_t = pair_d = pair_t = 0.0
     for n in (10, 20), s in 0:4, k in (n == 10 ? (4, 6) : (5, 8))
         X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
         rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
         cle = stated(WardLinkage(), k)
         wd = optimise(NestedClustered(; cle = cle, opti = mrd, opto = mrd), rd)
         wt = optimise(NestedClustered(; cle = cle, opti = mrt, opto = mrt), rd)
+        wm = optimise(NestedClustered(; cle = cle, opti = mrm, opto = mrm), rd)
         @test maximum(assignments(wd.clr)) == k
         @test all(isfinite, wt.w)
         we = lnk_nco(X, assignments(wd.clr))
@@ -848,19 +881,30 @@ end
         ot = rows[rows[:, 4] .== 1, 5:(4 + n)][1, :]
         ours_d = max(ours_d, maximum(abs, wd.w - we))
         ours_t = max(ours_t, maximum(abs, wt.w - we))
+        ours_m = max(ours_m, maximum(abs, wm.w - we))
         oracle_d = max(oracle_d, maximum(abs, od - we))
         oracle_t = max(oracle_t, maximum(abs, ot - we))
         pair_d = max(pair_d, maximum(abs, wd.w - od))
         pair_t = max(pair_t, maximum(abs, wt.w - ot))
     end
-    # At the default tolerances ours stops within 1.2e-3 of the exact optimum and the oracle
-    # within 4.0e-4, and they differ by 8.4e-4, on 2026-12-03 (check 11 states why). At 1e-12
-    # both meet the exact optimum, ours at 6.0e-8 and the oracle at 5.0e-6, and each other at
-    # 5.0e-6, on 2026-12-04, in a plain process and under the flags of CI alike.
+    # The largest distance to the exact optimum, on 2026-12-04, in a plain process and under
+    # the flags of CI alike (check 11 states why the default tolerances leave a gap):
+    #
+    # | Solve                                        | ours   | the oracle |
+    # | :------------------------------------------- | :----- | :--------- |
+    # | default tolerances                           | 1.2e-3 | 4.0e-4     |
+    # | default tolerances, `max_step_fraction` 0.85 | 6.4e-5 |            |
+    # | 1e-12, variance as a quadratic objective     | 6.0e-8 | 5.0e-6     |
+    #
+    # The two sides differ by 8.4e-4 at the default tolerances and by 5.0e-6 at 1e-12.
     @test ours_d <= 2e-3
     @test oracle_d <= 2e-3
     @test pair_d <= 2e-3
     @test ours_t <= 1e-6
     @test oracle_t <= 1e-5
     @test pair_t <= 1e-5
+    # At the step fraction of the oracle's solver, ours is at least as close as the oracle at
+    # its default tolerances, as in check 11.
+    @test ours_m <= oracle_d
+    @test ours_m <= 2e-4
 end
