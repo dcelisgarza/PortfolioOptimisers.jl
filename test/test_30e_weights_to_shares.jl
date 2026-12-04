@@ -340,6 +340,13 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
         r3 = fit(mk(), PricesResult(; X = TimeArray(ts, P3, nx)))
         m3 = po.result_investable_mask(po.weights_source_result(r3))
         @test m3 == po.result_investable_mask(r3.ctx.opt) == BitVector([1, 1, 1, 0])
+        # A lens write and a rebuild of the realised result read `retcode` and `w` from the
+        # allocation again, and a write of one of them is refused.
+        rw = po.weights_source_result(RealisedWeights(), res)
+        rb = po.rebuild_struct(rw, (; alc = r3.ctx.allocation))
+        @test rb.w == r3.ctx.allocation.w && rb.retcode == r3.ctx.allocation.retcode
+        @test po.RealisedWeightsResult(; opt = rw.opt, alc = rw.alc).w == rw.w
+        @test_throws ArgumentError po.rebuild_struct(rw, (; w = rw.w))
     end
 
     @testset "the search reaches the step" begin

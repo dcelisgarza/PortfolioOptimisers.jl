@@ -470,6 +470,13 @@ Internal machinery, not part of the user-facing API.
 
 $(DocStringExtensions.FIELDS)
 
+# Constructors
+
+    RealisedWeightsResult(; opt::NonFiniteAllocationOptimisationResult,
+                          alc::FiniteAllocationOptimisationResult) -> RealisedWeightsResult
+
+Keywords correspond to the fields `opt` and `alc`. The constructor reads `retcode` and `w` from `alc`, and sets `fb` to `nothing`. A lens write of one of these three fields raises an `ArgumentError`.
+
 # Related
 
   - [`weights_source_result`](@ref)
@@ -505,8 +512,15 @@ $(DocStringExtensions.FIELDS)
                                                                                           nothing)
     end
 end
+function RealisedWeightsResult(; opt::NonFiniteAllocationOptimisationResult,
+                               alc::FiniteAllocationOptimisationResult)::RealisedWeightsResult
+    return RealisedWeightsResult(opt, alc)
+end
+# The inner constructor reads `retcode` and `w` from `alc`, and sets `fb` to `nothing`, so a
+# lens write leaves them out.
 @forward_properties RealisedWeightsResult begin
     forward(opt)
+    derived(retcode, w, fb)
 end
 function result_investable_mask(res::RealisedWeightsResult)
     return result_investable_mask(res.opt)
