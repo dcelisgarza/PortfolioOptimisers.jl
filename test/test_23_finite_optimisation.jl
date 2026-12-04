@@ -1122,9 +1122,9 @@ end
                     (0.2, ProportionalRedistribution()) => [62.0, 19.0, 0.0],
                     (0.2, EvenRedistribution()) => [60.0, 20.0, 0.0],
                     (0.2, AssetRedistribution(; idx = 2)) => [50.0, 25.0, 0.0])
-    for ((w3, upw), shares) in expected
+    for ((w3, wr), shares) in expected
         w = w3 == 0 ? [0.5, 0.5, 0.0] : [0.5, 0.3, 0.2]
-        fai = FiniteAllocationInput(; w = w, prices = p, cash = 1000.0, upw = upw)
+        fai = FiniteAllocationInput(; w = w, prices = p, cash = 1000.0, wr = wr)
         for alg in (ga, da)
             r = optimise(alg, fai)
             @test isa(r.retcode, OptimisationSuccess)
@@ -1159,7 +1159,7 @@ end
     @test SideRedistribution(; l = EvenRedistribution(),
                              s = AssetRedistribution(; idx = 4))(w, umsk) ≈
           [0.75, 0.45, 0.0, -0.2, 0.0]
-    @test SideRedistribution()(w, umsk) == PO.unpriced_weights(nothing, w, umsk)
+    @test SideRedistribution()(w, umsk) == PO.redistribute_weights(nothing, w, umsk)
     # The rule of a side is checked as a whole rule is.
     @test_throws ArgumentError SideRedistribution(; s = (w, m) -> w)(w, umsk)
     # A nested SideRedistribution adds nothing, so the constructor refuses it on each side.
@@ -1168,8 +1168,8 @@ end
     for alg in (ga, da)
         r = optimise(alg,
                      FiniteAllocationInput(; w = w, prices = pls, cash = 1000.0,
-                                           upw = SideRedistribution(;
-                                                                    l = ProportionalRedistribution())))
+                                           wr = SideRedistribution(;
+                                                                   l = ProportionalRedistribution())))
         @test collect(r.shares) == [80.0, 20.0, 0.0, -20.0, 0.0]
     end
     @test EvenRedistribution()([0.5, 0.5, -0.2], [false, false, true]) ≈ [0.5, 0.5, 0.0]
@@ -1181,11 +1181,11 @@ end
           [0.6, 0.4, 0.0, 0.0]
     @test ProportionalRedistribution()([1.0, 1, 0, 2], [false, false, false, true]) ==
           [2.0, 2.0, 0.0, 0.0]
-    @test PO.unpriced_weights(nothing, [1.0, 2], [false, true]) == [1.0, 0.0]
+    @test PO.redistribute_weights(nothing, [1.0, 2], [false, true]) == [1.0, 0.0]
     for alg in (ga, da)
         r = optimise(alg,
                      FiniteAllocationInput(; w = w, prices = pls, cash = 1000.0,
-                                           upw = ProportionalRedistribution()))
+                                           wr = ProportionalRedistribution()))
         @test collect(r.shares) == [80.0, 20.0, 0.0, -40.0, 0.0]
         @test all(isfinite, r.cost)
     end
@@ -1204,9 +1204,9 @@ end
 
     # A plain function is a rule, and a rule must zero every Unpriced Asset.
     fun = FiniteAllocationInput(; w = [0.5, 0.5], prices = [1.0, NaN], cash = 10.0,
-                                upw = (w, m) -> [1.0, 0.0])
+                                wr = (w, m) -> [1.0, 0.0])
     @test collect(optimise(ga, fun).shares) == [10.0, 0.0]
-    bad = FiniteAllocationInput(; w = [0.5, 0.5], prices = [1.0, NaN], upw = (w, m) -> w)
+    bad = FiniteAllocationInput(; w = [0.5, 0.5], prices = [1.0, NaN], wr = (w, m) -> w)
     @test_throws ArgumentError optimise(ga, bad)
 
     # Validation.
@@ -1221,7 +1221,7 @@ end
     # The check does not read the prices: a wrong position is refused on a date on which
     # every asset has a price too, and a correct one passes on both dates.
     for p in ([10.0, 20.0, 5.0], [10.0, 20.0, NaN])
-        fai(upw) = FiniteAllocationInput(; w = w, prices = p, cash = 1e3, upw = upw)
+        fai(wr) = FiniteAllocationInput(; w = w, prices = p, cash = 1e3, wr = wr)
         for idx in (4, 7, [1, 4], UInt8(4))
             bad = AssetRedistribution(; idx = idx)
             @test_throws DomainError fai(bad)
@@ -1231,11 +1231,11 @@ end
                                                            nothing, ProceedsCollateral(),
                                                            bad)
         end
-        for upw in (nothing, ProportionalRedistribution(), EvenRedistribution(),
-                    AssetRedistribution(; idx = 3), AssetRedistribution(; idx = 1:3),
-                    SideRedistribution(; l = AssetRedistribution(; idx = [1, 3])),
-                    (w, m) -> [0.5, 0.3, 0.0])
-            @test isa(optimise(GreedyAllocation(), fai(upw)).retcode, OptimisationSuccess)
+        for wr in (nothing, ProportionalRedistribution(), EvenRedistribution(),
+                   AssetRedistribution(; idx = 3), AssetRedistribution(; idx = 1:3),
+                   SideRedistribution(; l = AssetRedistribution(; idx = [1, 3])),
+                   (w, m) -> [0.5, 0.3, 0.0])
+            @test isa(optimise(GreedyAllocation(), fai(wr)).retcode, OptimisationSuccess)
         end
     end
     # A mask is not a list of positions. An all-`true` mask has no entry below one, and it
@@ -1252,7 +1252,7 @@ end
     ga = GreedyAllocation()
     da = DiscreteAllocation(; slv = slv, fb = nothing)
     # The two books of the issue spend 700 of 1000. The weight of the Unpriced Asset under
-    # `upw = nothing`, and the weight outside a budget of 0.7, are 300 that no side gets,
+    # `wr = nothing`, and the weight outside a budget of 0.7, are 300 that no side gets,
     # and the cash reports them.
     books = [FiniteAllocationInput(; w = [0.5, 0.3, 0.2], prices = [10.0, NaN, 20.0],
                                    cash = 1000.0),
@@ -1269,7 +1269,7 @@ end
         r = optimise(alg,
                      FiniteAllocationInput(; w = [0.5, 0.3, 0.2],
                                            prices = [10.0, NaN, 20.0], cash = 1000.0,
-                                           upw = ProportionalRedistribution()))
+                                           wr = ProportionalRedistribution()))
         @test 0 <= r.cash <= 10.0
     end
     # Under `CashCollateral` the short money ties up cash, so the absolute costs close the
@@ -1563,14 +1563,14 @@ end
         # The rule of the unpriced assets reads the whole book, and its positions are those
         # of the book: the weight of asset 3 goes to asset 2, in each view.
         fu = FiniteAllocationInput(; w = [0.5, 0.3, 0.2], prices = [10.0, 20.0, NaN],
-                                   cash = 1000.0, upw = AssetRedistribution(; idx = 2))
+                                   cash = 1000.0, wr = AssetRedistribution(; idx = 2))
         @test PO.port_opt_view(fu, [2, 3]).w ≈ [0.5, 0.0]
         @test PO.port_opt_view(fu, [1, 3]).w ≈ [0.5, 0.0]
         @test PO.port_opt_view(fu, [2]).w ≈ [0.5]
-        @test isnothing(PO.port_opt_view(fu, [2, 3]).upw)
+        @test isnothing(PO.port_opt_view(fu, [2, 3]).wr)
         rule(w, umsk) = [w[1] + sum(w[umsk]); w[2]; 0.0]
         fr = FiniteAllocationInput(; w = [0.5, 0.3, 0.2], prices = [10.0, 20.0, NaN],
-                                   cash = 1000.0, upw = rule)
+                                   cash = 1000.0, wr = rule)
         @test PO.port_opt_view(fr, [2, 1]).w ≈ [0.3, 0.7]
     end
 end

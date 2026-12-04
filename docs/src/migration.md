@@ -1561,3 +1561,38 @@ A mixed-integer slot gates each weight with a binary variable: `card`, `gcard`, 
 - **The numbers of a JuMP optimiser with a `TrackingError` and fees move.** Every risk measure of the optimiser read the gross returns before, because the tracking row registered the returns before the fees. Now each one reads the returns net of fees. A fixed fee beside a tracking error raised a `KeyError` on `:fee_fa` before, and now it solves. A tracking error of a `ProgrammeAllocationSet` inside the model of a leader now reads the fees of the leader, as its risk ceilings did already.
 - **A weight finaliser of your own** now takes the context of the head. Write `PortfolioOptimisers.opt_weight_bounds(wf::MyFinaliser, wb, w, ctx...)` where you wrote `opt_weight_bounds(wf::MyFinaliser, wb, w)` before. The context is `pr`, `rd`, `sets`, `fees` and `strict`.
 - **A deviation of your own for `JuMPWeightFinaliser`**, a subtype of `JuMPWeightFinaliserFormulation`, now gives its deviation to `PortfolioOptimisers.set_divergence_objective!`, so the penalties of the block join the objective. A method that sets the objective itself still runs, and it ignores a penalty.
+
+## From v0.42.0 to v0.43.0
+
+### [The rule for the weight of an asset with no price is a weight redistribution rule](@id migration-next-weight-redistribution)
+
+The family that moves the target weight of an asset with no price in a finite allocation has a general name. A rule of the family reads a mask of assets, and moves the weight of each masked asset to the other assets of its side. A finite allocation gives it the mask of its assets with a `NaN` price, as before. The numbers do not change.
+
+| Previous release | This release |
+| --- | --- |
+| `PortfolioOptimisers.AbstractUnpricedWeightAlgorithm` | `PortfolioOptimisers.AbstractWeightRedistributionAlgorithm` |
+| `PortfolioOptimisers.unpriced_weights` | `PortfolioOptimisers.redistribute_weights` |
+| The keyword and field `upw` of `FiniteAllocationInput` | `wr` |
+| The internal alias `UnpricedAlg_Func` | `RedistributionAlg_Func` |
+| The internal function `unpriced_side_weight` | `redistribution_side_weight` |
+| The internal function `assert_unpriced_rule` | `assert_redistribution_rule` |
+
+`ProportionalRedistribution`, `EvenRedistribution`, `AssetRedistribution` and `SideRedistribution` keep their names.
+
+The previous release:
+
+```julia
+fai = FiniteAllocationInput(; w = w, prices = prices, upw = ProportionalRedistribution())
+```
+
+This release:
+
+```julia
+fai = FiniteAllocationInput(; w = w, prices = prices, wr = ProportionalRedistribution())
+```
+
+- **The keyword `upw`** of `FiniteAllocationInput` raises a `MethodError`. Write `wr`. A positional call does not change.
+- **The field `upw`** is the field `wr`. Code that reads `fai.upw` reads `fai.wr`.
+- **The show** of a `FiniteAllocationInput` prints the row `wr` in place of the row `upw`.
+- **The message** of the `ArgumentError` that a rule with a wrong answer raises names a masked asset, where it named an unpriced asset.
+- **A rule of your own** subtypes `PortfolioOptimisers.AbstractWeightRedistributionAlgorithm`. Its call method does not change.
