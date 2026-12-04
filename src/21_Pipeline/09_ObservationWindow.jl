@@ -22,16 +22,16 @@ A window keeps no row when it keeps no observation: no return row, or fewer than
 
 A `Dates.Period` moves a `ZonedDateTime` by the rules of TimeZones.jl. A calendar period, such as `Day(1)` or `Month(1)`, keeps the wall-clock time across a change of daylight saving time. A fixed period, such as `Hour(24)`, adds an absolute duration. Use a calendar period for zoned timestamps.
 
-| Composition                                                              | Answer                                                      |
-|:------------------------------------------------------------------------ |:----------------------------------------------------------- |
-| First step of a `Pipeline`                                               | Accepted                                                    |
-| A [`TrainTestSplit`](@ref) after the window                              | Accepted. The split cuts the window                         |
-| Any other position, or inside a [`PipelineStep`](@ref)                   | Refused at construction                                     |
-| A nested `Pipeline` that starts with a window and ends with an optimiser | Accepted. The window cuts the data of the nested pipeline   |
-| [`cross_val_predict`](@ref) and [`search_cross_validation`](@ref)        | Accepted. Each fold fits on the window of its training rows |
-| A search grid key such as `"window.length"`                              | Accepted                                                    |
-| The online fold of an Online Scheme, and `partial_fit!` of the pipeline  | Refused. Use `Online(pipe)`                                 |
-| `Online(pipe)` and `Online(pipe; max_history = n)`                       | Accepted. The window cuts the buffer                        |
+| Composition                                                                                           | Answer                                                      |
+|:----------------------------------------------------------------------------------------------------- |:----------------------------------------------------------- |
+| First step of a `Pipeline`                                                                            | Accepted                                                    |
+| A [`TrainTestSplit`](@ref) after the window                                                           | Accepted. The split cuts the window                         |
+| Any other position, or inside a [`PipelineStep`](@ref)                                                | Refused at construction                                     |
+| A nested `Pipeline` that starts with a window and ends with an optimiser, bare or in a `PipelineStep` | Accepted. The window cuts the data of the nested pipeline   |
+| [`cross_val_predict`](@ref) and [`search_cross_validation`](@ref)                                     | Accepted. Each fold fits on the window of its training rows |
+| A search grid key such as `"window.length"`                                                           | Accepted                                                    |
+| The online fold of an Online Scheme, and `partial_fit!` of the pipeline                               | Refused. Use `Online(pipe)`                                 |
+| `Online(pipe)` and `Online(pipe; max_history = n)`                                                    | Accepted. The window cuts the buffer                        |
 
 # Fields
 
@@ -755,6 +755,7 @@ Check the position of an [`ObservationWindow`](@ref) among the steps of a [`Pipe
   - A window is the first step. Raises an `ArgumentError`.
   - A [`PipelineStep`](@ref) holds no window. Raises an `ArgumentError`.
   - A nested `Pipeline` that starts with a window writes the `:opt` slot. Raises an `ArgumentError`.
+  - The estimator of a `PipelineStep` passes the same checks. A nested `Pipeline` in a `PipelineStep` takes the rule of a bare nested `Pipeline`.
 
 # Returns
 
@@ -773,9 +774,10 @@ function assert_window_step_position(::ObservationWindow, i::Integer)::Nothing
               ArgumentError("an ObservationWindow step must be the first step of a Pipeline, but one appears at step $i. The window acts as a slice of the input of the pipeline, so no step runs before it."))
     return nothing
 end
-function assert_window_step_position(ps::PipelineStep, ::Integer)::Nothing
+function assert_window_step_position(ps::PipelineStep, i::Integer)::Nothing
     @argcheck(!is_window_step(ps.est),
               ArgumentError("a PipelineStep holds an ObservationWindow. Give the window as a bare first step of the Pipeline."))
+    assert_window_step_position(ps.est, i)
     return nothing
 end
 function assert_window_step_position(p::Pipeline, i::Integer)::Nothing

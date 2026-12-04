@@ -306,6 +306,18 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
                                                               steps = (w,
                                                                        PricesToReturns())),
                                                      rtail()...))
+        # A PipelineStep around the nested pipeline takes the rule of the bare one.
+        cut = Pipeline(;
+                       steps = (ObservationWindow(; length = CountOf(20)),
+                                PricesToReturns()))
+        @test_throws ArgumentError Pipeline(;
+                                            steps = (PipelineStep(; est = cut,
+                                                                  writes = :returns,
+                                                                  reads = (:prices,)),
+                                                     rtail()...))
+        ps = PipelineStep(; est = rinner, writes = :opt, reads = (:returns,))
+        @test isequal(fit(Pipeline(; steps = (PricesToReturns(), ps)), pr).w,
+                      fit(rinner, rd).w)
     end
 
     @testset "each fold fits on the window of its training rows" begin
