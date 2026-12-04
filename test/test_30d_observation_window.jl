@@ -159,6 +159,11 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
         res = fit_preprocessing(ObservationWindow(; length = CountOf(100), partial = false),
                                 rd)
         @test isempty(res.rows) && res.clamped && isnothing(res.ts_first)
+        # A prediction reads every row, so neither half of the window cuts new data.
+        w5 = ObservationWindow(; length = CountOf(5))
+        @test apply_preprocessing(w5, pr) === pr && apply_preprocessing(w5, rd) === rd
+        @test apply_preprocessing(fit_preprocessing(w5, rd), rd) === rd
+        @test apply_preprocessing(fit_preprocessing(w5, pr), pr) === pr
         res = fit_preprocessing(ObservationWindow(; length = CountOf(5)), rd_nots)
         @test res.rows == 75:79 && !res.clamped && isnothing(res.ts_last)
         for w in (ObservationWindow(; start = 70, length = CountOf(20)),

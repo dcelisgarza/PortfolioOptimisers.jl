@@ -699,6 +699,8 @@ window_anchor(::Union{Nothing, Integer}, i::Integer, n::Integer, ts) = ts[clamp(
 
 Find the rows of `data` that the window `w` keeps.
 
+The fitted result does not replay on new data. A prediction reads every row that it gets, because a slice by hand does not cut the test data. [`apply_preprocessing`](@ref) on an [`ObservationWindowResult`](@ref) returns its data unchanged, and `apply_preprocessing` on an unfitted `ObservationWindow` also returns its data unchanged.
+
 # Algorithm
 
  1. Find the rows and the flag `clamped` with [`window_span`](@ref).
@@ -723,6 +725,12 @@ function fit_preprocessing(w::ObservationWindow, data::Prices_RR)::ObservationWi
     end
     return ObservationWindowResult(rows, window_timestamp(ts, rows, first),
                                    window_timestamp(ts, rows, last), clamped)
+end
+function apply_preprocessing(::ObservationWindowResult, data::Prices_RR)
+    return data
+end
+function apply_preprocessing(::ObservationWindow, data::Prices_RR)
+    return data
 end
 """
     min_window_rows(data::Prices_RR) -> Int
