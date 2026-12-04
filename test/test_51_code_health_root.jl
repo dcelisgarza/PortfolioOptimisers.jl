@@ -222,9 +222,12 @@ quietly(f) = withenv(f, "GITHUB_ACTIONS" => nothing, "GITHUB_STEP_SUMMARY" => no
             git("checkout", "-q", "main")
             write(joinpath(dir, "a.jl"), "x = 2\n")
             git("commit", "-q", "-am", "main")
-            # The merge conflicts, so the index holds stages 1, 2 and 3 of `a.jl`.
-            @test !success(pipeline(`git -C $dir merge other`; stdout = devnull,
-                                    stderr = devnull))
+            # The merge conflicts, so the index holds stages 1, 2 and 3 of `a.jl`. It runs with the
+            # identity of `git`, because a CI runner has none and `git merge` then refuses before
+            # it merges.
+            @test !success(pipeline(`git -C $dir -c user.name=t -c user.email=t@t merge other`;
+                                    stdout = devnull, stderr = devnull))
+            @test !isempty(read(`git -C $dir ls-files -u`, String))
             @test length(split(read(`git -C $dir ls-files -z -- '*.jl'`, String), '\0';
                                keepempty = false)) == 3
             @test CH.tracked_jl_files(; root = dir) == ["a.jl"]
