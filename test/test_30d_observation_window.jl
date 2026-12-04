@@ -376,6 +376,14 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
                                                                cv = cv), pr)
         @test size(gs.test_scores, 2) == 2
         @test gs.opt.steps[1].length in (CountOf(8), CountOf(20))
+        # A candidate window that keeps no row scores as a failure at each fold, and the
+        # search keeps the other candidate.
+        gs = search_cross_validation(pipe,
+                                     GridSearchCrossValidation(["window.start" =>
+                                                                    [Date(2030, 1, 1), 1]];
+                                                               cv = cv), pr)
+        @test all(isnan, gs.test_scores[:, 1]) && all(isfinite, gs.test_scores[:, 2])
+        @test gs.opt.steps[1].start == 1
         # A schedule of the length resolves at each fold.
         lens = [CountOf(5), CountOf(10), CountOf(15), CountOf(20), CountOf(25)]
         wtd = ObservationWindow(; length = TimeDependent(lens; default = CountOf(12)))

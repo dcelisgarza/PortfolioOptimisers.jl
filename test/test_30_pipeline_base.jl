@@ -1436,6 +1436,15 @@ end
         pr = PricesResult(; X = X)
         sub = Pipeline(; steps = (MissingDataFilter(), PricesToReturns()))
         @test PortfolioOptimisers.pipe_reads(sub) == (:prices,)
+        # A window reads no slot, so a pipeline that starts with one reads the slots of its
+        # first step that reads a slot.
+        win = ObservationWindow(; length = CountOf(20))
+        @test PortfolioOptimisers.pipe_reads(win) == ()
+        @test PortfolioOptimisers.pipe_reads(Pipeline(; steps = (win, sub))) == (:prices,)
+        @test PortfolioOptimisers.pipe_reads(Pipeline(;
+                                                      steps = (win, EmpiricalPrior(),
+                                                               EqualWeighted()))) ==
+              (:returns,)
         @test PortfolioOptimisers.pipe_writes(sub) == :returns
         pipe = Pipeline(; steps = (sub, EmpiricalPrior(), EqualWeighted()))
         @test pipe.names == ("returns", "prior", "opt")
