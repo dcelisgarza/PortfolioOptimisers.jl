@@ -606,12 +606,26 @@ end
     @test all(isnan, cov(PO.partial_fit!(Covariance(), Xa)))
     sig = fill(NaN, N, N)
     @test PO.matrix_processing_block!(MatrixProcessing(), sig, nothing, N) === sig
-    # The read refuses a mean or a covariance with no finite entry, and passes one that
-    # prices an asset.
-    @test isnothing(PO.assert_carry_covers_an_asset([NaN, 1.0], [NaN 0; 0 1.0]))
-    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([NaN, NaN], [1.0 0; 0 1])
+    # The read refuses a mean or a covariance with no finite entry over rows that cover no
+    # asset, and passes one that prices an asset.
+    Xn = [NaN 1.0; 1.0 NaN]
+    @test isnothing(PO.assert_carry_covers_an_asset([NaN, 1.0], [NaN 0; 0 1.0], Xn,
+                                                    nothing))
+    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([NaN, NaN], [1.0 0; 0 1],
+                                                                 Xn, nothing)
     @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([1.0, NaN],
-                                                                 fill(NaN, 2, 2))
+                                                                 fill(NaN, 2, 2), Xn,
+                                                                 nothing)
+    # An inactive row of the Asset Panel leaves the asset out, as a gap does.
+    amn = BitMatrix([false true; true true])
+    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([NaN, NaN], [1.0 0; 0 1],
+                                                                 [1.0 1.0; 1.0 NaN],
+                                                                 AssetPanel(; amsk = amn,
+                                                                            emsk = copy(amn)))
+    # A member in its own warm-up gives `NaN` at every asset of a covered window, and the
+    # batch prior returns that estimate, so the read passes it on.
+    @test isnothing(PO.assert_carry_covers_an_asset([NaN, NaN], fill(NaN, 2, 2),
+                                                    [1.0 NaN; 1.0 1.0], nothing))
     # A read that raises any other error passes it on.
     @test_throws ArgumentError PO.read_folded_prior(EmpiricalPrior())
 end

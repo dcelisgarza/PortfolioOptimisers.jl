@@ -86,7 +86,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
     sigma = read_member(Statistics.cov, pb.ce, X, pnl;
                         batch = library_covariance_estimator(pb.ce), shared = shared,
                         vols..., kwargs...)
-    assert_carry_covers_an_asset(mu, sigma)
+    assert_carry_covers_an_asset(mu, sigma, X, pnl)
     # Materialised, not viewed: the buffer's backing matrix is written and reallocated by the
     # next fold, and a Result holding a view of it would change under its holder.
     Xs = Matrix(scenario_window(pe.max_scenarios, X))
@@ -116,7 +116,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     sigma = read_member(Statistics.cov, pb.ce, Xl, pnl;
                         batch = library_covariance_estimator(pb.ce), shared = shared,
                         vols..., kwargs...)
-    assert_carry_covers_an_asset(mu, sigma)
+    assert_carry_covers_an_asset(mu, sigma, Xl, pnl)
     mu, sigma = horizon_moments(mu, sigma, pe.horizon)
     Xs = Matrix(scenario_window(pe.max_scenarios, X))
     pr = LowOrderPrior(; X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named),
@@ -132,18 +132,22 @@ Refuses the moments that a carry read gives over a window that covers no asset, 
 
 A batch fit reduces each statistic to the Coverage Universe of its window, and [`coverage_sentinel`](@ref) refuses a window that covers no asset. A member that folds has no reduction. Its estimate is `NaN` at an asset outside the Coverage Universe of the rows that it folded. A window that covers no asset then gives a mean or a covariance with no finite entry.
 
-For such an estimate, this function raises the refusal of the batch fit. The call with no data then meets the error of the batch prior over the same rows. [`batch_from_state`](@ref) catches the refusal and gives the prior to the solve to refit. A solve over such a window then fails as a batch solve fails. A member that refits meets the refusal in its own verb.
+An estimate with no finite entry does not show that the window covers no asset. A member in its own warm-up gives `NaN` at every asset of a covered window. The batch prior over those rows returns that estimate and raises nothing. The function then reads the Coverage Universe of the rows `X` and the panel `pnl` with [`coverage_flags`](@ref), as the batch fit does. It refuses only a window that covers no asset.
 
-The check stops at the first finite entry of `mu` and of the diagonal of `sigma`. An estimate that covers an asset costs nothing.
+For such a window, this function raises the refusal of the batch fit. The call with no data then meets the error of the batch prior over the same rows. [`batch_from_state`](@ref) catches the refusal and gives the prior to the solve to refit. A solve over such a window then fails as a batch solve fails. A member that refits meets the refusal in its own verb.
+
+The check stops at the first finite entry of `mu` and of the diagonal of `sigma`. An estimate that covers an asset costs nothing. The function reads the rows only for an estimate with no finite entry.
 
 # Arguments
 
   - `mu`: The expected returns of the read.
   - `sigma`: The covariance of the read.
+  - `X`: The rows that the members of the read read, `observations × assets`.
+  - `pnl`: The Asset Panel of the rows, or `nothing`.
 
 # Validation
 
-  - `mu` and the diagonal of `sigma` each hold a finite entry. [`coverage_sentinel`](@ref) throws its `IsEmptyError` otherwise.
+  - When `mu` or the diagonal of `sigma` holds no finite entry, the rows `X` and the panel `pnl` cover an asset. [`coverage_sentinel`](@ref) throws its `IsEmptyError` otherwise.
 
 # Returns
 
@@ -153,11 +157,13 @@ The check stops at the first finite entry of `mu` and of the diagonal of `sigma`
 
   - [`prior`](@ref)
   - [`coverage_sentinel`](@ref)
+  - [`coverage_flags`](@ref)
   - [`batch_from_state`](@ref)
 """
-function assert_carry_covers_an_asset(mu::VecNum, sigma::MatNum)::Nothing
+function assert_carry_covers_an_asset(mu::VecNum, sigma::MatNum, X::MatNum,
+                                      pnl::Option{<:AssetPanel})::Nothing
     if !any(isfinite, mu) || !any(i -> isfinite(sigma[i, i]), axes(sigma, 1))
-        coverage_sentinel(falses(length(mu)))
+        coverage_sentinel(coverage_flags(X, pnl; dims = 1))
     end
     return nothing
 end
