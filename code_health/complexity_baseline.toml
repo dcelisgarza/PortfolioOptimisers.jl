@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "1242e2cb0fa"
+commit = "fa3938c1829"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 2, arg = 6, cyc_sum = 6, cog_sum = 4, arg_sum = 16, macros = [] }
@@ -257,7 +257,7 @@ commit = "1242e2cb0fa"
 "src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { cyc = 11, cog = 21, arg = 6, cyc_sum = 25, cog_sum = 31, arg_sum = 24, macros = [] }
 "src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { cyc = 5, cog = 5, arg = 10, cyc_sum = 34, cog_sum = 17, arg_sum = 74, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { cyc = 2, cog = 1, arg = 10, cyc_sum = 8, cog_sum = 4, arg_sum = 26, macros = ["@forward_properties", "@propagatable"] }
-"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { cyc = 5, cog = 7, arg = 16, cyc_sum = 11, cog_sum = 11, arg_sum = 27, macros = ["@forward_properties", "@propagatable"] }
+"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { cyc = 5, cog = 8, arg = 16, cyc_sum = 11, cog_sum = 12, arg_sum = 27, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { cyc = 7, cog = 10, arg = 15, cyc_sum = 12, cog_sum = 12, arg_sum = 25, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { cyc = 2, cog = 1, arg = 6, cyc_sum = 7, cog_sum = 4, arg_sum = 13, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 7, cog = 9, arg = 7, cyc_sum = 28, cog_sum = 26, arg_sum = 48, macros = [] }

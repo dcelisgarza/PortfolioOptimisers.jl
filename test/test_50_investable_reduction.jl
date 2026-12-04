@@ -1992,8 +1992,9 @@ end
     # Ten rows cover every asset, and the exponentially weighted moments of the inner prior are
     # in their warm-up, so the inner prior prices no asset, as an `EmpiricalPrior` in its
     # warm-up does (#2551). Before #2587 every composite below raised
-    # `ArgumentError: matrix contains Infs or NaNs` from the repair of the lifted covariance,
-    # so `optimise` raised and no fallback ran.
+    # `ArgumentError: matrix contains Infs or NaNs` from the repair of the lifted covariance or
+    # from the master equations of a Black-Litterman prior, so `optimise` raised and no
+    # fallback ran.
     rdw = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
     @test all(PO.optimiser_coverage_flags(rdw,
                                           MeanRisk(; opt = JuMPOptimiser(; slv = slv))))
@@ -2008,12 +2009,19 @@ end
     hofp = HighOrderFactorPriorEstimator(; pe = fpw)
     bbl = BayesianBlackLittermanPrior(; pe = fpw, views = fv, sets = sw)
     epv = LinearConstraintEstimator(; val = "a >= 0.001")
+    # Two views give the master equations a 2 x 2 system, which LAPACK refuses when it holds
+    # `NaN`. A single view is a 1 x 1 system, which the solve divides without LAPACK.
+    fv2 = LinearConstraintEstimator(; val = ["f1 == 0.001", "f2 == 0.002"])
+    fbl2 = FactorBlackLittermanPrior(; pe = wpe, views = fv2, sets = sw)
+    # The asset prior prices every asset, and the factor prior alone is in its warm-up.
+    abl = AugmentedBlackLittermanPrior(; a_pe = EmpiricalPrior(), f_pe = wpe, a_views = av,
+                                       f_views = fv, sets = sw)
     # Each batch estimator beside its online form. A prior that reads factor returns folds
     # through the sample buffer of `Online`, and a forwarding host folds its wrapped prior.
-    lifts = (fpw => PO.Online(fpw), fbl => PO.Online(fbl),
+    lifts = (fpw => PO.Online(fpw), fbl => PO.Online(fbl), fbl2 => PO.Online(fbl2),
              HighOrderPriorEstimator(; pe = fpw) =>
                  HighOrderPriorEstimator(; pe = PO.Online(fpw)))
-    reductions = (hofp => PO.Online(hofp), bbl => PO.Online(bbl),
+    reductions = (hofp => PO.Online(hofp), bbl => PO.Online(bbl), abl => PO.Online(abl),
                   BlackLittermanPrior(; pe = fpw, views = av, sets = sw) =>
                       BlackLittermanPrior(; pe = PO.Online(fpw), views = av, sets = sw),
                   EntropyPoolingPrior(; pe = fpw, sets = sw, mu_views = epv) =>

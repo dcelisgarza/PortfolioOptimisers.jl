@@ -191,5 +191,9 @@ estimate of an `EmpiricalPrior` in its warm-up is. Before this, the repair raise
 `ArgumentError` that named no cause, so `optimise` raised and no fallback ran. A composite that
 reduces to the Investable Mask of its inner prior, such as a Black-Litterman, an entropy pooling or
 a `HighOrderFactorPriorEstimator`, refuses with the `NoInvestableAssetError` of `investable_mask`.
+A `FactorBlackLittermanPrior` skips its master equations over such factor moments, as over a view
+set with no row, because LAPACK refuses a system of two or more views with no finite entry. An
+`AugmentedBlackLittermanPrior` whose factor prior alone is in its warm-up refuses with the same
+error, because the cross-covariance of its joint prior has no finite entry.
 A Cross-Sectional Factor Prior whose factor prior determines no asset refuses with the same error,
 where it raised an `IsNonFiniteError` (ADR 0117). A solve over each fails, and its fallback runs.
