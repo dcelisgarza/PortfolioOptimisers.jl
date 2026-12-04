@@ -408,11 +408,10 @@ function blend_returns_result(bl::Blend, ::Nothing)
 end
 """
     held_timestamps(bl::Blend)
-    held_timestamps(cache::PipelineBufferState)
 
 Read the timestamps that a folded [`Blend`](@ref) holds, or answer `nothing` when it holds none.
 
-The state of the `Blend` answers: the Fold Context after member steps, or the buffer of `Online(blend)`. The alignment check of [`Resume`](@ref) reads this accessor.
+The state of the `Blend` answers through its own method: the Fold Context after member steps, or the buffer of `Online(blend)`, which answers as for `Online(pipe)`. The alignment check of [`Resume`](@ref) reads this accessor.
 
 # Related
 
@@ -421,9 +420,6 @@ The state of the `Blend` answers: the Fold Context after member steps, or the bu
 """
 function held_timestamps(bl::Blend)
     return held_timestamps(bl.cache)
-end
-function held_timestamps(cache::PipelineBufferState)
-    return isnothing(cache.data) ? nothing : data_timestamps(cache.data)
 end
 """
     online_state_seed(bl::Blend, max_history::Option{<:Integer})
