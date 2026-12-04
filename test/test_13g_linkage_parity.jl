@@ -578,15 +578,22 @@ end
                    opt = JuMPOptimiser(;
                                        slv = Solver(; solver = Clarabel.Optimizer,
                                                     settings = Dict("verbose" => false))))
-    # 1e-12 stops at ALMOST_OPTIMAL in 2 inner problems of n = 20, s = 1, so 1e-11 follows.
+    # 1e-12 stops at ALMOST_OPTIMAL in some inner problems, and which ones depends on the
+    # compiled code: 2 of n = 20, s = 1 in a plain process, and under the flags of CI
+    # (`--check-bounds=yes --code-coverage=user`) one of n = 10, s = 3, k = 3 at 1e-11 too, whose
+    # NaN weights made the bounds below read NaN. So both solvers take an ALMOST_OPTIMAL point,
+    # and the bounds against the exact optimum judge it.
+    almost = (; allow_local = true, allow_almost = true)
     mrt = MeanRisk(;
                    opt = JuMPOptimiser(;
                                        slv = [Solver(; name = :t12,
                                                      solver = Clarabel.Optimizer,
-                                                     settings = tset(1e-12)),
+                                                     settings = tset(1e-12),
+                                                     check_sol = almost),
                                               Solver(; name = :t11,
                                                      solver = Clarabel.Optimizer,
-                                                     settings = tset(1e-11))]))
+                                                     settings = tset(1e-11),
+                                                     check_sol = almost)]))
     ours_d = ours_t = oracle_d = oracle_t = pair_d = pair_t = 0.0
     for n in (10, 20), s in 0:4, k in (2, 3)
         X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
@@ -595,6 +602,8 @@ end
                                 onc = OptimalNumberClusters(; alg = k))
         wd = optimise(NestedClustered(; cle = cle, opti = mrd, opto = mrd), rd)
         wt = optimise(NestedClustered(; cle = cle, opti = mrt, opto = mrt), rd)
+        # A failed solve gives NaN weights, and `max` would carry the NaN into the bounds.
+        @test all(isfinite, wt.w)
         we = lnk_nco(X, assignments(wd.clr))
         rows = NC[(NC[:, 1] .== n) .& (NC[:, 2] .== s) .& (NC[:, 3] .== k), :]
         od = rows[rows[:, 4] .== 0, 5:(4 + n)][1, :]
@@ -610,7 +619,8 @@ end
     # 4.4e-4 and the oracle at 3.7e-4 on 2026-12-03, and they differ by 4.1e-4. The variance of a
     # weight error grows with its square, so a gap tolerance of 1e-8 leaves the weights loose to
     # about 1e-4. At 1e-12 both meet the exact optimum, ours at 3.9e-6 and the oracle at 3.0e-6,
-    # and each other at 3.3e-6.
+    # and each other at 3.3e-6. Under the flags of CI, ours is at 7.7e-6 and the pair at 7.1e-6,
+    # on 2026-12-04.
     @test ours_d <= 1e-3
     @test oracle_d <= 1e-3
     @test pair_d <= 1e-3
@@ -804,14 +814,19 @@ end
                    opt = JuMPOptimiser(;
                                        slv = Solver(; solver = Clarabel.Optimizer,
                                                     settings = Dict("verbose" => false))))
+    # Both solvers take an ALMOST_OPTIMAL point, as in check 11. Under the flags of CI, the first
+    # inner problem of n = 20, s = 0, k = 5 stops there at 1e-12 and at 1e-11.
+    almost = (; allow_local = true, allow_almost = true)
     mrt = MeanRisk(;
                    opt = JuMPOptimiser(;
                                        slv = [Solver(; name = :t12,
                                                      solver = Clarabel.Optimizer,
-                                                     settings = tset(1e-12)),
+                                                     settings = tset(1e-12),
+                                                     check_sol = almost),
                                               Solver(; name = :t11,
                                                      solver = Clarabel.Optimizer,
-                                                     settings = tset(1e-11))]))
+                                                     settings = tset(1e-11),
+                                                     check_sol = almost)]))
     ours_d = ours_t = oracle_d = oracle_t = pair_d = pair_t = 0.0
     for n in (10, 20), s in 0:4, k in (n == 10 ? (4, 6) : (5, 8))
         X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
@@ -820,6 +835,7 @@ end
         wd = optimise(NestedClustered(; cle = cle, opti = mrd, opto = mrd), rd)
         wt = optimise(NestedClustered(; cle = cle, opti = mrt, opto = mrt), rd)
         @test maximum(assignments(wd.clr)) == k
+        @test all(isfinite, wt.w)
         we = lnk_nco(X, assignments(wd.clr))
         rows = NK[(NK[:, 1] .== n) .& (NK[:, 2] .== s) .& (NK[:, 3] .== k), :]
         od = rows[rows[:, 4] .== 0, 5:(4 + n)][1, :]
@@ -833,8 +849,8 @@ end
     end
     # At the default tolerances ours stops within 1.2e-3 of the exact optimum and the oracle
     # within 4.0e-4, and they differ by 8.4e-4, on 2026-12-03 (check 11 states why). At 1e-12
-    # both meet the exact optimum, ours at 6.5e-6 and the oracle at 5.0e-6, and each other at
-    # 5.8e-6.
+    # both meet the exact optimum, ours at 2.6e-6 and the oracle at 5.0e-6, and each other at
+    # 4.6e-6, on 2026-12-04, in a plain process and under the flags of CI alike.
     @test ours_d <= 2e-3
     @test oracle_d <= 2e-3
     @test pair_d <= 2e-3
