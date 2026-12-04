@@ -207,7 +207,7 @@ end
 
 Returns the number of rows of an online head that a constraint space reads at a step.
 
-A [`ProgrammeAllocationSet`](@ref) resolves an exposure row of its `lcse` on the rows that the head holds at each step. The head keeps the number of rows that this function gives for the space of the row, see [`exposure_rows_needed`](@ref). A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row, so it reads one row. A view of the returns data on its last row keeps the graph in force there, see [`graph_view`](@ref). A [`FactorSpace`](@ref) can fit its loadings on the rows or read them from a prior fitted on the rows, so it takes the fallback.
+A [`ProgrammeAllocationSet`](@ref) resolves an exposure row of its `lcse` on the rows that the head holds at each step. The head keeps at least the number of rows that this function gives for the space of the row, see [`exposure_rows_needed`](@ref). It keeps more when its rule reads more. A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row, so it reads one row. A view of the returns data on its last row keeps the graph in force there, see [`graph_view`](@ref). A [`FactorSpace`](@ref) can fit its loadings on the rows or read them from a prior fitted on the rows, so it takes the fallback.
 
 # Algorithm
 
