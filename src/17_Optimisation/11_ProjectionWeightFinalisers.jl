@@ -391,13 +391,15 @@ function weights_meet_bounds(wb::WeightBounds, w::VecNum, s::Number)::Bool
                                                             wb.ub)))
     return lb_ok && ub_ok && abs(sum(w) - s) <= tol * max(one(s), abs(s))
 end
-function opt_weight_bounds(::EuclideanWeightFinaliser, wb::WeightBounds, w::VecNum)
+function opt_weight_bounds(::EuclideanWeightFinaliser, wb::WeightBounds, w::VecNum,
+                           ::Any...)
     return weights_break_bounds(wb, w) ? euclidean_weight_projection(w, wb) : w
 end
-function opt_weight_bounds(::EntropicWeightFinaliser, wb::WeightBounds, w::VecNum)
+function opt_weight_bounds(::EntropicWeightFinaliser, wb::WeightBounds, w::VecNum, ::Any...)
     return weights_break_bounds(wb, w) ? entropic_weight_projection(w, wb) : w
 end
-function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum)
+function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum,
+                           ::Any...)
     if !weights_break_bounds(wb, w)
         return w
     end
@@ -598,7 +600,7 @@ end
 
 Resolve the thresholds of a weight finaliser against the universe of a fit.
 
-Each optimiser with a `wf` field calls it where it resolves its weight bounds with [`weight_bounds_constraints`](@ref), after it narrows `sets` to the investable assets. The first method returns `wf` itself, so a finaliser with nothing to resolve costs nothing. The second method resolves a [`ThresholdEstimator`](@ref) in `lt` or `st` with [`threshold_constraints`](@ref), and returns `wf` itself when neither field holds one.
+A head with a `wf` field calls it through [`investable_finaliser`](@ref). The head resolves the thresholds over its own `sets`, before it narrows them to the investable assets. The resolved thresholds then follow a view at the mask. The first method returns `wf` itself, so a finaliser with nothing to resolve costs nothing. The second method resolves a [`ThresholdEstimator`](@ref) in `lt` or `st` with [`threshold_constraints`](@ref), and returns `wf` itself when neither field holds one.
 
 # Arguments
 
@@ -1193,10 +1195,18 @@ function weights_meet_thresholds(wf::ThresholdWeightFinaliser, w::VecNum)::Bool
                    true
                end, eachindex(w, lt, st))
 end
-function opt_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum)
+function investable_finaliser(wf::ThresholdWeightFinaliser, sets, strict::Bool, imsk,
+                              X::MatNum)
+    wf = weight_finaliser_constraints(wf, sets; strict = strict, datatype = eltype(X))
+    return isnothing(imsk) ? wf : port_opt_view(wf, findall(imsk), X)
+end
+function opt_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum,
+                           ::Any...)
     return threshold_weight_finalise(wf, wb, w)[1]
 end
-function finalise_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum)
+function finalise_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum,
+                                pr = nothing, rd = nothing, sets = nothing, fees = nothing,
+                                strict::Bool = false)
     s = sum(w)
     w, cause, _ = threshold_weight_finalise(wf, wb, w)
     retcode = if isnothing(cause) &&

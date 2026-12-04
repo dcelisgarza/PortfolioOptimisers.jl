@@ -477,6 +477,7 @@ include("17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl
 include("17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl")
 include("17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl")
 include("17_Optimisation/11_ProjectionWeightFinalisers.jl")
+include("17_Optimisation/12_JuMPWeightFinaliser.jl")
 include("17_Optimisation/12_Blend/01_Blend.jl")
 include("17_Optimisation/12_Blend/02_BlendCandidates.jl")
 include("17_Optimisation/12_Blend/03_BlendPredictions.jl")

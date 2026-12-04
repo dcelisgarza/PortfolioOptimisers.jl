@@ -377,6 +377,35 @@ using HiGHS, JuMP
         end
     end
 
+    @testset "A threshold of the caller's universe follows the Investable Mask of a head" begin
+        # Asset "a" has no return, so each head drops it. The threshold is stated on the six
+        # assets of the caller, by vector and by name, and each head views it at the mask.
+        X = 0.01 .* randn(StableRNG(11), 250, 6) .+ 0.0005
+        X[:, 1] .= NaN
+        nx = string.('a':'f')
+        rd = ReturnsResult(; nx = nx, X = X)
+        sets = UniverseSets(; dict = Dict("nx" => nx))
+        te = ThresholdEstimator(; val = Dict("b" => 0.25), dval = 0.1)
+        tv = Threshold([0.1, 0.25, 0.1, 0.1, 0.1, 0.1])
+        for f in (wf -> EqualWeighted(; sets = sets, wf = wf),
+                  wf -> InverseVolatility(; sets = sets, wf = wf),
+                  wf -> HierarchicalRiskParity(; opt = HierarchicalOptimiser(; sets = sets, wf = wf)))
+            ra = optimise(f(tf(; lt = te)), rd)
+            rv = optimise(f(tf(; lt = tv)), rd)
+            @test isa(ra.retcode, OptimisationSuccess)
+            @test isa(rv.retcode, OptimisationSuccess)
+            @test ra.w ≈ rv.w
+            @test iszero(ra.w[1])
+            @test isapprox(sum(ra.w), 1)
+            @test iszero(ra.w[2]) || ra.w[2] >= 0.25 - 1e-12
+            @test all(x -> iszero(x) || x >= 0.1 - 1e-12, ra.w)
+        end
+        v = PO.investable_finaliser(tf(; lt = te), sets, false,
+                                    BitVector([0, 1, 1, 0, 1, 1]), X)
+        @test v.lt.val == [0.25, 0.1, 0.1, 0.1]
+        @test PO.investable_finaliser(tf(; lt = tv), nothing, false, nothing, X).lt === tv
+    end
+
     @testset "A vector threshold under NestedClustered goes through its view" begin
         N = 8
         nx = string.('a':'h')
