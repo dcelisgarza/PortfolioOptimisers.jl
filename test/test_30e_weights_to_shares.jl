@@ -247,6 +247,23 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
               by_hand(r2, GreedyAllocation(), [P2[end, 1]; P2[end - 1, 2]; P2[end, 3:4]]).shares
     end
 
+    @testset "a long-short book keeps the budget of each side" begin
+        w = [0.7, 0.5, -0.12, -0.08]
+        for alg in (GreedyAllocation(), DiscreteAllocation(; slv = mip))
+            res = fit(mk(PreviousWeights(; w = w); alg = alg), pr)
+            a = res.ctx.allocation
+            @test isa(a.retcode, OptimisationSuccess)
+            @test a.shares == by_hand(res, alg, P[end, :]).shares
+            # A short holds a negative count, and each side keeps the sign of its weights.
+            @test sign.(a.shares) == sign.(w)
+            # The realised weights of each side sum to the budget of that side.
+            @test sum(x -> max(x, 0), a.w) ≈ 1.2
+            @test sum(x -> min(x, 0), a.w) ≈ -0.2
+            # A prediction scores the realised weights, the default Weights Source.
+            @test po.weights_source_result(res).w == a.w
+        end
+    end
+
     @testset "a universe cut views the step" begin
         lu = LotUnit(; val = [1.0, 2.0, 5.0, 10.0])
         sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = CountOf(3)))

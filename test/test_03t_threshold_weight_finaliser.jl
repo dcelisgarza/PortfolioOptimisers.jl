@@ -455,6 +455,47 @@ using HiGHS, JuMP
         @test count(!iszero, p.pred[2].res.w) <= 5
     end
 
+    @testset "The online step runs the finaliser, and equals the batch fit" begin
+        N = 6
+        nx = string.('a':'f')
+        X = 0.01 .* randn(StableRNG(3), 300, N) .+ 0.0005
+        opt = InverseVolatility(; wf = tf(; lt = Threshold(0.17)))
+        o = partial_fit!(partial_fit!(opt, ReturnsResult(; nx = nx, X = X[1:200, :])),
+                         ReturnsResult(; nx = nx, X = X[201:300, :]))
+        r = optimise(o)
+        b = optimise(opt, ReturnsResult(; nx = nx, X = X))
+        @test isa(r.retcode, OptimisationSuccess)
+        @test isapprox(r.w, b.w; rtol = 1e-12)
+        # The threshold binds: the plain weights hold every asset, under 0.17 too.
+        @test count(iszero, r.w) == 1
+        @test all(w -> iszero(w) || w >= 0.17 - 1e-12, r.w)
+        @test minimum(optimise(InverseVolatility(), ReturnsResult(; nx = nx, X = X)).w) <
+              0.17
+    end
+
+    @testset "The default finaliser pays nothing at the resolution of a fit" begin
+        # Each optimiser with a `wf` resolves it with weight_finaliser_constraints. A
+        # finaliser with nothing to resolve comes back itself, with no byte and a concrete
+        # type. The closure names the module, because a captured `PO` is a value of type
+        # `Module`, and the call on it infers `Any`.
+        sets = UniverseSets(; dict = Dict("nx" => ["a", "b", "c"]))
+        resolve(wf, sets) = PortfolioOptimisers.weight_finaliser_constraints(wf, sets;
+                                                                             strict = false,
+                                                                             datatype = Float64)
+        function bytes(wf, sets)
+            resolve(wf, sets)
+            return @allocated resolve(wf, sets)
+        end
+        for wf in (IterativeWeightFinaliser(), EuclideanWeightFinaliser(),
+                   EntropicWeightFinaliser(), tf(; lt = Threshold(0.1))),
+            s in (sets, nothing)
+
+            @test resolve(wf, s) === wf
+            @test bytes(wf, s) == 0
+            @test (@inferred resolve(wf, s)) === wf
+        end
+    end
+
     @testset "The redistribution family moves a deficit through its internal method" begin
         w = [0.5, 0.3, 0.2, -0.4]
         r = [true, true, false, false]
