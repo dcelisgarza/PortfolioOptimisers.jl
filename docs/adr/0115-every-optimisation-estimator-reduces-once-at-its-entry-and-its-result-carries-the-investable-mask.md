@@ -167,3 +167,19 @@ it has none. Closed polarity, as ADR 0037's rules have it.
   callable shapes are unchanged.
 - `test_08l_moment_verb_census.jl` gains the asset-axis tripwire and its allowlist of the eight
   leaves that take an identity method, each with the reason it carries no asset axis.
+
+## Amendment (2026-12-04, #2559)
+
+**No asset investable throws `NoInvestableAssetError`.** The decision above says that
+`investable_mask` throws `IsEmptyError`. It now throws `NoInvestableAssetError`, a
+`PortfolioOptimisersError` of its own, with the same message. The refusal of a window with no asset
+in its Coverage Universe keeps `IsEmptyError`.
+
+A window can cover every asset, and the prior can still price none. A window of one row gives a
+covariance with no finite entry (#2551), and a window in the warm-up of a moment estimator gives
+`NaN` at every asset. The refusal then carried no mark of its cause, so a solve could not tell it
+from the `IsEmptyError` of a bad argument. With its own type, `covered_solve` returns an
+`OptimisationFailure` on it, as on the refusal of a window that covers no asset (ADR 0117 and
+ADR 0120, amendments of #2503), and the fallback chain runs. An online reader answers it through
+`covered_window_fit`. A direct call of `investable_mask`, or of a prior that reads it, still
+raises.

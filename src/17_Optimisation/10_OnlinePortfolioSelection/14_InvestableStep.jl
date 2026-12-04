@@ -221,9 +221,7 @@ A restart of a Learning-Rate Schedule re-enters the Start Allocation on the asse
  4. Return the mask of `x` when [`mask_reads_returns`](@ref) of the prior of the loss is `true` and [`window_without_gap`](@ref) of the view is `true`. The prior then prices every asset, so the restart fits no prior, as on rows with no gap before the mask existed.
  5. Otherwise fit the prior of the loss on the view, and return the intersection of its [`investable_mask`](@ref) with the mask of `x`. The gradient is `NaN` exactly off that intersection. The step runs through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the view in the frame of the prior, return the mask of `x`. It is the mask of the zero gradient of [`loss_gradient`](@ref).
 
-!!! warning
-
-    Step 4 changes one result. A prior whose Coverage Policy or `min_obs` needs more rows than the view holds prices no asset, even on a view with no gap. The fit of step 5 raises an `IsEmptyError` for such a prior, because the view covers an asset. After step 4 the restart returns the Start Allocation, and the next step raises the error.
+Step 4 changes no result. A prior whose Coverage Policy or `min_obs` needs more rows than the view holds prices no asset, even on a view with no gap. The fit of step 5 then raises a [`NoInvestableAssetError`](@ref), and [`covered_window_fit`](@ref) answers it with the mask of `x`, the answer of step 4. The gradient of the next step is zero, see [`loss_gradient`](@ref).
 
 # Related
 

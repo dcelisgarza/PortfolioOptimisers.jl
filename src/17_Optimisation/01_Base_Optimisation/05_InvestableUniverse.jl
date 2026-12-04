@@ -121,7 +121,7 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
 
 # Validation
 
-  - At least one asset must be investable. [`investable_mask`](@ref) throws an `IsEmptyError` otherwise.
+  - At least one asset must be investable. [`investable_mask`](@ref) throws a [`NoInvestableAssetError`](@ref) otherwise.
   - The rules of [`assert_universe_axis_order`](@ref).
 
 # Returns

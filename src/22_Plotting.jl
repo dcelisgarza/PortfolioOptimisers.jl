@@ -3191,7 +3191,7 @@ No diagnostic is emitted. A figure is a drawing rather than a number a caller ac
 
 # Validation
 
-  - At least one asset is investable, else [`investable_mask`](@ref) raises an `IsEmptyError`.
+  - At least one asset is investable, else [`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref).
   - `nx` and `w` have one entry per asset, else the view raises a `BoundsError`.
 
 # Returns
