@@ -9,6 +9,15 @@ function assert_blend_member(p::PopulationPredictionResult)::Nothing
               IsEmptyError("a PopulationPredictionResult member of a Blend holds no path, so it has no fold to blend"))
     return assert_blend_member(first(p.pred))
 end
+function assert_external_optimiser(::AbstractPredictionResult)::Nothing
+    return nothing
+end
+function assert_internal_optimiser(::AbstractPredictionResult)::Nothing
+    return nothing
+end
+function blend_member_view(p::AbstractPredictionResult, ::Any, ::MatNum)
+    return p
+end
 """
     is_prediction_member(x)
 

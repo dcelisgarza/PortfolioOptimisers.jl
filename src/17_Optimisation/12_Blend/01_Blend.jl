@@ -256,18 +256,18 @@ A member whose weights carry names is put on the assets of the call by name. An 
 
 ## Compositions
 
-| Composition                                                                                                   | Accepted                                                                                                          |
-|:------------------------------------------------------------------------------------------------------------- |:----------------------------------------------------------------------------------------------------------------- |
-| `optimise(blend, rd)` with estimators, Results, a `Pipeline` that starts from returns, and a `PipelineResult` | yes                                                                                                               |
-| `optimise(blend, rd)` with a `Pipeline` that starts from prices                                               | no, `fit(Pipeline(; steps = [PricesToReturns(), blend]), prices)` gives it the prices                             |
-| A `Blend` as the optimisation step of a `Pipeline`, with members that start from prices or from returns       | yes, each member reads the Data Slot that its first step reads                                                    |
-| A `Blend` inside a `Pipeline` inside a `Blend`                                                                | yes, at any depth                                                                                                 |
-| A `Blend` before an allocation step, `steps = [..., blend, WeightsToShares()]`                                | yes, the `Blend` writes the `:opt` slot, and the step allocates its weights                                       |
-| A `Blend` as an inner optimiser of a meta-optimiser                                                           | yes, with members that a view of a subset of the assets can read: estimators, a `Pipeline` and a `PipelineResult` |
-| A member that is an efficient frontier                                                                        | no                                                                                                                |
-| Prediction members and members of another kind in one `Blend`                                                 | no                                                                                                                |
-| A nested `Blend` of the predictions of several searches                                                       | yes, `predict` blends each inner `Blend` first, and the members of every search share one split                   |
-| [`partial_fit!`](@ref) and an Online Scheme                                                                   | yes, see *Online step*                                                                                            |
+| Composition                                                                                                   | Accepted                                                                                                                                  |
+|:------------------------------------------------------------------------------------------------------------- |:----------------------------------------------------------------------------------------------------------------------------------------- |
+| `optimise(blend, rd)` with estimators, Results, a `Pipeline` that starts from returns, and a `PipelineResult` | yes                                                                                                                                       |
+| `optimise(blend, rd)` with a `Pipeline` that starts from prices                                               | no, `fit(Pipeline(; steps = [PricesToReturns(), blend]), prices)` gives it the prices                                                     |
+| A `Blend` as the optimisation step of a `Pipeline`, with members that start from prices or from returns       | yes, each member reads the Data Slot that its first step reads                                                                            |
+| A `Blend` inside a `Pipeline` inside a `Blend`                                                                | yes, at any depth                                                                                                                         |
+| A `Blend` before an allocation step, `steps = [..., blend, WeightsToShares()]`                                | yes, the `Blend` writes the `:opt` slot, and the step allocates its weights                                                               |
+| A `Blend` as an inner optimiser of a meta-optimiser                                                           | yes, with members that a view of a subset of the assets can read: estimators, a `Pipeline`, a `PipelineResult` and a fold of a prediction |
+| A member that is an efficient frontier                                                                        | no                                                                                                                                        |
+| Prediction members and members of another kind in one `Blend`                                                 | no                                                                                                                                        |
+| A nested `Blend` of the predictions of several searches                                                       | yes, `predict` blends each inner `Blend` first, and the members of every search share one split                                           |
+| [`partial_fit!`](@ref) and an Online Scheme                                                                   | yes, see *Online step*                                                                                                                    |
 
 ## Online step
 
@@ -661,7 +661,7 @@ end
 
 View a member of a [`Blend`](@ref) at the asset indices `i`.
 
-A member whose weights carry no names takes the view of [`port_opt_view`](@ref), because the `Blend` reads it by position. A [`Pipeline`](@ref) and a [`PipelineResult`](@ref) carry the names of their weights. The `Blend` puts them on the assets of the view by name, and the view leaves them unchanged. The pipeline file holds the method for a `PipelineResult`. The file of the online step holds the method for a `Pipeline`. It slices the rows that `Online(pipe)` buffered, and refuses the state of a bare `Pipeline` that folded rows.
+A member whose weights carry no names takes the view of [`port_opt_view`](@ref), because the `Blend` reads it by position. An estimator is viewed. An optimisation Result and a finite allocation Result refuse a view of a subset of their assets. A [`Pipeline`](@ref), a [`PipelineResult`](@ref) and an [`AbstractPredictionResult`](@ref) carry the names of their weights. The `Blend` puts them on the assets of the view by name, and the view leaves them unchanged. The pipeline file holds the method for a `PipelineResult`, and the file of the prediction members holds the method for a prediction. The file of the online step holds the method for a `Pipeline`. It slices the rows that `Online(pipe)` buffered, and refuses the state of a bare `Pipeline` that folded rows.
 
 # Arguments
 
