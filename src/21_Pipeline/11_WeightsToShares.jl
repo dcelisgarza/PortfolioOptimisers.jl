@@ -33,14 +33,16 @@ The step builds the [`FiniteAllocationInput`](@ref) of the optimisation result w
 
 `mws` picks the weights that [`predict`](@ref) scores, and `in_folds` whether a fold of a cross-validation runs the step. A plain `fit` always allocates.
 
-| `in_folds` | `mws`               | Each fold                                                                                                                  | `predict` scores                                            |
-|:---------- |:------------------- |:-------------------------------------------------------------------------------------------------------------------------- |:----------------------------------------------------------- |
-| `true`     | `RealisedWeights()` | Allocates at the last training price                                                                                       | The realised weights. The leftover cash earns a zero return |
-| `true`     | `TargetWeights()`   | Allocates, and keeps the Result                                                                                            | The target weights                                          |
-| `false`    | `TargetWeights()`   | Skips the step                                                                                                             | The target weights                                          |
-| `false`    | `RealisedWeights()` | Refused at the entry of [`cross_val_predict`](@ref) and of [`search_cross_validation`](@ref): no fold has realised weights |                                                             |
+| `in_folds` | `mws`               | Each fold                                                                                                                  | `predict` scores     |
+|:---------- |:------------------- |:-------------------------------------------------------------------------------------------------------------------------- |:-------------------- |
+| `true`     | `RealisedWeights()` | Allocates at the last training price                                                                                       | The realised weights |
+| `true`     | `TargetWeights()`   | Allocates, and keeps the Result                                                                                            | The target weights   |
+| `false`    | `TargetWeights()`   | Skips the step                                                                                                             | The target weights   |
+| `false`    | `RealisedWeights()` | Refused at the entry of [`cross_val_predict`](@ref) and of [`search_cross_validation`](@ref): no fold has realised weights |                      |
 
 The fees of the optimisation result price the scored weights in both cases. The weights that a walk-forward threads into the next fold follow the scored weights.
+
+The realised weights of each side sum to the budget of that side of the target weights. The rounding leftover of the share counts is spread over the positions. Only the weight of an Unpriced Asset under `wr = nothing` leaves the positions, and that cash earns a zero return.
 
 The step has no state. Under an Online Scheme, `partial_fit!(pipe, data)` folds the row owner, and `fit(pipe)` allocates at the last price row that the [`PricesToReturns`](@ref) step holds. A universe step that cuts the assets views the step at the kept assets. `alg` takes its own [`port_opt_view`](@ref), the fees and the Investable Mask take the kept positions, and an [`AssetRedistribution`](@ref) maps its positions to the kept assets.
 
