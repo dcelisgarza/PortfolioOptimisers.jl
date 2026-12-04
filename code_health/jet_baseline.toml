@@ -8,7 +8,7 @@ jet = "0.13.3"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["GraphRecipes", "StatsPlots"]
-commit = "89b760eef15"
+commit = "3e2f3900009"
 
 [run.main]
 load_set = ["GraphRecipes", "StatsPlots"]
@@ -466,6 +466,7 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/09_ObservationWindow.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/10_BlendMembers.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }
@@ -930,6 +931,7 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/09_ObservationWindow.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/10_BlendMembers.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }
@@ -1394,6 +1396,7 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/09_ObservationWindow.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/10_BlendMembers.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }
