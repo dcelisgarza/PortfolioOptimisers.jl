@@ -639,7 +639,6 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `idx` is not empty, else an [`IsEmptyError`](@ref). The keyword form checks it. The positional form takes an empty `idx`, which [`port_opt_view`](@ref) gives when the view keeps no asset of `idx`. Such a rule moves the weight to no asset, as `nothing` does.
   - No entry of `idx` is a `Bool`, else an `ArgumentError`. The entries are positions, and a mask is not.
   - Every entry of `idx` is positive, else a `DomainError`.
   - [`FiniteAllocationInput`](@ref) checks that no entry of `idx` is larger than the length of `w`, with [`assert_redistribution_rule`](@ref).
@@ -671,7 +670,7 @@ julia> AssetRedistribution(; idx = 4)([0.5, 0.3, 0.2, 0.0], [false, false, true,
 """
 @concrete struct AssetRedistribution <: AbstractWeightRedistributionAlgorithm
     """
-    Index, or vector of indices, of the assets that take the weight of the masked assets, in the order of `w`.
+    Index, or vector of indices, of the assets that take the weight of the masked assets, in the order of `w`. An empty vector names no asset, so the rule moves no weight, as `nothing` does. [`port_opt_view`](@ref) gives it when the view keeps no asset of `idx`.
     """
     idx
     function AssetRedistribution(idx::Union{Integer, VecInt})
@@ -682,7 +681,6 @@ julia> AssetRedistribution(; idx = 4)([0.5, 0.3, 0.2, 0.0], [false, false, true,
     end
 end
 function AssetRedistribution(; idx::Union{Integer, VecInt})::AssetRedistribution
-    @argcheck(!isempty(idx), IsEmptyError("idx cannot be empty"))
     return AssetRedistribution(idx)
 end
 function (wr::AssetRedistribution)(w::VecNum, msk::AbstractVector{Bool})

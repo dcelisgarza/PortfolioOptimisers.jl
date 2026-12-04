@@ -1226,7 +1226,11 @@ end
 
     # Validation.
     @test_throws DomainError FiniteAllocationInput(; w = [1.0], prices = [Inf])
-    @test_throws IsEmptyError AssetRedistribution(; idx = Int[])
+    # An empty `idx` names no asset, so the rule moves no weight, as `nothing` does, and a
+    # lens write takes the form that the keyword constructor takes.
+    @test AssetRedistribution(; idx = Int[])([0.5, 0.5], [false, true]) == [0.5, 0.0]
+    @test PortfolioOptimisers.rebuild_struct(AssetRedistribution(; idx = 1),
+                                             (; idx = Int[])).idx == Int[]
     @test_throws DomainError AssetRedistribution(; idx = 0)
     @test_throws BoundsError AssetRedistribution(; idx = 9)([0.5, 0.5], [false, true])
 end
