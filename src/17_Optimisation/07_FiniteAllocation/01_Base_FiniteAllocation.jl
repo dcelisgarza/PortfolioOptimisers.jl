@@ -1145,7 +1145,7 @@ Keywords correspond to the struct's fields.
 
 Reads from a fitted optimisation every value that an allocation can take from it, so the caller states only the prices and the cash. A stated keyword takes priority. A value that the result does not carry becomes `nothing`, so one call serves every optimisation family:
 
-  - `w` from `res.w`, which every optimisation result carries on the full universe.
+  - `w` from `res.w`, which every optimisation result carries on the full universe, through [`allocation_weights`](@ref). A frontier holds one vector for each point, and the constructor refuses it with an `ArgumentError` that names the remedy.
   - `fees` through [`extract_fees`](@ref), from the `fees` property when the result has one.
   - `imsk` through [`result_investable_mask`](@ref), which gives `nothing` when the optimisation did not reduce its universe.
   - `horizon` through [`allocation_horizon`](@ref), the number of observations of the result's prior. An equal weighted optimisation without a prior gives none. The constructor then needs a stated horizon, but only when the input also has a fee.
@@ -1311,8 +1311,9 @@ function FiniteAllocationInput(res::NonFiniteAllocationOptimisationResult; price
                                wr::Option{<:RedistributionAlg_Func} = nothing)::FiniteAllocationInput
     # A stated keyword wins over the result, and each reader answers `nothing` on a result
     # carrying no such object, so a family holding fewer of them takes the same call.
-    return FiniteAllocationInput(isnothing(w) ? res.w : w, prices, cash, prev_cash,
-                                 allocation_horizon(res, horizon), extract_fees(res, fees),
+    return FiniteAllocationInput(isnothing(w) ? allocation_weights(res.w) : w, prices, cash,
+                                 prev_cash, allocation_horizon(res, horizon),
+                                 extract_fees(res, fees),
                                  isnothing(imsk) ? result_investable_mask(res) : imsk, ca,
                                  wr)
 end
@@ -1381,6 +1382,37 @@ end
 export FiniteAllocationInput
 public FiniteAllocationOptimisationEstimator, AbstractCollateralAlgorithm,
        AbstractWeightRedistributionAlgorithm
+"""
+    allocation_weights(w::VecNum) -> VecNum
+    allocation_weights(w::VecVecNum)
+
+Read the target weights of a finite allocation from the `w` of an optimisation result.
+
+A result of one portfolio holds one weight vector, which the first method returns. A frontier holds one weight vector for each point, and an allocation takes one vector, so the second method raises. [`FiniteAllocationInput`](@ref) calls it on `res.w` when the caller states no `w`. It is the first place that reads the weights of a result, so a [`WeightsToShares`](@ref) step after a frontier optimiser raises here.
+
+# Arguments
+
+  - `w`: The `w` of the result.
+
+# Validation
+
+  - `w` is one weight vector, else an `ArgumentError` that names the number of points and the remedy.
+
+# Returns
+
+  - `w::VecNum`: The weights.
+
+# Related
+
+  - [`FiniteAllocationInput`](@ref)
+  - [`Frontier`](@ref)
+"""
+function allocation_weights(w::VecNum)
+    return w
+end
+function allocation_weights(w::VecVecNum)
+    return throw(ArgumentError("the optimisation result holds a frontier of $(length(w)) portfolios, and a finite allocation takes one weight vector. Pass one point as `FiniteAllocationInput(res; prices, w = res.w[i])`, or optimise with no Frontier. A WeightsToShares step cannot pick a point, so a Pipeline with one needs an optimiser with no Frontier."))
+end
 """
     allocation_horizon(res::NonFiniteAllocationOptimisationResult,
                        horizon::Option{<:Number} = nothing)

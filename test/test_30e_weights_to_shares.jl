@@ -468,4 +468,25 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
                                                    po.PipelineContext(; returns = rd,
                                                                       opt = fail))
     end
+
+    @testset "a frontier is refused where the weights are read" begin
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     settings = Dict("verbose" => false))
+        ret = ArithmeticReturn(;
+                               settings = po.JuMPReturnsSettings(; lb = Frontier(; N = 3)))
+        mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv, ret = ret))
+        err = try
+            fit(mk(mr), pr)
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("frontier of 3 portfolios", err.msg)
+        @test occursin("w = res.w[i]", err.msg)
+        # One point of the frontier, stated by hand, allocates.
+        fr = optimise(mr, rd)
+        @test_throws ArgumentError FiniteAllocationInput(fr; prices = P[end, :])
+        fai = FiniteAllocationInput(fr; prices = P[end, :], cash = 1e4, w = fr.w[2])
+        @test fai.w == fr.w[2]
+    end
 end
