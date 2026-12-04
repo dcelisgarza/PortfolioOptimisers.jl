@@ -78,6 +78,12 @@
         b1 = PO.partial_fit(b, rows(251:270))
         @test optimise(b).w == w0
         @test optimise(b1).w ≈ optimise(bl, rows(1:270)).w
+        # The fallback receives the rows of the read-out, as in batch.
+        bad = optimise(PreviousWeights(), rows(1:100))
+        bf = Blend(; members = [bad], fb = InverseVolatility(), ex = seq)
+        bfs = partial_fit!(partial_fit!(bf, rows(1:200)), rows(201:230))
+        @test optimise(bfs).w ≈ optimise(InverseVolatility(), rows(1:230)).w
+        @test optimise(bfs).w ≈ optimise(bf, rows(1:230)).w
         @test_throws ArgumentError optimise(Blend(; members = [EqualWeighted()]))
         @test_throws IsNothingError partial_fit!(bl, ReturnsResult(; nx = nx))
     end

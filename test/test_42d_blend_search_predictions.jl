@@ -102,6 +102,19 @@
                                                                n_best = 2), rd)
         @test size(r5.ranked) == (1,)
         @test Blend(r5).members == r5.ranked[1]
+        # Under `EachValue`, `pred = true` takes the predictions of ranking `v`.
+        r6 = search_cross_validation(base,
+                                     GridSearchCrossValidation(grid; cv = cv,
+                                                               r = [ConditionalValueatRisk(),
+                                                                    MaximumDrawdown()],
+                                                               r_sca = EachValue(),
+                                                               n_best = 2,
+                                                               rank_prediction = true), rd)
+        for v in 1:2
+            bp = Blend(r6; v = v, pred = true, scale = InverseRankWeight())
+            @test all(bp.members .=== r6.rank_predictions[v])
+            @test bp.scale == [1, 1 / 2]
+        end
         for v in 1:2
             bl = Blend(r2; v = v, ranks = 1:2, scale = ExponentialScoreWeight(; eta = 1e3))
             @test bl.members == r2.ranked[v][1:2]
@@ -240,6 +253,19 @@
             ref = predict(optimise(Blend(; members = [p.res for p in pf], scale = [1, 3]),
                                    rd), rd, pf[1].idx)
             @test qb.pred[j].pred[f].rd.X ≈ ref.rd.X
+        end
+        # Under a turnover fee, each path is a timeline of its own: its first fold reads no
+        # previous weights, and each later fold reads the weights of the fold before it.
+        qf = predict(Blend(; members = q, scale = [1, 3], fees = fees), rd)
+        for j in eachindex(q[1].pred)
+            pj = [p.pred[j] for p in q]
+            first_fold = predict(Blend(; members = [p.pred[1] for p in pj], scale = [1, 3],
+                                       fees = fees), rd)
+            @test qf.pred[j].pred[1].rd.X ≈ first_fold.rd.X
+            second_fold = predict(Blend(; members = [p.pred[2] for p in pj], scale = [1, 3],
+                                        fees = fees), rd)
+            @test !(qf.pred[j].pred[2].rd.X ≈ second_fold.rd.X)
+            @test qf.pred[j].pred[2].res.w ≈ second_fold.res.w
         end
         # The paths of MultipleRandomised hold other assets, and the Blend reads their names.
         mr = MultipleRandomised(; cv = IndexWalkForward(200, 100), n_subsets = 3,
