@@ -446,7 +446,7 @@ The failure names the step that failed. It does not state that no feasible vecto
 
 A side whose last held weight is under its threshold keeps the nearer of zero and that threshold. When the other side cannot take that difference, the finaliser tries the other sum.
 
-A JuMP optimiser has no `wf` field. A [`JuMPOptimiser`](@ref) with a threshold states `lt` and `st` as mixed-integer constraints of its model.
+A JuMP optimiser has no `wf` field, and a JuMP book has two forms of a threshold. A [`JuMPOptimiser`](@ref) with a threshold states `lt` and `st` as mixed-integer constraints of its model, so its weights are those of the solve. A [`Blend`](@ref) of one member, `Blend(; members = [opt], wf = ThresholdWeightFinaliser(; lt))`, runs this finaliser on the weights of a JuMP optimiser `opt` after the solve, and needs no binary variable.
 
 | Input `w`                    | Thresholds and bounds            | `wr`                             | Result                        |
 |:---------------------------- |:-------------------------------- |:-------------------------------- |:----------------------------- |
