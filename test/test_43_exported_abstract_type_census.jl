@@ -286,6 +286,7 @@
         :AbstractVarianceEstimator,
         :AbstractWeightBoundsEstimator,
         :AbstractWeightRedistributionAlgorithm,
+        :AbstractWeightsSource,
         :AbstractWindowRule,
         :AbstractZeroStartDebias,
         :BaseGerberCovariance,
