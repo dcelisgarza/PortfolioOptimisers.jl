@@ -195,6 +195,34 @@ function blend_td_defaults()::NamedTuple
             min_solved = FractionOf(1))
 end
 """
+    assert_blend_weights_source(mws::Union{AbstractWeightsSource, TimeDependent})
+    assert_blend_weights_source(mws::DriftedWeights)
+
+Check the Weights Source `mws` of a [`Blend`](@ref).
+
+A member of a `Blend` has no fold behind it, so it has no drifted weights, and the method for [`DriftedWeights`](@ref) refuses it. Every other source passes, a source of the user among them. A [`TimeDependent`](@ref) schedule passes, and the constructor checks each of its entries.
+
+# Validation
+
+  - `mws` is not `DriftedWeights()`. The method for it throws an `ArgumentError` that names the sources that a `Blend` reads.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`AbstractWeightsSource`](@ref)
+  - [`blend_member_output`](@ref)
+  - [`Blend`](@ref)
+"""
+function assert_blend_weights_source(::Union{AbstractWeightsSource, TimeDependent})::Nothing
+    return nothing
+end
+function assert_blend_weights_source(::DriftedWeights)::Nothing
+    return throw(ArgumentError("a member of a Blend has no fold behind it, so it has no drifted weights, and `mws = DriftedWeights()` has no weights to read. Set `mws = TargetWeights()` or `mws = RealisedWeights()`."))
+end
+"""
     assert_blend_scale(scale::VecNum, members::AbstractVector)
     assert_blend_scale(scale::VecNum, members::TimeDependent)
     assert_blend_scale(scale::VecNum)
@@ -390,7 +418,7 @@ $(DocStringExtensions.FIELDS)
     Blend(;
         members::Union{AbstractVector, TimeDependent},
         scale::TD_Option{<:VecNum} = nothing,
-        mws::TD{<:TargetW_RealisedW} = TargetWeights(),
+        mws::TD{<:AbstractWeightsSource} = TargetWeights(),
         wr::TD_Option{<:RedistributionAlg_Func} = nothing,
         wb::TD_Option{<:WbE_Wb} = nothing,
         wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
@@ -415,6 +443,7 @@ Keywords correspond to the struct's fields.
 
   - When `members` is a vector: `!isempty(members)`. The constructor throws an `IsEmptyError` otherwise.
   - Each member passes [`assert_blend_member`](@ref). Both constructors store a vector `members` as a `Vector{Union{AbstractEstimator, AbstractResult}}`, through [`erase_blend_members`](@ref).
+  - `mws` passes [`assert_blend_weights_source`](@ref), so it is not [`DriftedWeights`](@ref).
   - No schedule in `members`, in an element of `members`, or in `fb` binds `:nearest`. The constructor throws an `ArgumentError` otherwise.
   - When `scale` is a vector, it passes [`assert_blend_scale`](@ref).
   - When `wb` or `wf` is keyed by name ([`name_keyed`](@ref)) or `fees` is a [`FeesEstimator`](@ref): `!isnothing(sets)`. The constructor throws an `IsNothingError` otherwise.
@@ -530,7 +559,7 @@ true
     """
     @fprop cache
     function Blend(members::Union{AbstractVector, TimeDependent},
-                   scale::TD_Option{<:VecNum}, mws::TD{<:TargetW_RealisedW},
+                   scale::TD_Option{<:VecNum}, mws::TD{<:AbstractWeightsSource},
                    wr::TD_Option{<:RedistributionAlg_Func}, wb::TD_Option{<:WbE_Wb},
                    wf::TD{<:WeightFinaliser}, fees::TD_Option{<:FeesE_Fees},
                    sets::TD_Option{<:UniverseSets}, min_solved::TD{<:Real_CountFraction},
@@ -538,6 +567,7 @@ true
                    strict::Bool, cache::Option{<:AbstractPartialFitState})
         min_solved = count_or_fraction(min_solved)
         members = erase_blend_members(members)
+        assert_blend_weights_source(mws)
         assert_no_nearest_bind_optimiser_schedule(members, :members, :Blend)
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :Blend)
         assert_blend_scale(scale, members)
@@ -560,7 +590,7 @@ true
 end
 function Blend(; members::Union{AbstractVector, TimeDependent},
                scale::TD_Option{<:VecNum} = nothing,
-               mws::TD{<:TargetW_RealisedW} = TargetWeights(),
+               mws::TD{<:AbstractWeightsSource} = TargetWeights(),
                wr::TD_Option{<:RedistributionAlg_Func} = nothing,
                wb::TD_Option{<:WbE_Wb} = nothing,
                wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
@@ -834,6 +864,8 @@ end
 Read the return code, the weights and the names of the weights of one member Result of a [`Blend`](@ref), under the Weights Source `mws`.
 
 An optimisation Result gives its target weights under [`TargetWeights`](@ref), and it has no realised weights. A finite allocation Result gives its realised weights under both sources. Neither carries the names of its weights. The pipeline file holds the method for a [`PipelineResult`](@ref), which carries the names of its returns. The file of the prediction members holds the method for a [`PredictionResult`](@ref), which carries the names of the assets of its fold.
+
+A source of the user implements this function for an optimisation Result and for a finite allocation Result, and [`weights_source_result`](@ref) for a `PipelineResult`. The methods for a `PipelineResult` and for a `PredictionResult` take any [`AbstractWeightsSource`](@ref), so they read the source through those methods.
 
 A fold of a pipeline that ends in a [`WeightsToShares`](@ref) step holds a [`RealisedWeightsResult`](@ref). It gives the target weights of its optimisation Result under `TargetWeights`, and the realised weights of its allocation under [`RealisedWeights`](@ref), as a `PipelineResult` does. The file of the online step holds these methods, because it loads after the type.
 

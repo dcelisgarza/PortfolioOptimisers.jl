@@ -298,6 +298,28 @@
         @test RealisedWeights() isa PO.AbstractWeightsSource
         @test !(RealisedWeights() isa PO.AbstractPreviousWeightsSource)
         @test TargetWeights() isa PO.AbstractWeightsSource
+        # A member has no fold behind it, so it has no drifted weights.
+        @test_throws "no drifted weights" Blend(; members = [ga], mws = DriftedWeights())
+        @test_throws "no drifted weights" Blend(; members = [ga],
+                                                mws = TimeDependent([TargetWeights(),
+                                                                     DriftedWeights()]))
+        # A source of the user joins through the methods that `AbstractWeightsSource`
+        # names, for a Result, a PipelineResult and a fold of a prediction.
+        @eval struct HalfTargetWeights <: PortfolioOptimisers.AbstractWeightsSource end
+        @eval function PortfolioOptimisers.blend_member_output(::HalfTargetWeights,
+                                                               res::PortfolioOptimisers.NonFiniteAllocationOptimisationResult)
+            return res.retcode, res.w / 2, nothing
+        end
+        @eval function PortfolioOptimisers.weights_source_result(::HalfTargetWeights,
+                                                                 res::PortfolioOptimisers.PipelineResult)
+            return res.ctx.opt
+        end
+        @test optimise(Blend(; members = [mems[3]], mws = HalfTargetWeights()), rd).w ≈
+              mems[3].w / 2
+        @test optimise(Blend(; members = [p8], mws = HalfTargetWeights()), rd).w ≈ p8.w
+        f1 = cross_val_predict(InverseVolatility(), rd, IndexWalkForward(200, 100)).pred[1]
+        @test optimise(Blend(; members = [f1], mws = HalfTargetWeights()), rd).w ≈
+              f1.res.w / 2
     end
 
     @testset "folds, schedules and a search" begin

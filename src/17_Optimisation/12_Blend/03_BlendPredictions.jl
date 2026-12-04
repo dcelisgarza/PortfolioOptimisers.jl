@@ -165,7 +165,7 @@ function blend_member_result(p::Union{MultiPeriodPredictionResult,
                              kwargs...)
     return throw(ArgumentError("a member of the Blend is a $(Base.typename(typeof(p)).wrapper), which holds one portfolio for each fold, and `optimise` reads one weight vector for each member. Blend the folds with `predict(blend, rd)`."))
 end
-function blend_member_output(mws::TargetW_RealisedW, p::PredictionResult)
+function blend_member_output(mws::AbstractWeightsSource, p::PredictionResult)
     (rc, w, _) = blend_member_output(mws, p.res)
     # The fold viewed its returns at the Investable Mask of the Result, so `p.rd.nx` names
     # the weights of that view.

@@ -1786,12 +1786,12 @@ Abstract supertype of the Weights Source family.
 
 A Weights Source names which weights of a portfolio a consumer reads. A portfolio has three kinds of weights. The target weights are the weights that its optimiser chose. The drifted weights are the weights that it held after the returns of a fold moved them. The realised weights are the weights that the share counts of a finite allocation give. [`TargetWeights`](@ref), [`DriftedWeights`](@ref) and [`RealisedWeights`](@ref) name them.
 
-Each consumer reads the kinds that it can have, and its field bound refuses the others:
+Each consumer reads the kinds that it can have, and refuses the others by its field bound or by a method:
 
 | Field | Consumer                                                                                                               | Sources                                |
 |:----- |:---------------------------------------------------------------------------------------------------------------------- |:-------------------------------------- |
 | `pws` | the fold loop of a timeline scheme, through the Previous-Weights Source family [`AbstractPreviousWeightsSource`](@ref) | `TargetWeights()`, `DriftedWeights()`  |
-| `mws` | [`Blend`](@ref), on each of its members, bound to [`TargetW_RealisedW`](@ref)                                          | `TargetWeights()`, `RealisedWeights()` |
+| `mws` | [`Blend`](@ref), on each of its members, bound to `AbstractWeightsSource`, with a refusal of `DriftedWeights()`        | `TargetWeights()`, `RealisedWeights()` |
 
 A member of a `Blend` has no fold behind it, so it has no drifted weights. A fold has no allocation of its own, so it has no realised weights.
 
@@ -1800,7 +1800,7 @@ A member of a `Blend` has no fold behind it, so it has no drifted weights. A fol
 To implement a new weights source, subtype the branch of the consumer that reads it.
 
   - A source that the fold loop threads subtypes [`AbstractPreviousWeightsSource`](@ref). Its `# Interfaces` section lists its methods.
-  - A source that a `Blend` reads subtypes `AbstractWeightsSource` and implements `blend_member_output(mws::MySource, res::OptimisationResult) -> (retcode, w, nx)`. The method returns the return code of the member, its weights, and the names of its weights or `nothing`. The `mws` field is bound to [`TargetW_RealisedW`](@ref), so the new source joins that alias too.
+  - A source that a `Blend` reads subtypes `AbstractWeightsSource`, because the `mws` field of a `Blend` is bound to this type. It implements two methods of `blend_member_output(mws::MySource, res) -> (retcode, w, nx)`: one for a `NonFiniteAllocationOptimisationResult` and one for a `FiniteAllocationOptimisationResult`. Each returns the return code of the member, its weights, and the names of its weights or `nothing`. It also implements `weights_source_result(mws::MySource, res::PipelineResult) -> OptimisationResult`, which gives the Result whose weights a `PipelineResult` member gives. A prediction member reads the method for its Result.
 
 # Related
 
@@ -1940,7 +1940,7 @@ struct RealisedWeights <: AbstractWeightsSource end
 
 Alias for the sources of [`AbstractWeightsSource`](@ref) that read the weights of a fitted portfolio: its target weights or its realised weights.
 
-It is the bound of the `mws` field of [`Blend`](@ref). [`TargetWeights`](@ref) is also a Previous-Weights Source, and [`RealisedWeights`](@ref) is not, so the alias joins members of two branches of the family.
+It is the bound of the `mws` field of [`WeightsToShares`](@ref) and of [`PipelineResult`](@ref). The `mws` field of [`Blend`](@ref) takes any `AbstractWeightsSource` and refuses [`DriftedWeights`](@ref) by a method. [`TargetWeights`](@ref) is also a Previous-Weights Source, and [`RealisedWeights`](@ref) is not, so the alias joins members of two branches of the family.
 
 # Related
 

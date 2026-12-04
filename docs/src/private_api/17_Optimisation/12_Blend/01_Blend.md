@@ -1,5 +1,5 @@
 ```@meta
-Description = "Blend, private API of PortfolioOptimisers.jl: assert_blend_member, erase_blend_members, blend_td_defaults, assert_blend_scale, blend_combination_weight, …"
+Description = "Blend, private API of PortfolioOptimisers.jl: assert_blend_member, erase_blend_members, blend_td_defaults, assert_blend_weights_source, assert_blend_scale, …"
 ```
 
 # Blend: private API
@@ -8,6 +8,7 @@ Description = "Blend, private API of PortfolioOptimisers.jl: assert_blend_member
 assert_blend_member
 erase_blend_members
 blend_td_defaults
+assert_blend_weights_source
 assert_blend_scale
 blend_combination_weight
 is_blend_member_active

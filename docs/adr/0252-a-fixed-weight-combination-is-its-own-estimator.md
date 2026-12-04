@@ -31,7 +31,7 @@ weighted mean of the weights of its members, and `Stacking` does not change.
 | Members | An optimisation estimator, a `Blend` among them, an optimisation Result, a `Pipeline`, a `PipelineResult`, a finite allocation Result and a schedule of optimisers. A frontier is refused. |
 | The universe | The assets of the call. A member whose weights carry names, a `Pipeline` or a `PipelineResult`, is put on them by name. A bare Result is read by position, and a wrong length names `fit(Pipeline(; steps = [opt]), rd)`. |
 | An asset outside the call | The redistribution rule `wr` of `AbstractWeightRedistributionAlgorithm` moves the weight inside the member. `nothing`, or a side with no other asset in the call, leaves it as cash with a warning, and `strict` raises. The check compares the sum of each side before and after the rule. |
-| The weights of a member | `mws`: `TargetWeights()` or `RealisedWeights()`, a new root `AbstractWeightsSource` above the Previous-Weights Source family. |
+| The weights of a member | `mws`: `TargetWeights()` or `RealisedWeights()`, a new root `AbstractWeightsSource` above the Previous-Weights Source family. The field is bound to the root, and a method refuses `DriftedWeights()`, because a member has no fold behind it. A source of the user joins through the methods that the `# Interfaces` section of the root names. |
 | The weight of a member | `scale`, the Combination Weight. A zero entry turns the member off, and it is not fitted. |
 | A failed member | `min_solved`, as on the other meta-optimisers. |
 | After the mean | `wb` and `wf`, through `finalise_weight_bounds`. |

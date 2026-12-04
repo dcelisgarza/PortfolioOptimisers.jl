@@ -57,7 +57,7 @@ end
 function blend_member_result(res::PipelineResult, ::ReturnsResult; kwargs...)
     return res
 end
-function blend_member_output(mws::TargetW_RealisedW, res::PipelineResult)
+function blend_member_output(mws::AbstractWeightsSource, res::PipelineResult)
     src = weights_source_result(mws, res)
     return src.retcode, src.w, getfield(res, :ctx).returns.nx
 end
