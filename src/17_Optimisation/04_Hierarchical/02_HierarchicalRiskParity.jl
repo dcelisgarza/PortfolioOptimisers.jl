@@ -494,7 +494,9 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:OptimisationRiskMeasure}
             w[rc] .*= one(alpha) - alpha
         end
     end
-    retcode, w = finalise_weight_bounds(hrp.opt.wf, wb, w / sum(w))
+    wf = weight_finaliser_constraints(hrp.opt.wf, hrp.opt.sets; strict = hrp.opt.strict,
+                                      datatype = T)
+    retcode, w = finalise_weight_bounds(wf, wb, w / sum(w))
     return HierarchicalRiskParityResult(;
                                         hr = HierarchicalResult(; pr = pr, clr = clr,
                                                                 wb = wb, fees = fees,
@@ -676,7 +678,9 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:VecOptRM},
             w[rc] .*= one(alpha) - alpha
         end
     end
-    retcode, w = finalise_weight_bounds(hrp.opt.wf, wb, w / sum(w))
+    wf = weight_finaliser_constraints(hrp.opt.wf, hrp.opt.sets; strict = hrp.opt.strict,
+                                      datatype = T)
+    retcode, w = finalise_weight_bounds(wf, wb, w / sum(w))
     return HierarchicalRiskParityResult(;
                                         hr = HierarchicalResult(; pr = pr, clr = clr,
                                                                 wb = wb, fees = fees,

@@ -310,7 +310,7 @@ Keywords correspond to the struct's fields.
   - A schedule in `opto` or `fb` has `bind !== :nearest`. The constructor throws an `ArgumentError` otherwise.
   - `scorer` is `nothing` unless `cv` is a [`CombinatorialCrossValidation`](@ref). The constructor throws an `ArgumentError` otherwise, through [`assert_meta_scorer`](@ref).
   - `opto` passes [`assert_external_optimiser`](@ref), and every element of `opti` passes it when `cv !== nothing`. The constructor throws an `ArgumentError` otherwise. Such an optimiser runs on the synthetic assets or on the training rows of a fold, which it does not know in advance. So it cannot hold a precomputed prior or a precomputed constraint.
-  - When `wb` is keyed by name ([`name_keyed`](@ref)) or `fees` is a [`FeesEstimator`](@ref): `!isnothing(sets)`. The constructor throws an `IsNothingError` otherwise.
+  - When `wb` or `wf` is keyed by name ([`name_keyed`](@ref)), or `fees` is a [`FeesEstimator`](@ref): `!isnothing(sets)`. The constructor throws an `IsNothingError` otherwise.
   - A plain number in `min_solved` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
   - Each entry and the `default` of each schedule give a valid `Stacking`. [`assert_time_dependent_substitution`](@ref) runs the constructor on each of them.
   - A reader that states no source and reads the raw returns data, beside a reader that states `x_src = ExcessSource()`, logs one warning that names its path, see [`warn_raw_readers`](@ref). The head then builds as configured.
@@ -332,7 +332,7 @@ $(val_dict[:count_fraction_grid])
 `Stacking` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
   - The method reads the returns matrix `X` as its third argument. When `pe` holds a prior result, the method replaces `X` with `pe.X`, so it views the children against the observations of that prior.
-  - `pe`, `wb`, `sets` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
+  - `pe`, `wb`, `sets`, `wf` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
   - `fees`, `opti` and `opto` recurse through [`port_opt_view`](@ref) with that matrix.
   - `fb` recurses through [`view_child`](@ref) with that matrix.
   - `scale` stays unchanged. It holds one entry for each inner optimiser, not one for each asset.
@@ -463,7 +463,7 @@ $(val_dict[:count_fraction_grid])
         if !isnothing(cv)
             assert_external_optimiser(opti)
         end
-        if name_keyed(wb)
+        if name_keyed(wb) || name_keyed(wf)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
         end
         if isa(fees, FeesEstimator)
@@ -699,9 +699,10 @@ function port_opt_view(st::Stacking, i, X::MatNum, args...)::Stacking
     opti = port_opt_view(st.opti, j, X)
     opto = port_opt_view(st.opto, j, X)
     return Stacking(; pe = pe, wb = wb, fees = fees, sets = sets, scale = st.scale,
-                    opti = opti, opto = opto, cv = st.cv, scorer = st.scorer, wf = st.wf,
-                    min_solved = st.min_solved, ex = st.ex, fb = view_child(st.fb, i, X),
-                    strict = st.strict, pcol = st.pcol, cache = port_opt_view(st.cache, i))
+                    opti = opti, opto = opto, cv = st.cv, scorer = st.scorer,
+                    wf = port_opt_view(st.wf, i), min_solved = st.min_solved, ex = st.ex,
+                    fb = view_child(st.fb, i, X), strict = st.strict, pcol = st.pcol,
+                    cache = port_opt_view(st.cache, i))
 end
 function non_investable_universe(st::Stacking, ni::VecStr)::Stacking
     return rebuild_struct(st, (; sets = non_investable_sets(st.sets, ni)))
@@ -807,7 +808,8 @@ function _optimise(st::Stacking, rd::ReturnsResult; branchorder::Symbol = :optim
     end
     wb = weight_bounds_constraints(st.wb, st.sets; rd = rdr, N = size(X, 2),
                                    strict = st.strict, datatype = Tf)
-    retcode, w = outer_optimisation_finaliser(wb, st.wf, resi, reso.retcode,
+    wf = weight_finaliser_constraints(st.wf, st.sets; strict = st.strict, datatype = Tf)
+    retcode, w = outer_optimisation_finaliser(wb, wf, resi, reso.retcode,
                                               combination_weights(st.scale, reso.w), wi,
                                               any(dropped))
     return StackingResult(; pr = pr, wb = wb, fees = fees, resi = resi, reso = reso,

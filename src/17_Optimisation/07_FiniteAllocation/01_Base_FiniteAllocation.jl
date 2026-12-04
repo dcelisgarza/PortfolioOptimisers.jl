@@ -540,15 +540,11 @@ julia> ProportionalRedistribution()([0.5, 0.3, 0.2], [false, false, true])
   - [`FiniteAllocationInput`](@ref)
 """
 struct ProportionalRedistribution <: AbstractWeightRedistributionAlgorithm end
-function (::ProportionalRedistribution)(w::VecNum, msk::AbstractVector{Bool})
+function (wr::ProportionalRedistribution)(w::VecNum, msk::AbstractVector{Bool})
     wt = redistribute_weights(nothing, w, msk)
     for long in (true, false)
         r, d = redistribution_side_weight(w, msk, long)
-        r .&= .!iszero.(w)
-        s = sum(view(w, r); init = zero(eltype(w)))
-        if !iszero(d) && !iszero(s)
-            view(wt, r) .*= (s + d) / s
-        end
+        redistribute_side_mass!(wr, wt, r, d, long)
     end
     return wt
 end
@@ -599,14 +595,11 @@ julia> EvenRedistribution()([0.5, 0.3, 0.2, 0.0], [false, false, true, false])
   - [`FiniteAllocationInput`](@ref)
 """
 struct EvenRedistribution <: AbstractWeightRedistributionAlgorithm end
-function (::EvenRedistribution)(w::VecNum, msk::AbstractVector{Bool})
+function (wr::EvenRedistribution)(w::VecNum, msk::AbstractVector{Bool})
     wt = redistribute_weights(nothing, w, msk)
     for long in (true, false)
         r, d = redistribution_side_weight(w, msk, long)
-        r .&= .!iszero.(w)
-        if !iszero(d) && any(r)
-            view(wt, r) .+= d / count(r)
-        end
+        redistribute_side_mass!(wr, wt, r, d, long)
     end
     return wt
 end
@@ -694,14 +687,9 @@ function AssetRedistribution(; idx::Union{Integer, VecInt})::AssetRedistribution
 end
 function (wr::AssetRedistribution)(w::VecNum, msk::AbstractVector{Bool})
     wt = redistribute_weights(nothing, w, msk)
-    tmsk = falses(length(w))
-    foreach(i -> tmsk[i] = true, wr.idx)
     for long in (true, false)
         r, d = redistribution_side_weight(w, msk, long)
-        r .&= tmsk
-        if !iszero(d) && any(r)
-            view(wt, r) .+= d / count(r)
-        end
+        redistribute_side_mass!(wr, wt, r, d, long)
     end
     return wt
 end
@@ -837,6 +825,185 @@ function redistribute_weights(wr::RedistributionAlg_Func, w::VecNum,
     @argcheck(length(wt) == length(w) && all(iszero, view(wt, msk)),
               ArgumentError("the rule `wr` must return a weight vector of length $(length(w)) with a zero at every masked asset $(findall(msk))"))
     return wt
+end
+"""
+    redistribute_side_mass!(wr::ProportionalRedistribution, w::VecNum,
+                            r::AbstractVector{Bool}, d::Number, long::Bool)
+    redistribute_side_mass!(wr::EvenRedistribution, w::VecNum, r::AbstractVector{Bool},
+                            d::Number, long::Bool)
+    redistribute_side_mass!(wr::AssetRedistribution, w::VecNum, r::AbstractVector{Bool},
+                            d::Number, long::Bool)
+    redistribute_side_mass!(wr::SideRedistribution, w::VecNum, r::AbstractVector{Bool},
+                            d::Number, long::Bool)
+    redistribute_side_mass!(::Nothing, w::VecNum, r::AbstractVector{Bool}, d::Number,
+                            long::Bool)
+    redistribute_side_mass!(wr::RedistributionAlg_Func, w::VecNum,
+                            r::AbstractVector{Bool}, d::Number, long::Bool)
+
+Add the mass `d` of one side to its receivers `r` by the rule `wr`, and tell whether they took all of it.
+
+The functor of each built-in rule of [`AbstractWeightRedistributionAlgorithm`](@ref) calls this method once for each side. [`ThresholdWeightFinaliser`](@ref) calls it with three kinds of mass: the weight of a removed position, the excess over a cap, and the deficit under a floor. A mass with the sign of the side is a surplus. A mass with the other sign is a deficit, and the receivers give it.
+
+# Mathematical definition
+
+```math
+w_i \\leftarrow \\begin{cases} w_i \\left(1 + \\dfrac{d}{s}\\right) & \\text{proportional}\\,,\\\\ w_i + \\dfrac{d}{\\lvert \\mathcal{R} \\rvert} & \\text{even and asset}\\,, \\end{cases} \\qquad i \\in \\mathcal{R}\\,, \\qquad s = \\sum_{j \\in \\mathcal{R}} w_j\\,.
+```
+
+Where:
+
+  - $(math_dict[:w_port])
+  - ``d``: The mass of the side. It is negative on the short side for a surplus.
+  - ``\\mathcal{R}``: Set of the receivers that the rule keeps. [`ProportionalRedistribution`](@ref) and [`EvenRedistribution`](@ref) keep the assets of `r` with a nonzero weight. [`AssetRedistribution`](@ref) keeps the assets of `r` that its `idx` names.
+  - ``s``: Weight of the receivers.
+
+# Algorithm
+
+The method that Julia selects runs these steps.
+
+ 1. Return `true` when `d` is zero, with no change.
+ 2. A built-in rule: find ``\\mathcal{R}``. Return `false` when it is empty. [`ProportionalRedistribution`](@ref) also returns `false` when ``1 + d / s`` is negative, because the receivers hold less than the deficit. Otherwise add the mass to ``\\mathcal{R}`` and return `true`.
+ 3. A [`SideRedistribution`](@ref): run the method of the rule of the side that `long` names.
+ 4. `nothing`: return `false`, because it moves the mass to no asset.
+ 5. Any other rule, a plain function among them: return `false` for a deficit, or when every asset is in `r`. Otherwise build a vector that holds the weights of `r`, `d` at the first asset outside `r`, and a zero at every other asset. Call [`redistribute_weights`](@ref) on it with the mask of the assets outside `r`. Return `false` when the answer of the rule moves more or less than `d` to `r`, to the tolerance of [`weights_bound_tolerance`](@ref). Otherwise copy the answer at `r` into `w` and return `true`.
+
+# Arguments
+
+  - `wr`: The rule, or `nothing`.
+  - `w::VecNum`: Weights over the full universe. The method changes the entries at the receivers alone.
+  - `r::AbstractVector{Bool}`: Mask of the assets of the side that can take the mass, in the order of `w`.
+  - `d::Number`: The mass to add to the side.
+  - `long::Bool`: `true` for the long side.
+
+# Returns
+
+  - `flag::Bool`: `true` when the receivers took all of `d`. `false` leaves `w` unchanged.
+
+# Related
+
+  - [`AbstractWeightRedistributionAlgorithm`](@ref)
+  - [`redistributes_deficit`](@ref)
+  - [`redistribution_side_weight`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+"""
+function redistribute_side_mass!(::ProportionalRedistribution, w::VecNum,
+                                 r::AbstractVector{Bool}, d::Number, ::Bool)
+    if iszero(d)
+        return true
+    end
+    r = r .& .!iszero.(w)
+    s = sum(view(w, r); init = zero(eltype(w)))
+    if iszero(s)
+        return false
+    end
+    f = (s + d) / s
+    if f < zero(f)
+        return false
+    end
+    view(w, r) .*= f
+    return true
+end
+function redistribute_side_mass!(::EvenRedistribution, w::VecNum, r::AbstractVector{Bool},
+                                 d::Number, ::Bool)
+    return redistribute_even_mass!(w, r .& .!iszero.(w), d)
+end
+function redistribute_side_mass!(wr::AssetRedistribution, w::VecNum,
+                                 r::AbstractVector{Bool}, d::Number, ::Bool)
+    tmsk = falses(length(w))
+    foreach(i -> tmsk[i] = true, wr.idx)
+    return redistribute_even_mass!(w, r .& tmsk, d)
+end
+function redistribute_side_mass!(wr::SideRedistribution, w::VecNum, r::AbstractVector{Bool},
+                                 d::Number, long::Bool)
+    return redistribute_side_mass!(long ? wr.l : wr.s, w, r, d, long)
+end
+function redistribute_side_mass!(::Nothing, ::VecNum, ::AbstractVector{Bool}, d::Number,
+                                 ::Bool)
+    return iszero(d)
+end
+function redistribute_side_mass!(wr::RedistributionAlg_Func, w::VecNum,
+                                 r::AbstractVector{Bool}, d::Number, long::Bool)
+    if iszero(d)
+        return true
+    end
+    c = findfirst(!, r)
+    if (long ? d < zero(d) : d > zero(d)) || isnothing(c)
+        return false
+    end
+    T = promote_type(eltype(w), typeof(d))
+    v = zeros(T, length(w))
+    view(v, r) .= view(w, r)
+    v[c] = d
+    wt = redistribute_weights(wr, v, .!r)
+    moved = sum(view(wt, r); init = zero(T)) - sum(view(v, r); init = zero(T))
+    if abs(moved - d) > weights_bound_tolerance(T) * max(one(T), abs(d))
+        return false
+    end
+    view(w, r) .= view(wt, r)
+    return true
+end
+"""
+    redistribute_even_mass!(w::VecNum, r::AbstractVector{Bool}, d::Number) -> Bool
+
+Add an equal part of the mass `d` to each receiver of `r`, in place, and tell whether a receiver exists.
+
+[`EvenRedistribution`](@ref) and [`AssetRedistribution`](@ref) share it through [`redistribute_side_mass!`](@ref), which finds `r`.
+
+# Arguments
+
+  - `w::VecNum`: Weights over the full universe.
+  - `r::AbstractVector{Bool}`: Mask of the receivers.
+  - `d::Number`: The mass to add.
+
+# Returns
+
+  - `flag::Bool`: `true` when `d` is zero or `r` holds a receiver.
+
+# Related
+
+  - [`redistribute_side_mass!`](@ref)
+"""
+function redistribute_even_mass!(w::VecNum, r::AbstractVector{Bool}, d::Number)
+    if iszero(d)
+        return true
+    end
+    n = count(r)
+    if iszero(n)
+        return false
+    end
+    view(w, r) .+= d / n
+    return true
+end
+"""
+    redistributes_deficit(wr, long::Bool) -> Bool
+
+Tell whether the rule `wr` can move a deficit on the side that `long` names, through [`redistribute_side_mass!`](@ref).
+
+The built-in rules of [`AbstractWeightRedistributionAlgorithm`](@ref) and `nothing` can. A [`SideRedistribution`](@ref) can when the rule of the side can. A plain function, or a rule with the functor alone, cannot. It goes through the functor, which reads the side of a masked weight from its sign. [`ThresholdWeightFinaliser`](@ref) reads it to name the cause of its failure.
+
+# Arguments
+
+  - `wr`: The rule, or `nothing`.
+  - `long::Bool`: `true` for the long side.
+
+# Returns
+
+  - `flag::Bool`: `true` when the rule moves a deficit.
+
+# Related
+
+  - [`redistribute_side_mass!`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+"""
+function redistributes_deficit(::Any, ::Bool)
+    return false
+end
+function redistributes_deficit(::Union{Nothing, ProportionalRedistribution,
+                                       EvenRedistribution, AssetRedistribution}, ::Bool)
+    return true
+end
+function redistributes_deficit(wr::SideRedistribution, long::Bool)
+    return redistributes_deficit(long ? wr.l : wr.s, long)
 end
 """
     assert_redistribution_rule(::Option{<:RedistributionAlg_Func}, ::Integer)

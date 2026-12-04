@@ -1319,7 +1319,9 @@ function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any},
     wb = weight_bounds_constraints(wb; N = size(X, 2), datatype = T)
     w, gamma, r = schur_complement_weights(pr, items, wb, sh.params)
     assert_schur_weights(w, gamma)
-    retcode, w = finalise_weight_bounds(sh.opt.wf, wb, w)
+    wf = weight_finaliser_constraints(sh.opt.wf, sh.opt.sets; strict = sh.opt.strict,
+                                      datatype = T)
+    retcode, w = finalise_weight_bounds(wf, wb, w)
     return SchurComplementHierarchicalRiskParityResult(; pr = pr, wb = wb, clr = clr,
                                                        fees = fees, r = r, gamma = gamma,
                                                        retcode = retcode, w = w,
@@ -1423,7 +1425,9 @@ function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:AbstractVe
         gammas[i] = gamma
         rs[i] = ri
     end
-    retcode, w = finalise_weight_bounds(sh.opt.wf, wb, w / sum(w))
+    wf = weight_finaliser_constraints(sh.opt.wf, sh.opt.sets; strict = sh.opt.strict,
+                                      datatype = T)
+    retcode, w = finalise_weight_bounds(wf, wb, w / sum(w))
     return SchurComplementHierarchicalRiskParityResult(; pr = pr, wb = wb, clr = clr,
                                                        fees = fees, r = [rs...],
                                                        gamma = [gammas...],
