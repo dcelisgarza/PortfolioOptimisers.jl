@@ -745,6 +745,8 @@ Read the return code, the weights and the names of the weights of one member Res
 
 An optimisation Result gives its target weights under [`TargetWeights`](@ref), and it has no realised weights. A finite allocation Result gives its realised weights under both sources. Neither carries the names of its weights. The pipeline file holds the method for a [`PipelineResult`](@ref), which carries the names of its returns. The file of the prediction members holds the method for a [`PredictionResult`](@ref), which carries the names of the assets of its fold.
 
+A fold of a pipeline that ends in a [`WeightsToShares`](@ref) step holds a [`RealisedWeightsResult`](@ref). It gives the target weights of its optimisation Result under `TargetWeights`, and the realised weights of its allocation under [`RealisedWeights`](@ref), as a `PipelineResult` does. The file of the online step holds these methods, because it loads after the type.
+
 # Arguments
 
   - `mws`: The Weights Source of the `Blend`.

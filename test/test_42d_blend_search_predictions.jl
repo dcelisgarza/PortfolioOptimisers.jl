@@ -366,8 +366,20 @@
         pq = predict(Blend(; members = [qa, qb], scale = [1, 3]), rdp)
         @test pq isa MultiPeriodPredictionResult
         @test length(pq.pred) == length(qa.pred)
-        @test all(pq.pred[f].res.w ≈ (qa.pred[f].res.w + 3 * qb.pred[f].res.w) / 4
+        # A fold holds the realised weights and the Result of the optimisation step.
+        # `TargetWeights`, the default, reads the target weights, and `RealisedWeights`
+        # reads the realised weights, as for the PipelineResult of the same Pipeline.
+        @test all(pq.pred[f].res.w ≈ (qa.pred[f].res.opt.w + 3 * qb.pred[f].res.opt.w) / 4
                   for f in eachindex(pq.pred))
+        @test !(qa.pred[1].res.opt.w ≈ qa.pred[1].res.w)
+        pr2 = predict(Blend(; members = [qa, qb], scale = [1, 3], mws = RealisedWeights()),
+                      rdp)
+        @test all(pr2.pred[f].res.w ≈ (qa.pred[f].res.w + 3 * qb.pred[f].res.w) / 4
+                  for f in eachindex(pr2.pred))
+        f1 = qa.pred[1]
+        @test optimise(Blend(; members = [f1]), rdp).w ≈ f1.res.opt.w
+        @test optimise(Blend(; members = [f1], mws = RealisedWeights()), rdp).w ≈
+              f1.res.alc.w
         # A search over such a Pipeline gives prediction members of the same kind.
         sp = mkp(Blend(; members = [InverseVolatility(), EqualWeighted()], ex = seq))
         rs = search_cross_validation(sp,

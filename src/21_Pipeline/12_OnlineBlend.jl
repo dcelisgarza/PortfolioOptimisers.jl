@@ -1,3 +1,11 @@
+# The fold of a prediction of a Pipeline that ends in a `WeightsToShares` step holds a
+# `RealisedWeightsResult`, and this file is the first Blend file that loads after the type.
+function blend_member_output(::TargetWeights, res::RealisedWeightsResult)
+    return blend_member_output(TargetWeights(), res.opt)
+end
+function blend_member_output(::RealisedWeights, res::RealisedWeightsResult)
+    return res.retcode, res.w, nothing
+end
 """
     assert_blend_member(o::Online)
 
