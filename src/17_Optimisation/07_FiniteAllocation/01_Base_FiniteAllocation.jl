@@ -1155,6 +1155,7 @@ Reads from a fitted optimisation every value that an allocation can take from it
   - `!isempty(w)` and `!isempty(prices)`, else an [`IsEmptyError`](@ref).
   - `length(w) == length(prices)`, else a `DimensionMismatch`.
   - No entry of `prices` is infinite, else a `DomainError`. An absent price is `NaN`, as the ingestion layer spells it.
+  - Each price that is not `NaN` is positive, else a `DomainError` that names the position of the asset.
   - `cash > 0`, else a `DomainError`.
   - `prev_cash >= 0`, else a `DomainError`.
   - `horizon` is not `nothing` when `fees` is not `nothing`, else an [`IsNothingError`](@ref).
@@ -1258,6 +1259,11 @@ FiniteAllocationInput
         @argcheck(!any(isinf, prices),
                   DomainError(prices,
                               "an infinite value is neither a price nor the marker of an absence: spell an absent price `NaN`"))
+        i = findfirst(p -> p <= zero(p), prices)
+        if !isnothing(i)
+            throw(DomainError(prices[i],
+                              "the price of asset $i must be > 0, because a share count needs a positive price. Spell an absent price `NaN`."))
+        end
         @argcheck(cash > zero(cash), DomainError(cash, "cash must be > 0"))
         @argcheck(prev_cash >= zero(prev_cash),
                   DomainError(prev_cash, "prev_cash must be >= 0"))

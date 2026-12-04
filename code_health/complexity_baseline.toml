@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "89b760eef15"
+commit = "48bcdda6be1"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 2, arg = 6, cyc_sum = 6, cog_sum = 4, arg_sum = 16, macros = [] }
@@ -418,7 +418,7 @@ commit = "89b760eef15"
 "src/17_Optimisation/06_Meta/02_NestedClustered.jl" = { cyc = 8, cog = 5, arg = 16, cyc_sum = 74, cog_sum = 42, arg_sum = 66, macros = ["@propagatable"] }
 "src/17_Optimisation/06_Meta/03_Stacking.jl" = { cyc = 10, cog = 12, arg = 16, cyc_sum = 47, cog_sum = 35, arg_sum = 44, macros = ["@propagatable"] }
 "src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { cyc = 7, cog = 7, arg = 16, cyc_sum = 49, cog_sum = 35, arg_sum = 64, macros = ["@propagatable"] }
-"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { cyc = 7, cog = 7, arg = 9, cyc_sum = 92, cog_sum = 60, arg_sum = 145, macros = [] }
+"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { cyc = 8, cog = 7, arg = 9, cyc_sum = 100, cog_sum = 65, arg_sum = 153, macros = [] }
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { cyc = 6, cog = 9, arg = 11, cyc_sum = 24, cog_sum = 26, arg_sum = 47, macros = ["@propagatable"] }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { cyc = 9, cog = 14, arg = 7, cyc_sum = 22, cog_sum = 21, arg_sum = 31, macros = ["@propagatable"] }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { cyc = 2, cog = 2, arg = 2, cyc_sum = 15, cog_sum = 6, arg_sum = 15, macros = [] }

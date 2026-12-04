@@ -973,6 +973,21 @@ end
     @test_throws PO.IsNothingError FiniteAllocationInput(; w = [1.0], prices = [1.0],
                                                          fees = Fees(; l = 0.01))
     @test FiniteAllocationInput(; w = [1.0], prices = [1.0], cash = 5.0).prev_cash == 5.0
+    # A price that is not positive is refused, and the error names the asset. A zero price
+    # reached the greedy allocator, which raised an InexactError on Int64(Inf).
+    for bad in (0.0, -2.0)
+        err = try
+            FiniteAllocationInput(; w = fill(0.25, 4), prices = [1.0, bad, 2.0, 3.0],
+                                  cash = 1e4)
+        catch e
+            e
+        end
+        @test err isa DomainError && err.val == bad
+        @test occursin("the price of asset 2", err.msg)
+    end
+    # A NaN price is an Unpriced Asset, and it passes.
+    @test isa(FiniteAllocationInput(; w = fill(0.25, 4), prices = [1.0, NaN, 2.0, 3.0]),
+              FiniteAllocationInput)
 end
 @testset "The collateral algorithms against their docstrings (#1337)" begin
     using PortfolioOptimisers, Test, StableRNGs, HiGHS
