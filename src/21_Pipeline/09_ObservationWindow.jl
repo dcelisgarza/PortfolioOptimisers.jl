@@ -47,7 +47,7 @@ $(DocStringExtensions.FIELDS)
         partial::Union{Bool, TimeDependent} = true,
     ) -> ObservationWindow
 
-Keywords correspond to the struct's fields. A plain number in `length` becomes a [`CountOf`](@ref) or a [`FractionOf`](@ref) through [`count_or_fraction`](@ref). Each field takes a [`TimeDependent`](@ref) schedule, which a fold loop resolves at each fold. The checks below then run on each entry of the schedule.
+Keywords correspond to the struct's fields. A plain number in `length` becomes a [`CountOf`](@ref) or a [`FractionOf`](@ref) through [`count_or_fraction`](@ref). Each field takes a [`TimeDependent`](@ref) schedule, which a fold loop resolves at each fold. The checks below then run on the entries of each fold together. They also run on the values outside a fold when one of these values is a bound, see [`assert_window_schedules`](@ref).
 
 ## Validation
 
@@ -108,9 +108,8 @@ julia> pipe.names
                                              DatesUnionPeriod, TimeDependent},
                                partial::Union{Bool, TimeDependent})
         length = isa(length, Real) ? count_or_fraction(length) : length
-        args = (; start = start, stop = stop, length = length, partial = partial)
-        if any(x -> isa(x, TimeDependent), args)
-            assert_time_dependent_substitution(ObservationWindow, args, (; partial = true))
+        if any(x -> isa(x, TimeDependent), (start, stop, length, partial))
+            assert_window_schedules(start, stop, length, partial)
         else
             assert_window_bounds(start, stop, length)
         end
@@ -165,6 +164,91 @@ function assert_window_bounds(start, stop, len)::Nothing
     end
     return nothing
 end
+"""
+    assert_window_schedules(start, stop, len, partial) -> nothing
+
+Check the fields of an [`ObservationWindow`](@ref) that holds a [`TimeDependent`](@ref) schedule.
+
+The entries of one fold fix one window, so the check reads them together. A check of one field at a time holds the other fields at their values outside a fold. It refuses a valid schedule, and it does not compare `start` with `stop` at a fold.
+
+# Algorithm
+
+ 1. When each schedule is a vector, build the window of each fold `i` from entry `i` of each schedule and from the static fields. A function schedule has a value at its fold alone. The fold loop checks it when it builds the window of the fold.
+ 2. Find the value of each field outside a fold with [`window_outside_values`](@ref).
+ 3. Build the window of these values when one of `start`, `stop` and `length` has a value. Else a fit with no fold raises, see [`reset_time_dependent_step`](@ref).
+
+# Arguments
+
+  - `start`, `stop`, `len`, `partial`: The fields of the window.
+
+# Validation
+
+  - Everything that the `## Validation` section of [`ObservationWindow`](@ref) states, for the entries of each fold and for the values outside a fold.
+  - A field that is not a schedule, or an entry of a schedule, has a type that the field takes. Raises a `MethodError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`ObservationWindow`](@ref)
+  - [`window_fold_value`](@ref)
+  - [`window_outside_values`](@ref)
+"""
+function assert_window_schedules(start, stop, len, partial)::Nothing
+    vals = (start, stop, len, partial)
+    tds = filter(x -> isa(x, TimeDependent), vals)
+    if all(td -> isa(td.val, AbstractVector), tds)
+        for i in 1:minimum(td -> length(td.val), tds)
+            ObservationWindow(map(x -> window_fold_value(x, i), vals)...)
+        end
+    end
+    outside = window_outside_values(vals...)
+    if any(!isnothing, Base.front(outside))
+        ObservationWindow(outside...)
+    end
+    return nothing
+end
+"""
+    window_fold_value(x, i::Integer)
+
+Return the value of a field of an [`ObservationWindow`](@ref) at the fold `i`. It is entry `i` of a vector schedule, or the field itself.
+
+# Related
+
+  - [`assert_window_schedules`](@ref)
+"""
+window_fold_value(x, ::Integer) = x
+window_fold_value(td::TimeDependent, i::Integer) = td.val[i]
+"""
+    window_outside_values(start, stop, len, partial) -> Tuple
+
+Return the values of the fields of an [`ObservationWindow`](@ref) outside a fold, in the order of the fields.
+
+A field that is not a schedule keeps its value. A schedule gives its `default`, or else the static default of the field. That is `nothing` for `start`, `stop` and `length`, and `true` for `partial`. These are the values of the reset of a fit with no fold, see [`reset_time_dependent_fields`](@ref).
+
+# Related
+
+  - [`assert_window_schedules`](@ref)
+  - [`window_outside_value`](@ref)
+"""
+function window_outside_values(start, stop, len, partial)::Tuple
+    return (window_outside_value(start, nothing), window_outside_value(stop, nothing),
+            window_outside_value(len, nothing), window_outside_value(partial, true))
+end
+"""
+    window_outside_value(x, d)
+
+Return the value of one field of an [`ObservationWindow`](@ref) outside a fold. It is the field itself, or the `default` of a schedule, or else `d`.
+
+# Related
+
+  - [`window_outside_values`](@ref)
+  - [`NoDefault`](@ref)
+"""
+window_outside_value(x, ::Any) = x
+window_outside_value(td::TimeDependent, d) = isa(td.default, NoDefault) ? d : td.default
 """
     assert_window_position(x, sym::Symbol) -> nothing
 
@@ -941,7 +1025,7 @@ end
 
 Return `true` when a field of the window holds a [`TimeDependent`](@ref) schedule.
 
-The fold loop then resolves the window at each fold through [`update_time_dependent_estimator`](@ref), and a fit with no fold resets it through [`reset_time_dependent_step`](@ref). The reset gives `start`, `stop` and `length` the value `nothing`, and `partial` the value `true`, unless the schedule sets a `default`.
+The fold loop then resolves the window at each fold through [`update_time_dependent_estimator`](@ref), and a fit with no fold resets it through [`reset_time_dependent_step`](@ref). The reset gives `start`, `stop` and `length` the value `nothing`, and `partial` the value `true`, unless the schedule sets a `default`. The reset raises a [`TimeDependentDefaultError`](@ref) when none of `start`, `stop` and `length` has a value outside a fold.
 
 # Related
 
@@ -956,6 +1040,9 @@ function update_time_dependent_estimator(w::ObservationWindow, ctx::TimeDependen
     return update_time_dependent_fields(w, ctx, all_binds)
 end
 function reset_time_dependent_step(w::ObservationWindow)
+    outside = window_outside_values(w.start, w.stop, w.length, w.partial)
+    @argcheck(any(!isnothing, Base.front(outside)),
+              TimeDependentDefaultError("the ObservationWindow holds schedules, and none of start, stop and length has a value outside a fold. A fit with no fold has no window to keep. Give one schedule a value outside a fold: TimeDependent(val; default = x)."))
     return reset_time_dependent_fields(w)
 end
 function assert_pipeline_step_fold_count(w::ObservationWindow, n::Integer,

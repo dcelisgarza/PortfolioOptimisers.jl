@@ -51,6 +51,27 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
                                                                            Day(0)]))
         w = ObservationWindow(; length = TimeDependent([CountOf(2), CountOf(3)]))
         @test po.is_time_dependent(w)
+        # The entries of one fold are checked together: `start = 6` and `stop = 2` at fold 2.
+        @test_throws DomainError ObservationWindow(; start = TimeDependent([1, 6, 1, 1]),
+                                                   stop = TimeDependent([5, 2, 5, 5]))
+        # Each fold of this schedule gives a valid window, and no bound outside a fold.
+        w = ObservationWindow(; start = TimeDependent([1, nothing]),
+                              stop = TimeDependent([5, 9]),
+                              length = TimeDependent([nothing, CountOf(2)]))
+        ctx = po.TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:9, 1:9],
+                                      test_idx = [10:12, 10:12])
+        w2 = po.update_time_dependent_estimator(w, ctx)
+        @test isnothing(w2.start) && w2.stop == 9 && w2.length == CountOf(2)
+        # The values outside a fold are checked together when they give a bound.
+        @test_throws DomainError ObservationWindow(;
+                                                   start = TimeDependent([1, 2];
+                                                                         default = 5),
+                                                   stop = TimeDependent([5, 9];
+                                                                        default = 3))
+        # A function schedule is checked at its fold.
+        @test po.is_time_dependent(ObservationWindow(;
+                                                     length = TimeDependent(ctx -> CountOf(3)),
+                                                     start = TimeDependent([1, 2])))
         @test !po.is_time_dependent(ObservationWindow(; length = 3))
         @test Pipeline(; steps = (ObservationWindow(; length = 3), rtail()...)).names ==
               ("window", "prior", "opt")
@@ -359,6 +380,8 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
                                                                           CountOf(6)])),
                                 tail(pr)...))
         @test_throws DimensionMismatch cross_val_predict(bad, pr, cv)
+        # A fit with no fold and no bound outside a fold has no window to keep.
+        @test_throws po.TimeDependentDefaultError fit(bad, pr)
         # A window with no row in a fold: the fold fails, and the loop runs on.
         late = Pipeline(;
                         steps = (ObservationWindow(; start = Date(2020, 3, 1)),

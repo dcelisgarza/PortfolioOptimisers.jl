@@ -1179,6 +1179,9 @@ const RULED_DEFAULTS = Dict{Symbol, Tuple{String, String}}(#
                                                            :resolve_ellipsoid_chol =>
                                                                ("keep (default)",
                                                                 "a resolution step owns the identity on every set but the ellipsoid with no factor: the `ucs` slot is open to every estimator, result and extension, and only that ellipsoid has a factor to fill, as `ucs_risk_measure` does (#2108, #2379)"),
+                                                           :window_outside_value =>
+                                                               ("keep (default)",
+                                                                "a field of an `ObservationWindow` that holds no schedule keeps its value outside a fold, and passes to the constructor of the window, which is the gate of each field (#2108, #2564)"),
                                                            :timestamp_positions =>
                                                                ("keep (default)",
                                                                 "an index that is not a timestamp or a name passes to `view`, which is the gate of the index (#2108)"),

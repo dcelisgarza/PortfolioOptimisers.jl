@@ -1,5 +1,5 @@
 ```@meta
-Description = "Observation window, private API of PortfolioOptimisers.jl: assert_window_bounds, assert_window_position, assert_window_order, window_row_count, window_span, …"
+Description = "Observation window, private API of PortfolioOptimisers.jl: assert_window_bounds, assert_window_schedules, window_fold_value, window_outside_values, …"
 ```
 
 # Observation window: private API
@@ -8,6 +8,10 @@ Description = "Observation window, private API of PortfolioOptimisers.jl: assert
 
 ```@docs
 assert_window_bounds
+assert_window_schedules
+window_fold_value
+window_outside_values
+window_outside_value
 assert_window_position
 assert_window_order
 ```
