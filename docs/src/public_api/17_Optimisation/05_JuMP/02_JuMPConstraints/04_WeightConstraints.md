@@ -1,7 +1,11 @@
 ```@meta
-Description = "Weight Constraints has no public API in PortfolioOptimisers.jl; its names are in the private API."
+Description = "Weight Constraints, public API of PortfolioOptimisers.jl: set_held_side_constraints!."
 ```
 
 # Weight Constraints
 
-Every name of this topic is private. The [private page](@ref private-api-weight-constraints) documents them.
+The [private page](@ref private-api-weight-constraints) documents the other names of this topic.
+
+```@docs
+set_held_side_constraints!
+```
