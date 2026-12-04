@@ -198,13 +198,13 @@ The matrix method, this one:
  2. Get the centring vector `mu` from `me` and `ve.w` with [`weighted_centre`](@ref). It uses `mean` if the caller gave one.
  3. Get the observation weights `w` from `ve.w` and `X` with [`get_observation_weights`](@ref).
  4. When `w` is `nothing`, call `f(X; dims = dims, corrected = ve.corrected, mean = mu)`.
- 5. Otherwise call `Statistics.var(X, w, dims; corrected = ve.corrected, mean = mu)`. Write `NaN` in each entry when the divisor of `w` is not positive, with [`weighted_moment_guard`](@ref). Then change the variance to the result of `f` with [`coverage_moment_map`](@ref).
+ 5. Otherwise compute `Statistics.var(X, w, dims; mean = mu)` with the divisor of [`weighted_moment`](@ref). It writes `NaN` in each entry when the divisor of `w` is not positive. Then change the variance to the result of `f` with [`coverage_moment_map`](@ref).
 
 The vector method, the `Nothing` method of the vector arm:
 
  1. Refuse a gapped series with [`assert_finite_sample`](@ref). Get the observation weights `w` from `ve.w` and `X`.
  2. When `w` is `nothing`, call `f(X; corrected = ve.corrected, mean = mean)`.
- 3. Otherwise call `Statistics.var(X, w; corrected = ve.corrected, mean = mean)`. Return `NaN` when the divisor of `w` is not positive, with [`weighted_moment_guard`](@ref). Then change the variance to the result of `f` with [`coverage_moment_map`](@ref).
+ 3. Otherwise compute `Statistics.var(X, w; mean = mean)` with the divisor of [`weighted_moment`](@ref), which returns `NaN` when the divisor of `w` is not positive. Then change the variance to the result of `f` with [`coverage_moment_map`](@ref).
 
 A corrected fit on one observation of positive weight has a divisor of zero. Its result is then `NaN`, as the unweighted fit on one observation is, and not the `Inf` that the rounding of the weighted mean gives. The guard reads the variance before the square root, because a divisor below zero gives a variance below zero. `StatsBase` takes the weighted standard deviation as the square root of the weighted variance, so a valid result does not change.
 
@@ -234,10 +234,9 @@ function coverage_variance(f::F, ve::SimpleVariance, ::Nothing,
         f(X; dims = dims, corrected = ve.corrected, mean = mu)
     else
         coverage_moment_map(f,
-                            weighted_moment_guard(Statistics.var(X, w, dims;
-                                                                 corrected = ve.corrected,
-                                                                 mean = mu), w,
-                                                  ve.corrected))
+                            weighted_moment(w, ve.corrected) do c
+                                return Statistics.var(X, w, dims; corrected = c, mean = mu)
+                            end)
     end
 end
 """
@@ -279,7 +278,7 @@ end
 
 Changes a variance to the result that the verb of the caller asks for.
 
-[`coverage_variance`](@ref) fits a variance for both verbs. In the available-case arm, the state holds only a second-moment accumulator. In the weighted Coverage Universe arm, [`weighted_moment_guard`](@ref) reads the variance before the square root, because a divisor below zero gives a variance below zero, which has no square root. The standard deviation is the square root of that variance, as in `StatsBase`. The method dispatches on the verb and does not compare it, so the compiler makes the choice.
+[`coverage_variance`](@ref) fits a variance for both verbs. In the available-case arm, the state holds only a second-moment accumulator. In the weighted Coverage Universe arm, [`weighted_moment`](@ref) reads the variance before the square root, because a divisor below zero gives a variance below zero, which has no square root. The standard deviation is the square root of that variance, as in `StatsBase`. The method dispatches on the verb and does not compare it, so the compiler makes the choice.
 
 # Arguments
 
@@ -317,11 +316,9 @@ function coverage_variance(f::F, ve::SimpleVariance, ::Nothing, X::VecNum;
     return if isnothing(w)
         f(X; corrected = ve.corrected, mean = mean)
     else
-        coverage_moment_map(f,
-                            weighted_moment_guard(Statistics.var(X, w;
-                                                                 corrected = ve.corrected,
-                                                                 mean = mean), w,
-                                                  ve.corrected))
+        coverage_moment_map(f, weighted_moment(w, ve.corrected) do c
+                                return Statistics.var(X, w; corrected = c, mean = mean)
+                            end)
     end
 end
 """
@@ -1291,7 +1288,7 @@ end
 
 Return the effective count and the divisor of one column of a [`SimpleVariance`](@ref), over the rows that `f` marks.
 
-The function dispatches on the weight type. Frequency weights count replicated observations, so their count is their sum. All other weight types count with the Kish formula. A column with no gap reads the weights without change, so the usual case copies nothing. The divisor is the divisor of `StatsBase`, stated in the count. It follows the bias correction of each weight type, and this function holds no copy of that rule.
+The function dispatches on the weight type. Frequency weights count replicated observations, so their count is their sum. All other weight types count with the Kish formula. A column with no gap reads the weights without change, so the usual case copies nothing. The divisor is the divisor of the weighted variance, stated in the count. It follows the bias correction of each weight type through [`weighted_moment_correction`](@ref), and this function holds no copy of that rule.
 
 # Mathematical definition
 
@@ -1312,7 +1309,7 @@ Where:
   - ``m``: The divisor of the variance for that count. With no weights it is ``n - 1`` when `corrected` is `true`, and ``n`` otherwise.
   - ``\\mathcal{F}``: The rows that `f` marks.
   - $(math_dict[:w_t_obs])
-  - ``D``: The divisor of the weighted variance of `StatsBase`. It is the inverse of `StatsBase.varcorrection(w, corrected)`.
+  - ``D``: The divisor of the weighted variance. It is the inverse of the factor of [`weighted_moment_correction`](@ref).
 
 # Arguments
 
@@ -1338,14 +1335,14 @@ function simple_variance_count(w::StatsBase.FrequencyWeights, corrected::Bool,
                                f::AbstractVector{Bool})
     wf = all(f) ? w : w[f]
     n = sum(wf)
-    return VarianceCount(n, inv(StatsBase.varcorrection(wf, corrected)))
+    return VarianceCount(n, inv(weighted_moment_correction(wf, corrected)))
 end
 function simple_variance_count(w::StatsBase.AbstractWeights, corrected::Bool,
                                f::AbstractVector{Bool})
     wf = all(f) ? w : w[f]
     s = sum(wf)
     n = s^2 / sum(abs2, wf)
-    return VarianceCount(n, n / (s * StatsBase.varcorrection(wf, corrected)))
+    return VarianceCount(n, n / (s * weighted_moment_correction(wf, corrected)))
 end
 # Each column reads its finite rows with their weights, through `observed_sample`, so a dynamic
 # weight resolves on the rows that the column reads, as the weighted available-case fit does. The
