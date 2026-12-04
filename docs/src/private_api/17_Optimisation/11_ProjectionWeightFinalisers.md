@@ -16,9 +16,12 @@ PortfolioOptimisers.finaliser_threshold_values
 PortfolioOptimisers.ThresholdBook
 PortfolioOptimisers.threshold_book
 PortfolioOptimisers.threshold_mask!
+PortfolioOptimisers.threshold_last!
 PortfolioOptimisers.threshold_remove!
 PortfolioOptimisers.threshold_fix!
 PortfolioOptimisers.threshold_side!
+PortfolioOptimisers.threshold_place!
 PortfolioOptimisers.threshold_transfer!
 PortfolioOptimisers.threshold_weight_finalise
+PortfolioOptimisers.threshold_run!
 ```

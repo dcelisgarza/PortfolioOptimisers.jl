@@ -442,6 +442,8 @@ The rules of a threshold and a bound are those of the mixed-integer threshold of
 
 A side that cannot keep its sum is a gap side. Its held weights can all be under their thresholds, or its caps can sum to less than its mass. The rule can also find no asset to take the mass. The gap side keeps the nearest sum that it can hold, and the other side takes the difference, so the budget stays. [`finalise_weight_bounds`](@ref) reports an [`OptimisationFailure`](@ref) when the other side holds no asset to take it, because no feasible vector exists. An example is a long-only book of two held weights under `ub = 0.4`.
 
+A side whose last held weight is under its threshold keeps the nearer of zero and that threshold. When the other side cannot take that difference, the finaliser tries the other sum.
+
 A JuMP optimiser has no `wf` field. A [`JuMPOptimiser`](@ref) with a threshold states `lt` and `st` as mixed-integer constraints of its model.
 
 | Input `w`                    | Thresholds and bounds            | `wr`                             | Result                        |
@@ -497,9 +499,10 @@ The steps are those of [`threshold_weight_finalise`](@ref).
  1. Give each asset its side: long when `lb > 0`, short when `ub < 0`, else the sign of its weight. A zero weight with `lb <= 0 <= ub` is not held.
  2. Fail when a forced asset has a cap under its floor.
  3. Set each side whose sum is within the tolerance of [`weights_bound_tolerance`](@ref) of zero to zero.
- 4. On each side, mask the assets of one kind in each pass, with [`threshold_mask!`](@ref). Move their mass with `wr` to the held assets of the side that are not masked. A masked asset takes no more mass. The kinds, first to last: an asset whose cap is under its threshold, which goes to zero. Each forced asset under its floor, which goes to its floor. Each asset over its cap, which goes to its cap. The smallest held asset under its threshold, which goes to zero.
+ 4. On each side, mask the assets of one kind in each pass, with [`threshold_mask!`](@ref). Move their mass with `wr` to the held assets of the side that are not masked, with [`threshold_place!`](@ref). A masked asset takes a mass only when no other asset can take it, and only a mass that moves it back inside its bounds. The kinds, first to last: an asset whose cap is under its threshold, which goes to zero. Each forced asset under its floor, which goes to its floor. Each asset over its cap, which goes to its cap. The smallest held asset under its threshold, which goes to zero. When it is the last held asset of its side, it goes to the nearer of zero and its threshold.
  5. When `wr` cannot place a mass, the side is a gap side. Its mass goes to the other side at the end of the loop of the side, by `wr`. Fail when the other side cannot take it.
- 6. Repeat steps 4 and 5 until no side moves mass to the other side. Each asset is masked once at most, so the loop ends.
+ 6. Repeat steps 4 and 5 until no side moves mass to the other side. A pass masks at least one asset, and the loop stops after `3N` passes for `N` assets.
+ 7. When the run fails after a side moved its last held asset in step 4, run again from step 3. The other choice goes to the long side, then the short side, then both. Keep the first run that succeeds.
 
 # Fields
 
@@ -677,7 +680,7 @@ The state of a book inside the threshold finaliser: the weights, and the side, c
 
 The book belongs to [`ThresholdWeightFinaliser`](@ref).
 
-This type is an implementation detail and is not intended for direct use. [`threshold_book`](@ref) makes it, [`threshold_mask!`](@ref) and [`redistribute_side_mass!`](@ref) change its weights and its masks, and [`threshold_weight_finalise`](@ref) returns its weights.
+This type is an implementation detail and is not intended for direct use. [`threshold_book`](@ref) makes it, [`threshold_mask!`](@ref) and [`threshold_place!`](@ref) change its weights and its masks, and [`threshold_weight_finalise`](@ref) returns its weights.
 
 # Fields
 
@@ -714,12 +717,21 @@ $(DocStringExtensions.FIELDS)
     """
     held
     """
-    Mask of the assets at their cap or their floor, which take no more mass.
+    Mask of the assets at their cap or their floor. Such an asset takes a mass only when no other asset of its side can take it. The mass must also move it back inside its bounds.
     """
     fixed
+    """
+    Choice of each side, long then short, for its last held asset under its threshold. `false` moves the asset to the nearer of zero and its threshold, and `true` to the other one.
+    """
+    far
+    """
+    Mask of the sides, long then short, whose last held asset met that choice.
+    """
+    met
 end
 """
-    threshold_book(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum) -> ThresholdBook
+    threshold_book(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum,
+                   far::NTuple{2, Bool} = (false, false)) -> ThresholdBook
 
 Build the [`ThresholdBook`](@ref) of the weights `w`: step 1 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
 
@@ -730,6 +742,7 @@ An asset is long when `lb > 0`, short when `ub < 0`, and else on the side of the
   - `wf`: The finaliser, with resolved thresholds.
   - `wb`: The weight bounds. Either bound can be `nothing`.
   - `w::VecNum`: Finite weights.
+  - `far::NTuple{2, Bool}`: The choice of the long and the short side for its last held asset under its threshold, see [`ThresholdBook`](@ref).
 
 # Returns
 
@@ -740,7 +753,8 @@ An asset is long when `lb > 0`, short when `ub < 0`, and else on the side of the
   - [`ThresholdBook`](@ref)
   - [`finaliser_threshold_values`](@ref)
 """
-function threshold_book(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum)
+function threshold_book(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum,
+                        far::NTuple{2, Bool} = (false, false))
     T = eltype(w)
     N = length(w)
     lb = isnothing(wb.lb) ? fill(absent_weight_bound(typemin, T), N) : zero(w) .+ wb.lb
@@ -755,14 +769,14 @@ function threshold_book(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNu
     forced = flong .| fshort
     flo = ifelse.(forced, max.(ifelse.(long, lb, -ub), t), t)
     return ThresholdBook(copy(w), sgn, ifelse.(long, ub, -lb), flo, forced,
-                         forced .| .!iszero.(sgn), falses(N))
+                         forced .| .!iszero.(sgn), falses(N), far, falses(2))
 end
 """
     threshold_mask!(b::ThresholdBook, σ::Integer) -> Tuple{Bool, Number}
 
 Mask the assets of one pass of the side `σ`, set their weights, and give the mass that the pass takes from them. This is step 4 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
 
-The method masks the first kind that holds an asset. The first kind is a held asset whose cap is under its threshold. The forced assets under their floor and the assets over their cap come next. The last kind is the smallest held asset under its threshold.
+The method masks the first kind that holds an asset. The first kind is a held asset whose cap is under its threshold. The forced assets under their floor and the assets over their cap come next. The last kind is the smallest held asset under its threshold. When it is the last held asset of the side, [`threshold_last!`](@ref) moves it to zero or to its threshold.
 
 A removed asset goes to zero and leaves the held mask. An asset at its cap or its floor joins the fixed mask. A weight or a cap within the tolerance of [`weights_bound_tolerance`](@ref) under its threshold reaches the threshold, as in [`weights_meet_thresholds`](@ref). A rescale can leave a weight that reaches its threshold a rounding error under it, and the method keeps that weight.
 
@@ -801,9 +815,46 @@ function threshold_mask!(b::ThresholdBook, σ::Integer)
         i = argmin(i -> a[i], findall(m))
         m .= false
         m[i] = true
+        if count(j -> b.sgn[j] == σ && b.held[j], eachindex(b.sgn, b.held)) == 1
+            return threshold_last!(b, m, a, i, σ)
+        end
         return threshold_remove!(b, m, a)
     end
     return false, zero(eltype(a))
+end
+"""
+    threshold_last!(b::ThresholdBook, m::AbstractVector{Bool}, a::VecNum, i::Integer,
+                    σ::Integer) -> Tuple{Bool, Number}
+
+Move the last held asset `i` of the side `σ`, which is under its threshold, to zero or to its threshold, for [`threshold_mask!`](@ref).
+
+The sum of the side is then under the threshold of each asset of the side, so the side cannot keep it. The side keeps the nearer of zero and the threshold, and the other side takes the difference. When the distances are equal, the asset goes to zero. The `far` field of the book can choose the other sum, which [`threshold_weight_finalise`](@ref) tries when the other side cannot take the nearer one.
+
+# Arguments
+
+  - `b::ThresholdBook`: The state, changed in place. The method records the choice in its `met` mask.
+  - `m::AbstractVector{Bool}`: Mask that holds the asset `i` alone.
+  - `a::VecNum`: The absolute weights of the side, read before the pass.
+  - `i::Integer`: The asset.
+  - `σ::Integer`: The side.
+
+# Returns
+
+  - `(true, d)`: The answer of [`threshold_fix!`](@ref) at the threshold, or of [`threshold_remove!`](@ref).
+
+# Related
+
+  - [`threshold_mask!`](@ref)
+  - [`ThresholdBook`](@ref)
+"""
+function threshold_last!(b::ThresholdBook, m::AbstractVector{Bool}, a::VecNum, i::Integer,
+                         σ::Integer)
+    k = σ > 0 ? 1 : 2
+    b.met[k] = true
+    if xor(b.flo[i] - a[i] < a[i], b.far[k])
+        return threshold_fix!(b, m, a, b.flo, σ)
+    end
+    return threshold_remove!(b, m, a)
 end
 """
     threshold_remove!(b::ThresholdBook, m::AbstractVector{Bool}, a::VecNum) -> Tuple{Bool, Number}
@@ -862,28 +913,30 @@ function threshold_fix!(b::ThresholdBook, m::AbstractVector{Bool}, a::VecNum, x:
     return true, d
 end
 """
-    threshold_side!(b::ThresholdBook, wr, σ::Integer) -> Tuple{Number, Option{<:AbstractString}, Int}
+    threshold_side!(b::ThresholdBook, wr, σ::Integer, n::Integer)
+        -> Tuple{Number, Option{<:AbstractString}, Int}
 
 Run the passes of one side until no asset of the side breaks a bound or a threshold. These are steps 4 and 5 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
 
-Each pass masks assets with [`threshold_mask!`](@ref), and moves their mass with [`redistribute_side_mass!`](@ref) to the held assets of the side that are not masked. A mass that `wr` cannot place stays out of the side, for the other side to take.
+Each pass masks assets with [`threshold_mask!`](@ref), and moves their mass to the other held assets of the side with [`threshold_place!`](@ref). A mass that `wr` cannot place stays out of the side, for the other side to take. The method stops when a pass needs more than `n` passes.
 
 # Arguments
 
   - `b::ThresholdBook`: The state, changed in place.
   - `wr`: The rule of the finaliser.
   - `σ::Integer`: The side.
+  - `n::Integer`: The number of passes that the run has left.
 
 # Returns
 
-  - `(dropped, cause, passes)`: `dropped` is the mass that the side did not place, in the absolute weights of the side. `cause` is `nothing`, or the text of a failure: a deficit that `wr` cannot move, which [`redistributes_deficit`](@ref) tells. `passes` is the count of passes.
+  - `(dropped, cause, passes)`: `dropped` is the mass that the side did not place, in the absolute weights of the side. `cause` is `nothing`, or the text of a failure. A failure is a deficit that `wr` cannot move, which [`redistributes_deficit`](@ref) tells, or a side that needs more than `n` passes. `passes` is the count of passes.
 
 # Related
 
   - [`threshold_mask!`](@ref)
   - [`threshold_transfer!`](@ref)
 """
-function threshold_side!(b::ThresholdBook, wr, σ::Integer)
+function threshold_side!(b::ThresholdBook, wr, σ::Integer, n::Integer)
     dropped = zero(eltype(b.w))
     passes = 0
     long = σ > 0
@@ -892,24 +945,70 @@ function threshold_side!(b::ThresholdBook, wr, σ::Integer)
         if !masked
             return dropped, nothing, passes
         end
+        if passes >= n
+            return dropped,
+                   "The passes reached their limit of 3N, where N is the number of assets, before each weight met its bounds and its thresholds.",
+                   passes
+        end
         passes += 1
         if d < zero(d) && !redistributes_deficit(wr, long)
             return dropped,
                    "The rule $wr moves the weights through its functor, which moves no deficit, and a weight under its floor needs one. Use a built-in rule of AbstractWeightRedistributionAlgorithm.",
                    passes
         end
-        r = (b.sgn .== σ) .& b.held .& .!b.fixed
-        if !redistribute_side_mass!(wr, b.w, r, σ * d, long)
+        if !threshold_place!(b, wr, σ, d)
             dropped += d
         end
     end
+end
+"""
+    threshold_place!(b::ThresholdBook, wr, σ::Integer, d::Number) -> Bool
+
+Add the mass `d` to the held assets of the side `σ` by the rule `wr`, and tell whether they took all of it. [`threshold_side!`](@ref) and [`threshold_transfer!`](@ref) call it.
+
+The receivers are first the held assets of the side that are not fixed. When the rule cannot place the mass there, the receivers gain each fixed asset that the mass moves back inside its bounds. For a negative `d` this is an asset at its cap, and for a positive `d` an asset at its floor. Each such asset that the mass moves leaves the fixed mask.
+
+# Arguments
+
+  - `b::ThresholdBook`: The state, changed in place.
+  - `wr`: The rule of the finaliser.
+  - `σ::Integer`: The side.
+  - `d::Number`: The mass, in the absolute weights of the side. A positive mass raises them, and a negative mass lowers them.
+
+# Returns
+
+  - `flag::Bool`: `true` when the receivers took all of `d`. `false` leaves the book unchanged.
+
+# Related
+
+  - [`redistribute_side_mass!`](@ref)
+  - [`threshold_side!`](@ref)
+  - [`threshold_transfer!`](@ref)
+"""
+function threshold_place!(b::ThresholdBook, wr, σ::Integer, d::Number)
+    long = σ > 0
+    side = (b.sgn .== σ) .& b.held
+    if redistribute_side_mass!(wr, b.w, side .& .!b.fixed, σ * d, long)
+        return true
+    end
+    a = σ .* b.w
+    r = side .& (.!b.fixed .| (d > zero(d) ? a .< b.cap : a .> b.flo))
+    if !any(j -> r[j] && b.fixed[j], eachindex(r, b.fixed))
+        return false
+    end
+    w = copy(b.w)
+    if !redistribute_side_mass!(wr, b.w, r, σ * d, long)
+        return false
+    end
+    b.fixed .&= b.w .== w
+    return true
 end
 """
     threshold_transfer!(b::ThresholdBook, wr, σ::Integer, dropped::Number) -> Option{<:AbstractString}
 
 Give the mass that the gap side `σ` did not place to the other side, by the rule `wr`. This is step 5 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
 
-The mass keeps its sign in the weights, so the budget stays. A surplus of the long side reduces the absolute weight of the short side. A surplus of the short side reduces the weight of the long side.
+The mass keeps its sign in the weights, so the budget stays. A surplus of the long side reduces the absolute weight of the short side. A surplus of the short side reduces the weight of the long side. [`threshold_place!`](@ref) finds the receivers, so a reduction can move an asset off its cap.
 
 # Arguments
 
@@ -933,8 +1032,7 @@ function threshold_transfer!(b::ThresholdBook, wr, σ::Integer, dropped::Number)
     if dropped > zero(dropped) && !redistributes_deficit(wr, long)
         return "The rule $wr moves the weights through its functor, which moves no deficit, and the other side of a gap side needs one. Use a built-in rule of AbstractWeightRedistributionAlgorithm."
     end
-    r = (b.sgn .== τ) .& b.held .& .!b.fixed
-    return if redistribute_side_mass!(wr, b.w, r, σ * dropped, long)
+    return if threshold_place!(b, wr, τ, -dropped)
         nothing
     else
         "No feasible weights exist: the $(σ > 0 ? "long" : "short") side cannot hold its sum under its bounds and its thresholds, and the other side holds no asset that can take the difference."
@@ -946,7 +1044,7 @@ end
 
 Run the algorithm of [`ThresholdWeightFinaliser`](@ref) on the weights `w`.
 
-[`opt_weight_bounds`](@ref) and [`finalise_weight_bounds`](@ref) call it.
+[`opt_weight_bounds`](@ref) and [`finalise_weight_bounds`](@ref) call it. A run of [`threshold_run!`](@ref) moves the last held asset of a side under its threshold to the nearer of zero and its threshold. When that run fails, the method runs again with the other choice on the long side, on the short side, and on both. It keeps the first run that succeeds.
 
 # Arguments
 
@@ -961,13 +1059,12 @@ Run the algorithm of [`ThresholdWeightFinaliser`](@ref) on the weights `w`.
 
 # Returns
 
-  - `(w, cause, passes)`: `w` is the new weight vector. `cause` is `nothing`, or the text of the failure that [`finalise_weight_bounds`](@ref) reports. `passes` is the count of the passes of both sides, at most the length of `w`.
+  - `(w, cause, passes)`: `w` is the new weight vector. `cause` is `nothing`, or the text of the failure that [`finalise_weight_bounds`](@ref) reports. When every run fails, `w` and `cause` are those of the first run. `passes` is the count of the passes of the run that gave `w`, at most `3N` for `N` assets.
 
 # Related
 
   - [`threshold_book`](@ref)
-  - [`threshold_side!`](@ref)
-  - [`threshold_transfer!`](@ref)
+  - [`threshold_run!`](@ref)
 """
 function threshold_weight_finalise(wf::ThresholdWeightFinaliser, wb::WeightBounds,
                                    w::VecNum)
@@ -982,31 +1079,68 @@ function threshold_weight_finalise(wf::ThresholdWeightFinaliser, wb::WeightBound
                "No feasible weights exist: the bounds force asset $i to be held, and its cap is under its floor.",
                0
     end
-    tol = weights_bound_tolerance(eltype(w))
+    cause, passes = threshold_run!(b, wf.wr)
+    if isnothing(cause) || !any(b.met)
+        return b.w, cause, passes
+    end
+    for far in ((true, false), (false, true), (true, true))
+        bf = threshold_book(wf, wb, w, far)
+        c, p = threshold_run!(bf, wf.wr)
+        if isnothing(c)
+            return bf.w, c, p
+        end
+    end
+    return b.w, cause, passes
+end
+"""
+    threshold_run!(b::ThresholdBook, wr) -> Tuple{Option{<:AbstractString}, Int}
+
+Run steps 3 to 6 of the algorithm of [`ThresholdWeightFinaliser`](@ref) on the book `b`, for [`threshold_weight_finalise`](@ref).
+
+A pass masks at least one asset, and a mass that no free asset can take can move a masked asset back inside its bounds. An asset can then be masked again, so the run stops at `3N` passes for `N` assets and reports a failure.
+
+# Arguments
+
+  - `b::ThresholdBook`: The state, changed in place.
+  - `wr`: The rule of the finaliser.
+
+# Returns
+
+  - `(cause, passes)`: `cause` is `nothing`, or the text of the failure. `passes` is the count of the passes of both sides.
+
+# Related
+
+  - [`threshold_side!`](@ref)
+  - [`threshold_transfer!`](@ref)
+"""
+function threshold_run!(b::ThresholdBook, wr)
+    T = eltype(b.w)
+    tol = weights_bound_tolerance(T)
     for σ in (Int8(1), Int8(-1))
         m = b.sgn .== σ
-        if abs(sum(view(b.w, m); init = zero(eltype(w)))) <= tol
-            view(b.w, m) .= zero(eltype(w))
+        if abs(sum(view(b.w, m); init = zero(T))) <= tol
+            view(b.w, m) .= zero(T)
             b.held .&= .!m .| b.forced
         end
     end
+    limit = 3 * length(b.w)
     passes = 0
     pending = true
     while pending
         pending = false
         for σ in (Int8(1), Int8(-1))
-            dropped, cause, p = threshold_side!(b, wf.wr, σ)
+            dropped, cause, p = threshold_side!(b, wr, σ, limit - passes)
             passes += p
             if isnothing(cause) && !iszero(dropped)
-                cause = threshold_transfer!(b, wf.wr, σ, dropped)
+                cause = threshold_transfer!(b, wr, σ, dropped)
                 pending = true
             end
             if !isnothing(cause)
-                return b.w, cause, passes
+                return cause, passes
             end
         end
     end
-    return b.w, nothing, passes
+    return nothing, passes
 end
 """
     weights_meet_thresholds(wf::ThresholdWeightFinaliser, w::VecNum) -> Bool

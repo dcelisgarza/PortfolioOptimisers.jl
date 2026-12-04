@@ -39,17 +39,34 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
    side of an asset when they exclude one sign, as `mip_sides` does. The short side is the mirror.
 5. **The order of a pass.** Each pass masks one kind of asset: the assets whose cap is under their
    threshold, then the forced assets under their floor, then the assets over their cap, then the
-   smallest held asset under its threshold. A masked asset takes no more mass, so the loop ends
-   after at most `N` passes. The greedy order keeps each position that a rescale lifts over its
-   threshold: `[0.9, 0.035, 0.034, 0.031]` under `lt = 0.035` keeps three positions, and a cut of
-   all positions under the threshold keeps two. Floors come before caps, because a deficit lowers
+   smallest held asset under its threshold. A masked asset takes a mass only when no free asset of
+   its side can take it, and only a mass that moves it back inside its bounds (#2567): a deficit
+   can lower an asset at its cap, and a surplus can lift an asset at its floor. Without it, a
+   deficit that the other side handed over found no receiver on a side whose held assets were all
+   at their caps, and the finaliser failed on feasible books (25 of 196 claimed failures of 600
+   random books had a feasible point). Such an asset can be masked again, so a run stops after
+   `3N` passes and reports a failure. On 80 000 runs of random long-short books, a run needed at
+   most `N + 3` passes and never reached the stop. The greedy order keeps each position that a
+   rescale lifts over its threshold: `[0.9, 0.035, 0.034, 0.031]` under `lt = 0.035` keeps three
+   positions, and a cut of all positions under the threshold keeps two. Floors come before caps, because a deficit lowers
    the scale of the side, and a cap found after it is a cap of the projection.
    A removal reads a weight within `sqrt(eps)` under its threshold as at the threshold, as the
    final check does, so a rescale that lands a rounding error under the threshold removes nothing.
 6. **The gap side.** A side that cannot keep its sum keeps the nearest sum that it can hold, and
    the other side takes the difference, so the budget stays. The feasible set wins over the side
-   split (the maintainer: "the feasible set should win"). `OptimisationFailure` comes only when the
-   other side cannot take the difference, and then the fallback chain of the optimiser runs.
+   split (the maintainer: "the feasible set should win"). A side whose last held asset is under
+   its threshold keeps the nearer of zero and that threshold (#2567). The first build sent such a
+   side to zero, so `[0.04, 0.02, -0.03, -0.01]` under `lt = st = 0.05` failed, while
+   `[0.07, 0, -0.05, 0]` is feasible. The nearer sum alone also fails where the farther one
+   holds, so when a run fails, the finaliser runs again with the other choice on the long side,
+   the short side and both, and keeps the first run that succeeds. With the receivers of § 5, on
+   3 000 random long-short books, the claimed failures that had a feasible point under a MIP over
+   the same set were 40 when the side always went to zero, 49 with the nearer sum alone, and 19
+   with the retry. Each of the rest needs an asset that the greedy order removed, or a removal
+   that the rule `EvenRedistribution` caused: the finaliser never brings a removed asset back.
+   The test file checks each claimed failure of 600 random books against that MIP.
+   `OptimisationFailure` comes only when the other side cannot take the difference, and then the
+   fallback chain of the optimiser runs.
 7. **The JuMP optimisers get no `wf`.** A JuMP Result states that `w` meets each constraint of its
    model, and a finaliser knows only `wb` and the budget, so it can break a linear constraint, a
    risk limit, a turnover or a tracking constraint with a success code. Code reads the model after

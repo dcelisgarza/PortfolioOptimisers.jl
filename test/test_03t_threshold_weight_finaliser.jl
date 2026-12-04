@@ -1,3 +1,6 @@
+# The MIP check of the claimed failures builds its model with the JuMP macros, which the
+# file loads before the test set is lowered.
+using HiGHS, JuMP
 @testset "ThresholdWeightFinaliser: a least weight with no MIP" begin
     using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra
     PO = PortfolioOptimisers
@@ -169,10 +172,11 @@
         @test isa(rc, OptimisationFailure) && occursin("not finite", rc.res)
     end
 
-    @testset "The loop ends in at most N passes on random long-short books" begin
+    @testset "A run ends well under its stop of 3N passes on random long-short books" begin
         rng = StableRNG(2539)
         worst = typemin(Int)
         nok = 0
+        nstop = 0
         for _ in 1:2000
             N = rand(rng, 2:25)
             w = randn(rng, N) .* rand(rng, N) .^ 2
@@ -193,14 +197,107 @@
                     wr = wr)
             wo, cause, passes = PO.threshold_weight_finalise(wf, wb, w)
             worst = max(worst, passes - N)
+            nstop += !isnothing(cause) && occursin("limit of 3N", cause)
             # With no cause, the check of the finaliser passes.
             if isnothing(cause)
                 nok += 1
                 @test meets(wf, wb, wo, sum(w))
             end
         end
-        @test worst <= 0
+        # A masked asset can take a mass back, so a run can need more than N passes.
+        @test worst <= 3
+        @test iszero(nstop)
         @test nok > 1000
+        # The stop: a side that needs one more pass than it has left fails with its cause.
+        b = PO.threshold_book(tf(; lt = Threshold(0.05)), wb01, [0.6, 0.3, 0.08, 0.02])
+        dropped, cause, passes = PO.threshold_side!(b, ProportionalRedistribution(), 1, 0)
+        @test occursin("limit of 3N", cause) && iszero(passes)
+    end
+
+    @testset "A fixed asset takes back a mass that moves it inside its bounds" begin
+        # The long side is at its caps, and the short side hands it a deficit.
+        wb = WeightBounds(; lb = -1.0, ub = 0.5)
+        rc, w = PO.finalise_weight_bounds(tf(; st = Threshold(0.2)), wb,
+                                          [0.6, 0.6, -0.15, -0.15])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.45, 0.45, 0, 0]
+        # A cap after a floor: the surplus lifts the asset at its floor.
+        rc, w = PO.finalise_weight_bounds(tf(),
+                                          WeightBounds(; lb = [0.05, 0.0], ub = [1.0, 0.5]),
+                                          [0.01, 0.99])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.5, 0.5]
+    end
+
+    @testset "A side under its threshold keeps the nearer of zero and the threshold" begin
+        wb = WeightBounds(; lb = -1.0, ub = 1.0)
+        wf = tf(; lt = Threshold(0.05), st = Threshold(0.05))
+        rc, w = PO.finalise_weight_bounds(wf, wb, [0.04, 0.02, -0.03, -0.01])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.07, 0, -0.05, 0]
+        # The nearer sum zero fails: the long side cannot give 0.045. The threshold holds.
+        rc, w = PO.finalise_weight_bounds(tf(; lt = Threshold(0.02), st = Threshold(0.1)),
+                                          wb, [0.04, -0.045])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.095, -0.1]
+        # At an equal distance the side goes to zero.
+        @test PO.opt_weight_bounds(tf(; st = Threshold(0.5)), wb, [0.75, -0.25]) == [0.5, 0]
+    end
+
+    @testset "Each claimed failure on random books is checked against a MIP" begin
+        # The MIP of the same feasible set: each side and each zero kept. `drop` holds
+        # each asset that the finaliser removed at zero, unless the bounds force it.
+        function mip_feasible(wf, wb, w, drop = falses(length(w)))
+            b = PO.threshold_book(wf, wb, w)
+            m = JuMP.Model(HiGHS.Optimizer)
+            JuMP.set_silent(m)
+            N = length(w)
+            JuMP.@variable(m, x[1:N])
+            JuMP.@variable(m, z[1:N], Bin)
+            for i in 1:N
+                if !b.forced[i] && (iszero(b.sgn[i]) || drop[i])
+                    JuMP.fix(x[i], 0.0)
+                    continue
+                end
+                JuMP.@constraint(m, b.sgn[i] * x[i] >= b.flo[i] * z[i])
+                JuMP.@constraint(m, b.sgn[i] * x[i] <= b.cap[i] * z[i])
+                b.forced[i] && JuMP.fix(z[i], 1.0)
+            end
+            JuMP.@constraint(m, sum(x) == sum(w))
+            JuMP.optimize!(m)
+            return JuMP.is_solved_and_feasible(m)
+        end
+        rng = StableRNG(2567)
+        nfail = 0
+        nmiss = 0
+        for _ in 1:600
+            N = rand(rng, 2:12)
+            w = randn(rng, N) .* rand(rng, N) .^ 2
+            w[rand(rng, N) .< 0.15] .= 0
+            lb = -rand(rng) .* ones(N)
+            ub = rand(rng, N) .* 0.6 .+ 0.02
+            if rand(rng) < 0.3
+                i = rand(rng, 1:N)
+                lb[i] = 0.01
+                ub[i] = max(ub[i], 0.05)
+            end
+            wb = WeightBounds(; lb = lb, ub = ub)
+            wr = rand(rng,
+                      (ProportionalRedistribution(), EvenRedistribution(),
+                       SideRedistribution(; l = EvenRedistribution(),
+                                          s = ProportionalRedistribution())))
+            wf = tf(; lt = Threshold(rand(rng) * 0.1), st = Threshold(rand(rng) * 0.1),
+                    wr = wr)
+            rc, wo = PO.finalise_weight_bounds(wf, wb, w)
+            if isa(rc, OptimisationSuccess)
+                @test meets(wf, wb, wo, sum(w))
+                continue
+            end
+            nfail += 1
+            if mip_feasible(wf, wb, w)
+                nmiss += 1
+                # A miss needs an asset that the finaliser removed: it brings none back.
+                @test !mip_feasible(wf, wb, w, iszero.(wo) .& .!iszero.(w))
+            end
+        end
+        @test nfail > 100
+        @test nmiss <= 0.02 * nfail
     end
 
     @testset "Validation of the thresholds and of the rule" begin
