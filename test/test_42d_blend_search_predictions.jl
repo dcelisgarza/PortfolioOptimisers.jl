@@ -1,5 +1,5 @@
 @testset "Blend of the kept candidates of a search, and of predictions" begin
-    using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates
+    using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, TimeSeries
 
     #=
     The tests of `src/17_Optimisation/13_BlendCandidates.jl` and
@@ -322,5 +322,50 @@
                            scale = [1, 1, 2, 2]), rd)
         @test pn.mrd.X ≈ pf.mrd.X
         @test all(pn.pred[f].res.w ≈ pf.pred[f].res.w for f in eachindex(pn.pred))
+    end
+
+    @testset "a Blend of predictions takes a threshold finaliser" begin
+        wf = ThresholdWeightFinaliser(; lt = Threshold(fill(0.17, N)))
+        a = [1.0, 2.0, 3.0]
+        pw = predict(Blend(r1; pred = true, scale = a, wf = wf), rd)
+        pn = predict(Blend(r1; pred = true, scale = a), rd)
+        ph = cross_val_predict(Blend(; members = held(preds), scale = a, wf = wf, ex = seq),
+                               rd, cv)
+        @test all(PO.weights_meet_thresholds(wf, p.res.w) for p in pw.pred)
+        @test !all(PO.weights_meet_thresholds(wf, p.res.w) for p in pn.pred)
+        @test all(sum(p.res.w) ≈ 1 for p in pw.pred)
+        @test pw.mrd.X ≈ ph.mrd.X
+        @test all(pw.pred[f].res.w ≈ ph.pred[f].res.w for f in 1:F)
+    end
+
+    @testset "a Blend of predictions of pipelines that end in WeightsToShares" begin
+        P = 100 .* cumprod(1 .+ X; dims = 1)
+        pr = PricesResult(; X = TimeArray(ts, P, nx))
+        mkp(o) = Pipeline(; steps = (PricesToReturns(), o, WeightsToShares(; cash = 1e4)))
+        qa = cross_val_predict(mkp(InverseVolatility()), pr, cv)
+        qb = cross_val_predict(mkp(EqualWeighted()), pr, cv)
+        rdp = prices_to_returns(pr)
+        pq = predict(Blend(; members = [qa, qb], scale = [1, 3]), rdp)
+        @test pq isa MultiPeriodPredictionResult
+        @test length(pq.pred) == length(qa.pred)
+        @test all(pq.pred[f].res.w ≈ (qa.pred[f].res.w + 3 * qb.pred[f].res.w) / 4
+                  for f in eachindex(pq.pred))
+        # A search over such a Pipeline gives prediction members of the same kind.
+        sp = mkp(Blend(; members = [InverseVolatility(), EqualWeighted()], ex = seq))
+        rs = search_cross_validation(sp,
+                                     GridSearchCrossValidation(["opt.scale" =>
+                                                                    [[1, 0], [0, 1],
+                                                                     [1, 1]]]; cv = cv,
+                                                               r = ConditionalValueatRisk(),
+                                                               n_best = 2,
+                                                               rank_prediction = true), pr)
+        pb = predict(Blend(rs; pred = true), rdp)
+        @test all(sum(p.res.w) ≈ 1 for p in pb.pred)
+        # A Pipeline that starts from prices is no member of a call on returns, and the
+        # refusal names the remedy.
+        @test_throws "PricesToReturns(), blend" optimise(Blend(;
+                                                               members = [qa.pred[1].res,
+                                                                          mkp(EqualWeighted())]),
+                                                         rdp)
     end
 end
