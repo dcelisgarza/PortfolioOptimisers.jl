@@ -958,7 +958,7 @@ The method that Julia selects is the first step.
 # Algorithm
 
  1. A precomputed result needs no data, so it answers itself.
- 2. An optimisation estimator walks its fallback chain, as [`optimise`](@ref) does. Each estimator of the chain fails, because it has no row to fit. The chain stops at a precomputed result, which answers, or at an estimator with no fallback. The `fb` field of the answer records each failed estimator, as [`FbChain`](@ref) states.
+ 2. An optimisation estimator walks its fallback chain with [`walk_fallbacks`](@ref), as [`optimise`](@ref) does. Each estimator of the chain fails, because it has no row to fit. The chain stops at a precomputed result, which answers, or at an estimator with no fallback. The `fb` field of the answer records each failed estimator, as [`FbChain`](@ref) states.
  3. Any other step, such as a nested pipeline or a callable, fails.
 
 A failure is a [`NaiveOptimisationResult`](@ref) with an [`OptimisationFailure`](@ref) and the weights `w`.
@@ -975,6 +975,7 @@ A failure is a [`NaiveOptimisationResult`](@ref) with an [`OptimisationFailure`]
 # Related
 
   - [`empty_window_fit`](@ref)
+  - [`walk_fallbacks`](@ref)
   - [`optimise`](@ref)
 """
 function empty_window_answer(::Any, w::VecNum)::OptimisationResult
@@ -987,14 +988,11 @@ function empty_window_answer(res::OptimisationResult, ::VecNum)::OptimisationRes
     return res
 end
 function empty_window_answer(opt::OptimisationEstimator, w::VecNum)::OptimisationResult
-    res = empty_window_answer(nothing, w)
-    fb = Tuple{OptimisationEstimator, OptimisationResult}[]
-    while isa(opt, OptimisationEstimator) && !isnothing(opt.fb)
-        push!(fb, (opt, res))
-        opt = opt.fb
-        res = isa(opt, OptimisationEstimator) ? empty_window_answer(nothing, w) : opt
-    end
-    return isempty(fb) ? res : factory(res, fb)
+    return walk_fallbacks(x -> if isa(x, OptimisationResult)
+                              x
+                          else
+                              empty_window_answer(nothing, w)
+                          end, opt)
 end
 """
     assert_window_refit(p::Pipeline) -> nothing
