@@ -17,6 +17,7 @@ All error types of `PortfolioOptimisers.jl` must subtype `PortfolioOptimisersErr
   - [`NonPositiveWealthError`](@ref)
   - [`PosdefRepairError`](@ref)
   - [`DistanceReaderRefusalError`](@ref)
+  - [`NoInvestableAssetError`](@ref)
 """
 abstract type PortfolioOptimisersError <: Exception end
 """
@@ -410,6 +411,48 @@ Stacktrace:
     idx
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Exception type thrown when no asset of a prior result is investable.
+
+An asset is investable when its expected return and its variance are finite, see [`investable_mask`](@ref). A prior result with no such asset prices no asset. A window of one row gives one, because its covariance has no finite entry. A window in the warm-up of a moment estimator gives one too.
+
+The window can cover every asset, so the refusal is not the refusal of a window that covers no asset. A solve of [`optimise`](@ref) catches this error, as it catches that refusal, and returns an [`OptimisationFailure`](@ref), so the fallback chain runs, see [`covered_solve`](@ref). A direct call of [`investable_mask`](@ref) or of a prior verb that reads it gets the error.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    NoInvestableAssetError(msg) -> NoInvestableAssetError
+
+Arguments correspond to the fields above.
+
+# Examples
+
+```jldoctest
+julia> throw(NoInvestableAssetError(\"no asset of the prior result is investable\"))
+ERROR: NoInvestableAssetError: no asset of the prior result is investable
+Stacktrace:
+ [1] top-level scope
+   @ none:1
+```
+
+# Related
+
+  - [`PortfolioOptimisersError`](@ref)
+  - [`investable_mask`](@ref)
+  - [`covered_solve`](@ref)
+  - [`OptimisationFailure`](@ref)
+"""
+@concrete struct NoInvestableAssetError <: PortfolioOptimisersError
+    """
+    $(field_dict[:msg])
+    """
+    msg
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Print a subtype of `PortfolioOptimisersError` to `io` as its type name and its message, with no type parameters.
@@ -442,4 +485,5 @@ end
 
 export IsEmptyError, IsNothingError, IsNonFiniteError, IsZeroError,
        ConflictingArgumentError, PropertyPathError, ObservationWeightsError,
-       NonPositiveWealthError, PosdefRepairError, DistanceReaderRefusalError
+       NonPositiveWealthError, PosdefRepairError, DistanceReaderRefusalError,
+       NoInvestableAssetError

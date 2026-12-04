@@ -1254,7 +1254,7 @@ The [`LogWealth`](@ref) method returns `-x ./ dot(u, x)`, with `u` and the `x` o
  4. Read the Investable Mask of `pr`, and intersect it with the active assets of `x`.
  5. Compute the gradient of the measure on that mask with [`investable_risk_gradient`](@ref), against the rows of the view. It is `NaN` at every other leg.
 
-Steps 3 to 5 run through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the view in the frame of the prior of the loss, the loss prices no asset. A gap of the benchmark in that frame is a gap of the asset, see [`window_covers_an_asset`](@ref). The method then returns the zero vector, as in step 1.
+Steps 3 to 5 run through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the view in the frame of the prior of the loss, the loss prices no asset. A gap of the benchmark in that frame is a gap of the asset, see [`window_covers_an_asset`](@ref). A prior that prices no asset of a covered window, such as a mean in its warm-up, prices none either. The method then returns the zero vector, as in step 1.
 
 # Related
 

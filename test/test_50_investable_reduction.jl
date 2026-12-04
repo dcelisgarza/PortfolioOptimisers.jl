@@ -77,12 +77,12 @@ rdk = ReturnsResult(; nx = nx[keep], X = X[:, keep], nf = nf, F = F)
                                                             sigma = sigma)) ==
           BitVector([1, 1, 1, 0, 1])
     # An empty investable set has no optimisation to state, so it throws where it is derived
-    # rather than passing a zero-asset problem downstream.
-    @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.investable_mask(LowOrderPrior(;
-                                                                                                    X = pr.X,
-                                                                                                    mu = fill(NaN,
-                                                                                                              N),
-                                                                                                    sigma = pr.sigma))
+    # rather than passing a zero-asset problem downstream, with an error that names the cause.
+    @test_throws PortfolioOptimisers.NoInvestableAssetError PortfolioOptimisers.investable_mask(LowOrderPrior(;
+                                                                                                              X = pr.X,
+                                                                                                              mu = fill(NaN,
+                                                                                                                        N),
+                                                                                                              sigma = pr.sigma))
 end
 
 @testset "The reduction and the expansion reproduce the hand-reduced problem" begin
@@ -273,10 +273,13 @@ end
     plain = optimise(InverseVolatility(; pe = pr), rd)
     @test isnothing(plain.imsk)
     @test length(plain.w) == N
-    # No investable asset throws where the mask is derived.
+    # No investable asset is refused where the mask is derived. The solve states no
+    # universe, so it fails and its fallback runs (#2559).
     prz = LowOrderPrior(; X = pr.X, mu = fill(NaN, N), sigma = pr.sigma)
-    @test_throws PortfolioOptimisers.IsEmptyError optimise(InverseVolatility(; pe = prz),
-                                                           rd)
+    @test_throws PortfolioOptimisers.NoInvestableAssetError PortfolioOptimisers.investable_mask(prz)
+    resz = optimise(InverseVolatility(; pe = prz), rd)
+    @test isa(resz.retcode, OptimisationFailure)
+    @test all(isnan, resz.w)
 end
 
 # The two prior-free naive heads, issue #859, under ADR 0120. `EqualWeighted` and
@@ -1947,4 +1950,39 @@ end
     # A result has no estimator to refit, so both meta-optimiser checks pass it.
     @test isnothing(PortfolioOptimisers.assert_internal_optimiser(pre))
     @test isnothing(PortfolioOptimisers.assert_external_optimiser(pre))
+end
+
+@testset "A solve whose prior prices no asset of a covered window fails, and its fallback runs (#2559)" begin
+    # One row covers every asset, and its covariance has no finite entry, so the prior
+    # prices no asset (#2551). The solve states no universe, as over a window that covers no
+    # asset. Before #2559 each solve below raised the IsEmptyError of `investable_mask`.
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :])
+    @test all(PortfolioOptimisers.optimiser_coverage_flags(rd1,
+                                                           MeanRisk(;
+                                                                    opt = JuMPOptimiser(;
+                                                                                        slv = slv))))
+    @testset "$(nameof(typeof(opt)))" for opt in
+                                          (MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
+                                           InverseVolatility(), HierarchicalRiskParity())
+        res = optimise(opt, rd1)
+        @test isa(res.retcode, OptimisationFailure)
+        @test occursin("prices no asset", res.retcode.res)
+        @test all(isnan, res.w)
+        @test length(res.w) == N
+    end
+    # The fallback answers.
+    res = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted()), rd1)
+    end
+    @test isa(res.retcode, OptimisationSuccess)
+    @test res.w ≈ fill(inv(N), N)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    # The solve over the carry reads the same estimate, and fails as the batch solve does.
+    mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
+    resc = optimise(PortfolioOptimisers.partial_fit!(PortfolioOptimisers.update_online_estimator(mr),
+                                                     rd1))
+    @test isa(resc.retcode, OptimisationFailure)
+    # A direct call keeps the refusal.
+    @test_throws PortfolioOptimisers.NoInvestableAssetError PortfolioOptimisers.investable_mask(prior(EmpiricalPrior(),
+                                                                                                      rd1))
 end

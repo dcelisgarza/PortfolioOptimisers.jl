@@ -1318,7 +1318,7 @@ The function does not read the entries of `sigma` outside the diagonal. A non-in
 # Algorithm
 
  1. Take the elementwise conjunction of `isfinite.(pr.mu)` and `isfinite.(diag(pr.sigma))`.
- 2. Raise an `IsEmptyError` when the conjunction holds no `true`. An optimisation over no asset has no answer. A problem with no asset that goes further fails at a point far from its cause.
+ 2. Raise a [`NoInvestableAssetError`](@ref) when the conjunction holds no `true`. An optimisation over no asset has no answer. A problem with no asset that goes further fails at a point far from its cause. A solve of [`optimise`](@ref) catches the error and fails, so its fallback chain runs.
  3. Return `nothing` when the conjunction holds no `false`.
  4. Otherwise, return the conjunction.
  5. On `nothing` in place of a prior result, return `nothing`.
@@ -1349,12 +1349,12 @@ true
 
   - [`LowOrderPrior`](@ref)
   - [`port_opt_view`](@ref)
-  - [`IsEmptyError`](@ref)
+  - [`NoInvestableAssetError`](@ref)
 """
 function investable_mask(pr::AbstractPriorResult)::Option{BitVector}
     imsk = isfinite.(pr.mu) .& isfinite.(LinearAlgebra.diag(pr.sigma))
     @argcheck(any(imsk),
-              IsEmptyError("no asset of the prior result is investable: every asset carries a NaN in `mu` or on the diagonal of `sigma`. Check that the prior estimator received enough observations, and that the universe holds at least one active asset."))
+              NoInvestableAssetError("no asset of the prior result is investable: every asset carries a NaN in `mu` or on the diagonal of `sigma`. Check that the prior estimator received enough observations, and that the universe holds at least one active asset."))
     return all(imsk) ? nothing : imsk
 end
 function investable_mask(::Nothing)

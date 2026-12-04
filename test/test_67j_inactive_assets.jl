@@ -631,6 +631,19 @@ PortfolioOptimisers.rows_needed(::StatedLoss) = 0
         @test_throws DomainError po.covered_window_fit(() -> throw(DomainError(1)), none,
                                                        fill(NaN, 3, 2), nothing, nothing)
         @test po.covered_window_fit(refuse, none, r37, EmpiricalPrior()) == 0
+        # A prior that prices no asset of a covered window states no universe too, as a
+        # batch solve does (#2559). A mean in its own warm-up is `NaN` at every asset.
+        noinv = () -> throw(NoInvestableAssetError("no asset"))
+        @test po.covered_window_fit(noinv, none, ones(3, 2), nothing, nothing) == 0
+        @test po.covered_window_fit(noinv, none, rows(rc, 1:5), EmpiricalPrior()) == 0
+        pew = EmpiricalPrior(; me = ExpWeightedExpectedReturns(; decay = 0.9, min_obs = 8))
+        r5 = rows(rc, 1:5)
+        x5 = po.row_relatives(Xc[5, :], ac[5, :])
+        @test po.window_covers_an_asset(r5, pew)
+        @test all(isnan, prior(pew, r5).mu)
+        @test po.loss_gradient(RiskLoss(; pe = pew), u, x5, r5) == zeros(Nc)
+        res5 = optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv, pe = pew)), r5)
+        @test isa(res5.retcode, OptimisationFailure)
     end
 
     @testset "A gap of the benchmark in the frame of a reader (#2503)" begin

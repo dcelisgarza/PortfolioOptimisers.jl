@@ -234,14 +234,15 @@ end
         @test isnothing(po.loss_mask(risk, fill(1 / 7, 7), ones(7), rows(pd, 1:10)))
         @test po.loss_mask(risk, u, x, rows(rd, 1:10)) == (1:N .!= N)
         # A prior whose mask reads the returns alone skips its fit on rows with no gap. The
-        # weighted mean needs 40 rows, so its fit prices no asset of a window of five, and
-        # raises; the skip returns the answer of rows with no gap.
+        # weighted mean needs 40 rows, so its fit prices no asset of a window of five. The
+        # loss then states no universe, as a batch solve over the window does (#2559): the
+        # gradient is zero, and the mask is the mask of `x`.
         ew = RiskLoss(; r = StandardDeviation(), window = 5,
                       pe = EmpiricalPrior(; me = ExpWeightedExpectedReturns()))
         u7 = fill(1 / 7, 7)
         @test isnothing(po.loss_mask(ew, u7, ones(7), rows(pd, 1:10)))
-        @test_throws IsEmptyError po.loss_gradient(ew, u7, ones(7), rows(pd, 1:10))
-        @test_throws IsEmptyError po.loss_mask(ew, fill(1 / 8, 8), ones(8), rows(rd, 1:10))
+        @test po.loss_gradient(ew, u7, ones(7), rows(pd, 1:10)) == zeros(7)
+        @test isnothing(po.loss_mask(ew, fill(1 / 8, 8), ones(8), rows(rd, 1:10)))
         # Each method reads the mark of an inactive asset in `x`, as the gradient does.
         xi = po.MarkedRelatives([NaN; ones(N - 1)], 1:N .!= 1)
         @test po.loss_mask(LogWealth(), u, xi, nothing) == (1:N .!= 1)

@@ -393,7 +393,9 @@ Runs the fit `f` of an online reader on a window, or `g` when the window covers 
 
 A plain moment estimator reduces its window to the Coverage Universe. [`coverage_sentinel`](@ref) refuses a window with no asset that is listed and quoted through it. A reader of an Online Update reads a window of the rows that the head holds, and such a window can cover no asset. An asset that lists late has a gap at the first rows of the window, and an asset that departs has an inactive row. The reader then prices no asset, so it states no universe, as a forecast with no finite entry does. `g` answers such a window with a flat forecast, an identity scale, a zero gradient, the uniform start of a leader, or a Held Step.
 
-The function catches that refusal alone. It rethrows every other error, and an `IsEmptyError` on a window that covers an asset. The function reads the Coverage Universe only after an error, so a window that covers an asset pays nothing for the check. `f` also holds the work of the reader after the fit. Then `f` and `g` return the same type, and the caller reads no `Union` with a sentinel.
+The function catches that refusal. It also catches a [`NoInvestableAssetError`](@ref), the refusal of a prior that prices no asset of a covered window. A batch solve catches it too, see [`covered_solve`](@ref).
+
+The function rethrows every other error, and an `IsEmptyError` on a window that covers an asset. The function reads the Coverage Universe only after an error, so a window that covers an asset pays nothing for the check. `f` also holds the work of the reader after the fit. Then `f` and `g` return the same type, and the caller reads no `Union` with a sentinel.
 
 The check reads the window in the frame of the reader, as the fit reads it. A gap of the benchmark in that frame is a gap of the asset, as in a batch fit. A gap of a matrix benchmark at a cell is a gap of the asset of the cell in the Excess Frame. A gap of a vector benchmark, a Shared Series, drops its row from the window. The reader thus falls back on a window whose every row has such a gap, as on a listing gap.
 
@@ -402,7 +404,7 @@ The matrix method reads a window that is in the frame of the reader already, suc
 # Algorithm
 
  1. Return the value of `f()`.
- 2. When `f()` throws an `IsEmptyError`, and the window covers no asset, return the value of `g()`. The matrix method reads [`coverage_flags`](@ref) of `X`, `iv` and `pnl`. The method on `rows` reads [`window_covers_an_asset`](@ref) of `rows` and `reader`.
+ 2. When `f()` throws a [`NoInvestableAssetError`](@ref), return the value of `g()`. Do the same when it throws an `IsEmptyError`, and the window covers no asset. The matrix method reads [`coverage_flags`](@ref) of `X`, `iv` and `pnl`. The method on `rows` reads [`window_covers_an_asset`](@ref) of `rows` and `reader`.
  3. Otherwise, rethrow the error.
 
 # Arguments
@@ -434,7 +436,8 @@ The matrix method reads a window that is in the frame of the reader already, suc
     return try
         f()
     catch err
-        if isa(err, IsEmptyError) && !window_covers_an_asset(rows, reader)
+        if isa(err, NoInvestableAssetError) ||
+           isa(err, IsEmptyError) && !window_covers_an_asset(rows, reader)
             g()
         else
             rethrow()
@@ -446,7 +449,8 @@ end
     return try
         f()
     catch err
-        if isa(err, IsEmptyError) && !any(coverage_flags(X, iv, pnl; dims = 1))
+        if isa(err, NoInvestableAssetError) ||
+           isa(err, IsEmptyError) && !any(coverage_flags(X, iv, pnl; dims = 1))
             g()
         else
             rethrow()

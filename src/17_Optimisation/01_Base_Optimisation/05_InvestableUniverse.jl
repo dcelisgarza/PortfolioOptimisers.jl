@@ -475,17 +475,19 @@ end
     covered_solve(opt, rd::ReturnsResult, args...; kwargs...) -> OptimisationResult
     covered_solve(opt, args...; kwargs...) -> OptimisationResult
 
-Solve `opt` once with [`shared_series_solve`](@ref), or fail when no asset of `rd` is in the Coverage Universe of the solve.
+Solve `opt` once with [`shared_series_solve`](@ref), or fail when the solve states no universe over `rd`.
 
 A plain fit refuses a window with no asset in its Coverage Universe, see [`coverage_sentinel`](@ref). A window of a walk-forward can be such a window, for example when every asset has a gap at some row. A batch solve then states no universe, as an online reader states none for the same window, see [`covered_window_fit`](@ref). The solve gives an [`OptimisationFailure`](@ref), so [`optimise`](@ref) runs the fallback chain, and a fold with no fallback that succeeds holds its book. A direct call of a prior or a moment verb keeps the refusal.
 
 The check reads `rd` in the frame of the solve, with [`optimiser_coverage_flags`](@ref). A gap of a matrix benchmark in the Excess Frame is a gap of the asset, and a raw reader reads the raw returns. The function catches the `IsEmptyError` alone, and reads the Coverage Universe only after it. It rethrows every other error, and an `IsEmptyError` of a solve whose window covers an asset. A solve that covers an asset pays nothing for the check.
 
+A window can cover every asset, and the prior of the solve can still price none. A window of one row gives a covariance with no finite entry. A window in the warm-up of a moment estimator gives `NaN` at every asset. The batch prior returns that estimate, as the fit from a state does. The solve then states no universe too. [`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref), and the function fails on it, as on the refusal of a window that covers no asset.
+
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. A [`ReturnsResult`](@ref): return `shared_series_solve(opt, rd, args...)`. When it throws an `IsEmptyError`, `rd.X` holds returns, and no asset of `rd` is in the Coverage Universe of the solve, return [`uncovered_window_failure`](@ref). Otherwise rethrow the error.
+ 1. A [`ReturnsResult`](@ref): return `shared_series_solve(opt, rd, args...)`. When it throws and `rd.X` holds returns, return [`uncovered_window_failure`](@ref) on a [`NoInvestableAssetError`](@ref). Do the same on an `IsEmptyError` when no asset of `rd` is in the Coverage Universe of the solve. Otherwise rethrow the error.
  2. Any other data: return `shared_series_solve(opt, args...)`.
 
 # Arguments
@@ -496,7 +498,7 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `res::OptimisationResult`: The result of the solve, or the failure of a window that covers no asset.
+  - `res::OptimisationResult`: The result of the solve, or the failure of a window over which the solve states no universe.
 
 # Related
 
@@ -504,14 +506,15 @@ The method that Julia selects is the algorithm.
   - [`shared_series_solve`](@ref)
   - [`optimiser_coverage_flags`](@ref)
   - [`uncovered_window_failure`](@ref)
+  - [`NoInvestableAssetError`](@ref)
 """
 function covered_solve(opt, rd::ReturnsResult, args...; kwargs...)
     return try
         shared_series_solve(opt, rd, args...; kwargs...)
     catch err
-        if isa(err, IsEmptyError) &&
-           !isnothing(rd.X) &&
-           !any(optimiser_coverage_flags(rd, opt))
+        # A prior that prices no asset of a covered window states no universe too (#2559).
+        if !isnothing(rd.X) && (isa(err, NoInvestableAssetError) ||
+                                isa(err, IsEmptyError) && !any(optimiser_coverage_flags(rd, opt)))
             uncovered_window_failure(rd, err)
         else
             rethrow()
@@ -522,16 +525,19 @@ function covered_solve(opt, args...; kwargs...)
     return shared_series_solve(opt, args...; kwargs...)
 end
 """
-    uncovered_window_failure(rd::ReturnsResult, err::IsEmptyError) -> NaiveOptimisationResult
+    uncovered_window_failure(rd::ReturnsResult,
+                             err::Union{IsEmptyError, NoInvestableAssetError}) -> NaiveOptimisationResult
 
-Return the result of a solve whose window has no asset in its Coverage Universe: an [`OptimisationFailure`](@ref) with `NaN` weights.
+Return the result of a solve that states no universe over its window: an [`OptimisationFailure`](@ref) with `NaN` weights.
+
+The window has no asset in the Coverage Universe of the solve, or the prior of the solve prices no asset of it, see [`covered_solve`](@ref).
 
 The result has the form of the failed Recursion Result of an online head. Its weights are `NaN` at every asset, so a fold reads it as a failed fold, and the fold holds its book. It carries no weight bounds, no fees and no Investable Mask, because the solve stated no universe. The reason of the failure restates the refusal of the fit, which names the cause.
 
 # Arguments
 
   - $(arg_dict[:rd])
-  - `err`: The refusal of the fit.
+  - `err`: The refusal of the fit, an `IsEmptyError` of a window that covers no asset or a [`NoInvestableAssetError`](@ref).
 
 # Returns
 
@@ -542,8 +548,9 @@ The result has the form of the failed Recursion Result of an online head. Its we
   - [`covered_solve`](@ref)
   - [`failed_hold_weights`](@ref)
 """
-function uncovered_window_failure(rd::ReturnsResult, err::IsEmptyError)
-    msg = "the window has no asset in the Coverage Universe of this optimiser, so the optimiser states no universe, and its fallback answers when it holds one. The fit refused the window: $(err.msg)"
+function uncovered_window_failure(rd::ReturnsResult,
+                                  err::Union{IsEmptyError, NoInvestableAssetError})
+    msg = "the window has no asset in the Coverage Universe of this optimiser, or its prior prices no asset of the window, so the optimiser states no universe, and its fallback answers when it holds one. The fit refused the window: $(err.msg)"
     return NaiveOptimisationResult(; pr = rd, wb = nothing,
                                    retcode = OptimisationFailure(; res = msg),
                                    w = failed_hold_weights(rd.X), fb = nothing)
@@ -555,7 +562,7 @@ Solve an optimisation estimator, and walk its fallback chain when a solve fails.
 
 The answer is the first attempt that succeeds, or the last failure when every attempt fails. The `fb` field of that answer records the `(estimator, result)` pair of each failed attempt, in the order they ran (see [`FbChain`](@ref)). When no fallback was needed, `fb` is `nothing`. A fallback that is a precomputed result ends the chain: it has nothing to solve, and it is the answer whatever its return code.
 
-A window with no asset in the Coverage Universe of an attempt does not stop the chain. The attempt fails, see [`covered_solve`](@ref), and the next fallback runs, as an online reader falls back on the same window. A direct call of a prior or a moment verb on such a window keeps its `IsEmptyError`.
+A window with no asset in the Coverage Universe of an attempt does not stop the chain. A window whose every asset the prior of the attempt prices as `NaN` does not stop it either. The attempt fails, see [`covered_solve`](@ref), and the next fallback runs, as an online reader falls back on the same window. A direct call of a prior or a moment verb on such a window keeps its error.
 
 This is a fold-less entry point, so a time-dependent schedule has no fold to select an entry from. The estimator is reset to its fold-less values before the solve (see [`reset_time_dependent_estimator`](@ref)). A scheduled fallback resets to its `default`, or to `nothing` when it has none, *before* the chain is walked. Inside a fold loop the reset changes nothing, because the loop resolves every schedule before it optimises.
 
