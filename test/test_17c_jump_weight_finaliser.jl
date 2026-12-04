@@ -696,12 +696,14 @@ end
                                                                                         x_src = DataSource())))),
                    fd)
     @test success(res)
-    # The source `nothing` and `PriorSource()` read the loadings of the prior.
+    # The source `nothing` and `PriorSource()` read the loadings of the prior. The refusal
+    # names the rule, and the sources that read no prior.
+    refusal = r"reads a prior.*`x_src = nothing`.*`x_src = DataSource\(\)`"
     for re in (nothing, StepwiseRegression(), StepwiseRegression(; x_src = PriorSource()))
         @test PO.pipe_reads(fac(re)) == (:returns, :prior)
-        @test_throws r"reads a prior" EqualWeighted(; sets = fsets,
-                                                    wf = JuMPWeightFinaliser(; slv = cslv,
-                                                                             lcse = fac(re)))
+        @test_throws refusal EqualWeighted(; sets = fsets,
+                                           wf = JuMPWeightFinaliser(; slv = cslv,
+                                                                    lcse = fac(re)))
     end
     # A pipeline step over a stated basis needs no prior step.
     pipe = Pipeline(; steps = (stated, MeanRisk(; opt = JuMPOptimiser(; slv = cslv))))
