@@ -341,7 +341,7 @@ commit = "614c777d24"
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { long_sentence = 17, modal = 1, words = 2798 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { long_sentence = 38, long_paragraph = 1, modal = 3, so_opener = 2, bold_label = 3, words = 5833 }
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { long_sentence = 19, long_paragraph = 5, so_opener = 5, summary_long = 2, words = 4663 }
-"src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { long_sentence = 15, modal = 3, semicolon = 2, so_opener = 1, words = 2277 }
+"src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { long_sentence = 16, modal = 3, semicolon = 2, so_opener = 1, words = 2318 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { long_sentence = 5, long_paragraph = 1, modal = 2, private_word = 1, summary_long = 1, words = 2062 }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { long_sentence = 10, long_paragraph = 1, modal = 1, so_opener = 2, summary_long = 1, words = 3856 }
 "src/17_Optimisation/04_Hierarchical/04_HierarchicalEqualRiskContribution.jl" = { long_sentence = 11, long_paragraph = 1, modal = 4, summary_long = 1, words = 2168 }
@@ -350,12 +350,12 @@ commit = "614c777d24"
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/03_JuMPModelState.jl" = { long_sentence = 10, modal = 3, words = 1342 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/04_FrontierSweep.jl" = { long_sentence = 8, long_paragraph = 2, modal = 1, words = 1914 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl" = { long_sentence = 5, long_paragraph = 1, words = 1220 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/01_MIPIndicators.jl" = { long_sentence = 45, long_paragraph = 2, modal = 5, semicolon = 18, so_opener = 8, rationale = 1, history = 1, private_word = 2, emdash = 28, summary_long = 3, unknown_section = 2, words = 5212 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/01_MIPIndicators.jl" = { long_sentence = 67, long_paragraph = 4, modal = 6, semicolon = 18, so_opener = 13, rationale = 1, history = 1, private_word = 2, emdash = 28, summary_long = 3, unknown_section = 4, words = 7412 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/01_ReturnEstimators.jl" = { long_sentence = 9, long_paragraph = 3, so_opener = 6, rationale = 1, private_word = 4, words = 2984 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/02_ObjectiveFunctions.jl" = { long_sentence = 6, long_paragraph = 3, so_opener = 5, rationale = 1, words = 3370 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/03_ReturnConstraints.jl" = { long_sentence = 1, so_opener = 5, words = 2839 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { long_sentence = 33, modal = 4, semicolon = 7, so_opener = 7, emdash = 4, bold_label = 4, words = 4743 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/04_WeightConstraints.jl" = { long_sentence = 12, modal = 1, semicolon = 6, so_opener = 2, words = 2435 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { long_sentence = 34, modal = 4, semicolon = 7, so_opener = 7, emdash = 4, bold_label = 4, words = 4846 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/04_WeightConstraints.jl" = { long_sentence = 19, modal = 1, semicolon = 6, so_opener = 3, unknown_section = 1, words = 3320 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/05_SDPConstraints.jl" = { long_sentence = 8, long_paragraph = 1, modal = 3, so_opener = 10, unknown_section = 2, words = 3011 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/06_IntegerPhylogenyConstraints.jl" = { long_sentence = 3, summary_link = 1, words = 907 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/07_CardinalityConstraints.jl" = { long_sentence = 11, so_opener = 2, unknown_section = 1, words = 2697 }
@@ -365,7 +365,7 @@ commit = "614c777d24"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/11_TrackingErrorConstraints.jl" = { long_sentence = 3, words = 590 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/12_RegularisationConstraints.jl" = { long_sentence = 14, long_paragraph = 1, modal = 2, so_opener = 2, private_word = 16, summary_link = 2, words = 3250 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/13_WeightNormConstraints.jl" = { long_sentence = 5, long_paragraph = 2, so_opener = 1, private_word = 3, fancy_is = 1, words = 1272 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { long_sentence = 23, long_paragraph = 2, so_opener = 9, summary_link = 1, summary_long = 1, related_unlinked = 1, words = 4527 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { long_sentence = 23, long_paragraph = 2, so_opener = 10, summary_link = 1, summary_long = 1, related_unlinked = 1, words = 4591 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { long_sentence = 3, so_opener = 1, words = 615 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { long_sentence = 15, so_opener = 8, private_word = 1, summary_long = 1, words = 2543 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { long_sentence = 18, long_paragraph = 1, modal = 1, so_opener = 2, rationale = 1, private_word = 2, emdash = 3, words = 2925 }
@@ -373,7 +373,7 @@ commit = "614c777d24"
 "src/17_Optimisation/05_JuMP/05_FactorRiskContribution.jl" = { long_sentence = 9, long_paragraph = 1, modal = 1, so_opener = 3, summary_link = 1, field_prose_repeat = 1, words = 2075 }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl" = { long_sentence = 26, long_paragraph = 1, so_opener = 5, summary_link = 1, summary_long = 1, unknown_section = 3, field_prose_repeat = 1, words = 4003 }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_b.jl" = { long_sentence = 6, long_paragraph = 1, semicolon = 1, so_opener = 1, emdash = 2, words = 1209 }
-"src/17_Optimisation/05_JuMP/07_RiskBudgeting.jl" = { long_sentence = 10, long_paragraph = 1, so_opener = 4, private_word = 1, summary_link = 4, summary_long = 1, field_prose_repeat = 1, words = 3766 }
+"src/17_Optimisation/05_JuMP/07_RiskBudgeting.jl" = { long_sentence = 19, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 1, summary_link = 4, summary_long = 1, field_prose_repeat = 1, words = 4276 }
 "src/17_Optimisation/05_JuMP/08_RelaxedRiskBudgeting.jl" = { long_sentence = 5, so_opener = 11, summary_link = 4, summary_long = 4, field_prose_repeat = 1, words = 2743 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/01_BaseRiskConstraints.jl" = { long_sentence = 15, long_paragraph = 3, so_opener = 3, private_word = 2, unknown_section = 8, section_order = 3, words = 5378 }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/02_VarianceConstraints.jl" = { long_sentence = 29, long_paragraph = 1, semicolon = 1, so_opener = 2, unknown_section = 12, words = 4706 }
@@ -404,7 +404,7 @@ commit = "614c777d24"
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection.jl" = { long_sentence = 43, long_paragraph = 7, modal = 2, so_opener = 11, endash = 1, summary_link = 1, summary_long = 5, words = 8243 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { long_sentence = 10, long_paragraph = 5, so_opener = 7, summary_long = 4, words = 4282 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { long_sentence = 67, long_paragraph = 12, modal = 2, so_opener = 11, private_word = 1, notjust = 2, bold_label = 6, words = 6748 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { long_sentence = 29, long_paragraph = 5, modal = 1, semicolon = 1, so_opener = 6, endash = 2, bold_label = 1, summary_long = 1, words = 4520 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { long_sentence = 31, long_paragraph = 5, modal = 1, semicolon = 1, so_opener = 6, endash = 2, bold_label = 1, summary_long = 1, words = 4618 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { long_sentence = 32, long_paragraph = 1, modal = 2, so_opener = 7, words = 5440 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { long_sentence = 18, long_paragraph = 4, so_opener = 1, summary_long = 2, words = 4272 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { long_sentence = 37, long_paragraph = 8, modal = 1, so_opener = 13, rationale = 1, filler = 2, bold_label = 3, summary_link = 2, summary_long = 2, field_prose_repeat = 4, words = 8244 }
