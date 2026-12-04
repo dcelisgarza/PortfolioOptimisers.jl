@@ -163,7 +163,7 @@ function blend_member_output(mws::TargetW_RealisedW, p::PredictionResult)
     return rc, investable_weights_view(result_investable_mask(p.res), w), p.rd.nx
 end
 """
-    fold_rows(ts, rts, idx)
+    prediction_fold_rows(ts, rts, idx)
 
 Find the rows of the returns data of [`predict`](@ref) of a [`Blend`](@ref) that a fold of its prediction members covers.
 
@@ -189,23 +189,23 @@ The timestamps of the fold name its rows when the fold and the returns data both
   - [`predict`](@ref)
   - [`Blend`](@ref)
 """
-function fold_rows(ts::AbstractVector, rts::AbstractVector, ::Any)
+function prediction_fold_rows(ts::AbstractVector, rts::AbstractVector, ::Any)
     rows = indexin(ts, rts)
     missed = findfirst(isnothing, rows)
     @argcheck(isnothing(missed),
               ArgumentError("a fold of the prediction members covers the timestamp $(ts[something(missed)]), which the returns data of `predict` does not hold. Give the returns data that the members were predicted on."))
     return Vector{Int}(rows)
 end
-function fold_rows(::Nothing, ::Any, idx::VecInt)
+function prediction_fold_rows(::Nothing, ::Any, idx::VecInt)
     return idx
 end
-function fold_rows(::AbstractVector, ::Nothing, idx::VecInt)
+function prediction_fold_rows(::AbstractVector, ::Nothing, idx::VecInt)
     return idx
 end
-function fold_rows(::Nothing, ::Any, ::Nothing)
+function prediction_fold_rows(::Nothing, ::Any, ::Nothing)
     return throw(ArgumentError("a fold of the prediction members records no rows and no timestamps, so `predict` cannot find the returns of the fold. Predict the members with `cross_val_predict`, which records the rows of each fold."))
 end
-function fold_rows(::AbstractVector, ::Nothing, ::Nothing)
+function prediction_fold_rows(::AbstractVector, ::Nothing, ::Nothing)
     return throw(ArgumentError("a fold of the prediction members records timestamps and no rows, and the returns data of `predict` holds no timestamps, so `predict` cannot find the returns of the fold. Give returns data with timestamps."))
 end
 """
@@ -258,7 +258,7 @@ Blend one fold of the prediction members of a [`Blend`](@ref) into one portfolio
 
 # Algorithm
 
- 1. Find the rows of the fold in `rd` with [`fold_rows`](@ref), from the fold of member 1.
+ 1. Find the rows of the fold in `rd` with [`prediction_fold_rows`](@ref), from the fold of member 1.
  2. Rebuild `bl` with the folds `preds` as its members. A fold holds its Result, so the `Blend` reads its weights and does not fit it. The weights carry the names of the assets of the fold.
  3. When `w_prev` is not `nothing`, give it to the `Blend` through [`factory`](@ref), as the fold loop of a cross-validation does.
  4. Optimise the `Blend` on the rows of the fold, giving one [`BlendResult`](@ref).
@@ -284,7 +284,7 @@ Blend one fold of the prediction members of a [`Blend`](@ref) into one portfolio
 function blend_fold(bl::Blend, preds::AbstractVector, rd::ReturnsResult, fe::FoldEvaluation,
                     w_prev::Option{<:VecNum})
     p1 = first(preds)::PredictionResult
-    rows = fold_rows(p1.rd.ts, rd.ts, p1.idx)
+    rows = prediction_fold_rows(p1.rd.ts, rd.ts, p1.idx)
     blf = rebuild_struct(bl, (; members = preds))
     if !isnothing(w_prev)
         blf = factory(blf, one_previous_portfolio(blf, w_prev))
@@ -376,7 +376,7 @@ A nested `Blend` of prediction `Blend`s blends by recursion. Predictions of seve
 
   - The members are prediction members. The method throws an `ArgumentError` that names `optimise` otherwise.
   - `bl.fb` is `nothing`, and `bl.wb` does not read the returns of the fit (see [`assert_prediction_blend_bounds`](@ref)). The method throws an `ArgumentError` otherwise, because a fold records no training rows.
-  - The checks of [`fold_rows`](@ref), and the checks of [`optimise`](@ref) of the `Blend` of each fold.
+  - The checks of [`prediction_fold_rows`](@ref), and the checks of [`optimise`](@ref) of the `Blend` of each fold.
 
 # Returns
 

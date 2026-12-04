@@ -289,10 +289,12 @@
         rdn = ReturnsResult(; nx = nx, X = X)
         @test predict(Blend(; members = preds), rdn).mrd.X ≈
               predict(Blend(; members = preds), rd).mrd.X
-        @test PO.fold_rows(nothing, ts, 3:4) == 3:4
-        @test PO.fold_rows(ts[3:4], ts, nothing) == [3, 4]
-        @test_throws ArgumentError PO.fold_rows(nothing, ts, nothing)
-        @test_throws ArgumentError PO.fold_rows(ts[1:2], nothing, nothing)
+        @test PO.prediction_fold_rows(nothing, ts, 3:4) == 3:4
+        @test PO.prediction_fold_rows(ts[3:4], ts, nothing) == [3, 4]
+        @test_throws ArgumentError PO.prediction_fold_rows(nothing, ts, nothing)
+        @test_throws ArgumentError PO.prediction_fold_rows(ts[1:2], nothing, nothing)
+        # The rows of a prediction fold are not the rows that a state folds.
+        @test PO.prediction_fold_rows !== PO.fold_rows
     end
 
     @testset "a nested Blend of two searches, and a search over a windowed Pipeline" begin
