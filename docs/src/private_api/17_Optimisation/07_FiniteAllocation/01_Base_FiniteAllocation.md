@@ -12,7 +12,6 @@ CollateralAlg_Func
 RedistributionAlg_Func
 redistribution_side_weight
 redistribute_side_mass!
-redistribute_even_mass!
 redistributes_deficit
 assert_redistribution_rule
 allocation_weights

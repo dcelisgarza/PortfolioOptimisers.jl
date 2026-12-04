@@ -862,7 +862,7 @@ Where:
 The method that Julia selects runs these steps.
 
  1. Return `true` when `d` is zero, with no change.
- 2. A built-in rule: find ``\\mathcal{R}``. Return `false` when it is empty. [`ProportionalRedistribution`](@ref) also returns `false` when ``1 + d / s`` is negative, because the receivers hold less than the deficit. Otherwise add the mass to ``\\mathcal{R}`` and return `true`.
+ 2. A built-in rule: find ``\\mathcal{R}``. Return `false` when it is empty. [`ProportionalRedistribution`](@ref) also returns `false` when ``1 + d / s`` is negative, because the receivers hold less than the deficit. Otherwise add the mass to ``\\mathcal{R}`` and return `true`. The methods of [`EvenRedistribution`](@ref) and [`AssetRedistribution`](@ref) each hold a copy of the even step, and the copies differ only in ``\\mathcal{R}``.
  3. A [`SideRedistribution`](@ref): run the method of the rule of the side that `long` names.
  4. `nothing`: return `false`, because it moves the mass to no asset.
  5. Any other rule, a plain function among them: return `false` for a deficit, or when every asset is in `r`. Otherwise build a vector that holds the weights of `r`, `d` at the first asset outside `r`, and a zero at every other asset. Call [`redistribute_weights`](@ref) on it with the mask of the assets outside `r`. Return `false` when the answer of the rule moves more or less than `d` to `r`, to the tolerance of [`weights_bound_tolerance`](@ref). Otherwise copy the answer at `r` into `w` and return `true`.
@@ -905,13 +905,31 @@ function redistribute_side_mass!(::ProportionalRedistribution, w::VecNum,
 end
 function redistribute_side_mass!(::EvenRedistribution, w::VecNum, r::AbstractVector{Bool},
                                  d::Number, ::Bool)
-    return redistribute_even_mass!(w, r .& .!iszero.(w), d)
+    if iszero(d)
+        return true
+    end
+    r = r .& .!iszero.(w)
+    n = count(r)
+    if iszero(n)
+        return false
+    end
+    view(w, r) .+= d / n
+    return true
 end
 function redistribute_side_mass!(wr::AssetRedistribution, w::VecNum,
                                  r::AbstractVector{Bool}, d::Number, ::Bool)
+    if iszero(d)
+        return true
+    end
     tmsk = falses(length(w))
     foreach(i -> tmsk[i] = true, wr.idx)
-    return redistribute_even_mass!(w, r .& tmsk, d)
+    r = r .& tmsk
+    n = count(r)
+    if iszero(n)
+        return false
+    end
+    view(w, r) .+= d / n
+    return true
 end
 function redistribute_side_mass!(wr::SideRedistribution, w::VecNum, r::AbstractVector{Bool},
                                  d::Number, long::Bool)
@@ -940,38 +958,6 @@ function redistribute_side_mass!(wr::RedistributionAlg_Func, w::VecNum,
         return false
     end
     view(w, r) .= view(wt, r)
-    return true
-end
-"""
-    redistribute_even_mass!(w::VecNum, r::AbstractVector{Bool}, d::Number) -> Bool
-
-Add an equal part of the mass `d` to each receiver of `r`, in place, and tell whether a receiver exists.
-
-[`EvenRedistribution`](@ref) and [`AssetRedistribution`](@ref) share it through [`redistribute_side_mass!`](@ref), which finds `r`.
-
-# Arguments
-
-  - `w::VecNum`: Weights over the full universe.
-  - `r::AbstractVector{Bool}`: Mask of the receivers.
-  - `d::Number`: The mass to add.
-
-# Returns
-
-  - `flag::Bool`: `true` when `d` is zero or `r` holds a receiver.
-
-# Related
-
-  - [`redistribute_side_mass!`](@ref)
-"""
-function redistribute_even_mass!(w::VecNum, r::AbstractVector{Bool}, d::Number)
-    if iszero(d)
-        return true
-    end
-    n = count(r)
-    if iszero(n)
-        return false
-    end
-    view(w, r) .+= d / n
     return true
 end
 """

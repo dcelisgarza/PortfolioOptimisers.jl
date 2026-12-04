@@ -472,6 +472,22 @@ using HiGHS, JuMP
         @test v ≈ [0.5, 0.4, 0.2, -0.4]
         v = copy(w)
         @test !PO.redistribute_side_mass!(AssetRedistribution(; idx = 3), v, r, 0.1, true)
+        # Each of the two even rules holds its own copy of the even step: a zero mass is
+        # placed with no change, and no receiver places nothing.
+        for wr in (EvenRedistribution(), AssetRedistribution(; idx = 1))
+            v = copy(w)
+            @test PO.redistribute_side_mass!(wr, v, r, 0.0, true) && v == w
+            @test !PO.redistribute_side_mass!(wr, v, falses(4), 0.1, true) && v == w
+        end
+        # An even rule skips a receiver with a zero weight, and an asset rule takes it.
+        v = [0.5, 0.0, -0.5]
+        @test PO.redistribute_side_mass!(EvenRedistribution(), v, [true, true, false], 0.1,
+                                         true)
+        @test v ≈ [0.6, 0.0, -0.5]
+        v = [0.5, 0.0, -0.5]
+        @test PO.redistribute_side_mass!(AssetRedistribution(; idx = 2), v,
+                                         [true, true, false], 0.1, true)
+        @test v ≈ [0.5, 0.1, -0.5]
         v = copy(w)
         @test PO.redistribute_side_mass!(SideRedistribution(; s = EvenRedistribution()), v,
                                          [false, false, false, true], -0.1, false)
