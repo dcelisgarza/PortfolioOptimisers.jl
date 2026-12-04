@@ -687,14 +687,14 @@ Allocate a book into whole lots with a [`DiscreteAllocation`](@ref).
 
 # Algorithm
 
- 1. Read the target weights, the long and the short side, and the charge of each side with [`prepare_finite_allocation`](@ref). It removes each Unpriced Asset from its side, and gives its target weight to the rule `fai.upw`.
+ 1. Read the target weights, the long and the short side, and the charge of each side with [`prepare_finite_allocation`](@ref). It removes each Unpriced Asset from its side, and gives its target weight to the rule `fai.wr`.
  2. Resolve the lot unit of each asset with [`allocation_lot_unit`](@ref). Each side views a vector lot unit with its own mask.
  3. Start every share count, cost and weight at zero, so an Unpriced Asset holds zero in each.
  4. Solve the short side with [`finite_sub_allocation`](@ref), on its negated weights, with the short cash that `fai.ca` gives.
  5. Compute the long side's cash with `fai.ca`, from the money of the shares that the short side sold and the fee that it paid. See [`AbstractCollateralAlgorithm`](@ref).
  6. Solve the long side with [`finite_sub_allocation`](@ref).
  7. Recombine the two sides over the whole universe, and negate the short side's shares, cost and weights.
- 8. Compute `cash`, the cash that the account holds after the trade, with the third method of `fai.ca`. It includes the cash that no side received, such as the weight of an Unpriced Asset under `upw = nothing`.
+ 8. Compute `cash`, the cash that the account holds after the trade, with the third method of `fai.ca`. It includes the cash that no side received, such as the weight of an Unpriced Asset under `wr = nothing`.
  9. Set `retcode` to an [`OptimisationFailure`](@ref) when either side failed, with one warning per failed side, and to an [`OptimisationSuccess`](@ref) otherwise.
 
 # Arguments
