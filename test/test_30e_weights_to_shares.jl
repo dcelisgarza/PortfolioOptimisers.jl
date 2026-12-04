@@ -265,15 +265,15 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
                                               cash = 1e4, wr = vstep.wr, imsk = vstep.imsk))
         @test res.ctx.allocation.shares == hand.shares
         @test all(iszero, rem.(res.ctx.allocation.shares, lu.val[kept]))
-        # A rule that keeps no position reads as no rule, and a side rule views each side.
-        @test isnothing(po.port_opt_view(AssetRedistribution(; idx = 2), [1, 3]))
+        # A rule that keeps no position names no asset, and a side rule views each side.
+        @test isempty(po.port_opt_view(AssetRedistribution(; idx = 2), [1, 3]).idx)
         @test po.port_opt_view(AssetRedistribution(; idx = 2), :).idx == 2
         @test po.port_opt_view(AssetRedistribution(; idx = [2, 3]),
                                BitVector([false, true, true])).idx == [1, 2]
         sr = po.port_opt_view(SideRedistribution(; l = AssetRedistribution(; idx = 3),
                                                  s = AssetRedistribution(; idx = 1)),
                               [2, 3])
-        @test sr.l.idx == [2] && isnothing(sr.s)
+        @test sr.l.idx == [2] && isempty(sr.s.idx)
         # A plain function and a schedule view their entries.
         f = (w, m) -> w
         @test po.allocation_input_view(f, [1]) === f

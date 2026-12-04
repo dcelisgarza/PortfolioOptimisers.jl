@@ -295,6 +295,39 @@
         @test PO.port_opt_view(sr, [3, 4], X).wf.lt.val == [0.3, 0.0]
     end
 
+    @testset "The rule wr goes through the view, so an AssetRedistribution keeps its asset" begin
+        # The fit drops asset "a", which has no return, so idx = 5 must still name "e".
+        X = 0.01 .* randn(StableRNG(5), 250, 6) .+ 0.0005
+        X[:, 1] .= NaN
+        rd = ReturnsResult(; nx = string.('a':'f'), X = X)
+        wf = tf(; lt = Threshold(0.21), wr = AssetRedistribution(; idx = 5))
+        @test optimise(EqualWeighted(; wf = wf), rd).w ≈ [0, 0, 0, 0, 1, 0]
+        @test PO.port_opt_view(wf, [2, 5, 6]).wr.idx == [2]
+        # A view that keeps no asset of idx moves no mass, so each move is a gap.
+        v = PO.port_opt_view(wf, [1, 2])
+        @test isempty(v.wr.idx)
+        rc, _ = PO.finalise_weight_bounds(v, wb01, [0.9, 0.1])
+        @test isa(rc, OptimisationFailure)
+        @test PO.opt_weight_bounds(v, wb01, [0.7, 0.3]) == [0.7, 0.3]
+        # Under NestedClustered, each sub-portfolio views the rule. The cluster that holds
+        # asset 6 meets its thresholds, and a cluster with no asset of idx fails alone.
+        X = 0.01 .* randn(StableRNG(5), 250, 6) .+ 0.0005
+        rd = ReturnsResult(; nx = string.('a':'f'), X = X)
+        nco = NestedClustered(;
+                              opti = EqualWeighted(;
+                                                   wf = tf(; lt = Threshold(0.3),
+                                                           wr = AssetRedistribution(;
+                                                                                    idx = 6))),
+                              opto = EqualWeighted())
+        res = optimise(nco, rd)
+        @test count(r -> isa(r.retcode, OptimisationSuccess), res.resi) >= 1
+        for r in res.resi
+            @test isa(r.retcode, OptimisationFailure) ||
+                  all(x -> iszero(x) || x >= 0.3 - 1e-12, r.w)
+        end
+        @test res.w[6] > 0
+    end
+
     @testset "The finaliser runs in each fold, and a schedule changes it per fold" begin
         N = 6
         nx = string.('a':'f')

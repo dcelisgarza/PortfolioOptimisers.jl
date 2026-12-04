@@ -59,8 +59,11 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
    with a `wf` field resolves it with `weight_finaliser_constraints(wf, sets; strict, datatype)`
    beside `weight_bounds_constraints`, after the fit narrows `sets` to its investable assets.
    `name_keyed` reads the finaliser, so the constructor of each such optimiser refuses
-   `sets = nothing`. `lt` and `st` are `@vprop`, and the `wf` field of each optimiser is viewed, so
-   a sub-portfolio views a vector threshold.
+   `sets = nothing`. `lt`, `st` and `wr` are `@vprop`, and the `wf` field of each optimiser is
+   viewed, so a sub-portfolio views a vector threshold, and an `AssetRedistribution` maps its
+   positions to the assets of the sub-portfolio. A view that keeps no asset of `idx` gives an
+   `AssetRedistribution` with an empty `idx` (#2566). It moves no mass, so each move is a gap,
+   and the finaliser fails when the other side cannot take it. The fallback chain then runs.
 
 ## Consequences
 

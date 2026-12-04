@@ -526,6 +526,7 @@ Keywords correspond to the struct's fields. With `lt` and `st` both `nothing`, t
 
   - `lt`: Recursively viewed through [`port_opt_view`](@ref).
   - `st`: Recursively viewed through [`port_opt_view`](@ref).
+  - `wr`: Viewed through [`port_opt_view`](@ref). An [`AssetRedistribution`](@ref) maps its positions to the selected assets. When it keeps none, it moves no mass, and each move of the view is a gap.
 
 # Examples
 
@@ -570,7 +571,7 @@ julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Thr
     """
     Rule that moves mass to the other held assets of the side. The mass is the weight of a removed asset, the excess over a cap, or the deficit under a floor.
     """
-    wr
+    @vprop wr
     function ThresholdWeightFinaliser(lt::Option{<:BtE_Bt}, st::Option{<:BtE_Bt},
                                       wr::RedistributionAlg_Func)
         return new{typeof(lt), typeof(st), typeof(wr)}(lt, st, wr)
