@@ -632,20 +632,20 @@ end
 end
 
 @testset "The carry check reads the coverage of every folded row (#2547)" begin
-    # A carry whose buffer keeps the last 20 rows. The members fold every row.
-    function capped(; kwargs...)
-        buf = PO.SampleBufferState(; max_history = 20)
-        return EmpiricalPrior(; cache = PO.PriorCarryState(; buf = buf), kwargs...)
-    end
+    # A carry keeps every row that its members fold, so it refuses a buffer with a cap
+    # (#2550). A capped buffer read fewer rows than the members folded: a member that refits
+    # and the refit of `read_folded_prior` read the buffer rows alone.
+    capbuf = PO.SampleBufferState(; max_history = 20)
+    @test_throws ArgumentError PO.PriorCarryState(; buf = capbuf)
+    @test_throws ArgumentError EmpiricalPrior(; cache = PO.PriorCarryState(; buf = capbuf))
     function stream(pe, X)
         for t in axes(X, 1)
             pe = PO.partial_fit!(pe, X[t, :])
         end
         return pe
     end
-    # Every asset has a gap at an early row, and the last 20 rows cover every asset. The
-    # batch fit over the folded rows covers no asset. Before #2547 the read took the
-    # coverage of the 20 buffer rows, and passed a prior that was `NaN` at every asset.
+    # Every asset has a gap at an early row. The batch fit over the folded rows covers no
+    # asset, and the record of the carry covers none either.
     Xe = copy(X0)
     for k in 1:N
         Xe[1 + k, k] = NaN
@@ -656,25 +656,15 @@ end
         Xr[1 + k, k] = -1.0
     end
     for (X, kw) in ((Xe, (;)), (Xe, (; horizon = 1)), (Xr, (; horizon = 1)))
-        pf = PO.partial_fit!(capped(; kw...), X)
-        @test pf.cache.buf.n == 20
-        @test all(PO.coverage_flags(PO.sample_buffer(pf.cache), nothing))
+        pf = PO.partial_fit!(EmpiricalPrior(; kw...), X)
         @test !any(pf.cache.cmsk)
         @test_throws PO.IsEmptyError prior(EmpiricalPrior(; kw...), X)
         @test_throws PO.IsEmptyError prior(pf)
-        @test_throws PO.IsEmptyError prior(stream(capped(; kw...), X))
+        @test_throws PO.IsEmptyError prior(stream(EmpiricalPrior(; kw...), X))
     end
     # The arithmetic rows of the same returns cover every asset, in batch and in the stream.
     @test all(isfinite, prior(EmpiricalPrior(), Xr).mu)
-    @test all(isfinite, prior(PO.partial_fit!(capped(), Xr)).mu)
-    # The buffer rows give a gap at every asset, and the earlier rows cover them. Every
-    # folded row then covers no asset either, and both reads refuse.
-    Xb = copy(X0)
-    for k in 1:N
-        Xb[T - 5 + k, k] = NaN
-    end
-    @test_throws PO.IsEmptyError prior(EmpiricalPrior(), Xb)
-    @test_throws PO.IsEmptyError prior(PO.partial_fit!(capped(), Xb))
+    @test all(isfinite, prior(PO.partial_fit!(EmpiricalPrior(), Xr)).mu)
     # The record holds the rule of `coverage_flags` over every row that the members fold:
     # with no panel, with a mask, with an Asset Panel, and with implied volatilities.
     cm(pe) = pe.cache.cmsk

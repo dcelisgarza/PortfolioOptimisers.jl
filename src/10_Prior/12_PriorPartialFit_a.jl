@@ -7,7 +7,7 @@ A prior that carries this state folds its moments exactly, member by member, and
 
 An [`Online`](@ref) wrapper seeds a [`SampleBufferState`](@ref), so a wrapped prior takes the refit route and not this one. This is why the `max_history` of an `Online` windows the whole fit.
 
-The state also records the Coverage Universe of every row that the members folded. A buffer with a cap keeps fewer rows than the members folded. The check of a read, [`assert_carry_covers_an_asset`](@ref), reads this record and not the rows of the buffer. It then refuses the window that the batch fit over the folded rows refuses.
+The state also records the Coverage Universe of every row that the members folded. The check of a read, [`assert_carry_covers_an_asset`](@ref), reads this record and not the rows of the buffer. It then refuses the window that the batch fit over the folded rows refuses.
 
 # Fields
 
@@ -22,6 +22,10 @@ $(DocStringExtensions.FIELDS)
     ) -> PriorCarryState
 
 Keywords correspond to the struct's fields. The default is the empty state that a first fold builds. The default `cmsk` is the Coverage Universe of the rows that `buf` keeps, through [`fold_coverage`](@ref).
+
+## Validation
+
+  - `buf.max_history` is `nothing`. An `ArgumentError` is thrown otherwise. A buffer with a cap keeps fewer rows than the members fold. A member that refits, and the refit of [`read_folded_prior`](@ref), then read a window that no batch fit reads. The `max_scenarios` of an [`EmpiricalPrior`](@ref) cuts the rows of the result, and the `max_history` of an [`Online`](@ref) windows the whole fit.
 
 ## View parameters
 
@@ -57,6 +61,8 @@ end
 function PriorCarryState(; buf::SampleBufferState = SampleBufferState(),
                          named::Set{Int} = Set{Int}(),
                          cmsk::BitVector = fold_coverage(BitVector(), buf))::PriorCarryState
+    @argcheck(isnothing(buf.max_history),
+              ArgumentError("a `PriorCarryState` keeps every row that the members of its prior fold, so its buffer takes no cap, but `buf` has a `max_history` of $(buf.max_history). Cut the rows of the prior result with the `max_scenarios` of the `EmpiricalPrior`, or window the whole fit with `Online(pe; max_history)`."))
     return PriorCarryState(buf, named, cmsk)
 end
 """

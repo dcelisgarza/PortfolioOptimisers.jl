@@ -134,7 +134,7 @@ A batch fit reduces each statistic to the Coverage Universe of its window, and [
 
 An estimate with no finite entry does not show that the window covers no asset. A member in its own warm-up gives `NaN` at every asset of a covered window. The batch prior over those rows returns that estimate and raises nothing. The function then reads `cmsk`, the Coverage Universe of every row that the members folded, which the [`PriorCarryState`](@ref) records. It refuses only a window that covers no asset.
 
-The record holds every folded row, and the buffer of the state can hold fewer rows under a cap. The batch fit over the folded rows reads every row too, so the record and not the buffer gives its answer.
+The record reads the rows as the members read them, the log-returns under a horizon included. The batch fit over the folded rows reads them in the same form.
 
 For such a window, this function raises the refusal of the batch fit. The call with no data then meets the error of the batch prior over the same rows. [`batch_from_state`](@ref) catches the refusal and gives the prior to the solve to refit. A solve over such a window then fails as a batch solve fails. A member that refits meets the refusal in its own verb.
 
