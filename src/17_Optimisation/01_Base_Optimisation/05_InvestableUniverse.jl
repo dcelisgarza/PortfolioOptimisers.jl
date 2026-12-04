@@ -483,7 +483,7 @@ The check reads `rd` in the frame of the solve, with [`optimiser_coverage_flags`
 
 A window can cover every asset, and the prior of the solve can still price none. A window of one row gives a covariance with no finite entry. A window in the warm-up of a moment estimator gives `NaN` at every asset. The batch prior returns that estimate, as the fit from a state does. The solve then states no universe too.
 
-[`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref). A [`CrossSectionalFactorPrior`](@ref) raises it when no asset is investable at the latest observation of the window. The function fails on it, as on the refusal of a window that covers no asset.
+[`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref). A [`CrossSectionalFactorPrior`](@ref) raises it when no asset is investable at the latest observation of the window. A fit raises it when a reader of the fit refuses every asset that the prior kept, such as a distance reader over assets with zero variance, see [`distance_reader_refusal_mask`](@ref). The function fails on it, as on the refusal of a window that covers no asset.
 
 # Algorithm
 

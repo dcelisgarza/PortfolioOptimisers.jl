@@ -1475,6 +1475,29 @@ end
     @test isnothing(reg.imsk) || all(reg.imsk)
 end
 
+@testset "A fit whose reader refuses every asset of a covered window fails, and its fallback runs (#2586)" begin
+    # Every asset is constant, and every row is finite, so the window covers every asset and
+    # the prior prices every asset, with a zero variance. The distance reader refuses each
+    # one, so the fit has no asset left. Before #2586 the refusal was an IsEmptyError, which
+    # the solve rethrew over a covered window, so no fallback ran.
+    Xc = repeat([0.01 0.02 0.0 -0.01], 50)
+    rdc = ReturnsResult(; nx = ["a", "b", "c", "d"], X = Xc)
+    @test all(PO.optimiser_coverage_flags(rdc, HierarchicalRiskParity()))
+    for head in (HierarchicalRiskParity, HierarchicalEqualRiskContribution)
+        res = with_logger(NullLogger()) do
+            return optimise(head(), rdc)
+        end
+        @test isa(res.retcode, OptimisationFailure)
+        @test occursin("refuses every asset that the prior kept", res.retcode.res)
+        @test all(isnan, res.w)
+        resf = with_logger(NullLogger()) do
+            return optimise(head(; fb = EqualWeighted()), rdc)
+        end
+        @test isa(resf.retcode, OptimisationSuccess)
+        @test resf.w ≈ fill(0.25, 4)
+    end
+end
+
 @testset "A programme set drops an asset that its distance reader refuses (#2028)" begin
     # The asset `e` holds the last 60 of 120 observations. The prior of the set keeps it with
     # its fill, and the reader asks for 60 %, so it refuses `e` at every step after row 60.
