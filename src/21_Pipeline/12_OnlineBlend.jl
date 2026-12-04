@@ -36,34 +36,6 @@ function assert_internal_optimiser(o::Online)::Nothing
     return assert_internal_optimiser(o.est)
 end
 """
-    map_blend_members(f, members::AbstractVector)
-    map_blend_members(f, members::TimeDependent)
-
-Apply `f` to each member of a [`Blend`](@ref), and keep a schedule of the whole field unchanged.
-
-A schedule of the whole `members` field is batch configuration. The fold loop resolves it at each fold, and the online walks over the members pass it through.
-
-# Arguments
-
-  - `f`: The function to apply to each member.
-  - `members`: The `members` field of a `Blend`.
-
-# Returns
-
-  - A `Vector{Union{AbstractEstimator, AbstractResult}}` of the results, or the schedule.
-
-# Related
-
-  - [`update_online_estimator(bl::Blend)`](@ref)
-  - [`copy_states(bl::Blend)`](@ref)
-"""
-function map_blend_members(f, members::AbstractVector)
-    return Union{AbstractEstimator, AbstractResult}[f(m) for m in members]
-end
-function map_blend_members(::Any, members::TimeDependent)
-    return members
-end
-"""
     step_blend_member(member, rd::ReturnsResult, k::Integer)
 
 Take the online step of one member of a [`Blend`](@ref) on the rows `rd`.
@@ -345,10 +317,10 @@ After member steps, each member with a positive Combination Weight reads out its
 """
 function read_out_blend_members(bl::Blend, ::ReturnsBufferState; kwargs...)
     members = bl.members
-    a = bl.scale
+    scale = bl.scale
     out = Vector{Union{AbstractEstimator, AbstractResult}}(members)
     FLoops.@floop bl.ex for k in eachindex(members)
-        if isnothing(a) || a[k] > zero(a[k])
+        if is_blend_member_active(scale, k)
             out[k] = read_out_blend_member(members[k]; kwargs...)
         end
     end

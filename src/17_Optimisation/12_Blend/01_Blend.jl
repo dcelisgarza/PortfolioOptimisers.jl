@@ -133,9 +133,10 @@ The element type is erased, as [`erase_optimiser_vector`](@ref) states. The type
 
 # Algorithm
 
- 1. Check each member with [`assert_blend_member`](@ref).
- 2. Check that the members are of one kind, predictions or not, with [`assert_blend_member_kinds`](@ref).
- 3. Convert `members` to a `Vector{Union{AbstractEstimator, AbstractResult}}`. A vector of that type returns unchanged.
+ 1. Check that `members` is not empty, and that no schedule element of `members` binds `:nearest`, with [`assert_no_nearest_bind_optimiser_schedule`](@ref).
+ 2. Check each member with [`assert_blend_member`](@ref).
+ 3. Check that the members are of one kind, predictions or not, with [`assert_blend_member_kinds`](@ref).
+ 4. Convert `members` to a `Vector{Union{AbstractEstimator, AbstractResult}}`. A vector of that type returns unchanged.
 
 The method for a [`TimeDependent`](@ref) returns the schedule unchanged. The constructor checks each entry of the schedule with [`assert_time_dependent_substitution`](@ref).
 
@@ -145,6 +146,8 @@ The method for a [`TimeDependent`](@ref) returns the schedule unchanged. The con
 
 # Validation
 
+  - `!isempty(members)`. The method throws an `IsEmptyError` otherwise.
+  - No element of `members` is a schedule that binds `:nearest`. The method throws an `ArgumentError` that names the element otherwise.
   - Each member passes [`assert_blend_member`](@ref).
   - The members pass [`assert_blend_member_kinds`](@ref).
 
@@ -159,6 +162,10 @@ The method for a [`TimeDependent`](@ref) returns the schedule unchanged. The con
   - [`erase_optimiser_vector`](@ref)
 """
 function erase_blend_members(members::AbstractVector)
+    @argcheck(!isempty(members), IsEmptyError("members cannot be empty"))
+    for (i, x) in pairs(members)
+        assert_no_nearest_bind_optimiser_schedule(x, Symbol("members[$i]"), :Blend)
+    end
     foreach(assert_blend_member, members)
     assert_blend_member_kinds(members)
     return convert(Vector{Union{AbstractEstimator, AbstractResult}}, members)
@@ -188,9 +195,14 @@ function blend_td_defaults()::NamedTuple
             min_solved = FractionOf(1))
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    assert_blend_scale(scale::VecNum, members::AbstractVector)
+    assert_blend_scale(scale::VecNum, members::TimeDependent)
+    assert_blend_scale(scale::VecNum)
+    assert_blend_scale(scale::Option{<:TimeDependent}, members)
 
 Check the Combination Weight `scale` of a [`Blend`](@ref) against its members.
+
+The method for a vector of members checks the length of `scale`, then its entries. The method for a schedule of members checks the entries alone, and the constructor checks the length against each entry of the schedule. A `scale` that is `nothing` or a schedule passes, and the constructor checks each entry of a schedule.
 
 # Arguments
 
@@ -211,11 +223,15 @@ Check the Combination Weight `scale` of a [`Blend`](@ref) against its members.
 
   - [`Blend`](@ref)
 """
-function assert_blend_scale(scale::VecNum, members)::Nothing
-    if isa(members, AbstractVector)
-        @argcheck(length(scale) == length(members),
-                  DimensionMismatch("scale ($(length(scale))) must match members ($(length(members)))"))
-    end
+function assert_blend_scale(scale::VecNum, members::AbstractVector)::Nothing
+    @argcheck(length(scale) == length(members),
+              DimensionMismatch("scale ($(length(scale))) must match members ($(length(members)))"))
+    return assert_blend_scale(scale)
+end
+function assert_blend_scale(scale::VecNum, ::TimeDependent)::Nothing
+    return assert_blend_scale(scale)
+end
+function assert_blend_scale(scale::VecNum)::Nothing
     assert_nonempty_nonneg_finite_val(scale, :scale)
     @argcheck(any(x -> x > zero(x), scale),
               ArgumentError("at least one entry of scale must be positive, else the Blend has no member to read"))
@@ -223,6 +239,63 @@ function assert_blend_scale(scale::VecNum, members)::Nothing
 end
 function assert_blend_scale(::Option{<:TimeDependent}, ::Any)::Nothing
     return nothing
+end
+"""
+    blend_combination_weight(scale::Nothing, ::Type{T}, K::Integer) where {T}
+    blend_combination_weight(scale::VecNum, ::Type, ::Integer)
+
+Give the Combination Weight of the `K` members of a [`Blend`](@ref), with its schedules resolved.
+
+`nothing` is the equal mean, so it gives a vector of `K` ones of the element type `T` of the returns. A vector gives itself.
+
+# Arguments
+
+  - `scale`: The `scale` field of the `Blend`.
+  - `T`: The element type of the returns of the call.
+  - `K`: The number of members.
+
+# Returns
+
+  - `a::VecNum`: One entry for each member.
+
+# Related
+
+  - [`is_blend_member_active`](@ref)
+  - [`Blend`](@ref)
+"""
+function blend_combination_weight(::Nothing, ::Type{T}, K::Integer) where {T}
+    return ones(T, K)
+end
+function blend_combination_weight(scale::VecNum, ::Type, ::Integer)
+    return scale
+end
+"""
+    is_blend_member_active(scale::Nothing, k::Integer)
+    is_blend_member_active(scale::VecNum, k::Integer)
+
+Return whether member `k` of a [`Blend`](@ref) has a positive Combination Weight, so that the `Blend` fits it and reads it.
+
+`nothing` is the equal mean, so every member is active. A vector reads its entry `k`.
+
+# Arguments
+
+  - `scale`: The `scale` field of the `Blend`, with its schedules resolved.
+  - `k`: The position of the member.
+
+# Returns
+
+  - `Bool`.
+
+# Related
+
+  - [`blend_combination_weight`](@ref)
+  - [`Blend`](@ref)
+"""
+function is_blend_member_active(::Nothing, ::Integer)
+    return true
+end
+function is_blend_member_active(scale::VecNum, k::Integer)
+    return scale[k] > zero(scale[k])
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -464,12 +537,7 @@ true
                    ex::FLoops.Transducers.Executor, fb::TDO_Option{<:OptE_Opt},
                    strict::Bool, cache::Option{<:AbstractPartialFitState})
         min_solved = count_or_fraction(min_solved)
-        if isa(members, AbstractVector)
-            @argcheck(!isempty(members), IsEmptyError("members cannot be empty"))
-            for (i, x) in pairs(members)
-                assert_no_nearest_bind_optimiser_schedule(x, Symbol("members[$i]"), :Blend)
-            end
-        end
+        members = erase_blend_members(members)
         assert_no_nearest_bind_optimiser_schedule(members, :members, :Blend)
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :Blend)
         assert_blend_scale(scale, members)
@@ -479,7 +547,6 @@ true
         if isa(fees, FeesEstimator)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
         end
-        members = erase_blend_members(members)
         assert_time_dependent_substitution(Blend,
                                            (; members, scale, mws, wr, wb, wf, fees, sets,
                                             min_solved, ex, fb, strict),
@@ -510,15 +577,11 @@ function time_dependent_field_defaults(::Blend)::NamedTuple
     return blend_td_defaults()
 end
 function assert_external_optimiser(bl::Blend)::Nothing
-    if isa(bl.members, AbstractVector)
-        foreach(assert_external_optimiser, bl.members)
-    end
+    foreach(assert_external_optimiser, blend_members(bl.members))
     return nothing
 end
 function assert_internal_optimiser(bl::Blend)::Nothing
-    if isa(bl.members, AbstractVector)
-        foreach(assert_internal_optimiser, bl.members)
-    end
+    foreach(assert_internal_optimiser, blend_members(bl.members))
     return nothing
 end
 function assert_external_optimiser(::FiniteAllocationOptimisationResult)::Nothing
@@ -569,7 +632,7 @@ end
 
 Give the members of a [`Blend`](@ref) that a query reads at any fold, in one vector. They are the vector itself, or every entry of a schedule of the whole field and its `default`.
 
-The queries [`needs_previous_weights`](@ref), [`is_time_dependent`](@ref) and [`assert_time_dependent_fold_count`](@ref) read a member at any fold, so they read the members of each entry.
+The queries [`needs_previous_weights`](@ref), [`is_time_dependent`](@ref) and [`assert_time_dependent_fold_count`](@ref) read a member at any fold, so they read the members of each entry. The checks [`assert_external_optimiser`](@ref) and [`assert_internal_optimiser`](@ref) read them too, as they read each entry of a schedule of optimisers.
 
 # Arguments
 
@@ -590,6 +653,36 @@ end
 function blend_members(members::TimeDependent)
     return reduce(vcat, time_dependent_entries(members);
                   init = Union{AbstractEstimator, AbstractResult}[])
+end
+"""
+    map_blend_members(f, members::AbstractVector)
+    map_blend_members(f, members::TimeDependent)
+
+Apply `f` to each member of a [`Blend`](@ref), and keep a schedule of the whole field unchanged.
+
+A schedule of the whole `members` field is batch configuration. The fold loop resolves it at each fold. The view of a `Blend`, the resolution of the schedules of each member and the online walks over the members pass it through.
+
+# Arguments
+
+  - `f`: The function to apply to each member.
+  - `members`: The `members` field of a `Blend`.
+
+# Returns
+
+  - A `Vector{Union{AbstractEstimator, AbstractResult}}` of the results, or the schedule.
+
+# Related
+
+  - [`port_opt_view(bl::Blend, i, X::MatNum, args...)`](@ref)
+  - [`update_time_dependent_estimator(bl::Blend, ctx::TimeDependentContext, all_binds::Bool = true)`](@ref)
+  - [`update_online_estimator(bl::Blend)`](@ref)
+  - [`copy_states(bl::Blend)`](@ref)
+"""
+function map_blend_members(f, members::AbstractVector)
+    return Union{AbstractEstimator, AbstractResult}[f(m) for m in members]
+end
+function map_blend_members(::Any, members::TimeDependent)
+    return members
 end
 function assert_time_dependent_fold_count(bl::Blend, n::Integer,
                                           all_binds::Bool = true)::Nothing
@@ -635,10 +728,8 @@ function update_time_dependent_estimator(bl::Blend, ctx::TimeDependentContext,
         return bl
     end
     bl = update_time_dependent_fields(bl, ctx, all_binds)
-    members = bl.members
-    if isa(members, AbstractVector)
-        members = [update_time_dependent_estimator(m, ctx, all_binds) for m in members]
-    end
+    members = map_blend_members(m -> update_time_dependent_estimator(m, ctx, all_binds),
+                                bl.members)
     return rebuild_struct(bl,
                           (; members = members,
                            fb = update_time_dependent_estimator(bl.fb, ctx, all_binds)))
@@ -699,10 +790,7 @@ The struct's `## View parameters` states what each field does.
 function port_opt_view(bl::Blend, i, X::MatNum, args...)::Blend
     # A member reads no departure of its parent, so its view takes a plain index.
     j = selection_index(i)
-    members = bl.members
-    if isa(members, AbstractVector)
-        members = [blend_member_view(m, j, X) for m in members]
-    end
+    members = map_blend_members(m -> blend_member_view(m, j, X), bl.members)
     return rebuild_struct(bl,
                           (; members = members, wb = port_opt_view(bl.wb, i),
                            wf = port_opt_view(bl.wf, i),
@@ -777,14 +865,16 @@ function blend_member_output(::TargetW_RealisedW, res::FiniteAllocationOptimisat
     return res.retcode, res.w, nothing
 end
 """
-    blend_member_weights(w::VecNum, nx::Option{<:VecStr}, rd::ReturnsResult,
+    blend_member_weights(w::VecNum, nx::Nothing, rd::ReturnsResult,
+                         wr::Option{<:RedistributionAlg_Func}, strict::Bool, k::Integer)
+    blend_member_weights(w::VecNum, nx::VecStr, rd::ReturnsResult,
                          wr::Option{<:RedistributionAlg_Func}, strict::Bool, k::Integer)
 
 Put the weights of member `k` of a [`Blend`](@ref) on the assets of `rd`.
 
 # Algorithm
 
- 1. When `nx` or `rd.nx` is `nothing`, read `w` by position, and return it.
+ 1. When `nx` is `nothing`, read `w` by position, and return it. A [`ReturnsResult`](@ref) always names its assets.
  2. Find the position of each asset of `nx` in `rd.nx`. The assets that `rd.nx` does not hold make the mask `msk`.
  3. Move the weight of the masked assets with [`redistribute_weights`](@ref) under `wr`, after [`assert_redistribution_rule`](@ref) checks `wr` against the length of `w`.
  4. Check with [`warn_blend_member_cash`](@ref) that the rule keeps the sum of each side.
@@ -813,15 +903,17 @@ Put the weights of member `k` of a [`Blend`](@ref) on the assets of `rd`.
   - [`Blend`](@ref)
   - [`redistribute_weights`](@ref)
 """
-function blend_member_weights(w::VecNum, nx::Option{<:VecStr}, rd::ReturnsResult,
+function blend_member_weights(w::VecNum, ::Nothing, rd::ReturnsResult,
+                              ::Option{<:RedistributionAlg_Func}, ::Bool, k::Integer)
+    N = size(rd.X, 2)
+    @argcheck(length(w) == N,
+              DimensionMismatch("member $k of the Blend holds $(length(w)) weights with no asset names, and the returns of the call hold $N assets, so its weights cannot be read by position. Fit it in a Pipeline, `fit(Pipeline(; steps = [opt]), rd)`, whose Result keeps the names of its assets."))
+    return w
+end
+function blend_member_weights(w::VecNum, nx::VecStr, rd::ReturnsResult,
                               wr::Option{<:RedistributionAlg_Func}, strict::Bool,
                               k::Integer)
     N = size(rd.X, 2)
-    if isnothing(nx) || isnothing(rd.nx)
-        @argcheck(length(w) == N,
-                  DimensionMismatch("member $k of the Blend holds $(length(w)) weights with no asset names, and the returns of the call hold $N assets, so its weights cannot be read by position. Fit it in a Pipeline, `fit(Pipeline(; steps = [opt]), rd)`, whose Result keeps the names of its assets."))
-        return w
-    end
     idx = indexin(nx, rd.nx)
     msk = isnothing.(idx)
     if any(msk)
@@ -930,7 +1022,7 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
     members = bl.members
     K = length(members)
     N = size(rd.X, 2)
-    a = isnothing(bl.scale) ? ones(Tf, K) : bl.scale
+    a = blend_combination_weight(bl.scale, Tf, K)
     act = findall(x -> x > zero(x), a)
     res = Vector{Union{Nothing, AbstractResult}}(nothing, K)
     FLoops.@floop bl.ex for k in act

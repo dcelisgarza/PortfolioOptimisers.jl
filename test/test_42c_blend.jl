@@ -338,6 +338,15 @@
                                                                                       [2.0]])),
                                                          rd, wf3)
         @test !PO.is_time_dependent(Blend(; members = mems))
+        # The check of a fold reads every entry of a schedule of the members, as it reads
+        # every entry of a schedule of one member.
+        ivp = InverseVolatility(; pe = prior(EmpiricalPrior(), rd))
+        bse = Blend(; members = [TimeDependent([ivp, EqualWeighted()])])
+        @test_throws ArgumentError PO.assert_external_optimiser(bse)
+        bsp = Blend(; members = TimeDependent([[ivp], [EqualWeighted()]]))
+        @test_throws ArgumentError PO.assert_external_optimiser(bsp)
+        @test isnothing(PO.assert_internal_optimiser(bsp))
+        @test PO.port_opt_view(bsp, 1:6, X).members === bsp.members
         # A call outside a fold resolves each schedule to the default of its field.
         bad = optimise(PreviousWeights(), rd)
         rms = optimise(Blend(; members = [mems[3], bad], min_solved = TimeDependent([0.5])),

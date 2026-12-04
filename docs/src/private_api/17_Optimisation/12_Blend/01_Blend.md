@@ -1,5 +1,5 @@
 ```@meta
-Description = "Blend, private API of PortfolioOptimisers.jl: assert_blend_member, erase_blend_members, blend_td_defaults, assert_blend_scale, is_time_dependent, …"
+Description = "Blend, private API of PortfolioOptimisers.jl: assert_blend_member, erase_blend_members, blend_td_defaults, assert_blend_scale, blend_combination_weight, …"
 ```
 
 # Blend: private API
@@ -9,8 +9,11 @@ assert_blend_member
 erase_blend_members
 blend_td_defaults
 assert_blend_scale
+blend_combination_weight
+is_blend_member_active
 is_time_dependent(bl::Blend)
 blend_members
+map_blend_members
 update_time_dependent_estimator(bl::Blend, ctx::TimeDependentContext, all_binds::Bool = true)
 reset_time_dependent_estimator(bl::Blend)
 blend_member_view

@@ -93,8 +93,7 @@ A `Blend` that is the optimisation step of a `Pipeline` reads the Pipeline Conte
 """
 function fit_blend_pipelines(bl::Blend, ctx::PipelineContext)
     bl = reset_time_dependent_estimator(bl)
-    a = bl.scale
-    members = [isnothing(a) || a[k] > zero(a[k]) ? fit_blend_pipelines(m, ctx) : m
+    members = [is_blend_member_active(bl.scale, k) ? fit_blend_pipelines(m, ctx) : m
                for (k, m) in pairs(bl.members)]
     return rebuild_struct(bl, (; members = members))
 end

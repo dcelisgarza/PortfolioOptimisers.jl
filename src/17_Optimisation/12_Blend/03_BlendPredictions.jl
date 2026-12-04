@@ -437,8 +437,7 @@ function StatsAPI.predict(bl::Blend, rd::ReturnsResult;
     assert_prediction_blend_bounds(bl.wb)
     fe = FoldEvaluation(wd, resolve_previous_weights_source(pws, wd), fa, store_weight_path,
                         strict)
-    a = bl.scale
-    preds = [if isnothing(a) || a[k] > zero(a[k])
+    preds = [if is_blend_member_active(bl.scale, k)
                  member_prediction(m, rd; wd = wd, pws = pws, fa = fa,
                                    store_weight_path = store_weight_path, strict = strict)
              else
