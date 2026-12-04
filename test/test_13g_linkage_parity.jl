@@ -32,7 +32,8 @@ The verdicts:
   - Parity: NCO on Ward at `max_clusters = 2, 3`, n = 10, 20, seeds 0 to 4 (check 11,
     `Parity_Linkage_Corr_Nco`, made by `graph2162/nco2238/stage.py` and `stage_tight.py` under the
     oracle at v1.15.10). Both sides stop within 4.4e-4 of the exact optimum at the default
-    tolerances of the solver, and within 3.9e-6 of it and of each other at 1e-12 (#2238).
+    tolerances of the solver. At 1e-12, with the variance as a quadratic objective, ours meets
+    it to 1.1e-7 and the oracle to 3.0e-6, and the two differ by 3.0e-6 (#2238).
   - Parity: the oracle's automatic number of clusters (check 12, #2239), under
     `SecondOrderDifference(; alg = MeanValue(), centre = true)` and the rule
     `max_k = N -> max(7, round(Int, sqrt(N)) - 1)`, on all seven linkages, n = 7, 10, 20 and
@@ -43,8 +44,8 @@ The verdicts:
   - Parity: HERC and NCO at a stated count above `floor(sqrt(n))`, with `max_k` stated (check 14,
     #2526, `Parity_OptimalNumberClusters_Corr_HercK` and `_NcoK`, made by
     `graph2162/onc2526/oracle_gen.py` under the oracle at v1.15.10). HERC on all seven linkages
-    to 3.3e-16, where the oracle's `fcluster` gives `k`, and NCO on Ward within 5.8e-6 of the
-    oracle at 1e-12.
+    to 3.3e-16, where the oracle's `fcluster` gives `k`, and NCO on Ward within 5.0e-6 of the
+    oracle and 6.0e-8 of the exact optimum at 1e-12.
 =#
 using PortfolioOptimisers, Test, Clustering, LinearAlgebra, StableRNGs, Statistics, Clarabel
 include(joinpath(@__DIR__, "parity_harness.jl"))
@@ -578,13 +579,19 @@ end
                    opt = JuMPOptimiser(;
                                        slv = Solver(; solver = Clarabel.Optimizer,
                                                     settings = Dict("verbose" => false))))
-    # 1e-12 stops at ALMOST_OPTIMAL in some inner problems, and which ones depends on the
-    # compiled code: 2 of n = 20, s = 1 in a plain process, and under the flags of CI
-    # (`--check-bounds=yes --code-coverage=user`) one of n = 10, s = 3, k = 3 at 1e-11 too, whose
-    # NaN weights made the bounds below read NaN. So both solvers take an ALMOST_OPTIMAL point,
-    # and the bounds against the exact optimum judge it.
+    # The strict solves state the variance as a quadratic objective. Under the default
+    # `SquaredSOCRiskExpr`, Clarabel minimises the square of a cone variable: at 1e-12 it stops
+    # 3.9e-6 from the exact optimum (7.7e-6 under the flags of CI), at 1e-13 1.9e-6, and at
+    # 1e-14 it stalls at ALMOST_OPTIMAL in most solves, on 2026-12-04. Clarabel takes a
+    # quadratic objective natively, and that form at 1e-12 meets the optimum to 1.1e-7, so the
+    # check measures NCO and not the conditioning of the cone. The default solves keep the
+    # default form under test.
+    # A strict solve can stop at ALMOST_OPTIMAL, and which one depends on the compiled code
+    # (`--check-bounds=yes --code-coverage=user` under CI). A refused point gives NaN weights,
+    # which made the bounds below read NaN. So both solvers take an ALMOST_OPTIMAL point, and
+    # the bounds against the exact optimum judge it.
     almost = (; allow_local = true, allow_almost = true)
-    mrt = MeanRisk(;
+    mrt = MeanRisk(; r = Variance(; alg = QuadRiskExpr()),
                    opt = JuMPOptimiser(;
                                        slv = [Solver(; name = :t12,
                                                      solver = Clarabel.Optimizer,
@@ -618,13 +625,12 @@ end
     # At the default tolerances both sides stop within 4.4e-4 of the exact optimum, ours at
     # 4.4e-4 and the oracle at 3.7e-4 on 2026-12-03, and they differ by 4.1e-4. The variance of a
     # weight error grows with its square, so a gap tolerance of 1e-8 leaves the weights loose to
-    # about 1e-4. At 1e-12 both meet the exact optimum, ours at 3.9e-6 and the oracle at 3.0e-6,
-    # and each other at 3.3e-6. Under the flags of CI, ours is at 7.7e-6 and the pair at 7.1e-6,
-    # on 2026-12-04.
+    # about 1e-4. At 1e-12 both meet the exact optimum, ours at 1.1e-7 and the oracle at 3.0e-6,
+    # and each other at 3.0e-6, on 2026-12-04, in a plain process and under the flags of CI alike.
     @test ours_d <= 1e-3
     @test oracle_d <= 1e-3
     @test pair_d <= 1e-3
-    @test ours_t <= 1e-5
+    @test ours_t <= 1e-6
     @test oracle_t <= 1e-5
     @test pair_t <= 1e-5
 end
@@ -814,10 +820,10 @@ end
                    opt = JuMPOptimiser(;
                                        slv = Solver(; solver = Clarabel.Optimizer,
                                                     settings = Dict("verbose" => false))))
-    # Both solvers take an ALMOST_OPTIMAL point, as in check 11. Under the flags of CI, the first
-    # inner problem of n = 20, s = 0, k = 5 stops there at 1e-12 and at 1e-11.
+    # The strict solves state the variance as a quadratic objective and take an ALMOST_OPTIMAL
+    # point, as in check 11, which states why.
     almost = (; allow_local = true, allow_almost = true)
-    mrt = MeanRisk(;
+    mrt = MeanRisk(; r = Variance(; alg = QuadRiskExpr()),
                    opt = JuMPOptimiser(;
                                        slv = [Solver(; name = :t12,
                                                      solver = Clarabel.Optimizer,
@@ -849,12 +855,12 @@ end
     end
     # At the default tolerances ours stops within 1.2e-3 of the exact optimum and the oracle
     # within 4.0e-4, and they differ by 8.4e-4, on 2026-12-03 (check 11 states why). At 1e-12
-    # both meet the exact optimum, ours at 2.6e-6 and the oracle at 5.0e-6, and each other at
-    # 4.6e-6, on 2026-12-04, in a plain process and under the flags of CI alike.
+    # both meet the exact optimum, ours at 6.0e-8 and the oracle at 5.0e-6, and each other at
+    # 5.0e-6, on 2026-12-04, in a plain process and under the flags of CI alike.
     @test ours_d <= 2e-3
     @test oracle_d <= 2e-3
     @test pair_d <= 2e-3
-    @test ours_t <= 1e-5
+    @test ours_t <= 1e-6
     @test oracle_t <= 1e-5
     @test pair_t <= 1e-5
 end
