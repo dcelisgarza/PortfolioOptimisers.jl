@@ -324,7 +324,9 @@ refusal into an `OptimisationFailure` (ADR 0117, amendment of #2503).
   member in its own warm-up is `NaN` over a covered window, and the batch prior passes that
   estimate on. The `PriorCarryState` records the Coverage Universe of every folded row (`cmsk`,
   `fold_coverage`, #2547), because a buffer with a cap keeps fewer rows than the members fold. The shape form of `matrix_processing_block!` repairs nothing on
-  a matrix with no finite diagonal entry, as a plain folded covariance answers `NaN` there.
+  a matrix with no finite diagonal entry, as a plain folded covariance answers `NaN` there. The
+  matrix form returns such a matrix as it is too (#2551), so a covered window of one row gives
+  the same `NaN` estimate in the batch fit and in the carry read.
 - **The read-out refits on that refusal alone.** `read_folded_prior` catches the `IsEmptyError` of
   the read and leaves the folded estimator in `pe`. The batch path then fits it over the rebuilt
   carrier, which holds every folded observation, and a batch fit reads no partial-fit state. So the

@@ -146,7 +146,7 @@ The composite does not change a gap. It passes `X` and `active_mask` to `ce.ce` 
  3. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`. Pass `active_mask` too if it is given.
  4. When `sigma` is immutable, copy it into a `Matrix`, because step 5 writes in place.
  5. Take the effective number of observations `T` with [`processing_observation_count`](@ref), with the keywords of step 3. A `mean` of the caller then centres the data of the count and of the fit.
- 6. Apply [`sample_matrix_processing!`](@ref) with `ce.mp`, `X` and `T` to `sigma` in place. If `ce.ce` is gap-aware, apply [`matrix_processing_block!`](@ref) instead, so that an asset outside the Coverage Universe keeps its `NaN` row and column.
+ 6. Apply [`sample_matrix_processing!`](@ref) with `ce.mp`, `X` and `T` to `sigma` in place. If `ce.ce` is gap-aware, apply [`matrix_processing_block!`](@ref) instead, so that an asset outside the Coverage Universe keeps its `NaN` row and column. A `sigma` with no finite variance, such as the covariance of one row, is not processed, as [`matrix_processing_block!`](@ref) leaves it.
  7. Return `sigma`.
 
 `ce.ce` runs before `ce.mp`. `ce.mp.order` sets the order of the steps inside the processing. Step
@@ -194,7 +194,11 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
     end
     T = processing_observation_count(ce, X; kw...)
     if plain
-        sample_matrix_processing!(ce.mp, sigma, X, T; kwargs...)
+        # A window of one row has no finite variance, so it has nothing to repair, and the
+        # estimate stays `NaN`, as the block form and the fit from a state return it (#2551).
+        if any(isfinite, LinearAlgebra.diag(sigma))
+            sample_matrix_processing!(ce.mp, sigma, X, T; kwargs...)
+        end
     else
         matrix_processing_block!(ce.mp, sigma, X, T; kwargs...)
     end

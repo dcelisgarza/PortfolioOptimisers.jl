@@ -737,6 +737,28 @@ end
     @test isnothing(PO.assert_carry_covers_an_asset([1.0, NaN], [1.0 0; 0 NaN], falses(2)))
 end
 
+@testset "A covered window with no finite covariance gives the NaN estimate in batch and online (#2551)" begin
+    # One row covers every asset, and its covariance is `NaN` at every entry. The batch fit
+    # returns that estimate, as the fit from a state does, and no LAPACK error reaches the
+    # caller. Before #2551 each batch call below raised `ArgumentError` from LAPACK.
+    X1 = X0[1:1, :]
+    @testset "$(nameof(typeof(mk())))" for mk in (EmpiricalPrior, HighOrderPriorEstimator)
+        pb = prior(mk(), X1)
+        pf = prior(PO.partial_fit!(mk(), X1))
+        @test all(isnan, pb.sigma)
+        @test all(isfinite, pb.mu)
+        @test isequal(pb.mu, pf.mu)
+        @test isequal(pb.sigma, pf.sigma)
+    end
+    ce = PortfolioOptimisersCovariance()
+    @testset "$f" for f in (cov, cor)
+        sb = f(ce, X1)
+        @test all(isnan, sb)
+        @test isequal(f(ce, X1, nothing), sb)
+        @test isequal(f(PO.partial_fit!(ce, X1)), sb)
+    end
+end
+
 @testset "A wrapped ImpliedVolatility on a gapped panel" begin
     # `CorrelationCovariance` has no panel method of its own, so it reaches the generic root.
     ce = CorrelationCovariance(;
