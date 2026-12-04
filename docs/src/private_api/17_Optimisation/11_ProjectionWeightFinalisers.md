@@ -11,4 +11,14 @@ PortfolioOptimisers.euclidean_weight_projection
 PortfolioOptimisers.entropic_weight_projection
 PortfolioOptimisers.weights_bound_tolerance
 PortfolioOptimisers.weights_meet_bounds
+PortfolioOptimisers.weights_meet_thresholds
+PortfolioOptimisers.finaliser_threshold_values
+PortfolioOptimisers.ThresholdBook
+PortfolioOptimisers.threshold_book
+PortfolioOptimisers.threshold_mask!
+PortfolioOptimisers.threshold_remove!
+PortfolioOptimisers.threshold_fix!
+PortfolioOptimisers.threshold_side!
+PortfolioOptimisers.threshold_transfer!
+PortfolioOptimisers.threshold_weight_finalise
 ```

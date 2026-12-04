@@ -431,5 +431,640 @@ function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::Ve
         euclidean_weight_projection(w0, wb)
     end
 end
+"""
+$(DocStringExtensions.TYPEDEF)
 
-export EuclideanWeightFinaliser, EntropicWeightFinaliser
+Removes each held position under a least weight, holds the bounds, and moves the mass inside each side by a rule.
+
+It needs no solver and no binary variable. The least weight of a long is `lt`, and the least absolute weight of a short is `st`. The greatest absolute weight is the cap that the weight bounds give: `ub` for a long and `-lb` for a short. The rule `wr` is a member of [`AbstractWeightRedistributionAlgorithm`](@ref), and it states where every moved mass goes. Each side keeps its sign, and a zero weight stays zero unless its bounds force a holding. Unlike the other members of [`WeightFinaliser`](@ref), it changes weights that lie in their bounds when a held weight is under its threshold.
+
+The rules of a threshold and a bound are those of the mixed-integer threshold of a [`JuMPOptimiser`](@ref), so the feasible set is the same. A long with `ub < lt` must be zero, and the finaliser removes it first. A long with `lb > 0` must be held, so its floor is `max(lb, lt)`, and the finaliser never removes it. The bounds give the side of an asset when they exclude one sign. The short side is the mirror.
+
+A side that cannot keep its sum is a gap side. Its held weights can all be under their thresholds, or its caps can sum to less than its mass. The rule can also find no asset to take the mass. The gap side keeps the nearest sum that it can hold, and the other side takes the difference, so the budget stays. [`finalise_weight_bounds`](@ref) reports an [`OptimisationFailure`](@ref) when the other side holds no asset to take it, because no feasible vector exists. An example is a long-only book of two held weights under `ub = 0.4`.
+
+A JuMP optimiser has no `wf` field. A [`JuMPOptimiser`](@ref) with a threshold states `lt` and `st` as mixed-integer constraints of its model.
+
+| Input `w`                    | Thresholds and bounds            | `wr`                             | Result                        |
+|:---------------------------- |:-------------------------------- |:-------------------------------- |:----------------------------- |
+| `[0.6, 0.3, 0.08, 0.02]`     | `lt = 0.05`                      | `ProportionalRedistribution()`   | `[0.6122, 0.3061, 0.0816, 0]` |
+| `[0.6, 0.3, 0.08, 0.02]`     | `lt = 0.05`                      | `EvenRedistribution()`           | `[0.6067, 0.3067, 0.0867, 0]` |
+| `[0.6, 0.3, 0.08, 0.02]`     | `lt = 0.05`                      | `AssetRedistribution(; idx = 1)` | `[0.62, 0.3, 0.08, 0]`        |
+| `[0.9, 0.035, 0.034, 0.031]` | `lt = 0.035`                     | `ProportionalRedistribution()`   | `[0.9288, 0.0361, 0.0351, 0]` |
+| `[0.6, 0.39, 0.01]`          | `lt = 0.05`, `lb = [0, 0, 0.02]` | `ProportionalRedistribution()`   | `[0.5758, 0.3742, 0.05]`      |
+| `[0.7, 0.31, -0.01]`         | `st = 0.02`, `lb = -1`           | `ProportionalRedistribution()`   | `[0.6931, 0.3069, 0]`         |
+| `[0.5, 0.5, 0.3, -0.3]`      | `lb = -1`, `ub = 0.4`            | `ProportionalRedistribution()`   | `[0.4, 0.4, 0.4, -0.2]`       |
+
+The fourth row removes the smallest weight first. The rescale lifts `0.034` over its threshold, so three weights stay. The fifth row holds asset 3 at its floor `0.05`, and scales assets 1 and 2 by one factor. In the sixth row the short side is a gap side, and in the seventh row the long side is one.
+
+| `wr`                                 | Where the moved mass goes                                                 |
+|:------------------------------------ |:------------------------------------------------------------------------- |
+| [`ProportionalRedistribution`](@ref) | to the free held weights of the side, in proportion to their weights      |
+| [`EvenRedistribution`](@ref)         | to the free held weights of the side, in equal parts                      |
+| [`AssetRedistribution`](@ref)        | to the free held weights of the side that `idx` names, in equal parts     |
+| [`SideRedistribution`](@ref)         | by the rule of `l` on the long side and the rule of `s` on the short side |
+| a plain function                     | through its functor, which moves a surplus and no deficit                 |
+
+A plain function, or a rule with the functor alone, cannot move the deficit of a weight that the finaliser lifts to its floor. [`finalise_weight_bounds`](@ref) then reports an [`OptimisationFailure`](@ref) that names the cause.
+
+# Mathematical definition
+
+The feasible set of the side ``\\sigma`` holds each weight of the side at zero, or between its threshold and its cap:
+
+```math
+\\begin{align}
+w_{i} = 0 \\quad &\\textrm{or} \\quad t_{i} \\leq \\sigma w_{i} \\leq c_{i}\\,, \\qquad i \\in \\mathcal{S}_{\\sigma}\\,, \\\\
+\\sum_{i \\in \\mathcal{S}_{\\sigma}} w_{i} &= X_{\\sigma}\\,.
+\\end{align}
+```
+
+A forced asset holds ``f_{i} \\leq \\sigma w_{i} \\leq c_{i}`` with no zero. When only the caps bind on a side, the result of [`ProportionalRedistribution`](@ref) is the entropic projection of the side, ``\\sigma w_{i} = \\min(Z \\sigma w_{0,i},\\, c_{i})``. The result of [`EvenRedistribution`](@ref) is then the Euclidean projection of the held weights of the side, ``\\sigma w_{i} = \\min(\\sigma w_{0,i} + \\theta,\\, c_{i})``. ``Z`` and ``\\theta`` restore ``X_{\\sigma}``.
+
+Where:
+
+  - $(math_dict[:w_port])
+  - $(math_dict[:w_0_finaliser])
+  - ``\\sigma``: The side, ``1`` for the long side and ``-1`` for the short side.
+  - ``\\mathcal{S}_{\\sigma}``: Set of the assets of the side.
+  - ``t_{i}``: The threshold of the asset, from `lt` on the long side and `st` on the short side.
+  - ``c_{i}``: The cap of the asset, ``u_{i}`` on the long side and ``-l_{i}`` on the short side.
+  - ``f_{i}``: The floor of a forced asset, ``\\max(l_{i}, t_{i})`` on the long side and ``\\max(-u_{i}, t_{i})`` on the short side.
+  - ``X_{\\sigma}``: The sum of the weights of the side.
+
+# Algorithm
+
+The steps are those of [`threshold_weight_finalise`](@ref).
+
+ 1. Give each asset its side: long when `lb > 0`, short when `ub < 0`, else the sign of its weight. A zero weight with `lb <= 0 <= ub` is not held.
+ 2. Fail when a forced asset has a cap under its floor.
+ 3. Set each side whose sum is within the tolerance of [`weights_bound_tolerance`](@ref) of zero to zero.
+ 4. On each side, mask the assets of one kind in each pass, with [`threshold_mask!`](@ref). Move their mass with `wr` to the held assets of the side that are not masked. A masked asset takes no more mass. The kinds, first to last: an asset whose cap is under its threshold, which goes to zero. Each forced asset under its floor, which goes to its floor. Each asset over its cap, which goes to its cap. The smallest held asset under its threshold, which goes to zero.
+ 5. When `wr` cannot place a mass, the side is a gap side. Its mass goes to the other side at the end of the loop of the side, by `wr`. Fail when the other side cannot take it.
+ 6. Repeat steps 4 and 5 until no side moves mass to the other side. Each asset is masked once at most, so the loop ends.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ThresholdWeightFinaliser(;
+        lt::Option{<:BtE_Bt} = nothing,
+        st::Option{<:BtE_Bt} = nothing,
+        wr::RedistributionAlg_Func = ProportionalRedistribution()
+    ) -> ThresholdWeightFinaliser
+
+Keywords correspond to the struct's fields. With `lt` and `st` both `nothing`, the finaliser is a repair of the bounds that keeps each side and each zero. `wr` cannot be `nothing`, because a finaliser keeps the budget.
+
+## Validation
+
+  - [`weight_finaliser_constraints`](@ref) resolves a [`ThresholdEstimator`](@ref) in `lt` or `st` against the `sets` of the optimiser. An optimiser that holds one needs `sets`.
+  - [`threshold_weight_finalise`](@ref) checks that a vector threshold has the length of the weights, and that an [`AssetRedistribution`](@ref) names assets of the book.
+
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
+
+  - `lt`: Recursively viewed through [`port_opt_view`](@ref).
+  - `st`: Recursively viewed through [`port_opt_view`](@ref).
+
+# Examples
+
+```jldoctest
+julia> ThresholdWeightFinaliser(; lt = Threshold(0.05))
+ThresholdWeightFinaliser
+  lt ┼ Threshold
+     │   val ┴ Float64: 0.05
+  st ┼ nothing
+  wr ┴ ProportionalRedistribution()
+
+julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Threshold(0.05)),
+                                             WeightBounds(; lb = 0.0, ub = 1.0),
+                                             [0.6, 0.3, 0.08, 0.02])
+4-element Vector{Float64}:
+ 0.6122448979591837
+ 0.30612244897959184
+ 0.08163265306122448
+ 0.0
+```
+
+# Related
+
+  - [`WeightFinaliser`](@ref)
+  - [`Threshold`](@ref)
+  - [`ThresholdEstimator`](@ref)
+  - [`AbstractWeightRedistributionAlgorithm`](@ref)
+  - [`EntropicWeightFinaliser`](@ref)
+  - [`EuclideanWeightFinaliser`](@ref)
+  - [`weight_finaliser_constraints`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+@propagatable @concrete struct ThresholdWeightFinaliser <: WeightFinaliser
+    """
+    $(field_dict[:lt])
+    """
+    @vprop lt
+    """
+    $(field_dict[:st])
+    """
+    @vprop st
+    """
+    Rule that moves mass to the other held assets of the side. The mass is the weight of a removed asset, the excess over a cap, or the deficit under a floor.
+    """
+    wr
+    function ThresholdWeightFinaliser(lt::Option{<:BtE_Bt}, st::Option{<:BtE_Bt},
+                                      wr::RedistributionAlg_Func)
+        return new{typeof(lt), typeof(st), typeof(wr)}(lt, st, wr)
+    end
+end
+function ThresholdWeightFinaliser(; lt::Option{<:BtE_Bt} = nothing,
+                                  st::Option{<:BtE_Bt} = nothing,
+                                  wr::RedistributionAlg_Func = ProportionalRedistribution())::ThresholdWeightFinaliser
+    return ThresholdWeightFinaliser(lt, st, wr)
+end
+function name_keyed(wf::ThresholdWeightFinaliser)
+    return name_keyed(wf.lt) || name_keyed(wf.st)
+end
+"""
+    weight_finaliser_constraints(wf::WeightFinaliser, args...; kwargs...)
+    weight_finaliser_constraints(wf::ThresholdWeightFinaliser,
+                                 sets::Option{<:UniverseSets} = nothing;
+                                 datatype::DataType = Float64, strict::Bool = false)
+
+Resolve the thresholds of a weight finaliser against the universe of a fit.
+
+Each optimiser with a `wf` field calls it where it resolves its weight bounds with [`weight_bounds_constraints`](@ref), after it narrows `sets` to the investable assets. The first method returns `wf` itself, so a finaliser with nothing to resolve costs nothing. The second method resolves a [`ThresholdEstimator`](@ref) in `lt` or `st` with [`threshold_constraints`](@ref), and returns `wf` itself when neither field holds one.
+
+# Arguments
+
+  - `wf`: The weight finaliser.
+  - `sets`: The [`UniverseSets`](@ref) of the fit, or `nothing`.
+  - `datatype`: Number type of the fill value of an unnamed asset.
+  - `strict`: If `true`, a name that `sets` does not resolve raises an `ArgumentError`. If `false`, the method logs a warning and skips the name.
+
+# Validation
+
+  - When `lt` or `st` holds a [`ThresholdEstimator`](@ref): `!isnothing(sets)`, else an [`IsNothingError`](@ref).
+
+# Returns
+
+  - `wf::WeightFinaliser`: The finaliser with each threshold resolved to a [`Threshold`](@ref).
+
+# Related
+
+  - [`ThresholdWeightFinaliser`](@ref)
+  - [`threshold_constraints`](@ref)
+  - [`weight_bounds_constraints`](@ref)
+  - [`name_keyed`](@ref)
+"""
+function weight_finaliser_constraints(wf::WeightFinaliser, args...; kwargs...)
+    return wf
+end
+function weight_finaliser_constraints(wf::ThresholdWeightFinaliser,
+                                      sets::Option{<:UniverseSets} = nothing;
+                                      datatype::DataType = Float64, strict::Bool = false,
+                                      kwargs...)
+    if !name_keyed(wf)
+        return wf
+    end
+    @argcheck(!isnothing(sets),
+              IsNothingError("sets cannot be nothing when the lt or the st of a ThresholdWeightFinaliser is a ThresholdEstimator"))
+    return ThresholdWeightFinaliser(threshold_constraints(wf.lt, sets; datatype = datatype,
+                                                          strict = strict),
+                                    threshold_constraints(wf.st, sets; datatype = datatype,
+                                                          strict = strict), wf.wr)
+end
+"""
+    finaliser_threshold_values(t::Option{<:BtE_Bt}, w::VecNum, name::Symbol) -> VecNum
+
+Spread a resolved threshold over the assets of `w`, with a zero for `nothing`.
+
+# Arguments
+
+  - `t`: A [`Threshold`](@ref) or `nothing`.
+  - `w::VecNum`: The weights.
+  - `name::Symbol`: The name of the field, for the error text.
+
+# Validation
+
+  - `t` is not a [`ThresholdEstimator`](@ref), else an `ArgumentError` that names [`weight_finaliser_constraints`](@ref).
+  - A vector threshold has the length of `w`, else a `DimensionMismatch`.
+
+# Returns
+
+  - `t::VecNum`: The threshold of each asset, a new vector.
+
+# Related
+
+  - [`ThresholdWeightFinaliser`](@ref)
+  - [`threshold_weight_finalise`](@ref)
+"""
+function finaliser_threshold_values(t::Option{<:BtE_Bt}, w::VecNum, name::Symbol)
+    if isnothing(t)
+        return zero(w)
+    end
+    @argcheck(!isa(t, ThresholdEstimator),
+              ArgumentError("the $name of a ThresholdWeightFinaliser is a ThresholdEstimator, which names assets. Resolve it against the sets of the fit with weight_finaliser_constraints first."))
+    @argcheck(isa(t.val, Number) || length(t.val) == length(w),
+              DimensionMismatch("the $name of a ThresholdWeightFinaliser has $(length(t.val)) entries, and the weights have $(length(w))"))
+    return zero(w) .+ t.val
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+The state of a book inside the threshold finaliser: the weights, and the side, cap, floor and masks of each asset.
+
+The book belongs to [`ThresholdWeightFinaliser`](@ref).
+
+This type is an implementation detail and is not intended for direct use. [`threshold_book`](@ref) makes it, [`threshold_mask!`](@ref) and [`redistribute_side_mass!`](@ref) change its weights and its masks, and [`threshold_weight_finalise`](@ref) returns its weights.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`threshold_book`](@ref)
+  - [`threshold_weight_finalise`](@ref)
+"""
+@concrete struct ThresholdBook
+    """
+    Weights, changed in place.
+    """
+    w
+    """
+    Side of each asset, `1` for a long, `-1` for a short, and `0` for an asset that is not held.
+    """
+    sgn
+    """
+    Cap of the absolute weight of each asset on its side.
+    """
+    cap
+    """
+    Floor of the absolute weight of each forced asset, and the threshold of each other asset.
+    """
+    flo
+    """
+    Mask of the assets whose bounds force a holding.
+    """
+    forced
+    """
+    Mask of the held assets. A removed asset leaves it.
+    """
+    held
+    """
+    Mask of the assets at their cap or their floor, which take no more mass.
+    """
+    fixed
+end
+"""
+    threshold_book(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum) -> ThresholdBook
+
+Build the [`ThresholdBook`](@ref) of the weights `w`: step 1 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
+
+An asset is long when `lb > 0`, short when `ub < 0`, and else on the side of the sign of its weight. Its cap is `ub` on the long side and `-lb` on the short side. The floor of a forced asset is the greater of its threshold and its bound of the same sign. An absent bound is the infinity of the element type of `w`, which [`absent_weight_bound`](@ref) reads.
+
+# Arguments
+
+  - `wf`: The finaliser, with resolved thresholds.
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `w::VecNum`: Finite weights.
+
+# Returns
+
+  - `b::ThresholdBook`: The state, with a copy of `w`.
+
+# Related
+
+  - [`ThresholdBook`](@ref)
+  - [`finaliser_threshold_values`](@ref)
+"""
+function threshold_book(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum)
+    T = eltype(w)
+    N = length(w)
+    lb = isnothing(wb.lb) ? fill(absent_weight_bound(typemin, T), N) : zero(w) .+ wb.lb
+    ub = isnothing(wb.ub) ? fill(absent_weight_bound(typemax, T), N) : zero(w) .+ wb.ub
+    lt = finaliser_threshold_values(wf.lt, w, :lt)
+    st = finaliser_threshold_values(wf.st, w, :st)
+    flong = lb .> zero(T)
+    fshort = ub .< zero(T)
+    sgn = ifelse.(flong, Int8(1), ifelse.(fshort, Int8(-1), Int8.(sign.(w))))
+    long = sgn .> zero(Int8)
+    t = ifelse.(long, lt, st)
+    forced = flong .| fshort
+    flo = ifelse.(forced, max.(ifelse.(long, lb, -ub), t), t)
+    return ThresholdBook(copy(w), sgn, ifelse.(long, ub, -lb), flo, forced,
+                         forced .| .!iszero.(sgn), falses(N))
+end
+"""
+    threshold_mask!(b::ThresholdBook, σ::Integer) -> Tuple{Bool, Number}
+
+Mask the assets of one pass of the side `σ`, set their weights, and give the mass that the pass takes from them. This is step 4 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
+
+The method masks the first kind that holds an asset. The first kind is a held asset whose cap is under its threshold. The forced assets under their floor and the assets over their cap come next. The last kind is the smallest held asset under its threshold.
+
+A removed asset goes to zero and leaves the held mask. An asset at its cap or its floor joins the fixed mask. A weight or a cap within the tolerance of [`weights_bound_tolerance`](@ref) under its threshold reaches the threshold, as in [`weights_meet_thresholds`](@ref). A rescale can leave a weight that reaches its threshold a rounding error under it, and the method keeps that weight.
+
+# Arguments
+
+  - `b::ThresholdBook`: The state, changed in place.
+  - `σ::Integer`: The side, `1` for the long side and `-1` for the short side.
+
+# Returns
+
+  - `(masked, d)`: `masked` is `true` when the pass masked an asset. `d` is the mass that the pass took, in the absolute weights of the side. It is negative for the deficit of a floor.
+
+# Related
+
+  - [`ThresholdBook`](@ref)
+  - [`threshold_side!`](@ref)
+"""
+function threshold_mask!(b::ThresholdBook, σ::Integer)
+    a = σ .* b.w
+    tol = weights_bound_tolerance(eltype(a))
+    free = (b.sgn .== σ) .& b.held .& .!b.fixed
+    m = free .& .!b.forced .& (b.cap .< b.flo .- tol)
+    if any(m)
+        return threshold_remove!(b, m, a)
+    end
+    m = free .& b.forced .& (a .< b.flo)
+    if any(m)
+        return threshold_fix!(b, m, a, b.flo, σ)
+    end
+    m = free .& (a .> b.cap)
+    if any(m)
+        return threshold_fix!(b, m, a, b.cap, σ)
+    end
+    m = free .& .!b.forced .& (a .< b.flo .- tol)
+    if any(m)
+        i = argmin(i -> a[i], findall(m))
+        m .= false
+        m[i] = true
+        return threshold_remove!(b, m, a)
+    end
+    return false, zero(eltype(a))
+end
+"""
+    threshold_remove!(b::ThresholdBook, m::AbstractVector{Bool}, a::VecNum) -> Tuple{Bool, Number}
+
+Remove the assets of `m` for [`threshold_mask!`](@ref). Set each weight to zero, take the assets out of the held mask, and give the mass that the removal takes.
+
+# Arguments
+
+  - `b::ThresholdBook`: The state, changed in place.
+  - `m::AbstractVector{Bool}`: Mask of the assets of the pass.
+  - `a::VecNum`: The absolute weights of the side, read before the pass.
+
+# Returns
+
+  - `(true, d)`: `d` is the mass that the removal takes, ``\\sum_{i} a_{i}`` over the assets of `m`.
+
+# Related
+
+  - [`threshold_mask!`](@ref)
+  - [`threshold_fix!`](@ref)
+"""
+function threshold_remove!(b::ThresholdBook, m::AbstractVector{Bool}, a::VecNum)
+    d = sum(view(a, m))
+    view(b.w, m) .= zero(eltype(b.w))
+    view(b.held, m) .= false
+    return true, d
+end
+"""
+    threshold_fix!(b::ThresholdBook, m::AbstractVector{Bool}, a::VecNum, x::VecNum,
+                   σ::Integer) -> Tuple{Bool, Number}
+
+Hold the assets of `m` at their cap or their floor for [`threshold_mask!`](@ref). Set each weight to `σ * x`, add the assets to the fixed mask, and give the mass that the move takes.
+
+# Arguments
+
+  - `b::ThresholdBook`: The state, changed in place.
+  - `m::AbstractVector{Bool}`: Mask of the assets of the pass.
+  - `a::VecNum`: The absolute weights of the side, read before the pass.
+  - `x::VecNum`: The cap or the floor of each asset.
+  - `σ::Integer`: The side.
+
+# Returns
+
+  - `(true, d)`: `d` is the mass that the move takes, ``\\sum_{i} (a_{i} - x_{i})`` over the assets of `m`. It is negative for a floor.
+
+# Related
+
+  - [`threshold_mask!`](@ref)
+  - [`threshold_remove!`](@ref)
+"""
+function threshold_fix!(b::ThresholdBook, m::AbstractVector{Bool}, a::VecNum, x::VecNum,
+                        σ::Integer)
+    d = sum(view(a, m)) - sum(view(x, m))
+    view(b.w, m) .= σ .* view(x, m)
+    view(b.fixed, m) .= true
+    return true, d
+end
+"""
+    threshold_side!(b::ThresholdBook, wr, σ::Integer) -> Tuple{Number, Option{<:AbstractString}, Int}
+
+Run the passes of one side until no asset of the side breaks a bound or a threshold. These are steps 4 and 5 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
+
+Each pass masks assets with [`threshold_mask!`](@ref), and moves their mass with [`redistribute_side_mass!`](@ref) to the held assets of the side that are not masked. A mass that `wr` cannot place stays out of the side, for the other side to take.
+
+# Arguments
+
+  - `b::ThresholdBook`: The state, changed in place.
+  - `wr`: The rule of the finaliser.
+  - `σ::Integer`: The side.
+
+# Returns
+
+  - `(dropped, cause, passes)`: `dropped` is the mass that the side did not place, in the absolute weights of the side. `cause` is `nothing`, or the text of a failure: a deficit that `wr` cannot move, which [`redistributes_deficit`](@ref) tells. `passes` is the count of passes.
+
+# Related
+
+  - [`threshold_mask!`](@ref)
+  - [`threshold_transfer!`](@ref)
+"""
+function threshold_side!(b::ThresholdBook, wr, σ::Integer)
+    dropped = zero(eltype(b.w))
+    passes = 0
+    long = σ > 0
+    while true
+        masked, d = threshold_mask!(b, σ)
+        if !masked
+            return dropped, nothing, passes
+        end
+        passes += 1
+        if d < zero(d) && !redistributes_deficit(wr, long)
+            return dropped,
+                   "The rule $wr moves the weights through its functor, which moves no deficit, and a weight under its floor needs one. Use a built-in rule of AbstractWeightRedistributionAlgorithm.",
+                   passes
+        end
+        r = (b.sgn .== σ) .& b.held .& .!b.fixed
+        if !redistribute_side_mass!(wr, b.w, r, σ * d, long)
+            dropped += d
+        end
+    end
+end
+"""
+    threshold_transfer!(b::ThresholdBook, wr, σ::Integer, dropped::Number) -> Option{<:AbstractString}
+
+Give the mass that the gap side `σ` did not place to the other side, by the rule `wr`. This is step 5 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
+
+The mass keeps its sign in the weights, so the budget stays. A surplus of the long side reduces the absolute weight of the short side. A surplus of the short side reduces the weight of the long side.
+
+# Arguments
+
+  - `b::ThresholdBook`: The state, changed in place.
+  - `wr`: The rule of the finaliser.
+  - `σ::Integer`: The gap side.
+  - `dropped::Number`: The mass that the gap side did not place, in the absolute weights of that side.
+
+# Returns
+
+  - `cause::Option{<:AbstractString}`: `nothing` when the other side took the mass, else the text of the failure.
+
+# Related
+
+  - [`threshold_side!`](@ref)
+  - [`redistribute_side_mass!`](@ref)
+"""
+function threshold_transfer!(b::ThresholdBook, wr, σ::Integer, dropped::Number)
+    τ = -σ
+    long = τ > 0
+    if dropped > zero(dropped) && !redistributes_deficit(wr, long)
+        return "The rule $wr moves the weights through its functor, which moves no deficit, and the other side of a gap side needs one. Use a built-in rule of AbstractWeightRedistributionAlgorithm."
+    end
+    r = (b.sgn .== τ) .& b.held .& .!b.fixed
+    return if redistribute_side_mass!(wr, b.w, r, σ * dropped, long)
+        nothing
+    else
+        "No feasible weights exist: the $(σ > 0 ? "long" : "short") side cannot hold its sum under its bounds and its thresholds, and the other side holds no asset that can take the difference."
+    end
+end
+"""
+    threshold_weight_finalise(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum)
+        -> Tuple{VecNum, Option{<:AbstractString}, Int}
+
+Run the algorithm of [`ThresholdWeightFinaliser`](@ref) on the weights `w`.
+
+[`opt_weight_bounds`](@ref) and [`finalise_weight_bounds`](@ref) call it.
+
+# Arguments
+
+  - `wf`: The finaliser, with resolved thresholds.
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `w::VecNum`: The weights that the optimisation produced.
+
+# Validation
+
+  - [`finaliser_threshold_values`](@ref) checks each threshold.
+  - [`assert_redistribution_rule`](@ref) checks that an [`AssetRedistribution`](@ref) in `wr` names assets of `w`.
+
+# Returns
+
+  - `(w, cause, passes)`: `w` is the new weight vector. `cause` is `nothing`, or the text of the failure that [`finalise_weight_bounds`](@ref) reports. `passes` is the count of the passes of both sides, at most the length of `w`.
+
+# Related
+
+  - [`threshold_book`](@ref)
+  - [`threshold_side!`](@ref)
+  - [`threshold_transfer!`](@ref)
+"""
+function threshold_weight_finalise(wf::ThresholdWeightFinaliser, wb::WeightBounds,
+                                   w::VecNum)
+    if !all(isfinite, w)
+        return w, "The weights are not finite.", 0
+    end
+    assert_redistribution_rule(wf.wr, length(w))
+    b = threshold_book(wf, wb, w)
+    i = findfirst(b.forced .& (b.cap .< b.flo))
+    if !isnothing(i)
+        return b.w,
+               "No feasible weights exist: the bounds force asset $i to be held, and its cap is under its floor.",
+               0
+    end
+    tol = weights_bound_tolerance(eltype(w))
+    for σ in (Int8(1), Int8(-1))
+        m = b.sgn .== σ
+        if abs(sum(view(b.w, m); init = zero(eltype(w)))) <= tol
+            view(b.w, m) .= zero(eltype(w))
+            b.held .&= .!m .| b.forced
+        end
+    end
+    passes = 0
+    pending = true
+    while pending
+        pending = false
+        for σ in (Int8(1), Int8(-1))
+            dropped, cause, p = threshold_side!(b, wf.wr, σ)
+            passes += p
+            if isnothing(cause) && !iszero(dropped)
+                cause = threshold_transfer!(b, wf.wr, σ, dropped)
+                pending = true
+            end
+            if !isnothing(cause)
+                return b.w, cause, passes
+            end
+        end
+    end
+    return b.w, nothing, passes
+end
+"""
+    weights_meet_thresholds(wf::ThresholdWeightFinaliser, w::VecNum) -> Bool
+
+Tests whether each held weight of `w` reaches its threshold, to the tolerance of [`weights_bound_tolerance`](@ref).
+
+[`finalise_weight_bounds`](@ref) reads it beside [`weights_meet_bounds`](@ref) for a [`ThresholdWeightFinaliser`](@ref).
+
+# Mathematical definition
+
+```math
+w_{i} > 0 \\Rightarrow w_{i} \\geq t^{L}_{i} - \\tau\\,, \\qquad w_{i} < 0 \\Rightarrow -w_{i} \\geq t^{S}_{i} - \\tau\\,.
+```
+
+Where:
+
+  - $(math_dict[:w_port])
+  - ``t^{L}_{i}``, ``t^{S}_{i}``: The thresholds `lt` and `st` of the asset, zero when absent.
+  - $(math_dict[:tau_wb_tol])
+
+# Arguments
+
+  - `wf`: The finaliser, with resolved thresholds.
+  - `w::VecNum`: The finalised weights.
+
+# Returns
+
+  - `flag::Bool`: `true` when each held weight reaches its threshold.
+
+# Related
+
+  - [`weights_meet_bounds`](@ref)
+  - [`finalise_weight_bounds`](@ref)
+"""
+function weights_meet_thresholds(wf::ThresholdWeightFinaliser, w::VecNum)::Bool
+    tol = weights_bound_tolerance(eltype(w))
+    lt = finaliser_threshold_values(wf.lt, w, :lt)
+    st = finaliser_threshold_values(wf.st, w, :st)
+    return all(i -> if w[i] > zero(w[i])
+                   w[i] >= lt[i] - tol
+               else
+                   (w[i] < zero(w[i]) ? -w[i] >= st[i] - tol : true)
+               end, eachindex(w, lt, st))
+end
+function opt_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum)
+    return threshold_weight_finalise(wf, wb, w)[1]
+end
+function finalise_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum)
+    s = sum(w)
+    w, cause, _ = threshold_weight_finalise(wf, wb, w)
+    retcode = if isnothing(cause) &&
+                 weights_meet_bounds(wb, w, s) &&
+                 weights_meet_thresholds(wf, w)
+        OptimisationSuccess()
+    else
+        OptimisationFailure(;
+                            res = "$(something(cause, "The weights do not meet the bounds and the thresholds."))\n$wf\n$wb.")
+    end
+    return retcode, w
+end
+
+export EuclideanWeightFinaliser, EntropicWeightFinaliser, ThresholdWeightFinaliser
+public weight_finaliser_constraints

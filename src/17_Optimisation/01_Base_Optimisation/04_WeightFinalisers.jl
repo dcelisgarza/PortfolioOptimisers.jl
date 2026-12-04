@@ -359,7 +359,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the methods that move the weights of an optimisation into their weight bounds.
 
-A subtype runs after the optimisation. It keeps the sum of the weights, and it changes weights that already lie in the bounds not at all.
+A subtype runs after the optimisation, and it keeps the sum of the weights. Each member states whether it changes weights that already lie in the bounds. [`IterativeWeightFinaliser`](@ref), [`EuclideanWeightFinaliser`](@ref), [`EntropicWeightFinaliser`](@ref) and [`JuMPWeightFinaliser`](@ref) do not change them. [`ThresholdWeightFinaliser`](@ref) removes a held weight under its threshold.
 
 # Interfaces
 
@@ -384,6 +384,7 @@ To add a method, subtype `WeightFinaliser` and implement the method below.
   - [`IterativeWeightFinaliser`](@ref)
   - [`EuclideanWeightFinaliser`](@ref)
   - [`EntropicWeightFinaliser`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
   - [`JuMPWeightFinaliser`](@ref)
 """
 abstract type WeightFinaliser <: AbstractAlgorithm end
@@ -603,10 +604,11 @@ end
     opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum) -> VecNum
     opt_weight_bounds(wf::EuclideanWeightFinaliser, wb::WeightBounds, w::VecNum) -> VecNum
     opt_weight_bounds(wf::EntropicWeightFinaliser, wb::WeightBounds, w::VecNum) -> VecNum
+    opt_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum) -> VecNum
 
 Moves a weight vector into the bounds `wb`, and keeps the sum of the vector.
 
-Every method returns weights that break no bound unchanged, with no solve. The bounds do not change.
+Every method but the one of [`ThresholdWeightFinaliser`](@ref) returns weights that break no bound unchanged, with no solve. That method also removes a held weight under its threshold. The bounds do not change.
 
 Each method runs the procedure of its finaliser type:
 
@@ -614,6 +616,7 @@ Each method runs the procedure of its finaliser type:
   - [`IterativeWeightFinaliser`](@ref): the clip and redistribution that its docstring states.
   - [`EuclideanWeightFinaliser`](@ref): the Euclidean projection, [`euclidean_weight_projection`](@ref).
   - [`EntropicWeightFinaliser`](@ref): the entropic projection, [`entropic_weight_projection`](@ref), or the Euclidean projection where the entropic one is not defined.
+  - [`ThresholdWeightFinaliser`](@ref): the clip and redistribution of each side, [`threshold_weight_finalise`](@ref).
 
 # Algorithm
 
@@ -699,10 +702,11 @@ function opt_weight_bounds(wf::JuMPWeightFinaliser, wb::WeightBounds, wi::VecNum
 end
 """
     finalise_weight_bounds(wf::WeightFinaliser, wb::WeightBounds, w::VecNum)
+    finalise_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum)
 
 Moves the weights into their bounds, and gives the return code that states whether the move succeeded.
 
-A failure lets the fallback chain of [`optimise`](@ref) run. A set of bounds that cannot hold the budget, `sum(lb) > sum(w)` or `sum(ub) < sum(w)`, always fails.
+A failure lets the fallback chain of [`optimise`](@ref) run. A set of bounds that cannot hold the budget, `sum(lb) > sum(w)` or `sum(ub) < sum(w)`, always fails. The method of a [`ThresholdWeightFinaliser`](@ref) also checks the thresholds with [`weights_meet_thresholds`](@ref), and it names the cause of a failure that [`threshold_weight_finalise`](@ref) finds.
 
 # Algorithm
 
@@ -710,6 +714,8 @@ A failure lets the fallback chain of [`optimise`](@ref) run. A set of bounds tha
  2. Move `w` into the bounds with [`opt_weight_bounds`](@ref).
  3. Check the moved weights with [`weights_meet_bounds`](@ref): they are finite, they lie in the bounds, and they sum to `s`, each to a tolerance.
  4. Return an [`OptimisationSuccess`](@ref) when the check passes, else an [`OptimisationFailure`](@ref) that names `wf` and `wb`, together with the moved weights.
+
+The method of a [`ThresholdWeightFinaliser`](@ref) moves the weights with [`threshold_weight_finalise`](@ref) in step 2, and adds [`weights_meet_thresholds`](@ref) to the check of step 3. Its failure also names the cause that step 2 gives.
 
 # Arguments
 

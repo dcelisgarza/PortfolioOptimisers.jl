@@ -1,5 +1,5 @@
 ```@meta
-Description = "Projection weight finalisers, public API of PortfolioOptimisers.jl: EuclideanWeightFinaliser, EntropicWeightFinaliser."
+Description = "Projection weight finalisers, public API of PortfolioOptimisers.jl: EuclideanWeightFinaliser, EntropicWeightFinaliser, ThresholdWeightFinaliser, …"
 ```
 
 # Projection weight finalisers
@@ -9,4 +9,11 @@ The two weight finalisers below move weights into their bounds by an exact proje
 ```@docs
 EuclideanWeightFinaliser
 EntropicWeightFinaliser
+```
+
+The threshold finaliser below removes each held weight under a least absolute weight, holds the bounds, and moves the mass inside each side by a rule of [`AbstractWeightRedistributionAlgorithm`](@ref). It needs no solver. With [`ProportionalRedistribution`](@ref) and no binding threshold, each side is the entropic projection of that side. Each optimiser with a `wf` field resolves its thresholds against the universe of the fit with [`weight_finaliser_constraints`](@ref).
+
+```@docs
+ThresholdWeightFinaliser
+weight_finaliser_constraints
 ```
