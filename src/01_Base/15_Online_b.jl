@@ -337,23 +337,26 @@ function update_online_estimator(x::Any)
 end
 """
     estimator_fields(x)
+    estimator_fields(T::Type)
 
-Field names of `x` whose type admits an estimator, the candidate set that [`online_wrapper_path`](@ref) and [`copy_states`](@ref) walk.
+Field names of `x`, or of the type `T`, whose type admits an estimator, the candidate set that [`online_wrapper_path`](@ref) and [`copy_states`](@ref) walk.
 
-`fieldtype` alone decides whether a field can hold an estimator, because a `@concrete` estimator records the type of the value in the type parameter of the field. So a generated function computes the tuple once for each estimator type, as for [`online_candidate_fields`](@ref). A field that holds a vector of estimators or a result is not a candidate. A vector is a batch configuration that the step never folds into, and a result carries no state field. A walk that must reach the estimators a vector holds reads every field instead, as [`online_entry_state`](@ref) and [`seed_window_path`](@ref) do. A field that holds a [`TimeDependent`](@ref) schedule is a candidate, because a schedule is an estimator. The `TimeDependent` methods of the two walks answer `nothing` for it, because the entries of a schedule resolve at each fold.
+`fieldtype` alone decides whether a field can hold an estimator, because a `@concrete` estimator records the type of the value in the type parameter of the field. So a generated function computes the tuple once for each estimator type, as for [`online_candidate_fields`](@ref). The method for a type computes the tuple, and the generated function of `online_wrapper_path` reads it too. A field that holds a vector of estimators or a result is not a candidate. A vector is a batch configuration that the step never folds into, and a result carries no state field. A walk that must reach the estimators a vector holds reads every field instead, as [`online_entry_state`](@ref) and [`seed_window_path`](@ref) do. A field that holds a [`TimeDependent`](@ref) schedule is a candidate, because a schedule is an estimator. The `TimeDependent` methods of the two walks answer `nothing` for it, because the entries of a schedule resolve at each fold.
 
 # Related
 
   - [`online_entry_state`](@ref)
   - [`online_candidate_fields`](@ref)
 """
+function estimator_fields(::Type{T}) where {T}
+    return Tuple(f
+                 for f in fieldnames(T)
+                 if typeintersect(fieldtype(T, f),
+                                  Union{AbstractEstimator, StatsBase.CovarianceEstimator}) !==
+                    Union{})
+end
 @generated function estimator_fields(::T) where {T}
-    fns = Tuple(f
-                for f in fieldnames(T)
-                if typeintersect(fieldtype(T, f),
-                                 Union{AbstractEstimator, StatsBase.CovarianceEstimator}) !==
-                   Union{})
-    return :($fns)
+    return :($(estimator_fields(T)))
 end
 """
     online_entry_state(est)
@@ -486,14 +489,15 @@ Names the first field of an estimator tree that holds an [`Online`](@ref) declar
   - [`estimator_fields`](@ref)
   - [`update_online_estimator`](@ref)
 """
-function online_wrapper_path(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator})
-    for f in estimator_fields(est)
-        path = online_wrapper_path(getfield(est, f))
-        if !isnothing(path)
-            return tree_path(f, path)
-        end
-    end
-    return nothing
+@generated function online_wrapper_path(est::Union{AbstractEstimator,
+                                                   StatsBase.CovarianceEstimator})
+    # One read for each field, so that each `getfield` reads a constant name. A loop over the
+    # names reads each field by a value of the name, and boxes the field that it reads, on
+    # every batch call of `optimise` (#2536).
+    reads = [:(path = online_wrapper_path(getfield(est, $(QuoteNode(f))));
+             isnothing(path) || return tree_path($(QuoteNode(f)), path))
+             for f in estimator_fields(est)]
+    return Expr(:block, reads..., :(return nothing))
 end
 function online_wrapper_path(::Online)
     return ""
