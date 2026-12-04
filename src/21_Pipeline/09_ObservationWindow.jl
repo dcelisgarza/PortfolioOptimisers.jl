@@ -298,7 +298,7 @@ end
 
 Return the positions of the rows of `data` that the window `w` keeps.
 
-The rows are those that `w` keeps under `partial = true`. A slice by hand, `port_opt_view(data, observation_window_rows(w, data), :)`, is the data that the steps after `w` read.
+The rows are those that the fit of `w` keeps, see [`fit_preprocessing`](@ref). A slice by hand, `port_opt_view(data, observation_window_rows(w, data), :)`, is the data that the steps after `w` read. The rows are empty when the data does not fill the window and `w.partial` is `false`.
 
 # Arguments
 
@@ -311,15 +311,16 @@ The rows are those that `w` keeps under `partial = true`. A slice by hand, `port
 
 # Returns
 
-  - `rows::UnitRange{Int}`: The kept rows, in order. It is empty when the window holds no row of `data`.
+  - `rows::UnitRange{Int}`: The kept rows, in order. It is empty when the window keeps no row of `data`.
 
 # Related
 
   - [`ObservationWindow`](@ref)
+  - [`fit_preprocessing`](@ref)
   - [`window_span`](@ref)
 """
 function observation_window_rows(w::ObservationWindow, data::Prices_RR)::UnitRange{Int}
-    return first(window_span(w, window_row_count(data), cv_timestamps(data)))
+    return fit_preprocessing(w, data).rows
 end
 """
     window_row_count(data::Prices_RR) -> Int
@@ -521,7 +522,7 @@ The method that Julia selects is the algorithm.
 
  1. A [`CountOf`](@ref) of `k` rows starts at `e - k + 1`.
  2. A [`FractionOf`](@ref) starts [`split_count`](@ref) rows before `e`, plus one.
- 3. A period `p` keeps the rows with a timestamp in `(t - p, t]`. `t` is the timestamp `stop`, or the timestamp of the row `e`. The window starts before the data when `t - p` is before the first timestamp.
+ 3. A period `p` keeps the rows with a timestamp in `(t - p, t]`. `t` is the timestamp `stop`, or the timestamp of the row `e`. The window starts before the data when an instant of the type of the timestamps lies between `t - p` and the first timestamp. That is `t - p + eps(t1) < t1`, with `t1` the first timestamp. `eps` is `Day(1)` for a `Date`, and `Millisecond(1)` for a `DateTime` or a `ZonedDateTime`.
 
 # Arguments
 
@@ -548,7 +549,8 @@ end
 function window_back(len::DatesUnionPeriod, e::Integer, stop, n::Integer,
                      ts::AbstractVector{<:Dates.AbstractTime})::Tuple{Int, Bool}
     t0 = window_anchor(stop, e, n, ts) - len
-    return searchsortedlast(ts, t0) + 1, t0 < first(ts)
+    t1 = first(ts)
+    return searchsortedlast(ts, t0) + 1, t0 + eps(t1) < t1
 end
 """
     window_forward(len, s::Integer, start, n::Integer, ts) -> Tuple{Int, Bool}
@@ -561,7 +563,7 @@ The method that Julia selects is the algorithm.
 
  1. A [`CountOf`](@ref) of `k` rows ends at `s + k - 1`.
  2. A [`FractionOf`](@ref) ends [`split_count`](@ref) rows after `s`, minus one.
- 3. A period `p` keeps the rows with a timestamp in `[t, t + p)`. `t` is the timestamp `start`, or the timestamp of the row `s`. The window ends after the data when `t + p` is after the last timestamp.
+ 3. A period `p` keeps the rows with a timestamp in `[t, t + p)`. `t` is the timestamp `start`, or the timestamp of the row `s`. The window ends after the data when an instant of the type of the timestamps lies between the last timestamp and `t + p`. That is `tn + eps(tn) < t + p`, with `tn` the last timestamp. `eps` is `Day(1)` for a `Date`, and `Millisecond(1)` for a `DateTime` or a `ZonedDateTime`.
 
 # Arguments
 
@@ -588,7 +590,8 @@ end
 function window_forward(len::DatesUnionPeriod, s::Integer, start, n::Integer,
                         ts::AbstractVector{<:Dates.AbstractTime})::Tuple{Int, Bool}
     t1 = window_anchor(start, s, n, ts) + len
-    return searchsortedfirst(ts, t1) - 1, t1 > last(ts)
+    tn = last(ts)
+    return searchsortedfirst(ts, t1) - 1, tn + eps(tn) < t1
 end
 """
     window_count(len::AbstractCountOrFraction, n::Integer) -> Int

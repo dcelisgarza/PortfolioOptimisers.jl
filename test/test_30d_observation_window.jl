@@ -151,6 +151,31 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
         @test !fit_preprocessing(ObservationWindow(; length = Day(30)), pr).clamped
         @test !fit_preprocessing(ObservationWindow(; start = 10, length = FractionOf(0.5)),
                                  pr).clamped
+        # The data fills a period window when no `Date` lies between the open end of the
+        # window and the data: `Day(T)` over `T` daily rows keeps every row, as `CountOf(T)`.
+        for w in (ObservationWindow(; length = Day(T), partial = false),
+                  ObservationWindow(; start = ts[1], length = Day(T), partial = false),
+                  ObservationWindow(; length = CountOf(T), partial = false))
+            res = fit_preprocessing(w, pr)
+            @test res.rows == 1:T && !res.clamped
+        end
+        @test fit_preprocessing(ObservationWindow(; length = Day(T + 1)), pr).clamped
+        @test fit_preprocessing(ObservationWindow(; start = ts[1], length = Day(T + 1)), pr).clamped
+        @test same_fit(ObservationWindow(; length = Day(T), partial = false), pr)
+        # Each fold of a walk forward by dates fills its window of 20 days.
+        cvr = cross_val_predict(Pipeline(;
+                                         steps = (ObservationWindow(; length = Day(20),
+                                                                    partial = false),
+                                                  tail(pr)...)), pr,
+                                DateWalkForward(Day(20), 5))
+        @test all(p -> p.res.retcode isa OptimisationSuccess, cvr.pred)
+        # The rows function applies `partial`, so the rows equal those of the fit.
+        wf = ObservationWindow(; length = CountOf(100), partial = false)
+        @test observation_window_rows(wf, rd) == 1:0
+        @test observation_window_rows(ObservationWindow(; length = CountOf(100)), rd) ==
+              1:79
+        @test fit(Pipeline(; steps = (wf, rtail()...)), rd).results[1].rows ==
+              observation_window_rows(wf, rd)
     end
 
     @testset "timestamps are needed" begin
