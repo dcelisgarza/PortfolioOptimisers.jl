@@ -275,7 +275,7 @@ Blend one fold of the prediction members of a [`Blend`](@ref) into one portfolio
 
 # Arguments
 
-  - `bl`: The blend, with its schedules resolved.
+  - `bl`: The blend, which holds no schedule.
   - `preds`: Fold `f` of each member, a [`PredictionResult`](@ref), in the order of the members. The fold loop of [`blend_prediction`](@ref) fills the same vector again for each fold, and the vector becomes the member vector of the `Blend`.
   - $(arg_dict[:rd])
   - `fe`: The evaluation settings of the prediction.
@@ -318,7 +318,7 @@ Blend the predictions of the members of a [`Blend`](@ref) into one prediction of
 
 # Arguments
 
-  - `bl`: The blend, with its schedules resolved.
+  - `bl`: The blend, which holds no schedule.
   - `p1`: The prediction of member 1.
   - `preds`: The prediction of each member, in the order of the members.
   - $(arg_dict[:rd])
@@ -369,6 +369,8 @@ Each blended fold is one portfolio, also in each path of a population. It is the
 
 The blended prediction equals [`cross_val_predict`](@ref) of a `Blend` whose members are the held fold Results on the same split. The two take the same weight drift, Previous-Weights Source and Fee Clock. The weights of a fold carry the names of its assets. The members can hold other universes, such as the pipelines of other strategies or the paths of a [`MultipleRandomised`](@ref). A fold records no training rows, so the `Blend` of a fold reads the rows of that fold.
 
+The method runs no fold loop, so it refuses a [`TimeDependent`](@ref) schedule. A schedule of a field resolves at each fold of `cross_val_predict` of the `Blend` of the held fold Results.
+
 A nested `Blend` of prediction `Blend`s blends by recursion. Predictions of several searches share one split when each pipeline starts with the same [`ObservationWindow`](@ref).
 
 # Arguments
@@ -383,6 +385,7 @@ A nested `Blend` of prediction `Blend`s blends by recursion. Predictions of seve
 
 # Validation
 
+  - `bl` holds no [`TimeDependent`](@ref) schedule, at any depth. The method throws an `ArgumentError` that names `cross_val_predict` otherwise, because no fold loop resolves a schedule here.
   - The members are prediction members. The method throws an `ArgumentError` that names `optimise` otherwise.
   - `bl.fb` is `nothing`, and `bl.wb` does not read the returns of the fit (see [`assert_prediction_blend_bounds`](@ref)). The method throws an `ArgumentError` otherwise, because a fold records no training rows.
   - The checks of [`prediction_fold_rows`](@ref), and the checks of [`optimise`](@ref) of the `Blend` of each fold.
@@ -424,10 +427,11 @@ function StatsAPI.predict(bl::Blend, rd::ReturnsResult;
                           pws::Option{<:AbstractPreviousWeightsSource} = nothing,
                           fa::Option{<:AbstractFeeAmortisation} = nothing,
                           store_weight_path::Bool = false, strict::Bool = false)
-    bl = reset_time_dependent_estimator(bl)
-    members = bl.members
-    @argcheck(is_prediction_member(first(members)),
+    @argcheck(!is_time_dependent(bl),
+              ArgumentError("the Blend holds a `TimeDependent` schedule, and `predict` blends the folds that its prediction members hold with no fold loop, so no fold resolves the schedule. Give each field of the Blend one value, or blend the held fold Results with `cross_val_predict(Blend(; members = TimeDependent(...), ...), rd, cv)` on the split of the members, whose fold loop resolves each schedule."))
+    @argcheck(is_prediction_member(bl),
               ArgumentError("the members of the Blend are not predictions, so the Blend has no folds to blend. Fit it with `optimise(blend, rd)`, and predict its Result with `predict(optimise(blend, rd), rd)`."))
+    members = bl.members
     @argcheck(isnothing(bl.fb),
               ArgumentError("a Blend of predictions blends held fold Results, and a fold records no training rows, so the fallback `fb` has no rows to fit on. Set `fb = nothing`."))
     assert_prediction_blend_bounds(bl.wb)

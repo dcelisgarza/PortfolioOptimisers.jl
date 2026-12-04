@@ -298,6 +298,22 @@
                                            rd)
         sw = ScoreWeightBounds(; score = PanelFieldScorer(; fields = "volume"))
         @test_throws ArgumentError predict(Blend(; members = preds, wb = sw), rd)
+        # `predict` runs no fold loop, so it refuses a schedule in a field, in a nested
+        # Blend and on the whole members field, and the refusal names the route that
+        # resolves one.
+        sc = TimeDependent([[1, 0, 0], [0, 1, 0], [1, 1, 1], [0, 0, 1]];
+                           default = [1, 1, 1])
+        @test_throws "cross_val_predict" predict(Blend(; members = preds, scale = sc), rd)
+        sc2 = TimeDependent([[1, 0], [0, 1], [1, 1], [1, 1]])
+        @test_throws "TimeDependent" predict(Blend(;
+                                                   members = [preds[1],
+                                                              Blend(; members = preds[2:3],
+                                                                    scale = sc2)]), rd)
+        @test_throws "TimeDependent" predict(Blend(;
+                                                   members = TimeDependent([preds, preds];
+                                                                           default = preds)),
+                                             rd)
+        @test_throws "not predictions" predict(base, rd)
         # The rows of a fold come from its timestamps, or from its rows.
         @test_throws ArgumentError predict(Blend(; members = preds),
                                            ReturnsResult(; nx = nx, X = X[1:300, :],

@@ -336,6 +336,8 @@ Keywords correspond to the struct's fields.
 
 `members`, `scale`, `mws`, `wr`, `wb`, `wf`, `fees`, `sets`, `min_solved` and `fb` can hold a [`TimeDependent`](@ref) schedule. `members` takes a schedule for one element, as in `members = [static, TimeDependent(…)]`, or for the whole field, one vector of members for each fold. No inner fold loop of `Blend` reads a field. The fold loop that reaches the `Blend` resolves each schedule, and each schedule must bind `:outermost`. When the members step online, a schedule of `members` or of one member is refused. `Online(blend)` admits it.
 
+[`predict(bl::Blend, rd::ReturnsResult)`](@ref) of a `Blend` of predictions runs no fold loop, so it refuses every schedule.
+
 ## Validation
 
   - When `members` is a vector: `!isempty(members)`. The constructor throws an `IsEmptyError` otherwise.
