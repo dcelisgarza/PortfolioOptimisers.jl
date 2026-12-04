@@ -438,9 +438,9 @@ commit = "89b760eef15"
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 347, doc = 569, comment = 16, blank = 272, total = 1204 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 100, doc = 236, comment = 1, blank = 88, total = 425 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 91, doc = 222, comment = 11, blank = 111, total = 435 }
-"src/17_Optimisation/12_Blend.jl" = { code = 292, doc = 431, comment = 4, blank = 177, total = 904 }
-"src/17_Optimisation/13_BlendCandidates.jl" = { code = 94, doc = 253, comment = 0, blank = 113, total = 460 }
-"src/17_Optimisation/14_BlendPredictions.jl" = { code = 166, doc = 178, comment = 2, blank = 88, total = 434 }
+"src/17_Optimisation/12_Blend/01_Blend.jl" = { code = 292, doc = 431, comment = 4, blank = 177, total = 904 }
+"src/17_Optimisation/12_Blend/02_BlendCandidates.jl" = { code = 94, doc = 253, comment = 0, blank = 113, total = 460 }
+"src/17_Optimisation/12_Blend/03_BlendPredictions.jl" = { code = 166, doc = 178, comment = 2, blank = 88, total = 434 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 236, doc = 692, comment = 43, blank = 242, total = 1213 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37, doc = 62, comment = 2, blank = 34, total = 135 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 363, doc = 683, comment = 16, blank = 281, total = 1343 }

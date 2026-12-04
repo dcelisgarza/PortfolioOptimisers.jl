@@ -2,8 +2,8 @@
     using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, TimeSeries
 
     #=
-    The tests of `src/17_Optimisation/13_BlendCandidates.jl` and
-    `src/17_Optimisation/14_BlendPredictions.jl`. Each testset asserts a claim of a
+    The tests of `src/17_Optimisation/12_Blend/02_BlendCandidates.jl` and
+    `src/17_Optimisation/12_Blend/03_BlendPredictions.jl`. Each testset asserts a claim of a
     docstring with numbers:
 
     - Each rule of `AbstractCandidateWeightAlgorithm` gives the weights of its formula, and

@@ -559,7 +559,7 @@ metric = "arg"
 rationale = "keyword-constructor-arity"
 
 [[exemption]]
-path = "src/17_Optimisation/12_Blend.jl"
+path = "src/17_Optimisation/12_Blend/01_Blend.jl"
 definition = "Blend"
 metric = "arg"
 rationale = "keyword-constructor-arity"

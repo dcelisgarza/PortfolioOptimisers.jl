@@ -2,7 +2,7 @@
     using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, TimeSeries, Dates, Clarabel
 
     #=
-    The tests of `src/17_Optimisation/12_Blend.jl` and
+    The tests of `src/17_Optimisation/12_Blend/01_Blend.jl` and
     `src/21_Pipeline/10_BlendMembers.jl`. Each testset asserts a claim of the docstring of
     `Blend` with numbers:
 
