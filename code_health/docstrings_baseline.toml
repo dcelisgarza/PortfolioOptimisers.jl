@@ -396,7 +396,7 @@ commit = "614c777d24"
 "src/17_Optimisation/06_Meta/02_NestedClustered.jl" = { long_sentence = 15, long_paragraph = 1, so_opener = 3, words = 3710 }
 "src/17_Optimisation/06_Meta/03_Stacking.jl" = { long_sentence = 11, so_opener = 6, words = 2475 }
 "src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 2, summary_link = 2, words = 2462 }
-"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { long_sentence = 27, long_paragraph = 3, so_opener = 6, rationale = 1, summary_long = 2, unknown_section = 6, section_order = 1, words = 6509 }
+"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { long_sentence = 27, long_paragraph = 3, so_opener = 6, rationale = 1, summary_long = 2, unknown_section = 6, section_order = 1, words = 6596 }
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { long_sentence = 11, long_paragraph = 1, modal = 2, so_opener = 1, history = 1, summary_link = 1, section_order = 1, field_prose_repeat = 1, words = 2360 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { long_sentence = 4, so_opener = 2, history = 1, summary_link = 1, field_prose_repeat = 1, words = 1639 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { long_sentence = 4, modal = 1, semicolon = 5, emdash = 8, words = 331 }
