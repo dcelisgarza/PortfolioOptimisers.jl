@@ -462,6 +462,26 @@ PO._optimise(::EmptyRefusal2503, x::Symbol; kwargs...) = x
     end
     @test all(PO.optimiser_coverage_flags(rdg, mrr))
     @test all(PO.optimiser_coverage_flags(rdg, mrr.opt, false))
+    # A matrix benchmark reads no group, so the default group shows only under a vector
+    # benchmark. A raw prior beside a reader of the Excess Frame drops each row of a gap of
+    # the benchmark, because the group of the optimiser holds that reader. The first asset,
+    # whose one gap falls on such a row, then stays in the Coverage Universe. With no group
+    # it leaves.
+    Xv = copy(X0)
+    Xv[gap, 1] = NaN
+    Bv = copy(Bv0)
+    Bv[gap] = NaN
+    rdv = ReturnsResult(; nx = nx, X = Xv, nb = ["BM"], B = Bv, ts = ts0)
+    ucs = NormalUncertaintySet(; pe = epx)
+    mrv = MeanRisk(;
+                   opt = JuMPOptimiser(; slv = slv,
+                                       pe = EmpiricalPrior(; x_src = DataSource()),
+                                       ret = ArithmeticReturn(; ucs = ucs)))
+    for o in (mrv, mrv.opt)
+        @test all(PO.optimiser_coverage_flags(rdv, o))
+        @test all(PO.optimiser_coverage_flags(rdv, o, false))
+        @test PO.optimiser_coverage_flags(rdv, o, true, nothing) == [false, true, true]
+    end
     # A refusal of a solve whose window covers an asset is not a window with no asset, so
     # it passes through.
     @test_throws PO.IsEmptyError PO.covered_solve(EmptyRefusal2503(), rdg)
