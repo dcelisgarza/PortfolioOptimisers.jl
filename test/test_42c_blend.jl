@@ -8,6 +8,8 @@
 
     - The mean of three fitted Results under `scale` is `W c`, and it equals a `Stacking`
       with a fixed outer optimiser. `wb` and `wf` act after the mean.
+    - A `ThresholdWeightFinaliser` in `wf` acts on the mean, as by hand, and its thresholds
+      in asset names resolve against `sets`. A view slices a vector threshold.
     - A member that carries names is put on the assets of the call by name. The rule `wr`
       moves the weight of an asset outside the call, `nothing` warns and `strict` raises.
       A bare Result of another length raises a `DimensionMismatch`.
@@ -67,6 +69,31 @@
         @test !PO.needs_previous_weights(Blend(; members = mems))
         @test PO.factory(fbl, fill(1 / N, N)) isa Blend
         @test PO.obs_weights_view(fbl, 1:10) isa Blend
+    end
+
+    @testset "a threshold finaliser acts on the mean, and resolves in asset names" begin
+        a = [1.0, 2.0, 3.0]
+        tw(lt) = ThresholdWeightFinaliser(; lt = lt)
+        sets = UniverseSets(; dict = Dict("nx" => nx))
+        te = ThresholdEstimator(; val = Dict("A1" => 0.085, "A2" => 0.085), dval = 0.083)
+        tv = Threshold([0.085; 0.085; fill(0.083, N - 2)])
+        rv = optimise(Blend(; members = mems, scale = a, wf = tw(tv)), rd)
+        ra = optimise(Blend(; members = mems, scale = a, sets = sets, wf = tw(te)), rd)
+        rc, wh = PO.finalise_weight_bounds(tw(tv), rv.wb, W * a / sum(a))
+        @test rc isa OptimisationSuccess
+        @test rv.retcode isa OptimisationSuccess
+        @test ra.retcode isa OptimisationSuccess
+        # The finaliser applied by hand to the mean, and the mean loses its smallest weight.
+        @test rv.w ≈ wh
+        @test ra.w ≈ wh
+        @test iszero(ra.w[8]) && (W * a / sum(a))[8] > 0
+        @test PO.weights_meet_thresholds(tw(tv), ra.w)
+        @test all(x -> iszero(x) || x >= 0.083, ra.w)
+        # A finaliser in asset names needs the universe, and the view slices a vector.
+        @test_throws IsNothingError Blend(; members = mems, wf = tw(te))
+        v = PO.port_opt_view(Blend(; members = [InverseVolatility()], wf = tw(tv)),
+                             [1, 3, 5], X)
+        @test v.wf.lt.val == [0.085, 0.083, 0.083]
     end
 
     @testset "the universe of a member is read by name" begin
