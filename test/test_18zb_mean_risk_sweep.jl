@@ -1,5 +1,5 @@
 using Clarabel, JuMP
-using Distributions: Normal
+using Distributions: Normal, quantile
 const PO = PortfolioOptimisers
 
 # The sweep of `src/17_Optimisation/05_JuMP/04_MeanRisk.jl`. Each objective of `MeanRisk` is
@@ -575,6 +575,55 @@ end
 PO.risk_input_kind(::MrsRange) = PO.NetReturnsInput()
 PO.range_tails(r::MrsRange) = PO.RangeTails(r.loss, r.gain)
 PO.range_risk_key(::MrsRange) = :mrs_range_risk_
+(r::MrsRange)(x::PO.VecNum) = r.loss(x) + r.gain(-x)
+# A range of a user's own with a tail that reads the weights.
+struct MrsWeightRange{T1, T2, T3} <: PO.RangeRiskMeasure
+    settings::T1
+    loss::T2
+    gain::T3
+end
+PO.risk_input_kind(::MrsWeightRange) = PO.WeightsReturnsFeesInput()
+# A `WeightsReturnsFeesInput` measure declares the predicate. The census of `test_09` sees the
+# types of this file when a worker runs both files.
+PO.supports_precomputed_returns(::MrsWeightRange) = false
+PO.range_tails(r::MrsWeightRange) = PO.RangeTails(r.loss, r.gain)
+PO.range_risk_key(::MrsWeightRange) = :mrs_weight_range_risk_
+function PO.factory(r::MrsWeightRange, args...; kwargs...)
+    return MrsWeightRange(r.settings, factory(r.loss, args...; kwargs...),
+                          factory(r.gain, args...; kwargs...))
+end
+# A range of a user's own that fuses its tails, so it declares no `range_tails`.
+struct MrsFusedRange{T1} <: PO.RangeRiskMeasure
+    settings::T1
+end
+PO.risk_input_kind(::MrsFusedRange) = PO.WeightsReturnsFeesInput()
+PO.supports_precomputed_returns(::MrsFusedRange) = false
+# A range of a user's own that fuses its tails into one standard deviation, and reads the
+# weights, the returns and the fees. It declares the trait and its value on the negated
+# portfolio, so it can be a gain tail with a `Frontier`.
+struct MrsFusedWeightRange{T1, T2} <: PO.RangeRiskMeasure
+    settings::T1
+    sd::T2
+end
+PO.risk_input_kind(::MrsFusedWeightRange) = PO.WeightsReturnsFeesInput()
+PO.supports_precomputed_returns(::MrsFusedWeightRange) = false
+PO.supports_gain_tail(::MrsFusedWeightRange) = true
+function PO.factory(r::MrsFusedWeightRange, args...; kwargs...)
+    return MrsFusedWeightRange(r.settings, factory(r.sd, args...; kwargs...))
+end
+(r::MrsFusedWeightRange)(w::PO.VecNum, X::PO.MatNum, fees = nothing) = r.sd(w)
+# The form that the docstring states, with no type on `w`, `X` and `fees`, is not ambiguous.
+function PO.gain_tail_risk(r::MrsFusedWeightRange, w, X, fees, ::PO.WeightsReturnsFeesInput)
+    return r.sd(-w)
+end
+function PO.set_risk_constraints!(model::JuMP.Model, i::Any, r::MrsFusedWeightRange,
+                                  opt::PO.RiskConstraintOwner, pr::PO.AbstractPriorResult,
+                                  args...; prefix::Symbol = Symbol(""), kwargs...)
+    sd_risk, _ = PO.set_risk!(model, i, r.sd, opt, pr, args...; prefix = prefix, kwargs...)
+    PO.set_risk_bounds_and_expression!(model, opt, sd_risk, r.settings,
+                                       :mrs_fused_weight_range_risk_, i; prefix = prefix)
+    return sd_risk
+end
 
 @testset "MeanRisk sweep: a Frontier on a tail of a range spans that tail" begin
     # The sweep took the span of the whole range, so the levels were too high and most points
@@ -641,6 +690,339 @@ PO.range_risk_key(::MrsRange) = :mrs_range_risk_
     @test isa(owners[1], ConditionalValueatRisk)
     @test isa(owners[2], PO.GainTail)
     @test isa(owners[3], GenericValueatRiskRange)
+end
+
+@testset "MeanRisk sweep: a range builds each tail on its own side" begin
+    # A range that was the gain tail of a range built both of its tails on the negated returns,
+    # and a fused range, or an OWA measure with an exact formulation, built the loss side. The
+    # model then optimised a value that was not the value of the functor (#2328).
+    pr = prior(HighOrderPriorEstimator(), MRS_X[1:40, :])
+    opt = JuMPOptimiser(; pe = pr, slv = MRS_SLV)
+    off = RiskMeasureSettings(; rke = false)
+    cvar(a) = ConditionalValueatRisk(; settings = off, alpha = a)
+    cvarr(a, b) = ConditionalValueatRiskRange(; settings = off, alpha = a, beta = b)
+    vdist(m) = DistributionValueatRisk(; dist = Normal(m, 2.0))
+    var(m, a) = ValueatRisk(; settings = off, alpha = a, alg = vdist(m))
+    gvar(l, g) = GenericValueatRiskRange(; settings = off, loss = l, gain = g)
+    user(l, g) = MrsRange(off, l, g)
+    # Two different vectors, so that the two sides have different values. `w2` is reversed.
+    w1, w2 = owa_cvar(40, 0.1), reverse(owa_cvar(40, 0.4))
+    owa(alg) = OrderedWeightsArray(; settings = off, w = w1, alg = alg)
+    owar(alg) = OrderedWeightsArrayRange(; settings = off, w1 = w1, w2 = w2, alg = alg)
+    algs = (ExactOrderedWeightsArray(), SortingNetworkOrderedWeightsArray(),
+            ApproxOrderedWeightsArray())
+    # Measures with a side.
+    sided = Any[cvarr(0.05, 0.2), user(cvar(0.05), cvar(0.2)),
+                user(cvarr(0.05, 0.2), cvarr(0.1, 0.3)),
+                gvar(var(0.1, 0.05), var(0.3, 0.2)), gvar(cvar(0.05), var(0.3, 0.2)),
+                gvar(cvar(0.05), cvar(0.2)), owa.(algs)..., owar.(algs)...]
+    # Measures with one value for the two sides. Each law of a `DistributionValueatRisk` is
+    # symmetric about its centre, so the spread of its quantiles is one of them.
+    even = Any[ValueatRiskRange(; settings = off, alpha = 0.05, beta = 0.3,
+                                alg = vdist(0.5)), Range(; settings = off),
+               Variance(; settings = off), StandardDeviation(; settings = off),
+               Kurtosis(; settings = off), BrownianDistanceVariance(; settings = off),
+               LowOrderMoment(; settings = off, alg = MeanAbsoluteDeviation()),
+               LowOrderMoment(; settings = off, alg = SecondMoment()),
+               LowOrderMoment(; settings = off, alg = EvenMoment())]
+    value(r, w) = expected_risk(factory(r, pr, MRS_SLV), w, pr)
+    for g in vcat(sided, even)
+        @testset "$(nameof(typeof(g)))" begin
+            @test PO.supports_gain_tail(g)
+            rng = MrsRange(RiskMeasureSettings(), cvar(0.1), g)
+            res = optimise(MeanRisk(; r = [rng], opt = opt))
+            @test isa(res.retcode, OptimisationSuccess)
+            built = JuMP.value(res.model[:mrs_range_risk_1])
+            loss, gain = value(cvar(0.1), res.w), value(PO.GainTail(g), res.w)
+            @test isapprox(built, loss + gain; rtol = 1e-5)
+            # The two sides differ, so a build of the wrong side fails the test above.
+            @test isapprox(gain, value(g, res.w); rtol = 1e-3) == (g in even)
+        end
+    end
+    # The registered legs of the parametric range are the legs of the negated portfolio.
+    g = first(even)
+    res = optimise(MeanRisk(; r = [MrsRange(RiskMeasureSettings(), cvar(0.1), g)],
+                            opt = opt))
+    sd = JuMP.value(res.model[:g_var_range_gain_1])
+    legs = [JuMP.value(res.model[k]) for k in (:var_risk_l_gain_1, :var_risk_h_gain_1)]
+    z = quantile.(Normal(-0.5, 2.0), (0.95, 0.3))
+    @test isapprox(legs, dot(pr.mu, res.w) .+ sd .* collect(z); rtol = 1e-8)
+    # A range that is the loss tail keeps the two sides of its own tails.
+    r = MrsRange(RiskMeasureSettings(), cvarr(0.05, 0.2), cvarr(0.1, 0.3))
+    res = optimise(MeanRisk(; r = [r], opt = opt))
+    @test isapprox(JuMP.value(res.model[:mrs_range_risk_1]), r(pr.X * res.w); rtol = 1e-6)
+    # Each entry of a frontier in a nested range takes the measure of its own side as its owner.
+    bnd = RiskMeasureSettings(; rke = false, ub = Frontier(; N = 2))
+    b(a) = ConditionalValueatRisk(; settings = bnd, alpha = a)
+    r = MrsRange(RiskMeasureSettings(), user(b(0.05), b(0.2)),
+                 MrsRange(bnd, b(0.1), b(0.3)))
+    model = optimise(MeanRisk(; r = [r], opt = opt, obj = MaximumReturn())).model
+    owners = [e.second[4] for e in model[:risk_frontier]]
+    @test [isa(o, PO.GainTail) for o in owners] == [false, true, true, false, true]
+    @test [isa(o, PO.GainTail) ? o.r.settings : o.settings for o in owners] == fill(bnd, 5)
+    @test owners[2].r.alpha == 0.2 && owners[3].r.alpha == 0.1 && owners[4].alpha == 0.3
+    @test isa(owners[5].r, MrsRange)
+    # The two fused tails of a `GenericValueatRiskRange` record the owner by the same rule, and a
+    # sweep on the inner gain tail of a gain tail spans that tail on the portfolio.
+    inner(l, g) = GenericValueatRiskRange(; settings = off, loss = l, gain = g)
+    vb(s, m, a) = ValueatRisk(; settings = s, alpha = a, alg = vdist(m))
+    r = MrsRange(RiskMeasureSettings(), cvar(0.1),
+                 inner(vb(off, 0.1, 0.05), vb(bnd, 0.3, 0.2)))
+    free = MrsRange(RiskMeasureSettings(), cvar(0.1),
+                    inner(vb(off, 0.1, 0.05), vb(off, 0.3, 0.2)))
+    res = optimise(MeanRisk(; r = [r], opt = opt, obj = MaximumReturn()))
+    owner = only(res.model[:risk_frontier]).second[4]
+    @test isa(owner, ValueatRisk)
+    ends = [value(vb(off, 0.3, 0.2),
+                  optimise(MeanRisk(; r = [free], opt = opt, obj = obj)).w)
+            for obj in (MinimumRisk(), MaximumReturn())]
+    @test isapprox([value(vb(off, 0.3, 0.2), w) for w in res.w], sort(ends); rtol = 1e-4)
+    # A range that reads the weights is a gain tail through its own tails. A sweep on it spans
+    # the value of the exchanged sides, which the closed form of each tail gives.
+    sd(w) = sqrt(dot(w, pr.sigma, w))
+    z = quantile(Normal(-0.3, 2.0), 0.95)
+    cases = ((var(0.3, 0.05), w -> dot(pr.mu, w) + z * sd(w)),
+             (StandardDeviation(; settings = off), sd))
+    @testset "weights $(nameof(typeof(l)))" for (l, loss_value) in cases
+        swept(s) = MrsRange(RiskMeasureSettings(), cvar(0.1),
+                            MrsWeightRange(s, l, cvar(0.2)))
+        tail_value(w) = loss_value(w) + cvar(0.2)(pr.X * w)
+        res = optimise(MeanRisk(; r = [swept(bnd)], opt = opt, obj = MaximumReturn()))
+        owner = only(res.model[:risk_frontier]).second[4]
+        @test isa(owner, PO.GainTail) && isa(owner.r, MrsWeightRange)
+        ends = [tail_value(optimise(MeanRisk(; r = [swept(off)], opt = opt, obj = obj)).w)
+                for obj in (MinimumRisk(), MaximumReturn())]
+        @test isapprox([tail_value(w) for w in res.w], sort(ends); rtol = 1e-4)
+        # The fees keep their sign, so the owner reads the net series and not that of `-w`.
+        fees = Fees(; l = 0.001)
+        w = last(res.w)
+        rs = factory(owner, pr, MRS_SLV)
+        @test isapprox(rs(w, pr.X, fees),
+                       loss_value(w) + cvar(0.2)(calc_net_returns(w, pr.X, fees));
+                       rtol = 1e-10)
+    end
+    # A range that fuses its tails and reads the weights, the returns and the fees is a gain
+    # tail with a `Frontier` through its own method of `gain_tail_risk`. The error for a range
+    # with no such method named only `supports_gain_tail`, which the range declared (#2393).
+    fused(s) = MrsRange(RiskMeasureSettings(), cvar(0.1),
+                        MrsFusedWeightRange(s, StandardDeviation(; settings = off)))
+    res = optimise(MeanRisk(; r = [fused(bnd)], opt = opt, obj = MaximumReturn()))
+    owner = only(res.model[:risk_frontier]).second[4]
+    @test isa(owner, PO.GainTail) && isa(owner.r, MrsFusedWeightRange)
+    ends = [sd(optimise(MeanRisk(; r = [fused(off)], opt = opt, obj = obj)).w)
+            for obj in (MinimumRisk(), MaximumReturn())]
+    @test isapprox([sd(w) for w in res.w], sort(ends); rtol = 1e-4)
+    no_method = PO.GainTail(MrsFusedRange(off))
+    @test_throws "PortfolioOptimisers.gain_tail_risk(r::MrsFusedRange" no_method(fill(0.2,
+                                                                                      5),
+                                                                                 pr.X)
+    # A full moment about the mean is the same on both sides, with a fee too.
+    mad = factory(LowOrderMoment(; settings = off, alg = MeanAbsoluteDeviation()), pr)
+    w = fill(0.2, 5)
+    fees = Fees(; l = 0.001)
+    @test PO.GainTail(mad)(w, pr.X, fees) == mad(w, pr.X, fees)
+    # A range that fuses must declare the trait to be a gain tail, and the refusal says so.
+    @test_throws "supports_gain_tail(::MrsFusedRange) = true" PO.RangeTails(cvar(0.1),
+                                                                            MrsFusedRange(off))
+    # A drawdown measure builds the loss side alone, so it is no gain tail.
+    cdar = ConditionalDrawdownatRisk(; settings = off)
+    @test !PO.supports_gain_tail(cdar)
+    @test_throws "cannot be built on that side" PO.RangeTails(cvar(0.1), cdar)
+    # An estimator of the set fits inside the build of a tail, which gives its side as a keyword.
+    set = NormalUncertaintySet(; pe = nothing, rng = StableRNG(1), seed = 1,
+                               alg = EllipsoidalUncertaintySetAlgorithm())
+    ucs = sigma_ucs(set, pr)
+    risks = map((set, ucs)) do u
+        g = UncertaintySetVariance(; settings = off, ucs = u)
+        @test PO.supports_gain_tail(g)
+        res = optimise(MeanRisk(; r = [MrsRange(RiskMeasureSettings(), cvar(0.1), g)],
+                                opt = opt))
+        @test isa(res.retcode, OptimisationSuccess)
+        return JuMP.value(res.model[:mrs_range_risk_1])
+    end
+    @test isapprox(risks[1], risks[2]; rtol = 1e-6)
+end
+# A range rebuilds a tail to ask for its bound, so a range that is a tail needs this constructor.
+MrsRange(; settings, loss, gain) = MrsRange(settings, loss, gain)
+@testset "A range reads the deviation of a BrownianDistanceVariance tail beside a head" begin
+    # #2391 builds the deviation of a `BrownianDistanceVariance` only when its settings take
+    # effect, and #2359 registers a request before that check. So the request of a range
+    # builds the deviation that it reads, a later measure of the type keeps its bound, and
+    # the second call of `bound_expr` builds no second cone.
+    X = MRS_X[1:30, 1:4]
+    opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), X),
+                        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                                     settings = Dict("verbose" => false)))
+    solve(r, obj = MaximumReturn()) = optimise(MeanRisk(; r = r, obj = obj, opt = opt))
+    off(; kwargs...) = RiskMeasureSettings(; rke = false, kwargs...)
+    cv = ConditionalValueatRisk(; settings = off())
+    bdv = BrownianDistanceVariance()
+    tail(; kwargs...) = BrownianDistanceVariance(; settings = off(; kwargs...))
+    function range_of(ub; kwargs...)
+        return MrsRange(RiskMeasureSettings(; ub = ub), tail(; kwargs...), cv)
+    end
+    free = range_of(nothing)
+    lo = free(X * solve(free, MinimumRisk()).w)
+    top = solve(free).w
+    ub = (lo + free(X * top)) / 2
+    socs(m) = JuMP.num_constraints(m, Vector{JuMP.AffExpr}, JuMP.MOI.SecondOrderCone)
+    # A head with no bound comes first, so the request of the tail builds the deviation.
+    res = @test_logs(min_level = Logging.Warn, solve([bdv, range_of(ub)]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test haskey(res.model, :bdvariance_dev)
+    @test free(X * res.w) <= ub * (1 + 1e-5)
+    # The tail with no bound of its own comes first, and the bound of the head still binds.
+    hb = bdv(X * res.w) / 2
+    head = BrownianDistanceVariance(; settings = RiskMeasureSettings(; ub = hb))
+    res = @test_logs(min_level = Logging.Warn, solve([range_of(ub), head]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isapprox(bdv(X * res.w), hb; rtol = 1e-4)
+    @test free(X * res.w) <= ub * (1 + 1e-5)
+    # A tail with a bound of its own calls `bound_expr` twice, and the model holds one cone.
+    res = solve(range_of(ub; ub = hb))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test socs(res.model) == socs(solve(range_of(nothing; ub = hb)).model) == 1
+    @test bdv(X * res.w) <= hb * (1 + 1e-5)
+    # After a head with a bound, the bound of the tail has no effect and logs a warning. The
+    # bound of the range still holds.
+    msg = r"`BrownianDistanceVariance` takes effect once in a model"
+    res = @test_logs((:warn, msg), match_mode = :any, solve([head, range_of(ub; ub = hb)]))
+    @test isa(res.retcode, OptimisationSuccess)
+    @test free(X * res.w) <= ub * (1 + 1e-5)
+end
+# A measure of a user's own whose builder states no bound, so it answers no request for one.
+struct MrsUnboundedRisk{T1} <: PO.RiskMeasure
+    settings::T1
+end
+MrsUnboundedRisk(; settings) = MrsUnboundedRisk(settings)
+PO.risk_input_kind(::MrsUnboundedRisk) = PO.NetReturnsInput()
+function PO.set_risk_constraints!(model::JuMP.Model, i::Any, ::MrsUnboundedRisk,
+                                  ::PO.RiskConstraintOwner, pr::PO.AbstractPriorResult,
+                                  args...; prefix::Symbol = Symbol(""), kwargs...)
+    return PO.state_set!(model, prefix, :mrs_unbounded_, i,
+                         JuMP.@expression(model, sum(PO.get_w(model, prefix)) / 10))
+end
+
+@testset "MeanRisk sweep: the objective and the bound of a range read each tail" begin
+    # A tail carries `rke = false`, and the builder of a tail read that as a measure that is
+    # only a bound. Under `RiskBudgeting` the range then added the model of the bound to the
+    # objective, and the weights moved with a bound that does not bind (#2345). A range with
+    # `NoRisk` as its other tail is the measure of the first tail, so each head must give the
+    # answer of that measure alone.
+    pr = prior(HighOrderPriorEstimator(), MRS_X[1:40, :])
+    opt(; kw...) = JuMPOptimiser(; pe = pr, slv = MRS_SLV, kw...)
+    on(; kw...) = RiskMeasureSettings(; kw...)
+    off(; kw...) = RiskMeasureSettings(; rke = false, kw...)
+    none = NoRisk(; settings = off())
+    function range_of(t, side; kw...)
+        loss, gain = side == :loss ? (t, none) : (none, t)
+        return MrsRange{RiskMeasureSettings, PO.RiskMeasure, PO.RiskMeasure}(on(; kw...),
+                                                                             loss, gain)
+    end
+    ucs = sigma_ucs(NormalUncertaintySet(; pe = nothing, rng = StableRNG(1), seed = 1,
+                                         alg = EllipsoidalUncertaintySetAlgorithm()), pr)
+    kurt(s) = Kurtosis(; settings = s)
+    even(s) = LowOrderMoment(; settings = s, alg = EvenMoment())
+    semi(s) = LowOrderMoment(; settings = s, alg = SecondMoment(; alg1 = SemiMoment()))
+    worst(s) = UncertaintySetVariance(; settings = s, ucs = ucs)
+    var(s) = Variance(; settings = s)
+    vsk(s) = VarianceSkewKurtosis(; settings = s, vr = Variance(), sk = Skewness(),
+                                  kt = Kurtosis())
+    rb(r) = optimise(RiskBudgeting(; opt = opt(), r = r))
+    mr(r, obj; kw...) = optimise(MeanRisk(; opt = opt(; kw...), r = r, obj = obj))
+    ok(res) = isa(res.retcode, OptimisationSuccess)
+    value(m, w) = expected_risk(factory(m(on()), pr, MRS_SLV), w, pr)
+    # A bound that does not bind moves no weight, on the tail, on the range, and on both.
+    @testset "free $m" for (m, side) in
+                           ((kurt, :loss), (kurt, :gain), (even, :gain), (worst, :loss),
+                            (var, :gain), (vsk, :loss))
+        free = rb(m(on()))
+        @test ok(free)
+        v = value(m, free.w)
+        for r in (range_of(m(off()), side), range_of(m(off(; ub = 3 * v)), side),
+                  range_of(m(off()), side; ub = 3 * v),
+                  range_of(m(off(; ub = 4 * v)), side; ub = 3 * v))
+            res = rb(r)
+            @test ok(res)
+            @test isapprox(res.w, free.w; rtol = 5e-4)
+        end
+    end
+    # A bound that binds holds the range at its value under the heads that scale the weights.
+    ratio(r) = mr(r, MaximumRatio())
+    heads = (rb, ratio)
+    @testset "binding $m $head" for (m, side) in
+                                    ((kurt, :loss), (semi, :loss), (worst, :gain),
+                                     (var, :loss)), head in heads
+
+        lo = value(m, mr(m(on()), MinimumRisk()).w)
+        ub = (lo + value(m, head(m(on())).w)) / 2
+        alone = head(m(on(; ub = ub)))
+        @test ok(alone)
+        @test isapprox(value(m, alone.w), ub; rtol = 1e-3)
+        for r in (range_of(m(off()), side; ub = ub), range_of(m(off(; ub = ub)), side),
+                  range_of(m(off(; ub = 2 * ub)), side; ub = ub),
+                  range_of(MrsRange(off(; ub = 2 * ub), m(off()), none), side; ub = ub))
+            res = head(r)
+            @test ok(res)
+            @test isapprox(res.w, alone.w; rtol = 2e-3)
+        end
+    end
+    # Under `MaximumRatio` a lifted variance that the objective reads states its term on the
+    # lift of the objective, and the bound of the range reads the first lift.
+    ple = SemiDefinitePhylogeny(; A = zeros(5, 5), p = 1.0)
+    alone = mr(var(on()), MaximumRatio(); ple = ple)
+    ub = 0.5 * (value(var, alone.w) + value(var, mr(var(on()), MinimumRisk()).w))
+    for b in (nothing, ub)
+        alone = mr(var(on(; ub = b)), MaximumRatio(); ple = ple)
+        res = mr(range_of(var(off()), :loss; ub = b), MaximumRatio(); ple = ple)
+        @test haskey(res.model, :lift_W) && haskey(res.model, :variance_flag)
+        @test haskey(res.model, :W) == !isnothing(b)
+        @test isapprox(res.w, alone.w; rtol = 2e-3)
+    end
+    # A tail of a range that no objective reads is only a bound.
+    res = mr([StandardDeviation(), MrsRange(off(; ub = 1.0), var(off()), none)],
+             MaximumRatio(); ple = ple)
+    @test !haskey(res.model, :lift_W) && !haskey(res.model, :variance_flag)
+    m = rb([StandardDeviation(), MrsRange(off(; ub = 1.0), kurt(off()), none)]).model
+    @test !haskey(m, :kurtosis_risk_loss_2) && haskey(m, :bound_kurtosis_risk_loss_2)
+    # A tail of degree one costs a bound of the range nothing.
+    size_of(r) =
+        let m = rb(r).model
+            (num_variables(m), num_constraints(m; count_variable_in_set_constraints = true))
+        end
+    cvar = ConditionalValueatRisk(; settings = off(), alpha = 0.2)
+    a, b = size_of(range_of(cvar, :loss)), size_of(range_of(cvar, :loss; ub = 1.0))
+    @test b == a .+ (0, 1)
+    # A measure with no index takes its request before the rule for the first measure, so a
+    # tail does not take the place of a later measure.
+    m = rb([range_of(Range(; settings = off()), :loss; ub = 1.0),
+            Range(; settings = off(; ub = 2.0))]).model
+    @test haskey(m, :mrs_range_risk_1_ub) && haskey(m, :range_risk_ub)
+    # A sweep on a tail of a range with a bound keeps its entry, its owner and its units.
+    swept = range_of(var(off(; ub = Frontier(; N = 2))), :loss; ub = 1.0)
+    res = mr(swept, MaximumReturn())
+    entry = only(res.model[:risk_frontier])
+    @test isa(entry.second[4], Variance)
+    corners = [value(var, mr(var(on()), obj).w) for obj in (MinimumRisk(), MaximumReturn())]
+    @test isapprox([value(var, w) for w in res.w], corners; rtol = 1e-3)
+    # A tracked measure reads the term of the range that holds its tracking measure.
+    track(s) = RiskTrackingRiskMeasure(; settings = s, r = Kurtosis(),
+                                       tr = WeightsTracking(; w = fill(0.2, 5)),
+                                       alg = IndependentVariableTracking())
+    model_of(s) = rb([StandardDeviation(), MrsRange(s, track(off(; ub = 1.0)), none)]).model
+    m = model_of(on())
+    @test haskey(m, :tr_iv_loss_2_kurtosis_risk_1)
+    @test haskey(m, :tr_iv_loss_2_bound_kurtosis_risk_1)
+    m = model_of(off())
+    @test !haskey(m, :tr_iv_loss_2_kurtosis_risk_1)
+    @test haskey(m, :tr_iv_loss_2_bound_kurtosis_risk_1)
+    # A builder that states no bound gives the range its risk expression.
+    u = MrsUnboundedRisk(off())
+    sd = StandardDeviation(; settings = off())
+    v = sqrt(value(var, mr(var(on()), MinimumRisk()).w))
+    res = mr(MrsRange(on(; ub = 1.1 * v + 0.1), u, sd), MaximumReturn())
+    @test ok(res)
+    @test isapprox(sqrt(value(var, res.w)), 1.1 * v; rtol = 1e-5)
 end
 
 @testset "MeanRisk sweep: a Frontier needs two points" begin
@@ -772,6 +1154,87 @@ mrs_usv(u; kwargs...) = UncertaintySetVariance(; ucs = u, kwargs...)
         for (a, b, rc) in zip(res.w, ref.w, ref.noc_retcode)
             @test !isa(rc, OptimisationSuccess) || isapprox(a, b; rtol = 1e-5)
         end
+    end
+end
+
+@testset "A Frontier on an UncertaintySetVariance tail of a range spans its fitted set" begin
+    # A head fits the measures that it holds, and a range fits its own tails, so the owner of
+    # a sweep on a tail reads the set of the rows. Each side of the range is checked.
+    off = RiskMeasureSettings(; rke = false)
+    st = RiskMeasureSettings(; rke = false, ub = Frontier(; N = 4))
+    cv = ConditionalValueatRisk(; settings = off)
+    for ue in MRS_UES, side in (:loss, :gain)
+        rs = map((ue, sigma_ucs(ue, MRS_RD, MRS_PR))) do u
+            g = mrs_usv(u; settings = st)
+            tails = side === :loss ? (g, cv) : (cv, g)
+            return MrsRange(RiskMeasureSettings(), tails...)
+        end
+        res, ref = [optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = mrs_opt()),
+                             MRS_RD) for r in rs]
+        @test all(rc -> isa(rc, OptimisationSuccess), res.retcode)
+        @test all(isapprox.(res.w, ref.w; rtol = 1e-6, atol = 1e-9))
+    end
+end
+
+@testset "The objective and the bound of a range read the fitted set of a tail" begin
+    # The range fits the set of each tail before it builds the tail, and the request for the
+    # bound of the range rebuilds the fitted tail. So the objective, which reads the tail, and
+    # the bound of the range read the set of the rows, on each side.
+    off = RiskMeasureSettings(; rke = false)
+    cv = ConditionalValueatRisk(; settings = off)
+    function range_of(u, side, ub)
+        g = mrs_usv(u; settings = off)
+        tails = side === :loss ? (g, cv) : (cv, g)
+        return MrsRange(RiskMeasureSettings(; ub = ub), tails...)
+    end
+    solve(r, obj) = optimise(MeanRisk(; r = r, obj = obj, opt = mrs_opt()), MRS_RD)
+    for ue in MRS_UES, side in (:loss, :gain)
+        set = sigma_ucs(ue, MRS_RD, MRS_PR)
+        function value(w)
+            x = MRS_X * w
+            return expected_risk(mrs_usv(set), w, MRS_PR) + cv(side === :loss ? -x : x)
+        end
+        lo = value(solve(range_of(set, side, nothing), MinimumRisk()).w)
+        hi = value(solve(range_of(set, side, nothing), MaximumReturn()).w)
+        ub = (lo + hi) / 2
+        for (obj, b) in
+            ((MinimumRisk(), nothing), (MaximumReturn(), ub), (MaximumRatio(), ub))
+            res, ref = [solve(range_of(u, side, b), obj) for u in (ue, set)]
+            @test isa(res.retcode, OptimisationSuccess)
+            @test isapprox(res.w, ref.w; rtol = 1e-6, atol = 1e-9)
+            isnothing(b) || @test value(res.w) <= b * (1 + 1e-6)
+        end
+        # The bound binds, so the span reads the worst case of the fitted set.
+        @test isapprox(value(solve(range_of(ue, side, ub), MaximumReturn()).w), ub;
+                       rtol = 1e-5)
+    end
+end
+
+# A ceiling clears its `rke` through the keyword constructor of the range, which the tests of
+# #2345 above define.
+@testset "A ceiling of a programme set fits the set of a tail on its rows" begin
+    # The bounds builder of the set gives its rows to the builder of each ceiling, so a range
+    # fits the set of its tail on them, as in a head.
+    off = RiskMeasureSettings(; rke = false)
+    cv = ConditionalValueatRisk(; settings = off)
+    q, w0 = [0.6, 0.25, 0.1, 0.03, 0.02], fill(0.2, 5)
+    project(r) = first(PO.with_projection_step(MRS_RD, 1) do
+                           set = ProgrammeAllocationSet(; slv = MRS_SLV, r = r)
+                           set = PO.resolve_allocation_set(set, 5, false, Float64)
+                           return PO.project(EuclideanProjection(), set, q, w0)
+                       end)
+    free = project(nothing)
+    for ue in MRS_UES, side in (:loss, :gain)
+        set = sigma_ucs(ue, MRS_RD, MRS_PR)
+        x = MRS_X * free
+        ub = 0.9 * (expected_risk(mrs_usv(set), free, MRS_PR) + cv(side === :loss ? -x : x))
+        ws = map((ue, set)) do u
+            g = mrs_usv(u; settings = off)
+            tails = side === :loss ? (g, cv) : (cv, g)
+            return project(MrsRange(RiskMeasureSettings(; ub = ub), tails...))
+        end
+        @test !isapprox(ws[2], free; atol = 1e-3)
+        @test isapprox(ws[1], ws[2]; rtol = 1e-6, atol = 1e-9)
     end
 end
 

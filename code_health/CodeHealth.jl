@@ -1129,7 +1129,7 @@ files (issue #336). A path with a merge conflict sits in the index at stages 1, 
 """
 function tracked_jl_files(; root = REPO_ROOT)
     out = read(Cmd(`git ls-files -z -- '*.jl'`; dir = root), String)
-    return sort!(unique!(filter!(!isempty, split(out, '\0'))))
+    return sort!(unique!(String[f for f in split(out, '\0') if !isempty(f)]))
 end
 
 """

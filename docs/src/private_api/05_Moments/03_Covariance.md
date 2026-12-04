@@ -18,7 +18,7 @@ robust_cor
 compat_cov
 compat_cor
 library_covariance_estimator
-weighted_comoment_guard
+weighted_correlation_guard
 ```
 
 ## Covariance

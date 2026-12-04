@@ -333,6 +333,49 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Return the factor of a weighted second moment in a JuMP model, and the weights of the deviations inside the norm that the model bounds.
+
+The model bounds the norm of the weighted deviations with a cone. The risk is the factor times the square of that norm, or the square root of the factor times the norm. When [`weighted_moment_correction`](@ref) keeps the factor of `StatsBase`, the function returns that factor and the square roots of the weights.
+
+When it corrects the factor, one weight holds almost all of the total. The factor can then be of the order of the inverse of one unit in the last place. A solver reads a norm of the order of that unit, and the norm loses its digits. In that case the function puts the factor inside the norm. It returns one and the square roots of the weights times the factor, and the moment does not change.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+f \\left\\lVert \\sqrt{\\boldsymbol{w}} \\odot \\boldsymbol{d} \\right\\rVert_{2}^{2} &= \\left\\lVert \\sqrt{f \\boldsymbol{w}} \\odot \\boldsymbol{d} \\right\\rVert_{2}^{2}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``f``: The factor of [`weighted_moment_correction`](@ref).
+  - ``\\boldsymbol{w}``: The observation weights.
+  - ``\\boldsymbol{d}``: The deviations of the portfolio returns from the target.
+  - ``\\odot``: The element-wise product.
+
+# Arguments
+
+  - `w`: The resolved observation weights of the measure.
+  - `corrected`: The bias correction of the variance estimator of the measure.
+
+# Returns
+
+  - `(factor, sw)::Tuple`: The factor outside the norm, and the weights of the deviations inside it.
+
+# Related
+
+  - [`weighted_moment_correction`](@ref)
+  - [`set_second_moment_risk!`](@ref)
+"""
+function second_moment_weights(w::StatsBase.AbstractWeights, corrected::Bool)
+    f = StatsBase.varcorrection(w, corrected)
+    g = weighted_moment_correction(w, corrected, f)
+    return g === f ? (f, sqrt.(w)) : (one(g), sqrt.(g * w))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Add JuMP risk constraints for `LowOrderMoment` with `SecondMoment` (semi-variance /
 semi-deviation) to `model`.
 
@@ -387,8 +430,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                 :tsecond_moment_risk_, :csecond_moment_rsoc_,
                                 sqrt_second_moment; prefix = prefix)
     else
-        factor = StatsBase.varcorrection(wi, r.alg.ve.corrected)
-        wi = sqrt.(wi)
+        factor, wi = second_moment_weights(wi, r.alg.ve.corrected)
         second_moment = state_set!(model, prefix, :scaled_second_moment_, i,
                                    JuMP.@expression(model, wi .* second_moment))
         set_second_moment_risk!(model, r.alg.alg2, i, factor, second_moment,
@@ -424,6 +466,11 @@ Under a unit budget the moment has degree two in the unscaled weights, and the r
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr])
 
+# Keyword arguments
+
+  - $(arg_dict[:term_rm])
+  - `prefix::Symbol`: Model State namespace of the build (default: empty, i.e. the bare key).
+
 # Returns
 
   - `risk`: The epigraph variable of the even moment, the risk expression. Under a unit budget it is the expression that the bound acts on when the measure is only a bound.
@@ -442,6 +489,7 @@ Under a unit budget the moment has degree two in the unscaled weights, and the r
 function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::LowOrderMoment{<:Any, <:Any, <:Any, <:EvenMoment},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
+                               term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""), kwargs...)
     w = get_w(model, prefix)
     # The target is subtracted from the returns of the unscaled weights, so it scales with
@@ -477,15 +525,15 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
         end
         ub = even_moment_bound_val(ub)
         # A measure that is only a bound has no term to build.
-        risk = if reads_risk_term(r.settings)
+        risk = if reads_risk_term(term)
             set_even_moment_risk!(model, i, r.alg, even_moment, rows, wi, Td,
                                   effective_k(model); prefix = prefix)
         else
             bound
         end
     else
-        risk, bound = set_risk_epigraphs!(model, reads_risk_term(r.settings),
-                                          !isnothing(ub); prefix = prefix) do k, p
+        risk, bound = set_risk_epigraphs!(model, reads_risk_term(term), !isnothing(ub);
+                                          prefix = prefix) do k, p
             return set_even_moment_risk!(model, i, r.alg, even_moment, rows, wi, Td, k;
                                          prefix = p)
         end

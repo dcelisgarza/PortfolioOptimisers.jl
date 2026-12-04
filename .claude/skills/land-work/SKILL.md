@@ -88,7 +88,9 @@ and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps
 1. Read the diff of the layer, and each issue that it closes. Note the sha of the head.
 2. Check each row of `CODING_STANDARDS.md` that says review. A row with a check in CI needs no
    reader.
-3. Fix each defect on the branch, or file an issue, with a route from the ladder. Leave none.
+3. Fix each defect on the branch, or file an issue. Leave none. An issue that the review finds
+   takes row B of the ladder, `same branch #<pr>` on a `dev-<feature>` head, and the pull request
+   waits for it. On the `dev-sweep` pull request it takes `own branch`, by row F.
 4. Fold the migration notes. First apply the bullet *A bug fix is not a break* of
    `.github/instructions/julia-source-code.instructions.md` § *A design is chosen by the standing
    test*: write a page of `docs/src/next_release/` for each bug fix that it gives a page, and

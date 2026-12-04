@@ -1022,7 +1022,7 @@ end
 
 Views the row owner's state to the surviving assets, and leaves it alone when every asset of `X0` survives in its own order.
 
-The view reads `X0`, the returns of the input universe of the pipeline, because `idx` indexes its columns. Every caller of [`port_opt_view`](@ref) passes the matrix of the universe that the index reads, so a view that checks a memory or a stated order against `size(X0, 2)` sees the universe of that memory.
+The view reads `X0`, the returns of the input universe of the pipeline, because `idx` indexes its columns. Every caller of [`port_opt_view`](@ref) passes the matrix of the universe that the index reads, so a view that checks a memory or a stated order against `size(X0, 2)` sees the universe of that memory. A risk measure that holds its own higher moments views them at `idx` and reads the columns `idx` of that matrix, as in [`cross_val_predict`](@ref) with `cols`.
 
 # Arguments
 

@@ -483,15 +483,16 @@ such an asset a weight of `0`, where the unweighted fit drops it as `NaN`.
     w2 = StatsBase.aweights([0.3, 0.7])
     @test var(SimpleVariance(; w = w2), X2) == var(X2, w2, 1; corrected = true)
     @test cor(GeneralCovariance(; w = w2), X2) == cor(X2, w2, 1)
-    # The guard reads the divisor of `StatsBase` and does not change a valid estimate. A
+    # The guard reads the factor of the divisor and does not change a valid estimate. A
     # covariance estimator other than `StatsBase.SimpleCovariance` has a divisor that the
-    # library does not know, so it keeps its value.
-    @test PO.weighted_moment_guard(2.0, StatsBase.aweights([0.3, 0.7]), true) == 2.0
-    @test isnan(PO.weighted_moment_guard(2.0f0, StatsBase.pweights([0.0, 0.7]), true))
-    @test PO.weighted_moment_guard(2.0f0, StatsBase.pweights([0.0, 0.7]), true) isa Float32
-    @test PO.weighted_comoment_guard(Statistics.cov, PO.GerberCovariance(),
-                                     [1.0 2.0; 2.0 1.0], StatsBase.aweights([1.0])) ==
-          [1.0 2.0; 2.0 1.0]
+    # library does not know, so its correlation keeps its value.
+    fa = PO.weighted_moment_correction(StatsBase.aweights([0.3, 0.7]), true)
+    fp = PO.weighted_moment_correction(StatsBase.pweights([0.0, 0.7]), true)
+    @test PO.weighted_moment_guard(2.0, fa) == 2.0
+    @test isnan(PO.weighted_moment_guard(2.0f0, fp))
+    @test PO.weighted_moment_guard(2.0f0, fp) isa Float32
+    @test PO.weighted_correlation_guard(PO.GerberCovariance(), [1.0 2.0; 2.0 1.0],
+                                        StatsBase.aweights([1.0])) == [1.0 2.0; 2.0 1.0]
 end
 
 @testset "an observation the pass cannot use leaves the cache where it was" begin

@@ -362,7 +362,6 @@ end
                                                :orthogonal_forecast_rescale => "an interface verb: its default, for a rule that keeps the orthogonal part, calls the constructor of `ForecastSplitResult`, the public type of its contract, and the method of `OrthogonalPartCalibration` scales the part (rule 3, #2093)",
                                                :unseen_member_design => "an interface verb: its methods that change no observation call the constructor of `UnseenMemberDesignResult`, the public type of its contract, and the method of `ZeroUnseenMember` builds each change (rule 3, #2093)",
                                                # src/05_Moments (#2092).
-                                               :weighted_comoment_guard => "4 functions share its callee `weighted_moment_guard` (rule 3, #2092)",
                                                :library_covariance_estimator => "its callee is the constructor of `GeneralCovariance` (rule 3, #2092)",
                                                :standardisation_mean => "a public verb that a variance estimator with a mean estimator of its own extends: its generic method calls the constructor of `SimpleExpectedReturns` (rule 3, #2282)",
                                                :comovement_finalise => "2 functions share its callee `comovement_ratio` (rule 3, #2092)",
@@ -378,7 +377,6 @@ end
                                                :calibration_series_matrix => "one method for each series marker: the drawdown forms call `absolute_drawdown_arr`, which 3 functions share, and `relative_drawdown_arr`, which 2 functions share (rule 3, #2098)",
                                                # The portfolio quantities, src/13_Fees.jl to src/15_Tracking.jl (#2099).
                                                :lift_fee_rate => "one method for each form of a fee rate: the vector and the `nothing` forms call `expand_investable_weights`, which 13 functions share (rule 3, #2099)",
-                                               :tracking_benchmark => "one method for each tracking target: the `WeightsTracking` form calls `calc_net_returns`, a shared public verb, and no other method of `tracking_benchmark` calls it, so no driver gives the same answer (rule 3, #2089, #2099)",
                                                # src/16_RiskMeasures (#2100).
                                                :sel => "one method for each form of a slot: the uncertainty-set forms call `ucs_selector`, which 2 functions share, and the other forms call `nothing_scalar_array_selector` (rule 3, #2100)",
                                                :owa_l_moment_crm => "2 functions share its callee `ncrra_weights` (rule 3, #2100)",
