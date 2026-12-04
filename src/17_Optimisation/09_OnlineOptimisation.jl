@@ -1272,7 +1272,7 @@ The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `
  1. A JuMP head or a hierarchical head reads out the bundle it holds in `opt`, and rebuilds itself around the bundle.
  2. An optimiser with no state goes to [`batch_without_state`](@ref).
  3. Rebuild `rd` with [`returns_result`](@ref).
- 4. Rebuild the optimiser with `cache = nothing`. An optimiser that holds a prior also replaces `pe` with the result of the folded prior, through [`read_folded_prior`](@ref). When the read refuses a window that covers no asset, `pe` stays, and the solve refits it over `rd`.
+ 4. Rebuild the optimiser with `cache = nothing`. An optimiser that holds a prior also replaces `pe` with the result of the folded prior, through [`read_folded_prior`](@ref). When the read refuses a window that covers no asset, `pe` stays, and the solve refits it over `rd`. When the read prices no asset, `pe` is a prior result that prices no asset, and the solve fails on it.
  5. Return the optimiser and `rd`.
 
 # Arguments
@@ -1318,24 +1318,27 @@ function batch_from_state(opt, ::AbstractPartialFitState, ::Nothing)
 end
 function batch_from_state(opt, ::AbstractPartialFitState, pe)
     rd = returns_result(opt)
-    return rebuild_struct(opt, (; pe = read_folded_prior(pe), cache = nothing)), rd
+    return rebuild_struct(opt, (; pe = read_folded_prior(pe, rd), cache = nothing)), rd
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Reads the folded prior `pe` out for the batch call of [`batch_from_state`](@ref), or returns `pe` to refit when the read refuses its window.
+Reads the folded prior `pe` out for the batch call of [`batch_from_state`](@ref), or returns what the solve reads when the read refuses its window.
 
 A prior read refuses a window with no asset in its Coverage Universe with an `IsEmptyError`, as the batch prior refuses it, see [`assert_carry_covers_an_asset`](@ref). The batch solve meets that refusal inside [`optimise`](@ref), where [`covered_solve`](@ref) turns it into an [`OptimisationFailure`](@ref) and the fallback chain runs.
 
 The function therefore returns the estimator itself. The solve refits it over the rebuilt returns, which hold every observation that the step folded. A batch fit reads no partial-fit state, so the refit is the batch fit over those rows. The online read then answers the window as the batch walk-forward answers it. A read that covers an asset pays nothing for the check.
 
+A read can also refuse a covered window with a [`NoInvestableAssetError`](@ref), when the prior prices no asset of it. A [`CrossSectionalFactorPrior`](@ref) whose idiosyncratic variances are in their warm-up is an example. A refit of such a prior needs data that `rd` does not hold, such as the Panel Fields. The function then returns a [`LowOrderPrior`](@ref) over `rd` that is `NaN` at every entry of `mu` and `sigma`. The solve fails on it with the same error, see [`covered_solve`](@ref). The fallback chain then runs, as in the batch solve over the same window.
+
 # Arguments
 
   - `pe`: The folded prior estimator.
+  - $(arg_dict[:rd]) It holds the rows that the head folded.
 
 # Returns
 
-  - `pr::Union{AbstractPriorResult, AbstractPriorEstimator}`: The prior that the state gives, or `pe` when its read refuses the window with an `IsEmptyError`.
+  - `pr::Union{AbstractPriorResult, AbstractPriorEstimator}`: The prior that the state gives, or `pe` when the read raises an `IsEmptyError`. On a [`NoInvestableAssetError`](@ref), a prior result that prices no asset.
 
 # Related
 
@@ -1343,15 +1346,24 @@ The function therefore returns the estimator itself. The solve refits it over th
   - [`prior`](@ref)
   - [`assert_carry_covers_an_asset`](@ref)
   - [`covered_solve`](@ref)
+  - [`NoInvestableAssetError`](@ref)
 """
-function read_folded_prior(pe)
+function read_folded_prior(pe, rd::ReturnsResult)
     return try
         prior(pe)
     catch err
-        if !(isa(err, IsEmptyError))
+        if isa(err, NoInvestableAssetError)
+            # A refit needs data that the buffer of the head may not keep, such as the Panel
+            # Fields of a Cross-Sectional Factor Prior, so the read states the prior that
+            # prices no asset (#2582).
+            nan = convert(eltype(rd.X), NaN)
+            N = size(rd.X, 2)
+            LowOrderPrior(; X = rd.X, mu = fill(nan, N), sigma = fill(nan, N, N))
+        elseif isa(err, IsEmptyError)
+            pe
+        else
             rethrow()
         end
-        pe
     end
 end
 function batch_from_state(opt::JuMPOptimisationEstimator)

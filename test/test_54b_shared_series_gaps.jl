@@ -627,7 +627,7 @@ end
         @test_throws PO.IsEmptyError prior(pf)
         @test_throws PO.IsEmptyError prior(pe, rd)
         # The solve over the carry refits the prior, and fails as the batch solve does.
-        @test PO.read_folded_prior(pf) === pf
+        @test PO.read_folded_prior(pf, rd) === pf
         @test isa(optimise(PO.partial_fit!(PO.update_online_estimator(mr(pe)), rd)).retcode,
                   OptimisationFailure)
     end
@@ -648,7 +648,7 @@ end
     @test isnothing(PO.assert_carry_covers_an_asset([NaN, NaN], fill(NaN, 2, 2),
                                                     BitVector([false, true])))
     # A read that raises any other error passes it on.
-    @test_throws ArgumentError PO.read_folded_prior(EmpiricalPrior())
+    @test_throws ArgumentError PO.read_folded_prior(EmpiricalPrior(), rda)
 end
 
 @testset "The carry check reads the coverage of every folded row (#2547)" begin

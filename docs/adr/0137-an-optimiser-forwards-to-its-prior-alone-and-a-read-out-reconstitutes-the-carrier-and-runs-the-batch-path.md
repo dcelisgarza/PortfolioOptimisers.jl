@@ -333,3 +333,9 @@ refusal into an `OptimisationFailure` (ADR 0117, amendment of #2503).
   solve meets the refusal of the batch fit inside `optimise`, the fallback chain runs, and the
   online walk-forward holds the same folds as the batch expanding walk-forward. A read that covers
   an asset is unchanged, and it costs no time and no byte more.
+- **A read that prices no asset of a covered window gives a prior result that prices none
+  (#2582).** The read of a Cross-Sectional Factor Prior raises `NoInvestableAssetError` when no
+  asset is investable at its latest observation. A refit cannot reach that refusal, because the
+  rebuilt carrier holds no Panel Field. So `read_folded_prior` puts a `LowOrderPrior` with `NaN` at
+  every entry in `pe`. The solve meets the `NoInvestableAssetError` of `investable_mask` inside
+  `optimise`, and the fallback chain runs, as in the batch solve over the same window.

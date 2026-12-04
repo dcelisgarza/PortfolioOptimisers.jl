@@ -1753,6 +1753,26 @@ end
     @test isa(resf.retcode, OptimisationSuccess)
     @test resf.w ≈ fill(inv(N), N)
     @test isa(resf.fb[1][2].retcode, OptimisationFailure)
+    # The read-out of the carry over the same rows fails as the batch solve does. A refit
+    # cannot reach the refusal, because the rebuilt returns hold no Panel Field, so the read
+    # states a prior that prices no asset. Before, the read raised outside the solve, and no
+    # fallback ran.
+    mro = PO.partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt,
+                                                              fb = EqualWeighted())), rd)
+    @test_throws PO.NoInvestableAssetError prior(mro.opt.pe)
+    rdo = PO.returns_result(mro.opt)
+    pz = PO.read_folded_prior(mro.opt.pe, rdo)
+    @test isa(pz, LowOrderPrior)
+    @test all(isnan, pz.mu) && all(isnan, pz.sigma) && length(pz.mu) == N
+    reso = with_logger(NullLogger()) do
+        optimise(mro)
+    end
+    @test isa(reso.retcode, OptimisationSuccess)
+    @test reso.w ≈ fill(inv(N), N)
+    @test isa(reso.fb[1][2].retcode, OptimisationFailure)
+    @test all(isnan,
+              optimise(PO.partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt)),
+                                       rd)).w)
 end
 
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose
