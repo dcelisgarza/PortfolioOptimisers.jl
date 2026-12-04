@@ -415,7 +415,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Exception type thrown when no asset of a prior result is investable.
 
-An asset is investable when its expected return and its variance are finite, see [`investable_mask`](@ref). A prior result with no such asset prices no asset. A window of one row gives one, because its covariance has no finite entry. A window in the warm-up of a moment estimator gives one too.
+An asset is investable when its expected return and its variance are finite, see [`investable_mask`](@ref). A prior result with no such asset prices no asset. A window of one row gives one, because its covariance has no finite entry. A window in the warm-up of a moment estimator gives one too. A [`CrossSectionalFactorPrior`](@ref) raises the error when no asset is investable at the latest observation of its window.
 
 The window can cover every asset, so the refusal is not the refusal of a window that covers no asset. A solve of [`optimise`](@ref) catches this error, as it catches that refusal, and returns an [`OptimisationFailure`](@ref), so the fallback chain runs, see [`covered_solve`](@ref). A direct call of [`investable_mask`](@ref) or of a prior verb that reads it gets the error.
 
@@ -443,6 +443,7 @@ Stacktrace:
 
   - [`PortfolioOptimisersError`](@ref)
   - [`investable_mask`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
   - [`covered_solve`](@ref)
   - [`OptimisationFailure`](@ref)
 """

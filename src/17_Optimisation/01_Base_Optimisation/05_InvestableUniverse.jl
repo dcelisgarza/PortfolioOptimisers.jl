@@ -481,7 +481,9 @@ A plain fit refuses a window with no asset in its Coverage Universe, see [`cover
 
 The check reads `rd` in the frame of the solve, with [`optimiser_coverage_flags`](@ref). A gap of a matrix benchmark in the Excess Frame is a gap of the asset, and a raw reader reads the raw returns. The function catches the `IsEmptyError` alone, and reads the Coverage Universe only after it. It rethrows every other error, and an `IsEmptyError` of a solve whose window covers an asset. A solve that covers an asset pays nothing for the check.
 
-A window can cover every asset, and the prior of the solve can still price none. A window of one row gives a covariance with no finite entry. A window in the warm-up of a moment estimator gives `NaN` at every asset. The batch prior returns that estimate, as the fit from a state does. The solve then states no universe too. [`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref), and the function fails on it, as on the refusal of a window that covers no asset.
+A window can cover every asset, and the prior of the solve can still price none. A window of one row gives a covariance with no finite entry. A window in the warm-up of a moment estimator gives `NaN` at every asset. The batch prior returns that estimate, as the fit from a state does. The solve then states no universe too.
+
+[`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref). A [`CrossSectionalFactorPrior`](@ref) raises it when no asset is investable at the latest observation of the window. The function fails on it, as on the refusal of a window that covers no asset.
 
 # Algorithm
 

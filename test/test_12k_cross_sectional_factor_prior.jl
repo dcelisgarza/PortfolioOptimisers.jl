@@ -59,7 +59,7 @@ is now `ExpWeightedCovariance(; centring = PreCentred())`, which is what the ora
 default is, so the overlay reaches its answer to machine precision. `gap_fill_value` recurses
 through a composite that forwards the sample untouched, and `test_08z` gates the trait itself.
 =#
-using Statistics, Distributions, Dates, Random
+using Statistics, Distributions, Dates, Random, Clarabel
 include(joinpath(@__DIR__, "test06c_setup.jl"))
 
 # The four factors every fast testset fits: a market intercept, the one-hot industry block and two
@@ -1638,13 +1638,14 @@ end
         # and stops at the NEXT warm-up in the chain. The default factor prior decays, so its
         # own warm-up is next, and it refuses a factor moment that is not finite. A factor
         # prior with no warm-up passes, and the idiosyncratic variance estimator's warm-up
-        # then refuses under its own name. Every band is named.
+        # then refuses under its own name: no asset is investable at the latest observation
+        # (#2582). Every band is named.
         @test_throws PO.IsNonFiniteError prior(pe, rd)
-        @test_throws PO.IsEmptyError prior(CrossSectionalFactorPrior(; lambda = 1,
-                                                                     factors = factors,
-                                                                     lag = 1,
-                                                                     pe = EmpiricalPrior()),
-                                           rd)
+        @test_throws PO.NoInvestableAssetError prior(CrossSectionalFactorPrior(; lambda = 1,
+                                                                               factors = factors,
+                                                                               lag = 1,
+                                                                               pe = EmpiricalPrior()),
+                                                     rd)
     end
     @testset "A factor prior that warms up over the factor returns" begin
         # A factor prior whose covariance estimator carries a warm-up longer than the
@@ -1714,6 +1715,44 @@ end
         @test length(first(train_idx)) == 2
         @test_throws ArgumentError prior(pe, PO.port_opt_view(rd, first(train_idx), :))
     end
+end
+
+@testset "A solve whose prior prices no asset at the latest observation fails, and its fallback runs (#2582)" begin
+    PO = PortfolioOptimisers
+    # Every asset holds a finite return and an active listing at every row, so the window
+    # covers every asset. Three observations leave the idiosyncratic variance in its warm-up,
+    # so no asset is investable at the latest observation, and the prior prices no asset.
+    # Before #2582 the prior raised an IsEmptyError, which the solve rethrew, so no fallback
+    # ran.
+    rd = csfp_panel(; n_observations = 3, late_listing_proba = 0, delisting_proba = 0,
+                    missing_ratio = 0).rd
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), lag = 1,
+                                   pe = EmpiricalPrior())
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    opt = JuMPOptimiser(; pe = pe, slv = slv)
+    N = size(rd.X, 2)
+    @test all(PO.optimiser_coverage_flags(rd, MeanRisk(; opt = opt)))
+    e = try
+        prior(pe, rd)
+    catch err
+        err
+    end
+    @test isa(e, PO.NoInvestableAssetError)
+    @test occursin("no asset is investable at the latest observation", e.msg)
+    res = optimise(MeanRisk(; opt = opt), rd)
+    @test isa(res.retcode, OptimisationFailure)
+    @test occursin("investable at the latest observation", res.retcode.res)
+    @test all(isnan, res.w)
+    @test length(res.w) == N
+    # The fallback answers.
+    resf = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = opt, fb = EqualWeighted()), rd)
+    end
+    @test isa(resf.retcode, OptimisationSuccess)
+    @test resf.w ≈ fill(inv(N), N)
+    @test isa(resf.fb[1][2].retcode, OptimisationFailure)
 end
 
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose

@@ -819,7 +819,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
   - The regression fits no intercept. The prior states the moments through the factor returns alone, so an intercept would leave its mean out of `mu` and its variance out of `sigma`. Raises an `ArgumentError`.
   - The factor prior determines the factor moments of at least one asset: the loadings of the asset read only factors with a finite mean and a finite variance. Raises an [`IsNonFiniteError`](@ref), from [`assert_cross_sectional_factor_moments`](@ref).
   - The scenario weights of the factor prior, when it carries any, sum to a positive number. Raises a `DomainError`, from [`cross_sectional_scenario_weights`](@ref).
-  - At least one asset is investable at the latest observation. Raises an [`IsEmptyError`](@ref).
+  - At least one asset is investable at the latest observation. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
   - The rules of every verb the algorithm names.
 
 # Returns

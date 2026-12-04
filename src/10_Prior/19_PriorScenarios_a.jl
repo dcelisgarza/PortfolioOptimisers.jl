@@ -1244,7 +1244,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 # Validation
 
   - The factor prior determines the factor moments of at least one asset. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset is investable at the latest observation. Raises an [`IsEmptyError`](@ref).
+  - At least one asset is investable at the latest observation. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
   - The rules of every verb the algorithm names. A resolved `lambda` lies in `[0, 1]`, and a resolved `c` is finite and `>= 0`.
 
 # Returns
@@ -1286,7 +1286,7 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     idx = cross_sectional_investable(am, @view(csfm.vs[end, :]),
                                      cross_sectional_determined(L, rdy))
     @argcheck(!isempty(idx),
-              IsEmptyError("no asset is investable at the latest observation: every asset is either inactive, or carries a non-finite idiosyncratic variance or Factor Exposure, or loads on a factor whose moments the factor prior does not state. Give more observations, or widen the active mask of the Asset Panel."))
+              NoInvestableAssetError("no asset is investable at the latest observation: every asset is either inactive, or carries a non-finite idiosyncratic variance or Factor Exposure, or loads on a factor whose moments the factor prior does not state. Give more observations, or widen the active mask of the Asset Panel."))
     # A factor prior with a Scenario Cap carries its last rows alone, and the scenarios pair
     # the last rows of each history, so the factor returns keep the rows the scenarios keep
     # (#1384).
