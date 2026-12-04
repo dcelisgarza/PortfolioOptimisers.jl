@@ -282,6 +282,13 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
                                                                          fb = InverseVolatility())))),
                   pr)
         @test res.ctx.opt.retcode isa OptimisationFailure && length(res.ctx.opt.fb) == 2
+        # A nested pipeline answers with its optimisation step, and its fallback answers.
+        inner = Pipeline(; steps = (EmpiricalPrior(), InverseVolatility(; fb = res0)))
+        res = fit(Pipeline(; steps = (ObservationWindow(; start = 500), inner)), rd)
+        @test res.ctx.opt.retcode isa OptimisationSuccess && res.w == res0.w
+        inner = Pipeline(; steps = (EmpiricalPrior(), InverseVolatility()))
+        res = fit(Pipeline(; steps = (ObservationWindow(; start = 500), inner)), rd)
+        @test res.ctx.opt.retcode isa OptimisationFailure && all(isnan, res.w)
         # A precomputed result as the last step answers itself.
         res = fit(Pipeline(; steps = (ObservationWindow(; start = 500), res0)), rd)
         @test res.ctx.opt === res0

@@ -959,7 +959,8 @@ The method that Julia selects is the first step.
 
  1. A precomputed result needs no data, so it answers itself.
  2. An optimisation estimator walks its fallback chain with [`walk_fallbacks`](@ref), as [`optimise`](@ref) does. Each estimator of the chain fails, because it has no row to fit. The chain stops at a precomputed result, which answers, or at an estimator with no fallback. The `fb` field of the answer records each failed estimator, as [`FbChain`](@ref) states.
- 3. Any other step, such as a nested pipeline or a callable, fails.
+ 3. A nested [`Pipeline`](@ref) answers with its last step, which is its optimisation step, because a nested pipeline holds no allocation step.
+ 4. Any other step, such as a callable, fails.
 
 A failure is a [`NaiveOptimisationResult`](@ref) with an [`OptimisationFailure`](@ref) and the weights `w`.
 
@@ -986,6 +987,9 @@ function empty_window_answer(::Any, w::VecNum)::OptimisationResult
 end
 function empty_window_answer(res::OptimisationResult, ::VecNum)::OptimisationResult
     return res
+end
+function empty_window_answer(p::Pipeline, w::VecNum)::OptimisationResult
+    return empty_window_answer(step_estimator(p.steps[end]), w)
 end
 function empty_window_answer(opt::OptimisationEstimator, w::VecNum)::OptimisationResult
     return walk_fallbacks(x -> if isa(x, OptimisationResult)
