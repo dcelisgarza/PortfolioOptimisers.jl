@@ -15,7 +15,7 @@ end
 function assert_internal_optimiser(::Union{Pipeline, PipelineResult})::Nothing
     return nothing
 end
-function blend_member_view(member::Union{Pipeline, PipelineResult}, ::Any, ::MatNum)
+function blend_member_view(member::PipelineResult, ::Any, ::MatNum)
     return member
 end
 function assert_prediction_blend_bounds(::ScoreWeightBounds)::Nothing

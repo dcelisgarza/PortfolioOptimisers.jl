@@ -264,7 +264,23 @@ A member whose weights carry names is put on the assets of the call by name. An 
 | A member that is an efficient frontier                                                                        | no                                                                                                                |
 | Prediction members and members of another kind in one `Blend`                                                 | no                                                                                                                |
 | A nested `Blend` of the predictions of several searches                                                       | yes, `predict` blends each inner `Blend` first, and the members of every search share one split                   |
-| [`partial_fit!`](@ref) and an Online Scheme                                                                   | no, the online step of a `Blend` is not available                                                                 |
+| [`partial_fit!`](@ref) and an Online Scheme                                                                   | yes, see *Online step*                                                                                            |
+
+## Online step
+
+[`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref) takes one of two forms, and [`optimise(bl::Blend)`](@ref) with no returns reads out the result of the state.
+
+By default each member steps by its own rule, as each step of a [`Pipeline`](@ref) does. The `Blend` keeps the rows that it folds, as [`EqualWeighted`](@ref) does. Its result equals the batch `Blend` whose members are the results of the members, over every row folded so far.
+
+| Member                                                                                               | The step                                                                            | The result    |
+|:---------------------------------------------------------------------------------------------------- |:----------------------------------------------------------------------------------- |:------------- |
+| An optimisation estimator, a `Blend` among them                                                      | its own `partial_fit!`, with its own refusals                                       | `optimise(m)` |
+| A `Pipeline`, or `Online(pipe; max_history)`                                                         | its own `partial_fit!`, on returns. A `Pipeline` that starts from prices is refused | `fit(pipe)`   |
+| An optimisation Result, a `PipelineResult`, a finite allocation Result, a [`PredictionResult`](@ref) | held                                                                                | the Result    |
+| A member with a zero Combination Weight                                                              | steps, because a schedule on `scale` can turn it on                                 | skipped       |
+| A [`TimeDependent`](@ref) member, or a schedule of `members`                                         | refused, because a schedule swaps the member that holds the state                   |               |
+
+`Online(blend; max_history)` declares the refit of the whole `Blend`. It keeps one buffer of the returns, capped at `max_history`, and no member steps. Its result is `optimise(blend, rows)` over the buffer, so a schedule on the members passes, and an `Online` member is refused. In both forms, `min_solved` and every other schedule resolve at each call of `optimise(bl)`. The fallback `fb` receives the rows of that call, as in batch.
 
 # Mathematical definition
 
@@ -307,14 +323,15 @@ $(DocStringExtensions.FIELDS)
         min_solved::TD{<:Real_CountFraction} = FractionOf(1),
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
         strict::Bool = false,
-        fb::TDO_Option{<:OptE_Opt} = nothing
+        fb::TDO_Option{<:OptE_Opt} = nothing,
+        cache::Option{<:AbstractPartialFitState} = nothing
     ) -> Blend
 
 Keywords correspond to the struct's fields.
 
 ## Time-dependent fields
 
-`members`, `scale`, `mws`, `wr`, `wb`, `wf`, `fees`, `sets`, `min_solved` and `fb` can hold a [`TimeDependent`](@ref) schedule. `members` takes a schedule for one element, as in `members = [static, TimeDependent(…)]`, or for the whole field, one vector of members for each fold. No inner fold loop of `Blend` reads a field. The fold loop that reaches the `Blend` resolves each schedule, and each schedule must bind `:outermost`.
+`members`, `scale`, `mws`, `wr`, `wb`, `wf`, `fees`, `sets`, `min_solved` and `fb` can hold a [`TimeDependent`](@ref) schedule. `members` takes a schedule for one element, as in `members = [static, TimeDependent(…)]`, or for the whole field, one vector of members for each fold. No inner fold loop of `Blend` reads a field. The fold loop that reaches the `Blend` resolves each schedule, and each schedule must bind `:outermost`. When the members step online, a schedule of `members` or of one member is refused. `Online(blend)` admits it.
 
 ## Validation
 
@@ -335,6 +352,7 @@ $(val_dict[:count_fraction_grid])
   - `members`: Recursively updated through [`factory`](@ref).
   - `fees`: Recursively updated through [`factory`](@ref).
   - `fb`: Recursively updated through [`factory`](@ref).
+  - `cache`: Carried unchanged through [`factory`](@ref).
 
 ## View parameters
 
@@ -342,7 +360,8 @@ $(val_dict[:count_fraction_grid])
 
   - `wb` and `sets` recurse through [`port_opt_view`](@ref) with the index alone.
   - `fees` recurses through [`port_opt_view`](@ref) with the returns matrix.
-  - Each member recurses through [`blend_member_view`](@ref) with the returns matrix. A member whose weights carry names stays unchanged, because the `Blend` puts it on the assets of the view by name.
+  - Each member recurses through [`blend_member_view`](@ref) with the returns matrix. A member whose weights carry names stays unchanged, because the `Blend` puts it on the assets of the view by name. A `Pipeline` member that folded rows is the exception, see [`blend_member_view(p::Pipeline, i, X::MatNum)`](@ref).
+  - `cache` is sliced to the selected assets through [`port_opt_view`](@ref).
   - `fb` recurses through [`view_child`](@ref) with the returns matrix.
   - `scale` stays unchanged. It holds one entry for each member, not one for each asset.
 
@@ -353,6 +372,7 @@ $(val_dict[:count_fraction_grid])
   - `members`: Recursively indexed through [`obs_weights_view`](@ref).
   - `fees`: Recursively indexed through [`obs_weights_view`](@ref).
   - `fb`: Recursively indexed through [`obs_weights_view`](@ref).
+  - `cache`: Removed by [`obs_weights_view`](@ref), because a state has no slice on the observation axis.
 
 # Examples
 
@@ -427,13 +447,17 @@ true
     Whether an error replaces a warning. Under `strict`, the weight of a member on an asset outside the call raises an error when `wr` is `nothing`. A constraint that names an asset or a group that `sets` does not hold raises one too.
     """
     strict
+    """
+    State of the online step, or `nothing` until [`partial_fit!`](@ref) writes one. A [`ReturnsBufferState`](@ref) is the Fold Context of the member step. It holds the rows that the members fold, and each member keeps its own state. A [`PipelineBufferState`](@ref) is the buffer of `Online(blend)`, the declared refit, under which no member folds. [`factory`](@ref) carries it unchanged, [`port_opt_view`](@ref) slices it to the selected assets, and [`obs_weights_view`](@ref) drops it.
+    """
+    @fprop cache
     function Blend(members::Union{AbstractVector, TimeDependent},
                    scale::TD_Option{<:VecNum}, mws::TD{<:TargetW_RealisedW},
                    wr::TD_Option{<:RedistributionAlg_Func}, wb::TD_Option{<:WbE_Wb},
                    wf::TD{<:WeightFinaliser}, fees::TD_Option{<:FeesE_Fees},
                    sets::TD_Option{<:UniverseSets}, min_solved::TD{<:Real_CountFraction},
                    ex::FLoops.Transducers.Executor, fb::TDO_Option{<:OptE_Opt},
-                   strict::Bool)
+                   strict::Bool, cache::Option{<:AbstractPartialFitState})
         min_solved = count_or_fraction(min_solved)
         if isa(members, AbstractVector)
             @argcheck(!isempty(members), IsEmptyError("members cannot be empty"))
@@ -457,8 +481,9 @@ true
                                            blend_td_defaults())
         return new{typeof(members), typeof(scale), typeof(mws), typeof(wr), typeof(wb),
                    typeof(wf), typeof(fees), typeof(sets), typeof(min_solved), typeof(ex),
-                   typeof(fb), typeof(strict)}(members, scale, mws, wr, wb, wf, fees, sets,
-                                               min_solved, ex, fb, strict)
+                   typeof(fb), typeof(strict), typeof(cache)}(members, scale, mws, wr, wb,
+                                                              wf, fees, sets, min_solved,
+                                                              ex, fb, strict, cache)
     end
 end
 function Blend(; members::Union{AbstractVector, TimeDependent},
@@ -471,8 +496,10 @@ function Blend(; members::Union{AbstractVector, TimeDependent},
                sets::TD_Option{<:UniverseSets} = nothing,
                min_solved::TD{<:Real_CountFraction} = FractionOf(1),
                ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(), strict::Bool = false,
-               fb::TDO_Option{<:OptE_Opt} = nothing)::Blend
-    return Blend(members, scale, mws, wr, wb, wf, fees, sets, min_solved, ex, fb, strict)
+               fb::TDO_Option{<:OptE_Opt} = nothing,
+               cache::Option{<:AbstractPartialFitState} = nothing)::Blend
+    return Blend(members, scale, mws, wr, wb, wf, fees, sets, min_solved, ex, fb, strict,
+                 cache)
 end
 function time_dependent_field_defaults(::Blend)::NamedTuple
     return blend_td_defaults()
@@ -631,7 +658,7 @@ end
 
 View a member of a [`Blend`](@ref) at the asset indices `i`.
 
-A member whose weights carry no names takes the view of [`port_opt_view`](@ref), because the `Blend` reads it by position. A [`Pipeline`](@ref) and a [`PipelineResult`](@ref) carry the names of their weights. The `Blend` puts them on the assets of the view by name, and the view leaves them unchanged. The pipeline file holds those methods.
+A member whose weights carry no names takes the view of [`port_opt_view`](@ref), because the `Blend` reads it by position. A [`Pipeline`](@ref) and a [`PipelineResult`](@ref) carry the names of their weights. The `Blend` puts them on the assets of the view by name, and the view leaves them unchanged. The pipeline file holds the method for a `PipelineResult`. The file of the online step holds the method for a `Pipeline`. It slices the rows that `Online(pipe)` buffered, and refuses the state of a bare `Pipeline` that folded rows.
 
 # Arguments
 
@@ -674,29 +701,11 @@ function port_opt_view(bl::Blend, i, X::MatNum, args...)::Blend
     return rebuild_struct(bl,
                           (; members = members, wb = port_opt_view(bl.wb, i),
                            fees = port_opt_view(bl.fees, i, X),
-                           sets = port_opt_view(bl.sets, i), fb = view_child(bl.fb, i, X)))
+                           sets = port_opt_view(bl.sets, i), fb = view_child(bl.fb, i, X),
+                           cache = port_opt_view(bl.cache, j)))
 end
 function non_investable_universe(bl::Blend, ni::VecStr)::Blend
     return rebuild_struct(bl, (; sets = non_investable_sets(bl.sets, ni)))
-end
-"""
-    partial_fit!(bl::Blend, rd::ReturnsResult)
-
-Refuse the online step of a [`Blend`](@ref).
-
-The online step of a `Blend` is not available. An Online Scheme reaches this method at its first fold.
-
-# Validation
-
-  - The method always throws an `ArgumentError`.
-
-# Related
-
-  - [`partial_fit!`](@ref)
-  - [`Blend`](@ref)
-"""
-function partial_fit!(::Blend, ::ReturnsResult)
-    return throw(ArgumentError("a Blend has no online step, so `partial_fit!` and an Online Scheme cannot fold observations into it. Refit it on each fold with a walk-forward scheme that is not online, such as `IndexWalkForward`."))
 end
 """
     blend_member_result(member, rd::ReturnsResult; kwargs...)

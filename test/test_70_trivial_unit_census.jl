@@ -230,6 +230,7 @@ end
     and the forward census reads it too.
     =#
     kept_forwards = Dict{Tuple{Symbol, Symbol}, String}(#
+                                                        (:returns_result, :blend_returns_result) => "(b) the state of a `Blend` is one of its many type parameters, so the method passes the field to a function that dispatches on its type (#2536)",
                                                         (:performance_summary, :summarise_input) => "(interface) the shared driver of the keyword methods of the exported verb: it takes their keyword bundle, and no one method can hold its body (rule 3, the review of #2072)",
                                                         (:performance_summary, :candidate_summary) => "(interface) the shared driver of the keyword methods of the exported verb that take candidates: it takes their keyword bundle, and no one method can hold its body (rule 3, the review of #2072)",
                                                         (:set_compact_show!, :set_default!) => "public: (a) a configuration verb that a user calls (#2071)",
@@ -405,6 +406,11 @@ end
                                                :blend_member_view => "its callee `port_opt_view` is a shared public verb, and the method of a `Pipeline` member returns the member, where the verb refuses a `Pipeline` (rule 3, #2531)",
                                                :blend_member_result => "its callee `optimise` is a shared public verb, and the methods of a `Pipeline` and a `PipelineResult` member fit or return the member, where the verb refuses a `Pipeline` (rule 3, #2531)",
                                                :blend_prediction => "2 methods of `blend_prediction` share the callee `blend_fold`, one for a fold and one for each fold of a path, so no one method can hold its body (rule 3, #2535)",
+                                               :step_blend_member => "one method for each kind of member: an estimator calls `partial_fit!`, a shared public verb, a `Pipeline` checks its input first, a Result is held, and a schedule or an unresolved `Online` is refused (rule 3, #2536)",
+                                               :read_out_blend_member => "its callee `optimise` is a shared public verb, and the methods of a `Pipeline` and a Result member fit or return the member (rule 3, #2536)",
+                                               :blend_member_wrapper_path => "5 functions share its callee `element_path`, and the method of a schedule answers `nothing` (rule 3, #2536)",
+                                               :blend_returns_result => "one method for each state of a `Blend`: its callee `returns_result` is a shared verb, the buffer gives its data, and no state refuses (rule 3, #2536)",
+                                               :assert_online_blend_member => "one method for each kind of member: 4 functions share its callee `assert_online_entry`, a `Pipeline` checks its input first, and a Result passes (rule 3, #2536)",
                                                :reprojection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :blend_projection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                # src/18_ExpectedReturns (#2104).

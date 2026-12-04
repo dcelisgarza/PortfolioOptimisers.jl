@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "b2435df3d0d"
+commit = "34028b11e4c"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 35, doc = 0, comment = 5, blank = 4, total = 44 }
@@ -460,6 +460,7 @@ commit = "b2435df3d0d"
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { code = 81, doc = 205, comment = 1, blank = 75, total = 362 }
 "src/21_Pipeline/09_ObservationWindow.jl" = { code = 293, doc = 440, comment = 0, blank = 216, total = 949 }
 "src/21_Pipeline/10_BlendMembers.jl" = { code = 56, doc = 46, comment = 0, blank = 24, total = 126 }
+"src/21_Pipeline/12_OnlineBlend.jl" = { code = 203, doc = 305, comment = 0, blank = 169, total = 677 }
 "src/22_Plotting.jl" = { code = 181, doc = 3086, comment = 111, blank = 1024, total = 4402 }
 "src/23_Aliases.jl" = { code = 265, doc = 591, comment = 24, blank = 161, total = 1041 }
 "src/24_Report/01_PredictionWeights.jl" = { code = 37, doc = 54, comment = 0, blank = 31, total = 122 }

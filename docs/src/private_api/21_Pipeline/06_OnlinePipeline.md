@@ -15,6 +15,7 @@ PortfolioOptimisers.fit_owner_from_state
 PortfolioOptimisers.view_owner
 PortfolioOptimisers.pipeline_fold_fit
 PortfolioOptimisers.step_estimator
+PortfolioOptimisers.step_declaration
 PortfolioOptimisers.rewrap_step
 PortfolioOptimisers.replace_step
 PortfolioOptimisers.is_data_step

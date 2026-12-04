@@ -43,6 +43,8 @@ This state is the declared refit of a [`Pipeline`](@ref), and no step folds unde
 
 The type of the state in `pipe.cache` selects the route. A [`ReturnsBufferState`](@ref) is the Fold Context of the fold route, and a `PipelineBufferState` is the refit route.
 
+`Online(blend)` seeds the same state in the `cache` of a [`Blend`](@ref), with its returns as the input. The type selects the refit of the `Blend` in the same way.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -165,6 +167,20 @@ The online step classifies each step by this estimator. A callable step comes ba
 step_estimator(step) = step
 step_estimator(ps::PipelineStep) = step_estimator(ps.est)
 step_estimator(o::Online) = step_estimator(o.est)
+"""
+    step_declaration(step)
+
+Returns what a [`Pipeline`](@ref) step declares, unwrapped from a [`PipelineStep`](@ref) and not from an [`Online`](@ref) declaration.
+
+The entry check of the row owner reads it, because `Online(est)` and `est` fold in different ways. `Online(blend)` is the refit of a [`Blend`](@ref), under which no member folds.
+
+# Related
+
+  - [`step_estimator`](@ref)
+  - [`assert_online_owner`](@ref)
+"""
+step_declaration(step) = step
+step_declaration(ps::PipelineStep) = step_declaration(ps.est)
 """
     rewrap_step(step, est)
 
@@ -382,8 +398,7 @@ function assert_online_entry(p::Pipeline)
     k = pipeline_row_owner(p)
     @argcheck(k > 0,
               ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into. Add a prior or an optimiser, or refit every fold with `ff = nothing`."))
-    owner = step_estimator(p.steps[k])
-    assert_online_owner(owner, p.names[k])
+    assert_online_owner(step_declaration(p.steps[k]), p.names[k])
     cap = step_online_cap(p.steps[k])
     for i in 1:(k - 1)
         step = p.steps[i]
@@ -416,7 +431,7 @@ end
 
 Refuses a row owner that cannot fold, with an error that names the step.
 
-A prior passes. An optimisation step passes when it passes the checks of [`assert_online_entry`](@ref) for an optimiser. A precomputed result never reaches this check. A result is not a step, so it enters a pipeline only as an entry of a schedule, and the check refuses the schedule first.
+A prior passes. An optimisation step passes when it passes the checks of [`assert_online_entry`](@ref) for an optimiser. An [`Online`](@ref) declaration answers as the estimator that it wraps, except `Online(blend)`, which passes the check of the refit of a [`Blend`](@ref). A precomputed result never reaches this check. A result is not a step, so it enters a pipeline only as an entry of a schedule, and the check refuses the schedule first.
 
 The check refuses an [`OnlinePortfolioSelection`](@ref) head because of its call with no data, not because of its fold. `optimise(opt)` with no data on the head answers a Recursion Result, so it rebuilds no [`ReturnsResult`](@ref) ([`batch_from_state`](@ref)). `fit(pipe)` with no data rebuilds a `ReturnsResult` from the row owner, and then refits the universe steps over it. Two things are missing, and a `ReturnsResult` would supply only the first. A rule whose tree reads no rows holds no rows, so nothing exists to rebuild the `ReturnsResult` from. And `fit(pipe)` with no data expresses a selection as a view of the state of the owner. For a recursion that view is not the run over those columns, because the allocation is a path, the projection couples the columns, and the wealth factor reads every column.
 
@@ -445,6 +460,9 @@ function assert_online_owner(::TimeDependent, name::AbstractString)
 end
 function assert_online_owner(opt::OptimisationEstimator, ::AbstractString)
     return assert_online_entry(opt)
+end
+function assert_online_owner(o::Online, name::AbstractString)
+    return assert_online_owner(o.est, name)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

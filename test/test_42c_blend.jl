@@ -18,8 +18,8 @@
     - `min_solved` drops a failed member, a zero entry of `scale` fits no member, and `fb`
       runs when the mean fails.
     - `mws` reads the target or the realised weights of a finite allocation.
-    - Each field takes a schedule, a fold refits each estimator member and keeps each
-      fitted member, and the online step is refused.
+    - Each field takes a schedule, and a fold refits each estimator member and keeps each
+      fitted member. `test_42e_blend_online.jl` holds the online step.
     =#
 
     PO = PortfolioOptimisers
@@ -207,7 +207,7 @@
         @test TargetWeights() isa PO.AbstractWeightsSource
     end
 
-    @testset "folds, schedules, a search and the online step" begin
+    @testset "folds, schedules and a search" begin
         wf3 = IndexWalkForward(200, 100)
         fold(i) = PO.port_opt_view(rd, (1:200) .+ 100 * (i - 1), :)
         bl = Blend(; members = [InverseVolatility(), mems[3], EqualWeighted()],
@@ -280,10 +280,6 @@
                                                                r = ConditionalValueatRisk()),
                                      rd)
         @test size(gs.test_scores) == (3, 2)
-        @test_throws ArgumentError partial_fit!(Blend(; members = mems), rd)
-        @test_throws ArgumentError cross_val_predict(Blend(;
-                                                           members = [InverseVolatility()]),
-                                                     rd, OnlineIndexWalkForward(200, 100))
     end
 
     @testset "a member that starts with a window reads the slot of its next step" begin

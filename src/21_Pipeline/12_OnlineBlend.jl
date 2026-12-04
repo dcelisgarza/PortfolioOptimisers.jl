@@ -1,0 +1,677 @@
+"""
+    assert_blend_member(o::Online)
+
+Check that an [`Online`](@ref) declaration can be a member of a [`Blend`](@ref).
+
+`Online(pipe; max_history)` is the declared refit of a [`Pipeline`](@ref) member. The warm-up of the online step resolves it, as it resolves the declaration on any estimator. The wrapper is a member when the estimator that it wraps is one.
+
+# Validation
+
+  - `o.est` passes [`assert_blend_member`](@ref).
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`assert_blend_member`](@ref)
+  - [`update_online_estimator(bl::Blend)`](@ref)
+"""
+function assert_blend_member(o::Online)::Nothing
+    return assert_blend_member(o.est)
+end
+function assert_external_optimiser(o::Online)::Nothing
+    return assert_external_optimiser(o.est)
+end
+function assert_internal_optimiser(o::Online)::Nothing
+    return assert_internal_optimiser(o.est)
+end
+"""
+    map_blend_members(f, members::AbstractVector)
+    map_blend_members(f, members::TimeDependent)
+
+Apply `f` to each member of a [`Blend`](@ref), and keep a schedule of the whole field unchanged.
+
+A schedule of the whole `members` field is batch configuration. The fold loop resolves it at each fold, and the online walks over the members pass it through.
+
+# Arguments
+
+  - `f`: The function to apply to each member.
+  - `members`: The `members` field of a `Blend`.
+
+# Returns
+
+  - A `Vector{Union{AbstractEstimator, AbstractResult}}` of the results, or the schedule.
+
+# Related
+
+  - [`update_online_estimator(bl::Blend)`](@ref)
+  - [`copy_states(bl::Blend)`](@ref)
+"""
+function map_blend_members(f, members::AbstractVector)
+    return Union{AbstractEstimator, AbstractResult}[f(m) for m in members]
+end
+function map_blend_members(::Any, members::TimeDependent)
+    return members
+end
+"""
+    step_blend_member(member, rd::ReturnsResult, k::Integer)
+
+Take the online step of one member of a [`Blend`](@ref) on the rows `rd`.
+
+Each member steps by its own rule, as each step of a [`Pipeline`](@ref) does.
+
+  - An optimisation estimator, a nested `Blend` among them, folds through its own [`partial_fit!`](@ref), and its own refusals stand.
+  - A `Pipeline` folds through its own `partial_fit!`, bare or as `Online(pipe)`. A `Pipeline` that starts from prices is refused, because the step of a `Blend` holds returns alone.
+  - A Result is held.
+  - A [`TimeDependent`](@ref) schedule of optimisers is refused, because a schedule swaps the member that carries the state.
+  - An [`Online`](@ref) declaration that no warm-up resolved is refused.
+
+# Arguments
+
+  - `member`: The member.
+  - $(arg_dict[:rd])
+  - `k`: Position of the member, for the messages.
+
+# Validation
+
+  - The refusals above, each an `ArgumentError`, and everything that `partial_fit!` of the member refuses.
+
+# Returns
+
+  - The member, folded or held.
+
+# Related
+
+  - [`partial_fit!`](@ref)
+  - [`Blend`](@ref)
+"""
+function step_blend_member(opt::OptimisationEstimator, rd::ReturnsResult, ::Integer)
+    return partial_fit!(opt, rd)
+end
+function step_blend_member(p::Pipeline, rd::ReturnsResult, k::Integer)
+    assert_blend_member_returns(p, k)
+    return partial_fit!(p, rd)
+end
+function step_blend_member(res::AbstractResult, ::ReturnsResult, ::Integer)
+    return res
+end
+function step_blend_member(::TimeDependent, ::ReturnsResult, k::Integer)
+    return throw(member_schedule_error("members[$k]"))
+end
+function step_blend_member(o::Online, ::ReturnsResult, k::Integer)
+    return throw(ArgumentError("member $k of the Blend holds an `Online($(typeof(o.est).name.name))` that no warm-up resolved, and `partial_fit!(blend, rd)` would fold the estimator that it wraps with no buffer, so its `max_history` would be ignored. Run the Blend through an Online Scheme, whose warm-up resolves the declaration, or call `update_online_estimator(blend)` before the first step."))
+end
+"""
+    assert_blend_member_returns(p::Pipeline, k::Integer)
+
+Refuse a [`Pipeline`](@ref) member of a [`Blend`](@ref) that starts from prices, at its online step.
+
+The online step of a `Blend` takes the rows of a [`ReturnsResult`](@ref). A member that starts from prices has no Data Slot to step on. The refit of a `Pipeline` that holds the `Blend` gives every member the prices of that `Pipeline`.
+
+# Validation
+
+  - The first step of `p` that reads a Data Slot does not read prices. The method throws an `ArgumentError` that names `Online(pipe)` otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`step_blend_member`](@ref)
+  - [`blend_member_result(p::Pipeline, rd::ReturnsResult)`](@ref)
+"""
+function assert_blend_member_returns(p::Pipeline, k::Integer)::Nothing
+    @argcheck(!(:prices in pipe_reads(p)),
+              ArgumentError("member $k of the Blend is a Pipeline that starts from prices, and the online step of a Blend takes returns alone, so the member has no prices to step on. Make the Blend the optimisation step of a Pipeline that starts from prices, and declare the refit of that Pipeline, `Online(Pipeline(; steps = [blend]))`, which fits every member on the prices that it buffers."))
+    return nothing
+end
+"""
+    blend_member_view(p::Pipeline, i, X::MatNum)
+
+View a [`Pipeline`](@ref) member of a [`Blend`](@ref) at the asset indices `i`.
+
+A `Pipeline` with no state stays unchanged. The `Blend` fits it on the returns of the view, and puts its weights on the assets of the view by name.
+
+A `Pipeline` that folded rows holds a state over all the assets of the `Blend`. Its result must read the assets of the view alone, as the batch fit on the returns of the view does. The buffer of `Online(pipe)` holds the returns of the `Blend`, so the view slices its columns at `i`. A bare `Pipeline` that folded rows holds the fitted universe of the pipeline. That state has no view, so the method refuses it.
+
+# Arguments
+
+  - `p`: The member pipeline.
+  - `i`: Indices of the assets that the view keeps.
+  - `X`: The returns matrix that the view reads. The method does not read it.
+
+# Validation
+
+  - `p` holds no state other than the buffer of `Online(pipe)`. An `ArgumentError` that names the state and `Online(pipe)` is thrown otherwise.
+
+# Returns
+
+  - `p`: The member, unchanged or with its buffer viewed at `i`.
+
+# Related
+
+  - [`blend_member_view`](@ref)
+  - [`port_opt_view(bl::Blend, i, X::MatNum, args...)`](@ref)
+"""
+function blend_member_view(p::Pipeline, i, ::MatNum)
+    return pipeline_member_view(p, p.cache, i)
+end
+"""
+    pipeline_member_view(p::Pipeline, cache::PipelineBufferState, i)
+    pipeline_member_view(p::Pipeline, cache, i)
+
+The two arms of [`blend_member_view(p::Pipeline, i, X::MatNum)`](@ref), selected by dispatch on the state that the [`Pipeline`](@ref) carries. A buffer is viewed at `i`. Any other state is refused, and no state keeps `p` unchanged. The refusal is that of the method.
+
+# Related
+
+  - [`blend_member_view(p::Pipeline, i, X::MatNum)`](@ref)
+"""
+function pipeline_member_view(p::Pipeline, cache::PipelineBufferState, i)
+    return rebuild_struct(p, (; cache = port_opt_view(cache, i)))
+end
+function pipeline_member_view(p::Pipeline, ::Any, ::Any)
+    path = online_entry_state(p)
+    @argcheck(isnothing(path),
+              ArgumentError("a Pipeline member of the Blend has folded rows, and holds the state at `$(path)`, and a view of the Blend at a subset of its assets cannot slice that state: the universe of a pipeline is fitted state. Declare the refit of the member, `Online(pipe)`, whose buffer of returns the view slices, or put the universe step inside the member."))
+    return p
+end
+"""
+    partial_fit!(bl::Blend, rd::ReturnsResult)
+
+Fold a block of observations into a [`Blend`](@ref), and solve nothing.
+
+The type of the state in `bl.cache` selects one of two forms of the step.
+
+  - **The member step**, the default. Each member steps by its own rule through [`step_blend_member`](@ref), as each step of a [`Pipeline`](@ref) does. A member with a zero Combination Weight steps too, because a schedule on `scale` can turn it on. The `Blend` keeps a [`ReturnsBufferState`](@ref) of the rows, the Fold Context of a head that holds no prior. [`EqualWeighted`](@ref) keeps the same state. The context rebuilds the returns of the call when `optimise(bl)` reads the result.
+  - **The refit**, `Online(blend; max_history)`. The warm-up seeds a [`PipelineBufferState`](@ref), the buffer of the input of the `Blend`, as `Online(pipe)` seeds it. The step appends `rd` to the buffer, and no member folds.
+
+`optimise(bl)` with no returns reads the result of the state. After member steps, it equals `optimise(Blend(; members = results, rest...), rows)`. Here `results` holds `optimise(m)` for an estimator, `fit(p)` for a pipeline and the Result itself for a Result. `rows` is every row folded so far. Under `Online(blend)`, it equals `optimise(blend, buffer)`.
+
+# Algorithm
+
+For the member step:
+
+ 1. Refuse `rd` with no returns, and a schedule of the whole `members` field.
+ 2. Step each member with [`step_blend_member`](@ref).
+ 3. Fold `rd` into the Fold Context with [`fold_context`](@ref). The context keeps the returns, the factors and the Exogenous Series, because the `Blend` holds no prior.
+ 4. Rebuild `bl` with the stepped members and the context.
+
+For the refit, append `rd` to the buffer with [`partial_fit!`](@ref), and rebuild `bl` with it.
+
+# Arguments
+
+  - `bl`: The blend, with its [`Online`](@ref) declarations resolved by [`update_online_estimator`](@ref).
+  - $(arg_dict[:rd])
+
+# Validation
+
+  - `rd.X` is not `nothing`. An `IsNothingError` is thrown otherwise.
+  - For the member step, `members` is not a [`TimeDependent`](@ref) schedule. An `ArgumentError` that names `Online(blend)` is thrown otherwise.
+  - Everything that [`step_blend_member`](@ref) refuses.
+
+# Returns
+
+  - `bl::Blend`: The blend, with the rows folded.
+
+# Related
+
+  - [`Blend`](@ref)
+  - [`optimise(bl::Blend)`](@ref)
+  - [`step_blend_member`](@ref)
+  - [`update_online_estimator(bl::Blend)`](@ref)
+  - [`assert_online_entry(bl::Blend)`](@ref)
+"""
+function partial_fit!(bl::Blend, rd::ReturnsResult)
+    @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
+    return fold_blend(bl, bl.cache, rd)
+end
+"""
+    fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult)
+    fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult)
+
+The two forms of [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref), selected by dispatch on the state that the [`Blend`](@ref) carries. The steps and the refusals are those of the verb.
+
+# Related
+
+  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+"""
+function fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult)
+    members = bl.members
+    @argcheck(isa(members, AbstractVector), member_schedule_error("members"))
+    members = Union{AbstractEstimator, AbstractResult}[step_blend_member(m, rd, k)
+                                                       for (k, m) in pairs(members)]
+    return rebuild_struct(bl,
+                          (; members = members,
+                           cache = fold_context(cache, rd, nothing, true, true, true)))
+end
+function fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult)
+    return rebuild_struct(bl, (; cache = partial_fit!(cache, rd)))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Build the error that refuses a [`TimeDependent`](@ref) schedule on the members of a [`Blend`](@ref) whose members step.
+
+# Arguments
+
+  - `field`: The path of the schedule, `"members"` or `"members[k]"`.
+
+# Returns
+
+  - `err::ArgumentError`: The error, which names `Online(blend)`.
+
+# Related
+
+  - [`assert_stateless_schedule(bl::Blend)`](@ref)
+  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+"""
+function member_schedule_error(field::AbstractString)::ArgumentError
+    return ArgumentError("`Blend.$(field)` holds a `TimeDependent` schedule, and the online step of a Blend folds each member into its own state: a schedule replaces the member at every fold, so the member that a fold is handed never saw the rows folded before it. Declare the refit of the whole Blend with `Online(blend; max_history = …)`, under which no member folds and a schedule on the members passes, or hold one member and schedule a field that carries no state.")
+end
+"""
+    optimise(bl::Blend; kwargs...)
+
+Read out a folded [`Blend`](@ref). It rebuilds the returns of the rows folded so far, and runs the batch path over them.
+
+After member steps, each member with a positive Combination Weight reads out its own result through [`read_out_blend_member`](@ref). The `Blend` of those results then runs the batch path over the rows of its Fold Context. A member with a zero Combination Weight keeps its state. The method does not read it out, as the batch path does not fit it. Under `Online(blend)`, the `Blend` runs the batch path over its buffer.
+
+The method writes no state, so `min_solved` applies at each call. A member that fails at one call keeps its folds, and comes back at the next call where it solves. The fallback `fb` receives the rebuilt returns, as in batch.
+
+# Algorithm
+
+ 1. Resolve every [`TimeDependent`](@ref) field of `bl` to its static default, with [`reset_time_dependent_estimator`](@ref). The fold loop resolves the schedules of the fold before it calls this method, so the step changes nothing there.
+ 2. Rebuild the returns of the rows folded so far with [`returns_result(bl::Blend)`](@ref), giving `rd`.
+ 3. Read the members out with [`read_out_blend_members`](@ref), under `bl.ex`.
+ 4. Run `optimise(bl, rd; kwargs...)` on the `Blend` of those results, with no state.
+
+# Arguments
+
+  - `bl`: The folded blend.
+  - `kwargs`: Passed to `optimise` of the `Blend` and of each estimator member.
+
+# Validation
+
+  - Everything that [`returns_result(bl::Blend)`](@ref), [`read_out_blend_member`](@ref) and the batch path refuse.
+
+# Returns
+
+  - `res::BlendResult`: The Result of the batch path over the rows folded so far.
+
+# Related
+
+  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+  - [`_optimise(bl::Blend, rd::ReturnsResult)`](@ref)
+  - [`read_out_blend_member`](@ref)
+"""
+function optimise(bl::Blend; kwargs...)
+    bl = reset_time_dependent_estimator(bl)
+    rd = returns_result(bl)
+    members = read_out_blend_members(bl, bl.cache; kwargs...)
+    return optimise(rebuild_struct(bl, (; members = members, cache = nothing)), rd;
+                    kwargs...)
+end
+"""
+    read_out_blend_members(bl::Blend, cache::ReturnsBufferState; kwargs...)
+    read_out_blend_members(bl::Blend, cache::PipelineBufferState; kwargs...)
+
+Read out the members of a folded [`Blend`](@ref), by the form that its state selects.
+
+After member steps, each member with a positive Combination Weight reads out its result through [`read_out_blend_member`](@ref) under `bl.ex`. A member with a zero Combination Weight stays as it is. Under `Online(blend)` no member folded, so the members are batch configuration and stay as they are.
+
+# Arguments
+
+  - `bl`: The blend, with its schedules resolved.
+  - `cache`: The state of `bl`.
+  - `kwargs`: Passed to `optimise` of each estimator member.
+
+# Returns
+
+  - The members of the `Blend` that the batch path runs.
+
+# Related
+
+  - [`optimise(bl::Blend)`](@ref)
+"""
+function read_out_blend_members(bl::Blend, ::ReturnsBufferState; kwargs...)
+    members = bl.members
+    a = bl.scale
+    out = Vector{Union{AbstractEstimator, AbstractResult}}(members)
+    FLoops.@floop bl.ex for k in eachindex(members)
+        if isnothing(a) || a[k] > zero(a[k])
+            out[k] = read_out_blend_member(members[k]; kwargs...)
+        end
+    end
+    return out
+end
+function read_out_blend_members(bl::Blend, ::PipelineBufferState; kwargs...)
+    return bl.members
+end
+"""
+    read_out_blend_member(opt::OptimisationEstimator; kwargs...)
+    read_out_blend_member(p::Pipeline; kwargs...)
+    read_out_blend_member(res::AbstractResult; kwargs...)
+
+Read out one member of a folded [`Blend`](@ref).
+
+An optimisation estimator reads out through `optimise(opt)` with no returns, a nested `Blend` among them. A [`Pipeline`](@ref) reads out through `fit(pipe)` with no data, and ignores `kwargs`. A Result is held, so it returns itself.
+
+# Arguments
+
+  - The member.
+  - `kwargs`: Passed to `optimise` of an estimator.
+
+# Returns
+
+  - `res::AbstractResult`: The Result of the member over the rows that it folded.
+
+# Related
+
+  - [`read_out_blend_members`](@ref)
+  - [`step_blend_member`](@ref)
+"""
+function read_out_blend_member(opt::OptimisationEstimator; kwargs...)
+    return optimise(opt; kwargs...)
+end
+function read_out_blend_member(p::Pipeline; kwargs...)
+    return StatsAPI.fit(p)
+end
+function read_out_blend_member(res::AbstractResult; kwargs...)
+    return res
+end
+"""
+    returns_result(bl::Blend)
+
+Rebuild the [`ReturnsResult`](@ref) of the rows that a [`Blend`](@ref) folded.
+
+After member steps, the Fold Context keeps the rows, as for a head that holds no prior. Under `Online(blend)`, the buffer holds the `ReturnsResult` of the rows as the caller gave them. A [`Pipeline`](@ref) whose optimisation step is the `Blend` calls this method when it reads out the `Blend`.
+
+# Validation
+
+  - `bl` has taken a step. An `ArgumentError` is thrown otherwise.
+
+# Returns
+
+  - `rd::ReturnsResult`: The rows folded so far.
+
+# Related
+
+  - [`optimise(bl::Blend)`](@ref)
+  - [`returns_result`](@ref)
+"""
+function returns_result(bl::Blend)
+    return blend_returns_result(bl, bl.cache)
+end
+"""
+    blend_returns_result(bl::Blend, cache::ReturnsBufferState)
+    blend_returns_result(bl::Blend, cache::PipelineBufferState)
+    blend_returns_result(bl::Blend, ::Nothing)
+
+The three arms of [`returns_result(bl::Blend)`](@ref), selected by dispatch on the state that the [`Blend`](@ref) carries. The refusals are those of that function.
+
+# Related
+
+  - [`returns_result(bl::Blend)`](@ref)
+"""
+function blend_returns_result(::Blend, cache::ReturnsBufferState)
+    return returns_result(cache, cache.X)
+end
+function blend_returns_result(::Blend, cache::PipelineBufferState)
+    @argcheck(!isnothing(cache.data),
+              ArgumentError("`optimise(blend)` with no returns reads the buffer that `Online(blend)` seeded, and this Blend has folded nothing into it. Fold observations with `partial_fit!(blend, rd)` first, or pass the returns to `optimise(blend, rd)`."))
+    return cache.data
+end
+function blend_returns_result(bl::Blend, ::Nothing)
+    return batch_without_state(bl, nothing)
+end
+"""
+    held_timestamps(bl::Blend)
+    held_timestamps(cache::PipelineBufferState)
+
+Read the timestamps that a folded [`Blend`](@ref) holds, or answer `nothing` when it holds none.
+
+The state of the `Blend` answers: the Fold Context after member steps, or the buffer of `Online(blend)`. The alignment check of [`Resume`](@ref) reads this accessor.
+
+# Related
+
+  - [`held_timestamps`](@ref)
+  - [`Resume`](@ref)
+"""
+function held_timestamps(bl::Blend)
+    return held_timestamps(bl.cache)
+end
+function held_timestamps(cache::PipelineBufferState)
+    return isnothing(cache.data) ? nothing : data_timestamps(cache.data)
+end
+"""
+    online_state_seed(bl::Blend, max_history::Option{<:Integer})
+
+Seed the buffer that `Online(blend; max_history)` declares: an empty [`PipelineBufferState`](@ref) with the cap `max_history`.
+
+The buffer holds the input of the [`Blend`](@ref), so `optimise(blend)` is the batch fit over its rows, as for `Online(pipe)`. The state is not a [`ReturnsBufferState`](@ref), because that type selects the member step, under which each member folds.
+
+# Related
+
+  - [`Online`](@ref)
+  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+"""
+function online_state_seed(::Blend, max_history::Option{<:Integer})
+    return PipelineBufferState(; max_history = max_history)
+end
+"""
+    update_online_estimator(bl::Blend)
+
+Resolve the [`Online`](@ref) declarations of the members of a [`Blend`](@ref), at the warm-up.
+
+Each member resolves its own declarations, as each step of a [`Pipeline`](@ref) does. `Online(pipe; max_history)` becomes the pipeline with its buffer, and an optimiser resolves the declarations under its own prior. Under `Online(blend)` no member folds, and [`assert_online_entry`](@ref) refuses a declaration below the wrapper, so the walk finds none to resolve there. A declaration in a field other than `members` stays unresolved, as for every optimiser.
+
+# Related
+
+  - [`update_online_estimator`](@ref)
+  - [`map_blend_members`](@ref)
+"""
+function update_online_estimator(bl::Blend)
+    return rebuild_struct(bl,
+                          (;
+                           members = map_blend_members(update_online_estimator, bl.members)))
+end
+"""
+    copy_states(bl::Blend)
+
+Copy every partial-fit state that a [`Blend`](@ref) carries, and rebuild the blend around the copies.
+
+The states are the own `cache` of the `Blend`, the states under its fields, which [`copy_states`](@ref) copies, and the states of its members. The generic walk does not enter the vector of the members, so this method copies them, and `partial_fit` stays a value verb.
+
+# Related
+
+  - [`copy_states`](@ref)
+  - [`map_blend_members`](@ref)
+"""
+function copy_states(bl::Blend)
+    bl = invoke(copy_states, Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}},
+                bl)
+    return rebuild_struct(bl, (; members = map_blend_members(copy_states, bl.members)))
+end
+"""
+    online_wrapper_path(bl::Blend)
+
+Name the first [`Online`](@ref) declaration in a [`Blend`](@ref), or answer `nothing`.
+
+The walk reads each member first, as `"members[k]"` and the path below it, and then the fields that the generic walk reads. The generic walk does not enter the vector of the members.
+
+# Related
+
+  - [`online_wrapper_path`](@ref)
+  - [`element_path`](@ref)
+"""
+function online_wrapper_path(bl::Blend)
+    path = blend_member_wrapper_path(bl.members)
+    if !isnothing(path)
+        return tree_path(:members, path)
+    end
+    return invoke(online_wrapper_path,
+                  Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, bl)
+end
+"""
+    blend_member_wrapper_path(members::AbstractVector)
+    blend_member_wrapper_path(members::TimeDependent)
+
+Name the first member of a [`Blend`](@ref) that holds an [`Online`](@ref) declaration, as `"[k]"` and the path below it, or answer `nothing`. A schedule answers `nothing`, because its constructor refuses a declaration among its entries.
+
+# Related
+
+  - [`online_wrapper_path(bl::Blend)`](@ref)
+"""
+function blend_member_wrapper_path(members::AbstractVector)
+    return element_path(online_wrapper_path, members)
+end
+function blend_member_wrapper_path(::TimeDependent)
+    return nothing
+end
+"""
+    step_online_cap(bl::Blend)
+
+Read the first `max_history` that an [`Online`](@ref) declaration of a member of a [`Blend`](@ref) carries, then of its other fields, or answer `nothing`.
+
+The refusal of a capped row owner of a [`Pipeline`](@ref) reads this cap. A member that keeps a window keeps it in the rows of the `Blend`. A `Blend` that owns the rows of a `Pipeline` thus declares the window of its members.
+
+# Related
+
+  - [`step_online_cap`](@ref)
+"""
+function step_online_cap(bl::Blend)
+    for m in blend_members(bl.members)
+        cap = step_online_cap(m)
+        if !isnothing(cap)
+            return cap
+        end
+    end
+    return invoke(step_online_cap,
+                  Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, bl)
+end
+"""
+    assert_stateless_schedule(bl::Blend)
+
+Refuse a [`TimeDependent`](@ref) schedule on the members of a [`Blend`](@ref) whose members step, with an error that names the field and `Online(blend)`.
+
+Each member carries its own state when it steps. A schedule of the whole `members` field or of one member replaces a value that holds a state. The check then recurses into each member, so a schedule on the prior of a member optimiser is refused too. `Online(blend)` folds no member, so its entry check does not call this method.
+
+# Validation
+
+  - `bl.members` and each of its entries is not a `TimeDependent`. An `ArgumentError` is thrown otherwise.
+  - Everything that [`assert_stateless_schedule`](@ref) refuses on each member.
+
+# Related
+
+  - [`assert_stateless_schedule`](@ref)
+  - [`assert_online_entry(bl::Blend)`](@ref)
+"""
+function assert_stateless_schedule(bl::Blend)
+    members = bl.members
+    @argcheck(!isa(members, TimeDependent), member_schedule_error("members"))
+    for (k, m) in pairs(members)
+        @argcheck(!isa(m, TimeDependent), member_schedule_error("members[$k]"))
+        assert_stateless_schedule(m)
+    end
+    return nothing
+end
+"""
+    assert_online_entry(bl::Blend)
+    assert_online_entry(o::Online{<:Blend})
+
+Refuse a [`Blend`](@ref) that cannot take the online step, at the entry of the online arm of the fold loop.
+
+A bare `Blend` passes the checks of [`assert_online_entry`](@ref) for an optimiser. It holds no schedule on its members ([`assert_stateless_schedule(bl::Blend)`](@ref)) and no partial-fit state at entry. It holds no [`Online`](@ref) declaration where the warm-up leaves it unresolved. Each member then passes its own entry check through [`assert_online_blend_member`](@ref).
+
+Under `Online(blend)`, the `Blend` carries no state, and no member or field holds an `Online` of its own. No member folds under a refit, so the cap of such a declaration has no effect. A schedule on the members passes.
+
+# Validation
+
+  - The checks above. Each refusal throws an `ArgumentError` that names the field.
+
+# Related
+
+  - [`assert_online_entry`](@ref)
+  - [`assert_online_blend_member`](@ref)
+  - [`partial_fit!(bl::Blend, rd::ReturnsResult)`](@ref)
+"""
+function assert_online_entry(bl::Blend)
+    invoke(assert_online_entry,
+           Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, bl)
+    for (k, m) in pairs(bl.members)
+        assert_online_blend_member(m, k)
+    end
+    return nothing
+end
+function assert_online_entry(o::Online{<:Blend})
+    path = online_entry_state(o.est)
+    @argcheck(isnothing(path),
+              ArgumentError("`Online(blend)` enters the online arm of the fold loop with the Blend carrying a partial-fit state at `$(path)`, and the loop starts cold. Hand the loop the Blend with every `cache` at `nothing`."))
+    member = online_wrapper_path(o.est)
+    @argcheck(isnothing(member),
+              ArgumentError("`Online(blend)` declares a refit of the whole Blend from a buffer of its returns, under which no member folds, and `$(member)` declares an `Online` of its own: it would have no fold to seed, and its `max_history` would be silently ignored. Cap the window of the Blend with `Online(blend; max_history = …)`, or drop the outer wrapper and let each member step and keep its own window."))
+    return nothing
+end
+function assert_online_owner(o::Online{<:Blend}, ::AbstractString)
+    return assert_online_entry(o)
+end
+"""
+    assert_online_blend_member(member, k::Integer)
+
+Run the entry check of the online step on one member of a [`Blend`](@ref).
+
+An estimator, a nested `Blend`, a [`Pipeline`](@ref) and an [`Online`](@ref) declaration pass their own [`assert_online_entry`](@ref). A `Pipeline`, bare or under `Online(pipe)`, that starts from prices is refused first, through [`assert_blend_member_returns`](@ref). A Result is held, so it passes.
+
+# Arguments
+
+  - `member`: The member.
+  - `k`: Position of the member, for the messages.
+
+# Validation
+
+  - The checks above.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`assert_online_entry(bl::Blend)`](@ref)
+"""
+function assert_online_blend_member(m::AbstractEstimator, ::Integer)::Nothing
+    return assert_online_entry(m)
+end
+function assert_online_blend_member(p::Pipeline, k::Integer)::Nothing
+    assert_blend_member_returns(p, k)
+    return assert_online_entry(p)
+end
+function assert_online_blend_member(o::Online{<:Pipeline}, k::Integer)::Nothing
+    assert_blend_member_returns(o.est, k)
+    return assert_online_entry(o)
+end
+function assert_online_blend_member(::AbstractResult, ::Integer)::Nothing
+    return nothing
+end
+"""
+    is_time_dependent(o::Online{<:Blend})
+    needs_previous_weights(o::Online{<:Blend})
+    assert_time_dependent_fold_count(o::Online{<:Blend}, n::Integer, all_binds::Bool = true)
+
+Answer the three traits of the fold loop for `Online(blend)`, as the [`Blend`](@ref) that it wraps.
+
+A `Blend` member and a step of a [`Pipeline`](@ref) can hold the declaration before the warm-up resolves it. The walks of the traits read it there.
+
+# Related
+
+  - [`is_time_dependent(bl::Blend)`](@ref)
+  - [`needs_previous_weights(bl::Blend)`](@ref)
+"""
+is_time_dependent(o::Online{<:Blend}) = is_time_dependent(o.est)
+needs_previous_weights(o::Online{<:Blend}) = needs_previous_weights(o.est)
+function assert_time_dependent_fold_count(o::Online{<:Blend}, n::Integer,
+                                          all_binds::Bool = true)::Nothing
+    return assert_time_dependent_fold_count(o.est, n, all_binds)
+end
