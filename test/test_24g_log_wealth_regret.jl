@@ -409,12 +409,17 @@ and be-the-leader collapses onto the static comparator.
         @test btl_mr.mrd.ts == ts3[2:3]
         @test isapprox(btl_mr.pred[1].res.w, u[2]; atol = 1e-4)
         @test isapprox(btl_mr.pred[2].res.w, u[3]; atol = 1e-4)
-        # From the first row, the default prior's corrected covariance of one row is `NaN`
-        # and its `Posdef` step throws. The prior the docstring of `HindsightSplit` names
-        # fits one row, and the leader is then the same from row 1, and row by row. The
-        # interior leader of row 2 lands `1.1e-4` in norm from `23 / 44` at Clarabel's
-        # default tolerance.
-        @test_throws ArgumentError cross_val_predict(bcrp_mr, rd3, HindsightSplit())
+        # From the first row, the default prior's corrected covariance of one row is `NaN`,
+        # so the prior prices no asset, and the solve of the first fold fails with `NaN`
+        # weights. The later folds are the leaders from the second row. The prior the
+        # docstring of `HindsightSplit` names fits one row, and the leader is then the same
+        # from row 1, and row by row. The interior leader of row 2 lands `1.1e-4` in norm
+        # from `23 / 44` at Clarabel's default tolerance.
+        btl_mr0 = cross_val_predict(bcrp_mr, rd3, HindsightSplit())
+        @test isa(btl_mr0.pred[1].res.retcode, OptimisationFailure)
+        @test all(isnan, btl_mr0.pred[1].res.w)
+        @test isapprox(btl_mr0.pred[2].res.w, u[2]; atol = 1e-4)
+        @test isapprox(btl_mr0.pred[3].res.w, u[3]; atol = 1e-4)
         pe1 = EmpiricalPrior(;
                              ce = PortfolioOptimisersCovariance(;
                                                                 ce = Covariance(;
