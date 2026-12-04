@@ -5,9 +5,7 @@ Runs a covariance estimator, then applies a matrix processing step to its result
 
 `ce` computes the raw matrix. `mp` repairs or filters it with the positive definite repair, the denoise step and the detone step. The library uses this composite as its default covariance estimator.
 
-!!! warning
-
-    The variance of the composite is the diagonal of its processed covariance, so each fit of `var` runs `mp`. [`variance_series`](@ref) fits `var` on the observations `1` to `t` for each row `t`. The fit of row `1` reads one observation, so its covariance is `NaN`. [`Posdef`](@ref), [`Denoise`](@ref) and [`Detone`](@ref) refuse a `NaN` matrix, so the series raises `ArgumentError: matrix contains Infs or NaNs` under the default `mp`. A [`CrossSectionalFactorPrior`](@ref) whose `ve` is the composite reads this series, and so does an [`EWVolatility`](@ref) or an [`EWResidualVolatility`](@ref) whose `ce` is the composite. So both raise too, and so does each one with a [`WindowedCovariance`](@ref) over the composite, as `WindowedCovariance()` is. For a variance series, set no `dn` or `dt`, and remove the positive definite repair with `mp = MatrixProcessing(; pdm = nothing)` or change `pdm` to a step of your own that returns a non-finite matrix without change. The series then has `NaN` in row `1`. With no step in `mp`, the inner estimator `ce` gives the same variance to rounding, so it can be the variance estimator in place of the composite.
+The variance of the composite is the diagonal of its processed covariance, so each fit of `var` runs `mp`. [`variance_series`](@ref) fits `var` on the observations `1` to `t` for each row `t`. The fit of row `1` reads one observation, so its covariance has no finite entry. The composite does not run `mp` on such a matrix, and returns it as it is. The series then has `NaN` in row `1`, as the series of the inner estimator `ce` has. A [`CrossSectionalFactorPrior`](@ref) whose `ve` is the composite reads this series, and so does an [`EWVolatility`](@ref) or an [`EWResidualVolatility`](@ref) whose `ce` is the composite, or a [`WindowedCovariance`](@ref) over it.
 
 # Fields
 

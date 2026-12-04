@@ -86,7 +86,7 @@ commit = "5089588e70"
 "src/05_Moments/08_RankCovariance.jl" = { private_word = 1, words = 999 }
 "src/05_Moments/09_Histogram.jl" = { long_sentence = 21, long_paragraph = 2, rationale = 1, private_word = 1, words = 4078 }
 "src/05_Moments/10_MutualInfoCovariance.jl" = { private_word = 1, words = 519 }
-"src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { long_sentence = 17, long_paragraph = 4, modal = 3, so_opener = 6, private_word = 17, words = 4134 }
+"src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { long_sentence = 16, long_paragraph = 3, modal = 3, so_opener = 5, private_word = 17, words = 4091 }
 "src/05_Moments/15_ShrunkExpectedReturns.jl" = { long_sentence = 6, long_paragraph = 2, so_opener = 2, words = 3577 }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { long_sentence = 1, long_paragraph = 1, rationale = 1, words = 861 }
 "src/05_Moments/18_Coskewness.jl" = { long_sentence = 4, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 3, words = 2941 }

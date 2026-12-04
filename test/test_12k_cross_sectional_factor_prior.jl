@@ -833,28 +833,31 @@ scenario mean.
             end
         end
     end
-    @testset "A composite with a step in mp raises as ve, and with none it fits as its inner estimator" begin
-        # The warning of `PortfolioOptimisersCovariance`: the variance series of the composite
-        # runs `mp` on the `NaN` fit of row 1, so each reader of the series raises.
+    @testset "A composite as ve fits as its inner estimator, with or without a step in mp" begin
+        # The note of `PortfolioOptimisersCovariance`: the variance series of the composite
+        # runs `mp` on the `NaN` fit of row 1, and `mp` returns a matrix with no finite
+        # diagonal entry as it is (#2551), so the series has `NaN` in row 1, as the series of
+        # the inner estimator has. Before #2551 a step in `mp` raised there.
         csv(ve) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
                                             minra = 5, ve = ve)
-        @test_throws ArgumentError prior(csv(PortfolioOptimisersCovariance()), rd)
-        @test_throws ArgumentError prior(csv(WindowedCovariance()), rd)
-        @test_throws ArgumentError descriptor(EWVolatility(;
-                                                           ce = PortfolioOptimisersCovariance()),
-                                              rd)
-        @test_throws ArgumentError descriptor(EWVolatility(; ce = WindowedCovariance()), rd)
+        pw = prior(csv(WindowedCovariance()), rd)
+        @test all(isnan, pw.rr.vs[1, :])
+        @test all(isfinite, pw.rr.vs[2:end, :])
+        dw = descriptor(EWVolatility(; ce = WindowedCovariance()), rd)
+        @test any(isfinite, dw)
         for inner in (Covariance(), ExpWeightedCovariance())
-            nopd = PortfolioOptimisersCovariance(; ce = inner,
-                                                 mp = MatrixProcessing(; pdm = nothing))
-            pc = prior(csv(nopd), rd)
             pn = prior(csv(inner), rd)
-            @test isapprox(pc.rr.vs, pn.rr.vs; rtol = 1e-14, nans = true)
-            @test isapprox(pc.sigma, pn.sigma; rtol = 1e-14)
-            @test isapprox(pc.mu, pn.mu; rtol = 1e-14)
-            @test isapprox(descriptor(EWVolatility(; ce = nopd), rd),
-                           descriptor(EWVolatility(; ce = inner), rd); rtol = 1e-14,
-                           nans = true)
+            dn = descriptor(EWVolatility(; ce = inner), rd)
+            for mp in (MatrixProcessing(), MatrixProcessing(; pdm = nothing))
+                ce = PortfolioOptimisersCovariance(; ce = inner, mp = mp)
+                pc = prior(csv(ce), rd)
+                @test all(isnan, pc.rr.vs[1, :])
+                @test isapprox(pc.rr.vs, pn.rr.vs; rtol = 1e-14, nans = true)
+                @test isapprox(pc.sigma, pn.sigma; rtol = 1e-14)
+                @test isapprox(pc.mu, pn.mu; rtol = 1e-14)
+                @test isapprox(descriptor(EWVolatility(; ce = ce), rd), dn; rtol = 1e-14,
+                               nans = true)
+            end
         end
     end
     @testset "A covariance estimator of another package as ve (#2282)" begin
