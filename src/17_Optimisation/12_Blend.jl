@@ -897,10 +897,13 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
     @argcheck(!any(rc -> isa(rc, AbstractVector), rcs),
               ArgumentError("a member of the Blend gives an efficient frontier, and a Blend reads one weight vector for each member"))
     wi = zeros(Tf, N, K)
-    for (k, (rc, wk, nx)) in zip(act, outs)
+    for (j, k) in pairs(act)
+        # The type of a read is known at the call alone, so the loop indexes each read and
+        # does not iterate it, which would box the state of each step (#2536).
+        out = outs[j]
         # A member that failed holds `NaN`, so the mean fails unless `min_solved` drops it.
-        if any_solved(rc)
-            wi[:, k] = blend_member_weights(wk, nx, rd, bl.wr, bl.strict, k)
+        if any_solved(out[1])
+            wi[:, k] = blend_member_weights(out[2], out[3], rd, bl.wr, bl.strict, k)
         else
             wi[:, k] .= convert(Tf, NaN)
         end
