@@ -440,7 +440,9 @@ It needs no solver and no binary variable. The least weight of a long is `lt`, a
 
 The rules of a threshold and a bound are those of the mixed-integer threshold of a [`JuMPOptimiser`](@ref), so the feasible set is the same. A long with `ub < lt` must be zero, and the finaliser removes it first. A long with `lb > 0` must be held, so its floor is `max(lb, lt)`, and the finaliser never removes it. The bounds give the side of an asset when they exclude one sign. The short side is the mirror.
 
-A side that cannot keep its sum is a gap side. Its held weights can all be under their thresholds, or its caps can sum to less than its mass. The rule can also find no asset to take the mass. The gap side keeps the nearest sum that it can hold, and the other side takes the difference, so the budget stays. [`finalise_weight_bounds`](@ref) reports an [`OptimisationFailure`](@ref) when the other side holds no asset to take it, because no feasible vector exists. An example is a long-only book of two held weights under `ub = 0.4`.
+A side that cannot keep its sum is a gap side. Its held weights can all be under their thresholds, or its caps can sum to less than its mass. The rule can also find no asset to take the mass. The gap side keeps the nearest sum that it can hold, and the other side takes the difference, so the budget stays. [`finalise_weight_bounds`](@ref) reports an [`OptimisationFailure`](@ref) when the rule finds no asset of the other side that can take it.
+
+The failure names the step that failed. It does not state that no feasible vector exists. The finaliser keeps each side and each zero, so it searches a smaller set than the bounds allow. Under `ub = 0.4`, the long-only book `[0.6, 0.4, 0.0]` fails, and `[0.4, 0.4, 0.2]` is feasible. [`IterativeWeightFinaliser`](@ref) finds that vector. The greedy order also never brings back an asset that it removed, and a feasible point of the same set can need one.
 
 A side whose last held weight is under its threshold keeps the nearer of zero and that threshold. When the other side cannot take that difference, the finaliser tries the other sum.
 
@@ -500,7 +502,7 @@ The steps are those of [`threshold_weight_finalise`](@ref).
  2. Fail when a forced asset has a cap under its floor.
  3. Set each side whose sum is within the tolerance of [`weights_bound_tolerance`](@ref) of zero to zero.
  4. On each side, mask the assets of one kind in each pass, with [`threshold_mask!`](@ref). Move their mass with `wr` to the held assets of the side that are not masked, with [`threshold_place!`](@ref). A masked asset takes a mass only when no other asset can take it, and only a mass that moves it back inside its bounds. The kinds, first to last: an asset whose cap is under its threshold, which goes to zero. Each forced asset under its floor, which goes to its floor. Each asset over its cap, which goes to its cap. The smallest held asset under its threshold, which goes to zero. When it is the last held asset of its side, it goes to the nearer of zero and its threshold.
- 5. When `wr` cannot place a mass, the side is a gap side. Its mass goes to the other side at the end of the loop of the side, by `wr`. Fail when the other side cannot take it.
+ 5. When `wr` cannot place a mass, the side is a gap side. Its mass goes to the other side at the end of the loop of the side, by `wr`. Fail when `wr` finds no asset of the other side that can take it.
  6. Repeat steps 4 and 5 until no side moves mass to the other side. A pass masks at least one asset, and the loop stops after `3N` passes for `N` assets.
  7. When the run fails after a side moved its last held asset in step 4, run again from step 3. The other choice goes to the long side, then the short side, then both. Keep the first run that succeeds.
 
@@ -1035,7 +1037,7 @@ function threshold_transfer!(b::ThresholdBook, wr, σ::Integer, dropped::Number)
     return if threshold_place!(b, wr, τ, -dropped)
         nothing
     else
-        "No feasible weights exist: the $(σ > 0 ? "long" : "short") side cannot hold its sum under its bounds and its thresholds, and the other side holds no asset that can take the difference."
+        "The finaliser found no weights that keep each side and each zero. The $(σ > 0 ? "long" : "short") side cannot hold its sum under its bounds and its thresholds, and the rule wr finds no asset of the $(σ > 0 ? "short" : "long") side that can take the difference. A feasible vector can still exist, for example one that holds an asset at zero."
     end
 end
 """

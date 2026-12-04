@@ -66,7 +66,11 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
    that the rule `EvenRedistribution` caused: the finaliser never brings a removed asset back.
    The test file checks each claimed failure of 600 random books against that MIP.
    `OptimisationFailure` comes only when the other side cannot take the difference, and then the
-   fallback chain of the optimiser runs.
+   fallback chain of the optimiser runs. Its text names what the finaliser could not do: it found
+   no weights that keep each side and each zero, and the rule `wr` found no asset of the other side
+   that can take the difference. It does not say that no feasible vector exists (#2568). The
+   finaliser keeps each zero, so it searches a smaller set than the bounds allow: under
+   `ub = 0.4`, `[0.6, 0.4, 0.0]` fails, while `[0.4, 0.4, 0.2]` is feasible.
 7. **The JuMP optimisers get no `wf`.** A JuMP Result states that `w` meets each constraint of its
    model, and a finaliser knows only `wb` and the budget, so it can break a linear constraint, a
    risk limit, a turnover or a tracking constraint with a success code. Code reads the model after

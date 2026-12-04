@@ -134,11 +134,22 @@ using HiGHS, JuMP
         @test w[6] ≈ 0.1 && all(x -> iszero(x) || x >= 0.1 - 1e-12, w)
     end
 
-    @testset "No feasible point fails, and the fallback chain runs" begin
+    @testset "A failure names what the finaliser could not do, and the fallback chain runs" begin
         wb = WeightBounds(; lb = 0.0, ub = 0.4)
         rc, w = PO.finalise_weight_bounds(tf(), wb, [0.6, 0.4, 0.0])
         @test isa(rc, OptimisationFailure)
-        @test occursin("No feasible weights exist: the long side", rc.res)
+        @test occursin("found no weights that keep each side and each zero. The long side",
+                       rc.res)
+        @test occursin("the rule wr finds no asset of the short side", rc.res)
+        @test !occursin("No feasible weights exist", rc.res)
+        # The finaliser keeps each zero. A feasible vector exists, and another finaliser finds it.
+        @test isa(PO.finalise_weight_bounds(IterativeWeightFinaliser(), wb,
+                                            [0.6, 0.4, 0.0])[1], OptimisationSuccess)
+        # An AssetRedistribution that names no receiver gets the same text.
+        rc, _ = PO.finalise_weight_bounds(tf(; lt = Threshold(0.05),
+                                             wr = AssetRedistribution(; idx = 4)), wb01,
+                                          [0.6, 0.3, 0.08, 0.02])
+        @test occursin("found no weights that keep each side and each zero", rc.res)
         X = 0.01 .* randn(StableRNG(11), 60, 2)
         rd = ReturnsResult(; nx = ["a", "b"], X = X)
         fb = EqualWeighted()
