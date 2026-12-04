@@ -420,6 +420,12 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
         on = cross_val_predict(op, pr, OnlineIndexWalkForward(40, 10))
         bt = cross_val_predict(op, pr, IndexWalkForward(40, 10; expand_train = true))
         @test [p.res.w for p in on.pred] ≈ [p.res.w for p in bt.pred]
+        # An entry reads the pipeline that a `Resume` carries, and the state of an
+        # `Online(pipe)` holds the price rows through the last training end.
+        @test po.allocation_pipeline(Resume(on)) === on.opt
+        won = cross_val_predict(Online(op), pr, OnlineIndexWalkForward(40, 10))
+        @test po.allocation_pipeline(Resume(won)) === won.opt
+        @test po.held_timestamps(won.opt) == ts[1:70]
         # A bare allocator has no online step, and each refusal names the allocation step.
         @test_throws "end a `Pipeline` with a `WeightsToShares` step" partial_fit!(GreedyAllocation(),
                                                                                    rd)
