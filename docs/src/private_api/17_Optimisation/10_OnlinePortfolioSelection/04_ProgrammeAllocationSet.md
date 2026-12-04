@@ -10,6 +10,7 @@ PortfolioOptimisers.exposure_keyed
 PortfolioOptimisers.fitted_on_rows
 PortfolioOptimisers.bounds_read_rows
 PortfolioOptimisers.block_reads_prior
+PortfolioOptimisers.exposure_reads_prior
 PortfolioOptimisers.assert_mirror_base
 PortfolioOptimisers.barrier_projection
 PortfolioOptimisers.barrier_upper_bracket

@@ -622,3 +622,42 @@ end
                                                                   alg = L1Norm()))), rd)
     @test success(rf)
 end
+
+@testset "A head that fits no prior takes an exposure row whose space reads no prior" begin
+    # A `DependencySpace` reads the Exogenous Graph of the returns data and no prior (#2578).
+    # Before, a head that fits no prior refused it, and the block resolved it with no rows.
+    gx = ["A", "B", "C", "D", "E", "F"]
+    gd = ReturnsResult(; nx = gx, X = 0.01 .* randn(StableRNG(2297), 120, 6), ng = ["g"],
+                       G = [ExogenousGraph(;
+                                           edges = [("A", "S", 1.0), ("B", "S", 2.0),
+                                                    ("E", "S", 1.0), ("F", "S", 1.0)])])
+    gsets = UniverseSets(; dict = Dict("nx" => gx))
+    lce(val) = LinearConstraintEstimator(; val = val)
+    node = ExposureConstraintEstimator(; lce = lce("S <= 0.3"), space = DependencySpace())
+    gross(w) = sum(abs, w[[1, 2, 5, 6]])
+    ls = WeightBounds(; lb = -1.0, ub = 1.0)
+    for lcse in (PositionConstraintEstimator(; lce = node), node, [lce("C <= 1"), node])
+        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lcse)
+        @test !PO.block_reads_prior(wf.cbe)
+        for h in (EqualWeighted(; wb = ls, sets = gsets, wf),
+                  RandomWeighted(; wb = ls, sets = gsets, wf, seed = 3, rng = StableRNG(1)))
+            res = optimise(h, gd)
+            @test success(res)
+            @test isapprox(sum(res.w), 1; atol = tol)
+            @test gross(res.w) <= 0.3 + 1e-6
+        end
+    end
+    # A row over a `FactorSpace` reads the loadings of the prior, and the head refuses it.
+    fs = ExposureConstraintEstimator(; lce = lce("f1 <= 0.1"), space = FactorSpace())
+    for lcse in (fs, PositionConstraintEstimator(; lce = fs), [node, fs])
+        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lcse)
+        @test PO.block_reads_prior(wf.cbe)
+        @test_throws r"reads a prior" EqualWeighted(; sets = gsets, wf)
+        @test_throws r"reads a prior" RandomWeighted(; sets = gsets, wf)
+    end
+    # A programme set holds the rows for a row over either space, because the graph is the
+    # one in force at the last row of the step.
+    set = ProgrammeAllocationSet(; slv = cslv, sets = gsets, lcse = node)
+    @test !PO.block_reads_prior(set.cbe)
+    @test isnothing(PO.rows_needed(set))
+end

@@ -1057,7 +1057,7 @@ Both owners of a block call it. The shared entry of every head, [`resolve_block_
 
 One rule orders the names and the reduction for every block. Stage 1 resolves before the reduction, and a view at the mask follows its values. This function resolves after the reduction, over the `sets` of the block, which carry the Non-Investable Axis. So a name that left the investable universe drops its row and is not refused, and a precomputed constraint keeps its width. [`assert_investable_constraint_width`](@ref) then refuses a precomputed `lcse` or `gcarde` whose width is not the number of assets of the block.
 
-The method for `pr = nothing` is the method of a programme set that reads no rows, see [`rows_needed`](@ref). Its prior-reading slots hold values that read no prior, so it resolves the slots that read names and the cardinality caps alone, and keeps every other slot. Its Result holds no prior and no rows.
+The method for `pr = nothing` is the method of a programme set that reads no rows, see [`rows_needed`](@ref). It is also the method of a weight finaliser of a head that fits no prior, see [`assert_prior_free_finaliser`](@ref). Its prior-reading slots hold values that read no prior, so it resolves the slots that read names and the cardinality caps alone, and keeps every other slot. An exposure row in `lcse` over a space that reads no prior, such as a [`DependencySpace`](@ref), reads its basis from `rd`. Its Result holds no prior and no rows.
 
 # Algorithm
 
@@ -1075,7 +1075,7 @@ The method on a prior result runs these steps.
 
   - `cbe`: The block, after stage 1 and the view at the mask.
   - `pr`: The prior result of the block, or `nothing` when the block reads no rows.
-  - `rd`: The rows of the block. The method for `pr = nothing` reads only their element type and their width. Outside an Online Update it takes the number of assets in their place, or `nothing` when that number is not known.
+  - `rd`: The rows of the block. The method for `pr = nothing` reads their element type and their width, and gives them to the resolver of `lcse`, see [`rows_keywords`](@ref). Outside an Online Update it takes the number of assets in their place, or `nothing` when that number is not known.
   - `slv`: The solver of the owner, which a Calibration Rule resolves against.
   - $(arg_dict[:strict])
   - `kwargs...`: Passed to [`centrality_constraints`](@ref) and [`phylogeny_constraints`](@ref).
@@ -1142,7 +1142,7 @@ function resolve_constraint_block(cbe::ConstraintBlock, ::Nothing,
                                   strict::Bool = false, kwargs...)::ResolvedConstraintBlock
     sets = cbe.sets
     lcsr = flat_linear_constraints(linear_constraints(cbe.lcse, sets; strict = strict,
-                                                      rows_datatype(rd)...))
+                                                      rows_keywords(rd)...))
     gcardr = linear_constraints(cbe.gcarde, sets; datatype = Int, strict = strict)
     N = rows_width(rd)
     assert_rows_constraint_width(lcsr, gcardr, N)
@@ -1153,27 +1153,27 @@ function resolve_constraint_block(cbe::ConstraintBlock, ::Nothing,
     return ResolvedConstraintBlock(cbe; pr = nothing, rd = nothing, vals...)
 end
 """
-    rows_datatype(rd::Option{<:Integer})
-    rows_datatype(rd::ReturnsResult)
+    rows_keywords(rd::Option{<:Integer})
+    rows_keywords(rd::ReturnsResult)
 
-Returns the element type of the rows of a block that reads no prior, as a keyword of a resolver.
+Returns the rows of a block that reads no prior and their element type, as the keywords of a resolver.
 
-A block with no prior and no rows passes no keyword, so the resolver takes its own default.
+An exposure row over a [`DependencySpace`](@ref) reads its basis from the rows, so the resolver of `lcse` takes them. A block with no prior and no rows passes no keyword, so the resolver takes its own defaults.
 
 # Returns
 
-  - `kw::NamedTuple`: `(; datatype = eltype(rd.X))`, or an empty tuple when `rd` holds no rows.
+  - `kw::NamedTuple`: `(; datatype = eltype(rd.X), rd = rd)`, or an empty tuple when `rd` holds no rows.
 
 # Related
 
   - [`resolve_constraint_block`](@ref)
   - [`rows_width`](@ref)
 """
-function rows_datatype(::Option{<:Integer})::NamedTuple
+function rows_keywords(::Option{<:Integer})::NamedTuple
     return (;)
 end
-function rows_datatype(rd::ReturnsResult)::NamedTuple
-    return (; datatype = eltype(rd.X))
+function rows_keywords(rd::ReturnsResult)::NamedTuple
+    return (; datatype = eltype(rd.X), rd = rd)
 end
 """
     rows_width(rd::Option{<:Integer})
@@ -1188,7 +1188,7 @@ Returns the number of assets of a block that reads no prior: the columns of its 
 # Related
 
   - [`resolve_constraint_block`](@ref)
-  - [`rows_datatype`](@ref)
+  - [`rows_keywords`](@ref)
 """
 function rows_width(rd::Option{<:Integer})
     return rd

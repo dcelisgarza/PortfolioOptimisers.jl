@@ -1546,7 +1546,7 @@ const KEYWORD_BUNDLE_SUFFIXES = ("_kwargs", "_keywords", "_slots", "_td_defaults
 """
 The names of a bundle of keywords that `KEYWORD_BUNDLE_SUFFIXES` does not reach.
 """
-const KEYWORD_BUNDLE_NAMES = (:rows_datatype,)
+const KEYWORD_BUNDLE_NAMES = ()
 
 function is_keyword_bundle(name::Symbol)
     return name in KEYWORD_BUNDLE_NAMES ||

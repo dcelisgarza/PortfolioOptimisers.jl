@@ -441,7 +441,7 @@ end
 
 Tells whether a linear-constraint slot holds an [`ExposureConstraintEstimator`](@ref), bare or in a [`PositionConstraintEstimator`](@ref).
 
-An exposure estimator writes its rows in the basis of the factors, and the loadings of a factor prior take them to the assets. So such a slot resolves on the head's rows at every step, and not once per fold. A vector is keyed by exposure when one of its entries is.
+An exposure estimator writes its rows in the basis of its space. A [`FactorSpace`](@ref) reads loadings, and a [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row. So such a slot resolves on the head's rows at every step, and not once per fold, see [`rows_needed`](@ref). A vector is keyed by exposure when one of its entries is. [`exposure_reads_prior`](@ref) tells whether the basis is read from a prior.
 
 # Returns
 
@@ -451,6 +451,7 @@ An exposure estimator writes its rows in the basis of the factors, and the loadi
 
   - [`resolve_allocation_set`](@ref)
   - [`resolve_constraint_block`](@ref)
+  - [`exposure_reads_prior`](@ref)
 """
 function exposure_keyed(::Any)
     return false
@@ -463,6 +464,35 @@ function exposure_keyed(pce::PositionConstraintEstimator)
 end
 function exposure_keyed(x::AbstractVector)
     return any(exposure_keyed, x)
+end
+"""
+    exposure_reads_prior(x)
+    exposure_reads_prior(x::Union{ExposureConstraintEstimator, PositionConstraintEstimator})
+    exposure_reads_prior(x::AbstractVector)
+
+Tells whether a linear-constraint slot holds an exposure row whose space reads the prior, bare or in a [`PositionConstraintEstimator`](@ref).
+
+The space states the slots that it reads with [`pipe_reads`](@ref), and a space that reads the prior lists `:prior`. A [`FactorSpace`](@ref) with no `re` reads the loadings of the prior. A [`DependencySpace`](@ref) reads the Exogenous Graph of the returns data and no prior. A vector reads the prior when one of its entries does.
+
+# Returns
+
+  - `::Bool`: `true` when an exposure row of the slot reads the prior.
+
+# Related
+
+  - [`block_reads_prior`](@ref)
+  - [`exposure_keyed`](@ref)
+  - [`pipe_reads`](@ref)
+"""
+function exposure_reads_prior(::Any)
+    return false
+end
+function exposure_reads_prior(x::Union{ExposureConstraintEstimator,
+                                       PositionConstraintEstimator})
+    return :prior in pipe_reads(x)
+end
+function exposure_reads_prior(x::AbstractVector)
+    return any(exposure_reads_prior, x)
 end
 """
     fitted_on_rows(x)
@@ -524,7 +554,7 @@ end
 
 Returns the number of rows that a programme set reads at a step.
 
-The set reads every row that the head has folded when one of its slots reads the rows. These slots are weight bounds that read them ([`bounds_read_rows`](@ref)), a risk ceiling that reads them ([`risk_reads_rows`](@ref)), a slot of its block that reads the prior ([`block_reads_prior`](@ref)), and a return floor.
+The set reads every row that the head has folded when one of its slots reads the rows. These slots are weight bounds that read them ([`bounds_read_rows`](@ref)), a risk ceiling that reads them ([`risk_reads_rows`](@ref)), a slot of its block that reads the prior ([`block_reads_prior`](@ref)), an exposure row ([`exposure_keyed`](@ref)), and a return floor. An exposure row reads the rows also when its space reads no prior. A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row of the step. A set that holds no rows has no graph to read.
 
 # Returns
 
@@ -540,6 +570,7 @@ function rows_needed(set::ProgrammeAllocationSet)
     reads = bounds_read_rows(set.wb) ||
             risk_reads_rows(set.r) ||
             block_reads_prior(set.cbe) ||
+            exposure_keyed(set.cbe.lcse) ||
             !isnothing(set.ret)
     return reads ? nothing : 0
 end
@@ -548,7 +579,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Tells whether a slot of a [`ConstraintBlock`](@ref) reads the prior of its owner.
 
-These slots are a tracking error, a centrality or phylogeny estimator ([`fitted_on_rows`](@ref)), an exposure row ([`exposure_keyed`](@ref)), and a Calibration Rule in a norm ceiling or in a penalty ([`calibrated`](@ref)). The weight bounds read the returns data and no prior, see [`bounds_read_rows`](@ref).
+These slots are a tracking error, a centrality or phylogeny estimator ([`fitted_on_rows`](@ref)), an exposure row whose space reads the prior ([`exposure_reads_prior`](@ref)), and a Calibration Rule in a norm ceiling or in a penalty ([`calibrated`](@ref)). The weight bounds read the returns data and no prior, see [`bounds_read_rows`](@ref).
 
 # Arguments
 
@@ -566,7 +597,7 @@ These slots are a tracking error, a centrality or phylogeny estimator ([`fitted_
 function block_reads_prior(cbe::ConstraintBlock)::Bool
     return !isnothing(cbe.tr) ||
            any(fitted_on_rows, (cbe.cte, cbe.ple)) ||
-           exposure_keyed(cbe.lcse) ||
+           exposure_reads_prior(cbe.lcse) ||
            any(calibrated, (cbe.l2c, cbe.lpc, cbe.linfc, cbe.l1, cbe.l2, cbe.lp, cbe.linf))
 end
 """
