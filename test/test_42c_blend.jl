@@ -152,6 +152,9 @@
         ew = optimise(EqualWeighted(), rdp).w
         @test optimise(Blend(; members = [pret, EqualWeighted()]), rdp).w ≈ (iv + ew) / 2
         @test_throws ArgumentError optimise(Blend(; members = [pp]), rdp)
+        # The refusal names the remedy that runs below, with a step that writes the returns.
+        remedy = "fit(Pipeline(; steps = [PricesToReturns(), blend]), prices)"
+        @test_throws remedy optimise(Blend(; members = [pp]), rdp)
         # A zero entry of scale fits no member, so the refusal does not run.
         @test optimise(Blend(; members = [pp, EqualWeighted()], scale = [0, 1]), rdp).w ≈ ew
         inner = Blend(; members = [pp, EqualWeighted()])

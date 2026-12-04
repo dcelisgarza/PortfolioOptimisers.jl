@@ -48,7 +48,7 @@ A `Pipeline` that starts from returns fits on `rd`. A `Pipeline` that starts fro
 """
 function blend_member_result(p::Pipeline, rd::ReturnsResult; kwargs...)
     @argcheck(!(:prices in pipe_reads(p)),
-              ArgumentError("a Pipeline member of the Blend starts from prices, and a call on returns alone has no prices to give it. Make the Blend the optimisation step of a Pipeline that starts from prices, `fit(Pipeline(; steps = [blend]), prices)`, and the member reads the prices of that Pipeline."))
+              ArgumentError("a Pipeline member of the Blend starts from prices, and a call on returns alone has no prices to give it. Make the Blend the optimisation step of a Pipeline that starts from prices, `fit(Pipeline(; steps = [PricesToReturns(), blend]), prices)`, and the member reads the prices of that Pipeline."))
     return StatsAPI.fit(p, rd)
 end
 function blend_member_result(res::PipelineResult, ::ReturnsResult; kwargs...)

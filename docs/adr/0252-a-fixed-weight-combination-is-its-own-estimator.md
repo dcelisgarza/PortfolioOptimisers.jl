@@ -36,7 +36,7 @@ weighted mean of the weights of its members, and `Stacking` does not change.
 | A failed member | `min_solved`, as on the other meta-optimisers. |
 | After the mean | `wb` and `wf`, through `finalise_weight_bounds`. |
 | What it reads | Returns alone, as `PreviousWeights`: no prior and no coverage cut. `pr` is the returns of the call. |
-| Pipelines | `optimise(blend, rd)` fits a `Pipeline` that starts from returns, and refuses one that starts from prices with the remedy `fit(Pipeline(; steps = [blend]), prices)`. As the optimisation step of a `Pipeline`, the step fits each member `Pipeline` on the Data Slot that its first step reads. The methods for pipelines live in `src/21_Pipeline` (ADR 0028). |
+| Pipelines | `optimise(blend, rd)` fits a `Pipeline` that starts from returns, and refuses one that starts from prices with the remedy `fit(Pipeline(; steps = [PricesToReturns(), blend]), prices)`. As the optimisation step of a `Pipeline`, the step fits each member `Pipeline` on the Data Slot that its first step reads. The methods for pipelines live in `src/21_Pipeline` (ADR 0028). |
 | The online step | Refused until its build. |
 
 ## Considered options
