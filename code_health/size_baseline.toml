@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "aae087f35d0"
+commit = "8565deef04f"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 35, doc = 0, comment = 5, blank = 4, total = 44 }
@@ -438,7 +438,7 @@ commit = "aae087f35d0"
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 347, doc = 569, comment = 16, blank = 272, total = 1204 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 100, doc = 236, comment = 1, blank = 88, total = 425 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 364, doc = 583, comment = 11, blank = 266, total = 1224 }
-"src/17_Optimisation/12_Blend/01_Blend.jl" = { code = 292, doc = 431, comment = 4, blank = 177, total = 904 }
+"src/17_Optimisation/12_Blend/01_Blend.jl" = { code = 333, doc = 557, comment = 6, blank = 234, total = 1130 }
 "src/17_Optimisation/12_Blend/02_BlendCandidates.jl" = { code = 94, doc = 253, comment = 0, blank = 113, total = 460 }
 "src/17_Optimisation/12_Blend/03_BlendPredictions.jl" = { code = 166, doc = 178, comment = 2, blank = 88, total = 434 }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { code = 206, doc = 335, comment = 5, blank = 152, total = 698 }

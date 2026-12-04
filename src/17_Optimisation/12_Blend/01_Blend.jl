@@ -469,6 +469,7 @@ Keywords correspond to the struct's fields.
   - No schedule in `members`, in an element of `members`, or in `fb` binds `:nearest`. The constructor throws an `ArgumentError` otherwise.
   - When `scale` is a vector, it passes [`assert_blend_scale`](@ref).
   - When `wb` or `wf` is keyed by name ([`name_keyed`](@ref)) or `fees` is a [`FeesEstimator`](@ref): `!isnothing(sets)`. The constructor throws an `IsNothingError` otherwise.
+  - `wf` passes [`assert_prior_free_finaliser`](@ref), because a `Blend` fits no prior.
   - A plain number in `min_solved` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
   - Each entry and the `default` of each schedule give a valid `Blend`. [`assert_time_dependent_substitution`](@ref) runs the constructor on each of them.
 
@@ -480,6 +481,7 @@ $(val_dict[:count_fraction_grid])
 
   - `members`: Recursively updated through [`factory`](@ref).
   - `fees`: Recursively updated through [`factory`](@ref).
+  - `wf`: Recursively updated through [`factory`](@ref).
   - `fb`: Recursively updated through [`factory`](@ref).
   - `cache`: Carried unchanged through [`factory`](@ref).
 
@@ -487,8 +489,8 @@ $(val_dict[:count_fraction_grid])
 
 `Blend` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
 
-  - `wb`, `wf` and `sets` recurse through [`port_opt_view`](@ref) with the index alone.
-  - `fees` recurses through [`port_opt_view`](@ref) with the returns matrix.
+  - `wb` and `sets` recurse through [`port_opt_view`](@ref) with the index alone.
+  - `fees` and `wf` recurse through [`port_opt_view`](@ref) with the returns matrix.
   - Each member recurses through [`blend_member_view`](@ref) with the returns matrix. A member whose weights carry names stays unchanged, because the `Blend` puts it on the assets of the view by name. A `Pipeline` member that folded rows is the exception, see [`blend_member_view(p::Pipeline, i, X::MatNum)`](@ref).
   - `cache` is sliced to the selected assets through [`port_opt_view`](@ref).
   - `fb` recurses through [`view_child`](@ref) with the returns matrix.
@@ -500,6 +502,7 @@ $(val_dict[:count_fraction_grid])
 
   - `members`: Recursively indexed through [`obs_weights_view`](@ref).
   - `fees`: Recursively indexed through [`obs_weights_view`](@ref).
+  - `wf`: Recursively indexed through [`obs_weights_view`](@ref).
   - `fb`: Recursively indexed through [`obs_weights_view`](@ref).
   - `cache`: Removed by [`obs_weights_view`](@ref), because a state has no slice on the observation axis.
 
@@ -551,7 +554,7 @@ true
     """
     $(field_dict[:wf])
     """
-    wf
+    @fprop @oprop wf
     """
     $(field_dict[:feese])
     """
@@ -599,6 +602,7 @@ true
         if isa(fees, FeesEstimator)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
         end
+        assert_prior_free_finaliser(wf, :Blend)
         assert_time_dependent_substitution(Blend,
                                            (; members, scale, mws, wr, wb, wf, fees, sets,
                                             min_solved, ex, fb, strict),
@@ -647,7 +651,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether the [`Blend`](@ref) needs the previous portfolio weights.
 
-Returns `true` when a member, `bl.fees` or `bl.fb` needs them. It also returns `true` when a [`TimeDependent`](@ref) schedule in a field of `bl` holds a value that needs them.
+Returns `true` when a member, `bl.fees`, `bl.wf` or `bl.fb` needs them. It also returns `true` when a [`TimeDependent`](@ref) schedule in a field of `bl` holds a value that needs them.
 
 # Related
 
@@ -658,6 +662,7 @@ function needs_previous_weights(bl::Blend)
     return (any(f -> needs_previous_weights(getfield(bl, f)), time_dependent_fields(bl)) ||
             any(needs_previous_weights, blend_members(bl.members)) ||
             needs_previous_weights(bl.fees) ||
+            needs_previous_weights(bl.wf) ||
             needs_previous_weights(bl.fb))
 end
 """
@@ -847,7 +852,7 @@ function port_opt_view(bl::Blend, i, X::MatNum, args...)::Blend
     members = map_blend_members(m -> blend_member_view(m, j, X), bl.members)
     return rebuild_struct(bl,
                           (; members = members, wb = port_opt_view(bl.wb, i),
-                           wf = port_opt_view(bl.wf, i),
+                           wf = port_opt_view(bl.wf, i, X),
                            fees = port_opt_view(bl.fees, i, X),
                            sets = port_opt_view(bl.sets, i), fb = view_child(bl.fb, i, X),
                            cache = port_opt_view(bl.cache, j)))
@@ -1047,8 +1052,8 @@ Run the blend.
  4. Find the members to drop with [`dropped_sub_portfolios`](@ref) under `bl.min_solved`, and name them in one warning.
  5. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
  6. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
- 7. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`weight_finaliser_constraints`](@ref).
- 8. Finalise `wi * c` under `wb` and `wf` with [`finalise_weight_bounds`](@ref), and merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
+ 7. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`investable_finaliser`](@ref), with no mask.
+ 8. Finalise `wi * c` under `wb` and `wf` with [`finalise_weight_bounds`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
  9. Return a [`BlendResult`](@ref).
 
 # Arguments
@@ -1114,8 +1119,9 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
                                                  strict = bl.strict), nothing, nothing)
     wb = weight_bounds_constraints(bl.wb, bl.sets; rd = rd, N = N, strict = bl.strict,
                                    datatype = Tf)
-    wf = weight_finaliser_constraints(bl.wf, bl.sets; strict = bl.strict, datatype = Tf)
-    retcode, w = finalise_weight_bounds(wf, wb, wi * c)
+    wf = investable_finaliser(bl.wf, bl.sets, bl.strict, nothing, rd.X)
+    retcode, w = finalise_weight_bounds(wf, wb, wi * c, nothing, rd, bl.sets, fees,
+                                        bl.strict)
     retcode = subset_resampling_retcode(rcs, retcode, any(dropped))
     return BlendResult(; pr = rd, wb = wb, fees = fees, res = res, wi = wi, scale = c,
                        retcode = retcode, w = w, fb = nothing)

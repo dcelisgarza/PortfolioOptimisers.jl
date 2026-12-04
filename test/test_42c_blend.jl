@@ -99,6 +99,39 @@
         @test v.wf.lt.val == [0.085, 0.083, 0.083]
     end
 
+    @testset "a JuMP finaliser reads the sets of the Blend, and a slot reads no prior" begin
+        sets = UniverseSets(; dict = Dict("nx" => nx))
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     settings = Dict("verbose" => false),
+                     check_sol = (; allow_local = true, allow_almost = true))
+        lcse = LinearConstraintEstimator(; val = ["A1 >= 0.2", "A2 <= 0.01"])
+        wf = JuMPWeightFinaliser(; slv = slv, lcse = lcse)
+        # The rows in asset names resolve over the sets of the Blend, and bind on the mean.
+        res = optimise(Blend(; members = mems, sets = sets, wf = wf, ex = seq), rd)
+        @test res.retcode isa OptimisationSuccess
+        @test res.w[1] >= 0.2 - 1e-6
+        @test res.w[2] <= 0.01 + 1e-6
+        @test isapprox(sum(res.w), 1; atol = 1e-6)
+        @test_throws IsNothingError Blend(; members = mems, wf = wf)
+        # A Blend fits no prior, so a slot that reads one is refused, as in EqualWeighted.
+        wfp = JuMPWeightFinaliser(; slv = slv,
+                                  tr = TrackingError(;
+                                                     tr = WeightsTracking(;
+                                                                          w = fill(1 / N,
+                                                                                   N)),
+                                                     err = 0.1))
+        @test_throws r"reads a prior" Blend(; members = mems, wf = wfp)
+        # A turnover slot asks for the previous weights, and a view reaches the block.
+        tn = Turnover(; w = fill(1 / N, N), val = 0.1)
+        @test PO.needs_previous_weights(Blend(; members = mems,
+                                              wf = JuMPWeightFinaliser(; slv = slv,
+                                                                       tn = tn)))
+        bv = PO.port_opt_view(Blend(; members = [InverseVolatility()],
+                                    wf = JuMPWeightFinaliser(; slv = slv, tn = tn)),
+                              [1, 3, 5], X)
+        @test bv.wf.cbe.tn.w == fill(1 / N, 3)
+    end
+
     @testset "the universe of a member is read by name" begin
         sub = ReturnsResult(; nx = nx[3:10], X = X[:, 3:10])
         p8 = fit(Pipeline(; steps = [InverseVolatility()]), sub)

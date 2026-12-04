@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "aae087f35d0"
+commit = "8565deef04f"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 2, arg = 6, cyc_sum = 6, cog_sum = 4, arg_sum = 16, macros = [] }
@@ -437,7 +437,7 @@ commit = "aae087f35d0"
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { cyc = 6, cog = 4, arg = 5, cyc_sum = 115, cog_sum = 50, arg_sum = 137, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { cyc = 3, cog = 3, arg = 5, cyc_sum = 17, cog_sum = 10, arg_sum = 26, macros = [] }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 9, cog = 13, arg = 8, cyc_sum = 106, cog_sum = 108, arg_sum = 94, macros = ["@propagatable"] }
-"src/17_Optimisation/12_Blend/01_Blend.jl" = { cyc = 7, cog = 10, arg = 13, cyc_sum = 60, cog_sum = 40, arg_sum = 53, macros = ["@propagatable"] }
+"src/17_Optimisation/12_Blend/01_Blend.jl" = { cyc = 5, cog = 5, arg = 13, cyc_sum = 65, cog_sum = 26, arg_sum = 73, macros = ["@propagatable"] }
 "src/17_Optimisation/12_Blend/02_BlendCandidates.jl" = { cyc = 5, cog = 8, arg = 4, cyc_sum = 21, cog_sum = 9, arg_sum = 43, macros = [] }
 "src/17_Optimisation/12_Blend/03_BlendPredictions.jl" = { cyc = 6, cog = 10, arg = 7, cyc_sum = 43, cog_sum = 31, arg_sum = 61, macros = [] }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { cyc = 8, cog = 9, arg = 8, cyc_sum = 48, cog_sum = 38, arg_sum = 58, macros = ["@forward_properties", "@propagatable"] }
