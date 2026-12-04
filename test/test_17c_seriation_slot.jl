@@ -231,6 +231,12 @@
         @test length(mem.coordinates) == 8
         @test isnan(mem.coordinates[3])
         @test pc.opt.steps[end].ser.cache.coordinates[3] === NaN
+        # With no prior step the pipeline holds no state, and the universe of the memory is
+        # the Fold Context of the optimisation step. It keeps the asset that the last fold
+        # dropped (#2592).
+        @test isnothing(pc.opt.cache)
+        @test PO.universe_names(pc.opt, nothing) == ["A$i" for i in 1:8]
+        @test pc.pred[end].rd.nx == ["A$i" for i in keep]
         # A Stacking carries the memory to its inner optimisers, as a prior step and as
         # the row owner.
         stk = Stacking(; opti = [sp, InverseVolatility()], opto = sp)
