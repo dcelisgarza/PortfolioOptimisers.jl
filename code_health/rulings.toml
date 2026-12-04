@@ -980,17 +980,6 @@ definition = "undefined_correlation_diagonal!"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
-# Run 46682693591 (958652b258, #2481): the `function` line of
-# `non_investable_universe(::BestConstantRebalancedPortfolio, ::VecStr)` reads 0 while its `return`
-# line runs 877 times. The body calls `non_investable_sets`, which #2470 changed. The file had no
-# miss before it. The same run moved the counter of `port_opt_view(::FactorRiskContribution, ...)`
-# from 0 to 4, so its row of run 43814236929 went.
-[[coverage_exemption]]
-path = "src/17_Optimisation/03_NaiveOptimisation.jl"
-definition = "non_investable_universe"
-misses = 1
-rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
-
 # Run 45870019341 (c4e17c5196, #2358, #2404): the `function` line of this helper reads 0 while
 # every line of its body carries hits. Both branches of `online_selection_result` that fail reach
 # the body, through `test_67j_inactive_assets.jl`. The file had no miss before #2358 added it.

@@ -1981,6 +1981,9 @@ end
     @testset "the constructor raises as its Validation list states" begin
         @test_throws IsEmptyError JuMPOptimiser(; slv = Solver[])
         @test_throws IsNonFiniteError JuMPOptimiser(; slv, bgt = Inf)
+        # A budget bound is finite or `nothing`, in each type that holds one (#2478).
+        @test_throws IsNonFiniteError BudgetCosts(; bgt = Inf, w = fill(1 / 3, 3))
+        @test_throws IsNonFiniteError BudgetMarketImpact(; bgt = NaN, w = fill(1 / 3, 3))
         @test_throws ConflictingArgumentError JuMPOptimiser(; slv,
                                                             bgt = BudgetCosts(;
                                                                               w = fill(1 /
