@@ -377,7 +377,7 @@ end
                                                  debias = nothing,
                                                  regime_lohi_mult = (0.7, 1.6),
                                                  min_val = 0.0, min_obs = 60)
-        @test_throws PO.IsNonFiniteError prior(est(; minra = 5), rows(40))
+        @test_throws PO.NoInvestableAssetError prior(est(; minra = 5), rows(40))
         @test_throws PO.NoInvestableAssetError prior(est(; minra = 5, ve = ve60), rows(50))
         nmin = minimum(prs.rr.csr.n)
         @test nmin == 10

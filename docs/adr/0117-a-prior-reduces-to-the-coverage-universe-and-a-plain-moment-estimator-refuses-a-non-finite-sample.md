@@ -576,3 +576,14 @@ benchmark gap, so that a caller of a direct fit finds that cause.
 Rejected: a prior that prices no asset and returns all `NaN`. It changes every reader of a Prior
 Result, and a direct fit would answer with a result that holds no estimate. The refusal of the fit
 stays, and only the solve of an optimiser turns it into a failure.
+
+## Amendment (2026-12-04, #2587)
+
+**A factor prior that determines no asset refuses with `NoInvestableAssetError`.** The decision
+above says that the named `IsNonFiniteError` of `assert_cross_sectional_factor_moments` fires when no
+asset is determined. The error is now a `NoInvestableAssetError`, with the same message and the
+same counts. A factor prior in its warm-up gives this case: the window can cover every asset, and
+the prior still prices none, as an `EmpiricalPrior` in its warm-up prices none (ADR 0115, amendment
+of #2559). A solve catches the new type, so its fallback runs, where the old type stopped
+`optimise`. The `IsNonFiniteError` of `cross_sectional_ready_factors`, for a hole between two ready
+factors, stays: it names a defect of the factor prior, not a window that prices no asset.

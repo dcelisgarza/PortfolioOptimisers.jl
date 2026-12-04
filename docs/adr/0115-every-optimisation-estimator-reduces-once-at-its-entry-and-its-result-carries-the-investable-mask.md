@@ -183,3 +183,13 @@ from the `IsEmptyError` of a bad argument. With its own type, `covered_solve` re
 ADR 0120, amendments of #2503), and the fallback chain runs. An online reader answers it through
 `covered_window_fit`. A direct call of `investable_mask`, or of a prior that reads it, still
 raises.
+
+A composite prior over an inner prior in its warm-up prices no asset either (#2587). A
+`FactorPrior` and a `FactorBlackLittermanPrior` lift factor moments with no finite variance, so
+`factor_lift` has nothing to repair or factorise, and the estimate is `NaN` at every asset, as the
+estimate of an `EmpiricalPrior` in its warm-up is. Before this, the repair raised a LAPACK
+`ArgumentError` that named no cause, so `optimise` raised and no fallback ran. A composite that
+reduces to the Investable Mask of its inner prior, such as a Black-Litterman, an entropy pooling or
+a `HighOrderFactorPriorEstimator`, refuses with the `NoInvestableAssetError` of `investable_mask`.
+A Cross-Sectional Factor Prior whose factor prior determines no asset refuses with the same error,
+where it raised an `IsNonFiniteError` (ADR 0117). A solve over each fails, and its fallback runs.

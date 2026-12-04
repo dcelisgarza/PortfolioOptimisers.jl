@@ -791,7 +791,7 @@ The warm-up of the Descriptors and the warm-up of the factor prior add up. The D
 
 # Validation
 
-  - At least one asset is determined. Raises an [`IsNonFiniteError`](@ref) that counts the non-finite factor means and covariance entries.
+  - At least one asset is determined. Raises a [`NoInvestableAssetError`](@ref) that counts the non-finite factor means and covariance entries. A factor prior in its warm-up determines no asset, and the prior then prices no asset of the window. A solve of [`optimise`](@ref) catches the error, and its fallback chain runs.
 
 # Returns
 
@@ -806,7 +806,7 @@ The warm-up of the Descriptors and the warm-up of the factor prior add up. The D
 function assert_cross_sectional_factor_moments(mu::VecNum, sigma::MatNum, n::Integer,
                                                det::AbstractVector{Bool})::Nothing
     @argcheck(any(det),
-              IsNonFiniteError("the factor prior read the $n observation(s) left after the Descriptor warm-up and the exposure lag, and stated $(count(!isfinite, mu)) non-finite factor mean(s) and $(count(!isfinite, sigma)) non-finite factor covariance entr(ies), so the moments of no asset are determined. A Descriptor's warm-up and the factor prior's own warm-up are cumulative, so a window must cover both. Give more observations, shorten the warm-up of the Descriptors, or give pe a factor prior that estimates from fewer observations."))
+              NoInvestableAssetError("the factor prior read the $n observation(s) left after the Descriptor warm-up and the exposure lag, and stated $(count(!isfinite, mu)) non-finite factor mean(s) and $(count(!isfinite, sigma)) non-finite factor covariance entr(ies), so the moments of no asset are determined. A Descriptor's warm-up and the factor prior's own warm-up are cumulative, so a window must cover both. Give more observations, shorten the warm-up of the Descriptors, or give pe a factor prior that estimates from fewer observations."))
     return nothing
 end
 """

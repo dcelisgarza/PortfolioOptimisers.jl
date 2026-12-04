@@ -736,6 +736,7 @@ The order of steps 9 and 10 is necessary. [`cokurtosis_residuals`](@ref) reads t
 
   - `dims in (1, 2)`.
   - The prior result of `pe.pe` must hold a regression result, see [`assert_prior_regression`](@ref).
+  - The prior result of `pe.pe` prices at least one asset, through [`investable_mask`](@ref) in step 2. A wrapped [`FactorPrior`](@ref) over a factor prior in its warm-up prices none. The method then raises a [`NoInvestableAssetError`](@ref). A solve of [`optimise`](@ref) catches it, and its fallback chain runs.
   - The wrapped estimator must declare its residual block with a method of [`factor_residual_config`](@ref). The verb has no default. For an estimator with no method, it throws an `ArgumentError`, and it does not read as *no residual block*. [`assert_factor_residual_config`](@ref) checks the shape of the declaration. It throws an `ArgumentError` when the declaration is not `nothing` and not a `NamedTuple` that holds `ve`, `pdm` and `rsd`. These two errors occur only when `pe.rsd` is `true` and a cokurtosis is present.
 
 # Returns

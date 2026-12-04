@@ -382,6 +382,10 @@ The returned `chol` is the transpose of ``[\\mathbf{B} \\mathbf{L}_f \\quad \\ma
 
 The identity ``\\mathtt{chol}^\\intercal \\mathtt{chol} = \\hat{\\mathbf{\\Sigma}}`` holds before matrix processing only. The lift builds `chol` from the `f_sigma` that the caller passed, so step 4 of the algorithm changes `sigma` and does not change `chol`. The default [`MatrixProcessing`](@ref) leaves the projected covariance as it is, because its `pdm` changes nothing on a positive semi-definite matrix. Under that `mp` the identity holds on the returned pair. An `mp` that denoises or detones moves `sigma` and leaves `chol` as it was, so the identity then holds against the unprocessed covariance only. A consumer that needs a factor of the returned `sigma` must factorise it again.
 
+A factor prior in its warm-up gives an `f_sigma` with no finite variance. The lift then has nothing to repair or factorise. It skips the processing of step 4 and the repair of step 7. Step 5 multiplies the loadings by `f_sigma` itself, and the product is `NaN` at every entry.
+
+The lift then returns `NaN` at every entry of `sigma` and of the systematic block of `chol`. An [`EmpiricalPrior`](@ref) in its warm-up gives the same `NaN` estimate. No asset of the prior is investable, see [`investable_mask`](@ref). The lift measures the residual variances as for any other `f_sigma`.
+
 # Algorithm
 
  1. Read the loadings `M` and the intercepts `b` off `rr`.
@@ -431,8 +435,15 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
     (; b, M) = rr
     posterior_mu = M * f_mu + b
     posterior_sigma = M * f_sigma * transpose(M)
-    sample_matrix_processing!(mp, posterior_sigma, posterior_X, T; kwargs...)
-    posterior_csigma = M * matrix_square_root(mtx_sqrt, f_sigma)
+    # A factor prior in its warm-up states no finite variance, so the lift has nothing to
+    # repair or factorise, and the estimate stays `NaN`, as an `EmpiricalPrior` in its warm-up
+    # gives it (#2587). The product of the loadings with such an `f_sigma` is `NaN` at every
+    # entry, as its square root would be.
+    priced = any(isfinite, LinearAlgebra.diag(f_sigma))
+    if priced
+        sample_matrix_processing!(mp, posterior_sigma, posterior_X, T; kwargs...)
+    end
+    posterior_csigma = M * (priced ? matrix_square_root(mtx_sqrt, f_sigma) : f_sigma)
     esigma = nothing
     edof = rr.edof
     ediv = nothing
@@ -443,7 +454,9 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
                                                   size(err, 1))
         err_sigma = LinearAlgebra.diagm(esigma)
         posterior_sigma .+= err_sigma
-        posdef!(matrix_processing_posdef(mp), posterior_sigma)
+        if priced
+            posdef!(matrix_processing_posdef(mp), posterior_sigma)
+        end
         posterior_csigma = hcat(posterior_csigma, sqrt.(err_sigma))
     end
     return LiftedFactorMoments(posterior_mu, posterior_sigma,
@@ -696,6 +709,7 @@ Where:
 
   - `dims in (1, 2)`.
   - If `ts` is not `nothing`, `length(ts)` equals the number of observations of `X`. Otherwise the method raises a `DimensionMismatch`.
+  - A factor prior in its warm-up is not refused. It states no finite variance, and [`factor_lift`](@ref) then returns `NaN` at every entry of `sigma`. No asset of the result is investable. A solve over it fails with the [`NoInvestableAssetError`](@ref) of [`investable_mask`](@ref), and its fallback chain runs, see [`covered_solve`](@ref).
 
 # Returns
 

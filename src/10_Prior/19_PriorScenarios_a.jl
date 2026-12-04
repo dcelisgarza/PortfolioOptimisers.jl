@@ -1243,7 +1243,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 
 # Validation
 
-  - The factor prior determines the factor moments of at least one asset. Raises an [`IsNonFiniteError`](@ref).
+  - The factor prior determines the factor moments of at least one asset. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
   - At least one asset is investable at the latest observation. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
   - The rules of every verb the algorithm names. A resolved `lambda` lies in `[0, 1]`, and a resolved `c` is finite and `>= 0`.
 

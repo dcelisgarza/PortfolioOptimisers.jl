@@ -1639,11 +1639,11 @@ end
         @test occursin("covariance of one observation is not a number", e.msg)
         # The floor is exactly two, and no wider: at three observations the fit clears it
         # and stops at the NEXT warm-up in the chain. The default factor prior decays, so its
-        # own warm-up is next, and it refuses a factor moment that is not finite. A factor
-        # prior with no warm-up passes, and the idiosyncratic variance estimator's warm-up
-        # then refuses under its own name: no asset is investable at the latest observation
-        # (#2582). Every band is named.
-        @test_throws PO.IsNonFiniteError prior(pe, rd)
+        # own warm-up is next, and it determines no asset, so the prior prices none (#2587). A
+        # factor prior with no warm-up passes, and the idiosyncratic variance estimator's
+        # warm-up then refuses under its own name: no asset is investable at the latest
+        # observation (#2582). Every band is named.
+        @test_throws PO.NoInvestableAssetError prior(pe, rd)
         @test_throws PO.NoInvestableAssetError prior(CrossSectionalFactorPrior(; lambda = 1,
                                                                                factors = factors,
                                                                                lag = 1,
@@ -1665,7 +1665,7 @@ end
                                        pe = EmpiricalPrior(;
                                                            ce = ExpWeightedCovariance(;
                                                                                       min_obs = 500)))
-        @test_throws PO.IsNonFiniteError prior(pe, rd)
+        @test_throws PO.NoInvestableAssetError prior(pe, rd)
         # The same fit stands once the factor prior's warm-up fits inside the history, so
         # the refusal reads the warm-up and not merely the estimator.
         pe2 = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1,
@@ -1704,7 +1704,7 @@ end
         catch err
             err
         end
-        @test isa(e, PO.IsNonFiniteError)
+        @test isa(e, PO.NoInvestableAssetError)
         @test occursin("1 non-finite factor mean(s) and 5 non-finite factor covariance",
                        e.msg)
     end
@@ -1776,6 +1776,53 @@ end
     @test all(isnan,
               optimise(PO.partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt)),
                                        rd)).w)
+end
+
+@testset "A solve whose factor prior is in its warm-up fails, and its fallback runs (#2587)" begin
+    PO = PortfolioOptimisers
+    # Every asset holds a finite return and an active listing at every row, so the window
+    # covers every asset. The default factor prior decays, and two observations leave it in
+    # its warm-up, so it determines the moments of no asset, and the prior prices no asset.
+    # Before #2587 the prior raised an IsNonFiniteError, which the solve rethrew, so no
+    # fallback ran.
+    rd = csfp_panel(; n_observations = 3, late_listing_proba = 0, delisting_proba = 0,
+                    missing_ratio = 0).rd
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), lag = 1)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    opt = JuMPOptimiser(; pe = pe, slv = slv)
+    N = size(rd.X, 2)
+    @test all(PO.optimiser_coverage_flags(rd, MeanRisk(; opt = opt)))
+    e = try
+        prior(pe, rd)
+    catch err
+        err
+    end
+    @test isa(e, PO.NoInvestableAssetError)
+    @test occursin("so the moments of no asset are determined", e.msg)
+    # The fit from a state refuses the same window with the same error.
+    eo = try
+        prior(partial_fit!(pe, rd))
+    catch err
+        err
+    end
+    @test isa(eo, PO.NoInvestableAssetError)
+    @test eo.msg == e.msg
+    res = optimise(MeanRisk(; opt = opt), rd)
+    @test isa(res.retcode, OptimisationFailure)
+    @test occursin("so the moments of no asset are determined", res.retcode.res)
+    @test all(isnan, res.w)
+    # The fallback answers.
+    resf = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = opt, fb = EqualWeighted()), rd)
+    end
+    @test isa(resf.retcode, OptimisationSuccess)
+    @test resf.w ≈ fill(inv(N), N)
+    # The solve over the fold fails as the batch solve does.
+    reso = optimise(partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt)), rd))
+    @test isa(reso.retcode, OptimisationFailure)
+    @test all(isnan, reso.w)
 end
 
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose
@@ -1894,7 +1941,7 @@ end
         catch err
             err
         end
-        @test isa(e, PO.IsNonFiniteError)
+        @test isa(e, PO.NoInvestableAssetError)
         @test occursin("so the moments of no asset are determined", e.msg)
     end
 end

@@ -1986,3 +1986,82 @@ end
     @test_throws PortfolioOptimisers.NoInvestableAssetError PortfolioOptimisers.investable_mask(prior(EmpiricalPrior(),
                                                                                                       rd1))
 end
+
+@testset "A composite prior over an inner prior in its warm-up prices no asset, and a solve falls back (#2587)" begin
+    PO = PortfolioOptimisers
+    # Ten rows cover every asset, and the exponentially weighted moments of the inner prior are
+    # in their warm-up, so the inner prior prices no asset, as an `EmpiricalPrior` in its
+    # warm-up does (#2551). Before #2587 every composite below raised
+    # `ArgumentError: matrix contains Infs or NaNs` from the repair of the lifted covariance,
+    # so `optimise` raised and no fallback ran.
+    rdw = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
+    @test all(PO.optimiser_coverage_flags(rdw,
+                                          MeanRisk(; opt = JuMPOptimiser(; slv = slv))))
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    wpe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
+                         ce = RegimeAdjustedExpWeightedCovariance(;
+                                                                  centring = PreCentred()))
+    fpw = FactorPrior(; pe = wpe)
+    fv = LinearConstraintEstimator(; val = "f1 == 0.001")
+    av = LinearConstraintEstimator(; val = "a == 0.001")
+    fbl = FactorBlackLittermanPrior(; pe = wpe, views = fv, sets = sw)
+    hofp = HighOrderFactorPriorEstimator(; pe = fpw)
+    bbl = BayesianBlackLittermanPrior(; pe = fpw, views = fv, sets = sw)
+    epv = LinearConstraintEstimator(; val = "a >= 0.001")
+    # Each batch estimator beside its online form. A prior that reads factor returns folds
+    # through the sample buffer of `Online`, and a forwarding host folds its wrapped prior.
+    lifts = (fpw => PO.Online(fpw), fbl => PO.Online(fbl),
+             HighOrderPriorEstimator(; pe = fpw) =>
+                 HighOrderPriorEstimator(; pe = PO.Online(fpw)))
+    reductions = (hofp => PO.Online(hofp), bbl => PO.Online(bbl),
+                  BlackLittermanPrior(; pe = fpw, views = av, sets = sw) =>
+                      BlackLittermanPrior(; pe = PO.Online(fpw), views = av, sets = sw),
+                  EntropyPoolingPrior(; pe = fpw, sets = sw, mu_views = epv) =>
+                      PO.Online(EntropyPoolingPrior(; pe = fpw, sets = sw, mu_views = epv)))
+    online_prior(oe) = prior(PO.partial_fit!(PO.update_online_estimator(oe), rdw))
+    # A prior that lifts the factor moments carries their `NaN`: the estimate is `NaN` at
+    # every entry of the covariance, in batch and online.
+    @testset "$(nameof(typeof(pe)))" for (pe, oe) in lifts
+        pr = with_logger(NullLogger()) do
+            return prior(pe, rdw)
+        end
+        @test all(isnan, pr.sigma)
+        @test all(isnan, pr.mu)
+        pro = with_logger(NullLogger()) do
+            return online_prior(oe)
+        end
+        @test isequal(pro.mu, pr.mu)
+        @test isequal(pro.sigma, pr.sigma)
+    end
+    # A prior that reduces to the Investable Mask of its inner prior refuses it by name, in
+    # batch and online.
+    @testset "$(nameof(typeof(pe)))" for (pe, oe) in reductions
+        @test_throws PO.NoInvestableAssetError with_logger(() -> prior(pe, rdw),
+                                                           NullLogger())
+        @test_throws PO.NoInvestableAssetError with_logger(() -> online_prior(oe),
+                                                           NullLogger())
+    end
+    # Over each, the solve fails, and the fallback answers. The solve over the fold fails as
+    # the batch solve does.
+    @testset "The solve over $(nameof(typeof(pe)))" for (pe, oe) in
+                                                        (lifts..., reductions...)
+        res = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv)), rdw)
+        end
+        @test isa(res.retcode, OptimisationFailure)
+        @test occursin("no asset of the prior result is investable", res.retcode.res)
+        @test all(isnan, res.w)
+        resf = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                     fb = EqualWeighted()), rdw)
+        end
+        @test isa(resf.retcode, OptimisationSuccess)
+        @test resf.w ≈ fill(inv(N), N)
+        mro = MeanRisk(; opt = JuMPOptimiser(; pe = oe, slv = slv))
+        reso = with_logger(NullLogger()) do
+            return optimise(PO.partial_fit!(PO.update_online_estimator(mro), rdw))
+        end
+        @test isa(reso.retcode, OptimisationFailure)
+        @test all(isnan, reso.w)
+    end
+end
