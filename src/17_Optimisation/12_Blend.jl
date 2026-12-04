@@ -241,7 +241,9 @@ Holds the weighted mean of the target weights of its members, which are fitted p
 
 A Result and a `PipelineResult` keep their weights in a fold of a cross-validation, and the fold predicts with them. An estimator and a `Pipeline` fit on the training rows of the fold.
 
-`mws` selects the weights of each member. [`TargetWeights`](@ref) reads the weights of the optimisation step. [`RealisedWeights`](@ref) reads the weights that the share counts of a finite allocation realise. A finite allocation Result has its realised weights alone, so it gives them under both sources. A `Pipeline` or a `PipelineResult` that ends in a [`WeightsToShares`](@ref) step gives the target weights of its optimisation step under `TargetWeights`, and the realised weights of its allocation under `RealisedWeights`, as [`weights_source_result`](@ref) reads them. A member with no finite allocation has no realised weights, and `RealisedWeights` refuses it.
+`mws` selects the weights of each member. [`TargetWeights`](@ref) reads the weights of the optimisation step. [`RealisedWeights`](@ref) reads the weights that the share counts of a finite allocation realise. A finite allocation Result has its realised weights alone, so it gives them under both sources. A member with no finite allocation has no realised weights, and `RealisedWeights` refuses it.
+
+A `Pipeline` or a `PipelineResult` that ends in a [`WeightsToShares`](@ref) step has both. [`weights_source_result`](@ref) reads its target weights under `TargetWeights`, and the realised weights of its allocation under `RealisedWeights`.
 
 A member whose weights carry names is put on the assets of the call by name. An asset of the call that the member does not hold gets a zero. An asset of the member that the call does not hold is masked, and `wr` moves its weight to the other assets of its side. With `wr = nothing`, the weight stays as cash, and the `Blend` logs a warning that names the member and the assets. With `strict = true`, it throws an `ArgumentError` instead. A member whose weights carry no names is read by position, so it must hold one weight for each asset of the call.
 
@@ -833,7 +835,7 @@ Run the blend.
  4. Find the members to drop with [`dropped_sub_portfolios`](@ref) under `bl.min_solved`, and name them in one warning.
  5. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
  6. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
- 7. Resolve the weight bounds `wb` from `bl.wb` and `bl.sets`, the finaliser `wf` from `bl.wf` and `bl.sets` with [`weight_finaliser_constraints`](@ref), and the fees from `bl.fees` and `bl.sets`.
+ 7. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`weight_finaliser_constraints`](@ref).
  8. Finalise `wi * c` under `wb` and `wf` with [`finalise_weight_bounds`](@ref), and merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
  9. Return a [`BlendResult`](@ref).
 
