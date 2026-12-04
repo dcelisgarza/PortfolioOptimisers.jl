@@ -82,11 +82,11 @@ map_steps(f, ests::AbstractVector) = [f(e) for e in ests]
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Validate that a [`TrainTestSplit`](@ref) and an [`ObservationWindow`](@ref) are first steps of a [`Pipeline`](@ref), and that no nested step contains a split.
+Validate that a [`TrainTestSplit`](@ref) is the first step of a [`Pipeline`](@ref), or the second after an [`ObservationWindow`](@ref), and that no nested step contains a split.
 
 The split keeps the test window away from every fitted step. A stateful step before the split reads the rows of the test window. A [`MissingDataFilter`](@ref) selects the universe from them, and a [`PriceGapFill`](@ref) computes fill values from them, so the fitted state carries test data into the training workflow. At the first position, no step runs before the split. A window before the split cuts rows and fits no state, so the split can follow a window. The check refuses a split inside a nested pipeline at any position, because [`holdout_window`](@ref) reads the steps of the outer pipeline only.
 
-A window acts as a slice of the input by hand, so it is the first step. A nested pipeline that starts with a window cuts the data that it reads, and only its result reaches the outer pipeline. Its last step must write the `:opt` slot, else the cut rows reach the later steps of the outer pipeline.
+The position of a window is the rule of [`assert_window_step_position`](@ref), which the constructor of the `Pipeline` calls on each step.
 
 # Arguments
 
@@ -96,7 +96,6 @@ A window acts as a slice of the input by hand, so it is the first step. A nested
 
   - A `TrainTestSplit` step is at index 1, or at index 2 after an `ObservationWindow`. Raises an `ArgumentError`.
   - No nested `Pipeline` and no [`PipelineStep`](@ref) contains a `TrainTestSplit`. Raises an `ArgumentError`.
-  - Each condition of [`assert_window_step_position`](@ref). Raises an `ArgumentError`.
 
 # Returns
 
@@ -116,7 +115,6 @@ function assert_split_position(ests)::Nothing
         elseif has_split(e)
             throw(ArgumentError("a TrainTestSplit step is nested inside a $(Base.typename(typeof(e)).wrapper) step of a Pipeline; the holdout must be the first step of the outermost Pipeline, where no step has yet touched the data"))
         end
-        assert_window_step_position(e, i)
         return nothing
     end
     return nothing
@@ -496,7 +494,8 @@ The steps keep the form that you give, a `Tuple` or a vector, and the names and 
 
   - `!isempty(steps)`. Raises an `IsEmptyError`.
   - [`pipe_writes`](@ref) is defined for each step. Raises an `ArgumentError`.
-  - A [`TrainTestSplit`](@ref) is the first step only, see [`assert_split_position`](@ref).
+  - A [`TrainTestSplit`](@ref) is the first step, or the second after an [`ObservationWindow`](@ref), see [`assert_split_position`](@ref).
+  - An [`ObservationWindow`](@ref) is the first step, see [`assert_window_step_position`](@ref).
   - Each step declares the slot and the target that it writes, see [`assert_step_declarations`](@ref).
   - An optimisation step is the last step, or the step before an allocation step that is last, see [`assert_terminal_order`](@ref). It writes the `:opt` slot. The allocation step writes the `:allocation` slot, and no step runs after it.
   - A nested pipeline changes no Data Slot that the outer pipeline does not receive, see [`assert_nested_data_slots`](@ref).
@@ -554,6 +553,7 @@ julia> pipe.names
         @argcheck(!isempty(steps), IsEmptyError("steps cannot be empty"))
         @argcheck(length(names) == length(steps), DimensionMismatch)
         assert_split_position(steps)
+        foreach_step(assert_window_step_position, steps)
         # A wrong `writes` declaration is named before the slot order that it misreads.
         assert_step_declarations(steps)
         assert_terminal_order(steps)

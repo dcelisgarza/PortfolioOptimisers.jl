@@ -830,6 +830,8 @@ stops_pipeline(res::ObservationWindowResult)::Bool = isempty(res.rows)
 
 Check the position of an [`ObservationWindow`](@ref) among the steps of a [`Pipeline`](@ref).
 
+The constructor of a `Pipeline` calls it on each step, beside [`assert_split_position`](@ref). A window acts as a slice of the input by hand, so it is the first step. A nested pipeline that starts with a window cuts the data that it reads. Its last step writes the `:opt` slot, so that the cut rows do not reach the later steps of the outer pipeline.
+
 # Arguments
 
   - `step`: A step of the pipeline.

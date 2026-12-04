@@ -3909,7 +3909,8 @@ end
         for f in (PO.assert_split_position, PO.assert_terminal_order,
                   PO.assert_step_declarations, PO.assert_nested_data_slots,
                   PO.assert_constraint_targets, PO.assert_routable,
-                  PO.assert_pipeline_data_benchmark, PO.assert_slot_order)
+                  PO.assert_pipeline_data_benchmark, PO.assert_slot_order,
+                  Base.Fix1(PO.foreach_step, PO.assert_window_step_position))
             @test allocs(f, pt.steps) == 0
         end
     end
