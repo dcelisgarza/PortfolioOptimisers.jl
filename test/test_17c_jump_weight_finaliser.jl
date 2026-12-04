@@ -479,14 +479,16 @@ end
                       (JuMPWeightFinaliser(; slv = cslv,
                                            ple = SemiDefinitePhylogenyEstimator(; pl = NetworkEstimator())),
                        r"graph reader of this optimiser.*\[\"d\"\]"))
-        ho(s) = hopt(; pe, cle, wf, strict = s)
+        ho(s) = hopt(; pe, wf, strict = s)
+        ser = HierarchicalSeriation(; cle)
         prs = [SchurComplementParams(), SchurComplementParams(; gamma = 0.2)]
-        heads = [s -> HierarchicalRiskParity(; opt = ho(s)),
-                 s -> HierarchicalRiskParity(; r = [Variance(), StandardDeviation()],
+        heads = [s -> HierarchicalRiskParity(; ser, opt = ho(s)),
+                 s -> HierarchicalRiskParity(; ser, r = [Variance(), StandardDeviation()],
                                              opt = ho(s)),
-                 s -> HierarchicalEqualRiskContribution(; opt = ho(s)),
-                 s -> SchurComplementHierarchicalRiskParity(; opt = ho(s)),
-                 s -> SchurComplementHierarchicalRiskParity(; params = prs, opt = ho(s)),
+                 s -> HierarchicalEqualRiskContribution(; cle, opt = ho(s)),
+                 s -> SchurComplementHierarchicalRiskParity(; ser, opt = ho(s)),
+                 s -> SchurComplementHierarchicalRiskParity(; ser, params = prs,
+                                                            opt = ho(s)),
                  s -> InverseVolatility(; pe, wf, strict = s),
                  s -> NestedClustered(; pe, cle, wf, strict = s, opti = iv,
                                       opto = InverseVolatility()),
