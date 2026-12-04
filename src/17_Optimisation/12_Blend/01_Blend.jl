@@ -252,7 +252,7 @@ The members are all predictions, a `Blend` of predictions among them, or none is
 
 A `Pipeline` or a `PipelineResult` that ends in a [`WeightsToShares`](@ref) step has both. [`weights_source_result`](@ref) reads its target weights under `TargetWeights`, and the realised weights of its allocation under `RealisedWeights`.
 
-A member whose weights carry names is put on the assets of the call by name. An asset of the call that the member does not hold gets a zero. An asset of the member that the call does not hold is masked, and `wr` moves its weight to the other assets of its side. With `wr = nothing`, the weight stays as cash, and the `Blend` logs a warning that names the member and the assets. With `strict = true`, it throws an `ArgumentError` instead. A member whose weights carry no names is read by position, so it must hold one weight for each asset of the call.
+A member whose weights carry names is put on the assets of the call by name. An asset of the call that the member does not hold gets a zero. An asset of the member that the call does not hold is masked, and `wr` moves its weight to the other assets of its side. With `wr = nothing`, the weight stays as cash. A rule also leaves the weight of a side as cash when that side holds no other asset of the call. In both cases the `Blend` logs a warning that names the member and the assets. With `strict = true`, it throws an `ArgumentError` instead. A member whose weights carry no names is read by position, so it must hold one weight for each asset of the call.
 
 ## Compositions
 
@@ -449,7 +449,7 @@ true
     """
     @fprop fb
     """
-    Whether an error replaces a warning. Under `strict`, the weight of a member on an asset outside the call raises an error when `wr` is `nothing`. A constraint that names an asset or a group that `sets` does not hold raises one too.
+    Whether an error replaces a warning. Under `strict`, the weight of a member on an asset outside the call raises an error when `wr` leaves a part of it as cash. A constraint that names an asset or a group that `sets` does not hold raises one too.
     """
     strict
     """
@@ -786,8 +786,8 @@ Put the weights of member `k` of a [`Blend`](@ref) on the assets of `rd`.
 
  1. When `nx` or `rd.nx` is `nothing`, read `w` by position, and return it.
  2. Find the position of each asset of `nx` in `rd.nx`. The assets that `rd.nx` does not hold make the mask `msk`.
- 3. When `msk` holds a weight that is not zero and `wr` is `nothing`, log a warning that names the member and the assets. Under `strict`, throw an `ArgumentError` instead.
- 4. Move the weight of the masked assets with [`redistribute_weights`](@ref) under `wr`, after [`assert_redistribution_rule`](@ref) checks `wr` against the length of `w`.
+ 3. Move the weight of the masked assets with [`redistribute_weights`](@ref) under `wr`, after [`assert_redistribution_rule`](@ref) checks `wr` against the length of `w`.
+ 4. Check with [`warn_blend_member_cash`](@ref) that the rule keeps the sum of each side.
  5. Put the other weights at their positions in `rd.nx`, with a zero at every other asset of `rd`.
 
 # Arguments
@@ -802,7 +802,7 @@ Put the weights of member `k` of a [`Blend`](@ref) on the assets of `rd`.
 # Validation
 
   - When the weights are read by position: `length(w) == size(rd.X, 2)`. The method throws a `DimensionMismatch` that names the remedy otherwise.
-  - Under `strict`, no masked asset holds a weight that is not zero when `wr` is `nothing`. The method throws an `ArgumentError` otherwise.
+  - Under `strict`, `wr` keeps the sum of each side of the member. The method throws the `ArgumentError` of [`warn_blend_member_cash`](@ref) otherwise.
 
 # Returns
 
@@ -825,22 +825,64 @@ function blend_member_weights(w::VecNum, nx::Option{<:VecStr}, rd::ReturnsResult
     idx = indexin(nx, rd.nx)
     msk = isnothing.(idx)
     if any(msk)
-        out = msk .& .!iszero.(w)
-        if isnothing(wr) && any(out)
-            msg = "member $k of the Blend holds weight on assets that the returns of the call do not hold: $(nx[out]). The weight stays as cash. Set `wr` to move it to the other assets of its side."
-            if strict
-                throw(ArgumentError(msg))
-            else
-                @warn(msg, maxlog = log_limit(:warn), _id = @log_id())
-            end
-        end
         assert_redistribution_rule(wr, length(w))
-        w = redistribute_weights(wr, w, msk)
+        wt = redistribute_weights(wr, w, msk)
+        warn_blend_member_cash(w, wt, nx, msk, strict, k)
+        w = wt
     end
     v = zeros(eltype(w), N)
     keep = .!msk
     v[something.(view(idx, keep))] = view(w, keep)
     return v
+end
+"""
+    warn_blend_member_cash(w::VecNum, wt::VecNum, nx::VecStr, msk::AbstractVector{Bool},
+                           strict::Bool, k::Integer)
+
+Log a warning when the redistribution rule of a [`Blend`](@ref) leaves a part of the weight of member `k` as cash. Under `strict`, throw an `ArgumentError` instead.
+
+The masked assets of the member are outside the call. With `wr = nothing`, their weight stays as cash. A rule moves the weight of a side to the other assets of that side, and it moves nothing when the side holds no other asset of the call. The function compares the sum of each side of the member before and after the rule, so it finds both losses.
+
+# Arguments
+
+  - `w`: Weights of the member, before the rule.
+  - `wt`: Weights of the member, after the rule. Each masked asset holds a zero.
+  - `nx`: Names of the weights.
+  - `msk`: Mask of the assets that the call does not hold.
+  - `strict`: The `strict` field of the `Blend`.
+  - `k`: Position of the member, for the message.
+
+# Validation
+
+  - Under `strict`, the sum of each side of `wt` equals the sum of that side of `w`, to a relative tolerance of `sqrt(eps)`. The function throws an `ArgumentError` that names the member, the masked assets with a weight and the loss of each side otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`blend_member_weights`](@ref)
+  - [`redistribute_weights`](@ref)
+  - [`Blend`](@ref)
+"""
+function warn_blend_member_cash(w::VecNum, wt::VecNum, nx::VecStr,
+                                msk::AbstractVector{Bool}, strict::Bool,
+                                k::Integer)::Nothing
+    long(x) = max(x, zero(x))
+    short(x) = min(x, zero(x))
+    lb, la = sum(long, w), sum(long, wt)
+    sb, sa = sum(short, w), sum(short, wt)
+    if isapprox(lb, la) && isapprox(sb, sa)
+        return nothing
+    end
+    out = msk .& .!iszero.(w)
+    msg = "member $k of the Blend holds weight on assets that the returns of the call do not hold: $(nx[out]). A weight of $(lb - la) on its long side and $(sa - sb) on its short side stays as cash. Set `wr` to move it to the other assets of its side. A rule moves nothing on a side that holds no other asset of the call."
+    if strict
+        throw(ArgumentError(msg))
+    end
+    @warn(msg, maxlog = log_limit(:warn), _id = @log_id())
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

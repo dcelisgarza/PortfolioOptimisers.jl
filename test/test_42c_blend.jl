@@ -11,7 +11,8 @@
     - A `ThresholdWeightFinaliser` in `wf` acts on the mean, as by hand, and its thresholds
       in asset names resolve against `sets`. A view slices a vector threshold.
     - A member that carries names is put on the assets of the call by name. The rule `wr`
-      moves the weight of an asset outside the call, `nothing` warns and `strict` raises.
+      moves the weight of an asset outside the call, `nothing` or a side with no receiver
+      warns, and `strict` raises.
       A bare Result of another length raises a `DimensionMismatch`.
     - Three `Pipeline` members that each start with an `ObservationWindow` equal three fits
       on the rows sliced by hand.
@@ -117,6 +118,25 @@
             @test all(iszero, rw.w[7:end])
         end
         @test_throws ArgumentError optimise(Blend(; members = [pz], strict = true), rd)
+        @test sum(@test_logs(optimise(Blend(; members = [pz], strict = true,
+                                            wr = ProportionalRedistribution()), rd)).w) ≈ 1
+        # A rule moves nothing on a side with no receiver in the call, so the weight of
+        # that side stays as cash: a warning, or an error under `strict`.
+        z3 = ReturnsResult(; nx = ["Z1", "Z2", "Z3"], X = 0.01 .* randn(StableRNG(2), T, 3))
+        p3 = fit(Pipeline(; steps = [EqualWeighted()]), z3)
+        pf = fit(Pipeline(; steps = [EqualWeighted()]), rd)
+        for wr in (ProportionalRedistribution(), EvenRedistribution())
+            b3 = Blend(; members = [p3, pf], wr = wr)
+            r3 = @test_logs (:warn, r"do not hold: .*Z1.*Z2.*Z3") optimise(b3, rd)
+            @test sum(r3.w) ≈ 0.5
+            b3s = Blend(; members = [p3, pf], wr = wr, strict = true)
+            @test_throws "member 1" optimise(b3s, rd)
+        end
+        ls = ReturnsResult(; nx = ["A1", "A2", "Z9"], X = 0.01 .* randn(StableRNG(3), T, 3))
+        pls = fit(Pipeline(; steps = [PreviousWeights(; w = [0.6, 0.6, -0.2])]), ls)
+        bls = Blend(; members = [pls], wr = ProportionalRedistribution())
+        rls = @test_logs (:warn, r"0.2 on its short side") optimise(bls, rd)
+        @test sum(rls.w) ≈ 1.2
         # A bare Result has no names, so a wrong length raises.
         bare8 = optimise(InverseVolatility(), sub)
         @test_throws DimensionMismatch optimise(Blend(; members = [bare8, mems[1]]), rd)
