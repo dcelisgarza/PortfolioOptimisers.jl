@@ -136,14 +136,14 @@ end
 
 Fits the prior result that a programme set's row-reading slots are built on.
 
-The set fits its `pe` on the rows that the head holds, the same way a batch head fits a prior on any returns data. The prior reads its own source, whatever the source of the head's step is. When it states `x_src = ExcessSource()` the fit reads `X - B`, which [`benchmark_relative_returns`](@ref) gives. The fit reads the Asset Panel beside the rows, so the result answers `NaN` at an asset outside the prior's Coverage Universe. A set that reads no rows fits nothing. A [`BoundedAllocationSet`](@ref) reads no rows, so no caller asks it for a prior.
+The set fits its `pe` on the rows that the head holds, the same way a batch head fits a prior on any returns data. The prior reads its own source, whatever the source of the head's step is. When it states `x_src = ExcessSource()` the fit reads `X - B`, which [`benchmark_relative_returns`](@ref) gives. The fit reads the Asset Panel beside the rows, so the result answers `NaN` at an asset outside the prior's Coverage Universe. A set that reads no rows, or only a number of the last rows, fits nothing. A [`BoundedAllocationSet`](@ref) reads no rows, so no caller asks it for a prior.
 
 # Algorithm
 
- 1. Ask [`rows_needed`](@ref) whether the set reads the head's rows. It answers `nothing` when a slot reads them.
- 2. If no slot reads them, return `nothing`.
- 3. Check that `X` is not `nothing`.
- 4. Fit `set.pe` on `X` with [`prior`](@ref), and return the result.
+ 1. Ask [`rows_needed`](@ref) for the rows that the set reads. If it reads none, return `nothing`.
+ 2. Check that `X` is not `nothing`.
+ 3. If the set reads a number of the last rows, return `nothing`. Its readers read the rows and no prior, as an exposure row over a [`DependencySpace`](@ref) does.
+ 4. The set reads every row, `nothing`: fit `set.pe` on `X` with [`prior`](@ref), and return the result.
 
 # Arguments
 
@@ -166,12 +166,13 @@ The set fits its `pe` on the rows that the head holds, the same way a batch head
   - [`project`](@ref)
 """
 function allocation_set_prior(set::ProgrammeAllocationSet, X::Option{<:ReturnsResult})
-    if isnothing(rows_needed(set))
-        @argcheck(!isnothing(X),
-                  ArgumentError("a ProgrammeAllocationSet with a slot that reads the head's rows — weight bounds that read the returns, a ceiling built on its prior, a tracking error, a centrality or phylogeny estimator, an exposure row, a return floor or a Calibration Rule — reads them inside an Online Update alone; `project` was called with none."))
-        return prior(set.pe, X)
+    need = rows_needed(set)
+    if need == 0
+        return nothing
     end
-    return nothing
+    @argcheck(!isnothing(X),
+              ArgumentError("a ProgrammeAllocationSet with a slot that reads the head's rows — weight bounds that read the returns, a ceiling built on its prior, a tracking error, a centrality or phylogeny estimator, an exposure row, a return floor or a Calibration Rule — reads them inside an Online Update alone; `project` was called with none."))
+    return isnothing(need) ? prior(set.pe, X) : nothing
 end
 """
     assert_set_prior_priced(pr::Nothing, X)
@@ -317,7 +318,7 @@ end
 
 Intersects the Investable Mask of a JuMP head with the mask of a block of a set, at the entry of the head.
 
-The shared entry [`resolve_block_entry`](@ref) folds the function over the entries of its blocks. A JuMP head first composes the mask of its own block with [`distance_reader_entry_mask`](@ref), in [`resolve_jump_optimiser`](@ref). The bare head of the projection programme of [`project`](@ref) starts from the mask of the prior of its set, so the set prices every asset that the bare head keeps, and no asset raises the warning of [`allocation_set_priced_mask`](@ref). The mask of the block of a set follows the same rules as the mask of the head, on the prior and the rows of the set. So an asset that one block cannot read departs from every block. A set that reads no rows fits no prior and has no distance reader, so its block keeps the mask.
+The shared entry [`resolve_block_entry`](@ref) folds the function over the entries of its blocks. A JuMP head first composes the mask of its own block with [`distance_reader_entry_mask`](@ref), in [`resolve_jump_optimiser`](@ref). The bare head of the projection programme of [`project`](@ref) starts from the mask of the prior of its set, so the set prices every asset that the bare head keeps, and no asset raises the warning of [`allocation_set_priced_mask`](@ref). The mask of the block of a set follows the same rules as the mask of the head, on the prior and the rows of the set. So an asset that one block cannot read departs from every block. A set that reads no rows, or only its last rows, fits no prior and has no distance reader, so its block keeps the mask.
 
 # Algorithm
 

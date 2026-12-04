@@ -1602,7 +1602,8 @@ end
                                                                   re = Regression(; M = M)))
             eset = ProgrammeAllocationSet(; slv = slv, sets = sets3, lcse = ece)
             @test isnothing(po.rows_needed(eset))
-            @test po.exposure_keyed(eset.lcse) && !po.exposure_keyed(nothing)
+            @test isnothing(po.exposure_rows_needed(eset.lcse))
+            @test po.exposure_rows_needed(nothing) == 0
             wex = proj(resolve(eset, 3))
             @test dot(M[:, 1], wex) <= 0.3 + 1e-6
             @test !isapprox(wex, free; atol = 1e-4)
@@ -2684,7 +2685,7 @@ end
     ops = OPS()
     @test po.non_investable_universe(ops, ["A"]) === ops
     # A vector of slots reads rows when one of its entries does.
-    @test !po.exposure_keyed([1, 2])
+    @test po.exposure_rows_needed([1, 2]) == 0
     @test !po.fitted_on_rows([1, 2])
     @test po.fitted_on_rows([1, CentralityConstraint()])
     # The copy of a head shares no array with the original: the forecaster of its rule folds

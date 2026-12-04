@@ -188,5 +188,8 @@ function holds_node_reader(::DependencySpace)::Bool
     return true
 end
 pipe_reads(::DependencySpace) = (:returns,)
+function rows_needed(::DependencySpace)
+    return 1
+end
 
 export DependencySpace

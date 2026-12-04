@@ -317,3 +317,76 @@ PO.constraint_space_basis(s::DSTableSpace, sets, rr, rd) = (s.basis, nothing)
     @test [vec(x.ineq.A) for x in v] == [[0, 0, 1, 2], [1, 1, 0, 0]]
     @test PO.pipe_reads(ece(lc)) == (:returns, :prior)
 end
+
+# The rule before #2588: a space that reads the graph as a `DependencySpace` and keeps the
+# fallback need of every row, so its set fits a prior at each step and holds the first one.
+struct DSEveryRowSpace <: PO.AbstractConstraintSpace
+    s::DependencySpace
+end
+function PO.constraint_space_basis(sp::DSEveryRowSpace, sets, rr, rd = nothing)
+    return PO.constraint_space_basis(sp.s, sets, rr, rd)
+end
+PO.pipe_reads(::DSEveryRowSpace) = (:returns,)
+@testset "an online programme set reads the last row alone" begin
+    function set(space; val = "S <= 0.3")
+        ece = ExposureConstraintEstimator(; lce = LinearConstraintEstimator(; val = val),
+                                          space = space)
+        return ProgrammeAllocationSet(; slv = DS_SLV, sets = DS_SETS, lcse = ece)
+    end
+    new, old = set(DependencySpace()), set(DSEveryRowSpace(DependencySpace()))
+    @test PO.rows_needed(DependencySpace()) == 1 && PO.rows_needed(new) == 1
+    @test isnothing(PO.rows_needed(DSEveryRowSpace(DependencySpace())))
+    @test isnothing(PO.rows_needed(old))
+    @test PO.rows_needed(set(DependencySpace(); val = ["S <= 0.3", "T <= 0.6"])) == 1
+    # The weights, the rows held and the Held Step of each step of a walk.
+    function walk(set, rd; w0 = nothing)
+        o = PO.OnlinePortfolioSelection(; alg = ExponentiatedGradient(), set = set, w0 = w0)
+        W, n, held = Vector{Vector{Float64}}(), Int[], Bool[]
+        with_logger(NullLogger()) do
+            for t in axes(rd.X, 1)
+                o = PO.partial_fit!(o, PO.port_opt_view(rd, t:t, :))
+                push!(W, copy(o.cache.w))
+                push!(n, o.cache.X.n)
+                push!(held, !isnothing(o.cache.hold))
+            end
+        end
+        return W, n, held
+    end
+    # The graph changes at row 35, under date keys and under integer keys.
+    ints = ds_rd(ExogenousGraphSeries(; ts = [1, 35], graphs = [DS_G1, DS_G2]))
+    for rd in (DS_SERIES, ints)
+        Wo, no, ho = walk(old, rd)
+        Wn, nn, hn = walk(new, rd)
+        @test no == 1:80 && all(==(1), nn)
+        # The earlier rule held the first step, and the set now projects it.
+        @test ho[1] && !any(hn)
+        @test dot(ds_reach("S", DS_G1), Wn[1]) <= 0.3 + 1e-6
+        # From the book that the earlier rule held after its first step, each later step
+        # gives the same weights.
+        Ws, _, _ = walk(new, PO.port_opt_view(rd, 2:80, :); w0 = Wo[1])
+        @test Ws == Wo[2:end]
+    end
+    # The set fits no prior on the rows.
+    rows = PO.port_opt_view(DS_SERIES, 1:3, :)
+    @test isnothing(PO.allocation_set_prior(new, rows))
+    @test isa(PO.allocation_set_prior(old, rows), PO.AbstractPriorResult)
+    @test_throws ArgumentError PO.allocation_set_prior(new, nothing)
+    # The start projects only on a set that reads no row.
+    w0 = fill(0.25, 4)
+    @test PO.project_start(EntropicProjection(), new, w0) === w0
+    # A node that only an earlier snapshot holds drops its row, as it did.
+    Wb, _, _ = walk(set(DSEveryRowSpace(DependencySpace()); val = "B <= 0.1"), DS_SERIES)
+    Wc, _, _ = walk(set(DependencySpace(); val = "B <= 0.1"),
+                    PO.port_opt_view(DS_SERIES, 2:80, :); w0 = Wb[1])
+    @test Wc == Wb[2:end]
+    # An asset that lists late: the prior that no reader read left it out of the set, and
+    # the cap on S had no solution while the graph G1 was in force. The set now keeps it.
+    am = trues(80, 4)
+    am[1:20, 4] .= false
+    Xp = copy(DS_X)
+    Xp[.!am] .= NaN
+    late = ReturnsResult(; nx = DS_NX, X = Xp, ts = DS_TS, ng = ["g"], G = DS_SERIES.G,
+                         pnl = AssetPanel(; amsk = am, emsk = copy(am)))
+    @test count(walk(old, late)[3]) == 34
+    @test !any(walk(new, late)[3])
+end

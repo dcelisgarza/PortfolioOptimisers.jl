@@ -122,8 +122,10 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
         fl = PO.reader_frames(rr.lce, "lcse.lce", false)
         @test fr.excess == fl.excess && fr.raw == fl.raw
         @test PO.name_keyed(rr) && !PO.name_keyed(pce(lc))
-        @test PO.exposure_keyed(rr) && !PO.exposure_keyed(pce(lce("A <= 1")))
-        @test PO.exposure_keyed([pce([lce("A <= 1"), rr.lce])])
+        # A factor row reads every row, and a plain row none.
+        @test isnothing(PO.exposure_rows_needed(rr))
+        @test PO.exposure_rows_needed(pce(lce("A <= 1"))) == 0
+        @test isnothing(PO.exposure_rows_needed([pce([lce("A <= 1"), rr.lce])]))
         # A fold reduction that drops an asset meets the check of the width.
         @test_throws DimensionMismatch optimise(MeanRisk(;
                                                          opt = JuMPOptimiser(; slv = cslv,

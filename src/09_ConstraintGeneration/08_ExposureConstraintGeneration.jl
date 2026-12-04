@@ -75,6 +75,14 @@ The generic fallback returns an algorithm unchanged. It is wrong for a space tha
 
   - `space`: The basis.
 
+## Rows of an online step
+
+  - `PortfolioOptimisers.rows_needed(space::AbstractConstraintSpace) -> Option{<:Integer}`: The number of rows of an online head that the space reads at a step. The fallback gives `nothing`, every row folded so far. A [`ProgrammeAllocationSet`](@ref) with an exposure row over the space holds that many rows.
+
+### Arguments
+
+  - `space`: The basis.
+
 # Related
 
   - [`FactorSpace`](@ref)
@@ -191,6 +199,38 @@ The method that Julia selects is the algorithm.
   - [`AbstractConstraintSpace`](@ref)
 """
 function assert_space_constraint(::AbstractConstraintSpace, ::Any)::Nothing
+    return nothing
+end
+"""
+    rows_needed(space::AbstractConstraintSpace)
+    rows_needed(space::DependencySpace)
+
+Returns the number of rows of an online head that a constraint space reads at a step.
+
+A [`ProgrammeAllocationSet`](@ref) resolves an exposure row of its `lcse` on the rows that the head holds at each step. The head keeps the number of rows that this function gives for the space of the row, see [`exposure_rows_needed`](@ref). A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row, so it reads one row. A view of the returns data on its last row keeps the graph in force there, see [`graph_view`](@ref). A [`FactorSpace`](@ref) can fit its loadings on the rows or read them from a prior fitted on the rows, so it takes the fallback.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any space: return `nothing`, every row folded so far.
+ 2. A [`DependencySpace`](@ref): return `1`.
+
+# Arguments
+
+  - `space`: The constraint space.
+
+# Returns
+
+  - `need::Option{<:Integer}`: The number of rows, or `nothing` for every row.
+
+# Related
+
+  - [`AbstractConstraintSpace`](@ref)
+  - [`exposure_rows_needed`](@ref)
+  - [`ProgrammeAllocationSet`](@ref)
+"""
+function rows_needed(::AbstractConstraintSpace)
     return nothing
 end
 """

@@ -655,11 +655,11 @@ end
         @test_throws r"reads a prior" EqualWeighted(; sets = gsets, wf)
         @test_throws r"reads a prior" RandomWeighted(; sets = gsets, wf)
     end
-    # A programme set holds the rows for a row over either space, because the graph is the
-    # one in force at the last row of the step.
+    # A programme set holds the last row for a row over the graph, because the graph is the
+    # one in force at the last row of the step, and it fits no prior.
     set = ProgrammeAllocationSet(; slv = cslv, sets = gsets, lcse = node)
     @test !PO.block_reads_prior(set.cbe)
-    @test isnothing(PO.rows_needed(set))
+    @test PO.rows_needed(set) == 1
 end
 
 @testset "A head that fits no prior takes a factor row whose space states its loadings" begin

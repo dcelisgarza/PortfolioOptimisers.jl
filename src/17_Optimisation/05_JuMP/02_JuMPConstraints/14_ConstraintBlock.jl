@@ -1057,7 +1057,7 @@ Both owners of a block call it. The shared entry of every head, [`resolve_block_
 
 One rule orders the names and the reduction for every block. Stage 1 resolves before the reduction, and a view at the mask follows its values. This function resolves after the reduction, over the `sets` of the block, which carry the Non-Investable Axis. So a name that left the investable universe drops its row and is not refused, and a precomputed constraint keeps its width. [`assert_investable_constraint_width`](@ref) then refuses a precomputed `lcse` or `gcarde` whose width is not the number of assets of the block.
 
-The method for `pr = nothing` is the method of a programme set that reads no rows, see [`rows_needed`](@ref). It is also the method of a weight finaliser of a head that fits no prior, see [`assert_prior_free_finaliser`](@ref). Its prior-reading slots hold values that read no prior, so it resolves the slots that read names and the cardinality caps alone, and keeps every other slot. An exposure row in `lcse` over a space that reads no prior, such as a [`DependencySpace`](@ref), reads its basis from `rd`. Its Result holds no prior and no rows.
+The method for `pr = nothing` is the method of a programme set that fits no prior, see [`rows_needed`](@ref). It is also the method of a weight finaliser of a head that fits no prior, see [`assert_prior_free_finaliser`](@ref). Its prior-reading slots hold values that read no prior, so it resolves the slots that read names and the cardinality caps alone, and keeps every other slot. An exposure row in `lcse` over a space that reads no prior, such as a [`DependencySpace`](@ref), reads its basis from `rd`. Its Result holds no prior and no rows.
 
 # Algorithm
 
