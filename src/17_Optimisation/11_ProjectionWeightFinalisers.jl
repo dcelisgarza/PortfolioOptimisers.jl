@@ -634,7 +634,8 @@ function weight_finaliser_constraints(wf::ThresholdWeightFinaliser,
                                                           strict = strict), wf.wr)
 end
 """
-    finaliser_threshold_values(t::Option{<:BtE_Bt}, w::VecNum, name::Symbol) -> VecNum
+    finaliser_threshold_values(t::BtE_Bt, w::VecNum, name::Symbol) -> VecNum
+    finaliser_threshold_values(::Nothing, w::VecNum, ::Symbol) -> VecNum
 
 Spread a resolved threshold over the assets of `w`, with a zero for `nothing`.
 
@@ -658,15 +659,15 @@ Spread a resolved threshold over the assets of `w`, with a zero for `nothing`.
   - [`ThresholdWeightFinaliser`](@ref)
   - [`threshold_weight_finalise`](@ref)
 """
-function finaliser_threshold_values(t::Option{<:BtE_Bt}, w::VecNum, name::Symbol)
-    if isnothing(t)
-        return zero(w)
-    end
+function finaliser_threshold_values(t::BtE_Bt, w::VecNum, name::Symbol)
     @argcheck(!isa(t, ThresholdEstimator),
               ArgumentError("the $name of a ThresholdWeightFinaliser is a ThresholdEstimator, which names assets. Resolve it against the sets of the fit with weight_finaliser_constraints first."))
     @argcheck(isa(t.val, Number) || length(t.val) == length(w),
               DimensionMismatch("the $name of a ThresholdWeightFinaliser has $(length(t.val)) entries, and the weights have $(length(w))"))
     return zero(w) .+ t.val
+end
+function finaliser_threshold_values(::Nothing, w::VecNum, ::Symbol)
+    return zero(w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
