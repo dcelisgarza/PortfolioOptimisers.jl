@@ -79,6 +79,7 @@
                                                                                                                                   cle = clr)))
         @test_throws ArgumentError PO.assert_internal_optimiser(HierarchicalEqualRiskContribution(;
                                                                                                   cle = clr))
+        @test isnothing(PO.assert_internal_optimiser(HierarchicalEqualRiskContribution()))
         @test isnothing(PO.assert_internal_optimiser(HierarchicalRiskParity(;
                                                                             ser = FixedSeriationResult(;
                                                                                                        order = collect(1:8)))))
@@ -273,6 +274,20 @@
         # The map of a fold that reads the whole universe is the identity.
         @test isnothing(PO.universe_map(["A", "B"], ["A", "B"]))
         @test PO.universe_map(["A", "B", "C"], ["C", "A"]) == ([3, 1], 3)
+        # A pipeline whose optimiser has no memory keeps its identity, and one that has
+        # memory gives a new pipeline.
+        pn = Pipeline(;
+                      steps = ("prior" => Online(EmpiricalPrior()),
+                               "opt" => InverseVolatility()))
+        pnp = cross_val_predict(pn, rd1, cv)
+        @test PO.carry_fold_state(pnp.opt, pnp.pred[1]) === pnp.opt
+        # The early return also skips the universe of an unfitted pipeline, which has no cache.
+        @test PO.carry_fold_state(pn, pnp.pred[1]) === pn
+        pm = Pipeline(; steps = ("prior" => Online(EmpiricalPrior()), "opt" => sp))
+        pmp = cross_val_predict(pm, rd1, cv)
+        cm = PO.carry_fold_state(pmp.opt, pmp.pred[1])
+        @test cm !== pmp.opt
+        @test cm.steps[end].ser.cache.order == pmp.pred[1].res.ser.order
     end
 
     @testset "A Float32 sample stays in Float32" begin
