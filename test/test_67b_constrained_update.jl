@@ -1768,7 +1768,8 @@ end
             @test isa(po.mip_indicators(m, :b_), po.LongShortIndicators)
             @test haskey(m, :b_w_mip_lt) && haskey(m, :b_card) && !haskey(m, :b_ib)
             # A sign bundle has no held bit, so a later call with a cardinality declares its
-            # own bundle under its prefix. The pin of the decomposition is written once.
+            # own bundle under its prefix. The pin binds each bundle once, so the bits of the
+            # later bundle hold on the parts too.
             m = two_call_model(N; parts = true)
             po.set_mip_constraints!(m, wbs, nothing, nothing, nothing, nothing, nothing,
                                     nothing, nothing, true)
@@ -1777,8 +1778,31 @@ end
             @test isa(po.mip_indicators(m), po.SignIndicators)
             @test isa(po.mip_indicators(m, :b_), po.LongShortIndicators)
             @test nbin(m) == 3N
-            @test haskey(m, :xbgt_lw_ub) && !haskey(m, :b_xbgt_lw_ub)
+            @test haskey(m, :xbgt_lw_ub) && haskey(m, :b_xbgt_lw_ub)
             @test haskey(m, :b_ilb) && haskey(m, :b_card)
+            # A call that reads the bundle of the weights adds no pin of its own.
+            po.state_set!(m, :c_, :w, po.get_w(m))
+            po.state_set!(m, :c_, :w_owner, Symbol(""))
+            po.set_mip_constraints!(m, wbs, nothing, nothing, nothing, nothing, nothing,
+                                    nothing, nothing, true; prefix = :c_)
+            @test !haskey(m, :c_xbgt_lw_ub)
+            sind = po.mip_indicators(m)
+            # With an infinite bound no gate binds the bits of the later bundle, so only its
+            # pin does. The exact budgets, `sum(lw) == 2` and `sum(sw) == 1` under bounds of
+            # one, need three assets, so a cardinality of two leaves no book. With no pin,
+            # the cardinality bound nothing and the model solved (#2478).
+            wbi = WeightBounds(; lb = fill(-Inf, N), ub = fill(Inf, N))
+            for (card, st) in ((2, JuMP.INFEASIBLE), (3, JuMP.OPTIMAL))
+                m = two_call_model(N; parts = true)
+                po.set_mip_constraints!(m, wbi, nothing, nothing, nothing, nothing, nothing,
+                                        nothing, 10.0, true)
+                po.set_mip_constraints!(m, wbi, card, nothing, nothing, nothing, nothing,
+                                        nothing, 10.0, true; prefix = :b_)
+                @test !haskey(m, :b_w_mip_lb) && !haskey(m, :b_w_mip_ub)
+                JuMP.set_optimizer(m, mip.solver)
+                JuMP.optimize!(m)
+                @test JuMP.termination_status(m) == st
+            end
             @test isnothing(po.mip_indicators(two_call_model(N), :b_))
             # The sub-group bits belong to the call.
             m = two_call_model(N)
@@ -1790,6 +1814,7 @@ end
             @test haskey(m, :sib_1_) && haskey(m, :b_sib_1_)
             ssp = po.SubsetMIPSpace(smtx, :s, 1, :b_)
             @test po.mip_bit_space(ssp) === ssp
+            @test po.mip_bit_space(ssp, m, sind) === ssp
             @test haskey(m, :scard_1_) && haskey(m, :b_scard_1_)
             # The fixed names of the other builders.
             m = two_call_model(N)

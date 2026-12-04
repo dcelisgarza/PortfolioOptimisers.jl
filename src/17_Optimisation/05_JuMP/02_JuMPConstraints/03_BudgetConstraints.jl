@@ -295,6 +295,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
+  - If `bgt` is a number, it is finite, `IsNonFiniteError` otherwise. A [`BudgetRange`](@ref) checks its own bounds.
   - `!isempty(w)`.
   - If `vp` is a vector: `!isempty(vp)` and all elements `>= 0`. If scalar: `>= 0`.
   - If `vn` is a vector: `!isempty(vn)` and all elements `>= 0`. If scalar: `>= 0`.
@@ -362,6 +363,9 @@ Keywords correspond to the struct's fields.
     xbgt
     function BudgetCosts(bgt::Num_BgtRg, w::VecNum, vp::Num_VecNum, vn::Num_VecNum,
                          up::Num_VecNum, un::Num_VecNum, fixed::Bool, xbgt::Bool)
+        if isa(bgt, Number)
+            @argcheck(isfinite(bgt), IsNonFiniteError("bgt must be finite, got $bgt"))
+        end
         @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
         assert_nonempty(vp, :vp)
         assert_nonneg(vp, :vp)
@@ -477,6 +481,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
+  - If `bgt` is a number, it is finite, `IsNonFiniteError` otherwise. A [`BudgetRange`](@ref) checks its own bounds.
   - `!isempty(w)`.
   - If `vp` is a vector: `!isempty(vp)` and all elements `>= 0`. If scalar: `>= 0`.
   - If `vn` is a vector: `!isempty(vn)` and all elements `>= 0`. If scalar: `>= 0`.
@@ -545,6 +550,9 @@ Keywords correspond to the struct's fields.
     fixed
     function BudgetMarketImpact(bgt::Num_BgtRg, w::VecNum, vp::Num_VecNum, vn::Num_VecNum,
                                 up::Num_VecNum, un::Num_VecNum, beta::Number, fixed::Bool)
+        if isa(bgt, Number)
+            @argcheck(isfinite(bgt), IsNonFiniteError("bgt must be finite, got $bgt"))
+        end
         @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
         assert_nonempty(vp, :vp)
         assert_nonneg(vp, :vp)
@@ -1206,6 +1214,8 @@ Where:
   - ``\\boldsymbol{g}``: The gate ``k\\,\\boldsymbol{z}`` of the binaries ``\\boldsymbol{z}``. [`declare_mip_gate!`](@ref) declares both, under the names `cost_bgt_z` and `cost_bgt_g`.
   - ``\\mathrm{lb}``: The scalar `bgt`, or the `lb` of a [`BudgetRange`](@ref). A `lb` of `nothing` adds no floor.
 
+Under a head that holds each asset, [`set_held_cost_constraints!`](@ref) gives each binary the side of the trade that the sign of its asset leaves.
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -1224,6 +1234,7 @@ Where:
   - [`set_cost_budget_constraints!`](@ref)
   - [`set_block_constraints!`](@ref)
   - [`set_exact_budget_constraints!`](@ref): Pins the long and short parts of the weights in the same way.
+  - [`set_held_cost_constraints!`](@ref)
 """
 function set_cost_budget_mip_constraints!(::JuMP.Model, ::Option{<:Num_BgtRg},
                                           ::WeightBounds, ::Option{<:Number})::Nothing
@@ -1242,10 +1253,11 @@ function set_cost_budget_mip_constraints!(model::JuMP.Model, bgt::BudgetCosts,
     sc = get_constraint_scale(model)
     wp = shared_get(model, :wp)
     wn = shared_get(model, :wn)
-    _, g = declare_mip_gate!(model, AssetMIPSpace(), :cost_bgt_z, :cost_bgt_g, length(wp),
+    z, g = declare_mip_gate!(model, AssetMIPSpace(), :cost_bgt_z, :cost_bgt_g, length(wp),
                              wb, ss)
     JuMP.@constraint(model, cost_bgt_wp_xbgt, sc * (wp ⊖ bgt.up ⊙ g) <= 0)
     JuMP.@constraint(model, cost_bgt_wn_xbgt, sc * (wn ⊖ bgt.un ⊙ (k .- g)) <= 0)
+    set_held_cost_constraints!(model, z, bgt.w, decomposition_contract(model))
     lb = isa(bgt.bgt, Number) ? bgt.bgt : bgt.bgt.lb
     if !isnothing(lb)
         JuMP.@constraint(model, cost_bgt_lb,
@@ -1304,9 +1316,11 @@ short side:
 
 ```math
 \\begin{align}
-lw_i - M\\, g^l_i &\\leq 0\\,, & sw_i - M\\, g^s_i &\\leq 0\\,.
+lw_i - M^l_i\\, g^l_i &\\leq 0\\,, & sw_i - M^s_i\\, g^s_i &\\leq 0\\,.
 \\end{align}
 ```
+
+The scales ``M^l_i`` and ``M^s_i`` come from [`pin_gate_scales`](@ref). They are ``M`` for a bundle whose gates are bits, and the finite bound of the side for a [`LongShortIndicators`](@ref) bundle, whose gates scale with the budget.
 
 Under [`PartsBoundWeights`](@ref) that leaves the *held* side free to overstate itself (`lw_i`
 may exceed `w_i`), so two more constraints close the slack:
@@ -1323,6 +1337,7 @@ Where:
   - ``b^l_i``, ``b^s_i``: Long and short *binaries* ([`long_bin`](@ref), [`short_bin`](@ref)). The slack-closing pair keys on these rather than the gates, because it must key on a bit that is exactly 0 or 1 even when the gates relax.
   - ``w_i``: Weight expression for position ``i`` in the space of `sp`.
   - ``M``: Big-M constant.
+  - ``M^l_i``, ``M^s_i``: Scales of the long and the short part of position ``i``, from [`pin_gate_scales`](@ref).
 
 Together they give `lw_i == max(w_i, 0)` and `sw_i == max(-w_i, 0)`: `b^l_i = 1` turns the
 first into `lw_i <= w_i`, which against the head's `lw_i >= w_i` is an equality; both bits zero
@@ -1355,7 +1370,7 @@ part at zero, because the bounds of the entry admit no weight of that sign. A lo
 row ``sw_i \\leq 0`` has the same feasible set, but Pajarito repeated one integer solution on it
 under a tight big-M.
 
-The contract `dc` defaults to [`decomposition_contract`](@ref) of `model`, so a call with five
+The contract `dc` defaults to [`decomposition_contract`](@ref) of `model`, so a call with six
 arguments reads the contract off the model.
 
 # Arguments
@@ -1364,6 +1379,7 @@ arguments reads the contract off the model.
   - `sp::AbstractMIPSpace`: Weight space the constraints act on. The [`PartsBoundWeights`](@ref) method reads the parts of the block under `sp.prefix` with [`block_parts`](@ref): the shared parts, or the parts of a block after a long-only block.
   - `ind::AbstractMIPIndicators`: Indicator bundle supplying the sign.
   - `wx::VecNum`: Weight expression in the space of `sp`.
+  - $(arg_dict[:wb_arg]) [`pin_gate_scales`](@ref) reads it.
   - `ss`: Big-M expression, as registered by [`set_mip_ss_expr!`](@ref).
   - `dc::AbstractDecompositionContract`: The head's contract. There is deliberately no method for `nothing`. A model with no head contract and no parts has no decomposition to pin. A block after a long-only block makes parts of its own and sets no contract, so its caller passes the contract `PartsBoundWeights()` of those parts ([`block_parts`](@ref)).
 
@@ -1379,20 +1395,22 @@ arguments reads the contract off the model.
   - [`AbstractMIPIndicators`](@ref)
 """
 function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
-                                       ind::AbstractMIPIndicators, wx::VecNum, ss,
+                                       ind::AbstractMIPIndicators, wx::VecNum,
+                                       wb::WeightBounds, ss,
                                        ::WeightsFromParts = decomposition_contract(model))
     lw = shared_get(model, :lw)
     sw = shared_get(model, :sw)
     sc = get_constraint_scale(model)
+    ml, ms = pin_gate_scales(ind, wb, ss)
     model[mip_key(sp, :xbgt_lw_ub)] = JuMP.@constraint(model,
-                                                       sc * (lw - ss * long_gate(ind)) <= 0)
+                                                       sc * (lw - ml ⊙ long_gate(ind)) <= 0)
     model[mip_key(sp, :xbgt_sw_ub)] = JuMP.@constraint(model,
-                                                       sc * (sw - ss * short_gate(ind)) <=
+                                                       sc * (sw - ms ⊙ short_gate(ind)) <=
                                                        0)
     return nothing
 end
 function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
-                                       ind::HeldIndicators, wx::VecNum, ss,
+                                       ind::HeldIndicators, wx::VecNum, ::WeightBounds, ss,
                                        ::WeightsFromParts = decomposition_contract(model))
     lw = shared_get(model, :lw)
     sw = shared_get(model, :sw)
@@ -1416,13 +1434,15 @@ function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
 end
 function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                        ind::Union{LongShortIndicators, SignIndicators},
-                                       wx::VecNum, ss, ::PartsBoundWeights)
+                                       wx::VecNum, wb::WeightBounds, ss,
+                                       ::PartsBoundWeights)
     lw, sw = block_parts(model, sp.prefix)
     sc = get_constraint_scale(model)
+    ml, ms = pin_gate_scales(ind, wb, ss)
     model[mip_key(sp, :xbgt_lw_ub)] = JuMP.@constraint(model,
-                                                       sc * (lw - ss * long_gate(ind)) <= 0)
+                                                       sc * (lw - ml ⊙ long_gate(ind)) <= 0)
     model[mip_key(sp, :xbgt_sw_ub)] = JuMP.@constraint(model,
-                                                       sc * (sw - ss * short_gate(ind)) <=
+                                                       sc * (sw - ms ⊙ short_gate(ind)) <=
                                                        0)
     model[mip_key(sp, :xbgt_lw_eq)] = JuMP.@constraint(model,
                                                        sc *

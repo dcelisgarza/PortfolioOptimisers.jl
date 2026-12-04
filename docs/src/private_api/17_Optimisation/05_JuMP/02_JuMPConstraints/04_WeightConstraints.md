@@ -24,4 +24,8 @@ non_zero_real_or_vec
 set_linear_weight_constraints!
 linear_row_reading!
 block_position_reading!
+linear_open_sides
+linear_side_maximum!
+linear_relaxation
+linear_part
 ```

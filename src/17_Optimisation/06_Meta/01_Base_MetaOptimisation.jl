@@ -260,6 +260,20 @@ function sub_portfolio_cv(cv)
     return !hasfield(typeof(cv), :rng) ? cv : copy(cv)
 end
 """
+    const FinaliserContext = Tuple{Option{<:AbstractPriorResult}, Option{<:ReturnsResult},
+                                   Option{<:UniverseSets}, Option{<:Fees}, Bool}
+
+The context that a meta head gives its weight finaliser: `(pr, rd, sets, fees, strict)`, which [`finalise_weight_bounds`](@ref) takes after the weights.
+
+# Related
+
+  - [`outer_optimisation_finaliser`](@ref)
+  - [`subset_resampling_finaliser`](@ref)
+  - [`finalise_weight_bounds`](@ref)
+"""
+const FinaliserContext = Tuple{Option{<:AbstractPriorResult}, Option{<:ReturnsResult},
+                               Option{<:UniverseSets}, Option{<:Fees}, Bool}
+"""
     enough_solved(min_solved::CountOf, n::Integer, K::Integer) -> Bool
     enough_solved(min_solved::FractionOf, n::Integer, K::Integer) -> Bool
 
@@ -396,10 +410,14 @@ end
 """
     outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
                                  rco::OptimisationReturnCode, w::VecNum, wi::MatNum,
-                                 partial::Bool)
+                                 partial::Bool,
+                                 ctx::FinaliserContext =
+                                     (nothing, nothing, nothing, nothing, false))
     outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
                                  rcos::VecOptRetCode, ws::VecVecNum, wi::MatNum,
-                                 partial::Bool)
+                                 partial::Bool,
+                                 ctx::FinaliserContext =
+                                     (nothing, nothing, nothing, nothing, false))
 
 Combine the inner and outer weights of a meta-optimiser, and finalise them under its weight bounds.
 
@@ -441,6 +459,7 @@ The method for an efficient frontier runs these steps once for each pair of `rco
   - `rcos`, `ws`: The return codes and outer weights of the points of an efficient frontier.
   - `wi`: Inner weights, `assets × sub-portfolios`.
   - `partial`: Whether the meta-optimiser dropped the sub-portfolios that failed, see [`dropped_sub_portfolios`](@ref). Their columns of `wi` are zero.
+  - `ctx`: The context of the head, `(pr, rd, sets, fees, strict)`, which [`finalise_weight_bounds`](@ref) takes.
 
 # Returns
 
@@ -455,9 +474,11 @@ The method for an efficient frontier runs these steps once for each pair of `rco
 """
 function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
                                       rco::OptimisationReturnCode, w::VecNum, wi::MatNum,
-                                      partial::Bool)
+                                      partial::Bool,
+                                      ctx::FinaliserContext = (nothing, nothing, nothing,
+                                                               nothing, false))
     w = wi * w
-    retcode, w = finalise_weight_bounds(wf, wb, w)
+    retcode, w = finalise_weight_bounds(wf, wb, w, ctx...)
     wb_flag = !any_solved(retcode)
     opto_flag = !any_solved(rco)
     resi_retcodes = getproperty.(resi, :retcode)
@@ -484,8 +505,10 @@ function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, res
 end
 function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
                                       rcos::VecOptRetCode, ws::VecVecNum, wi::MatNum,
-                                      partial::Bool)
-    retcode_w = [outer_optimisation_finaliser(wb, wf, resi, rco, w, wi, partial)
+                                      partial::Bool,
+                                      ctx::FinaliserContext = (nothing, nothing, nothing,
+                                                               nothing, false))
+    retcode_w = [outer_optimisation_finaliser(wb, wf, resi, rco, w, wi, partial, ctx)
                  for (rco, w) in zip(rcos, ws)]
     return map(x -> x[1], retcode_w), map(x -> x[2], retcode_w)
 end

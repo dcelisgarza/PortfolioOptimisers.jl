@@ -448,10 +448,14 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
     # Asset Panel departs with the non-investable assets (`feature_readable_mask`). So does
     # an asset with a gap in the rows that a plain graph reader reads (`graph_reader_mask`).
     # A fit again after a refusal of the distance reader passes its mask as `rmsk`.
-    imsk = distance_reader_entry_mask(hrp.ser, pr, rd, hrp.opt.strict; rmsk = rmsk)
+    imsk = distance_reader_entry_mask((hrp.ser, finaliser_readers(hrp.opt.wf)...), pr, rd,
+                                      hrp.opt.strict; rmsk = rmsk)
     fees = investable_fees_view(fees_constraints(hrp.opt.fees, hrp.opt.sets;
                                                  strict = hrp.opt.strict, datatype = T),
                                 imsk, pr.X)
+    # The block of the weight finaliser resolves its names on the same universe, and follows
+    # the mask as the fee does.
+    wf = investable_finaliser(hrp.opt.wf, hrp.opt.sets, hrp.opt.strict, imsk, pr.X)
     # A forced exit is charged once, against the full-universe weight vector the fit
     # rebuilds, so only the result charges it. No sub-problem below holds that vector —
     # the exiting asset is in no cluster, its column being `NaN` — so none prices an exit.
@@ -469,11 +473,13 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
     # A distance reader that refuses an asset the prior kept raises before it orders. Fit
     # again from the same prior result, without that asset (`distance_reader_refusal_mask`).
     ser = distance_reader_call(seriate, hrp.ser, pr; rd = rd, iv = rd.iv, ivpa = rd.ivpa)
-    if ser isa DistanceReaderRefusalError
+    rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, hrp.opt.strict)
+    if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
+        err = ser isa DistanceReaderRefusalError ? ser : rwf
         return _optimise(rebuild_struct(hrp0,
                                         (; opt = rebuild_struct(hrp0.opt, (; pe = pr0)))),
                          rd0;
-                         rmsk = distance_reader_refusal_mask(ser, imsk, rd0,
+                         rmsk = distance_reader_refusal_mask(err, imsk, rd0,
                                                              hrp0.opt.strict), kwargs...)
     end
     assert_seriation_universe(ser, size(X, 2))
@@ -509,7 +515,8 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:OptimisationRiskM
             w[rc] .*= one(alpha) - alpha
         end
     end
-    retcode, w = finalise_weight_bounds(hrp.opt.wf, wb, w / sum(w))
+    retcode, w = finalise_weight_bounds(rwf, wb, w / sum(w), pr, rd, hrp.opt.sets, fees,
+                                        hrp.opt.strict)
     return HierarchicalRiskParityResult(;
                                         hr = HierarchicalResult(; pr = pr, wb = wb,
                                                                 fees = fees,
@@ -635,10 +642,14 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
     # Asset Panel departs with the non-investable assets (`feature_readable_mask`). So does
     # an asset with a gap in the rows that a plain graph reader reads (`graph_reader_mask`).
     # A fit again after a refusal of the distance reader passes its mask as `rmsk`.
-    imsk = distance_reader_entry_mask(hrp.ser, pr, rd, hrp.opt.strict; rmsk = rmsk)
+    imsk = distance_reader_entry_mask((hrp.ser, finaliser_readers(hrp.opt.wf)...), pr, rd,
+                                      hrp.opt.strict; rmsk = rmsk)
     fees = investable_fees_view(fees_constraints(hrp.opt.fees, hrp.opt.sets;
                                                  strict = hrp.opt.strict, datatype = T),
                                 imsk, pr.X)
+    # The block of the weight finaliser resolves its names on the same universe, and follows
+    # the mask as the fee does.
+    wf = investable_finaliser(hrp.opt.wf, hrp.opt.sets, hrp.opt.strict, imsk, pr.X)
     # A forced exit is charged once, against the full-universe weight vector the fit
     # rebuilds, so only the result charges it. No sub-problem below holds that vector —
     # the exiting asset is in no cluster, its column being `NaN` — so none prices an exit.
@@ -656,11 +667,13 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
     # A distance reader that refuses an asset the prior kept raises before it orders. Fit
     # again from the same prior result, without that asset (`distance_reader_refusal_mask`).
     ser = distance_reader_call(seriate, hrp.ser, pr; rd = rd, iv = rd.iv, ivpa = rd.ivpa)
-    if ser isa DistanceReaderRefusalError
+    rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, hrp.opt.strict)
+    if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
+        err = ser isa DistanceReaderRefusalError ? ser : rwf
         return _optimise(rebuild_struct(hrp0,
                                         (; opt = rebuild_struct(hrp0.opt, (; pe = pr0)))),
                          rd0;
-                         rmsk = distance_reader_refusal_mask(ser, imsk, rd0,
+                         rmsk = distance_reader_refusal_mask(err, imsk, rd0,
                                                              hrp0.opt.strict), kwargs...)
     end
     assert_seriation_universe(ser, size(X, 2))
@@ -689,7 +702,8 @@ function _optimise(hrp::HierarchicalRiskParity{<:Any, <:Any, <:VecOptRM},
             w[rc] .*= one(alpha) - alpha
         end
     end
-    retcode, w = finalise_weight_bounds(hrp.opt.wf, wb, w / sum(w))
+    retcode, w = finalise_weight_bounds(rwf, wb, w / sum(w), pr, rd, hrp.opt.sets, fees,
+                                        hrp.opt.strict)
     return HierarchicalRiskParityResult(;
                                         hr = HierarchicalResult(; pr = pr, wb = wb,
                                                                 fees = fees,

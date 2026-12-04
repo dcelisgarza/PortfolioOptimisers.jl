@@ -1,10 +1,11 @@
 ```@meta
-Description = "Base Online Portfolio Selection, private API of PortfolioOptimisers.jl: simplex_bounds, feasible_bounds, assert_feasible_bounds, assert_finite_raw_step, …"
+Description = "Base Online Portfolio Selection, private API of PortfolioOptimisers.jl: WfF_ProjG, simplex_bounds, feasible_bounds, assert_feasible_bounds, …"
 ```
 
 # Base Online Portfolio Selection: private API
 
 ```@docs
+PortfolioOptimisers.WfF_ProjG
 PortfolioOptimisers.simplex_bounds
 PortfolioOptimisers.feasible_bounds
 PortfolioOptimisers.assert_feasible_bounds

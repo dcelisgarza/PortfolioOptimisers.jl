@@ -833,3 +833,227 @@ function block_position_reading!(model::JuMP.Model, pos::AbstractPositionReading
     lw, sw = weight_parts!(model, prefix)
     return position_reading(pos, w, lw, sw)
 end
+"""
+    set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, dc)
+    set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, dc::WeightsFromParts)
+    set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, alg::WeightBoundsHeldSide)
+    set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, alg::LinearRelaxationHeldSide)
+
+Hold each asset on a side that the linear rows of the model leave open, when the head holds each asset and its rule is [`LinearRelaxationHeldSide`](@ref).
+
+The rows of [`set_held_parts_constraints!`](@ref) read the weight bounds of each call. A linear row other than a bound can close a side too, such as a linear constraint ``w_i \\geq 0`` or a short budget of zero. Its bit has no book, as the bit of a side that a bound closes. [`assemble_jump_model!`](@ref) calls this function once, after every row of every block, so a presolve can read each row.
+
+The method for a [`WeightsFromParts`](@ref) contract with `held = true` passes its rule `dc.alg`, a [`HeldSideFormulation`](@ref), in place of the contract, so the method of the rule runs. A contract with `held = false`, another contract, and the rule [`WeightBoundsHeldSide`](@ref) add no row and solve no programme. Under [`LinearRelaxationHeldSide`](@ref), the presolve runs on the assets whose bounds, in each call, open both sides, because an asset with a side that a bound closes is held on its other side already. A book whose bounds close a side of each asset, such as a long-only book, pays nothing. [`linear_open_sides`](@ref) solves two linear programmes for each such asset, with the solvers `alg.slv`, or the solvers of the head when `alg.slv` is `nothing`.
+
+# Rule and proof
+
+When the linear relaxation has no point with ``w_i > 0``, no feasible point of the model has one, because the relaxation holds each such point. So ``i_{l,i} = 1`` gives ``0 \\leq w_i \\leq 0``, and the integer solution has no book. The short side is the same. The row `held_side` then removes the bits of each closed side, and it keeps each integer solution with a book, as the row `i_mip_lb` does.
+
+# JuMP formulation
+
+## Constraints
+
+  - `held_side`: the row of [`set_open_side_row!`](@ref) on the bundle of the weights, on the assets with a side that the presolve closes.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `slv::Slv_VecSlv`: The solvers of the head.
+  - `wbs::Tuple`: The weight bounds of each block.
+  - `dc`: The contract of the head, from [`decomposition_contract`](@ref). The method for a contract other than [`WeightsFromParts`](@ref) adds no row.
+  - `alg`: The rule `dc.alg` of a contract with `held = true`, in place of `dc`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`HeldSideFormulation`](@ref)
+  - [`linear_open_sides`](@ref)
+  - [`set_held_parts_constraints!`](@ref)
+  - [`set_open_side_row!`](@ref)
+"""
+function set_held_side_constraints!(::JuMP.Model, ::Slv_VecSlv, ::Tuple,
+                                    ::Option{<:AbstractDecompositionContract})
+    return nothing
+end
+function set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple,
+                                    dc::WeightsFromParts)
+    if !dc.held
+        return nothing
+    end
+    return set_held_side_constraints!(model, slv, wbs, dc.alg)
+end
+function set_held_side_constraints!(::JuMP.Model, ::Slv_VecSlv, ::Tuple,
+                                    ::WeightBoundsHeldSide)
+    return nothing
+end
+function set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple,
+                                    alg::LinearRelaxationHeldSide)
+    both = wb -> (wb.lb .< zero(eltype(wb.lb))) .& (wb.ub .> zero(eltype(wb.ub)))
+    i = findall(mapreduce(both, (a, b) -> a .& b, wbs))
+    if isempty(i)
+        return nothing
+    end
+    ol, os = linear_open_sides(model, something(alg.slv, slv), i)
+    set_open_side_row!(model, AssetMIPSpace(), :held_side, mip_indicators(model), ol, os,
+                       findall(.!(ol .& os)))
+    return nothing
+end
+"""
+    linear_open_sides(model::JuMP.Model, slv::Slv_VecSlv, i::AbstractVector{<:Integer}) -> Tuple
+
+Return whether the linear relaxation of `model` opens the long and the short side of each asset of `i`.
+
+The relaxation, from [`linear_relaxation`](@ref), keeps each row of `model` whose function is affine and whose set is a half-space, a hyperplane or an interval, and the bounds of each variable. It relaxes each binary to ``[0, 1]`` and drops each cone. Each feasible point of `model` is then a point of the relaxation. For each asset of `i`, the function maximises ``w_i`` and ``-w_i`` under a cap of one with [`linear_side_maximum!`](@ref), so each programme is bounded. A side is closed when its maximum is not above ``\\sqrt{\\varepsilon}`` of the type of the value.
+
+The function attaches each solver of `slv` to the relaxation once, with its settings, and solves each programme that the solvers before it did not solve. Each programme changes the objective and the cap of the attached solver in place, so the relaxation is copied into each solver once. A copy for each programme cost two to six times as much, measured with HiGHS, Clarabel and Pajarito at 5, 20 and 50 assets. A side that no solver solves stays open, so a failure adds no row.
+
+The rows of a head with a variable budget scale are homogeneous in the weights and ``k``, apart from the big-M rows of the bits, so an open side reaches the cap, and a closed side stays at zero. The models that the library returns do not hold this relaxation.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `slv::Slv_VecSlv`: The solvers of the programmes.
+  - `i::AbstractVector{<:Integer}`: The assets to read.
+
+# Returns
+
+  - `(ol, os)::Tuple`: Whether the long and the short side of each asset is open. An asset outside `i` reads open on both sides.
+
+# Related
+
+  - [`set_held_side_constraints!`](@ref)
+  - [`linear_relaxation`](@ref)
+  - [`linear_side_maximum!`](@ref)
+"""
+function linear_open_sides(model::JuMP.Model, slv::Slv_VecSlv, i::AbstractVector{<:Integer})
+    lp, imap = linear_relaxation(model)
+    w = get_w(model)
+    o = trues(2, length(w))
+    # Each programme is a side `s` (1 long, 2 short) of an asset `n`.
+    todo = [(s, n) for n in i for s in 1:2]
+    for solver in slv
+        if isempty(todo)
+            break
+        end
+        try
+            JuMP.set_optimizer(lp, solver.solver; add_bridges = solver.add_bridges)
+        catch
+            continue
+        end
+        set_solver_attributes(lp, solver.settings)
+        left = empty(todo)
+        for (s, n) in todo
+            x = ifelse(s == 1, w[n], -w[n])
+            y = JuMP.jump_function(lp,
+                                   JuMP.MOI.Utilities.map_indices(imap,
+                                                                  JuMP.moi_function(x)))
+            v = linear_side_maximum!(lp, y, solver)
+            if isnothing(v)
+                push!(left, (s, n))
+            else
+                o[s, n] = v > sqrt(eps(typeof(v)))
+            end
+        end
+        todo = left
+    end
+    return o[1, :], o[2, :]
+end
+"""
+    linear_side_maximum!(lp::JuMP.Model, y::JuMP.AbstractJuMPScalar, solver::Solver)
+
+Return the maximum of `y` under the cap ``y \\leq 1`` in the relaxation `lp`, or `nothing` when `solver` does not solve it.
+
+`solver` is attached to `lp` already, by [`linear_open_sides`](@ref). The function adds the cap, sets the objective, solves, and deletes the cap, so the solver keeps the relaxation for the next programme. A solver that raises when it adds the cap, sets the objective or solves gives `nothing`. The solve succeeds when `JuMP.is_solved_and_feasible` holds under the `check_sol` keywords of `solver`.
+
+# Arguments
+
+  - `lp::JuMP.Model`: The relaxation of [`linear_relaxation`](@ref), with `solver` attached.
+  - `y::JuMP.AbstractJuMPScalar`: The side of an asset, ``w_i`` or ``-w_i``, in the variables of `lp`.
+  - `solver::Solver`: The attached solver.
+
+# Returns
+
+  - `v::Option{<:Number}`: The maximum, or `nothing` when the solver raises or the solve fails the check.
+
+# Related
+
+  - [`linear_open_sides`](@ref)
+  - [`linear_relaxation`](@ref)
+"""
+function linear_side_maximum!(lp::JuMP.Model, y::JuMP.AbstractJuMPScalar, solver::Solver)
+    # A solver that does not support a row raises when the row is added, so the cap is
+    # added inside the `try`.
+    cap = nothing
+    v = try
+        cap = JuMP.@constraint(lp, y <= 1)
+        JuMP.@objective(lp, Max, y)
+        JuMP.optimize!(lp)
+        JuMP.is_solved_and_feasible(lp; solver.check_sol...) ? JuMP.value(y) : nothing
+    catch
+        nothing
+    end
+    if !isnothing(cap)
+        JuMP.delete(lp, cap)
+    end
+    return v
+end
+"""
+    linear_relaxation(model::JuMP.Model) -> Tuple
+
+Return the linear relaxation of `model` and the map of its indices, for [`linear_open_sides`](@ref).
+
+The copy keeps what [`linear_part`](@ref) keeps. A binary loses its integrality and takes the bounds ``[0, 1]``.
+
+# Returns
+
+  - `(lp, imap)::Tuple`: The relaxation, a new `JuMP.Model` with no solver, and the map from the indices of `model` to the indices of `lp`.
+
+# Related
+
+  - [`linear_open_sides`](@ref)
+  - [`linear_part`](@ref)
+"""
+function linear_relaxation(model::JuMP.Model)
+    lp = JuMP.Model()
+    imap = JuMP.MOI.copy_to(JuMP.backend(lp),
+                            JuMP.MOI.Utilities.ModelFilter(linear_part,
+                                                           JuMP.backend(model)))
+    for c in JuMP.all_constraints(model, JuMP.VariableRef, JuMP.MOI.ZeroOne)
+        v = JuMP.VariableRef(lp, imap[JuMP.index(JuMP.constraint_object(c).func)])
+        JuMP.set_lower_bound(v, 0)
+        JuMP.set_upper_bound(v, 1)
+    end
+    return lp, imap
+end
+"""
+    linear_part(x)
+
+Return whether the copy of [`linear_relaxation`](@ref) keeps the item `x` of a model.
+
+It keeps each variable, and each row whose function is a variable, a vector of variables or an affine function, and whose set is a half-space, a hyperplane, an interval, or a vector of them. It drops each other row, such as a cone or the integrality of a binary, and each attribute, such as the objective. The method for a pair of types answers for the list of the kinds of row of the model.
+
+# Related
+
+  - [`linear_relaxation`](@ref)
+"""
+function linear_part(::JuMP.MOI.VariableIndex)
+    return true
+end
+function linear_part(::JuMP.MOI.ConstraintIndex{F, S}) where {F, S}
+    return linear_part((F, S))
+end
+function linear_part(fs::Tuple{Type, Type})
+    return fs[1] <: Union{JuMP.MOI.VariableIndex, JuMP.MOI.VectorOfVariables,
+                          JuMP.MOI.ScalarAffineFunction, JuMP.MOI.VectorAffineFunction} &&
+           fs[2] <: Union{JuMP.MOI.GreaterThan, JuMP.MOI.LessThan, JuMP.MOI.EqualTo,
+                          JuMP.MOI.Interval, JuMP.MOI.Nonnegatives, JuMP.MOI.Nonpositives,
+                          JuMP.MOI.Zeros}
+end
+function linear_part(::Any)
+    return false
+end
+
+public set_held_side_constraints!

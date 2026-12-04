@@ -32,11 +32,17 @@ long_gate
 short_gate
 long_bin
 short_bin
+mip_gate_terms
 mip_wb
 short_mip_threshold_constraints
 mip_constraints
 sign_mip_constraints
+pin_gate_scales
 pin_decomposition!
+set_held_parts_constraints!
+held_parts_entries
+set_open_side_row!
+set_held_cost_constraints!
 run_mip_builder!
 set_mip_constraints!
 ```

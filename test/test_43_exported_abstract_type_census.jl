@@ -122,7 +122,9 @@
     #2002): `EachValue` and `PerCandidate` subtype it, and the slot `r_sca` of a search holds
     one of them. `AbstractPositionReading` and `AbstractConcentrationAlgorithm` joined with
     their `# Interfaces` sections on 2026-11-23 (issue #2018): the readings and the forms of
-    a `ConcentrationLimit` subtype them.
+    a `ConcentrationLimit` subtype them. `HeldSideFormulation` joined with its `# Interfaces`
+    section on 2026-12-03 (issue #2512): `WeightBoundsHeldSide` and `LinearRelaxationHeldSide`
+    subtype it, and the field `alg` of a `MixedIntegerRiskBudgeting` holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -323,6 +325,7 @@
         :GerberIQEpsEstimator,
         :GerberIQGammaEstimator,
         :GerberIQScalerEstimator,
+        :HeldSideFormulation,
         :HierarchicalOptimisationResult,
         :ImpliedVolatilityAlgorithm,
         :JuMPWeightFinaliserFormulation,
