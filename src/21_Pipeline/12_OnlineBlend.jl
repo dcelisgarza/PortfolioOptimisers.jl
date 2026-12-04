@@ -411,7 +411,7 @@ end
 
 Read the timestamps that a folded [`Blend`](@ref) holds, or answer `nothing` when it holds none.
 
-The state of the `Blend` answers through its own method: the Fold Context after member steps, or the buffer of `Online(blend)`, which answers as for `Online(pipe)`. The alignment check of [`Resume`](@ref) reads this accessor.
+The state of the `Blend` answers through its own method. The state is the Fold Context after member steps, or the buffer of `Online(blend)`, which answers as the buffer of `Online(pipe)` does. The alignment check of [`Resume`](@ref) reads this accessor.
 
 # Related
 

@@ -10,6 +10,7 @@ erase_blend_members
 blend_td_defaults
 assert_blend_weights_source
 assert_blend_scale
+assert_blend_scale_length
 blend_combination_weight
 is_blend_member_active
 is_time_dependent(bl::Blend)

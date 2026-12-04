@@ -223,14 +223,12 @@ function assert_blend_weights_source(::DriftedWeights)::Nothing
     return throw(ArgumentError("a member of a Blend has no fold behind it, so it has no drifted weights, and `mws = DriftedWeights()` has no weights to read. Set `mws = TargetWeights()` or `mws = RealisedWeights()`."))
 end
 """
-    assert_blend_scale(scale::VecNum, members::AbstractVector)
-    assert_blend_scale(scale::VecNum, members::TimeDependent)
-    assert_blend_scale(scale::VecNum)
+    assert_blend_scale(scale::VecNum, members)
     assert_blend_scale(scale::Option{<:TimeDependent}, members)
 
 Check the Combination Weight `scale` of a [`Blend`](@ref) against its members.
 
-The method for a vector of members checks the length of `scale`, then its entries. The method for a schedule of members checks the entries alone, and the constructor checks the length against each entry of the schedule. A `scale` that is `nothing` or a schedule passes, and the constructor checks each entry of a schedule.
+The method for a vector `scale` checks its length against the members through [`assert_blend_scale_length`](@ref), then its entries. A `scale` that is `nothing` or a schedule passes, and the constructor checks each entry of a schedule.
 
 # Arguments
 
@@ -239,8 +237,39 @@ The method for a vector of members checks the length of `scale`, then its entrie
 
 # Validation
 
+  - When `members` is a vector: `length(scale) == length(members)`. The function throws a `DimensionMismatch` otherwise.
   - `scale` is not empty, and each entry is finite and non-negative. The function throws the error of [`assert_nonempty_nonneg_finite_val`](@ref) otherwise.
   - At least one entry is positive. The function throws an `ArgumentError` otherwise, because a `Blend` with no member to read has no weights.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`assert_blend_scale_length`](@ref)
+  - [`Blend`](@ref)
+"""
+function assert_blend_scale(scale::VecNum, members)::Nothing
+    assert_blend_scale_length(scale, members)
+    assert_nonempty_nonneg_finite_val(scale, :scale)
+    @argcheck(any(x -> x > zero(x), scale),
+              ArgumentError("at least one entry of scale must be positive, else the Blend has no member to read"))
+    return nothing
+end
+function assert_blend_scale(::Option{<:TimeDependent}, ::Any)::Nothing
+    return nothing
+end
+"""
+    assert_blend_scale_length(scale::VecNum, members::AbstractVector)
+    assert_blend_scale_length(scale::VecNum, members::TimeDependent)
+
+Check that a vector Combination Weight `scale` has one entry for each member of a [`Blend`](@ref).
+
+A schedule of members passes, and the constructor checks the length against each entry of the schedule.
+
+# Validation
+
   - When `members` is a vector: `length(scale) == length(members)`. The function throws a `DimensionMismatch` otherwise.
 
 # Returns
@@ -249,23 +278,14 @@ The method for a vector of members checks the length of `scale`, then its entrie
 
 # Related
 
-  - [`Blend`](@ref)
+  - [`assert_blend_scale`](@ref)
 """
-function assert_blend_scale(scale::VecNum, members::AbstractVector)::Nothing
+function assert_blend_scale_length(scale::VecNum, members::AbstractVector)::Nothing
     @argcheck(length(scale) == length(members),
               DimensionMismatch("scale ($(length(scale))) must match members ($(length(members)))"))
-    return assert_blend_scale(scale)
-end
-function assert_blend_scale(scale::VecNum, ::TimeDependent)::Nothing
-    return assert_blend_scale(scale)
-end
-function assert_blend_scale(scale::VecNum)::Nothing
-    assert_nonempty_nonneg_finite_val(scale, :scale)
-    @argcheck(any(x -> x > zero(x), scale),
-              ArgumentError("at least one entry of scale must be positive, else the Blend has no member to read"))
     return nothing
 end
-function assert_blend_scale(::Option{<:TimeDependent}, ::Any)::Nothing
+function assert_blend_scale_length(::VecNum, ::TimeDependent)::Nothing
     return nothing
 end
 """

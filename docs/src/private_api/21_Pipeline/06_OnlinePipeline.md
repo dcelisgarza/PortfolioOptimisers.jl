@@ -38,5 +38,5 @@ PortfolioOptimisers.show_fields(p::Pipeline)
 PortfolioOptimisers.copy_states(p::Pipeline)
 PortfolioOptimisers.copy_states(ps::PipelineStep)
 PortfolioOptimisers.held_timestamps(p::Pipeline)
-PortfolioOptimisers.held_timestamps(::Pipeline, cache::PortfolioOptimisers.AbstractPartialFitState)
+PortfolioOptimisers.held_timestamps(cache::PortfolioOptimisers.PipelineBufferState)
 ```

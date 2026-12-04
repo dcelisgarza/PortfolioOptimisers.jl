@@ -579,14 +579,15 @@ function copy_states(ps::PipelineStep)
 end
 """
     held_timestamps(p::Pipeline)
+    held_timestamps(p::Pipeline{<:Any, <:Any, Nothing})
 
 Returns the timestamps that a stepped [`Pipeline`](@ref) holds, through the state of its row owner, or `nothing`.
 
-The state that the pipeline carries selects the answer.
+The state that the pipeline carries selects the method, and a state answers through its own method.
 
-  - Under `Online(pipe)` the [`PipelineBufferState`](@ref) holds the input data, and the timestamps of that data are the answer.
+  - Under `Online(pipe)` the [`PipelineBufferState`](@ref) holds the input data, and the timestamps of that data are the answer ([`held_timestamps(cache::PipelineBufferState)`](@ref)).
   - A prior owner leaves the Pipeline its own [`ReturnsBufferState`](@ref), which holds them.
-  - An optimisation owner keeps its own Fold Context, and the pipeline holds none, so the owner answers ([`held_timestamps`](@ref)).
+  - An optimisation owner keeps its own Fold Context, and the pipeline holds none. The method for a pipeline with no state asks the row owner ([`pipeline_row_owner`](@ref)), which answers when it carries a state ([`online_entry_state`](@ref)).
   - A pipeline whose owner carries no state, or that has no owner, has taken no step, and answers `nothing`.
 
 At the price level the answer of the fold route starts one row after the answer of the refit route. A `PricesToReturns` step drops the first price row, so the returns carry the timestamps of the prices from the second row on. Both answers are a run of the timestamps of the price data that ends at the last row folded, which is what the alignment check of [`Resume`](@ref) reads.
@@ -594,34 +595,29 @@ At the price level the answer of the fold route starts one row after the answer 
 # Related
 
   - [`held_timestamps`](@ref)
-  - [`held_timestamps(::Pipeline, ::AbstractPartialFitState)`](@ref)
+  - [`pipeline_row_owner`](@ref)
   - [`Resume`](@ref)
 """
 function held_timestamps(p::Pipeline)
-    return held_timestamps(p, p.cache)
+    return held_timestamps(p.cache)
 end
-"""
-    held_timestamps(p::Pipeline, cache::AbstractPartialFitState)
-    held_timestamps(p::Pipeline, ::Nothing)
-    held_timestamps(cache::PipelineBufferState)
-
-The two arms of [`held_timestamps(p::Pipeline)`](@ref), selected by dispatch on the state that the pipeline carries, which the one-argument method passes.
-
-A state answers through its own method. A buffer of the input data answers with the timestamps of that data, and a Fold Context answers with its own. With no state, the row owner ([`pipeline_row_owner`](@ref)) answers when it carries a state ([`online_entry_state`](@ref)), and the method answers `nothing` otherwise. The method for a [`PipelineBufferState`](@ref) also answers for the buffer of `Online(blend)`.
-
-# Related
-
-  - [`held_timestamps(p::Pipeline)`](@ref)
-  - [`pipeline_row_owner`](@ref)
-"""
-function held_timestamps(::Pipeline, cache::AbstractPartialFitState)
-    return held_timestamps(cache)
-end
-function held_timestamps(p::Pipeline, ::Nothing)
+function held_timestamps(p::Pipeline{<:Any, <:Any, Nothing})
     k = pipeline_row_owner(p)
     owner = iszero(k) ? nothing : step_estimator(p.steps[k])
     return isnothing(online_entry_state(owner)) ? nothing : held_timestamps(owner)
 end
+"""
+    held_timestamps(cache::PipelineBufferState)
+
+Returns the timestamps of the input data that a [`PipelineBufferState`](@ref) holds, or `nothing` when it holds no data.
+
+The buffer of `Online(pipe)` and the buffer of `Online(blend)` answer through this method.
+
+# Related
+
+  - [`held_timestamps(p::Pipeline)`](@ref)
+  - [`held_timestamps(bl::Blend)`](@ref)
+"""
 function held_timestamps(cache::PipelineBufferState)
     return isnothing(cache.data) ? nothing : data_timestamps(cache.data)
 end
