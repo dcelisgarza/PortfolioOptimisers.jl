@@ -68,6 +68,12 @@ weighted mean of the weights of its members, and `Stacking` does not change.
 
 - The Combination Weight has two readers. `Stacking` multiplies it into the answer of the outer
   optimiser. `Blend` is that product with no outer optimiser.
+- `members` holds Results: optimisation, pipeline, finite allocation and prediction Results. ADR
+  0106 keeps a partial-fit state as the one Result that an estimator holds as its state, and that
+  exception stays closed. A member Result is no state. It is the Result in place of an estimator
+  that `.github/instructions/julia-source-code.instructions.md` § *Estimator, Algorithm, and Result
+  Roles* admits, as the bound `OptE_Opt` of `Stacking.opti` and of each `fb` admits it. The `Blend`
+  reads its weights, and no fit or step writes it.
 - A `Pipeline` member is the one place where a meta-optimiser holds a pipeline. `port_opt_view` of a
   `Pipeline` still raises. `Blend` keeps the member unchanged in its own view, because it reads the
   names of the member.
