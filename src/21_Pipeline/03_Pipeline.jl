@@ -720,6 +720,8 @@ Refuse an asset view of a [`Pipeline`](@ref), or of any other [`AbstractPipeline
 
 A meta-optimiser such as [`NestedClustered`](@ref), [`Stacking`](@ref) or [`SubsetResampling`](@ref) takes a `port_opt_view` of its inner estimator to build a portfolio over a subset of the assets. The asset universe of a pipeline is fitted state, because a missing-data filter selects it from the training window. So an asset view before the fit has no defined meaning. A meta-optimiser cannot wrap a `Pipeline`, but it can be the optimisation step of one.
 
+[`Blend`](@ref) is the one exception. It puts the weights of a member `Pipeline` on the assets of the call by name, so it needs no view of the member. See [`blend_member_view`](@ref).
+
 # Validation
 
   - Each call raises an `ArgumentError`.
@@ -1492,7 +1494,7 @@ function run_step(p::Pipeline, ctx::PipelineContext, ::Option{PipelineStep} = no
     return res, set_slot(ctx, slot, getproperty(getfield(res, :ctx), slot))
 end
 function optimise(::AbstractPipelineEstimator, args...; kwargs...)
-    return throw(ArgumentError("a Pipeline is a workflow, not an OptimisationEstimator: fit it with fit(pipeline, data). Wrapping a Pipeline inside a meta-optimiser is not supported."))
+    return throw(ArgumentError("a Pipeline is a workflow, not an OptimisationEstimator: fit it with fit(pipeline, data). Wrapping a Pipeline inside a meta-optimiser is not supported, except as a member of a Blend, which fits it on the data that it reads."))
 end
 
 export Pipeline, PipelineResult

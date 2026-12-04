@@ -437,6 +437,7 @@ commit = "2614913d09a"
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { cyc = 6, cog = 4, arg = 5, cyc_sum = 115, cog_sum = 50, arg_sum = 137, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { cyc = 3, cog = 3, arg = 5, cyc_sum = 17, cog_sum = 10, arg_sum = 26, macros = [] }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 9, cog = 13, arg = 3, cyc_sum = 36, cog_sum = 34, arg_sum = 17, macros = [] }
+"src/17_Optimisation/12_Blend.jl" = { cyc = 7, cog = 10, arg = 12, cyc_sum = 61, cog_sum = 40, arg_sum = 54, macros = ["@propagatable"] }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { cyc = 3, cog = 4, arg = 9, cyc_sum = 55, cog_sum = 27, arg_sum = 179, macros = ["@propagatable"] }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { cyc = 4, cog = 4, arg = 7, cyc_sum = 4, cog_sum = 4, arg_sum = 7, macros = [] }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 29, cyc_sum = 77, cog_sum = 45, arg_sum = 121, macros = [] }
@@ -455,6 +456,7 @@ commit = "2614913d09a"
 "src/21_Pipeline/07_AssetScorers.jl" = { cyc = 3, cog = 3, arg = 6, cyc_sum = 58, cog_sum = 19, arg_sum = 91, macros = [] }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { cyc = 4, cog = 5, arg = 3, cyc_sum = 16, cog_sum = 15, arg_sum = 4, macros = ["@propagatable"] }
 "src/21_Pipeline/09_ObservationWindow.jl" = { cyc = 6, cog = 8, arg = 4, cyc_sum = 84, cog_sum = 38, arg_sum = 61, macros = [] }
+"src/21_Pipeline/10_BlendMembers.jl" = { cyc = 3, cog = 4, arg = 3, cyc_sum = 17, cog_sum = 10, arg_sum = 21, macros = [] }
 "src/22_Plotting.jl" = { cyc = 5, cog = 8, arg = 4, cyc_sum = 104, cog_sum = 27, arg_sum = 33, macros = [] }
 "src/23_Aliases.jl" = { cyc = 1, cog = 0, arg = 8, cyc_sum = 21, cog_sum = 0, arg_sum = 30, macros = [] }
 "src/24_Report/01_PredictionWeights.jl" = { cyc = 1, cog = 1, arg = 2, cyc_sum = 8, cog_sum = 3, arg_sum = 13, macros = [] }

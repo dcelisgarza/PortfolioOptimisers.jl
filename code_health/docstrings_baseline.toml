@@ -16,7 +16,7 @@ commit = "5089588e70"
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { long_sentence = 21, long_paragraph = 5, words = 4167 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { long_sentence = 12, long_paragraph = 3, semicolon = 1, history = 1, emdash = 3, words = 3099 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { long_sentence = 36, long_paragraph = 1, modal = 1, semicolon = 3, so_opener = 1, history = 1, private_word = 12, emdash = 7, words = 3582 }
-"src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { long_sentence = 40, long_paragraph = 1, semicolon = 3, so_opener = 2, history = 2, private_word = 2, words = 6226 }
+"src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { long_sentence = 40, long_paragraph = 1, semicolon = 3, so_opener = 2, history = 2, private_word = 2, words = 6283 }
 "src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { long_sentence = 5, so_opener = 1, private_word = 1, words = 1219 }
 "src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { long_sentence = 1, private_word = 4, words = 2450 }
 "src/01_Base/01_DocstringDictionaries/10_MathPriorsAndNetworks.jl" = { long_sentence = 1, private_word = 1, words = 871 }
@@ -269,7 +269,7 @@ commit = "5089588e70"
 "src/11_UncertaintySets/10_CompactRadiusRules.jl" = { long_sentence = 6, so_opener = 3, words = 1738 }
 "src/12_Turnover.jl" = { long_sentence = 3, so_opener = 2, rationale = 1, summary_link = 1, words = 1980 }
 "src/13_Fees.jl" = { long_sentence = 23, so_opener = 5, rationale = 1, history = 1, private_word = 11, summary_link = 1, words = 9647 }
-"src/14_NetReturnsDrawdowns.jl" = { long_sentence = 94, modal = 9, semicolon = 17, so_opener = 1, history = 1, private_word = 6, filler = 1, bold_label = 8, summary_long = 2, no_typedef = 1, unknown_section = 1, section_order = 2, words = 10952 }
+"src/14_NetReturnsDrawdowns.jl" = { long_sentence = 94, modal = 9, semicolon = 17, so_opener = 1, history = 1, private_word = 6, filler = 1, bold_label = 8, summary_long = 2, no_typedef = 1, unknown_section = 1, section_order = 2, words = 10955 }
 "src/15_Tracking.jl" = { long_sentence = 10, long_paragraph = 6, so_opener = 10, private_word = 1, words = 4827 }
 "src/16_RiskMeasures/01_Base_RiskMeasures.jl" = { long_sentence = 101, long_paragraph = 4, modal = 27, semicolon = 16, so_opener = 12, rationale = 2, history = 3, private_word = 23, bold_label = 6, summary_link = 2, summary_long = 6, words = 13365 }
 "src/16_RiskMeasures/02_Variance.jl" = { long_sentence = 40, long_paragraph = 2, modal = 3, so_opener = 6, filler = 1, summary_link = 3, summary_long = 1, unknown_section = 3, words = 5406 }
@@ -410,9 +410,9 @@ commit = "5089588e70"
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { long_sentence = 39, long_paragraph = 1, modal = 7, so_opener = 3, private_word = 2, bold_label = 3, summary_long = 2, field_prose_repeat = 1, words = 6177 }
 "src/19_FactorAttribution/03_FactorAttributionRealisedMethods.jl" = { long_sentence = 23, long_paragraph = 1, so_opener = 2, summary_long = 1, words = 3119 }
 "src/20_AssetSelection.jl" = { long_sentence = 6, long_paragraph = 3, so_opener = 3, rationale = 1, history = 1, private_word = 5, bold_label = 2, summary_link = 1, summary_long = 1, words = 6883 }
-"src/21_Pipeline/01_Base_Pipeline.jl" = { long_sentence = 35, modal = 10, semicolon = 7, so_opener = 1, emdash = 32, aivocab = 1, bold_label = 6, summary_link = 1, words = 3109 }
+"src/21_Pipeline/01_Base_Pipeline.jl" = { long_sentence = 35, modal = 10, semicolon = 7, so_opener = 1, emdash = 32, aivocab = 1, bold_label = 6, summary_link = 1, words = 3132 }
 "src/21_Pipeline/02_StepExecution.jl" = { long_sentence = 39, long_paragraph = 4, modal = 1, semicolon = 12, so_opener = 2, private_word = 1, emdash = 36, words = 4793 }
-"src/21_Pipeline/03_Pipeline.jl" = { long_sentence = 16, so_opener = 10, history = 1, private_word = 6, unknown_section = 2, words = 5452 }
+"src/21_Pipeline/03_Pipeline.jl" = { long_sentence = 16, so_opener = 10, history = 1, private_word = 6, unknown_section = 2, words = 5537 }
 "src/21_Pipeline/04_PredictionCV.jl" = { long_sentence = 14, long_paragraph = 3, modal = 1, so_opener = 5, private_word = 7, unknown_section = 1, words = 3231 }
 "src/21_Pipeline/05_SearchCrossValidation.jl" = { long_sentence = 6, so_opener = 2, words = 2403 }
 "src/21_Pipeline/06_OnlinePipeline.jl" = { long_sentence = 22, long_paragraph = 1, modal = 6, so_opener = 3, private_word = 22, summary_long = 1, words = 4611 }

@@ -1104,6 +1104,7 @@ Meta-optimisers wrap and compose other optimisers. They use Cross-Validation to 
 - **NestedClustered (NCO)**: optimise within clusters, then across clusters.
 - **Stacking**: combine several base optimisers' weights through a meta-optimiser.
 - **SubsetResampling**: average optimisations over many asset or observation subsets.
+- **Blend**: hold the weighted mean of the weights of fitted portfolios and whole pipelines, with fixed weights.
 
 **Sub-Portfolio**
 The unit for which a meta-optimiser solves one inner problem. It is also one asset of the synthetic universe over which the outer optimiser allocates. The sub-portfolios of NCO are cluster index sets. The sub-portfolios of Stacking are its inner optimisers. The sub-portfolios of SubsetResampling are its asset subsets. It has no outer optimiser, and it averages them.
@@ -1111,6 +1112,10 @@ The unit for which a meta-optimiser solves one inner problem. It is also one ass
 **Dropped Sub-Portfolio**
 A sub-portfolio whose inner solve failed, its own fallback included, in a run where enough of the others solved for `min_solved`. For NCO and Stacking it is a synthetic asset with no returns, so the Investable Mask of the outer prior gives it zero weight. SubsetResampling averages the other subsets. The return code is an `OptimisationSuccess` whose `res` holds the code of each sub-portfolio.
 *Avoid*: reading a drop as a substitution. A fallback on the inner optimiser substitutes a portfolio, and a drop holds none (ADR 0247).
+
+**Blend**
+A portfolio that holds the weighted mean of the weights of its members, under a fixed Combination Weight. A member is an optimiser, a fitted portfolio, a pipeline, a fitted pipeline or a finite allocation. The Blend puts each member on the assets of the call by name, and a Weight Redistribution Algorithm moves the weight of a member on an asset that the call does not hold. It fits no prior and solves no outer problem. A member that fails leaves the mean as a Dropped Sub-Portfolio leaves its meta-optimiser. The budget of the mean is the mean of the budgets, and the sum of each side is not kept. ADR 0252.
+*Avoid*: Stacking, which learns the weight of each member from the returns of the members. The blend of two distance matrices, which is a distance and not a portfolio. `BlendPoint` and the played blend of the Expert Mixture, which mix experts online. Sub-Portfolio for a member: a member is a whole portfolio, not a unit of an inner problem.
 
 **Panel Collapse**
 The Asset Panel of the outer problem of a meta-optimiser. It holds each Panel Field of the inner panel, and `iv` and `ivpa`, collapsed onto the sub-portfolios with the normalised inner weights. These weights divide out the gross exposure of each sub-portfolio. `collapse_asset_panel` and `prepare_outer_rd` do the collapse.
@@ -1172,7 +1177,7 @@ A frontier sweep gives no previous weights to thread. Its fold holds one portfol
 *Avoid*: Turnover, which measures the trade a source implies and does not choose the source.
 
 **Weights Source**
-Which weights of a portfolio a consumer reads: its target weights, the weights that it held after the returns of a fold moved them, or the weights that the share counts of a finite allocation realise. The Previous-Weights Source is the branch that the Fold Loop threads, the target or the drifted weights. A Blend reads the target or the realised weights of each member.
+Which weights of a portfolio a consumer reads: its target weights, the weights that it held after the returns of a fold moved them, or the weights that the share counts of a finite allocation realise. The Previous-Weights Source is the branch that the Fold Loop threads, the target or the drifted weights. A Blend reads the target or the realised weights of each member. ADR 0252.
 *Avoid*: Held Weights, the record of one fold, which a source reads.
 
 **Held Weights**

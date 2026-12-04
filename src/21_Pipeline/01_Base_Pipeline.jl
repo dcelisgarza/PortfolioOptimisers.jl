@@ -29,7 +29,7 @@ A pipeline that folds observations one at a time also implements `fit(pipe::MyPi
 With `fit`, the subtype gets three methods that the library defines on `AbstractPipelineEstimator`:
 
   - The method `fit_and_predict(pipe, data, train_idx, test_idx, cols)` fits the pipeline over the rows `train_idx` and predicts over `test_idx`. When `train_idx` is `nothing`, it calls `fit(pipe)` with no data.
-  - The methods of `port_opt_view` and `optimise` raise an `ArgumentError`. A pipeline is a workflow, not an optimiser, so a meta-optimiser cannot hold one.
+  - The methods of `port_opt_view` and `optimise` raise an `ArgumentError`. A pipeline is a workflow, not an optimiser, so a meta-optimiser cannot hold one. A `Blend` holds a `Pipeline` as a member through methods of its own, which fit the member and read its weights by name.
 
 The shape of [`Pipeline`](@ref) is a linear list of steps, not a graph of steps. A subtype can have a different shape, which the library does not define. These functions read the steps, the names or the `cache` of a `Pipeline`, so their methods stay on `Pipeline` alone:
 

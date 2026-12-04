@@ -1791,7 +1791,7 @@ Each consumer reads the kinds that it can have, and its field bound refuses the 
 | Field | Consumer                                                                                                               | Sources                                |
 |:----- |:---------------------------------------------------------------------------------------------------------------------- |:-------------------------------------- |
 | `pws` | the fold loop of a timeline scheme, through the Previous-Weights Source family [`AbstractPreviousWeightsSource`](@ref) | `TargetWeights()`, `DriftedWeights()`  |
-| `mws` | `Blend`, on each of its members, bound to [`TargetW_RealisedW`](@ref)                                                  | `TargetWeights()`, `RealisedWeights()` |
+| `mws` | [`Blend`](@ref), on each of its members, bound to [`TargetW_RealisedW`](@ref)                                          | `TargetWeights()`, `RealisedWeights()` |
 
 A member of a `Blend` has no fold behind it, so it has no drifted weights. A fold has no allocation of its own, so it has no realised weights.
 
@@ -1890,7 +1890,7 @@ An unset `pws` follows the scheme's `wd`: it threads the target weights when `wd
 
 [`resolve_previous_weights_source`](@ref) reads this source as the target read of the fold loop, so it reaches no method of [`previous_weights`](@ref). The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
 
-In the `mws` field of a `Blend`, this source reads the weights of the optimisation step of each member. It is the default there. A finite allocation Result has no other weights than its realised weights, so it gives those.
+In the `mws` field of a [`Blend`](@ref), this source reads the weights of the optimisation step of each member. It is the default there. A finite allocation Result has no other weights than its realised weights, so it gives those.
 
 # Examples
 
@@ -1907,6 +1907,7 @@ TargetWeights()
   - [`RealisedWeights`](@ref)
   - [`resolve_previous_weights_source`](@ref)
   - [`fold_loop`](@ref)
+  - [`Blend`](@ref)
 """
 struct TargetWeights <: AbstractPreviousWeightsSource end
 """
@@ -1914,7 +1915,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Read the weights that the share counts of a finite allocation **realise**.
 
-A finite allocation rounds the target weights to whole lots, so the weights that it holds differ from the target. This source reads the weights of the share counts. In the `mws` field of a `Blend`, a finite allocation Result member gives its realised weights. A member with no finite allocation has no realised weights, and the `Blend` refuses it with an `ArgumentError` that names the member.
+A finite allocation rounds the target weights to whole lots, so the weights that it holds differ from the target. This source reads the weights of the share counts. In the `mws` field of a [`Blend`](@ref), a finite allocation Result member gives its realised weights. A member with no finite allocation has no realised weights, and the `Blend` refuses it with an `ArgumentError` that names the member.
 
 The fold loop has no allocation of its own, so this source is not a Previous-Weights Source. The `pws` field of a scheme refuses it.
 
@@ -1930,6 +1931,7 @@ RealisedWeights()
   - [`AbstractWeightsSource`](@ref)
   - [`TargetWeights`](@ref)
   - [`TargetW_RealisedW`](@ref)
+  - [`Blend`](@ref)
   - [`FiniteAllocationOptimisationResult`](@ref)
 """
 struct RealisedWeights <: AbstractWeightsSource end
@@ -1938,13 +1940,14 @@ struct RealisedWeights <: AbstractWeightsSource end
 
 Alias for the sources of [`AbstractWeightsSource`](@ref) that read the weights of a fitted portfolio: its target weights or its realised weights.
 
-It is the bound of the `mws` field of `Blend`. [`TargetWeights`](@ref) is also a Previous-Weights Source, and [`RealisedWeights`](@ref) is not, so the alias joins members of two branches of the family.
+It is the bound of the `mws` field of [`Blend`](@ref). [`TargetWeights`](@ref) is also a Previous-Weights Source, and [`RealisedWeights`](@ref) is not, so the alias joins members of two branches of the family.
 
 # Related
 
   - [`AbstractWeightsSource`](@ref)
   - [`TargetWeights`](@ref)
   - [`RealisedWeights`](@ref)
+  - [`Blend`](@ref)
 """
 const TargetW_RealisedW = Union{TargetWeights, RealisedWeights}
 """

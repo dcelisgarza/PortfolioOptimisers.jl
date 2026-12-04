@@ -398,6 +398,8 @@ end
                                                :rule_state_seed => "one method for each rule: the forecast-reading rules share one method on `ForecastReadingRule`, which calls `forecaster_seed`, a function of its own (rule 3, #2102, the review of #2072)",
                                                :predictor_state_seed => "2 functions share its callee `forecaster_seed` (rule 3, #2102)",
                                                :predictor_state_view => "its callee `port_opt_view` is a shared public verb, and no other method of `predictor_state_view` calls it, so no driver gives the same answer (rule 3, #2089, #2102)",
+                                               :blend_member_view => "its callee `port_opt_view` is a shared public verb, and the method of a `Pipeline` member returns the member, where the verb refuses a `Pipeline` (rule 3, #2531)",
+                                               :blend_member_result => "its callee `optimise` is a shared public verb, and the methods of a `Pipeline` and a `PipelineResult` member fit or return the member, where the verb refuses a `Pipeline` (rule 3, #2531)",
                                                :reprojection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :blend_projection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                # src/18_ExpectedReturns (#2104).
