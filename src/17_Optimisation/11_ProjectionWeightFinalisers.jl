@@ -1046,8 +1046,10 @@ function weights_meet_thresholds(wf::ThresholdWeightFinaliser, w::VecNum)::Bool
     st = finaliser_threshold_values(wf.st, w, :st)
     return all(i -> if w[i] > zero(w[i])
                    w[i] >= lt[i] - tol
+               elseif w[i] < zero(w[i])
+                   -w[i] >= st[i] - tol
                else
-                   (w[i] < zero(w[i]) ? -w[i] >= st[i] - tol : true)
+                   true
                end, eachindex(w, lt, st))
 end
 function opt_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum)
