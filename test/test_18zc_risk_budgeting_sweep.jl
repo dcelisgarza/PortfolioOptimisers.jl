@@ -21,13 +21,22 @@ const RBS_SLV = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                        check_sol = (; allow_local = true, allow_almost = true),
                        settings = Dict("verbose" => false, "tol_gap_abs" => 1e-11,
                                        "tol_gap_rel" => 1e-11, "tol_feas" => 1e-11))
+# HiGHS accepts a binary within its integrality tolerance, 1e-6 by default, and a big-M row
+# of the model, with `ss` up to 1000, turns that slack into an unscaled weight `k w` of up
+# to 1e-3 on a side that the bit closes. At the optimal integer solution, the outer approximation then stops
+# below the optimum by a relative gap near 4.4e-5, which no cut of a cone closes, and
+# Pajarito repeats the integer solution until its iteration limit (#2579). The second solve
+# of the testset "cost budget" stalled on 5 of the HiGHS seeds 0 to 15, and on the CI
+# runner after 374 s. At 1e-9 each seed solved in 2.4 s to 4.1 s.
 const RBS_MIP = Solver(; name = :pajarito,
                        solver = optimizer_with_attributes(Pajarito.Optimizer,
                                                           "verbose" => false,
                                                           "oa_solver" =>
                                                               optimizer_with_attributes(HiGHS.Optimizer,
                                                                                         JuMP.MOI.Silent() =>
-                                                                                            true),
+                                                                                            true,
+                                                                                        "mip_feasibility_tolerance" =>
+                                                                                            1e-9),
                                                           "conic_solver" =>
                                                               optimizer_with_attributes(Clarabel.Optimizer,
                                                                                         "verbose" =>
