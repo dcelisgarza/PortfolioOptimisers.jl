@@ -2564,3 +2564,43 @@ end
     @test isnothing(PO.fit_rows_message(1.0, X))
     @test isnothing(PO.fit_rows_message(EmpiricalPrior(), X[1:1, :]))
 end
+@testset "A shrunk mean over a covariance that is not finite is `NaN`, so a solve falls back (#2607)" begin
+    PO = PortfolioOptimisers
+    # The covariance of one row is `NaN` (#2551), and so is the covariance of a window in the
+    # warm-up of an exponentially weighted estimator. The James-Stein and the Bayes-Stein
+    # intensities read every entry of the covariance, and the eigenvalue and the inverse that
+    # they take raised the LAPACK `ArgumentError` from `prior` and from `optimise`. The shrunk
+    # mean is now `NaN` at every asset, so the prior prices no asset and a solve falls back.
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :])
+    rdw = ReturnsResult(; nx = nx, X = X[1:10, :])
+    wce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred())
+    cases = (("James-Stein over one row", ShrunkExpectedReturns(), rd1),
+             ("Bayes-Stein over one row", ShrunkExpectedReturns(; alg = BayesStein()), rd1),
+             ("James-Stein in a warm-up", ShrunkExpectedReturns(; ce = wce), rdw),
+             ("Bayes-Stein in a warm-up",
+              ShrunkExpectedReturns(; ce = wce, alg = BayesStein()), rdw),
+             ("Bodnar-Okhrin-Parolya in a warm-up",
+              ShrunkExpectedReturns(; ce = wce, alg = BodnarOkhrinParolya()), rdw))
+    @testset "$(name)" for (name, me, r) in cases
+        mu = mean(me, r.X)
+        @test size(mu) == (1, N)
+        @test all(isnan, mu)
+        @test all(isnan, mean(me, permutedims(r.X); dims = 2))
+        pe = EmpiricalPrior(; me = me)
+        pr = prior(pe, r)
+        @test PO.prices_no_asset(pr)
+        @test all(isnan, pr.mu)
+        # The fit from a state over the same rows gives the batch answer (#2503).
+        pro = prior(PO.partial_fit!(pe, r))
+        @test PO.prices_no_asset(pro)
+        @test isequal(pro.mu, pr.mu)
+        res = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                fb = EqualWeighted()), r)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+    # A finite covariance keeps the shrunk mean finite.
+    @test all(isfinite, mean(ShrunkExpectedReturns(), X))
+    @test all(isfinite, mean(ShrunkExpectedReturns(; alg = BayesStein()), X))
+end
