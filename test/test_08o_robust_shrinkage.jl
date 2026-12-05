@@ -586,6 +586,36 @@ end
         @test_throws "finds no intensity below one" POR.joint_fit_intensity(tight, pn, W,
                                                                             nothing, r0)
     end
+    @testset "The rule of the condition number with observation weights (#2632)" begin
+        # With weights and n <= p, the joint fit can be singular, or not converge, at the
+        # intensity of the first search, above the bound of the fit. The rule checks the joint
+        # fit there, and searches upward over joint fits. The rows of the table of the issue.
+        pn, cn = PenalisedShrinkage(), ConditionNumberIntensity()
+        for (n, p, lam) in
+            ((5, 10, 0.1), (7, 10, 0.1), (6, 10, 0.1), (8, 10, 0.1), (4, 10, 0.3),
+             (6, 10, 0.3), (5, 20, 0.2), (9, 20, 0.05))
+            X = randn(StableRNG(12), n, p) ./ 100
+            w = eweights(1:n, lam)
+            W = X .- median(X; dims = 1)
+            lo = POR.tyler_intensity_bound(W, w, false)
+            r0 = POR.tyler_intensity(cn, pn, W, w, zeros(p))
+            first = if r0 > lo
+                r0
+            else
+                POR.smallest_intensity(r -> POR.condition_reached(cn, pn, W, w, nothing, r,
+                                                                  false), lo)
+            end
+            fit0 = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, first))
+            @test isnothing(fit0) || !fit0[3]
+            rho = POR.tyler_intensity(cn, pn, W, w, nothing)
+            @test rho > first
+            _, V, done = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, rho))
+            @test done
+            @test cond(V) <= 50
+            ce = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = cn))
+            @test isposdef(@test_logs cov(ce, X))
+        end
+    end
     @testset "A rule of the user reads the centre of the fit (#2619)" begin
         X = randn(StableRNG(3), 30, 4)
         rule = CentreReadingIntensity(Union{Nothing, Vector{Float64}}[])
