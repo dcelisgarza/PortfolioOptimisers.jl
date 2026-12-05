@@ -640,7 +640,7 @@ Returns the exact MCD subset of one variable.
 
 The covariance matrix of one variable is its variance. The subset of `h` values with the smallest variance is a run of `h` consecutive values of the sorted data, so a pass over the `n - h + 1` runs finds it. Each run holds the value of rank `h`, because `2h > n`. So the sums of a run are a sum to the left of that value plus a sum to its right, and an outlier outside the run does not enter them. When the centre is fixed at zero, the subset is the `h` values with the smallest absolute value.
 
-A run of `h` equal values has the variance zero, so it is an exact fit. With a fixed centre, `h` zeros are an exact fit. The rule `exact` gives such a subset the objective [`exact_fit_objective`](@ref) at `Inf`, as for a start that is an exact fit. With a fixed centre, the best other subset holds `h - 1` zeros and the value of the least absolute value that is not zero. The variable is not constant, see [`mcd_standardise`](@ref), so a subset that is not an exact fit exists.
+A run of `h` equal values has the variance zero, so it is an exact fit. The rule `exact` gives such a run the objective [`exact_fit_objective`](@ref) at `Inf`, as for a start that is an exact fit. The variable is not constant, see [`mcd_standardise`](@ref), so a run that is not an exact fit exists. With a fixed centre, [`univariate_fixed_subset`](@ref) reads the rule.
 
 # Arguments
 
@@ -660,21 +660,13 @@ A run of `h` equal values has the variance zero, so it is an exact fit. With a f
 # Related
 
   - [`mcd_search`](@ref)
+  - [`univariate_fixed_subset`](@ref)
   - [`AbstractExactFitRule`](@ref)
 """
 function mcd_univariate_subset(z::VecNum, h::Integer, fixed::Bool,
                                exact::Option{<:AbstractExactFitRule})
     if fixed
-        a = abs.(z)
-        idx = nearest_positions(a, h)
-        if iszero(a[last(idx)])
-            # The least absolute value that is not zero replaces a zero of the exact fit.
-            j = argmin(i -> iszero(a[i]) ? typemax(eltype(a)) : a[i], eachindex(a))
-            if exact_fit_objective(exact, typemax(eltype(a))) > abs2(a[j]) / h
-                idx[end] = j
-            end
-        end
-        return idx
+        return univariate_fixed_subset(abs.(z), h, exact)
     end
     o = sortperm(z)
     y = z[o]
@@ -683,13 +675,53 @@ function mcd_univariate_subset(z::VecNum, h::Integer, fixed::Bool,
     right(v) = cumsum(vcat(zero(eltype(v)), view(v, (h + 1):length(v))))
     run_sums(v) = (r = right(v); view(left(v), eachindex(r)) .+ r)
     obj = run_sums(abs2.(y)) .- abs2.(run_sums(y)) ./ h
-    for k in eachindex(obj)
-        if y[k] == y[k + h - 1]
-            obj[k] = exact_fit_objective(exact, typemax(eltype(obj)))
-        end
+    # Entry `k` is `true` when the run `k:(k + h - 1)` holds one value.
+    flat = view(y, eachindex(obj)) .== view(y, h:length(y))
+    if any(flat)
+        obj[flat] .= exact_fit_objective(exact, typemax(eltype(obj)))
     end
     k = argmin(obj)
     return o[k:(k + h - 1)]
+end
+"""
+    univariate_fixed_subset(a::VecNum, h::Integer,
+                            exact::Option{<:AbstractExactFitRule}) -> Vector{Int}
+
+Returns the exact MCD subset of one variable whose centre is fixed at zero.
+
+The scatter of a subset about zero is the mean of its squares, so the subset is the `h` values of the smallest absolute value. When these are `h` zeros, the subset is an exact fit, and the rule `exact` gives it the objective [`exact_fit_objective`](@ref) at `Inf`. The best other subset holds `h - 1` zeros and the value of the least absolute value that is not zero. The function keeps the subset of the smaller objective.
+
+# Arguments
+
+  - `a`: The absolute values of the standardised variable.
+  - `h`: The size of the subset.
+  - `exact`: The rule for an exact fit, or `nothing`.
+
+# Validation
+
+  - With `exact = nothing`, the subset is not an exact fit. Otherwise, the function raises the `DomainError` of [`exact_fit_objective`](@ref).
+
+# Returns
+
+  - `idx::Vector{Int}`: The positions of the subset.
+
+# Related
+
+  - [`mcd_univariate_subset`](@ref)
+  - [`AbstractExactFitRule`](@ref)
+"""
+function univariate_fixed_subset(a::VecNum, h::Integer,
+                                 exact::Option{<:AbstractExactFitRule})
+    idx = nearest_positions(a, h)
+    if !iszero(a[last(idx)])
+        return idx
+    end
+    # The least absolute value that is not zero replaces a zero of the exact fit.
+    j = argmin(i -> iszero(a[i]) ? typemax(eltype(a)) : a[i], eachindex(a))
+    if exact_fit_objective(exact, typemax(eltype(a))) > abs2(a[j]) / h
+        idx[end] = j
+    end
+    return idx
 end
 """
     mcd_search(alg::AbstractMCDAlgorithm, smp::MCDSample, h::Integer, c::Number,
