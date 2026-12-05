@@ -357,9 +357,9 @@ function exposure_fit_mask(imsk::Option{BitVector}, ::Nothing, ::ReturnsResult, 
 end
 function exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsResult,
                            strict::Bool)
-    if !isnothing(imsk)
-        gap .&= imsk
-    end
+    # A user space states the gaps through `space_fit_gaps`, and its vector can be a field of
+    # the space, so the composition copies it and writes nothing into it.
+    gap = isnothing(imsk) ? gap : gap .& imsk
     if !any(gap)
         return imsk
     end

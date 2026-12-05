@@ -2846,6 +2846,15 @@ PortfolioOptimisers.pipe_reads(::FSPriorSpace) = (:returns, :prior)
         @test isnothing(po.allocation_set_entry_mask(nothing, (fset, X40, nothing)))
         # An asset that the head already left out raises no warning.
         @test (@test_logs po.exposure_fit_mask(msk, copy(gap), X10, false)) == msk
+        # The gaps of a user space can be a field of the space, so the mask writes nothing
+        # into them.
+        g = BitVector([false, true, true, false, false, false])
+        g0 = copy(g)
+        imsk = BitVector([true, true, false, true, true, true])
+        @test with_logger(NullLogger()) do
+            return po.exposure_fit_mask(imsk, g, X10, false)
+        end == BitVector([true, false, false, true, true, true])
+        @test g == g0
         @test_throws po.IsNonFiniteError po.exposure_fit_mask(nothing, copy(gap), X10, true)
         @test_throws po.IsEmptyError with_logger(NullLogger()) do
             return po.exposure_fit_mask(nothing, trues(6), X10, false)
