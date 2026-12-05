@@ -656,9 +656,9 @@ end
     assert_prior_free_finaliser(wf, head::Symbol) -> Nothing
     assert_prior_free_finaliser(wf::JuMPWeightFinaliser, head::Symbol) -> Nothing
 
-Refuses a weight finaliser whose block reads a prior, in the constructor of a head that fits none.
+Refuses a weight finaliser whose block reads a prior that no one fits, in the constructor of a head that fits none.
 
-[`EqualWeighted`](@ref), [`RandomWeighted`](@ref) and [`BestConstantRebalancedPortfolio`](@ref) fit no prior, so a slot that reads one has no value there ([`block_reads_prior`](@ref)). The method for any other finaliser, and for a [`TimeDependent`](@ref) schedule, checks nothing. The constructor of the head runs again with each entry of a schedule.
+[`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) and [`Blend`](@ref) fit no prior, so a slot that reads one ([`block_reads_prior`](@ref)) needs the prior `pe` of the [`JuMPWeightFinaliser`](@ref), which [`finaliser_prior`](@ref) fits. [`programme_finalised_weights`](@ref) runs the check again when the call gives no prior. The method for any other finaliser, and for a [`TimeDependent`](@ref) schedule, checks nothing. The constructor of the head runs again with each entry of a schedule.
 
 # Arguments
 
@@ -667,7 +667,7 @@ Refuses a weight finaliser whose block reads a prior, in the constructor of a he
 
 # Validation
 
-  - No slot of the block of `wf` reads a prior. An [`IsNothingError`](@ref) is thrown otherwise.
+  - `wf.pe` is not `nothing`, or no slot of the block of `wf` reads a prior. An [`IsNothingError`](@ref) is thrown otherwise.
 
 # Returns
 

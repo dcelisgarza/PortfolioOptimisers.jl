@@ -711,3 +711,108 @@ end
     res = fit(pipe, fd)
     @test dot(M[:, 1], res.w) <= 0.2 + 1e-6
 end
+
+@testset "The prior of the finaliser serves a block that reads one" begin
+    # A finaliser that states its own prior `pe` fits it for a block that reads a prior, so
+    # a head that fits no prior takes the block, and the prior of the finaliser wins over the
+    # prior of the head (#2589). The oracle is the same row stated over the loadings of that
+    # prior, which reads no prior.
+    fx = ["A", "B", "C", "D", "E", "F"]
+    M = [1.0 0.0; 0.5 0.5; 0.0 1.0; 0.8 0.2; 0.2 0.8; 0.3 0.3]
+    F = 0.01 .* randn(StableRNG(5), 120, 2)
+    fd = ReturnsResult(; nx = fx,
+                       X = F * transpose(M) .+ 0.001 .* randn(StableRNG(6), 120, 6),
+                       nf = ["f1", "f2"], F = F)
+    fsets = UniverseSets(; dict = Dict("nx" => fx, "nf" => ["f1", "f2"]))
+    fac(re) = ExposureConstraintEstimator(;
+                                          lce = LinearConstraintEstimator(;
+                                                                          val = "f1 <= 0.4"),
+                                          space = FactorSpace(; re = re))
+    # The prior of the finaliser fits loadings that differ from those of the refit on the
+    # returns data, so a block that read no prior would give another book. The row binds,
+    # because the equal book has exposure 0.47.
+    pe = FactorPrior(; re = DimensionReductionRegression())
+    rr = prior(pe, fd).rr
+    @test dot(rr.M[:, 1], fill(1 / 6, 6)) > 0.45
+    wfp = JuMPWeightFinaliser(; slv = cslv, pe = pe, lcse = fac(StepwiseRegression()))
+    wfo = JuMPWeightFinaliser(; slv = cslv, lcse = fac(rr))
+    wfd = JuMPWeightFinaliser(; slv = cslv,
+                              lcse = fac(StepwiseRegression(; x_src = DataSource())))
+    @test PO.block_reads_prior(wfp.cbe)
+    @test !PO.block_reads_prior(wfo.cbe)
+    heads = (wf -> EqualWeighted(; sets = fsets, wf),
+             wf -> RandomWeighted(; sets = fsets, wf, seed = 3, rng = StableRNG(1)),
+             wf -> BestConstantRebalancedPortfolio(; sets = fsets, wf),
+             wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], sets = fsets,
+                         wf))
+    for h in heads
+        res = optimise(h(wfp), fd)
+        @test success(res)
+        @test isapprox(sum(res.w), 1; atol = tol)
+        @test dot(rr.M[:, 1], res.w) <= 0.4 + 1e-6
+        @test res.w == optimise(h(wfo), fd).w
+        @test res.w != optimise(h(wfd), fd).w
+    end
+    # The public verb, with no prior from the caller.
+    wi = fill(1 / 6, 6)
+    rc, w = PO.finalise_weight_bounds(wfp, WeightBounds(), wi, nothing, fd, fsets)
+    @test isa(rc, OptimisationSuccess)
+    @test w == last(PO.finalise_weight_bounds(wfo, WeightBounds(), wi, nothing, fd, fsets))
+    @test w != last(PO.finalise_weight_bounds(wfd, WeightBounds(), wi, nothing, fd, fsets))
+    # Its prior fits on the returns data, so the verb with no returns data refuses it.
+    @test_throws IsNothingError PO.opt_weight_bounds(wfp, WeightBounds(), wi)
+    # With no `pe`, the refusal stays, and names `pe`.
+    wf0 = JuMPWeightFinaliser(; slv = cslv, lcse = fac(StepwiseRegression()))
+    for h in heads
+        @test_throws r"reads a prior.*no prior `pe`" h(wf0)
+    end
+    @test_throws r"reads a prior.*no prior `pe`" PO.finalise_weight_bounds(wf0,
+                                                                           WeightBounds(),
+                                                                           wi, nothing, fd,
+                                                                           fsets)
+    # A head that fits its own prior: the block reads the prior of the finaliser, and not
+    # the prior of the head, which gives other loadings.
+    iv(wf) = InverseVolatility(; pe = FactorPrior(), sets = fsets, wf)
+    res = optimise(iv(wfp), fd)
+    @test success(res)
+    @test res.w == optimise(iv(wfo), fd).w
+    @test res.w != optimise(iv(wf0), fd).w
+    # A block that reads no prior never fits the prior of the finaliser.
+    wfn = JuMPWeightFinaliser(; slv = cslv, pe = FactorPrior(), card = 3)
+    @test !PO.block_reads_prior(wfn.cbe)
+    # The frame walk counts the prior of the finaliser only when the finaliser fits it.
+    @test PO.reader_frames(wfp, "wf", false).raw == ["wf.pe"]
+    @test isempty(PO.reader_frames(wfn, "wf", false).raw)
+    @test isempty(PO.reader_frames(wf0, "wf", false).raw)
+    # The prior of the finaliser follows the view at the asset axis.
+    @test :pe in PO.asset_axis_fields(wfp)
+    # A benchmark of the returns data pairs with the prior that the block reads: the prior
+    # of the finaliser when it states one, and the prior of the head otherwise.
+    trd = TrackingError(; tr = DataBenchmarkTracking(), err = 0.1)
+    pex = EmpiricalPrior(; x_src = ExcessSource())
+    @test_throws ArgumentError JuMPWeightFinaliser(; slv = cslv, pe = pex, tr = trd)
+    wfr = JuMPWeightFinaliser(; slv = cslv, pe = EmpiricalPrior(; x_src = DataSource()),
+                              tr = trd)
+    @test isa(InverseVolatility(; pe = pex, wf = wfr), InverseVolatility)
+    @test_throws ArgumentError InverseVolatility(; pe = pex,
+                                                 wf = JuMPWeightFinaliser(; slv = cslv,
+                                                                          tr = trd))
+    # A selector before a Blend views a member Pipeline, and the finaliser of its head fits
+    # its prior on the assets that the selector keeps, as an optimisation of the hand-cut
+    # view does. C has the largest variance, so the selector drops it.
+    Xc = copy(fd.X)
+    Xc[:, 3] .*= 10
+    fdc = ReturnsResult(; nx = fx, X = Xc, nf = ["f1", "f2"], F = fd.F)
+    pm = Pipeline(; steps = ("opt" => EqualWeighted(; sets = fsets, wf = wfp),))
+    sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 5))
+    resp = fit(Pipeline(; steps = ("sel" => sel, "opt" => Blend(; members = [pm, pm]))),
+               fdc)
+    keep = [1, 2, 4, 5, 6]
+    @test resp.ctx.returns.nx == fx[keep]
+    fv = PO.port_opt_view(fdc, :, keep)
+    @test isapprox(resp.w,
+                   optimise(EqualWeighted(; sets = PO.port_opt_view(fsets, keep),
+                                          wf = PO.port_opt_view(wfp, keep)), fv).w;
+                   atol = 1e-8)
+    @test dot(prior(pe, fv).rr.M[:, 1], resp.w) <= 0.4 + 1e-6
+end

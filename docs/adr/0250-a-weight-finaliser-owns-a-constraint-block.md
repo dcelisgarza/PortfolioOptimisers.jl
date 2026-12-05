@@ -60,3 +60,14 @@ maintainer settled its form in a grilling session on 2026-11-23 (#2258).
   `WeightFinaliser` beside the programme Allocation Sets, through `ProgrammeBlockOwner`.
 - The block builder adds the fees of the owner before the tracking errors. Before, the tracking
   error of a JuMP head registered gross net returns, and every risk measure of the head read them.
+
+## Amendment (2026-12-05)
+
+Issue #2589. A slot that reads a prior had one remedy in a head that fits no prior: a row stated
+so that it reads none. `JuMPWeightFinaliser` now holds an optional prior estimator `pe`, `nothing`
+by default. When a slot of its block reads a prior, the finaliser fits `prior(wf.pe, rd)` on the
+returns data of the head, and the block reads that prior and not the prior of the head, so a
+block can read a factor prior while the head reads an empirical one. A head that fits no prior
+refuses such a slot only when `pe` is `nothing`. A block that reads no prior fits nothing. The
+precedent is the `pe` of a `ProgrammeAllocationSet`, which the set fits for its own block. The
+field is an addition, and every call that worked keeps its book.

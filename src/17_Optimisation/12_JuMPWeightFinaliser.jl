@@ -14,7 +14,7 @@ A finaliser with no slots solves no programme for weights that break no bound, a
 The finaliser is the owner of its block. The head gives it its prior result, its returns data, its sets, its fees and its `strict` flag, and the block resolves in the two stages of a JuMP optimiser, [`resolve_constraint_block_names`](@ref) and [`resolve_constraint_block`](@ref). These rules hold for the slots:
 
   - The net budget is the sum of the input weights. A long-short book takes `sbgt`, `gbgt` and `xbgt`.
-  - A slot that reads a prior needs a head that fits one, and [`EqualWeighted`](@ref), [`RandomWeighted`](@ref) and [`BestConstantRebalancedPortfolio`](@ref) refuse it. These slots are `tr`, `cte`, an estimator in `ple`, a Calibration Rule, and an exposure row in `lcse` over a space that reads the prior, see [`pipe_reads`](@ref). A [`FactorSpace`](@ref) reads the prior when it states no `re`, or a regression estimator under the source `nothing` or [`PriorSource`](@ref). Every head takes an exposure row over a [`DependencySpace`](@ref), which reads the Exogenous Graph of the returns data of the head. It also takes a row over a [`FactorSpace`](@ref) that states its loadings, or that fits them under [`DataSource`](@ref) or [`ExcessSource`](@ref).
+  - A slot that reads a prior reads the prior `pe` of the finaliser, or the prior of the head when `pe` is `nothing`, see [`finaliser_prior`](@ref). These slots are `tr`, `cte`, an estimator in `ple`, a Calibration Rule, and an exposure row in `lcse` over a space that reads the prior, see [`pipe_reads`](@ref). A [`FactorSpace`](@ref) reads the prior when it states no `re`, or a regression estimator under the source `nothing` or [`PriorSource`](@ref). A head that fits no prior, such as [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) and [`Blend`](@ref), refuses such a slot when `pe` is `nothing`, see [`assert_prior_free_finaliser`](@ref). Every head takes an exposure row over a [`DependencySpace`](@ref), which reads the Exogenous Graph of the returns data of the head. It also takes a row over a [`FactorSpace`](@ref) that states its loadings, or that fits them under [`DataSource`](@ref) or [`ExcessSource`](@ref).
   - A turnover ceiling in `tn` takes the reference that the caller gives, and a fold loop replaces it with the weights of the previous fold, as in [`JuMPOptimiser`](@ref).
   - A tracking error in `tr` reads the fees of the head. No other slot reads them.
   - The penalties `l1`, `l2`, `lp` and `linf` and the custom objective terms `cobj` add to the objective. A penalty weighs against the distance of `alg`. A norm keeps the answer at a feasible input while the dual norm of the gradient of the penalty is at most one. So a penalty has no effect there. Use a penalty with [`SquaredL2Norm`](@ref), with [`EuclideanProjection`](@ref) or with another geometry.
@@ -46,6 +46,7 @@ $(DocStringExtensions.FIELDS)
         sc::Number = 1.0,
         so::Number = 1.0,
         alg::WfF_ProjG = ErrorWeightFinaliser(),
+        pe::Option{<:AbstractPriorEstimator} = nothing,
         slots...
     ) -> JuMPWeightFinaliser
 
@@ -60,6 +61,7 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own.
   - `cbe.wb` and `cbe.sets` are `nothing`. An `ArgumentError` is thrown otherwise: state them on the optimiser.
   - No slot of `cbe` holds a [`TimeDependent`](@ref). An `ArgumentError` is thrown otherwise.
   - A [`GramProjection`](@ref) in `alg` holds its matrix `A`. An `ArgumentError` is thrown otherwise.
+  - If `pe` is not `nothing` and `tr` holds a [`DataBenchmarkTracking`](@ref): `pe` does not state `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
 
 ## Propagated parameters
 
@@ -73,12 +75,14 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own.
 
   - `cbe`: Recursively viewed through [`port_opt_view`](@ref).
   - `alg`: Recursively viewed through [`port_opt_view`](@ref).
+  - `pe`: Recursively viewed through [`port_opt_view`](@ref).
 
 ## Observation weight parameters
 
 [`obs_weights_view`](@ref) indexes these fields to the selected observations:
 
   - `cbe`: Recursively indexed through [`obs_weights_view`](@ref).
+  - `pe`: Recursively indexed through [`obs_weights_view`](@ref).
 
 # Examples
 
@@ -128,8 +132,13 @@ ErrorWeightFinaliser
     $(field_dict[:wfalg])
     """
     @vprop alg
+    """
+    $(field_dict[:pe_wf])
+    """
+    @vprop @oprop pe
     function JuMPWeightFinaliser(slv::Slv_VecSlv, cbe::ConstraintBlock, sc::Number,
-                                 so::Number, alg::WfF_ProjG)
+                                 so::Number, alg::WfF_ProjG,
+                                 pe::Option{<:AbstractPriorEstimator})
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
@@ -144,14 +153,17 @@ ErrorWeightFinaliser
                   ArgumentError("the slot `$(first(tdfs))` of a `JuMPWeightFinaliser` holds a `TimeDependent` schedule, and no fold loop resolves a schedule inside a weight finaliser. Schedule the finaliser, `wf = TimeDependent([...])`, and give each entry a static slot."))
         @argcheck(!isa(alg, GramProjection{<:Any, Nothing}),
                   ArgumentError("a `GramProjection` in a `JuMPWeightFinaliser` has no rule that binds its matrix: state it, `GramProjection(; slv = slv, A = A)`."))
-        return new{typeof(slv), typeof(cbe), typeof(sc), typeof(so), typeof(alg)}(slv, cbe,
-                                                                                  sc, so,
-                                                                                  alg)
+        if !isnothing(pe)
+            assert_data_benchmark_prior(cbe.tr, pe, :tr, :JuMPWeightFinaliser)
+        end
+        return new{typeof(slv), typeof(cbe), typeof(sc), typeof(so), typeof(alg),
+                   typeof(pe)}(slv, cbe, sc, so, alg, pe)
     end
 end
 function JuMPWeightFinaliser(; slv::Slv_VecSlv, cbe::Option{<:ConstraintBlock} = nothing,
                              sc::Number = 1.0, so::Number = 1.0,
                              alg::WfF_ProjG = ErrorWeightFinaliser(),
+                             pe::Option{<:AbstractPriorEstimator} = nothing,
                              slots...)::JuMPWeightFinaliser
     # The default bounds of a block are not `nothing`, and a finaliser holds none.
     cbe = if isnothing(cbe)
@@ -159,7 +171,7 @@ function JuMPWeightFinaliser(; slv::Slv_VecSlv, cbe::Option{<:ConstraintBlock} =
     else
         constraint_block(cbe; slots...)
     end
-    return JuMPWeightFinaliser(slv, cbe, sc, so, alg)
+    return JuMPWeightFinaliser(slv, cbe, sc, so, alg, pe)
 end
 # Each slot of the block is a property of the finaliser, as it is of every owner (ADR 0237).
 @forward_properties JuMPWeightFinaliser begin
@@ -178,15 +190,22 @@ end
 
 Walk the readers in the block of a [`JuMPWeightFinaliser`](@ref), for the frame walk of the head that holds it.
 
+The finaliser fits its own prior `pe` only when it states one and a slot of its block reads a prior, see [`finaliser_prior`](@ref). The walk then counts `pe` as a reader, and the regression readers of the block read the refit rule of `pe`, as in a [`ProgrammeAllocationSet`](@ref). Otherwise the walk leaves `pe` out, and the block reads the refit rule of the head.
+
+# Algorithm
+
+ 1. When `wf.pe` is `nothing`, or no slot of the block reads a prior, walk every field but `pe` with [`field_frames`](@ref), under `refit`.
+ 2. Otherwise walk every field under the refit rule of `wf.pe`, [`refits_regression`](@ref).
+
 # Arguments
 
   - `wf`: The weight finaliser.
   - $(arg_dict[:frame_path])
-  - $(arg_dict[:frame_refit])
+  - $(arg_dict[:frame_refit]) The finaliser reads the rule of its own prior when it fits one.
 
 # Returns
 
-  - `fr::ReturnsFrames`: The frames of the slots of the block.
+  - `fr::ReturnsFrames`: The frames of the slots of the block, and of `pe` when the finaliser fits it.
 
 # Related
 
@@ -194,7 +213,13 @@ Walk the readers in the block of a [`JuMPWeightFinaliser`](@ref), for the frame 
   - [`reader_frames`](@ref)
 """
 function reader_frames(wf::JuMPWeightFinaliser, path::AbstractString, refit::Bool)
-    return field_frames(wf, path, refit)
+    # The finaliser fits its own prior only for a block that reads one, as a programme set
+    # does, and a regression reader of the block then reads the loadings of that prior.
+    return if isnothing(wf.pe) || !block_reads_prior(wf.cbe)
+        field_frames(wf, path, refit, filter(!=(:pe), fieldnames(typeof(wf))))
+    else
+        field_frames(wf, path, refits_regression(wf.pe))
+    end
 end
 function finaliser_readers(wf::JuMPWeightFinaliser)::Tuple
     return wf.ple, wf.cte
@@ -216,9 +241,59 @@ function fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::AbstractPriorResult,
     return rebuild_struct(wf, (; cbe = rebuild_struct(wf.cbe, (; cte = cte, ple = ple))))
 end
 function assert_prior_free_finaliser(wf::JuMPWeightFinaliser, head::Symbol)::Nothing
-    @argcheck(!block_reads_prior(wf.cbe),
-              IsNothingError("a slot of the `JuMPWeightFinaliser` reads a prior, and `$head` has none: a tracking error, a centrality or phylogeny estimator, an exposure row over a space that reads the prior, or a Calibration Rule. A `FactorSpace` reads the prior when it states no `re`, or a regression estimator under `x_src = nothing` or `PriorSource()`. Use a head that fits a prior, such as `InverseVolatility`, or state the slot as values. A `FactorSpace` reads no prior when it states its loadings as a `Regression`, or fits them under `x_src = DataSource()` or `ExcessSource()`."))
+    @argcheck(!isnothing(wf.pe) || !block_reads_prior(wf.cbe),
+              IsNothingError("a slot of the `JuMPWeightFinaliser` reads a prior, `$head` has none, and the finaliser states no prior `pe` of its own: a tracking error, a centrality or phylogeny estimator, an exposure row over a space that reads the prior, or a Calibration Rule. A `FactorSpace` reads the prior when it states no `re`, or a regression estimator under `x_src = nothing` or `PriorSource()`. Give the finaliser its prior, `JuMPWeightFinaliser(; pe = EmpiricalPrior(), ...)`, use a head that fits a prior, such as `InverseVolatility`, or state the slot as values. A `FactorSpace` reads no prior when it states its loadings as a `Regression`, or fits them under `x_src = DataSource()` or `ExcessSource()`."))
     return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Gives the prior that the block of a [`JuMPWeightFinaliser`](@ref) reads.
+
+A finaliser with a prior `pe` fits it on the returns data of the head when a slot of its block reads a prior ([`block_reads_prior`](@ref)). That prior wins over the prior of the head, and a block can read a factor prior while the head reads an empirical one. A head that fits no prior then takes a block that reads one. A finaliser with no `pe`, or a block that reads no prior, reads the prior of the head, and fits nothing.
+
+# Algorithm
+
+ 1. Return `pr` when `wf.pe` is `nothing`, or when no slot of the block reads a prior.
+ 2. Otherwise fit `wf.pe` on `rd`, and return the result.
+
+# Arguments
+
+  - `wf`: The weight finaliser.
+  - $(arg_dict[:pr]) It is `nothing` for a head that fits no prior.
+  - $(arg_dict[:rd]) The prior of the finaliser fits on it.
+
+# Validation
+
+  - When the finaliser fits its prior, `rd` is not `nothing`. An [`IsNothingError`](@ref) is thrown otherwise.
+
+# Returns
+
+  - `pr::Option{<:AbstractPriorResult}`: The prior that the block reads.
+
+# Related
+
+  - [`assert_prior_free_finaliser`](@ref)
+  - [`programme_finalised_weights`](@ref)
+  - [`prior`](@ref)
+"""
+function finaliser_prior(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPriorResult},
+                         rd::Option{<:ReturnsResult})
+    if isnothing(wf.pe) || !block_reads_prior(wf.cbe)
+        return pr
+    end
+    @argcheck(!isnothing(rd),
+              IsNothingError("rd cannot be nothing when the prior `pe` of the `JuMPWeightFinaliser` fits the prior that its block reads"))
+    # The assertion keeps `nothing` out of the inferred prior, so a head that gives a prior
+    # infers no branch of the block that reads none.
+    return prior(wf.pe, rd)::AbstractPriorResult
+end
+# A finaliser that states its own prior checks the pair of its tracking error and that prior
+# in its constructor. The check of the head reads the prior of the head, which the block of
+# such a finaliser does not read.
+function data_benchmark_path(wf::JuMPWeightFinaliser)
+    path = isnothing(wf.pe) ? data_benchmark_path(wf.cbe) : nothing
+    return isnothing(path) ? nothing : tree_path(:cbe, path)
 end
 """
     projection_solver(alg::WfF_ProjG, wf::JuMPWeightFinaliser)
@@ -517,7 +592,7 @@ Resolves the block of a [`JuMPWeightFinaliser`](@ref), and adds its rows and its
   - `wf`: The weight finaliser.
   - `wb`: The weight bounds. Either bound can be `nothing`.
   - `bgt`: The net budget, the sum of the input weights.
-  - $(arg_dict[:pr]) It is `nothing` for a head that fits no prior.
+  - $(arg_dict[:pr]) It is the prior that the block reads, see [`finaliser_prior`](@ref), and `nothing` when neither the head nor the finaliser fits one.
   - $(arg_dict[:rd])
   - $(arg_dict[:sets]) It is `nothing` when the head holds none.
   - $(arg_dict[:fees_opt])
@@ -569,12 +644,13 @@ Builds and solves the programme of a [`JuMPWeightFinaliser`](@ref).
 # Algorithm
 
  1. Return `wi` with no solve when an entry is not finite, or when the block holds no slot and `wi` breaks no bound.
- 2. Refuse a slot that reads a prior when `pr` is `nothing`, with [`assert_prior_free_finaliser`](@ref), and a lower bound that the geometry does not admit, with [`assert_geometry_admits_bounds`](@ref).
- 3. Build an empty model with the scales of `wf`, the row count of the prior, `k = 1` and the weights `w`.
- 4. With a slot, add the resolved block with [`set_finaliser_block!`](@ref). With none, add the bounds and the budget with [`set_finaliser_bounds!`](@ref).
- 5. Add the objective of `wf.alg` with [`set_clustering_weight_finaliser_alg!`](@ref).
- 6. Solve with [`solve_projection_programme!`](@ref) on [`projection_solver`](@ref). Return the answer of [`programme_answer`](@ref) when the solve succeeds.
- 7. Else log a warning, and return the weights of a default [`IterativeWeightFinaliser`](@ref) for `wi`.
+ 2. Take the prior that the block reads with [`finaliser_prior`](@ref). It is the fit of `wf.pe` on `rd` when a slot of the block reads a prior, and `pr` otherwise.
+ 3. Refuse a slot that reads a prior when that prior is `nothing`, with [`assert_prior_free_finaliser`](@ref). Refuse a lower bound that the geometry does not admit, with [`assert_geometry_admits_bounds`](@ref).
+ 4. Build an empty model with the scales of `wf`, the row count of the prior, `k = 1` and the weights `w`.
+ 5. With a slot, add the resolved block with [`set_finaliser_block!`](@ref). With none, add the bounds and the budget with [`set_finaliser_bounds!`](@ref).
+ 6. Add the objective of `wf.alg` with [`set_clustering_weight_finaliser_alg!`](@ref).
+ 7. Solve with [`solve_projection_programme!`](@ref) on [`projection_solver`](@ref). Return the answer of [`programme_answer`](@ref) when the solve succeeds.
+ 8. Else log a warning, and return the weights of a default [`IterativeWeightFinaliser`](@ref) for `wi`.
 
 # JuMP formulation
 
@@ -629,6 +705,7 @@ function programme_finalised_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, 
     if !all(isfinite, wi) || !slotted && !weights_break_bounds(wb, wi)
         return wi, nothing
     end
+    pr = finaliser_prior(wf, pr, rd)
     if isnothing(pr)
         assert_prior_free_finaliser(wf, :finalise_weight_bounds)
     end
