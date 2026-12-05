@@ -319,12 +319,14 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                                                                         nothing),
                                                          findall(iszero, X[:, 4]), 1.0,
                                                          nothing, raw)
-        # A shrinkage makes the scatter of the same kept observations regular, so the step
-        # fits them.
-        shr = MCDShrinkage(; intensity = 0.2)
-        rs = StatsAPI.fit(MCDCovariance(; shr = shr, exact_fit = DropExactFit()), X)
-        @test rs.sigma == cov(MCDCovariance(; shr = shr), X)
-        @test rs.w != StatsAPI.fit(MCDCovariance(; shr = shr, rw = nothing), X).w
+        # A shrinkage makes the scatter of such kept observations regular, so the step fits
+        # them.
+        tiny = MCDShrinkage(; intensity = 1e-4)
+        raws = StatsAPI.fit(MCDCovariance(; shr = tiny, rw = nothing), X)
+        @test all(iszero, X[.!POR.robust_outliers(raws.intensity, raws.d2, 4, 0.975), 4])
+        rs = StatsAPI.fit(MCDCovariance(; shr = tiny, exact_fit = DropExactFit()), X)
+        @test rs.sigma == cov(MCDCovariance(; shr = tiny), X)
+        @test rs.w != raws.w
         # The bisquare M-step stops at its last iterate before the weights of an exact fit.
         bq = MCDCovariance(; exact_fit = DropExactFit(), rw = BisquareReweighting())
         @test_throws "hyperplane" POR.bisquare_mstep(BisquareReweighting(), X, raw.mu,
@@ -363,6 +365,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
               minimum(abs2, filter(!iszero, vec(x))) / hx * POR.mcd_consistency(1, hx / 100)
         # A shrinkage makes the scatter of a run of zeros regular, so the run is no exact fit,
         # and the rule keeps it.
+        shr = MCDShrinkage(; intensity = 0.2)
         for me in (nothing, med)
             r0 = StatsAPI.fit(MCDCovariance(; me = me, shr = shr, rw = nothing), x)
             @test all(iszero, x[r0.w .> 0, 1])
