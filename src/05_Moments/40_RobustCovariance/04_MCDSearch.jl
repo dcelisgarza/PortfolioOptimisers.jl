@@ -168,7 +168,7 @@ The field `exact_fit` of [`MCDCovariance`](@ref) holds the rule. `exact_fit = no
 The rule acts at four places of the fit:
 
   - The concentration steps of a start reach an exact fit. The rule gives the start its objective, see [`exact_fit_objective`](@ref), from the last subset of the start that is not an exact fit.
-  - The exact subset of one variable is a run of `h` equal values. The rule gives each such run its objective, as for a start that is an exact fit.
+  - The exact subset of one variable is an exact fit, see [`mcd_univariate_search`](@ref). The rule gives it its objective, as for a start that is an exact fit.
   - The observations that [`MCDReweighting`](@ref) keeps lie on a hyperplane. A rule keeps the raw fit.
   - The observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane. A rule keeps the last iterate of the M-step.
 
@@ -217,7 +217,7 @@ Drops each exact fit of the search of an `MCDCovariance`, and keeps the best sub
 
 A start whose concentration steps reach an exact fit keeps its last regular subset, which is not an exact fit. Its objective is the one of that subset, see [`exact_fit_objective`](@ref). A start whose first subset is an exact fit has the objective `Inf`, so the search keeps another start. The search then returns the subset of the least determinant over the subsets that are not exact fits. When every start is an exact fit, [`best_mcd_subset`](@ref) raises a `DomainError`.
 
-With one variable, the search takes the run of the least variance over the runs that are not constant, see [`mcd_univariate_subset`](@ref). When the observations that [`MCDReweighting`](@ref) keeps lie on a hyperplane, the fit returns the raw fit. When the observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane, the M-step keeps its last iterate.
+With one variable, the search takes the run of the least variance over the runs that are not constant, see [`mcd_univariate_search`](@ref). When the observations that [`MCDReweighting`](@ref) keeps lie on a hyperplane, the fit returns the raw fit. When the observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane, the M-step keeps its last iterate.
 
 The estimate is then not the minimum covariance determinant, whose subset is the exact fit. The determinant of an exact fit is zero. Its covariance gives a variance of zero to a combination of the assets. An example is an asset whose return is zero on each day of the subset.
 
@@ -634,25 +634,20 @@ function mcd_csteps(Z::MatNum, idx::AbstractVector{<:Integer}, h::Integer, fixed
     return idx, LinearAlgebra.logdet(C)
 end
 """
-    mcd_univariate_subset(z::VecNum, h::Integer, fixed::Bool,
-                          exact::Option{<:AbstractExactFitRule}) -> Vector{Int}
+    mcd_univariate_subset(z::VecNum, h::Integer, fixed::Bool, regular::Bool) -> Vector{Int}
 
 Returns the exact MCD subset of one variable.
 
 The covariance matrix of one variable is its variance. The subset of `h` values with the smallest variance is a run of `h` consecutive values of the sorted data, so a pass over the `n - h + 1` runs finds it. Each run holds the value of rank `h`, because `2h > n`. So the sums of a run are a sum to the left of that value plus a sum to its right, and an outlier outside the run does not enter them. When the centre is fixed at zero, the subset is the `h` values with the smallest absolute value.
 
-A run of `h` equal values has the variance zero, so it is an exact fit. The rule `exact` gives such a run the objective [`exact_fit_objective`](@ref) at `Inf`, as for a start that is an exact fit. The variable is not constant, see [`mcd_standardise`](@ref), so a run that is not an exact fit exists. With a fixed centre, [`univariate_fixed_subset`](@ref) reads the rule.
+A run of `h` equal values has the variance zero, so it can be an exact fit. With `regular`, the function gives such a run the objective `Inf`, and returns the run of the least variance that is not constant. The variable is not constant, see [`mcd_standardise`](@ref), so such a run exists. With a fixed centre, [`univariate_fixed_subset`](@ref) reads `regular`.
 
 # Arguments
 
   - `z`: The standardised values of the variable.
   - `h`: The size of the subset.
   - `fixed`: Whether the centre is fixed at zero.
-  - `exact`: The rule for an exact fit, or `nothing`.
-
-# Validation
-
-  - With `exact = nothing`, the subset is not an exact fit. Otherwise, the function raises the `DomainError` of [`exact_fit_objective`](@ref).
+  - `regular`: Whether the subset must not be an exact fit.
 
 # Returns
 
@@ -660,14 +655,12 @@ A run of `h` equal values has the variance zero, so it is an exact fit. The rule
 
 # Related
 
-  - [`mcd_search`](@ref)
+  - [`mcd_univariate_search`](@ref)
   - [`univariate_fixed_subset`](@ref)
-  - [`AbstractExactFitRule`](@ref)
 """
-function mcd_univariate_subset(z::VecNum, h::Integer, fixed::Bool,
-                               exact::Option{<:AbstractExactFitRule})
+function mcd_univariate_subset(z::VecNum, h::Integer, fixed::Bool, regular::Bool)
     if fixed
-        return univariate_fixed_subset(abs.(z), h, exact)
+        return univariate_fixed_subset(abs.(z), h, regular)
     end
     o = sortperm(z)
     y = z[o]
@@ -676,31 +669,25 @@ function mcd_univariate_subset(z::VecNum, h::Integer, fixed::Bool,
     right(v) = cumsum(vcat(zero(eltype(v)), view(v, (h + 1):length(v))))
     run_sums(v) = (r = right(v); view(left(v), eachindex(r)) .+ r)
     obj = run_sums(abs2.(y)) .- abs2.(run_sums(y)) ./ h
-    # Entry `k` is `true` when the run `k:(k + h - 1)` holds one value.
-    flat = view(y, eachindex(obj)) .== view(y, h:length(y))
-    if any(flat)
-        obj[flat] .= exact_fit_objective(exact, typemax(eltype(obj)))
+    if regular
+        # Entry `k` is `true` when the run `k:(k + h - 1)` holds one value.
+        obj[view(y, eachindex(obj)) .== view(y, h:length(y))] .= typemax(eltype(obj))
     end
     k = argmin(obj)
     return o[k:(k + h - 1)]
 end
 """
-    univariate_fixed_subset(a::VecNum, h::Integer,
-                            exact::Option{<:AbstractExactFitRule}) -> Vector{Int}
+    univariate_fixed_subset(a::VecNum, h::Integer, regular::Bool) -> Vector{Int}
 
 Returns the exact MCD subset of one variable whose centre is fixed at zero.
 
-The scatter of a subset about zero is the mean of its squares, so the subset is the `h` values of the smallest absolute value. When these are `h` zeros, the subset is an exact fit, and the rule `exact` gives it the objective [`exact_fit_objective`](@ref) at `Inf`. The best other subset holds `h - 1` zeros and the value of the least absolute value that is not zero. The function keeps the subset of the smaller objective.
+The scatter of a subset about zero is the mean of its squares, so the subset is the `h` values of the smallest absolute value. When these are `h` zeros, the subset can be an exact fit. With `regular`, the function then returns the best subset that is not an exact fit: `h - 1` zeros and the value of the least absolute value that is not zero.
 
 # Arguments
 
   - `a`: The absolute values of the standardised variable.
   - `h`: The size of the subset.
-  - `exact`: The rule for an exact fit, or `nothing`.
-
-# Validation
-
-  - With `exact = nothing`, the subset is not an exact fit. Otherwise, the function raises the `DomainError` of [`exact_fit_objective`](@ref).
+  - `regular`: Whether the subset must not be `h` zeros.
 
 # Returns
 
@@ -711,18 +698,57 @@ The scatter of a subset about zero is the mean of its squares, so the subset is 
   - [`mcd_univariate_subset`](@ref)
   - [`AbstractExactFitRule`](@ref)
 """
-function univariate_fixed_subset(a::VecNum, h::Integer,
-                                 exact::Option{<:AbstractExactFitRule})
+function univariate_fixed_subset(a::VecNum, h::Integer, regular::Bool)
     idx = nearest_positions(a, h)
-    if !iszero(a[last(idx)])
+    if !regular || !iszero(a[last(idx)])
         return idx
     end
     # The least absolute value that is not zero replaces a zero of the exact fit.
-    j = argmin(i -> iszero(a[i]) ? typemax(eltype(a)) : a[i], eachindex(a))
-    if exact_fit_objective(exact, typemax(eltype(a))) > abs2(a[j]) / h
-        idx[end] = j
-    end
+    idx[end] = argmin(i -> iszero(a[i]) ? typemax(eltype(a)) : a[i], eachindex(a))
     return idx
+end
+"""
+    mcd_univariate_search(smp::MCDSample, h::Integer, c::Number,
+                          exact::Option{<:AbstractExactFitRule}) -> Tuple{Vector{Int}, Option{<:Number}}
+
+Returns the positions of the exact MCD subset of data of one variable, and the shrinkage intensity.
+
+The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, shrunk at its intensity, is singular, see [`scatter_cholesky`](@ref). Its values are then all equal, or all zero with a fixed centre, and no shrinkage or an intensity of zero leaves the scatter at zero. A positive intensity makes the scatter regular, so the subset is not an exact fit. At an exact fit, the rule `exact` gives the subset its objective, [`exact_fit_objective`](@ref) at `Inf`. An objective of `Inf` keeps the subset of the least scatter that is not an exact fit.
+
+# Arguments
+
+  - `smp`: The data of the fit.
+  - `h`: The size of the subset.
+  - `c`: The consistency factor of the scatter of the subset.
+  - `exact`: The rule for an exact fit, or `nothing`.
+
+# Validation
+
+  - With `exact = nothing`, the subset is not an exact fit. Otherwise, the function raises the `DomainError` of [`exact_fit_objective`](@ref).
+
+# Returns
+
+  - `(idx, rho)`: The sorted positions of the subset, and the intensity, or `nothing` with no shrinkage.
+
+# Related
+
+  - [`mcd_search`](@ref)
+  - [`mcd_univariate_subset`](@ref)
+  - [`AbstractExactFitRule`](@ref)
+"""
+function mcd_univariate_search(smp::MCDSample, h::Integer, c::Number,
+                               exact::Option{<:AbstractExactFitRule})
+    Z = smp.Z
+    fixed = !isnothing(smp.centre)
+    idx = sort!(mcd_univariate_subset(view(Z, :, 1), h, fixed, false))
+    rho = mcd_intensity(smp.intensity, Z, idx, c, fixed)
+    S = shrink_scatter!(last(mcd_subset_fit(Z, idx, fixed)), subset_shrinkage(rho, c, 1))
+    inf = typemax(real(eltype(S)))
+    if !isnothing(scatter_cholesky(S)) || exact_fit_objective(exact, inf) < inf
+        return idx, rho
+    end
+    idx = sort!(mcd_univariate_subset(view(Z, :, 1), h, fixed, true))
+    return idx, mcd_intensity(smp.intensity, Z, idx, c, fixed)
 end
 """
     mcd_search(alg::AbstractMCDAlgorithm, smp::MCDSample, h::Integer, c::Number,
@@ -730,11 +756,11 @@ end
 
 Returns the positions of the best subset of `h` observations that the search `alg` finds, and the shrinkage intensity.
 
-The data of one variable have an exact subset, which [`mcd_univariate_subset`](@ref) finds for every search. A shrinkage does not change it. A subset of every observation needs no search.
+The data of one variable have an exact subset, which [`mcd_univariate_search`](@ref) finds for every search. A subset of every observation needs no search.
 
 # Algorithm
 
- 1. When `h` is the number of observations, or the data have one column, take every position, or the exact subset of [`mcd_univariate_subset`](@ref). The intensity is the one of [`mcd_intensity`](@ref) for this subset.
+ 1. When `h` is the number of observations, take every position, with the intensity of [`mcd_intensity`](@ref) for this subset. When the data have one column, take the subset and the intensity of [`mcd_univariate_search`](@ref).
  2. Otherwise, take the starts of the search with [`mcd_starts`](@ref), and the intensity and the starts that it permits with [`pooled_intensity`](@ref).
  3. Keep the best starts of a search with many starts with [`mcd_refine`](@ref).
  4. Do concentration steps from each start with [`mcd_csteps`](@ref) until the subset does not change, and return the subset with the smallest determinant. The first start wins a tie. The rule `exact` gives the objective of a start that reaches an exact fit, see [`AbstractExactFitRule`](@ref).
@@ -769,13 +795,12 @@ function mcd_search(alg::AbstractMCDAlgorithm, smp::MCDSample, h::Integer, c::Nu
     Z = smp.Z
     n, p = size(Z)
     fixed = !isnothing(smp.centre)
-    if h == n || p == 1
-        idx = if h == n
-            collect(1:n)
-        else
-            sort!(mcd_univariate_subset(view(Z, :, 1), h, fixed, exact))
-        end
+    if h == n
+        idx = collect(1:n)
         return idx, mcd_intensity(smp.intensity, Z, idx, c, fixed)
+    end
+    if p == 1
+        return mcd_univariate_search(smp, h, c, exact)
     end
     starts = mcd_starts(alg, Z, h, fixed, smp.intensity)
     rho, starts = pooled_intensity(smp.intensity, Z, starts, c, fixed)

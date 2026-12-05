@@ -319,7 +319,12 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                                                                         nothing),
                                                          findall(iszero, X[:, 4]), 1.0,
                                                          nothing, raw)
-        # 80 % of zero returns make each start of the search an exact fit.
+        # A shrinkage makes the scatter of the same kept observations regular, so the step
+        # fits them.
+        shr = MCDShrinkage(; intensity = 0.2)
+        rs = StatsAPI.fit(MCDCovariance(; shr = shr, exact_fit = DropExactFit()), X)
+        @test rs.sigma == cov(MCDCovariance(; shr = shr), X)
+        @test rs.w != StatsAPI.fit(MCDCovariance(; shr = shr, rw = nothing), X).w
         # The bisquare M-step stops at its last iterate before the weights of an exact fit.
         bq = MCDCovariance(; exact_fit = DropExactFit(), rw = BisquareReweighting())
         @test_throws "hyperplane" POR.bisquare_mstep(BisquareReweighting(), X, raw.mu,
@@ -330,6 +335,12 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test POR.weighted_exact_fit(DropExactFit(), X, rb.w, rb.mu, false)
         @test !POR.weighted_exact_fit(nothing, X, rb.w, rb.mu, false)
         @test !POR.weighted_exact_fit(DropExactFit(), X, raw.w, raw.mu, false)
+        # The days of a zero return lie on a hyperplane through their mean, and not through a
+        # fixed centre off it.
+        zw = float.(iszero.(X[:, 4]))
+        @test POR.weighted_exact_fit(DropExactFit(), X, zw, [0, 0, 0, 0.5], false)
+        @test !POR.weighted_exact_fit(DropExactFit(), X, zw, [0, 0, 0, 0.5], true)
+        # 80 % of zero returns make each start of the search an exact fit.
         X8 = exact_fit_sample(1, 0.8)
         @test_throws "each start of the search of the MCD is an exact fit" cov(drop, X8)
         # One variable: the best run of values that are not all equal, with a free centre, and
@@ -350,6 +361,14 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test rf.mu == [0.0]
         @test rf.sigma[1] ≈
               minimum(abs2, filter(!iszero, vec(x))) / hx * POR.mcd_consistency(1, hx / 100)
+        # A shrinkage makes the scatter of a run of zeros regular, so the run is no exact fit,
+        # and the rule keeps it.
+        for me in (nothing, med)
+            r0 = StatsAPI.fit(MCDCovariance(; me = me, shr = shr, rw = nothing), x)
+            @test all(iszero, x[r0.w .> 0, 1])
+            @test r0.sigma == cov(MCDCovariance(; me = me, shr = shr, rw = nothing,
+                                                exact_fit = DropExactFit()), x)
+        end
     end
     @testset "Outliers of any size" begin
         # A bad tick can be many orders of magnitude larger than a return.
