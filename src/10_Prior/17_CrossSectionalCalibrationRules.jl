@@ -593,9 +593,10 @@ end
 function stein_spanned_shrinkage(::BodnarOkhrinParolya, mu::VecNum, g::VecNum, W::MatNum,
                                  ::VecNum, T::Number)
     K = size(W, 2)
-    @argcheck(T > K,
-              DomainError((T, K),
-                          "the Bodnar-Okhrin-Parolya weight contains `K / (T - K)`, so it needs an effective sample size above the rank of the factor covariance. The term is undefined at T == K and negative below it, got T = $T, K = $K"))
+    msg = stein_rows_message(T, K)
+    if !isnothing(msg)
+        throw(DomainError((T, K), msg))
+    end
     zm = transpose(W) * mu
     zg = transpose(W) * g
     u = LinearAlgebra.dot(zm, zm)
@@ -648,6 +649,106 @@ function (alg::SteinShrinkage)(::Symbol, pr::AbstractPriorResult, w, ::Any, ctx)
                                   spanned_forecast_sample(CurrentForecastError(), cs))
     return stein_spanned_shrinkage(alg.alg, m.mu, view(m.G, :, 1), m.W, m.ev,
                                    effective_sample_size(pr, w))
+end
+"""
+    stein_rows_message(T::Number, K::Integer) -> Option{String}
+
+Return the cause when the effective sample size `T` is too small for the [`BodnarOkhrinParolya`](@ref) weight of a [`SteinShrinkage`](@ref), and `nothing` otherwise.
+
+The weight contains ``K/(T-K)``, where ``K`` is the rank of the factor covariance of the estimated factors. The term is undefined at ``T = K`` and negative below it, so the weight needs ``T > K``. [`stein_spanned_shrinkage`](@ref) raises the cause, and [`calibration_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate in place of the raise.
+
+# Arguments
+
+  - `T`: The effective sample size.
+  - `K`: The rank of the factor covariance.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`stein_spanned_shrinkage`](@ref)
+  - [`calibration_rows_message`](@ref)
+"""
+function stein_rows_message(T::Number, K::Integer)
+    return if T > K
+        nothing
+    else
+        "the Bodnar-Okhrin-Parolya weight contains `K / (T - K)`, so it needs an effective sample size above the rank of the factor covariance. The term is undefined at T == K and negative below it, got T = $T, K = $K. Give more observations or flatter observation weights, or take BayesStein or JamesStein in `alg`"
+    end
+end
+"""
+    calibration_rows_message(lambda, pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
+                             csfm::CrossSectionalFactorModel, sp::SplitReturnForecast)
+        -> Option{String}
+
+Return the cause when the Spanned Shrinkage `lambda` of a [`CrossSectionalFactorPrior`](@ref) cannot be resolved over the observations of the fit, and `nothing` otherwise.
+
+The method of a number or of a rule with no such limit returns `nothing`, and reads nothing. The method of a [`SteinShrinkage`](@ref) of the [`BodnarOkhrinParolya`](@ref) form reads the inputs of [`cross_sectional_calibration_inputs`](@ref). It reads the rank of the factor covariance through [`spanned_shrinkage_moments`](@ref), as the rule does. It returns the cause of [`stein_rows_message`](@ref). [`cross_sectional_moment_prior`](@ref) reads it before the calibration, and returns the `NaN` estimate with the cause in place of the raise of the rule.
+
+# Arguments
+
+  - `lambda`: The Spanned Shrinkage of `pe`, `pe.lambda`.
+  - `pe`, `f_pr`, `csfm`, `sp`: As in [`cross_sectional_calibration`](@ref).
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`stein_rows_message`](@ref)
+  - [`cross_sectional_calibration`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function calibration_rows_message(::Any, ::CrossSectionalFactorPrior, ::FactorPriorMoments,
+                                  ::CrossSectionalFactorModel, ::SplitReturnForecast)
+    return nothing
+end
+function calibration_rows_message(alg::SteinShrinkage{<:BodnarOkhrinParolya},
+                                  pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
+                                  csfm::CrossSectionalFactorModel, sp::SplitReturnForecast)
+    pr, ctx = cross_sectional_calibration_inputs(pe, f_pr, csfm, sp)
+    cs = cross_sectional_context(ctx)
+    m = spanned_shrinkage_moments(pr, cs,
+                                  spanned_forecast_sample(CurrentForecastError(), cs))
+    return stein_rows_message(effective_sample_size(pr, pr.w), size(m.W, 2))
+end
+"""
+    cross_sectional_calibration_inputs(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
+                                       csfm::CrossSectionalFactorModel,
+                                       sp::SplitReturnForecast)
+        -> Tuple{LowOrderPrior, CalibrationContext}
+
+Return the factor moments and the context that a Calibration Slot of a [`CrossSectionalFactorPrior`](@ref) reads.
+
+[`cross_sectional_calibration`](@ref) resolves the slots over them, and [`calibration_rows_message`](@ref) reads the same inputs, so the two agree.
+
+# Arguments
+
+  - `pe`, `f_pr`, `csfm`, `sp`: As in [`cross_sectional_calibration`](@ref).
+
+# Returns
+
+  - `pr::LowOrderPrior`: The factor moments of `f_pr`, with its scenario weights and diagnostics.
+  - `ctx::CalibrationContext`: The context, whose field `cs` holds the Return Forecast, the fit and `pe.cre`.
+
+# Related
+
+  - [`cross_sectional_calibration`](@ref)
+  - [`calibration_rows_message`](@ref)
+"""
+function cross_sectional_calibration_inputs(pe::CrossSectionalFactorPrior,
+                                            f_pr::FactorPriorMoments,
+                                            csfm::CrossSectionalFactorModel,
+                                            sp::SplitReturnForecast)
+    pr = LowOrderPrior(; X = f_pr.X, mu = f_pr.mu, sigma = f_pr.sigma, w = f_pr.w,
+                       ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld, ow = f_pr.ow)
+    ctx = CalibrationContext(;
+                             cs = (; g = sp.g, ap = sp.ap, csfm = csfm, hist = sp.hist,
+                                   cre = pe.cre))
+    return pr, ctx
 end
 """
 $(DocStringExtensions.TYPEDEF)

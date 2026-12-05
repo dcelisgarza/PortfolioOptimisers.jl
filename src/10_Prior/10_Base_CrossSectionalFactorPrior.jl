@@ -843,7 +843,7 @@ end
     cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
                                    Xs::MatNum, oX::Option{<:MatNum}) -> LowOrderPrior
 
-Warn that a Cross-Sectional Factor Prior prices no asset of its window, and return the `NaN` estimate.
+Warn that a Cross-Sectional Factor Prior prices no asset of its window, and return the `NaN` estimate, through [`warned_no_asset_prior`](@ref).
 
 [`cross_sectional_moment_prior`](@ref) calls the second method when its factor prior determines the moments of no asset, and when no asset is investable at the latest observation. The returns-matrix method of [`prior`](@ref) calls the first method over a window too short for the exposure lag, see [`cross_sectional_lag_rows_message`](@ref). The call with no data of the carry fold calls it too. That window has no factor prior, and the estimate holds the returns of the window and no scenario weight.
 
@@ -876,9 +876,7 @@ The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it 
   - [`CrossSectionalFactorPrior`](@ref)
 """
 function cross_sectional_no_asset_prior(msg::AbstractString, id, X::MatNum; kwargs...)
-    @warn("CrossSectionalFactorPrior prices no asset of the window, and returns the `NaN` estimate: $(msg) A solve over this prior fails, and its fallback chain runs.",
-          maxlog = log_limit(:warn), _id = id)
-    return no_asset_prior(X; kwargs...)
+    return warned_no_asset_prior("CrossSectionalFactorPrior", msg, id, X; kwargs...)
 end
 function cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
                                         Xs::MatNum, oX::Option{<:MatNum})

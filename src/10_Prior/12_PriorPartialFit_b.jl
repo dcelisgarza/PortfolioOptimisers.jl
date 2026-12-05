@@ -79,6 +79,14 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
     X = sample_buffer(buf)
     pnl = buffer_asset_panel(buf)
     vols = implied_volatility_buffer_kwargs(buf)
+    # The batch fit over the same rows gives the `NaN` estimate here (#2503, #2604).
+    msg = fit_rows_message(pb, X, pnl; kwargs...)
+    if !isnothing(msg)
+        pr = warned_no_asset_prior("EmpiricalPrior", msg, @log_id(),
+                                   Matrix(scenario_window(pe.max_scenarios, X));
+                                   x_src = pe.x_src)
+        return shared_series_record(pr, state.buf)
+    end
     mu, T_mu = read_member(mean_with_count, pb.me, X, pnl; vols..., kwargs...)
     # A raw `StatsBase` estimator has no Coverage Policy, so it peels nothing and takes no
     # `strict`.
@@ -109,6 +117,14 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     Xl = log1p.(X)
     pnl = buffer_asset_panel(buf)
     vols = implied_volatility_buffer_kwargs(buf)
+    # The batch fit over the same rows gives the `NaN` estimate here (#2503, #2604).
+    msg = fit_rows_message(pb, Xl, pnl; kwargs...)
+    if !isnothing(msg)
+        pr = warned_no_asset_prior("EmpiricalPrior", msg, @log_id(),
+                                   Matrix(scenario_window(pe.max_scenarios, X));
+                                   x_src = pe.x_src)
+        return shared_series_record(pr, state.buf)
+    end
     mu, T_mu = read_member(mean_with_count, pb.me, Xl, pnl; vols..., kwargs...)
     # A raw `StatsBase` estimator has no Coverage Policy, so it peels nothing and takes no
     # `strict`.

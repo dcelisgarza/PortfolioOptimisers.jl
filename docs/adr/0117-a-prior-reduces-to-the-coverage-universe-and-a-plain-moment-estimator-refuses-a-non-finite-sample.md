@@ -593,3 +593,8 @@ error stopped `optimise`. The warning is not a `strict_diagnostic`, because a ra
 would stop the fit that a fallback answers. The `IsNonFiniteError` of
 `cross_sectional_ready_factors`, for a hole between two ready factors, stays: it names a defect of
 the factor prior, not a window that prices no asset.
+
+A window that lies wholly inside the Descriptor warm-up gives the `NaN` estimate too, in the batch
+fit and in the fold, with a warning that names each factor with no finite Factor Exposure (#2602).
+It replaced the `ArgumentError` that #956 and #2135 named. A direct call of `cross_sectional_warmup`
+keeps that error.

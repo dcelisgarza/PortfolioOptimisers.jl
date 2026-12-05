@@ -441,8 +441,12 @@ end
              "momentum" =>
                  CompositeExposure(; descriptors = [RollingLogReturn(; window = 50)],
                                    family = "style")]
-        res = @test_throws ArgumentError prior(CrossSectionalFactorPrior(; factors = f), rd)
-        @test occursin("factor(s) \"momentum\" have no finite", res.value.msg)
+        # The window lies wholly inside the warm-up, so the prior gives the `NaN` estimate,
+        # and its warning names the factor (#2602).
+        pw = @test_logs((:warn, r"factor\(s\) \"momentum\" have no finite"),
+                        match_mode = :any,
+                        prior(CrossSectionalFactorPrior(; factors = f), rd))
+        @test PO.prices_no_asset(pw) && isequal(pw.X, rd.X)
         # The first observation is warm, so the count of leading cold observations is zero.
         Ms[1, :, 1] .= 0.0
         @test iszero(PO.cross_sectional_warmup(rd.X, Ms, rd.pnl.emsk, nf))
@@ -1650,14 +1654,17 @@ end
                                              ts = [Date(2020, 1, 1)])
         @test isnothing(pr2.rr) && isnothing(pr2.fpr) && isnothing(pr2.w)
         # A direct call of the kernel keeps its named error.
+        st2 = PO.cross_sectional_exposure_stage(pe, rd2.X, nothing, rd2.pnl)
         e = try
-            PO.assert_cross_sectional_lag_rows(2, 1)
+            PO.assert_cross_sectional_rows(st2, pe.lag)
         catch err
             err
         end
         @test isa(e, ArgumentError)
-        @test occursin("covariance of one observation is not a number", e.msg)
-        @test isnothing(PO.assert_cross_sectional_lag_rows(3, 1))
+        @test e.msg == PO.cross_sectional_rows_message(st2, pe.lag)
+        @test occursin("covariance of one observation is not a number",
+                       PO.cross_sectional_lag_rows_message(2, 1))
+        @test isnothing(PO.cross_sectional_lag_rows_message(3, 1))
         # So does the regression stage that the entropy pooling prior reads.
         @test_throws ArgumentError PO.cross_sectional_regression_stage(pe, rd2.X, nothing,
                                                                        rd2.pnl)

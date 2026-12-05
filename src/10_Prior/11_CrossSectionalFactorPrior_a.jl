@@ -302,7 +302,7 @@ The estimator reads per-asset Panel Fields, builds a Factor Exposure from each o
 
 The factor list can also hold observed factors, whose returns the caller observes and the fit does not estimate. A member of [`AbstractObservedExposureEstimator`](@ref) declares them: [`CurrencyExposure`](@ref) gives one Currency Factor per currency, and [`ObservedExposure`](@ref) gives one factor, such as a macro series or an observed market return. Each reads its return from the Exogenous Series `rd.E` by name. A member that gives no factor on the data, such as a [`CurrencyExposure`](@ref) on a universe of its base currency alone, reads no series, and the fit is the fit without it. The regression reads the returns net of the observed factors: by default the fit derives them as `X - Z_obs * r_obs`, and `lx` can name a Panel Field of net returns the caller measured. [`cross_sectional_local_returns`](@ref) states both paths. Under Currency Factors the net returns are the local returns, and `rd.X` stays in the base currency. The observed factors then join the factor model after the estimated factors, whatever their place in the list, so the factor covariance, `mu`, the scenarios, the factor attribution and the exposure constraints see them, and the Neutralisation and the Factor Family Basis pass them through. An observed series can start after the first fitted observation. Its `NaN` rows drop the assets that hold the factor from the regression at those observations, and the factor prior `pe` states the moments of the factor by its own rule: the default, mask-aware, estimates them from the observations the series has, and `EmpiricalPrior()` leaves them `NaN`, so the assets that hold the factor leave the Investable Mask.
 
-The warm-ups of a fit add up, so a caller who sizes a window must sum three of them rather than take the longest. The longest warm-up of the Descriptors sets the first observation of the factor-return history, and `lag` adds `lag` observations to it. `pe` then warms up over that history, and `ve` over the idiosyncratic returns beside it. The default `pe` and the default `ve` each need 40 observations, their `min_obs`, so a default fit needs 40 observations after the Descriptor warm-up and the lag. A window that covers the Descriptors alone can leave `pe` too few observations to state a factor covariance, and the fit then refuses with a message that names the cause. Cross-validation meets this most often. A fold gives the estimator its own rows alone, so the Descriptors warm up again in every fold, and a rolling train window never grows past the warm-up. Size the train window against the sum of the three warm-ups.
+The warm-ups of a fit add up, so a caller who sizes a window must sum three of them rather than take the longest. The longest warm-up of the Descriptors sets the first observation of the factor-return history, and `lag` adds `lag` observations to it. `pe` then warms up over that history, and `ve` over the idiosyncratic returns beside it. The default `pe` and the default `ve` each need 40 observations, their `min_obs`, so a default fit needs 40 observations after the Descriptor warm-up and the lag. A window that covers the Descriptors alone can leave `pe` too few observations to state a factor covariance. The fit then gives the `NaN` estimate, with a warning that names the cause. A window that lies wholly inside the warm-up of the Descriptors gives it too. Cross-validation meets this most often. A fold gives the estimator its own rows alone, so the Descriptors warm up again in every fold, and a rolling train window never grows past the warm-up. Size the train window against the sum of the three warm-ups.
 
 On the online step the prior takes one of two routes. Unwrapped, it folds as a carry: its first step of [`partial_fit!`](@ref) seeds a [`CrossSectionalCarryState`](@ref), and each step computes the exposures, the regression and the idiosyncratic variance of the new observations alone. Wrapped in [`Online`](@ref), it refits: each step records the returns, both masks and the Panel Fields in a sample buffer, the call with no data `prior(pe)` is the batch fit over the rows of the buffer, and a `max_history` on the wrapper bounds them. When a member reads the Exogenous Series, as [`reads_exogenous_series`](@ref) answers, the buffer records every column of the series too, so an observed factor takes the refit. The carry fold records the series of the rows it carries, so an observed factor takes the carry too. The automatic choice of a dropped member reads every row, so `choice` states whether each fit chooses again or the first fit pins it.
 
@@ -774,7 +774,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
  1. Orient `X`, `F` and `E` by `dims`, rebuild the returns data that the Descriptors read, from `X`, `F`, `ne`, `E`, `pnl`, `iv` and `ivpa`, and take the two universe masks off `pnl` with [`cross_sectional_panel_masks`](@ref). Split the factor list into estimated and observed members with [`cross_sectional_factor_partition`](@ref).
  2. Build the benchmark weights `BW` with [`cross_sectional_cap_weights`](@ref), over the assets of the estimation universe whose return and market capitalisation are finite, and write them onto a copy of the Asset Panel with [`cross_sectional_benchmark_returns`](@ref). The universe and the warm-up read `X`, or the named net returns under `lx`, so a gap in an observed series does not move them. A benchmark power of zero reads no market capitalisation.
  3. Read the observed factors from the copy with [`cross_sectional_observed`](@ref), so an observed member that wraps a [`CompositeExposure`](@ref) reads the benchmark weights. Take the returns the regression reads, `Xl`, with [`cross_sectional_local_returns`](@ref). Build every estimated Factor Exposure with [`cross_sectional_exposure_history`](@ref), one dependency layer after another and the members of a layer under `ex`, giving `Ms`, `nf` and `fam`. Under observed factors the estimated members read `Xl` in place of `X`, so a Descriptor of the returns measures the returns the regression explains. The first `pe.lag` rows of the derived `Xl` have no lagged exposure, so the derivation takes the exposure of the same observation there. An observed member cannot read `Xl`, because `Xl` is derived from its exposures. So the observed members that can read returns read `X` net of the observed members that read none, as [`cross_sectional_observed`](@ref) states.
- 4. Drop the leading observations the Descriptors warm up over, with [`cross_sectional_warmup`](@ref) on the estimated and the observed exposures together, giving the rows `rw`. [`cross_sectional_exposure_stage`](@ref) runs steps 1 to 4. When `rw` leaves fewer than two factor returns after the exposure lag, see [`cross_sectional_lag_rows_message`](@ref), warn and return the `NaN` estimate over `X` with [`cross_sectional_no_asset_prior`](@ref).
+ 4. Drop the leading observations the Descriptors warm up over, with [`cross_sectional_warmup`](@ref) on the estimated and the observed exposures together, giving the rows `rw`. [`cross_sectional_exposure_stage`](@ref) runs steps 1 to 4. The window can lie wholly inside the Descriptor warm-up, or leave fewer than two factor returns after the exposure lag, see [`cross_sectional_rows_message`](@ref). Then warn and return the `NaN` estimate over `X` with [`cross_sectional_no_asset_prior`](@ref).
  5. Neutralise the exposures with [`neutralise_exposures!`](@ref), under the benchmark weights and the prior's own regression estimator.
  6. Build the Factor Family Basis `fb` with [`cross_sectional_family_basis`](@ref), and reduce the exposures through it.
  7. Lag the reduced exposures and the market capitalisation by `pe.lag`, giving `Zl` and `mcl`. Trim the observed factors to the fitted observations with [`cross_sectional_observed_block`](@ref), which refuses an infinite observed return among them and keeps a `NaN` as a gap. Take the eligibility mask `msk` of the fit with [`cross_sectional_eligible`](@ref) on `Xl`, and drop from it every pair whose lagged market capitalisation is not finite.
@@ -820,7 +820,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior on the full asset universe. An entry that the model does not determine is `NaN`: the whole entry of `mu` and row and column of `sigma` of an asset with no finite latest exposure, each entry that reads a factor moment the factor prior does not state, and the variance of an asset with no idiosyncratic variance, with its covariances under a positive `th`. An asset that loads on a factor whose mean or variance the factor prior does not state leaves the Investable Mask, and every other asset keeps its moments. `rr` is a [`CrossSectionalFactorModel`](@ref), and `fpr` is the factor prior on the raw factor axis. `w` holds the scenario weights of the factor prior divided by their sum, so they sum to one, and `fpr` holds the same `w`. It is `nothing` when the factor prior carries no weights. The result is the `NaN` estimate, `NaN` at every entry of `mu` and `sigma`, in three cases. In the first, the factor prior determines the factor moments of no asset. In the second, no asset is investable at the latest observation. In the third, the window is too short for the exposure lag, see [`cross_sectional_lag_rows_message`](@ref). The estimate then holds every row of `X`. An asset is determined only when each factor that it loads on has a finite mean and a finite variance. A factor prior in its warm-up gives the first case. A warning names the cause, see [`cross_sectional_no_asset_prior`](@ref). A solve of [`optimise`](@ref) over this result fails with a [`NoInvestableAssetError`](@ref), and its fallback chain runs.
+  - `pr::LowOrderPrior`: The prior on the full asset universe. An entry that the model does not determine is `NaN`: the whole entry of `mu` and row and column of `sigma` of an asset with no finite latest exposure, each entry that reads a factor moment the factor prior does not state, and the variance of an asset with no idiosyncratic variance, with its covariances under a positive `th`. An asset that loads on a factor whose mean or variance the factor prior does not state leaves the Investable Mask, and every other asset keeps its moments. `rr` is a [`CrossSectionalFactorModel`](@ref), and `fpr` is the factor prior on the raw factor axis. `w` holds the scenario weights of the factor prior divided by their sum, so they sum to one, and `fpr` holds the same `w`. It is `nothing` when the factor prior carries no weights. The result is the `NaN` estimate, `NaN` at every entry of `mu` and `sigma`, in three cases. In the first, the factor prior determines the factor moments of no asset. In the second, no asset is investable at the latest observation. In the third, the window lies wholly inside the Descriptor warm-up, or is too short for the exposure lag, see [`cross_sectional_rows_message`](@ref). The estimate then holds every row of `X`. An asset is determined only when each factor that it loads on has a finite mean and a finite variance. A factor prior in its warm-up gives the first case. A warning names the cause, see [`cross_sectional_no_asset_prior`](@ref). A solve of [`optimise`](@ref) over this result fails with a [`NoInvestableAssetError`](@ref), and its fallback chain runs.
 
 # Related
 
@@ -844,9 +844,10 @@ function prior(pe::CrossSectionalFactorPrior, X::MatNum, F::Option{<:MatNum} = n
     @argcheck(isnothing(ts) || length(ts) == size(X, 1),
               DimensionMismatch("ts ($(length(something(ts, ())))) must have one entry for each observation of X ($(size(X, 1)))"))
     st = cross_sectional_exposure_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv, ivpa = ivpa)
-    # A window too short for the lag can cover every asset, and the prior then prices none of
-    # them, so it gives the `NaN` estimate, as in the warm-up of its factor prior (#2601).
-    msg = cross_sectional_lag_rows_message(length(st.rw), pe.lag)
+    # A window inside the Descriptor warm-up, or too short for the lag, can cover every asset,
+    # and the prior then prices none of them, so it gives the `NaN` estimate, as in the
+    # warm-up of its factor prior (#2601, #2602).
+    msg = cross_sectional_rows_message(st, pe.lag)
     if !isnothing(msg)
         return cross_sectional_no_asset_prior(msg, @log_id(), X)
     end
@@ -1046,8 +1047,8 @@ Resolves the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` of
 
 # Algorithm
 
- 1. Put the factor moments `f_pr` into a [`LowOrderPrior`](@ref) `pr`, on the reduced factor axis of the estimated factors and the observed factors.
- 2. Build a [`CalibrationContext`](@ref) whose `cs` holds the spanned coefficients `g`, the unscaled orthogonal part `ap` and the history `hist` of `sp`, the block `csfm`, and the Cross-Sectional Regression Estimator `cre` of the prior, which splits a row of the history.
+ 1. Put the factor moments `f_pr` into a [`LowOrderPrior`](@ref) `pr`, on the reduced factor axis of the estimated factors and the observed factors, with [`cross_sectional_calibration_inputs`](@ref).
+ 2. With the same function, build a [`CalibrationContext`](@ref). Its `cs` holds the spanned coefficients `g`, the unscaled orthogonal part `ap` and the history `hist` of `sp`, the block `csfm`, and the Cross-Sectional Regression Estimator `cre` of the prior, which splits a row of the history.
  3. Resolve `pe.lambda` under the key `:lambda` and `pe.c` under the key `:c` with [`resolve_calibration_slot`](@ref), against `pr`, its observation weights `pr.w`, no solver, and the context.
  4. Refuse a resolved `lambda` outside `[0, 1]` with [`assert_spanned_shrinkage`](@ref), and a resolved `c` that is negative or not finite with [`assert_orthogonal_forecast_scale`](@ref).
 
@@ -1072,6 +1073,7 @@ Resolves the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` of
   - [`CalibrationValues`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
   - [`cross_sectional_assemble`](@ref)
+  - [`calibration_rows_message`](@ref)
   - [`resolve_calibration_slot`](@ref)
   - [`CalibrationContext`](@ref)
   - [`AbstractSpannedShrinkageCalibrationAlgorithm`](@ref)
@@ -1081,11 +1083,7 @@ function cross_sectional_calibration(pe::CrossSectionalFactorPrior,
                                      f_pr::FactorPriorMoments,
                                      csfm::CrossSectionalFactorModel,
                                      sp::SplitReturnForecast)
-    pr = LowOrderPrior(; X = f_pr.X, mu = f_pr.mu, sigma = f_pr.sigma, w = f_pr.w,
-                       ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld, ow = f_pr.ow)
-    ctx = CalibrationContext(;
-                             cs = (; g = sp.g, ap = sp.ap, csfm = csfm, hist = sp.hist,
-                                   cre = pe.cre))
+    pr, ctx = cross_sectional_calibration_inputs(pe, f_pr, csfm, sp)
     lambda = resolve_calibration_slot(pe.lambda, :lambda, pr, pr.w, nothing, ctx)
     c = resolve_calibration_slot(pe.c, :c, pr, pr.w, nothing, ctx)
     assert_spanned_shrinkage(lambda::Number)
@@ -1151,6 +1149,8 @@ Return the number of leading observations a Cross-Sectional Factor Prior discard
 
 A Descriptor warms up, so the first observations of an exposure history carry no usable asset. An observation is cold when no asset of the estimation universe carries both a finite return and a finite Factor Exposure to every factor. The prior fits from the first observation that is not cold.
 
+This function refuses a history whose every observation is cold. [`cross_sectional_exposure_stage`](@ref) counts the cold observations with [`cross_sectional_cold_rows`](@ref), which refuses nothing. A window wholly inside the warm-up then gives the `NaN` estimate of the prior, see [`cross_sectional_rows_message`](@ref).
+
 # Mathematical definition
 
 ```math
@@ -1177,9 +1177,8 @@ Where:
 
 # Validation
 
-  - `nf` holds one name per factor of `Ms` and `Zo`. Raises a `DimensionMismatch`.
-  - The rules of [`cross_sectional_eligible`](@ref).
-  - At least one observation is not cold. Raises an `ArgumentError` that names the factors whose exposure history holds no finite value.
+  - The rules of [`cross_sectional_cold_rows`](@ref).
+  - At least one observation is not cold. Raises an `ArgumentError` that names the factors whose exposure history holds no finite value, see [`cross_sectional_warmup_message`](@ref).
 
 # Returns
 
@@ -1187,21 +1186,20 @@ Where:
 
 # Related
 
+  - [`cross_sectional_cold_rows`](@ref)
   - [`cross_sectional_eligible`](@ref)
   - [`cross_sectional_exposure_history`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
 function cross_sectional_warmup(X::MatNum, Ms::Arr3Num, emsk::AbstractMatrix{Bool},
                                 nf::VecStr, Zo::Option{<:Arr3Num} = nothing)::Int
-    K = size(Ms, 2) + (isnothing(Zo) ? 0 : size(Zo, 2))
-    @argcheck(length(nf) == K,
-              DimensionMismatch("the exposure history holds $K factors, but $(length(nf)) names were given"))
-    # The first observation that holds an eligible pair, as the carry fold finds it.
-    t = findfirst(any, eachrow(cross_sectional_eligible(X, Ms, emsk, Zo)))
-    if !isnothing(t)
-        return t - 1
+    n = cross_sectional_cold_rows(X, Ms, emsk, nf, Zo)
+    if n < size(X, 1)
+        return n
     end
-    return throw(ArgumentError("no observation of this Asset Panel carries an asset of the estimation universe with both a finite return and a finite Factor Exposure to every factor, so the whole history is Descriptor warm-up.$(cross_sectional_cold_factors(Ms, nf, Zo)) Give more observations, or shorten the warm-up of the Descriptors."))
+    return throw(ArgumentError(cross_sectional_warmup_message(cross_sectional_cold_factors(Ms,
+                                                                                           nf,
+                                                                                           Zo))))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1301,7 +1299,7 @@ The returns-matrix method of [`prior`](@ref) and the online step under a [`Pinne
 # Algorithm
 
  1. Run the steps that give a value per observation with [`cross_sectional_exposure_series`](@ref): the benchmark weights, the observed factors, the returns the regression reads and the exposure history.
- 2. Take the rows `rw` after the Descriptor warm-up with [`cross_sectional_warmup`](@ref), on the estimated and the observed exposures together.
+ 2. Take the rows `rw` after the Descriptor warm-up with [`cross_sectional_cold_rows`](@ref), on the estimated and the observed exposures together. `rw` is empty when every row is in the warm-up, and [`cross_sectional_rows_message`](@ref) then names the cause.
 
 # Arguments
 
@@ -1340,8 +1338,10 @@ function cross_sectional_exposure_stage(pe::CrossSectionalFactorPrior, X::MatNum
                                          ivpa = ivpa)
     # An observed member warms up too: one that wraps a Descriptor gives no exposure over the
     # warm-up of the Descriptor, and its derived net return is then not finite.
+    # A window wholly inside the warm-up leaves `rw` empty, and the prior gives the `NaN`
+    # estimate over it (#2602).
     Zo, nf = isnothing(st.cc) ? (nothing, st.nf) : (st.cc.Z, vcat(st.nf, st.cc.nf))
-    rw = (cross_sectional_warmup(st.Xu, st.Ms, st.emsk, nf, Zo) + 1):size(X, 1)
+    rw = (cross_sectional_cold_rows(st.Xu, st.Ms, st.emsk, nf, Zo) + 1):size(X, 1)
     return rebuild_struct(st, (; rw = rw))
 end
 function cross_sectional_exposure_stage(::CrossSectionalFactorPrior, ::MatNum,
@@ -1740,7 +1740,7 @@ This is the step of a [`PinnedChoice`](@ref). It runs the steps of the fit that 
  1. Answer `nothing` when `pe.families` is `nothing`, or names the dropped member of every family. Nothing is left to pin.
  2. Answer `nothing` when every observation of the buffer has a Shared Series gap, because the fit keeps none, which [`buffer_fits_none`](@ref) answers. Otherwise drop the observations with a gap from the buffer and from a copy of `pe` with [`shared_series_buffer_fit`](@ref), as the call with no data drops them. A fixed weight vector of the copy loses the weights of the dropped observations. The later steps read the copy, and `pe` keeps its weights.
  3. Answer `nothing` when the buffer records no Asset Panel. The call with no data refuses that buffer, so no fit is made.
- 4. Run [`cross_sectional_exposure_stage`](@ref) over the rows of the buffer, with the Exogenous Series that the buffer records. Answer `nothing` when fewer than `pe.lag + 2` rows remain after the Descriptor warm-up, because the fit refuses them, so no first fit is made yet.
+ 4. Run [`cross_sectional_exposure_stage`](@ref) over the rows of the buffer, with the Exogenous Series that the buffer records. Answer `nothing` when fewer than `pe.lag + 2` rows remain after the Descriptor warm-up. The fit gives the `NaN` estimate over them, so no first fit is made yet.
  5. Neutralise the exposures after the warm-up with [`neutralise_exposures!`](@ref), and build the Factor Family Basis with [`factor_family_basis`](@ref).
  6. Name the dropped member of each family in the order of `pe.families`.
 

@@ -9,6 +9,7 @@ AbstractShrunkExpectedReturnsEstimator
 AbstractShrunkExpectedReturnsAlgorithm
 AbstractShrunkExpectedReturnsTarget
 target_mean
+PortfolioOptimisers.bop_rows_message
 ```
 
 ## References

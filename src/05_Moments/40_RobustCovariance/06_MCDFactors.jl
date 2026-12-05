@@ -26,7 +26,7 @@ h &= \\lfloor 2 h_2 - n + 2 (n - h_2) \\alpha \\rfloor\\,.
 
 # Validation
 
-  - With no shrinkage, `n > p`, which is the same condition as `h > p`, see [`assert_robust_rows`](@ref). With a shrinkage, `h > 1`. Otherwise, the function raises a `DomainError`.
+  - With no shrinkage, `n > p`, which is the same condition as `h > p`. With a shrinkage, `n > 1`, which is the same condition as `h > 1`. Otherwise, the function raises a `DomainError` with the cause of [`mcd_rows_message`](@ref).
 
 # Returns
 
@@ -46,12 +46,46 @@ function mcd_subset_size(::Nothing, alpha::Number, n::Integer, p::Integer)
     h2 = div(n + p + 1, 2)
     return 2 * h2 - n + fraction_floor(alpha, 2 * (n - h2))
 end
-function mcd_subset_size(::MCDShrinkage, alpha::Number, n::Integer, p::Integer)
-    h = max(fraction_ceil(alpha, n), div(n, 2) + 1)
-    @argcheck(1 < h <= n,
-              DomainError((n, p),
-                          "a shrunk MCD needs a subset of two observations or more, got $n observations of $p assets"))
-    return h
+function mcd_subset_size(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer)
+    msg = mcd_rows_message(shr, n, p)
+    if !isnothing(msg)
+        throw(DomainError((n, p), msg))
+    end
+    return max(fraction_ceil(alpha, n), div(n, 2) + 1)
+end
+"""
+    mcd_rows_message(shr::Nothing, n::Integer, p::Integer) -> Option{String}
+    mcd_rows_message(shr::MCDShrinkage, n::Integer, p::Integer) -> Option{String}
+
+Return the cause when a sample has too few observations for the subset of an [`MCDCovariance`](@ref), and `nothing` otherwise.
+
+With no shrinkage, the subset holds more than `p` observations exactly when the sample does, and the cause is that of [`robust_rows_message`](@ref), which [`assert_robust_rows`](@ref) raises. With a shrinkage, the subset of [`mcd_subset_size`](@ref) holds at least two observations exactly when the sample does, because ``\\lfloor n/2 \\rfloor + 1 \\ge 2`` for ``n \\ge 2``. `mcd_subset_size` raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+
+# Arguments
+
+  - `shr`: The shrinkage, or `nothing`.
+  - `n`: The number of observations.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`mcd_subset_size`](@ref)
+  - [`robust_rows_message`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function mcd_rows_message(::Nothing, n::Integer, p::Integer)
+    return robust_rows_message(n, p, "the number of observations")
+end
+function mcd_rows_message(::MCDShrinkage, n::Integer, p::Integer)
+    return if n > 1
+        nothing
+    else
+        "a shrunk MCD needs a subset of two observations or more, got $n observations of $p assets"
+    end
 end
 """
     mcd_consistency(p::Integer, a::Number) -> Number

@@ -1057,9 +1057,10 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     kw = isnothing(amsk) ? values(kwargs) : merge(values(kwargs), (; active_mask = amsk))
     T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
     flag = isone(dims)
-    @argcheck(T > N,
-              DomainError((T, N),
-                          "the Bodnar-Okhrin-Parolya coefficients contain `N / (T - N)`, so they need more observations than assets. The term is undefined at T == N and negative below it, got T = $T, N = $N"))
+    msg = bop_rows_message(T, N)
+    if !isnothing(msg)
+        throw(DomainError((T, N), msg))
+    end
     isigma = sigma \ LinearAlgebra.I
     b = target_mean(me.alg.tgt, mu, sigma, isigma; T = T)
     if flag
@@ -1086,6 +1087,42 @@ end
 # count of that estimator.
 function effective_observation_count(me::ShrunkExpectedReturns, X::MatNum; kwargs...)
     return effective_observation_count(me.me, X; kwargs...)
+end
+"""
+    bop_rows_message(T::Real, N::Integer) -> Option{String}
+
+Return the cause when a sample has too few observations for the [`BodnarOkhrinParolya`](@ref) form of [`ShrunkExpectedReturns`](@ref), and `nothing` otherwise.
+
+The coefficients contain ``N/(T-N)``, which is undefined at ``T = N`` and negative below it, so the estimator needs ``T > N``. `T` is the effective number of observations of the mean of `me.me`. The mean method raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+
+# Arguments
+
+  - `T`: The effective number of observations.
+  - `N`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`BodnarOkhrinParolya`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function bop_rows_message(T::Real, N::Integer)
+    return if T > N
+        nothing
+    else
+        "the Bodnar-Okhrin-Parolya coefficients contain `N / (T - N)`, so they need more observations than assets. The term is undefined at T == N and negative below it, got T = $T, N = $N"
+    end
+end
+# A plain fit reads the assets of the Coverage Universe, and the mean of `me.me` is worth its
+# own count (#2604). `fit_rows_message` documents every method.
+function fit_rows_message(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinParolya},
+                          X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    T = effective_observation_count(me.me, X)
+    return leaf_rows_message(p -> bop_rows_message(T, p), me, X, pnl, active_mask)
 end
 
 export GrandMean, VolatilityWeighted, MeanSquaredError, UnitIntervalIntensity,

@@ -1,11 +1,12 @@
 ```@meta
-Description = "MCD factors, private API of PortfolioOptimisers.jl: mcd_subset_size, mcd_consistency, PISON_COEFFICIENTS, pison_fraction_factor, mcd_correction."
+Description = "MCD factors, private API of PortfolioOptimisers.jl: mcd_subset_size, mcd_rows_message, mcd_consistency, PISON_COEFFICIENTS, pison_fraction_factor, …"
 ```
 
 # MCD factors: private API
 
 ```@docs
 PortfolioOptimisers.mcd_subset_size
+PortfolioOptimisers.mcd_rows_message
 PortfolioOptimisers.mcd_consistency
 PortfolioOptimisers.PISON_COEFFICIENTS
 PortfolioOptimisers.pison_fraction_factor

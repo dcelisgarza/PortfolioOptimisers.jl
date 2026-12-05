@@ -207,8 +207,22 @@ of a window that covers no asset is a different case, and it stays (ADR 0117, am
   factor block. A warning names the cause, because the error of `investable_mask` does not (ADR
   0117, amendment of #2587). A window that leaves fewer than two factor returns after the
   Descriptor warm-up and the exposure lag gives the same estimate over the rows of the window,
-  in the batch fit and in the call with no data of the carry fold (#2601). A window inside the
-  Descriptor warm-up still raises its `ArgumentError`.
+  in the batch fit and in the call with no data of the carry fold (#2601). A window that lies
+  wholly inside the Descriptor warm-up gives it too, with a warning that names each factor with
+  no finite Factor Exposure (#2602). A direct call of `cross_sectional_warmup` keeps the
+  `ArgumentError` that #956 and #2135 named. A Spanned Shrinkage of the Bodnar-Okhrin-Parolya
+  form whose effective sample size is not above the rank of the factor covariance gives it, with
+  the cause of the rule, read by `calibration_rows_message` before the calibration (#2604).
+- An `EmpiricalPrior` whose mean or covariance estimator needs more observations than the window
+  holds returns `no_asset_prior` with a warning that names the cause (#2604). The robust scatters
+  `MCDCovariance`, `TylerCovariance`, `SCovariance` and `MMCovariance`, a `RobustExpectedReturns`
+  over one of them, the Bodnar-Okhrin-Parolya form of `ShrunkExpectedReturns`,
+  `RankOneCovariance`, `DistanceCovariance` and an `ImpliedVolatility` with
+  `ImpliedVolatilityRegression` have such a limit. `fit_rows_message` states it: an estimator with
+  a limit answers for itself, and every other moment estimator answers for its fields, so a
+  wrapper needs no method. The limit counts the assets of the Coverage Universe, as the fit does.
+  The batch fit and the read of the fold read the same rows, so they agree. A direct call of each
+  estimator keeps its named error, built from the same message.
 - A `LowDimensionEnsemblePrior` over fewer than three rows returns `no_asset_prior`, because two
   regression pairs are the fewest whose regressor covariance exists.
 - The read of a folded prior keeps its arm for the error. A prior that a user writes can still
@@ -233,6 +247,14 @@ every consumer that fits a prior outside a solve. The research of #2587 measured
 outside the solve, and an `OpinionPoolingPrior` with one opinion in its warm-up raised, although
 its other opinion priced every asset. Under B each such cell falls back or answers. A
 `NestedClustered` with one cluster of `NaN` assets answers the same under both.
+
+Rejected for #2604: the prior catches the `DomainError` of a moment estimator. A generic error type
+also marks a defect, as for #2597. Rejected: a new error type for a short window, which the prior
+catches. A direct call then loses its named `DomainError`. Rejected: one method of
+`fit_rows_message` for each wrapper. About fifteen wrappers hold a moment estimator, and a new one
+misses its method with no error. The walk of the fields reaches each of them. A windowed wrapper
+reads the limit of its inner estimator over the whole window, so it never gives a false `NaN`
+estimate. A window that the wrapper cuts below the limit can still raise.
 
 Rejected for now: one structural check in place of the guard in each composite (option C, #2596).
 A new composite can forget the guard, and a later change makes the check part of the shape of a

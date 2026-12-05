@@ -2256,3 +2256,87 @@ end
         @test res.w ≈ fill(1 / N, N)
     end
 end
+@testset "A moment estimator that needs more observations than the window holds gives the `NaN` estimate, so a solve falls back (#2604)" begin
+    PO = PortfolioOptimisers
+    # Each estimator raises a named error over a window shorter than its limit. The prior reads
+    # the limit before its fit and gives the `NaN` estimate with a warning that names the
+    # cause, so `optimise` falls back. The previous release raised the error from `optimise`.
+    rd4 = ReturnsResult(; nx = nx, X = X[1:4, :])
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :])
+    ivc = ImpliedVolatility(; alg = ImpliedVolatilityRegression(; ws = 5), ppy = 252)
+    rdi = ReturnsResult(; nx = nx, X = X[1:20, :], iv = abs.(X[1:20, :]) .+ 0.2)
+    bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    cases = (("MCDCovariance", EmpiricalPrior(; ce = MCDCovariance()), rd4,
+              r"robust scatter of p assets"),
+             ("shrunk MCDCovariance",
+              EmpiricalPrior(; ce = MCDCovariance(; shr = MCDShrinkage())), rd1,
+              r"shrunk MCD needs"),
+             ("TylerCovariance", EmpiricalPrior(; ce = TylerCovariance()), rd4,
+              r"observations of positive weight"),
+             ("shrunk TylerCovariance",
+              EmpiricalPrior(; ce = TylerCovariance(; shr = TylerShrinkage())), rd1,
+              r"shrunk Tyler shape"),
+             ("SCovariance", EmpiricalPrior(; ce = SCovariance()), rd4, r"start subset"),
+             ("MMCovariance", EmpiricalPrior(; ce = MMCovariance()), rd4, r"start subset"),
+             ("RobustExpectedReturns", EmpiricalPrior(; me = RobustExpectedReturns()), rd4,
+              r"robust scatter of p assets"),
+             ("PortfolioOptimisersCovariance",
+              EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = MCDCovariance())),
+              rd4, r"robust scatter of p assets"),
+             ("BodnarOkhrinParolya", EmpiricalPrior(; me = bop), rd4,
+              r"Bodnar-Okhrin-Parolya coefficients"),
+             ("RankOneCovariance", EmpiricalPrior(; ce = RankOneCovariance()), rd1,
+              r"rank-one covariance needs"),
+             ("DistanceCovariance", EmpiricalPrior(; ce = DistanceCovariance()), rd1,
+              r"length\(v1\)"),
+             ("ImpliedVolatility", EmpiricalPrior(; ce = ivc), rdi,
+              r"ImpliedVolatilityRegression.ws"),
+             ("a horizon", EmpiricalPrior(; ce = TylerCovariance(), horizon = 5), rd4,
+              r"observations of positive weight"))
+    @testset "$(name)" for (name, pe, r, msg) in cases
+        pr = @test_logs((:warn,
+                         Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: .*" *
+                               msg.pattern)), match_mode = :any, prior(pe, r))
+        @test PO.prices_no_asset(pr)
+        @test pr.X == r.X
+        @test_throws PO.NoInvestableAssetError PO.investable_mask(pr)
+        # The fit from a state over the same rows gives the batch answer (#2503).
+        pro = prior(PO.partial_fit!(pe, r))
+        @test PO.prices_no_asset(pro)
+        @test pro.X == pr.X
+        res = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                fb = EqualWeighted()), r)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+    # A direct call of each estimator keeps its named error.
+    @test_throws DomainError cov(MCDCovariance(), rd4.X)
+    @test_throws DomainError cov(MCDCovariance(; shr = MCDShrinkage()), rd1.X)
+    @test_throws DomainError cov(TylerCovariance(), rd4.X)
+    @test_throws DomainError cov(TylerCovariance(; shr = TylerShrinkage()), rd1.X)
+    @test_throws DomainError cov(SCovariance(), rd4.X)
+    @test_throws DomainError mean(bop, rd4.X)
+    @test_throws ArgumentError cov(RankOneCovariance(), rd1.X)
+    @test_throws DimensionMismatch cov(DistanceCovariance(), rd1.X)
+    @test_throws DimensionMismatch cor(DistanceCovariance(), rd1.X)
+    @test_throws DomainError cov(ivc, rdi.X; iv = rdi.iv)
+    # The raise and the read state one cause.
+    err = try
+        cov(TylerCovariance(), rd4.X)
+    catch e
+        e
+    end
+    @test err.msg == PO.fit_rows_message(TylerCovariance(), rd4.X)
+    # A window above each limit fits, and the limit counts the assets of the Coverage
+    # Universe: 12 rows cover 5 of 13 assets, so a robust scatter fits the 5.
+    @test isnothing(PO.fit_rows_message(EmpiricalPrior(; ce = MCDCovariance()), X))
+    Xg = hcat(X[1:12, :], fill(NaN, 12, 8))
+    @test isnothing(PO.fit_rows_message(TylerCovariance(), Xg))
+    pg = prior(EmpiricalPrior(; ce = TylerCovariance()), Xg)
+    @test count(isfinite, pg.mu) == N
+    @test isnothing(PO.fit_rows_message(TylerCovariance(), fill(NaN, 2, 3)))
+    # A value with no limit gives no cause, and a plain estimator answers for its fields.
+    @test isnothing(PO.fit_rows_message(1.0, X))
+    @test isnothing(PO.fit_rows_message(EmpiricalPrior(), X[1:1, :]))
+end

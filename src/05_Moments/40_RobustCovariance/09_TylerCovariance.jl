@@ -240,6 +240,14 @@ end
 function effective_observation_count(ce::TylerCovariance, X::MatNum; kwargs...)
     return observation_weight_count(get_observation_weights(ce.w, X), size(X, 1))
 end
+# The shape counts the observations of positive weight, as the fit does (#2604).
+# `fit_rows_message` documents every method.
+function fit_rows_message(ce::TylerCovariance, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    n = count(!iszero, observation_weight_vector(X, get_observation_weights(ce.w, X)))
+    return leaf_rows_message(p -> tyler_rows_message(ce.shr, n, p), ce, X, pnl, active_mask)
+end
 """
     away_from_centre(d2::VecNum) -> BitVector
 

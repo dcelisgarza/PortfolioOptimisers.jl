@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "32c88d6d38a"
+commit = "a66ceff0ea2"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 2, arg = 6, cyc_sum = 6, cog_sum = 4, arg_sum = 16, macros = [] }
@@ -108,7 +108,7 @@ commit = "32c88d6d38a"
 "src/05_Moments/12_DetoneCovariance.jl" = { cyc = 1, cog = 1, arg = 0, cyc_sum = 2, cog_sum = 1, arg_sum = 0, macros = [] }
 "src/05_Moments/13_ProcessedCovariance.jl" = { cyc = 1, cog = 1, arg = 0, cyc_sum = 2, cog_sum = 1, arg_sum = 0, macros = [] }
 "src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { cyc = 9, cog = 14, arg = 6, cyc_sum = 47, cog_sum = 49, arg_sum = 56, macros = ["@propagatable"] }
-"src/05_Moments/15_ShrunkExpectedReturns.jl" = { cyc = 3, cog = 4, arg = 6, cyc_sum = 26, cog_sum = 17, arg_sum = 45, macros = ["@propagatable"] }
+"src/05_Moments/15_ShrunkExpectedReturns.jl" = { cyc = 4, cog = 5, arg = 6, cyc_sum = 30, cog_sum = 20, arg_sum = 51, macros = ["@propagatable"] }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, cyc_sum = 6, cog_sum = 2, arg_sum = 16, macros = ["@propagatable"] }
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, cyc_sum = 4, cog_sum = 2, arg_sum = 9, macros = ["@propagatable"] }
 "src/05_Moments/18_Coskewness.jl" = { cyc = 7, cog = 8, arg = 7, cyc_sum = 23, cog_sum = 11, arg_sum = 63, macros = ["@propagatable"] }
@@ -116,9 +116,9 @@ commit = "32c88d6d38a"
 "src/05_Moments/20_Base_Regression.jl" = { cyc = 4, cog = 6, arg = 8, cyc_sum = 67, cog_sum = 28, arg_sum = 71, macros = ["@forward_properties"] }
 "src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { cyc = 8, cog = 12, arg = 7, cyc_sum = 81, cog_sum = 81, arg_sum = 75, macros = ["@propagatable"] }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { cyc = 3, cog = 4, arg = 9, cyc_sum = 35, cog_sum = 22, arg_sum = 59, macros = ["@propagatable"] }
-"src/05_Moments/22_ImpliedVolatility.jl" = { cyc = 4, cog = 2, arg = 9, cyc_sum = 34, cog_sum = 13, arg_sum = 79, macros = ["@propagatable"] }
+"src/05_Moments/22_ImpliedVolatility.jl" = { cyc = 4, cog = 3, arg = 9, cyc_sum = 38, cog_sum = 16, arg_sum = 85, macros = ["@propagatable"] }
 "src/05_Moments/23_CorrelationCovariance.jl" = { cyc = 1, cog = 1, arg = 4, cyc_sum = 7, cog_sum = 3, arg_sum = 15, macros = ["@propagatable"] }
-"src/05_Moments/24_AbstractCovarianceVariance.jl" = { cyc = 2, cog = 2, arg = 4, cyc_sum = 21, cog_sum = 9, arg_sum = 51, macros = [] }
+"src/05_Moments/24_AbstractCovarianceVariance.jl" = { cyc = 3, cog = 4, arg = 5, cyc_sum = 33, cog_sum = 18, arg_sum = 83, macros = [] }
 "src/05_Moments/25_StandardDeviationExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, cyc_sum = 8, cog_sum = 4, arg_sum = 16, macros = ["@propagatable"] }
 "src/05_Moments/26_Windowed/01_WindowedExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 3, cyc_sum = 1, cog_sum = 1, arg_sum = 3, macros = ["@windowed_estimator"] }
 "src/05_Moments/26_Windowed/02_WindowedCovariance.jl" = { cyc = 1, cog = 1, arg = 5, cyc_sum = 4, cog_sum = 2, arg_sum = 15, macros = ["@windowed_estimator"] }
@@ -190,7 +190,7 @@ commit = "32c88d6d38a"
 "src/05_Moments/33_CoverageUniverse.jl" = { cyc = 7, cog = 12, arg = 9, cyc_sum = 120, cog_sum = 77, arg_sum = 238, macros = [] }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { cyc = 9, cog = 13, arg = 6, cyc_sum = 97, cog_sum = 77, arg_sum = 103, macros = [] }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { cyc = 4, cog = 8, arg = 4, cyc_sum = 51, cog_sum = 39, arg_sum = 49, macros = [] }
-"src/05_Moments/36_RankOneCovariance.jl" = { cyc = 3, cog = 3, arg = 4, cyc_sum = 8, cog_sum = 5, arg_sum = 11, macros = ["@propagatable"] }
+"src/05_Moments/36_RankOneCovariance.jl" = { cyc = 4, cog = 4, arg = 4, cyc_sum = 12, cog_sum = 8, arg_sum = 16, macros = ["@propagatable"] }
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { cyc = 5, cog = 5, arg = 5, cyc_sum = 42, cog_sum = 28, arg_sum = 65, macros = ["@propagatable"] }
 "src/05_Moments/38_ElasticNet.jl" = { cyc = 8, cog = 12, arg = 10, cyc_sum = 59, cog_sum = 47, arg_sum = 65, macros = [] }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { cyc = 3, cog = 4, arg = 9, cyc_sum = 33, cog_sum = 23, arg_sum = 94, macros = [] }
@@ -201,7 +201,7 @@ commit = "32c88d6d38a"
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { cyc = 2, cog = 2, arg = 4, cyc_sum = 8, cog_sum = 4, arg_sum = 10, macros = [] }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { cyc = 3, cog = 3, arg = 5, cyc_sum = 9, cog_sum = 5, arg_sum = 24, macros = [] }
 "src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { cyc = 3, cog = 3, arg = 8, cyc_sum = 33, cog_sum = 13, arg_sum = 89, macros = ["@propagatable"] }
-"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { cyc = 4, cog = 6, arg = 6, cyc_sum = 37, cog_sum = 25, arg_sum = 74, macros = [] }
+"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { cyc = 5, cog = 7, arg = 6, cyc_sum = 40, cog_sum = 27, arg_sum = 78, macros = [] }
 "src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { cyc = 7, cog = 12, arg = 7, cyc_sum = 23, cog_sum = 15, arg_sum = 56, macros = ["@propagatable"] }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { cyc = 2, cog = 2, arg = 4, cyc_sum = 6, cog_sum = 5, arg_sum = 11, macros = ["@propagatable"] }
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { cyc = 6, cog = 8, arg = 5, cyc_sum = 29, cog_sum = 22, arg_sum = 48, macros = [] }
@@ -280,7 +280,7 @@ commit = "32c88d6d38a"
 "src/10_Prior/13_PriorExpectedReturns.jl" = { cyc = 2, cog = 2, arg = 5, cyc_sum = 15, cog_sum = 9, arg_sum = 31, macros = [] }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { cyc = 4, cog = 3, arg = 7, cyc_sum = 13, cog_sum = 6, arg_sum = 20, macros = [] }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { cyc = 7, cog = 11, arg = 5, cyc_sum = 83, cog_sum = 63, arg_sum = 112, macros = [] }
-"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { cyc = 7, cog = 10, arg = 5, cyc_sum = 8, cog_sum = 10, arg_sum = 8, macros = [] }
+"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { cyc = 8, cog = 10, arg = 5, cyc_sum = 9, cog_sum = 10, arg_sum = 8, macros = [] }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { cyc = 6, cog = 7, arg = 6, cyc_sum = 53, cog_sum = 50, arg_sum = 52, macros = [] }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { cyc = 4, cog = 4, arg = 6, cyc_sum = 65, cog_sum = 36, arg_sum = 102, macros = [] }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { cyc = 3, cog = 3, arg = 4, cyc_sum = 54, cog_sum = 30, arg_sum = 85, macros = [] }

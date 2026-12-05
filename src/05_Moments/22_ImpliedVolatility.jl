@@ -668,9 +668,10 @@ function predict_realised_vols(alg::ImpliedVolatilityRegression, iv::MatNum, X::
                                ::Any)
     T, N = size(X)
     chunk = div(T, alg.ws)
-    @argcheck(4 < chunk,
-              DomainError(chunk,
-                          "`X` holds $T observations, and `ImpliedVolatilityRegression.ws` is $(alg.ws), which gives $chunk windows. The fit has one row fewer than the windows and three coefficients, so it needs more than four windows to have a residual. State a shorter window or supply more observations."))
+    msg = iv_rows_message(alg, T)
+    if !isnothing(msg)
+        throw(DomainError(chunk, msg))
+    end
     rv = realised_vol(alg.ve, X, alg.ws, chunk, T, N)
     iv = implied_vol(iv, alg.ws, chunk, T, N)
     @argcheck(size(rv) == size(iv), DimensionMismatch)
@@ -1060,6 +1061,44 @@ end
 function effective_observation_count(ce::ImpliedVolatility, X::MatNum; ivpa = nothing,
                                      kwargs...)
     return effective_observation_count(ce.ce, X; kwargs...)
+end
+
+"""
+    iv_rows_message(alg::ImpliedVolatilityRegression, T::Integer) -> Option{String}
+
+Return the cause when `T` observations give too few windows for the regression of an [`ImpliedVolatilityRegression`](@ref), and `nothing` otherwise.
+
+The fit has one row fewer than the `div(T, alg.ws)` windows and three coefficients, so it needs more than four windows to have a residual. [`predict_realised_vols`](@ref) raises the cause. The method of [`fit_rows_message`](@ref) of the algorithm gives it to a prior, through the fields of an [`ImpliedVolatility`](@ref).
+
+# Arguments
+
+  - `alg`: The algorithm.
+  - `T`: The number of observations.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`predict_realised_vols`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function iv_rows_message(alg::ImpliedVolatilityRegression, T::Integer)
+    chunk = div(T, alg.ws)
+    return if 4 < chunk
+        nothing
+    else
+        "`X` holds $T observations, and `ImpliedVolatilityRegression.ws` is $(alg.ws), which gives $chunk windows. The fit has one row fewer than the windows and three coefficients, so it needs more than four windows to have a residual. State a shorter window or supply more observations."
+    end
+end
+# The regression reads the windows of the observations (#2604). `fit_rows_message` documents
+# every method.
+function fit_rows_message(alg::ImpliedVolatilityRegression, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return leaf_rows_message(_ -> iv_rows_message(alg, size(X, 1)), alg, X, pnl,
+                             active_mask)
 end
 
 export ImpliedVolatility, ImpliedVolatilityPremium, ImpliedVolatilityRegression

@@ -159,8 +159,10 @@ Computes the rank-one covariance of a window of returns, `assets × assets`.
 function Statistics.cov(ce::RankOneCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
     w, N = size(X)
-    @argcheck(w >= 2,
-              ArgumentError("the rank-one covariance needs at least two observations, got $w: the centred energy of one row is zero"))
+    msg = rank_one_rows_message(w)
+    if !isnothing(msg)
+        throw(ArgumentError(msg))
+    end
     Xs = X .+ ce.shift
     # The centred energy `tr(D)` is the Frobenius norm of the column-centred window, which
     # is what `Ξ² − (1/w) Ξ Vᵀ 1 1ᵀ V Ξ` traces to.
@@ -234,4 +236,40 @@ function Statistics.cor(ce::RankOneCovariance, X::MatNum; dims::Int = 1, kwargs.
     end
     return C
 end
+"""
+    rank_one_rows_message(w::Integer) -> Option{String}
+
+Return the cause when a window of `w` observations is too short for a [`RankOneCovariance`](@ref), and `nothing` otherwise.
+
+The centred energy of one row is zero, so the estimate needs two observations or more. The covariance method raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+
+# Arguments
+
+  - `w`: The number of observations.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`RankOneCovariance`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function rank_one_rows_message(w::Integer)
+    return if w >= 2
+        nothing
+    else
+        "the rank-one covariance needs at least two observations, got $w: the centred energy of one row is zero"
+    end
+end
+# The estimate reads every observation of the window (#2604). `fit_rows_message` documents
+# every method.
+function fit_rows_message(ce::RankOneCovariance, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return leaf_rows_message(_ -> rank_one_rows_message(size(X, 1)), ce, X, pnl,
+                             active_mask)
+end
+
 export RankOneCovariance

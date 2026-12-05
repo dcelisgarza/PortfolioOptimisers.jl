@@ -7,7 +7,7 @@ The call with no data builds the Prior Result with [`cross_sectional_assemble`](
 
 # Algorithm
 
- 1. Take a state with no first fit, whose rows after the Descriptor warm-up are too few for the lag, see [`cross_sectional_lag_rows_message`](@ref). Warn and return the `NaN` estimate over the rows of the buffer with [`cross_sectional_no_asset_prior`](@ref), as the batch fit over the same rows does. Refuse any other state that has not made its first fit.
+ 1. Take a state with no first fit. Its kept rows can lie wholly inside the Descriptor warm-up, see [`cross_sectional_warmup_message`](@ref). Or its rows after the warm-up can be too few for the lag, see [`cross_sectional_lag_rows_message`](@ref). Warn and return the `NaN` estimate over the rows of the buffer with [`cross_sectional_no_asset_prior`](@ref), as the batch fit over the same rows does. Refuse a state that holds no kept row.
  2. Append the observed factors of the fitted observations to the fitted factors with [`cross_sectional_carry_append`](@ref).
  3. Read the factor prior with [`cross_sectional_factor_prior`](@ref) over the factor returns of the factors that are not empty and the observed returns, and process and expand its moments with [`cross_sectional_factor_moments`](@ref). An Observed Factor is never empty.
  4. Count the residuals of each asset with [`variance_count`](@ref) on the folded `ve`.
@@ -25,12 +25,12 @@ The call with no data builds the Prior Result with [`cross_sectional_assemble`](
 
 # Validation
 
-  - `st` holds a fit, or holds at least one observation after the Descriptor warm-up. An `ArgumentError` is thrown otherwise. The batch fit refuses a window inside the Descriptor warm-up too.
+  - `st` holds a fit, or holds at least one kept observation. An `ArgumentError` is thrown otherwise.
   - The rules of [`cross_sectional_assemble`](@ref).
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior that the folded observations state, or the `NaN` estimate when they are too few for the lag.
+  - `pr::LowOrderPrior`: The prior that the folded observations state. It is the `NaN` estimate when they lie inside the Descriptor warm-up or are too few for the lag.
 
 # Related
 
@@ -41,9 +41,14 @@ The call with no data builds the Prior Result with [`cross_sectional_assemble`](
 function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
                strict::Bool = false, cache_reg::Bool = false, kwargs...)
     Tf = isnothing(st.Ms) ? 0 : size(st.Ms, 3)
-    # Rows after the warm-up that are too few for the lag give the `NaN` estimate, as the batch
-    # fit over the same rows gives it (#2601).
-    msg = iszero(Tf) ? nothing : cross_sectional_lag_rows_message(Tf, pe.lag)
+    # Kept rows that lie wholly inside the warm-up, or rows after it that are too few for the
+    # lag, give the `NaN` estimate, as the batch fit over the same rows gives it (#2601,
+    # #2602). The fold keeps no exposure history of the warm-up, so its cause names no factor.
+    msg = if !iszero(Tf)
+        cross_sectional_lag_rows_message(Tf, pe.lag)
+    elseif !iszero(buffer_fit_count(st.buf))
+        cross_sectional_warmup_message("")
+    end
     if isnothing(st.csr) && !isnothing(msg)
         pr = cross_sectional_no_asset_prior(msg, @log_id(),
                                             sample_buffer(shared_series_buffer(st.buf)))

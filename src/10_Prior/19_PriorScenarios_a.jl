@@ -514,7 +514,7 @@ end
 
 Fit the cross-sectional regression of a [`CrossSectionalFactorPrior`](@ref), up to the factor returns that its factor prior reads.
 
-The first method runs the exposure stage with [`cross_sectional_exposure_stage`](@ref), refuses a window too short for the lag with [`assert_cross_sectional_lag_rows`](@ref), and calls the second. The returns-matrix method of [`prior`](@ref) runs the exposure stage itself and calls the second method. It gives the `NaN` estimate over a window too short for the lag, see [`cross_sectional_lag_rows_message`](@ref).
+The first method runs the exposure stage with [`cross_sectional_exposure_stage`](@ref), refuses a window that leaves no factor return to fit with [`assert_cross_sectional_rows`](@ref), and calls the second. The returns-matrix method of [`prior`](@ref) runs the exposure stage itself and calls the second method. It gives the `NaN` estimate over such a window, see [`cross_sectional_rows_message`](@ref).
 
 The returns-matrix method of [`prior`](@ref) fits `pe.pe` on the factor returns of this stage and assembles the result. [`scenario_factory`](@ref) and [`prior_probability_factory`](@ref) read the same factor returns, because an entropy pooling prior around `pe` states its probabilities on the scenarios of `pe.pe`. The stage reads no weight of `pe.pe`, so a change of `pe.pe` alone leaves its answer the same.
 
@@ -536,7 +536,7 @@ The returns-matrix method of [`prior`](@ref) fits `pe.pe` on the factor returns 
 # Validation
 
   - The rules of the returns-matrix method of [`prior`](@ref), up to the factor prior. The second method does not check `ts`, because each caller checks it before the exposure stage.
-  - The first method: at least two factor returns are left after the Descriptor warm-up and the lag, through [`assert_cross_sectional_lag_rows`](@ref). Raises an `ArgumentError`.
+  - The first method: the window holds rows after the Descriptor warm-up, which leave at least two factor returns after the lag, see [`assert_cross_sectional_rows`](@ref). Raises an `ArgumentError`.
 
 # Returns
 
@@ -560,7 +560,7 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, X::MatN
     @argcheck(isnothing(ts) || length(ts) == size(X, 1),
               DimensionMismatch("ts ($(length(something(ts, ())))) must have one entry for each observation of X ($(size(X, 1)))"))
     st = cross_sectional_exposure_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv, ivpa = ivpa)
-    assert_cross_sectional_lag_rows(length(st.rw), pe.lag)
+    assert_cross_sectional_rows(st, pe.lag)
     return cross_sectional_regression_stage(pe, st, X; ts = ts)
 end
 function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::ExposureSeries,
@@ -1196,7 +1196,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 # Algorithm
 
  1. Take the ready factors of `f_pr` with [`cross_sectional_ready_factors`](@ref) and the determined assets with [`cross_sectional_determined`](@ref). When no asset is determined, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
- 2. Resolve the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` with [`cross_sectional_calibration`](@ref), against the factor moments `f_pr` and the block `csfm`.
+ 2. [`calibration_rows_message`](@ref) can give a cause: the Spanned Shrinkage of `pe` needs more observations than the fit holds. Then warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref). Otherwise, resolve the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` with [`cross_sectional_calibration`](@ref), against the factor moments `f_pr` and the block `csfm`.
  3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`.
  4. Expand the blended factor moments onto the raw factor axis with [`cross_sectional_expand`](@ref), with the basis of the block.
  5. Take the investable assets `idx` with [`cross_sectional_investable`](@ref), from the active assets `am` of the latest observation, the latest idiosyncratic variances of `csfm.vs`, and the assets that the ready factors of the blended mean determine. When `idx` is empty, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
@@ -1246,6 +1246,12 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     if !any(det)
         return cross_sectional_no_asset_prior("the factor prior read the $T observation(s) left after the Descriptor warm-up and the exposure lag, and stated $(count(!isfinite, f_pr.mu)) non-finite factor mean(s) and $(count(!isfinite, f_pr.sigma)) non-finite factor covariance entr(ies), so the moments of no asset are determined. The warm-up of the Descriptors and the warm-up of the factor prior add up, so a window must cover both. Give more observations, shorten the warm-up of the Descriptors, or give pe a factor prior that estimates from fewer observations.",
                                               @log_id(), f_pr, Xs, oX)
+    end
+    # A Calibration Slot that needs more observations than the fit holds gives the `NaN`
+    # estimate with its cause, as a short window does (#2604).
+    msg = calibration_rows_message(pe.lambda, pe, f_pr, csfm, sp)
+    if !isnothing(msg)
+        return cross_sectional_no_asset_prior(msg, @log_id(), f_pr, Xs, oX)
     end
     (; lambda, c) = cross_sectional_calibration(pe, f_pr, csfm, sp)
     rr = cross_sectional_forecast_block(csfm, sp, lambda, c)
@@ -1405,13 +1411,13 @@ function prior_probability_factory(pe::CrossSectionalFactorPrior, w, X::MatNum,
                                    E::Option{<:MatNum} = nothing,
                                    iv::Option{<:MatNum} = nothing,
                                    ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
-    (; rw) = cross_sectional_exposure_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv,
-                                            ivpa = ivpa)
-    # A window too short for the lag gives the `NaN` estimate, which reads no weight (#2601).
-    if !isnothing(cross_sectional_lag_rows_message(length(rw), pe.lag))
+    st = cross_sectional_exposure_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv, ivpa = ivpa)
+    # A window inside the warm-up or too short for the lag gives the `NaN` estimate, which
+    # reads no weight (#2601, #2602).
+    if !isnothing(cross_sectional_rows_message(st, pe.lag))
         return pe
     end
-    n = length(rw) - pe.lag
+    n = length(st.rw) - pe.lag
     inner = prior_probability_factory(pe.pe, w, n)
     return rebuild_struct(factory(pe, scenario_weights(w, n)), (; pe = inner))
 end
@@ -1424,13 +1430,13 @@ function scenario_count(pe::CrossSectionalFactorPrior, X::MatNum, F::Option{<:Ma
                         ne::Option{<:VecStr} = nothing, E::Option{<:MatNum} = nothing,
                         iv::Option{<:MatNum} = nothing,
                         ivpa::Option{<:Num_VecNum} = nothing, kwargs...)::Int
-    (; rw) = cross_sectional_exposure_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv,
-                                            ivpa = ivpa)
-    # A window too short for the lag gives the `NaN` estimate over every row (#2601).
-    if !isnothing(cross_sectional_lag_rows_message(length(rw), pe.lag))
+    st = cross_sectional_exposure_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv, ivpa = ivpa)
+    # A window inside the warm-up or too short for the lag gives the `NaN` estimate over
+    # every row (#2601, #2602).
+    if !isnothing(cross_sectional_rows_message(st, pe.lag))
         return size(X, 1)
     end
-    n = kept_scenarios(pe.pe, length(rw) - pe.lag)
+    n = kept_scenarios(pe.pe, length(st.rw) - pe.lag)
     if !isnothing(n)
         return n
     end

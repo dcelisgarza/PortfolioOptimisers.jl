@@ -396,6 +396,40 @@ function tyler_intensity(::AsymptoticIntensity, alg::TraceNormalisedShrinkage, W
     return smallest_intensity(reaches, zero(r))
 end
 """
+    tyler_rows_message(shr::Nothing, n::Integer, p::Integer) -> Option{String}
+    tyler_rows_message(shr::TylerShrinkage, n::Integer, p::Integer) -> Option{String}
+
+Return the cause when a sample has too few observations of positive weight for the shape of a [`TylerCovariance`](@ref), and `nothing` otherwise.
+
+With no shrinkage, the shape of `p` assets needs more than `p` such observations, see [`robust_rows_message`](@ref). With a shrinkage, it needs two or more. [`tyler_fit`](@ref) raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+
+# Arguments
+
+  - `shr`: The shrinkage, or `nothing`.
+  - `n`: The number of observations of positive weight.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`tyler_fit`](@ref)
+  - [`robust_rows_message`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function tyler_rows_message(::Nothing, n::Integer, p::Integer)
+    return robust_rows_message(n, p, "the number n of observations of positive weight")
+end
+function tyler_rows_message(::TylerShrinkage, n::Integer, ::Integer)
+    return if n > 1
+        nothing
+    else
+        "a shrunk Tyler shape needs two observations of positive weight or more, got $n"
+    end
+end
+"""
     tyler_fit(shr::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
               w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}; kwargs...)
     tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
@@ -405,11 +439,11 @@ Returns the location, the covariance and the shrinkage intensity of a [`TylerCov
 
 # Algorithm
 
-The `nothing` method refuses a sample with too few observations with [`assert_robust_rows`](@ref), solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
+The `nothing` method refuses a sample with too few observations with the cause of [`tyler_rows_message`](@ref). It solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
 
 The [`TylerShrinkage`](@ref) method does these steps:
 
- 1. Refuse fewer than two observations of positive weight. Take the pilot centre: the coordinatewise weighted median, or `centre`. Take the robust scale of each centred column with [`quantile_scale`](@ref), and its square as the robust variance. An asset with no robust scale has the variance zero.
+ 1. Refuse fewer than two observations of positive weight, with the cause of [`tyler_rows_message`](@ref). Take the pilot centre: the coordinatewise weighted median, or `centre`. Take the robust scale of each centred column with [`quantile_scale`](@ref), and its square as the robust variance. An asset with no robust scale has the variance zero.
  2. Build the pilot covariance from these variances and from the correlations of the [`spatial_sign_scatter`](@ref) of the scaled data. Build the target with [`robust_target`](@ref).
  3. Multiply the centred data by the inverse of the symmetric root of the target, so that the target is the identity matrix.
  4. Find the intensity with [`tyler_intensity`](@ref), and refuse it with [`assert_tyler_intensity`](@ref) when the shape does not exist.
@@ -437,8 +471,11 @@ The [`TylerShrinkage`](@ref) method does these steps:
 function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
                    w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum};
                    kwargs...)
-    assert_robust_rows(count(!iszero, observation_weight_vector(X, w)), size(X, 2),
-                       "the number n of observations of positive weight")
+    n, p = count(!iszero, observation_weight_vector(X, w)), size(X, 2)
+    msg = tyler_rows_message(nothing, n, p)
+    if !isnothing(msg)
+        throw(DomainError((n, p), msg))
+    end
     mu, V = tyler_fixed_point(X, w, centre, nothing)
     return mu, tyler_scale(ve, X, mu, V, w, nothing; kwargs...), nothing
 end
@@ -446,9 +483,10 @@ function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimat
                    X::MatNum, w::Option{<:StatsBase.AbstractWeights},
                    centre::Option{<:VecNum}; kwargs...)
     wt = observation_weight_vector(X, w)
-    @argcheck(count(!iszero, wt) > 1,
-              DomainError(size(X),
-                          "a shrunk Tyler shape needs two observations of positive weight or more"))
+    msg = tyler_rows_message(shr, count(!iszero, wt), size(X, 2))
+    if !isnothing(msg)
+        throw(DomainError(size(X), msg))
+    end
     m = if isnothing(centre)
         [observation_median(view(X, :, j), w) for j in axes(X, 2)]
     else
