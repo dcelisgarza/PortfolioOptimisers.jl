@@ -266,6 +266,38 @@ function unroutable_target(x, ::Val{target}, _) where {target}
     return throw(ArgumentError("cannot route the :$target pipeline target into a $(Base.typename(typeof(x)).wrapper): it has no :$target field to receive it"))
 end
 """
+    pipe_route(x::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, Blend}, t::Val{:pe}, v)
+    pipe_accepts(x::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, Blend}, t::Val{:pe}) -> Bool
+
+Send the prior of a [`Pipeline`](@ref) into the weight finaliser of a head that holds no prior.
+
+[`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) and [`Blend`](@ref) fit no prior, so they have no field `pe`. A slot of a [`JuMPWeightFinaliser`](@ref) reads the prior `pe` of the finaliser, so the target goes to `x.wf`. The Prior Result of the step replaces the prior that the finaliser states. The finaliser reads it only when a slot of its block reads a prior, see [`finaliser_prior`](@ref). A finaliser with no field `pe`, and a [`TimeDependent`](@ref) schedule of finalisers, take no prior, so the optional target passes without a change, see [`unroutable_target`](@ref). A head that holds a prior keeps the target in its own field `pe`, and its finaliser keeps the prior that it states.
+
+# Arguments
+
+  - `x`: The head.
+  - `t`: The target `:pe`.
+  - `v`: The Prior Result of the step.
+
+# Returns
+
+  - `x′`: The head with the prior in its finaliser, or `flag::Bool` for `pipe_accepts`.
+
+# Related
+
+  - [`pipe_route`](@ref)
+  - [`pipe_accepts`](@ref)
+  - [`pipe_target_paths`](@ref)
+"""
+function pipe_route(x::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio,
+                             Blend}, t::Val{:pe}, v)
+    return Accessors.set(x, Accessors.PropertyLens{:wf}(), pipe_route(x.wf, t, v))
+end
+function pipe_accepts(x::Union{EqualWeighted, RandomWeighted,
+                               BestConstantRebalancedPortfolio, Blend}, t::Val{:pe})::Bool
+    return pipe_accepts(x.wf, t)
+end
+"""
     const PIPELINE_ACCUMULATING_TARGETS = (:lcse, :cte, :ple, :slt, :sst, :sglt, :sgst,
                                           :smtx, :sgmtx, :conc)
 

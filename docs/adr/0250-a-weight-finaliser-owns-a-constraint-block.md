@@ -71,3 +71,17 @@ block can read a factor prior while the head reads an empirical one. A head that
 refuses such a slot only when `pe` is `nothing`. A block that reads no prior fits nothing. The
 precedent is the `pe` of a `ProgrammeAllocationSet`, which the set fits for its own block. The
 field is an addition, and every call that worked keeps its book.
+
+`pe` takes the forms of the `pe` of a head: a prior estimator, a Prior Result, a `TimeDependent`
+schedule and an `Online` declaration. Every head walks the schedules of its finaliser, as it walks
+its own `fb`. The online arm seeds an `Online` in `pe` at the warm-up of the head, folds the rows of
+each step into it and reads it out with the head, and a batch fit refuses it at the entry by its
+path `wf.pe`. A `Pipeline` routes its `prior` step into `wf.pe` of a head that fits no prior
+(`EqualWeighted`, `RandomWeighted`, `BestConstantRebalancedPortfolio`, `Blend`), and the step wins
+over a stated `pe`. A head that fits a prior takes the step in its own `pe`, as before.
+
+Issue #2625. A centrality or phylogeny estimator in `cte` or `ple` reads the returns data and no
+prior, unless it states `x_src = PriorSource()`. So `block_reads_prior` counts only such a reader,
+and the block of an owner that fits no prior fits the others on its rows. A
+`ProgrammeAllocationSet` keeps its prior on every row for a graph reader, because the reader reads
+every row that the head folded.

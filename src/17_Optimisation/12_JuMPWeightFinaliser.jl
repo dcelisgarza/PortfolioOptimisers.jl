@@ -26,6 +26,7 @@ The prior `pe` takes what the `pe` of a head takes. The fold loop treats it as i
   - A prior estimator fits on the returns data of the head when a slot of the block reads a prior, see [`fit_finaliser_prior`](@ref). A Prior Result is used as it is.
   - A [`TimeDependent`](@ref) schedule gives each fold its own prior. Every head walks the schedules of its finaliser, as it walks its own. Outside every fold loop the schedule takes its default, see [`reset_time_dependent_estimator`](@ref).
   - An [`Online`](@ref) declares a sample buffer. The online arm of the fold loop seeds it and folds the rows of each step into it, see [`step_finaliser`](@ref). A batch fit refuses it, see [`assert_batch_entry`](@ref).
+  - In a [`Pipeline`](@ref), the prior of a step goes into `pe` of the finaliser of a head that fits no prior. It replaces the prior that `pe` states, see [`pipe_route`](@ref). A head that fits a prior takes it in its own `pe`, and the finaliser keeps the prior that it states.
 
 # The objective
 

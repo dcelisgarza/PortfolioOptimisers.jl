@@ -1010,3 +1010,52 @@ end
     @test PO.read_out_finaliser(on.wf) === on.wf
     @test PO.read_out_finaliser(wfl(EmpiricalPrior())).pe isa EmpiricalPrior
 end
+
+@testset "A Pipeline routes its prior into the finaliser of a head that fits none" begin
+    # The Pipeline form equals the hand form, in which the finaliser states the Prior Result
+    # of the step, and the prior of the step wins over the prior that the finaliser states.
+    pe = FactorPrior(; re = DimensionReductionRegression())
+    stated = fwf(FactorPrior())
+    for h in ffheads
+        res = fit(Pipeline(; steps = ("prior" => pe, "opt" => h(stated))), ffd)
+        @test res.w == optimise(h(fwf(prior(pe, ffd))), ffd).w
+        @test res.w != optimise(h(stated), ffd).w
+        @test PO.pipe_accepts(h(stated), Val(:pe))
+        @test PO.pipe_target_paths(h(stated), Val(:pe)) == ["wf.pe"]
+        # A finaliser with no prior, and a schedule of finalisers, take no prior.
+        for wf in (IterativeWeightFinaliser(), TimeDependent([stated]))
+            @test !PO.pipe_accepts(h(wf), Val(:pe))
+            @test isempty(PO.pipe_target_paths(h(wf), Val(:pe)))
+            @test PO.pipe_route(h(wf), Val(:pe), prior(pe, ffd)).wf === h(wf).wf
+        end
+    end
+    # A head that fits a prior takes the step in its own `pe`, and its finaliser keeps the
+    # prior that it states.
+    iv(wf; kw...) = InverseVolatility(; sets = ffsets, wf, kw...)
+    @test fit(Pipeline(; steps = ("prior" => pe, "opt" => iv(stated))), ffd).w ==
+          optimise(iv(stated; pe = prior(pe, ffd)), ffd).w
+    @test PO.pipe_target_paths(iv(stated), Val(:pe)) == ["pe"]
+    # A data benchmark of the block reads the prior of the step, so the Pipeline refuses a
+    # step that states the Excess Frame. A head that fits a prior reads it in the block of a
+    # finaliser that states no prior.
+    trd = TrackingError(; tr = DataBenchmarkTracking(), err = 0.1)
+    pex = EmpiricalPrior(; x_src = ExcessSource())
+    wft = JuMPWeightFinaliser(; slv = cslv, pe = EmpiricalPrior(; x_src = DataSource()),
+                              tr = trd)
+    wf0 = JuMPWeightFinaliser(; slv = cslv, tr = trd)
+    @test_throws r"`wf\.cbe\.tr\.tr`" Pipeline(;
+                                               steps = ("prior" => pex,
+                                                        "opt" => EqualWeighted(; wf = wft)))
+    @test isa(Pipeline(;
+                       steps = ("prior" => EmpiricalPrior(),
+                                "opt" => EqualWeighted(; wf = wft))), Pipeline)
+    @test_throws r"`wf\.cbe\.tr\.tr`" Pipeline(;
+                                               steps = ("prior" => pex,
+                                                        "opt" =>
+                                                            InverseVolatility(; wf = wf0)))
+    @test_throws r"`opt\.wf\.cbe\.tr\.tr`" Pipeline(;
+                                                    steps = ("prior" => pex,
+                                                             "opt" => hrp(; wf = wf0)))
+    @test isa(Pipeline(; steps = ("prior" => pex, "opt" => InverseVolatility(; wf = wft))),
+              Pipeline)
+end
