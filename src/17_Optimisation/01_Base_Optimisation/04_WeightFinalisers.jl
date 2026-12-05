@@ -359,7 +359,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the methods that move the weights of an optimisation into their weight bounds.
 
-A subtype runs after the optimisation. It keeps the sum of the weights. Except for a [`JuMPWeightFinaliser`](@ref) whose block holds a slot, it changes weights that already lie in the bounds not at all.
+A subtype runs after the optimisation, and it keeps the sum of the weights. [`ThresholdWeightFinaliser`](@ref) under a rule that is `nothing` on a side is the one exception: it moves mass to cash, or from cash. Each member states whether it changes weights that already lie in the bounds. [`IterativeWeightFinaliser`](@ref), [`EuclideanWeightFinaliser`](@ref) and [`EntropicWeightFinaliser`](@ref) do not change them, and neither does a [`JuMPWeightFinaliser`](@ref) whose block holds no slot. A [`JuMPWeightFinaliser`](@ref) whose block holds a slot moves them into the feasible set of the block. [`ThresholdWeightFinaliser`](@ref) removes a held weight under its threshold.
 
 # Interfaces
 
@@ -385,6 +385,7 @@ To add a method, subtype `WeightFinaliser` and implement the method below.
   - [`IterativeWeightFinaliser`](@ref)
   - [`EuclideanWeightFinaliser`](@ref)
   - [`EntropicWeightFinaliser`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
   - [`JuMPWeightFinaliser`](@ref)
 """
 abstract type WeightFinaliser <: AbstractAlgorithm end
@@ -459,14 +460,16 @@ end
     opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum, ctx...) -> VecNum
     opt_weight_bounds(wf::EuclideanWeightFinaliser, wb::WeightBounds, w::VecNum, ctx...) -> VecNum
     opt_weight_bounds(wf::EntropicWeightFinaliser, wb::WeightBounds, w::VecNum, ctx...) -> VecNum
+    opt_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum, ctx...) -> VecNum
 
-Moves a weight vector into the bounds `wb`, and keeps the sum of the vector.
+Moves a weight vector into the bounds `wb`, and keeps the sum of the vector, except where a [`ThresholdWeightFinaliser`](@ref) moves a mass to cash.
 
-Every one of these methods returns weights that break no bound unchanged. The bounds do not change. Each method runs the procedure of its finaliser type:
+Every one of these methods but the one of [`ThresholdWeightFinaliser`](@ref) returns weights that break no bound unchanged. That method also removes a held weight under its threshold. Under a rule that is `nothing` on a side, it moves a mass of that side to cash, and the sum changes. [`CashDeficitSource`](@ref) also takes a deficit from cash. The bounds do not change. Each method runs the procedure of its finaliser type:
 
   - [`IterativeWeightFinaliser`](@ref): the clip and redistribution that its docstring states.
   - [`EuclideanWeightFinaliser`](@ref): the Euclidean projection, [`euclidean_weight_projection`](@ref).
   - [`EntropicWeightFinaliser`](@ref): the entropic projection, [`entropic_weight_projection`](@ref), or the Euclidean projection where the entropic one is not defined.
+  - [`ThresholdWeightFinaliser`](@ref): the clip and redistribution of each side, [`threshold_weight_finalise`](@ref).
 
 # Arguments
 
@@ -486,6 +489,7 @@ Every one of these methods returns weights that break no bound unchanged. The bo
   - [`IterativeWeightFinaliser`](@ref)
   - [`EuclideanWeightFinaliser`](@ref)
   - [`EntropicWeightFinaliser`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
   - [`finalise_weight_bounds`](@ref)
 """
 function opt_weight_bounds end
@@ -493,10 +497,13 @@ function opt_weight_bounds end
     finalise_weight_bounds(wf::WeightFinaliser, wb::WeightBounds, w::VecNum, pr = nothing,
                            rd = nothing, sets = nothing, fees = nothing,
                            strict::Bool = false)
+    finalise_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecNum,
+                           pr = nothing, rd = nothing, sets = nothing, fees = nothing,
+                           strict::Bool = false)
 
 Moves the weights into their bounds, and gives the return code that states whether the move succeeded.
 
-A failure lets the fallback chain of [`optimise`](@ref) run. A set of bounds that cannot hold the budget, `sum(lb) > sum(w)` or `sum(ub) < sum(w)`, always fails.
+A failure lets the fallback chain of [`optimise`](@ref) run. A set of bounds that cannot hold the budget, `sum(lb) > sum(w)` or `sum(ub) < sum(w)`, always fails. The method of a [`ThresholdWeightFinaliser`](@ref) also checks the thresholds with [`weights_meet_thresholds`](@ref), and it names the cause of a failure that [`threshold_weight_finalise`](@ref) finds. Its budget is the sum of `w` less the mass that the finaliser moved to cash. A move to cash succeeds, and [`strict_diagnostic`](@ref) reports it: a warning, or an `ArgumentError` under `strict`.
 
 The arguments after `w` are the context of the head. A [`JuMPWeightFinaliser`](@ref) reads them to resolve its [`ConstraintBlock`](@ref), and the other finalisers of the library read none of them. A head gives every one of them on the assets of `w`.
 
@@ -505,6 +512,8 @@ The arguments after `w` are the context of the head. A [`JuMPWeightFinaliser`](@
  1. Read the budget `s` as `sum(w)`.
  2. Move `w` into the bounds with [`opt_weight_bounds`](@ref).
  3. Give the return code of [`weight_bounds_retcode`](@ref), together with the moved weights.
+
+The method of a [`ThresholdWeightFinaliser`](@ref) moves the weights with [`threshold_weight_finalise`](@ref) in step 2, and adds [`weights_meet_thresholds`](@ref) to the check of step 3. Step 3 lowers `s` by the mass of the long side that went to cash, and raises it by the mass of the short side. Its failure also names the cause that step 2 gives. On a success that moved a mass to cash, it reports the mass of each side.
 
 # Arguments
 
@@ -587,10 +596,11 @@ end
 """
     investable_finaliser(wf::WeightFinaliser, sets, strict::Bool, imsk, X::MatNum) -> WeightFinaliser
     investable_finaliser(wf::JuMPWeightFinaliser, sets, strict::Bool, imsk, X::MatNum) -> JuMPWeightFinaliser
+    investable_finaliser(wf::ThresholdWeightFinaliser, sets, strict::Bool, imsk, X::MatNum) -> ThresholdWeightFinaliser
 
 Places the weight finaliser of a head on the assets of the Investable Mask, as [`investable_fees_view`](@ref) places its fees.
 
-A [`JuMPWeightFinaliser`](@ref) holds a [`ConstraintBlock`](@ref) with no `sets` of its own. So the head resolves the names of the block over its own `sets`, on the universe of the caller, before [`investable_reduction`](@ref) narrows them. The values then follow a view at the mask. This is stage 1 of the block, [`resolve_constraint_block_names`](@ref), in the order of a JuMP head. The method for any other finaliser returns it unchanged.
+A [`JuMPWeightFinaliser`](@ref) holds a [`ConstraintBlock`](@ref) with no `sets` of its own. So the head resolves the names of the block over its own `sets`, on the universe of the caller, before [`investable_reduction`](@ref) narrows them. The values then follow a view at the mask. This is stage 1 of the block, [`resolve_constraint_block_names`](@ref), in the order of a JuMP head. A [`ThresholdWeightFinaliser`](@ref) resolves its thresholds the same way, with [`weight_finaliser_constraints`](@ref), and its values follow the same view. The method for any other finaliser returns it unchanged.
 
 # Arguments
 
@@ -607,6 +617,7 @@ A [`JuMPWeightFinaliser`](@ref) holds a [`ConstraintBlock`](@ref) with no `sets`
 # Related
 
   - [`resolve_constraint_block_names`](@ref)
+  - [`weight_finaliser_constraints`](@ref)
   - [`investable_fees_view`](@ref)
   - [`finalise_weight_bounds`](@ref)
 """

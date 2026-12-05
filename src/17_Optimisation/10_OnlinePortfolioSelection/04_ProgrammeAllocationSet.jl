@@ -355,6 +355,7 @@ end
     name_keyed(x)
     name_keyed(cl::ConcentrationLimitEstimator)
     name_keyed(pce::PositionConstraintEstimator)
+    name_keyed(wf::ThresholdWeightFinaliser)
     name_keyed(x::AbstractVector)
     name_keyed(cbe::ConstraintBlock)
     name_keyed(tr::RiskTrackingError)
@@ -363,7 +364,9 @@ end
 
 Tells whether a constraint slot holds an estimator that resolves its names over `sets`.
 
-The owner of such a slot must carry `sets`. The estimators are every [`AbstractWeightBoundsEstimator`](@ref), [`LinearConstraintEstimator`](@ref), [`ExposureConstraintEstimator`](@ref), [`ThresholdEstimator`](@ref), [`AssetSetsMatrixEstimator`](@ref) and [`TurnoverEstimator`](@ref). A [`ScoreWeightBounds`](@ref) is the exception: it is keyed by name only when its `val` or its static bounds name assets. A [`ConcentrationLimitEstimator`](@ref) is keyed by name only when its `set` is, and a [`PositionConstraintEstimator`](@ref) only when its `lce` is. A vector is keyed by name when one of its entries is, a [`ConstraintBlock`](@ref) when one of its slots is, and a [`JuMPWeightFinaliser`](@ref) when its block is. The tracking slot `tr` of a block is keyed by name when a [`RiskTrackingError`](@ref) tracks a [`Variance`](@ref) whose risk contribution rows `rc` are.
+The owner of such a slot must carry `sets`. The estimators are every [`AbstractWeightBoundsEstimator`](@ref), [`LinearConstraintEstimator`](@ref), [`ExposureConstraintEstimator`](@ref), [`ThresholdEstimator`](@ref), [`AssetSetsMatrixEstimator`](@ref) and [`TurnoverEstimator`](@ref). A [`ScoreWeightBounds`](@ref) is the exception: it is keyed by name only when its `val` or its static bounds name assets. A [`ConcentrationLimitEstimator`](@ref) is keyed by name only when its `set` is, and a [`PositionConstraintEstimator`](@ref) only when its `lce` is.
+
+A [`ThresholdWeightFinaliser`](@ref) is keyed by name when its `lt` or its `st` is. A vector is keyed by name when one of its entries is, a [`ConstraintBlock`](@ref) when one of its slots is, and a [`JuMPWeightFinaliser`](@ref) when its block is. The tracking slot `tr` of a block is keyed by name when a [`RiskTrackingError`](@ref) tracks a [`Variance`](@ref) whose risk contribution rows `rc` are.
 
 # Returns
 

@@ -1610,3 +1610,51 @@ in the sense of `CODING_STANDARDS.md`.
         end
     end
 end
+
+#=
+Documenter pulls EVERY docstring of a binding into an `@docs` entry that names it bare, so a
+function with docstrings in two source files, listed bare on the page of each, lands its two
+docstrings on both pages and the build stops with `duplicate docs found` (#2590). No other test
+reproduces it, because it needs the pages and the docstrings together. A bare entry is owned
+by one page, and a binding documented in more than one file lists its methods by signature.
+=#
+@testset "A bare @docs entry names one docstring" begin
+    using PortfolioOptimisers, Test
+    PO = PortfolioOptimisers
+    DOCS = joinpath(@__DIR__, "..", "docs", "src")
+    bare = Dict{Symbol, Vector{String}}()
+    for api in ("public_api", "private_api"),
+        (root, _, files) in walkdir(joinpath(DOCS, api))
+
+        for f in files
+            endswith(f, ".md") || continue
+            path = joinpath(root, f)
+            inblock = false
+            for line in eachline(path)
+                if startswith(line, "```@docs")
+                    inblock = true
+                elseif startswith(line, "```")
+                    inblock = false
+                elseif inblock
+                    m = match(r"^(?:PortfolioOptimisers\.)?([A-Za-z_][A-Za-z0-9_!]*)\s*$",
+                              line)
+                    isnothing(m) && continue
+                    push!(get!(bare, Symbol(m.captures[1]), String[]), relpath(path, DOCS))
+                end
+            end
+        end
+    end
+    @test !isempty(bare)
+    # The two readings of a weight keep two names, as `fold_rows` and `prediction_fold_rows` do.
+    @test PO.allocation_target_weights !== PO.allocation_weights
+    # A bare entry pulls every docstring of the binding, so a second bare entry of the same
+    # binding, on any page, pulls each of them a second time.
+    offenders = ["$(name) is listed bare on $(join(pages, ", "))"
+                 for (name, pages) in bare if length(pages) > 1]
+    if !isempty(offenders)
+        @warn """Two bare `@docs` entries of one binding pull its docstrings twice, so Documenter
+                 reports `duplicate docs found`. List the methods by signature, or give the
+                 two meanings two names:\n  $(join(sort!(offenders), "\n  "))"""
+    end
+    @test isempty(offenders)
+end

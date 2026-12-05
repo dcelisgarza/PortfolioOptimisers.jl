@@ -31,6 +31,8 @@ pipe_config_paths
 pipe_prior_estimator
 cut_frames
 cut_children
+optimisation_steps
+front_steps
 pipe_terminal_optimiser
 pipeline_frames
 pipeline_received
@@ -49,4 +51,4 @@ pipe_data_benchmark_path
 assert_pipeline_data_benchmark
 ```
 
-A [`TrainTestSplit`](@ref) is the one step whose written slot does not follow from its type. It narrows whichever data slot the pipeline input filled, the prices or the returns. [`pipe_writes`](@ref) returns `:split` for it, which is not a slot, so the pipeline treats the step as one that writes nothing. The docstrings of `run_step`, [`pipe_reads`](@ref) and [`pipe_writes`](@ref) cover the `run_step` method of the split and its slot declarations.
+A [`TrainTestSplit`](@ref) and an [`ObservationWindow`](@ref) are the two steps whose written slot does not follow from their type. Each narrows whichever data slot the pipeline input filled, the prices or the returns. [`pipe_writes`](@ref) returns `:split` or `:window` for them, which is not a slot, so the pipeline treats each step as one that writes nothing. The docstrings of `run_step`, [`pipe_reads`](@ref) and [`pipe_writes`](@ref) cover the `run_step` methods of the split and of the window, and their slot declarations.

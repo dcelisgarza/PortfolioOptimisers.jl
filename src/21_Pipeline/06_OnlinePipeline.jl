@@ -43,6 +43,8 @@ This state is the declared refit of a [`Pipeline`](@ref), and no step folds unde
 
 The type of the state in `pipe.cache` selects the route. A [`ReturnsBufferState`](@ref) is the Fold Context of the fold route, and a `PipelineBufferState` is the refit route.
 
+`Online(blend)` seeds the same state in the `cache` of a [`Blend`](@ref), with its returns as the input. The type selects the refit of the `Blend` in the same way.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -165,6 +167,20 @@ The online step classifies each step by this estimator. A callable step comes ba
 step_estimator(step) = step
 step_estimator(ps::PipelineStep) = step_estimator(ps.est)
 step_estimator(o::Online) = step_estimator(o.est)
+"""
+    step_declaration(step)
+
+Returns what a [`Pipeline`](@ref) step declares, unwrapped from a [`PipelineStep`](@ref) and not from an [`Online`](@ref) declaration.
+
+The entry check of the row owner reads it, because `Online(est)` and `est` fold in different ways. `Online(blend)` is the refit of a [`Blend`](@ref), under which no member folds.
+
+# Related
+
+  - [`step_estimator`](@ref)
+  - [`assert_online_owner`](@ref)
+"""
+step_declaration(step) = step
+step_declaration(ps::PipelineStep) = step_declaration(ps.est)
 """
     rewrap_step(step, est)
 
@@ -352,6 +368,7 @@ The rolling window through a Pipeline is `Online(pipe; max_history = w)`. A capp
 On the fold route, in this order:
 
   - The pipeline carries no state, in its own `cache` or under a step ([`online_entry_state`](@ref)), because the loop starts cold.
+  - The first step is not an [`ObservationWindow`](@ref), see [`assert_window_refit`](@ref).
   - The pipeline has a row owner ([`pipeline_row_owner`](@ref)), a prior step or an optimisation step.
   - The row owner passes [`assert_online_owner`](@ref). It is not a [`TimeDependent`](@ref) schedule and not an [`OnlinePortfolioSelection`](@ref) head, and an optimisation step that owns the rows passes the checks of [`assert_online_entry`](@ref) for an optimiser. A schedule owns the rows only when no prior step precedes it. With a prior step before it, the schedule swaps a stateless step and composes.
   - Every data step before the owner can fold or defer. The check refuses a nested `Pipeline`, a data step that is not a preprocessing estimator, and a preprocessing estimator with no online form ([`supports_partial_fit`](@ref)). A callable [`PipelineStep`](@ref) that writes `:prices` or `:returns` is not a preprocessing estimator. [`PriceGapFill`](@ref) with a statistic fill and [`MissingDataFilter`](@ref) with `row_thr < 1` are window-valued, and have no online form. The message names both ways out, a [`partial_fit_transform`](@ref) for the step or a refit with `Online(pipe)`.
@@ -377,11 +394,11 @@ function assert_online_entry(p::Pipeline)
     path = online_entry_state(p)
     @argcheck(isnothing(path),
               ArgumentError("`Pipeline` enters the online arm of the fold loop carrying a partial-fit state at `$(path)`, and the loop starts cold: its argument is the configuration alone, and the warm-up folds the first training window into a pipeline that has folded nothing. Hand the loop the pipeline with every `cache` at `nothing`, or read the stepped pipeline out by hand with `fit_and_predict(pipe, data, nothing, test_idx)`."))
+    assert_window_refit(p)
     k = pipeline_row_owner(p)
     @argcheck(k > 0,
               ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into. Add a prior or an optimiser, or refit every fold with `ff = nothing`."))
-    owner = step_estimator(p.steps[k])
-    assert_online_owner(owner, p.names[k])
+    assert_online_owner(step_declaration(p.steps[k]), p.names[k])
     cap = step_online_cap(p.steps[k])
     for i in 1:(k - 1)
         step = p.steps[i]
@@ -414,7 +431,7 @@ end
 
 Refuses a row owner that cannot fold, with an error that names the step.
 
-A prior passes. An optimisation step passes when it passes the checks of [`assert_online_entry`](@ref) for an optimiser. A precomputed result never reaches this check. A result is not a step, so it enters a pipeline only as an entry of a schedule, and the check refuses the schedule first.
+A prior passes. An optimisation step passes when it passes the checks of [`assert_online_entry`](@ref) for an optimiser. An [`Online`](@ref) declaration answers as the estimator that it wraps, except `Online(blend)`, which passes the check of the refit of a [`Blend`](@ref). A precomputed result never reaches this check. A result is not a step, so it enters a pipeline only as an entry of a schedule, and the check refuses the schedule first.
 
 The check refuses an [`OnlinePortfolioSelection`](@ref) head because of its call with no data, not because of its fold. `optimise(opt)` with no data on the head answers a Recursion Result, so it rebuilds no [`ReturnsResult`](@ref) ([`batch_from_state`](@ref)). `fit(pipe)` with no data rebuilds a `ReturnsResult` from the row owner, and then refits the universe steps over it. Two things are missing, and a `ReturnsResult` would supply only the first. A rule whose tree reads no rows holds no rows, so nothing exists to rebuild the `ReturnsResult` from. And `fit(pipe)` with no data expresses a selection as a view of the state of the owner. For a recursion that view is not the run over those columns, because the allocation is a path, the projection couples the columns, and the wealth factor reads every column.
 
@@ -443,6 +460,9 @@ function assert_online_owner(::TimeDependent, name::AbstractString)
 end
 function assert_online_owner(opt::OptimisationEstimator, ::AbstractString)
     return assert_online_entry(opt)
+end
+function assert_online_owner(o::Online, name::AbstractString)
+    return assert_online_owner(o.est, name)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -559,14 +579,15 @@ function copy_states(ps::PipelineStep)
 end
 """
     held_timestamps(p::Pipeline)
+    held_timestamps(p::Pipeline{<:Any, <:Any, Nothing})
 
 Returns the timestamps that a stepped [`Pipeline`](@ref) holds, through the state of its row owner, or `nothing`.
 
-The state that the pipeline carries selects the answer.
+The state that the pipeline carries selects the method, and a state answers through its own method.
 
-  - Under `Online(pipe)` the [`PipelineBufferState`](@ref) holds the input data, and the timestamps of that data are the answer.
+  - Under `Online(pipe)` the [`PipelineBufferState`](@ref) holds the input data, and the timestamps of that data are the answer ([`held_timestamps(cache::PipelineBufferState)`](@ref)).
   - A prior owner leaves the Pipeline its own [`ReturnsBufferState`](@ref), which holds them.
-  - An optimisation owner keeps its own Fold Context, and the pipeline holds none, so the owner answers ([`held_timestamps`](@ref)).
+  - An optimisation owner keeps its own Fold Context, and the pipeline holds none. The method for a pipeline with no state asks the row owner ([`pipeline_row_owner`](@ref)), which answers when it carries a state ([`online_entry_state`](@ref)).
   - A pipeline whose owner carries no state, or that has no owner, has taken no step, and answers `nothing`.
 
 At the price level the answer of the fold route starts one row after the answer of the refit route. A `PricesToReturns` step drops the first price row, so the returns carry the timestamps of the prices from the second row on. Both answers are a run of the timestamps of the price data that ends at the last row folded, which is what the alignment check of [`Resume`](@ref) reads.
@@ -574,36 +595,31 @@ At the price level the answer of the fold route starts one row after the answer 
 # Related
 
   - [`held_timestamps`](@ref)
-  - [`held_timestamps(::Pipeline, ::PipelineBufferState)`](@ref)
+  - [`pipeline_row_owner`](@ref)
   - [`Resume`](@ref)
 """
 function held_timestamps(p::Pipeline)
-    return held_timestamps(p, p.cache)
+    return held_timestamps(p.cache)
+end
+function held_timestamps(p::Pipeline{<:Any, <:Any, Nothing})
+    k = pipeline_row_owner(p)
+    owner = iszero(k) ? nothing : step_estimator(p.steps[k])
+    return isnothing(online_entry_state(owner)) ? nothing : held_timestamps(owner)
 end
 """
-    held_timestamps(p::Pipeline, cache::PipelineBufferState)
-    held_timestamps(p::Pipeline, cache::ReturnsBufferState)
-    held_timestamps(p::Pipeline, ::Nothing)
+    held_timestamps(cache::PipelineBufferState)
 
-The three arms of [`held_timestamps(p::Pipeline)`](@ref), selected by dispatch on the state that the pipeline carries, which the one-argument method passes.
+Returns the timestamps of the input data that a [`PipelineBufferState`](@ref) holds, or `nothing` when it holds no data.
 
-A buffer of the input data answers with the timestamps of that data, and a Fold Context answers with its own. With no state, the row owner ([`pipeline_row_owner`](@ref)) answers when it carries a state ([`online_entry_state`](@ref)), and the method answers `nothing` otherwise.
+The buffer of `Online(pipe)` and the buffer of `Online(blend)` answer through this method.
 
 # Related
 
   - [`held_timestamps(p::Pipeline)`](@ref)
-  - [`pipeline_row_owner`](@ref)
+  - [`held_timestamps(bl::Blend)`](@ref)
 """
-function held_timestamps(::Pipeline, cache::PipelineBufferState)
+function held_timestamps(cache::PipelineBufferState)
     return isnothing(cache.data) ? nothing : data_timestamps(cache.data)
-end
-function held_timestamps(::Pipeline, cache::ReturnsBufferState)
-    return cache.ts
-end
-function held_timestamps(p::Pipeline, ::Nothing)
-    k = pipeline_row_owner(p)
-    owner = iszero(k) ? nothing : step_estimator(p.steps[k])
-    return isnothing(online_entry_state(owner)) ? nothing : held_timestamps(owner)
 end
 """
     PipelineResume = Resume{<:Any, <:Pipeline}
@@ -679,9 +695,14 @@ On the refit route, append `data` to the buffer through [`partial_fit!`](@ref), 
 
 # Validation
 
+On every block:
+
+  - A pipeline with an allocation step folds price data, see [`assert_allocation_input`](@ref). An `ArgumentError` is thrown otherwise.
+
 On the fold route:
 
   - The pipeline has a row owner. An `ArgumentError` is thrown otherwise.
+  - The first step is not an [`ObservationWindow`](@ref), see [`assert_window_refit`](@ref). An `ArgumentError` that names `Online(pipe)` is thrown otherwise.
   - No step holds an [`Online`](@ref) declaration ([`pipeline_online_member`](@ref)), because the warm-up resolves each one. A wrapper that no warm-up resolved would fold the estimator that it wraps with no buffer, and its cap would have no effect. An `ArgumentError` that names the step is thrown otherwise.
   - The rows reach the owner as a [`ReturnsResult`](@ref). An `ArgumentError` is thrown otherwise.
   - Everything the folds of the steps refuse.
@@ -703,9 +724,11 @@ function partial_fit!(pipe::Pipeline{<:Any, <:Any,
                                      <:Option{<:Union{PipelineBufferState,
                                                       ReturnsBufferState}}},
                       data::Prices_RR)
+    assert_allocation_input(pipe, data)
     k = pipeline_row_owner(pipe)
     @argcheck(k > 0,
               ArgumentError("a `Pipeline` with neither a prior step nor an optimisation step has no row owner, so the online step has nothing to fold the observations into."))
+    assert_window_refit(pipe)
     member = pipeline_online_member(pipe)
     @argcheck(isnothing(member),
               ArgumentError("the `$(member)` step holds an `Online` declaration that no warm-up resolved, and `partial_fit!(pipe, data)` would fold the estimator it wraps with no buffer, so its `max_history` would be ignored. Run the pipeline through an Online Scheme (`OnlineIndexWalkForward` or `OnlineDateWalkForward`), whose warm-up resolves the declaration, or hand the step the plain estimator."))
@@ -734,6 +757,7 @@ function partial_fit!(pipe::Pipeline{<:Any, <:Any,
     return rebuild_struct(pipe, (; steps = steps, cache = cache))
 end
 function partial_fit!(pipe::Pipeline{<:Any, <:Any, <:PipelineBufferState}, data::Prices_RR)
+    assert_allocation_input(pipe, data)
     return rebuild_struct(pipe, (; cache = partial_fit!(pipe.cache, data)))
 end
 """
@@ -810,7 +834,7 @@ This is the call with no data of the online step of the Pipeline, as `optimise(o
  2. Walk the data steps before the owner in order, through [`fit_data_step_from_state`](@ref). A row-local step reads its fitted Result out of its state, restricted to the assets that survive so far. A universe-only step runs its batch verb over `rd₀` viewed to the surviving assets, and narrows the surviving set. The index `idx` of the surviving assets into `rd₀` is the column map, and `rd = port_opt_view(rd₀, :, idx)` is the context's returns.
  3. Run every other step before the owner over that context, as batch runs it, viewed at the surviving assets through [`universe_step_view`](@ref). Such a step is a phylogeny step, an uncertainty-set step or a constraint step.
  4. Read the owner out over the surviving assets through [`fit_owner_from_state`](@ref). A prior owner reads out through `prior(port_opt_view(pe, idx))`, which views its state by asset and never slices its rows again. An optimisation owner reads out through `optimise(opt)` on the viewed estimator, with the context injected.
- 5. View each step after the owner at the surviving assets of `rd₀` through [`universe_step_view`](@ref), and run it as batch. The view also views the fold memory of the optimisation step. Inject the context into the optimisation step. Return the result.
+ 5. View each step after the owner at the surviving assets of `rd₀` through [`universe_step_view`](@ref), and run it as batch. The view also views the fold memory of the optimisation step. Inject the context into the optimisation step. An allocation step reads the last price row that the [`PricesToReturns`](@ref) step before the owner holds, through [`held_prices`](@ref). Return the result.
 
 So a selection that moves between two steps is a view of a state fitted over the whole universe, which is the batch fit over those columns. The selector ranks the assets again at every step, as the batch loop refits it at every fold.
 
@@ -874,7 +898,7 @@ function fit_pipeline_from_state(pipe::Pipeline, cache::Option{<:ReturnsBufferSt
         fitted[i], idx = fit_data_step_from_state(step_estimator(step), rd0, idx)
     end
     rd = port_opt_view(rd0, :, idx)
-    ctx = PipelineContext(; returns = rd)
+    ctx = PipelineContext(; prices = held_prices(pipe, k), returns = rd)
     gsrcs = pipeline_gap_sources(pipe.steps)
     for i in 1:(k - 1)
         step = pipe.steps[i]
@@ -889,7 +913,8 @@ function fit_pipeline_from_state(pipe::Pipeline, cache::Option{<:ReturnsBufferSt
         step = universe_step_view(pipe.steps[i], rd0.nx, ctx)
         fitted[i], ctx = run_group_step(maybe_inject_step(step, ctx), ctx, gsrcs[i])
     end
-    return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx)
+    return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx,
+                          pipeline_weights_source(pipe.steps, ctx))
 end
 """
     pipeline_returns_result(pe::AbstractPriorEstimator, cache::ReturnsBufferState, name)
@@ -1050,7 +1075,7 @@ end
 
 Write the fold memory of the fit of a fold into the optimisation step of a [`Pipeline`](@ref).
 
-The optimisation step is the last step ([`assert_opt_last`](@ref)), and `pred.res` is its result. A universe step before it can select other assets at each fold, so the step keeps its memory over the input universe of the pipeline, [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). The names of the assets of the prediction are the universe of the fold, because [`assert_universe_aligned`](@ref) holds the test window to the training universe. Before the next fit, [`universe_step_view`](@ref) views the memory to the assets that the fit selects. A pipeline with no universe step needs no map.
+The optimisation step is the last step ([`assert_terminal_order`](@ref)), and `pred.res` is its result. A universe step before it can select other assets at each fold, so the step keeps its memory over the input universe of the pipeline, [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). The names of the assets of the prediction are the universe of the fold, because [`assert_universe_aligned`](@ref) holds the test window to the training universe. Before the next fit, [`universe_step_view`](@ref) views the memory to the assets that the fit selects. A pipeline with no universe step needs no map.
 
 # Algorithm
 
@@ -1127,6 +1152,8 @@ The fit of one fold of a pipeline, by whether the fold carries a training window
 
 This is the pipeline form of [`fit_fold_result`](@ref). A window fits the workflow over it, `fit(pipe, data[train_idx])`, which is the refit that every fold of the batch arms runs. `nothing` means that the pipeline holds its window, because the online arm of [`fold_loop`](@ref) folded every row of it. The fold then reads the pipeline out through `fit(pipe)` with no data. The two methods call only `fit`, so they serve every [`AbstractPipelineEstimator`](@ref). The second method needs `fit(pipe)`, which only a pipeline that holds a partial-fit state implements.
 
+A fold drops an allocation step that states `in_folds = false`, through [`pipeline_of_fold`](@ref).
+
 # Related
 
   - [`fit_fold_result`](@ref)
@@ -1135,11 +1162,11 @@ This is the pipeline form of [`fit_fold_result`](@ref). A window fits the workfl
 """
 function pipeline_fold_fit(pipe::AbstractPipelineEstimator, data::Prices_RR,
                            train_idx::VecInt, cols = :)
-    return StatsAPI.fit(pipe, port_opt_view(data, train_idx, cols))
+    return StatsAPI.fit(pipeline_of_fold(pipe), port_opt_view(data, train_idx, cols))
 end
 function pipeline_fold_fit(pipe::AbstractPipelineEstimator, ::Prices_RR, ::Nothing,
                            ::Any = :)
-    return StatsAPI.fit(pipe)
+    return StatsAPI.fit(pipeline_of_fold(pipe))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
