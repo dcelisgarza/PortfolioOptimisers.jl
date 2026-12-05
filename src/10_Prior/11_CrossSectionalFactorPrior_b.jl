@@ -395,3 +395,70 @@ function cross_sectional_live_regression(cre::AbstractCrossSectionalRegressionEs
                                                                                      lv),
                                                    lv = lv), lv)
 end
+"""
+    assert_cross_sectional_lag_rows(t::Integer, lag::Integer)
+
+Check that the `t` rows after the Descriptor warm-up of a [`CrossSectionalFactorPrior`](@ref) leave at least two factor returns after the exposure lag `lag`.
+
+The regression reads the exposures of the row `lag` observations before each return, so it answers `t - lag` factor returns. The factor prior states a covariance of them, and a covariance of one observation is not a number. [`cross_sectional_regression_stage`](@ref) and [`scenario_count`](@ref) both read this check, so a count refuses the rows that the fit refuses.
+
+# Arguments
+
+  - `t`: The number of rows after the Descriptor warm-up.
+  - `lag`: The exposure lag, `pe.lag`.
+
+# Validation
+
+  - `t > lag`. Raises an `ArgumentError`.
+  - `t - lag >= 2`. Raises an `ArgumentError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`cross_sectional_lag_rows_message`](@ref)
+  - [`cross_sectional_regression_stage`](@ref)
+  - [`scenario_count`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function assert_cross_sectional_lag_rows(t::Integer, lag::Integer)
+    msg = cross_sectional_lag_rows_message(t, lag)
+    if !isnothing(msg)
+        throw(ArgumentError(msg))
+    end
+    return nothing
+end
+"""
+    cross_sectional_lag_rows_message(t::Integer, lag::Integer) -> Option{String}
+
+Return the cause when a window of a [`CrossSectionalFactorPrior`](@ref) is too short for its exposure lag, and `nothing` otherwise.
+
+The window is too short when its `t` rows after the Descriptor warm-up leave fewer than two factor returns after the lag `lag`.
+
+[`assert_cross_sectional_lag_rows`](@ref) raises the cause. The returns-matrix method of [`prior`](@ref), [`scenario_count`](@ref) and [`prior_probability_factory`](@ref) read it before the regression. A window can cover every asset and still be too short for the lag. The prior then gives the `NaN` estimate with a warning that states the cause, see [`cross_sectional_no_asset_prior`](@ref). A solve over it fails, and its fallback chain runs.
+
+# Arguments
+
+  - `t`: The number of rows after the Descriptor warm-up.
+  - `lag`: The exposure lag, `pe.lag`.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, a sentence that names what the fit lacks and how to give it, or `nothing` when `t - lag >= 2`.
+
+# Related
+
+  - [`assert_cross_sectional_lag_rows`](@ref)
+  - [`cross_sectional_no_asset_prior`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function cross_sectional_lag_rows_message(t::Integer, lag::Integer)
+    if t <= lag
+        return "the exposures lag the returns by lag = $(lag), so a fit needs more than $(lag) observations after the Descriptor warm-up, and $(t) are left. Give more observations, shorten the warm-up of the Descriptors, or lower lag."
+    elseif t - lag < 2
+        return "the factor prior states a covariance of the factor returns, and a covariance of one observation is not a number, so a fit needs at least two observations after the Descriptor warm-up and the exposure lag of $(lag), and $(t - lag) is left. Give more observations, or shorten the warm-up of the Descriptors."
+    end
+    return nothing
+end

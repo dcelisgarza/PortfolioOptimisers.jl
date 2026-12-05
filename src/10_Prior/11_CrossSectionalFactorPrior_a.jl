@@ -774,7 +774,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
  1. Orient `X`, `F` and `E` by `dims`, rebuild the returns data that the Descriptors read, from `X`, `F`, `ne`, `E`, `pnl`, `iv` and `ivpa`, and take the two universe masks off `pnl` with [`cross_sectional_panel_masks`](@ref). Split the factor list into estimated and observed members with [`cross_sectional_factor_partition`](@ref).
  2. Build the benchmark weights `BW` with [`cross_sectional_cap_weights`](@ref), over the assets of the estimation universe whose return and market capitalisation are finite, and write them onto a copy of the Asset Panel with [`cross_sectional_benchmark_returns`](@ref). The universe and the warm-up read `X`, or the named net returns under `lx`, so a gap in an observed series does not move them. A benchmark power of zero reads no market capitalisation.
  3. Read the observed factors from the copy with [`cross_sectional_observed`](@ref), so an observed member that wraps a [`CompositeExposure`](@ref) reads the benchmark weights. Take the returns the regression reads, `Xl`, with [`cross_sectional_local_returns`](@ref). Build every estimated Factor Exposure with [`cross_sectional_exposure_history`](@ref), one dependency layer after another and the members of a layer under `ex`, giving `Ms`, `nf` and `fam`. Under observed factors the estimated members read `Xl` in place of `X`, so a Descriptor of the returns measures the returns the regression explains. The first `pe.lag` rows of the derived `Xl` have no lagged exposure, so the derivation takes the exposure of the same observation there. An observed member cannot read `Xl`, because `Xl` is derived from its exposures. So the observed members that can read returns read `X` net of the observed members that read none, as [`cross_sectional_observed`](@ref) states.
- 4. Drop the leading observations the Descriptors warm up over, with [`cross_sectional_warmup`](@ref) on the estimated and the observed exposures together, giving the rows `rw`. [`cross_sectional_exposure_stage`](@ref) runs steps 1 to 4.
+ 4. Drop the leading observations the Descriptors warm up over, with [`cross_sectional_warmup`](@ref) on the estimated and the observed exposures together, giving the rows `rw`. [`cross_sectional_exposure_stage`](@ref) runs steps 1 to 4. When `rw` leaves fewer than two factor returns after the exposure lag, see [`cross_sectional_lag_rows_message`](@ref), warn and return the `NaN` estimate over `X` with [`cross_sectional_no_asset_prior`](@ref).
  5. Neutralise the exposures with [`neutralise_exposures!`](@ref), under the benchmark weights and the prior's own regression estimator.
  6. Build the Factor Family Basis `fb` with [`cross_sectional_family_basis`](@ref), and reduce the exposures through it.
  7. Lag the reduced exposures and the market capitalisation by `pe.lag`, giving `Zl` and `mcl`. Trim the observed factors to the fitted observations with [`cross_sectional_observed_block`](@ref), which refuses an infinite observed return among them and keeps a `NaN` as a gap. Take the eligibility mask `msk` of the fit with [`cross_sectional_eligible`](@ref) on `Xl`, and drop from it every pair whose lagged market capitalisation is not finite.
@@ -811,8 +811,6 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
   - If provided, `length(ts)` equals the number of observations of `X`. Raises a `DimensionMismatch`.
   - The Asset Panel is time-varying. Raises an `ArgumentError`.
   - The Asset Panel holds no Panel Field named `pe.bw`, because the fit writes its benchmark weights onto that name. Raises an `ArgumentError`.
-  - The history is longer than the exposure lag. Raises an `ArgumentError`.
-  - At least two observations are left after the Descriptor warm-up and the exposure lag, because a covariance of one observation is not a number. Raises an `ArgumentError`.
   - Every fitted observation carries at least `minra` eligible assets. Raises an `ArgumentError`.
   - Under observed factors, `E` carries a column for every observed series, and no observed return of the fitted observations is infinite. Raises an [`IsNothingError`](@ref), an `ArgumentError` or an [`IsNonFiniteError`](@ref), from [`cross_sectional_observed`](@ref) and [`cross_sectional_observed_block`](@ref).
   - At least one estimated factor is not empty. Raises an `ArgumentError`.
@@ -822,7 +820,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior on the full asset universe. An entry that the model does not determine is `NaN`: the whole entry of `mu` and row and column of `sigma` of an asset with no finite latest exposure, each entry that reads a factor moment the factor prior does not state, and the variance of an asset with no idiosyncratic variance, with its covariances under a positive `th`. An asset that loads on a factor whose mean or variance the factor prior does not state leaves the Investable Mask, and every other asset keeps its moments. `rr` is a [`CrossSectionalFactorModel`](@ref), and `fpr` is the factor prior on the raw factor axis. `w` holds the scenario weights of the factor prior divided by their sum, so they sum to one, and `fpr` holds the same `w`. It is `nothing` when the factor prior carries no weights. The result is the `NaN` estimate, `NaN` at every entry of `mu` and `sigma`, in two cases. In the first, the factor prior determines the factor moments of no asset. In the second, no asset is investable at the latest observation. An asset is determined only when each factor that it loads on has a finite mean and a finite variance. A factor prior in its warm-up gives the first case. A warning names the cause, see [`cross_sectional_no_asset_prior`](@ref). A solve of [`optimise`](@ref) over this result fails with a [`NoInvestableAssetError`](@ref), and its fallback chain runs.
+  - `pr::LowOrderPrior`: The prior on the full asset universe. An entry that the model does not determine is `NaN`: the whole entry of `mu` and row and column of `sigma` of an asset with no finite latest exposure, each entry that reads a factor moment the factor prior does not state, and the variance of an asset with no idiosyncratic variance, with its covariances under a positive `th`. An asset that loads on a factor whose mean or variance the factor prior does not state leaves the Investable Mask, and every other asset keeps its moments. `rr` is a [`CrossSectionalFactorModel`](@ref), and `fpr` is the factor prior on the raw factor axis. `w` holds the scenario weights of the factor prior divided by their sum, so they sum to one, and `fpr` holds the same `w`. It is `nothing` when the factor prior carries no weights. The result is the `NaN` estimate, `NaN` at every entry of `mu` and `sigma`, in three cases. In the first, the factor prior determines the factor moments of no asset. In the second, no asset is investable at the latest observation. In the third, the window is too short for the exposure lag, see [`cross_sectional_lag_rows_message`](@ref). The estimate then holds every row of `X`. An asset is determined only when each factor that it loads on has a finite mean and a finite variance. A factor prior in its warm-up gives the first case. A warning names the cause, see [`cross_sectional_no_asset_prior`](@ref). A solve of [`optimise`](@ref) over this result fails with a [`NoInvestableAssetError`](@ref), and its fallback chain runs.
 
 # Related
 
@@ -842,8 +840,14 @@ function prior(pe::CrossSectionalFactorPrior, X::MatNum, F::Option{<:MatNum} = n
                ts::Option{<:VecDate} = nothing, strict::Bool = false,
                cache_reg::Bool = false, kwargs...)
     X, F, E = dims_oriented(dims, X, F, E)
-    rs = cross_sectional_regression_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv,
-                                          ivpa = ivpa, ts = ts)
+    st = cross_sectional_exposure_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv, ivpa = ivpa)
+    # A window too short for the lag can cover every asset, and the prior then prices none of
+    # them, so it gives the `NaN` estimate, as in the warm-up of its factor prior (#2601).
+    msg = cross_sectional_lag_rows_message(length(st.rw), pe.lag)
+    if !isnothing(msg)
+        return cross_sectional_no_asset_prior(msg, @log_id(), X)
+    end
+    rs = cross_sectional_regression_stage(pe, st, X; ts = ts)
     # The factor covariance takes its own estimator for the reason the asset one takes
     # `pe.mp`: they are different matrices. This one is estimated from the factor-return
     # series over a factor axis a constrained Family has already reduced, and
@@ -1284,6 +1288,8 @@ end
                                    E::Option{<:MatNum} = nothing,
                                    iv::Option{<:MatNum} = nothing,
                                    ivpa::Option{<:Num_VecNum} = nothing) -> ExposureSeries
+    cross_sectional_exposure_stage(pe::CrossSectionalFactorPrior, X::MatNum,
+                                   F::Option{<:MatNum}, pnl::Nothing; kwargs...)
 
 Runs the steps of the fit of a [`CrossSectionalFactorPrior`](@ref) that read the whole history: the benchmark weights, the observed factors, the returns that the regression reads, the exposure history, and the rows after the Descriptor warm-up.
 
@@ -1307,6 +1313,7 @@ The returns-matrix method of [`prior`](@ref) and the online step under a [`Pinne
 
 # Validation
 
+  - `pnl` is not `nothing`. Raises an [`IsNothingError`](@ref).
   - The rules of every verb the algorithm names.
 
 # Returns
@@ -1333,6 +1340,10 @@ function cross_sectional_exposure_stage(pe::CrossSectionalFactorPrior, X::MatNum
     Zo, nf = isnothing(st.cc) ? (nothing, st.nf) : (st.cc.Z, vcat(st.nf, st.cc.nf))
     rw = (cross_sectional_warmup(st.Xu, st.Ms, st.emsk, nf, Zo) + 1):size(X, 1)
     return rebuild_struct(st, (; rw = rw))
+end
+function cross_sectional_exposure_stage(::CrossSectionalFactorPrior, ::MatNum,
+                                        ::Option{<:MatNum}, ::Nothing; kwargs...)
+    return throw(IsNothingError("a Cross-Sectional Factor Prior reads its Factor Exposures off an Asset Panel, and the panel is nothing. Call prior(pe, rd) with a ReturnsResult whose `pnl` is the one asset_panel returns, or hand the panel to this method as its third positional argument."))
 end
 """
     cross_sectional_exposure_series(pe::CrossSectionalFactorPrior, X::MatNum,

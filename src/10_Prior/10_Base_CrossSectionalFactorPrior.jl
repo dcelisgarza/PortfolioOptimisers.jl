@@ -839,11 +839,15 @@ function FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc)::FactorPri
     return FactorPriorMoments(X, mu, sigma, w, ens, eoc, kld, ow, pc)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    cross_sectional_no_asset_prior(msg::AbstractString, id, X::MatNum; kwargs...) -> LowOrderPrior
+    cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
+                                   Xs::MatNum, oX::Option{<:MatNum}) -> LowOrderPrior
 
-Warn that a Cross-Sectional Factor Prior prices no asset of its window, and return the `NaN` estimate over its scenarios.
+Warn that a Cross-Sectional Factor Prior prices no asset of its window, and return the `NaN` estimate.
 
-[`cross_sectional_moment_prior`](@ref) calls it when its factor prior determines the moments of no asset, and when no asset is investable at the latest observation. The result prices no asset, so a solve of [`optimise`](@ref) over it fails with the [`NoInvestableAssetError`](@ref) of [`investable_mask`](@ref), and its fallback chain runs. That error states no cause, so the warning names it. The warm-up of the Descriptors and the warm-up of the factor prior add up. A window that covers the first warm-up can be too short for the second.
+[`cross_sectional_moment_prior`](@ref) calls the second method when its factor prior determines the moments of no asset, and when no asset is investable at the latest observation. The returns-matrix method of [`prior`](@ref) calls the first method over a window too short for the exposure lag, see [`cross_sectional_lag_rows_message`](@ref). The call with no data of the carry fold calls it too. That window has no factor prior, and the estimate holds the returns of the window and no scenario weight.
+
+The result prices no asset, so a solve of [`optimise`](@ref) over it fails with the [`NoInvestableAssetError`](@ref) of [`investable_mask`](@ref), and its fallback chain runs. That error states no cause, so the warning names it. The warm-up of the Descriptors and the warm-up of the factor prior add up. A window that covers the first warm-up can be too short for the second.
 
 The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it a raise. Every prior gives the `NaN` estimate over a window whose assets it cannot price. A raise stops a fit that a fallback can answer.
 
@@ -851,13 +855,15 @@ The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it 
 
   - `msg`: The cause, a sentence that names what the fit lacks and how to give it.
   - `id`: The `_id` of the warning, which [`@log_id`](@ref) makes in the caller.
+  - `X`: The asset returns of the estimate.
+  - `kwargs...`: More fields of the result, passed to [`no_asset_prior`](@ref).
   - `f_pr`: The factor moments of the fit, which give the scenario weights and the diagnostics of the result.
   - `Xs`: The asset return scenarios.
   - `oX`: The base-currency returns of the scenario rows, or `nothing`.
 
 # Returns
 
-  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over `oX`, or over `Xs` when `oX` is `nothing`, with the `w`, `ens`, `eoc`, `kld` and `ow` of `f_pr`. Its `o_X` is `nothing`. A prior result whose `X` is not the matrix of the caller records the regression that made it. The `NaN` estimate holds no factor block, as the `NaN` estimate of [`factor_no_asset_prior`](@ref) holds none. Its `X` is the matrix of the caller.
+  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over `X` with the fields of `kwargs`. The second method gives it over `oX`, or over `Xs` when `oX` is `nothing`, with the `w`, `ens`, `eoc`, `kld` and `ow` of `f_pr`. Its `o_X` is `nothing`. A prior result whose `X` is not the matrix of the caller records the regression that made it. The `NaN` estimate holds no factor block, as the `NaN` estimate of [`factor_no_asset_prior`](@ref) holds none. Its `X` is the matrix of the caller.
 
 # Related
 
@@ -869,12 +875,16 @@ The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it 
   - [`factor_no_asset_prior`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
-function cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
-                                        Xs::MatNum, oX::Option{<:MatNum})
+function cross_sectional_no_asset_prior(msg::AbstractString, id, X::MatNum; kwargs...)
     @warn("CrossSectionalFactorPrior prices no asset of the window, and returns the `NaN` estimate: $(msg) A solve over this prior fails, and its fallback chain runs.",
           maxlog = log_limit(:warn), _id = id)
-    return no_asset_prior(something(oX, Xs); w = f_pr.w, ens = f_pr.ens, eoc = f_pr.eoc,
-                          kld = f_pr.kld, ow = f_pr.ow)
+    return no_asset_prior(X; kwargs...)
+end
+function cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
+                                        Xs::MatNum, oX::Option{<:MatNum})
+    return cross_sectional_no_asset_prior(msg, id, something(oX, Xs); w = f_pr.w,
+                                          ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld,
+                                          ow = f_pr.ow)
 end
 """
     cross_sectional_variance_counts(cnt::Nothing, csr::CrossSectionalRegression)

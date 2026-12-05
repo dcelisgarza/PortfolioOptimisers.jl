@@ -205,7 +205,10 @@ of a window that covers no asset is a different case, and it stays (ADR 0117, am
 - A Cross-Sectional Factor Prior whose factor prior determines no asset, or that leaves no asset
   investable at the latest observation, returns `no_asset_prior` over its scenarios, with no
   factor block. A warning names the cause, because the error of `investable_mask` does not (ADR
-  0117, amendment of #2587).
+  0117, amendment of #2587). A window that leaves fewer than two factor returns after the
+  Descriptor warm-up and the exposure lag gives the same estimate over the rows of the window,
+  in the batch fit and in the call with no data of the carry fold (#2601). A window inside the
+  Descriptor warm-up still raises its `ArgumentError`.
 - The read of a folded prior keeps its arm for the error. A prior that a user writes can still
   raise it, and the read then states `no_asset_prior`, so the online solve fails as the batch
   solve does.

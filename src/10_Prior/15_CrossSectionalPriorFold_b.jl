@@ -7,7 +7,7 @@ The call with no data builds the Prior Result with [`cross_sectional_assemble`](
 
 # Algorithm
 
- 1. Refuse a state that has not made its first fit.
+ 1. Take a state with no first fit, whose rows after the Descriptor warm-up are too few for the lag, see [`cross_sectional_lag_rows_message`](@ref). Warn and return the `NaN` estimate over the rows of the buffer with [`cross_sectional_no_asset_prior`](@ref), as the batch fit over the same rows does. Refuse any other state that has not made its first fit.
  2. Append the observed factors of the fitted observations to the fitted factors with [`cross_sectional_carry_append`](@ref).
  3. Read the factor prior with [`cross_sectional_factor_prior`](@ref) over the factor returns of the factors that are not empty and the observed returns, and process and expand its moments with [`cross_sectional_factor_moments`](@ref). An Observed Factor is never empty.
  4. Count the residuals of each asset with [`variance_count`](@ref) on the folded `ve`.
@@ -25,12 +25,12 @@ The call with no data builds the Prior Result with [`cross_sectional_assemble`](
 
 # Validation
 
-  - `st` holds a fit: `lag + 2` observations follow the Descriptor warm-up. An `ArgumentError` is thrown otherwise.
+  - `st` holds a fit, or holds at least one observation after the Descriptor warm-up. An `ArgumentError` is thrown otherwise. The batch fit refuses a window inside the Descriptor warm-up too.
   - The rules of [`cross_sectional_assemble`](@ref).
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior that the folded observations state.
+  - `pr::LowOrderPrior`: The prior that the folded observations state, or the `NaN` estimate when they are too few for the lag.
 
 # Related
 
@@ -41,6 +41,14 @@ The call with no data builds the Prior Result with [`cross_sectional_assemble`](
 function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
                strict::Bool = false, cache_reg::Bool = false, kwargs...)
     Tf = isnothing(st.Ms) ? 0 : size(st.Ms, 3)
+    # Rows after the warm-up that are too few for the lag give the `NaN` estimate, as the batch
+    # fit over the same rows gives it (#2601).
+    msg = iszero(Tf) ? nothing : cross_sectional_lag_rows_message(Tf, pe.lag)
+    if isnothing(st.csr) && !isnothing(msg)
+        pr = cross_sectional_no_asset_prior(msg, @log_id(),
+                                            sample_buffer(shared_series_buffer(st.buf)))
+        return shared_series_record(pr, st.buf)
+    end
     @argcheck(!isnothing(st.csr),
               ArgumentError("the carry fold of this Cross-Sectional Factor Prior holds $Tf observation(s) after the Descriptor warm-up, and a fit needs at least lag + 2 = $(pe.lag + 2) of them. Fold more observations before the call with no data."))
     csr = st.csr

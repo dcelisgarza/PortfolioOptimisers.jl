@@ -270,9 +270,17 @@ end
 
     @testset "Refusals" begin
         pe = CrossSectionalFactorPrior(; lambda = 1, style...)
-        m = message(() -> prior(partial_fit!(pe, rows(rd, 1:2))))
-        @test occursin("holds 2 observation(s) after the Descriptor warm-up", m)
-        @test occursin("lag + 2 = 3", m)
+        # Two rows after the warm-up leave one factor return after the lag. The window covers
+        # every asset, and the prior prices none of them, so the call with no data gives the
+        # `NaN` estimate of the batch fit over the same rows, and a warning names the cause
+        # (#2601). The previous release raised an `ArgumentError`, and no fallback ran.
+        pro = @test_logs((:warn, r"covariance of one observation is not a number"),
+                         match_mode = :any, prior(partial_fit!(pe, rows(rd, 1:2))))
+        @test po.prices_no_asset(pro)
+        prb = @test_logs((:warn, r"covariance of one observation is not a number"),
+                         match_mode = :any, prior(pe, rows(rd, 1:2)))
+        @test isequal(pro.mu, prb.mu) && isequal(pro.sigma, prb.sigma)
+        @test size(pro.X) == size(prb.X)
         # A step with no panel gets the mask-only panel, so a prior whose exposures read the
         # returns alone folds it. This prior reads `market_cap`, and the refusal names both
         # causes, in the step and in the batch fit (#1904).

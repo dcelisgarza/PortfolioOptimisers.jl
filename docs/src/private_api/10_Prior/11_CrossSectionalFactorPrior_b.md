@@ -20,4 +20,6 @@ PortfolioOptimisers.cross_sectional_cold_factors
 PortfolioOptimisers.cross_sectional_lookback
 PortfolioOptimisers.cross_sectional_factor_moments
 PortfolioOptimisers.cross_sectional_live_regression
+PortfolioOptimisers.assert_cross_sectional_lag_rows
+PortfolioOptimisers.cross_sectional_lag_rows_message
 ```

@@ -669,11 +669,13 @@ scenario mean.
         pl = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
                                        lag = 3)
         @test sc(pl) == size(prior(pl, rd).X, 1) == T - 2
-        # The count refuses the rows that the fit refuses, by the same check.
+        # A window too short for the lag gives the `NaN` estimate over every row of the
+        # window, so the count reads the same check and counts every row (#2601).
         pb = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
                                        lag = T)
-        @test_throws ArgumentError sc(pb)
-        @test_throws ArgumentError prior(pb, rd)
+        prb = @test_logs((:warn, r"so a fit needs"), match_mode = :any, prior(pb, rd))
+        @test PO.prices_no_asset(prb)
+        @test sc(pb) == size(prb.X, 1) == size(rd.X, 1)
     end
     @testset "strict reaches the factor prior the estimator nests" begin
         # The `pe` slot admits a view-taking prior, whose views name factors on an axis the
@@ -1178,11 +1180,16 @@ end
         d, n = csfp_reconciliation(pr, rd, 5)
         @test d < 1e-14
     end
-    @testset "Too short a history, and too thin a cross-section, are refused" begin
+    @testset "Too short a history gives the `NaN` estimate, and too thin a cross-section is refused" begin
         short = csfp_panel(; n_assets = 40, n_observations = 8, n_industries = 2).rd
-        @test_throws ArgumentError prior(CrossSectionalFactorPrior(; lambda = 1,
-                                                                   factors = csfp_factors(),
-                                                                   lag = 20), short)
+        # A window shorter than the lag prices no asset, so the prior gives the `NaN`
+        # estimate (#2601).
+        pr = @test_logs((:warn, r"the exposures lag the returns by lag = 20"),
+                        match_mode = :any,
+                        prior(CrossSectionalFactorPrior(; lambda = 1,
+                                                        factors = csfp_factors(), lag = 20),
+                              short))
+        @test PortfolioOptimisers.prices_no_asset(pr)
         @test_throws ArgumentError prior(CrossSectionalFactorPrior(; lambda = 1,
                                                                    factors = csfp_factors(),
                                                                    minra = 10_000), rd)
@@ -1614,12 +1621,12 @@ end
     end
 end
 
-@testset "A window too short for the warm-ups it must cover is refused by name (#956)" begin
+@testset "A window too short for the warm-ups it must cover gives the `NaN` estimate, and a warning names it (#956, #2601)" begin
     PO = PortfolioOptimisers
     # A Descriptor's warm-up and the factor prior's own warm-up are cumulative, and a
     # cross-validation fold hands the estimator its own rows alone, so a rolling train
     # window never grows to absorb either. Every band of a window too short for the sum
-    # must refuse by name: the fit cannot state a correct answer, so it must say so.
+    # gives the `NaN` estimate, and a warning names the band (#2587, #2601).
     factors = csfp_factors()
     @testset "A covariance of one observation is not a number" begin
         # These Factor Exposures read levels, so they warm up over nothing and the whole
@@ -1627,16 +1634,79 @@ end
         # the factor-return history the factor prior reads.
         rd = csfp_panel(; n_observations = 3).rd
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1)
-        # One observation left. The message names the factor prior's covariance, so the
-        # caller is not left to read a LAPACK failure out of a factorisation.
+        # One observation left. The window covers every asset, and the prior prices none of
+        # them, so it gives the `NaN` estimate over the rows of the window, and a warning
+        # names the factor prior's covariance (#2601). The previous release raised an
+        # `ArgumentError` from the prior, so a solve and a `Pipeline` over the window raised,
+        # and no fallback ran.
         rd2 = PO.port_opt_view(rd, [1, 2], :)
+        pr2 = @test_logs((:warn, r"covariance of one observation is not a number"),
+                         match_mode = :any, prior(pe, rd2))
+        @test PO.prices_no_asset(pr2)
+        @test isequal(pr2.X, rd2.X)
+        @test isnothing(pr2.rr) && isnothing(pr2.fpr) && isnothing(pr2.w)
+        # A direct call of the kernel keeps its named error.
         e = try
-            prior(pe, rd2)
+            PO.assert_cross_sectional_lag_rows(2, 1)
         catch err
             err
         end
         @test isa(e, ArgumentError)
         @test occursin("covariance of one observation is not a number", e.msg)
+        @test isnothing(PO.assert_cross_sectional_lag_rows(3, 1))
+        # So does the regression stage that the entropy pooling prior reads.
+        @test_throws ArgumentError PO.cross_sectional_regression_stage(pe, rd2.X, nothing,
+                                                                       rd2.pnl)
+        @test_throws PO.IsNothingError PO.cross_sectional_regression_stage(pe, rd2.X,
+                                                                           nothing, nothing)
+        # The solve fails, and its fallback answers, in batch, in a `Pipeline` and online.
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     check_sol = (; allow_local = true, allow_almost = true),
+                     settings = Dict("verbose" => false))
+        mrf = MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv), fb = EqualWeighted())
+        res = with_logger(NullLogger()) do
+            return optimise(mrf, rd2)
+        end
+        # The fallback weighs equally the assets that the window covers.
+        @test sum(res.w) ≈ 1 && all(w -> iszero(w) || w ≈ maximum(res.w), res.w)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        pl = Pipeline(;
+                      steps = (pe,
+                               MeanRisk(; opt = JuMPOptimiser(; slv = slv),
+                                        fb = EqualWeighted())))
+        resp = with_logger(NullLogger()) do
+            return fit(pl, rd2)
+        end
+        @test resp.w ≈ res.w
+        # The carry fold holds two rows after the warm-up and no fit, so its call with no
+        # data gives the batch estimate.
+        pef = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1,
+                                        carry = FoldOnly())
+        pro = @test_logs((:warn, r"covariance of one observation is not a number"),
+                         match_mode = :any, prior(partial_fit!(pef, rd2)))
+        @test isequal(pro.mu, pr2.mu) && isequal(pro.sigma, pr2.sigma)
+        reso = with_logger(NullLogger()) do
+            return optimise(PO.partial_fit!(PO.update_online_estimator(MeanRisk(;
+                                                                                opt = JuMPOptimiser(;
+                                                                                                    pe = pef,
+                                                                                                    slv = slv),
+                                                                                fb = EqualWeighted())),
+                                            rd2))
+        end
+        @test reso.w ≈ res.w
+        # An entropy pooling prior over it counts every row of the window as a scenario, so
+        # the prior probabilities of a caller fall on them.
+        pre = with_logger(NullLogger()) do
+            return prior(EntropyPoolingPrior(; pe = pe, w = pweights([0.25, 0.75])), rd2)
+        end
+        @test PO.prices_no_asset(pre)
+        @test pre.w == [0.25, 0.75]
+        # A lag longer than the window gives the estimate too, with the cause of the lag.
+        pr3 = @test_logs((:warn, r"so a fit needs more than 2 observations"),
+                         match_mode = :any,
+                         prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
+                                                         lag = 2), rd2))
+        @test PO.prices_no_asset(pr3)
         # The floor is exactly two, and no wider: at three observations the fit clears it
         # and stops at the NEXT warm-up in the chain. The default factor prior decays, so its
         # own warm-up is next, and it determines no asset, so the prior prices none (#2587). A
@@ -1708,7 +1778,7 @@ end
         @test PO.cross_sectional_determined(L, rdy) == [false, true, false, false]
         @test_throws DimensionMismatch PO.cross_sectional_determined(L, rdy[1:2])
     end
-    @testset "A fold's own train window takes the same refusal" begin
+    @testset "A fold's own train window takes the same `NaN` estimate" begin
         # The scenario the issue names: the fold, not a hand-cut slice. The scheme's own
         # split supplies the train rows, and the prior refuses on them by name.
         rd = csfp_panel(; n_observations = 40).rd
@@ -1716,7 +1786,10 @@ end
         cv = IndexWalkForward(2, 5)
         (; train_idx) = PO.split(cv, rd)
         @test length(first(train_idx)) == 2
-        @test_throws ArgumentError prior(pe, PO.port_opt_view(rd, first(train_idx), :))
+        pr = with_logger(NullLogger()) do
+            return prior(pe, PO.port_opt_view(rd, first(train_idx), :))
+        end
+        @test PO.prices_no_asset(pr)
     end
 end
 
