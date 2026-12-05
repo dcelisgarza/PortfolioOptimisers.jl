@@ -1164,6 +1164,10 @@ const RULED_DEFAULTS = Dict{Symbol, Tuple{String, String}}(#
                                                                refusal_check("a norm ceiling or a count of effective assets in a penalty slot"),
                                                            :assert_norm_ceiling_role =>
                                                                refusal_check("an ambiguity radius in a norm-ceiling slot"),
+                                                           :assert_allocation_folds =>
+                                                               refusal_check("a `WeightsToShares` step that skips the folds and scores the realised weights"),
+                                                           :assert_prediction_blend_bounds =>
+                                                               refusal_check("a `ScoreWeightBounds` on a Blend of prediction members"),
                                                            :_wprop => ("keep (default)",
                                                                        "one step of the `factory` traversal: a field that no threaded argument replaces keeps its value (#2108)"),
                                                            :bind_data_benchmark =>
@@ -1175,6 +1179,9 @@ const RULED_DEFAULTS = Dict{Symbol, Tuple{String, String}}(#
                                                            :resolve_ellipsoid_chol =>
                                                                ("keep (default)",
                                                                 "a resolution step owns the identity on every set but the ellipsoid with no factor: the `ucs` slot is open to every estimator, result and extension, and only that ellipsoid has a factor to fill, as `ucs_risk_measure` does (#2108, #2379)"),
+                                                           :window_outside_value =>
+                                                               ("keep (default)",
+                                                                "a field of an `ObservationWindow` that holds no schedule keeps its value outside a fold, and passes to the constructor of the window, which is the gate of each field (#2108, #2564)"),
                                                            :timestamp_positions =>
                                                                ("keep (default)",
                                                                 "an index that is not a timestamp or a name passes to `view`, which is the gate of the index (#2108)"),

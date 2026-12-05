@@ -1,11 +1,12 @@
 ```@meta
-Description = "Net returns drawdowns, private API of PortfolioOptimisers.jl: AbstractWeightDrift, drift_position_values, drift_wealth, drift_returns, …"
+Description = "Net returns drawdowns, private API of PortfolioOptimisers.jl: AbstractWeightDrift, TargetW_RealisedW, drift_position_values, drift_wealth, drift_returns, …"
 ```
 
 # Net returns drawdowns: private API
 
 ```@docs
 AbstractWeightDrift
+TargetW_RealisedW
 drift_position_values
 drift_wealth
 drift_returns

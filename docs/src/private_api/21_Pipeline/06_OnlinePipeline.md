@@ -15,6 +15,7 @@ PortfolioOptimisers.fit_owner_from_state
 PortfolioOptimisers.view_owner
 PortfolioOptimisers.pipeline_fold_fit
 PortfolioOptimisers.step_estimator
+PortfolioOptimisers.step_declaration
 PortfolioOptimisers.rewrap_step
 PortfolioOptimisers.replace_step
 PortfolioOptimisers.is_data_step
@@ -37,5 +38,5 @@ PortfolioOptimisers.show_fields(p::Pipeline)
 PortfolioOptimisers.copy_states(p::Pipeline)
 PortfolioOptimisers.copy_states(ps::PipelineStep)
 PortfolioOptimisers.held_timestamps(p::Pipeline)
-PortfolioOptimisers.held_timestamps(::Pipeline, cache::PortfolioOptimisers.PipelineBufferState)
+PortfolioOptimisers.held_timestamps(cache::PortfolioOptimisers.PipelineBufferState)
 ```

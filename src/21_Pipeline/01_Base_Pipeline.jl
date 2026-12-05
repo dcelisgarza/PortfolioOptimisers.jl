@@ -29,7 +29,7 @@ A pipeline that folds observations one at a time also implements `fit(pipe::MyPi
 With `fit`, the subtype gets three methods that the library defines on `AbstractPipelineEstimator`:
 
   - The method `fit_and_predict(pipe, data, train_idx, test_idx, cols)` fits the pipeline over the rows `train_idx` and predicts over `test_idx`. When `train_idx` is `nothing`, it calls `fit(pipe)` with no data.
-  - The methods of `port_opt_view` and `optimise` raise an `ArgumentError`. A pipeline is a workflow, not an optimiser, so a meta-optimiser cannot hold one.
+  - The methods of `port_opt_view` and `optimise` raise an `ArgumentError`. A pipeline is a workflow, not an optimiser, so a meta-optimiser cannot hold one. A `Blend` holds a `Pipeline` as a member through methods of its own, which fit the member and read its weights by name.
 
 The shape of [`Pipeline`](@ref) is a linear list of steps, not a graph of steps. A subtype can have a different shape, which the library does not define. These functions read the steps, the names or the `cache` of a `Pipeline`, so their methods stay on `Pipeline` alone:
 
@@ -365,6 +365,7 @@ $(DocStringExtensions.FIELDS)
         uncertainty::Option{<:PipelineUncertaintySets} = nothing,
         constraints::Option{<:Union{AbstractConstraintResult, AbstractVector{<:AbstractConstraintResult}}} = nothing,
         opt::Option{<:OptimisationResult} = nothing,
+        allocation::Option{<:FiniteAllocationOptimisationResult} = nothing,
     ) -> PipelineContext
 
 Keywords correspond to the struct's fields.
@@ -401,9 +402,13 @@ Keywords correspond to the struct's fields.
     """
     constraints
     """
-    Terminal optimisation result ([`OptimisationResult`](@ref)).
+    Terminal optimisation result ([`OptimisationResult`](@ref)), the target weights.
     """
     opt
+    """
+    Terminal finite allocation result ([`FiniteAllocationOptimisationResult`](@ref)), the share counts of the target weights of `opt` at the last price of `prices`. A [`WeightsToShares`](@ref) step writes it.
+    """
+    allocation
     function PipelineContext(prices::Option{<:AbstractPricesResult},
                              returns::Option{<:AbstractReturnsResult},
                              prior::Option{<:AbstractPriorResult},
@@ -411,12 +416,12 @@ Keywords correspond to the struct's fields.
                              uncertainty::Option{<:PipelineUncertaintySets},
                              constraints::Option{<:Union{AbstractConstraintResult,
                                                          AbstractVector{<:AbstractConstraintResult}}},
-                             opt::Option{<:OptimisationResult})
+                             opt::Option{<:OptimisationResult},
+                             allocation::Option{<:FiniteAllocationOptimisationResult})
         return new{typeof(prices), typeof(returns), typeof(prior), typeof(phylogeny),
-                   typeof(uncertainty), typeof(constraints), typeof(opt)}(prices, returns,
-                                                                          prior, phylogeny,
-                                                                          uncertainty,
-                                                                          constraints, opt)
+                   typeof(uncertainty), typeof(constraints), typeof(opt),
+                   typeof(allocation)}(prices, returns, prior, phylogeny, uncertainty,
+                                       constraints, opt, allocation)
     end
 end
 function PipelineContext(; prices::Option{<:AbstractPricesResult} = nothing,
@@ -426,13 +431,15 @@ function PipelineContext(; prices::Option{<:AbstractPricesResult} = nothing,
                          uncertainty::Option{<:PipelineUncertaintySets} = nothing,
                          constraints::Option{<:Union{AbstractConstraintResult,
                                                      AbstractVector{<:AbstractConstraintResult}}} = nothing,
-                         opt::Option{<:OptimisationResult} = nothing)::PipelineContext
-    return PipelineContext(prices, returns, prior, phylogeny, uncertainty, constraints, opt)
+                         opt::Option{<:OptimisationResult} = nothing,
+                         allocation::Option{<:FiniteAllocationOptimisationResult} = nothing)::PipelineContext
+    return PipelineContext(prices, returns, prior, phylogeny, uncertainty, constraints, opt,
+                           allocation)
 end
 """
     const PIPELINE_SLOTS = fieldnames(PipelineContext)
 
-The named slots of a [`PipelineContext`](@ref), in field order: `(:prices, :returns, :prior, :phylogeny, :uncertainty, :constraints, :opt)`. Each pipeline step reads the slots it needs and writes the slot its estimator family produces.
+The named slots of a [`PipelineContext`](@ref), in field order: `(:prices, :returns, :prior, :phylogeny, :uncertainty, :constraints, :opt, :allocation)`. Each pipeline step reads the slots it needs and writes the slot its estimator family produces.
 
 The list is *derived* from the struct rather than retyped, so a new slot cannot be added to [`PipelineContext`](@ref) and forgotten here.
 
@@ -440,9 +447,25 @@ The list is *derived* from the struct rather than retyped, so a new slot cannot 
 
   - [`PipelineContext`](@ref)
   - [`PIPELINE_DATA_SLOTS`](@ref)
+  - [`PIPELINE_TERMINAL_SLOTS`](@ref)
   - [`PIPELINE_INVALIDATES`](@ref)
 """
 const PIPELINE_SLOTS = fieldnames(PipelineContext)
+"""
+    const PIPELINE_TERMINAL_SLOTS = (:opt, :allocation)
+
+The [`PIPELINE_SLOTS`](@ref) that hold the output of a [`Pipeline`](@ref): the target weights in `:opt`, and their share counts in `:allocation`.
+
+No step derives a value from a terminal slot that a later step reads, except the allocation step, which reads `:opt`. No write makes a terminal slot stale, and [`PIPELINE_INVALIDATES`](@ref) excludes both. [`assert_terminal_order`](@ref) fixes their order. The step that writes `:opt` comes after every step that is not terminal. The step that writes `:allocation` comes last, after it.
+
+# Related
+
+  - [`PIPELINE_SLOTS`](@ref)
+  - [`PIPELINE_INVALIDATES`](@ref)
+  - [`assert_terminal_order`](@ref)
+  - [`WeightsToShares`](@ref)
+"""
+const PIPELINE_TERMINAL_SLOTS = (:opt, :allocation)
 """
     const PIPELINE_DATA_SLOTS = (:prices, :returns)
 
@@ -467,21 +490,23 @@ The [`PipelineContext`](@ref) slots each written slot invalidates, derived from 
 
 Writing a [data slot](@ref PIPELINE_DATA_SLOTS) makes every slot *derived* from that data stale: a prior, phylogeny, uncertainty set, or constraint result computed on one asset universe does not match a later, different one. [`Pipeline`](@ref) rejects such an ordering at construction rather than letting a stale, asset-misdimensioned result reach [`inject_context`](@ref).
 
-The derivation: only a data slot invalidates, and it invalidates every slot after it in [`PIPELINE_SLOTS`](@ref) *except* the terminal `:opt`. `:opt` is the workflow's output — nothing derives from it, so a stale `:opt` is never read by a later step; it is excluded from the invalidatable set by construction. A slot filled by the pipeline *input* rather than by a step is not "written", so the usual `MissingDataFilter → PriceGapFill → PricesToReturns → …` ordering is unaffected, and a non-data write (`prior`, `phylogeny`, `uncertainty`, `constraints`, `opt`) invalidates nothing.
+The derivation: only a data slot invalidates, and it invalidates every slot after it in [`PIPELINE_SLOTS`](@ref) *except* the [terminal slots](@ref PIPELINE_TERMINAL_SLOTS) `:opt` and `:allocation`. They are the output of the workflow. [`assert_terminal_order`](@ref) puts their steps after every data step, and no later step reads a stale terminal slot. They are out of the invalidatable set by construction. A slot filled by the pipeline *input* rather than by a step is not "written", so the usual `MissingDataFilter → PriceGapFill → PricesToReturns → …` ordering is unaffected, and a non-data write (`prior`, `phylogeny`, `uncertainty`, `constraints`, `opt`, `allocation`) invalidates nothing.
 
 # Related
 
   - [`PIPELINE_SLOTS`](@ref)
   - [`PIPELINE_DATA_SLOTS`](@ref)
+  - [`PIPELINE_TERMINAL_SLOTS`](@ref)
   - [`Pipeline`](@ref)
   - [`PipelineContext`](@ref)
 """
-const PIPELINE_INVALIDATES = let slots = PIPELINE_SLOTS, terminal = last(PIPELINE_SLOTS)
+const PIPELINE_INVALIDATES = let slots = PIPELINE_SLOTS
     idx(x) = findfirst(==(x), slots)
     NamedTuple{PIPELINE_DATA_SLOTS}(map(PIPELINE_DATA_SLOTS) do s
                                         return Tuple(x
                                                      for x in slots
-                                                     if x != terminal && idx(x) > idx(s))
+                                                     if !(x in PIPELINE_TERMINAL_SLOTS) &&
+                                            idx(x) > idx(s))
                                     end)
 end
 """
@@ -491,7 +516,7 @@ Return the [`PipelineContext`](@ref) slot a pipeline step writes.
 
 The estimator's family determines the slot via dispatch on the existing abstract-type taxonomy. Estimators whose family cannot be inferred must be wrapped in a [`PipelineStep`](@ref); the fallback method throws an `ArgumentError` saying so.
 
-A precomputed optimisation result writes `:opt` and reads `:returns`, as an optimisation estimator does. [`run_step`](@ref) writes it to `:opt` as it is. A fold of a [`TimeDependent`](@ref) schedule puts such a result in the place of the schedule, and the constructor of the [`Pipeline`](@ref) checks the slots of that fold.
+A finite allocator, such as a [`GreedyAllocation`](@ref), writes `:allocation`, and runs as `WeightsToShares(; alg = it)`, see [`WeightsToShares`](@ref). A precomputed optimisation result writes `:opt` and reads `:returns`, as an optimisation estimator does. [`run_step`](@ref) writes it to `:opt` as it is. A fold of a [`TimeDependent`](@ref) schedule puts such a result in the place of the schedule, and the constructor of the [`Pipeline`](@ref) checks the slots of that fold.
 
 # Arguments
 
@@ -569,6 +594,80 @@ pipe_reads(::AbstractConstraintEstimator) = (:returns,)
 pipe_reads(::ExposureConstraintEstimator) = (:returns, :prior)
 function pipe_reads(::Union{OptimisationEstimator, NonFiniteAllocationOptimisationResult})
     return (:returns,)
+end
+"""
+    is_allocation_step(step) -> Bool
+
+Return `true` when a step of a [`Pipeline`](@ref) writes the `:allocation` slot.
+
+Such a step is a [`WeightsToShares`](@ref) step, a bare finite allocator, a [`PipelineStep`](@ref) of either, or a nested `Pipeline` whose last step is one.
+
+[`assert_terminal_order`](@ref) puts such a step last. The walks that compare the earlier steps with the last optimiser skip it, through [`optimisation_steps`](@ref).
+
+Internal machinery, not part of the user-facing API.
+
+# Related
+
+  - [`pipe_writes`](@ref)
+  - [`PIPELINE_TERMINAL_SLOTS`](@ref)
+"""
+is_allocation_step(step)::Bool = pipe_writes(step) === :allocation
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Validate the order of the steps of a [`Pipeline`](@ref) that write a [terminal slot](@ref PIPELINE_TERMINAL_SLOTS).
+
+The optimiser writes the `:opt` slot, the target weights. A step after the optimiser that is not terminal changes the context after the weights were computed, and the weights then do not describe the context. The allocation step, such as a [`WeightsToShares`](@ref), writes the `:allocation` slot from `:opt` and the last price. It comes after the optimiser, and nothing comes after it. With this order, [`PIPELINE_INVALIDATES`](@ref) can omit both terminal slots from the slots that a write makes stale. A pipeline with no optimiser, such as a prior-only pipeline, passes.
+
+# Arguments
+
+  - `ests`: The step estimators.
+
+# Validation
+
+Each refusal raises an `ArgumentError`.
+
+  - A step that writes `:opt` is the last step, or the step before an allocation step that is last. At most one step writes `:opt`.
+  - A step that writes `:allocation` is the last step, so at most one step writes it, and the step before it writes `:opt`.
+  - No nested [`Pipeline`](@ref) writes `:allocation`, bare or in a [`PipelineStep`](@ref). A nested pipeline fits on the one data slot that it reads, so its allocation step has no price data. Put the allocation step in the outer pipeline.
+
+A nested [`Pipeline`](@ref) writes the slot of its own last step, and its own constructor checks the steps inside it.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`Pipeline`](@ref)
+  - [`PIPELINE_TERMINAL_SLOTS`](@ref)
+  - [`PIPELINE_INVALIDATES`](@ref)
+  - [`pipe_writes`](@ref)
+  - [`WeightsToShares`](@ref)
+"""
+function assert_terminal_order(ests)::Nothing
+    n = length(ests)
+    # The allocation steps first, so that a misplaced one is named before the optimiser that
+    # it displaces.
+    foreach_step(ests) do e, i
+        if pipe_writes(e) === :allocation
+            @argcheck(!isa(step_estimator(e), Pipeline),
+                      ArgumentError("step $i of $n is a nested Pipeline that ends in an allocation step. A nested Pipeline fits on the one data slot that it reads, so its allocation step has no price data. Put the allocation step in the outer Pipeline, after its optimisation step"))
+            @argcheck(i == n,
+                      ArgumentError("an allocation step writes the terminal :allocation slot, so it must be the last step of a Pipeline, but one appears at step $i of $n; a Pipeline holds one allocation step, after its optimisation step"))
+            @argcheck(i > 1 && pipe_writes(ests[i - 1]) === :opt,
+                      ArgumentError("the allocation step at step $i of $n turns the target weights of the :opt slot into share counts, so the step before it must write :opt; add an optimisation step before it"))
+        end
+        return nothing
+    end
+    m = is_allocation_step(ests[n]) ? n - 1 : n
+    foreach_step(ests) do e, i
+        if i < m && pipe_writes(e) === :opt
+            throw(ArgumentError("an optimisation step writes the terminal :opt slot, so it must be the last step of a Pipeline, or the step before its allocation step, but one appears at step $i of $n; move it to the end, or drop the steps that follow it"))
+        end
+        return nothing
+    end
+    return nothing
 end
 """
     const PIPELINE_THRESHOLD_TARGETS = (:lt, :st, :slt, :sst, :sglt, :sgst)

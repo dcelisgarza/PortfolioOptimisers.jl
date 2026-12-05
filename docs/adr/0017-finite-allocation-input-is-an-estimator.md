@@ -60,3 +60,31 @@ the continuous optimisers and the returns data are viewed at one index.
 Refused: a view that resolves the lots. It fixes the number type before the input is known, and it
 reports a wrong name of a fallback that never runs. Refused: `lq` and `flq` whole in each view,
 because two views of one book at disjoint assets then each charge all the exits.
+
+## Amendment (2026-12-04)
+
+A `Pipeline` runs the allocation, in each fold of a cross-validation too
+([#2533](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2533), decided on
+[#2525](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2525)).
+
+The consequence "No `factory`/`port_opt_view` methods: finite allocation is terminal
+post-processing, never sub-selected by meta-optimisers or Cross-Validation" is replaced. Both
+allocators and the input have a `port_opt_view` since the amendment of 2026-11-25, and the
+allocation is now the last step of a workflow that a fold fits.
+
+- **`WeightsToShares`** is a step of a `Pipeline` that holds an allocator in `alg`, and one field for
+  each field of `FiniteAllocationInput` except `w` and `prices`. The struct is written out, with
+  the types of the arguments of the constructor of the input, or a schedule. A struct that
+  `@eval` generates from `fieldnames(FiniteAllocationInput)` was tried and refused: Revise and
+  JET cannot read it. `test/test_30e_weights_to_shares.jl` pins the field names and the argument
+  types to those of the input, so a field that the input gains fails that test. The step builds
+  `FiniteAllocationInput(ctx.opt; prices, …)` at the last price row of the `prices` slot and writes
+  the Result to the new terminal slot `allocation`.
+- **A universe step** of the pipeline views the step at the assets that it keeps: the allocator
+  through its own view, the fee and the Investable Mask at the kept positions, and an
+  `AssetRedistribution` at the kept positions, which is `nothing` when none survives.
+- **The Result stays a Result.** The input is still an Estimator, and the step is too. The Result of
+  the allocation is data in the Pipeline Context, and a prediction under `RealisedWeights()` scores
+  its weights, priced by the fees of the optimisation result.
+
+The rule `upw` of the earlier amendment is the field `wr` since #2538.
