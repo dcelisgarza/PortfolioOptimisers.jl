@@ -2219,6 +2219,9 @@ end
     @test pr1.X == rd1.X
     @test isnothing(pr1.rr)
     @test isnothing(pr1.fpr)
+    # The covariance of the `NaN` estimate is about its own `mu`, because it holds no factor
+    # block to lift a location from. The location read raised a `MethodError` before.
+    @test isequal(PO.forecast_location(fp, rd1), pr1.mu)
     # The fit from a state over the same row gives the batch answer.
     pro = prior(PO.partial_fit!(PO.update_online_estimator(PO.Online(fp)), rd1))
     @test isequal(pro.mu, pr1.mu)
