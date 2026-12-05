@@ -17,3 +17,12 @@ The threshold finaliser below removes each held weight under a least absolute we
 ThresholdWeightFinaliser
 weight_finaliser_constraints
 ```
+
+A side of the threshold finaliser can need more mass than it frees, to lift its weights to their floors and their thresholds. When its rule is `nothing` on a side and no rule can fund that deficit, the field `d_src` picks its source. [`NoDeficitSource`](@ref), the default, fails, and the fallback chain runs. [`CashDeficitSource`](@ref) takes the deficit from cash, so the weights can sum above the budget. A source of your own implements [`deficit_from_cash`](@ref).
+
+```@docs
+AbstractDeficitSource
+NoDeficitSource
+CashDeficitSource
+deficit_from_cash
+```

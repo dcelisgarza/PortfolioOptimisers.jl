@@ -127,6 +127,9 @@
     a `ConcentrationLimit` subtype them. `HeldSideFormulation` joined with its `# Interfaces`
     section on 2026-12-03 (issue #2512): `WeightBoundsHeldSide` and `LinearRelaxationHeldSide`
     subtype it, and the field `alg` of a `MixedIntegerRiskBudgeting` holds one of them.
+    `AbstractDeficitSource` joined with its `# Interfaces` section on 2026-12-05 (issue
+    #2566, the ruling J4-a.2): `NoDeficitSource` and `CashDeficitSource` subtype it, and the
+    field `d_src` of a `ThresholdWeightFinaliser` holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -160,6 +163,7 @@
         :AbstractCrossSectionalSolveAlgorithm,
         :AbstractCrossSectionalTransform,
         :AbstractCrossSectionalWeightsAlgorithm,
+        :AbstractDeficitSource,
         :AbstractDeformationCalibrationAlgorithm,
         :AbstractDenoiseAlgorithm,
         :AbstractDenoiseEstimator,

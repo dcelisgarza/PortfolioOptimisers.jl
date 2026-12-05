@@ -108,11 +108,20 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
      place still goes to the other side. It goes to cash when the rule of the other side is
      `nothing`. A real rule on both sides keeps its failure, because its user asked for the
      budget.
-   - **Cash gives no mass.** A side whose moves need more mass than they free, and that no rule
-     can fund, fails as before. A draw on cash would lift the sum of a long side over the budget.
-     That is a borrowing that no bound states, and no other slot of a rule draws on cash. The
-     retry of § 6 turns the last held asset of such a side to zero, and that run moves the mass to
-     cash. A rule of the other side still funds such a mass, so the budget stays.
+   - **The field `d_src` picks the source of a deficit** (the ruling J4-a.2 of the maintainer,
+     2026-12-05). A side can need more mass than it frees, to lift its floors and its thresholds.
+     A rule of the other side funds such a deficit first, so the budget stays. When no rule can
+     fund it and the rule is `nothing` on a side, `d_src` picks its source, a singleton of the
+     family `AbstractDeficitSource`: a source is named, not flagged (ADR 0044, ADR 0212). The
+     default `NoDeficitSource()` fails as before, because a draw on cash lifts the sum of a long
+     side over the budget, a borrowing that no bound states. `CashDeficitSource()` takes the
+     deficit from cash: each weight reaches its floor or its threshold, the weights of a long
+     deficit sum above the budget, and the report is that of the cash of a freed mass, with a
+     negative mass. A built-in rule on each side keeps its failure under both values. The family
+     leaves room for a member that takes the deficit from the other side, which is not built.
+     `d_src` takes no `TimeDependent` schedule, as no other field of the finaliser does, and a
+     view keeps it. The retry of § 6 turns the last held asset of such a side to zero, and that
+     run moves the mass to cash, so a deficit there needs no draw.
    - **The sides.** Each side keeps its sign, and its absolute sum falls by the mass that it moves
      to cash. A long mass in cash lowers the sum of the weights, and a short mass in cash raises
      it.
@@ -121,7 +130,8 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
      wins. For example, `[0.8, 0.4, -0.1, -0.1]` under `st = 0.2` keeps `[0.8, 0.4, 0, -0.2]`, as
      before the ruling.
    - **The normal path pays nothing.** A rule that is not `nothing` never reaches the cash
-     branch, and its weights do not change.
+     branch, and its weights do not change. The default `d_src` adds no time and no byte to a
+     call (measured on five books, alternated pairs of processes).
 
 ## Consequences
 

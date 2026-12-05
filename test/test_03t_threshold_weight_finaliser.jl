@@ -294,13 +294,13 @@ using HiGHS, JuMP
                                                                         [0.6, 0.6, -0.1,
                                                                          -0.1])
         @test isa(rc, OptimisationSuccess) && w ≈ [0.6, 0.6, -0.05, -0.05] && sum(w) ≈ 1.1
-        # Cash gives no mass. A forced asset under its floor fails when no rule gives it one,
-        # and the fallback chain runs.
+        # Under NoDeficitSource, cash gives no mass. A forced asset under its floor fails when
+        # no rule gives it one, and the fallback chain runs.
         wbf = WeightBounds(; lb = [0, 0, 0.02], ub = 1.0)
         rc, w = @test_logs fin(wn, wbf, [0.6, 0.39, 0.01])
         @test isa(rc, OptimisationFailure)
         @test occursin("The long side needs a mass of 0.04", rc.res)
-        @test occursin("Cash takes a mass that no rule places, and it gives no mass.",
+        @test occursin("it gives no mass under d_src = NoDeficitSource(). Set d_src = CashDeficitSource()",
                        rc.res)
         # A rule of the other side gives it, so the budget stays.
         wf = tf(; lt = Threshold(0.05), wr = SideRedistribution(; s = EvenRedistribution()))
@@ -321,9 +321,10 @@ using HiGHS, JuMP
         @test !PO.leaves_cash(sr, true) && PO.leaves_cash(sr, false)
         # A deficit within the tolerance is a rounding error, and cash takes it.
         b = PO.threshold_book(wn, wb01, [0.6, 0.4])
-        @test PO.threshold_transfer!(b, nothing, 1, -1e-17) == (nothing, -1e-17)
-        @test isnothing(PO.threshold_transfer!(b, nothing, 1, 0.1)[1])
-        @test occursin("needs a mass", PO.threshold_transfer!(b, nothing, 1, -0.1)[1])
+        nd = NoDeficitSource()
+        @test PO.threshold_transfer!(b, nothing, nd, 1, -1e-17) == (nothing, -1e-17)
+        @test isnothing(PO.threshold_transfer!(b, nothing, nd, 1, 0.1)[1])
+        @test occursin("needs a mass", PO.threshold_transfer!(b, nothing, nd, 1, -0.1)[1])
         # An optimiser reads the strictness of its own field.
         rd = ReturnsResult(; nx = string.('a':'d'), X = 0.01 .* randn(StableRNG(1), 60, 4))
         wbe = WeightBounds(; lb = 0.0, ub = 0.2)
@@ -332,6 +333,73 @@ using HiGHS, JuMP
         @test isa(res.retcode, OptimisationSuccess) && res.w ≈ fill(0.2, 4)
         ews = EqualWeighted(; wb = wbe, wf = tf(; wr = nothing), strict = true)
         @test_throws ArgumentError optimise(ews, rd)
+    end
+
+    @testset "A deficit that no rule funds comes from cash under CashDeficitSource" begin
+        fin(wf, wb, w, strict = false) = PO.finalise_weight_bounds(wf, wb, w, nothing,
+                                                                   nothing, nothing,
+                                                                   nothing, strict)
+        cash(l, s) = Regex("a weight of $l on its long side and $s on its short side")
+        # The default fails, and states the source that takes the deficit from cash.
+        @test isa(tf().d_src, NoDeficitSource)
+        @test !PO.deficit_from_cash(NoDeficitSource())
+        @test PO.deficit_from_cash(CashDeficitSource())
+        # Cash settles a deficit under a side that is `nothing`, and a rounding error.
+        cd = CashDeficitSource()
+        @test PO.cash_settles(cd, -0.1, false, true)
+        @test !PO.cash_settles(NoDeficitSource(), -0.1, true, true)
+        @test PO.cash_settles(NoDeficitSource(), -1e-17, true, true)
+        @test !PO.cash_settles(cd, -0.1, false, false) &&
+              !PO.cash_settles(cd, 0.1, false, true)
+        # A forced asset under its floor reaches its floor, and the sum rises above the budget.
+        wc = tf(; lt = Threshold(0.05), wr = nothing, d_src = CashDeficitSource())
+        wbf = WeightBounds(; lb = [0, 0, 0.02], ub = 1.0)
+        rc, w = @test_logs (:warn, cash(-0.04, 0.0)) fin(wc, wbf, [0.6, 0.39, 0.01])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.6, 0.39, 0.05] && sum(w) ≈ 1.04
+        @test PO.weights_meet_bounds(wbf, w, 1.04) && PO.weights_meet_thresholds(wc, w)
+        # Under `strict`, the draw raises.
+        @test_throws ArgumentError fin(wc, wbf, [0.6, 0.39, 0.01], true)
+        # A deficit of the short side lowers the sum.
+        wcs = tf(; st = Threshold(0.05), wr = nothing, d_src = CashDeficitSource())
+        wbs = WeightBounds(; lb = -1.0, ub = [1.5, 1.5, -0.02])
+        rc, w = @test_logs (:warn, cash(0.0, -0.04)) fin(wcs, wbs, [1.1, -0.09, -0.01])
+        @test isa(rc, OptimisationSuccess) && w ≈ [1.1, -0.09, -0.05] && sum(w) ≈ 0.96
+        rc, w = @test_logs fin(tf(; st = Threshold(0.05), wr = nothing), wbs,
+                               [1.1, -0.09, -0.01])
+        @test isa(rc, OptimisationFailure) &&
+              occursin("The short side needs a mass", rc.res)
+        # A gap side under `nothing` takes its deficit from cash when the rule of the other
+        # side finds no asset that can give it.
+        wsl = SideRedistribution(; s = ProportionalRedistribution())
+        rc, w = @test_logs (:warn, cash(-0.04, 0.0)) fin(tf(; lt = Threshold(0.05),
+                                                            wr = wsl,
+                                                            d_src = CashDeficitSource()),
+                                                         wbf, [0.6, 0.39, 0.01])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.6, 0.39, 0.05]
+        rc, w = @test_logs fin(tf(; lt = Threshold(0.05), wr = wsl), wbf, [0.6, 0.39, 0.01])
+        @test isa(rc, OptimisationFailure)
+        @test occursin("found no weights", rc.res) &&
+              occursin("take a deficit from cash", rc.res)
+        # A rule of the other side still gives the deficit first, so the budget stays.
+        wf = tf(; lt = Threshold(0.05), wr = SideRedistribution(; s = EvenRedistribution()),
+                d_src = CashDeficitSource())
+        rc, w = @test_logs fin(wf, WeightBounds(; lb = [0, 0, 0.02, -1], ub = 1.0),
+                               [0.6, 0.39, 0.01, -0.2])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.6, 0.39, 0.05, -0.24]
+        # A built-in rule on each side gives no deficit to cash, and the finaliser fails.
+        wbr = WeightBounds(; lb = [0.25, 0.25, 0.5], ub = 1.0)
+        rc, w = @test_logs fin(tf(; d_src = CashDeficitSource()), wbr, [0.25, 0.25, 0.4])
+        @test isa(rc, OptimisationFailure) && !occursin("take a deficit from cash", rc.res)
+        # A view keeps the source.
+        v = PO.port_opt_view(tf(; wr = AssetRedistribution([1, 3]),
+                                d_src = CashDeficitSource()), [1, 2])
+        @test isa(v.d_src, CashDeficitSource) && v.wr.idx == [1]
+        # An optimiser takes the deficit of a forced asset from cash.
+        rd = ReturnsResult(; nx = string.('a':'d'), X = 0.01 .* randn(StableRNG(1), 60, 4))
+        wbe = WeightBounds(; lb = [0, 0, 0, 0.3], ub = 1.0)
+        ewc = EqualWeighted(; wb = wbe, wf = wc)
+        res = @test_logs (:warn, r"weight of -0.0\d+ on its long side") optimise(ewc, rd)
+        @test isa(res.retcode, OptimisationSuccess) && res.w ≈ [0.25, 0.25, 0.25, 0.3]
     end
 
     @testset "Each claimed failure on random books is checked against a MIP" begin
@@ -410,6 +478,9 @@ using HiGHS, JuMP
         @test PO.weight_finaliser_constraints(IterativeWeightFinaliser(), sets) ===
               IterativeWeightFinaliser()
         @test PO.weight_finaliser_constraints(tf(; lt = te), sets).lt.val == [0.05, 0, 0]
+        @test isa(PO.weight_finaliser_constraints(tf(; lt = te,
+                                                     d_src = CashDeficitSource()), sets).d_src,
+                  CashDeficitSource)
         @test_throws IsNothingError PO.weight_finaliser_constraints(tf(; lt = te), nothing)
         # Each optimiser with a `wf` field refuses a keyed finaliser with no sets.
         @test_throws IsNothingError EqualWeighted(; wf = tf(; lt = te))
@@ -533,7 +604,8 @@ using HiGHS, JuMP
         # Both forms take `wr = nothing`. A book that needs no move passes, and a long-short
         # book that removes a long moves it to cash.
         @test isnothing(tf(; lt = Threshold(0.21), wr = nothing).wr)
-        @test isnothing(ThresholdWeightFinaliser(Threshold(0.21), nothing, nothing).wr)
+        @test isnothing(ThresholdWeightFinaliser(Threshold(0.21), nothing, nothing,
+                                                 NoDeficitSource()).wr)
         wbls = WeightBounds(; lb = -1.0, ub = 1.0)
         wn = tf(; lt = Threshold(0.2), wr = nothing)
         rc, w = @test_logs (:warn, long01) PO.finalise_weight_bounds(wn, wbls,

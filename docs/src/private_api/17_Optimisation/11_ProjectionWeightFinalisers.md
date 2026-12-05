@@ -22,6 +22,7 @@ PortfolioOptimisers.threshold_fix!
 PortfolioOptimisers.threshold_side!
 PortfolioOptimisers.threshold_place!
 PortfolioOptimisers.threshold_transfer!
+PortfolioOptimisers.cash_settles
 PortfolioOptimisers.threshold_transfer_msg
 PortfolioOptimisers.leaves_cash
 PortfolioOptimisers.threshold_weight_finalise

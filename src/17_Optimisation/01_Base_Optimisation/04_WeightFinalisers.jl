@@ -359,7 +359,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the methods that move the weights of an optimisation into their weight bounds.
 
-A subtype runs after the optimisation, and it keeps the sum of the weights. [`ThresholdWeightFinaliser`](@ref) under a rule that is `nothing` on a side is the one exception: it moves a mass of that side to cash. Each member states whether it changes weights that already lie in the bounds. [`IterativeWeightFinaliser`](@ref), [`EuclideanWeightFinaliser`](@ref) and [`EntropicWeightFinaliser`](@ref) do not change them, and neither does a [`JuMPWeightFinaliser`](@ref) whose block holds no slot. A [`JuMPWeightFinaliser`](@ref) whose block holds a slot moves them into the feasible set of the block. [`ThresholdWeightFinaliser`](@ref) removes a held weight under its threshold.
+A subtype runs after the optimisation, and it keeps the sum of the weights. [`ThresholdWeightFinaliser`](@ref) under a rule that is `nothing` on a side is the one exception: it moves mass to cash, or from cash. Each member states whether it changes weights that already lie in the bounds. [`IterativeWeightFinaliser`](@ref), [`EuclideanWeightFinaliser`](@ref) and [`EntropicWeightFinaliser`](@ref) do not change them, and neither does a [`JuMPWeightFinaliser`](@ref) whose block holds no slot. A [`JuMPWeightFinaliser`](@ref) whose block holds a slot moves them into the feasible set of the block. [`ThresholdWeightFinaliser`](@ref) removes a held weight under its threshold.
 
 # Interfaces
 
@@ -464,7 +464,7 @@ end
 
 Moves a weight vector into the bounds `wb`, and keeps the sum of the vector, except where a [`ThresholdWeightFinaliser`](@ref) moves a mass to cash.
 
-Every one of these methods but the one of [`ThresholdWeightFinaliser`](@ref) returns weights that break no bound unchanged. That method also removes a held weight under its threshold. Under a rule that is `nothing` on a side, it moves a mass of that side to cash, and the sum changes. The bounds do not change. Each method runs the procedure of its finaliser type:
+Every one of these methods but the one of [`ThresholdWeightFinaliser`](@ref) returns weights that break no bound unchanged. That method also removes a held weight under its threshold. Under a rule that is `nothing` on a side, it moves a mass of that side to cash, and the sum changes. [`CashDeficitSource`](@ref) also takes a deficit from cash. The bounds do not change. Each method runs the procedure of its finaliser type:
 
   - [`IterativeWeightFinaliser`](@ref): the clip and redistribution that its docstring states.
   - [`EuclideanWeightFinaliser`](@ref): the Euclidean projection, [`euclidean_weight_projection`](@ref).

@@ -436,6 +436,109 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype of the sources of a deficit that no rule of a `ThresholdWeightFinaliser` can fund.
+
+A deficit is the mass that a side needs to lift its weights to their floors or their thresholds. The rule `wr` of the finaliser funds it from the other held assets of the side, then from the other side. The field `d_src` of the finaliser picks the source of a deficit that no rule funds, when `wr` is `nothing` on a side. A deficit under a built-in rule on each side has no source, and the finaliser fails.
+
+| Value                       | A deficit that no rule funds                                     |
+|:--------------------------- |:---------------------------------------------------------------- |
+| [`NoDeficitSource`](@ref)   | has no source. The finaliser fails, and the fallback chain runs. |
+| [`CashDeficitSource`](@ref) | comes from cash. The weights can then sum above the budget.      |
+
+A concrete type that names a source of a deficit subtypes `AbstractDeficitSource`.
+
+# Interfaces
+
+To implement a new concrete type that works seamlessly with the library, subtype `AbstractDeficitSource` and implement the following method:
+
+## deficit_from_cash
+
+  - `deficit_from_cash(d_src::AbstractDeficitSource) -> Bool`: Whether cash gives a deficit that no rule funds.
+
+### Arguments
+
+  - `d_src`: The concrete subtype instance.
+
+### Returns
+
+  - `flag::Bool`: `true` when cash gives the deficit.
+
+### Examples
+
+```jldoctest
+julia> struct AlsoCash <: PortfolioOptimisers.AbstractDeficitSource end
+
+julia> PortfolioOptimisers.deficit_from_cash(::AlsoCash) = true;
+
+julia> PortfolioOptimisers.deficit_from_cash(AlsoCash())
+true
+```
+
+# Related
+
+  - [`NoDeficitSource`](@ref)
+  - [`CashDeficitSource`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+  - [`deficit_from_cash`](@ref)
+"""
+abstract type AbstractDeficitSource <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Gives no source to a deficit that no rule of a `ThresholdWeightFinaliser` funds, so the finaliser fails.
+
+This is the default. [`finalise_weight_bounds`](@ref) reports an [`OptimisationFailure`](@ref) that names the deficit, and the fallback chain of [`optimise`](@ref) runs. The weights keep their budget, less the mass that the finaliser moved to cash.
+
+# Related
+
+  - [`AbstractDeficitSource`](@ref)
+  - [`CashDeficitSource`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+"""
+struct NoDeficitSource <: AbstractDeficitSource end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Takes a deficit that no rule of a `ThresholdWeightFinaliser` funds from cash.
+
+Each weight reaches its floor or its threshold. A deficit of the long side raises the sum of the weights above the budget, and a deficit of the short side lowers it. [`finalise_weight_bounds`](@ref) reports the draw as it reports a move to cash, with a warning, or an `ArgumentError` under `strict`. A draw is a negative mass in cash.
+
+# Related
+
+  - [`AbstractDeficitSource`](@ref)
+  - [`NoDeficitSource`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+"""
+struct CashDeficitSource <: AbstractDeficitSource end
+"""
+    deficit_from_cash(d_src::AbstractDeficitSource) -> Bool
+
+Tell whether cash gives a deficit that no rule of a [`ThresholdWeightFinaliser`](@ref) funds.
+
+[`threshold_transfer!`](@ref) reads it when `wr` is `nothing` on a side, and no rule places the deficit.
+
+# Arguments
+
+  - `d_src`: The source of the finaliser.
+
+# Returns
+
+  - `flag::Bool`: `true` for [`CashDeficitSource`](@ref), and `false` for [`NoDeficitSource`](@ref).
+
+# Related
+
+  - [`AbstractDeficitSource`](@ref)
+  - [`threshold_transfer!`](@ref)
+"""
+function deficit_from_cash(::NoDeficitSource)
+    return false
+end
+function deficit_from_cash(::CashDeficitSource)
+    return true
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Removes each held position under a least weight, holds the bounds, and moves the mass inside each side by a rule.
 
 It needs no solver and no binary variable. The least weight of a long is `lt`, and the least absolute weight of a short is `st`. The greatest absolute weight is the cap that the weight bounds give: `ub` for a long and `-lb` for a short. The rule `wr` is a member of [`AbstractWeightRedistributionAlgorithm`](@ref), or `nothing`, and it states where every moved mass goes. Each side keeps its sign, and a zero weight stays zero unless its bounds force a holding. Unlike the other members of [`WeightFinaliser`](@ref), it changes weights that lie in their bounds when a held weight is under its threshold.
@@ -446,7 +549,9 @@ A side that cannot keep its sum is a gap side. Its held weights can all be under
 
 A rule that is `nothing` on a side moves the mass of that side to cash, as in every other slot of a rule. A mass that the other side must take goes to cash too when the rule of the other side is `nothing`. The weight goes where its threshold or its bound sends it, to zero or to its cap, and the finaliser does not fail. Each side keeps its sign, and its absolute sum falls by the mass that it moves to cash. A mass of the long side in cash lowers the sum of the weights, and a mass of the short side raises it.
 
-[`finalise_weight_bounds`](@ref) logs a warning that gives the mass of each side. Under `strict` it raises an `ArgumentError`. A [`Blend`](@ref) does the same for a weight that its rule leaves as cash. Cash takes the net mass that a side frees, and gives none. A side whose floors and thresholds need more mass than the side frees, and that no rule can fund, still fails.
+[`finalise_weight_bounds`](@ref) logs a warning that gives the mass of each side. Under `strict` it raises an `ArgumentError`. A [`Blend`](@ref) does the same for a weight that its rule leaves as cash. Cash takes the net mass that a side frees.
+
+A side can also need more mass than it frees, to lift its floors and its thresholds. The field `d_src` picks the source of that deficit when no rule can fund it, see [`AbstractDeficitSource`](@ref). Under the default [`NoDeficitSource`](@ref) the finaliser fails. Under [`CashDeficitSource`](@ref) cash gives the deficit, and the weights can sum above the budget. The finaliser reports the draw as it reports a move to cash.
 
 The failure names the step that failed. It does not state that no feasible vector exists. The finaliser keeps each side and each zero, so it searches a smaller set than the bounds allow. Under `ub = 0.4`, the long-only book `[0.6, 0.4, 0.0]` fails, and `[0.4, 0.4, 0.2]` is feasible. [`IterativeWeightFinaliser`](@ref) finds that vector. The greedy order also never brings back an asset that it removed, and a feasible point of the same set can need one.
 
@@ -512,7 +617,7 @@ The steps are those of [`threshold_weight_finalise`](@ref).
  2. Fail when a forced asset has a cap under its floor.
  3. Set each side whose sum is within the tolerance of [`weights_bound_tolerance`](@ref) of zero to zero.
  4. On each side, mask the assets of one kind in each pass, with [`threshold_mask!`](@ref). Move their mass with `wr` to the held assets of the side that are not masked, with [`threshold_place!`](@ref). A masked asset takes a mass only when no other asset can take it, and only a mass that moves it back inside its bounds. The kinds, first to last: an asset whose cap is under its threshold, which goes to zero. Each forced asset under its floor, which goes to its floor. Each asset over its cap, which goes to its cap. The smallest held asset under its threshold, which goes to zero. When it is the last held asset of its side, it goes to the nearer of zero and its threshold.
- 5. When `wr` cannot place a mass, the side is a gap side. At the end of the loop of the side, the net mass that it frees goes to cash when `wr` is `nothing` on the side. Any other mass goes to the other side, by `wr`. When no asset of the other side can take it, a freed mass goes to cash if `wr` is `nothing` on the other side. Fail otherwise.
+ 5. When `wr` cannot place a mass, the side is a gap side. At the end of the loop of the side, the net mass that it frees goes to cash when `wr` is `nothing` on the side. Any other mass goes to the other side, by `wr`. When no asset of the other side can take it, a freed mass goes to cash if `wr` is `nothing` on the other side. A deficit comes from cash if `wr` is `nothing` on a side and `d_src` is [`CashDeficitSource`](@ref). Fail otherwise.
  6. Repeat steps 4 and 5 until no side moves mass to the other side. A pass masks at least one asset, and the loop stops after `3N` passes for `N` assets.
  7. A side can move its last held asset in step 4. When the run then fails, or moves a mass to cash, run again from step 3. The other choice goes to the long side, then the short side, then both. Keep the first run that succeeds and moves no mass to cash. When no such run exists, keep the first run that succeeds.
 
@@ -525,10 +630,13 @@ $(DocStringExtensions.FIELDS)
     ThresholdWeightFinaliser(;
         lt::Option{<:BtE_Bt} = nothing,
         st::Option{<:BtE_Bt} = nothing,
-        wr::Option{<:RedistributionAlg_Func} = ProportionalRedistribution()
+        wr::Option{<:RedistributionAlg_Func} = ProportionalRedistribution(),
+        d_src::AbstractDeficitSource = NoDeficitSource()
     ) -> ThresholdWeightFinaliser
 
 Keywords correspond to the struct's fields. With `lt` and `st` both `nothing`, the finaliser is a repair of the bounds that keeps each side and each zero. With `wr = nothing`, the finaliser moves each mass that it takes from an asset to cash. The weights can then sum to less than the budget. A side that needs more mass than it frees fails, and the fallback chain runs.
+
+`d_src = CashDeficitSource()` takes that mass from cash. `d_src` takes no [`TimeDependent`](@ref) schedule, as no other field does.
 
 ## Validation
 
@@ -543,15 +651,18 @@ Keywords correspond to the struct's fields. With `lt` and `st` both `nothing`, t
   - `st`: Recursively viewed through [`port_opt_view`](@ref).
   - `wr`: Viewed through [`port_opt_view`](@ref). An [`AssetRedistribution`](@ref) maps its positions to the selected assets. When it keeps none, the view is `nothing`, which moves the mass of the view to cash.
 
+The view keeps `d_src`, which reads no asset.
+
 # Examples
 
 ```jldoctest
 julia> ThresholdWeightFinaliser(; lt = Threshold(0.05))
 ThresholdWeightFinaliser
-  lt ┼ Threshold
-     │   val ┴ Float64: 0.05
-  st ┼ nothing
-  wr ┴ ProportionalRedistribution()
+     lt ┼ Threshold
+        │   val ┴ Float64: 0.05
+     st ┼ nothing
+     wr ┼ ProportionalRedistribution()
+  d_src ┴ NoDeficitSource()
 
 julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Threshold(0.05)),
                                              WeightBounds(; lb = 0.0, ub = 1.0),
@@ -569,6 +680,7 @@ julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Thr
   - [`Threshold`](@ref)
   - [`ThresholdEstimator`](@ref)
   - [`AbstractWeightRedistributionAlgorithm`](@ref)
+  - [`AbstractDeficitSource`](@ref)
   - [`EntropicWeightFinaliser`](@ref)
   - [`EuclideanWeightFinaliser`](@ref)
   - [`weight_finaliser_constraints`](@ref)
@@ -587,15 +699,21 @@ julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Thr
     Rule that moves mass to the other held assets of the side, or `nothing`, which moves the mass to cash. The mass is the weight of a removed asset, the excess over a cap, or the deficit under a floor.
     """
     @vprop wr
+    """
+    Source of a deficit that no rule funds when `wr` is `nothing` on a side, an [`AbstractDeficitSource`](@ref). [`NoDeficitSource`](@ref) fails, and [`CashDeficitSource`](@ref) takes the deficit from cash.
+    """
+    d_src
     function ThresholdWeightFinaliser(lt::Option{<:BtE_Bt}, st::Option{<:BtE_Bt},
-                                      wr::Option{<:RedistributionAlg_Func})
-        return new{typeof(lt), typeof(st), typeof(wr)}(lt, st, wr)
+                                      wr::Option{<:RedistributionAlg_Func},
+                                      d_src::AbstractDeficitSource)
+        return new{typeof(lt), typeof(st), typeof(wr), typeof(d_src)}(lt, st, wr, d_src)
     end
 end
 function ThresholdWeightFinaliser(; lt::Option{<:BtE_Bt} = nothing,
                                   st::Option{<:BtE_Bt} = nothing,
-                                  wr::Option{<:RedistributionAlg_Func} = ProportionalRedistribution())::ThresholdWeightFinaliser
-    return ThresholdWeightFinaliser(lt, st, wr)
+                                  wr::Option{<:RedistributionAlg_Func} = ProportionalRedistribution(),
+                                  d_src::AbstractDeficitSource = NoDeficitSource())::ThresholdWeightFinaliser
+    return ThresholdWeightFinaliser(lt, st, wr, d_src)
 end
 function name_keyed(wf::ThresholdWeightFinaliser)
     return name_keyed(wf.lt) || name_keyed(wf.st)
@@ -647,7 +765,7 @@ function weight_finaliser_constraints(wf::ThresholdWeightFinaliser,
     return ThresholdWeightFinaliser(threshold_constraints(wf.lt, sets; datatype = datatype,
                                                           strict = strict),
                                     threshold_constraints(wf.st, sets; datatype = datatype,
-                                                          strict = strict), wf.wr)
+                                                          strict = strict), wf.wr, wf.d_src)
 end
 """
     finaliser_threshold_values(t::Threshold, w::VecNum, name::Symbol) -> VecNum
@@ -1020,8 +1138,8 @@ function threshold_place!(b::ThresholdBook, wr, σ::Integer, d::Number)
     return true
 end
 """
-    threshold_transfer!(b::ThresholdBook, wr, σ::Integer, dropped::Number)
-        -> Tuple{Option{<:AbstractString}, Number}
+    threshold_transfer!(b::ThresholdBook, wr, d_src::AbstractDeficitSource, σ::Integer,
+                        dropped::Number) -> Tuple{Option{<:AbstractString}, Number}
 
 Give the mass that the gap side `σ` did not place to the other side by the rule `wr`, or to cash. This is step 5 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
 
@@ -1032,27 +1150,32 @@ A mass that the other side takes keeps its sign in the weights, so the budget st
  1. A positive `dropped` is the net mass that the gap side frees. Give it to cash when `wr` is `nothing` on the gap side, see [`leaves_cash`](@ref).
  2. Otherwise give it to the other side with [`threshold_place!`](@ref). A plain function rule cannot reduce the other side, see [`redistributes_deficit`](@ref).
  3. When the other side does not take it, and `wr` is `nothing` on the other side, give it to cash. A deficit within the tolerance of [`weights_bound_tolerance`](@ref) is a rounding error, and cash takes it too.
- 4. Otherwise give the text of the failure from [`threshold_transfer_msg`](@ref).
+ 4. A deficit that the other side does not take comes from cash when `wr` is `nothing` on a side and [`deficit_from_cash`](@ref) holds. [`cash_settles`](@ref) decides steps 3 and 4.
+ 5. Otherwise give the text of the failure from [`threshold_transfer_msg`](@ref).
 
 # Arguments
 
   - `b::ThresholdBook`: The state, changed in place.
   - `wr`: The rule of the finaliser.
+  - `d_src::AbstractDeficitSource`: The source of a deficit that no rule funds.
   - `σ::Integer`: The gap side.
   - `dropped::Number`: The mass that the gap side did not place, in the absolute weights of that side.
 
 # Returns
 
-  - `(cause, cash)`: `cause` is `nothing` when the other side or cash took the mass, else the text of the failure. `cash` is the mass that went to cash, in the absolute weights of the gap side, and zero otherwise.
+  - `(cause, cash)`: `cause` is `nothing` when the other side or cash took the mass, else the text of the failure. `cash` is the mass that went to cash, in the absolute weights of the gap side, and zero otherwise. A deficit from cash is a negative `cash`.
 
 # Related
 
   - [`threshold_side!`](@ref)
   - [`redistribute_side_mass!`](@ref)
   - [`leaves_cash`](@ref)
+  - [`deficit_from_cash`](@ref)
+  - [`cash_settles`](@ref)
   - [`threshold_transfer_msg`](@ref)
 """
-function threshold_transfer!(b::ThresholdBook, wr, σ::Integer, dropped::Number)
+function threshold_transfer!(b::ThresholdBook, wr, d_src::AbstractDeficitSource, σ::Integer,
+                             dropped::Number)
     τ = -σ
     if dropped > zero(dropped) && leaves_cash(wr, σ > 0)
         return nothing, dropped
@@ -1062,13 +1185,50 @@ function threshold_transfer!(b::ThresholdBook, wr, σ::Integer, dropped::Number)
         return nothing, zero(dropped)
     end
     cash = leaves_cash(wr, τ > 0)
-    if cash && dropped >= -weights_bound_tolerance(typeof(dropped))
+    funds = cash || leaves_cash(wr, σ > 0)
+    if cash_settles(d_src, dropped, cash, funds)
         return nothing, dropped
     end
-    return threshold_transfer_msg(wr, σ, dropped, moves, cash), zero(dropped)
+    return threshold_transfer_msg(wr, σ, dropped, moves, cash, funds), zero(dropped)
 end
 """
-    threshold_transfer_msg(wr, σ::Integer, dropped::Number, moves::Bool, cash::Bool) -> String
+    cash_settles(d_src::AbstractDeficitSource, dropped::Number, cash::Bool, funds::Bool)
+        -> Bool
+
+Tell whether cash takes or gives the mass `dropped` that no side of a [`ThresholdWeightFinaliser`](@ref) places, for [`threshold_transfer!`](@ref).
+
+# Algorithm
+
+ 1. A deficit, a negative `dropped`, comes from cash when `funds` holds and [`deficit_from_cash`](@ref) holds for `d_src`.
+ 2. Otherwise cash takes `dropped` when `cash` holds and `dropped` is not a deficit beyond the tolerance of [`weights_bound_tolerance`](@ref). A smaller deficit is a rounding error.
+
+# Arguments
+
+  - `d_src::AbstractDeficitSource`: The source of a deficit that no rule funds.
+  - `dropped::Number`: The mass that the gap side did not place, in the absolute weights of that side.
+  - `cash::Bool`: `true` when `wr` is `nothing` on the other side.
+  - `funds::Bool`: `true` when `wr` is `nothing` on a side.
+
+# Returns
+
+  - `flag::Bool`: `true` when cash takes or gives `dropped`.
+
+# Related
+
+  - [`threshold_transfer!`](@ref)
+  - [`leaves_cash`](@ref)
+  - [`deficit_from_cash`](@ref)
+"""
+function cash_settles(d_src::AbstractDeficitSource, dropped::Number, cash::Bool,
+                      funds::Bool)
+    if dropped < zero(dropped) && funds && deficit_from_cash(d_src)
+        return true
+    end
+    return cash && dropped >= -weights_bound_tolerance(typeof(dropped))
+end
+"""
+    threshold_transfer_msg(wr, σ::Integer, dropped::Number, moves::Bool, cash::Bool,
+                           funds::Bool) -> String
 
 Give the text of the failure of [`threshold_transfer!`](@ref), when neither the other side nor cash takes the mass of the gap side `σ`.
 
@@ -1079,24 +1239,27 @@ Give the text of the failure of [`threshold_transfer!`](@ref), when neither the 
   - `dropped::Number`: The mass that the gap side did not place, in the absolute weights of that side.
   - `moves::Bool`: `false` when `wr` moves the weights through its functor, which moves no deficit.
   - `cash::Bool`: `true` when `wr` is `nothing` on the other side, so `dropped` is a deficit that cash cannot give.
+  - `funds::Bool`: `true` when `wr` is `nothing` on a side, so [`CashDeficitSource`](@ref) can give a deficit.
 
 # Returns
 
-  - `msg::String`: The text. It names the functor of a plain function, a deficit that cash cannot give, or a mass that the other side cannot take.
+  - `msg::String`: The text. It names the functor of a plain function, a deficit that cash cannot give, or a mass that the other side cannot take. When `funds` holds, it names [`CashDeficitSource`](@ref).
 
 # Related
 
   - [`threshold_transfer!`](@ref)
   - [`leaves_cash`](@ref)
 """
-function threshold_transfer_msg(wr, σ::Integer, dropped::Number, moves::Bool, cash::Bool)
+function threshold_transfer_msg(wr, σ::Integer, dropped::Number, moves::Bool, cash::Bool,
+                                funds::Bool)
     gap, other = σ > 0 ? ("long", "short") : ("short", "long")
+    hint = funds ? " Set d_src = CashDeficitSource() to take a deficit from cash." : ""
     return if !moves
         "The rule $wr moves the weights through its functor, which moves no deficit, and the other side of a gap side needs one. Use a built-in rule of AbstractWeightRedistributionAlgorithm."
     elseif cash
-        "The $gap side needs a mass of $(-dropped) to lift its weights to their floors or their thresholds. The rule wr finds no asset of the $other side that can give it. Cash takes a mass that no rule places, and it gives no mass."
+        "The $gap side needs a mass of $(-dropped) to lift its weights to their floors or their thresholds. The rule wr finds no asset of the $other side that can give it. Cash takes a mass that no rule places, and it gives no mass under d_src = NoDeficitSource().$hint"
     else
-        "The finaliser found no weights that keep each side and each zero. The $gap side cannot hold its sum under its bounds and its thresholds, and the rule wr finds no asset of the $other side that can take the difference. A feasible vector can still exist, for example one that holds an asset at zero."
+        "The finaliser found no weights that keep each side and each zero. The $gap side cannot hold its sum under its bounds and its thresholds, and the rule wr finds no asset of the $other side that can take the difference. A feasible vector can still exist, for example one that holds an asset at zero.$hint"
     end
 end
 """
@@ -1152,7 +1315,7 @@ When that run fails, or moves a mass to cash, after a side moved its last held a
 
 # Returns
 
-  - `(w, cause, passes, cash)`: `w` is the new weight vector. `cause` is `nothing`, or the text of the failure that [`finalise_weight_bounds`](@ref) reports. When every run fails, `w` and `cause` are those of the first run. `passes` is the count of the passes of the run that gave `w`, at most `3N` for `N` assets. `cash` is `nothing` when the run that gave `w` succeeds and moves no mass to cash, or when no run starts. Otherwise it is the mass that the run moved to cash, long side then short side, each in the absolute weights of its side.
+  - `(w, cause, passes, cash)`: `w` is the new weight vector. `cause` is `nothing`, or the text of the failure that [`finalise_weight_bounds`](@ref) reports. When every run fails, `w` and `cause` are those of the first run. `passes` is the count of the passes of the run that gave `w`, at most `3N` for `N` assets. `cash` is `nothing` when the run that gave `w` succeeds and moves no mass to cash, or when no run starts. Otherwise it is the mass that the run moved to cash, long side then short side, each in the absolute weights of its side. A deficit from cash is a negative mass.
 
 # Related
 
@@ -1173,8 +1336,8 @@ function threshold_weight_finalise(wf::ThresholdWeightFinaliser, wb::WeightBound
                "No feasible weights exist: the bounds force asset $i to be held, and its cap is under its floor.",
                0, nothing
     end
-    cause, passes, cash = threshold_run!(b, wf.wr)
-    if isnothing(cause) && max(cash...) <= weights_bound_tolerance(eltype(w))
+    cause, passes, cash = threshold_run!(b, wf.wr, wf.d_src)
+    if isnothing(cause) && maximum(abs, cash) <= weights_bound_tolerance(eltype(w))
         return b.w, nothing, passes, nothing
     end
     run = (b.w, cause, passes, cash)
@@ -1191,7 +1354,7 @@ Run the algorithm of [`ThresholdWeightFinaliser`](@ref) again with the other cho
 # Algorithm
 
  1. For each choice, build a new book with [`threshold_book`](@ref), and run it with [`threshold_run!`](@ref).
- 2. Return the first run that succeeds and moves no mass to cash. A mass within the tolerance of [`weights_bound_tolerance`](@ref) is a rounding error, and it does not count as cash.
+ 2. Return the first run that succeeds and moves no mass to cash or from cash. A mass within the tolerance of [`weights_bound_tolerance`](@ref) is a rounding error, and it does not count as cash.
  3. Keep the first run that succeeds with a mass in cash, when `run` failed.
  4. Return the run that step 3 keeps, else `run`.
 
@@ -1216,8 +1379,8 @@ function threshold_retry(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecN
     tol = weights_bound_tolerance(eltype(w))
     for far in ((true, false), (false, true), (true, true))
         bf = threshold_book(wf, wb, w, far)
-        c, p, cf = threshold_run!(bf, wf.wr)
-        if isnothing(c) && max(cf...) <= tol
+        c, p, cf = threshold_run!(bf, wf.wr, wf.d_src)
+        if isnothing(c) && maximum(abs, cf) <= tol
             return bf.w, nothing, p, nothing
         elseif isnothing(c) && !isnothing(run[2])
             run = (bf.w, c, p, cf)
@@ -1226,7 +1389,8 @@ function threshold_retry(wf::ThresholdWeightFinaliser, wb::WeightBounds, w::VecN
     return run
 end
 """
-    threshold_run!(b::ThresholdBook, wr) -> Tuple{Option{<:AbstractString}, Int, NTuple{2, Number}}
+    threshold_run!(b::ThresholdBook, wr, d_src::AbstractDeficitSource)
+        -> Tuple{Option{<:AbstractString}, Int, NTuple{2, Number}}
 
 Run steps 3 to 6 of the algorithm of [`ThresholdWeightFinaliser`](@ref) on the book `b`, for [`threshold_weight_finalise`](@ref).
 
@@ -1236,6 +1400,7 @@ A pass masks at least one asset, and a mass that no free asset can take can move
 
   - `b::ThresholdBook`: The state, changed in place.
   - `wr`: The rule of the finaliser.
+  - `d_src::AbstractDeficitSource`: The source of a deficit that no rule funds.
 
 # Returns
 
@@ -1246,7 +1411,7 @@ A pass masks at least one asset, and a mass that no free asset can take can move
   - [`threshold_side!`](@ref)
   - [`threshold_transfer!`](@ref)
 """
-function threshold_run!(b::ThresholdBook, wr)
+function threshold_run!(b::ThresholdBook, wr, d_src::AbstractDeficitSource)
     T = eltype(b.w)
     tol = weights_bound_tolerance(T)
     for σ in (Int8(1), Int8(-1))
@@ -1266,7 +1431,7 @@ function threshold_run!(b::ThresholdBook, wr)
             dropped, cause, p = threshold_side!(b, wr, σ, limit - passes)
             passes += p
             if isnothing(cause) && !iszero(dropped)
-                cause, c = threshold_transfer!(b, wr, σ, dropped)
+                cause, c = threshold_transfer!(b, wr, d_src, σ, dropped)
                 cash = Base.setindex(cash, cash[k] + c, k)
                 pending = true
             end
@@ -1340,7 +1505,7 @@ function finalise_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, 
                  weights_meet_bounds(wb, w, isnothing(cash) ? s : s - cash[1] + cash[2]) &&
                  weights_meet_thresholds(wf, w)
         if !isnothing(cash)
-            strict_diagnostic("The ThresholdWeightFinaliser moves a weight of $(cash[1]) on its long side and $(cash[2]) on its short side to cash. Its rule wr is nothing on a side, and no rule places that mass. The weights sum to $(sum(w)), and their budget is $s. Set wr to a rule of AbstractWeightRedistributionAlgorithm on each side to keep the budget.",
+            strict_diagnostic("The ThresholdWeightFinaliser moves a weight of $(cash[1]) on its long side and $(cash[2]) on its short side to cash. A negative weight comes from cash, under d_src = CashDeficitSource(). Its rule wr is nothing on a side, and no rule places or funds that mass. The weights sum to $(sum(w)), and their budget is $s. Set wr to a rule of AbstractWeightRedistributionAlgorithm on each side to keep the budget.",
                               strict; id = @log_id(typeof(wf.wr)))
         end
         OptimisationSuccess()
@@ -1351,5 +1516,6 @@ function finalise_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, 
     return retcode, w
 end
 
-export EuclideanWeightFinaliser, EntropicWeightFinaliser, ThresholdWeightFinaliser
-public weight_finaliser_constraints
+export EuclideanWeightFinaliser, EntropicWeightFinaliser, ThresholdWeightFinaliser,
+       NoDeficitSource, CashDeficitSource
+public weight_finaliser_constraints, AbstractDeficitSource, deficit_from_cash
