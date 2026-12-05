@@ -616,6 +616,35 @@ end
             @test isposdef(@test_logs cov(ce, X))
         end
     end
+    @testset "The trace-normalised rule of the condition number searches from zero (#2640)" begin
+        # The trace-normalised shape exists at every intensity above zero, so the bisection
+        # starts at zero, not at the bound of the penalised form. On these windows, one with
+        # n <= p and one with n > p and heavy weights, the smallest intensity that meets
+        # `max_cond` is below that bound.
+        tn, pn = TraceNormalisedShrinkage(), PenalisedShrinkage()
+        cn = ConditionNumberIntensity()
+        for (n, p, seed, w) in ((4, 5, 2, nothing), (15, 5, 3, eweights(1:15, 0.3)))
+            X = randn(StableRNG(seed), n, p) ./ 100
+            W = X .- median(X; dims = 1)
+            lo = POR.tyler_intensity_bound(W, w)
+            @test lo > 0
+            reaches(r) = POR.condition_reached(cn, tn, W, w, zeros(p), r, false)
+            rho = POR.tyler_intensity(cn, tn, W, w, zeros(p))
+            @test 0 < rho < lo
+            @test reaches(rho)
+            @test !reaches(rho - 2.0^-10)
+            # The penalised form keeps its search above its bound.
+            @test POR.tyler_intensity(cn, pn, W, w, zeros(p)) > lo
+            # The fits with a fixed and a free centre take an intensity below the bound.
+            for ce in (TylerCovariance(; w, me = MedianExpectedReturns(),
+                                       shr = TylerShrinkage(; alg = tn, intensity = cn)),
+                       TylerCovariance(; w, shr = TylerShrinkage(; alg = tn, intensity = cn)))
+                res = @test_logs StatsAPI.fit(ce, X)
+                @test 0 < res.intensity < lo
+                @test isposdef(res.sigma)
+            end
+        end
+    end
     @testset "Every rule of the intensity meets the joint fit (ruling g of #2630)" begin
         # With heavy observation weights, the joint fit does not converge at the intensity of
         # the rule. With a free centre, the fit takes the smallest larger intensity at which it
