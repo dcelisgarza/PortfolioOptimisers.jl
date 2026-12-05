@@ -540,15 +540,11 @@ julia> ProportionalRedistribution()([0.5, 0.3, 0.2], [false, false, true])
   - [`FiniteAllocationInput`](@ref)
 """
 struct ProportionalRedistribution <: AbstractWeightRedistributionAlgorithm end
-function (::ProportionalRedistribution)(w::VecNum, msk::AbstractVector{Bool})
+function (wr::ProportionalRedistribution)(w::VecNum, msk::AbstractVector{Bool})
     wt = redistribute_weights(nothing, w, msk)
     for long in (true, false)
         r, d = redistribution_side_weight(w, msk, long)
-        r .&= .!iszero.(w)
-        s = sum(view(w, r); init = zero(eltype(w)))
-        if !iszero(d) && !iszero(s)
-            view(wt, r) .*= (s + d) / s
-        end
+        redistribute_side_mass!(wr, wt, r, d, long)
     end
     return wt
 end
@@ -599,14 +595,11 @@ julia> EvenRedistribution()([0.5, 0.3, 0.2, 0.0], [false, false, true, false])
   - [`FiniteAllocationInput`](@ref)
 """
 struct EvenRedistribution <: AbstractWeightRedistributionAlgorithm end
-function (::EvenRedistribution)(w::VecNum, msk::AbstractVector{Bool})
+function (wr::EvenRedistribution)(w::VecNum, msk::AbstractVector{Bool})
     wt = redistribute_weights(nothing, w, msk)
     for long in (true, false)
         r, d = redistribution_side_weight(w, msk, long)
-        r .&= .!iszero.(w)
-        if !iszero(d) && any(r)
-            view(wt, r) .+= d / count(r)
-        end
+        redistribute_side_mass!(wr, wt, r, d, long)
     end
     return wt
 end
@@ -646,7 +639,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `idx` is not empty, else an [`IsEmptyError`](@ref).
+  - `idx` is not empty, else an [`IsEmptyError`](@ref). A rule that moves the weight to no asset is `nothing`, and [`port_opt_view`](@ref) gives `nothing` when the view keeps no asset of `idx`.
   - No entry of `idx` is a `Bool`, else an `ArgumentError`. The entries are positions, and a mask is not.
   - Every entry of `idx` is positive, else a `DomainError`.
   - [`FiniteAllocationInput`](@ref) checks that no entry of `idx` is larger than the length of `w`, with [`assert_redistribution_rule`](@ref).
@@ -682,7 +675,8 @@ julia> AssetRedistribution(; idx = 4)([0.5, 0.3, 0.2, 0.0], [false, false, true,
     """
     idx
     function AssetRedistribution(idx::Union{Integer, VecInt})
-        @argcheck(!isempty(idx), IsEmptyError("idx cannot be empty"))
+        @argcheck(!isempty(idx),
+                  IsEmptyError("idx cannot be empty. A rule that moves the weight to no asset is `nothing`."))
         @argcheck(!any(i -> isa(i, Bool), idx),
                   ArgumentError("idx holds the positions of assets, so no entry can be a Bool. Got\nidx => $idx. Write findall(idx) for a mask."))
         @argcheck(all(>(0), idx), DomainError(idx, "every entry of idx must be > 0"))
@@ -694,14 +688,9 @@ function AssetRedistribution(; idx::Union{Integer, VecInt})::AssetRedistribution
 end
 function (wr::AssetRedistribution)(w::VecNum, msk::AbstractVector{Bool})
     wt = redistribute_weights(nothing, w, msk)
-    tmsk = falses(length(w))
-    foreach(i -> tmsk[i] = true, wr.idx)
     for long in (true, false)
         r, d = redistribution_side_weight(w, msk, long)
-        r .&= tmsk
-        if !iszero(d) && any(r)
-            view(wt, r) .+= d / count(r)
-        end
+        redistribute_side_mass!(wr, wt, r, d, long)
     end
     return wt
 end
@@ -839,6 +828,171 @@ function redistribute_weights(wr::RedistributionAlg_Func, w::VecNum,
     return wt
 end
 """
+    redistribute_side_mass!(wr::ProportionalRedistribution, w::VecNum,
+                            r::AbstractVector{Bool}, d::Number, long::Bool)
+    redistribute_side_mass!(wr::EvenRedistribution, w::VecNum, r::AbstractVector{Bool},
+                            d::Number, long::Bool)
+    redistribute_side_mass!(wr::AssetRedistribution, w::VecNum, r::AbstractVector{Bool},
+                            d::Number, long::Bool)
+    redistribute_side_mass!(wr::SideRedistribution, w::VecNum, r::AbstractVector{Bool},
+                            d::Number, long::Bool)
+    redistribute_side_mass!(::Nothing, w::VecNum, r::AbstractVector{Bool}, d::Number,
+                            long::Bool)
+    redistribute_side_mass!(wr::RedistributionAlg_Func, w::VecNum,
+                            r::AbstractVector{Bool}, d::Number, long::Bool)
+
+Add the mass `d` of one side to its receivers `r` by the rule `wr`, and tell whether they took all of it.
+
+The functor of each built-in rule of [`AbstractWeightRedistributionAlgorithm`](@ref) calls this method once for each side. [`ThresholdWeightFinaliser`](@ref) calls it with three kinds of mass: the weight of a removed position, the excess over a cap, and the deficit under a floor. A mass with the sign of the side is a surplus. A mass with the other sign is a deficit, and the receivers give it.
+
+# Mathematical definition
+
+```math
+w_i \\leftarrow \\begin{cases} w_i \\left(1 + \\dfrac{d}{s}\\right) & \\text{proportional}\\,,\\\\ w_i + \\dfrac{d}{\\lvert \\mathcal{R} \\rvert} & \\text{even and asset}\\,, \\end{cases} \\qquad i \\in \\mathcal{R}\\,, \\qquad s = \\sum_{j \\in \\mathcal{R}} w_j\\,.
+```
+
+Where:
+
+  - $(math_dict[:w_port])
+  - ``d``: The mass of the side. It is negative on the short side for a surplus.
+  - ``\\mathcal{R}``: Set of the receivers that the rule keeps. [`ProportionalRedistribution`](@ref) and [`EvenRedistribution`](@ref) keep the assets of `r` with a nonzero weight. [`AssetRedistribution`](@ref) keeps the assets of `r` that its `idx` names.
+  - ``s``: Weight of the receivers.
+
+# Algorithm
+
+The method that Julia selects runs these steps.
+
+ 1. Return `true` when `d` is zero, with no change.
+ 2. A built-in rule: find ``\\mathcal{R}``. Return `false` when it is empty. [`ProportionalRedistribution`](@ref) also returns `false` when ``1 + d / s`` is negative, because the receivers hold less than the deficit. Otherwise add the mass to ``\\mathcal{R}`` and return `true`. The methods of [`EvenRedistribution`](@ref) and [`AssetRedistribution`](@ref) each hold a copy of the even step, and the copies differ only in ``\\mathcal{R}``. The even step gives each receiver an equal part of a deficit, so a receiver that holds less than its part crosses zero. [`ThresholdWeightFinaliser`](@ref) then removes that receiver, and the mass across zero moves on as a deficit. The receivers thus give what they hold, and the side passes on the rest. The step does not refuse such a deficit, because a refusal fails books that have an answer.
+ 3. A [`SideRedistribution`](@ref): run the method of the rule of the side that `long` names.
+ 4. `nothing`: return `false`, because it moves the mass to no asset.
+ 5. Any other rule, a plain function among them: return `false` for a deficit, or when every asset is in `r`. Otherwise build a vector that holds the weights of `r`, `d` at the first asset outside `r`, and a zero at every other asset. Call [`redistribute_weights`](@ref) on it with the mask of the assets outside `r`. Return `false` when the answer of the rule moves more or less than `d` to `r`, to the tolerance of [`weights_bound_tolerance`](@ref). Otherwise copy the answer at `r` into `w` and return `true`.
+
+# Arguments
+
+  - `wr`: The rule, or `nothing`.
+  - `w::VecNum`: Weights over the full universe. The method changes the entries at the receivers alone.
+  - `r::AbstractVector{Bool}`: Mask of the assets of the side that can take the mass, in the order of `w`.
+  - `d::Number`: The mass to add to the side.
+  - `long::Bool`: `true` for the long side.
+
+# Returns
+
+  - `flag::Bool`: `true` when the receivers took all of `d`. `false` leaves `w` unchanged.
+
+# Related
+
+  - [`AbstractWeightRedistributionAlgorithm`](@ref)
+  - [`redistributes_deficit`](@ref)
+  - [`redistribution_side_weight`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+"""
+function redistribute_side_mass!(::ProportionalRedistribution, w::VecNum,
+                                 r::AbstractVector{Bool}, d::Number, ::Bool)
+    if iszero(d)
+        return true
+    end
+    r = r .& .!iszero.(w)
+    s = sum(view(w, r); init = zero(eltype(w)))
+    if iszero(s)
+        return false
+    end
+    f = (s + d) / s
+    if f < zero(f)
+        return false
+    end
+    view(w, r) .*= f
+    return true
+end
+function redistribute_side_mass!(::EvenRedistribution, w::VecNum, r::AbstractVector{Bool},
+                                 d::Number, ::Bool)
+    if iszero(d)
+        return true
+    end
+    r = r .& .!iszero.(w)
+    n = count(r)
+    if iszero(n)
+        return false
+    end
+    view(w, r) .+= d / n
+    return true
+end
+function redistribute_side_mass!(wr::AssetRedistribution, w::VecNum,
+                                 r::AbstractVector{Bool}, d::Number, ::Bool)
+    if iszero(d)
+        return true
+    end
+    tmsk = falses(length(w))
+    foreach(i -> tmsk[i] = true, wr.idx)
+    r = r .& tmsk
+    n = count(r)
+    if iszero(n)
+        return false
+    end
+    view(w, r) .+= d / n
+    return true
+end
+function redistribute_side_mass!(wr::SideRedistribution, w::VecNum, r::AbstractVector{Bool},
+                                 d::Number, long::Bool)
+    return redistribute_side_mass!(long ? wr.l : wr.s, w, r, d, long)
+end
+function redistribute_side_mass!(::Nothing, ::VecNum, ::AbstractVector{Bool}, d::Number,
+                                 ::Bool)
+    return iszero(d)
+end
+function redistribute_side_mass!(wr::RedistributionAlg_Func, w::VecNum,
+                                 r::AbstractVector{Bool}, d::Number, long::Bool)
+    if iszero(d)
+        return true
+    end
+    c = findfirst(!, r)
+    if (long ? d < zero(d) : d > zero(d)) || isnothing(c)
+        return false
+    end
+    T = promote_type(eltype(w), typeof(d))
+    v = zeros(T, length(w))
+    view(v, r) .= view(w, r)
+    v[c] = d
+    wt = redistribute_weights(wr, v, .!r)
+    moved = sum(view(wt, r); init = zero(T)) - sum(view(v, r); init = zero(T))
+    if abs(moved - d) > weights_bound_tolerance(T) * max(one(T), abs(d))
+        return false
+    end
+    view(w, r) .= view(wt, r)
+    return true
+end
+"""
+    redistributes_deficit(wr, long::Bool) -> Bool
+
+Tell whether the rule `wr` can move a deficit on the side that `long` names, through [`redistribute_side_mass!`](@ref).
+
+The built-in rules of [`AbstractWeightRedistributionAlgorithm`](@ref) and `nothing` can. A [`SideRedistribution`](@ref) can when the rule of the side can. A plain function, or a rule with the functor alone, cannot. It goes through the functor, which reads the side of a masked weight from its sign. [`ThresholdWeightFinaliser`](@ref) reads it to name the cause of its failure.
+
+# Arguments
+
+  - `wr`: The rule, or `nothing`.
+  - `long::Bool`: `true` for the long side.
+
+# Returns
+
+  - `flag::Bool`: `true` when the rule moves a deficit.
+
+# Related
+
+  - [`redistribute_side_mass!`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+"""
+function redistributes_deficit(::Any, ::Bool)
+    return false
+end
+function redistributes_deficit(::Union{Nothing, ProportionalRedistribution,
+                                       EvenRedistribution, AssetRedistribution}, ::Bool)
+    return true
+end
+function redistributes_deficit(wr::SideRedistribution, long::Bool)
+    return redistributes_deficit(long ? wr.l : wr.s, long)
+end
+"""
     assert_redistribution_rule(::Option{<:RedistributionAlg_Func}, ::Integer)
     assert_redistribution_rule(wr::AssetRedistribution, N::Integer)
     assert_redistribution_rule(wr::SideRedistribution, N::Integer)
@@ -880,6 +1034,58 @@ function assert_redistribution_rule(wr::SideRedistribution, N::Integer)::Nothing
     assert_redistribution_rule(wr.l, N)
     assert_redistribution_rule(wr.s, N)
     return nothing
+end
+"""
+    port_opt_view(wr::AssetRedistribution, i, args...) -> Option{<:AssetRedistribution}
+    port_opt_view(wr::SideRedistribution, i, args...) -> SideRedistribution
+
+Return the redistribution rule of the assets `i`, the book in which only these assets trade.
+
+An [`AssetRedistribution`](@ref) states positions in the book. The view maps each position that `i` keeps to its position among the assets `i`, and drops the others. `i` is a vector of positions or a mask, and `:` keeps the rule.
+
+A rule that keeps no position is `nothing`, which moves the weight to no asset. Every slot that holds a rule takes `nothing`: the `wr` of [`FiniteAllocationInput`](@ref), of [`WeightsToShares`](@ref) and of [`ThresholdWeightFinaliser`](@ref), and each side of a [`SideRedistribution`](@ref). A `SideRedistribution` views each side. Every other rule reads no position, so the generic view keeps it.
+
+A [`WeightsToShares`](@ref) step after a universe step of a [`Pipeline`](@ref) views its rule with this method.
+
+# Arguments
+
+  - `wr`: The rule to view.
+  - `i`: Indices of the assets that the view keeps.
+  - `args...`: Ignored.
+
+# Returns
+
+  - The rule of the assets `i`.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.port_opt_view(AssetRedistribution(; idx = [2, 4]), [1, 4]).idx
+1-element Vector{Int64}:
+ 2
+
+julia> isnothing(PortfolioOptimisers.port_opt_view(AssetRedistribution(; idx = 2), [1, 3]))
+true
+```
+
+# Related
+
+  - [`AssetRedistribution`](@ref)
+  - [`SideRedistribution`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function port_opt_view(wr::AssetRedistribution, i, args...)
+    keep = selection_index(i)
+    if eltype(keep) === Bool
+        keep = findall(keep)
+    end
+    idx = findall(in(wr.idx), keep)
+    return isempty(idx) ? nothing : AssetRedistribution(idx)
+end
+port_opt_view(wr::AssetRedistribution, ::Colon, args...) = wr
+function port_opt_view(wr::SideRedistribution, i, args...)
+    return SideRedistribution(port_opt_view(wr.l, i, args...),
+                              port_opt_view(wr.s, i, args...))
 end
 export ProportionalRedistribution, EvenRedistribution, AssetRedistribution,
        SideRedistribution
@@ -930,7 +1136,7 @@ Keywords correspond to the struct's fields.
 
 Reads from a fitted optimisation every value that an allocation can take from it, so the caller states only the prices and the cash. A stated keyword takes priority. A value that the result does not carry becomes `nothing`, so one call serves every optimisation family:
 
-  - `w` from `res.w`, which every optimisation result carries on the full universe.
+  - `w` from `res.w`, which every optimisation result carries on the full universe, through [`allocation_target_weights`](@ref). A frontier holds one vector for each point, and the constructor refuses it with an `ArgumentError` that names the remedy.
   - `fees` through [`extract_fees`](@ref), from the `fees` property when the result has one.
   - `imsk` through [`result_investable_mask`](@ref), which gives `nothing` when the optimisation did not reduce its universe.
   - `horizon` through [`allocation_horizon`](@ref), the number of observations of the result's prior. An equal weighted optimisation without a prior gives none. The constructor then needs a stated horizon, but only when the input also has a fee.
@@ -940,6 +1146,7 @@ Reads from a fitted optimisation every value that an allocation can take from it
   - `!isempty(w)` and `!isempty(prices)`, else an [`IsEmptyError`](@ref).
   - `length(w) == length(prices)`, else a `DimensionMismatch`.
   - No entry of `prices` is infinite, else a `DomainError`. An absent price is `NaN`, as the ingestion layer spells it.
+  - Each price that is not `NaN` is positive, else a `DomainError` that names the position of the asset.
   - `cash > 0`, else a `DomainError`.
   - `prev_cash >= 0`, else a `DomainError`.
   - `horizon` is not `nothing` when `fees` is not `nothing`, else an [`IsNothingError`](@ref).
@@ -1043,6 +1250,11 @@ FiniteAllocationInput
         @argcheck(!any(isinf, prices),
                   DomainError(prices,
                               "an infinite value is neither a price nor the marker of an absence: spell an absent price `NaN`"))
+        i = findfirst(p -> p <= zero(p), prices)
+        if !isnothing(i)
+            throw(DomainError(prices[i],
+                              "the price of asset $i must be > 0, because a share count needs a positive price. Spell an absent price `NaN`."))
+        end
         @argcheck(cash > zero(cash), DomainError(cash, "cash must be > 0"))
         @argcheck(prev_cash >= zero(prev_cash),
                   DomainError(prev_cash, "prev_cash must be >= 0"))
@@ -1096,8 +1308,9 @@ function FiniteAllocationInput(res::NonFiniteAllocationOptimisationResult; price
                                wr::Option{<:RedistributionAlg_Func} = nothing)::FiniteAllocationInput
     # A stated keyword wins over the result, and each reader answers `nothing` on a result
     # carrying no such object, so a family holding fewer of them takes the same call.
-    return FiniteAllocationInput(isnothing(w) ? res.w : w, prices, cash, prev_cash,
-                                 allocation_horizon(res, horizon), extract_fees(res, fees),
+    return FiniteAllocationInput(isnothing(w) ? allocation_target_weights(res.w) : w,
+                                 prices, cash, prev_cash, allocation_horizon(res, horizon),
+                                 extract_fees(res, fees),
                                  isnothing(imsk) ? result_investable_mask(res) : imsk, ca,
                                  wr)
 end
@@ -1166,6 +1379,37 @@ end
 export FiniteAllocationInput
 public FiniteAllocationOptimisationEstimator, AbstractCollateralAlgorithm,
        AbstractWeightRedistributionAlgorithm
+"""
+    allocation_target_weights(w::VecNum) -> VecNum
+    allocation_target_weights(w::VecVecNum)
+
+Read the target weights of a finite allocation from the `w` of an optimisation result.
+
+A result of one portfolio holds one weight vector, which the first method returns. A frontier holds one weight vector for each point, and an allocation takes one vector, so the second method raises. [`FiniteAllocationInput`](@ref) calls it on `res.w` when the caller states no `w`. It is the first place that reads the weights of a result, so a [`WeightsToShares`](@ref) step after a frontier optimiser raises here.
+
+# Arguments
+
+  - `w`: The `w` of the result.
+
+# Validation
+
+  - `w` is one weight vector, else an `ArgumentError` that names the number of points and the remedy.
+
+# Returns
+
+  - `w::VecNum`: The weights.
+
+# Related
+
+  - [`FiniteAllocationInput`](@ref)
+  - [`Frontier`](@ref)
+"""
+function allocation_target_weights(w::VecNum)
+    return w
+end
+function allocation_target_weights(w::VecVecNum)
+    return throw(ArgumentError("the optimisation result holds a frontier of $(length(w)) portfolios, and a finite allocation takes one weight vector. Pass one point as `FiniteAllocationInput(res; prices, w = res.w[i])`, or optimise with no Frontier. A WeightsToShares step cannot pick a point, so a Pipeline with one needs an optimiser with no Frontier."))
+end
 """
     allocation_horizon(res::NonFiniteAllocationOptimisationResult,
                        horizon::Option{<:Number} = nothing)

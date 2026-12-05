@@ -973,6 +973,21 @@ end
     @test_throws PO.IsNothingError FiniteAllocationInput(; w = [1.0], prices = [1.0],
                                                          fees = Fees(; l = 0.01))
     @test FiniteAllocationInput(; w = [1.0], prices = [1.0], cash = 5.0).prev_cash == 5.0
+    # A price that is not positive is refused, and the error names the asset. A zero price
+    # reached the greedy allocator, which raised an InexactError on Int64(Inf).
+    for bad in (0.0, -2.0)
+        err = try
+            FiniteAllocationInput(; w = fill(0.25, 4), prices = [1.0, bad, 2.0, 3.0],
+                                  cash = 1e4)
+        catch e
+            e
+        end
+        @test err isa DomainError && err.val == bad
+        @test occursin("the price of asset 2", err.msg)
+    end
+    # A NaN price is an Unpriced Asset, and it passes.
+    @test isa(FiniteAllocationInput(; w = fill(0.25, 4), prices = [1.0, NaN, 2.0, 3.0]),
+              FiniteAllocationInput)
 end
 @testset "The collateral algorithms against their docstrings (#1337)" begin
     using PortfolioOptimisers, Test, StableRNGs, HiGHS
@@ -1104,6 +1119,8 @@ end
         @test collect(optimise(alg, ffun).shares) == collect(optimise(alg, fai).shares)
     end
 end
+# `Accessors.@set` expands when the test set is lowered, before a `using` inside it runs.
+using Accessors: Accessors
 @testset "A NaN price marks an Unpriced Asset, and both allocators read one rule (#1950)" begin
     using PortfolioOptimisers, Test, HiGHS
     PO = PortfolioOptimisers
@@ -1211,7 +1228,14 @@ end
 
     # Validation.
     @test_throws DomainError FiniteAllocationInput(; w = [1.0], prices = [Inf])
+    # A rule that moves the weight to no asset is `nothing`, so an empty `idx` is refused in
+    # the inner constructor, and the keyword form, the positional form and a lens write all
+    # run the check (#2566, #2197).
     @test_throws IsEmptyError AssetRedistribution(; idx = Int[])
+    @test_throws IsEmptyError AssetRedistribution(Int[])
+    ar = AssetRedistribution(; idx = 1)
+    @test_throws IsEmptyError Accessors.@set ar.idx = Int[]
+    @test_throws IsEmptyError PortfolioOptimisers.rebuild_struct(ar, (; idx = Int[]))
     @test_throws DomainError AssetRedistribution(; idx = 0)
     @test_throws BoundsError AssetRedistribution(; idx = 9)([0.5, 0.5], [false, true])
 end

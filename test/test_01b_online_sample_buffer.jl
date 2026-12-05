@@ -292,6 +292,13 @@ end
               "inner.inner"
         @test isnothing(po.online_wrapper_path(HostProbe(; inner = BufferProbe())))
         @test isnothing(po.online_wrapper_path(1))
+        # The walk reads each field by a constant name, so the batch entry of each call of
+        # `optimise` allocates nothing. A loop over the names boxed each field (#2536).
+        @test po.estimator_fields(typeof(sp)) == (:inner, :sched)
+        walk(x) = PortfolioOptimisers.online_wrapper_path(x)
+        iv = InverseVolatility()
+        walk(iv)
+        @test (@allocated walk(iv)) == 0
         # A *callable* schedule cannot be checked at construction, because its value does not
         # exist until the fold does. A wrapper it returns therefore reaches the fold
         # unresolved, and meets a message naming the warm-up rather than the generic one.

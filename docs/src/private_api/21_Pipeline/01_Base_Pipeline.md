@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base Pipeline, private API of PortfolioOptimisers.jl: PIPELINE_DATA_SLOTS, PIPELINE_SLOTS, PIPELINE_INVALIDATES, PIPELINE_ROUTING_TARGETS, …"
+Description = "Base Pipeline, private API of PortfolioOptimisers.jl: PIPELINE_DATA_SLOTS, PIPELINE_SLOTS, PIPELINE_TERMINAL_SLOTS, PIPELINE_INVALIDATES, …"
 ```
 
 # Base Pipeline: private API
@@ -11,6 +11,7 @@ The abstract types of the preprocessing estimators and of their results, the pri
 ```@docs
 PIPELINE_DATA_SLOTS
 PIPELINE_SLOTS
+PIPELINE_TERMINAL_SLOTS
 PIPELINE_INVALIDATES
 PIPELINE_ROUTING_TARGETS
 PIPELINE_OPTIONAL_TARGETS
@@ -23,7 +24,8 @@ PipelineContext
 TargetedConstraint
 PipelineUncertaintySets
 unroutable_target
-assert_opt_last
+assert_terminal_order
 pipe_reads
 pipe_writes
+is_allocation_step
 ```

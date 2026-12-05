@@ -45,10 +45,10 @@ Its weights were solved over the full universe, and a sub-portfolio of them has 
   - [`TimeDependent`](@ref)
   - [`MultipleRandomised`](@ref)
 """
-function port_opt_view(res::NonFiniteAllocationOptimisationResult, ::Colon, args...)
+function port_opt_view(res::OptimisationResult, ::Colon, args...)
     return res
 end
-function port_opt_view(::NonFiniteAllocationOptimisationResult, ::Any, args...)
+function port_opt_view(::OptimisationResult, ::Any, args...)
     return throw(ArgumentError("a precomputed optimisation result cannot be viewed to an asset subset: its weights were solved over the full universe and a sub-portfolio of them has no defined meaning. A TimeDependent schedule holding precomputed results is therefore incompatible with asset-subsampling cross-validation (e.g. MultipleRandomised); use estimator entries there instead."))
 end
 # A precomputed fallback answers on the universe it was solved on, so the view of its
@@ -470,6 +470,59 @@ function shared_series_solve(opt, args...; kwargs...)
     return _optimise(opt, args...; kwargs...)
 end
 """
+    walk_fallbacks(solve, opt::OptimisationEstimator) -> OptimisationResult
+
+Solve an optimisation estimator with `solve`, and walk its fallback chain when a solve fails.
+
+[`optimise`](@ref) calls it with a solve on the data. A pipeline whose window keeps no row calls it with a solve that fails, see [`empty_window_answer`](@ref). One function then owns the rule of the chain.
+
+# Algorithm
+
+ 1. Solve `opt` with `solve`, giving `res`.
+ 2. Return `res` when it gave an answer, or when `opt.fb` is `nothing`. [`any_solved`](@ref) reads `res.retcode`. The chain `fb` does not exist yet, so this answer allocates no chain. An estimator whose `fb` has the type `Nothing` then has the return type of `res`.
+ 3. Otherwise record `(current_opt, res)` in the chain `fb`, with `current_opt` equal to `opt` at the first pass. Take `current_opt.fb` as the new `current_opt`, warn that the fallback runs, and solve it with `solve`.
+ 4. Repeat step 3 until [`any_solved`](@ref) holds of `res.retcode`, `current_opt` is a precomputed result, or `current_opt.fb` is `nothing`.
+ 5. Return `res` rebuilt with `fb` through [`factory`](@ref).
+
+# Arguments
+
+  - `solve`: A function of one estimator or one precomputed result that returns an [`OptimisationResult`](@ref). It returns a precomputed result unchanged.
+  - `opt`: The first estimator of the chain.
+
+# Returns
+
+  - `res::OptimisationResult`: The answer of the chain, carrying the failed attempts in `fb`.
+
+# Related
+
+  - [`optimise`](@ref)
+  - [`any_solved`](@ref)
+  - [`FbChain`](@ref)
+"""
+function walk_fallbacks(solve::F, opt::OptimisationEstimator) where {F}
+    res = solve(opt)
+    # A solve with a success, or an estimator with no fallback, is the answer. It returns
+    # before the chain exists, so it allocates no chain, and for a `fb` of type `Nothing` the
+    # compiler knows the type of the answer: the type of `res`.
+    if any_solved(res.retcode) || isnothing(opt.fb)
+        return res
+    end
+    fb = Tuple{OptimisationEstimator, OptimisationResult}[]
+    current_opt = opt
+    # A precomputed result answers itself and ends the chain: its own `fb` records how it
+    # was answered, and is not a fallback to walk on to.
+    while !any_solved(res.retcode) &&
+          isa(current_opt, OptimisationEstimator) &&
+          !isnothing(current_opt.fb)
+        push!(fb, (current_opt, res))
+        current_opt = current_opt.fb
+        @warn("Using fallback method. Please ignore previous optimisation failure warnings.",
+              maxlog = log_limit(:warn), _id = @log_id(typeof(current_opt)))
+        res = solve(current_opt)
+    end
+    return factory(res, fb)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Solve an optimisation estimator, and walk its fallback chain when a solve fails.
@@ -484,11 +537,8 @@ It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) a
 
  1. Refuse an [`Online`](@ref) in the tree of `opt` with [`assert_batch_entry`](@ref).
  2. Reset every time-dependent schedule of `opt` to its fold-less value with [`reset_time_dependent_estimator`](@ref), giving `current_opt`.
- 3. Solve `current_opt` with [`shared_series_solve`](@ref), which drops the observations of a Shared Series gap that `current_opt` reads before [`_optimise`](@ref) runs, giving `res`. A precomputed result gives itself.
- 4. Return `res` when it gave an answer, or when `current_opt.fb` is `nothing`. [`any_solved`](@ref) reads `res.retcode`, so one code must be an [`OptimisationSuccess`](@ref), and a frontier sweep must hold one success among the codes of its points. The chain `fb` does not exist yet, so this answer allocates no chain, and an estimator whose `fb` has the type `Nothing` has the return type of `res`.
- 5. Otherwise record `(current_opt, res)` in the chain `fb`, take `current_opt.fb` as the new `current_opt`, warn that the fallback runs, and solve it as in step 3.
- 6. Repeat step 5 until [`any_solved`](@ref) holds of `res.retcode`, `current_opt` is a precomputed result, or `current_opt.fb` is `nothing`.
- 7. Return `res` rebuilt with `fb` through [`factory`](@ref).
+ 3. Walk the fallback chain of `current_opt` with [`walk_fallbacks`](@ref). Its solve is [`shared_series_solve`](@ref), which drops the observations of a Shared Series gap that an estimator reads before [`_optimise`](@ref) runs. A precomputed result gives itself.
+ 4. Return the answer of the chain. [`any_solved`](@ref) reads its return code, so one code must be an [`OptimisationSuccess`](@ref), and a frontier sweep must hold one success among the codes of its points.
 
 # Arguments
 
@@ -507,6 +557,7 @@ It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) a
 # Related
 
   - [`_optimise`](@ref)
+  - [`walk_fallbacks`](@ref)
   - [`any_solved`](@ref)
   - [`FbChain`](@ref)
   - [`reset_time_dependent_estimator`](@ref)
@@ -514,27 +565,8 @@ It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) a
 """
 function optimise(opt::OptimisationEstimator, args...; kwargs...)
     assert_batch_entry(opt, "`optimise`")
-    current_opt = reset_time_dependent_estimator(opt)
-    res = shared_series_solve(current_opt, args...; kwargs...)
-    # A solve with a success, or an estimator with no fallback, is the answer. It returns
-    # before the chain exists, so it allocates no chain, and for a `fb` of type `Nothing` the
-    # compiler knows the type of the answer: the type of `res`.
-    if any_solved(res.retcode) || isnothing(current_opt.fb)
-        return res
-    end
-    fb = Tuple{OptimisationEstimator, OptimisationResult}[]
-    # A precomputed result answers itself and ends the chain: its own `fb` records how it
-    # was answered, and is not a fallback to walk on to.
-    while !any_solved(res.retcode) &&
-          isa(current_opt, OptimisationEstimator) &&
-          !isnothing(current_opt.fb)
-        push!(fb, (current_opt, res))
-        current_opt = current_opt.fb
-        @warn("Using fallback method. Please ignore previous optimisation failure warnings.",
-              maxlog = log_limit(:warn), _id = @log_id(typeof(current_opt)))
-        res = shared_series_solve(current_opt, args...; kwargs...)
-    end
-    return factory(res, fb)
+    return walk_fallbacks(x -> shared_series_solve(x, args...; kwargs...),
+                          reset_time_dependent_estimator(opt))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

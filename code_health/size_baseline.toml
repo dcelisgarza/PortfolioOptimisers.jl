@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "48aeeb16043"
+commit = "8ee563c0e50"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 35, doc = 0, comment = 5, blank = 4, total = 44 }
@@ -30,7 +30,7 @@ commit = "48aeeb16043"
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 140, doc = 0, comment = 14, blank = 0, total = 154 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { code = 118, doc = 0, comment = 19, blank = 0, total = 137 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 121, doc = 0, comment = 25, blank = 0, total = 146 }
-"src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 280, doc = 0, comment = 29, blank = 0, total = 309 }
+"src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 281, doc = 0, comment = 29, blank = 0, total = 310 }
 "src/01_Base/01_DocstringDictionaries/07_FieldDict.jl" = { code = 3, doc = 0, comment = 2, blank = 0, total = 5 }
 "src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { code = 92, doc = 0, comment = 4, blank = 0, total = 96 }
 "src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { code = 221, doc = 0, comment = 66, blank = 0, total = 287 }
@@ -52,7 +52,7 @@ commit = "48aeeb16043"
 "src/01_Base/13_KappaLog.jl" = { code = 3, doc = 40, comment = 0, blank = 19, total = 62 }
 "src/01_Base/14_PartialFit.jl" = { code = 102, doc = 294, comment = 3, blank = 168, total = 567 }
 "src/01_Base/15_Online_a.jl" = { code = 494, doc = 843, comment = 2, blank = 411, total = 1750 }
-"src/01_Base/15_Online_b.jl" = { code = 193, doc = 487, comment = 8, blank = 242, total = 930 }
+"src/01_Base/15_Online_b.jl" = { code = 193, doc = 488, comment = 11, blank = 242, total = 934 }
 "src/01_Base/16_CoveragePolicy.jl" = { code = 382, doc = 797, comment = 6, blank = 369, total = 1554 }
 "src/01_Base/17_ReturnsSource.jl" = { code = 95, doc = 320, comment = 0, blank = 165, total = 580 }
 "src/01_Base/18_CountFraction.jl" = { code = 92, doc = 250, comment = 7, blank = 118, total = 467 }
@@ -300,7 +300,7 @@ commit = "48aeeb16043"
 "src/11_UncertaintySets/10_CompactRadiusRules.jl" = { code = 90, doc = 212, comment = 8, blank = 74, total = 384 }
 "src/12_Turnover.jl" = { code = 84, doc = 462, comment = 6, blank = 182, total = 734 }
 "src/13_Fees.jl" = { code = 422, doc = 1362, comment = 12, blank = 562, total = 2358 }
-"src/14_NetReturnsDrawdowns.jl" = { code = 473, doc = 1310, comment = 17, blank = 582, total = 2382 }
+"src/14_NetReturnsDrawdowns.jl" = { code = 477, doc = 1362, comment = 17, blank = 604, total = 2460 }
 "src/15_Tracking.jl" = { code = 177, doc = 733, comment = 2, blank = 306, total = 1218 }
 "src/16_RiskMeasures/01_Base_RiskMeasures.jl" = { code = 500, doc = 1603, comment = 21, blank = 753, total = 2877 }
 "src/16_RiskMeasures/02_Variance.jl" = { code = 293, doc = 832, comment = 21, blank = 298, total = 1444 }
@@ -336,11 +336,11 @@ commit = "48aeeb16043"
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { code = 130, doc = 425, comment = 3, blank = 228, total = 786 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { code = 72, doc = 116, comment = 4, blank = 64, total = 256 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { code = 474, doc = 788, comment = 7, blank = 371, total = 1640 }
-"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { code = 93, doc = 397, comment = 0, blank = 187, total = 677 }
-"src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { code = 150, doc = 288, comment = 18, blank = 146, total = 602 }
+"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { code = 93, doc = 407, comment = 0, blank = 188, total = 688 }
+"src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { code = 154, doc = 306, comment = 18, blank = 156, total = 634 }
 "src/17_Optimisation/01_Base_Optimisation/06_PanelCollapse.jl" = { code = 307, doc = 504, comment = 13, blank = 232, total = 1056 }
 "src/17_Optimisation/01_Base_Optimisation/07_ResultInvestableView.jl" = { code = 75, doc = 133, comment = 11, blank = 62, total = 281 }
-"src/17_Optimisation/01_Base_Optimisation/08_UniverseAxisOrder.jl" = { code = 97, doc = 144, comment = 0, blank = 74, total = 315 }
+"src/17_Optimisation/01_Base_Optimisation/08_UniverseAxisOrder.jl" = { code = 100, doc = 147, comment = 0, blank = 74, total = 321 }
 "src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_a.jl" = { code = 471, doc = 892, comment = 62, blank = 381, total = 1806 }
 "src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_b.jl" = { code = 232, doc = 479, comment = 24, blank = 166, total = 901 }
 "src/17_Optimisation/02_CrossValidation/02_KFold.jl" = { code = 86, doc = 125, comment = 1, blank = 49, total = 261 }
@@ -419,7 +419,7 @@ commit = "48aeeb16043"
 "src/17_Optimisation/06_Meta/02_NestedClustered.jl" = { code = 400, doc = 471, comment = 34, blank = 167, total = 1072 }
 "src/17_Optimisation/06_Meta/03_Stacking.jl" = { code = 292, doc = 386, comment = 27, blank = 134, total = 839 }
 "src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { code = 308, doc = 445, comment = 25, blank = 155, total = 933 }
-"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { code = 369, doc = 967, comment = 14, blank = 389, total = 1739 }
+"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { code = 467, doc = 1067, comment = 14, blank = 435, total = 1983 }
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { code = 216, doc = 395, comment = 33, blank = 124, total = 768 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { code = 158, doc = 220, comment = 20, blank = 79, total = 477 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { code = 42, doc = 61, comment = 4, blank = 20, total = 127 }
@@ -427,7 +427,7 @@ commit = "48aeeb16043"
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection.jl" = { code = 485, doc = 1132, comment = 16, blank = 471, total = 2104 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { code = 304, doc = 764, comment = 7, blank = 279, total = 1354 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { code = 384, doc = 576, comment = 9, blank = 242, total = 1211 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { code = 245, doc = 559, comment = 9, blank = 224, total = 1037 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { code = 245, doc = 561, comment = 9, blank = 225, total = 1040 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { code = 402, doc = 895, comment = 3, blank = 317, total = 1617 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { code = 320, doc = 740, comment = 10, blank = 297, total = 1367 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { code = 500, doc = 1178, comment = 11, blank = 438, total = 2127 }
@@ -437,8 +437,11 @@ commit = "48aeeb16043"
 "src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { code = 206, doc = 352, comment = 5, blank = 181, total = 744 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 476, doc = 746, comment = 24, blank = 359, total = 1605 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 97, doc = 227, comment = 1, blank = 84, total = 409 }
-"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 93, doc = 222, comment = 11, blank = 111, total = 437 }
+"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 419, doc = 721, comment = 11, blank = 332, total = 1483 }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { code = 228, doc = 348, comment = 6, blank = 158, total = 740 }
+"src/17_Optimisation/13_Blend/01_Blend.jl" = { code = 329, doc = 558, comment = 6, blank = 234, total = 1127 }
+"src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { code = 94, doc = 250, comment = 0, blank = 111, total = 455 }
+"src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { code = 178, doc = 180, comment = 2, blank = 88, total = 448 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 234, doc = 700, comment = 43, blank = 251, total = 1228 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37, doc = 67, comment = 4, blank = 36, total = 144 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 476, doc = 773, comment = 19, blank = 283, total = 1551 }
@@ -448,18 +451,22 @@ commit = "48aeeb16043"
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { code = 467, doc = 1018, comment = 7, blank = 412, total = 1904 }
 "src/19_FactorAttribution/03_FactorAttributionRealisedMethods.jl" = { code = 341, doc = 465, comment = 2, blank = 233, total = 1041 }
 "src/20_AssetSelection.jl" = { code = 315, doc = 810, comment = 3, blank = 401, total = 1529 }
-"src/21_Pipeline/01_Base_Pipeline.jl" = { code = 162, doc = 449, comment = 0, blank = 201, total = 812 }
-"src/21_Pipeline/02_StepExecution.jl" = { code = 459, doc = 605, comment = 12, blank = 330, total = 1406 }
-"src/21_Pipeline/03_Pipeline.jl" = { code = 485, doc = 636, comment = 12, blank = 353, total = 1486 }
-"src/21_Pipeline/04_PredictionCV.jl" = { code = 215, doc = 267, comment = 2, blank = 139, total = 623 }
-"src/21_Pipeline/05_SearchCrossValidation.jl" = { code = 142, doc = 274, comment = 22, blank = 109, total = 547 }
-"src/21_Pipeline/06_OnlinePipeline.jl" = { code = 380, doc = 468, comment = 4, blank = 223, total = 1075 }
+"src/21_Pipeline/01_Base_Pipeline.jl" = { code = 190, doc = 496, comment = 2, blank = 223, total = 911 }
+"src/21_Pipeline/02_StepExecution.jl" = { code = 469, doc = 625, comment = 13, blank = 341, total = 1448 }
+"src/21_Pipeline/03_Pipeline.jl" = { code = 497, doc = 634, comment = 17, blank = 348, total = 1496 }
+"src/21_Pipeline/04_PredictionCV.jl" = { code = 218, doc = 268, comment = 2, blank = 139, total = 627 }
+"src/21_Pipeline/05_SearchCrossValidation.jl" = { code = 145, doc = 277, comment = 22, blank = 109, total = 553 }
+"src/21_Pipeline/06_OnlinePipeline.jl" = { code = 386, doc = 481, comment = 4, blank = 231, total = 1102 }
 "src/21_Pipeline/07_AssetScorers.jl" = { code = 303, doc = 741, comment = 1, blank = 335, total = 1380 }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { code = 81, doc = 205, comment = 1, blank = 75, total = 362 }
+"src/21_Pipeline/09_ObservationWindow.jl" = { code = 327, doc = 492, comment = 0, blank = 244, total = 1063 }
+"src/21_Pipeline/10_BlendMembers.jl" = { code = 57, doc = 46, comment = 0, blank = 24, total = 127 }
+"src/21_Pipeline/11_WeightsToShares.jl" = { code = 235, doc = 299, comment = 4, blank = 129, total = 667 }
+"src/21_Pipeline/12_OnlineBlend.jl" = { code = 203, doc = 290, comment = 2, blank = 161, total = 656 }
 "src/22_Plotting.jl" = { code = 181, doc = 3122, comment = 111, blank = 1028, total = 4442 }
 "src/23_Aliases.jl" = { code = 265, doc = 591, comment = 24, blank = 161, total = 1041 }
 "src/24_Report/01_PredictionWeights.jl" = { code = 37, doc = 54, comment = 0, blank = 31, total = 122 }
 "src/24_Report/02_ReportModel.jl" = { code = 123, doc = 192, comment = 2, blank = 83, total = 400 }
 "src/24_Report/03_ReportWriters.jl" = { code = 322, doc = 252, comment = 2, blank = 136, total = 712 }
 "src/24_Report/04_PortfolioReport.jl" = { code = 307, doc = 378, comment = 4, blank = 180, total = 869 }
-"src/PortfolioOptimisers.jl" = { code = 39, doc = 3, comment = 29, blank = 5, include = 437, total = 513 }
+"src/PortfolioOptimisers.jl" = { code = 39, doc = 3, comment = 29, blank = 5, include = 444, total = 520 }

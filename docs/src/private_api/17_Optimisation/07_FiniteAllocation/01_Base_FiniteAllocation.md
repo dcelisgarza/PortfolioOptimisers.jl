@@ -11,7 +11,10 @@ FOptE_FOpt_FbChain
 CollateralAlg_Func
 RedistributionAlg_Func
 redistribution_side_weight
+redistribute_side_mass!
+redistributes_deficit
 assert_redistribution_rule
+allocation_target_weights
 allocation_horizon
 setup_alloc_optim
 prepare_finite_allocation
