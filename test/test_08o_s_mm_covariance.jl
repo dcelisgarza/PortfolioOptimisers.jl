@@ -31,6 +31,15 @@ function s_outlier_sample(rng, n, p, nbad, shift)
     X[bad, :] .= shift .+ randn(rng, nbad, p)
     return X, clean, bad
 end
+# A Degenerate Start Rule of a user: it counts the degenerate starts and ranks each one by a
+# large multiple of the M-scale of its last iterate.
+struct CountingDegenerateStart <: POS.AbstractDegenerateStartRule
+    count::Base.RefValue{Int}
+end
+function POS.degenerate_start_scale(rule::CountingDegenerateStart, s::Number)
+    rule.count[] += 1
+    return 1e6 * s
+end
 # A rho of a user with the three methods of the interface of v0.34.15 alone, and no
 # `s_consistency`: the bisquare rho under another name.
 struct UserBisquareRho <: POS.AbstractSRho end
@@ -334,6 +343,22 @@ end
         @test_throws DomainError POS.s_isteps(RockeRho(), X10,
                                               starts[findfirst(isinf, scales)]..., false, k,
                                               b, POS.S_MAX_ITER, nothing)
+        # The refinement of `FastS` reads the rule too: 12 of its 20 starts are degenerate
+        # within `n_refine` I-steps, so `nothing` raises there, and the default drops them.
+        fs = FastS(; seed = 1)
+        fstarts = POS.s_starts(fs, X10, nothing, 8)
+        @test_throws "Use `degenerate = DropDegenerateStart()`" POS.s_refine(fs, RockeRho(),
+                                                                             X10, fstarts,
+                                                                             false, k, b,
+                                                                             nothing)
+        kept = POS.s_refine(fs, RockeRho(), X10, fstarts, false, k, b,
+                            DropDegenerateStart())
+        @test length(kept) == fs.n_best
+        # A rule of the user is read at each degenerate start, the 4 of `DetS`.
+        own = CountingDegenerateStart(Ref(0))
+        @test (@test_logs cov(SCovariance(; rho = RockeRho(), degenerate = own), X10)) ==
+              cov(rocke, X10)
+        @test own.count[] == 4
         # A window with no degenerate start gives the same fit under both readings.
         Y = randn(StableRNG(3), 60, 3)
         @test cov(bare, Y) == cov(rocke, Y)
