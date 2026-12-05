@@ -794,6 +794,7 @@ The low order block can give the probabilities ``\\mathbf{w}`` of its scenarios.
  1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref).
  2. Compute the low order block `pr` with `pe.pe`, and pass `F` to it.
  3. Read the probabilities `w = pr.w` of its scenarios. Cut `X` and `pnl` to the rows that `w` weighs, with [`scenario_rows`](@ref).
+    The mean estimator of `pe.kte` or `pe.ske` can need more observations than these rows hold. Then return the `NaN` estimate with a warning that names the cause, see [`high_order_rows_message`](@ref).
  4. Compute the square cokurtosis `kt` with `factory(pe.kte, w)`. A `nothing` estimator gives a `nothing` moment.
  5. Compute the coskewness `sk` and its negative spectral form `V` with `factory(pe.ske, w)`. A `nothing` estimator gives `nothing` for both.
  6. Build the structure matrices at the asset count `size(pr.X, 2)` with [`dup_elim_sum_matrices`](@ref). Take all three when steps 4 and 5 both gave a moment. Take `L2` and `S2` alone when step 4 gave a moment and step 5 did not. Take none in the other cases. `D2` goes with `sk`, and `L2` and `S2` go with `kt`. The second case has no `sk`, and its `D2` is `nothing`.
@@ -838,6 +839,12 @@ function prior(pe::HighOrderPriorEstimator, X::MatNum, F::Option{<:MatNum} = not
     # those of the same distribution as `mu` and `sigma` (#1650).
     w = pr.w
     X, pnl = scenario_rows(w, X, pnl)
+    # A co-moment whose mean estimator needs more observations than the window holds gives the
+    # `NaN` estimate with its cause, as a member of an `EmpiricalPrior` does (#2604, #2613).
+    msg = high_order_rows_message(pe.kte, pe.ske, X, pnl; kwargs...)
+    if !isnothing(msg)
+        return high_order_no_asset_prior("HighOrderPriorEstimator", msg, @log_id(), pr)
+    end
     kt = cokurtosis(factory(pe.kte, w), X, pnl; kwargs...)
     sk, V = coskewness(factory(pe.ske, w), X, pnl; kwargs...)
     eoc = high_order_moment_counts(pe.ske, pe.kte, w, X, size(pr.X, 1); kwargs...)
@@ -1011,6 +1018,74 @@ function scenario_rows(w::ObsWeights, X::MatNum, pnl::Option{<:AssetPanel})
     end
     idx = (t - s + 1):t
     return view(X, idx, :), port_opt_view(pnl, idx, :, nothing)
+end
+"""
+    high_order_rows_message(kte, ske, X::MatNum, pnl::Option{<:AssetPanel};
+                            active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                            kwargs...) -> Option{String}
+
+Return the first cause that stops the fit of the cokurtosis estimator `kte` or the coskewness estimator `ske` over `X`. Return `nothing` when both can fit `X`.
+
+A [`Cokurtosis`](@ref) and a [`Coskewness`](@ref) fit their mean estimator `me` over the observations. The row limit of the mean estimator is then a limit of the co-moment, see [`fit_rows_message`](@ref). A high order prior reads this function before it fits its co-moments, and returns [`high_order_no_asset_prior`](@ref) when it gives a cause. The function reads `kte` first, because the fit computes the cokurtosis first. A residual correction of a [`HighOrderFactorPriorEstimator`](@ref) gives the two mean estimators of its residuals in place of the two co-moments.
+
+# Arguments
+
+  - `kte`: The cokurtosis estimator, its mean estimator, or `nothing`.
+  - `ske`: The coskewness estimator, its mean estimator, or `nothing`.
+  - `X`: The observations that the estimators fit, `observations × assets`.
+  - $(arg_dict[:pnl_prior])
+  - $(arg_dict[:cvg_active_mask])
+  - `kwargs...`: The other keywords of the fit, which the function does not read.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`fit_rows_message`](@ref)
+  - [`high_order_no_asset_prior`](@ref)
+  - [`HighOrderPriorEstimator`](@ref)
+  - [`HighOrderFactorPriorEstimator`](@ref)
+"""
+function high_order_rows_message(kte, ske, X::MatNum, pnl::Option{<:AssetPanel};
+                                 active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                                 kwargs...)
+    msg = fit_rows_message(kte, X, pnl; active_mask = active_mask)
+    return isnothing(msg) ? fit_rows_message(ske, X, pnl; active_mask = active_mask) : msg
+end
+"""
+    high_order_no_asset_prior(name::AbstractString, msg::AbstractString, id,
+                              pr::LowOrderPrior) -> HighOrderPrior
+
+Warn that a high order prior prices no asset of the window, and state the cause. Return the `NaN` estimate over the low order result `pr`, with no co-moment.
+
+The low order result keeps its returns `X` and the probabilities `w` of its scenarios, with their counts and divergences, through [`warned_no_asset_prior`](@ref). Its `mu` and `sigma` are `NaN` at every entry, so a solve over the result fails, and its fallback chain runs.
+
+# Arguments
+
+  - `name`: The name of the prior, which starts the warning.
+  - `msg`: The cause, from [`high_order_rows_message`](@ref).
+  - `id`: The identifier of the caller, from `@log_id()`.
+  - `pr`: The low order result of the embedded prior.
+
+# Returns
+
+  - `hop::HighOrderPrior`: The `NaN` estimate.
+
+# Related
+
+  - [`high_order_rows_message`](@ref)
+  - [`warned_no_asset_prior`](@ref)
+  - [`HighOrderPrior`](@ref)
+"""
+function high_order_no_asset_prior(name::AbstractString, msg::AbstractString, id,
+                                   pr::LowOrderPrior)
+    return HighOrderPrior(;
+                          pr = warned_no_asset_prior(name, msg, id, pr.X; w = pr.w,
+                                                     ens = pr.ens, eoc = pr.eoc,
+                                                     kld = pr.kld, ow = pr.ow,
+                                                     x_src = pr.x_src))
 end
 """
     read_comoment(f, est, w::Nothing, X::MatNum, pnl::Option{<:AssetPanel}; kwargs...)

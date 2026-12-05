@@ -225,6 +225,12 @@ of a window that covers no asset is a different case, and it stays (ADR 0117, am
   (#2627). The limit counts the assets of the Coverage Universe, as the fit does.
   The batch fit and the read of the fold read the same rows, so they agree. A direct call of each
   estimator keeps its named error, built from the same message.
+- A `HighOrderPriorEstimator` and a `HighOrderFactorPriorEstimator` read `fit_rows_message` over
+  their cokurtosis and coskewness estimators, whose mean estimator `me` fits the window, before
+  the co-moments (#2613). Each reads the rows that its fit reads: the rows that the scenario
+  probabilities weigh, the factor returns for a factor prior, and the investable returns for the
+  mean of the residuals under `rsd`. A cause gives the `NaN` estimate of the low order block with
+  no co-moment, with a warning. The fold of a `HighOrderPriorEstimator` reads the same rows.
 - A `LowDimensionEnsemblePrior` over fewer than three rows returns `no_asset_prior`, because two
   regression pairs are the fewest whose regressor covariance exists.
 - The read of a folded prior keeps its arm for the error. A prior that a user writes can still
@@ -255,8 +261,9 @@ also marks a defect, as for #2597. Rejected: a new error type for a short window
 catches. A direct call then loses its named `DomainError`. Rejected: one method of
 `fit_rows_message` for each wrapper. About fifteen wrappers hold a moment estimator, and a new one
 misses its method with no error. The walk of the fields reaches each of them. A windowed wrapper
-reads the limit of its inner estimator over the whole window, so it never gives a false `NaN`
-estimate. A window that the wrapper cuts below the limit can still raise.
+takes one method, because it cuts the rows: it reads the limit of its inner estimator over the
+rows of its window, with the panel and the active mask cut to them, as its fit does (#2613). The
+first form read the whole window, and a window that the wrapper cut below the limit raised.
 
 Rejected for now: one structural check in place of the guard in each composite (option C, #2596).
 A new composite can forget the guard, and a later change makes the check part of the shape of a

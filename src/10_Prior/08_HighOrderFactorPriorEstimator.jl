@@ -707,7 +707,7 @@ Where:
 
  1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref).
  2. Compute the low order block `pr` with `pe.pe`. When `pr` prices no asset, see [`prices_no_asset`](@ref), return a [`HighOrderPrior`](@ref) over `pr` with no co-moment, the `NaN` estimate of the low order block. A wrapped [`FactorPrior`](@ref) over a factor prior in its warm-up prices no asset. Otherwise, check that `pr` holds a regression result, and derive the Investable Mask from it with [`investable_mask`](@ref). Cut the whole prior result to the investable universe with [`port_opt_view`](@ref), and call the result `rpr`. `X` is an argument and not a block of the prior result, so cut it in the same way, and call it `Xr`. Take the reconstructed returns `posterior_X = rpr.X` and the loadings `M = rpr.rr.M`. When every asset is investable, the mask is `nothing`, the method cuts nothing, and the steps below run on `pr`. The cut comes **before** the lift, because the lift spreads a non-investable asset much further. One `NaN` row of loadings makes a full `NaN` band of `kron(M, M)`, and the projection spreads it over most of the cokurtosis. [`posdef!`](@ref) then refuses the matrix with a LAPACK error that does not name the asset.
- 3. Read the probabilities `w = pr.w` of the scenarios. Cut `F` to the rows `Fw` that `w` weighs, with [`scenario_rows`](@ref). Read the counts `T_sk` and `T_kt` of `factory(pe.ske, w)` and `factory(pe.kte, w)` over `Fw` with [`high_order_observation_count`](@ref). Compute the factor square cokurtosis `f_kt` with `factory(pe.kte, w)` on `Fw`. When `f_kt` is not `nothing`, build `kM = kron(M, M)`, and project `posterior_kt = kM * f_kt * transpose(kM)`. Process `posterior_kt` with the estimator that [`cokurtosis_processor`](@ref)`(pe.kte)` gives, through [`sample_matrix_processing!`](@ref) at the count `T_kt`.
+ 3. Read the probabilities `w = pr.w` of the scenarios. Cut `F` to the rows `Fw` that `w` weighs, with [`scenario_rows`](@ref). The mean estimator of `pe.kte` or `pe.ske` can need more observations than `Fw` holds. Under `pe.rsd`, the mean estimator of the residuals of step 6 can need more than the rows of `Xr`. In both cases, return the `NaN` estimate with a warning that names the cause, see [`factor_comoment_rows_message`](@ref). Read the counts `T_sk` and `T_kt` of `factory(pe.ske, w)` and `factory(pe.kte, w)` over `Fw` with [`high_order_observation_count`](@ref). Compute the factor square cokurtosis `f_kt` with `factory(pe.kte, w)` on `Fw`. When `f_kt` is not `nothing`, build `kM = kron(M, M)`, and project `posterior_kt = kM * f_kt * transpose(kM)`. Process `posterior_kt` with the estimator that [`cokurtosis_processor`](@ref)`(pe.kte)` gives, through [`sample_matrix_processing!`](@ref) at the count `T_kt`.
  4. Compute the factor coskewness `f_sk` and its negative spectral form `f_V` with `factory(pe.ske, w)` on `Fw`. When `f_sk` is not `nothing`, build `kM` if step 3 did not, and project `posterior_sk = M * f_sk * transpose(kM)`.
  5. Build the structure matrices with [`dup_elim_sum_matrices`](@ref) two times. Build `D2`, `L2` and `S2` at the **full** asset count, and `f_D2`, `f_L2` and `f_S2` at the factor count. The asset count is the full count, because step 12 expands the co-moments, and the constructor checks the matrices against `length(pr.mu)`. At both dimensions, the method selects the matrices by the rule of `prior(::HighOrderPriorEstimator, …)`.
  6. When `pe.rsd` is `true`, take the reconstruction error `err = Xr - posterior_X`. Under a Scenario Cap, `posterior_X` holds only the last rows. Then the method uses `F * transpose(M) .+ transpose(b)` over every row in place of `posterior_X`, as the residual block of `sigma` does.
@@ -816,6 +816,14 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
     # the model, as the residual block of `sigma` does (ADR 0205).
     w = pr.w
     Fw = scenario_rows(w, F, nothing)[1]
+    # A co-moment whose mean estimator needs more observations than the factor returns hold,
+    # or under `rsd` a mean of the residuals that needs more than the rows of `Xr` hold, gives
+    # the `NaN` estimate with its cause, as a member of an `EmpiricalPrior` does (#2613).
+    msg = factor_comoment_rows_message(pe, Fw, Xr)
+    if !isnothing(msg)
+        return high_order_no_asset_prior("HighOrderFactorPriorEstimator", msg, @log_id(),
+                                         pr)
+    end
     # The asset co-moments are lifted from the factor co-moments, so each is worth the count
     # of the estimator that fits its factor co-moment, and its denoiser reads that count
     # (#1893).
@@ -939,6 +947,45 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
     # plain high order prior. The fit is the one place that says so.
     assert_matched_coverage(hop)
     return hop
+end
+"""
+    factor_comoment_rows_message(pe::HighOrderFactorPriorEstimator, Fw::MatNum, Xr::MatNum)
+        -> Option{String}
+
+Return the first cause that stops the fit of the co-moments of a [`HighOrderFactorPriorEstimator`](@ref), and `nothing` when it can fit them.
+
+The factor co-moments fit their mean estimators over the factor returns `Fw`. Under `pe.rsd`, the residual correction also averages the residuals of the investable returns `Xr`. It uses the mean estimators of [`cokurtosis_expected_returns`](@ref) and [`coskewness_expected_returns`](@ref). Each mean estimator can need more observations than its rows hold, see [`high_order_rows_message`](@ref).
+
+# Algorithm
+
+ 1. Read the cause of `pe.kte` and `pe.ske` over `Fw`. Return it when there is one, or when `pe.rsd` is `false`.
+ 2. Read the cause of the mean estimators of the residuals over `Xr`. A `nothing` co-moment has no such estimator.
+
+# Arguments
+
+  - `pe`: The high order factor prior estimator.
+  - `Fw`: The factor returns that the scenario probabilities weigh, `observations × factors`.
+  - `Xr`: The returns of the investable assets, `observations × assets`.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`high_order_rows_message`](@ref)
+  - [`high_order_no_asset_prior`](@ref)
+  - [`HighOrderFactorPriorEstimator`](@ref)
+"""
+function factor_comoment_rows_message(pe::HighOrderFactorPriorEstimator, Fw::MatNum,
+                                      Xr::MatNum)
+    msg = high_order_rows_message(pe.kte, pe.ske, Fw, nothing)
+    if !isnothing(msg) || !pe.rsd
+        return msg
+    end
+    kme = isnothing(pe.kte) ? nothing : cokurtosis_expected_returns(pe.kte)
+    sme = isnothing(pe.ske) ? nothing : coskewness_expected_returns(pe.ske)
+    return high_order_rows_message(kme, sme, Xr, nothing)
 end
 
 function factor_residual_config(pe::HighOrderFactorPriorEstimator)

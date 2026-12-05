@@ -2651,3 +2651,91 @@ end
         @test res.w ≈ [1.0, 0.0, 0.0, 0.0, 0.0]
     end
 end
+@testset "A co-moment whose mean estimator needs more observations than the window holds gives the `NaN` estimate, so a solve falls back (#2613)" begin
+    PO = PortfolioOptimisers
+    # A coskewness or a cokurtosis fits its mean estimator `me` over the window, and a high
+    # order prior read no limit of that estimator, so the prior raised its named error from
+    # `prior`, from the fold and from `optimise`. A windowed estimator fits its inner
+    # estimator over the rows of its window, and the limit read the whole returns. Each prior
+    # now reads the limit over the rows that the fit reads, and gives the `NaN` estimate.
+    bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    rme = RobustExpectedReturns()
+    rd4 = ReturnsResult(; nx = nx, X = X[1:4, :], nf = nf, F = F[1:4, :])
+    rd8 = ReturnsResult(; nx = nx, X = X[1:8, :], nf = nf, F = F[1:8, :])
+    rd10 = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
+    hop(; kwargs...) = HighOrderPriorEstimator(; pe = EmpiricalPrior(), kwargs...)
+    cases = (("a cokurtosis over a Bodnar-Okhrin-Parolya mean",
+              hop(; kte = Cokurtosis(; me = bop)), rd4, "HighOrderPriorEstimator",
+              r"Bodnar-Okhrin-Parolya coefficients"),
+             ("a coskewness over a robust mean", hop(; ske = Coskewness(; me = rme)), rd8,
+              "HighOrderPriorEstimator", r"small-sample correction of the MCD"),
+             ("a coskewness over a robust mean with no small-sample factor",
+              hop(;
+                  ske = Coskewness(;
+                                   me = RobustExpectedReturns(;
+                                                              ce = MCDCovariance(;
+                                                                                 ssc = nothing)))),
+              rd4, "HighOrderPriorEstimator", r"robust scatter of p assets"),
+             ("a windowed cokurtosis",
+              hop(; kte = WindowedCokurtosis(; kte = Cokurtosis(; me = bop), window = 4)),
+              rd, "HighOrderPriorEstimator", r"Bodnar-Okhrin-Parolya coefficients"),
+             ("a windowed coskewness",
+              hop(; ske = WindowedCoskewness(; ske = Coskewness(; me = rme), window = 8)),
+              rd, "HighOrderPriorEstimator", r"small-sample correction of the MCD"),
+             ("a windowed covariance",
+              EmpiricalPrior(;
+                             ce = WindowedCovariance(; ce = TylerCovariance(), window = 4)),
+              rd, "EmpiricalPrior", r"observations of positive weight"),
+             ("a windowed mean",
+              EmpiricalPrior(; me = WindowedExpectedReturns(; me = bop, window = 4)), rd,
+              "EmpiricalPrior", r"Bodnar-Okhrin-Parolya coefficients"),
+             ("a factor cokurtosis over a Bodnar-Okhrin-Parolya mean",
+              HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = bop)),
+              ReturnsResult(; nx = nx, X = X[1:3, :], nf = nf, F = F[1:3, :]),
+              "HighOrderFactorPriorEstimator", r"Bodnar-Okhrin-Parolya coefficients"),
+             # 10 rows give the robust mean of the 3 factors and not that of the 5 assets.
+             ("a robust mean of the residuals",
+              HighOrderFactorPriorEstimator(; ske = Coskewness(; me = rme)), rd10,
+              "HighOrderFactorPriorEstimator",
+              r"small-sample correction of the MCD has no positive factor for 10 observations of 5 assets"))
+    @testset "$(name)" for (name, pe, r, who, msg) in cases
+        pr = @test_logs((:warn,
+                         Regex("$(who) prices no asset of the window, and returns the `NaN` estimate: .*" *
+                               msg.pattern)), match_mode = :any, prior(pe, r))
+        @test PO.prices_no_asset(pr)
+        @test size(pr.X) == size(r.X)
+        res = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                fb = EqualWeighted()), r)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+    # A co-moment over a mean other than the sample mean has no fold, and the fold of a windowed
+    # estimator reads the limit over the rows of its window, as the batch fit does (#2503).
+    pro = with_logger(NullLogger()) do
+        return prior(PO.partial_fit!(cases[6][2], rd))
+    end
+    @test PO.prices_no_asset(pro)
+    @test pro.X == rd.X
+    # The mean of the residuals reads the limit only under the residual correction, and a
+    # window above each limit gives the co-moments.
+    pf = prior(HighOrderFactorPriorEstimator(; ske = Coskewness(; me = rme), rsd = false),
+               rd10)
+    @test !PO.prices_no_asset(pf)
+    @test all(isfinite, pf.sk)
+    ph = prior(hop(; kte = Cokurtosis(; me = bop), ske = Coskewness(; me = rme)), rd)
+    @test all(isfinite, ph.kt)
+    @test all(isfinite, ph.sk)
+    # The limit of a windowed estimator reads the rows of its window and the mask over them.
+    wtc = WindowedCovariance(; ce = TylerCovariance(), window = 4)
+    @test occursin("4", PO.fit_rows_message(wtc, X))
+    @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance(),
+                                                           window = 20), X[1:30, :]))
+    @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance()), X))
+    @test isnothing(PO.fit_rows_message(wtc, X; active_mask = trues(size(X)))) ==
+          isnothing(PO.fit_rows_message(TylerCovariance(), X[(end - 3):end, :]))
+    @test isnothing(PO.high_order_rows_message(nothing, nothing, X[1:2, :], nothing))
+    # A direct call keeps its named error.
+    @test_throws DomainError cokurtosis(Cokurtosis(; me = bop), rd4.X)
+    @test_throws DomainError cov(wtc, X)
+end
