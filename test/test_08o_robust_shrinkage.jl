@@ -616,6 +616,28 @@ end
             @test isposdef(@test_logs cov(ce, X))
         end
     end
+    @testset "The singular shape names `me` only for a free centre (#2633)" begin
+        # Two observations centred at their median are opposite vectors, so an intensity above
+        # the bound of a fixed centre can still give a singular shape. The fixed centre is
+        # not a remedy, and the error does not name it.
+        X = randn(StableRNG(1), 2, 3) ./ 100
+        pen(r; kw...) = TylerCovariance(;
+                                        shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                             intensity = r), kw...)
+        err = try
+            cov(pen(0.5; me = MedianExpectedReturns()), X)
+            nothing
+        catch e
+            e
+        end
+        @test err isa DomainError
+        @test occursin("centred at the fixed centre", err.msg)
+        @test !occursin("`me`", err.msg)
+        @test isposdef(cov(pen(0.7; me = MedianExpectedReturns()), X))
+        Y = randn(StableRNG(3051), 5, 3) ./ 100
+        zero_tn = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
+        @test_throws "Fix the centre with `me`" cov(zero_tn, Y)
+    end
     @testset "A rule of the user reads the centre of the fit (#2619)" begin
         X = randn(StableRNG(3), 30, 4)
         rule = CentreReadingIntensity(Union{Nothing, Vector{Float64}}[])

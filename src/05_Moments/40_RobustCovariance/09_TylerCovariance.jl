@@ -359,7 +359,7 @@ The function iterates with [`tyler_steps`](@ref), and warns when the iterations 
 
 # Validation
 
-  - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a `DomainError`. With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular.
+  - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a `DomainError`. With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular. The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
 
 # Returns
 
@@ -375,7 +375,11 @@ function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
     fit = tyler_steps(X, w, centre, reg)
     @argcheck(!isnothing(fit),
               DomainError(size(X),
-                          "the Tyler shape became singular in its fixed point. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"))
+                          if isnothing(centre)
+                              "the Tyler shape became singular in its fixed point. The observations lie on a hyperplane, or the location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"
+                          else
+                              "the Tyler shape became singular in its fixed point. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give. Use a larger shrinkage intensity or a longer window"
+                          end))
     mu, V, done = fit
     if !done
         @warn("The fixed point of Tyler's M-estimator did not converge in $(TYLER_MAX_ITER) iterations. The last iterate is returned.",
