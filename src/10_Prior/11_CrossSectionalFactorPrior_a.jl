@@ -475,6 +475,8 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     @fprop @vprop ve
     """
     $(field_dict[:ce]) It estimates the covariance of the standardised idiosyncratic returns, and the fit reads it only when `th` is positive. [`gap_fill_value`](@ref) on it gives the value of the cell of an inactive asset. The default gives `NaN`, so the fit passes the gap and the active mask of the panel to the estimator. A plain moment estimator gives zero, and the fit writes zero into the cell.
+
+    A robust scatter, such as [`MCDCovariance`](@ref) or [`TylerCovariance`](@ref), needs more observations than assets. Over a shorter window the prior gives the `NaN` estimate with a warning. A robust scatter also needs data in general position, and these residuals are often not. The regression makes the residuals of each observation orthogonal to its exposures. The fill writes zero into each cell of an asset whose variance is in its warm-up, and a column can then be constant. A robust scatter can then raise a `DomainError` over a longer window too, with or without its shrinkage.
     """
     @fprop @vprop ce
     """
@@ -908,6 +910,41 @@ $(DocStringExtensions.FIELDS)
     hist
 end
 """
+    cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator, S::Nothing,
+                                    amsk::AbstractMatrix{<:Bool}) -> nothing
+    cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator, S::MatNum,
+                                    amsk::AbstractMatrix{<:Bool}) -> Option{String}
+
+Return the cause when the covariance estimator `ce` of a [`CrossSectionalFactorPrior`](@ref) cannot fit the standardised idiosyncratic returns `S`, and `nothing` when it can.
+
+`ce` reads the rows of [`cross_sectional_correlation_rows`](@ref), so the function reads the limit of `ce` over the same rows with [`fit_rows_message`](@ref). A robust scatter, such as [`MCDCovariance`](@ref), needs more observations than assets. A `nothing` `S` means that the prior reads no residual: its threshold is zero, or the carry fold folded `ce`.
+
+# Arguments
+
+  - `ce`: Covariance estimator of the standardised idiosyncratic returns.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, or `nothing`.
+  - `amsk`: The active mask of the rows of `S`, `observations × assets`.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`cross_sectional_assemble`](@ref)
+  - [`cross_sectional_idiosyncratic_covariance`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function cross_sectional_scatter_message(::StatsBase.CovarianceEstimator, ::Nothing,
+                                         ::AbstractMatrix{<:Bool})
+    return nothing
+end
+function cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator, S::MatNum,
+                                         amsk::AbstractMatrix{<:Bool})
+    X, kw = cross_sectional_correlation_rows(ce, S, amsk)
+    return fit_rows_message(ce, X; kw...)
+end
+"""
     cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
                              ca::AppendedFactorModel, fit::NamedTuple, rde::ReturnsResult;
                              cache_reg::Bool = false, kwargs...) -> LowOrderPrior
@@ -919,11 +956,10 @@ The returns-matrix method of [`prior`](@ref) calls it after the variance history
 # Algorithm
 
  1. Record the degrees of freedom and the divisor of each variance with [`cross_sectional_variance_counts`](@ref), from the count `cnt`.
- 2. Standardise the idiosyncratic returns by `vs` with [`cross_sectional_standardised_residuals`](@ref), giving `S`, unless `fit` carries them. Take the latest idiosyncratic covariance `esigma` with [`cross_sectional_idiosyncratic_covariance`](@ref), from the same residuals with no fill, so a gap stays a gap for the correlation, and repair it under `pe.pdm`. When `fit` carries the `ce` that the carry fold folded over those residuals, read the covariance from its state instead.
+ 2. Standardise the idiosyncratic returns by `vs` with [`cross_sectional_standardised_residuals`](@ref), giving `S`, unless `fit` carries them. Rebuild the asset return scenarios `Xs` with [`cross_sectional_scenarios`](@ref), and take the base-currency returns of the rows that they keep. The covariance estimator `ce` can need more observations than the residuals hold, see [`cross_sectional_scatter_message`](@ref). Then return the `NaN` estimate over `Xs` with a warning that names the cause, through [`cross_sectional_no_asset_prior`](@ref). Otherwise, take the latest idiosyncratic covariance `esigma` with [`cross_sectional_idiosyncratic_covariance`](@ref), from the same residuals with no fill, so a gap stays a gap for the correlation, and repair it under `pe.pdm`. When `fit` carries the `ce` that the carry fold folded over those residuals, read the covariance from its state instead.
  3. Build the [`CrossSectionalFactorModel`](@ref) block `csfm`, with the raw exposures of the latest observation in `M`, the reduced ones `L` beside them, a zero `b`, and the Unseen Member rule `pe.unseen`, which the diagnostics and the attribution read. Under a family re-basis, expand the factor returns onto the raw axis with [`cross_sectional_expand`](@ref), each row with the basis of its lagged exposures, and store them in `fr`.
  4. Fit the Return Forecast under the Orthogonal Forecast Fit `pe.ofit` with [`cross_sectional_return_forecast`](@ref) on `rde`, giving the spanned coefficients `g`, the orthogonal part `ap` before `c`, and the history when a slot answers `true` to [`reads_forecast_history`](@ref). The history extends the rows `hist` of `fit` when the carry fold carries them. The forecast is the Result `rf` of `fit` when the carry fold carries it. Store the cache of the refit on the block with [`cross_sectional_stored_cache`](@ref): the active mask and the history, when `cache_reg` is `true`.
- 5. Rebuild the asset return scenarios `Xs` with [`cross_sectional_scenarios`](@ref), and take the base-currency returns of the rows that they keep.
- 6. Run the steps that read the factor moments with [`cross_sectional_moment_prior`](@ref): the refusal of a fit that determines no asset, the Calibration Slots, the blend, the expansion, the investable assets and the lift.
+ 5. Run the steps that read the factor moments with [`cross_sectional_moment_prior`](@ref): the refusal of a fit that determines no asset, the Calibration Slots, the blend, the expansion, the investable assets and the lift.
 
 # Arguments
 
@@ -977,14 +1013,26 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
     else
         fit.Sc
     end
-    esigma = cross_sectional_idiosyncratic_covariance(pe.th, something(fit.ce, pe.ce),
-                                                      pe.pdm, Sc, vs[end, :], amr)
+    ce = something(fit.ce, pe.ce)
+    L = ca.L
+    Xs = cross_sectional_scenarios(f_pr.X, L, S, vs[end, :])
+    # A factor prior with a Scenario Cap carries its last rows alone, and the scenarios pair
+    # the last rows of each history, so the original returns keep the rows the scenarios keep
+    # (#1384).
+    rs = (length(r) - size(Xs, 1) + 1):length(r)
+    # A scatter that needs more observations than the residuals hold gives the `NaN` estimate
+    # with its cause, as a member of an `EmpiricalPrior` does (#2604, #2608).
+    msg = cross_sectional_scatter_message(ce, Sc, amr)
+    if !isnothing(msg)
+        return cross_sectional_no_asset_prior(msg, @log_id(), f_pr, Xs, Xo[rs, :])
+    end
+    esigma = cross_sectional_idiosyncratic_covariance(pe.th, ce, pe.pdm, Sc, vs[end, :],
+                                                      amr)
     fnow = factor_basis_slice(ca.fcb, r)
     # The block's `fcb` covers its own rows alone, and the factor return of row `t` is stated
     # in the basis of row `t - lag`, so the raw-axis history is expanded here, where the basis
     # of the rows before the first fitted row still exists (#1422).
     fr = cross_sectional_expand(ca.fcb, r, pe.lag, ca.f)
-    L = ca.L
     Msr = ca.Ms
     Tb = promote_type(real(eltype(L)), real(eltype(f_pr.mu)))
     csfm = CrossSectionalFactorModel(; M = view(Msr, :, :, size(Msr, 3)),
@@ -1002,11 +1050,6 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
     sp = cross_sectional_return_forecast(pe.ofit, pe.rfe, rde, csfm, pe.cre, reads,
                                          fit.hist, fit.rf)
     csfm = cross_sectional_stored_cache(csfm, cache_reg, amr, sp.hist)
-    Xs = cross_sectional_scenarios(f_pr.X, L, S, vs[end, :])
-    # A factor prior with a Scenario Cap carries its last rows alone, and the scenarios pair
-    # the last rows of each history, so the original returns keep the rows the scenarios keep
-    # (#1384).
-    rs = (length(r) - size(Xs, 1) + 1):length(r)
     return cross_sectional_moment_prior(pe, f_pr, csfm, sp, L, view(amr, size(amr, 1), :),
                                         Xs, Xo[rs, :]; kwargs...)
 end

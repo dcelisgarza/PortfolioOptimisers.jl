@@ -1908,6 +1908,44 @@ end
     @test all(isnan, reso.w)
 end
 
+@testset "A robust idiosyncratic scatter that needs more observations than the window holds gives the `NaN` estimate, and a solve falls back (#2608)" begin
+    PO = PortfolioOptimisers
+    # Under `th > 0` the prior fits `ce` over the standardised idiosyncratic returns. A robust
+    # scatter needs more observations than assets, and the prior read no such limit there, so
+    # 19 rows of 30 assets raised the `DomainError` of the scatter from `prior`, from the fold
+    # and from `optimise`, and no fallback ran.
+    rd = csfp_panel(; n_assets = 30, n_observations = 20, late_listing_proba = 0,
+                    delisting_proba = 0, missing_ratio = 0).rd
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                   ce = MCDCovariance(), minra = 5)
+    msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the number of observations to be larger than p, got the number of observations = 19 and p = 30"
+    pr = @test_logs((:warn, msg), match_mode = :any, prior(pe, rd))
+    @test PO.prices_no_asset(pr)
+    @test size(pr.X) == (19, 30)
+    # The fit from a state reads the same rows.
+    pro = @test_logs((:warn, msg), match_mode = :any, prior(partial_fit!(pe, rd)))
+    @test isequal(pro.mu, pr.mu) && isequal(pro.sigma, pr.sigma)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    res = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                          fb = EqualWeighted()), rd)
+    end
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test res.w ≈ fill(inv(30), 30)
+    # The read follows the rows that the scatter reads, and a prior that reads no residual
+    # reads no limit.
+    S = fill(0.5, 19, 30)
+    amsk = trues(19, 30)
+    @test occursin("p = 30", PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk))
+    @test isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), nothing, amsk))
+    @test isnothing(PO.cross_sectional_scatter_message(ExpWeightedCovariance(), S, amsk))
+    # A direct call of the scatter keeps its named error.
+    @test_throws DomainError cov(MCDCovariance(), S)
+end
+
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose
 # warm-up is longer than the history of one factor. It writes `NaN` over the mean, the row
 # and the column of each factor in `k` of the factor prior it wraps.

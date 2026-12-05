@@ -231,6 +231,12 @@ of a window that covers no asset is a different case, and it stays (ADR 0117, am
   probabilities weigh, the factor returns for a factor prior, and the investable returns for the
   mean of the residuals under `rsd`. A cause gives the `NaN` estimate of the low order block with
   no co-moment, with a warning. The fold of a `HighOrderPriorEstimator` reads the same rows.
+- A `CrossSectionalFactorPrior` with `th > 0` reads `fit_rows_message` of its `ce` over the rows
+  that `ce` reads, the standardised idiosyncratic returns of `cross_sectional_correlation_rows`,
+  before the scatter (#2608). A cause gives the `NaN` estimate through
+  `cross_sectional_no_asset_prior`, in the batch fit and in the call with no data of the carry
+  fold. A robust scatter can still raise over these residuals when they are not in general
+  position, which a row limit cannot state; the docstring of `ce` says so.
 - A `LowDimensionEnsemblePrior` over fewer than three rows returns `no_asset_prior`, because two
   regression pairs are the fewest whose regressor covariance exists.
 - The read of a folded prior keeps its arm for the error. A prior that a user writes can still
