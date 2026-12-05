@@ -1842,6 +1842,18 @@ end
         @test occursin("issue #5 names `src/nowhere.jl`, `unpushed.jl`", fs[2].text)
         @test occursin("1 row(s) of the branch `origin/dev`", fs[3].text)
         @test last(fs[3].detail) == "src/on_dev.jl"
+        # A path that this history never held is the ticket of an unlanded file: a note, not a
+        # failure. A path that it held moved or left, so it stays a failure (#2595).
+        @test CH.held_in_history("src/old.jl"; root)
+        @test !(CH.held_in_history("src/nowhere.jl"; root))
+        @test !(CH.held_in_history("src/old.jl"; root = shallow))
+        @test !(CH.held_in_history("src/old.jl"; root = mktempdir()))
+        held = p -> CH.held_in_history(p; root)
+        fs = SC.check_titles(tracker, paths, elsewhere, held)
+        @test [f.level for f in fs] == [:fail, :note, :note, :note]
+        @test occursin("issue #4 names `src/old.jl`", fs[1].text)
+        @test occursin("1 open", fs[2].text)
+        @test fs[2].detail[end] == "#5: `src/nowhere.jl`, `unpushed.jl`"
         @test CH.by_place(Dict("b.jl" => "y", "c.jl" => "x", "a.jl" => "y")) ==
               ["x" => ["c.jl"], "y" => ["a.jl", "b.jl"]]
 
