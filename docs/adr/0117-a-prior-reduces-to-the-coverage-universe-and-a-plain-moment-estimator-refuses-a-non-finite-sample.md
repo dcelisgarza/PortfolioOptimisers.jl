@@ -579,11 +579,17 @@ stays, and only the solve of an optimiser turns it into a failure.
 
 ## Amendment (2026-12-04, #2587)
 
-**A factor prior that determines no asset refuses with `NoInvestableAssetError`.** The decision
-above says that the named `IsNonFiniteError` of `assert_cross_sectional_factor_moments` fires when no
-asset is determined. The error is now a `NoInvestableAssetError`, with the same message and the
-same counts. A factor prior in its warm-up gives this case: the window can cover every asset, and
-the prior still prices none, as an `EmpiricalPrior` in its warm-up prices none (ADR 0115, amendment
-of #2559). A solve catches the new type, so its fallback runs, where the old type stopped
-`optimise`. The `IsNonFiniteError` of `cross_sectional_ready_factors`, for a hole between two ready
-factors, stays: it names a defect of the factor prior, not a window that prices no asset.
+**A factor prior that determines no asset gives the `NaN` estimate.** The decision above says that
+the named `IsNonFiniteError` of `assert_cross_sectional_factor_moments` fires when no asset is
+determined. The function is gone. The prior returns the `NaN` estimate over its scenarios, with the
+scenario weights of its factor prior, through
+`cross_sectional_no_asset_prior`. A warning keeps the counts of the non-finite factor means and
+covariance entries, and the advice about the cumulative warm-ups. A prior that leaves no asset
+investable at the latest observation does the same, with its own warning. A factor prior in its
+warm-up gives the first case: the window can cover every asset, and the prior still prices none,
+as an `EmpiricalPrior` in its warm-up prices none. Every prior gives the `NaN` estimate in such a
+window (ADR 0115, amendment of #2559), so a solve fails on it, and its fallback runs, where the old
+error stopped `optimise`. The warning is not a `strict_diagnostic`, because a raise under `strict`
+would stop the fit that a fallback answers. The `IsNonFiniteError` of
+`cross_sectional_ready_factors`, for a hole between two ready factors, stays: it names a defect of
+the factor prior, not a window that prices no asset.

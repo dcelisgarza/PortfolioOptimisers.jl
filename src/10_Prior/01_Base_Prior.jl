@@ -1361,6 +1361,59 @@ function investable_mask(::Nothing)
     return nothing
 end
 """
+    prices_no_asset(pr::AbstractPriorResult) -> Bool
+
+Return `true` when no asset of a prior result has both a finite `mu` and a finite variance.
+
+A prior result of this kind prices no asset, and the mask that [`investable_mask`](@ref) derives from its `mu` and `sigma` holds no asset. A prior that wraps another prior reads this answer before it reduces to the Investable Mask of the wrapped result. When the answer is `true`, the wrapper returns the `NaN` estimate, as an [`EmpiricalPrior`](@ref) in its warm-up does. Only a consumer that needs an asset raises, through `investable_mask`. A solve of [`optimise`](@ref) catches that [`NoInvestableAssetError`](@ref), and its fallback chain runs.
+
+The function stops at the first asset that it prices. A prior result that prices an asset costs one pass or less over the diagonal of `sigma`.
+
+# Arguments
+
+  - $(arg_dict[:pr])
+
+# Returns
+
+  - `flag::Bool`: `true` when no asset has a finite entry of `mu` and a finite diagonal entry of `sigma`.
+
+# Related
+
+  - [`investable_mask`](@ref)
+  - [`no_asset_prior`](@ref)
+  - [`NoInvestableAssetError`](@ref)
+"""
+function prices_no_asset(pr::AbstractPriorResult)::Bool
+    mu, sigma = pr.mu, pr.sigma
+    return !any(i -> isfinite(mu[i]) && isfinite(sigma[i, i]), eachindex(mu))
+end
+"""
+    no_asset_prior(X::MatNum; kwargs...) -> LowOrderPrior
+
+Return the `NaN` estimate over the asset returns `X`, a [`LowOrderPrior`](@ref) that prices no asset.
+
+A prior that finds no asset to price returns this result in place of a raise. A consumer that needs an asset refuses it through [`investable_mask`](@ref).
+
+# Arguments
+
+  - `X`: Asset returns matrix (observations × assets).
+  - `kwargs...`: More fields of the result, passed to the keyword constructor of [`LowOrderPrior`](@ref), such as `o_X` and `w`.
+
+# Returns
+
+  - `pr::LowOrderPrior`: The result over `X`, with `NaN` at every entry of `mu` and `sigma`, in the element type of `X`, and the fields of `kwargs`.
+
+# Related
+
+  - [`prices_no_asset`](@ref)
+  - [`investable_mask`](@ref)
+"""
+function no_asset_prior(X::MatNum; kwargs...)
+    nan = convert(eltype(X), NaN)
+    N = size(X, 2)
+    return LowOrderPrior(; X = X, mu = fill(nan, N), sigma = fill(nan, N, N), kwargs...)
+end
+"""
     investable_views(pr::AbstractPriorResult, sets::Nothing) -> Tuple
     investable_views(pr::AbstractPriorResult, sets::UniverseSets) -> Tuple
 

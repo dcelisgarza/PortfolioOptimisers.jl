@@ -1329,7 +1329,7 @@ A prior read refuses a window with no asset in its Coverage Universe with an `Is
 
 The function therefore returns the estimator itself. The solve refits it over the rebuilt returns, which hold every observation that the step folded. A batch fit reads no partial-fit state, so the refit is the batch fit over those rows. The online read then answers the window as the batch walk-forward answers it. A read that covers an asset pays nothing for the check.
 
-A read can also refuse a covered window with a [`NoInvestableAssetError`](@ref), when the prior prices no asset of it. A [`CrossSectionalFactorPrior`](@ref) whose idiosyncratic variances are in their warm-up is an example. A refit of such a prior needs data that `rd` does not hold, such as the Panel Fields. The function then returns a [`LowOrderPrior`](@ref) over `rd` that is `NaN` at every entry of `mu` and `sigma`. The solve fails on it with the same error, see [`covered_solve`](@ref). The fallback chain then runs, as in the batch solve over the same window.
+A prior of the library gives the `NaN` estimate for a covered window whose assets it cannot price, and the read returns it. A prior that a user writes can refuse such a window with a [`NoInvestableAssetError`](@ref), as [`investable_mask`](@ref) does. A refit of such a prior can need data that `rd` does not hold, such as the Panel Fields. The function then returns [`no_asset_prior`](@ref) over the returns of `rd`. The solve fails on it with the same error, see [`covered_solve`](@ref). The fallback chain then runs, as in the batch solve over the same window.
 
 # Arguments
 
@@ -1347,6 +1347,7 @@ A read can also refuse a covered window with a [`NoInvestableAssetError`](@ref),
   - [`assert_carry_covers_an_asset`](@ref)
   - [`covered_solve`](@ref)
   - [`NoInvestableAssetError`](@ref)
+  - [`no_asset_prior`](@ref)
 """
 function read_folded_prior(pe, rd::ReturnsResult)
     return try
@@ -1355,10 +1356,9 @@ function read_folded_prior(pe, rd::ReturnsResult)
         if isa(err, NoInvestableAssetError)
             # A refit needs data that the buffer of the head may not keep, such as the Panel
             # Fields of a Cross-Sectional Factor Prior, so the read states the prior that
-            # prices no asset (#2582).
-            nan = convert(eltype(rd.X), NaN)
-            N = size(rd.X, 2)
-            LowOrderPrior(; X = rd.X, mu = fill(nan, N), sigma = fill(nan, N, N))
+            # prices no asset (#2582). A prior of the library states it itself (#2587), so
+            # only a prior that a user writes reaches this arm.
+            no_asset_prior(rd.X)
         elseif isa(err, IsEmptyError)
             pe
         else

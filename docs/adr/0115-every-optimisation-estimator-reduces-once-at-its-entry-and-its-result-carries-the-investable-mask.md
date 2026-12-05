@@ -181,19 +181,45 @@ covariance with no finite entry (#2551), and a window in the warm-up of a moment
 from the `IsEmptyError` of a bad argument. With its own type, `covered_solve` returns an
 `OptimisationFailure` on it, as on the refusal of a window that covers no asset (ADR 0117 and
 ADR 0120, amendments of #2503), and the fallback chain runs. An online reader answers it through
-`covered_window_fit`. A direct call of `investable_mask`, or of a prior that reads it, still
-raises.
+`covered_window_fit`. A direct call of `investable_mask` still raises.
 
-A composite prior over an inner prior in its warm-up prices no asset either (#2587). A
-`FactorPrior` and a `FactorBlackLittermanPrior` lift factor moments with no finite variance, so
-`factor_lift` has nothing to repair or factorise, and the estimate is `NaN` at every asset, as the
-estimate of an `EmpiricalPrior` in its warm-up is. Before this, the repair raised a LAPACK
-`ArgumentError` that named no cause, so `optimise` raised and no fallback ran. A composite that
-reduces to the Investable Mask of its inner prior, such as a Black-Litterman, an entropy pooling or
-a `HighOrderFactorPriorEstimator`, refuses with the `NoInvestableAssetError` of `investable_mask`.
-A `FactorBlackLittermanPrior` skips its master equations over such factor moments, as over a view
-set with no row, because LAPACK refuses a system of two or more views with no finite entry. An
-`AugmentedBlackLittermanPrior` whose factor prior alone is in its warm-up refuses with the same
-error, because the cross-covariance of its joint prior has no finite entry.
-A Cross-Sectional Factor Prior whose factor prior determines no asset refuses with the same error,
-where it raised an `IsNonFiniteError` (ADR 0117). A solve over each fails, and its fallback runs.
+A prior never raises the error (#2587, option B, ruled on 2026-12-04). A prior over a window that
+it covers and whose assets it cannot price gives the `NaN` estimate, as an `EmpiricalPrior` in its
+warm-up does since #2551, and a composite prior over such an inner prior gives it too. Only a
+consumer that needs an asset raises: `investable_mask`, and the reader masks of a fit. The refusal
+of a window that covers no asset is a different case, and it stays (ADR 0117, amendment of #2503).
+
+- A `FactorPrior` and a `FactorBlackLittermanPrior` lift factor moments with no finite variance.
+  `factor_lift` has nothing to repair or factorise, so the lift is `NaN` at every entry. A
+  `FactorBlackLittermanPrior` also skips its master equations over such factor moments, as over a
+  view set with no row, because LAPACK refuses a system of two or more views with no finite entry.
+- A composite that reduces to the Investable Mask of its inner prior reads `prices_no_asset` before
+  the reduction. When it is true, no view applies, and the composite returns the inner estimate
+  through `forward_prior`. The Black-Litterman prior, the Bayesian Black-Litterman prior, the
+  entropy pooling priors and the `HighOrderFactorPriorEstimator` do this. The last two read the
+  estimate before they check for a regression, because a `NaN` estimate carries none.
+- An `AugmentedBlackLittermanPrior` does it for its asset prior. When its factor prior alone prices
+  no factor, the cross-covariance of the joint prior has no finite entry, so the result is `NaN` at
+  every entry of `mu` and `sigma`.
+- A Cross-Sectional Factor Prior whose factor prior determines no asset, or that leaves no asset
+  investable at the latest observation, returns `no_asset_prior` over its scenarios, with no
+  factor block. A warning names the cause, because the error of `investable_mask` does not (ADR
+  0117, amendment of #2587).
+- The read of a folded prior keeps its arm for the error. A prior that a user writes can still
+  raise it, and the read then states `no_asset_prior`, so the online solve fails as the batch
+  solve does.
+
+Before this, the repair of a lift raised a LAPACK `ArgumentError` that named no cause, so
+`optimise` raised and no fallback ran.
+
+Rejected: option A, in which a composite that reduces raised `NoInvestableAssetError` and the
+other priors gave the `NaN` estimate. A solve fell back under both, but a raise from a prior stops
+every consumer that fits a prior outside a solve. The research of #2587 measured 865 cells, and
+101 differ. Under A, a `Pipeline` whose prior step reduces raised, because the step fits the prior
+outside the solve, and an `OpinionPoolingPrior` with one opinion in its warm-up raised, although
+its other opinion priced every asset. Under B each such cell falls back or answers. A
+`NestedClustered` with one cluster of `NaN` assets answers the same under both.
+
+Rejected for now: one structural check in place of the guard in each composite (option C, #2596).
+A new composite can forget the guard, and a later change makes the check part of the shape of a
+composite.

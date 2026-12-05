@@ -389,7 +389,7 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
 
  1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref), through [`assert_bbl_views_axis`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
- 3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_result`. [`bbl_posterior`](@ref) does the rest of this step and steps 4 to 16. So the refit of [`scenario_prior`](@ref) under new scenario weights uses the same code to blend the views into the refit `prior_result`. Check that `prior_result` carries a regression with [`assert_prior_regression`](@ref).
+ 3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_result`. [`bbl_posterior`](@ref) does the rest of this step and steps 4 to 16. So the refit of [`scenario_prior`](@ref) under new scenario weights uses the same code to blend the views into the refit `prior_result`. When `prior_result` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_result` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, check that `prior_result` carries a regression with [`assert_prior_regression`](@ref).
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
  5. Read `posterior_X`, `prior_sigma`, `fpr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref).
  6. Make the views and their uncertainty with [`bl_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
@@ -418,12 +418,12 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
 
   - `dims in (1, 2)`.
   - If `pe.views` is a [`LinearConstraintEstimator`](@ref), `haskey(pe.sets.dict, pe.sets.tfkey)` and `length(pe.sets.dict[pe.sets.tfkey]) == size(F, 2)`, both through [`factor_universe`](@ref).
-  - The prior result of `pe.pe` must carry a regression result, through [`assert_prior_regression`](@ref).
+  - The prior result of `pe.pe` must carry a regression result when it prices an asset, through [`assert_prior_regression`](@ref).
   - That regression result must state no re-based Factor Family, through [`has_family_rebasis`](@ref). A re-basis makes `fpr.sigma` singular, and steps 7 and 8 invert it.
 
 # Returns
 
-  - `pr::LowOrderPrior`: Result object with the asset returns, the posterior asset mean vector and the posterior asset covariance matrix. Its factor block `fpr` holds the **posterior** factor moments. Both blocks are posterior, so `pr.mu == pr.rr.M * pr.fpr.mu + pr.rr.b + pe.rf` holds. `chol` is `nothing` on both blocks.
+  - `pr::LowOrderPrior`: Result object with the asset returns, the posterior asset mean vector and the posterior asset covariance matrix. Its factor block `fpr` holds the **posterior** factor moments. Both blocks are posterior, so `pr.mu == pr.rr.M * pr.fpr.mu + pr.rr.b + pe.rf` holds. `chol` is `nothing` on both blocks. When the wrapped prior prices no asset, the result is its `NaN` estimate. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs.
 
 # Related
 
@@ -513,6 +513,13 @@ This function holds all the work of the estimator after the fit of the wrapped p
 """
 function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPriorResult,
                        F::MatNum, strict::Bool; kwargs...)
+    # A wrapped prior that prices no asset gives the `NaN` estimate, and no view applies to
+    # it. The check comes before the check of the regression, because a `NaN` estimate can
+    # carry none, as that of an `AugmentedBlackLittermanPrior` over an asset prior in its
+    # warm-up does (#2587).
+    if prices_no_asset(prior_result)
+        return forward_prior(prior_result; chol = nothing)
+    end
     assert_prior_regression(prior_result, :pe)
     # The reduction, once, at this estimator's entry. The views land on the *factors*, so the
     # view axis is untouched by a departure and no view row can be dropped for one — which is

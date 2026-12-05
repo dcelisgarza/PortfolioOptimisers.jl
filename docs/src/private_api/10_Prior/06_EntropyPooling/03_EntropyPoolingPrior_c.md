@@ -12,6 +12,7 @@ ep_prior(alg::StagedEP, pe::EntropyPoolingPrior, X::MatNum, F::Option{<:MatNum},
 ep_prior(alg::H0_EntropyPooling, pe::EntropyPoolingPrior, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel} = nothing; strict::Bool = false, kwargs...)
 embedded_pin_weights
 ep_wrapped_prior
+PortfolioOptimisers.ep_posterior_result
 scenario_factory
 PortfolioOptimisers.scenario_factor_result
 scenario_prior

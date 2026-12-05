@@ -1221,11 +1221,11 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 
 # Algorithm
 
- 1. Take the ready factors of `f_pr` with [`cross_sectional_ready_factors`](@ref) and the determined assets with [`cross_sectional_determined`](@ref). Refuse a fit that determines no asset with [`assert_cross_sectional_factor_moments`](@ref).
+ 1. Take the ready factors of `f_pr` with [`cross_sectional_ready_factors`](@ref) and the determined assets with [`cross_sectional_determined`](@ref). When no asset is determined, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
  2. Resolve the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` with [`cross_sectional_calibration`](@ref), against the factor moments `f_pr` and the block `csfm`.
  3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`.
  4. Expand the blended factor moments onto the raw factor axis with [`cross_sectional_expand`](@ref), with the basis of the block.
- 5. Take the investable assets `idx` with [`cross_sectional_investable`](@ref), from the active assets `am` of the latest observation, the latest idiosyncratic variances of `csfm.vs`, and the assets that the ready factors of the blended mean determine.
+ 5. Take the investable assets `idx` with [`cross_sectional_investable`](@ref), from the active assets `am` of the latest observation, the latest idiosyncratic variances of `csfm.vs`, and the assets that the ready factors of the blended mean determine. When `idx` is empty, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
  6. Lift the reduced factor distribution onto the assets with [`cross_sectional_lift`](@ref), and add `b` to the expected return it answers.
  7. Assemble a [`LowOrderPrior`](@ref) over `Xs`, with `oX` under `o_X`, the three lifted moments, the factor prior's `w` divided by its sum, its `ens`, `kld` and `ow`, the block under `rr`, and the expanded factor prior under `fpr`. The factor prior keeps the cache `pc` of a pool that answered it, so the refit of the pool reads it from `fpr`. The factor prior holds the factor returns of the block on the raw axis, on the last rows that the scenarios keep.
 
@@ -1243,17 +1243,16 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 
 # Validation
 
-  - The factor prior determines the factor moments of at least one asset. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
-  - At least one asset is investable at the latest observation. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
   - The rules of every verb the algorithm names. A resolved `lambda` lies in `[0, 1]`, and a resolved `c` is finite and `>= 0`.
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior on the full asset universe, as [`prior`](@ref) states it.
+  - `pr::LowOrderPrior`: The prior on the full asset universe, as [`prior`](@ref) states it. It is the `NaN` estimate when the factor prior determines no asset, or when no asset is investable at the latest observation.
 
 # Related
 
   - [`cross_sectional_assemble`](@ref)
+  - [`cross_sectional_no_asset_prior`](@ref)
   - [`scenario_prior`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
@@ -1266,10 +1265,14 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     csr = csfm.csr
     T = size(csr.f, 1)
     # A factor the factor prior states no moment for changes no moment of an asset with a
-    # zero loading on it, so the fit refuses only when no asset is determined (#1510). The
-    # check runs before the calibration, which reads the factor moments.
+    # zero loading on it, so the fit gives the `NaN` estimate only when no asset is
+    # determined (#1510, #2587). The check runs before the calibration, which reads the
+    # factor moments.
     det = cross_sectional_determined(L, cross_sectional_ready_factors(f_pr.mu, f_pr.sigma))
-    assert_cross_sectional_factor_moments(f_pr.mu, f_pr.sigma, T, det)
+    if !any(det)
+        return cross_sectional_no_asset_prior("the factor prior read the $T observation(s) left after the Descriptor warm-up and the exposure lag, and stated $(count(!isfinite, f_pr.mu)) non-finite factor mean(s) and $(count(!isfinite, f_pr.sigma)) non-finite factor covariance entr(ies), so the moments of no asset are determined. The warm-up of the Descriptors and the warm-up of the factor prior add up, so a window must cover both. Give more observations, shorten the warm-up of the Descriptors, or give pe a factor prior that estimates from fewer observations.",
+                                              @log_id(), f_pr, Xs, oX)
+    end
     (; lambda, c) = cross_sectional_calibration(pe, f_pr, csfm, sp)
     rr = cross_sectional_forecast_block(csfm, sp, lambda, c)
     # The forecast spans the estimated factors alone, so the blend reaches their mean and
@@ -1285,8 +1288,10 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     rdy = cross_sectional_ready_factors(f_mu, f_pr.sigma)
     idx = cross_sectional_investable(am, @view(csfm.vs[end, :]),
                                      cross_sectional_determined(L, rdy))
-    @argcheck(!isempty(idx),
-              NoInvestableAssetError("no asset is investable at the latest observation: every asset is either inactive, or carries a non-finite idiosyncratic variance or Factor Exposure, or loads on a factor whose moments the factor prior does not state. Give more observations, or widen the active mask of the Asset Panel."))
+    if isempty(idx)
+        return cross_sectional_no_asset_prior("no asset is investable at the latest observation: every asset is either inactive, or carries a non-finite idiosyncratic variance or Factor Exposure, or loads on a factor whose moments the factor prior does not state. Give more observations, or widen the active mask of the Asset Panel.",
+                                              @log_id(), f_pr, Xs, oX)
+    end
     # A factor prior with a Scenario Cap carries its last rows alone, and the scenarios pair
     # the last rows of each history, so the factor returns keep the rows the scenarios keep
     # (#1384).

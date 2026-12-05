@@ -1641,14 +1641,17 @@ end
         # and stops at the NEXT warm-up in the chain. The default factor prior decays, so its
         # own warm-up is next, and it determines no asset, so the prior prices none (#2587). A
         # factor prior with no warm-up passes, and the idiosyncratic variance estimator's
-        # warm-up then refuses under its own name: no asset is investable at the latest
-        # observation (#2582). Every band is named.
-        @test_throws PO.NoInvestableAssetError prior(pe, rd)
-        @test_throws PO.NoInvestableAssetError prior(CrossSectionalFactorPrior(; lambda = 1,
-                                                                               factors = factors,
-                                                                               lag = 1,
-                                                                               pe = EmpiricalPrior()),
-                                                     rd)
+        # warm-up then leaves no asset investable at the latest observation (#2582). Each
+        # band gives the `NaN` estimate, and a warning names it.
+        pr = @test_logs((:warn, r"so the moments of no asset are determined"),
+                        match_mode = :any, prior(pe, rd))
+        @test PO.prices_no_asset(pr)
+        pr = @test_logs((:warn, r"no asset is investable at the latest observation"),
+                        match_mode = :any,
+                        prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
+                                                        lag = 1, pe = EmpiricalPrior()),
+                              rd))
+        @test PO.prices_no_asset(pr)
     end
     @testset "A factor prior that warms up over the factor returns" begin
         # A factor prior whose covariance estimator carries a warm-up longer than the
@@ -1659,13 +1662,21 @@ end
         # `NaN` and every asset loads on the market, so no asset is determined. The oracle
         # refuses the whole fit as soon as one factor moment is not finite.
         # These Factor Exposures warm up over nothing, so the whole window reaches the
-        # factor prior and the refusal below is its warm-up alone, not the Descriptors'.
+        # factor prior and the `NaN` estimate below is its warm-up alone, not the
+        # Descriptors'.
         rd = csfp_panel(; n_observations = 300).rd
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1,
                                        pe = EmpiricalPrior(;
                                                            ce = ExpWeightedCovariance(;
                                                                                       min_obs = 500)))
-        @test_throws PO.NoInvestableAssetError prior(pe, rd)
+        pr = @test_logs((:warn, r"so the moments of no asset are determined"),
+                        match_mode = :any, prior(pe, rd))
+        @test PO.prices_no_asset(pr)
+        # The `NaN` estimate keeps the scenarios and the scenario weights, and holds no
+        # factor block.
+        @test size(pr.X, 2) == size(rd.X, 2)
+        @test isnothing(pr.rr)
+        @test isnothing(pr.fpr)
         # The same fit stands once the factor prior's warm-up fits inside the history, so
         # the refusal reads the warm-up and not merely the estimator.
         pe2 = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1,
@@ -1677,8 +1688,7 @@ end
     @testset "The refusal reads the moments it was handed" begin
         # The verbs themselves, over bare arrays. A factor is ready when its mean and its
         # variance are finite, and an asset is determined when its loadings read only ready
-        # factors. A gap in the mean or in the covariance takes its factor out, and the
-        # refusal names and counts the gaps only when no asset is left.
+        # factors. A gap in the mean or in the covariance takes its factor out.
         mu = [1.0, NaN, 3.0]
         sigma = [1.0 NaN 0.1; NaN NaN NaN; 0.1 NaN 2.0]
         rdy = PO.cross_sectional_ready_factors(mu, sigma)
@@ -1697,16 +1707,6 @@ end
         L = [1.0 0.5 0.2; 1.0 0.0 -0.3; 1.0 1e-12 0.0; NaN 0.0 1.0]
         @test PO.cross_sectional_determined(L, rdy) == [false, true, false, false]
         @test_throws DimensionMismatch PO.cross_sectional_determined(L, rdy[1:2])
-        @test isnothing(PO.assert_cross_sectional_factor_moments(mu, sigma, 5,
-                                                                 [false, true, false]))
-        e = try
-            PO.assert_cross_sectional_factor_moments(mu, sigma, 5, falses(3))
-        catch err
-            err
-        end
-        @test isa(e, PO.NoInvestableAssetError)
-        @test occursin("1 non-finite factor mean(s) and 5 non-finite factor covariance",
-                       e.msg)
     end
     @testset "A fold's own train window takes the same refusal" begin
         # The scenario the issue names: the fold, not a hand-cut slice. The scheme's own
@@ -1737,16 +1737,16 @@ end
     opt = JuMPOptimiser(; pe = pe, slv = slv)
     N = size(rd.X, 2)
     @test all(PO.optimiser_coverage_flags(rd, MeanRisk(; opt = opt)))
-    e = try
-        prior(pe, rd)
-    catch err
-        err
+    # The prior gives the `NaN` estimate, and a warning names the cause (#2587).
+    pr = @test_logs((:warn, r"no asset is investable at the latest observation"),
+                    match_mode = :any, prior(pe, rd))
+    @test PO.prices_no_asset(pr)
+    @test all(isnan, pr.mu) && all(isnan, pr.sigma) && length(pr.mu) == N
+    res = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = opt), rd)
     end
-    @test isa(e, PO.NoInvestableAssetError)
-    @test occursin("no asset is investable at the latest observation", e.msg)
-    res = optimise(MeanRisk(; opt = opt), rd)
     @test isa(res.retcode, OptimisationFailure)
-    @test occursin("investable at the latest observation", res.retcode.res)
+    @test occursin("no asset of the prior result is investable", res.retcode.res)
     @test all(isnan, res.w)
     @test length(res.w) == N
     # The fallback answers.
@@ -1756,15 +1756,19 @@ end
     @test isa(resf.retcode, OptimisationSuccess)
     @test resf.w ≈ fill(inv(N), N)
     @test isa(resf.fb[1][2].retcode, OptimisationFailure)
-    # The read-out of the carry over the same rows fails as the batch solve does. A refit
-    # cannot reach the refusal, because the rebuilt returns hold no Panel Field, so the read
-    # states a prior that prices no asset. Before, the read raised outside the solve, and no
-    # fallback ran.
+    # The read-out of the carry over the same rows fails as the batch solve does. The read
+    # gives the `NaN` estimate of the batch prior. Before #2582 the read raised outside the
+    # solve, and no fallback ran.
     mro = PO.partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt,
                                                               fb = EqualWeighted())), rd)
-    @test_throws PO.NoInvestableAssetError prior(mro.opt.pe)
+    pzo = with_logger(NullLogger()) do
+        prior(mro.opt.pe)
+    end
+    @test isequal(pzo.mu, pr.mu) && isequal(pzo.sigma, pr.sigma)
     rdo = PO.returns_result(mro.opt)
-    pz = PO.read_folded_prior(mro.opt.pe, rdo)
+    pz = with_logger(NullLogger()) do
+        PO.read_folded_prior(mro.opt.pe, rdo)
+    end
     @test isa(pz, LowOrderPrior)
     @test all(isnan, pz.mu) && all(isnan, pz.sigma) && length(pz.mu) == N
     reso = with_logger(NullLogger()) do
@@ -1794,24 +1798,19 @@ end
     opt = JuMPOptimiser(; pe = pe, slv = slv)
     N = size(rd.X, 2)
     @test all(PO.optimiser_coverage_flags(rd, MeanRisk(; opt = opt)))
-    e = try
-        prior(pe, rd)
-    catch err
-        err
+    # The prior gives the `NaN` estimate, and a warning names the cause.
+    pr = @test_logs((:warn, r"so the moments of no asset are determined"),
+                    match_mode = :any, prior(pe, rd))
+    @test PO.prices_no_asset(pr)
+    # The fit from a state gives the same estimate and the same warning.
+    pro = @test_logs((:warn, r"so the moments of no asset are determined"),
+                     match_mode = :any, prior(partial_fit!(pe, rd)))
+    @test isequal(pro.mu, pr.mu) && isequal(pro.sigma, pr.sigma)
+    res = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = opt), rd)
     end
-    @test isa(e, PO.NoInvestableAssetError)
-    @test occursin("so the moments of no asset are determined", e.msg)
-    # The fit from a state refuses the same window with the same error.
-    eo = try
-        prior(partial_fit!(pe, rd))
-    catch err
-        err
-    end
-    @test isa(eo, PO.NoInvestableAssetError)
-    @test eo.msg == e.msg
-    res = optimise(MeanRisk(; opt = opt), rd)
     @test isa(res.retcode, OptimisationFailure)
-    @test occursin("so the moments of no asset are determined", res.retcode.res)
+    @test occursin("no asset of the prior result is investable", res.retcode.res)
     @test all(isnan, res.w)
     # The fallback answers.
     resf = with_logger(NullLogger()) do
@@ -1820,7 +1819,9 @@ end
     @test isa(resf.retcode, OptimisationSuccess)
     @test resf.w ≈ fill(inv(N), N)
     # The solve over the fold fails as the batch solve does.
-    reso = optimise(partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt)), rd))
+    reso = with_logger(NullLogger()) do
+        optimise(partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt)), rd))
+    end
     @test isa(reso.retcode, OptimisationFailure)
     @test all(isnan, reso.w)
 end
@@ -1932,17 +1933,14 @@ end
         @test isapprox(pr1.mu[m1], pr0.mu[m1]; rtol = 1e-12)
         @test isapprox(pr1.sigma[m1, m1], pr0.sigma[m1, m1]; rtol = 1e-10)
     end
-    @testset "No determined asset refuses by name" begin
+    @testset "No determined asset gives the NaN estimate, and a warning counts the gaps" begin
         # Every asset loads on the market, so a market with no moment determines no asset.
         pe = CrossSectionalFactorPrior(; factors = factors, lag = 1, lambda = 1,
                                        pe = CsfpNaNFactorPrior(EmpiricalPrior(), [1]))
-        e = try
-            prior(pe, rd)
-        catch err
-            err
-        end
-        @test isa(e, PO.NoInvestableAssetError)
-        @test occursin("so the moments of no asset are determined", e.msg)
+        pr = @test_logs((:warn,
+                         r"stated 1 non-finite factor mean\(s\) and [1-9][0-9]* non-finite factor covariance"),
+                        match_mode = :any, prior(pe, rd))
+        @test PO.prices_no_asset(pr)
     end
 end
 

@@ -481,11 +481,9 @@ A plain fit refuses a window with no asset in its Coverage Universe, see [`cover
 
 The check reads `rd` in the frame of the solve, with [`optimiser_coverage_flags`](@ref). A gap of a matrix benchmark in the Excess Frame is a gap of the asset, and a raw reader reads the raw returns. The function catches the `IsEmptyError` alone, and reads the Coverage Universe only after it. It rethrows every other error, and an `IsEmptyError` of a solve whose window covers an asset. A solve that covers an asset pays nothing for the check.
 
-A window can cover every asset, and the prior of the solve can still price none. A window of one row gives a covariance with no finite entry. A window in the warm-up of a moment estimator gives `NaN` at every asset. A window in the warm-up of the factor prior of a [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref) gives the same estimate. The batch prior returns that estimate, as the fit from a state does. The solve then states no universe too.
+A window can cover every asset, and the prior of the solve can still price none. A window of one row gives a covariance with no finite entry. A window in the warm-up of a moment estimator gives `NaN` at every asset. The prior then returns the `NaN` estimate, and so does a prior that wraps it, see [`prices_no_asset`](@ref). The batch prior returns that estimate, as the fit from a state does. The solve then states no universe too.
 
-[`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref). A [`CrossSectionalFactorPrior`](@ref) raises it when no asset is investable at the latest observation of the window. It also raises it when its factor prior determines the moments of no asset, as in its warm-up. An [`AugmentedBlackLittermanPrior`](@ref) raises it when its factor prior states no finite variance.
-
-A fit raises it when its reader refuses every asset that the prior kept, see [`distance_reader_refusal_mask`](@ref). A distance reader refuses an asset with zero variance. The function fails on it, as on the refusal of a window that covers no asset.
+[`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref) over the `NaN` estimate. A fit also raises it when its reader refuses every asset that the prior kept, see [`distance_reader_refusal_mask`](@ref). A distance reader refuses an asset with zero variance. The function fails on it, as on the refusal of a window that covers no asset.
 
 # Algorithm
 

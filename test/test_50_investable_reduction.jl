@@ -1994,7 +1994,8 @@ end
     # warm-up does (#2551). Before #2587 every composite below raised
     # `ArgumentError: matrix contains Infs or NaNs` from the repair of the lifted covariance or
     # from the master equations of a Black-Litterman prior, so `optimise` raised and no
-    # fallback ran.
+    # fallback ran. Since the ruling of option B, every composite gives the `NaN` estimate,
+    # and only the consumer refuses it.
     rdw = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
     @test all(PO.optimiser_coverage_flags(rdw,
                                           MeanRisk(; opt = JuMPOptimiser(; slv = slv))))
@@ -2021,11 +2022,37 @@ end
     lifts = (fpw => PO.Online(fpw), fbl => PO.Online(fbl), fbl2 => PO.Online(fbl2),
              HighOrderPriorEstimator(; pe = fpw) =>
                  HighOrderPriorEstimator(; pe = PO.Online(fpw)))
+    # The asset prior is in its warm-up, and the factor prior prices every factor.
+    abla = AugmentedBlackLittermanPrior(; a_pe = wpe, f_pe = EmpiricalPrior(), a_views = av,
+                                        f_views = fv, sets = sw)
     reductions = (hofp => PO.Online(hofp), bbl => PO.Online(bbl), abl => PO.Online(abl),
+                  abla => PO.Online(abla),
                   BlackLittermanPrior(; pe = fpw, views = av, sets = sw) =>
                       BlackLittermanPrior(; pe = PO.Online(fpw), views = av, sets = sw),
+                  BlackLittermanPrior(; pe = wpe, views = av, sets = sw) =>
+                      BlackLittermanPrior(; pe = PO.Online(wpe), views = av, sets = sw),
                   EntropyPoolingPrior(; pe = fpw, sets = sw, mu_views = epv) =>
-                      PO.Online(EntropyPoolingPrior(; pe = fpw, sets = sw, mu_views = epv)))
+                      PO.Online(EntropyPoolingPrior(; pe = fpw, sets = sw, mu_views = epv)),
+                  MeucciEntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv) =>
+                      PO.Online(MeucciEntropyPoolingPrior(; pe = wpe, sets = sw,
+                                                          mu_views = epv)),
+                  # The single-stage solve of each entropy pooling prior has its own guard.
+                  EntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv,
+                                      alg = H0_EntropyPooling()) =>
+                      PO.Online(EntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv,
+                                                    alg = H0_EntropyPooling())),
+                  MeucciEntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv,
+                                            alg = H0_EntropyPooling()) =>
+                      PO.Online(MeucciEntropyPoolingPrior(; pe = wpe, sets = sw,
+                                                          mu_views = epv,
+                                                          alg = H0_EntropyPooling())),
+                  # A prior that reads the regression of a wrapped prior meets a `NaN`
+                  # estimate with no regression, so it checks the estimate first.
+                  HighOrderFactorPriorEstimator(; pe = abl) =>
+                      PO.Online(HighOrderFactorPriorEstimator(; pe = abl)),
+                  BayesianBlackLittermanPrior(; pe = abla, views = fv, sets = sw) =>
+                      PO.Online(BayesianBlackLittermanPrior(; pe = abla, views = fv,
+                                                            sets = sw)))
     online_prior(oe) = prior(PO.partial_fit!(PO.update_online_estimator(oe), rdw))
     # A prior that lifts the factor moments carries their `NaN`: the estimate is `NaN` at
     # every entry of the covariance, in batch and online.
@@ -2041,13 +2068,19 @@ end
         @test isequal(pro.mu, pr.mu)
         @test isequal(pro.sigma, pr.sigma)
     end
-    # A prior that reduces to the Investable Mask of its inner prior refuses it by name, in
-    # batch and online.
+    # A prior that reduces to the Investable Mask of its inner prior gives the `NaN`
+    # estimate, in batch and online, and the two agree.
     @testset "$(nameof(typeof(pe)))" for (pe, oe) in reductions
-        @test_throws PO.NoInvestableAssetError with_logger(() -> prior(pe, rdw),
-                                                           NullLogger())
-        @test_throws PO.NoInvestableAssetError with_logger(() -> online_prior(oe),
-                                                           NullLogger())
+        pr = with_logger(NullLogger()) do
+            return prior(pe, rdw)
+        end
+        @test PO.prices_no_asset(pr)
+        @test_throws PO.NoInvestableAssetError PO.investable_mask(pr)
+        pro = with_logger(NullLogger()) do
+            return online_prior(oe)
+        end
+        @test isequal(pro.mu, pr.mu)
+        @test isequal(pro.sigma, pr.sigma)
     end
     # Over each, the solve fails, and the fallback answers. The solve over the fold fails as
     # the batch solve does.
@@ -2071,5 +2104,93 @@ end
         end
         @test isa(reso.retcode, OptimisationFailure)
         @test all(isnan, reso.w)
+    end
+end
+
+# A prior that refuses a window whose assets it cannot price, as a prior that a user writes can.
+struct RefusingPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+function PortfolioOptimisers.prior(::RefusingPrior)
+    return throw(PortfolioOptimisers.NoInvestableAssetError("no asset"))
+end
+@testset "Every prior gives the `NaN` estimate over a window that it covers, so a consumer falls back or answers (#2587)" begin
+    PO = PortfolioOptimisers
+    # The cells where a raise of a prior and the `NaN` estimate differ. A prior that raised
+    # stopped a `Pipeline`, whose prior step runs outside a solve, and a whole opinion pool,
+    # whose other opinion prices every asset.
+    rdw = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    wpe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
+                         ce = RegimeAdjustedExpWeightedCovariance(;
+                                                                  centring = PreCentred()))
+    av = LinearConstraintEstimator(; val = "a == 0.001")
+    epv = LinearConstraintEstimator(; val = "a >= 0.001")
+    bl = BlackLittermanPrior(; pe = wpe, views = av, sets = sw)
+    mrf = MeanRisk(; opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted())
+    @testset "A Pipeline whose prior step reduces falls back" begin
+        pl = Pipeline(; steps = (bl, mrf))
+        res = with_logger(NullLogger()) do
+            return fit(pl, rdw)
+        end
+        @test res.w ≈ fill(inv(N), N)
+        # The first fold of the walk-forward is in the warm-up, and the last fold prices
+        # every asset.
+        cv = IndexWalkForward(10, 20; expand_train = true)
+        p = with_logger(NullLogger()) do
+            return cross_val_predict(pl, rd, cv)
+        end
+        @test length(p.pred) == 9
+        @test isa(p.pred[1].res.retcode, OptimisationSuccess)
+        @test p.pred[1].res.w ≈ fill(inv(N), N)
+        @test isa(p.pred[1].res.fb[1][2].retcode, OptimisationFailure)
+        @test isnothing(p.pred[end].res.fb)
+        @test all(isfinite, p.pred[end].res.w)
+        # The fold equals the solve over the same rows with no Pipeline.
+        pm = with_logger(NullLogger()) do
+            return cross_val_predict(MeanRisk(; opt = JuMPOptimiser(; pe = bl, slv = slv),
+                                              fb = EqualWeighted()), rd, cv)
+        end
+        @test all(i -> isapprox(p.pred[i].res.w, pm.pred[i].res.w; rtol = 1e-6),
+                  eachindex(p.pred))
+    end
+    @testset "An opinion pool with one opinion in its warm-up answers" begin
+        opp = OpinionPoolingPrior(;
+                                  pes = [EntropyPoolingPrior(; pe = wpe, sets = sw,
+                                                             mu_views = epv),
+                                         EntropyPoolingPrior(; sets = sw, mu_views = epv)],
+                                  pe2 = EmpiricalPrior())
+        pr = with_logger(NullLogger()) do
+            return prior(opp, rdw)
+        end
+        @test isnothing(PO.investable_mask(pr))
+        res = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = opp, slv = slv)), rdw)
+        end
+        @test isa(res.retcode, OptimisationSuccess)
+        @test all(isfinite, res.w)
+        # With every opinion in its warm-up, the pool prices no asset, and the solve falls
+        # back.
+        opn = OpinionPoolingPrior(;
+                                  pes = [EntropyPoolingPrior(; pe = wpe, sets = sw,
+                                                             mu_views = epv)], pe2 = wpe)
+        prn = with_logger(NullLogger()) do
+            return prior(opn, rdw)
+        end
+        @test PO.prices_no_asset(prn)
+        resn = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = opn, slv = slv),
+                                     fb = EqualWeighted()), rdw)
+        end
+        @test resn.w ≈ fill(inv(N), N)
+        @test isa(resn.fb[1][2].retcode, OptimisationFailure)
+    end
+    @testset "A user prior that refuses its window still falls back in the read of a fold" begin
+        # A prior of the library gives the `NaN` estimate, and a prior that a user writes
+        # can still refuse such a window. The read of the fold then states the prior that
+        # prices no asset, so the solve fails as the batch solve does.
+        pz = PO.read_folded_prior(RefusingPrior(), rdw)
+        @test isa(pz, LowOrderPrior)
+        @test PO.prices_no_asset(pz)
+        @test size(pz.sigma) == (N, N)
+        @test pz.X === rdw.X
     end
 end

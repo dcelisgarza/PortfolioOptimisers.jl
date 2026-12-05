@@ -768,46 +768,12 @@ Where:
 
   - [`cross_sectional_ready_factors`](@ref)
   - [`cross_sectional_investable`](@ref)
-  - [`assert_cross_sectional_factor_moments`](@ref)
+  - [`cross_sectional_no_asset_prior`](@ref)
 """
 function cross_sectional_determined(L::MatNum, rdy::AbstractVector{Bool})::BitVector
     @argcheck(size(L, 2) == length(rdy),
               DimensionMismatch("L ($(size(L, 2)) columns) and rdy ($(length(rdy))) must agree on the factor axis"))
     return vec(all(isfinite.(L) .& (transpose(rdy) .| iszero.(L)); dims = 2))
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Refuse a fit whose factor prior determines the moments of no asset.
-
-The warm-up of the Descriptors and the warm-up of the factor prior add up. The Descriptors fix the first observation of the factor-return history, and the factor prior then warms up over that history. A window that covers the first warm-up can be too short for the second, and a factor prior then gives `NaN` and does not raise. An asset whose loadings read only finite factor moments keeps its moments, and every other asset is `NaN` and leaves through the Investable Mask. When no asset is determined, the prior states no moment at all, so the fit refuses with a message that names the cause.
-
-# Arguments
-
-  - `mu`: The factor means the factor prior stated.
-  - `sigma`: The factor covariance the factor prior stated.
-  - `n`: The count of fitted observations the factor prior read.
-  - `det`: `true` at each determined asset, from [`cross_sectional_determined`](@ref).
-
-# Validation
-
-  - At least one asset is determined. Raises a [`NoInvestableAssetError`](@ref) that counts the non-finite factor means and covariance entries. A factor prior in its warm-up determines no asset, and the prior then prices no asset of the window. A solve of [`optimise`](@ref) catches the error, and its fallback chain runs.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`cross_sectional_determined`](@ref)
-  - [`cross_sectional_warmup`](@ref)
-  - [`CrossSectionalFactorPrior`](@ref)
-"""
-function assert_cross_sectional_factor_moments(mu::VecNum, sigma::MatNum, n::Integer,
-                                               det::AbstractVector{Bool})::Nothing
-    @argcheck(any(det),
-              NoInvestableAssetError("the factor prior read the $n observation(s) left after the Descriptor warm-up and the exposure lag, and stated $(count(!isfinite, mu)) non-finite factor mean(s) and $(count(!isfinite, sigma)) non-finite factor covariance entr(ies), so the moments of no asset are determined. A Descriptor's warm-up and the factor prior's own warm-up are cumulative, so a window must cover both. Give more observations, shorten the warm-up of the Descriptors, or give pe a factor prior that estimates from fewer observations."))
-    return nothing
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -871,6 +837,43 @@ Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this 
 end
 function FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc)::FactorPriorMoments
     return FactorPriorMoments(X, mu, sigma, w, ens, eoc, kld, ow, pc)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Warn that a Cross-Sectional Factor Prior prices no asset of its window, and return the `NaN` estimate over its scenarios.
+
+[`cross_sectional_moment_prior`](@ref) calls it when its factor prior determines the moments of no asset, and when no asset is investable at the latest observation. The result prices no asset, so a solve of [`optimise`](@ref) over it fails with the [`NoInvestableAssetError`](@ref) of [`investable_mask`](@ref), and its fallback chain runs. That error states no cause, so the warning names it. The warm-up of the Descriptors and the warm-up of the factor prior add up. A window that covers the first warm-up can be too short for the second.
+
+The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it a raise. Every prior gives the `NaN` estimate over a window whose assets it cannot price. A raise stops a fit that a fallback can answer.
+
+# Arguments
+
+  - `msg`: The cause, a sentence that names what the fit lacks and how to give it.
+  - `id`: The `_id` of the warning, which [`@log_id`](@ref) makes in the caller.
+  - `f_pr`: The factor moments of the fit, which give the scenario weights and the diagnostics of the result.
+  - `Xs`: The asset return scenarios.
+  - `oX`: The base-currency returns of the scenario rows, or `nothing`.
+
+# Returns
+
+  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over `oX`, or over `Xs` when `oX` is `nothing`, with the `w`, `ens`, `eoc`, `kld` and `ow` of `f_pr`. Its `o_X` is `nothing`. A prior result whose `X` is not the matrix of the caller records the regression that made it. The `NaN` estimate holds no factor block. Its `X` is the matrix of the caller.
+
+# Related
+
+  - [`cross_sectional_moment_prior`](@ref)
+  - [`cross_sectional_determined`](@ref)
+  - [`cross_sectional_investable`](@ref)
+  - [`cross_sectional_warmup`](@ref)
+  - [`no_asset_prior`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
+                                        Xs::MatNum, oX::Option{<:MatNum})
+    @warn("CrossSectionalFactorPrior prices no asset of the window, and returns the `NaN` estimate: $(msg) A solve over this prior fails, and its fallback chain runs.",
+          maxlog = log_limit(:warn), _id = id)
+    return no_asset_prior(something(oX, Xs); w = f_pr.w, ens = f_pr.ens, eoc = f_pr.eoc,
+                          kld = f_pr.kld, ow = f_pr.ow)
 end
 """
     cross_sectional_variance_counts(cnt::Nothing, csr::CrossSectionalRegression)

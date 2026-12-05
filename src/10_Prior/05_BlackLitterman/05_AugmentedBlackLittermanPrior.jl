@@ -465,22 +465,21 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
   - `dims in (1, 2)`.
   - If `pe.a_views` is a [`LinearConstraintEstimator`](@ref), `length(pe.sets.dict[pe.sets.xkey]) == size(X, 2)`.
   - If `pe.f_views` is a [`LinearConstraintEstimator`](@ref), `haskey(pe.sets.dict, pe.sets.tfkey)` and `length(pe.sets.dict[pe.sets.tfkey]) == size(F, 2)`, both through [`factor_universe`](@ref).
-  - The prior result of `pe.f_pe` states a finite variance of at least one factor, in step 6. A factor prior in its warm-up states none, and the joint posterior then determines no asset. Raises a [`NoInvestableAssetError`](@ref). A solve of [`optimise`](@ref) catches it, and its fallback chain runs, see [`covered_solve`](@ref).
 
 `pe.w` has no named check. When `pe.l` is set, a `pe.w` with a length other than `size(X, 2)` raises a bare `DimensionMismatch` from the product in [`equilibrium_mu`](@ref). When `pe.l` is `nothing`, no step reads `pe.w`.
 
 # Returns
 
-  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, and with the asset half of the augmented posterior as `mu` and `sigma`. It carries the observation weighting of the asset prior, its diagnostics, the cache of its opinion pool, and the regression result. Its factor block `fpr` holds the **factor half** of the same posterior. `chol` is `nothing` on both blocks.
+  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, and with the asset half of the augmented posterior as `mu` and `sigma`. It carries the observation weighting of the asset prior, its diagnostics, the cache of its opinion pool, and the regression result. Its factor block `fpr` holds the **factor half** of the same posterior. `chol` is `nothing` on both blocks. When `a_prior` or `f_prior` prices no asset, the result is the `NaN` estimate of steps 4 and 6. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs, see [`covered_solve`](@ref).
 
 # Algorithm
 
  1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. When `pe.a_views` resolves names, check that the declared asset axis has the same length as the width of `X`.
  3. When `pe.f_views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). Only the views that resolve names against an axis check that axis, and a pair of precomputed [`BlackLittermanViews`](@ref) needs no `sets`.
- 4. Fit `pe.a_pe` on `X`. The result is `a_prior`.
+ 4. Fit `pe.a_pe` on `X`. The result is `a_prior`. When `a_prior` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `a_prior` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the asset prior.
  5. Find the Investable Mask and the reduced universe of the asset views with [`investable_views`](@ref). Refuse a precomputed asset view matrix over a universe with gaps, with [`assert_bl_precomputed_universe`](@ref). View `a_prior` at the mask with [`investable_prior`](@ref). From this step on, `N` is the reduced count of assets.
- 6. Fit `pe.f_pe` on `F`, with `strict` and `cache_reg` alone. The result is `f_prior`. Refuse a factor prior with no finite variance, as in its warm-up.
+ 6. Fit `pe.f_pe` on `F`, with `strict` and `cache_reg` alone. The result is `f_prior`. A factor prior in its warm-up prices no factor. When `f_prior` prices no factor, the cross-covariance of the joint prior has no finite entry. The joint posterior then determines no asset. Return `a_prior` through [`forward_prior`](@ref) with `NaN` at every entry of `mu` and `sigma`, and `chol = nothing`.
  7. Reduce `X` at the mask with [`reduce_columns`](@ref). Regress it on `F` with [`factor_reconstruction`](@ref), under `pe.re` viewed to the same mask with [`coverage_regression`](@ref). The results are `rr` and the reconstructed returns `posterior_X`, both on the reduced asset axis.
  8. Make the asset views with [`bl_preroll`](@ref) at the default `:xkey`, over the reduced asset prior covariance. Make the factor views at `:tfkey`, over the factor prior covariance. Either half can lose all its rows. [`bl_view_block`](@ref) then gives that half no row, and the stack stays, because the other half still conditions the joint posterior. A *departure* can empty only the asset half, because a factor axis holds no asset name. When **both** halves are empty, no view is left, and step 12 takes the joint prior.
  9. Build ``\\boldsymbol{\\Sigma}_{aug}``. Its off-diagonal blocks are the cross-covariance ``\\mathbf{M}\\boldsymbol{\\Sigma}_f`` of the factor model and its transpose.
@@ -526,6 +525,11 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # Asset prior.
     a_prior = prior(pe.a_pe, X, nothing, pnl; strict = strict, cache_reg = cache_reg,
                     kwargs...)
+    # An asset prior that prices no asset gives the `NaN` estimate, and no view applies to
+    # it (#2587).
+    if prices_no_asset(a_prior)
+        return forward_prior(a_prior; chol = nothing)
+    end
     # The reduction, once, at this estimator's entry. The asset views are a dense linear form
     # over the asset axis and `0 * NaN` is `NaN`, so a departed asset poisons `a_omega`, the
     # whole stacked system, and both truncated posteriors — including under views naming only
@@ -543,13 +547,16 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # `DimensionMismatch` (R17 of #1630).
     f_prior = prior(pe.f_pe, F; strict = strict, cache_reg = cache_reg)
     f_prior_mu, f_prior_sigma = f_prior.mu, f_prior.sigma
-    # A factor prior in its warm-up states no finite variance. The cross-covariance
-    # `M * f_sigma` of the joint prior is then `NaN` at every entry, so the joint posterior
-    # determines no asset, as the factor prior of a `CrossSectionalFactorPrior` in its
-    # warm-up determines none (#2587). The master equations would raise a LAPACK error
-    # over it.
-    @argcheck(any(isfinite, LinearAlgebra.diag(f_prior_sigma)),
-              NoInvestableAssetError("the factor prior of AugmentedBlackLittermanPrior states no finite factor variance, as a factor prior in its warm-up does, so the joint posterior determines the moments of no asset, and no asset of the prior result is investable. Give more observations, or give f_pe a factor prior that estimates from fewer observations."))
+    # A factor prior in its warm-up prices no factor. The cross-covariance `M * f_sigma` of
+    # the joint prior is then `NaN` at every entry, so the joint posterior determines no
+    # asset, and the result is the `NaN` estimate (#2587). The master equations would raise
+    # a LAPACK error over it.
+    if prices_no_asset(f_prior)
+        nan = convert(eltype(a_prior.mu), NaN)
+        Na = length(a_prior.mu)
+        return forward_prior(a_prior; mu = fill(nan, Na), sigma = fill(nan, Na, Na),
+                             chol = nothing)
+    end
     # The regression of the reduced assets on the factors. Only the reconstruction is shared
     # with `FactorPrior`:
     # the asset moments here come out of the augmented system, not out of a lift. It runs on

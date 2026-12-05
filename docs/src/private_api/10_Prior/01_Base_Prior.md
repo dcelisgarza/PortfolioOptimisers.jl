@@ -25,6 +25,8 @@ investable_prior
 investable_universe_names
 held_non_investable
 investable_weights_view
+PortfolioOptimisers.prices_no_asset
+PortfolioOptimisers.no_asset_prior
 PortfolioOptimisers.reads_factor_returns
 PortfolioOptimisers.shared_series_record
 PortfolioOptimisers.assert_shared_series_gaps
