@@ -1772,22 +1772,20 @@ end
         # factors. A gap in the mean or in the covariance takes its factor out.
         mu = [1.0, NaN, 3.0]
         sigma = [1.0 NaN 0.1; NaN NaN NaN; 0.1 NaN 2.0]
-        rdy = PO.cross_sectional_ready_factors(mu, sigma)
+        rdy = PO.ready_factor_mask(mu, sigma)
         @test rdy == [true, false, true]
-        @test PO.cross_sectional_ready_factors([1.0, 2.0, 3.0], sigma) == rdy
-        @test PO.cross_sectional_ready_factors([1.0, NaN], [1.0 0.0; 0.0 1.0]) ==
-              [true, false]
+        @test PO.ready_factor_mask([1.0, 2.0, 3.0], sigma) == rdy
+        @test PO.ready_factor_mask([1.0, NaN], [1.0 0.0; 0.0 1.0]) == [true, false]
         # Two ready factors with a covariance that is not finite state no covariance
         # matrix, so the block is refused by name.
-        @test_throws PO.IsNonFiniteError PO.cross_sectional_ready_factors([1.0, 2.0],
-                                                                          [1.0 NaN;
+        @test_throws PO.IsNonFiniteError PO.ready_factor_mask([1.0, 2.0], [1.0 NaN;
                                                                            NaN 1.0])
-        @test_throws DimensionMismatch PO.cross_sectional_ready_factors([1.0], sigma)
+        @test_throws DimensionMismatch PO.ready_factor_mask([1.0], sigma)
         # Asset 2 has a zero loading on the factor that is not ready, so `0 * NaN` must not
         # reach it. Asset 3 loads on it, and asset 4 has a loading that is not finite.
         L = [1.0 0.5 0.2; 1.0 0.0 -0.3; 1.0 1e-12 0.0; NaN 0.0 1.0]
-        @test PO.cross_sectional_determined(L, rdy) == [false, true, false, false]
-        @test_throws DimensionMismatch PO.cross_sectional_determined(L, rdy[1:2])
+        @test PO.determined_asset_mask(L, rdy) == [false, true, false, false]
+        @test_throws DimensionMismatch PO.determined_asset_mask(L, rdy[1:2])
     end
     @testset "A fold's own train window takes the same `NaN` estimate" begin
         # The scenario the issue names: the fold, not a hand-cut slice. The scheme's own
@@ -2299,7 +2297,7 @@ small random arrays, so each check reads one helper alone.
         L[2, 3] = NaN
         ev = rand(rng, nN)
         ev[5] = NaN
-        det = PO.cross_sectional_determined(L, trues(nK))
+        det = PO.determined_asset_mask(L, trues(nK))
         @test det == [all(isfinite, L[i, :]) for i in 1:nN]
         @test PO.cross_sectional_investable(amsk, ev, det) ==
               [i for i in 1:nN if amsk[i] && isfinite(ev[i]) && all(isfinite, L[i, :])]

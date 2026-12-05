@@ -221,13 +221,13 @@ commit = "5089588e70"
 "src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { long_sentence = 8, long_paragraph = 1, so_opener = 6, summary_link = 4, summary_long = 1, no_typedef = 7, words = 2615 }
 "src/10_Prior/01_Base_Prior.jl" = { long_sentence = 18, long_paragraph = 11, modal = 8, so_opener = 8, rationale = 7, private_word = 4, words = 11532 }
 "src/10_Prior/02_EmpiricalPrior.jl" = { long_sentence = 6, long_paragraph = 2, modal = 2, so_opener = 1, private_word = 2, unknown_section = 6, words = 2732 }
-"src/10_Prior/03_FactorPrior.jl" = { long_sentence = 13, modal = 2, so_opener = 2, private_word = 1, words = 3589 }
+"src/10_Prior/03_FactorPrior.jl" = { long_sentence = 13, modal = 2, so_opener = 2, private_word = 1, words = 4776 }
 "src/10_Prior/04_HighOrderPrior.jl" = { long_sentence = 7, long_paragraph = 4, so_opener = 5, private_word = 4, words = 4989 }
 "src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { long_sentence = 5, long_paragraph = 1, so_opener = 1, private_word = 2, notjust = 1, bold_label = 1, words = 1856 }
-"src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { long_sentence = 17, long_paragraph = 2, modal = 1, so_opener = 6, private_word = 8, bold_label = 4, section_order = 1, words = 5212 }
-"src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 3, rationale = 3, private_word = 2, bold_label = 1, words = 2202 }
-"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 3, private_word = 1, bold_label = 1, words = 2182 }
-"src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { long_sentence = 2, long_paragraph = 3, so_opener = 3, private_word = 1, bold_label = 2, section_order = 1, words = 2831 }
+"src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { long_sentence = 17, long_paragraph = 2, modal = 1, so_opener = 6, private_word = 8, bold_label = 4, section_order = 1, words = 5584 }
+"src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 3, rationale = 3, private_word = 2, bold_label = 1, words = 2346 }
+"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 3, private_word = 1, bold_label = 1, words = 2358 }
+"src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { long_sentence = 2, long_paragraph = 3, so_opener = 3, private_word = 1, bold_label = 2, section_order = 1, words = 3196 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { long_sentence = 4, so_opener = 2, words = 1681 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { long_sentence = 1, long_paragraph = 1, words = 2537 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { long_sentence = 19, long_paragraph = 1, so_opener = 4, rationale = 2, summary_link = 4, summary_long = 1, section_order = 2, words = 4796 }
@@ -241,7 +241,7 @@ commit = "5089588e70"
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { long_sentence = 10, modal = 1, so_opener = 5, private_word = 2, bold_label = 1, words = 2999 }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { long_sentence = 5, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 3, words = 3448 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { long_sentence = 18, long_paragraph = 1, so_opener = 6, private_word = 4, unknown_section = 7, words = 3645 }
-"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { long_sentence = 48, long_paragraph = 1, modal = 7, so_opener = 5, filler = 4, summary_link = 4, summary_long = 7, words = 7492 }
+"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { long_sentence = 45, long_paragraph = 1, modal = 7, so_opener = 4, filler = 4, summary_link = 4, summary_long = 7, words = 7352 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { long_sentence = 96, long_paragraph = 3, modal = 6, semicolon = 26, so_opener = 8, private_word = 9, filler = 2, summary_link = 4, summary_long = 2, field_prose_repeat = 13, words = 11000 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { long_sentence = 22, semicolon = 3, so_opener = 3, private_word = 1, words = 1876 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 57, long_paragraph = 3, modal = 5, so_opener = 16, rationale = 1, private_word = 37, words = 9368 }
@@ -251,9 +251,9 @@ commit = "5089588e70"
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { long_sentence = 62, long_paragraph = 4, modal = 4, semicolon = 14, so_opener = 6, history = 1, private_word = 4, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 6838 }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { long_sentence = 3, words = 335 }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { long_sentence = 36, so_opener = 3, private_word = 2, words = 3189 }
-"src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { long_sentence = 34, long_paragraph = 2, modal = 1, so_opener = 6, private_word = 4, filler = 2, summary_link = 4, summary_long = 7, words = 5349 }
+"src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { long_sentence = 34, long_paragraph = 2, modal = 1, so_opener = 6, private_word = 4, filler = 2, summary_link = 4, summary_long = 7, words = 5624 }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { long_sentence = 44, long_paragraph = 3, modal = 2, semicolon = 3, so_opener = 11, words = 4021 }
-"src/10_Prior/19_PriorScenarios_a.jl" = { long_sentence = 52, modal = 11, semicolon = 6, so_opener = 9, private_word = 2, emdash = 5, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 6892 }
+"src/10_Prior/19_PriorScenarios_a.jl" = { long_sentence = 52, modal = 11, semicolon = 6, so_opener = 9, private_word = 2, emdash = 5, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 6948 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { long_sentence = 10, modal = 3, semicolon = 1, emdash = 6, notjust = 1, bold_label = 2, unknown_section = 1, words = 802 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { long_sentence = 31, long_paragraph = 1, modal = 2, so_opener = 7, history = 1, words = 4547 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { long_sentence = 10, long_paragraph = 2, so_opener = 45, private_word = 7, bold_label = 7, summary_long = 8, section_order = 1, words = 10482 }

@@ -17,6 +17,7 @@ calc_omega
 bl_preroll
 announce_bl_departures
 bl_view_block
+PortfolioOptimisers.bl_ready_preroll
 assert_bl_precomputed_universe
 vanilla_posteriors
 apply_rf

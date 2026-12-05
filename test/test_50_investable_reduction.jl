@@ -2256,6 +2256,175 @@ end
         @test res.w ≈ fill(1 / N, N)
     end
 end
+# A factor prior that a user writes, which states no moment for the factors in `k`.
+struct PartialFactorPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+    k::Vector{Int}
+end
+function PortfolioOptimisers.prior(pe::PartialFactorPrior, X::PortfolioOptimisers.MatNum,
+                                   ::Union{Nothing, PortfolioOptimisers.MatNum} = nothing,
+                                   pnl = nothing; dims::Int = 1, kwargs...)
+    pr = prior(EmpiricalPrior(), X; dims = dims)
+    mu = copy(pr.mu)
+    sigma = copy(pr.sigma)
+    mu[pe.k] .= NaN
+    sigma[pe.k, :] .= NaN
+    sigma[:, pe.k] .= NaN
+    return LowOrderPrior(; X = pr.X, mu = mu, sigma = sigma)
+end
+@testset "A factor prior with no moment for some factors determines the assets that load on the others alone (#2598)" begin
+    PO = PortfolioOptimisers
+    # Assets a and b load on f1, c on f2, and d and e on f3. The stepwise regression also
+    # gives b a small loading on f2, so a factor prior with no moment for f2 determines the
+    # moments of a, d and e alone. Before #2598 every factor family raised the LAPACK
+    # `ArgumentError: matrix contains Infs or NaNs`, from `prior` and from `optimise` with
+    # a fallback, because `0 * NaN` made the lift `NaN` at every asset.
+    Bl = [1.0 0 0; 0.8 0 0; 0 1.0 0; 0 0 1.0; 0 0 0.7]
+    Xl = F * transpose(Bl) .+ randn(StableRNG(42), T, N) ./ 400 .+ 0.0005
+    rdl = ReturnsResult(; nx = nx, X = Xl, nf = nf, F = F)
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    d = [1, 4, 5]
+    nfp = PartialFactorPrior([2])
+    fp = FactorPrior(; pe = nfp)
+    fv = LinearConstraintEstimator(; val = ["f1 == 0.001", "f3 == 0.002"])
+    av = LinearConstraintEstimator(; val = ["a == 0.001", "b == 0.002"])
+    quiet(f) = with_logger(f, NullLogger())
+    # Each family beside the same family over the factor prior that states every moment.
+    # The determined assets load on f2 with a zero loading, and a view on f1 and f3
+    # updates the block of f1 and f3 alone, so the two agree on the determined block.
+    pairs = (fp => FactorPrior(),
+             FactorPrior(; pe = nfp, rsd = false) => FactorPrior(; rsd = false),
+             FactorBlackLittermanPrior(; pe = nfp, views = fv, sets = sw) =>
+                 FactorBlackLittermanPrior(; views = fv, sets = sw),
+             BayesianBlackLittermanPrior(; pe = fp, views = fv, sets = sw) =>
+                 BayesianBlackLittermanPrior(; pe = FactorPrior(), views = fv, sets = sw))
+    @testset "$(nameof(typeof(pe)))" for (pe, pf) in pairs
+        pr = quiet(() -> prior(pe, rdl))
+        pfr = quiet(() -> prior(pf, rdl))
+        @test findall(isnan, pr.mu) == [2, 3]
+        @test findall(isnan, diag(pr.sigma)) == [2, 3]
+        @test pr.mu[d] ≈ pfr.mu[d] atol = 1e-15
+        @test pr.sigma[d, d] ≈ pfr.sigma[d, d] atol = 1e-15
+        # The factor block states no moment for f2, and the moments of the others.
+        @test findall(isnan, pr.fpr.mu) == [2]
+        @test pr.fpr.mu[[1, 3]] ≈ pfr.fpr.mu[[1, 3]] atol = 1e-15
+    end
+    # The joint system of the augmented prior holds the determined assets and the ready
+    # factors, so it equals the same prior over those assets and factors alone. The view on
+    # b, which the factor moments do not determine, is dropped.
+    abl = AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = fv, sets = sw)
+    rdd = ReturnsResult(; nx = nx[d], X = Xl[:, d], nf = nf[[1, 3]], F = F[:, [1, 3]])
+    abld = AugmentedBlackLittermanPrior(;
+                                        a_views = LinearConstraintEstimator(;
+                                                                            val = "a == 0.001"),
+                                        f_views = fv,
+                                        sets = UniverseSets(;
+                                                            dict = Dict("nx" => nx[d],
+                                                                        "nf" => nf[[1, 3]])))
+    pra = quiet(() -> prior(abl, rdl))
+    prd = quiet(() -> prior(abld, rdd))
+    @test findall(isnan, pra.mu) == [2, 3]
+    @test pra.mu[d] ≈ prd.mu atol = 1e-15
+    @test pra.sigma[d, d] ≈ prd.sigma atol = 1e-15
+    @test isequal(pra.fpr.mu[[1, 3]], prd.fpr.mu)
+    @test isnan(pra.fpr.mu[2])
+    # A view on a factor with no moment has no prior to update, so the fit drops it with a
+    # warning, and the result is the one without that view.
+    fv2 = LinearConstraintEstimator(; val = ["f2 == 0.001", "f3 == 0.002"])
+    f3v = LinearConstraintEstimator(; val = "f3 == 0.002")
+    for (pe2, pe3) in ((FactorBlackLittermanPrior(; pe = nfp, views = fv2, sets = sw),
+                        FactorBlackLittermanPrior(; pe = nfp, views = f3v, sets = sw)),
+                       (BayesianBlackLittermanPrior(; pe = fp, views = fv2, sets = sw),
+                        BayesianBlackLittermanPrior(; pe = fp, views = f3v, sets = sw)),
+                       (AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = fv2, sets = sw),
+                        AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = f3v, sets = sw)))
+        pr2 = @test_logs (:warn, r"read factor\(s\) \[2\]") match_mode = :any prior(pe2,
+                                                                                    rdl)
+        pr3 = quiet(() -> prior(pe3, rdl))
+        @test isequal(pr2.mu, pr3.mu)
+        @test isequal(pr2.sigma, pr3.sigma)
+    end
+    # A dense regression loads every asset on f2, so no asset is determined, and the prior
+    # gives the `NaN` estimate.
+    pdr = quiet(() -> prior(FactorPrior(; pe = nfp, re = DimensionReductionRegression()),
+                            rdl))
+    @test PO.prices_no_asset(pdr)
+    # A prior over a factor family reads the determined assets as the investable ones.
+    others = (HighOrderPriorEstimator(; pe = fp), HighOrderFactorPriorEstimator(; pe = fp),
+              BlackLittermanPrior(; pe = fp, views = av, sets = sw),
+              EntropyPoolingPrior(; pe = fp, sets = sw,
+                                  mu_views = LinearConstraintEstimator(;
+                                                                       val = "a >= 0.001")))
+    @testset "$(nameof(typeof(pe)))" for pe in others
+        pr = quiet(() -> prior(pe, rdl))
+        @test findall(isnan, pr.mu) == [2, 3]
+        @test all(isfinite, pr.sigma[d, d])
+    end
+    # A solve over each reads the determined assets, and over the dense regression it falls
+    # back.
+    @testset "The solve over $(nameof(typeof(pe)))" for pe in
+                                                        (first.(pairs)..., abl, others...)
+        res = quiet(() -> optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                            fb = EqualWeighted()), rdl))
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isnothing(res.fb)
+        @test iszero(res.w[[2, 3]])
+        @test sum(res.w) ≈ 1
+    end
+    resd = quiet(() -> optimise(MeanRisk(;
+                                         opt = JuMPOptimiser(;
+                                                             pe = FactorPrior(; pe = nfp,
+                                                                              re = DimensionReductionRegression()),
+                                                             slv = slv),
+                                         fb = EqualWeighted()), rdl))
+    @test resd.w ≈ fill(inv(N), N)
+    @test isa(resd.fb[1][2].retcode, OptimisationFailure)
+    # Over the assets that load on the ready factors alone, every asset is determined, and
+    # the prior is the one over the factor prior that states every moment.
+    rda = ReturnsResult(; nx = nx[d], X = Xl[:, d], nf = nf, F = F)
+    pa = quiet(() -> prior(fp, rda))
+    pfa = quiet(() -> prior(FactorPrior(), rda))
+    @test pa.mu ≈ pfa.mu atol = 1e-15
+    @test pa.sigma ≈ pfa.sigma atol = 1e-15
+    # A gap in the returns of d takes it out of the Coverage Universe, and the determined
+    # assets of the rest keep the moments of the window with no gap.
+    Xg = copy(Xl)
+    Xg[5, 4] = NaN
+    pg = quiet(() -> prior(fp, ReturnsResult(; nx = nx, X = Xg, nf = nf, F = F)))
+    @test findall(isnan, pg.mu) == [2, 3, 4]
+    pgr = quiet(() -> prior(FactorPrior(),
+                            ReturnsResult(; nx = nx[[1, 5]], X = Xl[:, [1, 5]], nf = nf,
+                                          F = F)))
+    @test pg.mu[[1, 5]] ≈ pgr.mu atol = 1e-15
+    @test pg.sigma[[1, 5], [1, 5]] ≈ pgr.sigma atol = 1e-15
+    # A view set whose every row reads f2, or names no factor, leaves no view, so the
+    # factor Black-Litterman prior is the factor prior.
+    pfp = quiet(() -> prior(fp, rdl))
+    for v in ("f2 == 0.001", "f9 == 0.001")
+        pv = quiet(() -> prior(FactorBlackLittermanPrior(; pe = nfp,
+                                                         views = LinearConstraintEstimator(;
+                                                                                           val = v),
+                                                         sets = sw), rdl))
+        @test isequal(pv.mu, pfp.mu)
+        @test isequal(pv.sigma, pfp.sigma)
+    end
+    # A dense regression determines no asset in the factor and the augmented Black-Litterman
+    # priors too.
+    for pe in (FactorBlackLittermanPrior(; pe = nfp, re = DimensionReductionRegression(),
+                                         views = fv, sets = sw),
+               AugmentedBlackLittermanPrior(; f_pe = nfp, re = DimensionReductionRegression(),
+                                            a_views = av, f_views = fv, sets = sw))
+        @test PO.prices_no_asset(quiet(() -> prior(pe, rdl)))
+    end
+    # The fit from a state over the same rows gives the batch answer.
+    @testset "Online $(nameof(typeof(pe)))" for pe in (fp, first(pairs[3]), abl)
+        pr = quiet(() -> prior(pe, rdl))
+        pro = quiet(() -> prior(PO.partial_fit!(PO.update_online_estimator(PO.Online(pe)),
+                                                rdl)))
+        @test isequal(isnan.(pro.mu), isnan.(pr.mu))
+        @test pro.mu[d] ≈ pr.mu[d]
+        @test pro.sigma[d, d] ≈ pr.sigma[d, d]
+    end
+end
 @testset "A moment estimator that needs more observations than the window holds gives the `NaN` estimate, so a solve falls back (#2604)" begin
     PO = PortfolioOptimisers
     # Each estimator raises a named error over a window shorter than its limit. The prior reads

@@ -391,14 +391,14 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref), through [`assert_bbl_views_axis`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_result`. [`bbl_posterior`](@ref) does the rest of this step and steps 4 to 16. So the refit of [`scenario_prior`](@ref) under new scenario weights uses the same code to blend the views into the refit `prior_result`. When `prior_result` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_result` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, check that `prior_result` carries a regression with [`assert_prior_regression`](@ref).
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
- 5. Read `posterior_X`, `prior_sigma`, `fpr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref).
- 6. Make the views and their uncertainty with [`bl_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
+ 5. Read `posterior_X`, `prior_sigma`, `fpr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref). Cut the factor moments of `fpr` and the loadings to the ready factors of [`ready_factor_mask`](@ref). A [`FactorPrior`](@ref) over a factor prior that states no moment for some factors gives `NaN` at each asset that loads on them. The investable assets thus load on the ready factors alone. [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, with a warning.
+ 6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
  7. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
  8. Solve `sigma_hat` against the sum of the two precision-weighted means. The result is `mu_hat`, the posterior factor mean ``\\bar{\\boldsymbol{\\Pi}}_f``.
  9. Build the posterior asset covariance `posterior_sigma` from ``\\mathbf{H}``, the loadings and `prior_sigma`.
 10. Build the posterior asset mean from the same quantities, add `rr.b`, and add `pe.rf` with [`apply_rf`](@ref). This is the one site that adds the rate.
 11. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the prior from [`moment_observation_count`](@ref). This step comes after step 10, so `pe.mp` does not change the mean.
-12. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``, and process it in place under `pe.f_mp`, `F` and the count of the factor covariance.
+12. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Process it in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 13. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 14. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
 15. Write both asset posteriors back onto the full asset universe with [`expand_moment`](@ref). A non-investable asset then carries `NaN` in `mu` and on the diagonal of `sigma`.
@@ -545,14 +545,20 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # testing a rank -- a tolerance this matrix passes cannot separate the two cases.
     @argcheck(!has_family_rebasis(rr),
               ArgumentError("`pe` returned a prior whose factor model was fitted in a re-based Factor Family, so `pr.fpr.sigma` sits on the raw factor axis of `pr.rr.M` and that axis is a linear image of a smaller one. $(nameof(BayesianBlackLittermanPrior)) applies its views to the factor distribution and inverts that covariance, which is singular by construction, so the update has no answer.\nApply the views on the asset axis with `$(nameof(BlackLittermanPrior))`, which reads no factor covariance, or wrap a prior whose factor model re-bases no family.\nGot\npe => $(nameof(typeof(pe.pe)))\nrr => $(nameof(typeof(rr)))"))
-    f_mu, f_sigma = fpr.mu, fpr.sigma
+    # A factor prior that states no moment for some factors leaves the assets that load on
+    # the others alone, which the investable cut above keeps. Their loadings on the other
+    # factors are zero, so the update runs over the ready factors, and a view that reads
+    # another factor is dropped (#2598).
+    rdy, fmsk, rfpr = ready_factor_view(fpr)
+    f_mu, f_sigma = rfpr.mu, rfpr.sigma
     # `pe.sets` goes through unreduced and unminted: the views resolve against `tfkey`, and
     # the reduction took asset columns, which that universe does not describe. No ledger
     # either — nothing on this path can drop a view row.
     # The default `tau` is one over the count of the factor mean, which the factor prior
     # states, and not one over the rows of `F` (#1893).
-    blp = bl_preroll(pe.views, pe.sets, pe.views_conf, f_sigma, pe.tau,
-                     moment_observation_count(fpr, 1), eltype(posterior_X), strict, :tfkey)
+    blp = bl_ready_preroll(pe.views, pe.sets, pe.views_conf, fpr.sigma, pe.tau,
+                           moment_observation_count(fpr, 1), eltype(posterior_X), strict,
+                           :tfkey, rdy)
     # A view set with no row left takes an empty block rather than the prior pair, and this
     # is the one member where that is the *right* answer rather than a stacking convenience.
     # The update below is a precision sum — `sigma_hat = inv(f_sigma) + P'Ω⁻¹P` — so a
@@ -565,7 +571,8 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # stated, so there is no unadjusted answer for it to fall back to. See
     # [`bl_view_block`](@ref).
     P, Q, omega = bl_view_block(blp, size(f_sigma, 1), eltype(posterior_X))
-    (; b, M) = rr
+    b = rr.b
+    M = reduce_columns(rr.M, fmsk)
     sigma_hat = f_sigma \ LinearAlgebra.I + transpose(P) * (omega \ P)
     mu_hat = sigma_hat \ (f_sigma \ f_mu + transpose(P) * (omega \ Q))
     v1 = prior_sigma \ M
@@ -591,8 +598,12 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # `pe.f_mp` processes the factor block for the same reason `pe.mp` processes the asset one,
     # and is separate for the same reason `FactorBlackLittermanPrior` keeps the two apart.
     f_posterior_sigma = sigma_hat \ LinearAlgebra.I
-    sample_matrix_processing!(pe.f_mp, f_posterior_sigma, F,
+    sample_matrix_processing!(pe.f_mp, f_posterior_sigma, reduce_columns(F, fmsk),
                               moment_observation_count(fpr, 2); kwargs...)
+    # The posterior states no moment for a factor that the prior does not state, so the
+    # factor block keeps the whole factor axis, with `NaN` at that factor.
+    mu_hat = expand_moment(mu_hat, fmsk, 1)
+    f_posterior_sigma = expand_moment(f_posterior_sigma, fmsk)
     # `chol` is the factor block's only drop — `f_posterior_sigma` supersedes the covariance it
     # factorises. The views do not touch the observation axis, so the factor prior's `w` and
     # that weighting's diagnostics forward untouched (ADR 0046).

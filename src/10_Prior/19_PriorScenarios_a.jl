@@ -1195,7 +1195,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 
 # Algorithm
 
- 1. Take the ready factors of `f_pr` with [`cross_sectional_ready_factors`](@ref) and the determined assets with [`cross_sectional_determined`](@ref). When no asset is determined, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
+ 1. Take the ready factors of `f_pr` with [`ready_factor_mask`](@ref) and the determined assets with [`determined_asset_mask`](@ref). When no asset is determined, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
  2. [`calibration_rows_message`](@ref) can give a cause: the Spanned Shrinkage of `pe` needs more observations than the fit holds. Then warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref). Otherwise, resolve the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` with [`cross_sectional_calibration`](@ref), against the factor moments `f_pr` and the block `csfm`.
  3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`.
  4. Expand the blended factor moments onto the raw factor axis with [`cross_sectional_expand`](@ref), with the basis of the block.
@@ -1242,7 +1242,7 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     # zero loading on it, so the fit gives the `NaN` estimate only when no asset is
     # determined (#1510, #2587). The check runs before the calibration, which reads the
     # factor moments.
-    det = cross_sectional_determined(L, cross_sectional_ready_factors(f_pr.mu, f_pr.sigma))
+    det = determined_asset_mask(L, ready_factor_mask(f_pr.mu, f_pr.sigma))
     if !any(det)
         return cross_sectional_no_asset_prior("the factor prior read the $T observation(s) left after the Descriptor warm-up and the exposure lag, and stated $(count(!isfinite, f_pr.mu)) non-finite factor mean(s) and $(count(!isfinite, f_pr.sigma)) non-finite factor covariance entr(ies), so the moments of no asset are determined. The warm-up of the Descriptors and the warm-up of the factor prior add up, so a window must cover both. Give more observations, shorten the warm-up of the Descriptors, or give pe a factor prior that estimates from fewer observations.",
                                               @log_id(), f_pr, Xs, oX)
@@ -1265,9 +1265,9 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     ex = cross_sectional_expand(csfm.fcb, 1:T, f_mu, f_pr.sigma)
     # The blend at `lambda = 0` reads no factor mean, so the investable assets read the
     # ready factors of the blended mean, which hold every factor ready before it.
-    rdy = cross_sectional_ready_factors(f_mu, f_pr.sigma)
+    rdy = ready_factor_mask(f_mu, f_pr.sigma)
     idx = cross_sectional_investable(am, @view(csfm.vs[end, :]),
-                                     cross_sectional_determined(L, rdy))
+                                     determined_asset_mask(L, rdy))
     if isempty(idx)
         return cross_sectional_no_asset_prior("no asset is investable at the latest observation: every asset is either inactive, or carries a non-finite idiosyncratic variance or Factor Exposure, or loads on a factor whose moments the factor prior does not state. Give more observations, or widen the active mask of the Asset Panel.",
                                               @log_id(), f_pr, Xs, oX)

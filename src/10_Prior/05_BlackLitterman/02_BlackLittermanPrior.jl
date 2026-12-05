@@ -404,6 +404,71 @@ function bl_preroll(views, sets, views_conf, prior_sigma, pe_tau, T, datatype, s
     return BlackLittermanViewSystem(P, Q, tau, omega)
 end
 """
+    bl_ready_preroll(views, sets, views_conf, prior_sigma::MatNum, pe_tau, T::Real,
+                     datatype::DataType, strict::Bool, axis::Symbol, rdy::BitVector)
+        -> Option{BlackLittermanViewSystem}
+
+Assemble the views of a factor distribution over the factors whose moments the factor prior states.
+
+[`FactorBlackLittermanPrior`](@ref), [`BayesianBlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) update a factor distribution. A factor prior can state `NaN` for some factors, see [`ready_factor_mask`](@ref). A view that reads such a factor has no prior to update, and a `NaN` in `prior_sigma` makes every entry of `omega` `NaN`. The function thus drops each view row that reads a factor that is not ready, and a warning names the factors. A Black-Litterman fit drops a view row that names a departed asset in the same way. The update then runs over the ready factors alone.
+
+# Algorithm
+
+ 1. When every factor is ready, return [`bl_preroll`](@ref) of the arguments.
+ 2. Write zero at each entry of `prior_sigma` that reads a factor that is not ready, and call [`bl_preroll`](@ref) with that matrix. When it returns `nothing`, return `nothing`.
+ 3. Keep the rows of `P` that are zero at every factor that is not ready. When a row is dropped, warn and name the factors.
+ 4. When no row is kept, return `nothing`. Otherwise return the system of the kept rows, with the columns of `P` at the ready factors. The kept rows read the ready factors alone, so their `omega` is the one that the block of the ready factors gives.
+
+# Arguments
+
+  - $(arg_dict[:views])
+  - $(arg_dict[:sets])
+  - $(arg_dict[:views_conf])
+  - `prior_sigma`: The prior covariance of the factor distribution, `n × n` over the factor axis.
+  - `pe_tau`: The `tau` of the estimator, or `nothing`. If `nothing`, the function uses `1/T`.
+  - `T`: The effective number of observations of the prior mean, for the default `tau = 1/T`.
+  - $(arg_dict[:datatype])
+  - $(arg_dict[:strict])
+  - $(arg_dict[:bl_axis])
+  - `rdy`: `true` at each ready factor.
+
+# Validation
+
+  - The rules of [`bl_preroll`](@ref).
+
+# Returns
+
+  - `blp::Option{BlackLittermanViewSystem}`: The system over the ready factors, or `nothing` when no view is left.
+
+# Related
+
+  - [`bl_preroll`](@ref)
+  - [`ready_factor_mask`](@ref)
+  - [`BlackLittermanViewSystem`](@ref)
+"""
+function bl_ready_preroll(views, sets, views_conf, prior_sigma::MatNum, pe_tau, T::Real,
+                          datatype::DataType, strict::Bool, axis::Symbol, rdy::BitVector)
+    if all(rdy)
+        return bl_preroll(views, sets, views_conf, prior_sigma, pe_tau, T, datatype, strict,
+                          axis)
+    end
+    s0 = ifelse.(rdy .& transpose(rdy), prior_sigma, zero(eltype(prior_sigma)))
+    blp = bl_preroll(views, sets, views_conf, s0, pe_tau, T, datatype, strict, axis)
+    if isnothing(blp)
+        return nothing
+    end
+    keep = vec(all(iszero, view(blp.P, :, .!rdy); dims = 2))
+    if !all(keep)
+        @warn("$(count(!, keep)) Black-Litterman view(s) read factor(s) $(findall(!, rdy)), whose moments the factor prior does not state, so the fit drops them and updates the other factors alone.",
+              maxlog = log_limit(:warn), _id = @log_id())
+    end
+    if !any(keep)
+        return nothing
+    end
+    return BlackLittermanViewSystem(blp.P[keep, rdy], blp.Q[keep], blp.tau,
+                                    blp.omega[keep, keep])
+end
+"""
     announce_bl_departures(ni::VecStr, ledger::VecStr, viewless::Bool) -> Nothing
 
 Report, once for each Black-Litterman fit, the assets that left the investable universe and the views that they removed.

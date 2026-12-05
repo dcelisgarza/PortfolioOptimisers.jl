@@ -328,7 +328,7 @@ function spanned_shrinkage_moments(pr::AbstractPriorResult, cs::NamedTuple,
     Ke = size(cs.csfm.csr.f, 2)
     # A factor the factor prior states no mean or no variance for has no sampling error to
     # measure, so the rule reads the other estimated factors alone (#1510).
-    rk = findall(@views cross_sectional_ready_factors(pr.mu[1:Ke], pr.sigma[1:Ke, 1:Ke]))
+    rk = findall(@views ready_factor_mask(pr.mu[1:Ke], pr.sigma[1:Ke, 1:Ke]))
     E = LinearAlgebra.eigen(LinearAlgebra.Symmetric(pr.sigma[rk, rk]))
     lmax = maximum(E.values)
     keep = E.values .> sqrt(eps(eltype(E.values))) * lmax

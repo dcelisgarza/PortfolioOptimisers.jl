@@ -316,12 +316,12 @@ maintainer chose the third rule on row R83 of
 [#1510](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1510) built it.
 
 - A factor is **ready** when its mean and its variance are finite, which is the rule of the
-  Investable Mask read over the factors. `cross_sectional_ready_factors` states it, and refuses a
+  Investable Mask read over the factors. `ready_factor_mask` states it, and refuses a
   non-finite covariance between two ready factors by name. A factor prior that is a
   `LowOrderPrior` already keeps that rule, so only a processing step or a direct call reaches the
   refusal.
 - An asset is **determined** when its loadings are finite and its support holds only ready
-  factors. `cross_sectional_determined` states it. The Investable Mask of the prior holds a
+  factors. `determined_asset_mask` states it. The Investable Mask of the prior holds a
   determined asset only, so an asset that loads on a factor with no moment leaves through it, as an
   asset with no idiosyncratic variance does.
 - Every product of the loadings with a factor moment reads the support alone, through
@@ -591,7 +591,7 @@ as an `EmpiricalPrior` in its warm-up prices none. Every prior gives the `NaN` e
 window (ADR 0115, amendment of #2559), so a solve fails on it, and its fallback runs, where the old
 error stopped `optimise`. The warning is not a `strict_diagnostic`, because a raise under `strict`
 would stop the fit that a fallback answers. The `IsNonFiniteError` of
-`cross_sectional_ready_factors`, for a hole between two ready factors, stays: it names a defect of
+`ready_factor_mask`, for a hole between two ready factors, stays: it names a defect of
 the factor prior, not a window that prices no asset.
 
 A window that lies wholly inside the Descriptor warm-up gives the `NaN` estimate too, in the batch
