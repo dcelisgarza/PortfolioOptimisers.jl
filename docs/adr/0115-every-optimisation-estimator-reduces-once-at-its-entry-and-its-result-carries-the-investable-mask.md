@@ -189,10 +189,11 @@ warm-up does since #2551, and a composite prior over such an inner prior gives i
 consumer that needs an asset raises: `investable_mask`, and the reader masks of a fit. The refusal
 of a window that covers no asset is a different case, and it stays (ADR 0117, amendment of #2503).
 
-- A `FactorPrior` and a `FactorBlackLittermanPrior` lift factor moments with no finite variance.
-  `factor_lift` has nothing to repair or factorise, so the lift is `NaN` at every entry. A
-  `FactorBlackLittermanPrior` also skips its master equations over such factor moments, as over a
-  view set with no row, because LAPACK refuses a system of two or more views with no finite entry.
+- A `FactorPrior` and a `FactorBlackLittermanPrior` read `prices_no_asset` of their factor prior
+  before the regression. When it is true, they return `factor_no_asset_prior`: the `NaN` estimate
+  over the returns, with the scenario weights of the factor prior and no factor block. A factor
+  prior in its warm-up gives this case, and so does a window of one row (#2597), where a
+  regression with an intercept has no fit. No view applies to such a factor prior.
 - A composite that reduces to the Investable Mask of its inner prior reads `prices_no_asset` before
   the reduction. When it is true, no view applies, and the composite returns the inner estimate
   through `forward_prior`. The Black-Litterman prior, the Bayesian Black-Litterman prior, the
@@ -209,8 +210,16 @@ of a window that covers no asset is a different case, and it stays (ADR 0117, am
   raise it, and the read then states `no_asset_prior`, so the online solve fails as the batch
   solve does.
 
-Before this, the repair of a lift raised a LAPACK `ArgumentError` that named no cause, so
-`optimise` raised and no fallback ran.
+Before this, the repair of a lift raised a LAPACK `ArgumentError` that named no cause, and the
+regression over one row raised its own `ArgumentError`. So `optimise` raised, and no fallback ran.
+A direct call of `regression` over one row still raises, as a direct fit of a moment verb refuses a
+window that it cannot use.
+
+Rejected for the factor priors: a lift that skips its repair over factor moments with no finite
+variance, and a Black-Litterman update that skips its master equations over them. Each kernel
+then carries a guard for a case that the prior already knows, and the regression over one row
+still raised. Rejected for #2597: `covered_solve` reads the `ArgumentError` of the regression as a
+failure. A generic error type also marks a defect, so the solve would hide it.
 
 Rejected: option A, in which a composite that reduces raised `NoInvestableAssetError` and the
 other priors gave the `NaN` estimate. A solve fell back under both, but a raise from a prior stops

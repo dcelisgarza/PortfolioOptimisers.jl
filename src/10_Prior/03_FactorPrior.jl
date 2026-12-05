@@ -268,6 +268,34 @@ function factor_reconstruction(re::AbstractTimeSeriesRegressionEstimator, X::Mat
     return rr, F * transpose(rr.M) .+ transpose(rr.b)
 end
 """
+    factor_no_asset_prior(f_prior::AbstractPriorResult, X::MatNum) -> LowOrderPrior
+
+Return the `NaN` estimate of a factor-axis prior whose factor prior prices no factor.
+
+[`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) call it when [`prices_no_asset`](@ref) holds for their factor prior. Such a factor prior determines no asset. A factor prior in its warm-up is one. A factor prior over a window of one row is another, because a covariance over one row is `NaN`. A regression with an intercept has no fit over one row, so the prior fits no regression. [`AugmentedBlackLittermanPrior`](@ref) gives the `NaN` estimate in the same case.
+
+# Arguments
+
+  - `f_prior`: The result of the factor prior.
+  - `X`: Asset returns matrix, oriented and not reduced (observations × assets).
+
+# Returns
+
+  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over the rows of `X` that `f_prior.X` carries, which [`scenario_window`](@ref) cuts. Its `o_X` is `nothing`, because `X` is the returns themselves. It holds the `w`, `ens`, `eoc`, `kld` and `ow` of `f_prior`. It holds no factor block: the factor block of a prior result pairs `rr` with `fpr`, and the window has no regression. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs.
+
+# Related
+
+  - [`prices_no_asset`](@ref)
+  - [`no_asset_prior`](@ref)
+  - [`FactorPrior`](@ref)
+  - [`FactorBlackLittermanPrior`](@ref)
+"""
+function factor_no_asset_prior(f_prior::AbstractPriorResult, X::MatNum)
+    Xn = scenario_window(size(f_prior.X, 1), X)
+    return no_asset_prior(Xn; w = f_prior.w, ens = f_prior.ens, eoc = f_prior.eoc,
+                          kld = f_prior.kld, ow = f_prior.ow)
+end
+"""
     coverage_regression(re::AbstractTimeSeriesRegressionEstimator, cmsk::Nothing)
     coverage_regression(re::AbstractTimeSeriesRegressionEstimator, cmsk::BitVector)
 
@@ -382,10 +410,6 @@ The returned `chol` is the transpose of ``[\\mathbf{B} \\mathbf{L}_f \\quad \\ma
 
 The identity ``\\mathtt{chol}^\\intercal \\mathtt{chol} = \\hat{\\mathbf{\\Sigma}}`` holds before matrix processing only. The lift builds `chol` from the `f_sigma` that the caller passed, so step 4 of the algorithm changes `sigma` and does not change `chol`. The default [`MatrixProcessing`](@ref) leaves the projected covariance as it is, because its `pdm` changes nothing on a positive semi-definite matrix. Under that `mp` the identity holds on the returned pair. An `mp` that denoises or detones moves `sigma` and leaves `chol` as it was, so the identity then holds against the unprocessed covariance only. A consumer that needs a factor of the returned `sigma` must factorise it again.
 
-A factor prior in its warm-up gives an `f_sigma` with no finite variance. The lift then has nothing to repair or factorise. It skips the processing of step 4 and the repair of step 7. Step 5 multiplies the loadings by `f_sigma` itself, and the product is `NaN` at every entry.
-
-The lift then returns `NaN` at every entry of `sigma` and of the systematic block of `chol`. An [`EmpiricalPrior`](@ref) in its warm-up gives the same `NaN` estimate. No asset of the prior is investable, see [`investable_mask`](@ref). The lift measures the residual variances as for any other `f_sigma`.
-
 # Algorithm
 
  1. Read the loadings `M` and the intercepts `b` off `rr`.
@@ -435,15 +459,8 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
     (; b, M) = rr
     posterior_mu = M * f_mu + b
     posterior_sigma = M * f_sigma * transpose(M)
-    # A factor prior in its warm-up states no finite variance, so the lift has nothing to
-    # repair or factorise, and the estimate stays `NaN`, as an `EmpiricalPrior` in its warm-up
-    # gives it (#2587). The product of the loadings with such an `f_sigma` is `NaN` at every
-    # entry, as its square root would be.
-    priced = any(isfinite, LinearAlgebra.diag(f_sigma))
-    if priced
-        sample_matrix_processing!(mp, posterior_sigma, posterior_X, T; kwargs...)
-    end
-    posterior_csigma = M * (priced ? matrix_square_root(mtx_sqrt, f_sigma) : f_sigma)
+    sample_matrix_processing!(mp, posterior_sigma, posterior_X, T; kwargs...)
+    posterior_csigma = M * matrix_square_root(mtx_sqrt, f_sigma)
     esigma = nothing
     edof = rr.edof
     ediv = nothing
@@ -454,9 +471,7 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
                                                   size(err, 1))
         err_sigma = LinearAlgebra.diagm(esigma)
         posterior_sigma .+= err_sigma
-        if priced
-            posdef!(matrix_processing_posdef(mp), posterior_sigma)
-        end
+        posdef!(matrix_processing_posdef(mp), posterior_sigma)
         posterior_csigma = hcat(posterior_csigma, sqrt.(err_sigma))
     end
     return LiftedFactorMoments(posterior_mu, posterior_sigma,
@@ -685,7 +700,7 @@ Where:
 
  1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. Fit the wrapped prior `pe.pe` on `F` to get `f_prior`, the factor-axis prior result. The method passes `strict` to it, because `pe.pe` can be a [`BlackLittermanPrior`](@ref) or an [`EntropyPoolingPrior`](@ref), which resolve view names against a universe. The method also passes `cache_reg`, so that such a prior stores the cache that a refit under new scenario weights reads from `fpr`.
- 3. Reduce `X` to its Coverage Universe with [`coverage_reduction`](@ref). When the caller gives `active_mask`, the reduction reads it in place of the active mask of `pnl`. Take the view of `pe.re` at the Coverage Universe with [`coverage_regression`](@ref). Fit the loadings and rebuild the asset returns with [`factor_reconstruction`](@ref) to get `rr` and `posterior_X`.
+ 3. Reduce `X` to its Coverage Universe with [`coverage_reduction`](@ref). When the caller gives `active_mask`, the reduction reads it in place of the active mask of `pnl`. When `f_prior` prices no factor, see [`prices_no_asset`](@ref), return [`factor_no_asset_prior`](@ref) of `f_prior` and `X`, and skip the steps below. Otherwise, take the view of `pe.re` at the Coverage Universe with [`coverage_regression`](@ref). Fit the loadings and rebuild the asset returns with [`factor_reconstruction`](@ref) to get `rr` and `posterior_X`.
  4. Project `f_prior.mu` and `f_prior.sigma` through `rr` with [`factor_lift`](@ref) to get `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`. The lift processes the covariance at the count of `f_prior.sigma`, from [`moment_observation_count`](@ref).
  5. Write `esigma`, `edof` and `ediv` onto `rr` with [`set_idiosyncratic_covariance`](@ref). Under `pe.rsd = true` the fields hold the residual variances that the lift measured and their counts. Under `pe.rsd = false`, `esigma` and `ediv` hold `nothing`, because the lift added no residual block.
  6. Let `r` be the rows that `f_prior.X` carries, which are the last `size(f_prior.X, 1)` observations. A Scenario Cap of `pe.pe` keeps only the last rows of `F`. The asset side keeps the same rows, so the two blocks describe the same observations. With no cap, `r` is every observation. Steps 2 to 4 fit the moments over every observation, so the cut changes no moment.
@@ -709,11 +724,11 @@ Where:
 
   - `dims in (1, 2)`.
   - If `ts` is not `nothing`, `length(ts)` equals the number of observations of `X`. Otherwise the method raises a `DimensionMismatch`.
-  - A factor prior in its warm-up is not refused. It states no finite variance, and [`factor_lift`](@ref) then returns `NaN` at every entry of `sigma`. No asset of the result is investable. A solve over it fails with the [`NoInvestableAssetError`](@ref) of [`investable_mask`](@ref), and its fallback chain runs, see [`covered_solve`](@ref).
+  - A factor prior that prices no factor is not refused. A factor prior in its warm-up is one, and so is a factor prior over a window of one row. Step 3 then gives the `NaN` estimate.
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior result. It holds the posterior asset returns, the mean vector, the covariance matrix, the square-root factor `chol`, the regression result and the factor prior result.
+  - `pr::LowOrderPrior`: The prior result. It holds the posterior asset returns, the mean vector, the covariance matrix, the square-root factor `chol`, the regression result and the factor prior result. When the factor prior prices no factor, `pr` is the `NaN` estimate. Its `X` holds the returns, and `o_X`, `chol`, `rr` and `fpr` are `nothing`. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs.
 
 # Related
 
@@ -722,6 +737,7 @@ Where:
   - [`EmpiricalPrior`](@ref)
   - [`factor_reconstruction`](@ref)
   - [`factor_lift`](@ref)
+  - [`factor_no_asset_prior`](@ref)
   - [`prior`](@ref)
 """
 function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} = nothing;
@@ -746,6 +762,12 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
     # The factor prior stores its cache for a refit under new scenario weights, which reads
     # it from `fpr` (#1751).
     f_prior = prior(pe.pe, F; strict = strict, cache_reg = cache_reg)
+    # A factor prior that prices no factor determines no asset, so the prior gives the `NaN`
+    # estimate and fits no regression. A factor prior in its warm-up gives this case, and so
+    # does a window of one row, where the regression has no fit (#2587, #2597).
+    if prices_no_asset(f_prior)
+        return factor_no_asset_prior(f_prior, X)
+    end
     rr, posterior_X = factor_reconstruction(coverage_regression(pe.re, cmsk), Xc, F)
     (; mu, sigma, chol, esigma, edof, ediv) = factor_lift(pe.mp, pe.ve, pe.rsd, rr,
                                                           f_prior.mu, f_prior.sigma, Xc,

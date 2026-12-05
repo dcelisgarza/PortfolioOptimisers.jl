@@ -2194,3 +2194,47 @@ end
         @test pz.X === rdw.X
     end
 end
+@testset "A factor family over a window of one row gives the `NaN` estimate, so a solve falls back (#2597)" begin
+    PO = PortfolioOptimisers
+    # A regression with an intercept has no fit over one row, and a covariance over one row
+    # is `NaN`. So the factor prior prices no factor, and the factor family gives the `NaN`
+    # estimate before it fits a regression. The previous release raised the `ArgumentError`
+    # of the regression from `optimise`, and no fallback ran.
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :], nf = nf, F = F[1:1, :])
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    fv = LinearConstraintEstimator(; val = ["f1 == 0.001", "f2 == 0.002"])
+    epv = LinearConstraintEstimator(; val = "a >= 0.001")
+    fp = FactorPrior()
+    priors = (fp, FactorBlackLittermanPrior(; views = fv, sets = sw),
+              BayesianBlackLittermanPrior(; pe = fp, views = fv, sets = sw),
+              EntropyPoolingPrior(; pe = fp, sets = sw, mu_views = epv),
+              HighOrderFactorPriorEstimator(; pe = fp))
+    @testset "$(nameof(typeof(pe)))" for pe in priors
+        pr = prior(pe, rd1)
+        @test PO.prices_no_asset(pr)
+        @test_throws PO.NoInvestableAssetError PO.investable_mask(pr)
+    end
+    # The `NaN` estimate holds the returns and no factor block.
+    pr1 = prior(fp, rd1)
+    @test pr1.X == rd1.X
+    @test isnothing(pr1.rr)
+    @test isnothing(pr1.fpr)
+    # The fit from a state over the same row gives the batch answer.
+    pro = prior(PO.partial_fit!(PO.update_online_estimator(PO.Online(fp)), rd1))
+    @test isequal(pro.mu, pr1.mu)
+    @test isequal(pro.sigma, pr1.sigma)
+    # A direct call of the regression still refuses one row by name.
+    @test_throws ArgumentError regression(StepwiseRegression(), rd1)
+    opts = (MeanRisk(; opt = JuMPOptimiser(; pe = fp, slv = slv), fb = EqualWeighted()),
+            InverseVolatility(; pe = fp, fb = EqualWeighted()),
+            SubsetResampling(; subset_size = 0.8, rng = StableRNG(100), seed = 42, pe = fp,
+                             opt = MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
+                             fb = EqualWeighted()))
+    @testset "The solve of $(nameof(typeof(opt)))" for opt in opts
+        res = optimise(opt, rd1)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test !isnothing(res.fb)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+end

@@ -857,7 +857,7 @@ The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it 
 
 # Returns
 
-  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over `oX`, or over `Xs` when `oX` is `nothing`, with the `w`, `ens`, `eoc`, `kld` and `ow` of `f_pr`. Its `o_X` is `nothing`. A prior result whose `X` is not the matrix of the caller records the regression that made it. The `NaN` estimate holds no factor block. Its `X` is the matrix of the caller.
+  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over `oX`, or over `Xs` when `oX` is `nothing`, with the `w`, `ens`, `eoc`, `kld` and `ow` of `f_pr`. Its `o_X` is `nothing`. A prior result whose `X` is not the matrix of the caller records the regression that made it. The `NaN` estimate holds no factor block, as the `NaN` estimate of [`factor_no_asset_prior`](@ref) holds none. Its `X` is the matrix of the caller.
 
 # Related
 
@@ -866,6 +866,7 @@ The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it 
   - [`cross_sectional_investable`](@ref)
   - [`cross_sectional_warmup`](@ref)
   - [`no_asset_prior`](@ref)
+  - [`factor_no_asset_prior`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
 function cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,

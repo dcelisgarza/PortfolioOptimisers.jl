@@ -1673,7 +1673,7 @@ end
                         match_mode = :any, prior(pe, rd))
         @test PO.prices_no_asset(pr)
         # The `NaN` estimate keeps the scenarios and the scenario weights, and holds no
-        # factor block.
+        # factor block, as the `NaN` estimate of a time-series factor prior holds none.
         @test size(pr.X, 2) == size(rd.X, 2)
         @test isnothing(pr.rr)
         @test isnothing(pr.fpr)

@@ -21,5 +21,6 @@ residual_variance_counts
 factor_residual_config
 assert_factor_residual_config
 coverage_regression
+PortfolioOptimisers.factor_no_asset_prior
 PortfolioOptimisers.show_fields(::FactorPrior)
 ```
