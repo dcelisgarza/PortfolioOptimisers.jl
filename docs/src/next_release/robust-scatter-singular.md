@@ -4,11 +4,11 @@ Description = "Migration notes: SCovariance takes a rule for a degenerate start 
 
 # [SCovariance takes a rule for a degenerate start, and a Tyler intensity rule takes the centre of the fit](@id migration-next-robust-scatter-singular)
 
-`SCovariance` gains the field `degenerate`. Its default keeps each result of a call that does not name the field.
+`SCovariance` gains the field `degenerate`. Its default keeps each result of a call that does not name the field, and a call that raised at a degenerate start now fits when another start is not degenerate.
 
 | Before | Now |
 | --- | --- |
-| A start of the S search whose `RockeRho` weights keep no more than `p` observations is dropped, and the fit raises when every start is dropped | The field `degenerate` holds that rule, `DropDegenerateStart()` by default. `degenerate = nothing` drops no start: the search raises a `DomainError` at the first such start. `MMCovariance` reads the rule of its field `s` |
+| A start of the S search whose `RockeRho` weights keep no more than `p` observations makes the fit raise a `DomainError` that the scatter is singular, also when other starts fit | The field `degenerate` holds the rule for such a start. Its default, `DropDegenerateStart()`, drops the start, and the fit raises a `DomainError` that names the cause only when it drops every start. `degenerate = nothing` drops no start: the search raises a `DomainError` that names the cause at the first such start. `MMCovariance` reads the rule of its field `s` |
 | The positional constructor of `SCovariance` takes `me`, `rho`, `bdp`, `alg`, `q` and `cache` | It takes `degenerate` after `alg`. The keyword constructor takes it with its default |
 | A search of your own implements `s_refine(alg, rho, X, starts, fixed, k, b)` | It implements `s_refine(alg, rho, X, starts, fixed, k, b, degenerate)`, and passes `degenerate` to `s_isteps` |
 | A rule of your own for `TylerShrinkage` subtypes `AbstractRobustShrinkageIntensity` and implements `tyler_intensity(rule, alg, W, w)`, with four arguments | It implements `tyler_intensity(rule, alg, W, w, centre)`. `centre` is the centre of the fit, the zero vector in the coordinates of `W`, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. The fit calls the method with five arguments alone, so a rule with the method of four arguments raises a `MethodError` |
