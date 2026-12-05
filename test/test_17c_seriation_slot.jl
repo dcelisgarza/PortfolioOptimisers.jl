@@ -403,6 +403,18 @@
                                                                   pe = Online(EmpiricalPrior())),
                                                 ew]), rr3, cv)
         @test PO.carry_fold_state(bv.opt, bv.pred[1]) === bv.opt
+        # The vector of the members carries each Result into its member by the rule of the
+        # member, a Pipeline member among them, and keeps its identity when no member
+        # changes. A schedule of the members takes the generic method (#2636).
+        q = bp.pred[end].res
+        fresh = [Pipeline(; steps = ("prior" => Online(EmpiricalPrior()), "opt" => sp)), ew]
+        carried = PO.carry_blend_member(fresh, q.res, nothing, q.pr.nx)
+        @test carried[1] !== fresh[1]
+        @test carried[2] === ew
+        qv = bv.pred[1].res
+        @test PO.carry_blend_member(bv.opt.members, qv.res, nothing, qv.pr.nx) ===
+              bv.opt.members
+        @test PO.carry_fold_state(tds, q) === tds
         # An allocation step after the Blend, and a member that ends in one, under the
         # target and the realised weights. The reference is the HRP on the prices.
         steps3(pe, opt, alc...) = ("ret" => PricesToReturns(), "prior" => pe, "opt" => opt,

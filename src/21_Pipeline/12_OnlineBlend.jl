@@ -671,7 +671,7 @@ A member with a zero Combination Weight has no Result, and a Result member holds
 # Algorithm
 
  1. Dispatch on the optimisation result `res`. A fallback result takes the generic method, which returns `bl` unchanged.
- 2. Carry the Result of each member of `res.res` into its member through [`carry_blend_member`](@ref), with the names of the assets of the call, `res.pr.nx`.
+ 2. Carry the Results `res.res` into the members through [`carry_blend_member`](@ref), with the names of the assets of the call, `res.pr.nx`. A vector of members carries each Result into its member. A schedule of the whole field `members` takes the generic method and does not change, as the field `opti` of a `Stacking` does.
  3. Return `bl` when no member changed, and `bl` rebuilt around the new members otherwise.
 
 # Arguments
@@ -692,20 +692,13 @@ A member with a zero Combination Weight has no Result, and a Result member holds
 """
 function carry_fold_state(bl::Blend, res::BlendResult,
                           umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
-    members = bl.members
-    if !isa(members, AbstractVector)
-        return bl
-    end
-    nx = res.pr.nx
-    carried = map((m, r) -> carry_blend_member(m, r, umap, nx), members, res.res)
-    if all(map(===, carried, members))
-        return bl
-    end
-    return rebuild_struct(bl, (; members = carried))
+    members = carry_blend_member(bl.members, res.res, umap, res.pr.nx)
+    return members === bl.members ? bl : rebuild_struct(bl, (; members = members))
 end
 """
     carry_blend_member(member, res, umap, nx::AbstractVector)
     carry_blend_member(p::Pipeline, res::PipelineResult, umap, nx::AbstractVector)
+    carry_blend_member(members::AbstractVector, ress::AbstractVector, umap, nx::AbstractVector)
 
 Write the memory of the Result `res` of one member of a [`Blend`](@ref) into the member.
 
@@ -717,13 +710,14 @@ An optimisation estimator member fits on the returns of the call, and its memory
 # Arguments
 
   - `member`, `p`: The member.
+  - `members`, `ress`: The vector of the members of the `Blend`, and their Results in the same order. Each Result goes into its member, and the method returns `members` itself when no member changed.
   - `res`: The Result of the member, or `nothing` for a member with a zero Combination Weight.
   - `umap`: The map of the universe of the call, or `nothing`.
   - `nx`: The names of the assets of the call.
 
 # Returns
 
-  - The member with the new memory, or the member itself.
+  - The member with the new memory, or the member itself. For `members`, the vector of the new members, or `members` itself.
 
 # Related
 
@@ -733,6 +727,11 @@ An optimisation estimator member fits on the returns of the call, and its memory
 """
 function carry_blend_member(member, res, umap, ::AbstractVector)
     return carry_fold_state(member, res, umap)
+end
+function carry_blend_member(members::AbstractVector, ress::AbstractVector, umap,
+                            nx::AbstractVector)
+    carried = map((m, r) -> carry_blend_member(m, r, umap, nx), members, ress)
+    return all(map(===, carried, members)) ? members : carried
 end
 function carry_blend_member(p::Pipeline, res::PipelineResult, umap, nx::AbstractVector)
     ctx = getfield(res, :ctx)
