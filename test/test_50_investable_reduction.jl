@@ -2604,3 +2604,36 @@ end
     @test all(isfinite, mean(ShrunkExpectedReturns(), X))
     @test all(isfinite, mean(ShrunkExpectedReturns(; alg = BayesStein()), X))
 end
+@testset "The deterministic S start fits two observations of one asset, so a prior over them prices the asset (#2618)" begin
+    PO = PortfolioOptimisers
+    # The fifth start of `DetS` is the covariance of the ceil(n/2) observations nearest to the
+    # centre. Over two observations that is one row, whose covariance is `NaN`, and the
+    # eigenvalues of the start raised the LAPACK `ArgumentError` from `cov`, from `prior` and
+    # from `optimise`. The start now reads both rows, so the deterministic search agrees with
+    # the random one, and every start of three or more observations is the one it was.
+    Y = X[1:2, 1:1]
+    S = cov(SCovariance(; alg = FastS()), Y)
+    @test all(isfinite, PO.detmcd_directions(Y)[5])
+    @test size(PO.detmcd_directions(X[1:2, 1:3])[5], 1) == 3
+    @test cov(SCovariance(), Y) ≈ S
+    @test cov(MMCovariance(), Y)[1] > 0
+    @test cov(SCovariance(), Y; mean = [0.0])[1] > 0
+    @test mean(RobustExpectedReturns(; ce = SCovariance()), Y) ≈ mean(Y; dims = 1)
+    # A window of two rows that covers one asset of the panel: the prior prices that asset,
+    # the fold agrees with the batch, and the solve holds it.
+    r2 = ReturnsResult(; nx = nx, X = hcat(X[1:2, 1:1], fill(NaN, 2, N - 1)))
+    @testset "$(nameof(typeof(ce)))" for ce in (SCovariance(), MMCovariance())
+        pe = EmpiricalPrior(; ce = ce)
+        pr = prior(pe, r2)
+        @test !PO.prices_no_asset(pr)
+        @test pr.sigma[1, 1] ≈ cov(ce, Y)[1]
+        @test count(isfinite, pr.mu) == 1
+        pro = prior(PO.partial_fit!(pe, r2))
+        @test isequal(pro.sigma, pr.sigma)
+        @test isequal(pro.mu, pr.mu)
+        res = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                fb = EqualWeighted()), r2)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test res.w ≈ [1.0, 0.0, 0.0, 0.0, 0.0]
+    end
+end
