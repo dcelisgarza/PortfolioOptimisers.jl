@@ -162,7 +162,8 @@ end
               () -> EqualWeighted(; wf = TimeDependent([wfp])))
         @test_throws r"reads a prior" f()
     end
-    for kw in ((; cte = CentralityConstraint()), (; ple = IntegerPhylogenyEstimator()),
+    for kw in ((; cte = CentralityConstraint(; x_src = PriorSource())),
+               (; ple = IntegerPhylogenyEstimator(; x_src = PriorSource())),
                (;
                 lcse = ExposureConstraintEstimator(;
                                                    lce = LinearConstraintEstimator(;
@@ -170,6 +171,10 @@ end
                                                    space = FactorSpace(; re = StepwiseRegression()))),
                (; l2 = L2Regularisation(; val = ConcentrationRadius())))
         @test PO.block_reads_prior(JuMPWeightFinaliser(; slv = cslv, kw...).cbe)
+    end
+    # A graph reader that states no source reads the returns data, and no prior (#2625).
+    for kw in ((; cte = CentralityConstraint()), (; ple = IntegerPhylogenyEstimator()))
+        @test !PO.block_reads_prior(JuMPWeightFinaliser(; slv = cslv, kw...).cbe)
     end
     @test !PO.block_reads_prior(wf.cbe)
     @test_throws r"reads a prior" PO.opt_weight_bounds(wfp, WeightBounds(), fill(0.1, N))
@@ -838,4 +843,51 @@ end
     @test (@allocated g()) < 1000
     # The walks still name a reader below a field.
     @test PO.field_frames(InverseVolatility(), "", false).raw == ["pe"]
+end
+
+@testset "A graph reader of the finaliser reads the returns data" begin
+    # A centrality or phylogeny estimator reads the returns data and no prior, so a head that
+    # fits no prior takes it, and the book equals the book of the constraint that the reader
+    # gives on the returns data (#2625).
+    cc = CentralityConstraint()
+    lc = centrality_constraints(cc, prior(EmpiricalPrior(), rd); rd = rd)
+    pl = SemiDefinitePhylogenyEstimator()
+    plr = phylogeny_constraints(pl, prior(EmpiricalPrior(), rd); rd = rd)
+    heads = (wf -> EqualWeighted(; wf),
+             wf -> RandomWeighted(; wf, seed = 3, rng = StableRNG(1)),
+             wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], wf))
+    for h in heads
+        a = optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = cc)), rd)
+        @test success(a)
+        @test a.w == optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = lc)), rd).w
+        @test a.w != optimise(h(JuMPWeightFinaliser(; slv = cslv)), rd).w
+        # A stated prior that no slot reads is not fitted.
+        @test a.w ==
+              optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = cc, pe = FactorPrior())),
+                       rd).w
+        b = optimise(h(JuMPWeightFinaliser(; slv = cslv, ple = pl)), rd)
+        @test success(b)
+        @test b.w == optimise(h(JuMPWeightFinaliser(; slv = cslv, ple = plr)), rd).w
+    end
+    # A vector of readers reads the prior when one of them does.
+    @test !PO.graph_reads_prior([cc, cc])
+    @test PO.graph_reads_prior([cc, CentralityConstraint(; x_src = PriorSource())])
+    @test isa(BestConstantRebalancedPortfolio(;
+                                              wf = JuMPWeightFinaliser(; slv = cslv,
+                                                                       cte = cc)),
+              BestConstantRebalancedPortfolio)
+    # A reader that states `PriorSource()` reads the prior, and a head that fits none refuses
+    # it.
+    @test_throws r"reads a prior" EqualWeighted(;
+                                                wf = JuMPWeightFinaliser(; slv = cslv,
+                                                                         cte = CentralityConstraint(;
+                                                                                                    x_src = PriorSource())))
+    # With no rows, the reader has nothing to read.
+    @test_throws IsNothingError PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv,
+                                                                         cte = cc),
+                                                     WeightBounds(), fill(0.1, N))
+    # A programme set keeps its prior on every row for a graph reader.
+    set = ProgrammeAllocationSet(; slv = cslv, cte = cc)
+    @test PO.set_reads_prior(set)
+    @test isnothing(PO.rows_needed(set))
 end

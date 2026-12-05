@@ -365,7 +365,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/11_TrackingErrorConstraints.jl" = { long_sentence = 3, words = 590 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/12_RegularisationConstraints.jl" = { long_sentence = 14, long_paragraph = 1, modal = 2, so_opener = 2, private_word = 16, summary_link = 2, words = 3250 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/13_WeightNormConstraints.jl" = { long_sentence = 5, long_paragraph = 2, so_opener = 1, private_word = 3, fancy_is = 1, words = 1272 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { long_sentence = 23, long_paragraph = 2, so_opener = 10, summary_link = 1, summary_long = 1, related_unlinked = 1, words = 4658 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { long_sentence = 22, long_paragraph = 2, so_opener = 10, summary_link = 1, summary_long = 1, related_unlinked = 1, words = 4813 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { long_sentence = 3, so_opener = 1, words = 615 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { long_sentence = 15, so_opener = 8, private_word = 1, summary_long = 1, words = 2606 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { long_sentence = 18, long_paragraph = 1, modal = 1, so_opener = 2, rationale = 1, private_word = 2, emdash = 3, words = 2925 }
@@ -404,7 +404,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection.jl" = { long_sentence = 42, long_paragraph = 7, modal = 2, so_opener = 11, endash = 1, summary_link = 1, summary_long = 5, words = 8316 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { long_sentence = 10, long_paragraph = 5, so_opener = 7, summary_long = 4, words = 4282 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { long_sentence = 67, long_paragraph = 12, modal = 2, so_opener = 11, private_word = 1, notjust = 2, bold_label = 6, words = 6748 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { long_sentence = 29, long_paragraph = 4, modal = 1, semicolon = 1, so_opener = 6, endash = 2, bold_label = 1, summary_long = 1, words = 5378 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { long_sentence = 28, long_paragraph = 4, modal = 1, semicolon = 1, so_opener = 6, endash = 2, bold_label = 1, summary_long = 1, words = 5543 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { long_sentence = 32, long_paragraph = 1, modal = 2, so_opener = 7, words = 5440 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { long_sentence = 18, long_paragraph = 4, so_opener = 1, summary_long = 2, words = 4272 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { long_sentence = 37, long_paragraph = 8, modal = 1, so_opener = 13, rationale = 1, filler = 2, bold_label = 3, summary_link = 2, summary_long = 2, field_prose_repeat = 4, words = 8256 }

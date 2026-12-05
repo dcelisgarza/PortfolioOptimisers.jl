@@ -1057,7 +1057,9 @@ Both owners of a block call it. The shared entry of every head, [`resolve_block_
 
 One rule orders the names and the reduction for every block. Stage 1 resolves before the reduction, and a view at the mask follows its values. This function resolves after the reduction, over the `sets` of the block, which carry the Non-Investable Axis. So a name that left the investable universe drops its row and is not refused, and a precomputed constraint keeps its width. [`assert_investable_constraint_width`](@ref) then refuses a precomputed `lcse` or `gcarde` whose width is not the number of assets of the block.
 
-The method for `pr = nothing` is the method of a programme set that fits no prior, see [`rows_needed`](@ref). It is also the method of a weight finaliser of a head that fits no prior, see [`assert_prior_free_finaliser`](@ref). Its prior-reading slots hold values that read no prior, so it resolves the slots that read names and the cardinality caps alone, and keeps every other slot. An exposure row in `lcse` over a space that reads no prior, such as a [`DependencySpace`](@ref), reads its basis from `rd`. Its Result holds no prior and no rows.
+The method for `pr = nothing` is the method of a programme set that fits no prior, see [`rows_needed`](@ref). It is also the method of a weight finaliser of a head that fits no prior, see [`assert_prior_free_finaliser`](@ref). Its prior-reading slots hold values that read no prior. It resolves the slots that read names, the graph readers and the cardinality caps alone, and keeps every other slot.
+
+An exposure row in `lcse` over a space that reads no prior, such as a [`DependencySpace`](@ref), reads its basis from `rd`. A centrality or phylogeny estimator reads the returns data and no prior, so it fits on `rd`, see [`rows_graph_constraints`](@ref). Its Result holds no prior and no rows.
 
 # Algorithm
 
@@ -1065,7 +1067,7 @@ The method on a prior result runs these steps.
 
  1. Resolve the weight bounds `wb` with [`weight_bounds_constraints`](@ref), with the rows `rd` and the `N` assets of `pr.X`.
  2. Resolve `lcse` with [`linear_constraints`](@ref), with the factor regression `pr.rr` and the rows, and make one vector of the result with [`flat_linear_constraints`](@ref). Resolve `gcarde` with integer values. Check the width of both results with [`assert_investable_constraint_width`](@ref).
- 3. Fit the centrality rows `ctr` with [`centrality_constraints`](@ref) and the phylogeny result `plr` with [`phylogeny_constraints`](@ref). Each reads the prior, the rows and the implied volatilities `rd.iv` and `rd.ivpa`. A reader that cannot estimate an asset raises a [`DistanceReaderRefusalError`](@ref), which the caller catches.
+ 3. Fit the centrality rows `ctr` with [`centrality_constraints`](@ref) and the phylogeny result `plr` with [`phylogeny_constraints`](@ref). Each reads the rows and the implied volatilities `rd.iv` and `rd.ivpa`, and the prior when it states `x_src = PriorSource()`. A reader that cannot estimate an asset raises a [`DistanceReaderRefusalError`](@ref), which the caller catches.
  4. Resolve each Calibration Rule against the prior and the solver `slv`. The norm ceilings `l2c` and `linfc` state their norm order in a [`CalibrationContext`](@ref), and `lpc` goes through [`norm_ceiling_factory`](@ref). The penalties `l1` and `linf` go through [`resolve_calibration_slot`](@ref), and `l2` and `lp` through their own `factory`.
  5. Check the four slots that hold a number, `l2c`, `linfc`, `l1` and `linf`, with [`assert_nonempty_gt0_finite_val`](@ref). A rule states no number at construction, so this is the first point that knows the number.
  6. Resolve the caps `card` and `scard` with [`resolve_cardinality_cap`](@ref). The set behind a [`FractionOf`](@ref) is the `N` investable assets for `card`, and the sub-groups of the matrix of `smtx` for each entry of `scard`.
@@ -1146,11 +1148,51 @@ function resolve_constraint_block(cbe::ConstraintBlock, ::Nothing,
     gcardr = linear_constraints(cbe.gcarde, sets; datatype = Int, strict = strict)
     N = rows_width(rd)
     assert_rows_constraint_width(lcsr, gcardr, N)
-    vals = (; wb = cbe.wb, lcsr, gcardr, ctr = cbe.cte, plr = cbe.ple, l2c = cbe.l2c,
-            lpc = cbe.lpc, linfc = cbe.linfc, l1 = cbe.l1, l2 = cbe.l2, lp = cbe.lp,
-            linf = cbe.linf, card = resolve_cardinality_cap(cbe.card, N),
+    ctr, plr = rows_graph_constraints(cbe, rd, strict)
+    vals = (; wb = cbe.wb, lcsr, gcardr, ctr, plr, l2c = cbe.l2c, lpc = cbe.lpc,
+            linfc = cbe.linfc, l1 = cbe.l1, l2 = cbe.l2, lp = cbe.lp, linf = cbe.linf,
+            card = resolve_cardinality_cap(cbe.card, N),
             scard = resolve_cardinality_cap(cbe.scard, cbe.smtx))
     return ResolvedConstraintBlock(cbe; pr = nothing, rd = nothing, vals...)
+end
+"""
+    rows_graph_constraints(cbe::ConstraintBlock, rd::ReturnsResult, strict::Bool)
+    rows_graph_constraints(cbe::ConstraintBlock, rd::Option{<:Integer}, strict::Bool)
+
+Fits the graph readers `cte` and `ple` of a block that reads no prior on its rows.
+
+A centrality or phylogeny estimator reads the returns data, and no prior, unless it states `x_src = PriorSource()`, see [`graph_reads_prior`](@ref) and [`returns_matrix_picker`](@ref). The method of [`resolve_constraint_block`](@ref) for `pr = nothing` fits it on `rd`. The returns data stand in for the prior of the graph verb. The Fold Context of a head that holds no prior stands in for its prior in the same way. A precomputed constraint passes unchanged.
+
+# Arguments
+
+  - `cbe`: The block, after stage 1 and the view at the mask.
+  - `rd`: The rows of the block, or their number.
+  - $(arg_dict[:strict])
+
+# Validation
+
+  - With no rows, `cte` and `ple` hold no estimator. An `IsNothingError` is thrown otherwise.
+
+# Returns
+
+  - `(ctr, plr)::Tuple`: The centrality rows and the phylogeny result.
+
+# Related
+
+  - [`resolve_constraint_block`](@ref)
+  - [`centrality_constraints`](@ref)
+  - [`phylogeny_constraints`](@ref)
+"""
+function rows_graph_constraints(cbe::ConstraintBlock, rd::ReturnsResult, strict::Bool)
+    ctr = centrality_constraints(cbe.cte, rd; iv = rd.iv, ivpa = rd.ivpa, rd = rd,
+                                 strict = strict)
+    plr = phylogeny_constraints(cbe.ple, rd; iv = rd.iv, ivpa = rd.ivpa, rd = rd)
+    return ctr, plr
+end
+function rows_graph_constraints(cbe::ConstraintBlock, ::Option{<:Integer}, ::Bool)
+    @argcheck(!any(fitted_on_rows, (cbe.cte, cbe.ple)),
+              IsNothingError("a centrality or phylogeny estimator of the block reads the returns data, and the block has no rows: pass the returns data `rd`, or state the constraint as a result."))
+    return cbe.cte, cbe.ple
 end
 """
     rows_keywords(rd::Option{<:Integer})

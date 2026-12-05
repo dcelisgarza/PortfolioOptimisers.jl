@@ -596,6 +596,34 @@ function fitted_on_rows(x::AbstractVector)
     return any(fitted_on_rows, x)
 end
 """
+    graph_reads_prior(x)
+    graph_reads_prior(x::Union{AbstractCentralityConstraint, AbstractPhylogenyConstraintEstimator})
+    graph_reads_prior(x::AbstractVector)
+
+Tells whether a centrality or phylogeny slot holds an estimator that reads the prior of its owner.
+
+A graph reader reads the returns data, and it reads the `X` of the prior only when it states `x_src = PriorSource()`, see [`returns_matrix_picker`](@ref). A precomputed constraint reads nothing. A vector reads the prior when one of its entries does.
+
+# Returns
+
+  - `::Bool`: `true` when the slot holds a graph reader that states [`PriorSource`](@ref).
+
+# Related
+
+  - [`fitted_on_rows`](@ref)
+  - [`block_reads_prior`](@ref)
+"""
+function graph_reads_prior(::Any)
+    return false
+end
+function graph_reads_prior(x::Union{AbstractCentralityConstraint,
+                                    AbstractPhylogenyConstraintEstimator})
+    return isa(returns_source(x), PriorSource)
+end
+function graph_reads_prior(x::AbstractVector)
+    return any(graph_reads_prior, x)
+end
+"""
     bounds_read_rows(wb)
     bounds_read_rows(wb::AbstractWeightBoundsEstimator)
     bounds_read_rows(wb::WeightBoundsEstimator)
@@ -659,11 +687,13 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Tells whether a programme set fits its prior on the head's rows at a step.
 
-Four slots resolve on the prior of the set. The first is weight bounds that read the rows ([`bounds_read_rows`](@ref)), which stage 2 resolves on the rows beside the prior, see [`resolve_constraint_block`](@ref). The others are a risk ceiling that reads the rows ([`risk_reads_rows`](@ref)), a slot of its block that reads the prior ([`block_reads_prior`](@ref)), and a return floor. An exposure row whose space reads no prior does not count. A [`FactorSpace`](@ref) that fits its loadings on the rows is such a row. It reads every row and no prior.
+Five slots resolve on the prior of the set. The first is weight bounds that read the rows ([`bounds_read_rows`](@ref)), which stage 2 resolves on the rows beside the prior, see [`resolve_constraint_block`](@ref). The second is a risk ceiling that reads the rows ([`risk_reads_rows`](@ref)). The third is a slot of its block that reads the prior ([`block_reads_prior`](@ref)). The others are a graph reader of its block ([`fitted_on_rows`](@ref)) and a return floor.
+
+A graph reader is a centrality or phylogeny estimator. It reads the returns data and no prior, but it reads every row that the head has folded. The set keeps the rows of its prior for it. An exposure row whose space reads no prior does not count. A [`FactorSpace`](@ref) that fits its loadings on the rows is such a row. It reads every row and no prior.
 
 # Algorithm
 
- 1. Return `true` when one of the four slots reads the prior, and `false` otherwise.
+ 1. Return `true` when one of the five slots reads the prior or every row, and `false` otherwise.
 
 # Arguments
 
@@ -683,6 +713,7 @@ function set_reads_prior(set::ProgrammeAllocationSet)::Bool
     return bounds_read_rows(set.wb) ||
            risk_reads_rows(set.r) ||
            block_reads_prior(set.cbe) ||
+           any(fitted_on_rows, (set.cbe.cte, set.cbe.ple)) ||
            !isnothing(set.ret)
 end
 """
@@ -690,7 +721,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Tells whether a slot of a [`ConstraintBlock`](@ref) reads the prior of its owner.
 
-These slots are a tracking error, a centrality or phylogeny estimator ([`fitted_on_rows`](@ref)), an exposure row whose space reads the prior ([`exposure_reads_prior`](@ref)), and a Calibration Rule in a norm ceiling or in a penalty ([`calibrated`](@ref)). The weight bounds read the returns data and no prior, see [`bounds_read_rows`](@ref).
+These slots are a tracking error and an exposure row whose space reads the prior ([`exposure_reads_prior`](@ref)). A Calibration Rule in a norm ceiling or in a penalty reads it too ([`calibrated`](@ref)). A centrality or phylogeny estimator that states `x_src = PriorSource()` reads it too, see [`graph_reads_prior`](@ref). The weight bounds read the returns data and no prior, see [`bounds_read_rows`](@ref). Any other centrality or phylogeny estimator ([`fitted_on_rows`](@ref)) reads the returns data and no prior too, see [`returns_matrix_picker`](@ref). A block of an owner that fits no prior resolves it on the rows, see [`resolve_constraint_block`](@ref).
 
 # Arguments
 
@@ -707,7 +738,7 @@ These slots are a tracking error, a centrality or phylogeny estimator ([`fitted_
 """
 function block_reads_prior(cbe::ConstraintBlock)::Bool
     return !isnothing(cbe.tr) ||
-           any(fitted_on_rows, (cbe.cte, cbe.ple)) ||
+           any(graph_reads_prior, (cbe.cte, cbe.ple)) ||
            exposure_reads_prior(cbe.lcse) ||
            any(calibrated, (cbe.l2c, cbe.lpc, cbe.linfc, cbe.l1, cbe.l2, cbe.lp, cbe.linf))
 end

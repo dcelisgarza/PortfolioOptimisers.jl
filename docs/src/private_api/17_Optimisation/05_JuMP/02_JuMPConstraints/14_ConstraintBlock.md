@@ -17,6 +17,7 @@ owner_block
 resolve_constraint_block_names
 shared_pair_resolution
 resolve_constraint_block
+rows_graph_constraints
 rows_keywords
 rows_width
 assert_rows_constraint_width
