@@ -630,6 +630,33 @@ Internal machinery, not part of the user-facing API.
 """
 is_allocation_step(step)::Bool = pipe_writes(step) === :allocation
 """
+    optimisation_step_index(steps) -> Int
+
+Return the index of the optimisation step of a [`Pipeline`](@ref): the last step, or the step before a last allocation step.
+
+[`assert_terminal_order`](@ref) puts the optimisation step there. A pipeline with no optimisation step, such as a prior-only pipeline, gives its last step that is not an allocation step. The caller checks what that step writes.
+
+Internal machinery, not part of the user-facing API.
+
+# Arguments
+
+  - `steps`: The steps of the pipeline, or their estimators.
+
+# Returns
+
+  - `i::Int`: The index of the optimisation step.
+
+# Related
+
+  - [`is_allocation_step`](@ref)
+  - [`assert_terminal_order`](@ref)
+  - [`optimisation_steps`](@ref)
+"""
+function optimisation_step_index(steps)::Int
+    n = lastindex(steps)
+    return is_allocation_step(steps[n]) ? n - 1 : n
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Validate the order of the steps of a [`Pipeline`](@ref) that write a [terminal slot](@ref PIPELINE_TERMINAL_SLOTS).
@@ -677,7 +704,7 @@ function assert_terminal_order(ests)::Nothing
         end
         return nothing
     end
-    m = is_allocation_step(ests[n]) ? n - 1 : n
+    m = optimisation_step_index(ests)
     foreach_step(ests) do e, i
         if i < m && pipe_writes(e) === :opt
             throw(ArgumentError("an optimisation step writes the terminal :opt slot, so it must be the last step of a Pipeline, or the step before its allocation step, but one appears at step $i of $n; move it to the end, or drop the steps that follow it"))
