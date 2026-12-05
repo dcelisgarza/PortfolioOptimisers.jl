@@ -1017,6 +1017,7 @@ The masked assets of the member are outside the call. With `wr = nothing`, their
 
   - [`blend_member_weights`](@ref)
   - [`redistribute_weights`](@ref)
+  - [`strict_diagnostic`](@ref)
   - [`Blend`](@ref)
 """
 function warn_blend_member_cash(w::VecNum, wt::VecNum, nx::VecStr,
@@ -1031,11 +1032,7 @@ function warn_blend_member_cash(w::VecNum, wt::VecNum, nx::VecStr,
     end
     out = msk .& .!iszero.(w)
     msg = "member $k of the Blend holds weight on assets that the returns of the call do not hold: $(nx[out]). A weight of $(lb - la) on its long side and $(sa - sb) on its short side stays as cash. Set `wr` to move it to the other assets of its side. A rule moves nothing on a side that holds no other asset of the call."
-    if strict
-        throw(ArgumentError(msg))
-    end
-    @warn(msg, maxlog = log_limit(:warn), _id = @log_id())
-    return nothing
+    return strict_diagnostic(msg, strict; id = @log_id())
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
