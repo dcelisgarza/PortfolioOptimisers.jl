@@ -1,5 +1,5 @@
 ```@meta
-Description = "Robust shrinkage, public API of PortfolioOptimisers.jl: AbstractRobustShrinkageIntensity, AbstractSubsetShrinkageIntensity, ConditionNumberIntensity, …"
+Description = "Robust shrinkage, public API of PortfolioOptimisers.jl: AbstractRobustShrinkageIntensity, AbstractSubsetShrinkageIntensity, AbstractJointFitRule, …"
 ```
 
 # Robust shrinkage
@@ -7,6 +7,10 @@ Description = "Robust shrinkage, public API of PortfolioOptimisers.jl: AbstractR
 ```@docs
 AbstractRobustShrinkageIntensity
 AbstractSubsetShrinkageIntensity
+AbstractJointFitRule
+ClimbJointFit
+FixPilotCentre
+BisectJointFit
 ConditionNumberIntensity
 SphericityIntensity
 OracleIntensity

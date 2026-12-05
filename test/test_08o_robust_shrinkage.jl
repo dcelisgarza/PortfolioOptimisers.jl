@@ -37,6 +37,22 @@ function POR.tyler_intensity(rule::CentreReadingIntensity,
     push!(rule.seen, centre)
     return 0.6
 end
+# The centred data in the coordinates of the diagonal target, as `tyler_fit` builds them.
+function target_coordinates(X, w = nothing)
+    m = [POR.observation_median(x, w) for x in eachcol(X)]
+    D = X .- transpose(m)
+    s = [POR.quantile_scale(view(D, :, j), w) for j in axes(D, 2)]
+    R = POR.spatial_sign_scatter(D ./ transpose(s), POR.observation_weight_vector(X, w))
+    S = StatsBase.cor2cov(StatsBase.cov2cor(R), s)
+    return D / POR.symmetric_root(POR.robust_target(DiagonalTarget(), S))
+end
+# A Joint Fit Rule of the user that implements the intensity alone.
+struct HalfJointFit <: POR.AbstractJointFitRule end
+function POR.joint_rule_intensity(::HalfJointFit, ::ConditionNumberIntensity,
+                                  ::POR.AbstractTylerShrinkageAlgorithm, ::POR.MatNum,
+                                  ::POR.Option{<:AbstractWeights})
+    return 0.5
+end
 # A rule of the user with the method of four arguments, which the fit does not call.
 struct FourArgumentIntensity <: POR.AbstractRobustShrinkageIntensity end
 function POR.tyler_intensity(::FourArgumentIntensity, ::POR.AbstractTylerShrinkageAlgorithm,
@@ -681,6 +697,139 @@ end
         calls = Ref(0)
         @test POR.smallest_intensity(r -> (calls[] += 1; true), 1.0) == 1
         @test iszero(calls[])
+    end
+    @testset "The rule of a joint fit that fails (#2634)" begin
+        pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
+        rule(joint_fit; kw...) = ConditionNumberIntensity(; joint_fit, kw...)
+        function tyler(alg, joint_fit; kw...)
+            shr = TylerShrinkage(; alg, intensity = rule(joint_fit))
+            return TylerCovariance(; shr, kw...)
+        end
+        @test ConditionNumberIntensity().joint_fit === ClimbJointFit()
+        @test ConditionNumberIntensity(20, nothing).joint_fit === nothing
+        @test ConditionNumberIntensity(20, FixPilotCentre()).max_cond == 20
+        @test_throws DomainError ConditionNumberIntensity(1, BisectJointFit())
+        # The intensity of the rule at the pilot centre, and the joint fit there, in the
+        # coordinates of the target.
+        function pilot(X, alg, w = nothing)
+            return POR.tyler_intensity(ConditionNumberIntensity(), alg,
+                                       target_coordinates(X, w), w, zeros(size(X, 2)))
+        end
+        function joint(X, alg, rho, w = nothing)
+            return POR.converged_joint_fit(alg, target_coordinates(X, w), w, rho)
+        end
+        # Windows at whose intensity of the pilot centre the joint fit fails: n <= p, where
+        # that intensity is at or below the bound of the joint fit, and n > p, where the
+        # location approaches an observation. With heavy weights, the joint fit there is not
+        # singular and does not converge. In the last two the joint fit converges there.
+        X45 = randn(StableRNG(2), 4, 5) ./ 100
+        X53 = randn(StableRNG(1), 5, 3) ./ 100
+        Y53 = randn(StableRNG(3051), 5, 3) ./ 100
+        X610 = randn(StableRNG(12), 6, 10) ./ 100
+        w610 = eweights(1:6, 0.3)
+        failing = ((X45, pn, nothing), (X53, pn, nothing), (Y53, tn, nothing),
+                   (X610, pn, w610))
+        @test pilot(X45, pn) <=
+              POR.tyler_intensity_bound(target_coordinates(X45), nothing, false)
+        for (X, alg, w) in failing
+            @test isnothing(joint(X, alg, pilot(X, alg, w), w))
+        end
+        W610 = target_coordinates(X610, w610)
+        r610 = pilot(X610, pn, w610)
+        @test r610 > POR.tyler_intensity_bound(W610, w610, false)
+        @test !last(POR.tyler_steps(W610, w610, nothing, POR.ShapeShrinkage(pn, r610)))
+        @test 0 < pilot(X45, tn) < 1
+        @test !isnothing(joint(X45, tn, pilot(X45, tn)))
+        @test !isnothing(joint(X53, tn, pilot(X53, tn)))
+        # FixPilotCentre keeps the intensity of the pilot centre. Where the joint fit fails
+        # there, the estimate is the fit at the fixed pilot centre, the coordinatewise
+        # median, which `me = MedianExpectedReturns()` gives too.
+        for (X, alg, w) in failing
+            res = @test_logs StatsAPI.fit(tyler(alg, FixPilotCentre(); w), X)
+            fixed = StatsAPI.fit(tyler(alg, ClimbJointFit(); w,
+                                       me = MedianExpectedReturns(; w)), X)
+            @test res.intensity == pilot(X, alg, w) == fixed.intensity
+            @test res.mu == fixed.mu
+            @test res.mu == (if isnothing(w)
+                                 vec(median(X; dims = 1))
+                             else
+                                 [median(x, w) for x in eachcol(X)]
+                             end)
+            @test res.sigma ≈ fixed.sigma
+            @test res.intensity < StatsAPI.fit(tyler(alg, ClimbJointFit(); w), X).intensity
+        end
+        # Where the joint fit converges at the intensity of the pilot centre, FixPilotCentre,
+        # ClimbJointFit and `nothing` give the joint fit there, and FixPilotCentre returns
+        # that fit for the fit to reuse.
+        climb = StatsAPI.fit(tyler(tn, ClimbJointFit()), X45)
+        @test climb.intensity == pilot(X45, tn)
+        @test climb.mu != vec(median(X45; dims = 1))
+        for joint_fit in (FixPilotCentre(), nothing)
+            res = StatsAPI.fit(tyler(tn, joint_fit), X45)
+            @test res.intensity == climb.intensity
+            @test res.mu == climb.mu
+            @test res.sigma == climb.sigma
+        end
+        W = target_coordinates(X45)
+        r0 = pilot(X45, tn)
+        @test POR.joint_fit_floor(rule(FixPilotCentre()), tn, W, nothing, nothing, r0) ==
+              (r0, joint(X45, tn, r0))
+        @test POR.joint_fit_floor(rule(ClimbJointFit()), tn, W, nothing, nothing, r0) ==
+              (r0, nothing)
+        W53 = target_coordinates(X53)
+        r53 = pilot(X53, pn)
+        mw, V = POR.joint_rule_fit(FixPilotCentre(), pn, W53, nothing, r53)
+        @test mw == zeros(3)
+        @test cond(V) <= 50
+        @test isnothing(POR.joint_rule_fit(nothing, pn, W53, nothing, r53))
+        # `nothing` raises where the joint fit fails at the intensity of the pilot centre.
+        for (X, alg, w) in failing
+            @test_throws "does not exist or does not converge" cov(tyler(alg, nothing; w),
+                                                                   X)
+        end
+        # BisectJointFit reads the joint fit at each step: its intensity is the smallest of
+        # the bisection at which the joint fit converges and meets `max_cond`, also where the
+        # joint fit converges at the intensity of the pilot centre.
+        for (X, alg, w) in (failing..., (X45, tn, nothing))
+            Wx = target_coordinates(X, w)
+            rho = POR.tyler_intensity(rule(BisectJointFit()), alg, Wx, w, nothing)
+            mu, V = joint(X, alg, rho, w)
+            @test cond(V) <= 50
+            # TraceNormalisedShrinkage reads the sign of the bound alone.
+            lo = alg === pn ? max(POR.tyler_intensity_bound(Wx, w, false), 0) : 0
+            @test !POR.condition_reached(rule(BisectJointFit()), alg, Wx, w, nothing,
+                                         rho - (1 - lo) / 2^10, true)
+            res = @test_logs StatsAPI.fit(tyler(alg, BisectJointFit(); w), X)
+            @test res.intensity == rho
+        end
+        @test StatsAPI.fit(tyler(tn, BisectJointFit()), X45).intensity != climb.intensity
+        # A joint fit that meets `max_cond` with no shrinkage gives the intensity zero.
+        Y = randn(StableRNG(4), 200, 3)
+        @test StatsAPI.fit(tyler(pn, BisectJointFit()), Y).intensity == 0
+        # No intensity below one meets the bound: the named error.
+        tight = ConditionNumberIntensity(; max_cond = 1 + 1e-9,
+                                         joint_fit = BisectJointFit())
+        @test_throws "finds no intensity below one" POR.tyler_intensity(tight, pn, W53,
+                                                                        nothing, nothing)
+        # A fixed centre and MCDShrinkage do not read the rule.
+        Z = randn(StableRNG(5), 40, 6)
+        ref = StatsAPI.fit(tyler(pn, ClimbJointFit(); me = MedianExpectedReturns()), X53)
+        for joint_fit in (FixPilotCentre(), BisectJointFit(), nothing)
+            fixed = StatsAPI.fit(tyler(pn, joint_fit; me = MedianExpectedReturns()), X53)
+            @test fixed.intensity == ref.intensity
+            @test fixed.sigma == ref.sigma
+            @test POR.mcd_intensity(rule(joint_fit), Z, 1:25, 1.0, false) ==
+                  POR.mcd_intensity(rule(ClimbJointFit()), Z, 1:25, 1.0, false)
+        end
+        # A rule of the user implements the intensity alone, and the fit solves the joint fit
+        # at that intensity.
+        res = StatsAPI.fit(tyler(pn, HalfJointFit()), X45)
+        half = StatsAPI.fit(TylerCovariance(;
+                                            shr = TylerShrinkage(; alg = pn,
+                                                                 intensity = 0.5)), X45)
+        @test res.intensity == half.intensity == 0.5
+        @test res.mu == half.mu
+        @test res.sigma == half.sigma
     end
     @testset "The singular shape names `me` only for a free centre (#2633)" begin
         # Two observations centred at their median are opposite vectors, so an intensity above
