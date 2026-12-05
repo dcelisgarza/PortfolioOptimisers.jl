@@ -1256,6 +1256,25 @@ function rows_elsewhere(issues, paths; root = REPO_ROOT)
 end
 
 """
+    held_in_history(path; root = REPO_ROOT) -> Bool
+
+Whether the history of `HEAD` of `root` ever held `path`. A title that names such a path, and that
+no manifest holds, names a file that moved or left this tree, so the title is stale. A title that
+names a path the history never held names a file of work that did not land here, and that no
+manifest of a branch or a worktree holds either: the ticket of another session's unlanded file, not
+a defect of this checkout (#2595).
+
+In a shallow clone, and in a directory that is no repository, the history cannot answer, so this
+returns `false`.
+"""
+function held_in_history(path::AbstractString; root = REPO_ROOT)
+    if git_output(["rev-parse", "--is-shallow-repository"]; root) != "false\n"
+        return false
+    end
+    return git_output(["log", "-1", "--format=%h", "HEAD", "--", path]; root) != ""
+end
+
+"""
     by_place(elsewhere) -> Vector{Pair{String, Vector{String}}}
 
 The paths of `rows_elsewhere`, grouped by the branch or the worktree that holds their rows. Both
