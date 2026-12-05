@@ -333,9 +333,9 @@ The walk reads every field, because a consumer can stand in an estimator that a 
 
 The method that Julia selects is the algorithm.
 
- 1. An estimator, an algorithm or a covariance estimator: check its graphs with [`assert_consumer_graphs`](@ref), then walk each field.
+ 1. An estimator, an algorithm or a covariance estimator: check its graphs with [`assert_consumer_graphs`](@ref), then walk each field that [`graph_walked`](@ref) enters.
  2. An array of numbers: return `nothing`.
- 3. A vector or a tuple: walk each element. An undefined element of a vector, such as a row of a log that a callable fills as it runs, holds no consumer.
+ 3. A vector or a tuple: walk each element that `graph_walked` enters. An undefined element of a vector, such as a row of a log that a callable fills as it runs, holds no consumer.
  4. A Pair: walk its value.
  5. Any other value: return `nothing`.
 
@@ -359,14 +359,21 @@ The method that Julia selects is the algorithm.
   - [`assert_graph_entry`](@ref)
   - [`graph_requirements`](@ref)
 """
-function assert_graph_walk(est::Union{AbstractEstimator, AbstractAlgorithm,
-                                      StatsBase.CovarianceEstimator}, ng, G,
-                           path::AbstractString)::Nothing
-    assert_consumer_graphs(est, graph_requirements(est), ng, G, path)
-    for f in fieldnames(typeof(est))
-        assert_graph_walk(getfield(est, f), ng, G, graph_walk_path(path, f))
-    end
-    return nothing
+@generated function assert_graph_walk(est::Union{AbstractEstimator, AbstractAlgorithm,
+                                                 StatsBase.CovarianceEstimator}, ng, G,
+                                      path::AbstractString)
+    # One read for each field, so that each `getfield` reads a constant name and the type of
+    # its value is known. A loop over the names reads each field by a value of the name, and
+    # boxes the field that it reads, on every `optimise` call (#2536). A field that the walk
+    # does not enter then costs nothing.
+    reads = [:(let x = getfield(est, $(QuoteNode(f)))
+                   if graph_walked(x)
+                       assert_graph_walk(x, ng, G, graph_walk_path(path, $(QuoteNode(f))))
+                   end
+               end) for f in fieldnames(est)]
+    return Expr(:block,
+                :(assert_consumer_graphs(est, graph_requirements(est), ng, G, path)),
+                reads..., :(return nothing))
 end
 function assert_graph_walk(::AbstractArray{<:Number}, ::Any, ::Any,
                            ::AbstractString)::Nothing
@@ -378,7 +385,7 @@ function assert_graph_walk(::AbstractVector{<:Number}, ::Any, ::Any,
 end
 function assert_graph_walk(v::AbstractVector, ng, G, path::AbstractString)::Nothing
     for i in eachindex(v)
-        if isassigned(v, i)
+        if isassigned(v, i) && graph_walked(v[i])
             assert_graph_walk(v[i], ng, G, string(path, "[", i, "]"))
         end
     end
@@ -386,9 +393,41 @@ function assert_graph_walk(v::AbstractVector, ng, G, path::AbstractString)::Noth
 end
 function assert_graph_walk(v::Tuple, ng, G, path::AbstractString)::Nothing
     for (i, x) in pairs(v)
-        assert_graph_walk(x, ng, G, string(path, "[", i, "]"))
+        if graph_walked(x)
+            assert_graph_walk(x, ng, G, string(path, "[", i, "]"))
+        end
     end
     return nothing
+end
+"""
+    graph_walked(x) -> Bool
+
+Tell whether [`assert_graph_walk`](@ref) enters the value `x`, before the walk builds the path of `x`.
+
+The methods of `assert_graph_walk` state the values that the walk enters. These are an estimator, an algorithm, a covariance estimator, a tuple, a `Pair`, and a vector that is not a vector of numbers. Any other value holds no consumer of a graph, so the walk builds no path for it. Each `optimise` call walks every field of the head, so a slot that holds `nothing` costs no bytes.
+
+# Arguments
+
+  - `x`: The value of a field or of an element.
+
+# Returns
+
+  - `flag::Bool`: `true` when the walk enters `x`.
+
+# Related
+
+  - [`assert_graph_walk`](@ref)
+  - [`graph_walk_path`](@ref)
+"""
+function graph_walked(::Any)
+    return false
+end
+function graph_walked(::Union{AbstractEstimator, AbstractAlgorithm,
+                              StatsBase.CovarianceEstimator, Tuple, Pair})
+    return true
+end
+function graph_walked(v::AbstractVector)
+    return !(eltype(v) <: Number)
 end
 function assert_graph_walk(p::Pair, ng, G, path::AbstractString)::Nothing
     return assert_graph_walk(p.second, ng, G, path)

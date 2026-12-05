@@ -544,19 +544,19 @@ function OptimisationFailure(; res = nothing)
     return OptimisationFailure(res)
 end
 """
-    field_frames(x, path::AbstractString, refit::Bool,
-                 names::Tuple = fieldnames(typeof(x))) -> ReturnsFrames
+    field_frames(x, path::AbstractString, refit::Bool) -> ReturnsFrames
+    field_frames(x, path::AbstractString, refit::Bool, names::Tuple) -> ReturnsFrames
 
 Return the frames that the fields of `x` add to the group of a head, for the frame walk.
 
-A head and the configuration that it holds walk every field of their type with [`reader_frames`](@ref), at the path that [`join_path`](@ref) gives. A field that holds no reader adds nothing through the default method of `reader_frames`. An inner optimiser and a fallback have no method either, so the walk stops at them, because each one is a head with its own group. A new slot that holds a reader therefore joins the group with no edit here. An owner that never reads one of its fields passes the other `names`, as a [`ProgrammeAllocationSet`](@ref) that fits no prior does for its `pe`.
+A head and the configuration that it holds walk every field of their type with [`reader_frames`](@ref), at the path that [`join_path`](@ref) gives, through [`field_reader_frames`](@ref). A field that holds no reader adds nothing through the default method of `reader_frames`. A field that holds `nothing`, a number or an array of numbers adds nothing, and the walk builds no path for it. An inner optimiser and a fallback have no method either, so the walk stops at them, because each one is a head with its own group. A new slot that holds a reader therefore joins the group with no edit here. An owner that never reads one of its fields passes the other `names`, as a [`ProgrammeAllocationSet`](@ref) that fits no prior does for its `pe`.
 
 # Arguments
 
   - $(arg_dict[:frame_x])
   - $(arg_dict[:frame_path])
   - $(arg_dict[:frame_refit])
-  - `names`: The fields to walk. The default is every field of `x`.
+  - `names`: The fields to walk. The method with no `names` walks every field of `x`. It reads each field by its constant name, so the type of each value is known, and a field that holds no reader costs nothing.
 
 # Returns
 
@@ -568,10 +568,47 @@ A head and the configuration that it holds walk every field of their type with [
   - [`reader_frames`](@ref)
   - [`warn_raw_readers`](@ref)
 """
-function field_frames(x, path::AbstractString, refit::Bool,
-                      names::Tuple = fieldnames(typeof(x)))
-    return merge_frames(map(f -> reader_frames(getfield(x, f), join_path(path, f),
-                                               refit)::ReturnsFrames, names)...)
+@generated function field_frames(x, path::AbstractString, refit::Bool)
+    # One read for each field, so that each `getfield` reads a constant name, as
+    # `online_wrapper_path` does (#2536).
+    reads = [:(field_reader_frames(getfield(x, $(QuoteNode(f))), path, $(QuoteNode(f)),
+                                   refit)) for f in fieldnames(x)]
+    return :(merge_frames($(reads...)))
+end
+function field_frames(x, path::AbstractString, refit::Bool, names::Tuple)
+    return merge_frames(map(f -> field_reader_frames(getfield(x, f), path, f, refit),
+                            names)...)
+end
+"""
+    field_reader_frames(x, path::AbstractString, name, refit::Bool) -> ReturnsFrames
+    field_reader_frames(x::Union{Nothing, Number, AbstractArray{<:Number}}, path::AbstractString, name, refit::Bool) -> Nothing
+
+Return the frames of the value `x` of the field `name` of the value at `path`, for [`field_frames`](@ref).
+
+A value that can hold a reader gives [`reader_frames`](@ref) at the path of the field, see [`join_path`](@ref). `nothing`, a number and an array of numbers hold no reader, so they give `nothing`. [`merge_frames`](@ref) skips it, and the walk builds no path and no frame for them. Each walk of an `optimise` call reads every field of the head, so a slot that holds `nothing` costs no bytes.
+
+# Arguments
+
+  - `x`: The value of the field.
+  - $(arg_dict[:frame_path])
+  - `name`: The name of the field.
+  - $(arg_dict[:frame_refit])
+
+# Returns
+
+  - `fr::Option{<:ReturnsFrames}`: The frames of `x`, or `nothing`.
+
+# Related
+
+  - [`field_frames`](@ref)
+  - [`merge_frames`](@ref)
+"""
+function field_reader_frames(x, path::AbstractString, name, refit::Bool)
+    return reader_frames(x, join_path(path, name), refit)::ReturnsFrames
+end
+function field_reader_frames(::Union{Nothing, Number, AbstractArray{<:Number}},
+                             ::AbstractString, ::Any, ::Bool)
+    return nothing
 end
 """
     composite_frames(x, path::AbstractString, refit::Bool) -> ReturnsFrames

@@ -816,3 +816,26 @@ end
                    atol = 1e-8)
     @test dot(prior(pe, fv).rr.M[:, 1], resp.w) <= 0.4 + 1e-6
 end
+
+@testset "The walks of a head build nothing for a field that holds no reader" begin
+    # A field that holds `nothing` takes no path and no frame in the graph walk and in the
+    # frame walk, so a slot that a head does not use costs no bytes (#2629).
+    wf = JuMPWeightFinaliser(; slv = cslv)
+    @test !PO.graph_walked(nothing)
+    @test !PO.graph_walked(1.0)
+    @test !PO.graph_walked([1.0, 2.0])
+    @test PO.graph_walked([EmpiricalPrior()])
+    @test isnothing(PO.field_reader_frames(nothing, "wf", :pe, false))
+    f() = PO.assert_graph_walk(wf, nothing, nothing, "")
+    g() = PO.field_frames(wf.cbe, "cbe", false)
+    f()
+    g()
+    # The graph walk builds no path, and the frame walk joins one frame for the forty slots
+    # of the block. A path for each field cost about a kilobyte in the graph walk, and a path
+    # and a frame for each field about six kilobytes in the frame walk. A run under coverage
+    # counters allocates a little more.
+    @test (@allocated f()) < 500
+    @test (@allocated g()) < 1000
+    # The walks still name a reader below a field.
+    @test PO.field_frames(InverseVolatility(), "", false).raw == ["pe"]
+end

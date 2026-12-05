@@ -287,18 +287,19 @@ function ReturnsFrames()
     return ReturnsFrames(false, String[])
 end
 """
-    merge_frames(fs::ReturnsFrames...) -> ReturnsFrames
+    merge_frames(fs::Option{<:ReturnsFrames}...) -> ReturnsFrames
 
 Join the frames of the parts of one group.
 
 # Algorithm
 
- 1. The group states the Excess Frame when one part states it.
- 2. The raw readers of the group are the raw readers of each part, in the order of the parts.
+ 1. Skip a part that is `nothing`, which holds no reader, see [`field_reader_frames`](@ref).
+ 2. The group states the Excess Frame when one part states it.
+ 3. The raw readers of the group are the raw readers of each part, in the order of the parts.
 
 # Arguments
 
-  - `fs`: The frames of the parts.
+  - `fs`: The frames of the parts, or `nothing` for a part that holds no reader.
 
 # Returns
 
@@ -309,10 +310,13 @@ Join the frames of the parts of one group.
   - [`ReturnsFrames`](@ref)
   - [`reader_frames`](@ref)
 """
-function merge_frames(fs::ReturnsFrames...)
+function merge_frames(fs::Option{<:ReturnsFrames}...)
     excess = false
     raw = String[]
     for f in fs
+        if isnothing(f)
+            continue
+        end
         excess |= f.excess
         append!(raw, f.raw)
     end
