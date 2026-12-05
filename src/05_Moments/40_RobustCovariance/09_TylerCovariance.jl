@@ -20,7 +20,9 @@ No copy of [tyler1987](@cite) or of [hettmansperger2002](@cite) was found, so th
 
 !!! warning
 
-    With `me = nothing`, the fit solves the location with the shape. On a window that is short against the number of assets, the location can approach an observation. The shape then becomes singular. The fit raises a `DomainError` that names this cause. Examples are 12 observations of 10 assets with no shrinkage, and 5 observations of 3 assets with [`PenalisedShrinkage`](@ref) at a small intensity. A fixed centre, such as `me = MedianExpectedReturns()`, a larger shrinkage intensity or a longer window avoids the raise. [`ConditionNumberIntensity`](@ref) takes the smallest larger intensity at which the fit converges.
+    With `me = nothing`, the fit solves the location with the shape. On a window that is short against the number of assets, the location can approach an observation. The shape then becomes singular. The fit raises a `DomainError` that names this cause. Examples are 12 observations of 10 assets with no shrinkage, and 5 observations of 3 assets with [`PenalisedShrinkage`](@ref) at a small intensity. A fixed centre, such as `me = MedianExpectedReturns()`, a larger shrinkage intensity or a longer window avoids the raise.
+
+    [`ConditionNumberIntensity`](@ref) takes the smallest larger intensity at which the fit converges.
 
 The estimator has no exact update, so an [`Online`](@ref) wrapper refits it over the rows of its Sample Buffer, see [`SampleBufferState`](@ref).
 
@@ -294,7 +296,7 @@ A search over the shrinkage intensity reads the result, so the function does not
 # Returns
 
   - `(mu, V, done)`: The location, the shape, and whether the iterations converged. The shape has the trace `p`, unless the form of `reg` is [`PenalisedShrinkage`](@ref).
-  - `nothing`: The shape of an iterate is singular. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation, which a window that is short against the number of assets can give.
+  - `nothing`: The shape of an iterate is singular. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation. A window that is short against the number of assets can give either.
 
 # Related
 

@@ -377,7 +377,7 @@ end
 
 Returns the smallest intensity from `rho` up at which the Tyler fit with the joint location converges.
 
-[`ConditionNumberIntensity`](@ref) finds `rho` from the shapes at the centre zero. With the joint location, the location can approach an observation on a window that is short against the number of assets, and the shape then becomes singular. When the fit of [`tyler_steps`](@ref) with the joint location converges at `rho`, the function returns `rho`. Otherwise, it bisects the interval above `rho` with [`smallest_intensity`](@ref), over the intensities at which the fit converges and its shape meets the bound `max_cond` of `rule`, see [`condition_reached`](@ref).
+[`ConditionNumberIntensity`](@ref) finds `rho` from the shapes at the centre zero. With the joint location, the location can approach an observation on a window that is short against the number of assets. The shape then becomes singular. When the fit of [`tyler_steps`](@ref) with the joint location converges at `rho`, the function returns `rho`. Otherwise, it bisects the interval above `rho` with [`smallest_intensity`](@ref). The bisection keeps the intensities at which the fit converges and its shape meets the bound `max_cond` of `rule`, see [`condition_reached`](@ref).
 
 # Arguments
 

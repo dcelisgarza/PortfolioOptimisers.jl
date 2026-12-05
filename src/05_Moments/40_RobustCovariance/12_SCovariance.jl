@@ -13,7 +13,7 @@ To implement a new search, subtype `AbstractSAlgorithm`, keep each parameter in 
 
 The fit does I-steps from each start until the estimate does not change. A search with many starts can keep a part of them first, with one more method:
 
-  - `PortfolioOptimisers.s_refine(alg, rho::AbstractSRho, X::MatNum, starts, fixed::Bool, k::Number, b::Number, degenerate::Option{<:AbstractDegenerateStartRule}) -> Vector{Tuple{VecNum, MatNum}}`: Returns the starts from which the fit does I-steps until the estimate does not change. `degenerate` is the rule for a degenerate start, which [`s_isteps`](@ref) reads. The default returns `starts`.
+  - `PortfolioOptimisers.s_refine(alg, rho::AbstractSRho, X::MatNum, starts, fixed::Bool, k::Number, b::Number, degenerate::Option{<:AbstractDegenerateStartRule}) -> Vector{Tuple{VecNum, MatNum}}`: Returns the starts from which the fit does I-steps until the estimate does not change. `degenerate` is the rule for a degenerate start, which the I-steps read. The default returns `starts`.
 
 # Related
 
@@ -224,13 +224,15 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that state what the search of an S estimate does with a degenerate start.
 
-The I-steps from a start can reach weights of the rho function that keep no more than `p` observations, or `p - 1` with a fixed centre. Their weighted scatter is then singular, so the next I-step does not exist, and the start has no M-scale. Such a start is degenerate. [`RockeRho`](@ref) gives degenerate starts on a window that is short against the number `p` of assets. The field `degenerate` of [`SCovariance`](@ref) holds the rule, and [`MMCovariance`](@ref) reads it through its S estimate. `degenerate = nothing` skips the rule: the search raises a `DomainError` at the first degenerate start.
+The I-steps from a start can reach weights of the rho function that keep no more than `p` observations. With a fixed centre, the limit is `p - 1`. Their weighted scatter is then singular, so the next I-step does not exist, and the start has no M-scale. Such a start is degenerate. [`RockeRho`](@ref) gives degenerate starts on a window that is short against the number `p` of assets.
+
+The field `degenerate` of [`SCovariance`](@ref) holds the rule, and [`MMCovariance`](@ref) reads it through its S estimate. `degenerate = nothing` skips the rule: the search raises a `DomainError` at the first degenerate start.
 
 # Interfaces
 
 To implement a new rule, subtype `AbstractDegenerateStartRule`, and implement one method:
 
-  - `PortfolioOptimisers.degenerate_start_scale(rule, s::Number) -> Number`: Returns the M-scale that the search gives to a degenerate start, from the M-scale `s` of its last iterate. The search keeps the start of the smallest M-scale, and returns the last iterate of a degenerate start that it keeps, with a warning that the I-steps did not converge.
+  - `PortfolioOptimisers.degenerate_start_scale(rule, s::Number) -> Number`: Returns the M-scale that the search gives to a degenerate start, from the M-scale `s` of its last iterate. The search keeps the start of the smallest M-scale. When it keeps a degenerate start, it returns the last iterate, with a warning that the I-steps did not converge.
 
 # Related
 
@@ -752,7 +754,7 @@ An I-step is a step of the fixed-point equations of [lopuhaa1989](@cite), which 
 
  1. Scale `S` to the determinant one with [`unit_determinant!`](@ref). Compute the squared distances `t` with [`squared_distances`](@ref), and their M-scale `s` with [`m_scale`](@ref), from the start ``\\mathrm{med}(t)``.
  2. Repeat at most `maxsteps` times:
-     1. Take the weight of each observation, [`srho_weight`](@ref) at `t / s`. When no more than `p` observations have a weight that is not zero, `p - 1` with a fixed centre, their weighted scatter is singular, and the start is degenerate. Return the last iterate with the M-scale of [`degenerate_start_scale`](@ref).
+     1. Take the weight of each observation, [`srho_weight`](@ref) at `t / s`. When no more than `p` observations have a weight that is not zero, `p - 1` with a fixed centre, their weighted scatter is singular. The start is then degenerate. Return the last iterate with the M-scale of [`degenerate_start_scale`](@ref).
      2. Take the weighted mean and the weighted scatter of determinant one with [`weighted_shape`](@ref).
      3. Compute the new distances, and their M-scale from the start `s`.
 
