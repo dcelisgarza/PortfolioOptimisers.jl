@@ -508,6 +508,16 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
                       POR.tyler_intensity(ConditionNumberIntensity(), alg, W, nothing)
             end
         end
+        # With n > p, the joint location can approach an observation, and the shape becomes
+        # singular. The fit names that cause, and a fixed centre fits the same window.
+        X53 = randn(StableRNG(1), 5, 3) ./ 100
+        @test_throws "the location approaches an observation" cov(pen(ConditionNumberIntensity()),
+                                                                  X53)
+        @test isposdef(@test_logs cov(pen(ConditionNumberIntensity();
+                                          me = MedianExpectedReturns()), X53))
+        X12 = randn(StableRNG(101203), 12, 10) ./ 100
+        @test_throws "the location approaches an observation" cov(TylerCovariance(), X12)
+        @test isposdef(@test_logs cov(TylerCovariance(; me = MedianExpectedReturns()), X12))
     end
     @testset "One asset" begin
         # A window of one asset, such as a cluster of one. Every rule gives an estimate.

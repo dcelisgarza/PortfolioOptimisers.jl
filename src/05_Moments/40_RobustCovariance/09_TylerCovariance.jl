@@ -18,6 +18,10 @@ No copy of [tyler1987](@cite) or of [hettmansperger2002](@cite) was found, so th
 
     A fixed centre that is not robust moves with the outliers, and a variance estimator that is not robust gives the outliers a large weight in the scale. `SimpleExpectedReturns` and `SimpleVariance` are such estimators. Use `me = nothing` or a [`MedianExpectedReturns`](@ref) or a [`RobustExpectedReturns`](@ref), and `ve = nothing`.
 
+!!! warning
+
+    With `me = nothing`, the fit solves the location with the shape. On a window that is short against the number of assets, the location can approach an observation. The shape then becomes singular. The fit raises a `DomainError` that names this cause. Examples are 12 observations of 10 assets with no shrinkage, and 5 observations of 3 assets with [`PenalisedShrinkage`](@ref) at a small intensity. A fixed centre, such as `me = MedianExpectedReturns()`, a larger shrinkage intensity or a longer window avoids the raise.
+
 The estimator has no exact update, so an [`Online`](@ref) wrapper refits it over the rows of its Sample Buffer, see [`SampleBufferState`](@ref).
 
 # Mathematical definition
@@ -273,7 +277,7 @@ Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and,
 
  1. Start the location at the coordinatewise weighted median, or at `centre`. Start the shape at the diagonal matrix of the squares of the robust scales of the centred columns, from [`robust_column_scale`](@ref), scaled to the trace `p`. The start does not move the fixed point, and an outlier of any size does not make it singular.
  2. Repeat at most [`TYLER_MAX_ITER`](@ref) times:
-     1. Compute the squared distances `d2` in the metric of the shape with [`squared_distances`](@ref). An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
+     1. Factor the shape with [`scatter_cholesky`](@ref), and compute the squared distances `d2` in its metric, as [`squared_distances`](@ref) does. An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
      2. Update the shape with [`tyler_shape_step`](@ref), and scale it to the trace `p`, or shrink it with [`shrink_shape!`](@ref).
      3. With no fixed centre, update the location with [`spatial_median_step`](@ref).
      4. Stop when the relative change of the shape and the change of the location in the metric of the shape are both below `sqrt(eps)`.
@@ -285,6 +289,10 @@ Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and,
   - `w`: The observation weights, or `nothing`.
   - `centre`: The fixed centre, or `nothing`.
   - `reg`: The shrinkage to the identity matrix, or `nothing`.
+
+# Validation
+
+  - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a `DomainError`. With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular.
 
 # Returns
 
@@ -314,7 +322,11 @@ function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
     V = trace_normalise!(Matrix(LinearAlgebra.Diagonal(abs2.(s))))
     tol = sqrt(eps(real(eltype(V))))
     for _ in 1:TYLER_MAX_ITER
-        d2 = squared_distances(X, mu, V)
+        C = scatter_cholesky(V)
+        @argcheck(!isnothing(C),
+                  DomainError(size(X),
+                              "the Tyler shape became singular in its fixed point. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"))
+        d2 = vec(sum(abs2, D / C.U; dims = 2))
         pos = away_from_centre(d2)
         Vs = tyler_shape_step(D, d2, wt, pos)
         Vn = isnothing(reg) ? trace_normalise!(Vs) : shrink_shape!(reg.alg, Vs, reg.rho)
