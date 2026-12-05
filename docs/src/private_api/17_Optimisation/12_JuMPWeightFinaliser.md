@@ -9,6 +9,9 @@ PortfolioOptimisers.risk_contribution_constraints(::Variance, ::JuMPWeightFinali
 PortfolioOptimisers.reader_frames(::JuMPWeightFinaliser, ::AbstractString, ::Bool)
 programme_finalised_weights
 finaliser_prior
+PortfolioOptimisers.fit_finaliser_prior
+PortfolioOptimisers.step_finaliser
+PortfolioOptimisers.is_time_dependent(::JuMPWeightFinaliser)
 set_finaliser_block!
 set_finaliser_bounds!
 finaliser_budget

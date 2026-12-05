@@ -725,6 +725,61 @@ function time_dependent_field_defaults(::HierarchicalOptimiser)::NamedTuple
     return hierarchical_optimiser_td_defaults()
 end
 """
+    is_time_dependent(opt::HierarchicalOptimiser)
+    assert_time_dependent_fold_count(opt::HierarchicalOptimiser, n::Integer,
+                                     all_binds::Bool = true)
+    update_time_dependent_estimator(opt::HierarchicalOptimiser, ctx::TimeDependentContext,
+                                    all_binds::Bool = true)
+
+Walk the [`TimeDependent`](@ref) schedules of a [`HierarchicalOptimiser`](@ref): its fields, and the schedule inside its weight finaliser `wf`, such as the prior `pe` of a [`JuMPWeightFinaliser`](@ref).
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `is_time_dependent`: answer `true` when a field holds a schedule that [`time_dependent_fields`](@ref) returns, or when `opt.wf` is time-dependent.
+ 2. `assert_time_dependent_fold_count`: check the fields with [`assert_time_dependent_fields_fold_count`](@ref), and the finaliser with [`assert_finaliser_fold_count`](@ref).
+ 3. `update_time_dependent_estimator`: return `opt` when it holds no schedule. Otherwise resolve the fields with [`update_time_dependent_fields`](@ref), then the finaliser of the result, and rebuild `opt` with it.
+
+# Arguments
+
+  - `opt`: The shared configuration of a hierarchical optimiser.
+  - `n`: The number of folds.
+  - `ctx`: The context of the fold.
+  - `all_binds`: When `false`, a schedule with `bind === :nearest` stays in place for the nearest fold loop.
+
+# Validation
+
+  - Each vector schedule has `n` entries. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `flag::Bool`, `nothing`, or `opt::HierarchicalOptimiser` with the schedules of the fold resolved.
+
+# Related
+
+  - [`HierarchicalOptimiser`](@ref)
+  - [`update_time_dependent_estimator`](@ref)
+"""
+function is_time_dependent(opt::HierarchicalOptimiser)
+    return !isempty(time_dependent_fields(opt)) || is_time_dependent(opt.wf)
+end
+function assert_time_dependent_fold_count(opt::HierarchicalOptimiser, n::Integer,
+                                          all_binds::Bool = true)::Nothing
+    assert_time_dependent_fields_fold_count(opt, n, all_binds)
+    assert_finaliser_fold_count(opt.wf, n, all_binds)
+    return nothing
+end
+function update_time_dependent_estimator(opt::HierarchicalOptimiser,
+                                         ctx::TimeDependentContext, all_binds::Bool = true)
+    if !is_time_dependent(opt)
+        return opt
+    end
+    opt = update_time_dependent_fields(opt, ctx, all_binds)
+    return rebuild_struct(opt,
+                          (; wf = update_time_dependent_estimator(opt.wf, ctx, all_binds)))
+end
+"""
     unitary_expected_risks(r::OptimisationRiskMeasure, X::MatNum,
                            fees::Option{<:Fees} = nothing) -> Vector
 

@@ -891,3 +891,122 @@ end
     @test PO.set_reads_prior(set)
     @test isnothing(PO.rows_needed(set))
 end
+
+# The factor data of the testsets of the forms of the prior of the finaliser (#2589). The
+# row reads the loadings of the prior of the finaliser, and it binds on the equal book.
+ffx = ["A", "B", "C", "D", "E", "F"]
+ffM = [1.0 0.0; 0.5 0.5; 0.0 1.0; 0.8 0.2; 0.2 0.8; 0.3 0.3]
+ffF = 0.01 .* randn(StableRNG(5), 120, 2)
+ffd = ReturnsResult(; nx = ffx,
+                    X = ffF * transpose(ffM) .+ 0.001 .* randn(StableRNG(6), 120, 6),
+                    nf = ["f1", "f2"], F = ffF)
+ffsets = UniverseSets(; dict = Dict("nx" => ffx, "nf" => ["f1", "f2"]))
+ffac = ExposureConstraintEstimator(; lce = LinearConstraintEstimator(; val = "f1 <= 0.4"),
+                                   space = FactorSpace(; re = StepwiseRegression()))
+fwf(pe) = JuMPWeightFinaliser(; slv = cslv, pe = pe, lcse = ffac)
+ffheads = (wf -> EqualWeighted(; sets = ffsets, wf),
+           wf -> RandomWeighted(; sets = ffsets, wf, seed = 3, rng = StableRNG(1)),
+           wf -> BestConstantRebalancedPortfolio(; sets = ffsets, wf),
+           wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], sets = ffsets,
+                       wf))
+
+@testset "The prior of the finaliser takes a Prior Result and a schedule" begin
+    pes = [FactorPrior(; re = DimensionReductionRegression()), EmpiricalPrior(),
+           FactorPrior()]
+    # A Prior Result reads no returns, and gives the book of the estimator that fitted it.
+    for h in ffheads
+        @test optimise(h(fwf(prior(pes[1], ffd))), ffd).w == optimise(h(fwf(pes[1])), ffd).w
+    end
+    # A schedule gives each fold its own prior, as a schedule of the whole finaliser does.
+    cv = IndexWalkForward(60, 20)
+    for h in (ffheads[1], wf -> InverseVolatility(; sets = ffsets, wf),
+              wf -> hrp(; sets = ffsets, wf))
+        books(wf) = [r.res.w for r in cross_val_predict(h(wf), ffd, cv).pred]
+        scheduled = books(fwf(TimeDependent(pes)))
+        @test length(scheduled) == 3
+        @test scheduled == books(TimeDependent(fwf.(pes)))
+        @test scheduled != books(fwf(pes[1]))
+    end
+    # Outside every fold loop the schedule takes its default.
+    @test optimise(ffheads[1](fwf(TimeDependent(pes; default = pes[2]))), ffd).w ==
+          optimise(ffheads[1](fwf(pes[2])), ffd).w
+    # Every head walks the schedule of its finaliser, and checks its fold count.
+    tdw = JuMPWeightFinaliser(; slv = cslv, pe = TimeDependent(pes[2:3]),
+                              l2 = L2Regularisation(; val = ConcentrationRadius()))
+    iv = InverseVolatility()
+    for opt in (EqualWeighted(; wf = tdw), RandomWeighted(; wf = tdw),
+                BestConstantRebalancedPortfolio(; wf = tdw), InverseVolatility(; wf = tdw),
+                hrp(; wf = tdw), NestedClustered(; opti = iv, opto = iv, wf = tdw),
+                Stacking(; opti = [iv], opto = iv, wf = tdw),
+                SubsetResampling(; opt = iv, wf = tdw), Blend(; members = [iv], wf = tdw))
+        @test PO.is_time_dependent(opt)
+        @test_throws DimensionMismatch PO.assert_time_dependent_fold_count(opt, 3)
+        @test isnothing(PO.assert_time_dependent_fold_count(opt, 2))
+    end
+    @test !PO.is_time_dependent(fwf(pes[1]))
+    # A `PreviousWeights` holds no finaliser, and it walks its fallback alone. A head with no
+    # schedule passes the walk unchanged.
+    ctx = TimeDependentContext(; i = 2, n = 2, rd = ffd, train_idx = [1:60, 1:80],
+                               test_idx = [61:80, 81:100])
+    pw = PreviousWeights(; fb = TimeDependent([EqualWeighted(), InverseVolatility()]))
+    @test PO.is_time_dependent(pw)
+    @test PO.update_time_dependent_estimator(pw, ctx).fb isa InverseVolatility
+    hs = hopt()
+    @test PO.update_time_dependent_estimator(hs, ctx) === hs
+    # A batch fit cannot resolve an `Online` in the prior of the finaliser.
+    @test_throws r"holds an `Online`" PO.fit_finaliser_prior(PO.Online(EmpiricalPrior()),
+                                                             ffd)
+end
+
+@testset "The online arm folds the prior of the finaliser" begin
+    # The online arm folds the prior of the finaliser as it folds the prior of a head, so an
+    # Online Scheme reaches the books of the batch scheme that expands its window.
+    bcv = IndexWalkForward(40, 20; expand_train = true)
+    ocv = OnlineIndexWalkForward(40, 20)
+    trw = TrackingError(; tr = WeightsTracking(; w = [0.5, 0.1, 0.1, 0.1, 0.1, 0.1]),
+                        err = 0.001)
+    wfl(pe) = JuMPWeightFinaliser(; slv = cslv, pe = pe, tr = trw)
+    heads = (ffheads[1], ffheads[3], ffheads[4],
+             wf -> InverseVolatility(; sets = ffsets, wf), wf -> hrp(; sets = ffsets, wf))
+    for h in heads
+        b = cross_val_predict(h(wfl(EmpiricalPrior())), ffd, bcv)
+        o = cross_val_predict(h(wfl(PO.Online(EmpiricalPrior()))), ffd, ocv)
+        @test length(o.pred) == length(b.pred) == 4
+        for (pb, po_) in zip(b.pred, o.pred)
+            @test isapprox(po_.res.w, pb.res.w; atol = 1e-6)
+        end
+        # The tracking error binds on the first fold, so the finaliser moves the book of the
+        # head. A fold loop tracks the weights of the previous fold after it. The programme
+        # of the near-corner book of the BCRP stalls, and both arms repair it alike.
+        if h !== ffheads[3]
+            @test b.pred[1].res.w !=
+                  cross_val_predict(h(IterativeWeightFinaliser()), ffd, bcv).pred[1].res.w
+        end
+    end
+    # A batch fit refuses the declaration by its path, as it refuses one in the prior of a head.
+    wfo = wfl(PO.Online(EmpiricalPrior()))
+    @test_throws r"wf\.pe" optimise(ffheads[1](wfo), ffd)
+    @test_throws r"wf\.pe" optimise(InverseVolatility(; wf = wfo), ffd)
+    @test_throws r"opt\.wf\.pe" optimise(hrp(; wf = wfo), ffd)
+    @test_throws r"wf\.pe" cross_val_predict(ffheads[1](wfo), ffd, IndexWalkForward(40, 20))
+    # `Online(blend)` refits the finaliser from its buffer, and no fold seeds it.
+    @test_throws r"wf\.pe" cross_val_predict(Pipeline(;
+                                                      steps = [PO.Online(ffheads[4](wfo))]),
+                                             ffd, ocv)
+    # The warm-up seeds the state, and a step of a copy leaves it as it is.
+    o = PO.update_online_estimator(ffheads[1](wfo))
+    @test PO.online_entry_state(o) == "wf.pe.cache"
+    n0 = o.wf.pe.cache.n
+    rd1 = ReturnsResult(; nx = ffx, X = ffd.X[1:30, :], nf = ["f1", "f2"],
+                        F = ffd.F[1:30, :])
+    o1 = PO.partial_fit(o, rd1)
+    @test o.wf.pe.cache.n == n0
+    @test o1.wf.pe.cache.n == n0 + 30
+    # A finaliser whose block reads no prior folds nothing.
+    wfn = JuMPWeightFinaliser(; slv = cslv, pe = PO.Online(EmpiricalPrior()), card = 3)
+    on = PO.update_online_estimator(EqualWeighted(; wf = wfn))
+    @test PO.partial_fit(on, rd1).wf.pe.cache.n == on.wf.pe.cache.n == 0
+    # It reads nothing out, and neither does a finaliser whose prior holds no state.
+    @test PO.read_out_finaliser(on.wf) === on.wf
+    @test PO.read_out_finaliser(wfl(EmpiricalPrior())).pe isa EmpiricalPrior
+end

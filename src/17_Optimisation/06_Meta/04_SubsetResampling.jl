@@ -553,7 +553,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return `true` when `opt` holds a [`TimeDependent`](@ref) schedule.
 
-The method reads the fields of `opt` itself, then asks the same question of `opt.opt` and `opt.fb`.
+The method reads the fields of `opt` itself, then asks the same question of `opt.wf`, `opt.opt` and `opt.fb`.
 
 # Related
 
@@ -562,12 +562,14 @@ The method reads the fields of `opt` itself, then asks the same question of `opt
 """
 function is_time_dependent(opt::SubsetResampling)
     return (!isempty(time_dependent_fields(opt)) ||
+            is_time_dependent(opt.wf) ||
             is_time_dependent(opt.opt) ||
             is_time_dependent(opt.fb))
 end
 function assert_time_dependent_fold_count(opt::SubsetResampling, n::Integer,
                                           all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
+    assert_finaliser_fold_count(opt.wf, n, all_binds)
     assert_time_dependent_fold_count(opt.opt, n, all_binds)
     assert_time_dependent_fold_count(opt.fb, n, all_binds)
     return nothing
@@ -581,7 +583,7 @@ Resolve every [`TimeDependent`](@ref) schedule of `opt` for the fold that `ctx` 
 
  1. Return `opt` unchanged when [`is_time_dependent`](@ref) is `false` for it.
  2. Resolve the fields of `opt` itself with [`update_time_dependent_fields`](@ref), giving a new `opt`.
- 3. Resolve `opt.opt` and `opt.fb` with this function, and rebuild `opt` with them through [`rebuild_struct`](@ref).
+ 3. Resolve `opt.wf`, `opt.opt` and `opt.fb` with this function, and rebuild `opt` with them through [`rebuild_struct`](@ref).
 
 # Related
 
@@ -596,7 +598,8 @@ function update_time_dependent_estimator(opt::SubsetResampling, ctx::TimeDepende
     end
     opt = update_time_dependent_fields(opt, ctx, all_binds)
     return rebuild_struct(opt,
-                          (; opt = update_time_dependent_estimator(opt.opt, ctx, all_binds),
+                          (; wf = update_time_dependent_estimator(opt.wf, ctx, all_binds),
+                           opt = update_time_dependent_estimator(opt.opt, ctx, all_binds),
                            fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
 end
 """

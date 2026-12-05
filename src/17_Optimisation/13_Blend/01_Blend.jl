@@ -670,7 +670,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether the [`Blend`](@ref) holds a [`TimeDependent`](@ref) schedule that a fold loop must resolve.
 
-Returns `true` when [`time_dependent_fields`](@ref) reports a field of `bl`, or when a member or `bl.fb` holds a schedule at any depth.
+Returns `true` when [`time_dependent_fields`](@ref) reports a field of `bl`, or when `bl.wf`, a member or `bl.fb` holds a schedule at any depth.
 
 # Related
 
@@ -680,6 +680,7 @@ Returns `true` when [`time_dependent_fields`](@ref) reports a field of `bl`, or 
 """
 function is_time_dependent(bl::Blend)
     return (!isempty(time_dependent_fields(bl)) ||
+            is_time_dependent(bl.wf) ||
             any(is_time_dependent, blend_members(bl.members)) ||
             is_time_dependent(bl.fb))
 end
@@ -744,6 +745,7 @@ end
 function assert_time_dependent_fold_count(bl::Blend, n::Integer,
                                           all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(bl, n, all_binds)
+    assert_finaliser_fold_count(bl.wf, n, all_binds)
     for m in blend_members(bl.members)
         if is_time_dependent(m)
             assert_time_dependent_fold_count(m, n, all_binds)
@@ -761,8 +763,8 @@ Resolve the [`TimeDependent`](@ref) schedules of a [`Blend`](@ref) for the fold 
 
  1. When [`is_time_dependent`](@ref) is `false` for `bl`, return `bl` unchanged.
  2. Resolve the schedules in the fields of `bl` with [`update_time_dependent_fields`](@ref), under `all_binds`. A schedule of the whole `members` field resolves here to the vector of the fold.
- 3. Resolve each member and `fb` under `all_binds`.
- 4. Rebuild `bl` with the resolved members and `fb`.
+ 3. Resolve `wf`, each member and `fb` under `all_binds`.
+ 4. Rebuild `bl` with the resolved `wf`, members and `fb`.
 
 # Arguments
 
@@ -788,7 +790,8 @@ function update_time_dependent_estimator(bl::Blend, ctx::TimeDependentContext,
     members = map_blend_members(m -> update_time_dependent_estimator(m, ctx, all_binds),
                                 bl.members)
     return rebuild_struct(bl,
-                          (; members = members,
+                          (; wf = update_time_dependent_estimator(bl.wf, ctx, all_binds),
+                           members = members,
                            fb = update_time_dependent_estimator(bl.fb, ctx, all_binds)))
 end
 """

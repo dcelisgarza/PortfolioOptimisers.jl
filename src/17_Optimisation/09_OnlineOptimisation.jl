@@ -305,7 +305,7 @@ After `t` observations, `optimise(opt)` equals `optimise(opt, rd[1:t])`. The `Re
  1. An optimiser that holds a prior refuses a [`ReturnsTracking`](@ref) anywhere in its tree, through [`assert_step_tracks_no_series`](@ref).
  2. A JuMP head or a hierarchical head steps the bundle it holds in `opt` through [`fold_returns`](@ref), under the source of its own group, see [`group_source`](@ref). It rebuilds itself around the result.
  3. An optimiser that holds a prior steps through [`fold_returns`](@ref).
- 4. A head that holds no prior checks that `rd.X` is present. It then folds `rd` into its own context with [`fold_context`](@ref), and the context keeps the returns and the factor column.
+ 4. A head that holds no prior checks that `rd.X` is present. It then folds `rd` into its own context with [`fold_context`](@ref), and the context keeps the returns and the factor column. It steps the prior of its weight finaliser with [`step_head_finaliser`](@ref).
  5. [`PreviousWeights`](@ref) steps its fallback through [`step_fallback`](@ref), and rebuilds itself around the result. It keeps `w`.
 
 # Arguments
@@ -367,8 +367,8 @@ This is the step of [`partial_fit!`](@ref), which passes the source of the group
 
 The method that Julia selects is the algorithm.
 
- 1. A JuMP head or a hierarchical head refuses a [`ReturnsTracking`](@ref) in its tree, through [`assert_step_tracks_no_series`](@ref). It folds the bundle it holds in `opt` through [`fold_returns`](@ref) under `gsrc`, because the bundle does not see the risk measures of the head. It rebuilds itself around the result.
- 2. A configuration or a meta-optimiser refuses a `ReturnsTracking` in the same way, and folds through `fold_returns` under `gsrc`.
+ 1. A JuMP head or a hierarchical head refuses a [`ReturnsTracking`](@ref) in its tree, through [`assert_step_tracks_no_series`](@ref). It folds the bundle it holds in `opt` under `gsrc` with the method of step 2. The bundle does not see the risk measures of the head. It rebuilds itself around the result.
+ 2. A configuration or a meta-optimiser refuses a `ReturnsTracking` in the same way, and folds through `fold_returns` under `gsrc`. It then steps the prior of its weight finaliser under `gsrc`, with [`step_head_finaliser`](@ref).
  3. Any other optimiser takes its step through [`partial_fit!`](@ref).
 
 # Arguments
@@ -396,7 +396,7 @@ function fold_optimiser(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskPa
                                    SchurComplementHierarchicalRiskParity},
                         rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource})
     assert_step_tracks_no_series(opt)
-    return rebuild_struct(opt, (; opt = fold_returns(opt.opt, rd, gsrc)))
+    return rebuild_struct(opt, (; opt = fold_optimiser(opt.opt, rd, gsrc)))
 end
 function fold_optimiser(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
                                    InverseVolatility, NestedClustered,
@@ -404,7 +404,7 @@ function fold_optimiser(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEsti
                                    BaseSubsetResamplingOptimisationEstimator},
                         rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource})
     assert_step_tracks_no_series(opt)
-    return fold_returns(opt, rd, gsrc)
+    return step_head_finaliser(fold_returns(opt, rd, gsrc), rd, gsrc)
 end
 function fold_optimiser(opt::OptimisationEstimator, rd::ReturnsResult,
                         ::Option{<:AbstractReturnsSource})
@@ -661,10 +661,11 @@ function partial_fit!(opt::Union{EqualWeighted, RandomWeighted,
                                  BestConstantRebalancedPortfolio}, rd::ReturnsResult)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     max_history = isnothing(opt.cache) ? nothing : opt.cache.max_history
-    return rebuild_struct(opt,
-                          (;
-                           cache = fold_context(opt.cache, rd, max_history, true, true,
-                                                true)))
+    opt = rebuild_struct(opt,
+                         (;
+                          cache = fold_context(opt.cache, rd, max_history, true, true,
+                                               true)))
+    return step_head_finaliser(opt, rd)
 end
 function partial_fit!(opt::PreviousWeights, rd::ReturnsResult)
     return rebuild_struct(opt, (; fb = step_fallback(opt.fb, rd)))
@@ -965,11 +966,15 @@ end
 """
     update_online_estimator(opt::JuMPOptimisationEstimator)
     update_online_estimator(opt::Union{HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity})
-    update_online_estimator(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
+    update_online_estimator(opt::JuMPOptimiser)
+    update_online_estimator(opt::Union{BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
+    update_online_estimator(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
 
-Resolves the [`Online`](@ref) wrappers in the prior of an optimiser, at the warm-up.
+Resolves the [`Online`](@ref) wrappers in the prior of an optimiser, and in the prior `pe` of its weight finaliser, at the warm-up.
 
-The JuMP and hierarchical heads resolve the bundle they hold, and the bundle, the meta-optimisers and [`InverseVolatility`](@ref) resolve their `pe`. The slot takes a prior estimator, a prior result or a schedule. A prior result and a schedule hold no wrapper to resolve, so they pass unchanged, and [`fold_prior`](@ref) refuses them later at the step with the reason. The step forwards observations to that prior alone, so this function resolves no other wrapper. A wrapper in an inner optimiser of a meta-optimiser, in a fallback, or in any other field stays unresolved, and the entry of the online arm of the fold loop refuses it with an error that names the field.
+The JuMP and hierarchical heads resolve the bundle they hold, and the bundle, the meta-optimisers and [`InverseVolatility`](@ref) resolve their `pe`. The slot takes a prior estimator, a prior result or a schedule. A prior result and a schedule hold no wrapper to resolve, so they pass unchanged, and [`fold_prior`](@ref) refuses them later at the step with the reason.
+
+Every optimiser that holds a weight finaliser `wf` also resolves the wrappers in it. Its step folds the prior of a [`JuMPWeightFinaliser`](@ref) too, see [`step_head_finaliser`](@ref). The step forwards observations to these priors alone, so this function resolves no other wrapper. A wrapper in an inner optimiser of a meta-optimiser, in a fallback, or in any other field stays unresolved, and the entry of the online arm of the fold loop refuses it with an error that names the field.
 
 # Arguments
 
@@ -998,12 +1003,21 @@ function update_online_estimator(opt::Union{HierarchicalRiskParity,
                                             SchurComplementHierarchicalRiskParity})
     return rebuild_struct(opt, (; opt = update_online_estimator(opt.opt)))
 end
-function update_online_estimator(opt::Union{JuMPOptimiser,
-                                            BaseClusteringOptimisationEstimator,
+function update_online_estimator(opt::JuMPOptimiser)
+    return rebuild_struct(opt, (; pe = update_online_estimator(opt.pe)))
+end
+function update_online_estimator(opt::Union{BaseClusteringOptimisationEstimator,
                                             InverseVolatility, NestedClustered,
                                             BaseStackingOptimisationEstimator,
                                             BaseSubsetResamplingOptimisationEstimator})
-    return rebuild_struct(opt, (; pe = update_online_estimator(opt.pe)))
+    return rebuild_struct(opt,
+                          (; pe = update_online_estimator(opt.pe),
+                           wf = update_online_estimator(opt.wf)))
+end
+function update_online_estimator(opt::Union{EqualWeighted, RandomWeighted,
+                                            BestConstantRebalancedPortfolio})
+    wf = update_online_estimator(opt.wf)
+    return wf === opt.wf ? opt : rebuild_struct(opt, (; wf = wf))
 end
 """
     online_unreached_path(opt)
@@ -1293,7 +1307,7 @@ The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `
  1. A JuMP head or a hierarchical head reads out the bundle it holds in `opt`, and rebuilds itself around the bundle.
  2. An optimiser with no state goes to [`batch_without_state`](@ref).
  3. Rebuild `rd` with [`returns_result`](@ref).
- 4. Rebuild the optimiser with `cache = nothing`. An optimiser that holds a prior also replaces `pe` with `prior(pe)`, the result of the folded prior.
+ 4. Rebuild the optimiser with `cache = nothing`. An optimiser that holds a prior also replaces `pe` with `prior(pe)`, the result of the folded prior. The prior of its weight finaliser reads out in the same way, with [`read_out_head_finaliser`](@ref).
  5. Return the optimiser and `rd`.
 
 # Arguments
@@ -1334,11 +1348,12 @@ function batch_from_state(opt, ::Nothing, pe)
 end
 function batch_from_state(opt, ::AbstractPartialFitState, ::Nothing)
     rd = returns_result(opt)
-    return rebuild_struct(opt, (; cache = nothing)), rd
+    return read_out_head_finaliser(rebuild_struct(opt, (; cache = nothing))), rd
 end
 function batch_from_state(opt, ::AbstractPartialFitState, pe)
     rd = returns_result(opt)
-    return rebuild_struct(opt, (; pe = prior(pe), cache = nothing)), rd
+    return read_out_head_finaliser(rebuild_struct(opt, (; pe = prior(pe), cache = nothing))),
+           rd
 end
 function batch_from_state(opt::JuMPOptimisationEstimator)
     inner, rd = batch_from_state(opt.opt)
@@ -1372,6 +1387,193 @@ function batch_without_state(opt, ::AbstractPriorResult)
 end
 function batch_without_state(opt, ::Any)
     return throw(ArgumentError("`optimise(opt)` with no returns reads the state the online step wrote, and this `$(typeof(opt).name.name)` has taken no step: its `cache` is `nothing`. Fold observations with `partial_fit!(opt, rd)` first, or pass the returns to `optimise(opt, rd)`."))
+end
+"""
+    step_head_finaliser(opt, rd::ReturnsResult, args...)
+    step_head_finaliser(opt::JuMPOptimiser, rd::ReturnsResult, args...)
+    step_finaliser(wf, rd::ReturnsResult, args...)
+
+Take the online step of the weight finaliser `wf` of a head, see [`step_finaliser`](@ref).
+
+The step of a head folds its rows into its own prior and context, and then into the prior of its finaliser. A [`JuMPOptimiser`](@ref) holds no finaliser. A finaliser that holds no state, and every finaliser but a [`JuMPWeightFinaliser`](@ref), passes unchanged, so the head is not rebuilt.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `step_head_finaliser`: step `opt.wf` with `step_finaliser(opt.wf, rd, args...)`, and rebuild `opt` with the result when it is a new finaliser.
+ 2. `step_finaliser` of any finaliser but a `JuMPWeightFinaliser`: return `wf`.
+
+# Arguments
+
+  - `opt`: The head that holds the finaliser.
+  - `wf`: The weight finaliser.
+  - `rd`: The returns data of the step.
+  - `args...`: The source of the group of the head, when the head holds a prior.
+
+# Returns
+
+  - `opt` or `wf`, stepped.
+
+# Related
+
+  - [`partial_fit!`](@ref)
+  - [`read_out_head_finaliser`](@ref)
+"""
+function step_head_finaliser(opt, rd::ReturnsResult, args...)
+    wf = step_finaliser(opt.wf, rd, args...)
+    return wf === opt.wf ? opt : rebuild_struct(opt, (; wf = wf))
+end
+function step_head_finaliser(opt::JuMPOptimiser, ::ReturnsResult, args...)
+    return opt
+end
+function step_finaliser(wf, ::ReturnsResult, args...)
+    return wf
+end
+"""
+    read_out_head_finaliser(opt)
+    read_out_head_finaliser(opt::JuMPOptimiser)
+
+Read the prior of the weight finaliser `wf` of a head out of its state, see [`step_finaliser`](@ref).
+
+`optimise(opt)` with no returns reads the prior of the finaliser out beside the prior of the head, with [`batch_from_state`](@ref). A [`JuMPOptimiser`](@ref) holds no finaliser. A finaliser that holds no state, and every finaliser but a [`JuMPWeightFinaliser`](@ref), passes unchanged, so the head is not rebuilt.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Read `opt.wf` out with [`read_out_finaliser`](@ref), and rebuild `opt` with the result when it is a new finaliser.
+ 2. A `JuMPOptimiser`: return `opt`.
+
+# Arguments
+
+  - `opt`: The head that holds the finaliser.
+
+# Returns
+
+  - `opt`, read out.
+
+# Related
+
+  - [`batch_from_state`](@ref)
+  - [`step_head_finaliser`](@ref)
+"""
+function read_out_head_finaliser(opt)
+    wf = read_out_finaliser(opt.wf)
+    return wf === opt.wf ? opt : rebuild_struct(opt, (; wf = wf))
+end
+function read_out_head_finaliser(opt::JuMPOptimiser)
+    return opt
+end
+"""
+    read_out_finaliser(wf)
+    read_out_finaliser(wf::JuMPWeightFinaliser)
+
+Read the prior of a weight finaliser out of its state, for [`read_out_head_finaliser`](@ref).
+
+A [`JuMPWeightFinaliser`](@ref) whose prior `pe` holds a state, and whose block reads a prior, replaces `pe` with `prior(pe)`, see [`step_finaliser`](@ref). Every other finaliser holds no state of a prior, and passes unchanged.
+
+# Arguments
+
+  - `wf`: The weight finaliser.
+
+# Returns
+
+  - `wf`: The finaliser, read out, or `wf` itself.
+
+# Related
+
+  - [`step_finaliser`](@ref)
+  - [`read_out_head_finaliser`](@ref)
+"""
+function read_out_finaliser(wf)
+    return wf
+end
+"""
+    online_wrapper_path(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
+                                   BestConstantRebalancedPortfolio,
+                                   BaseClusteringOptimisationEstimator, NestedClustered,
+                                   BaseStackingOptimisationEstimator,
+                                   BaseSubsetResamplingOptimisationEstimator})
+
+Name the first [`Online`](@ref) declaration in a head that holds a weight finaliser, or answer `nothing`.
+
+The generic walk of [`online_wrapper_path`](@ref) reads the fields that hold an estimator, and a weight finaliser is an algorithm. The warm-up resolves a declaration in the prior `pe` of a [`JuMPWeightFinaliser`](@ref), see [`update_online_estimator`](@ref). A batch fit refuses it at the entry by its path, `"wf.pe"`, as it refuses one in the prior of the head.
+
+# Algorithm
+
+ 1. Answer the path that the generic walk finds in the fields of the head.
+ 2. Otherwise answer the path in the finaliser, after `"wf"`, with `finaliser_wrapper_path`. A [`JuMPWeightFinaliser`](@ref) answers the path in its prior, after `"pe"`, see [`step_finaliser`](@ref). Every other finaliser, and a schedule, answers `nothing`.
+
+# Arguments
+
+  - `opt`: The head.
+
+# Returns
+
+  - `path::Option{<:String}`: The dotted path of the first wrapper found, or `nothing`.
+
+# Related
+
+  - [`assert_batch_entry`](@ref)
+  - [`online_wrapper_path`](@ref)
+"""
+function online_wrapper_path(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
+                                        BestConstantRebalancedPortfolio,
+                                        BaseClusteringOptimisationEstimator,
+                                        NestedClustered, BaseStackingOptimisationEstimator,
+                                        BaseSubsetResamplingOptimisationEstimator})
+    path = invoke(online_wrapper_path,
+                  Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, opt)
+    return isnothing(path) ? finaliser_wrapper_path(opt.wf) : path
+end
+"""
+    finaliser_wrapper_path(wf)
+
+Name the first [`Online`](@ref) declaration in the weight finaliser `wf` of a head, after `"wf"`, or answer `nothing`.
+
+A [`JuMPWeightFinaliser`](@ref) answers the path in its prior `pe`, see [`step_finaliser`](@ref). Every other finaliser, and a [`TimeDependent`](@ref) schedule, answers `nothing`, because the warm-up resolves no declaration in it.
+
+# Arguments
+
+  - `wf`: The weight finaliser.
+
+# Returns
+
+  - `path::Option{<:String}`: The dotted path of the wrapper from the head, or `nothing`.
+
+# Related
+
+  - [`online_wrapper_path`](@ref)
+  - [`assert_batch_entry`](@ref)
+"""
+function finaliser_wrapper_path(wf)
+    return nothing
+end
+"""
+    copy_states(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
+                           BestConstantRebalancedPortfolio, BaseClusteringOptimisationEstimator,
+                           NestedClustered, BaseStackingOptimisationEstimator,
+                           BaseSubsetResamplingOptimisationEstimator})
+
+Copy every partial-fit state of a head that holds a weight finaliser, the state of its finaliser among them.
+
+The generic walk of [`copy_states`](@ref) reads the fields that hold an estimator, and a weight finaliser is an algorithm. The step of the head folds the prior of its finaliser, see [`step_head_finaliser`](@ref). This method copies that state too, so `partial_fit` stays a value verb.
+
+# Related
+
+  - [`copy_states`](@ref)
+  - [`step_finaliser`](@ref)
+"""
+function copy_states(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
+                                BestConstantRebalancedPortfolio,
+                                BaseClusteringOptimisationEstimator, NestedClustered,
+                                BaseStackingOptimisationEstimator,
+                                BaseSubsetResamplingOptimisationEstimator})
+    opt = invoke(copy_states,
+                 Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, opt)
+    wf = copy_states(opt.wf)
+    return wf === opt.wf ? opt : rebuild_struct(opt, (; wf = wf))
 end
 function batch_from_state(opt::FiniteAllocationOptimisationEstimator)
     return throw(ArgumentError("a `$(typeof(opt))` has no online step, so `optimise(opt)` with no returns has no state to read: a finite allocation reads no returns window. Allocate the result `res` of an optimiser with `optimise(da, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."))

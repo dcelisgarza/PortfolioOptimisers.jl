@@ -12,4 +12,5 @@ finaliser_readers
 investable_finaliser
 fit_finaliser_readers
 assert_prior_free_finaliser
+assert_finaliser_fold_count
 ```

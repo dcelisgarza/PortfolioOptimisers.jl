@@ -588,7 +588,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether the [`Stacking`](@ref) holds a [`TimeDependent`](@ref) schedule that a fold loop must resolve.
 
-Returns `true` when [`time_dependent_fields`](@ref) reports a field of `opt`, or when `opt.opti`, `opt.opto` or `opt.fb` holds a schedule at any depth.
+Returns `true` when [`time_dependent_fields`](@ref) reports a field of `opt`, or when `opt.wf`, `opt.opti`, `opt.opto` or `opt.fb` holds a schedule at any depth.
 
 # Related
 
@@ -598,6 +598,7 @@ Returns `true` when [`time_dependent_fields`](@ref) reports a field of `opt`, or
 """
 function is_time_dependent(opt::Stacking)
     return (!isempty(time_dependent_fields(opt)) ||
+            is_time_dependent(opt.wf) ||
             is_time_dependent(opt.opti) ||
             is_time_dependent(opt.opto) ||
             is_time_dependent(opt.fb))
@@ -611,6 +612,7 @@ end
 function assert_time_dependent_fold_count(opt::Stacking, n::Integer,
                                           all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
+    assert_finaliser_fold_count(opt.wf, n, all_binds)
     if isa(opt.opti, AbstractVector)
         assert_time_dependent_fold_count(opt.opti, n, false)
     end
@@ -628,8 +630,8 @@ Resolve the [`TimeDependent`](@ref) schedules of a [`Stacking`](@ref) for the fo
  1. When [`is_time_dependent`](@ref) is `false` for `opt`, return `opt` unchanged.
  2. Resolve the schedules in the fields of `opt` with [`update_time_dependent_fields`](@ref), under `all_binds`.
  3. Resolve `opti` with `all_binds = false`, so that an element schedule that binds `:nearest` stays for the inner cross-validation of `opt`.
- 4. Resolve `opto` and `fb` under `all_binds`.
- 5. Rebuild `opt` with the resolved `opti`, `opto` and `fb`.
+ 4. Resolve `wf`, `opto` and `fb` under `all_binds`.
+ 5. Rebuild `opt` with the resolved `wf`, `opti`, `opto` and `fb`.
 
 # Arguments
 
@@ -654,7 +656,8 @@ function update_time_dependent_estimator(opt::Stacking, ctx::TimeDependentContex
     end
     opt = update_time_dependent_fields(opt, ctx, all_binds)
     return rebuild_struct(opt,
-                          (; opti = update_time_dependent_estimator(opt.opti, ctx, false),
+                          (; wf = update_time_dependent_estimator(opt.wf, ctx, all_binds),
+                           opti = update_time_dependent_estimator(opt.opti, ctx, false),
                            opto = update_time_dependent_estimator(opt.opto, ctx, all_binds),
                            fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
 end

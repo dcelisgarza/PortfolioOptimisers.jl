@@ -67,7 +67,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return `true` when a field of the naive optimiser holds a [`TimeDependent`](@ref) schedule, or when its fallback `fb` is time-dependent.
+Return `true` when a field of the naive optimiser holds a [`TimeDependent`](@ref) schedule, or when its weight finaliser `wf` or its fallback `fb` is time-dependent. [`PreviousWeights`](@ref) holds no finaliser, and it reads its fields and its fallback alone.
 
 # Related
 
@@ -76,11 +76,14 @@ Return `true` when a field of the naive optimiser holds a [`TimeDependent`](@ref
   - [`is_time_dependent`](@ref)
 """
 function is_time_dependent(opt::NaiveOptimisationEstimator)
-    return !isempty(time_dependent_fields(opt)) || is_time_dependent(opt.fb)
+    return (!isempty(time_dependent_fields(opt)) ||
+            is_time_dependent(opt.wf) ||
+            is_time_dependent(opt.fb))
 end
 function assert_time_dependent_fold_count(opt::NaiveOptimisationEstimator, n::Integer,
                                           all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
+    assert_finaliser_fold_count(opt.wf, n, all_binds)
     assert_time_dependent_fold_count(opt.fb, n, all_binds)
     return nothing
 end
@@ -95,7 +98,7 @@ The answer is a static optimiser, built through the keyword constructor, so the 
 
  1. Return `opt` unchanged when [`is_time_dependent`](@ref) is `false`.
  2. Replace each [`TimeDependent`](@ref) field of `opt` with its value for the fold, with `update_time_dependent_fields`, giving `opt`.
- 3. Resolve the fallback `opt.fb` for the same fold, and rebuild `opt` with it.
+ 3. Resolve the weight finaliser `opt.wf` and the fallback `opt.fb` for the same fold, and rebuild `opt` with them. [`PreviousWeights`](@ref) holds no finaliser, and it resolves its fallback alone.
 
 # Related
 
@@ -110,7 +113,8 @@ function update_time_dependent_estimator(opt::NaiveOptimisationEstimator,
     end
     opt = update_time_dependent_fields(opt, ctx, all_binds)
     return rebuild_struct(opt,
-                          (; fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
+                          (; wf = update_time_dependent_estimator(opt.wf, ctx, all_binds),
+                           fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
 end
 function time_dependent_field_defaults(::NaiveOptimisationEstimator)::NamedTuple
     return naive_optimiser_td_defaults()
@@ -1532,6 +1536,26 @@ end
 function PreviousWeights(; w::Option{<:VecNum} = nothing, fees::Option{<:Fees} = nothing,
                          fb::TDO_Option{<:OptE_Opt} = nothing)::PreviousWeights
     return PreviousWeights(w, fees, fb)
+end
+# A `PreviousWeights` holds no weight finaliser, so its schedules are its fields and its
+# fallback alone.
+function is_time_dependent(opt::PreviousWeights)
+    return !isempty(time_dependent_fields(opt)) || is_time_dependent(opt.fb)
+end
+function assert_time_dependent_fold_count(opt::PreviousWeights, n::Integer,
+                                          all_binds::Bool = true)::Nothing
+    assert_time_dependent_fields_fold_count(opt, n, all_binds)
+    assert_time_dependent_fold_count(opt.fb, n, all_binds)
+    return nothing
+end
+function update_time_dependent_estimator(opt::PreviousWeights, ctx::TimeDependentContext,
+                                         all_binds::Bool = true)
+    if !is_time_dependent(opt)
+        return opt
+    end
+    opt = update_time_dependent_fields(opt, ctx, all_binds)
+    return rebuild_struct(opt,
+                          (; fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
 end
 function needs_previous_weights(::PreviousWeights)
     return true

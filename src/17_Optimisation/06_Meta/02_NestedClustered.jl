@@ -913,10 +913,11 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return `true` when a field of `opt` holds a [`TimeDependent`](@ref) schedule, or when `opti`, `opto` or `fb` holds one at any depth.
+Return `true` when a field of `opt` holds a [`TimeDependent`](@ref) schedule, or when `wf`, `opti`, `opto` or `fb` holds one at any depth.
 """
 function is_time_dependent(opt::NestedClustered)
     return (!isempty(time_dependent_fields(opt)) ||
+            is_time_dependent(opt.wf) ||
             is_time_dependent(opt.opti) ||
             is_time_dependent(opt.opto) ||
             is_time_dependent(opt.fb))
@@ -924,6 +925,7 @@ end
 function assert_time_dependent_fold_count(opt::NestedClustered, n::Integer,
                                           all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
+    assert_finaliser_fold_count(opt.wf, n, all_binds)
     assert_time_dependent_fold_count(opt.opti, n, false)
     assert_time_dependent_fold_count(opt.opto, n, all_binds)
     assert_time_dependent_fold_count(opt.fb, n, all_binds)
@@ -939,8 +941,8 @@ Resolve the [`TimeDependent`](@ref) schedules of `opt` for the fold that `ctx` d
  1. When `opt` holds no schedule, return `opt` unchanged.
  2. Resolve the schedules in the fields of `opt` with [`update_time_dependent_fields`](@ref), giving `opt`. A schedule in `opti` that binds `:nearest` stays, because the inner fold loop reads `opti`.
  3. Resolve the schedules inside `opti` with `all_binds = false`, so that a schedule that binds `:nearest` stays for the inner fold loop.
- 4. Resolve the schedules inside `opto` and `fb` with `all_binds`.
- 5. Rebuild `opt` with the three resolved values through [`rebuild_struct`](@ref), which runs the checks of the constructor again.
+ 4. Resolve the schedules inside `wf`, `opto` and `fb` with `all_binds`.
+ 5. Rebuild `opt` with the four resolved values through [`rebuild_struct`](@ref), which runs the checks of the constructor again.
 """
 function update_time_dependent_estimator(opt::NestedClustered, ctx::TimeDependentContext,
                                          all_binds::Bool = true)
@@ -949,7 +951,8 @@ function update_time_dependent_estimator(opt::NestedClustered, ctx::TimeDependen
     end
     opt = update_time_dependent_fields(opt, ctx, all_binds)
     return rebuild_struct(opt,
-                          (; opti = update_time_dependent_estimator(opt.opti, ctx, false),
+                          (; wf = update_time_dependent_estimator(opt.wf, ctx, all_binds),
+                           opti = update_time_dependent_estimator(opt.opti, ctx, false),
                            opto = update_time_dependent_estimator(opt.opto, ctx, all_binds),
                            fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
 end
