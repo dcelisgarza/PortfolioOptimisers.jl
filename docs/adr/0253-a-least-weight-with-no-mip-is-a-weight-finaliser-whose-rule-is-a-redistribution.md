@@ -131,7 +131,10 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
      before the ruling.
    - **The normal path pays nothing.** A rule that is not `nothing` never reaches the cash
      branch, and its weights do not change. The default `d_src` adds no time and no byte to a
-     call (measured on five books, alternated pairs of processes).
+     call (measured on five books, alternated pairs of processes). Against the base of the
+     ruling, 1434e255101, a first run that succeeds pays no time and no byte on 2 000 random
+     books with a built-in rule. A call that fails pays about 54 B more, and a call that needs
+     the retry about 105 B more, out of about 18 kB, from the mass of cash that a run returns.
 
 ## Consequences
 
