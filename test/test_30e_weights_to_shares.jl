@@ -174,7 +174,7 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
                                             steps = (thr, EqualWeighted(),
                                                      WeightsToShares()))
         hexc = HierarchicalRiskParity(;
-                                      opt = HierarchicalOptimiser(;
+                                      ser = HierarchicalSeriation(;
                                                                   cle = ClustersEstimator(;
                                                                                           x_src = ExcessSource())))
         @test_logs (:warn, r": `steps\[1\]`\.") Pipeline(;
