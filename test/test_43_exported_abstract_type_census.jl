@@ -130,6 +130,9 @@
     `AbstractDeficitSource` joined with its `# Interfaces` section on 2026-12-05 (issue
     #2566, the ruling J4-a.2): `NoDeficitSource` and `CashDeficitSource` subtype it, and the
     field `d_src` of a `ThresholdWeightFinaliser` holds one of them.
+    `AbstractExactFitRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2635,
+    the ruling of judgement 4 of PR 2630): `DropExactFit` subtypes it, and the field
+    `exact_fit` of an `MCDCovariance` holds it or `nothing`.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -176,6 +179,7 @@
         :AbstractEmptyPairAlgorithm,
         :AbstractEntropyPoolingViewFormulation,
         :AbstractEstimatorValueAlgorithm,
+        :AbstractExactFitRule,
         :AbstractExpectedReturnsEstimator,
         :AbstractExposureEstimator,
         :AbstractFoldAggregation,

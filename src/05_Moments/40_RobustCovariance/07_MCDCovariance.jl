@@ -105,7 +105,7 @@ Estimates the location and the covariance of the returns from the subset of `h` 
 
 The minimum covariance determinant of [rousseeuw1999](@cite) reads only the `h` observations that are nearest to each other, so up to ``n - h`` bad observations cannot move it. At the default subset fraction of one half, ``h = \\lfloor (n + p + 1)/2 \\rfloor`` and the breakdown point is about one half. The estimate goes through these steps:
 
- 1. The search `alg` finds the subset, see [`DetMCD`](@ref) and [`FastMCD`](@ref).
+ 1. The search `alg` finds the subset, see [`DetMCD`](@ref) and [`FastMCD`](@ref). A subset of `h` observations that lie on a hyperplane is an exact fit. The rule `exact_fit` states what the fit does with it, see [`AbstractExactFitRule`](@ref).
  2. The raw location is the mean of the subset, and the raw scatter is its covariance. The scatter gets the consistency factor of [croux1999](@cite), see [`mcd_consistency`](@ref), and the small-sample factor `ssc` of [pison2002](@cite), see [`MCDSmallSampleCorrection`](@ref).
  3. The reweighting step `rw` fits the location and the scatter again over the observations that the raw fit does not flag, see [`MCDReweighting`](@ref). [`BisquareReweighting`](@ref) gives soft weights in place of the hard ones. `rw = nothing` gives the raw MCD.
 
@@ -137,6 +137,7 @@ $(DocStringExtensions.FIELDS)
     MCDCovariance(;
         me::Option{<:AbstractExpectedReturnsEstimator} = nothing,
         alg::AbstractMCDAlgorithm = DetMCD(),
+        exact_fit::Option{<:AbstractExactFitRule} = nothing,
         alpha::Number = 0.5,
         shr::Option{<:MCDShrinkage} = nothing,
         ssc::Option{<:MCDSmallSampleCorrection} = isnothing(shr) ?
@@ -175,14 +176,15 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> MCDCovariance()
 MCDCovariance
-     me ┼ nothing
-    alg ┼ DetMCD()
-  alpha ┼ Float64: 0.5
-    shr ┼ nothing
-    ssc ┼ MCDSmallSampleCorrection()
-     rw ┼ MCDReweighting
-        │   q ┴ Float64: 0.975
-      q ┴ Float64: 0.975
+         me ┼ nothing
+        alg ┼ DetMCD()
+  exact_fit ┼ nothing
+      alpha ┼ Float64: 0.5
+        shr ┼ nothing
+        ssc ┼ MCDSmallSampleCorrection()
+         rw ┼ MCDReweighting
+            │   q ┴ Float64: 0.975
+          q ┴ Float64: 0.975
 ```
 
 # Related
@@ -191,6 +193,7 @@ MCDCovariance
   - [`RobustCovarianceResult`](@ref)
   - [`DetMCD`](@ref)
   - [`FastMCD`](@ref)
+  - [`DropExactFit`](@ref)
   - [`MCDReweighting`](@ref)
   - [`MCDSmallSampleCorrection`](@ref)
   - [`MCDShrinkage`](@ref)
@@ -214,6 +217,10 @@ MCDCovariance
     $(field_dict[:mcd_alg])
     """
     alg
+    """
+    $(field_dict[:mcd_exact_fit])
+    """
+    exact_fit
     """
     $(field_dict[:mcd_alpha])
     """
@@ -239,7 +246,8 @@ MCDCovariance
     """
     @fprop @vprop cache
     function MCDCovariance(me::Option{<:AbstractExpectedReturnsEstimator},
-                           alg::AbstractMCDAlgorithm, alpha::Number,
+                           alg::AbstractMCDAlgorithm,
+                           exact_fit::Option{<:AbstractExactFitRule}, alpha::Number,
                            shr::Option{<:MCDShrinkage},
                            ssc::Option{<:MCDSmallSampleCorrection},
                            rw::Option{<:AbstractRobustReweighting}, q::Number,
@@ -251,14 +259,16 @@ MCDCovariance
                   ArgumentError("the small-sample correction holds for an MCD with no shrinkage. Set `ssc = nothing` with a `shr`"))
         @argcheck(isnothing(shr) || !isa(rw, BisquareReweighting),
                   ArgumentError("the bisquare M-step needs more observations than assets, and it does not shrink. Use `rw = MCDReweighting()` or `rw = nothing` with a `shr`"))
-        return new{typeof(me), typeof(alg), typeof(alpha), typeof(shr), typeof(ssc),
-                   typeof(rw), typeof(q), typeof(cache)}(me, alg, alpha, shr, ssc, rw, q,
-                                                         cache)
+        return new{typeof(me), typeof(alg), typeof(exact_fit), typeof(alpha), typeof(shr),
+                   typeof(ssc), typeof(rw), typeof(q), typeof(cache)}(me, alg, exact_fit,
+                                                                      alpha, shr, ssc, rw,
+                                                                      q, cache)
     end
 end
 function MCDCovariance(; me::Option{<:AbstractExpectedReturnsEstimator} = nothing,
-                       alg::AbstractMCDAlgorithm = DetMCD(), alpha::Number = 0.5,
-                       shr::Option{<:MCDShrinkage} = nothing,
+                       alg::AbstractMCDAlgorithm = DetMCD(),
+                       exact_fit::Option{<:AbstractExactFitRule} = nothing,
+                       alpha::Number = 0.5, shr::Option{<:MCDShrinkage} = nothing,
                        ssc::Option{<:MCDSmallSampleCorrection} = if isnothing(shr)
                            MCDSmallSampleCorrection()
                        else
@@ -266,7 +276,7 @@ function MCDCovariance(; me::Option{<:AbstractExpectedReturnsEstimator} = nothin
                        end, rw::Option{<:AbstractRobustReweighting} = MCDReweighting(),
                        q::Number = 0.975,
                        cache::Option{<:AbstractPartialFitState} = nothing)::MCDCovariance
-    return MCDCovariance(me, alg, alpha, shr, ssc, rw, q, cache)
+    return MCDCovariance(me, alg, exact_fit, alpha, shr, ssc, rw, q, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -281,14 +291,14 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The names of the fields to render, `(:me, :alg, :alpha, :shr, :ssc, :rw, :q)`.
+  - `fields::Tuple`: The names of the fields to render, `(:me, :alg, :exact_fit, :alpha, :shr, :ssc, :rw, :q)`.
 
 # Related
 
   - [`MCDCovariance`](@ref)
   - [`show_fields`](@ref)
 """
-show_fields(::MCDCovariance) = (:me, :alg, :alpha, :shr, :ssc, :rw, :q)
+show_fields(::MCDCovariance) = (:me, :alg, :exact_fit, :alpha, :shr, :ssc, :rw, :q)
 """
     StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
         -> RobustCovarianceResult
@@ -319,7 +329,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
   - With `shr = nothing`, the number of observations is more than `p`. Otherwise, the method raises a `DomainError` that names the two numbers and the limit.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The factor of `ce.ssc` is positive, see [`mcd_correction`](@ref).
-  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, the method raises the `DomainError` of [`squared_distances`](@ref).
+  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the `DomainError` of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), it raises the `DomainError` of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the `DomainError` of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.
 
 # Returns
 
@@ -339,7 +349,7 @@ function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothin
     h = mcd_subset_size(ce.shr, ce.alpha, n, p)
     smp = mcd_sample(ce.shr, X, robust_centre(ce.me, X; mean = mean, kwargs...))
     c = mcd_consistency(p, h / n)
-    idx, rho = mcd_search(ce.alg, smp, h, c)
+    idx, rho = mcd_search(ce.alg, smp, h, c, ce.exact_fit)
     raw = mcd_fit(ce, smp, idx, c * mcd_correction(ce.ssc, p, n, ce.alpha, :raw), rho)
     return mcd_reweight(ce.rw, ce, smp, raw)
 end
@@ -580,6 +590,52 @@ function mcd_fit(ce::MCDCovariance, smp::MCDSample, idx::AbstractVector{<:Intege
                                   robust_outliers(rho, d2, length(mu), ce.q), rho)
 end
 """
+    mcd_reweighted_fit(exact::Nothing, ce::MCDCovariance, smp::MCDSample,
+                       idx::AbstractVector{<:Integer}, c::Number, rho::Option{<:Number},
+                       raw::RobustCovarianceResult) -> RobustCovarianceResult
+    mcd_reweighted_fit(exact::AbstractExactFitRule, ce::MCDCovariance, smp::MCDSample,
+                       idx::AbstractVector{<:Integer}, c::Number, rho::Option{<:Number},
+                       raw::RobustCovarianceResult) -> RobustCovarianceResult
+
+Fits the observations `idx` that a reweighting step keeps, with [`mcd_fit`](@ref).
+
+The kept observations can lie on a hyperplane, an exact fit, when the raw fit flags each observation off it. An asset whose return is zero on most days gives this: the raw fit flags the days of a return that is not zero. The `nothing` method then raises the `DomainError` of [`squared_distances`](@ref). The method of a rule returns the raw fit, the last fit that is not an exact fit, see [`AbstractExactFitRule`](@ref).
+
+# Arguments
+
+  - `exact`: The rule for an exact fit, or `nothing`.
+  - `ce`: The estimator.
+  - `smp`: The data of the fit.
+  - `idx`: The positions of the kept observations.
+  - `c`: The factor of the scatter.
+  - `rho`: The shrinkage intensity, or `nothing`.
+  - `raw`: The raw fit.
+
+# Returns
+
+  - `fit::RobustCovarianceResult`: The fit of the kept observations, or `raw`.
+
+# Related
+
+  - [`mcd_reweight`](@ref)
+  - [`DropExactFit`](@ref)
+"""
+function mcd_reweighted_fit(::Nothing, ce::MCDCovariance, smp::MCDSample,
+                            idx::AbstractVector{<:Integer}, c::Number,
+                            rho::Option{<:Number}, ::RobustCovarianceResult)
+    return mcd_fit(ce, smp, idx, c, rho)
+end
+function mcd_reweighted_fit(::AbstractExactFitRule, ce::MCDCovariance, smp::MCDSample,
+                            idx::AbstractVector{<:Integer}, c::Number,
+                            rho::Option{<:Number}, raw::RobustCovarianceResult)
+    sigma = last(mcd_fit_rows(smp.X, idx, smp.centre))
+    reg = isnothing(rho) ? c : SubsetShrinkage(rho, c, smp.tgt)
+    if isnothing(scatter_cholesky(shrink_scatter!(sigma, reg)))
+        return raw
+    end
+    return mcd_fit(ce, smp, idx, c, rho)
+end
+"""
     leave_one_out!(d2::VecNum, idx::AbstractVector{<:Integer}, c::Number, fixed::Bool) -> VecNum
     leave_one_out!(d2::VecNum, idx::AbstractVector{<:Integer}, reg::SubsetShrinkage, fixed::Bool) -> VecNum
 
@@ -668,12 +724,12 @@ end
 
 Applies the reweighting step of an [`MCDCovariance`](@ref) to the raw fit.
 
-The `nothing` method returns the raw fit. The [`MCDReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_fit`](@ref). When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
+The `nothing` method returns the raw fit. The [`MCDReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_reweighted_fit`](@ref). That function reads the rule `ce.exact_fit` when the kept observations lie on a hyperplane. When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
 
 # Arguments
 
   - `rw`: The reweighting step, or `nothing`.
-  - `ce`: The estimator, for its subset fraction and its small-sample correction.
+  - `ce`: The estimator, for its subset fraction, its small-sample correction and its rule for an exact fit.
   - `smp`: The data of the fit.
   - `raw`: The raw fit.
 
@@ -703,7 +759,7 @@ function mcd_reweight(rw::MCDReweighting, ce::MCDCovariance, smp::MCDSample,
     c = any(out) ? c : one(c)
     idx = findall(.!out)
     rho = mcd_intensity(smp.intensity, smp.Z, idx, c, !isnothing(smp.centre))
-    return mcd_fit(ce, smp, idx, c, rho)
+    return mcd_reweighted_fit(ce.exact_fit, ce, smp, idx, c, rho, raw)
 end
 
 export MCDReweighting, MCDCovariance

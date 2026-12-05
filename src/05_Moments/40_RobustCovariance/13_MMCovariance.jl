@@ -99,7 +99,8 @@ function mm_constant(rw::BisquareReweighting, p::Integer)
 end
 """
     bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                   fixed::Bool, q::Number, maxsteps::Integer) -> RobustCovarianceResult
+                   fixed::Bool, q::Number, maxsteps::Integer,
+                   exact::Option{<:AbstractExactFitRule}) -> RobustCovarianceResult
 
 Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the covariance `sigma` of a raw fit.
 
@@ -107,7 +108,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 
  1. Take the constant ``c^2`` of [`mm_constant`](@ref), the shape ``\\mathbf{\\Sigma}_0 / s`` of determinant one with [`unit_determinant!`](@ref), and the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` as the ratio of a diagonal entry of the covariance and of the shape.
  2. Repeat at most `maxsteps` times:
-     1. Take the weight of each observation, [`srho_weight`](@ref) of [`BisquareRho`](@ref) at its squared distance in the metric of the shape, divided by `s`.
+     1. Take the weight of each observation, [`srho_weight`](@ref) of [`BisquareRho`](@ref) at its squared distance in the metric of the shape, divided by `s`. With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`weighted_exact_fit`](@ref), and keep the last iterate.
      2. Take the weighted mean and the weighted scatter of determinant one with [`weighted_shape`](@ref).
      3. Stop when the relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`, see [`shape_converged`](@ref).
  3. Warn when the steps do not converge, and keep the last iterate.
@@ -122,10 +123,11 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - `fixed`: Whether the centre is fixed at `mu`.
   - `q`: The probability of the cut-off of the outliers.
   - `maxsteps`: The largest number of steps, [`S_MAX_ITER`](@ref) in a fit.
+  - `exact`: The rule for an exact fit of an [`MCDCovariance`](@ref), see [`AbstractExactFitRule`](@ref), or `nothing`. [`MMCovariance`](@ref) passes `nothing`.
 
 # Validation
 
-  - `sigma` is positive definite, and so is the weighted scatter of each step. Otherwise, the method raises the `DomainError` of [`unit_determinant!`](@ref).
+  - `sigma` is positive definite, and so is the weighted scatter of each step. Otherwise, the method raises the `DomainError` of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that is singular stops the steps instead.
 
 # Returns
 
@@ -142,7 +144,8 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - $(ref_dict[:tatsuoka2000]) Not read. The fixed point agrees with the R package `rrcov`, version 1.7-7.
 """
 function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                        fixed::Bool, q::Number, maxsteps::Integer)
+                        fixed::Bool, q::Number, maxsteps::Integer,
+                        exact::Option{<:AbstractExactFitRule})
     p = size(X, 2)
     c2 = mm_constant(rw, p)
     V = unit_determinant!(copy(sigma))
@@ -152,6 +155,11 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
     done = false
     for _ in 1:maxsteps
         w = srho_weight.(Ref(rho), squared_distances(X, mu, V) ./ s, c2)
+        # The next step is an exact fit, so the last iterate stands.
+        done = weighted_exact_fit(exact, X, w, mu, fixed)
+        if done
+            break
+        end
         mun, Vn = weighted_shape(X, w, mu, fixed)
         done = shape_converged(mu, V, mun, Vn, s, tol)
         mu, V = mun, Vn
@@ -166,17 +174,52 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
     return srho_fit(rho, X, mu, s * V, c2, q)
 end
 """
+    weighted_exact_fit(exact::Nothing, X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Bool
+    weighted_exact_fit(exact::AbstractExactFitRule, X::MatNum, w::VecNum, mu::VecNum,
+                       fixed::Bool) -> Bool
+
+Returns whether the observations of positive weight `w` are an exact fit. Their weighted scatter, from the weighted mean or from the fixed centre `mu`, is then singular, see [`scatter_cholesky`](@ref).
+
+The `nothing` method returns `false` and computes nothing, so the step that follows raises the `DomainError` of [`unit_determinant!`](@ref) at an exact fit. The method of a rule computes the weighted scatter of [`weighted_shape`](@ref).
+
+# Arguments
+
+  - `exact`: The rule for an exact fit, or `nothing`.
+  - `X`: The data matrix, `observations × assets`.
+  - `w`: The weight of each observation.
+  - `mu`: The location of the last iterate.
+  - `fixed`: Whether the centre is fixed at `mu`.
+
+# Returns
+
+  - `flag::Bool`: Whether the weighted scatter is singular.
+
+# Related
+
+  - [`bisquare_mstep`](@ref)
+  - [`AbstractExactFitRule`](@ref)
+"""
+function weighted_exact_fit(::Nothing, ::MatNum, ::VecNum, ::VecNum, ::Bool)
+    return false
+end
+function weighted_exact_fit(::AbstractExactFitRule, X::MatNum, w::VecNum, mu::VecNum,
+                            fixed::Bool)
+    m = fixed ? mu : vec(transpose(X) * w) / sum(w)
+    A = sqrt.(w) .* (X .- transpose(m))
+    return isnothing(scatter_cholesky(transpose(A) * A))
+end
+"""
     mcd_reweight(rw::BisquareReweighting, ce::MCDCovariance, smp::MCDSample,
                  raw::RobustCovarianceResult) -> RobustCovarianceResult
 
 Applies the M-step of [`BisquareReweighting`](@ref) to the raw fit of an [`MCDCovariance`](@ref), with [`bisquare_mstep`](@ref).
 
-The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`.
+The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`. The step reads the rule `ce.exact_fit`, see [`AbstractExactFitRule`](@ref).
 
 # Arguments
 
   - `rw`: The reweighting step.
-  - `ce`: The estimator, for its `q`.
+  - `ce`: The estimator, for its `q` and its rule for an exact fit.
   - `smp`: The data of the fit.
   - `raw`: The raw fit.
 
@@ -192,7 +235,7 @@ The scale of the step is the one of the raw covariance, which has the consistenc
 function mcd_reweight(rw::BisquareReweighting, ce::MCDCovariance, smp::MCDSample,
                       raw::RobustCovarianceResult)
     return bisquare_mstep(rw, smp.X, raw.mu, raw.sigma, !isnothing(smp.centre), ce.q,
-                          S_MAX_ITER)
+                          S_MAX_ITER, ce.exact_fit)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -367,7 +410,7 @@ function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing
     raw = StatsAPI.fit(ce.s, X; dims = dims, mean = mean, kwargs...)
     fixed = !(isnothing(mean) && isnothing(ce.s.me))
     return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, fixed, ce.q,
-                          S_MAX_ITER)
+                          S_MAX_ITER, nothing)
 end
 
 export BisquareReweighting, MMCovariance

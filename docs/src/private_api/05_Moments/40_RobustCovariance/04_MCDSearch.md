@@ -15,6 +15,8 @@ PortfolioOptimisers.squared_distances
 PortfolioOptimisers.nearest_positions
 PortfolioOptimisers.mcd_csteps
 PortfolioOptimisers.mcd_univariate_subset
+PortfolioOptimisers.univariate_fixed_subset
+PortfolioOptimisers.mcd_univariate_search
 PortfolioOptimisers.mcd_search
 PortfolioOptimisers.best_mcd_subset
 PortfolioOptimisers.fastmcd_random_start
