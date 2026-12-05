@@ -564,7 +564,7 @@ The plotting functions in the factor space also read the factor block, and they 
 function assert_prior_regression(pr::AbstractPriorResult, sym::Sym_Str = :pe;
                                  lead::AbstractString = "this estimator projects factor moments through the regression loadings, so the prior it wraps must carry one, but `$sym` produced a result with `rr === nothing`. `$sym` accepts estimators that use factor returns only optionally, so the type does not guarantee a regression.")::Nothing
     @argcheck(!isnothing(pr.rr) || !prices_no_asset(pr),
-              NoInvestableAssetError("`$sym` is the `NaN` estimate: its window prices no asset, so the prior fitted no regression. A window of one row, or a window in the warm-up of a moment estimator, gives this estimate. Give more observations, or shorten the warm-up."))
+              NoInvestableAssetError("`$sym` is the `NaN` estimate: its window prices no asset, so the prior fitted no regression. A window too short for the prior gives this estimate: one row, too few rows for an exposure lag or a regression, or a window in the warm-up of a moment estimator. Give more observations, or shorten the warm-up or the lag."))
     @argcheck(!isnothing(pr.rr), IsNothingError("$lead $prior_regression_remedy"))
     return nothing
 end
