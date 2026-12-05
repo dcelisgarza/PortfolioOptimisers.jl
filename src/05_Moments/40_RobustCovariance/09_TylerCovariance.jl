@@ -18,6 +18,12 @@ No copy of [tyler1987](@cite) or of [hettmansperger2002](@cite) was found, so th
 
     A fixed centre that is not robust moves with the outliers, and a variance estimator that is not robust gives the outliers a large weight in the scale. `SimpleExpectedReturns` and `SimpleVariance` are such estimators. Use `me = nothing` or a [`MedianExpectedReturns`](@ref) or a [`RobustExpectedReturns`](@ref), and `ve = nothing`.
 
+!!! warning
+
+    With `me = nothing`, the fit solves the location with the shape. On a window that is short against the number of assets, the location can approach an observation. The shape then becomes singular. The fit raises a `DomainError` that names this cause. Examples are 12 observations of 10 assets with no shrinkage, and 5 observations of 3 assets with [`PenalisedShrinkage`](@ref) at a small intensity. A fixed centre, such as `me = MedianExpectedReturns()`, a larger shrinkage intensity or a longer window avoids the raise.
+
+    [`ConditionNumberIntensity`](@ref) takes the smallest larger intensity at which the fit converges and meets its `max_cond`. Every other rule of the intensity takes the smallest larger intensity at which the fit converges. An intensity that is a number stays as it is.
+
 The estimator has no exact update, so an [`Online`](@ref) wrapper refits it over the rows of its Sample Buffer, see [`SampleBufferState`](@ref).
 
 # Mathematical definition
@@ -263,21 +269,22 @@ function away_from_centre(d2::VecNum)
     return d2 .> eps(eltype(d2)) * Statistics.median(d2)
 end
 """
-    tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
-                      centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
-        -> Tuple{VecNum, MatNum}
+    tyler_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
+                reg::Option{<:ShapeShrinkage}) -> Option{Tuple{VecNum, MatNum, Bool}}
 
-Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and, with no fixed centre, for the location.
+Iterates the fixed-point equations of [`TylerCovariance`](@ref) for the shape and, with no fixed centre, for the location.
+
+A search over the shrinkage intensity reads the result, so the function does not raise on a singular shape and does not warn.
 
 # Algorithm
 
  1. Start the location at the coordinatewise weighted median, or at `centre`. Start the shape at the diagonal matrix of the squares of the robust scales of the centred columns, from [`robust_column_scale`](@ref), scaled to the trace `p`. The start does not move the fixed point, and an outlier of any size does not make it singular.
  2. Repeat at most [`TYLER_MAX_ITER`](@ref) times:
-     1. Compute the squared distances `d2` in the metric of the shape with [`squared_distances`](@ref). An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
+     1. Factor the shape with [`scatter_cholesky`](@ref). When the shape is not positive definite, return `nothing`. Compute the squared distances `d2` in the metric of the shape, as [`squared_distances`](@ref) does. An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
      2. Update the shape with [`tyler_shape_step`](@ref), and scale it to the trace `p`, or shrink it with [`shrink_shape!`](@ref).
      3. With no fixed centre, update the location with [`spatial_median_step`](@ref).
      4. Stop when the relative change of the shape and the change of the location in the metric of the shape are both below `sqrt(eps)`.
- 3. Warn when the iterations do not converge, and return the last iterate.
+ 3. Return the last iterate.
 
 # Arguments
 
@@ -288,11 +295,12 @@ Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and,
 
 # Returns
 
-  - `(mu, V)`: The location and the shape. The shape has the trace `p`, unless the form of `reg` is [`PenalisedShrinkage`](@ref).
+  - `(mu, V, done)`: The location, the shape, and whether the iterations converged. The shape has the trace `p`, unless the form of `reg` is [`PenalisedShrinkage`](@ref).
+  - `nothing`: The shape of an iterate is singular. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation. A window that is short against the number of assets can give either.
 
 # Related
 
-  - [`TylerCovariance`](@ref)
+  - [`tyler_fixed_point`](@ref)
   - [`tyler_shape_step`](@ref)
   - [`spatial_median_step`](@ref)
 
@@ -301,8 +309,10 @@ Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and,
   - $(ref_dict[:tyler1987])
   - $(ref_dict[:hettmansperger2002])
 """
-function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
-                           centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
+@inline function tyler_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                             centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
+    # Inlined, so that the `nothing` or the tuple of the result is not boxed on the path of
+    # `tyler_fixed_point`, which is the path of every fit (32 bytes a fit, measured).
     wt = observation_weight_vector(X, w)
     mu = if isnothing(centre)
         [observation_median(view(X, :, j), w) for j in axes(X, 2)]
@@ -314,7 +324,11 @@ function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
     V = trace_normalise!(Matrix(LinearAlgebra.Diagonal(abs2.(s))))
     tol = sqrt(eps(real(eltype(V))))
     for _ in 1:TYLER_MAX_ITER
-        d2 = squared_distances(X, mu, V)
+        C = scatter_cholesky(V)
+        if isnothing(C)
+            return nothing
+        end
+        d2 = vec(sum(abs2, D / C.U; dims = 2))
         pos = away_from_centre(d2)
         Vs = tyler_shape_step(D, d2, wt, pos)
         Vn = isnothing(reg) ? trace_normalise!(Vs) : shrink_shape!(reg.alg, Vs, reg.rho)
@@ -324,11 +338,55 @@ function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
         mu, V = mun, Vn
         D = X .- transpose(mu)
         if done
-            return mu, V
+            return mu, V, true
         end
     end
-    @warn("The fixed point of Tyler's M-estimator did not converge in $(TYLER_MAX_ITER) iterations. The last iterate is returned.",
-          maxlog = log_limit(:warn), _id = @log_id())
+    return mu, V, false
+end
+"""
+    tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                      centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
+        -> Tuple{VecNum, MatNum}
+
+Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and, with no fixed centre, for the location.
+
+The function iterates with [`tyler_steps`](@ref), and warns when the iterations do not converge. It then returns the last iterate.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `w`: The observation weights, or `nothing`.
+  - `centre`: The fixed centre, or `nothing`.
+  - `reg`: The shrinkage to the identity matrix, or `nothing`.
+
+# Validation
+
+  - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a `DomainError`. With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular. The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
+
+# Returns
+
+  - `(mu, V)`: The location and the shape. The shape has the trace `p`, unless the form of `reg` is [`PenalisedShrinkage`](@ref).
+
+# Related
+
+  - [`TylerCovariance`](@ref)
+  - [`tyler_steps`](@ref)
+"""
+function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                           centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
+    fit = tyler_steps(X, w, centre, reg)
+    @argcheck(!isnothing(fit),
+              DomainError(size(X),
+                          if isnothing(centre)
+                              "the Tyler shape became singular in its fixed point. The observations lie on a hyperplane, or the location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"
+                          else
+                              "the Tyler shape became singular in its fixed point. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give. Use a larger shrinkage intensity or a longer window"
+                          end))
+    mu, V, done = fit
+    if !done
+        @warn("The fixed point of Tyler's M-estimator did not converge in $(TYLER_MAX_ITER) iterations. The last iterate is returned.",
+              maxlog = log_limit(:warn), _id = @log_id())
+    end
     return mu, V
 end
 """
