@@ -233,7 +233,7 @@ end
     strict_diagnostic(msg::AbstractString, strict::Bool; id,
                       exception::Type{<:Exception} = ArgumentError) -> Nothing
 
-Report a term that cannot give a row. Under `strict`, throw an `exception`. In the other case, log a warning. In both cases the library drops the term.
+Report a case in which the library goes on with a defined meaning. Under `strict`, throw an `exception`. In the other case, log a warning and go on.
 
 A builder of linear constraint rows passes `exception = IsZeroError` when it drops a row whose coefficients are all zero. Such a row does not depend on the weights, so it is true for all weights or for none. The builder drops it at construction time in both cases.
 
