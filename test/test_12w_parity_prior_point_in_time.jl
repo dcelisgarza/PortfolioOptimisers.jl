@@ -371,9 +371,9 @@ end
         # and fits the same three: the factor covariance needs 40 observations, the
         # idiosyncratic variance of `Idio*` needs 60, the coverage refuses one asset above the
         # fewest eligible assets of an observation, and a Descriptor that is never finite
-        # leaves the whole history cold. In the first two cases the window covers every
-        # asset, so the prior gives the `NaN` estimate, with a warning that names the cause,
-        # and a consumer refuses it (#2587).
+        # leaves the whole history cold. In the first two cases and the last the window covers
+        # every asset, so the prior gives the `NaN` estimate, with a warning that names the
+        # cause, and a consumer refuses it (#2587, #2602).
         rows(T) = PO.port_opt_view(fxs.rd, 1:T, :)
         ve60 = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(),
                                                  debias = nothing,
@@ -393,7 +393,13 @@ end
         @test isequal(prior(est(; minra = nmin), fxs.rd).mu, prs.mu)
         cold = deepcopy(fxs.rd)
         cold.pnl.pf[findfirst(x -> x.name == "style1", cold.pnl.pf)].vals .= NaN
-        @test_throws ArgumentError prior(est(; minra = 5), cold)
+        # The window lies wholly inside the Descriptor warm-up, so the prior gives the `NaN`
+        # estimate with a warning that names the cold factor, where the oracle refuses
+        # (#2602).
+        @test PO.prices_no_asset(@test_logs((:warn,
+                                             r"have no finite Factor Exposure at any observation"),
+                                            match_mode = :any,
+                                            prior(est(; minra = 5), cold)))
         # The fits on the other side of the boundary, with the `NaN` pattern: both sides state
         # a mean for each active asset in the warm-up of its variance. Measured maxrel
         # 2.3e-15 and 1.1e-14.
