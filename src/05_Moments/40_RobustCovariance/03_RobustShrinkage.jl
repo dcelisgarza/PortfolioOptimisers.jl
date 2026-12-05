@@ -50,6 +50,8 @@ Section 2.4 of [boudt2020](@cite) gives the rule for the shrunk minimum covarian
 
 A fit with [`PenalisedShrinkage`](@ref) and no fixed centre can need a larger intensity, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of that fit.
 
+A fit with no fixed centre solves the location with the shape, and on a short window the location can approach an observation. The rule then takes the smallest larger intensity at which that fit converges, see [`joint_fit_intensity`](@ref).
+
 # Mathematical definition
 
 ```math

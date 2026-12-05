@@ -532,15 +532,59 @@ end
             end
         end
         # With n > p, the joint location can approach an observation, and the shape becomes
-        # singular. The fit names that cause, and a fixed centre fits the same window.
+        # singular. A fixed intensity or no shrinkage names that cause, and a fixed centre
+        # fits the same window.
         X53 = randn(StableRNG(1), 5, 3) ./ 100
-        @test_throws "the location approaches an observation" cov(pen(ConditionNumberIntensity()),
-                                                                  X53)
+        @test_throws "the location approaches an observation" cov(pen(0.05), X53)
         @test isposdef(@test_logs cov(pen(ConditionNumberIntensity();
                                           me = MedianExpectedReturns()), X53))
         X12 = randn(StableRNG(101203), 12, 10) ./ 100
         @test_throws "the location approaches an observation" cov(TylerCovariance(), X12)
         @test isposdef(@test_logs cov(TylerCovariance(; me = MedianExpectedReturns()), X12))
+    end
+    @testset "The rule of the condition number with the joint location (#2619)" begin
+        pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
+        cn = ConditionNumberIntensity()
+        shrunk(alg; kw...) = TylerCovariance(; shr = TylerShrinkage(; alg, intensity = cn),
+                                             kw...)
+        # The windows of the issue, n > p. At the intensity that the rule finds at the centre
+        # zero, the joint location approaches an observation, and the shape is singular. The
+        # rule takes a larger intensity, at which the joint fit converges and meets
+        # `max_cond`.
+        for (seed, n, p) in ((1, 5, 3), (2, 8, 5))
+            X = randn(StableRNG(seed), n, p) ./ 100
+            @test isposdef(@test_logs cov(shrunk(pn), X))
+            W = X .- median(X; dims = 1)
+            r0 = POR.tyler_intensity(cn, pn, W, nothing, zeros(p))
+            @test isnothing(POR.tyler_steps(W, nothing, nothing,
+                                            POR.ShapeShrinkage(pn, r0)))
+            rho = POR.tyler_intensity(cn, pn, W, nothing, nothing)
+            @test rho > r0
+            mu, V, done = POR.tyler_steps(W, nothing, nothing, POR.ShapeShrinkage(pn, rho))
+            @test done
+            @test cond(V) <= 50
+        end
+        # The trace-normalised form, the same mechanism.
+        X = randn(StableRNG(3051), 5, 3) ./ 100
+        zero_tn = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
+        @test_throws "the location approaches an observation" cov(zero_tn, X)
+        @test (@test_logs StatsAPI.fit(shrunk(tn), X)).intensity > 0
+        # With observation weights and n <= p, the joint fit can be singular a little above
+        # the bound of the fit. With a fixed centre, a step of the bisection can be singular.
+        # The search reads either as an intensity that does not reach the bound.
+        Y = randn(StableRNG(12), 5, 10) ./ 100
+        res = @test_logs StatsAPI.fit(shrunk(pn; w = eweights(1:5, 0.1)), Y)
+        @test res.intensity > POR.tyler_intensity_bound(Y, eweights(1:5, 0.1), false)
+        Z = randn(StableRNG(2041), 4, 2) ./ 100
+        @test isposdef(@test_logs cov(shrunk(pn; w = eweights(1:4, 0.1),
+                                             me = MedianExpectedReturns()), Z))
+        # No intensity below one meets the bound: the named error.
+        X = randn(StableRNG(1), 5, 3) ./ 100
+        W = X .- median(X; dims = 1)
+        r0 = POR.tyler_intensity(cn, pn, W, nothing, zeros(3))
+        tight = ConditionNumberIntensity(; max_cond = 1 + 1e-9)
+        @test_throws "finds no intensity below one" POR.joint_fit_intensity(tight, pn, W,
+                                                                            nothing, r0)
     end
     @testset "A rule of the user reads the centre of the fit (#2619)" begin
         X = randn(StableRNG(3), 30, 4)

@@ -282,7 +282,7 @@ One asset has one shape, which every intensity gives. The formulas of [`Spherici
 
 [`tyler_fit`](@ref) calls the method with the centre of its fit, `nothing` for the joint location. A number, [`SphericityIntensity`](@ref), [`OracleIntensity`](@ref) and [`AsymptoticIntensity`](@ref) do not read the centre. [`assert_tyler_intensity`](@ref) then refuses an intensity at or below the bound of the fit, see [`tyler_intensity_bound`](@ref).
 
-[`ConditionNumberIntensity`](@ref) reads the shapes at the centre zero. With no fixed centre and [`PenalisedShrinkage`](@ref), the intensity that it finds there can be at or below the bound of the fit. The rule then bisects again above that bound, and reads the shapes of [`tyler_fixed_point`](@ref) with the joint location. This occurs with no more observations than assets.
+[`ConditionNumberIntensity`](@ref) reads the shapes at the centre zero, see [`condition_reached`](@ref). With no fixed centre and [`PenalisedShrinkage`](@ref), the intensity that it finds there can be at or below the bound of the fit. The rule then bisects again above that bound, and reads the shapes of [`tyler_steps`](@ref) with the joint location. This occurs with no more observations than assets. With no fixed centre, the rule then takes the smallest intensity from there up at which the fit with the joint location converges, see [`joint_fit_intensity`](@ref).
 
 # Arguments
 
@@ -308,29 +308,111 @@ function tyler_intensity(rho::Number, ::AbstractTylerShrinkageAlgorithm, ::MatNu
 end
 function tyler_intensity(rule::ConditionNumberIntensity,
                          alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
+                         w::Option{<:StatsBase.AbstractWeights}, centre::VecNum)
     lo = tyler_intensity_bound(W, w)
-    function reaches(rho)
-        V = tyler_shape(ShapeShrinkage(alg, rho), W, w)
-        vals = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(V))
-        return last(vals) <= rule.max_cond * first(vals)
-    end
+    reaches(rho) = condition_reached(rule, alg, W, w, centre, rho, false)
     z = zero(lo)
     return lo < z && reaches(z) ? z : smallest_intensity(reaches, lo)
+end
+function tyler_intensity(rule::ConditionNumberIntensity,
+                         alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
+                         w::Option{<:StatsBase.AbstractWeights}, ::Nothing)
+    rho = tyler_intensity(rule, alg, W, w, zeros(eltype(W), size(W, 2)))
+    return joint_fit_intensity(rule, alg, W, w, rho)
 end
 function tyler_intensity(rule::ConditionNumberIntensity, alg::PenalisedShrinkage, W::MatNum,
                          w::Option{<:StatsBase.AbstractWeights}, ::Nothing)
     rho = tyler_intensity(rule, alg, W, w, zeros(eltype(W), size(W, 2)))
     lo = tyler_intensity_bound(W, w, false)
-    if rho > lo
+    if rho <= lo
+        rho = smallest_intensity(r -> condition_reached(rule, alg, W, w, nothing, r, false),
+                                 lo)
+    end
+    return joint_fit_intensity(rule, alg, W, w, rho)
+end
+"""
+    condition_reached(rule::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm,
+                      W::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                      centre::Option{<:VecNum}, rho::Number, converged::Bool) -> Bool
+
+Returns whether the shape of the Tyler fit at the intensity `rho` meets the bound `max_cond` of the condition number of `rule`.
+
+The fit is the one of [`tyler_steps`](@ref) at `centre`. A fit whose shape becomes singular does not meet the bound. With `converged = true`, a fit whose iterations do not converge does not meet it either.
+
+# Arguments
+
+  - `rule`: The rule of the condition number.
+  - `alg`: The form of the shrinkage.
+  - `W`: The centred data, in the coordinates that turn the target into the identity matrix.
+  - `w`: The observation weights, or `nothing`.
+  - `centre`: The centre of the fit, zero in the coordinates of `W`, or `nothing` for the joint location.
+  - `rho`: The intensity.
+  - `converged`: Whether the fit must converge.
+
+# Returns
+
+  - `reached::Bool`: Whether the shape meets the bound.
+
+# Related
+
+  - [`ConditionNumberIntensity`](@ref)
+  - [`tyler_intensity`](@ref)
+  - [`joint_fit_intensity`](@ref)
+"""
+function condition_reached(rule::ConditionNumberIntensity,
+                           alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
+                           w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
+                           rho::Number, converged::Bool)
+    fit = tyler_steps(W, w, centre, ShapeShrinkage(alg, rho))
+    if isnothing(fit) || converged && !fit[3]
+        return false
+    end
+    vals = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(fit[2]))
+    return last(vals) <= rule.max_cond * first(vals)
+end
+"""
+    joint_fit_intensity(rule::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm,
+                        W::MatNum, w::Option{<:StatsBase.AbstractWeights}, rho::Number)
+        -> Number
+
+Returns the smallest intensity from `rho` up at which the Tyler fit with the joint location converges.
+
+[`ConditionNumberIntensity`](@ref) finds `rho` from the shapes at the centre zero. With the joint location, the location can approach an observation on a window that is short against the number of assets, and the shape then becomes singular. When the fit of [`tyler_steps`](@ref) with the joint location converges at `rho`, the function returns `rho`. Otherwise, it bisects the interval above `rho` with [`smallest_intensity`](@ref), over the intensities at which the fit converges and its shape meets the bound `max_cond` of `rule`, see [`condition_reached`](@ref).
+
+# Arguments
+
+  - `rule`: The rule of the condition number.
+  - `alg`: The form of the shrinkage.
+  - `W`: The centred data, in the coordinates that turn the target into the identity matrix.
+  - `w`: The observation weights, or `nothing`.
+  - `rho`: The intensity that the rule finds at the centre zero.
+
+# Validation
+
+  - The fit converges at an intensity below one. Otherwise, the function raises a `DomainError`.
+
+# Returns
+
+  - `rho::Number`: The intensity.
+
+# Related
+
+  - [`ConditionNumberIntensity`](@ref)
+  - [`tyler_intensity`](@ref)
+  - [`tyler_steps`](@ref)
+"""
+function joint_fit_intensity(rule::ConditionNumberIntensity,
+                             alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
+                             w::Option{<:StatsBase.AbstractWeights}, rho::Number)
+    fit = tyler_steps(W, w, nothing, ShapeShrinkage(alg, rho))
+    if !isnothing(fit) && fit[3]
         return rho
     end
-    function reaches(r)
-        V = last(tyler_fixed_point(W, w, nothing, ShapeShrinkage(alg, r)))
-        vals = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(V))
-        return last(vals) <= rule.max_cond * first(vals)
-    end
-    return smallest_intensity(reaches, lo)
+    r = smallest_intensity(t -> condition_reached(rule, alg, W, w, nothing, t, true), rho)
+    @argcheck(r < one(r),
+              DomainError(size(W),
+                          "`ConditionNumberIntensity` finds no intensity below one at which the Tyler fit with the joint location converges and meets `max_cond`. The location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, or use a larger `max_cond` or a longer window"))
+    return r
 end
 function tyler_intensity(::SphericityIntensity, ::TraceNormalisedShrinkage, W::MatNum,
                          w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
