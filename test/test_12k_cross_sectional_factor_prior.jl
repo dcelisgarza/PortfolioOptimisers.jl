@@ -1644,6 +1644,10 @@ end
                          match_mode = :any, prior(pe, rd2))
         @test PO.prices_no_asset(pr2)
         @test isequal(pr2.X, rd2.X)
+        # The early return comes after the check of the time stamps, so a short window still
+        # refuses a `ts` of the wrong length.
+        @test_throws DimensionMismatch prior(pe, rd2.X, nothing, rd2.pnl;
+                                             ts = [Date(2020, 1, 1)])
         @test isnothing(pr2.rr) && isnothing(pr2.fpr) && isnothing(pr2.w)
         # A direct call of the kernel keeps its named error.
         e = try

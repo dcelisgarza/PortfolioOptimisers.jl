@@ -840,6 +840,9 @@ function prior(pe::CrossSectionalFactorPrior, X::MatNum, F::Option{<:MatNum} = n
                ts::Option{<:VecDate} = nothing, strict::Bool = false,
                cache_reg::Bool = false, kwargs...)
     X, F, E = dims_oriented(dims, X, F, E)
+    # Checked before the early return below, so a short window refuses a wrong `ts` too.
+    @argcheck(isnothing(ts) || length(ts) == size(X, 1),
+              DimensionMismatch("ts ($(length(something(ts, ())))) must have one entry for each observation of X ($(size(X, 1)))"))
     st = cross_sectional_exposure_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv, ivpa = ivpa)
     # A window too short for the lag can cover every asset, and the prior then prices none of
     # them, so it gives the `NaN` estimate, as in the warm-up of its factor prior (#2601).

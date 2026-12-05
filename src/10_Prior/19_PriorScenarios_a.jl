@@ -535,7 +535,7 @@ The returns-matrix method of [`prior`](@ref) fits `pe.pe` on the factor returns 
 
 # Validation
 
-  - The rules of the returns-matrix method of [`prior`](@ref), up to the factor prior.
+  - The rules of the returns-matrix method of [`prior`](@ref), up to the factor prior. The second method does not check `ts`, because each caller checks it before the exposure stage.
   - The first method: at least two factor returns are left after the Descriptor warm-up and the lag, through [`assert_cross_sectional_lag_rows`](@ref). Raises an `ArgumentError`.
 
 # Returns
@@ -557,14 +557,14 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, X::MatN
                                           iv::Option{<:MatNum} = nothing,
                                           ivpa::Option{<:Num_VecNum} = nothing,
                                           ts::Option{<:VecDate} = nothing)
+    @argcheck(isnothing(ts) || length(ts) == size(X, 1),
+              DimensionMismatch("ts ($(length(something(ts, ())))) must have one entry for each observation of X ($(size(X, 1)))"))
     st = cross_sectional_exposure_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv, ivpa = ivpa)
     assert_cross_sectional_lag_rows(length(st.rw), pe.lag)
     return cross_sectional_regression_stage(pe, st, X; ts = ts)
 end
 function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::ExposureSeries,
                                           X::MatNum; ts::Option{<:VecDate} = nothing)
-    @argcheck(isnothing(ts) || length(ts) == size(X, 1),
-              DimensionMismatch("ts ($(length(something(ts, ())))) must have one entry for each observation of X ($(size(X, 1)))"))
     (; amsk, emsk, mcap, BW, cc, Xl, rde, Ms, nf, fam, rw) = st
     # Every exposure history of the stage is a view of `Ms`, so the stage copies none of them.
     # The stage reads `Ms` through `Msw` alone, so the Neutralisation can write into it (#1973).
