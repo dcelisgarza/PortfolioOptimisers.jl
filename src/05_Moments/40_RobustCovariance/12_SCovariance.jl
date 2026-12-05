@@ -13,7 +13,7 @@ To implement a new search, subtype `AbstractSAlgorithm`, keep each parameter in 
 
 The fit does I-steps from each start until the estimate does not change. A search with many starts can keep a part of them first, with one more method:
 
-  - `PortfolioOptimisers.s_refine(alg, rho::AbstractSRho, X::MatNum, starts, fixed::Bool, k::Number, b::Number, degenerate::Option{<:AbstractDegenerateStartRule}) -> Vector{Tuple{VecNum, MatNum}}`: Returns the starts from which the fit does I-steps until the estimate does not change. `degenerate` is the rule for a degenerate start, which the I-steps read. The default returns `starts`.
+  - `PortfolioOptimisers.s_refine(alg, rho::AbstractSRho, X::MatNum, starts, fixed::Bool, k::Number, b::Number, degenerate::Option{<:AbstractDegenerateStartRule}) -> Vector{Tuple{VecNum, MatNum}}`: Returns the starts from which the fit does I-steps until the estimate does not change. `degenerate` is the rule for a degenerate start. A method that does I-steps calls `PortfolioOptimisers.s_isteps` and passes `degenerate` to it, so that the rule of the fit holds in the refinement. The default returns `starts`.
 
 # Related
 
@@ -750,6 +750,8 @@ Does I-steps of an S estimate from the location `mu` and the scatter `S`.
 
 An I-step is a step of the fixed-point equations of [lopuhaa1989](@cite), which state that an S estimate is an M-estimate with the weights of its own rho function. For a rho function that is concave in ``t``, such as [`BisquareRho`](@ref), the step does not increase the M-scale. [`RockeRho`](@ref) is convex below ``t = 1``, so the step has no such bound, and the search keeps the start with the smallest M-scale. It stops when the relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`, or after `maxsteps` steps.
 
+A method of [`s_refine`](@ref) for a search of the user calls this function, and passes the `degenerate` that it gets.
+
 # Algorithm
 
  1. Scale `S` to the determinant one with [`unit_determinant!`](@ref). Compute the squared distances `t` with [`squared_distances`](@ref), and their M-scale `s` with [`m_scale`](@ref), from the start ``\\mathrm{med}(t)``.
@@ -781,6 +783,7 @@ An I-step is a step of the fixed-point equations of [lopuhaa1989](@cite), which 
 # Related
 
   - [`s_search`](@ref)
+  - [`s_refine`](@ref)
   - [`weighted_shape`](@ref)
   - [`m_scale`](@ref)
 
@@ -898,6 +901,6 @@ function unit_determinant!(S::MatNum)
     return S
 end
 
-public AbstractSAlgorithm, s_starts, s_refine, AbstractDegenerateStartRule,
+public AbstractSAlgorithm, s_starts, s_refine, s_isteps, AbstractDegenerateStartRule,
        degenerate_start_scale
 export DetS, FastS, RobustStartS, SCovariance, DropDegenerateStart

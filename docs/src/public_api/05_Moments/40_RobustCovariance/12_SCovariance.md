@@ -15,6 +15,7 @@ PortfolioOptimisers.degenerate_start_scale
 SCovariance
 PortfolioOptimisers.s_starts
 PortfolioOptimisers.s_refine
+PortfolioOptimisers.s_isteps
 StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
 ```
 

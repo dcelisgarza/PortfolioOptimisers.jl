@@ -265,6 +265,10 @@ end
         order = sortperm([r[3] for r in refined])[1:2]
         @test all(runs[j][1] == refined[i][1] && runs[j][2] == refined[i][2]
                   for (j, i) in enumerate(order))
+        # A search of the user calls the I-steps from its `s_refine`, so they are public, as
+        # `s_refine` is (ruling f of #2630).
+        @test Base.ispublic(PortfolioOptimisers, :s_isteps)
+        @test Base.ispublic(PortfolioOptimisers, :s_refine)
         # A given seed draws from a copy of the generator, so the field does not change.
         # With `seed = nothing`, the search draws from the generator itself.
         a = FastS(; rng = StableRNG(5), seed = 1)
