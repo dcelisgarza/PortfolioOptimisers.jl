@@ -259,19 +259,20 @@ function penalised_intensity(weight::Number, W::MatNum,
 end
 """
     tyler_intensity(rho::Number, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                    w::Option{<:StatsBase.AbstractWeights})
+                    w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum})
     tyler_intensity(rule::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm,
-                    W::MatNum, w::Option{<:StatsBase.AbstractWeights})
-    tyler_intensity(rule::SphericityIntensity, alg::AbstractTylerShrinkageAlgorithm,
-                    W::MatNum, w::Option{<:StatsBase.AbstractWeights})
-    tyler_intensity(rule::OracleIntensity, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                    w::Option{<:StatsBase.AbstractWeights})
-    tyler_intensity(rule::AsymptoticIntensity, alg::AbstractTylerShrinkageAlgorithm,
-                    W::MatNum, w::Option{<:StatsBase.AbstractWeights})
-    tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                    w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum})
+                    W::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                    centre::Option{<:VecNum})
     tyler_intensity(rule::ConditionNumberIntensity, alg::PenalisedShrinkage, W::MatNum,
+                    w::Option{<:StatsBase.AbstractWeights}, centre::Nothing)
+    tyler_intensity(rule::SphericityIntensity, alg::AbstractTylerShrinkageAlgorithm,
+                    W::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                    centre::Option{<:VecNum})
+    tyler_intensity(rule::OracleIntensity, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
                     w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum})
+    tyler_intensity(rule::AsymptoticIntensity, alg::AbstractTylerShrinkageAlgorithm,
+                    W::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                    centre::Option{<:VecNum})
 
 Returns the shrinkage intensity of a [`TylerShrinkage`](@ref).
 
@@ -279,9 +280,9 @@ A number is the intensity. Each rule states its formula under `# Mathematical de
 
 One asset has one shape, which every intensity gives. The formulas of [`SphericityIntensity`](@ref) and [`OracleIntensity`](@ref) are then zero over zero, and the two rules return one.
 
-[`tyler_fit`](@ref) calls the method with the centre of its fit, `nothing` for the joint location. The fallback of that method drops the centre. [`assert_tyler_intensity`](@ref) then refuses an intensity at or below the bound of the fit, see [`tyler_intensity_bound`](@ref).
+[`tyler_fit`](@ref) calls the method with the centre of its fit, `nothing` for the joint location. A number, [`SphericityIntensity`](@ref), [`OracleIntensity`](@ref) and [`AsymptoticIntensity`](@ref) do not read the centre. [`assert_tyler_intensity`](@ref) then refuses an intensity at or below the bound of the fit, see [`tyler_intensity_bound`](@ref).
 
-[`ConditionNumberIntensity`](@ref) reads the shapes at the centre zero. For [`PenalisedShrinkage`](@ref), the intensity that it finds there can be at or below the bound of the fit. The rule then bisects again above that bound, and reads the shapes of [`tyler_fixed_point`](@ref) at the centre of the fit. This occurs with no fixed centre and no more observations than assets.
+[`ConditionNumberIntensity`](@ref) reads the shapes at the centre zero. With no fixed centre and [`PenalisedShrinkage`](@ref), the intensity that it finds there can be at or below the bound of the fit. The rule then bisects again above that bound, and reads the shapes of [`tyler_fixed_point`](@ref) with the joint location. This occurs with no more observations than assets.
 
 # Arguments
 
@@ -302,16 +303,12 @@ One asset has one shape, which every intensity gives. The formulas of [`Spherici
   - [`TylerShrinkage`](@ref)
 """
 function tyler_intensity(rho::Number, ::AbstractTylerShrinkageAlgorithm, ::MatNum,
-                         ::Option{<:StatsBase.AbstractWeights})
+                         ::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
     return rho
-end
-function tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
-    return tyler_intensity(rule, alg, W, w)
 end
 function tyler_intensity(rule::ConditionNumberIntensity,
                          alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights})
+                         w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
     lo = tyler_intensity_bound(W, w)
     function reaches(rho)
         V = tyler_shape(ShapeShrinkage(alg, rho), W, w)
@@ -322,21 +319,21 @@ function tyler_intensity(rule::ConditionNumberIntensity,
     return lo < z && reaches(z) ? z : smallest_intensity(reaches, lo)
 end
 function tyler_intensity(rule::ConditionNumberIntensity, alg::PenalisedShrinkage, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum})
-    rho = tyler_intensity(rule, alg, W, w)
-    lo = tyler_intensity_bound(W, w, !isnothing(centre))
+                         w::Option{<:StatsBase.AbstractWeights}, ::Nothing)
+    rho = tyler_intensity(rule, alg, W, w, zeros(eltype(W), size(W, 2)))
+    lo = tyler_intensity_bound(W, w, false)
     if rho > lo
         return rho
     end
     function reaches(r)
-        V = last(tyler_fixed_point(W, w, centre, ShapeShrinkage(alg, r)))
+        V = last(tyler_fixed_point(W, w, nothing, ShapeShrinkage(alg, r)))
         vals = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(V))
         return last(vals) <= rule.max_cond * first(vals)
     end
     return smallest_intensity(reaches, lo)
 end
 function tyler_intensity(::SphericityIntensity, ::TraceNormalisedShrinkage, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights})
+                         w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
     n, p = observation_weight_count(w, size(W, 1)), size(W, 2)
     if isone(p)
         return one(eltype(W))
@@ -347,12 +344,12 @@ function tyler_intensity(::SphericityIntensity, ::TraceNormalisedShrinkage, W::M
                  one(g))
 end
 function tyler_intensity(rule::SphericityIntensity, ::PenalisedShrinkage, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights})
-    weight = tyler_intensity(rule, TraceNormalisedShrinkage(), W, w)
+                         w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum})
+    weight = tyler_intensity(rule, TraceNormalisedShrinkage(), W, w, centre)
     return penalised_intensity(weight, W, w)
 end
 function tyler_intensity(::OracleIntensity, ::TraceNormalisedShrinkage, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights})
+                         w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
     n, p = observation_weight_count(w, size(W, 1)), size(W, 2)
     if isone(p)
         return one(eltype(W))
@@ -362,7 +359,7 @@ function tyler_intensity(::OracleIntensity, ::TraceNormalisedShrinkage, W::MatNu
     return clamp(rho, zero(rho), one(rho))
 end
 function tyler_intensity(::OracleIntensity, ::PenalisedShrinkage, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights})
+                         w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
     n, p = observation_weight_count(w, size(W, 1)), size(W, 2)
     if isone(p)
         return one(eltype(W))
@@ -408,11 +405,11 @@ function asymptotic_weight(W::MatNum, w::Option{<:StatsBase.AbstractWeights})
     return p / observation_weight_count(w, size(W, 1)) / (sum(abs2, R) / p - 1)
 end
 function tyler_intensity(::AsymptoticIntensity, ::PenalisedShrinkage, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights})
+                         w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
     return penalised_intensity(asymptotic_weight(W, w), W, w)
 end
 function tyler_intensity(::AsymptoticIntensity, alg::TraceNormalisedShrinkage, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights})
+                         w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
     r = asymptotic_weight(W, w)
     if r >= one(r)
         return one(r)

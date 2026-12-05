@@ -26,6 +26,23 @@ end
 relerr(A, B) = norm(A - B) / norm(B)
 sqdist(X, mu, S) = [(x - mu)' * (S \ (x - mu)) for x in eachrow(X)]
 signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
+# A rule of the user that records the centre that the fit passes to it.
+struct CentreReadingIntensity <: POR.AbstractRobustShrinkageIntensity
+    seen::Vector{Union{Nothing, Vector{Float64}}}
+end
+function POR.tyler_intensity(rule::CentreReadingIntensity,
+                             ::POR.AbstractTylerShrinkageAlgorithm, ::POR.MatNum,
+                             ::POR.Option{<:AbstractWeights},
+                             centre::POR.Option{<:POR.VecNum})
+    push!(rule.seen, centre)
+    return 0.6
+end
+# A rule of the user with the method of four arguments, which the fit does not call.
+struct FourArgumentIntensity <: POR.AbstractRobustShrinkageIntensity end
+function POR.tyler_intensity(::FourArgumentIntensity, ::POR.AbstractTylerShrinkageAlgorithm,
+                             ::POR.MatNum, ::POR.Option{<:AbstractWeights})
+    return 0.6
+end
 
 @testset "Robust shrinkage (#2256)" begin
     @testset "Fewer observations than assets" begin
@@ -320,7 +337,7 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
         Rt = p / n * signs(W)' * signs(W)
         t = tr(Rt * Rt)
         tn, pn = TraceNormalisedShrinkage(), PenalisedShrinkage()
-        ti(rule, alg) = POR.tyler_intensity(rule, alg, W, nothing)
+        ti(rule, alg) = POR.tyler_intensity(rule, alg, W, nothing, zeros(p))
         @test ti(0.25, tn) == 0.25
         # The oracle of each form.
         @test ti(OracleIntensity(), tn) ≈
@@ -332,7 +349,8 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
         Y = randn(StableRNG(1), 100, 5)
         V = POR.tyler_shape(nothing, Y, nothing)
         V *= tr(inv(V)) / 5
-        @test POR.tyler_intensity(OracleIntensity(), pn, Y, nothing) ≈ oracle(V, 100, 5)
+        @test POR.tyler_intensity(OracleIntensity(), pn, Y, nothing, nothing) ≈
+              oracle(V, 100, 5)
         # The asymptotic rule reaches its equation within the width of the bisection.
         r = p / n / (t / p - 1)
         rho = ti(AsymptoticIntensity(), tn)
@@ -360,13 +378,16 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
                   20 <
                   cond(POR.tyler_shape(POR.ShapeShrinkage(alg, rho - st), W, nothing))
         end
-        @test iszero(POR.tyler_intensity(ConditionNumberIntensity(), tn, Y, nothing))
+        @test iszero(POR.tyler_intensity(ConditionNumberIntensity(), tn, Y, nothing,
+                                         zeros(5)))
         # Data that are spherical: the target is the answer.
         E = Matrix(1.0I, 6, 6)
         E = vcat(E, -E)
         for alg in (tn, pn)
-            @test isone(POR.tyler_intensity(AsymptoticIntensity(), alg, E, nothing))
-            @test isone(POR.tyler_intensity(SphericityIntensity(), alg, E, nothing))
+            @test isone(POR.tyler_intensity(AsymptoticIntensity(), alg, E, nothing,
+                                            nothing))
+            @test isone(POR.tyler_intensity(SphericityIntensity(), alg, E, nothing,
+                                            nothing))
         end
         # The normal sample: the oracle is near to the intensity of the smallest error.
         errs(rho) = mean(begin
@@ -494,7 +515,8 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
             # second bisection reads the shapes of the joint fit, so the rule holds there.
             W = Xs .- median(Xs; dims = 1)
             lo = POR.tyler_intensity_bound(W, nothing, false)
-            @test POR.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing) <= lo
+            @test POR.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing,
+                                      zeros(p)) <= lo
             rho = POR.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing, nothing)
             @test rho > lo
             V = last(POR.tyler_fixed_point(W, nothing, nothing,
@@ -505,7 +527,8 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
             for (alg, centre) in ((pn, zeros(p)), (TraceNormalisedShrinkage(), nothing))
                 @test POR.tyler_intensity(ConditionNumberIntensity(), alg, W, nothing,
                                           centre) ==
-                      POR.tyler_intensity(ConditionNumberIntensity(), alg, W, nothing)
+                      POR.tyler_intensity(ConditionNumberIntensity(), alg, W, nothing,
+                                          zeros(p))
             end
         end
         # With n > p, the joint location can approach an observation, and the shape becomes
@@ -518,6 +541,22 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
         X12 = randn(StableRNG(101203), 12, 10) ./ 100
         @test_throws "the location approaches an observation" cov(TylerCovariance(), X12)
         @test isposdef(@test_logs cov(TylerCovariance(; me = MedianExpectedReturns()), X12))
+    end
+    @testset "A rule of the user reads the centre of the fit (#2619)" begin
+        X = randn(StableRNG(3), 30, 4)
+        rule = CentreReadingIntensity(Union{Nothing, Vector{Float64}}[])
+        for me in (nothing, MedianExpectedReturns())
+            ce = TylerCovariance(; me, shr = TylerShrinkage(; intensity = rule))
+            @test StatsAPI.fit(ce, X).intensity == 0.6
+        end
+        # The joint location, then the fixed centre, the zero vector in the coordinates of
+        # the target.
+        @test isnothing(rule.seen[1])
+        @test rule.seen[2] == zeros(4)
+        # The fit calls the method with five arguments alone.
+        four = TylerCovariance(;
+                               shr = TylerShrinkage(; intensity = FourArgumentIntensity()))
+        @test_throws MethodError cov(four, X)
     end
     @testset "One asset" begin
         # A window of one asset, such as a cluster of one. Every rule gives an estimate.
@@ -535,7 +574,7 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
             @test 0 <= r.intensity <= 1
             @test only(r.sigma) ≈ POR.quantile_scale(vec(x) .- median(x), nothing)^2
         end
-        @test isone(POR.tyler_intensity(OracleIntensity(), PenalisedShrinkage(), x,
+        @test isone(POR.tyler_intensity(OracleIntensity(), PenalisedShrinkage(), x, nothing,
                                         nothing))
     end
     @testset "An asset that does not trade" begin
