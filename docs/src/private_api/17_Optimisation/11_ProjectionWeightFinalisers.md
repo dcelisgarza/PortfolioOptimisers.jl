@@ -26,6 +26,5 @@ PortfolioOptimisers.cash_settles
 PortfolioOptimisers.threshold_transfer_msg
 PortfolioOptimisers.leaves_cash
 PortfolioOptimisers.threshold_weight_finalise
-PortfolioOptimisers.threshold_retry
 PortfolioOptimisers.threshold_run!
 ```

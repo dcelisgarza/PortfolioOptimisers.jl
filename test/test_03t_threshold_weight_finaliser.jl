@@ -310,10 +310,11 @@ using HiGHS, JuMP
         # When the nearer sum of a last asset needs a mass, the other choice moves it to cash.
         rc, w = @test_logs (:warn, cash(0.04, 0.0)) fin(wn, wb01, [0.03, 0.01])
         @test isa(rc, OptimisationSuccess) && w == [0, 0]
-        # A run that keeps the budget wins over a run that moves a mass to cash.
-        rc, w = @test_logs fin(tf(; st = Threshold(0.2), wr = nothing), wls,
-                               [0.8, 0.4, -0.1, -0.1])
-        @test isa(rc, OptimisationSuccess) && w ≈ [0.8, 0.4, 0, -0.2]
+        # A run that moves a mass to cash succeeds, so it gets no retry: the last short asset
+        # goes to the nearer of zero and its threshold, and 0.2 of the short side is in cash.
+        wst = tf(; st = Threshold(0.2), wr = nothing)
+        rc, w = @test_logs (:warn, cash(0.0, 0.2)) fin(wst, wls, [0.8, 0.4, -0.1, -0.1])
+        @test isa(rc, OptimisationSuccess) && w == [0.8, 0.4, 0, 0] && sum(w) ≈ 1.2
         # The rule of a side states whether that side takes cash.
         @test PO.leaves_cash(nothing, true) && PO.leaves_cash(nothing, false)
         @test !PO.leaves_cash(ProportionalRedistribution(), true)

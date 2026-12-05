@@ -125,16 +125,28 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
    - **The sides.** Each side keeps its sign, and its absolute sum falls by the mass that it moves
      to cash. A long mass in cash lowers the sum of the weights, and a short mass in cash raises
      it.
-   - **A run that keeps the budget wins.** A run can move a mass to cash after a side moved its
-     last held asset. The retry of § 6 then runs, and the first run that succeeds with no cash
-     wins. For example, `[0.8, 0.4, -0.1, -0.1]` under `st = 0.2` keeps `[0.8, 0.4, 0, -0.2]`, as
-     before the ruling.
+   - **A move to cash is a success, so it gets no retry** (option B of the judgement queue of
+     #2340, built on 2026-12-05; the maintainer rules later). The retry of § 6 runs only after a
+     failure, and the first run that succeeds wins, as before the ruling. For example,
+     `[0.8, 0.4, -0.1, -0.1]` under `st = 0.2` and `wr = nothing` keeps `[0.8, 0.4, 0, 0]`, with
+     `0.2` of the short side in cash. The other choice, option A, retried a run that moved a mass
+     to cash, and a later run that kept the budget won: that book kept `[0.8, 0.4, 0, -0.2]`. A
+     undoes the nearer choice of the last held asset. It lifts that asset to its threshold, and
+     the rule of the other side, or the mass that the same side frees, funds it, against the
+     meaning of `nothing`. The measure took 4 000 random books for each `d_src`, with `nothing` on
+     a side. A kept the budget on 71 more books, and the failures were equal. On those books A
+     moved the weights a median 3 times as far, and it raised the gross exposure by a median
+     29 %, to avoid a median cash of 0.0078. A also ran three more runs on each book with cash and
+     a met side: 7.9 ms against 2.5 ms on 339 such books. A third choice, the least cash among
+     the runs, inherits the costs of A. A `Blend` also leaves its cash, and the retry exists to
+     rescue a failure.
    - **The normal path pays nothing.** A rule that is not `nothing` never reaches the cash
      branch, and its weights do not change. The default `d_src` adds no time and no byte to a
      call (measured on five books, alternated pairs of processes). Against the base of the
      ruling, 1434e255101, a first run that succeeds pays no time and no byte on 2 000 random
-     books with a built-in rule. A call that fails pays about 54 B more, and a call that needs
-     the retry about 105 B more, out of about 18 kB, from the mass of cash that a run returns.
+     books with a built-in rule, and its weights and return code are those of the base. A call
+     that fails pays about 61 B more, and a call that needs the retry about 73 B more, out of
+     about 18 kB, from the mass of cash that a run returns.
 
 ## Consequences
 
