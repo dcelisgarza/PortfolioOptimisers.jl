@@ -492,4 +492,4 @@ commit = "87e5d8b0520"
 "src/24_Report/08_DependencyExposureMethods.jl" = { code = 149, doc = 206, comment = 0, blank = 91, total = 446 }
 "src/24_Report/09_DependencyReport.jl" = { code = 97, doc = 79, comment = 1, blank = 44, total = 221 }
 "src/24_Report/10_DependencySpace.jl" = { code = 59, doc = 116, comment = 3, blank = 56, total = 234 }
-"src/PortfolioOptimisers.jl" = { code = 470, doc = 3, comment = 29, blank = 5, total = 507 }
+"src/PortfolioOptimisers.jl" = { code = 505, doc = 3, comment = 29, blank = 5, total = 542 }
