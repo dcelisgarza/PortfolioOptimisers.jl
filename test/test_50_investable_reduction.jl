@@ -2329,6 +2329,15 @@ end
     @test isnan(pra.fpr.mu[2])
     # A view on a factor with no moment has no prior to update, so the fit drops it with a
     # warning, and the result is the one without that view.
+    bl_factor_logs(f) = begin
+        res = nothing
+        logs, _ = Test.collect_test_logs() do
+            return res = f()
+        end
+        return res,
+               filter(l -> occursin("whose moments the factor prior does not state",
+                                    string(l.message)), logs)
+    end
     fv2 = LinearConstraintEstimator(; val = ["f2 == 0.001", "f3 == 0.002"])
     f3v = LinearConstraintEstimator(; val = "f3 == 0.002")
     for (pe2, pe3) in ((FactorBlackLittermanPrior(; pe = nfp, views = fv2, sets = sw),
@@ -2337,12 +2346,88 @@ end
                         BayesianBlackLittermanPrior(; pe = fp, views = f3v, sets = sw)),
                        (AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = fv2, sets = sw),
                         AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = f3v, sets = sw)))
-        pr2 = @test_logs (:warn, r"read factor\(s\) \[2\]") match_mode = :any prior(pe2,
-                                                                                    rdl)
+        # One report for the fit, at `@info`, because a view is left. It names the factor
+        # by its name on the factor axis, and not by its position (#2620).
+        pr2, logs = bl_factor_logs(() -> prior(pe2, rdl))
+        @test length(logs) == 1
+        @test logs[1].level == Logging.Info
+        @test occursin("`f2`", string(logs[1].message))
+        @test !occursin("[2]", string(logs[1].message))
+        @test !occursin("`f3`", string(logs[1].message))
         pr3 = quiet(() -> prior(pe3, rdl))
         @test isequal(pr2.mu, pr3.mu)
         @test isequal(pr2.sigma, pr3.sigma)
     end
+    # The last view goes: the fit reports once, at `@warn`, and the result is the one that no
+    # view gives. A view row that reads two factors with no moment names both.
+    f2v = LinearConstraintEstimator(; val = "f2 == 0.001")
+    for pe2 in (FactorBlackLittermanPrior(; pe = nfp, views = f2v, sets = sw),
+                BayesianBlackLittermanPrior(; pe = fp, views = f2v, sets = sw),
+                AugmentedBlackLittermanPrior(; f_pe = nfp,
+                                             a_views = LinearConstraintEstimator(; val = "zz == 0.1"),
+                                             f_views = f2v, sets = sw))
+        pr2, logs = bl_factor_logs(() -> prior(pe2, rdl))
+        @test length(logs) == 1
+        @test logs[1].level == Logging.Warn
+        @test occursin("`f2`", string(logs[1].message))
+        @test occursin("no view at all", string(logs[1].message))
+    end
+    # No asset departs when no asset loads on f2, so the report is the one of the factor drop
+    # alone, at the level of the asset rule, in the batch fold and in the online fold.
+    Bn = [1.0 0 0; 0.8 0 0; 0 0 1.0; 0 0 1.0; 0 0 0.7]
+    rdn = ReturnsResult(; nx = nx,
+                        X = F * transpose(Bn) .+ randn(StableRNG(7), T, N) ./ 400, nf = nf,
+                        F = F)
+    for (vs, lvl) in ((fv2, Logging.Info), (f2v, Logging.Warn))
+        for pe2 in (FactorBlackLittermanPrior(; pe = nfp, views = vs, sets = sw),
+                    BayesianBlackLittermanPrior(; pe = fp, views = vs, sets = sw))
+            _, logs = bl_factor_logs(() -> prior(pe2, rdn))
+            if length(logs) == 1 # the regression must leave f2 unread by every asset
+                @test logs[1].level == lvl
+                @test occursin("`f2`", string(logs[1].message))
+                @test !occursin("left the investable universe", string(logs[1].message))
+                _, logs = bl_factor_logs(() -> prior(PO.partial_fit!(PO.update_online_estimator(PO.Online(pe2)),
+                                                                     rdn)))
+                @test length(logs) == 1
+                @test logs[1].level == lvl
+            else
+                @test_broken false
+            end
+        end
+    end
+    # The announce, on its own: no asset departed and the ledger holds a factor drop.
+    for (viewless, lvl) in ((false, Logging.Info), (true, Logging.Warn))
+        logs, _ = Test.collect_test_logs() do
+            return PO.announce_bl_departures(String[],
+                                             ["the view row 1, which reads the factor(s) `f2`"],
+                                             viewless)
+        end
+        @test length(logs) == 1
+        @test logs[1].level == lvl
+        @test occursin("`f2`", string(logs[1].message))
+    end
+    logs, _ = Test.collect_test_logs() do
+        return PO.announce_bl_departures(String[], String[], false)
+    end
+    @test isempty(logs)
+    # The ledger takes the drop at the site, and a fit with no factor to drop writes nothing.
+    ledger = String[]
+    rdy = BitVector([true, false, true])
+    blp = PO.bl_ready_preroll(fv2, sw, 0.5, Matrix(1.0I, 3, 3), nothing, 100, Float64,
+                              false, rdy; ledger = ledger)
+    @test size(blp.P) == (1, 2)
+    @test length(ledger) == 1
+    @test occursin("`f2`", ledger[1])
+    empty!(ledger)
+    PO.bl_ready_preroll(fv, sw, 0.5, Matrix(1.0I, 3, 3), nothing, 100, Float64, false,
+                        trues(3); ledger = ledger)
+    @test isempty(ledger)
+    # A precomputed view with no `sets` numbers the factors.
+    ledger = String[]
+    PO.bl_ready_preroll(BlackLittermanViews(; P = [0.0 1.0 0.0], Q = [0.001]), nothing, 0.5,
+                        Matrix(1.0I, 3, 3), nothing, 100, Float64, false, rdy;
+                        ledger = ledger)
+    @test occursin("factor(s) `2`", ledger[1])
     # A dense regression loads every asset on f2, so no asset is determined, and the prior
     # gives the `NaN` estimate.
     pdr = quiet(() -> prior(FactorPrior(; pe = nfp, re = DimensionReductionRegression()),

@@ -390,8 +390,8 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
  3. Reduce `X` to the assets that the fit can use, with [`coverage_reduction`](@ref) under `pnl`. The results are the mask and `Xi`. This member wraps a *factor* prior, so it has no prior result on the asset axis to give an Investable Mask. The reduction reads the gaps from the returns. When the caller gives `active_mask`, the reduction reads it in place of the active mask of `pnl`.
  4. Fit the wrapped prior `pe.pe` on `F` alone. The result is `f_prior`. Read `prior_mu` and `prior_sigma` from it. The type bound of `pe` is a bound for asset priors, but this step gives it the factor matrix. `strict` and `cache_reg` reach it, as in [`FactorPrior`](@ref). So the prior stores the cache that a refit under new scenario weights reads from `fpr`. No other keyword reaches it, because the other keywords describe the asset axis. When `f_prior` prices no factor, see [`prices_no_asset`](@ref), return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`, and skip the steps below. No view applies to such a factor prior.
- 5. Regress `Xi` on `F` with [`factor_reconstruction`](@ref), under `pe.re` viewed to `imsk` with [`coverage_regression`](@ref). The results are the regression result `rr` and the reconstructed returns `posterior_X`. Take the view of the fit at the assets whose moments the factor moments determine with [`factor_determined_view`](@ref), as [`FactorPrior`](@ref) does. When it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`. Otherwise cut `prior_mu`, `prior_sigma` and the loadings to the ready factors of [`ready_factor_mask`](@ref). [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, with a warning.
- 6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over `prior_sigma` and the count of the factor mean from [`moment_observation_count`](@ref). The result is `blp`. The axis is `:tfkey`, so a departed asset drops no view row, and the step keeps no ledger.
+ 5. Regress `Xi` on `F` with [`factor_reconstruction`](@ref), under `pe.re` viewed to `imsk` with [`coverage_regression`](@ref). The results are the regression result `rr` and the reconstructed returns `posterior_X`. Take the view of the fit at the assets whose moments the factor moments determine with [`factor_determined_view`](@ref), as [`FactorPrior`](@ref) does. When it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`. Otherwise cut `prior_mu`, `prior_sigma` and the loadings to the ready factors of [`ready_factor_mask`](@ref). [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
+ 6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over `prior_sigma` and the count of the factor mean from [`moment_observation_count`](@ref). The result is `blp`. The axis is `:tfkey`, so a departed asset drops no view row. The `ledger` takes each row that a factor with no moment drops.
  7. Put the prior mean on the total-return scale of the views. The result is `prior_total_mu`. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref) plus `pe.rf` from [`apply_rf`](@ref). The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref). When `pe.l` is `nothing`, it is `prior_mu`, which is on that scale already.
  8. Run the master equations with [`vanilla_posteriors`](@ref). The result is the posterior factor pair. When no view row is left, it gives back `prior_total_mu` and the factor prior covariance. Step 10 lifts them as it lifts a posterior pair.
  9. Process the posterior factor covariance in place with [`sample_matrix_processing!`](@ref) under `pe.f_mp`. It reads the columns of `F` at the ready factors and the count of the factor covariance from [`moment_observation_count`](@ref). Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
@@ -489,14 +489,16 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     rdy, fmsk, rf_prior = ready_factor_view(f_prior)
     prior_mu, prior_sigma = rf_prior.mu, rf_prior.sigma
     M = reduce_columns(rr.M, fmsk)
-    # `pe.sets` goes through unreduced and unminted, and with no ledger, for the reason
+    # `pe.sets` goes through unreduced and unminted for the reason
     # [`BayesianBlackLittermanPrior`](@ref) gives: the views resolve against `tfkey`, so
-    # nothing on this path can drop a view row for a departed asset.
+    # nothing on this path can drop a view row for a departed asset. The ledger takes the
+    # rows that a factor with no moment drops.
     # The default `tau` is one over the count of the factor mean, and the denoisers below read
     # the count of the factor covariance, which the factor prior states (#1893).
+    ledger = String[]
     blp = bl_ready_preroll(pe.views, pe.sets, pe.views_conf, f_prior.sigma, pe.tau,
                            moment_observation_count(f_prior, 1), eltype(posterior_X),
-                           strict, :tfkey, rdy)
+                           strict, rdy; ledger = ledger)
     T_sigma = moment_observation_count(f_prior, 2)
     # `pe.l` replaces the factor prior's own mean with an equilibrium one implied by the asset
     # weights `pe.w`. The expression and its equal-weight fallback belong to
@@ -556,8 +558,7 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # the factor prior carried — its `w` and that weighting's diagnostics — is forwarded.
     fpr = forward_prior(f_prior; mu = f_posterior_mu, sigma = f_posterior_sigma,
                         chol = nothing)
-    announce_bl_departures(investable_universe_names(pe.sets, imsk), String[],
-                           isnothing(blp))
+    announce_bl_departures(investable_universe_names(pe.sets, imsk), ledger, isnothing(blp))
     # The expansion, onto the caller's own universe. Everything the lift produced is on the
     # asset axis and every one of them goes back: the moment pair through
     # [`expand_moment`](@ref), the reconstruction through [`expand_columns`](@ref), and the

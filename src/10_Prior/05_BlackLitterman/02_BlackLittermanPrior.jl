@@ -404,19 +404,69 @@ function bl_preroll(views, sets, views_conf, prior_sigma, pe_tau, T, datatype, s
     return BlackLittermanViewSystem(P, Q, tau, omega)
 end
 """
+    record_factor_drops!(ledger::Option{<:AbstractVector}, sets, P::MatNum, keep::AbstractVector{Bool},
+                         rdy::AbstractVector{Bool}) -> Nothing
+
+Record in `ledger` each view row that [`bl_ready_preroll`](@ref) drops, with the names of the factors that it reads.
+
+A precomputed [`BlackLittermanViews`](@ref) resolves no name, so its `sets` can be `nothing` or hold no factor axis. The report must not refuse a fit that has no other fault, so the record then gives the position of each factor.
+
+When `ledger` is `nothing`, the record goes nowhere.
+
+# Arguments
+
+  - `ledger`: The ledger of [`record_non_investable_drop!`](@ref), or `nothing`.
+  - `sets`: The universe sets, or `nothing`.
+  - `P`: The view matrix over the whole factor axis.
+  - `keep`: `true` at each row that the fit keeps.
+  - `rdy`: `true` at each ready factor.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`bl_ready_preroll`](@ref)
+  - [`record_non_investable_drop!`](@ref)
+  - [`factor_universe`](@ref)
+"""
+function record_factor_drops!(ledger::Option{<:AbstractVector}, sets, P::MatNum,
+                              keep::AbstractVector{Bool},
+                              rdy::AbstractVector{Bool})::Nothing
+    key = isnothing(sets) ? nothing : sets.tfkey
+    K = length(rdy)
+    nf = if !isnothing(key) && haskey(sets.dict, key) && length(sets.dict[key]) == K
+        factor_universe(sets, key, K, "a Black-Litterman view report", "F")
+    else
+        string.(1:K)
+    end
+    for i in findall(!, keep)
+        read = join(("`$(nf[j])`" for j in 1:K if !rdy[j] && !iszero(P[i, j])), ", ")
+        record_non_investable_drop!(ledger,
+                                    "the view row $i, which reads the factor(s) $read, whose moments the factor prior does not state")
+    end
+    return nothing
+end
+"""
     bl_ready_preroll(views, sets, views_conf, prior_sigma::MatNum, pe_tau, T::Real,
-                     datatype::DataType, strict::Bool, axis::Symbol, rdy::BitVector)
+                     datatype::DataType, strict::Bool, rdy::BitVector;
+                     ledger::Option{<:AbstractVector} = nothing)
         -> Option{BlackLittermanViewSystem}
 
 Assemble the views of a factor distribution over the factors whose moments the factor prior states.
 
-[`FactorBlackLittermanPrior`](@ref), [`BayesianBlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) update a factor distribution. A factor prior can state `NaN` for some factors, see [`ready_factor_mask`](@ref). A view that reads such a factor has no prior to update, and a `NaN` in `prior_sigma` makes every entry of `omega` `NaN`. The function thus drops each view row that reads a factor that is not ready, and a warning names the factors. A Black-Litterman fit drops a view row that names a departed asset in the same way. The update then runs over the ready factors alone.
+[`FactorBlackLittermanPrior`](@ref), [`BayesianBlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) update a factor distribution. A factor prior can state `NaN` for some factors, see [`ready_factor_mask`](@ref). A view that reads such a factor has no prior to update, and a `NaN` in `prior_sigma` makes every entry of `omega` `NaN`.
+
+The function thus drops each view row that reads a factor that is not ready. It records each drop in `ledger` with [`record_non_investable_drop!`](@ref), as a view row that names a departed asset does, and it logs nothing. The entry of the fit reports the drops of both axes once with [`announce_bl_departures`](@ref). The report names each factor by its name on the factor axis. The update then runs over the ready factors alone.
+
+The views resolve against the factor axis `sets.tfkey`, the one that a factor distribution of the time-series factors has.
 
 # Algorithm
 
  1. When every factor is ready, return [`bl_preroll`](@ref) of the arguments.
  2. Write zero at each entry of `prior_sigma` that reads a factor that is not ready, and call [`bl_preroll`](@ref) with that matrix. When it returns `nothing`, return `nothing`.
- 3. Keep the rows of `P` that are zero at every factor that is not ready. When a row is dropped, warn and name the factors.
+ 3. Keep the rows of `P` that are zero at every factor that is not ready. Record each dropped row in `ledger` with [`record_factor_drops!`](@ref), which names the factors that it reads.
  4. When no row is kept, return `nothing`. Otherwise return the system of the kept rows, with the columns of `P` at the ready factors. The kept rows read the ready factors alone, so their `omega` is the one that the block of the ready factors gives.
 
 # Arguments
@@ -429,8 +479,8 @@ Assemble the views of a factor distribution over the factors whose moments the f
   - `T`: The effective number of observations of the prior mean, for the default `tau = 1/T`.
   - $(arg_dict[:datatype])
   - $(arg_dict[:strict])
-  - $(arg_dict[:bl_axis])
   - `rdy`: `true` at each ready factor.
+  - $(arg_dict[:ledger]) The function records in it each view row that it drops for a factor that is not ready, through [`record_non_investable_drop!`](@ref), once for each row.
 
 # Validation
 
@@ -445,22 +495,25 @@ Assemble the views of a factor distribution over the factors whose moments the f
   - [`bl_preroll`](@ref)
   - [`ready_factor_mask`](@ref)
   - [`BlackLittermanViewSystem`](@ref)
+  - [`record_non_investable_drop!`](@ref)
+  - [`record_factor_drops!`](@ref)
+  - [`announce_bl_departures`](@ref)
 """
 function bl_ready_preroll(views, sets, views_conf, prior_sigma::MatNum, pe_tau, T::Real,
-                          datatype::DataType, strict::Bool, axis::Symbol, rdy::BitVector)
+                          datatype::DataType, strict::Bool, rdy::BitVector;
+                          ledger::Option{<:AbstractVector} = nothing)
     if all(rdy)
         return bl_preroll(views, sets, views_conf, prior_sigma, pe_tau, T, datatype, strict,
-                          axis)
+                          :tfkey)
     end
     s0 = ifelse.(rdy .& transpose(rdy), prior_sigma, zero(eltype(prior_sigma)))
-    blp = bl_preroll(views, sets, views_conf, s0, pe_tau, T, datatype, strict, axis)
+    blp = bl_preroll(views, sets, views_conf, s0, pe_tau, T, datatype, strict, :tfkey)
     if isnothing(blp)
         return nothing
     end
     keep = vec(all(iszero, view(blp.P, :, .!rdy); dims = 2))
     if !all(keep)
-        @warn("$(count(!, keep)) Black-Litterman view(s) read factor(s) $(findall(!, rdy)), whose moments the factor prior does not state, so the fit drops them and updates the other factors alone.",
-              maxlog = log_limit(:warn), _id = @log_id())
+        record_factor_drops!(ledger, sets, blp.P, keep, rdy)
     end
     if !any(keep)
         return nothing
@@ -471,23 +524,32 @@ end
 """
     announce_bl_departures(ni::VecStr, ledger::VecStr, viewless::Bool) -> Nothing
 
-Report, once for each Black-Litterman fit, the assets that left the investable universe and the views that they removed.
+Report, once for each Black-Litterman fit, the assets that left the investable universe, the factors with no moment, and the views that they removed.
 
 This is the call of [`announce_non_investable`](@ref) for the Black-Litterman members. It is written once, so each of the four `prior` methods calls it in one line, and the four use the same words. It names the process "Black-Litterman fit". The default message names an optimisation, which is wrong for a call of `prior(pe, X)` outside an optimisation.
 
 The message is one sentence for the four members, and it is true for each. Two members write their views on the **factor** axis, where no asset name occurs, so the clause about view rows does not apply to them. The first clause applies to each member, because the four estimate their posterior over the assets that remain.
 
+The `ledger` holds the drops of both axes.
+
+  - A view row that names a departed asset writes into it through [`bl_preroll`](@ref).
+  - A view row that reads a factor with no moment writes into it through [`bl_ready_preroll`](@ref), which names the factors.
+
+Only a departure writes the first kind. A fit with no departed asset and a ledger that is not empty thus dropped factor views alone.
+
+The function reports that case itself, because [`announce_non_investable`](@ref) is silent when no asset departed. Both axes give one report for each fit.
+
 `viewless` is `true` when the fit has no view left. The function reports this in two ways, because it has two causes.
 
-  - When the **ledger** is not empty, a departure removed the last view. The function raises the message to a warning, and the message states the departure.
+  - When the **ledger** is not empty, a drop removed the last view, a departure or a factor with no moment. The function raises the message to a warning, and the message states the drops.
   - When the ledger is empty, no departure removed a view, and the departure message cannot explain the empty set. [`announce_non_investable`](@ref) says nothing about the views, so the function gives its own warning for the fit with no view. This is the case of a sub-universe: a cluster of a nested optimisation or a subset of a resampling holds none of the names that the caller wrote. The fit drops each row, and the caller receives a result with no update and no other report.
 
-A drop that removes only some of the views stays at the `@info` level.
+A drop that removes only some of the views stays at the `@info` level, for both axes.
 
 # Arguments
 
   - `ni`: The names that the Investable Mask leaves out, from [`investable_views`](@ref).
-  - `ledger`: The views that the departures removed, as the view assembly recorded them. When it is not empty and `viewless` is `true`, a *departure* removed the last view.
+  - `ledger`: The views that the departures and the factors with no moment removed, as the view assembly recorded them. When it is not empty and `viewless` is `true`, a drop removed the last view.
   - `viewless`: `true` when the fit has no view left.
 
 # Returns
@@ -508,8 +570,20 @@ function announce_bl_departures(ni::VecStr, ledger::VecStr, viewless::Bool)::Not
     # left the ledger empty, and has news of its own that the departure sentence would
     # misreport.
     departure_emptied = viewless && !isempty(ledger)
+    if isempty(ni) && !isempty(ledger)
+        # No asset departed, so only a factor with no moment dropped these rows, and
+        # `announce_non_investable` would say nothing. The level follows the asset rule.
+        msg = "$(length(ledger)) Black-Litterman view row(s) were dropped in this Black-Litterman fit: $(join(ledger, "; ")). The update runs over the other factors alone."
+        if departure_emptied
+            @warn("$msg No view is left, so the fit proceeds with no view at all and its posterior is the unconditioned one.",
+                  maxlog = log_limit(:warn), _id = @log_id("Black-Litterman fit"))
+        else
+            @info(msg, maxlog = log_limit(:info), _id = @log_id("Black-Litterman fit"))
+        end
+        return nothing
+    end
     consequence = if departure_emptied
-        "Every view stated named one of them, so the fit proceeds with no view at all and its posterior is its wrapped prior."
+        "Every view stated was dropped, so the fit proceeds with no view at all and its posterior is its wrapped prior."
     else
         "The posterior is estimated over the assets that remain, an asset-side view row naming one of them is dropped whole, and a group sheds them before its coefficient is spread."
     end
