@@ -294,6 +294,34 @@
         cm = PO.carry_fold_state(pmp.opt, pmp.pred[1])
         @test cm !== pmp.opt
         @test cm.steps[end].ser.cache.order == pmp.pred[1].res.ser.order
+        # An allocation step after the optimisation step keeps the memory of the
+        # optimisation step, under the target and the realised weights, on both routes. On
+        # this sample the memory changes the order of some folds.
+        r3 = StableRNG(3)
+        X3 = randn(r3, 200, 8) * randn(r3, 8, 8) / 100
+        pr3 = PricesResult(;
+                           X = TimeArray(Date(2020, 1, 1) .+ Day.(0:199),
+                                         cumprod(1 .+ X3; dims = 1), ["A$i" for i in 1:8]))
+        steps3(pe, alc...) = ("ret" => PricesToReturns(), "prior" => pe, "opt" => sp,
+                              alc...)
+        on3 = cross_val_predict(Online(Pipeline(; steps = steps3(EmpiricalPrior()))), pr3,
+                                cv)
+        fd3 = cross_val_predict(Pipeline(; steps = steps3(Online(EmpiricalPrior()))), pr3,
+                                cv)
+        @test named(on3) == named(fd3)
+        for mws in (RealisedWeights(), TargetWeights())
+            alc = "alloc" => WeightsToShares(; cash = 1e6, mws = mws)
+            on3a = cross_val_predict(Online(Pipeline(;
+                                                     steps = steps3(EmpiricalPrior(), alc))),
+                                     pr3, cv)
+            fd3a = cross_val_predict(Pipeline(;
+                                              steps = steps3(Online(EmpiricalPrior()), alc)),
+                                     pr3, cv)
+            @test named(on3a) == named(on3)
+            @test named(fd3a) == named(fd3)
+            @test on3a.opt.steps[end - 1].ser.cache isa SpectralSeriationState
+            @test fd3a.opt.steps[end - 1].ser.cache isa SpectralSeriationState
+        end
     end
 
     @testset "A Float32 sample stays in Float32" begin

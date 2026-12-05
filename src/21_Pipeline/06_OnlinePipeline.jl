@@ -1075,14 +1075,14 @@ end
 
 Write the fold memory of the fit of a fold into the optimisation step of a [`Pipeline`](@ref).
 
-The optimisation step is the last step ([`assert_terminal_order`](@ref)), and `pred.res` is its result. A universe step before it can select other assets at each fold, so the step keeps its memory over the input universe of the pipeline, [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). The names of the assets of the prediction are the universe of the fold, because [`assert_universe_aligned`](@ref) holds the test window to the training universe. Before the next fit, [`universe_step_view`](@ref) views the memory to the assets that the fit selects. A pipeline with no universe step needs no map.
+The optimisation step is the last step, or the step before a last allocation step ([`assert_terminal_order`](@ref)), and `pred.res` is its result. A universe step before it can select other assets at each fold, so the step keeps its memory over the input universe of the pipeline, [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). The names of the assets of the prediction are the universe of the fold, because [`assert_universe_aligned`](@ref) holds the test window to the training universe. Before the next fit, [`universe_step_view`](@ref) views the memory to the assets that the fit selects. A pipeline with no universe step needs no map.
 
 # Algorithm
 
- 1. Read the estimator of the last step through [`step_estimator`](@ref), giving `est`.
+ 1. Find the optimisation step: the last step, or the step before it when the last step is an allocation step, see [`is_allocation_step`](@ref). Read its estimator through [`step_estimator`](@ref), giving `est`.
  2. Carry the memory of `pred.res` into `est` through [`carry_fold_state`](@ref), giving `carried`. Return `pipe` when `carried` is `est`, because the step keeps no memory.
  3. Find the map from the assets of the prediction to the universe through [`universe_map`](@ref), giving `umap`. When `umap` is not `nothing`, carry the memory again with `umap`, so that it is over the universe.
- 4. Return `pipe` with the last step replaced through [`rewrap_step`](@ref) and [`replace_step`](@ref).
+ 4. Return `pipe` with the optimisation step replaced through [`rewrap_step`](@ref) and [`replace_step`](@ref).
 
 # Arguments
 
@@ -1100,7 +1100,8 @@ The optimisation step is the last step ([`assert_terminal_order`](@ref)), and `p
   - [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref)
 """
 function carry_fold_state(pipe::Pipeline, pred::PredictionResult)
-    i = lastindex(pipe.steps)
+    n = lastindex(pipe.steps)
+    i = is_allocation_step(pipe.steps[n]) ? n - 1 : n
     step = pipe.steps[i]
     est = step_estimator(step)
     carried = carry_fold_state(est, pred.res)
