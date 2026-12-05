@@ -13,7 +13,7 @@ To implement a new search, subtype `AbstractMCDAlgorithm`, keep each parameter i
 
 The fit does concentration steps from each start and keeps the best subset. A search with many starts can keep a part of them first, with one more method:
 
-  - `PortfolioOptimisers.mcd_refine(alg, Z::MatNum, starts, h::Integer, fixed::Bool, reg, exact) -> Vector{Vector{Int}}`: Returns the subsets from which the fit does concentration steps until they do not change. The default returns `starts`. `reg` is the [`SubsetShrinkage`](@ref), or `nothing`. `exact` is the rule for an exact fit, see [`AbstractExactFitRule`](@ref), which [`mcd_csteps`](@ref) reads.
+  - `PortfolioOptimisers.mcd_refine(alg, Z::MatNum, starts, h::Integer, fixed::Bool, reg, exact) -> Vector{Vector{Int}}`: Returns the subsets from which the fit does concentration steps until they do not change. The default returns `starts`. `reg` is the [`SubsetShrinkage`](@ref), or `nothing`. `exact` is the rule for an exact fit, see [`AbstractExactFitRule`](@ref). The concentration steps read it.
 
 # Related
 
@@ -159,17 +159,18 @@ const MCD_MAX_CSTEPS = 200
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype for the rules that state what the fit of an [`MCDCovariance`](@ref) does with an exact fit.
+Abstract supertype for the rules that state what the fit of an `MCDCovariance` does with an exact fit.
 
-An exact fit is a subset of `h` observations that lie on a hyperplane. Its covariance matrix is singular, so its determinant is zero, the least that a subset can have. A sample with ties or with discrete returns can hold one: an asset whose return is zero on `h` days or more gives such a subset. The distances in the metric of a singular matrix do not exist, so the concentration steps of [`mcd_csteps`](@ref) cannot go on from it.
+An exact fit is a subset of `h` observations that lie on a hyperplane. Its covariance matrix is singular, so its determinant is zero, the least that a subset can have. Ties or discrete returns can give one. For example, an asset whose return is zero on `h` days or more gives such a subset. The distances in the metric of a singular matrix do not exist, so the concentration steps of [`mcd_csteps`](@ref) cannot go on from it.
 
 The field `exact_fit` of [`MCDCovariance`](@ref) holds the rule. `exact_fit = nothing` skips the rule: the fit raises a `DomainError` at the first exact fit that it reaches.
 
-The rule acts at three places of the fit:
+The rule acts at four places of the fit:
 
   - The concentration steps of a start reach an exact fit. The rule gives the start its objective, see [`exact_fit_objective`](@ref), from the last subset of the start that is not an exact fit.
   - The exact subset of one variable is a run of `h` equal values. The rule gives each such run its objective, as for a start that is an exact fit.
   - The observations that [`MCDReweighting`](@ref) keeps lie on a hyperplane. A rule keeps the raw fit.
+  - The observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane. A rule keeps the last iterate of the M-step.
 
 # Interfaces
 
@@ -182,7 +183,7 @@ To implement a new concrete type that works seamlessly with the library, subtype
 ### Arguments
 
   - `rule`: The concrete subtype instance.
-  - `prev`: The logarithm of the determinant of the last subset of the start that is not an exact fit, or `Inf` when the first subset of the start is an exact fit.
+  - `prev`: The logarithm of the determinant of the last regular subset of the start. A regular subset is not an exact fit. `prev` is `Inf` when the first subset of the start is an exact fit.
 
 ### Returns
 
@@ -212,13 +213,13 @@ abstract type AbstractExactFitRule <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Drops each exact fit of the search of an [`MCDCovariance`](@ref), and keeps the best subset that is not an exact fit.
+Drops each exact fit of the search of an `MCDCovariance`, and keeps the best subset that is not an exact fit.
 
-A start whose concentration steps reach an exact fit keeps its last subset that is not an exact fit, with the objective of that subset, see [`exact_fit_objective`](@ref). A start whose first subset is an exact fit has the objective `Inf`, so the search keeps another start. The search then returns the subset of the least determinant over the subsets that are not exact fits. When every start is an exact fit, [`best_mcd_subset`](@ref) raises a `DomainError`.
+A start whose concentration steps reach an exact fit keeps its last regular subset, which is not an exact fit. Its objective is the one of that subset, see [`exact_fit_objective`](@ref). A start whose first subset is an exact fit has the objective `Inf`, so the search keeps another start. The search then returns the subset of the least determinant over the subsets that are not exact fits. When every start is an exact fit, [`best_mcd_subset`](@ref) raises a `DomainError`.
 
-With one variable, the search takes the run of the least variance over the runs that are not constant, see [`mcd_univariate_subset`](@ref). When the observations that [`MCDReweighting`](@ref) keeps lie on a hyperplane, the fit returns the raw fit.
+With one variable, the search takes the run of the least variance over the runs that are not constant, see [`mcd_univariate_subset`](@ref). When the observations that [`MCDReweighting`](@ref) keeps lie on a hyperplane, the fit returns the raw fit. When the observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane, the M-step keeps its last iterate.
 
-The estimate is then not the minimum covariance determinant, whose subset is the exact fit. The determinant of an exact fit is zero, and its covariance gives a variance of zero to a combination of the assets, such as an asset whose return is zero on each day of the subset.
+The estimate is then not the minimum covariance determinant, whose subset is the exact fit. The determinant of an exact fit is zero. Its covariance gives a variance of zero to a combination of the assets. An example is an asset whose return is zero on each day of the subset.
 
 # Examples
 
@@ -245,7 +246,7 @@ Returns the objective that the search of an [`MCDCovariance`](@ref) gives to a s
 # Arguments
 
   - `rule`: The rule for an exact fit, or `nothing`.
-  - `prev`: The logarithm of the determinant of the last subset of the start that is not an exact fit, or `Inf` when the first subset of the start is an exact fit.
+  - `prev`: The logarithm of the determinant of the last regular subset of the start. A regular subset is not an exact fit. `prev` is `Inf` when the first subset of the start is an exact fit.
 
 # Validation
 
@@ -496,7 +497,7 @@ end
 
 Returns the squared Mahalanobis distance of each observation of `Z` from the centre `m` in the metric of `S`.
 
-The method of a factorisation reads `S` through its Cholesky factorisation `C`, from [`scatter_cholesky`](@ref), so a caller that has the factorisation does not compute it again.
+The method of a factorisation reads `S` through its Cholesky factorisation `C`, from [`scatter_cholesky`](@ref). A caller that has the factorisation then does not compute it again.
 
 # Mathematical definition
 
@@ -594,7 +595,7 @@ A subset whose covariance matrix is singular, see [`scatter_cholesky`](@ref), is
 
 # Returns
 
-  - `(idx, obj)`: The sorted positions of the last subset, and the logarithm of the determinant of its covariance matrix. After an exact fit, `idx` is the last subset that is not an exact fit, or the start when the start is an exact fit, and `obj` is the objective that `exact` gives it.
+  - `(idx, obj)`: The sorted positions of the last subset, and the logarithm of the determinant of its covariance matrix. After an exact fit, `idx` is the last subset that is not an exact fit, or the start when the start is an exact fit. `obj` is then the objective that `exact` gives it.
 
 # Related
 

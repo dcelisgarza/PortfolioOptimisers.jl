@@ -105,7 +105,7 @@ Estimates the location and the covariance of the returns from the subset of `h` 
 
 The minimum covariance determinant of [rousseeuw1999](@cite) reads only the `h` observations that are nearest to each other, so up to ``n - h`` bad observations cannot move it. At the default subset fraction of one half, ``h = \\lfloor (n + p + 1)/2 \\rfloor`` and the breakdown point is about one half. The estimate goes through these steps:
 
- 1. The search `alg` finds the subset, see [`DetMCD`](@ref) and [`FastMCD`](@ref). A subset of `h` observations that lie on a hyperplane is an exact fit, and the rule `exact_fit` states what the fit does with it, see [`AbstractExactFitRule`](@ref).
+ 1. The search `alg` finds the subset, see [`DetMCD`](@ref) and [`FastMCD`](@ref). A subset of `h` observations that lie on a hyperplane is an exact fit. The rule `exact_fit` states what the fit does with it, see [`AbstractExactFitRule`](@ref).
  2. The raw location is the mean of the subset, and the raw scatter is its covariance. The scatter gets the consistency factor of [croux1999](@cite), see [`mcd_consistency`](@ref), and the small-sample factor `ssc` of [pison2002](@cite), see [`MCDSmallSampleCorrection`](@ref).
  3. The reweighting step `rw` fits the location and the scatter again over the observations that the raw fit does not flag, see [`MCDReweighting`](@ref). [`BisquareReweighting`](@ref) gives soft weights in place of the hard ones. `rw = nothing` gives the raw MCD.
 
@@ -329,7 +329,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
   - With `shr = nothing`, the number of observations is more than `p`. Otherwise, the method raises a `DomainError` that names the two numbers and the limit.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The factor of `ce.ssc` is positive, see [`mcd_correction`](@ref).
-  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the `DomainError` of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), it raises the `DomainError` of [`best_mcd_subset`](@ref) when each start is an exact fit, and the `DomainError` of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.
+  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the `DomainError` of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), it raises the `DomainError` of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the `DomainError` of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.
 
 # Returns
 
@@ -724,7 +724,7 @@ end
 
 Applies the reweighting step of an [`MCDCovariance`](@ref) to the raw fit.
 
-The `nothing` method returns the raw fit. The [`MCDReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_reweighted_fit`](@ref), which reads the rule `ce.exact_fit` when the kept observations lie on a hyperplane. When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
+The `nothing` method returns the raw fit. The [`MCDReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_reweighted_fit`](@ref). That function reads the rule `ce.exact_fit` when the kept observations lie on a hyperplane. When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
 
 # Arguments
 

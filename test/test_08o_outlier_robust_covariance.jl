@@ -320,6 +320,16 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                                                          findall(iszero, X[:, 4]), 1.0,
                                                          nothing, raw)
         # 80 % of zero returns make each start of the search an exact fit.
+        # The bisquare M-step stops at its last iterate before the weights of an exact fit.
+        bq = MCDCovariance(; exact_fit = DropExactFit(), rw = BisquareReweighting())
+        @test_throws "hyperplane" POR.bisquare_mstep(BisquareReweighting(), X, raw.mu,
+                                                     raw.sigma, false, 0.975, 1000, nothing)
+        # The stop is no failure to converge, so the fit does not warn.
+        rb = @test_logs StatsAPI.fit(bq, X)
+        @test isposdef(rb.sigma)
+        @test POR.weighted_exact_fit(DropExactFit(), X, rb.w, rb.mu, false)
+        @test !POR.weighted_exact_fit(nothing, X, rb.w, rb.mu, false)
+        @test !POR.weighted_exact_fit(DropExactFit(), X, raw.w, raw.mu, false)
         X8 = exact_fit_sample(1, 0.8)
         @test_throws "each start of the search of the MCD is an exact fit" cov(drop, X8)
         # One variable: the best run of values that are not all equal, with a free centre, and
