@@ -332,7 +332,7 @@ end
           pnl::Option{<:AssetPanel} = nothing; dims::Int = 1,
           strict::Bool = false,
           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-          cache_reg::Bool = false, kwargs...)
+          nx::Option{<:VecStr} = nothing, cache_reg::Bool = false, kwargs...)
 
 Compute factor Black-Litterman prior moments for asset returns.
 
@@ -413,6 +413,7 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
   - `strict`: If `true`, enforce strict validation of views and sets. Default is `false`.
   - $(arg_dict[:cvg_active_mask])
   - $(arg_dict[:cache_reg])
+  - `nx`: The names of the assets of `X`, or `nothing`. The lift reads them at the Coverage Universe, cut with [`asset_names_at`](@ref) as the covariance is.
   - `kwargs...`: More keyword arguments, for the processing of the asset covariance under `pe.mp` in [`factor_lift`](@ref).
 
 # Validation
@@ -439,7 +440,7 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
 function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
                active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-               cache_reg::Bool = false, kwargs...)
+               nx::Option{<:VecStr} = nothing, cache_reg::Bool = false, kwargs...)
     X, F = dims_oriented(dims, X, F)
     # The views land on the *factor* distribution, so they resolve against the declared factor
     # axis — not against `xkey`, which names the assets this estimator projects onto. Only the
@@ -516,7 +517,9 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     (; mu, sigma, chol, esigma, edof, ediv) = factor_lift(pe.mp, pe.ve, pe.rsd, rr,
                                                           f_posterior_mu, f_posterior_sigma,
                                                           Xi, posterior_X, T_sigma;
-                                                          mtx_sqrt = pe.mtx_sqrt, kwargs...)
+                                                          mtx_sqrt = pe.mtx_sqrt,
+                                                          nx = asset_names_at(nx, imsk),
+                                                          kwargs...)
     # The lift already measured the residual variances, so the block carries them instead of
     # making every consumer recompute them from the reconstruction error. Under `rsd = false`
     # the lift added no residual block and `esigma` is `nothing`, which is what the field then

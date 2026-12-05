@@ -924,7 +924,7 @@ No step after the window can run on no row. The optimisation step of the pipelin
 function empty_window_fit(pipe::Pipeline, fitted::AbstractVector, k::Integer,
                           data::Prices_RR)::PipelineResult
     n = length(pipe.steps)
-    m = is_allocation_step(pipe.steps[n]) ? n - 1 : n
+    m = optimisation_step_index(pipe.steps)
     opt_step = pipe.steps[m]
     @argcheck(m > k && pipe_writes(opt_step) === :opt,
               IsEmptyError("the ObservationWindow step keeps no row of the data, and the pipeline has no optimisation step to return a failure. Give the window rows of the data, or end the pipeline with an optimisation step."))

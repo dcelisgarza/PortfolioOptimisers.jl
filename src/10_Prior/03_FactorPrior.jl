@@ -640,8 +640,8 @@ end
 """
     prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} = nothing;
           dims::Int = 1, strict::Bool = false, ts::Option{<:VecDate} = nothing,
-          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, cache_reg::Bool = false,
-          kwargs...)
+          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+          nx::Option{<:VecStr} = nothing, cache_reg::Bool = false, kwargs...)
 
 Compute the prior moments of asset returns from a factor model.
 
@@ -690,6 +690,7 @@ Where:
   - $(arg_dict[:ts]) It has one entry for each observation of `X`, and the loadings result records the entries of the rows the prior result carries, or `nothing`. The method that takes a [`ReturnsResult`](@ref) passes `rd.ts`.
   - $(arg_dict[:cvg_active_mask])
   - $(arg_dict[:cache_reg])
+  - `nx`: The names of the assets of `X`, or `nothing`. The lift reads them at the Coverage Universe, cut with [`asset_names_at`](@ref) as the covariance is.
   - `kwargs...`: Additional keyword arguments passed to matrix processing and estimators.
 
 # Validation
@@ -713,7 +714,7 @@ Where:
 function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} = nothing;
                dims::Int = 1, strict::Bool = false, ts::Option{<:VecDate} = nothing,
                active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-               cache_reg::Bool = false, kwargs...)
+               nx::Option{<:VecStr} = nothing, cache_reg::Bool = false, kwargs...)
     X, F = dims_oriented(dims, X, F)
     T = size(X, 1)
     @argcheck(isnothing(ts) || length(ts) == T,
@@ -738,7 +739,9 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
                                                           posterior_X,
                                                           moment_observation_count(f_prior,
                                                                                    2);
-                                                          mtx_sqrt = pe.mtx_sqrt, kwargs...)
+                                                          mtx_sqrt = pe.mtx_sqrt,
+                                                          nx = asset_names_at(nx, cmsk),
+                                                          kwargs...)
     # The lift already measured the residual variances, so the block carries them instead of
     # making every consumer recompute them from the reconstruction error. Under `rsd = false`
     # the lift added no residual block and `esigma` is `nothing`, which is what the field then
@@ -785,7 +788,7 @@ This method passes the fields of `rd` to the returns-matrix method, which runs t
  2. Check that every [`UniverseSets`](@ref) of the tree of `pe` names the columns that it reads, with [`assert_universe_axis_order`](@ref). A universe in the factor prior names the factors of `rd`, because that prior reads the factor returns.
  3. Drop the observations of a Shared Series gap with [`shared_series_view`](@ref): a gap of the factor returns, and a gap of a vector benchmark under `pe.x_src = ExcessSource()`. The factor prior, the regression and the reconstruction then read the same observations.
  4. Read the asset returns with [`benchmark_relative_returns`](@ref) under `pe.x_src`, giving `X`.
- 5. Call the returns-matrix method with `X`, `rd.F` and `rd.pnl`, forwarding `rd.iv`, `rd.ivpa`, `rd.ne`, `rd.E`, `rd.ts`, `strict` and `cache_reg` as keyword arguments, and `dims = 1`, because a `ReturnsResult` holds its observations along the rows.
+ 5. Call the returns-matrix method with `X`, `rd.F` and `rd.pnl`, forwarding `rd.iv`, `rd.ivpa`, `rd.ne`, `rd.E`, `rd.ts`, `rd.nx` as `nx`, `strict` and `cache_reg` as keyword arguments, and `dims = 1`, because a `ReturnsResult` holds its observations along the rows.
  6. Record the observations that step 3 dropped with [`shared_series_record`](@ref), and `pe.x_src` with [`stamp_returns_source`](@ref).
 
 # Arguments
@@ -825,8 +828,8 @@ function prior(pe::FactorPrior, rd::ReturnsResult; strict::Bool = false, dims::I
     rd = shared_series_view(rd, pe.x_src, true)
     pr = prior(shared_series_estimator(pe, rows, T),
                benchmark_relative_returns(rd, pe.x_src), rd.F, rd.pnl; iv = rd.iv,
-               ivpa = rd.ivpa, ne = rd.ne, E = rd.E, ts = rd.ts, strict = strict, dims = 1,
-               cache_reg = cache_reg)
+               ivpa = rd.ivpa, ne = rd.ne, E = rd.E, ts = rd.ts, nx = rd.nx,
+               strict = strict, dims = 1, cache_reg = cache_reg)
     return stamp_returns_source(shared_series_record(pr, rows, T), pe)
 end
 

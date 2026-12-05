@@ -15,4 +15,7 @@ AbstractClusteringResult
 Int_ONC
 ClTypes
 ClE_Cl
+ClusteringLinkage
+assert_no_branchorder_keyword
+cluster_count_ceiling
 ```
