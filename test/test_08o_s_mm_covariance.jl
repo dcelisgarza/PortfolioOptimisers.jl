@@ -305,6 +305,28 @@ end
         @test_throws DomainError FastS(; n_starts = 0)
         @test_throws DomainError FastS(; n_starts = 3, n_best = 5)
     end
+    @testset "The Rocke rho over a short window (#2619)" begin
+        # The Rocke rho gives the weight zero outside a band about the typical distance, so on
+        # a short window the I-steps from a start can keep no more than p observations. That
+        # start has the M-scale Inf, and the search keeps the others.
+        rocke = SCovariance(; rho = RockeRho())
+        X10 = randn(StableRNG(510), 10, 5) ./ 100
+        k, b = POS.s_tuning(RockeRho(), 0.5, 10, 5)
+        scales = [POS.s_isteps(RockeRho(), X10, mu, S, false, k, b, POS.S_MAX_ITER)[3]
+                  for (mu, S) in POS.s_starts(DetS(), X10, nothing, 8)]
+        @test count(isinf, scales) == 4
+        @test all(isfinite, filter(!isinf, scales))
+        for ce in (rocke, MMCovariance(; s = rocke))
+            @test isposdef(@test_logs cov(ce, X10))
+        end
+        # When the search drops every start, the fit names the cause and the rho that avoids it.
+        X7 = randn(StableRNG(507), 7, 5) ./ 100
+        for ce in (rocke, MMCovariance(; s = rocke),
+                   SCovariance(; rho = RockeRho(), alg = FastS(; seed = 1)))
+            @test_throws "Use `BisquareRho`" cov(ce, X7)
+        end
+        @test isposdef(cov(SCovariance(), X7))
+    end
     @testset "Refusals" begin
         @test_throws DomainError SCovariance(; bdp = 0.6)
         @test_throws DomainError SCovariance(; bdp = 0)

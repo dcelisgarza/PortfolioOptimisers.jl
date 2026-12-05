@@ -421,6 +421,7 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
   - `h > p`. Otherwise, the method raises a `DomainError` that names `h`, `p` and the limit.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The scatter of each step is positive definite. Otherwise, the method raises the `DomainError` of [`squared_distances`](@ref) or of [`unit_determinant!`](@ref).
+  - One start of the search or more keeps weights on enough observations, see [`s_isteps`](@ref). Otherwise, the method raises the `DomainError` of [`s_search`](@ref).
 
 # Returns
 
@@ -489,7 +490,7 @@ Returns the location, the shape of determinant one and the M-scale of the best e
 
  1. Take the starts with [`s_starts`](@ref), and keep the best of a search with many starts with [`s_refine`](@ref).
  2. Do at most `maxsteps` I-steps from each start with [`s_isteps`](@ref), until the estimate does not change.
- 3. Return the estimate with the smallest M-scale. The first start wins a tie. Warn when that estimate did not converge.
+ 3. Return the estimate with the smallest M-scale. The first start wins a tie. A start whose weights keep too few observations has the M-scale `Inf`, see [`s_isteps`](@ref). Warn when the estimate did not converge.
 
 # Arguments
 
@@ -501,6 +502,10 @@ Returns the location, the shape of determinant one and the M-scale of the best e
   - `k`: The tuning constant of the rho function.
   - `b`: The right side of the equation of the M-scale.
   - `maxsteps`: The largest number of I-steps from one start, [`S_MAX_ITER`](@ref) in a fit.
+
+# Validation
+
+  - One start or more keeps weights on enough observations, see [`s_isteps`](@ref). Otherwise, the function raises a `DomainError`.
 
 # Returns
 
@@ -518,6 +523,9 @@ function s_search(alg::AbstractSAlgorithm, rho::AbstractSRho, X::MatNum,
     starts = s_refine(alg, rho, X, s_starts(alg, X, centre, h), fixed, k, b)
     fits = [s_isteps(rho, X, mu, S, fixed, k, b, maxsteps) for (mu, S) in starts]
     mu, V, s, done = fits[argmin(map(f -> f[3], fits))]
+    @argcheck(isfinite(s),
+              DomainError(size(X),
+                          "every start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `BisquareRho` or a longer window"))
     if !done
         @warn("The I-steps of the S estimate did not converge in $(maxsteps) steps. The last iterate is returned.",
               maxlog = log_limit(:warn), _id = @log_id())
@@ -651,7 +659,7 @@ An I-step is a step of the fixed-point equations of [lopuhaa1989](@cite), which 
 
  1. Scale `S` to the determinant one with [`unit_determinant!`](@ref). Compute the squared distances `t` with [`squared_distances`](@ref), and their M-scale `s` with [`m_scale`](@ref), from the start ``\\mathrm{med}(t)``.
  2. Repeat at most `maxsteps` times:
-     1. Take the weight of each observation, [`srho_weight`](@ref) at `t / s`.
+     1. Take the weight of each observation, [`srho_weight`](@ref) at `t / s`. When no more than `p` observations have a weight that is not zero, `p - 1` with a fixed centre, their weighted scatter is singular. Return the last iterate with the M-scale `Inf`, so that the search does not keep the start.
      2. Take the weighted mean and the weighted scatter of determinant one with [`weighted_shape`](@ref).
      3. Compute the new distances, and their M-scale from the start `s`.
 
@@ -668,7 +676,7 @@ An I-step is a step of the fixed-point equations of [lopuhaa1989](@cite), which 
 
 # Returns
 
-  - `(mu, V, s, done)`: The location, the shape of determinant one, the M-scale, and whether the steps converged.
+  - `(mu, V, s, done)`: The location, the shape of determinant one, the M-scale, and whether the steps converged. The M-scale is `Inf` for a start whose weights keep too few observations.
 
 # Related
 
@@ -687,7 +695,11 @@ function s_isteps(rho::AbstractSRho, X::MatNum, mu::VecNum, S::MatNum, fixed::Bo
     s = m_scale(rho, t, k, b, Statistics.median(t))
     tol = sqrt(eps(real(eltype(V))))
     for _ in 1:maxsteps
-        mun, Vn = weighted_shape(X, srho_weight.(Ref(rho), t ./ s, k), mu, fixed)
+        w = srho_weight.(Ref(rho), t ./ s, k)
+        if count(!iszero, w) < size(X, 2) + !fixed
+            return mu, V, typemax(s), false
+        end
+        mun, Vn = weighted_shape(X, w, mu, fixed)
         done = shape_converged(mu, V, mun, Vn, s, tol)
         mu, V = mun, Vn
         t = squared_distances(X, mu, V)
