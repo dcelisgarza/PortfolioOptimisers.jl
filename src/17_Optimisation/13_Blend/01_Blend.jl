@@ -480,8 +480,8 @@ $(val_dict[:count_fraction_grid])
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
   - `members`: Recursively updated through [`factory`](@ref).
-  - `fees`: Recursively updated through [`factory`](@ref).
   - `wf`: Recursively updated through [`factory`](@ref).
+  - `fees`: Recursively updated through [`factory`](@ref).
   - `fb`: Recursively updated through [`factory`](@ref).
   - `cache`: Carried unchanged through [`factory`](@ref).
 
@@ -501,8 +501,8 @@ $(val_dict[:count_fraction_grid])
 [`obs_weights_view`](@ref) indexes these fields to the selected observations:
 
   - `members`: Recursively indexed through [`obs_weights_view`](@ref).
-  - `fees`: Recursively indexed through [`obs_weights_view`](@ref).
   - `wf`: Recursively indexed through [`obs_weights_view`](@ref).
+  - `fees`: Recursively indexed through [`obs_weights_view`](@ref).
   - `fb`: Recursively indexed through [`obs_weights_view`](@ref).
   - `cache`: Removed by [`obs_weights_view`](@ref), because a state has no slice on the observation axis.
 
