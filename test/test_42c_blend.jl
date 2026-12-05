@@ -184,7 +184,7 @@
     @testset "a view of the Blend views the steps of a Pipeline member (#2626)" begin
         # A12 has the largest variance, so the selector drops it, and the bounds of the
         # member, stated over the twelve assets of the Blend, must follow the view. Each
-        # asset has its own upper bound, and the bounds of A1 to A3 bind, so a view at
+        # asset has its own upper bound, and the bounds of A1 to A7 bind, so a view at
         # other assets moves the weights.
         Xs = copy(X)
         Xs[:, 12] .*= 10
