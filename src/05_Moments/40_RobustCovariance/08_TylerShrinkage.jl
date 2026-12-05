@@ -112,7 +112,7 @@ function tyler_shape(reg::Option{<:ShapeShrinkage}, W::MatNum,
     return last(tyler_fixed_point(W, w, zeros(eltype(W), size(W, 2)), reg))
 end
 """
-    tyler_intensity_bound(W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Number
+    tyler_intensity_bound(wt::VecNum, p::Integer) -> Number
 
 Returns the intensity above which the shape of [`PenalisedShrinkage`](@ref) exists.
 
@@ -120,8 +120,8 @@ In general position a subspace of dimension ``r`` holds at most ``r`` observatio
 
 # Arguments
 
-  - `W`: The centred data.
-  - `w`: The observation weights, or `nothing`.
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
+  - `p`: The number of assets.
 
 # Returns
 
@@ -136,13 +136,11 @@ In general position a subspace of dimension ``r`` holds at most ``r`` observatio
 
   - $(ref_dict[:ollila2014]) Section V, Theorem 3.
 """
-function tyler_intensity_bound(W::MatNum, w::Option{<:StatsBase.AbstractWeights})
-    wt = observation_weight_vector(W, w)
-    return one(eltype(W)) - sum(wt) / (size(W, 2) * maximum(wt))
+function tyler_intensity_bound(wt::VecNum, p::Integer)
+    return one(eltype(wt)) - sum(wt) / (p * maximum(wt))
 end
 """
-    assert_tyler_intensity(alg::TraceNormalisedShrinkage, rho::Number, lo::Number)
-    assert_tyler_intensity(alg::PenalisedShrinkage, rho::Number, lo::Number)
+    assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number, lo::Number)
 
 Refuses a shrinkage intensity at which the shape does not exist.
 
@@ -154,10 +152,7 @@ Refuses a shrinkage intensity at which the shape does not exist.
 
 # Validation
 
-  - [`TraceNormalisedShrinkage`](@ref): `rho > 0`, or `lo` is negative.
-  - [`PenalisedShrinkage`](@ref): `rho > lo`.
-
-Otherwise, the function raises a `DomainError`.
+  - The intensity meets the condition of [`tyler_intensity_message`](@ref). Otherwise, the function raises a `DomainError` with its cause.
 
 # Returns
 
@@ -166,17 +161,59 @@ Otherwise, the function raises a `DomainError`.
 # Related
 
   - [`tyler_intensity_bound`](@ref)
+  - [`tyler_intensity_message`](@ref)
 """
-function assert_tyler_intensity(::TraceNormalisedShrinkage, rho::Number, lo::Number)
-    @argcheck(rho > zero(rho) || lo < zero(lo),
-              DomainError(rho,
-                          "the Tyler shape does not exist with no shrinkage on this sample. Use an intensity above zero, a longer window or fewer assets"))
+function assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number,
+                                lo::Number)
+    msg = tyler_intensity_message(alg, rho, lo)
+    if !isnothing(msg)
+        throw(DomainError(rho, msg))
+    end
     return nothing
 end
-function assert_tyler_intensity(::PenalisedShrinkage, rho::Number, lo::Number)
-    @argcheck(rho > lo,
-              DomainError(rho,
-                          "`PenalisedShrinkage` needs an intensity above $lo on this sample, got $rho. Use `TraceNormalisedShrinkage`, or a larger intensity"))
+"""
+    tyler_intensity_message(alg::TraceNormalisedShrinkage, rho::Number, lo::Number)
+        -> Option{String}
+    tyler_intensity_message(alg::PenalisedShrinkage, rho::Number, lo::Number)
+        -> Option{String}
+    tyler_intensity_message(alg::AbstractTylerShrinkageAlgorithm,
+                            rule::AbstractRobustShrinkageIntensity, lo::Number) -> Nothing
+
+Return the cause when the shape of a [`TylerShrinkage`](@ref) does not exist at the intensity `rho`, and `nothing` otherwise.
+
+The bound `lo` of [`tyler_intensity_bound`](@ref) reads the observation weights and the number of assets alone. A fixed intensity is known before the fit too, so a prior reads the cause of such an intensity before its fit. A rule reads its intensity from the data, so its method gives `nothing`, and [`assert_tyler_intensity`](@ref) refuses the intensity of the rule after it.
+
+# Arguments
+
+  - `alg`: The form of the shrinkage.
+  - `rho`: The intensity, or the rule that gives it.
+  - `lo`: The bound of [`tyler_intensity_bound`](@ref).
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`. With [`TraceNormalisedShrinkage`](@ref), the shape exists when `rho > 0` or `lo` is negative. With [`PenalisedShrinkage`](@ref), it exists when `rho > lo`.
+
+# Related
+
+  - [`assert_tyler_intensity`](@ref)
+  - [`tyler_fit_message`](@ref)
+"""
+function tyler_intensity_message(::TraceNormalisedShrinkage, rho::Number, lo::Number)
+    return if rho > zero(rho) || lo < zero(lo)
+        nothing
+    else
+        "the Tyler shape does not exist with no shrinkage on this sample. Use an intensity above zero, a longer window or fewer assets"
+    end
+end
+function tyler_intensity_message(::PenalisedShrinkage, rho::Number, lo::Number)
+    return if rho > lo
+        nothing
+    else
+        "`PenalisedShrinkage` needs an intensity above $lo on this sample, got $rho. Use `TraceNormalisedShrinkage`, or a larger intensity"
+    end
+end
+function tyler_intensity_message(::AbstractTylerShrinkageAlgorithm,
+                                 ::AbstractRobustShrinkageIntensity, ::Number)
     return nothing
 end
 """
@@ -248,7 +285,9 @@ function penalised_intensity(weight::Number, W::MatNum,
         V = tyler_shape(ShapeShrinkage(PenalisedShrinkage(), rho), W, w)
         return rho * p >= weight * LinearAlgebra.tr(V)
     end
-    return smallest_intensity(reaches, tyler_intensity_bound(W, w))
+    return smallest_intensity(reaches,
+                              tyler_intensity_bound(observation_weight_vector(W, w),
+                                                    size(W, 2)))
 end
 """
     tyler_intensity(rho::Number, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
@@ -292,7 +331,7 @@ end
 function tyler_intensity(rule::ConditionNumberIntensity,
                          alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
                          w::Option{<:StatsBase.AbstractWeights})
-    lo = tyler_intensity_bound(W, w)
+    lo = tyler_intensity_bound(observation_weight_vector(W, w), size(W, 2))
     function reaches(rho)
         V = tyler_shape(ShapeShrinkage(alg, rho), W, w)
         vals = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(V))
@@ -333,7 +372,7 @@ function tyler_intensity(::OracleIntensity, ::PenalisedShrinkage, W::MatNum,
     if isone(p)
         return one(eltype(W))
     end
-    lo = tyler_intensity_bound(W, w)
+    lo = tyler_intensity_bound(observation_weight_vector(W, w), size(W, 2))
     V = if lo < zero(lo)
         tyler_shape(nothing, W, w)
     else
@@ -500,7 +539,7 @@ function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimat
                                         StatsBase.cor2cov(StatsBase.cov2cor(R), s)))
     W = D / root
     rho = tyler_intensity(shr.intensity, shr.alg, W, w)
-    assert_tyler_intensity(shr.alg, rho, tyler_intensity_bound(W, w))
+    assert_tyler_intensity(shr.alg, rho, tyler_intensity_bound(wt, size(W, 2)))
     z = isnothing(centre) ? nothing : zeros(eltype(W), size(W, 2))
     mw, V = tyler_fixed_point(W, w, z, ShapeShrinkage(shr.alg, rho))
     mu = isnothing(centre) ? m + root * mw : centre

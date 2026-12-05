@@ -142,6 +142,8 @@ The coefficients are those of the R package `robustbase`, version 0.99-7, becaus
 
     The figures of [pison2002](@cite) start at 20 observations. For a smaller ``n`` that is near to ``2p``, the fitted factor is too large. At the subset fraction 1/2, ``n = 14`` and ``p = 5``, the factor of the reweighted MCD is 21, and the mean of 1000 simulated normal samples needs 2.3. At ``n = 12`` the factor is negative, and the fit raises a `DomainError`. Use `ssc = nothing` for such a sample.
 
+    The fitted ratio is not positive in more samples. At the subset fraction 1/2, the ratio of the reweighted MCD is not positive for ``p \\leq 12`` and ``n \\leq 16``. The ratio of the raw MCD is not positive at ``n = p + 1`` for ``3 \\leq p \\leq 10``. It is not positive for ``p \\geq 104`` either, for ``n`` up to a bound above ``p``, such as ``n \\leq 686`` at ``p = 500``. [`mcd_correction_message`](@ref) gives the cause, and a prior over such a window returns the `NaN` estimate in place of the raise.
+
 # Examples
 
 ```jldoctest
@@ -233,7 +235,7 @@ end
 
 Returns the small-sample factor of the MCD covariance, or one when `ssc` is `nothing`.
 
-The factor is the reciprocal of the ratio of [`pison_fraction_factor`](@ref), interpolated in the subset fraction `alpha`. Between 1/2 and 7/8 the interpolation is linear. Above 7/8 it is linear between the ratio at 7/8 and one at `alpha = 1`.
+The factor is the reciprocal of the ratio of [`pison_ratio`](@ref).
 
 # Arguments
 
@@ -245,7 +247,7 @@ The factor is the reciprocal of the ratio of [`pison_fraction_factor`](@ref), in
 
 # Validation
 
-  - The interpolated ratio is positive. Otherwise, the sample is too small for the fitted factor, and the method raises a `DomainError`.
+  - The ratio is positive. Otherwise, the sample is too small for the fitted factor, and the method raises a `DomainError` with the cause of [`mcd_correction_message`](@ref).
 
 # Returns
 
@@ -254,7 +256,8 @@ The factor is the reciprocal of the ratio of [`pison_fraction_factor`](@ref), in
 # Related
 
   - [`MCDSmallSampleCorrection`](@ref)
-  - [`pison_fraction_factor`](@ref)
+  - [`pison_ratio`](@ref)
+  - [`mcd_correction_message`](@ref)
 
 # References
 
@@ -263,19 +266,87 @@ The factor is the reciprocal of the ratio of [`pison_fraction_factor`](@ref), in
 function mcd_correction(::Nothing, p::Integer, n::Integer, alpha::Number, kind::Symbol)
     return 1
 end
-function mcd_correction(::MCDSmallSampleCorrection, p::Integer, n::Integer, alpha::Number,
-                        kind::Symbol)
+function mcd_correction(ssc::MCDSmallSampleCorrection, p::Integer, n::Integer,
+                        alpha::Number, kind::Symbol)
+    msg = mcd_correction_message(ssc, p, n, alpha, kind)
+    if !isnothing(msg)
+        throw(DomainError((n, p), msg))
+    end
+    return inv(pison_ratio(kind, alpha, p, n))
+end
+"""
+    pison_ratio(kind::Symbol, alpha::Number, p::Integer, n::Integer) -> Number
+
+Returns the fitted ratio of the expected MCD covariance to the true covariance at the subset fraction `alpha`.
+
+The function interpolates the ratio of [`pison_fraction_factor`](@ref) in `alpha`. Between 1/2 and 7/8 the interpolation is linear. Above 7/8 it is linear between the ratio at 7/8 and one at `alpha = 1`. Outside the range of the simulations of [pison2002](@cite), the ratio can be zero or negative, see [`MCDSmallSampleCorrection`](@ref).
+
+# Arguments
+
+  - `kind`: `:raw` for the raw MCD, or `:rew` for the reweighted MCD.
+  - `alpha`: The subset fraction.
+  - `p`: The number of assets.
+  - `n`: The number of observations.
+
+# Returns
+
+  - `f::Number`: The ratio.
+
+# Related
+
+  - [`pison_fraction_factor`](@ref)
+  - [`mcd_correction`](@ref)
+
+# References
+
+  - $(ref_dict[:pison2002]) Section 3.2.
+"""
+function pison_ratio(kind::Symbol, alpha::Number, p::Integer, n::Integer)
     f500 = pison_fraction_factor(kind, 0.5, p, n)
     f875 = pison_fraction_factor(kind, 0.875, p, n)
-    f = if alpha <= 0.875
+    return if alpha <= 0.875
         f500 + (f875 - f500) / 0.375 * (alpha - 0.5)
     else
         f875 + (1 - f875) / 0.125 * (alpha - 0.875)
     end
-    @argcheck(f > zero(f),
-              DomainError((n, p),
-                          "the small-sample correction of the MCD has no positive factor for $n observations of $p assets. Use a longer window, or set `ssc = nothing`"))
-    return inv(f)
+end
+"""
+    mcd_correction_message(ssc::Option{<:MCDSmallSampleCorrection}, p::Integer, n::Integer,
+                           alpha::Number, kind::Symbol) -> Option{String}
+
+Return the cause when the small-sample factor of an MCD covariance does not exist for `n` observations of `p` assets, else `nothing`.
+
+The factor exists when the ratio of [`pison_ratio`](@ref) is positive. The ratio depends on `n`, `p`, `alpha` and `kind` alone, so the cause is known before the fit. [`mcd_correction`](@ref) raises it. The method of [`fit_rows_message`](@ref) of an [`MCDCovariance`](@ref) gives it to a prior, for the raw factor, and for the reweighted factor with an [`MCDReweighting`](@ref).
+
+# Arguments
+
+  - `ssc`: The correction, or `nothing`, which has no cause.
+  - `p`: The number of assets.
+  - `n`: The number of observations.
+  - `alpha`: The subset fraction.
+  - `kind`: `:raw` for the raw MCD, or `:rew` for the reweighted MCD.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`mcd_correction`](@ref)
+  - [`MCDSmallSampleCorrection`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function mcd_correction_message(::Nothing, ::Integer, ::Integer, ::Number, ::Symbol)
+    return nothing
+end
+function mcd_correction_message(::MCDSmallSampleCorrection, p::Integer, n::Integer,
+                                alpha::Number, kind::Symbol)
+    f = pison_ratio(kind, alpha, p, n)
+    return if f > zero(f)
+        nothing
+    else
+        "the small-sample correction of the MCD has no positive factor for $n observations of $p assets. Use a longer window, or set `ssc = nothing`"
+    end
 end
 
 export MCDSmallSampleCorrection

@@ -11,6 +11,8 @@ PortfolioOptimisers.mcd_consistency
 PortfolioOptimisers.PISON_COEFFICIENTS
 PortfolioOptimisers.pison_fraction_factor
 PortfolioOptimisers.mcd_correction
+PortfolioOptimisers.pison_ratio
+PortfolioOptimisers.mcd_correction_message
 ```
 
 ## References

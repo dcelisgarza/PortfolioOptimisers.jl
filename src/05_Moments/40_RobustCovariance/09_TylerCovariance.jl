@@ -240,13 +240,48 @@ end
 function effective_observation_count(ce::TylerCovariance, X::MatNum; kwargs...)
     return observation_weight_count(get_observation_weights(ce.w, X), size(X, 1))
 end
-# The shape counts the observations of positive weight, as the fit does (#2604).
-# `fit_rows_message` documents every method.
+# The shape reads the observation weights, as the fit does (#2604, #2612). `fit_rows_message`
+# documents every method.
 function fit_rows_message(ce::TylerCovariance, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    n = count(!iszero, observation_weight_vector(X, get_observation_weights(ce.w, X)))
-    return leaf_rows_message(p -> tyler_rows_message(ce.shr, n, p), ce, X, pnl, active_mask)
+    wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p), ce, X, pnl, active_mask)
+end
+"""
+    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer) -> Option{String}
+    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer) -> Option{String}
+
+Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over observations of weights `wt` and `p` assets, and `nothing` when no limit does.
+
+The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights and on `p` alone.
+
+# Arguments
+
+  - `shr`: The shrinkage, or `nothing`.
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
+  - `p`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`fit_rows_message`](@ref)
+  - [`tyler_rows_message`](@ref)
+  - [`tyler_intensity_message`](@ref)
+"""
+function tyler_fit_message(::Nothing, wt::VecNum, p::Integer)
+    return tyler_rows_message(nothing, count(!iszero, wt), p)
+end
+function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer)
+    msg = tyler_rows_message(shr, count(!iszero, wt), p)
+    return if isnothing(msg)
+        tyler_intensity_message(shr.alg, shr.intensity, tyler_intensity_bound(wt, p))
+    else
+        msg
+    end
 end
 """
     away_from_centre(d2::VecNum) -> BitVector

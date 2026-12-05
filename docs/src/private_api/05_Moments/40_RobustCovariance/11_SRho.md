@@ -1,5 +1,5 @@
 ```@meta
-Description = "S rho, private API of PortfolioOptimisers.jl: m_scale, chisq_truncated_moment, bisquare_constant."
+Description = "S rho, private API of PortfolioOptimisers.jl: m_scale, chisq_truncated_moment, bisquare_constant, s_rho_message, rocke_width."
 ```
 
 # S rho: private API
@@ -8,4 +8,6 @@ Description = "S rho, private API of PortfolioOptimisers.jl: m_scale, chisq_trun
 PortfolioOptimisers.m_scale
 PortfolioOptimisers.chisq_truncated_moment
 PortfolioOptimisers.bisquare_constant
+PortfolioOptimisers.s_rho_message
+PortfolioOptimisers.rocke_width
 ```

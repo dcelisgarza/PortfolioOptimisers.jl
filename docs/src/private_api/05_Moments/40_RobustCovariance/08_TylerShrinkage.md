@@ -10,6 +10,7 @@ PortfolioOptimisers.ShapeShrinkage
 PortfolioOptimisers.tyler_shape
 PortfolioOptimisers.tyler_intensity_bound
 PortfolioOptimisers.assert_tyler_intensity
+PortfolioOptimisers.tyler_intensity_message
 PortfolioOptimisers.smallest_intensity
 PortfolioOptimisers.penalised_intensity
 PortfolioOptimisers.asymptotic_weight

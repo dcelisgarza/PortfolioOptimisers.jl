@@ -399,9 +399,13 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
         ew = eweights(1:30, 0.05)
         @test isposdef(cov(TylerCovariance(; shr = TylerShrinkage(), w = ew), X))
         # The bound of the penalised form reads the largest share of the weight.
-        @test POR.tyler_intensity_bound(X, nothing) ≈ 1 - 30 / 45
-        @test POR.tyler_intensity_bound(X, ew) ≈ 1 - sum(ew) / (45 * maximum(ew))
-        @test POR.tyler_intensity_bound(randn(StableRNG(1), 20, 4), nothing) == -4
+        @test POR.tyler_intensity_bound(POR.observation_weight_vector(X, nothing), 45) ≈
+              1 - 30 / 45
+        @test POR.tyler_intensity_bound(POR.observation_weight_vector(X, ew), 45) ≈
+              1 - sum(ew) / (45 * maximum(ew))
+        @test POR.tyler_intensity_bound(POR.observation_weight_vector(randn(StableRNG(1),
+                                                                            20, 4),
+                                                                      nothing), 4) == -4
     end
     @testset "Outlier flags and composition" begin
         # The cut-off with no shrinkage is the chi-squared quantile.

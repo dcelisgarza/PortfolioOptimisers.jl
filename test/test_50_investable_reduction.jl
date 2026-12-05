@@ -2435,6 +2435,17 @@ end
     ivc = ImpliedVolatility(; alg = ImpliedVolatilityRegression(; ws = 5), ppy = 252)
     rdi = ReturnsResult(; nx = nx, X = X[1:20, :], iv = abs.(X[1:20, :]) .+ 0.2)
     bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    # A limit that reads the shape of the window and the configuration alone (#2612): the
+    # small-sample factors of the default MCD have no positive value for 8 rows of 5 assets
+    # (the reweighted one) and 6 rows (the raw one), a fixed Tyler intensity of 0.1 needs more
+    # than 4 rows of 5 assets, and the Rocke rho at `arp = 0.45` has no width for 5 assets.
+    rd8 = ReturnsResult(; nx = nx, X = X[1:8, :])
+    rd6 = ReturnsResult(; nx = nx, X = X[1:6, :])
+    tpen = TylerCovariance(;
+                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                intensity = 0.1))
+    tnone = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
+    srk = SCovariance(; rho = RockeRho(; arp = 0.45))
     cases = (("MCDCovariance", EmpiricalPrior(; ce = MCDCovariance()), rd4,
               r"robust scatter of p assets"),
              ("shrunk MCDCovariance",
@@ -2461,7 +2472,23 @@ end
              ("ImpliedVolatility", EmpiricalPrior(; ce = ivc), rdi,
               r"ImpliedVolatilityRegression.ws"),
              ("a horizon", EmpiricalPrior(; ce = TylerCovariance(), horizon = 5), rd4,
-              r"observations of positive weight"))
+              r"observations of positive weight"),
+             ("the reweighted MCD factor", EmpiricalPrior(; ce = MCDCovariance()), rd8,
+              r"small-sample correction of the MCD has no positive factor for 8 observations of 5 assets"),
+             ("the raw MCD factor", EmpiricalPrior(; ce = MCDCovariance(; rw = nothing)),
+              rd6,
+              r"small-sample correction of the MCD has no positive factor for 6 observations"),
+             ("the MCD factor of RobustExpectedReturns",
+              EmpiricalPrior(; me = RobustExpectedReturns()), rd8,
+              r"small-sample correction of the MCD"),
+             ("a fixed penalised Tyler intensity", EmpiricalPrior(; ce = tpen), rd4,
+              r"`PenalisedShrinkage` needs an intensity above"),
+             ("a Tyler intensity of zero", EmpiricalPrior(; ce = tnone), rd4,
+              r"Tyler shape does not exist"),
+             ("the Rocke rho", EmpiricalPrior(; ce = srk), rd, r"width of the Rocke rho"),
+             ("the Rocke rho of an MMCovariance",
+              EmpiricalPrior(; ce = MMCovariance(; s = srk)), rd,
+              r"width of the Rocke rho"))
     @testset "$(name)" for (name, pe, r, msg) in cases
         pr = @test_logs((:warn,
                          Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: .*" *
@@ -2497,11 +2524,39 @@ end
         e
     end
     @test err.msg == PO.fit_rows_message(TylerCovariance(), rd4.X)
+    # The factors, the fixed intensity and the width raise from the cause that the prior
+    # reads (#2612).
+    for (ce, Y) in
+        ((MCDCovariance(), rd8.X), (MCDCovariance(; rw = nothing), rd6.X), (tpen, rd4.X),
+         (tnone, rd4.X), (srk, X))
+        err = try
+            cov(ce, Y)
+        catch e
+            e
+        end
+        @test isa(err, DomainError)
+        @test err.msg == PO.fit_rows_message(ce, Y)
+    end
+    @test_throws DomainError PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :rew)
+    @test PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :raw) > 1
+    # A window above each limit, or a configuration with no such limit, gives no cause.
+    @test isnothing(PO.fit_rows_message(MCDCovariance(; rw = nothing), rd8.X))
+    @test isnothing(PO.fit_rows_message(MCDCovariance(; rw = BisquareReweighting()), rd8.X))
+    @test isnothing(PO.fit_rows_message(MCDCovariance(; shr = MCDShrinkage()), rd8.X))
+    @test isnothing(PO.fit_rows_message(TylerCovariance(; shr = TylerShrinkage()), rd4.X))
+    @test isnothing(PO.fit_rows_message(tpen, rd6.X))
+    @test isnothing(PO.fit_rows_message(SCovariance(), X))
+    @test isnothing(PO.fit_rows_message(srk, hcat(X, X, X, X)))
     # A window above each limit fits, and the limit counts the assets of the Coverage
     # Universe: 12 rows cover 5 of 13 assets, so a robust scatter fits the 5.
     @test isnothing(PO.fit_rows_message(EmpiricalPrior(; ce = MCDCovariance()), X))
     Xg = hcat(X[1:12, :], fill(NaN, 12, 8))
     @test isnothing(PO.fit_rows_message(TylerCovariance(), Xg))
+    # The small-sample factor of the MCD reads the 5 covered assets too: 12 rows have no
+    # reweighted factor, and 16 rows do (#2612).
+    @test occursin("12 observations of 5 assets", PO.fit_rows_message(MCDCovariance(), Xg))
+    @test isnothing(PO.fit_rows_message(MCDCovariance(),
+                                        hcat(X[1:16, :], fill(NaN, 16, 8))))
     pg = prior(EmpiricalPrior(; ce = TylerCovariance()), Xg)
     @test count(isfinite, pg.mu) == N
     @test isnothing(PO.fit_rows_message(TylerCovariance(), fill(NaN, 2, 3)))
