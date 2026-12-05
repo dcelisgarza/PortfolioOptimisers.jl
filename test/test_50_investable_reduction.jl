@@ -2222,6 +2222,21 @@ end
     # The covariance of the `NaN` estimate is about its own `mu`, because it holds no factor
     # block to lift a location from. The location read raised a `MethodError` before.
     @test isequal(PO.forecast_location(fp, rd1), pr1.mu)
+    # A consumer that reads the factor block refuses the `NaN` estimate with the error of
+    # `investable_mask`, and a message that names the window. It gave the `IsNothingError`
+    # that tells the caller to use a factor prior, which the caller does (#2603).
+    err = try
+        PO.assert_prior_regression(pr1, :pr)
+    catch e
+        e
+    end
+    @test isa(err, PO.NoInvestableAssetError)
+    @test occursin("`pr` is the `NaN` estimate", err.msg)
+    @test_throws PO.NoInvestableAssetError PO.attribution_prior_block(pr1)
+    @test_throws PO.NoInvestableAssetError PO.asset_panel(RegressionPanel(), pr1, rd1,
+                                                          nothing)
+    # A prior that prices an asset and fits no regression keeps the `IsNothingError`.
+    @test_throws PO.IsNothingError PO.assert_prior_regression(prior(EmpiricalPrior(), rd))
     # The fit from a state over the same row gives the batch answer.
     pro = prior(PO.partial_fit!(PO.update_online_estimator(PO.Online(fp)), rd1))
     @test isequal(pro.mu, pr1.mu)

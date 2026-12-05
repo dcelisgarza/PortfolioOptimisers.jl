@@ -1027,7 +1027,7 @@ A non-investable asset of a prior that the caller gives is drawn rather than rem
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
 
 # Returns
 
@@ -1072,7 +1072,7 @@ The figure draws the **factor** axis, and a non-investable asset is on the asset
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. The regression and the low order factor block are present together, so the check establishes both.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref). The regression and the low order factor block are present together, so the check establishes both.
 
 # Returns
 
@@ -1452,7 +1452,7 @@ The figure draws the **factor** axis, and a non-investable asset is on the asset
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
 
 # Returns
 
@@ -1969,7 +1969,7 @@ The figure draws what [`cs_regression_r2`](@ref) returns and computes nothing of
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`cs_regression_r2`](@ref).
 
@@ -2000,7 +2000,7 @@ The figure draws what [`cs_regression_adjusted_r2`](@ref) returns and computes n
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`cs_regression_adjusted_r2`](@ref).
 
@@ -2031,7 +2031,7 @@ The figure draws what [`cs_regression_aic`](@ref) returns and computes nothing o
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`cs_regression_aic`](@ref).
 
@@ -2062,7 +2062,7 @@ The figure draws what [`cs_regression_bic`](@ref) returns and computes nothing o
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`cs_regression_bic`](@ref).
 
@@ -2108,7 +2108,7 @@ The figure draws what [`cs_regression_t_stats`](@ref) returns and computes nothi
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`cs_regression_t_stats`](@ref).
 
@@ -2173,7 +2173,7 @@ Where:
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`cs_regression_t_stat_exceedance_rate`](@ref).
 
@@ -2220,7 +2220,7 @@ The figure draws what [`exposure_vif`](@ref) returns and computes nothing of its
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`exposure_vif`](@ref).
 
@@ -2252,7 +2252,7 @@ The figure draws what [`exposure_condition_number`](@ref) returns and computes n
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`exposure_condition_number`](@ref).
 
@@ -2301,7 +2301,7 @@ The figure draws what [`exposure_correlation`](@ref) returns and computes nothin
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`exposure_correlation`](@ref), which raises an `IsNothingError` when the block carries no exposure history or no weight history of the kind `weighting` names.
 
@@ -2373,7 +2373,7 @@ Where:
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`exposure_ic`](@ref) at a horizon of one observation.
 
@@ -2420,7 +2420,7 @@ The figure draws one slice of the exposure history of the block and computes not
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The block carries an exposure history, else an `IsNothingError` is raised.
   - `factor` and `observation` index the history, else a `BoundsError` is raised.
@@ -2470,7 +2470,7 @@ The figure draws what [`exposure_dispersion`](@ref) returns and computes nothing
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`exposure_dispersion`](@ref), which raises an `IsNothingError` when the block carries no exposure history or no weight history of the kind `weighting` names.
 
@@ -2524,7 +2524,7 @@ The figure draws what [`exposure_stability`](@ref) returns and computes nothing 
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`exposure_stability`](@ref): `step >= 1`, else a `DomainError` is raised, and fewer than `step` observations raise a `DimensionMismatch`.
 
@@ -2562,7 +2562,7 @@ The figure draws what [`idio_calibration`](@ref) returns and computes nothing of
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`idio_calibration`](@ref), which raises an `IsNothingError` when the block carries no residuals or no predicted specific variances.
 
@@ -2605,7 +2605,7 @@ The figure draws what [`idio_tail_rate`](@ref) returns and computes nothing of i
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`idio_tail_rate`](@ref), which raises an `IsNothingError` when the block carries no residuals or no predicted specific variances.
 
@@ -2638,7 +2638,7 @@ The figure draws what [`idio_kurtosis`](@ref) returns and computes nothing of it
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`idio_kurtosis`](@ref), which raises an `IsNothingError` when the block carries no residuals or no predicted specific variances.
 
@@ -2671,7 +2671,7 @@ The figure draws what [`idio_skewness`](@ref) returns and computes nothing of it
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`idio_skewness`](@ref), which raises an `IsNothingError` when the block carries no residuals or no predicted specific variances.
 
@@ -2702,7 +2702,7 @@ The figure draws what [`idio_vol_ic`](@ref) returns and computes nothing of its 
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`idio_vol_ic`](@ref), which needs at least two observations.
 
@@ -2733,7 +2733,7 @@ The figure draws what [`idio_vol_residual_dependence`](@ref) returns and compute
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`idio_vol_residual_dependence`](@ref), which needs at least two observations.
 
@@ -3266,7 +3266,7 @@ The columns are not on one scale, and the figure rescales none of them. Read a c
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - The rules of [`factor_model_summary`](@ref).
 
@@ -3306,7 +3306,7 @@ The figure reads the factor covariance of the low order factor block that [`fact
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
 
 # Returns
 
@@ -3361,7 +3361,7 @@ Where:
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `ppy >= 0`, else `sqrt` raises a `DomainError`.
 
 # Returns
@@ -3402,7 +3402,7 @@ The figure draws [`cumulative_returns`](@ref) of each column of the factor retur
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`.
+  - `pr.rr` is not `nothing`, else [`assert_prior_regression`](@ref) raises an `IsNothingError`. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - `pr.rr` is a [`CrossSectionalFactorModel`](@ref), else the verb raises a `MethodError`: a time-series [`Regression`](@ref) carries no exposure history.
   - `csfm.csr` is not `nothing`, else an `IsNothingError` is raised.
 

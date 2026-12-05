@@ -500,9 +500,10 @@ The cause and the remedy of every error that says that a prior carries no factor
 The string is written once, so the two kinds of consumer give the same cause and remedy.
 The consumers need the loadings for different purposes. Some project factor moments
 through the loadings, and some plot them. Each consumer gives its own first sentence
-in the `lead` of [`assert_prior_regression`](@ref). No consumer writes the cause again. A
-prior has `rr === nothing` for one cause, and one remedy corrects it. Both follow from the
-rule that every wrapper estimator passes on `rr` and the factor block `fpr`.
+in the `lead` of [`assert_prior_regression`](@ref). No consumer writes the cause again. The
+check refuses the `NaN` estimate first, with its own error. Apart from it, a prior has
+`rr === nothing` for one cause, and one remedy corrects it. Both follow from the rule that
+every wrapper estimator passes on `rr` and the factor block `fpr`.
 
 ## Which errors carry it
 
@@ -531,7 +532,9 @@ Check that a prior result carries a factor block, so that a consumer can read it
 
 An estimator whose `pe` field is typed [`AbstractLowOrderPriorEstimator_F_AF`](@ref) admits the [`AbstractLowOrderPriorEstimator_AF`](@ref) part of that union. A member of that part reads factor returns only when the caller gives them. The type limits the returns that the estimator reads, and does not tell whether its result carries a regression. An estimator that projects factor moments through the loadings needs the regression, and must check for it.
 
-A prior has `pr.rr === nothing` for one cause: no estimator in the chain computed a regression, as in `EntropyPoolingPrior(; pe = EmpiricalPrior())`. No estimator removes a regression, because every wrapper estimator passes on `rr` and the factor block `fpr`. The order of the estimators in the chain has no effect. A check of `rr` covers the whole factor block, because [`LowOrderPrior`](@ref) requires `rr` and `fpr` together or not at all. For this reason, a plotting function that reads `fpr.mu` or `fpr.sigma` calls this check on `rr` before it reads them.
+A prior has `pr.rr === nothing` for two causes. The first is the `NaN` estimate, see [`no_asset_prior`](@ref). A prior over a window that it cannot price fits no regression. The window then holds no asset to read, so the check raises the error of [`investable_mask`](@ref), and a solve falls back.
+
+The second cause is a chain in which no estimator computed a regression, as in `EntropyPoolingPrior(; pe = EmpiricalPrior())`. No estimator removes a regression, because every wrapper estimator passes on `rr` and the factor block `fpr`. The order of the estimators in the chain has no effect. A check of `rr` covers the whole factor block, because [`LowOrderPrior`](@ref) requires `rr` and `fpr` together or not at all. For this reason, a plotting function that reads `fpr.mu` or `fpr.sigma` calls this check on `rr` before it reads them.
 
 The plotting functions in the factor space also read the factor block, and they get the same message. Only the first sentence is different. `lead` holds it, and [`prior_regression_remedy`](@ref) holds the rest.
 
@@ -543,6 +546,7 @@ The plotting functions in the factor space also read the factor block, and they 
 
 # Validation
 
+  - `pr` prices an asset when `pr.rr` is `nothing`, see [`prices_no_asset`](@ref). Raises a [`NoInvestableAssetError`](@ref) that names the window.
   - `!isnothing(pr.rr)`, which raises an `IsNothingError` carrying `lead` followed by [`prior_regression_remedy`](@ref).
 
 # Returns
@@ -559,6 +563,8 @@ The plotting functions in the factor space also read the factor block, and they 
 """
 function assert_prior_regression(pr::AbstractPriorResult, sym::Sym_Str = :pe;
                                  lead::AbstractString = "this estimator projects factor moments through the regression loadings, so the prior it wraps must carry one, but `$sym` produced a result with `rr === nothing`. `$sym` accepts estimators that use factor returns only optionally, so the type does not guarantee a regression.")::Nothing
+    @argcheck(!isnothing(pr.rr) || !prices_no_asset(pr),
+              NoInvestableAssetError("`$sym` is the `NaN` estimate: its window prices no asset, so the prior fitted no regression. A window of one row, or a window in the warm-up of a moment estimator, gives this estimate. Give more observations, or shorten the warm-up."))
     @argcheck(!isnothing(pr.rr), IsNothingError("$lead $prior_regression_remedy"))
     return nothing
 end
