@@ -1596,3 +1596,57 @@ fai = FiniteAllocationInput(; w = w, prices = prices, wr = ProportionalRedistrib
 - **The show** of a `FiniteAllocationInput` prints the row `wr` in place of the row `upw`.
 - **The message** of the `ArgumentError` that a rule with a wrong answer raises names a masked asset, where it named an unpriced asset.
 - **A rule of your own** subtypes `PortfolioOptimisers.AbstractWeightRedistributionAlgorithm`. Its call method does not change.
+
+## From v0.43.0 to v0.44.0
+
+### [The model of `BrownianDistanceVariance`](@id migration-next-brownian-distance-bound-scale)
+
+- **The default formulation changed.** `BrownianDistanceVariance()` now takes `alg2 = SortingNetworkOrderedWeightsArray()`. Before this change it took `alg2 = NormOneConeBrownianDistanceVariance()`. The default of `alg1` stays `QuadRiskExpr()`. The old default wrote the square of the sum of the distances into the objective, so its quadratic matrix was dense in the ``T^2`` distances. On 5 assets it took 33 s at ``T = 50``, and at ``T = 100`` the process ran out of memory at 5.4 GB. The new default solves ``T = 300`` in less than 8 s, and ``T = 600`` on 20 assets in about one minute. To keep the old pair rows, pass `alg2 = IneqBrownianDistanceVariance()` or `alg2 = NormOneConeBrownianDistanceVariance()`.
+- **The model states the closed form ``2 \sigma^2 + \bar{D}^2``.** The variance term reads the centred returns, so it needs no distance variable. Only the mean distance needs rows, and `alg2` now selects them. `alg2` also takes `ExactOrderedWeightsArray()` and `SortingNetworkOrderedWeightsArray()`, because the mean distance is an ordered weighted average of the returns. `alg1` also takes `SquaredSOCRiskExpr()`. The functor and the optimum do not change. The weights of a solve move at the tolerance of the solver: by up to `9e-5` relative on 20 assets at the default tolerances of Clarabel, where the old and the new weights are both within `3e-4` of a solve at `1e-11`.
+- **The registered keys of the model changed.** `Dt` is now a vector of the ``T (T - 1) / 2`` distances of the pairs ``i > j``, and only the two pair formulations register it and `Dx`. Before this change the model registered `Dt` as a symmetric ``T \times T`` matrix. The model now registers `bdvariance_md`, the mean distance, `bdvariance_md_ub`, the expression of the rows that bounds it, `bdvariance_mu`, the mean return, and `bdvariance_xc`, the scaled centred returns. Under `RSOCRiskExpr`, `tDt`, `tsum_Dt`, `rsoc_Dt` and `rsoc_sum_Dt` are now `t_bdvariance_var`, `t_bdvariance_md`, `rsoc_bdvariance_var` and `rsoc_bdvariance_md`, and they hold ``2 \sigma^2`` and ``\bar{D}^2``.
+- **`RiskBudgeting` with a bound on the measure** stops Clarabel at `SLOW_PROGRESS` with the default settings of Clarabel, before this change and after it. The docstring of `BrownianDistanceVariance` states the measurement and the setting `"min_switch_step_length" => 1e-3`, with which every measured case solves.
+
+#### [If you extend the library](@id migration-next-brownian-distance-bound-scale-extending)
+
+- `set_brownian_distance_variance_constraints!` is now `set_brownian_distance_mean!`. It takes the asset returns, the net returns and ``T``, and it returns the expression of the mean distance. `set_brownian_distance_risk_constraint!` takes the scaled centred returns and the mean distance in place of the distance matrix and ``1 / T^2``. `set_brownian_distance_bounds_expr!` takes no ``T``.
+
+## From v0.44.0 to v0.45.0
+
+### [A Pipeline turns its weights into share counts](@id migration-next-weights-to-shares)
+
+A `WeightsToShares` step at the end of a `Pipeline` turns the target weights of the optimisation step into share counts at the last price, so one `fit` goes from price data to share counts. These changes can reach code that you wrote for the previous release.
+
+| Previous release | This release |
+| --- | --- |
+| `PipelineContext` has seven slots and seven type parameters, with `opt` last | It has eight of each, with the slot `allocation` after `opt`. `PIPELINE_SLOTS` holds `:allocation` too |
+| A positional call of `PipelineContext` passes seven arguments | It passes eight. The keyword constructor takes `allocation = nothing` |
+| `PipelineResult` has the fields `names`, `results` and `ctx`, and three type parameters | It also has the field `mws` and a fourth type parameter. The three-argument positional form still works, with `mws = nothing` |
+| A bare `GreedyAllocation` or `DiscreteAllocation` in `steps` writes the `:opt` slot | It writes the `:allocation` slot, and runs as `WeightsToShares(; alg = it)` |
+| A `PipelineStep` that wraps a `GreedyAllocation` or a `DiscreteAllocation` declares `writes = :opt` | It declares `writes = :allocation`. `writes = :opt` raises an `ArgumentError` |
+| The internal check `assert_opt_last` | `assert_terminal_order`, which also places the allocation step |
+
+`res.w` is still the target weights, and `res.ctx.allocation` holds the allocation result. `mws` is the weights source that `predict` scores, and `nothing` when no allocation step ran.
+
+A pipeline with an allocation step reads prices, so `fit`, `cross_val_predict`, `search_cross_validation` and `partial_fit!` refuse returns data with an `ArgumentError`. Its `predict` and its `cross_val_predict` score the realised weights of the share counts by default, `mws = RealisedWeights()`. The weights that a walk-forward threads into the next fold follow the scored weights. Write `WeightsToShares(; mws = TargetWeights())` to score the target weights.
+
+The previous release:
+
+```julia
+res = fit(Pipeline(; steps = (PricesToReturns(), MeanRisk())), prices)
+fai = FiniteAllocationInput(res.ctx.opt;
+                            prices = values(prices.X)[end, :], cash = 1e4)
+alc = optimise(GreedyAllocation(), fai)
+```
+
+This release:
+
+```julia
+res = fit(Pipeline(;
+                   steps = (PricesToReturns(), MeanRisk(),
+                            WeightsToShares(; cash = 1e4))), prices)
+alc = res.ctx.allocation
+```
+
+- **A positional call** of `PipelineContext` with seven arguments raises a `MethodError`. Add `nothing` for the slot `allocation`, or use the keyword constructor.
+- **A method** that names all the type parameters of `PipelineContext` or of `PipelineResult` names one more.
+- **A step that wraps an allocator** in a `PipelineStep` declares `writes = :allocation`.
