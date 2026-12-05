@@ -24,8 +24,8 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
    #2538. It states where the weight of a removed position, the excess of a capped position and
    the deficit of a position lifted to its floor go. A second field for an inner finaliser was
    refused: its rule would replace the rule of `wr` each time a bound binds. `wr = nothing` moves
-   no mass, as in every other slot of a rule, and the finaliser still keeps the budget: each move
-   is a gap, so it fails unless the weights need no move (#2566). The family gains an internal
+   the mass to cash, as in every other slot of a rule (#2566, the ruling J4-a of 2026-12-04). See
+   § 9. The family gains an internal
    method, `redistribute_side_mass!`, that takes the receivers and the mass of one side, so a
    member moves a deficit. A plain function goes through the public functor, which reads the side
    of a masked weight from its sign, so it moves no deficit, and a book that needs one fails with a
@@ -66,7 +66,8 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
    with the retry. Each of the rest needs an asset that the greedy order removed, or a removal
    that the rule `EvenRedistribution` caused: the finaliser never brings a removed asset back.
    The test file checks each claimed failure of 600 random books against that MIP.
-   `OptimisationFailure` comes only when the other side cannot take the difference, and then the
+   `OptimisationFailure` comes only when the other side cannot take the difference, and no rule
+   is `nothing` (§ 9). Then the
    fallback chain of the optimiser runs. Its text names what the finaliser could not do: it found
    no weights that keep each side and each zero, and the rule `wr` found no asset of the other side
    that can take the difference. It does not say that no feasible vector exists (#2568). The
@@ -85,8 +86,42 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
    viewed, so a sub-portfolio views a vector threshold, and an `AssetRedistribution` maps its
    positions to the assets of the sub-portfolio. A view that keeps no asset of `idx` gives
    `nothing` (#2566), as it does in every other slot of a rule, so `wr` takes `nothing`, and
-   `AssetRedistribution` refuses an empty `idx`. `nothing` moves no mass, so each move is a gap,
-   and the finaliser fails when the other side cannot take it. The fallback chain then runs.
+   `AssetRedistribution` refuses an empty `idx`. `nothing` moves the mass of the view to cash
+   (§ 9).
+9. **A rule that is `nothing` on a side moves the mass of that side to cash** (the ruling J4-a of
+   the maintainer, 2026-12-04, #2566). Both constructors take `nothing`. The `nothing` can come
+   from the user, from the view of an `AssetRedistribution` that keeps no named asset, or from a
+   side of a `SideRedistribution`. It first moved no mass. Each move was a gap, so the finaliser
+   failed whenever a weight had to move, and the fallback chain ran. Now the weight goes where its
+   threshold or its bound sends it, to zero or to its cap, and the mass goes to cash. The
+   precedent is `Blend`: a weight that its rule leaves as cash logs a warning, or raises an
+   `ArgumentError` under `strict`. `finalise_weight_bounds` reports the mass of each side through
+   `strict_diagnostic`, and it checks the budget less that mass.
+   - **The scope is `nothing`.** A gap side whose rule is `nothing` gives its surplus to cash. It
+     does not hand it to the other side. The other choice gave cash only when no rule of either
+     side could place the mass. It handed a short surplus under `SideRedistribution(; l)` to the
+     long side, against the meaning of `nothing` in every other slot. It also failed more often,
+     because an other side that took a mass by its rule could fail on a later pass. The measure
+     took 5 000 random long-short books with a `nothing` on a side. The other choice failed 718
+     times, and this design 391 times. Each of the 391 is a floor that no rule can fund, or a
+     forced asset whose cap is under its floor. A surplus that a real rule of a gap side cannot
+     place still goes to the other side. It goes to cash when the rule of the other side is
+     `nothing`. A real rule on both sides keeps its failure, because its user asked for the
+     budget.
+   - **Cash gives no mass.** A side whose moves need more mass than they free, and that no rule
+     can fund, fails as before. A draw on cash would lift the sum of a long side over the budget.
+     That is a borrowing that no bound states, and no other slot of a rule draws on cash. The
+     retry of § 6 turns the last held asset of such a side to zero, and that run moves the mass to
+     cash. A rule of the other side still funds such a mass, so the budget stays.
+   - **The sides.** Each side keeps its sign, and its absolute sum falls by the mass that it moves
+     to cash. A long mass in cash lowers the sum of the weights, and a short mass in cash raises
+     it.
+   - **A run that keeps the budget wins.** A run can move a mass to cash after a side moved its
+     last held asset. The retry of § 6 then runs, and the first run that succeeds with no cash
+     wins. For example, `[0.8, 0.4, -0.1, -0.1]` under `st = 0.2` keeps `[0.8, 0.4, 0, -0.2]`, as
+     before the ruling.
+   - **The normal path pays nothing.** A rule that is not `nothing` never reaches the cash
+     branch, and its weights do not change.
 
 ## Consequences
 

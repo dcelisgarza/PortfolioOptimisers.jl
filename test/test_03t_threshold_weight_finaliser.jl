@@ -33,6 +33,9 @@ using HiGHS, JuMP
         # The long side is a gap side, and the short side takes the difference.
         @test owb(tf(), WeightBounds(; lb = -1.0, ub = 0.4), [0.5, 0.5, 0.3, -0.3]) ≈
               [0.4, 0.4, 0.4, -0.2]
+        # `nothing` moves the removed weight to cash, so the weights sum to 0.98.
+        w8 = owb(tf(; lt = Threshold(0.05), wr = nothing), wb01, w)
+        @test w8 == [0.6, 0.3, 0.08, 0] && sum(w8) ≈ 0.98
     end
 
     @testset "AssetRedistribution and SideRedistribution on a long-short book" begin
@@ -168,11 +171,12 @@ using HiGHS, JuMP
         @test !PO.redistributes_deficit(f, true)
         @test PO.redistributes_deficit(SideRedistribution(; l = EvenRedistribution()), true)
         @test !PO.redistributes_deficit(SideRedistribution(; s = f), false)
-        # `nothing` on both sides of a SideRedistribution moves no mass: every move is a gap.
-        rc, _ = PO.finalise_weight_bounds(tf(; lt = Threshold(0.05),
-                                             wr = SideRedistribution()), wb01,
-                                          [0.6, 0.3, 0.08, 0.02])
-        @test isa(rc, OptimisationFailure)
+        # `nothing` on both sides of a SideRedistribution moves the mass to cash.
+        wfs = tf(; lt = Threshold(0.05), wr = SideRedistribution())
+        msg = r"0.02 on its long side and 0.0 on its short side"
+        rc, w = @test_logs (:warn, msg) PO.finalise_weight_bounds(wfs, wb01,
+                                                                  [0.6, 0.3, 0.08, 0.02])
+        @test isa(rc, OptimisationSuccess) && w == [0.6, 0.3, 0.08, 0]
         # A plain function on the side that takes a gap cannot take a deficit either.
         rc, _ = PO.finalise_weight_bounds(tf(; st = Threshold(0.02), wr = f),
                                           WeightBounds(; lb = -1.0, ub = 1.0),
@@ -249,6 +253,85 @@ using HiGHS, JuMP
         @test isa(rc, OptimisationSuccess) && w ≈ [0.095, -0.1]
         # At an equal distance the side goes to zero.
         @test PO.opt_weight_bounds(tf(; st = Threshold(0.5)), wb, [0.75, -0.25]) == [0.5, 0]
+    end
+
+    @testset "A rule that is nothing on a side moves the mass of that side to cash" begin
+        fin(wf, wb, w, strict = false) = PO.finalise_weight_bounds(wf, wb, w, nothing,
+                                                                   nothing, nothing,
+                                                                   nothing, strict)
+        cash(l, s) = Regex("a weight of $l on its long side and $s on its short side")
+        wn = tf(; lt = Threshold(0.05), wr = nothing)
+        # A cap sends its excess to cash, and a removed weight goes to cash too.
+        wb = WeightBounds(; lb = 0.0, ub = 0.5)
+        rc, w = @test_logs (:warn, r"on its long side") fin(wn, wb, [0.6, 0.3, 0.08, 0.02])
+        @test isa(rc, OptimisationSuccess) && w == [0.5, 0.3, 0.08, 0] && sum(w) ≈ 0.88
+        # Under `strict`, the move to cash raises.
+        @test_throws ArgumentError fin(wn, wb, [0.6, 0.3, 0.08, 0.02], true)
+        # A short side keeps its sign, and its mass to cash raises the sum of the weights. The
+        # long side keeps its rule and its weights: cash takes the short mass, not the long side.
+        wls = WeightBounds(; lb = -1.0, ub = 1.0)
+        wf = tf(; lt = Threshold(0.05), st = Threshold(0.05),
+                wr = SideRedistribution(; l = ProportionalRedistribution()))
+        w0 = [0.6, 0.5, 0.02, -0.15, -0.1, -0.01]
+        rc, w = @test_logs (:warn, cash(0.0, 0.01)) fin(wf, wls, w0)
+        @test isa(rc, OptimisationSuccess)
+        @test w ≈ [0.6 * 1.12 / 1.1, 0.5 * 1.12 / 1.1, 0, -0.15, -0.1, 0]
+        @test sum(w) ≈ sum(w0) + 0.01
+        @test all(w[1:2] .> 0) && all(w[4:5] .< 0)
+        # The long side is a gap side, and the short side, under `nothing`, takes no mass, so
+        # the excess goes to cash and the short weight stays.
+        wf = tf(; wr = SideRedistribution(; l = ProportionalRedistribution()))
+        wbg = WeightBounds(; lb = -1.0, ub = 0.4)
+        rc, w = @test_logs (:warn, r"long side and 0.0 on its short side") fin(wf, wbg,
+                                                                               [0.5, 0.5,
+                                                                                0.3, -0.3])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.4, 0.4, 0.4, -0.3]
+        # The short side is a gap side, and the long side takes no mass: the short excess goes
+        # to cash, and the sum rises.
+        wf = tf(; wr = SideRedistribution(; s = ProportionalRedistribution()))
+        wbs = WeightBounds(; lb = -0.05, ub = 1.0)
+        rc, w = @test_logs (:warn, r"0.0 on its long side and 0.1") fin(wf, wbs,
+                                                                        [0.6, 0.6, -0.1,
+                                                                         -0.1])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.6, 0.6, -0.05, -0.05] && sum(w) ≈ 1.1
+        # Cash gives no mass. A forced asset under its floor fails when no rule gives it one,
+        # and the fallback chain runs.
+        wbf = WeightBounds(; lb = [0, 0, 0.02], ub = 1.0)
+        rc, w = @test_logs fin(wn, wbf, [0.6, 0.39, 0.01])
+        @test isa(rc, OptimisationFailure)
+        @test occursin("The long side needs a mass of 0.04", rc.res)
+        @test occursin("Cash takes a mass that no rule places, and it gives no mass.",
+                       rc.res)
+        # A rule of the other side gives it, so the budget stays.
+        wf = tf(; lt = Threshold(0.05), wr = SideRedistribution(; s = EvenRedistribution()))
+        rc, w = @test_logs fin(wf, WeightBounds(; lb = [0, 0, 0.02, -1], ub = 1.0),
+                               [0.6, 0.39, 0.01, -0.2])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.6, 0.39, 0.05, -0.24]
+        # When the nearer sum of a last asset needs a mass, the other choice moves it to cash.
+        rc, w = @test_logs (:warn, cash(0.04, 0.0)) fin(wn, wb01, [0.03, 0.01])
+        @test isa(rc, OptimisationSuccess) && w == [0, 0]
+        # A run that keeps the budget wins over a run that moves a mass to cash.
+        rc, w = @test_logs fin(tf(; st = Threshold(0.2), wr = nothing), wls,
+                               [0.8, 0.4, -0.1, -0.1])
+        @test isa(rc, OptimisationSuccess) && w ≈ [0.8, 0.4, 0, -0.2]
+        # The rule of a side states whether that side takes cash.
+        @test PO.leaves_cash(nothing, true) && PO.leaves_cash(nothing, false)
+        @test !PO.leaves_cash(ProportionalRedistribution(), true)
+        sr = SideRedistribution(; l = EvenRedistribution())
+        @test !PO.leaves_cash(sr, true) && PO.leaves_cash(sr, false)
+        # A deficit within the tolerance is a rounding error, and cash takes it.
+        b = PO.threshold_book(wn, wb01, [0.6, 0.4])
+        @test PO.threshold_transfer!(b, nothing, 1, -1e-17) == (nothing, -1e-17)
+        @test isnothing(PO.threshold_transfer!(b, nothing, 1, 0.1)[1])
+        @test occursin("needs a mass", PO.threshold_transfer!(b, nothing, 1, -0.1)[1])
+        # An optimiser reads the strictness of its own field.
+        rd = ReturnsResult(; nx = string.('a':'d'), X = 0.01 .* randn(StableRNG(1), 60, 4))
+        wbe = WeightBounds(; lb = 0.0, ub = 0.2)
+        ewn = EqualWeighted(; wb = wbe, wf = tf(; wr = nothing))
+        res = @test_logs (:warn, r"on its long side and 0.0") optimise(ewn, rd)
+        @test isa(res.retcode, OptimisationSuccess) && res.w ≈ fill(0.2, 4)
+        ews = EqualWeighted(; wb = wbe, wf = tf(; wr = nothing), strict = true)
+        @test_throws ArgumentError optimise(ews, rd)
     end
 
     @testset "Each claimed failure on random books is checked against a MIP" begin
@@ -440,26 +523,27 @@ using HiGHS, JuMP
         wf = tf(; lt = Threshold(0.21), wr = AssetRedistribution(; idx = 5))
         @test optimise(EqualWeighted(; wf = wf), rd).w ≈ [0, 0, 0, 0, 1, 0]
         @test PO.port_opt_view(wf, [2, 5, 6]).wr.idx == [2]
-        # A view that keeps no asset of idx gives `nothing`, which moves no mass, so each
-        # move is a gap, and the finaliser fails when the other side cannot take it.
+        # A view that keeps no asset of idx gives `nothing`, which moves the mass to cash.
         v = PO.port_opt_view(wf, [1, 2])
         @test isnothing(v.wr)
-        rc, _ = PO.finalise_weight_bounds(v, wb01, [0.9, 0.1])
-        @test isa(rc, OptimisationFailure)
+        long01 = r"0.1 on its long side and 0.0 on its short side"
+        rc, w = @test_logs (:warn, long01) PO.finalise_weight_bounds(v, wb01, [0.9, 0.1])
+        @test isa(rc, OptimisationSuccess) && w == [0.9, 0]
         @test PO.opt_weight_bounds(v, wb01, [0.7, 0.3]) == [0.7, 0.3]
-        # Both forms take `wr = nothing`. A book that needs no move passes, a long-short book
-        # that removes a long fails, and a vector threshold moves nothing either.
+        # Both forms take `wr = nothing`. A book that needs no move passes, and a long-short
+        # book that removes a long moves it to cash.
         @test isnothing(tf(; lt = Threshold(0.21), wr = nothing).wr)
         @test isnothing(ThresholdWeightFinaliser(Threshold(0.21), nothing, nothing).wr)
         wbls = WeightBounds(; lb = -1.0, ub = 1.0)
-        rc, w = PO.finalise_weight_bounds(tf(; lt = Threshold(0.2), wr = nothing), wbls,
-                                          [0.8, 0.1, 0.4, -0.3])
-        @test isa(rc, OptimisationFailure)
-        rc, w = PO.finalise_weight_bounds(tf(; lt = Threshold(0.2), wr = nothing), wbls,
-                                          [0.8, 0.5, -0.3])
+        wn = tf(; lt = Threshold(0.2), wr = nothing)
+        rc, w = @test_logs (:warn, long01) PO.finalise_weight_bounds(wn, wbls,
+                                                                     [0.8, 0.1, 0.4, -0.3])
+        @test isa(rc, OptimisationSuccess) && w == [0.8, 0, 0.4, -0.3]
+        rc, w = @test_logs PO.finalise_weight_bounds(wn, wbls, [0.8, 0.5, -0.3])
         @test isa(rc, OptimisationSuccess) && w == [0.8, 0.5, -0.3]
         # Under NestedClustered, each sub-portfolio views the rule. The cluster that holds
-        # asset 6 meets its thresholds, and a cluster with no asset of idx fails alone.
+        # asset 6 meets its thresholds. A cluster with no asset of idx moves the weights that
+        # it removes to cash, so the outer weights sum to less than one.
         X = 0.01 .* randn(StableRNG(5), 250, 6) .+ 0.0005
         rd = ReturnsResult(; nx = string.('a':'f'), X = X)
         nco = NestedClustered(;
@@ -468,13 +552,13 @@ using HiGHS, JuMP
                                                            wr = AssetRedistribution(;
                                                                                     idx = 6))),
                               opto = EqualWeighted())
-        res = optimise(nco, rd)
-        @test count(r -> isa(r.retcode, OptimisationSuccess), res.resi) >= 1
+        res = @test_logs (:warn, r"0.7 on its long side") optimise(nco, rd)
         for r in res.resi
-            @test isa(r.retcode, OptimisationFailure) ||
-                  all(x -> iszero(x) || x >= 0.3 - 1e-12, r.w)
+            @test isa(r.retcode, OptimisationSuccess)
+            @test all(x -> iszero(x) || x >= 0.3 - 1e-12, r.w)
         end
-        @test res.w[6] > 0
+        @test sort(sum.(getproperty.(res.resi, :w))) ≈ [0.3, 1.0]
+        @test res.w[6] > 0 && sum(res.w) ≈ 0.65
     end
 
     @testset "The finaliser runs in each fold, and a schedule changes it per fold" begin
