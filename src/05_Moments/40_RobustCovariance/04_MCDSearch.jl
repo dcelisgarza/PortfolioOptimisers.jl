@@ -681,7 +681,7 @@ end
 
 Returns the exact MCD subset of one variable whose centre is fixed at zero.
 
-The scatter of a subset about zero is the mean of its squares, so the subset is the `h` values of the smallest absolute value. When these are `h` zeros, the subset can be an exact fit. With `regular`, the function then returns the best subset that is not an exact fit: `h - 1` zeros and the value of the least absolute value that is not zero.
+The scatter of a subset about zero is the mean of its squares, so the subset is the `h` values of the smallest absolute value. When these are `h` zeros, the subset can be an exact fit. With `regular`, the function then returns the best subset that is not an exact fit. It holds `h - 1` zeros and the least absolute value that is not zero.
 
 # Arguments
 
@@ -713,7 +713,7 @@ end
 
 Returns the positions of the exact MCD subset of data of one variable, and the shrinkage intensity.
 
-The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, shrunk at its intensity, is singular, see [`scatter_cholesky`](@ref). Its values are then all equal, or all zero with a fixed centre, and no shrinkage or an intensity of zero leaves the scatter at zero. A positive intensity makes the scatter regular, so the subset is not an exact fit. At an exact fit, the rule `exact` gives the subset its objective, [`exact_fit_objective`](@ref) at `Inf`. An objective of `Inf` keeps the subset of the least scatter that is not an exact fit.
+The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, shrunk at its intensity, is singular, see [`scatter_cholesky`](@ref). Its values are then all equal, or all zero with a fixed centre. No shrinkage or an intensity of zero leaves its scatter at zero. A positive intensity makes the scatter regular, so the subset is not an exact fit. At an exact fit, the rule `exact` gives the subset its objective, [`exact_fit_objective`](@ref) at `Inf`. An objective of `Inf` keeps the subset of the least scatter that is not an exact fit.
 
 # Arguments
 
