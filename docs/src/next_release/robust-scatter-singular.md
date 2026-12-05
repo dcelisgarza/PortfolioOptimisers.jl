@@ -1,16 +1,24 @@
 ```@meta
-Description = "Migration notes: a rule of the Tyler shrinkage intensity takes the centre of the fit as a fifth argument"
+Description = "Migration notes: SCovariance takes a rule for a degenerate start of its search, and a rule of the Tyler shrinkage intensity takes the centre of the fit"
 ```
 
-# [A rule of the Tyler shrinkage intensity takes the centre of the fit](@id migration-next-robust-scatter-singular)
+# [SCovariance takes a rule for a degenerate start, and a Tyler intensity rule takes the centre of the fit](@id migration-next-robust-scatter-singular)
+
+`SCovariance` gains the field `degenerate`. Its default keeps each result of a call that does not name the field.
 
 | Before | Now |
 | --- | --- |
+| A start of the S search whose `RockeRho` weights keep no more than `p` observations is dropped, and the fit raises when every start is dropped | The field `degenerate` holds that rule, `DropDegenerateStart()` by default. `degenerate = nothing` drops no start: the search raises a `DomainError` at the first such start. `MMCovariance` reads the rule of its field `s` |
+| The positional constructor of `SCovariance` takes `me`, `rho`, `bdp`, `alg`, `q` and `cache` | It takes `degenerate` after `alg`. The keyword constructor takes it with its default |
+| A search of your own implements `s_refine(alg, rho, X, starts, fixed, k, b)` | It implements `s_refine(alg, rho, X, starts, fixed, k, b, degenerate)`, and passes `degenerate` to `s_isteps` |
 | A rule of your own for `TylerShrinkage` subtypes `AbstractRobustShrinkageIntensity` and implements `tyler_intensity(rule, alg, W, w)`, with four arguments | It implements `tyler_intensity(rule, alg, W, w, centre)`. `centre` is the centre of the fit, the zero vector in the coordinates of `W`, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. The fit calls the method with five arguments alone, so a rule with the method of four arguments raises a `MethodError` |
+
+A rule of your own for a degenerate start subtypes `AbstractDegenerateStartRule` and implements `degenerate_start_scale`, the M-scale that the search gives to the start.
 
 Before:
 
 ```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), 0.975, nothing)
 struct MyIntensity <: PortfolioOptimisers.AbstractRobustShrinkageIntensity end
 function PortfolioOptimisers.tyler_intensity(::MyIntensity,
                                              ::PortfolioOptimisers.AbstractTylerShrinkageAlgorithm,
@@ -22,6 +30,8 @@ end
 Now:
 
 ```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), DropDegenerateStart(), 0.975, nothing)
+ce = SCovariance(; rho = RockeRho(), degenerate = nothing)
 struct MyIntensity <: PortfolioOptimisers.AbstractRobustShrinkageIntensity end
 function PortfolioOptimisers.tyler_intensity(::MyIntensity,
                                              ::PortfolioOptimisers.AbstractTylerShrinkageAlgorithm,

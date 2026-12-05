@@ -173,13 +173,14 @@ end
         @test k ≈ POS.bisquare_constant(0.5, 3)
         @test b == 0.5
         @test_logs (:warn, r"did not converge") POS.s_search(DetS(), BisquareRho(), X,
-                                                             nothing, 52, k, b, 1)
+                                                             nothing, 52, k, b, 1,
+                                                             DropDegenerateStart())
         s = StatsAPI.fit(SCovariance(), X)
         @test_logs (:warn, r"did not converge") POS.bisquare_mstep(BisquareReweighting(), X,
                                                                    s.mu, s.sigma, false,
                                                                    0.975, 1)
         _, _, _, done = POS.s_isteps(BisquareRho(), X, vec(mean(X; dims = 1)), cov(X),
-                                     false, k, b, 1)
+                                     false, k, b, 1, DropDegenerateStart())
         @test !done
         # A low efficiency moves the lower bound of the search of the constant.
         for eff in (0.01, 0.001)
@@ -187,9 +188,9 @@ end
             @test POS.bisquare_efficiency(ShapeEfficiency(), 3, c2) ≈ eff
         end
         @test POS.chisq_truncated_moment(3, Inf, [0.0, 1.0]) ≈ 3
-        @test POS.s_refine(DetS(), BisquareRho(), X, [(s.mu, s.sigma)], false, k, b) ==
-              [(s.mu, s.sigma)]
-        @test POS.show_fields(SCovariance()) == (:me, :rho, :bdp, :alg, :q)
+        @test POS.s_refine(DetS(), BisquareRho(), X, [(s.mu, s.sigma)], false, k, b,
+                           nothing) == [(s.mu, s.sigma)]
+        @test POS.show_fields(SCovariance()) == (:me, :rho, :bdp, :alg, :degenerate, :q)
         @test POS.show_fields(MMCovariance()) == (:s, :rw, :q)
     end
     @testset "The other options (#2365)" begin
@@ -243,14 +244,15 @@ end
         runs = POS.s_refine(FastS(; n_starts = 4, n_best = 2), BisquareRho(), X,
                             [(s.mu, s.sigma), (vec(mean(X; dims = 1)), cov(X)),
                              (s.mu, 2 .* s.sigma), (zeros(3), Matrix(1.0I, 3, 3))], false,
-                            POS.s_tuning(BisquareRho(), 0.5, 100, 3)...)
+                            POS.s_tuning(BisquareRho(), 0.5, 100, 3)...,
+                            DropDegenerateStart())
         @test length(runs) == 2
         # The refinement keeps the `n_best` starts with the smallest M-scales, in that order.
         kb = POS.s_tuning(BisquareRho(), 0.5, 100, 3)
         starts = [(s.mu, s.sigma), (vec(mean(X; dims = 1)), cov(X)), (s.mu, 2 .* s.sigma),
                   (zeros(3), Matrix(1.0I, 3, 3))]
-        refined = [POS.s_isteps(BisquareRho(), X, mu, S, false, kb..., 2)
-                   for (mu, S) in starts]
+        refined = [POS.s_isteps(BisquareRho(), X, mu, S, false, kb..., 2,
+                                DropDegenerateStart()) for (mu, S) in starts]
         order = sortperm([r[3] for r in refined])[1:2]
         @test all(runs[j][1] == refined[i][1] && runs[j][2] == refined[i][2]
                   for (j, i) in enumerate(order))
@@ -308,17 +310,36 @@ end
     @testset "The Rocke rho over a short window (#2619)" begin
         # The Rocke rho gives the weight zero outside a band about the typical distance, so on
         # a short window the I-steps from a start can keep no more than p observations. That
-        # start has the M-scale Inf, and the search keeps the others.
+        # start is degenerate. The default rule gives it the M-scale Inf, and the search keeps
+        # the others.
         rocke = SCovariance(; rho = RockeRho())
+        @test rocke.degenerate === DropDegenerateStart()
         X10 = randn(StableRNG(510), 10, 5) ./ 100
         k, b = POS.s_tuning(RockeRho(), 0.5, 10, 5)
-        scales = [POS.s_isteps(RockeRho(), X10, mu, S, false, k, b, POS.S_MAX_ITER)[3]
-                  for (mu, S) in POS.s_starts(DetS(), X10, nothing, 8)]
+        starts = POS.s_starts(DetS(), X10, nothing, 8)
+        scales = [POS.s_isteps(RockeRho(), X10, mu, S, false, k, b, POS.S_MAX_ITER,
+                               DropDegenerateStart())[3] for (mu, S) in starts]
         @test count(isinf, scales) == 4
         @test all(isfinite, filter(!isinf, scales))
         for ce in (rocke, MMCovariance(; s = rocke))
             @test isposdef(@test_logs cov(ce, X10))
         end
+        # `nothing` skips the rule: the search raises at the first degenerate start, also
+        # when other starts fit, and through the S estimate of an MM fit.
+        bare = SCovariance(; rho = RockeRho(), degenerate = nothing)
+        for ce in (bare, MMCovariance(; s = bare),
+                   SCovariance(; rho = RockeRho(), degenerate = nothing, alg = FastS(; seed = 1)))
+            @test_throws "Use `degenerate = DropDegenerateStart()`" cov(ce, X10)
+        end
+        @test_throws DomainError POS.s_isteps(RockeRho(), X10,
+                                              starts[findfirst(isinf, scales)]..., false, k,
+                                              b, POS.S_MAX_ITER, nothing)
+        # A window with no degenerate start gives the same fit under both readings.
+        Y = randn(StableRNG(3), 60, 3)
+        @test cov(bare, Y) == cov(rocke, Y)
+        # The positional constructor takes the rule after the search.
+        @test SCovariance(nothing, RockeRho(), 0.5, DetS(), nothing, 0.975, nothing).degenerate ===
+              nothing
         # When the search drops every start, the fit names the cause and the rho that avoids it.
         X7 = randn(StableRNG(507), 7, 5) ./ 100
         for ce in (rocke, MMCovariance(; s = rocke),

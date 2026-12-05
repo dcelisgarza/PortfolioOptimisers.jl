@@ -1,5 +1,5 @@
 ```@meta
-Description = "S covariance, public API of PortfolioOptimisers.jl: AbstractSAlgorithm, DetS, FastS, RobustStartS, SCovariance, s_starts, s_refine, StatsAPI.fit."
+Description = "S covariance, public API of PortfolioOptimisers.jl: AbstractSAlgorithm, DetS, FastS, RobustStartS, AbstractDegenerateStartRule, DropDegenerateStart, …"
 ```
 
 # S covariance
@@ -9,6 +9,9 @@ AbstractSAlgorithm
 DetS
 FastS
 RobustStartS
+AbstractDegenerateStartRule
+DropDegenerateStart
+PortfolioOptimisers.degenerate_start_scale
 SCovariance
 PortfolioOptimisers.s_starts
 PortfolioOptimisers.s_refine
