@@ -63,7 +63,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the weighted variance of one asset over its observed sample, or `NaN` when the sample gives it no value.
 
-The function reads the observations that `obs` marks, with their weights, through [`observed_sample`](@ref). `StatsBase` then reads the bias correction of the type of the weights on that sample. A sample with no observation of positive weight is `NaN`, and so is a sample whose divisor is not positive, through [`weighted_moment_guard`](@ref).
+The function reads the observations that `obs` marks, with their weights, through [`observed_sample`](@ref). The variance takes the bias correction of the type of the weights on that sample, through [`weighted_moment`](@ref). A sample with no observation of positive weight is `NaN`, and so is a sample whose divisor is not positive.
 
 # Arguments
 
@@ -79,7 +79,7 @@ The function reads the observations that `obs` marks, with their weights, throug
 # Related
 
   - [`observed_sample`](@ref)
-  - [`weighted_moment_guard`](@ref)
+  - [`weighted_moment`](@ref)
   - [`has_positive_weight`](@ref)
 """
 function weighted_observed_variance(x::VecNum, w::ObsWeights, obs::AbstractVector{Bool},
@@ -87,8 +87,7 @@ function weighted_observed_variance(x::VecNum, w::ObsWeights, obs::AbstractVecto
     xo, wo = observed_sample(x, w, obs)
     Tf = eltype(x)
     return if has_positive_weight(wo, length(xo))
-        Tf(weighted_moment_guard(Statistics.var(xo, wo; corrected = corrected), wo,
-                                 corrected))
+        Tf(weighted_moment(c -> Statistics.var(xo, wo; corrected = c), wo, corrected))
     else
         Tf(NaN)
     end
@@ -164,7 +163,7 @@ end
 
 Returns the estimator that a weighted correlation of [`GeneralCovariance`](@ref) calls.
 
-A correlation does not read the divisor of the weights, because the divisor cancels between the covariance and the two standard deviations. But a divisor that is not positive gives a variance at or below zero, and the square root of the diagonal then has no value, or throws. Frequency weights that sum to one or less give such a divisor under the correction. So the `StatsBase.SimpleCovariance` method returns an uncorrected estimator when the corrected divisor is not positive. The divisor of an uncorrected fit is the sum of the weights, which is positive. A positive divisor keeps `ce`, so a valid correlation does not change. A sample with fewer than two observations of positive weight then has no correlation off the diagonal, as [`weighted_comoment_guard`](@ref) states.
+A correlation does not read the divisor of the weights, because the divisor cancels between the covariance and the two standard deviations. But a divisor that is not positive gives a variance at or below zero, and the square root of the diagonal then has no value, or throws. Frequency weights that sum to one or less give such a divisor under the correction. So the `StatsBase.SimpleCovariance` method returns an uncorrected estimator when the corrected divisor is not positive. The divisor of an uncorrected fit is the sum of the weights, which is positive. A positive divisor keeps `ce`, so a valid correlation does not change. A sample with fewer than two observations of positive weight then has no correlation off the diagonal, as [`weighted_correlation_guard`](@ref) states. The method reads the divisor of `StatsBase` and not the divisor of [`weighted_moment_correction`](@ref), because the corrected estimator divides by the divisor of `StatsBase`. A divisor of analytic weights that lost some of its digits still gives the correlation, because the divisor cancels. A divisor that lost all of them is zero, and the uncorrected estimator then gives the correlation.
 
 The fallback returns `ce` without change, because the library does not know the divisor of any other estimator.
 
@@ -179,8 +178,8 @@ The fallback returns `ce` without change, because the library does not know the 
 
 # Related
 
-  - [`weighted_comoment_guard`](@ref)
-  - [`weighted_moment_guard`](@ref)
+  - [`weighted_correlation_guard`](@ref)
+  - [`weighted_moment_correction`](@ref)
   - [`cor(ce::GeneralCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)`](@ref)
 """
 function weighted_correlation_estimator(ce::StatsBase.CovarianceEstimator,
@@ -271,7 +270,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the weighted covariance of the pair of assets `i` and `j` over the observations that both share, or `NaN` when the sample gives it no value.
 
-The pair reads the rows at which both assets are valid, with their weights, through [`observed_sample`](@ref). A [`DynamicAbstractWeights`](@ref) resolves on those rows of `Xo`. The covariance goes through [`robust_cov`](@ref) with a `StatsBase.SimpleCovariance`, the call of the weighted path of [`GeneralCovariance`](@ref), and [`weighted_comoment_guard`](@ref) writes `NaN` when the divisor of the weights is not positive. A pair with no observation of positive weight is `NaN`.
+The pair reads the rows at which both assets are valid, with their weights, through [`observed_sample`](@ref). A [`DynamicAbstractWeights`](@ref) resolves on those rows of `Xo`. The covariance goes through [`robust_cov`](@ref) with a `StatsBase.SimpleCovariance`, the call of the weighted path of [`GeneralCovariance`](@ref). It takes the divisor of [`weighted_moment`](@ref), which writes `NaN` when the divisor of the weights is not positive. A pair with no observation of positive weight is `NaN`.
 
 # Arguments
 
@@ -291,7 +290,7 @@ The pair reads the rows at which both assets are valid, with their weights, thro
 
   - [`weighted_pair_sample`](@ref)
   - [`observed_sample`](@ref)
-  - [`weighted_comoment_guard`](@ref)
+  - [`robust_cov`](@ref)
 """
 function weighted_pair_covariance(D::MatNum, Xo::MatNum, msk::AbstractMatrix{Bool},
                                   w::ObsWeights, i::Integer, j::Integer, corrected::Bool,
@@ -302,9 +301,9 @@ function weighted_pair_covariance(D::MatNum, Xo::MatNum, msk::AbstractMatrix{Boo
     if !has_positive_weight(wo, count(obs))
         return Tf(NaN)
     end
-    sc = StatsBase.SimpleCovariance(; corrected = corrected)
-    sigma = robust_cov(sc, D[obs, [i, j]], wo; mean = mean)
-    return Tf(weighted_comoment_guard(Statistics.cov, sc, sigma, wo)[1, 2])
+    sigma = robust_cov(StatsBase.SimpleCovariance(; corrected = corrected), D[obs, [i, j]],
+                       wo; mean = mean)
+    return Tf(sigma[1, 2])
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -112,7 +112,9 @@
     `AbstractPipelineEstimator`, `AbstractPipelineResult` and `BaseSmythBrobyCovariance` joined
     with their `# Interfaces` sections on 2026-10-28 (issue #1890, from the verdict of #1874).
     `AbstractUnpricedWeightAlgorithm` joined with its `# Interfaces` section on 2026-11-02
-    (issue #1950): the rule of `FiniteAllocationInput` for the weight of an Unpriced Asset.
+    (issue #1950): the rule of `FiniteAllocationInput` for the weight of an Unpriced Asset. It
+    became `AbstractWeightRedistributionAlgorithm` on 2026-12-03 (issue #2538), a rule for the
+    weight of any mask of assets.
     `AbstractWeightBoundsEstimator` joined with its `# Interfaces` section on 2026-11-05
     (issue #2006): `WeightBoundsEstimator` and `ScoreWeightBounds` subtype it.
     `AbstractCountOrFraction` joined with its `# Interfaces` section on 2026-11-06
@@ -122,7 +124,9 @@
     #2002): `EachValue` and `PerCandidate` subtype it, and the slot `r_sca` of a search holds
     one of them. `AbstractPositionReading` and `AbstractConcentrationAlgorithm` joined with
     their `# Interfaces` sections on 2026-11-23 (issue #2018): the readings and the forms of
-    a `ConcentrationLimit` subtype them.
+    a `ConcentrationLimit` subtype them. `HeldSideFormulation` joined with its `# Interfaces`
+    section on 2026-12-03 (issue #2512): `WeightBoundsHeldSide` and `LinearRelaxationHeldSide`
+    subtype it, and the field `alg` of a `MixedIntegerRiskBudgeting` holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -280,10 +284,10 @@
         :AbstractUnfittedReturnMask,
         :AbstractUnknownEntryRule,
         :AbstractUnpenalisedRegressionTarget,
-        :AbstractUnpricedWeightAlgorithm,
         :AbstractUnseenMemberRule,
         :AbstractVarianceEstimator,
         :AbstractWeightBoundsEstimator,
+        :AbstractWeightRedistributionAlgorithm,
         :AbstractWindowRule,
         :AbstractZeroStartDebias,
         :BaseGerberCovariance,
@@ -309,6 +313,7 @@
         :GerberIQEpsEstimator,
         :GerberIQGammaEstimator,
         :GerberIQScalerEstimator,
+        :HeldSideFormulation,
         :HierarchicalOptimisationResult,
         :ImpliedVolatilityAlgorithm,
         :JuMPWeightFinaliserFormulation,

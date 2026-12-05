@@ -260,18 +260,176 @@ abstract type AbstractDecompositionContract end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype of the rules that find the sides of each asset on which a head that holds each asset can hold it.
+
+The row of the logarithm of [`MixedIntegerRiskBudgeting`](@ref) makes each weight nonzero, so the model holds each asset on a side that its rows leave open. The rows of [`set_held_parts_constraints!`](@ref) read the weight bounds of each call. A linear row other than a bound can close a side too, such as a linear constraint ``w_i \\geq 0`` or a short budget of zero. A member of this family selects whether the build also finds such a side, and holds each asset on its other side. Both members give the same optimum. They differ in the rows that the mixed-integer solver reads, and in the cost of the build. [`set_held_side_constraints!`](@ref) dispatches on the member.
+
+All concrete types that select such a rule should subtype `HeldSideFormulation`.
+
+# Interfaces
+
+To add a rule, subtype `HeldSideFormulation` and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.set_held_side_constraints!`.
+
+## `set_held_side_constraints!`
+
+  - `set_held_side_constraints!(model::JuMP.Model, slv::Slv_VecSlv, wbs::Tuple, alg::MyFormulation) -> Nothing`: Holds each asset on a side that the rows of `model` leave open. The build calls it once, after every row of every block, on a head whose contract records `held = true`. The verb has no fallback for a subtype, so a subtype with no method of its own raises. A row that it adds removes only integer solutions with no book, so the optimum does not change. Register each row in the model.
+
+### Arguments
+
+  - `model`: The JuMP model, with every row of every block.
+  - `slv`: The solvers of the head.
+  - `wbs`: The weight bounds of each block.
+  - `alg`: The concrete subtype instance, the field `alg` of the contract of the head.
+
+### Returns
+
+  - `nothing`. The method adds rows to `model`.
+
+# Related
+
+  - [`WeightBoundsHeldSide`](@ref)
+  - [`LinearRelaxationHeldSide`](@ref)
+  - [`MixedIntegerRiskBudgeting`](@ref)
+  - [`WeightsFromParts`](@ref)
+  - [`set_held_side_constraints!`](@ref)
+"""
+abstract type HeldSideFormulation <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Holds each asset of a head that holds each asset on a side that the weight bounds open, and adds no other row.
+
+This is the default. A side that a linear row other than a bound closes keeps its bit. An integer solution with that bit has no book, and the mixed-integer solver refutes it through its conic subproblem. The build solves no programme.
+
+!!! note
+
+    The rule costs the build nothing. A side that a linear row closes keeps the integer solutions that have no book, and the solver must refute each one. Measured on five assets with Pajarito, HiGHS (seeds 0 to 15) and Clarabel, and a time limit of 20 s, two books solved on each seed under this rule and under [`LinearRelaxationHeldSide`](@ref). The first has the bounds ``\\pm 10`` and a short budget of zero. The second has the bounds ``\\pm 10`` and a [`BudgetCosts`](@ref) budget with `xbgt = true` whose initial weights sum to the budget. Seven other cases of sub-group, cost and linear rows solved on each seed under both rules.
+
+# Related
+
+  - [`HeldSideFormulation`](@ref)
+  - [`LinearRelaxationHeldSide`](@ref)
+  - [`MixedIntegerRiskBudgeting`](@ref)
+  - [`set_held_parts_constraints!`](@ref)
+"""
+struct WeightBoundsHeldSide <: HeldSideFormulation end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Holds each asset of a head that holds each asset on a side that the linear relaxation of the model opens.
+
+After every row of every block, the build copies the linear rows of the model, relaxes each binary to ``[0, 1]``, and drops each cone. For each asset whose weight bounds open both sides, it maximises ``w_i`` and ``-w_i`` in that relaxation ([`linear_open_sides`](@ref)). It attaches the solver to the relaxation once and changes the objective of each programme in place. When the maximum of a side is zero, no feasible point of the model has a weight on that side, because the relaxation holds each feasible point. The row `held_side` then holds the asset on its other side, as the row `i_mip_lb` does for a side that a bound closes ([`set_held_side_constraints!`](@ref)). The row removes only integer solutions with no book, so the optimum does not change. A book whose bounds close a side of each asset, such as a long-only book, solves no programme.
+
+!!! note
+
+    The rule removes each integer solution with no book that a linear row makes, and the build pays for it. Measured on five assets with [`Variance`](@ref), `so = 10_000`, Pajarito with HiGHS (seeds 0 to 15) and Clarabel, and a time limit of 20 s, two books solved on each seed under this rule and under [`WeightBoundsHeldSide`](@ref). The first has the bounds ``\\pm 10`` and a short budget of zero. The second has the bounds ``\\pm 10`` and a [`BudgetCosts`](@ref) budget with `xbgt = true` whose initial weights sum to the budget. Seven other cases of sub-group, cost and linear rows solved on each seed under both rules.
+
+    The build of a book with the bounds ``\\pm 10``, the median of repeated builds on one thread, took these times and bytes. Under [`WeightBoundsHeldSide`](@ref) it took 0.3, 0.7 and 1.7 ms.
+
+    | Solvers of the presolve       | 5 assets      | 20 assets      | 50 assets      |
+    |:----------------------------- |:------------- |:-------------- |:-------------- |
+    | HiGHS                         | 18 ms, 0.7 MB | 67 ms, 1.9 MB  | 257 ms, 4.9 MB |
+    | Clarabel                      | 14 ms, 3.7 MB | 97 ms, 36 MB   | 566 ms, 195 MB |
+    | Pajarito with HiGHS, Clarabel | 69 ms, 11 MB  | 398 ms, 133 MB | 1.66 s, 779 MB |
+
+    With `slv = nothing`, the rule takes the solvers of the optimiser, so a book solved with Pajarito pays the last row: Pajarito runs an outer approximation of its own on each linear programme. Give the rule a linear programming solver in `slv`. With HiGHS, the same book took 17, 67 and 262 ms.
+
+!!! warning
+
+    Pajarito with HiGHS can stall on a book with a short side beside a [`BudgetCosts`](@ref) budget with `xbgt = true`, under this rule and under [`WeightBoundsHeldSide`](@ref). On the book of the warning of [`MixedIntegerRiskBudgeting`](@ref), 5 of 16 seeds stalled under each rule. That warning gives the cause and the settings that solved each seed.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    LinearRelaxationHeldSide(;
+        slv::Option{<:Slv_VecSlv} = nothing
+    ) -> LinearRelaxationHeldSide
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - If `slv` is a `VecSlv`: `!isempty(slv)`.
+
+# Examples
+
+```jldoctest
+julia> MixedIntegerRiskBudgeting(; alg = LinearRelaxationHeldSide())
+MixedIntegerRiskBudgeting
+  alg ┼ LinearRelaxationHeldSide
+      │   slv ┴ nothing
+```
+
+# Related
+
+  - [`HeldSideFormulation`](@ref)
+  - [`WeightBoundsHeldSide`](@ref)
+  - [`MixedIntegerRiskBudgeting`](@ref)
+  - [`set_held_side_constraints!`](@ref)
+  - [`linear_open_sides`](@ref)
+"""
+@concrete struct LinearRelaxationHeldSide <: HeldSideFormulation
+    """
+    The solvers of the linear programmes. `nothing` takes the solvers of the optimiser. A solver of the vector solves each programme that the solvers before it did not solve.
+    """
+    slv
+    function LinearRelaxationHeldSide(slv::Option{<:Slv_VecSlv})
+        if isa(slv, VecSlv)
+            @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
+        end
+        return new{typeof(slv)}(slv)
+    end
+end
+function LinearRelaxationHeldSide(;
+                                  slv::Option{<:Slv_VecSlv} = nothing)::LinearRelaxationHeldSide
+    return LinearRelaxationHeldSide(slv)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Selects the relation in which the head defines the weights from their long and short parts.
 
 The relation is ``\\boldsymbol{w} = \\boldsymbol{w}^{l} - \\boldsymbol{w}^{s}``, with `lw` and `sw` the model variables. [`set_rb_mip_w!`](@ref) records it.
 
 The identity always holds, so a long-or-short sign pattern pins the parts. With `sw = 0` the identity gives `lw == w`, and `lw >= 0` makes that ``\\max(w_i, 0)``. No slack is left to close.
 
+A head whose rows make each weight nonzero records `held = true`. Each call that pins the decomposition then holds each asset with one sign, on a side that its bounds open, and links the bits of a bundle of its own to the bits of the weights ([`set_held_parts_constraints!`](@ref)). An integer solution with an inactive asset, with the bit of a closed side, or with two signs for one asset makes no feasible book for such a head, and its continuous subproblem can be infeasible with no certificate. The rows remove these integer solutions before the solve. The bits of a sub-group ([`set_held_group_constraints!`](@ref)) and of an exact cost budget ([`set_held_cost_constraints!`](@ref)) read the signs of the weights in the same way. Under [`LinearRelaxationHeldSide`](@ref), a presolve also finds a side that a linear row other than a bound closes ([`set_held_side_constraints!`](@ref)).
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    WeightsFromParts(;
+        held::Bool = false,
+        alg::HeldSideFormulation = WeightBoundsHeldSide()
+    ) -> WeightsFromParts
+
+Keywords correspond to the struct's fields.
+
 # Related
 
   - [`AbstractDecompositionContract`](@ref)
   - [`PartsBoundWeights`](@ref)
+  - [`HeldSideFormulation`](@ref)
+  - [`set_held_parts_constraints!`](@ref)
 """
-struct WeightsFromParts <: AbstractDecompositionContract end
+struct WeightsFromParts <: AbstractDecompositionContract
+    """
+    Whether the rows of the head make each weight nonzero, so that the head holds each asset.
+    """
+    held::Bool
+    """
+    The rule that finds the sides on which the head holds each asset, read when `held` is `true`. See [`HeldSideFormulation`](@ref). The field takes the abstract type, so the contract has one concrete type. A builder that reads the contract from the model then dispatches on it with no allocation. A type parameter cost each build of a held model 1 KB more.
+    """
+    alg::HeldSideFormulation
+end
+function WeightsFromParts(; held::Bool = false,
+                          alg::HeldSideFormulation = WeightBoundsHeldSide())::WeightsFromParts
+    return WeightsFromParts(held, alg)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -399,4 +557,5 @@ function get_net_X(model::JuMP.Model, prefix::Symbol = Symbol(""))
     return model[Symbol(prefix, :net_X)]
 end
 
-public get_w, get_k, get_constraint_scale
+export WeightBoundsHeldSide, LinearRelaxationHeldSide
+public get_w, get_k, get_constraint_scale, HeldSideFormulation

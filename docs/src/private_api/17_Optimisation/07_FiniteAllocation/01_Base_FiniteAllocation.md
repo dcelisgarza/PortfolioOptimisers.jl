@@ -9,9 +9,9 @@ FiniteAllocationOptimisationResult
 FOptE_FOpt
 FOptE_FOpt_FbChain
 CollateralAlg_Func
-UnpricedAlg_Func
-unpriced_side_weight
-assert_unpriced_rule
+RedistributionAlg_Func
+redistribution_side_weight
+assert_redistribution_rule
 allocation_horizon
 setup_alloc_optim
 prepare_finite_allocation
