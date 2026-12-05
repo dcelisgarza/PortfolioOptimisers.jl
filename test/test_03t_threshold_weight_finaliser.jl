@@ -672,4 +672,24 @@ using HiGHS, JuMP
         g = (x, m) -> PO.redistribute_weights(nothing, x, m)
         @test !PO.redistribute_side_mass!(g, copy(w), r, 0.2, true)
     end
+    @testset "an even part of a deficit can take a receiver across zero" begin
+        # The even step gives each receiver the same part of a deficit, so a small
+        # receiver crosses zero. The finaliser then removes it, and the rest moves on.
+        v = [-0.4, -0.01]
+        @test PO.redistribute_side_mass!(EvenRedistribution(), v, trues(2), 0.1, false)
+        @test v ≈ [-0.35, 0.04]
+        v = [0.4, 0.0, 0.2]
+        @test PO.redistribute_side_mass!(AssetRedistribution([2, 3]), v, trues(3), -0.3,
+                                         true)
+        @test v ≈ [0.4, -0.15, 0.05]
+        # A refusal of that step fails this book, which has an answer.
+        wr = SideRedistribution(; l = EvenRedistribution(),
+                                s = ProportionalRedistribution())
+        wf = tf(; lt = Threshold(0.03), st = Threshold(0.08), wr = wr)
+        wb = WeightBounds(; lb = [-1.0, -1.0, 0.25], ub = [0.3, 0.5, 0.5])
+        rc, wo = PO.finalise_weight_bounds(wf, wb, [0.7, 0.05, -0.05])
+        @test rc isa OptimisationSuccess
+        @test wo ≈ [0.3, 0.15, 0.25]
+        @test meets(wf, wb, wo, 0.7)
+    end
 end
