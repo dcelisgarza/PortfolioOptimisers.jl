@@ -404,6 +404,71 @@ function bl_preroll(views, sets, views_conf, prior_sigma, pe_tau, T, datatype, s
     return BlackLittermanViewSystem(P, Q, tau, omega)
 end
 """
+    bl_ready_preroll(views, sets, views_conf, prior_sigma::MatNum, pe_tau, T::Real,
+                     datatype::DataType, strict::Bool, axis::Symbol, rdy::BitVector)
+        -> Option{BlackLittermanViewSystem}
+
+Assemble the views of a factor distribution over the factors whose moments the factor prior states.
+
+[`FactorBlackLittermanPrior`](@ref), [`BayesianBlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) update a factor distribution. A factor prior can state `NaN` for some factors, see [`ready_factor_mask`](@ref). A view that reads such a factor has no prior to update, and a `NaN` in `prior_sigma` makes every entry of `omega` `NaN`. The function thus drops each view row that reads a factor that is not ready, and a warning names the factors. A Black-Litterman fit drops a view row that names a departed asset in the same way. The update then runs over the ready factors alone.
+
+# Algorithm
+
+ 1. When every factor is ready, return [`bl_preroll`](@ref) of the arguments.
+ 2. Write zero at each entry of `prior_sigma` that reads a factor that is not ready, and call [`bl_preroll`](@ref) with that matrix. When it returns `nothing`, return `nothing`.
+ 3. Keep the rows of `P` that are zero at every factor that is not ready. When a row is dropped, warn and name the factors.
+ 4. When no row is kept, return `nothing`. Otherwise return the system of the kept rows, with the columns of `P` at the ready factors. The kept rows read the ready factors alone, so their `omega` is the one that the block of the ready factors gives.
+
+# Arguments
+
+  - $(arg_dict[:views])
+  - $(arg_dict[:sets])
+  - $(arg_dict[:views_conf])
+  - `prior_sigma`: The prior covariance of the factor distribution, `n × n` over the factor axis.
+  - `pe_tau`: The `tau` of the estimator, or `nothing`. If `nothing`, the function uses `1/T`.
+  - `T`: The effective number of observations of the prior mean, for the default `tau = 1/T`.
+  - $(arg_dict[:datatype])
+  - $(arg_dict[:strict])
+  - $(arg_dict[:bl_axis])
+  - `rdy`: `true` at each ready factor.
+
+# Validation
+
+  - The rules of [`bl_preroll`](@ref).
+
+# Returns
+
+  - `blp::Option{BlackLittermanViewSystem}`: The system over the ready factors, or `nothing` when no view is left.
+
+# Related
+
+  - [`bl_preroll`](@ref)
+  - [`ready_factor_mask`](@ref)
+  - [`BlackLittermanViewSystem`](@ref)
+"""
+function bl_ready_preroll(views, sets, views_conf, prior_sigma::MatNum, pe_tau, T::Real,
+                          datatype::DataType, strict::Bool, axis::Symbol, rdy::BitVector)
+    if all(rdy)
+        return bl_preroll(views, sets, views_conf, prior_sigma, pe_tau, T, datatype, strict,
+                          axis)
+    end
+    s0 = ifelse.(rdy .& transpose(rdy), prior_sigma, zero(eltype(prior_sigma)))
+    blp = bl_preroll(views, sets, views_conf, s0, pe_tau, T, datatype, strict, axis)
+    if isnothing(blp)
+        return nothing
+    end
+    keep = vec(all(iszero, view(blp.P, :, .!rdy); dims = 2))
+    if !all(keep)
+        @warn("$(count(!, keep)) Black-Litterman view(s) read factor(s) $(findall(!, rdy)), whose moments the factor prior does not state, so the fit drops them and updates the other factors alone.",
+              maxlog = log_limit(:warn), _id = @log_id())
+    end
+    if !any(keep)
+        return nothing
+    end
+    return BlackLittermanViewSystem(blp.P[keep, rdy], blp.Q[keep], blp.tau,
+                                    blp.omega[keep, keep])
+end
+"""
     announce_bl_departures(ni::VecStr, ledger::VecStr, viewless::Bool) -> Nothing
 
 Report, once for each Black-Litterman fit, the assets that left the investable universe and the views that they removed.
@@ -908,7 +973,7 @@ Where:
  1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. When `pe.views` resolves names, check that the length of the asset universe is equal to the number of columns of `X`, with [`assert_bl_views_axis`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so this step does not check it. [`bl_preroll`](@ref) checks its width in step 6.
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_model`.
- 4. Derive the Investable Mask and the reduced view universe with [`investable_views`](@ref). Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
+ 4. When `prior_model` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_model` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, derive the Investable Mask and the reduced view universe with [`investable_views`](@ref). Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
  5. View the fitted prior at the mask with [`investable_prior`](@ref), and read `posterior_X`, `prior_mu` and `prior_sigma` from *that* result.
  6. Assemble the views and their uncertainty with [`bl_preroll`](@ref), over the reduced `prior_sigma`, with `T` equal to the number of rows of `prior_model.X`. The result is `P`, `Q`, `tau` and `omega`, or `nothing` when no view is left. The axis keeps its default, `:xkey`, because these views update the assets.
  7. Run the master equations with [`vanilla_posteriors`](@ref). The result is `posterior_mu` and `posterior_sigma` over the investable assets.
@@ -937,7 +1002,7 @@ Where:
 
 # Returns
 
-  - `pr::LowOrderPrior`: The result of the wrapped prior, with the posterior mean in `mu`, the posterior covariance in `sigma`, and `chol = nothing`.
+  - `pr::LowOrderPrior`: The result of the wrapped prior, with the posterior mean in `mu`, the posterior covariance in `sigma`, and `chol = nothing`. When the wrapped prior prices no asset, its moments stay, as the `NaN` estimate. A solve of [`optimise`](@ref) over the result then falls back, see [`covered_solve`](@ref).
 
 # Related
 
@@ -999,7 +1064,7 @@ This function holds each step of the estimator after the wrapped prior gives its
 
 # Algorithm
 
- 1. Derive the Investable Mask and the reduced view universe with [`investable_views`](@ref). A view is a dense linear form over the asset axis, so one departed asset makes each entry of `omega` `NaN`.
+ 1. When `prior_model` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_model` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, derive the Investable Mask and the reduced view universe with [`investable_views`](@ref). A view is a dense linear form over the asset axis, so one departed asset makes each entry of `omega` `NaN`.
  2. Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
  3. View the prior result at the mask with [`investable_prior`](@ref), and read `posterior_X`, `prior_mu` and `prior_sigma` from it.
  4. Assemble `P`, `Q`, `tau` and `omega` with [`bl_preroll`](@ref). Its `T` is the number of rows of `prior_model.X`.
@@ -1018,7 +1083,7 @@ This function holds each step of the estimator after the wrapped prior gives its
 
 # Returns
 
-  - `pr::AbstractPriorResult`: The wrapped result, with the posteriors in place of its two moments.
+  - `pr::AbstractPriorResult`: The wrapped result, with the posteriors in place of its two moments. When the wrapped result prices no asset, its moments stay, as the `NaN` estimate.
 
 # Related
 
@@ -1030,6 +1095,11 @@ This function holds each step of the estimator after the wrapped prior gives its
 """
 function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
                       strict::Bool; kwargs...)
+    # A wrapped prior that prices no asset gives the `NaN` estimate, and no view applies to
+    # it (#2587).
+    if prices_no_asset(prior_model)
+        return forward_prior(prior_model; chol = nothing)
+    end
     # The reduction, once, at this estimator's entry. A view is a dense linear form over the
     # asset axis and `0 * NaN` is `NaN`, so a single departed asset poisons `omega` and with
     # it every entry of both posteriors — including under a view naming only live assets.

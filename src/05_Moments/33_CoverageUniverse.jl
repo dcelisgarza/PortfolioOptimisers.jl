@@ -301,7 +301,9 @@ end
 
 Refuse an empty Coverage Universe, and collapse a complete one onto the `nothing` sentinel.
 
-Every [`coverage_mask`](@ref) method ends with this call, so the file holds one copy of the refusal and of the sentinel. The default `msg` names the returns and the Asset Panel. A method that reads one more input passes its own `msg`, because this function cannot know why an asset left the Coverage Universe. The implied volatility method of [`coverage_mask`](@ref) reads a surface too, and a message that names only the returns and the Asset Panel sends its caller to the wrong input.
+Every [`coverage_mask`](@ref) method ends with this call, so the file holds one copy of the refusal and of the sentinel. The default `msg` names the returns, the Asset Panel and a matrix benchmark. A method that reads one more input passes its own `msg`, because this function cannot know why an asset left the Coverage Universe. The implied volatility method of [`coverage_mask`](@ref) reads a surface too, and a message that names only the returns and the Asset Panel sends its caller to the wrong input.
+
+A fit in the Excess Frame reads the returns less the benchmark. A gap of a matrix benchmark is then a gap of the asset of its cell. A direct call of a moment verb or a prior keeps the refusal. A solve of [`optimise`](@ref) turns it into an [`OptimisationFailure`](@ref), so the fallback chain runs, see [`covered_solve`](@ref).
 
 # Algorithm
 
@@ -312,7 +314,7 @@ Every [`coverage_mask`](@ref) method ends with this call, so the file holds one 
 # Arguments
 
   - `cmsk`: The raw coverage mask, one entry per asset.
-  - `msg`: The refusal message, which names every input that the caller read to derive the mask. The default names the returns and the Asset Panel.
+  - `msg`: The refusal message, which names every input that the caller read to derive the mask. The default names the returns, the Asset Panel and a matrix benchmark.
 
 # Validation
 
@@ -326,9 +328,10 @@ Every [`coverage_mask`](@ref) method ends with this call, so the file holds one 
 
   - [`coverage_mask`](@ref)
   - [`IsEmptyError`](@ref)
+  - [`covered_solve`](@ref)
 """
 function coverage_sentinel(cmsk::BitVector,
-                           msg::AbstractString = "no asset is in the Coverage Universe of this window: every asset carries a non-finite return, or an inactive row of the Asset Panel, at some observation. Check that the window holds at least one asset that is listed and quoted throughout it.")::Option{BitVector}
+                           msg::AbstractString = "no asset is in the Coverage Universe of this window: every asset carries a non-finite return, or an inactive row of the Asset Panel, at some observation. In the Excess Frame, a gap of a matrix benchmark at a cell is a gap of the asset of that cell. Check that the window holds at least one asset that is listed and quoted throughout it, with a finite benchmark in the Excess Frame.")::Option{BitVector}
     @argcheck(any(cmsk), IsEmptyError(msg))
     return all(cmsk) ? nothing : cmsk
 end

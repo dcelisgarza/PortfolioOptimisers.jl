@@ -5,9 +5,7 @@ Runs a covariance estimator, then applies a matrix processing step to its result
 
 `ce` computes the raw matrix. `mp` repairs or filters it with the positive definite repair, the denoise step and the detone step. The library uses this composite as its default covariance estimator.
 
-!!! warning
-
-    The variance of the composite is the diagonal of its processed covariance, so each fit of `var` runs `mp`. [`variance_series`](@ref) fits `var` on the observations `1` to `t` for each row `t`. The fit of row `1` reads one observation, so its covariance is `NaN`. [`Posdef`](@ref), [`Denoise`](@ref) and [`Detone`](@ref) refuse a `NaN` matrix, so the series raises `ArgumentError: matrix contains Infs or NaNs` under the default `mp`. A [`CrossSectionalFactorPrior`](@ref) whose `ve` is the composite reads this series, and so does an [`EWVolatility`](@ref) or an [`EWResidualVolatility`](@ref) whose `ce` is the composite. So both raise too, and so does each one with a [`WindowedCovariance`](@ref) over the composite, as `WindowedCovariance()` is. For a variance series, set no `dn` or `dt`, and remove the positive definite repair with `mp = MatrixProcessing(; pdm = nothing)` or change `pdm` to a step of your own that returns a non-finite matrix without change. The series then has `NaN` in row `1`. With no step in `mp`, the inner estimator `ce` gives the same variance to rounding, so it can be the variance estimator in place of the composite.
+The variance of the composite is the diagonal of its processed covariance, so each fit of `var` runs `mp`. [`variance_series`](@ref) fits `var` on the observations `1` to `t` for each row `t`. The fit of row `1` reads one observation, so its covariance has no finite entry. The composite does not run `mp` on such a matrix, and returns it as it is. The series then has `NaN` in row `1`, as the series of the inner estimator `ce` has. A [`CrossSectionalFactorPrior`](@ref) whose `ve` is the composite reads this series, and so does an [`EWVolatility`](@ref) or an [`EWResidualVolatility`](@ref) whose `ce` is the composite, or a [`WindowedCovariance`](@ref) over it.
 
 # Fields
 
@@ -146,7 +144,7 @@ The composite does not change a gap. It passes `X` and `active_mask` to `ce.ce` 
  3. Compute `sigma` with `Statistics.cov(library_covariance_estimator(ce.ce), X; kwargs...)`. Pass `active_mask` too if it is given.
  4. When `sigma` is immutable, copy it into a `Matrix`, because step 5 writes in place.
  5. Take the effective number of observations `T` with [`processing_observation_count`](@ref), with the keywords of step 3. A `mean` of the caller then centres the data of the count and of the fit.
- 6. Apply [`sample_matrix_processing!`](@ref) with `ce.mp`, `X` and `T` to `sigma` in place. If `ce.ce` is gap-aware, apply [`matrix_processing_block!`](@ref) instead, so that an asset outside the Coverage Universe keeps its `NaN` row and column.
+ 6. Apply [`sample_matrix_processing!`](@ref) with `ce.mp`, `X` and `T` to `sigma` in place. If `ce.ce` is gap-aware, apply [`matrix_processing_block!`](@ref) instead, so that an asset outside the Coverage Universe keeps its `NaN` row and column. A `sigma` with no finite variance, such as the covariance of one row, is not processed, as [`matrix_processing_block!`](@ref) leaves it.
  7. Return `sigma`.
 
 `ce.ce` runs before `ce.mp`. `ce.mp.order` sets the order of the steps inside the processing. Step
@@ -194,7 +192,11 @@ function Statistics.cov(ce::PortfolioOptimisersCovariance, X::MatNum; dims = 1,
     end
     T = processing_observation_count(ce, X; kw...)
     if plain
-        sample_matrix_processing!(ce.mp, sigma, X, T; kwargs...)
+        # A window of one row has no finite variance, so it has nothing to repair, and the
+        # estimate stays `NaN`, as the block form and the fit from a state return it (#2551).
+        if any(isfinite, LinearAlgebra.diag(sigma))
+            sample_matrix_processing!(ce.mp, sigma, X, T; kwargs...)
+        end
     else
         matrix_processing_block!(ce.mp, sigma, X, T; kwargs...)
     end

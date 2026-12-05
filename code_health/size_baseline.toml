@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "0f1f6c3448"
+commit = "a66ceff0ea2"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 35, doc = 0, comment = 5, blank = 4, total = 44 }
@@ -100,7 +100,7 @@ commit = "0f1f6c3448"
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { code = 267, doc = 1101, comment = 0, blank = 459, total = 1827 }
 "src/05_Moments/05_Gerber/03_GerberIQCovariance_a.jl" = { code = 458, doc = 1259, comment = 0, blank = 490, total = 2207 }
 "src/05_Moments/05_Gerber/03_GerberIQCovariance_b.jl" = { code = 141, doc = 302, comment = 6, blank = 125, total = 574 }
-"src/05_Moments/06_DistanceCovariance.jl" = { code = 102, doc = 354, comment = 0, blank = 158, total = 614 }
+"src/05_Moments/06_DistanceCovariance.jl" = { code = 117, doc = 366, comment = 2, blank = 167, total = 652 }
 "src/05_Moments/07_LowerTailDependenceCovariance.jl" = { code = 51, doc = 158, comment = 5, blank = 74, total = 288 }
 "src/05_Moments/08_RankCovariance.jl" = { code = 46, doc = 227, comment = 0, blank = 104, total = 377 }
 "src/05_Moments/09_Histogram.jl" = { code = 189, doc = 551, comment = 31, blank = 262, total = 1033 }
@@ -109,7 +109,7 @@ commit = "0f1f6c3448"
 "src/05_Moments/12_DetoneCovariance.jl" = { code = 12, doc = 60, comment = 0, blank = 15, total = 87 }
 "src/05_Moments/13_ProcessedCovariance.jl" = { code = 13, doc = 56, comment = 0, blank = 15, total = 84 }
 "src/05_Moments/14_PortfolioOptimisersCovariance.jl" = { code = 191, doc = 341, comment = 11, blank = 161, total = 704 }
-"src/05_Moments/15_ShrunkExpectedReturns.jl" = { code = 170, doc = 647, comment = 8, blank = 269, total = 1094 }
+"src/05_Moments/15_ShrunkExpectedReturns.jl" = { code = 184, doc = 660, comment = 10, blank = 277, total = 1131 }
 "src/05_Moments/16_EquilibriumExpectedReturns.jl" = { code = 36, doc = 137, comment = 2, blank = 60, total = 235 }
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { code = 21, doc = 74, comment = 0, blank = 38, total = 133 }
 "src/05_Moments/18_Coskewness.jl" = { code = 139, doc = 423, comment = 8, blank = 182, total = 752 }
@@ -117,9 +117,9 @@ commit = "0f1f6c3448"
 "src/05_Moments/20_Base_Regression.jl" = { code = 258, doc = 1250, comment = 15, blank = 598, total = 2121 }
 "src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { code = 315, doc = 487, comment = 4, blank = 205, total = 1011 }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { code = 151, doc = 410, comment = 5, blank = 175, total = 741 }
-"src/05_Moments/22_ImpliedVolatility.jl" = { code = 203, doc = 595, comment = 20, blank = 244, total = 1062 }
+"src/05_Moments/22_ImpliedVolatility.jl" = { code = 220, doc = 608, comment = 24, blank = 253, total = 1105 }
 "src/05_Moments/23_CorrelationCovariance.jl" = { code = 27, doc = 109, comment = 1, blank = 57, total = 194 }
-"src/05_Moments/24_AbstractCovarianceVariance.jl" = { code = 76, doc = 305, comment = 7, blank = 135, total = 523 }
+"src/05_Moments/24_AbstractCovarianceVariance.jl" = { code = 122, doc = 447, comment = 9, blank = 194, total = 772 }
 "src/05_Moments/25_StandardDeviationExpectedReturns.jl" = { code = 38, doc = 160, comment = 4, blank = 66, total = 268 }
 "src/05_Moments/26_Windowed/01_WindowedExpectedReturns.jl" = { code = 18, doc = 0, comment = 0, blank = 0, total = 18 }
 "src/05_Moments/26_Windowed/02_WindowedCovariance.jl" = { code = 47, doc = 38, comment = 4, blank = 21, total = 110 }
@@ -191,22 +191,22 @@ commit = "0f1f6c3448"
 "src/05_Moments/33_CoverageUniverse.jl" = { code = 471, doc = 837, comment = 0, blank = 383, total = 1691 }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { code = 374, doc = 796, comment = 10, blank = 341, total = 1521 }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { code = 270, doc = 471, comment = 7, blank = 178, total = 926 }
-"src/05_Moments/36_RankOneCovariance.jl" = { code = 40, doc = 128, comment = 6, blank = 63, total = 237 }
+"src/05_Moments/36_RankOneCovariance.jl" = { code = 55, doc = 140, comment = 8, blank = 72, total = 275 }
 "src/05_Moments/37_GeodesicShrinkageCovariance.jl" = { code = 204, doc = 557, comment = 1, blank = 260, total = 1022 }
 "src/05_Moments/38_ElasticNet.jl" = { code = 266, doc = 745, comment = 2, blank = 311, total = 1324 }
 "src/05_Moments/39_WeightedAvailableCase.jl" = { code = 195, doc = 258, comment = 2, blank = 118, total = 573 }
-"src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 50, doc = 131, comment = 0, blank = 55, total = 236 }
+"src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 58, doc = 147, comment = 0, blank = 63, total = 268 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { code = 119, doc = 134, comment = 0, blank = 74, total = 327 }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 90, doc = 401, comment = 1, blank = 195, total = 687 }
 "src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { code = 185, doc = 397, comment = 1, blank = 185, total = 768 }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { code = 45, doc = 83, comment = 0, blank = 50, total = 178 }
-"src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { code = 65, doc = 116, comment = 0, blank = 67, total = 248 }
-"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { code = 164, doc = 369, comment = 2, blank = 167, total = 702 }
-"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 179, doc = 201, comment = 2, blank = 105, total = 487 }
-"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 119, doc = 259, comment = 0, blank = 117, total = 495 }
+"src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { code = 74, doc = 132, comment = 0, blank = 75, total = 281 }
+"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { code = 173, doc = 371, comment = 6, blank = 167, total = 717 }
+"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 199, doc = 205, comment = 2, blank = 106, total = 512 }
+"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 125, doc = 259, comment = 2, blank = 117, total = 503 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { code = 24, doc = 59, comment = 2, blank = 29, total = 114 }
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 94, doc = 264, comment = 0, blank = 132, total = 490 }
-"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 166, doc = 432, comment = 0, blank = 189, total = 787 }
+"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 177, doc = 446, comment = 2, blank = 197, total = 822 }
 "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 77, doc = 202, comment = 0, blank = 91, total = 370 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 24, doc = 228, comment = 0, blank = 93, total = 345 }
 "src/06_Distance/02_Distance.jl" = { code = 162, doc = 350, comment = 0, blank = 157, total = 669 }
@@ -252,7 +252,7 @@ commit = "0f1f6c3448"
 "src/09_ConstraintGeneration/10_LotUnitConstraintGeneration.jl" = { code = 44, doc = 190, comment = 0, blank = 86, total = 320 }
 "src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { code = 146, doc = 454, comment = 0, blank = 191, total = 791 }
 "src/10_Prior/01_Base_Prior.jl" = { code = 484, doc = 1162, comment = 69, blank = 503, total = 2218 }
-"src/10_Prior/02_EmpiricalPrior.jl" = { code = 108, doc = 318, comment = 14, blank = 131, total = 571 }
+"src/10_Prior/02_EmpiricalPrior.jl" = { code = 132, doc = 335, comment = 18, blank = 140, total = 625 }
 "src/10_Prior/03_FactorPrior.jl" = { code = 145, doc = 406, comment = 32, blank = 143, total = 726 }
 "src/10_Prior/04_HighOrderPrior.jl" = { code = 325, doc = 693, comment = 14, blank = 316, total = 1348 }
 "src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { code = 134, doc = 205, comment = 29, blank = 81, total = 449 }
@@ -273,19 +273,19 @@ commit = "0f1f6c3448"
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { code = 198, doc = 461, comment = 42, blank = 183, total = 884 }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { code = 266, doc = 442, comment = 71, blank = 165, total = 944 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { code = 119, doc = 426, comment = 14, blank = 191, total = 750 }
-"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 467, doc = 922, comment = 28, blank = 428, total = 1845 }
-"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 493, doc = 1085, comment = 64, blank = 390, total = 2032 }
-"src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 21, doc = 48, comment = 0, blank = 28, total = 97 }
+"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 486, doc = 1079, comment = 25, blank = 481, total = 2071 }
+"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 479, doc = 1034, comment = 69, blank = 367, total = 1949 }
+"src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 151, doc = 271, comment = 4, blank = 133, total = 559 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { code = 482, doc = 920, comment = 19, blank = 426, total = 1847 }
-"src/10_Prior/12_PriorPartialFit_b.jl" = { code = 58, doc = 118, comment = 10, blank = 55, total = 241 }
+"src/10_Prior/12_PriorPartialFit_b.jl" = { code = 113, doc = 189, comment = 12, blank = 84, total = 398 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { code = 56, doc = 129, comment = 4, blank = 55, total = 244 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { code = 96, doc = 171, comment = 16, blank = 50, total = 333 }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 482, doc = 656, comment = 10, blank = 266, total = 1414 }
-"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 28, doc = 28, comment = 5, blank = 12, total = 73 }
+"src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { code = 39, doc = 28, comment = 8, blank = 12, total = 87 }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 245, doc = 309, comment = 32, blank = 157, total = 743 }
-"src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { code = 311, doc = 786, comment = 5, blank = 366, total = 1468 }
+"src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { code = 354, doc = 872, comment = 5, blank = 398, total = 1629 }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { code = 301, doc = 355, comment = 3, blank = 169, total = 828 }
-"src/10_Prior/19_PriorScenarios_a.jl" = { code = 474, doc = 756, comment = 44, blank = 329, total = 1603 }
+"src/10_Prior/19_PriorScenarios_a.jl" = { code = 488, doc = 746, comment = 53, blank = 320, total = 1607 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { code = 32, doc = 39, comment = 3, blank = 18, total = 92 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { code = 289, doc = 570, comment = 0, blank = 276, total = 1135 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { code = 373, doc = 1218, comment = 3, blank = 573, total = 2167 }
@@ -424,19 +424,22 @@ commit = "0f1f6c3448"
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { code = 163, doc = 214, comment = 20, blank = 76, total = 473 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { code = 42, doc = 61, comment = 4, blank = 20, total = 127 }
 "src/17_Optimisation/09_OnlineOptimisation.jl" = { code = 409, doc = 628, comment = 10, blank = 301, total = 1348 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection.jl" = { code = 466, doc = 1113, comment = 15, blank = 463, total = 2057 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { code = 306, doc = 780, comment = 7, blank = 287, total = 1380 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { code = 398, doc = 594, comment = 9, blank = 251, total = 1252 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { code = 297, doc = 726, comment = 16, blank = 308, total = 1347 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { code = 216, doc = 431, comment = 0, blank = 173, total = 820 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { code = 426, doc = 1020, comment = 7, blank = 388, total = 1841 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { code = 474, doc = 688, comment = 10, blank = 287, total = 1459 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { code = 225, doc = 540, comment = 9, blank = 209, total = 983 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { code = 429, doc = 854, comment = 2, blank = 299, total = 1584 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { code = 312, doc = 740, comment = 10, blank = 297, total = 1359 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { code = 405, doc = 897, comment = 4, blank = 318, total = 1624 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { code = 383, doc = 779, comment = 12, blank = 314, total = 1488 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { code = 458, doc = 1115, comment = 8, blank = 428, total = 2009 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader.jl" = { code = 481, doc = 1036, comment = 3, blank = 436, total = 1956 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { code = 293, doc = 426, comment = 24, blank = 166, total = 909 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_a.jl" = { code = 171, doc = 451, comment = 1, blank = 206, total = 829 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_b.jl" = { code = 334, doc = 591, comment = 5, blank = 231, total = 1161 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { code = 306, doc = 438, comment = 27, blank = 172, total = 943 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { code = 58, doc = 283, comment = 1, blank = 111, total = 453 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { code = 205, doc = 365, comment = 3, blank = 188, total = 761 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 347, doc = 569, comment = 16, blank = 272, total = 1204 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 423, doc = 651, comment = 24, blank = 317, total = 1415 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 100, doc = 236, comment = 1, blank = 88, total = 425 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { code = 189, doc = 293, comment = 10, blank = 128, total = 620 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 91, doc = 222, comment = 11, blank = 111, total = 435 }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { code = 206, doc = 335, comment = 5, blank = 152, total = 698 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 236, doc = 692, comment = 43, blank = 242, total = 1213 }
@@ -462,4 +465,4 @@ commit = "0f1f6c3448"
 "src/24_Report/02_ReportModel.jl" = { code = 123, doc = 192, comment = 2, blank = 83, total = 400 }
 "src/24_Report/03_ReportWriters.jl" = { code = 317, doc = 231, comment = 2, blank = 130, total = 680 }
 "src/24_Report/04_PortfolioReport.jl" = { code = 306, doc = 377, comment = 4, blank = 179, total = 866 }
-"src/PortfolioOptimisers.jl" = { code = 470, doc = 3, comment = 29, blank = 5, total = 507 }
+"src/PortfolioOptimisers.jl" = { code = 476, doc = 3, comment = 29, blank = 5, total = 513 }

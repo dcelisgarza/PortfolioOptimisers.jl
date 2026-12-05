@@ -376,6 +376,13 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
     # constructor. A limit looser than admission refuses here (see
     # [`resolve_fill_limit`](@ref)).
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
+    # A member that needs more observations than the window holds gives the `NaN` estimate
+    # with its cause, so a solve over this prior falls back (#2587, #2604).
+    msg = fit_rows_message(pe, X, pnl; kwargs...)
+    if !isnothing(msg)
+        return warned_no_asset_prior("EmpiricalPrior", msg, @log_id(),
+                                     scenario_window(pe.max_scenarios, X))
+    end
     mu, T_mu = mean_with_count(pe.me, X, pnl; dims = 1, kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(pe.ce), X, pnl; dims = 1,
                            strict = strict, kwargs...)
@@ -489,6 +496,11 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
     X = dims_oriented(dims, X)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     X_log = log1p.(X)
+    msg = fit_rows_message(pe, X_log, pnl; kwargs...)
+    if !isnothing(msg)
+        return warned_no_asset_prior("EmpiricalPrior", msg, @log_id(),
+                                     scenario_window(pe.max_scenarios, X))
+    end
     mu, T_mu = mean_with_count(pe.me, X_log, pnl; dims = 1, kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(pe.ce), X_log, pnl; dims = 1,
                            strict = strict, kwargs...)
@@ -502,6 +514,45 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
                                                       kwargs...))
 end
 
+"""
+    warned_no_asset_prior(name::AbstractString, msg::AbstractString, id, X::MatNum;
+                          kwargs...) -> LowOrderPrior
+
+Warn that a prior prices no asset of the window and why, and return the `NaN` estimate of [`no_asset_prior`](@ref).
+
+A prior that covers a window but cannot fit it returns this result in place of a raise. A solve over it then fails, and its fallback chain runs. The warning names the prior, the cause and that outcome. It logs at most `log_limit(:warn)` times for each caller, which `id` names.
+
+# Arguments
+
+  - `name`: The name of the prior, which starts the warning.
+  - `msg`: The cause, a sentence that names the limit and how to meet it.
+  - `id`: The identifier of the caller, from `@log_id()`.
+  - `X`, `kwargs...`: As in [`no_asset_prior`](@ref).
+
+# Returns
+
+  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref).
+
+# Related
+
+  - [`no_asset_prior`](@ref)
+  - [`fit_rows_message`](@ref)
+  - [`cross_sectional_no_asset_prior`](@ref)
+"""
+function warned_no_asset_prior(name::AbstractString, msg::AbstractString, id, X::MatNum;
+                               kwargs...)
+    @warn("$(name) prices no asset of the window, and returns the `NaN` estimate: $(rstrip(msg, '.')). A solve over this prior fails, and its fallback chain runs.",
+          maxlog = log_limit(:warn), _id = id)
+    return no_asset_prior(X; kwargs...)
+end
+# An empirical prior fits its mean and its covariance over the window, so it answers for both
+# (#2604). `fit_rows_message` documents every method.
+function fit_rows_message(pe::EmpiricalPrior, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                          kwargs...)
+    return fields_rows_message(pe, X, pnl, active_mask)
+end
 function factor_residual_config(::EmpiricalPrior)
     # An empirical prior estimates the asset covariance directly. There is no factor lift,
     # so there is no residual block to remove (see [`factor_residual_config`](@ref)).

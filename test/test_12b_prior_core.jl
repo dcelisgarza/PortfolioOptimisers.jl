@@ -1909,6 +1909,15 @@ struct MyPriorEstimator1697 <: PortfolioOptimisers.AbstractLowOrderPriorEstimato
         @test (@test_logs (:warn, r"plain moment estimator") mask(cle, nothing, pr, rdg,
                                                                   false)) == .!expected
         @test_throws IsNonFiniteError mask(cle, nothing, pr, rdg, true)
+        # A gap at every asset leaves no asset, with the error that a solve answers with its
+        # fallback (#2586).
+        Xa = copy(rd.X)
+        Xa[1, :] .= NaN
+        rda = ReturnsResult(; nx = rd.nx, X = Xa)
+        with_logger(NullLogger()) do
+            @test_throws PortfolioOptimisers.NoInvestableAssetError mask(cle, nothing, pr,
+                                                                         rda, false)
+        end
         # A reader at `PriorSource()` reads `pr.X`, where the prior kept no gap.
         @test isnothing(gaps(ClustersEstimator(; x_src = PriorSource()), pr, rdg)) ||
               !any(gaps(ClustersEstimator(; x_src = PriorSource()), pr, rdg))

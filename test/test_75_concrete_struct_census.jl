@@ -45,6 +45,7 @@ end
     =#
     hand_allowed = Dict(:ScopedConfig => "a `mutable` holder whose `@atomic` default and whose `ScopedValue{Union{Nothing, T}}` share one parameter",
                         :RepeatedObservations => "an `AbstractArray{T, N}`, whose supertype reads the element type and the rank",
+                        :MarkedRelatives => "an `AbstractVector{T}`, whose supertype reads the element type, as `RepeatedObservations`",
                         :UniverseMatrix => "an `AbstractMatrix{T}`, whose supertype reads the element type",
                         :MinimumSquaredDistance => "the parameter is the one of its supertype `SquaredOrderedWeightsArrayAlgorithm{T}`",
                         :MinimumSumSquares => "the parameter is the one of its supertype `SquaredOrderedWeightsArrayAlgorithm{T}`",
@@ -58,8 +59,24 @@ end
     constructor refuse a similarity that can go negative, so every construction route refuses
     one. The fourth entry uses the same mechanism for a Result: it has no keyword constructor, so
     only the header bound refuses a value of the wrong type on the positional route.
+
+    A Result of an optimisation forwards each property that is not its own field to its core,
+    `jr` or `hr` (#2528). `optimise` returns a Union, because a window with no covered asset
+    fails. Inference widens that Union when its members have free parameters, and then it no
+    longer knows the type of the core. A read such as `res.retcode` then reaches `getfield`, and
+    JET reports a missing field. The bound keeps the type of the core in the widened Union. The
+    inner constructor already refuses any other core, so the bound refuses no value that it
+    accepts.
     =#
-    bounded_allowed = Dict(:NetworkEstimator => "ADR 0049: `alg <: Tree_SimMat` refuses a similarity that can go negative on every construction route",
+    core_reason = "#2528: the bound keeps the type of the core, to which every other property forwards, in a Union that inference widens"
+    bounded_allowed = Dict(:MeanRiskResult => core_reason,
+                           :FactorRiskContributionResult => core_reason,
+                           :NearOptimalCenteringResult => core_reason,
+                           :RiskBudgetingResult => core_reason,
+                           :RelaxedRiskBudgetingResult => core_reason,
+                           :HierarchicalRiskParityResult => core_reason,
+                           :HierarchicalEqualRiskContributionResult => core_reason,
+                           :NetworkEstimator => "ADR 0049: `alg <: Tree_SimMat` refuses a similarity that can go negative on every construction route",
                            :LoGo => "ADR 0049: `sim <: AbstractNonNegativeSimilarityMatrixAlgorithm` refuses a similarity that can go negative on every construction route",
                            :DBHT => "ADR 0049: `sim <: AbstractNonNegativeSimilarityMatrixAlgorithm` refuses a similarity that can go negative on every construction route",
                            :CovarianceForecastEvaluationResult => "#1704: the Result has no keyword constructor, so `x_src <: AbstractReturnsSource` is the one check that refuses a positional `Bool` in the place of the source; test_24e asserts the refusal")

@@ -303,7 +303,7 @@ Keywords correspond to the struct's fields.
     """
     $(field_dict[:hr_core])
     """
-    hr
+    hr <: HierarchicalResult
     """
     $(field_dict[:r_res])
     """
@@ -371,7 +371,7 @@ Keywords correspond to the struct's fields.
     """
     $(field_dict[:hr_core])
     """
-    hr
+    hr <: HierarchicalResult
     """
     $(field_dict[:ri_res])
     """

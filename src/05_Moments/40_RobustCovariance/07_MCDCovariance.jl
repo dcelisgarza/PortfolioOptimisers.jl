@@ -343,6 +343,13 @@ function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothin
     raw = mcd_fit(ce, smp, idx, c * mcd_correction(ce.ssc, p, n, ce.alpha, :raw), rho)
     return mcd_reweight(ce.rw, ce, smp, raw)
 end
+# The subset reads the observations of the window and the assets of its Coverage Universe, as
+# the fit does (#2604). `fit_rows_message` documents every method.
+function fit_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return leaf_rows_message(p -> mcd_rows_message(ce.shr, size(X, 1), p), ce, X, pnl,
+                             active_mask)
+end
 """
     mcd_sample(shr::Nothing, X::MatNum, centre::Option{<:VecNum}) -> MCDSample
     mcd_sample(shr::MCDShrinkage, X::MatNum, centre::Option{<:VecNum}) -> MCDSample

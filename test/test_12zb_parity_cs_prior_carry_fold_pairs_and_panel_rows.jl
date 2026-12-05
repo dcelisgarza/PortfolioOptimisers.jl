@@ -425,29 +425,28 @@ end
         # reads (#1563). A derived member reads the rows of its source that the step computes.
         derived = vcat(bounded,
                        ["value2" => DerivedExposure(; source = "value", f = x -> x .^ 2)])
-        # The first block lies inside the Descriptor warm-up, and the next ones are too short
-        # for the factor prior, so the fold refuses where the batch fit refuses, with the same
-        # type of error. Inside the warm-up the batch fit refuses in its warm-up and the fold at
-        # its call with no data, so the two messages differ there.
+        # The first block lies inside the Descriptor warm-up, and the next blocks are too short
+        # for the factor prior, so the batch fit and the fold give the `NaN` estimate over
+        # each of them, and neither raises (#2587, #2602).
         e = (0, 10, 40, 41, 80, 81, 120, 160)
         for (factors, kept) in ((bounded, 2), (ew, 2), (derived, 2))
             pe = CrossSectionalFactorPrior(; lambda = 1, factors = factors,
                                            families = ["industry" => nothing], minra = 5,
                                            pe = GRID_PE, ve = GRID_VE)
             for (k, x) in enumerate(stream(pe, syn, e))
-                b = try
-                    batch(pe, k, syn, e)
-                catch err
-                    err
-                end
-                if isa(b, LowOrderPrior)
+                b = batch(pe, k, syn, e)
+                @test isa(x.pr, LowOrderPrior)
+                if po.prices_no_asset(b)
+                    # A window that the prior cannot price gives the `NaN` estimate, in the
+                    # batch fit and in the fold (#2587, #2601).
+                    @test po.prices_no_asset(x.pr)
+                    @test isequal(x.pr.mu, b.mu) && isequal(x.pr.sigma, b.sigma)
+                else
                     # Equal to the last bit: the rolling return folds from its cumulative
                     # sums since the first row (#1583). Before it, a step cut the rows of
                     # the member (#1563), and the cases moved by 6.9e-16 to 2.4e-15.
                     @test same(x.pr.rr.Ms, b.rr.Ms)
                     @test same(x.pr.mu, b.mu) && same(x.pr.sigma, b.sigma)
-                else
-                    @test typeof(x.pr) == typeof(b)
                 end
             end
             @test size(last(stream(pe, syn, e)).pe.cache.win.X, 1) == kept

@@ -88,8 +88,7 @@ On a bounded set the weights of the norm break the sort that projects onto the s
 On a [`BoundedAllocationSet`](@ref):
 
  1. When every entry of `proj.h` is equal, zero included, return the Euclidean projection of [`project`](@ref). Stop.
- 2. Find the allocation `wn` at the weighted scalar root with [`bounded_quadratic_projection`](@ref), on the bounds of `set` and the weights `proj.h`.
- 3. Return `wn`, or the Held Step `w` when `wn` misses the budget in floating point, with [`budget_or_held_step`](@ref).
+ 2. Find the allocation `wn` at the weighted scalar root with [`bounded_quadratic_projection`](@ref), on the bounds of `set` and the weights `proj.h`, and return it. The entry of a rule checks its budget with [`budget_or_held_step`](@ref).
 
 On a [`ProgrammeAllocationSet`](@ref):
 
@@ -109,8 +108,7 @@ function project(proj::DiagonalProjection, set::BoundedAllocationSet, q::Abstrac
         # A multiple of the identity, zero included, projects as the identity does.
         return project(EuclideanProjection(), set, q, w)
     end
-    return budget_or_held_step(bounded_quadratic_projection(q, set.wb, proj.h), w, proj,
-                               set)
+    return bounded_quadratic_projection(q, set.wb, proj.h)
 end
 function set_projection_objective!(model::JuMP.Model, proj::DiagonalProjection,
                                    q::AbstractVector)::Nothing
@@ -162,7 +160,9 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Holds the gradient mass of each asset, the state of the adaptive subgradient rule.
+Holds the gradient mass of each asset and the iterate, the state of the adaptive subgradient rule.
+
+The iterate is the allocation held while every asset is active. At an asset outside the step, the book holds a zero, and the iterate keeps the entry that the `relist` rule of the head gives it, see [`parked_iterate`](@ref).
 
 # Fields
 
@@ -182,15 +182,19 @@ $(DocStringExtensions.FIELDS)
     The gradient mass ``\\boldsymbol{s}_t``, with ``s_{t, i}^2 = \\sum_{s \\leq t} g_{s, i}^2``, `assets × 1`. The rule writes it in place.
     """
     s
+    """
+    The iterate, over the full pinned universe. It sums to one.
+    """
+    u
 end
 function merge_states(::AdaptiveSubgradientState, ::AdaptiveSubgradientState)
     return throw(ArgumentError("an `AdaptiveSubgradientState` is not merged on its own: it sits beside an allocation that is order-dependent, so the head's state refuses the merge, and the state of the rule follows it."))
 end
 function Base.copy(x::AdaptiveSubgradientState)
-    return AdaptiveSubgradientState(x.n, copy(x.s))
+    return AdaptiveSubgradientState(x.n, copy(x.s), copy(x.u))
 end
 function port_opt_view(x::AdaptiveSubgradientState, i, args...)
-    return AdaptiveSubgradientState(x.n, x.s[i])
+    return AdaptiveSubgradientState(x.n, x.s[i], renormalised_view(x.u, i))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -201,7 +205,7 @@ This is the diagonal adaptive subgradient method of Algorithm 1 of [duchi2011](@
 
 At `delta = 0` an asset with no gradient so far has no gradient mass, and the diagonal of the norm has a zero entry there. This happens to an asset whose every price relative so far is zero. [duchi2011](@citet) take the pseudo-inverse of ``H_t`` in the raw step there, and so does the rule. The gradient of such an asset is zero, so its raw step is its weight. The projection in the seminorm of ``H_t`` fixes the weights of the other assets, and [`DiagonalProjection`](@ref) gives the asset its limit as ``\\delta \\to 0^{+}``. So the rule at `delta = 0` is the limit of the rule at a positive `delta`, and its answer is a minimiser of the projection of [duchi2011](@citet), on which the bound below holds.
 
-An objective can price a part of the universe alone, as a [`RiskLoss`](@ref) does under a time-varying panel. The step then runs on the priced assets, and the book holds a zero at every other one. Such an asset adds nothing to its gradient mass. When the objective prices it again, the step starts from that zero, and can buy it.
+An objective can price a part of the universe alone, as a [`RiskLoss`](@ref) does under a time-varying panel. The step then runs on the priced assets, and the book holds a zero at every other one. Such an asset adds nothing to its gradient mass. The iterate keeps its weight under the default `relist` rule of the head, see [`parked_iterate`](@ref), so when the objective prices it again, the step starts from that weight. Under [`ResetRelisting`](@ref) its gradient mass goes back to zero, and its weight to its share of the Start Allocation.
 
 # Mathematical definition
 
@@ -242,9 +246,9 @@ The full-matrix variant, Algorithm 2 of [duchi2011](@cite), uses ``H_t = \\delta
  2. Resolve `obj` against `wh` with [`factory`](@ref), so that a benchmark or a turnover reference of a [`RiskLoss`](@ref) that is not fixed takes `wh`. Take the gradient `g` of that objective at `point`, from `x` and the head's `rows`, with [`loss_gradient`](@ref), and its Investable Mask `imsk`, with [`investable_gradient`](@ref).
  3. Add `g` to the gradient mass `st.s` in place, as the root of the sum of squares of each asset.
  4. Form the diagonal `h = delta .+ st.s`.
- 5. Reduce `w` to the mask with [`investable_book`](@ref), which gives `b`. Form the raw step `q = b .- eta .* g ./ h`, with the pseudo-inverse at a zero entry of `h`: there `g` is zero, and the entry of `q` is the entry of `b`.
+ 5. Reduce the iterate `st.u`, which is `w` while every asset is active, to the mask with [`investable_book`](@ref), which gives `b`. Form the raw step `q = b .- eta .* g ./ h`, with the pseudo-inverse at a zero entry of `h`: there `g` is zero, and the entry of `q` is the entry of `b`.
  6. Project `q` onto the set from `wh` at the mask in the geometry `DiagonalProjection(h)`, which gives the new allocation.
- 7. Return the state, with the period count raised by one, and the new allocation.
+ 7. Return the state, with the period count raised by one and the new allocation as its iterate through [`parked_iterate`](@ref), and the new allocation.
 
 A [`RiskLoss`](@ref) gives a zero gradient while the head holds fewer than two rows. At `delta = 0` the first such step has `h = 0`. On a set with no Objective Penalty it is then the Euclidean projection of `w`, the zero step of every first-order rule.
 
@@ -320,25 +324,29 @@ function projection_geometry(::AdaptiveSubgradient)
     return EuclideanProjection()
 end
 function rule_state_seed(::AdaptiveSubgradient, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
-    return AdaptiveSubgradientState(0, zeros(eltype(w), length(w)))
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
+    return AdaptiveSubgradientState(0, zeros(eltype(w), length(w)), w)
 end
 # The gradient is read at `point`: the played allocation when it is `nothing`, on the head and
 # under `OwnPoint`, and the mixture's played blend under `BlendPoint`.
 function online_update!(alg::AdaptiveSubgradient, st::AdaptiveSubgradientState,
                         w::AbstractVector, x::AbstractVector, rows,
                         set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         point::Option{<:AbstractVector} = nothing)
     wh = price_adjusted_allocation(w, x)
     g, imsk = investable_gradient(loss_gradient(factory(alg.obj, wh), something(point, w),
-                                                x, rows))
+                                                x, rows), x)
     st.s .= hypot.(st.s, g)
+    relisted_zero!(st.s, imsk, step)
     h = alg.delta .+ st.s
     # The pseudo-inverse of `H`: an entry of `h` is zero only where every gradient so far is
     # zero, so dividing that zero by one takes no step there.
-    q = investable_book(w, imsk) .- alg.eta .* g ./ ifelse.(iszero.(h), one.(h), h)
-    wn = project(DiagonalProjection(h), set, q, wh, imsk)
-    return AdaptiveSubgradientState(st.n + 1, st.s), wn
+    q = investable_book(st.u, imsk, step) .- alg.eta .* g ./ ifelse.(iszero.(h), one.(h), h)
+    wn = project(DiagonalProjection(h), set, q, wh, imsk, step)
+    return AdaptiveSubgradientState(st.n + 1, st.s, parked_iterate(st.u, wn, imsk, step)),
+           wn
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -555,15 +563,15 @@ function predictor_state_seed(pred::ForecastGradient, ::AbstractVector)
     return forecaster_seed(pred.me)
 end
 """
-    predict_gradient!(pred::LastGradient, ps::Nothing, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer)
-    predict_gradient!(pred::MeanGradient, m::AbstractVector, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer)
-    predict_gradient!(pred::ForecastGradient, ps, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer)
+    predict_gradient!(pred::LastGradient, ps::Nothing, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer, step)
+    predict_gradient!(pred::MeanGradient, m::AbstractVector, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer, step)
+    predict_gradient!(pred::ForecastGradient, ps, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer, step::Option{<:ProjectionStep})
 
 Returns the state of the predictor after the period and the hint of the period, and writes that state in place.
 
   - Under [`LastGradient`](@ref) the hint is a copy of `g`. At `at_played = false` it is the gradient of `obj` at the secondary iterate `v`, on the mixed relative `xm` that `g` reads.
   - Under [`MeanGradient`](@ref) the method updates the running mean `m`, and the hint is a copy of it.
-  - Under [`ForecastGradient`](@ref) the method folds or fits the forecaster on the traded relative `x` through [`forecast_relative`](@ref), and the hint is the log-wealth gradient of the forecast at `v`, reduced to the assets that the forecaster prices. It is `NaN` at every other asset. It reads no objective, because a forecast is a price relative.
+  - Under [`ForecastGradient`](@ref) the method folds or fits the forecaster on the traded relative `x` through [`forecast_relative`](@ref), in the frame of the [`ProjectionStep`](@ref) `step` of the row, and the hint is the log-wealth gradient of the forecast at `v`, reduced to the assets that the forecaster prices. It is `NaN` at every other asset. It reads no objective, because a forecast is a price relative.
 
 A forecaster folds the path that traded, not the mixed one, so the mix does not pull its statistic toward one. The rule applies no mix to the forecast.
 
@@ -579,7 +587,7 @@ A forecaster folds the path that traded, not the mixed one, so the mix does not 
 """
 function predict_gradient!(pred::LastGradient, ::Nothing, obj::AbstractOnlineObjective,
                            g::AbstractVector, v::AbstractVector, ::AbstractVector,
-                           xm::AbstractVector, rows, ::Integer)
+                           xm::AbstractVector, rows, ::Integer, ::Any)
     if pred.at_played
         return nothing, copy(g)
     end
@@ -587,16 +595,17 @@ function predict_gradient!(pred::LastGradient, ::Nothing, obj::AbstractOnlineObj
 end
 function predict_gradient!(::MeanGradient, m::AbstractVector, ::AbstractOnlineObjective,
                            g::AbstractVector, ::AbstractVector, ::AbstractVector,
-                           ::AbstractVector, ::Any, t::Integer)
+                           ::AbstractVector, ::Any, t::Integer, ::Any)
     m .+= (g .- m) ./ t
     return m, copy(m)
 end
 function predict_gradient!(pred::ForecastGradient, ps, ::AbstractOnlineObjective,
                            ::AbstractVector, v::AbstractVector, x::AbstractVector,
-                           ::AbstractVector, rows, ::Integer)
-    ps, xhat = forecast_relative(pred.me, ps, x, rows)
-    imsk = investable_mask(xhat)
-    gross = LinearAlgebra.dot(investable_weights_view(imsk, investable_book(v, imsk)),
+                           ::AbstractVector, rows, ::Integer,
+                           step::Option{<:ProjectionStep})
+    ps, xhat = forecast_relative(pred.me, ps, x, rows, step)
+    imsk = investable_intersection(relative_mask(x), investable_mask(xhat))
+    gross = LinearAlgebra.dot(investable_weights_view(imsk, investable_book(v, imsk, step)),
                               investable_weights_view(imsk, xhat))
     return ps, -xhat ./ gross
 end
@@ -829,6 +838,32 @@ function hint_residual(::Union{EntropicProjection, TsallisProjection, LogBarrier
                        d::AbstractVector)
     return abs2(maximum(abs, d))
 end
+"""
+    rate_step!(b::AbstractVector, eta::Real, x::AbstractVector, imsk::Nothing, step)
+    rate_step!(b::AbstractVector, eta::Real, x::AbstractVector, imsk::BitVector, step::Option{<:ProjectionStep})
+
+Takes the exponentiated-gradient step of one expert of a [`WindowedBestRate`](@ref) in place, and returns the gross return of the expert in the period.
+
+With an Investable Mask, the step runs on the assets of the mask, and the expert keeps its weight at every other asset, as the iterate of a [`MirrorDescent`](@ref) does, see [`parked_iterate`](@ref). The `relist` and `restart` rules are those of the head, which the [`ProjectionStep`](@ref) `step` of the row carries.
+
+# Related
+
+  - [`WindowedBestRate`](@ref)
+  - [`schedule_update!`](@ref)
+"""
+function rate_step!(b::AbstractVector, eta::Real, x::AbstractVector, ::Nothing, ::Any)
+    r = LinearAlgebra.dot(b, x)
+    b .*= exp.(eta .* x ./ r)
+    b ./= sum(b)
+    return r
+end
+function rate_step!(b::AbstractVector, eta::Real, x::AbstractVector, imsk::BitVector,
+                    step::Option{<:ProjectionStep})
+    v = investable_start(b, imsk, step)
+    r = rate_step!(v, eta, view(x, imsk), nothing, step)
+    b .= parked_iterate(b, expand_investable_weights(imsk, v), imsk, step)
+    return r
+end
 # A rule with a predictor takes the optimistic step: its rows and its state are the ones of
 # that step, and the update dispatches on the state.
 function rows_needed(alg::MirrorDescent{<:Any, <:Any, <:Any, <:Any, <:Any,
@@ -837,7 +872,8 @@ function rows_needed(alg::MirrorDescent{<:Any, <:Any, <:Any, <:Any, <:Any,
 end
 function rule_state_seed(alg::MirrorDescent{<:Any, <:Any, <:Any, <:Any, <:Any,
                                             <:AbstractGradientPredictor}, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return OptimisticMirrorDescentState(0, copy(w), copy(w), copy(w),
                                         schedule_state_seed(alg.eta, w),
                                         zeros(eltype(w), 2), zeros(eltype(w), length(w)),
@@ -846,7 +882,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Takes one half-step of the optimistic step of a [`MirrorDescent`](@ref) rule. This is the mirror step of the rule from `u` on the scaled gradient `s`, projected onto the set in the rule's geometry from the Price-Adjusted Allocation `w`. With an Investable Mask `imsk`, the step starts from `u` reduced to the mask, and the projection gives a zero weight outside it.
+Takes one half-step of the optimistic step of a [`MirrorDescent`](@ref) rule. This is the mirror step of the rule from `u` on the scaled gradient `s`, projected onto the set in the rule's geometry from the Price-Adjusted Allocation `w`, under the [`ProjectionStep`](@ref) `step` of the row. With an Investable Mask `imsk`, the step starts from `u` reduced to the mask, and the projection gives a zero weight outside it.
 
 # Related
 
@@ -856,9 +892,10 @@ Takes one half-step of the optimistic step of a [`MirrorDescent`](@ref) rule. Th
   - [`project`](@ref)
 """
 function half_step(alg::MirrorDescent, set::AbstractAllocationSet, u::AbstractVector,
-                   s::AbstractVector, w::AbstractVector, imsk::Option{BitVector} = nothing)
-    return project(alg.proj, set, mirror_step(alg.proj, investable_book(u, imsk), s), w,
-                   imsk)
+                   s::AbstractVector, w::AbstractVector, imsk::Option{BitVector},
+                   step::Option{<:ProjectionStep})
+    return project(alg.proj, set, mirror_step(alg.proj, investable_book(u, imsk, step), s),
+                   w, imsk, step)
 end
 # The gradient is read at `point`: the unmixed played iterate when it is `nothing`, on the
 # head and under `OwnPoint`, and the mixture's played blend under `BlendPoint`; the hint is
@@ -868,6 +905,7 @@ end
 function online_update!(alg::MirrorDescent, st::OptimisticMirrorDescentState,
                         w::AbstractVector, x::AbstractVector, rows,
                         set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         point::Option{<:AbstractVector} = nothing)
     t = st.n + 1
     wh = price_adjusted_allocation(w, x)
@@ -877,8 +915,8 @@ function online_update!(alg::MirrorDescent, st::OptimisticMirrorDescentState,
         # start re-enters the set from the book the fund holds, as it entered at the seed,
         # on the assets that the loss prices.
         imsk = loss_mask(obj, st.u, x, rows)
-        u0 = reprojection(alg.proj, set, investable_book(st.w0, imsk), wh, imsk)
-        return OptimisticMirrorDescentState(t, copy(parked_iterate(st.w0, u0, imsk)),
+        u0 = reprojection(alg.proj, set, investable_book(st.w0, imsk, step), wh, imsk, step)
+        return OptimisticMirrorDescentState(t, copy(parked_iterate(st.w0, u0, imsk, step)),
                                             copy(u0), st.w0,
                                             schedule_state_seed(alg.eta, st.w0),
                                             zero(st.res), zero(st.m),
@@ -887,28 +925,28 @@ function online_update!(alg::MirrorDescent, st::OptimisticMirrorDescentState,
     end
     # The schedule's row enters before the rate or after the step, as the schedule says.
     st = OptimisticMirrorDescentState(st.n, st.v, st.u, st.w0,
-                                      statistic_before_rate(alg.eta, st.s, w, x), st.res,
-                                      st.m, st.ps)
+                                      statistic_before_rate(alg.eta, st.s, w, x, step),
+                                      st.res, st.m, st.ps)
     eta = learning_rate(alg.eta, t, st)
     alpha = mixing_share(alg.eta, t, alg.alpha)
     xm = mixed_relatives(x, alpha)
-    g, imsk = investable_gradient(loss_gradient(obj, something(point, st.u), xm, rows))
-    v = half_step(alg, set, st.v, eta .* g, wh, imsk)
-    ps, m = predict_gradient!(alg.predictor, st.ps, obj, g, v, x, xm, rows, t)
+    g, imsk = investable_gradient(loss_gradient(obj, something(point, st.u), xm, rows), x)
+    v = half_step(alg, set, st.v, eta .* g, wh, imsk, step)
+    ps, m = predict_gradient!(alg.predictor, st.ps, obj, g, v, x, xm, rows, t, step)
     # The hint is zero at an asset that it cannot price. The second half-step runs on the
     # mask of the loss, so the hint does not decide the universe of the step (#2380).
-    m, _ = investable_gradient(m)
+    m, _ = investable_gradient(m, x)
     r = hint_residual(alg.proj, g .- st.m)
     res = [st.res[1] + r, st.res[1]]
-    s = statistic_after_step(alg.eta, st.s, w, x)
+    s = statistic_after_step(alg.eta, st.s, w, x, step)
     # The played iterate is formed at the rate of the next period, which the schedule
     # answers from the state `nst` after the row: the paper's `f_{t+1}` at `η_{t+1}`.
     nst = OptimisticMirrorDescentState(t, v, v, st.w0, s, res, m, ps)
-    u = half_step(alg, set, v, learning_rate(alg.eta, t + 1, nst) .* m, wh, imsk)
+    u = half_step(alg, set, v, learning_rate(alg.eta, t + 1, nst) .* m, wh, imsk, step)
     played = played_allocation(u, alpha, imsk)
-    return OptimisticMirrorDescentState(t, parked_iterate(st.v, v, imsk), u, st.w0, s, res,
-                                        m, ps),
-           iszero(alpha) ? played : reprojection(alg.proj, set, played, wh, imsk)
+    return OptimisticMirrorDescentState(t, parked_iterate(st.v, v, imsk, step), u, st.w0, s,
+                                        res, m, ps),
+           iszero(alpha) ? played : reprojection(alg.proj, set, played, wh, imsk, step)
 end
 export AdaptiveSubgradient, LastGradient, MeanGradient, ForecastGradient, HintResidualRate
 public predictor_state_seed, predict_gradient!, predictor_state_view, copy_predictor_state

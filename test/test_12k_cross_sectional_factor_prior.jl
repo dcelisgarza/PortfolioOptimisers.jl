@@ -59,7 +59,7 @@ is now `ExpWeightedCovariance(; centring = PreCentred())`, which is what the ora
 default is, so the overlay reaches its answer to machine precision. `gap_fill_value` recurses
 through a composite that forwards the sample untouched, and `test_08z` gates the trait itself.
 =#
-using Statistics, Distributions, Dates, Random
+using Statistics, Distributions, Dates, Random, Clarabel
 include(joinpath(@__DIR__, "test06c_setup.jl"))
 
 # The four factors every fast testset fits: a market intercept, the one-hot industry block and two
@@ -441,8 +441,12 @@ end
              "momentum" =>
                  CompositeExposure(; descriptors = [RollingLogReturn(; window = 50)],
                                    family = "style")]
-        res = @test_throws ArgumentError prior(CrossSectionalFactorPrior(; factors = f), rd)
-        @test occursin("factor(s) \"momentum\" have no finite", res.value.msg)
+        # The window lies wholly inside the warm-up, so the prior gives the `NaN` estimate,
+        # and its warning names the factor (#2602).
+        pw = @test_logs((:warn, r"factor\(s\) \"momentum\" have no finite"),
+                        match_mode = :any,
+                        prior(CrossSectionalFactorPrior(; factors = f), rd))
+        @test PO.prices_no_asset(pw) && isequal(pw.X, rd.X)
         # The first observation is warm, so the count of leading cold observations is zero.
         Ms[1, :, 1] .= 0.0
         @test iszero(PO.cross_sectional_warmup(rd.X, Ms, rd.pnl.emsk, nf))
@@ -669,11 +673,13 @@ scenario mean.
         pl = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
                                        lag = 3)
         @test sc(pl) == size(prior(pl, rd).X, 1) == T - 2
-        # The count refuses the rows that the fit refuses, by the same check.
+        # A window too short for the lag gives the `NaN` estimate over every row of the
+        # window, so the count reads the same check and counts every row (#2601).
         pb = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), minra = 5,
                                        lag = T)
-        @test_throws ArgumentError sc(pb)
-        @test_throws ArgumentError prior(pb, rd)
+        prb = @test_logs((:warn, r"so a fit needs"), match_mode = :any, prior(pb, rd))
+        @test PO.prices_no_asset(prb)
+        @test sc(pb) == size(prb.X, 1) == size(rd.X, 1)
     end
     @testset "strict reaches the factor prior the estimator nests" begin
         # The `pe` slot admits a view-taking prior, whose views name factors on an axis the
@@ -833,28 +839,31 @@ scenario mean.
             end
         end
     end
-    @testset "A composite with a step in mp raises as ve, and with none it fits as its inner estimator" begin
-        # The warning of `PortfolioOptimisersCovariance`: the variance series of the composite
-        # runs `mp` on the `NaN` fit of row 1, so each reader of the series raises.
+    @testset "A composite as ve fits as its inner estimator, with or without a step in mp" begin
+        # The note of `PortfolioOptimisersCovariance`: the fit of row 1 of the variance series
+        # has no finite diagonal entry, and the composite returns it as it is, without `mp`
+        # (#2551), so the series has `NaN` in row 1, as the series of the inner estimator has.
+        # Before #2551 a step in `mp` raised there.
         csv(ve) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
                                             minra = 5, ve = ve)
-        @test_throws ArgumentError prior(csv(PortfolioOptimisersCovariance()), rd)
-        @test_throws ArgumentError prior(csv(WindowedCovariance()), rd)
-        @test_throws ArgumentError descriptor(EWVolatility(;
-                                                           ce = PortfolioOptimisersCovariance()),
-                                              rd)
-        @test_throws ArgumentError descriptor(EWVolatility(; ce = WindowedCovariance()), rd)
+        pw = prior(csv(WindowedCovariance()), rd)
+        @test all(isnan, pw.rr.vs[1, :])
+        @test all(isfinite, pw.rr.vs[2:end, :])
+        dw = descriptor(EWVolatility(; ce = WindowedCovariance()), rd)
+        @test any(isfinite, dw)
         for inner in (Covariance(), ExpWeightedCovariance())
-            nopd = PortfolioOptimisersCovariance(; ce = inner,
-                                                 mp = MatrixProcessing(; pdm = nothing))
-            pc = prior(csv(nopd), rd)
             pn = prior(csv(inner), rd)
-            @test isapprox(pc.rr.vs, pn.rr.vs; rtol = 1e-14, nans = true)
-            @test isapprox(pc.sigma, pn.sigma; rtol = 1e-14)
-            @test isapprox(pc.mu, pn.mu; rtol = 1e-14)
-            @test isapprox(descriptor(EWVolatility(; ce = nopd), rd),
-                           descriptor(EWVolatility(; ce = inner), rd); rtol = 1e-14,
-                           nans = true)
+            dn = descriptor(EWVolatility(; ce = inner), rd)
+            for mp in (MatrixProcessing(), MatrixProcessing(; pdm = nothing))
+                ce = PortfolioOptimisersCovariance(; ce = inner, mp = mp)
+                pc = prior(csv(ce), rd)
+                @test all(isnan, pc.rr.vs[1, :])
+                @test isapprox(pc.rr.vs, pn.rr.vs; rtol = 1e-14, nans = true)
+                @test isapprox(pc.sigma, pn.sigma; rtol = 1e-14)
+                @test isapprox(pc.mu, pn.mu; rtol = 1e-14)
+                @test isapprox(descriptor(EWVolatility(; ce = ce), rd), dn; rtol = 1e-14,
+                               nans = true)
+            end
         end
     end
     @testset "A covariance estimator of another package as ve (#2282)" begin
@@ -1175,11 +1184,16 @@ end
         d, n = csfp_reconciliation(pr, rd, 5)
         @test d < 1e-14
     end
-    @testset "Too short a history, and too thin a cross-section, are refused" begin
+    @testset "Too short a history gives the `NaN` estimate, and too thin a cross-section is refused" begin
         short = csfp_panel(; n_assets = 40, n_observations = 8, n_industries = 2).rd
-        @test_throws ArgumentError prior(CrossSectionalFactorPrior(; lambda = 1,
-                                                                   factors = csfp_factors(),
-                                                                   lag = 20), short)
+        # A window shorter than the lag prices no asset, so the prior gives the `NaN`
+        # estimate (#2601).
+        pr = @test_logs((:warn, r"the exposures lag the returns by lag = 20"),
+                        match_mode = :any,
+                        prior(CrossSectionalFactorPrior(; lambda = 1,
+                                                        factors = csfp_factors(), lag = 20),
+                              short))
+        @test PortfolioOptimisers.prices_no_asset(pr)
         @test_throws ArgumentError prior(CrossSectionalFactorPrior(; lambda = 1,
                                                                    factors = csfp_factors(),
                                                                    minra = 10_000), rd)
@@ -1611,12 +1625,12 @@ end
     end
 end
 
-@testset "A window too short for the warm-ups it must cover is refused by name (#956)" begin
+@testset "A window too short for the warm-ups it must cover gives the `NaN` estimate, and a warning names it (#956, #2601)" begin
     PO = PortfolioOptimisers
     # A Descriptor's warm-up and the factor prior's own warm-up are cumulative, and a
     # cross-validation fold hands the estimator its own rows alone, so a rolling train
     # window never grows to absorb either. Every band of a window too short for the sum
-    # must refuse by name: the fit cannot state a correct answer, so it must say so.
+    # gives the `NaN` estimate, and a warning names the band (#2587, #2601).
     factors = csfp_factors()
     @testset "A covariance of one observation is not a number" begin
         # These Factor Exposures read levels, so they warm up over nothing and the whole
@@ -1624,27 +1638,101 @@ end
         # the factor-return history the factor prior reads.
         rd = csfp_panel(; n_observations = 3).rd
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1)
-        # One observation left. The message names the factor prior's covariance, so the
-        # caller is not left to read a LAPACK failure out of a factorisation.
+        # One observation left. The window covers every asset, and the prior prices none of
+        # them, so it gives the `NaN` estimate over the rows of the window, and a warning
+        # names the factor prior's covariance (#2601). The previous release raised an
+        # `ArgumentError` from the prior, so a solve and a `Pipeline` over the window raised,
+        # and no fallback ran.
         rd2 = PO.port_opt_view(rd, [1, 2], :)
+        pr2 = @test_logs((:warn, r"covariance of one observation is not a number"),
+                         match_mode = :any, prior(pe, rd2))
+        @test PO.prices_no_asset(pr2)
+        @test isequal(pr2.X, rd2.X)
+        # The early return comes after the check of the time stamps, so a short window still
+        # refuses a `ts` of the wrong length.
+        @test_throws DimensionMismatch prior(pe, rd2.X, nothing, rd2.pnl;
+                                             ts = [Date(2020, 1, 1)])
+        @test isnothing(pr2.rr) && isnothing(pr2.fpr) && isnothing(pr2.w)
+        # A direct call of the kernel keeps its named error.
+        st2 = PO.cross_sectional_exposure_stage(pe, rd2.X, nothing, rd2.pnl)
         e = try
-            prior(pe, rd2)
+            PO.assert_cross_sectional_rows(st2, pe.lag)
         catch err
             err
         end
         @test isa(e, ArgumentError)
-        @test occursin("covariance of one observation is not a number", e.msg)
+        @test e.msg == PO.cross_sectional_rows_message(st2, pe.lag)
+        @test occursin("covariance of one observation is not a number",
+                       PO.cross_sectional_lag_rows_message(2, 1))
+        @test isnothing(PO.cross_sectional_lag_rows_message(3, 1))
+        # So does the regression stage that the entropy pooling prior reads.
+        @test_throws ArgumentError PO.cross_sectional_regression_stage(pe, rd2.X, nothing,
+                                                                       rd2.pnl)
+        @test_throws PO.IsNothingError PO.cross_sectional_regression_stage(pe, rd2.X,
+                                                                           nothing, nothing)
+        # The solve fails, and its fallback answers, in batch, in a `Pipeline` and online.
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     check_sol = (; allow_local = true, allow_almost = true),
+                     settings = Dict("verbose" => false))
+        mrf = MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv), fb = EqualWeighted())
+        res = with_logger(NullLogger()) do
+            return optimise(mrf, rd2)
+        end
+        # The fallback weighs equally the assets that the window covers.
+        @test sum(res.w) ≈ 1 && all(w -> iszero(w) || w ≈ maximum(res.w), res.w)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        pl = Pipeline(;
+                      steps = (pe,
+                               MeanRisk(; opt = JuMPOptimiser(; slv = slv),
+                                        fb = EqualWeighted())))
+        resp = with_logger(NullLogger()) do
+            return fit(pl, rd2)
+        end
+        @test resp.w ≈ res.w
+        # The carry fold holds two rows after the warm-up and no fit, so its call with no
+        # data gives the batch estimate.
+        pef = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1,
+                                        carry = FoldOnly())
+        pro = @test_logs((:warn, r"covariance of one observation is not a number"),
+                         match_mode = :any, prior(partial_fit!(pef, rd2)))
+        @test isequal(pro.mu, pr2.mu) && isequal(pro.sigma, pr2.sigma)
+        reso = with_logger(NullLogger()) do
+            return optimise(PO.partial_fit!(PO.update_online_estimator(MeanRisk(;
+                                                                                opt = JuMPOptimiser(;
+                                                                                                    pe = pef,
+                                                                                                    slv = slv),
+                                                                                fb = EqualWeighted())),
+                                            rd2))
+        end
+        @test reso.w ≈ res.w
+        # An entropy pooling prior over it counts every row of the window as a scenario, so
+        # the prior probabilities of a caller fall on them.
+        pre = with_logger(NullLogger()) do
+            return prior(EntropyPoolingPrior(; pe = pe, w = pweights([0.25, 0.75])), rd2)
+        end
+        @test PO.prices_no_asset(pre)
+        @test pre.w == [0.25, 0.75]
+        # A lag longer than the window gives the estimate too, with the cause of the lag.
+        pr3 = @test_logs((:warn, r"so a fit needs more than 2 observations"),
+                         match_mode = :any,
+                         prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
+                                                         lag = 2), rd2))
+        @test PO.prices_no_asset(pr3)
         # The floor is exactly two, and no wider: at three observations the fit clears it
         # and stops at the NEXT warm-up in the chain. The default factor prior decays, so its
-        # own warm-up is next, and it refuses a factor moment that is not finite. A factor
-        # prior with no warm-up passes, and the idiosyncratic variance estimator's warm-up
-        # then refuses under its own name. Every band is named.
-        @test_throws PO.IsNonFiniteError prior(pe, rd)
-        @test_throws PO.IsEmptyError prior(CrossSectionalFactorPrior(; lambda = 1,
-                                                                     factors = factors,
-                                                                     lag = 1,
-                                                                     pe = EmpiricalPrior()),
-                                           rd)
+        # own warm-up is next, and it determines no asset, so the prior prices none (#2587). A
+        # factor prior with no warm-up passes, and the idiosyncratic variance estimator's
+        # warm-up then leaves no asset investable at the latest observation (#2582). Each
+        # band gives the `NaN` estimate, and a warning names it.
+        pr = @test_logs((:warn, r"so the moments of no asset are determined"),
+                        match_mode = :any, prior(pe, rd))
+        @test PO.prices_no_asset(pr)
+        pr = @test_logs((:warn, r"no asset is investable at the latest observation"),
+                        match_mode = :any,
+                        prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
+                                                        lag = 1, pe = EmpiricalPrior()),
+                              rd))
+        @test PO.prices_no_asset(pr)
     end
     @testset "A factor prior that warms up over the factor returns" begin
         # A factor prior whose covariance estimator carries a warm-up longer than the
@@ -1655,13 +1743,21 @@ end
         # `NaN` and every asset loads on the market, so no asset is determined. The oracle
         # refuses the whole fit as soon as one factor moment is not finite.
         # These Factor Exposures warm up over nothing, so the whole window reaches the
-        # factor prior and the refusal below is its warm-up alone, not the Descriptors'.
+        # factor prior and the `NaN` estimate below is its warm-up alone, not the
+        # Descriptors'.
         rd = csfp_panel(; n_observations = 300).rd
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1,
                                        pe = EmpiricalPrior(;
                                                            ce = ExpWeightedCovariance(;
                                                                                       min_obs = 500)))
-        @test_throws PO.IsNonFiniteError prior(pe, rd)
+        pr = @test_logs((:warn, r"so the moments of no asset are determined"),
+                        match_mode = :any, prior(pe, rd))
+        @test PO.prices_no_asset(pr)
+        # The `NaN` estimate keeps the scenarios and the scenario weights, and holds no
+        # factor block, as the `NaN` estimate of a time-series factor prior holds none.
+        @test size(pr.X, 2) == size(rd.X, 2)
+        @test isnothing(pr.rr)
+        @test isnothing(pr.fpr)
         # The same fit stands once the factor prior's warm-up fits inside the history, so
         # the refusal reads the warm-up and not merely the estimator.
         pe2 = CrossSectionalFactorPrior(; lambda = 1, factors = factors, lag = 1,
@@ -1673,38 +1769,25 @@ end
     @testset "The refusal reads the moments it was handed" begin
         # The verbs themselves, over bare arrays. A factor is ready when its mean and its
         # variance are finite, and an asset is determined when its loadings read only ready
-        # factors. A gap in the mean or in the covariance takes its factor out, and the
-        # refusal names and counts the gaps only when no asset is left.
+        # factors. A gap in the mean or in the covariance takes its factor out.
         mu = [1.0, NaN, 3.0]
         sigma = [1.0 NaN 0.1; NaN NaN NaN; 0.1 NaN 2.0]
-        rdy = PO.cross_sectional_ready_factors(mu, sigma)
+        rdy = PO.ready_factor_mask(mu, sigma)
         @test rdy == [true, false, true]
-        @test PO.cross_sectional_ready_factors([1.0, 2.0, 3.0], sigma) == rdy
-        @test PO.cross_sectional_ready_factors([1.0, NaN], [1.0 0.0; 0.0 1.0]) ==
-              [true, false]
+        @test PO.ready_factor_mask([1.0, 2.0, 3.0], sigma) == rdy
+        @test PO.ready_factor_mask([1.0, NaN], [1.0 0.0; 0.0 1.0]) == [true, false]
         # Two ready factors with a covariance that is not finite state no covariance
         # matrix, so the block is refused by name.
-        @test_throws PO.IsNonFiniteError PO.cross_sectional_ready_factors([1.0, 2.0],
-                                                                          [1.0 NaN;
+        @test_throws PO.IsNonFiniteError PO.ready_factor_mask([1.0, 2.0], [1.0 NaN;
                                                                            NaN 1.0])
-        @test_throws DimensionMismatch PO.cross_sectional_ready_factors([1.0], sigma)
+        @test_throws DimensionMismatch PO.ready_factor_mask([1.0], sigma)
         # Asset 2 has a zero loading on the factor that is not ready, so `0 * NaN` must not
         # reach it. Asset 3 loads on it, and asset 4 has a loading that is not finite.
         L = [1.0 0.5 0.2; 1.0 0.0 -0.3; 1.0 1e-12 0.0; NaN 0.0 1.0]
-        @test PO.cross_sectional_determined(L, rdy) == [false, true, false, false]
-        @test_throws DimensionMismatch PO.cross_sectional_determined(L, rdy[1:2])
-        @test isnothing(PO.assert_cross_sectional_factor_moments(mu, sigma, 5,
-                                                                 [false, true, false]))
-        e = try
-            PO.assert_cross_sectional_factor_moments(mu, sigma, 5, falses(3))
-        catch err
-            err
-        end
-        @test isa(e, PO.IsNonFiniteError)
-        @test occursin("1 non-finite factor mean(s) and 5 non-finite factor covariance",
-                       e.msg)
+        @test PO.determined_asset_mask(L, rdy) == [false, true, false, false]
+        @test_throws DimensionMismatch PO.determined_asset_mask(L, rdy[1:2])
     end
-    @testset "A fold's own train window takes the same refusal" begin
+    @testset "A fold's own train window takes the same `NaN` estimate" begin
         # The scenario the issue names: the fold, not a hand-cut slice. The scheme's own
         # split supplies the train rows, and the prior refuses on them by name.
         rd = csfp_panel(; n_observations = 40).rd
@@ -1712,8 +1795,117 @@ end
         cv = IndexWalkForward(2, 5)
         (; train_idx) = PO.split(cv, rd)
         @test length(first(train_idx)) == 2
-        @test_throws ArgumentError prior(pe, PO.port_opt_view(rd, first(train_idx), :))
+        pr = with_logger(NullLogger()) do
+            return prior(pe, PO.port_opt_view(rd, first(train_idx), :))
+        end
+        @test PO.prices_no_asset(pr)
     end
+end
+
+@testset "A solve whose prior prices no asset at the latest observation fails, and its fallback runs (#2582)" begin
+    PO = PortfolioOptimisers
+    # Every asset holds a finite return and an active listing at every row, so the window
+    # covers every asset. Three observations leave the idiosyncratic variance in its warm-up,
+    # so no asset is investable at the latest observation, and the prior prices no asset.
+    # Before #2582 the prior raised an IsEmptyError, which the solve rethrew, so no fallback
+    # ran.
+    rd = csfp_panel(; n_observations = 3, late_listing_proba = 0, delisting_proba = 0,
+                    missing_ratio = 0).rd
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), lag = 1,
+                                   pe = EmpiricalPrior())
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    opt = JuMPOptimiser(; pe = pe, slv = slv)
+    N = size(rd.X, 2)
+    @test all(PO.optimiser_coverage_flags(rd, MeanRisk(; opt = opt)))
+    # The prior gives the `NaN` estimate, and a warning names the cause (#2587).
+    pr = @test_logs((:warn, r"no asset is investable at the latest observation"),
+                    match_mode = :any, prior(pe, rd))
+    @test PO.prices_no_asset(pr)
+    @test all(isnan, pr.mu) && all(isnan, pr.sigma) && length(pr.mu) == N
+    res = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = opt), rd)
+    end
+    @test isa(res.retcode, OptimisationFailure)
+    @test occursin("no asset of the prior result is investable", res.retcode.res)
+    @test all(isnan, res.w)
+    @test length(res.w) == N
+    # The fallback answers.
+    resf = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = opt, fb = EqualWeighted()), rd)
+    end
+    @test isa(resf.retcode, OptimisationSuccess)
+    @test resf.w ≈ fill(inv(N), N)
+    @test isa(resf.fb[1][2].retcode, OptimisationFailure)
+    # The read-out of the carry over the same rows fails as the batch solve does. The read
+    # gives the `NaN` estimate of the batch prior. Before #2582 the read raised outside the
+    # solve, and no fallback ran.
+    mro = PO.partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt,
+                                                              fb = EqualWeighted())), rd)
+    pzo = with_logger(NullLogger()) do
+        prior(mro.opt.pe)
+    end
+    @test isequal(pzo.mu, pr.mu) && isequal(pzo.sigma, pr.sigma)
+    rdo = PO.returns_result(mro.opt)
+    pz = with_logger(NullLogger()) do
+        PO.read_folded_prior(mro.opt.pe, rdo)
+    end
+    @test isa(pz, LowOrderPrior)
+    @test all(isnan, pz.mu) && all(isnan, pz.sigma) && length(pz.mu) == N
+    reso = with_logger(NullLogger()) do
+        optimise(mro)
+    end
+    @test isa(reso.retcode, OptimisationSuccess)
+    @test reso.w ≈ fill(inv(N), N)
+    @test isa(reso.fb[1][2].retcode, OptimisationFailure)
+    @test all(isnan,
+              optimise(PO.partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt)),
+                                       rd)).w)
+end
+
+@testset "A solve whose factor prior is in its warm-up fails, and its fallback runs (#2587)" begin
+    PO = PortfolioOptimisers
+    # Every asset holds a finite return and an active listing at every row, so the window
+    # covers every asset. The default factor prior decays, and two observations leave it in
+    # its warm-up, so it determines the moments of no asset, and the prior prices no asset.
+    # Before #2587 the prior raised an IsNonFiniteError, which the solve rethrew, so no
+    # fallback ran.
+    rd = csfp_panel(; n_observations = 3, late_listing_proba = 0, delisting_proba = 0,
+                    missing_ratio = 0).rd
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), lag = 1)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    opt = JuMPOptimiser(; pe = pe, slv = slv)
+    N = size(rd.X, 2)
+    @test all(PO.optimiser_coverage_flags(rd, MeanRisk(; opt = opt)))
+    # The prior gives the `NaN` estimate, and a warning names the cause.
+    pr = @test_logs((:warn, r"so the moments of no asset are determined"),
+                    match_mode = :any, prior(pe, rd))
+    @test PO.prices_no_asset(pr)
+    # The fit from a state gives the same estimate and the same warning.
+    pro = @test_logs((:warn, r"so the moments of no asset are determined"),
+                     match_mode = :any, prior(partial_fit!(pe, rd)))
+    @test isequal(pro.mu, pr.mu) && isequal(pro.sigma, pr.sigma)
+    res = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = opt), rd)
+    end
+    @test isa(res.retcode, OptimisationFailure)
+    @test occursin("no asset of the prior result is investable", res.retcode.res)
+    @test all(isnan, res.w)
+    # The fallback answers.
+    resf = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = opt, fb = EqualWeighted()), rd)
+    end
+    @test isa(resf.retcode, OptimisationSuccess)
+    @test resf.w ≈ fill(inv(N), N)
+    # The solve over the fold fails as the batch solve does.
+    reso = with_logger(NullLogger()) do
+        optimise(partial_fit!(PO.update_online_estimator(MeanRisk(; opt = opt)), rd))
+    end
+    @test isa(reso.retcode, OptimisationFailure)
+    @test all(isnan, reso.w)
 end
 
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose
@@ -1823,17 +2015,14 @@ end
         @test isapprox(pr1.mu[m1], pr0.mu[m1]; rtol = 1e-12)
         @test isapprox(pr1.sigma[m1, m1], pr0.sigma[m1, m1]; rtol = 1e-10)
     end
-    @testset "No determined asset refuses by name" begin
+    @testset "No determined asset gives the NaN estimate, and a warning counts the gaps" begin
         # Every asset loads on the market, so a market with no moment determines no asset.
         pe = CrossSectionalFactorPrior(; factors = factors, lag = 1, lambda = 1,
                                        pe = CsfpNaNFactorPrior(EmpiricalPrior(), [1]))
-        e = try
-            prior(pe, rd)
-        catch err
-            err
-        end
-        @test isa(e, PO.IsNonFiniteError)
-        @test occursin("so the moments of no asset are determined", e.msg)
+        pr = @test_logs((:warn,
+                         r"stated 1 non-finite factor mean\(s\) and [1-9][0-9]* non-finite factor covariance"),
+                        match_mode = :any, prior(pe, rd))
+        @test PO.prices_no_asset(pr)
     end
 end
 
@@ -2108,7 +2297,7 @@ small random arrays, so each check reads one helper alone.
         L[2, 3] = NaN
         ev = rand(rng, nN)
         ev[5] = NaN
-        det = PO.cross_sectional_determined(L, trues(nK))
+        det = PO.determined_asset_mask(L, trues(nK))
         @test det == [all(isfinite, L[i, :]) for i in 1:nN]
         @test PO.cross_sectional_investable(amsk, ev, det) ==
               [i for i in 1:nN if amsk[i] && isfinite(ev[i]) && all(isfinite, L[i, :])]

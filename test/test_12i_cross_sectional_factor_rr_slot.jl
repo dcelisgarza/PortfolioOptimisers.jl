@@ -37,6 +37,21 @@ end
 function PortfolioOptimisers.factor_residual_config(::FixedPrior)
     return nothing
 end
+# A factor prior whose scenario weights put almost all their mass on the last observation, so
+# the effective sample size is near one.
+struct LastRowWeightedPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+function PortfolioOptimisers.prior(::LastRowWeightedPrior, X::PortfolioOptimisers.MatNum,
+                                   ::PortfolioOptimisers.Option{<:PortfolioOptimisers.MatNum} = nothing,
+                                   ::PortfolioOptimisers.Option{<:PortfolioOptimisers.AssetPanel} = nothing;
+                                   dims::Int = 1, kwargs...)
+    pr = prior(EmpiricalPrior(), X)
+    w = fill(1e-6, size(X, 1))
+    w[end] = 1.0
+    return LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma, w = pweights(w))
+end
+function PortfolioOptimisers.factor_residual_config(::LastRowWeightedPrior)
+    return nothing
+end
 
 @testset "A CrossSectionalFactorModel in the prior's rr slot" begin
     PO = PortfolioOptimisers
@@ -982,6 +997,21 @@ end
                                                              lambda = SteinShrinkage(;
                                                                                      alg = BodnarOkhrinParolya())),
                                    rd)
+    # The Bodnar-Okhrin-Parolya weight needs an effective sample size above the rank of the
+    # factor covariance. Below it, the prior gives the `NaN` estimate with the cause, and a
+    # solve falls back, as over a short window (#2604). A direct call keeps its raise.
+    bop = SteinShrinkage(; alg = BodnarOkhrinParolya())
+    pw = @test_logs((:warn,
+                     r"CrossSectionalFactorPrior prices no asset of the window, and returns the `NaN` estimate: the Bodnar-Okhrin-Parolya weight contains .*got T = 1\.0\d*, K = \d+\. Give more observations or flatter observation weights"),
+                    match_mode = :any,
+                    prior(CrossSectionalFactorPrior(; factors = factors,
+                                                    pe = LastRowWeightedPrior(), rfe = rfe,
+                                                    lambda = bop), rd))
+    @test PO.prices_no_asset(pw)
+    # The estimate holds the scenarios of the fit, the last rows of the window.
+    @test pw.X == rd.X[(end - size(pw.X, 1) + 1):end, :]
+    @test isnothing(PO.stein_rows_message(6, 5))
+    @test PO.stein_rows_message(5, 5) isa String
 end
 
 @testset "Cross-sectional calibration rules: the history under a family re-basis and its edges" begin

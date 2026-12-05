@@ -352,7 +352,7 @@ Return the frames of the uncertainty set of `rt`, at `"path.ucs"`, for the frame
   - [`reader_frames`](@ref)
 """
 function reader_frames(rt::ArithmeticReturn, path::AbstractString, refit::Bool)
-    return reader_frames(rt.ucs, join_path(path, :ucs), refit)
+    return @something(slot_frames(rt.ucs, path, :ucs, refit), ReturnsFrames())
 end
 function factory(rt::ArithmeticReturn, pr::AbstractPriorResult, ::Any,
                  ucs::Option{<:UcSE_UcS} = nothing, args...; kwargs...)

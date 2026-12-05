@@ -19,5 +19,6 @@ ObservationWeightsError
 NonPositiveWealthError
 PosdefRepairError
 DistanceReaderRefusalError
+NoInvestableAssetError
 Base.showerror(io::IO, err::PortfolioOptimisersError)
 ```

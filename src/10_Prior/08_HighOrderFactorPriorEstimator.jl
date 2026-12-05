@@ -706,7 +706,7 @@ Where:
 # Algorithm
 
  1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref).
- 2. Compute the low order block `pr` with `pe.pe`, and check that it holds a regression result. Derive the Investable Mask from it with [`investable_mask`](@ref). Cut the whole prior result to the investable universe with [`port_opt_view`](@ref), and call the result `rpr`. `X` is an argument and not a block of the prior result, so cut it in the same way, and call it `Xr`. Take the reconstructed returns `posterior_X = rpr.X` and the loadings `M = rpr.rr.M`. When every asset is investable, the mask is `nothing`, the method cuts nothing, and the steps below run on `pr`. The cut comes **before** the lift, because the lift spreads a non-investable asset much further. One `NaN` row of loadings makes a full `NaN` band of `kron(M, M)`, and the projection spreads it over most of the cokurtosis. [`posdef!`](@ref) then refuses the matrix with a LAPACK error that does not name the asset.
+ 2. Compute the low order block `pr` with `pe.pe`. When `pr` prices no asset, see [`prices_no_asset`](@ref), return a [`HighOrderPrior`](@ref) over `pr` with no co-moment, the `NaN` estimate of the low order block. A wrapped [`FactorPrior`](@ref) over a factor prior in its warm-up prices no asset. Otherwise, check that `pr` holds a regression result, and derive the Investable Mask from it with [`investable_mask`](@ref). Cut the whole prior result to the investable universe with [`port_opt_view`](@ref), and call the result `rpr`. `X` is an argument and not a block of the prior result, so cut it in the same way, and call it `Xr`. Take the reconstructed returns `posterior_X = rpr.X` and the loadings `M = rpr.rr.M`. When every asset is investable, the mask is `nothing`, the method cuts nothing, and the steps below run on `pr`. The cut comes **before** the lift, because the lift spreads a non-investable asset much further. One `NaN` row of loadings makes a full `NaN` band of `kron(M, M)`, and the projection spreads it over most of the cokurtosis. [`posdef!`](@ref) then refuses the matrix with a LAPACK error that does not name the asset.
  3. Read the probabilities `w = pr.w` of the scenarios. Cut `F` to the rows `Fw` that `w` weighs, with [`scenario_rows`](@ref). Read the counts `T_sk` and `T_kt` of `factory(pe.ske, w)` and `factory(pe.kte, w)` over `Fw` with [`high_order_observation_count`](@ref). Compute the factor square cokurtosis `f_kt` with `factory(pe.kte, w)` on `Fw`. When `f_kt` is not `nothing`, build `kM = kron(M, M)`, and project `posterior_kt = kM * f_kt * transpose(kM)`. Process `posterior_kt` with the estimator that [`cokurtosis_processor`](@ref)`(pe.kte)` gives, through [`sample_matrix_processing!`](@ref) at the count `T_kt`.
  4. Compute the factor coskewness `f_sk` and its negative spectral form `f_V` with `factory(pe.ske, w)` on `Fw`. When `f_sk` is not `nothing`, build `kM` if step 3 did not, and project `posterior_sk = M * f_sk * transpose(kM)`.
  5. Build the structure matrices with [`dup_elim_sum_matrices`](@ref) two times. Build `D2`, `L2` and `S2` at the **full** asset count, and `f_D2`, `f_L2` and `f_S2` at the factor count. The asset count is the full count, because step 12 expands the co-moments, and the constructor checks the matrices against `length(pr.mu)`. At both dimensions, the method selects the matrices by the rule of `prior(::HighOrderPriorEstimator, …)`.
@@ -735,12 +735,12 @@ The order of steps 9 and 10 is necessary. [`cokurtosis_residuals`](@ref) reads t
 # Validation
 
   - `dims in (1, 2)`.
-  - The prior result of `pe.pe` must hold a regression result, see [`assert_prior_regression`](@ref).
+  - The prior result of `pe.pe` must hold a regression result when it prices an asset, see [`assert_prior_regression`](@ref).
   - The wrapped estimator must declare its residual block with a method of [`factor_residual_config`](@ref). The verb has no default. For an estimator with no method, it throws an `ArgumentError`, and it does not read as *no residual block*. [`assert_factor_residual_config`](@ref) checks the shape of the declaration. It throws an `ArgumentError` when the declaration is not `nothing` and not a `NamedTuple` that holds `ve`, `pdm` and `rsd`. These two errors occur only when `pe.rsd` is `true` and a cokurtosis is present.
 
 # Returns
 
-  - `pr::HighOrderPrior`: Result that holds the asset returns, the mean, the covariance, the coskewness, the square cokurtosis and the factor moments, on the **full** asset universe. An asset that the wrapped prior did not estimate holds `NaN` in `mu`, on the diagonal of `sigma`, and at each index of `kt`, `sk` and `V` that names it. [`HighOrderPriorEstimator`](@ref) makes the same prior result on the same panel with gaps, and [`port_opt_view`](@ref) cuts the `NaN` entries out of it. Its `fpr` is a nested [`HighOrderPrior`](@ref) over the factor block of the wrapped prior, so `fpr.pr === pr.fpr`. Both routes give one distribution for the factor co-moments and the low order factor moments.
+  - `pr::HighOrderPrior`: Result that holds the asset returns, the mean, the covariance, the coskewness, the square cokurtosis and the factor moments, on the **full** asset universe. An asset that the wrapped prior did not estimate holds `NaN` in `mu`, on the diagonal of `sigma`, and at each index of `kt`, `sk` and `V` that names it. [`HighOrderPriorEstimator`](@ref) makes the same prior result on the same panel with gaps, and [`port_opt_view`](@ref) cuts the `NaN` entries out of it. Its `fpr` is a nested [`HighOrderPrior`](@ref) over the factor block of the wrapped prior, so `fpr.pr === pr.fpr`. Both routes give one distribution for the factor co-moments and the low order factor moments. When the low order block prices no asset, `kt`, `sk`, `V` and `fpr` are `nothing`. A solve of [`optimise`](@ref) over the result then fails, and its fallback chain runs.
 
 # Related
 
@@ -773,6 +773,14 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
     posterior_sk = nothing
     posterior_V = nothing
     pr = prior(pe.pe, X, F, pnl; dims = 1, kwargs...)
+    # A low order block that prices no asset gives the `NaN` estimate, with no co-moment:
+    # the lift and the residual correction read moments with no finite entry. The check
+    # comes before the check of the regression, because a `NaN` estimate can carry none, as
+    # that of an `AugmentedBlackLittermanPrior` over an asset prior in its warm-up does
+    # (#2587).
+    if prices_no_asset(pr)
+        return HighOrderPrior(; pr = pr)
+    end
     assert_prior_regression(pr, :pe)
     # The lift *squares* the reach of a non-investable asset. One `NaN` loading row makes a
     # whole `NaN` band of `kron(M, M)`, and `kM * f_kt * transpose(kM)` carries it across most

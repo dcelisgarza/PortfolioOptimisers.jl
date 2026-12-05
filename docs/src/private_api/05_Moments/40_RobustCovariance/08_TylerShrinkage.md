@@ -13,6 +13,7 @@ PortfolioOptimisers.assert_tyler_intensity
 PortfolioOptimisers.smallest_intensity
 PortfolioOptimisers.penalised_intensity
 PortfolioOptimisers.asymptotic_weight
+PortfolioOptimisers.tyler_rows_message
 PortfolioOptimisers.tyler_fit
 ```
 

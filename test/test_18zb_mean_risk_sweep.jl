@@ -1218,11 +1218,13 @@ end
     off = RiskMeasureSettings(; rke = false)
     cv = ConditionalValueatRisk(; settings = off)
     q, w0 = [0.6, 0.25, 0.1, 0.03, 0.02], fill(0.2, 5)
-    project(r) = first(PO.with_projection_step(MRS_RD, 1) do
-                           set = ProgrammeAllocationSet(; slv = MRS_SLV, r = r)
-                           set = PO.resolve_allocation_set(set, 5, false, Float64)
-                           return PO.project(EuclideanProjection(), set, q, w0)
-                       end)
+    # The projection of a rule at a row, with the rows of the row as its step.
+    function project(r)
+        set = ProgrammeAllocationSet(; slv = MRS_SLV, r = r)
+        set = PO.resolve_allocation_set(set, 5, false, Float64)
+        step = PO.ProjectionStep(; rows = MRS_RD, ts = 1)
+        return PO.project(EuclideanProjection(), set, q, w0, nothing, step)
+    end
     free = project(nothing)
     for ue in MRS_UES, side in (:loss, :gain)
         set = sigma_ucs(ue, MRS_RD, MRS_PR)

@@ -614,7 +614,7 @@ function get_n_subsets(n_subsets::NumberSubsetsEC, rd::Union{Pr_RR, AbstractPric
     return res
 end
 """
-    Base.split(mrcv::MultipleRandomised, rd::Prices_RR) -> MultipleRandomisedResult
+    Base.split(mrcv::MultipleRandomised, rd::Prices_RR, reader = nothing) -> MultipleRandomisedResult
 
 Split the price- or returns-level data `rd` by drawing multiple random asset subsets and
 applying the internal walk-forward estimator to each subset. Each combination of a random
@@ -634,6 +634,12 @@ whose active mask in the [`AssetPanel`](@ref) is `true` at every row of it. A su
 therefore always `subset_size` live assets, and a dead asset is never drawn, so no inner
 optimisation is handed a column it could not have traded.
 
+The Coverage Universe is the one of the frame of `reader`, the optimiser or the [`Pipeline`](@ref)
+that fits the paths, see [`cv_live_assets`](@ref). A vector of the candidates of a search draws
+from the assets that every candidate can price, see [`reader_coverage_flags`](@ref). In the Excess Frame a gap of a matrix benchmark is a gap of the asset.
+The draw then leaves out each asset that the fit cannot price. [`fit_and_predict`](@ref) passes
+its optimiser. With `reader = nothing` the draw reads the raw window.
+
 `max_comb` applies **per path**, because the combination count is now
 `binomial(live_assets, subset_size)` of that path's window rather than one number for the
 whole sample. A window whose Coverage Universe is smaller than `subset_size` throws an
@@ -649,6 +655,7 @@ whole sample. A window whose Coverage Universe is smaller than `subset_size` thr
 
   - `mrcv::MultipleRandomised`: Multiple randomised cross-validation estimator.
   - `rd::Prices_RR`: Price- or returns-level data to split.
+  - `reader`: The optimiser or the [`Pipeline`](@ref) that fits the paths, a vector of the candidates of a search, or `nothing`.
 
 # Validation
 
@@ -668,17 +675,19 @@ whole sample. A window whose Coverage Universe is smaller than `subset_size` thr
   - [`sample_unique_assets`](@ref)
   - [`n_splits`](@ref)
 """
-function Base.split(mrcv::MultipleRandomised, rd::Prices_RR)
+function Base.split(mrcv::MultipleRandomised, rd::Prices_RR, reader = nothing)
     T, N = size(rd.X)
-    (; cv, subset_size, n_subsets, max_comb, window_size, rng, seed) = mrcv
-    subset_size = get_subset_size(subset_size, rd)
-    n_subsets = get_n_subsets(n_subsets, rd)
-    window_size = get_window_size(window_size, rd)
+    (; cv, max_comb, seed) = mrcv
+    # Each resolved count takes a name of its own, so that no local holds a `Union` of a
+    # field type and its count.
+    subset_size = get_subset_size(mrcv.subset_size, rd)
+    n_subsets = get_n_subsets(mrcv.n_subsets, rd)
+    window_size = get_window_size(mrcv.window_size, rd)
     # Resolve once: this single stream must serve BOTH the per-path window offsets
     # (`rand(rng, ...)` in the loop) and the asset-subset sampling that follows each of them,
     # so `seed` governs the whole split. `sample_unique_assets` is therefore handed the
     # already-resolved rng and no seed.
-    rng = resolve_rng(rng, seed)
+    rng = resolve_rng(mrcv.rng, seed)
     path_ids = Vector{typeof(n_subsets)}(undef, 0)
     train_indices = Vector{UnitRange{typeof(T)}}(undef, 0)
     test_indices = Vector{UnitRange{typeof(T)}}(undef, 0)
@@ -694,12 +703,15 @@ function Base.split(mrcv::MultipleRandomised, rd::Prices_RR)
             idx = start_obs:(start_obs + window_size - 1)
             rdi = port_opt_view(rd, idx, :)
         end
-        live = cv_live_assets(rdi)
+        live = cv_live_assets(rdi, reader)
         @argcheck(subset_size <= length(live),
                   IsEmptyError("path $i draws $subset_size assets from the Coverage Universe of its own window, which holds $(length(live)) of the $N assets; lower subset_size, widen window_size, or give the window assets that are listed and quoted throughout it"))
         cols = live[vec(sample_unique_assets(length(live), subset_size, 1;
                                              max_comb = max_comb, rng = rng))]
-        start_obs -= 1
+        # The comprehensions below capture the offset. A captured name that is assigned
+        # again is boxed, and the window above is then not inferred, so the offset takes a
+        # name of its own.
+        offset = start_obs - 1
         (; train_idx, test_idx) = try
             split(cv, rdi)
         catch err
@@ -712,12 +724,109 @@ function Base.split(mrcv::MultipleRandomised, rd::Prices_RR)
         end
         num_splits = length(train_idx)
         append!(path_ids, fill(i, num_splits))
-        append!(train_indices, [t .+ start_obs for t in train_idx])
-        append!(test_indices, [t .+ start_obs for t in test_idx])
+        append!(train_indices, [t .+ offset for t in train_idx])
+        append!(test_indices, [t .+ offset for t in test_idx])
         append!(asset_indices, Iterators.repeated(cols, num_splits))
     end
     return MultipleRandomisedResult(; train_idx = train_indices, test_idx = test_indices,
                                     asset_idx = asset_indices, path_ids = path_ids)
+end
+"""
+    reader_coverage_flags(rd::AbstractReturnsResult, reader) -> BitVector
+    reader_coverage_flags(rd::ReturnsResult,
+                          reader::Union{OptimisationEstimator, OptimisationResult}) -> BitVector
+    reader_coverage_flags(rd::ReturnsResult, readers::AbstractVector) -> BitVector
+
+Flag each asset of the returns data `rd` that `reader` can price over the rows of `rd`.
+
+A random subset of a path is drawn from these assets, see [`cv_live_assets`](@ref). An optimiser reads the frame of its fit, see [`optimiser_coverage_flags`](@ref). A [`Pipeline`](@ref) reads the frame of the step that owns its rows. Any other `reader`, such as `nothing` or a schedule, reads the raw returns and the Asset Panel.
+
+A vector holds the candidates of a search, which share one split. The flags are then the intersection of the flags of the candidates. No candidate meets an asset that it cannot price, so each candidate scores the same assets. A candidate then does not lose the search on a draw that another candidate can price. The implied volatilities are left out, as a plain prior does.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any `reader`: return `coverage_flags(rd.X, rd.pnl)`.
+ 2. An optimiser or a result: return `optimiser_coverage_flags(rd, reader, false)`.
+ 3. A vector: take the flags of the first element, and `&` the flags of each other element into them.
+
+# Arguments
+
+  - $(arg_dict[:rd])
+  - `reader`: The reader of the window, or a non-empty vector of readers.
+
+# Returns
+
+  - `flags::BitVector`: `true` at each asset that the reader can price.
+
+# Related
+
+  - [`cv_live_assets`](@ref)
+  - [`optimiser_coverage_flags`](@ref)
+  - [`reader_split`](@ref)
+"""
+function reader_coverage_flags(rd::AbstractReturnsResult, ::Any)::BitVector
+    return coverage_flags(rd.X, rd.pnl; dims = 1)
+end
+function reader_coverage_flags(rd::ReturnsResult,
+                               reader::Union{OptimisationEstimator, OptimisationResult})::BitVector
+    return optimiser_coverage_flags(rd, reader, false)
+end
+function reader_coverage_flags(rd::ReturnsResult, readers::AbstractVector)::BitVector
+    flags = reader_coverage_flags(rd, first(readers))
+    for r in Iterators.drop(readers, 1)
+        flags .&= reader_coverage_flags(rd, r)
+    end
+    return flags
+end
+"""
+    reader_split(cv, data, args...) -> CrossValidationResult
+    reader_split(mrcv::MultipleRandomised, data::Prices_RR, readers::AbstractVector)
+        -> MultipleRandomisedResult
+    reader_split(mrcv::MultipleRandomised, data::Prices_RR, opt, lens_grid, val_grid)
+        -> MultipleRandomisedResult
+
+Split `data` by `cv` once for the candidates of a search, which share the split.
+
+Only a scheme that draws assets reads the candidates. [`MultipleRandomised`](@ref) draws each subset from the assets that every candidate can price, see [`reader_coverage_flags`](@ref). Every other scheme splits the rows alone. A grid search passes its estimator and its grid in place of the candidates, so a scheme that splits the rows alone builds no candidate.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`MultipleRandomised`](@ref) with a vector: return `split(mrcv, data, readers)`.
+ 2. [`MultipleRandomised`](@ref) with a grid: build each candidate with [`search_candidate`](@ref), and return `split(mrcv, data, candidates)`.
+ 3. Any other scheme: return `split(cv, data)`.
+
+# Arguments
+
+  - `cv`: The scheme, or its split result.
+  - `data`: Returns-level or price-level data ([`Prices_RR`](@ref)).
+  - `readers`: The candidates.
+  - `opt`: The estimator of the search.
+  - `lens_grid`, `val_grid`: The grid of the search, see [`lens_val_grid`](@ref).
+
+# Returns
+
+  - `cvr::CrossValidationResult`: The split.
+
+# Related
+
+  - [`reader_coverage_flags`](@ref)
+  - [`search_cross_validation`](@ref)
+  - [`WeightMassScorer`](@ref)
+"""
+function reader_split(cv, data, ::Any...)
+    return split(cv, data)
+end
+function reader_split(mrcv::MultipleRandomised, data::Prices_RR, readers::AbstractVector)
+    return split(mrcv, data, readers)
+end
+function reader_split(mrcv::MultipleRandomised, data::Prices_RR, opt, lens_grid, val_grid)
+    return split(mrcv, data,
+                 map((lenses, vals) -> search_candidate(opt, lenses, vals), lens_grid,
+                     val_grid))
 end
 """
     path_fit_and_predict(opt, rd, train_idx, test_idx, cols; ex, id, cv)
@@ -776,7 +885,8 @@ function path_fit_and_predict(opt::OptE_TD, rd::ReturnsResult, train_idx, test_i
 end
 function fit_and_predict(opt::OptE_TD, rd::ReturnsResult, cv::MRCVR,
                          cv_res::NonOptimisationSequentialCrossValidationResult = split(cv,
-                                                                                        rd);
+                                                                                        rd,
+                                                                                        opt);
                          ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(), kwargs...)
     (; train_idx, test_idx, asset_idx, path_ids) = cv_res
     assert_unshuffled_folds(cv, train_idx)

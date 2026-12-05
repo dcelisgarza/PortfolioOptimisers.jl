@@ -1242,6 +1242,10 @@ not, so its pairs hold less weight than the product of the two diagonal weights.
 ``Q`` alone divides by that product, and it shrinks the correlation towards zero. Where every
 pair shares one history, ``W`` is one scalar on every entry, and the two normalisations agree.
 
+The update keeps ``Q`` and ``W`` exactly symmetric, see [`update_var_cor!`](@ref). Each entry
+multiplies ``Q_{ij} / W_{ij}`` by the product of the two inverse roots, so the block is exactly
+symmetric, and the function does not symmetrise it.
+
 A matrix of pairs, each normalised by its own weight, need not be positive semidefinite. The
 function makes no repair: [`regime_adjusted_covariance`](@ref) restores the report with
 [`restore_psd!`](@ref), and the regime statistic reads the block as it is.
@@ -1276,7 +1280,6 @@ function pair_weighted_correlation(cache::RegimeAdjustedCovarianceState,
     d = LinearAlgebra.diag(C)
     inv_d = ifelse.(d .> min_val, inv.(sqrt.(abs.(d))), zero(T))
     rho = clamp.(C .* (inv_d .* transpose(inv_d)), -one(T), one(T))
-    rho .= (rho + transpose(rho)) / 2
     rho[LinearAlgebra.diagind(rho)] .= one(T)
     return rho
 end
@@ -1312,7 +1315,10 @@ regime statistic reads.
     of every other active asset with a positive variance, so that
     [`regime_block_built`](@ref) marks it as not built.
  5. Normalise each pair of the built block by its weight with [`pair_weighted_correlation`](@ref),
-    and multiply the correlation by the running volatilities into `cache.covariance`.
+    and multiply the correlation by the running volatilities into `cache.covariance`. The
+    product of the two volatilities of a pair comes first, and the correlation scales it.
+    Then the entries ``(i, j)`` and ``(j, i)`` are one number, and the state stays exactly
+    symmetric.
 
 # Arguments
 
@@ -1370,7 +1376,7 @@ function update_var_cor!(cache::RegimeAdjustedCovarianceState,
     # refuses a block that is not positive definite, so the block takes no repair.
     rho = pair_weighted_correlation(cache, idx, ce.min_val)
     sigma = sqrt.(view(cache.variance, idx))
-    cache.covariance[idx, idx] = rho .* sigma .* transpose(sigma)
+    cache.covariance[idx, idx] = rho .* (sigma .* transpose(sigma))
 
     return nothing
 end
@@ -1443,7 +1449,7 @@ function bias_corrected_covariance(cache::RegimeAdjustedCovarianceState,
                   zero(T))
     vol = sqrt.(var_bc) .* (var_bc .> ce.min_val)
     rho = pair_weighted_correlation(cache, idx, ce.min_val)
-    sigma[idx, idx] = rho .* vol .* transpose(vol)
+    sigma[idx, idx] = rho .* (vol .* transpose(vol))
     sigma[CartesianIndex.(idx, idx)] .= var_bc
 
     return sigma
@@ -1891,8 +1897,10 @@ holds even where `lo > 1` or `hi < 1`.
 
  1. Remove the damping of the zero seed with [`bias_corrected_covariance`](@ref).
  2. Set to `NaN` the row and the column of every asset that is not ready under `min_obs`.
- 3. Make the block of the assets with a finite variance symmetric. Where `repair` is `true`,
-    restore a positive semidefinite block with [`restore_psd!`](@ref), which keeps the diagonal.
+ 3. Where `repair` is `true`, restore a positive semidefinite block of the assets with a
+    finite variance with [`restore_psd!`](@ref), which keeps the diagonal. The update keeps the
+    state exactly symmetric, so the block is exactly symmetric and the read does not symmetrise
+    it.
  4. Find the multiplier: one while `cache.n_regime_obs < ce.regime_min_obs`, else
     [`regime_multiplier`](@ref) of the regime state, clamped to `ce.regime_lohi_mult` where it is
     not `nothing`.
@@ -1926,15 +1934,12 @@ function regime_adjusted_covariance(cache::RegimeAdjustedCovarianceState,
         sigma[not_ready, :] .= T(NaN)
         sigma[:, not_ready] .= T(NaN)
     end
+    # The repair reads the ready block alone, so an asset in its warm-up moves nothing.
     ready = isfinite.(LinearAlgebra.diag(sigma))
-    if any(ready)
+    if repair && any(ready)
         idx = findall(ready)
         block = sigma[idx, idx]
-        block .= (block .+ transpose(block)) ./ 2
-        if repair
-            # The repair reads the ready block alone, so an asset in its warm-up moves nothing.
-            restore_psd!(block)
-        end
+        restore_psd!(block)
         sigma[idx, idx] = block
     end
 

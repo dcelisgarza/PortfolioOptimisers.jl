@@ -1,5 +1,5 @@
 ```@meta
-Description = "Prediction CV, private API of PortfolioOptimisers.jl: Pipeline_OnlPipe, pipeline_path_fit_and_predict, is_time_dependent, assert_pipeline_step_fold_count, …"
+Description = "Prediction CV, private API of PortfolioOptimisers.jl: Pipeline_OnlPipe, pipeline_path_fit_and_predict, reader_coverage_flags, owner_coverage_flags, …"
 ```
 
 # Prediction CV: private API
@@ -20,6 +20,8 @@ A pipeline over returns runs the schemes with many paths in the same way as a pl
 
 ```@docs
 PortfolioOptimisers.pipeline_path_fit_and_predict
+reader_coverage_flags(rd::ReturnsResult, pipe::Pipeline)
+PortfolioOptimisers.owner_coverage_flags
 ```
 
 ## Schedules in the steps of a pipeline

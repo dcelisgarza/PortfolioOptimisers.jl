@@ -982,6 +982,10 @@ const RULED_NOTHING_PAIRS = Dict{Tuple{Symbol, Symbol}, Tuple{String, String}}(#
                                                                                 :investable_returns_view) =>
                                                                                    ("keep (b)",
                                                                                     "$POLICY: the `Nothing` arm builds the returns of the fold from `pred`, an argument that the callee does not take, and the pair selects between the returns of the caller and of the fold. The `::Nothing` method of `investable_returns_view` is on the mask, not on the returns (#2111, #2103)"),
+                                                                               (:blend_projection,
+                                                                                :project) =>
+                                                                                   ("keep (b)",
+                                                                                    "$POLICY: with no mask, a blend of points on a `BoundedAllocationSet` is on the set, so the `Nothing` arm returns the blend. `project(proj, set, q, w, nothing, step)` projects it again and checks its budget, another answer (#2485)"),
                                                                                (:tail_worst_case_risk,
                                                                                 :worst_case_risk) =>
                                                                                    ("keep (b)",

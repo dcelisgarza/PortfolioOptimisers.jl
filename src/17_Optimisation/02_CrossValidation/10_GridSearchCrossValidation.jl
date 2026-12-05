@@ -133,7 +133,7 @@ A candidate that failed one fold is never selected, whatever the scorer computes
  1. Refuse an estimator that carries a partial-fit state, through [`assert_search_entry`](@ref).
  2. Build `lens_grid` and `val_grid` through [`lens_val_grid`](@ref).
  3. Run the entry checks of [`cross_val_predict`](@ref) on every candidate through [`assert_search_candidates`](@ref), before any candidate is scored.
- 4. Split `rd` by `gscv.cv` once, giving `cv`. Every candidate scores the folds of `cv`, so a scheme whose `split` draws at random draws once.
+ 4. Split `rd` by `gscv.cv` once with [`reader_split`](@ref), giving `cv`. Every candidate scores the folds of `cv`, so a scheme whose `split` draws at random draws once. A [`MultipleRandomised`](@ref) draws its subsets from the assets that every candidate can price.
  5. Read the rows of the folds through [`score_rows`](@ref), giving `rows`.
  6. Allocate `test_scores`, of size `M × N` for `M` folds and `N` candidates, with the element type of `rd.X`, through [`allocate_search_scores`](@ref). When `gscv.train_score` is `true`, it allocates `train_scores` of the same size.
  7. When `gscv.train_score` is `true`, view the training returns of each fold through [`fold_train_returns`](@ref), giving `train_X`.
@@ -178,7 +178,7 @@ function search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator,
     assert_search_entry(opt, gscv.cv)
     lens_grid, val_grid = lens_val_grid(gscv.p)
     assert_search_candidates(opt, lens_grid, val_grid)
-    cv = split(gscv.cv, rd)
+    cv = reader_split(gscv.cv, rd, opt, lens_grid, val_grid)
     rows = score_rows(cv)
     N = length(val_grid)
     M = length(cv.train_idx)

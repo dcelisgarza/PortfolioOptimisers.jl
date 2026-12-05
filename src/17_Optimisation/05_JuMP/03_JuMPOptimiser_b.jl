@@ -12,7 +12,7 @@ The function fits the prior, resolves the fees and the return terms, and resolve
 
 The entry takes a list of blocks. The block of `opt` is the first, and the keyword `blocks` gives the others. Each entry of `blocks` is the [`ProgrammeAllocationSet`](@ref) of an online head and the rows `X` that the head holds, see [`fit_allocation_set_block`](@ref). Each block resolves against its own prior on its own rows, because a merge of two blocks changes the moments that their readers and their ceilings read. The Investable Mask of the bundle is the intersection of the masks of every block, so an asset that one block cannot read departs from all of them. The bundle then holds the vector of the block Results in `cbr`, the block of `opt` first. The entry takes `blocks` by name, so the keyword does not reach the readers through `kwargs...`.
 
-A distance reader of a block, its `cte` or its `ple`, can refuse an asset that its prior keeps, see [`DistanceReaderRefusalError`](@ref). The shared entry [`resolve_block_entry`](@ref) holds one refusal branch for every reader of every block. The projection programme of a [`ProgrammeAllocationSet`](@ref) uses the same entry as a bare head. On a refusal, the entry fits again from the same prior results, without that asset. The readers of `opt` refuse under `opt.strict`, and the readers of a set refuse under the `strict` flag of the online head that holds the set, [`projection_step_strict`](@ref).
+A distance reader of a block, its `cte` or its `ple`, can refuse an asset that its prior keeps, see [`DistanceReaderRefusalError`](@ref). The shared entry [`resolve_block_entry`](@ref) holds one refusal branch for every reader of every block. The projection programme of a [`ProgrammeAllocationSet`](@ref) uses the same entry as a bare head. On a refusal, the entry fits again from the same prior results, without that asset. The readers of `opt` refuse under `opt.strict`, and the readers of a set refuse under the `strict` flag of the set, which holds the flag of the online head that holds the set.
 
 # Algorithm
 
@@ -33,7 +33,7 @@ A distance reader of a block, its `cte` or its `ple`, can refuse an asset that i
 # Validation
 
   - The rules of [`resolve_constraint_block`](@ref), such as [`assert_investable_constraint_width`](@ref) for a precomputed constraint.
-  - Under `opt.strict`, no distance reader of `opt` refuses an asset. Under [`projection_step_strict`](@ref), no distance reader of a set refuses an asset, and the prior of a set prices every asset that the head keeps. The rules of [`distance_reader_refusal_mask`](@ref) and [`allocation_set_entry_mask`](@ref) raise otherwise.
+  - Under `opt.strict`, no distance reader of `opt` refuses an asset. Under the `strict` flag of a set, no distance reader of the set refuses an asset, and the prior of a set prices every asset that the head keeps. The rules of [`distance_reader_refusal_mask`](@ref) and [`allocation_set_entry_mask`](@ref) raise otherwise.
 
 # Returns
 

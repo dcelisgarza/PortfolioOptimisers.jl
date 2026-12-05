@@ -7,6 +7,8 @@ A prior that carries this state folds its moments exactly, member by member, and
 
 An [`Online`](@ref) wrapper seeds a [`SampleBufferState`](@ref), so a wrapped prior takes the refit route and not this one. This is why the `max_history` of an `Online` windows the whole fit.
 
+The state also records the Coverage Universe of every row that the members folded. The check of a read, [`assert_carry_covers_an_asset`](@ref), reads this record and not the rows of the buffer. It then refuses the window that the batch fit over the folded rows refuses.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -15,10 +17,15 @@ $(DocStringExtensions.FIELDS)
 
     PriorCarryState(;
         buf::SampleBufferState = SampleBufferState(),
-        named::Set{Int} = Set{Int}()
+        named::Set{Int} = Set{Int}(),
+        cmsk::BitVector = fold_coverage(BitVector(), buf)
     ) -> PriorCarryState
 
-Keywords correspond to the struct's fields. The default is the empty state that a first fold builds.
+Keywords correspond to the struct's fields. The default is the empty state that a first fold builds. The default `cmsk` is the Coverage Universe of the rows that `buf` keeps, through [`fold_coverage`](@ref).
+
+## Validation
+
+  - `buf.max_history` is `nothing`. An `ArgumentError` is thrown otherwise. A buffer with a cap keeps fewer rows than the members fold. A member that refits, and the refit of [`read_folded_prior`](@ref), then read a window that no batch fit reads. The `max_scenarios` of an [`EmpiricalPrior`](@ref) cuts the rows of the result, and the `max_history` of an [`Online`](@ref) windows the whole fit.
 
 ## View parameters
 
@@ -26,6 +33,7 @@ Keywords correspond to the struct's fields. The default is the empty state that 
 
   - `buf`: Sliced to the selected indices through [`port_opt_view`](@ref).
   - `named`: Renumbered onto the selected indices, so an asset named before the slice is still named after it.
+  - `cmsk`: Indexed at the selected indices.
 
 # Related
 
@@ -45,10 +53,17 @@ Keywords correspond to the struct's fields. The default is the empty state that 
     Indices of the assets whose scenario fill a call of `prior(pe)` with no data has already named. [`strict_diagnostic`](@ref) keeps no record, so without this set a walk-forward that reads out at every step names the same asset at every step. That call adds to the set in place, because it returns a Prior Result and not the estimator, and no other return value takes the set to the next step. [`Base.copy`](@ref) copies the set, and [`merge_states`](@ref) takes the union of two.
     """
     named
+    """
+    Coverage Universe of every row that the members folded, `true` at each asset with a finite return and an active row at every such row. It is empty before the first fold. [`fold_coverage`](@ref) states the rule.
+    """
+    cmsk
 end
 function PriorCarryState(; buf::SampleBufferState = SampleBufferState(),
-                         named::Set{Int} = Set{Int}())::PriorCarryState
-    return PriorCarryState(buf, named)
+                         named::Set{Int} = Set{Int}(),
+                         cmsk::BitVector = fold_coverage(BitVector(), buf))::PriorCarryState
+    @argcheck(isnothing(buf.max_history),
+              ArgumentError("a `PriorCarryState` keeps every row that the members of its prior fold, so its buffer takes no cap, but `buf` has a `max_history` of $(buf.max_history). Cut the rows of the prior result with the `max_scenarios` of the `EmpiricalPrior`, or window the whole fit with `Online(pe; max_history)`."))
+    return PriorCarryState(buf, named, cmsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -147,9 +162,11 @@ end
     partial_fit!(state::PriorCarryState, x::VecNum; kwargs...)
     partial_fit!(state::PriorCarryState, X::MatNum; dims::Int = 1, kwargs...)
 
-Folds observations into the buffer that a [`PriorCarryState`](@ref) carries.
+Folds observations into the buffer that a [`PriorCarryState`](@ref) carries, and their coverage into the record of the state.
 
 The method forwards to the fold of the buffer, with its keyword arguments. So a [`CoveragePolicy`](@ref) mask goes into the buffer beside the rows it describes, as it does for a [`SampleBufferState`](@ref) that an [`Online`](@ref) seeded. No factor observation reaches the buffer, because [`EmpiricalPrior`](@ref), the one carrying prior, never reads one and drops it before the carry. The fold leaves the named-asset set as it is, because only `prior(pe)` with no data finds an asset to name.
+
+The method then joins the Coverage Universe of the observations to the record `cmsk`, with [`fold_coverage`](@ref). The record reads the observations that the members fold. These are the observations with no mark in `gaps`, under the active mask that the call gives.
 
 # Arguments
 
@@ -157,7 +174,7 @@ The method forwards to the fold of the buffer, with its keyword arguments. So a 
   - `x`: One observation, with one entry per asset.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments, such as `active_mask`, forwarded to the fold of the buffer.
+  - `kwargs...`: Additional keyword arguments, such as `active_mask` and `gaps`, forwarded to the fold of the buffer and to [`fold_coverage`](@ref).
 
 # Returns
 
@@ -167,13 +184,17 @@ The method forwards to the fold of the buffer, with its keyword arguments. So a 
 
   - [`PriorCarryState`](@ref)
   - [`SampleBufferState`](@ref)
+  - [`fold_coverage`](@ref)
   - [`partial_fit!`](@ref)
 """
 function partial_fit!(state::PriorCarryState, x::VecNum; kwargs...)
-    return PriorCarryState(partial_fit!(state.buf, x; kwargs...), state.named)
+    buf = partial_fit!(state.buf, x; kwargs...)
+    return fold_coverage(PriorCarryState(buf, state.named, state.cmsk), x; kwargs...)
 end
 function partial_fit!(state::PriorCarryState, X::MatNum; dims::Int = 1, kwargs...)
-    return PriorCarryState(partial_fit!(state.buf, X; dims = dims, kwargs...), state.named)
+    buf = partial_fit!(state.buf, X; dims = dims, kwargs...)
+    return fold_coverage(PriorCarryState(buf, state.named, state.cmsk), X; dims = dims,
+                         kwargs...)
 end
 """
     fold_carry(cache::Option{<:PriorCarryState}, x::VecNum; kwargs...)
@@ -181,7 +202,7 @@ end
 
 Folds observations into a [`PriorCarryState`](@ref), and seeds an empty state where the prior carries none.
 
-The state folds its [`SampleBufferState`](@ref) and keeps the named-asset set. The seed has no cap. The cap on the carried rows is the `max_scenarios` of an `EmpiricalPrior`, which `prior(pe)` with no data applies. A cap on the fit is the `max_history` of an [`Online`](@ref), which puts the prior on the refit route instead.
+The state folds its [`SampleBufferState`](@ref) and its coverage record, and keeps the named-asset set. The seed has no cap. The cap on the carried rows is the `max_scenarios` of an `EmpiricalPrior`, which `prior(pe)` with no data applies. A cap on the fit is the `max_history` of an [`Online`](@ref), which puts the prior on the refit route instead.
 
 # Arguments
 
@@ -213,7 +234,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Merges two [`PriorCarryState`](@ref) fitted on disjoint blocks into the state of the concatenated block.
 
-The buffers merge by concatenation. The named-asset sets merge by union, because an asset that either state has already named needs no second notice.
+The buffers merge by concatenation. The named-asset sets merge by union, because an asset that either state has already named needs no second notice. The coverage records join with [`fold_coverage`](@ref), because an asset is in the Coverage Universe of the concatenated block when each block covers it.
 
 # Arguments
 
@@ -230,14 +251,15 @@ The buffers merge by concatenation. The named-asset sets merge by union, because
   - [`merge_states`](@ref)
 """
 function merge_states(a::PriorCarryState, b::PriorCarryState)
-    return PriorCarryState(merge_states(a.buf, b.buf), union(a.named, b.named))
+    return PriorCarryState(merge_states(a.buf, b.buf), union(a.named, b.named),
+                           fold_coverage(a.cmsk, b.cmsk))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Copies a [`PriorCarryState`](@ref), so that the copy shares no array and no set with the original.
 
-The method copies the named-asset set for the reason it copies the backing matrix. `prior(pe)` with no data writes into the set, so a copy that shared it would record its notices in the set of the original.
+The method copies the named-asset set for the reason it copies the backing matrix. `prior(pe)` with no data writes into the set, so a copy that shared it records its notices in the set of the original. The method copies the coverage record too.
 
 # Arguments
 
@@ -253,20 +275,21 @@ The method copies the named-asset set for the reason it copies the backing matri
   - [`partial_fit`](@ref)
 """
 function Base.copy(x::PriorCarryState)
-    return PriorCarryState(copy(x.buf), copy(x.named))
+    return PriorCarryState(copy(x.buf), copy(x.named), copy(x.cmsk))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Slices a [`PriorCarryState`](@ref) to the selected assets.
 
-The method slices the buffer as usual. The entries of the named-asset set are asset indices, and the slice renumbers the assets, so the method renumbers the set too. An asset that the state had already named stays named at its new index, and an asset that the slice removes leaves the set.
+The method slices the buffer as usual. The entries of the named-asset set are asset indices, and the slice renumbers the assets, so the method renumbers the set too. An asset that the state had already named stays named at its new index, and an asset that the slice removes leaves the set. The coverage record holds one entry for each asset, so the method indexes it as it slices the buffer.
 
 # Algorithm
 
  1. Index the asset axis `1:N` with `i`, giving `sel`, the old index of each asset that the slice keeps.
  2. Keep each new index `j` whose old index `sel[j]` is in `x.named`, giving `named`.
- 3. Slice the buffer with [`port_opt_view`](@ref), and return the new state.
+ 3. Index the coverage record at `i`.
+ 4. Slice the buffer with [`port_opt_view`](@ref), and return the new state.
 
 # Arguments
 
@@ -286,7 +309,7 @@ The method slices the buffer as usual. The entries of the named-asset set are as
 function port_opt_view(x::PriorCarryState, i, args...)
     sel = (1:size(x.buf.X, 2))[i]
     named = Set{Int}(j for (j, k) in enumerate(sel) if k in x.named)
-    return PriorCarryState(port_opt_view(x.buf, i, args...), named)
+    return PriorCarryState(port_opt_view(x.buf, i, args...), named, x.cmsk[i])
 end
 """
     prior(pe::AbstractPriorEstimator; kwargs...)
@@ -1643,7 +1666,8 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
  1. Orient a matrix `X` and a matrix `iv` to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. Under a matrix `X`, take its unmarked observations and their active mask with [`shared_series_member_rows`](@ref).
  2. Under the horizon method, take `log1p` of the observations of step 1.
  3. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state.
- 4. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref), and return the estimator with its members and its `cache` field rebound. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
+ 4. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
+ 5. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit. Return the estimator with its members and its `cache` field rebound.
 
 # Arguments
 
@@ -1698,9 +1722,11 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                                          <:Option{<:PriorCarryState}}, x::VecNum,
                       ::Option{<:VecNum_MatNum} = nothing; iv::Option{<:VecNum} = nothing,
                       ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
-    pe = fold_carry_members(pe, log1p.(x); kwargs...)
+    xl = log1p.(x)
+    pe = fold_carry_members(pe, xl; kwargs...)
     cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa, kwargs...)
-    return rebuild_struct(pe, (; cache = cache))
+    # The members fold the log-returns, and a return of -1 has no finite log.
+    return rebuild_struct(pe, (; cache = fold_coverage(cache, xl; kwargs...)))
 end
 function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                                          <:Option{<:PriorCarryState}}, X::MatNum,
@@ -1709,9 +1735,11 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                       gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
     X, iv = dims_oriented(dims, X, iv)
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...)
-    pe = fold_carry_members(pe, log1p.(Xm); dims = 1, kw...)
+    Xl = log1p.(Xm)
+    pe = fold_carry_members(pe, Xl; dims = 1, kw...)
     cache = fold_carry(pe.cache, X; dims = 1, iv = iv, ivpa = ivpa, gaps = gaps, kwargs...)
-    return rebuild_struct(pe, (; cache = cache))
+    # The members fold the log-returns, and a return of -1 has no finite log.
+    return rebuild_struct(pe, (; cache = fold_coverage(cache, Xl; dims = 1, kw...)))
 end
 """
     fold_prior_step(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,

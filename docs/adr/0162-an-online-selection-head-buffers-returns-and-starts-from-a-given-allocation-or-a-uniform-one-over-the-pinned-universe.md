@@ -177,3 +177,45 @@ zero.
   `FollowTheLeadingHistory` implement it, and the head's seed calls it inside the start's
   projection step. One private helper, `project_start`, projects the head's start and every
   expert's, so the exception for a set that reads rows is written once.
+
+## Amendment (2026-11-25): the parked legs of the uniform start leave the step
+
+Issue #2346. *The uniform start is over the pinned universe* holds: the start is `1/N` over every pinned
+name. Its stated cost is gone. An update reads the allocation on the assets active at the row,
+renormalised, so a parked leg enters no gross return `⟨w, x⟩`. The fund of every rule is now the
+recursion over the listed names alone, where the fund of an exponentiated gradient was within 1 % of it.
+
+A leg that lists later gets the weight that the rule gives it:
+
+- A rule that multiplies its own allocation gives it the weight that its iterate kept: a `MirrorDescent`,
+  a `BuyAndHold`, an `ExpectationMaximisation`, an `AggregatingAlgorithm` and a `SwitchingWeighting`.
+- A `ConstantRebalancedPortfolio` gives it its target.
+- A rule whose step adds to its allocation, or does not read it, steps from the zero.
+
+[ADR 0170](0170-an-online-selection-head-keeps-a-non-finite-return-and-the-active-mask-in-its-rows-buffer-and-every-statistic-over-the-rows-reduces-to-its-coverage-universe.md) holds the decision.
+
+## Amendment (2026-12-01): the Start Allocation is read again after the first update
+
+Issue #2346, the ruling after the re-audit of #2358. The Decision states that `w0` reaches the first
+Online Update as its `w`, "and that is the whole of its meaning". That sentence was not true before this
+amendment: the restart of a Learning-Rate Schedule in a `MirrorDescent` and in an
+`ExpectationMaximisation` reads the Start Allocation again at each stage boundary. Two new choices of the
+head read it too, so the sentence is now: **`w0` reaches the first Online Update as its `w`, and a rule
+reads it again at three later points.**
+
+- The restart of a Learning-Rate Schedule returns the Start Allocation on the assets that the loss
+  prices.
+- `restart = StartAllocationRestart()` starts a step from a book with no mass on an active asset at the
+  Start Allocation over the active assets, renormalised.
+- `relist = ResetRelisting()` gives an asset outside the step its share of the Start Allocation, so the
+  asset comes back as an asset that lists late.
+
+With `w0 = nothing`, each of the three reads the uniform allocation. The step carries `w0` of the head to
+the rules on the projection step of the row, so the signature of the Online Update does not change.
+
+The list of the amendment of 2026-11-25 changes. Under the default `relist = ResumeRelisting()`, every
+rule keeps the weight of a leg that lists later, and the leg comes back at that weight: a rule that
+multiplies its own allocation, and also a rule whose step adds to its book, such as
+`PassiveAggressiveMeanReversion`. A `ConstantRebalancedPortfolio` gives it its target. No rule steps from
+the zero of the book any more. [ADR 0170](0170-an-online-selection-head-keeps-a-non-finite-return-and-the-active-mask-in-its-rows-buffer-and-every-statistic-over-the-rows-reduces-to-its-coverage-universe.md)
+holds the decision.

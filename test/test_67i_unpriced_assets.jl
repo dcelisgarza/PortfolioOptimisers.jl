@@ -31,7 +31,7 @@ function PortfolioOptimisers.predict_gradient!(pred::PartialHint, ps,
                                                ::PortfolioOptimisers.AbstractOnlineObjective,
                                                ::AbstractVector, ::AbstractVector,
                                                ::AbstractVector, ::AbstractVector, ::Any,
-                                               ::Integer)
+                                               ::Integer, ::Any)
     return ps, copy(pred.m)
 end
 
@@ -137,19 +137,21 @@ end
         # The window of five rows clears the unlisted span at row 25. A multiplicative step
         # from a zero would hold it for ever.
         @test all(iszero, s4[2:24]) && all(>(0.1), s4[25:end])
-        # The adaptive rule keeps no iterate, and its step buys the leg from the zero.
+        # The adaptive rule keeps the weight of the leg on its iterate, and the leg adds
+        # nothing to its gradient mass while it is out.
         oa = po.partial_fit!(OPS(; alg = AdaptiveSubgradient(; obj = risk)), rows(rl, 1:24))
         @test oa.cache.w[4] == 0 && oa.cache.st.s[4] == 0
         oa = po.partial_fit!(oa, rows(rl, 25:40))
         @test oa.cache.st.s[4] > 0 && sum(oa.cache.w) ≈ 1
-        # An iterate with no mass on the priced legs gives them the whole mass.
+        # An iterate with no mass on the priced legs keeps the parked weight, and the priced
+        # legs take the mass of a whole book (#2480).
         imsk = BitVector([1, 1, 0])
         v = [0.4, 0.6, 0.0]
-        @test po.parked_iterate([0.0, 0.0, 1.0], v, imsk) == v
-        @test po.parked_iterate([0.25, 0.25, 0.5], v, imsk) ≈ [0.2, 0.3, 0.5]
-        @test po.parked_iterate([0.25, 0.25, 0.5], v, nothing) === v
-        @test po.investable_book([0.0, 0.0, 1.0], imsk) == [0.5, 0.5, 0.0]
-        @test po.investable_book(v, nothing) === v
+        @test po.parked_iterate([0.0, 0.0, 1.0], v, imsk, nothing) ≈ [0.2, 0.3, 0.5]
+        @test po.parked_iterate([0.25, 0.25, 0.5], v, imsk, nothing) ≈ [0.2, 0.3, 0.5]
+        @test po.parked_iterate([0.25, 0.25, 0.5], v, nothing, nothing) === v
+        @test po.investable_book([0.0, 0.0, 1.0], imsk, nothing) == [0.5, 0.5, 0.0]
+        @test po.investable_book(v, nothing, nothing) === v
         # A book on a leg that departs is sold, and the other legs take the whole mass.
         ad = trues(20, 4)
         ad[10:20, 1] .= false
@@ -165,9 +167,10 @@ end
         @test isnothing(po.investable_mask([1.0, Inf]))
         @test isnothing(po.investable_mask([NaN, NaN]))
         @test po.investable_mask([1.0, NaN]) == BitVector([1, 0])
-        @test po.investable_gradient([1.0, NaN]) == ([1.0, 0.0], BitVector([1, 0]))
+        @test po.investable_gradient([1.0, NaN], ones(2)) == ([1.0, 0.0], BitVector([1, 0]))
         g = [1.0, 2.0]
-        @test po.investable_gradient(g)[1] === g && isnothing(po.investable_gradient(g)[2])
+        @test po.investable_gradient(g, ones(2))[1] === g
+        @test isnothing(po.investable_gradient(g, ones(2))[2])
         a, b = BitVector([1, 1, 0]), BitVector([0, 1, 1])
         @test isnothing(po.investable_intersection(nothing, nothing))
         @test po.investable_intersection(nothing, b) === b
@@ -200,13 +203,15 @@ end
         @test w ≈ [0.45, 0.55, 0.0] && st.u == w
         # The hint of a forecaster that prices a part of the universe does not remove an
         # asset that log wealth prices: the eighth keeps a weight, as under `LastGradient`.
+        # With no panel the eighth is active, and log wealth reads its gap as cash. With the
+        # panel of `rd` it is inactive, and the step removes it (#2346).
         fhint = ForecastGradient(;
                                  me = PriceLevelExpectedReturns(;
                                                                 alg = MovingAverage(;
                                                                                     window = 3)))
         ho = OPS(; alg = GradientProjection(; eta = 0.1, predictor = fhint))
         for t in 1:10
-            ho = po.partial_fit!(ho, rows(rd, t:t))
+            ho = quiet(() -> po.partial_fit!(ho, rows(rdn, t:t)))
             @test ho.cache.w[N] > 0 && sum(ho.cache.w) ≈ 1 && all(isfinite, ho.cache.w)
         end
     end
@@ -229,14 +234,27 @@ end
         @test isnothing(po.loss_mask(risk, fill(1 / 7, 7), ones(7), rows(pd, 1:10)))
         @test po.loss_mask(risk, u, x, rows(rd, 1:10)) == (1:N .!= N)
         # A prior whose mask reads the returns alone skips its fit on rows with no gap. The
-        # weighted mean needs 40 rows, so its fit prices no asset of a window of five, and
-        # raises; the skip returns the answer of rows with no gap.
+        # weighted mean needs 40 rows, so its fit prices no asset of a window of five. The
+        # loss then states no universe, as a batch solve over the window does (#2559): the
+        # gradient is zero, and the mask is the mask of `x`.
         ew = RiskLoss(; r = StandardDeviation(), window = 5,
                       pe = EmpiricalPrior(; me = ExpWeightedExpectedReturns()))
         u7 = fill(1 / 7, 7)
         @test isnothing(po.loss_mask(ew, u7, ones(7), rows(pd, 1:10)))
-        @test_throws IsEmptyError po.loss_gradient(ew, u7, ones(7), rows(pd, 1:10))
-        @test_throws IsEmptyError po.loss_mask(ew, fill(1 / 8, 8), ones(8), rows(rd, 1:10))
+        @test po.loss_gradient(ew, u7, ones(7), rows(pd, 1:10)) == zeros(7)
+        @test isnothing(po.loss_mask(ew, fill(1 / 8, 8), ones(8), rows(rd, 1:10)))
+        # Each method reads the mark of an inactive asset in `x`, as the gradient does.
+        xi = po.MarkedRelatives([NaN; ones(N - 1)], 1:N .!= 1)
+        @test po.loss_mask(LogWealth(), u, xi, nothing) == (1:N .!= 1)
+        @test po.loss_mask(part, u[1:3],
+                           po.MarkedRelatives([1.0, 1.0, NaN], BitVector([1, 1, 0])),
+                           nothing) == BitVector([1, 0, 0])
+        @test po.loss_mask(risk, u, xi, nothing) == (1:N .!= 1)
+        @test po.loss_mask(ew, u7, po.MarkedRelatives([NaN; ones(6)], 1:7 .!= 1),
+                           rows(pd, 1:10)) == (1:7 .!= 1)
+        @test po.loss_mask(risk, u, xi, rows(rd, 1:10)) ==
+              (1 .< (1:N) .< N) ==
+              po.investable_gradient(po.loss_gradient(risk, u, xi, rows(rd, 1:10)), xi)[2]
     end
 
     @testset "The prior whose mask reads the returns alone" begin
@@ -301,23 +319,24 @@ end
         wh = [0.2, 0.4, 0.2, 0.2]
         simplex = resolve(BoundedAllocationSet(), 4)
         e = EuclideanProjection()
-        @test po.project(e, simplex, [0.4, 0.3, 0.2, 0.1], wh, nothing) ==
+        @test po.project(e, simplex, [0.4, 0.3, 0.2, 0.1], wh, nothing, nothing) ==
               po.project(e, simplex, [0.4, 0.3, 0.2, 0.1], wh)
-        wm = po.project(e, simplex, q, wh, imsk)
+        wm = po.project(e, simplex, q, wh, imsk, nothing)
         @test wm[2] == 0 &&
               wm[[1, 3, 4]] ==
               po.project(e, resolve(BoundedAllocationSet(), 3), q[[1, 3, 4]], wh[[1, 3, 4]])
         # A set of a user takes the same reduction.
-        @test po.project(e, OwnSimplex(), q, wh, imsk) == wm
+        @test po.project(e, OwnSimplex(), q, wh, imsk, nothing) == wm
         # The bounds bind on the assets of the mask.
         cap = WeightBounds(; lb = 0.0, ub = [0.5, 1.0, 0.5, 0.5])
         bset = resolve(BoundedAllocationSet(; wb = cap), 4)
-        wc = po.project(e, bset, q, wh, imsk)
+        wc = po.project(e, bset, q, wh, imsk, nothing)
         @test wc ≈ [0.5, 0.0, 0.3, 0.2]
         # Bounds that do not reach the budget on the mask hold the step.
         low = resolve(BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = 0.3)), 4)
-        out, held = po.with_projection_step(() -> po.project(e, low, q, wh, imsk), nothing,
-                                            1)
+        lstep = po.ProjectionStep(; ts = 1)
+        out = po.project(e, low, q, wh, imsk, lstep)
+        held = lstep.held
         @test out == wh && out !== wh && length(held) == 1
         @test occursin("the 3 assets that the step can price", only(held).reason)
         # A mirror-descent walk through such a step warns, and goes on.
@@ -326,29 +345,29 @@ end
         @test_logs (:warn, r"the 7 assets") match_mode = :any optimise(caps, rows(rd, 1:8))
         # A diagonal and a Gram geometry reduce with the raw step.
         h = [1.0, 2.0, 3.0, 4.0]
-        @test po.project(po.DiagonalProjection(h), simplex, q, wh, imsk)[[1, 3, 4]] ==
+        @test po.project(po.DiagonalProjection(h), simplex, q, wh, imsk, nothing)[[1, 3, 4]] ==
               po.project(po.DiagonalProjection(h[[1, 3, 4]]),
                          resolve(BoundedAllocationSet(), 3), q[[1, 3, 4]], wh[[1, 3, 4]])
         qg = [0.9, 0.0, 0.2, 0.1]
         gr = po.project(GramProjection(; slv = slv, A = Matrix(Diagonal(h))), simplex, qg,
-                        wh, imsk)
-        @test gr[2] == 0 &&
-              isapprox(gr, po.project(po.DiagonalProjection(h), simplex, q, wh, imsk);
-                       atol = 1e-6)
+                        wh, imsk, nothing)
+        @test gr[2] == 0 && isapprox(gr,
+                                     po.project(po.DiagonalProjection(h), simplex, q, wh, imsk, nothing);
+                                     atol = 1e-6)
         # A solve that does not answer holds the step over the full universe.
         bad = Solver(; name = :bad, solver = () -> error("refused"))
-        hb, hs = quiet() do
-            po.with_projection_step(() -> po.project(GramProjection(; slv = bad,
-                                                                    A = Matrix(Diagonal(h))),
-                                                     simplex, qg, wh, imsk), nothing, 1)
+        bstep = po.ProjectionStep(; ts = 1)
+        hb = quiet() do
+            po.project(GramProjection(; slv = bad, A = Matrix(Diagonal(h))), simplex, qg,
+                       wh, imsk, bstep)
         end
-        @test hb == wh && length(hs) == 1
+        @test hb == wh && length(bstep.held) == 1
         # The reprojection of a mix reads the bounds on the mask alone: a floor of 0.1 does
         # not bind on the second asset.
         floor = resolve(BoundedAllocationSet(; wb = WeightBounds(; lb = 0.1, ub = 1.0)), 4)
         qm = [0.4, 0.0, 0.3, 0.3]
-        @test po.reprojection(e, floor, qm, wh, imsk) ≈ qm
-        @test po.reprojection(e, floor, qm, wh) != qm
+        @test po.reprojection(e, floor, qm, wh, imsk, nothing) ≈ qm
+        @test po.reprojection(e, floor, qm, wh, nothing, nothing) != qm
     end
 
     @testset "A programme set intersects its mask with the one of the rule" begin
@@ -385,13 +404,13 @@ end
         only2 = BitVector([0, 1, 0, 0])
         @test_throws IsEmptyError po.resolve_projection_entry(set4, wh, rf, only2)
         # One row fits no prior, so the projection holds.
-        out, held = po.with_projection_step(() -> po.project(EuclideanProjection(), set4,
-                                                             wh, wh,
-                                                             BitVector([1, 1, 0, 0])),
-                                            rows(rf, 4:4), 1)
-        @test out == wh && length(held) == 1
-        # A mask is read on rows, so a set with no rows refuses one.
-        @test_throws IsNothingError po.resolve_projection_entry(resolve(plain, 4), wh,
-                                                                nothing, only2)
+        ostep = po.ProjectionStep(; rows = rows(rf, 4:4), ts = 1)
+        out = po.project(EuclideanProjection(), set4, wh, wh, BitVector([1, 1, 0, 0]),
+                         ostep)
+        @test out == wh && length(ostep.held) == 1
+        # A set that reads no rows takes a mask with none (#2346).
+        imsk, setr, _ = po.resolve_projection_entry(resolve(plain, 4), wh, nothing,
+                                                    BitVector([1, 1, 1, 1]))
+        @test imsk == trues(4) && isa(setr, ProgrammeAllocationSet)
     end
 end

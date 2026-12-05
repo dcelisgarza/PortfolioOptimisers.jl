@@ -360,7 +360,7 @@ Every fit that calls [`feature_readable_mask`](@ref) calls this function on the 
 # Validation
 
   - Under `strict = true`, no kept asset holds a non-finite cell in `X`. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises an [`IsEmptyError`](@ref).
+  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
 
 # Returns
 
@@ -395,7 +395,7 @@ function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult
           maxlog = log_limit(:warn), _id = @log_id())
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
     @argcheck(any(keep),
-              IsEmptyError("every asset that the prior kept holds a gap in the rows that a plain graph reader of $(owner) reads, so the fit has no asset left. $(graph_gap_remedy)"))
+              NoInvestableAssetError("every asset that the prior kept holds a gap in the rows that a plain graph reader of $(owner) reads, so the fit has no asset left. $(graph_gap_remedy)"))
     return keep
 end
 """
@@ -426,7 +426,7 @@ The fit warns once, and the warning names the owner of the reader, the assets, t
 # Validation
 
   - Under `strict = true`, the reader refuses no asset. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises an [`IsEmptyError`](@ref).
+  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
 
 # Returns
 
@@ -455,7 +455,7 @@ function distance_reader_refusal_mask(err::DistanceReaderRefusalError,
     @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
           maxlog = log_limit(:warn), _id = @log_id())
     @argcheck(any(keep),
-              IsEmptyError("a distance reader of $(owner) refuses every asset that the prior kept, so the fit has no asset left. $(remedy)"))
+              NoInvestableAssetError("a distance reader of $(owner) refuses every asset that the prior kept, so the fit has no asset left. $(remedy)"))
     return keep
 end
 """

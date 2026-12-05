@@ -400,7 +400,7 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
 # Algorithm
 
  1. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
- 2. Refuse a sample whose start subsets of ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations are too small, with [`assert_robust_rows`](@ref).
+ 2. Refuse a sample whose start subsets of ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations are too small, with the cause of [`s_rows_message`](@ref).
  3. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
  4. Take the tuning constant and the right side of the M-scale with [`s_tuning`](@ref).
  5. Find the location, the shape and the scale with [`s_search`](@ref).
@@ -437,11 +437,44 @@ function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing,
     assert_finite_sample(X)
     n, p = size(X)
     h = div(n + p + 1, 2)
-    assert_robust_rows(h, p, "the size h of a start subset")
+    msg = s_rows_message(n, p)
+    if !isnothing(msg)
+        throw(DomainError((h, p), msg))
+    end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
     k, b = s_tuning(ce.rho, ce.bdp, n, p)
     mu, V, s = s_search(ce.alg, ce.rho, X, centre, h, k, b, S_MAX_ITER)
     return srho_fit(ce.rho, X, mu, s * V, k, ce.q)
+end
+"""
+    s_rows_message(n::Integer, p::Integer) -> Option{String}
+
+Return the cause when the start subsets of an [`SCovariance`](@ref) are too small for a sample of `n` observations of `p` assets, and `nothing` otherwise.
+
+A start subset holds ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations, and its scatter needs ``h > p``, see [`robust_rows_message`](@ref). The fit of the estimator raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior. [`MMCovariance`](@ref) starts from an S estimate, so it reads the same cause through its field.
+
+# Arguments
+
+  - `n`: The number of observations.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`robust_rows_message`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function s_rows_message(n::Integer, p::Integer)
+    return robust_rows_message(div(n + p + 1, 2), p, "the size h of a start subset")
+end
+# The start subsets read the observations of the window and the assets of its Coverage
+# Universe, as the fit does (#2604). `fit_rows_message` documents every method.
+function fit_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return leaf_rows_message(p -> s_rows_message(size(X, 1), p), ce, X, pnl, active_mask)
 end
 """
     srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number, q::Number)

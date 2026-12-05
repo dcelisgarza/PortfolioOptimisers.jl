@@ -167,3 +167,95 @@ it has none. Closed polarity, as ADR 0037's rules have it.
   callable shapes are unchanged.
 - `test_08l_moment_verb_census.jl` gains the asset-axis tripwire and its allowlist of the eight
   leaves that take an identity method, each with the reason it carries no asset axis.
+
+## Amendment (2026-12-04, #2559)
+
+**No asset investable throws `NoInvestableAssetError`.** The decision above says that
+`investable_mask` throws `IsEmptyError`. It now throws `NoInvestableAssetError`, a
+`PortfolioOptimisersError` of its own, with the same message. The refusal of a window with no asset
+in its Coverage Universe keeps `IsEmptyError`.
+
+A window can cover every asset, and the prior can still price none. A window of one row gives a
+covariance with no finite entry (#2551), and a window in the warm-up of a moment estimator gives
+`NaN` at every asset. The refusal then carried no mark of its cause, so a solve could not tell it
+from the `IsEmptyError` of a bad argument. With its own type, `covered_solve` returns an
+`OptimisationFailure` on it, as on the refusal of a window that covers no asset (ADR 0117 and
+ADR 0120, amendments of #2503), and the fallback chain runs. An online reader answers it through
+`covered_window_fit`. A direct call of `investable_mask` still raises.
+
+A prior never raises the error (#2587, option B, ruled on 2026-12-04). A prior over a window that
+it covers and whose assets it cannot price gives the `NaN` estimate, as an `EmpiricalPrior` in its
+warm-up does since #2551, and a composite prior over such an inner prior gives it too. Only a
+consumer that needs an asset raises: `investable_mask`, and the reader masks of a fit. The refusal
+of a window that covers no asset is a different case, and it stays (ADR 0117, amendment of #2503).
+
+- A `FactorPrior` and a `FactorBlackLittermanPrior` read `prices_no_asset` of their factor prior
+  before the regression. When it is true, they return `factor_no_asset_prior`: the `NaN` estimate
+  over the returns, with the scenario weights of the factor prior and no factor block. A factor
+  prior in its warm-up gives this case, and so does a window of one row (#2597), where a
+  regression with an intercept has no fit. No view applies to such a factor prior.
+- A composite that reduces to the Investable Mask of its inner prior reads `prices_no_asset` before
+  the reduction. When it is true, no view applies, and the composite returns the inner estimate
+  through `forward_prior`. The Black-Litterman prior, the Bayesian Black-Litterman prior, the
+  entropy pooling priors and the `HighOrderFactorPriorEstimator` do this. The last two read the
+  estimate before they check for a regression, because a `NaN` estimate carries none.
+- An `AugmentedBlackLittermanPrior` does it for its asset prior. When its factor prior alone prices
+  no factor, the cross-covariance of the joint prior has no finite entry, so the result is `NaN` at
+  every entry of `mu` and `sigma`.
+- A Cross-Sectional Factor Prior whose factor prior determines no asset, or that leaves no asset
+  investable at the latest observation, returns `no_asset_prior` over its scenarios, with no
+  factor block. A warning names the cause, because the error of `investable_mask` does not (ADR
+  0117, amendment of #2587). A window that leaves fewer than two factor returns after the
+  Descriptor warm-up and the exposure lag gives the same estimate over the rows of the window,
+  in the batch fit and in the call with no data of the carry fold (#2601). A window that lies
+  wholly inside the Descriptor warm-up gives it too, with a warning that names each factor with
+  no finite Factor Exposure (#2602). A direct call of `cross_sectional_warmup` keeps the
+  `ArgumentError` that #956 and #2135 named. A Spanned Shrinkage of the Bodnar-Okhrin-Parolya
+  form whose effective sample size is not above the rank of the factor covariance gives it, with
+  the cause of the rule, read by `calibration_rows_message` before the calibration (#2604).
+- An `EmpiricalPrior` whose mean or covariance estimator needs more observations than the window
+  holds returns `no_asset_prior` with a warning that names the cause (#2604). The robust scatters
+  `MCDCovariance`, `TylerCovariance`, `SCovariance` and `MMCovariance`, a `RobustExpectedReturns`
+  over one of them, the Bodnar-Okhrin-Parolya form of `ShrunkExpectedReturns`,
+  `RankOneCovariance`, `DistanceCovariance` and an `ImpliedVolatility` with
+  `ImpliedVolatilityRegression` have such a limit. `fit_rows_message` states it: an estimator with
+  a limit answers for itself, and every other moment estimator answers for its fields, so a
+  wrapper needs no method. The limit counts the assets of the Coverage Universe, as the fit does.
+  The batch fit and the read of the fold read the same rows, so they agree. A direct call of each
+  estimator keeps its named error, built from the same message.
+- A `LowDimensionEnsemblePrior` over fewer than three rows returns `no_asset_prior`, because two
+  regression pairs are the fewest whose regressor covariance exists.
+- The read of a folded prior keeps its arm for the error. A prior that a user writes can still
+  raise it, and the read then states `no_asset_prior`, so the online solve fails as the batch
+  solve does.
+
+Before this, the repair of a lift raised a LAPACK `ArgumentError` that named no cause, and the
+regression over one row raised its own `ArgumentError`. So `optimise` raised, and no fallback ran.
+A direct call of `regression` over one row still raises, as a direct fit of a moment verb refuses a
+window that it cannot use.
+
+Rejected for the factor priors: a lift that skips its repair over factor moments with no finite
+variance, and a Black-Litterman update that skips its master equations over them. Each kernel
+then carries a guard for a case that the prior already knows, and the regression over one row
+still raised. Rejected for #2597: `covered_solve` reads the `ArgumentError` of the regression as a
+failure. A generic error type also marks a defect, so the solve would hide it.
+
+Rejected: option A, in which a composite that reduces raised `NoInvestableAssetError` and the
+other priors gave the `NaN` estimate. A solve fell back under both, but a raise from a prior stops
+every consumer that fits a prior outside a solve. The research of #2587 measured 865 cells, and
+101 differ. Under A, a `Pipeline` whose prior step reduces raised, because the step fits the prior
+outside the solve, and an `OpinionPoolingPrior` with one opinion in its warm-up raised, although
+its other opinion priced every asset. Under B each such cell falls back or answers. A
+`NestedClustered` with one cluster of `NaN` assets answers the same under both.
+
+Rejected for #2604: the prior catches the `DomainError` of a moment estimator. A generic error type
+also marks a defect, as for #2597. Rejected: a new error type for a short window, which the prior
+catches. A direct call then loses its named `DomainError`. Rejected: one method of
+`fit_rows_message` for each wrapper. About fifteen wrappers hold a moment estimator, and a new one
+misses its method with no error. The walk of the fields reaches each of them. A windowed wrapper
+reads the limit of its inner estimator over the whole window, so it never gives a false `NaN`
+estimate. A window that the wrapper cuts below the limit can still raise.
+
+Rejected for now: one structural check in place of the guard in each composite (option C, #2596).
+A new composite can forget the guard, and a later change makes the check part of the shape of a
+composite.

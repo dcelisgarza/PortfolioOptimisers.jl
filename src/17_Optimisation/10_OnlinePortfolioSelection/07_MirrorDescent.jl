@@ -239,7 +239,9 @@ Each term of ``C_{1, t}`` is non-negative, because the largest price relative is
 
  1. Before the first row, seed the statistic `s = [0, log(N)]`.
  2. Read the rate of period `t` from `s`: `eta_max` while `s[1]` is not positive, and ``\\eta_t`` otherwise.
- 3. After the rule's step of period `t`, add `maximum(x ./ dot(w, x)) - 1` to `s[1]`, with `w` the allocation the rule played in period `t` and `x` its price relative.
+ 3. After the rule's step of period `t`, add `maximum(x ./ dot(w, x)) - 1` to `s[1]`, with `w` the allocation the rule played in period `t` and `x` its price relative. Set `s[2]` to the log of the length of `x`.
+
+At a row with an inactive asset, `w` and `x` are cut to the active assets, so `s[2]` is the log of their number.
 
 # Fields
 
@@ -294,8 +296,12 @@ function schedule_state_seed(::SelfConfidentRate, w::AbstractVector)
     return s
 end
 function schedule_update!(::SelfConfidentRate, s::AbstractVector, w::AbstractVector,
-                          x::AbstractVector)
-    s[1] += maximum(Base.Fix2(/, LinearAlgebra.dot(w, x)), x) - one(eltype(s))
+                          x::AbstractVector, ::Any)
+    imsk = relative_mask(x)
+    xr = investable_weights_view(imsk, x)
+    gross = LinearAlgebra.dot(renormalised_view(w, imsk), xr)
+    s[1] += maximum(Base.Fix2(/, gross), xr) - one(eltype(s))
+    s[2] = log(length(xr))
     return s
 end
 function learning_rate(sched::SelfConfidentRate, ::Integer, st)
@@ -386,7 +392,7 @@ The rate of the update at period ``t`` reads ``\\boldsymbol{x}_t``. It is ``\\et
  1. Before the first row, seed the state: every column of `B` is the Start Allocation, and `L` is zero, with `window` rows, or one row under the whole history.
  2. The schedule answers `true` to [`reads_period_row`](@ref), so the rule writes the state before it reads the rate. At period `n`, find the row `row` of `L` with [`ring_row`](@ref).
  3. For the expert `b` at each rate `eta`, compute its period return `r = dot(b, x)`. Write `log(r)` into `L[row, k]`: overwrite it under a window, and add it to the running sum under the whole history.
- 4. Step `b` to `b .* exp.(eta .* x ./ r)`, and divide it by its sum.
+ 4. Step `b` to `b .* exp.(eta .* x ./ r)`, and divide it by its sum, with [`rate_step!`](@ref). At a row with an inactive asset, the expert steps on the active assets alone and keeps its weight at the others.
  5. Sum each column of `L`, and take the rate of the column with the largest sum. The sum is in logs, so the comparison never overflows.
 
 # Fields
@@ -475,17 +481,16 @@ function ring_row(window::Integer, n::Integer)
     return mod1(n, window)
 end
 function schedule_update!(sched::WindowedBestRate, s::WindowedBestRateState,
-                          ::AbstractVector, x::AbstractVector)
+                          ::AbstractVector, x::AbstractVector,
+                          step::Option{<:ProjectionStep})
     n = s.n + 1
+    imsk = relative_mask(x)
     row = ring_row(sched.window, n)
     # A ring row is overwritten; the one row of the whole history accumulates.
     keep = isnothing(sched.window)
     for (k, eta) in enumerate(sched.etas)
-        b = view(s.B, :, k)
-        r = LinearAlgebra.dot(b, x)
+        r = rate_step!(view(s.B, :, k), eta, x, imsk, step)
         s.L[row, k] = ifelse(keep, s.L[row, k], zero(r)) + log(r)
-        b .*= exp.(eta .* x ./ r)
-        b ./= sum(b)
     end
     return WindowedBestRateState(n, s.B, s.L)
 end
@@ -1241,13 +1246,15 @@ For [`LogWealth`](@ref) the gradient reads the price relative `x` alone. For a [
 
 # Algorithm
 
-The [`LogWealth`](@ref) method returns `-x ./ dot(u, x)`. The [`RiskLoss`](@ref) method runs these steps.
+The [`LogWealth`](@ref) method returns `-x ./ dot(u, x)`, with `u` and the `x` of the product cut to the active assets and `u` renormalised. So it is `NaN` at an inactive asset. The [`RiskLoss`](@ref) method runs these steps.
 
  1. When `rows` is `nothing`, or holds fewer than two rows, return the zero vector.
  2. View the last `min(window, n)` of the `n` rows of `rows` with [`loss_window`](@ref).
  3. Fit the prior `pr` of the loss on that view, as a batch prior is fitted, on its returns and its Asset Panel. The prior reads its own source, so under `x_src = ExcessSource()` it reads `X - B`. The prior answers `NaN` at an asset outside its Coverage Universe.
- 4. Read the Investable Mask of `pr`.
+ 4. Read the Investable Mask of `pr`, and intersect it with the active assets of `x`.
  5. Compute the gradient of the measure on that mask with [`investable_risk_gradient`](@ref), against the rows of the view. It is `NaN` at every other leg.
+
+Steps 3 to 5 run through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the view in the frame of the prior of the loss, the loss prices no asset. A gap of the benchmark in that frame is a gap of the asset, see [`window_covers_an_asset`](@ref). A prior that prices no asset of a covered window, such as a mean in its warm-up, prices none either. The method then returns the zero vector, as in step 1.
 
 # Related
 
@@ -1256,61 +1263,21 @@ The [`LogWealth`](@ref) method returns `-x ./ dot(u, x)`. The [`RiskLoss`](@ref)
   - [`risk_gradient`](@ref)
 """
 function loss_gradient(::LogWealth, u::AbstractVector, x::AbstractVector, ::Any)
-    return -x ./ LinearAlgebra.dot(u, x)
+    imsk = relative_mask(x)
+    return -x ./
+           LinearAlgebra.dot(renormalised_view(u, imsk), investable_weights_view(imsk, x))
 end
-function loss_gradient(obj::RiskLoss, u::AbstractVector, ::AbstractVector,
+function loss_gradient(obj::RiskLoss, u::AbstractVector, x::AbstractVector,
                        rows::Option{<:ReturnsResult})
     window = loss_window(obj, rows)
     if isnothing(window)
-        return zeros(eltype(u), length(u))
+        return zero(u)
     end
-    pr = prior(obj.pe, window)
-    return investable_risk_gradient(obj, u, pr, investable_mask(pr), window)
-end
-"""
-    investable_risk_gradient(obj::RiskLoss, u::AbstractVector, pr::AbstractPriorResult, imsk::Nothing, rd::ReturnsResult)
-    investable_risk_gradient(obj::RiskLoss, u::AbstractVector, pr::AbstractPriorResult, imsk::BitVector, rd::ReturnsResult)
-
-Computes the gradient of a Risk Loss on the Investable Mask of its prior result.
-
-A leg that the window does not cover gets `NaN`, the mark of an asset that the loss cannot price. The rule then leaves it out of the step, see [`investable_gradient`](@ref).
-
-# Algorithm
-
-The measure reads the rows `rd` that the prior is fitted on: each [`DataBenchmarkTracking`](@ref) of the measure binds to their benchmark with [`bind_data_benchmark`](@ref), after the view at the mask. The constructor of the loss refuses a data benchmark under a prior that states `x_src = ExcessSource()`, so a data benchmark meets only a prior of the raw rows.
-
-[`resolve_ucs_measure`](@ref) resolves the bound measure against the prior, and it fits the uncertainty set of an [`UncertaintySetVariance`](@ref) or of an [`ArithmeticReturn`](@ref) on the rows `rd`, so the gradient is that of the worst case. An estimator of a set that draws samples draws them again at each step, unless it states a seed.
-
-When the mask is `nothing`, every asset is priced, and the method returns [`risk_gradient`](@ref) of the resolved measure at `u`. Otherwise it runs these steps.
-
- 1. Make the [`InvestableIndex`](@ref) `idx` of the mask. It holds the positions `idx.idx` of the assets on the mask.
- 2. Make the vector `g` of the length of `u`, `NaN` at each entry.
- 3. View the measure at `idx` with [`port_opt_view`](@ref). The view cuts a benchmark, a turnover reference or a moment that the measure holds to the legs on the mask.
- 4. Bind the viewed measure to the rows viewed at the positions `idx.idx`.
- 5. Resolve the bound measure against the prior and the rows viewed at the positions `idx.idx`, with [`resolve_ucs_measure`](@ref).
- 6. Write [`risk_gradient`](@ref) of the resolved measure at the slice of `u` at `idx`, renormalised to sum to one with [`renormalised_view`](@ref), on the returns of the viewed prior, into `g[idx]`. So the gradient reads the book that the fund holds on the mask.
-
-# Related
-
-  - [`loss_gradient`](@ref)
-  - [`risk_gradient`](@ref)
-  - [`investable_mask`](@ref)
-"""
-function investable_risk_gradient(obj::RiskLoss, u::AbstractVector, pr::AbstractPriorResult,
-                                  ::Nothing, rd::ReturnsResult)
-    r = resolve_ucs_measure(bind_data_benchmark(obj.r, rd), pr, nothing, rd)
-    return risk_gradient(r, u, pr.X; sca = obj.sca)
-end
-function investable_risk_gradient(obj::RiskLoss, u::AbstractVector, pr::AbstractPriorResult,
-                                  imsk::BitVector, rd::ReturnsResult)
-    idx = InvestableIndex(imsk)
-    r = port_opt_view(obj.r, idx, pr.X)
-    rd, pr = port_opt_view(rd, idx.idx), port_opt_view(pr, idx.idx)
-    r = resolve_ucs_measure(bind_data_benchmark(r, rd), pr, nothing, rd)
-    gr = risk_gradient(r, renormalised_view(u, idx.idx), pr.X; sca = obj.sca)
-    g = fill(convert(eltype(gr), NaN), length(u))
-    g[idx.idx] .= gr
-    return g
+    return covered_window_fit(() -> zero(u), window, obj.pe) do
+        pr = prior(obj.pe, window)
+        imsk = investable_intersection(investable_mask(pr), relative_mask(x))
+        return investable_risk_gradient(obj, u, pr, imsk, window)
+    end
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1373,7 +1340,7 @@ A [`MirrorDescent`](@ref) rule with a `predictor` takes its second half-step alo
 To implement a new predictor, subtype `AbstractGradientPredictor` and implement:
 
   - `predictor_state_seed(pred::AbstractGradientPredictor, w::AbstractVector)`: Returns the state that the predictor keeps on the Rule State before the first row, `nothing` by default. `w` is the Start Allocation, whose length and element type the state takes.
-  - `predict_gradient!(pred::AbstractGradientPredictor, ps, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer) -> Tuple`: Returns the state of the predictor after the period, and the hint. The arguments are the objective `obj` of the rule, the gradient `g` of the period at the played allocation, the secondary iterate `v` that the second half-step starts from, the price relative `x` of the period as traded, the same relative `xm` after the uniform mix of the rule, the rows that the head holds through the period, and the period count `t`. `g` reads `xm`, and `xm` is `x` where the rule does not mix. A predictor that reads the relative as a price folds `x`. A predictor that evaluates the loss of the rule again reads `xm`, so the hint sees the loss that `g` saw.
+  - `predict_gradient!(pred::AbstractGradientPredictor, ps, obj::AbstractOnlineObjective, g::AbstractVector, v::AbstractVector, x::AbstractVector, xm::AbstractVector, rows, t::Integer, step::Option{<:ProjectionStep}) -> Tuple`: Returns the state of the predictor after the period, and the hint. The arguments are the objective `obj` of the rule, the gradient `g` of the period at the played allocation, the secondary iterate `v` that the second half-step starts from, the price relative `x` of the period as traded, the same relative `xm` after the uniform mix of the rule, the rows that the head holds through the period, the period count `t`, and the [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold. A predictor that reads the rows reads them in the frame of the step. `g` reads `xm`, and `xm` is `x` where the rule does not mix. A predictor that reads the relative as a price folds `x`. A predictor that evaluates the loss of the rule again reads `xm`, so the hint sees the loss that `g` saw.
   - `rows_needed(pred::AbstractGradientPredictor)`: The rows the predictor reads at a step, `0` by default.
 
 A predictor whose state is not `nothing`, a vector or a Partial Fit State also implements:
@@ -1632,7 +1599,8 @@ function port_opt_view(alg::MirrorDescent, i, args...)
     return rebuild_struct(alg, (; predictor = port_opt_view(alg.predictor, i, args...)))
 end
 function rule_state_seed(alg::MirrorDescent, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     return MirrorDescentState(0, copy(w), copy(w), schedule_state_seed(alg.eta, w),
                               gradient_state_seed(alg.grad, w))
 end
@@ -1674,11 +1642,12 @@ function played_allocation(u::AbstractVector, alpha::Real, imsk::BitVector)
     return (1 - alpha) .* u .+ (alpha / count(imsk)) .* imsk
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    mixed_relatives(x::AbstractVector, alpha::Real)
+    mixed_relatives(x::MarkedRelatives, alpha::Real)
 
 Mixes the price relatives that a [`MirrorDescent`](@ref) rule's update reads under the uniform mix `alpha`.
 
-At `alpha = 0` the function returns `x` itself.
+At `alpha = 0` the function returns `x` itself. A [`MarkedRelatives`](@ref) mixes its active assets alone, with ``N`` their number, and the result keeps the mark.
 
 Theorem 4.2 of [helmbold1998](@cite) states the mix for price relatives with a period maximum of one, ``(1 - \\alpha / N) \\boldsymbol{x} / \\max_i x_i + (\\alpha / N) \\boldsymbol{1}``. Every reader of the mixed vector, the gradient of the log-wealth loss and the hint residual, gives the same result at every scale of the vector. So the function scales the floor to the period's maximum, and does not scale the price relatives down to one.
 
@@ -1719,6 +1688,11 @@ function mixed_relatives(x::AbstractVector, alpha::Real)
     N = length(x)
     return (1 - alpha / N) .* x .+ (alpha / N) * maximum(x)
 end
+function mixed_relatives(x::MarkedRelatives, alpha::Real)
+    v = copy(x.x)
+    v[x.imsk] = mixed_relatives(x.x[x.imsk], alpha)
+    return MarkedRelatives(v, x.imsk)
+end
 function rows_needed(alg::MirrorDescent)
     return rows_needed(alg.obj)
 end
@@ -1726,6 +1700,7 @@ end
 # head and under `OwnPoint`, and the mixture's played blend under `BlendPoint`.
 function online_update!(alg::MirrorDescent, st::MirrorDescentState, w::AbstractVector,
                         x::AbstractVector, rows, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         point::Option{<:AbstractVector} = nothing)
     t = st.n + 1
     wh = price_adjusted_allocation(w, x)
@@ -1735,66 +1710,26 @@ function online_update!(alg::MirrorDescent, st::MirrorDescentState, w::AbstractV
         # start re-enters the set from the book the fund holds, as it entered at the seed,
         # on the assets that the loss prices.
         imsk = loss_mask(obj, st.u, x, rows)
-        u0 = reprojection(alg.proj, set, investable_book(st.w0, imsk), wh, imsk)
-        return MirrorDescentState(t, parked_iterate(st.w0, u0, imsk), st.w0,
+        u0 = reprojection(alg.proj, set, investable_book(st.w0, imsk, step), wh, imsk, step)
+        return MirrorDescentState(t, parked_iterate(st.w0, u0, imsk, step), st.w0,
                                   schedule_state_seed(alg.eta, st.w0),
                                   gradient_state_seed(alg.grad, st.w0)), copy(u0)
     end
     # A schedule that chooses the rate from the period's row writes its statistic here, and
     # every other one after the step; the state that `learning_rate` reads holds the answer.
-    st = MirrorDescentState(st.n, st.u, st.w0, statistic_before_rate(alg.eta, st.s, w, x),
-                            st.gs)
+    st = MirrorDescentState(st.n, st.u, st.w0,
+                            statistic_before_rate(alg.eta, st.s, w, x, step), st.gs)
     eta = learning_rate(alg.eta, t, st)
     alpha = mixing_share(alg.eta, t, alg.alpha)
     xm = mixed_relatives(x, alpha)
-    g, imsk = investable_gradient(loss_gradient(obj, something(point, st.u), xm, rows))
+    g, imsk = investable_gradient(loss_gradient(obj, something(point, st.u), xm, rows), x)
     gs, gt = transform_gradient!(alg.grad, st.gs, g)::Tuple
-    q = mirror_step(alg.proj, investable_book(st.u, imsk), eta .* gt)
-    u = project(alg.proj, set, q, wh, imsk)
-    s = statistic_after_step(alg.eta, st.s, w, x)
+    q = mirror_step(alg.proj, investable_book(st.u, imsk, step), eta .* gt)
+    u = project(alg.proj, set, q, wh, imsk, step)
+    s = statistic_after_step(alg.eta, st.s, w, x, step)
     played = played_allocation(u, alpha, imsk)
-    return MirrorDescentState(t, parked_iterate(st.u, u, imsk), st.w0, s, gs),
-           iszero(alpha) ? played : reprojection(alg.proj, set, played, wh, imsk)
-end
-"""
-    reprojection(proj::AbstractProjectionGeometry, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector} = nothing)
-    reprojection(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector} = nothing)
-
-Projects onto the head's Allocation Set an allocation that a [`MirrorDescent`](@ref) rule plays without a step to it.
-
-There are two such allocations. One is the uniform mix of the iterate under `alpha`. The other is the Start Allocation that a restart of a Learning-Rate Schedule returns to. Either can lie outside the set. The mix does when the set excludes the uniform allocation. The start does when a turnover ceiling or a MIP kind excludes it from the book the fund now holds. So the head projects them again, in the rule's own geometry, as an [`ExpertMixture`](@ref) projects its blend with [`blend_projection`](@ref).
-
-On a [`BoundedAllocationSet`](@ref), the function returns an allocation inside the bounds unchanged, so the default set costs nothing. On every other set the projection is a programme, and a rule with a positive `alpha` solves two programmes per period. With an Investable Mask, the function projects `q` at the mask on every set.
-
-# Arguments
-
-  - `proj`: The rule's geometry.
-  - `set`: The set, resolved.
-  - `q`: The allocation to play.
-  - `w`: The Price-Adjusted Allocation the step trades from.
-  - `imsk`: The Investable Mask of the step, or `nothing`.
-
-# Returns
-
-  - `w'::AbstractVector`: `q` itself on a bounded set it lies in, its projection at the mask otherwise.
-
-# Related
-
-  - [`project`](@ref)
-  - [`blend_projection`](@ref)
-  - [`played_allocation`](@ref)
-"""
-function reprojection(proj::AbstractProjectionGeometry, set::BoundedAllocationSet,
-                      q::AbstractVector, w::AbstractVector,
-                      imsk::Option{BitVector} = nothing)
-    wb = set.wb
-    inside = isnothing(imsk) && all(wb.lb .<= q .<= wb.ub)
-    return inside ? q : project(proj, set, q, w, imsk)
-end
-function reprojection(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
-                      q::AbstractVector, w::AbstractVector,
-                      imsk::Option{BitVector} = nothing)
-    return project(proj, set, q, w, imsk)
+    return MirrorDescentState(t, parked_iterate(st.u, u, imsk, step), st.w0, s, gs),
+           iszero(alpha) ? played : reprojection(alg.proj, set, played, wh, imsk, step)
 end
 """
     ExponentiatedGradient(; eta::Union{Real, AbstractLearningRateSchedule} = 0.05, alpha::Real = 0, obj::AbstractOnlineObjective = LogWealth(), grad::Option{<:AbstractGradientTransform} = nothing, predictor::Option{<:AbstractGradientPredictor} = nothing)

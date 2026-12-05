@@ -371,14 +371,22 @@ end
         # and fits the same three: the factor covariance needs 40 observations, the
         # idiosyncratic variance of `Idio*` needs 60, the coverage refuses one asset above the
         # fewest eligible assets of an observation, and a Descriptor that is never finite
-        # leaves the whole history cold.
+        # leaves the whole history cold. In the first two cases the window covers every
+        # asset, so the prior gives the `NaN` estimate, with a warning that names the cause,
+        # and a consumer refuses it (#2587).
         rows(T) = PO.port_opt_view(fxs.rd, 1:T, :)
         ve60 = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(),
                                                  debias = nothing,
                                                  regime_lohi_mult = (0.7, 1.6),
                                                  min_val = 0.0, min_obs = 60)
-        @test_throws PO.IsNonFiniteError prior(est(; minra = 5), rows(40))
-        @test_throws PO.IsEmptyError prior(est(; minra = 5, ve = ve60), rows(50))
+        @test PO.prices_no_asset(@test_logs((:warn,
+                                             r"so the moments of no asset are determined"),
+                                            match_mode = :any,
+                                            prior(est(; minra = 5), rows(40))))
+        @test PO.prices_no_asset(@test_logs((:warn,
+                                             r"no asset is investable at the latest observation"),
+                                            match_mode = :any,
+                                            prior(est(; minra = 5, ve = ve60), rows(50))))
         nmin = minimum(prs.rr.csr.n)
         @test nmin == 10
         @test_throws ArgumentError prior(est(; minra = nmin + 1), fxs.rd)

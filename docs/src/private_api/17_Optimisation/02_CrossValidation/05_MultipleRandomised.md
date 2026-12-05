@@ -18,4 +18,6 @@ get_window_size
 get_n_subsets
 sample_unique_assets
 get_subset_size
+reader_coverage_flags(rd::AbstractReturnsResult, ::Any)
+reader_split
 ```

@@ -1109,7 +1109,7 @@ This method does not warn when the mask removes such an asset. Each entry to an 
 
 # Validation
 
-  - At least one asset must be investable.
+  - At least one asset must be investable. Otherwise, the method raises a [`NoInvestableAssetError`](@ref).
 
 # Returns
 
@@ -1126,7 +1126,7 @@ function investable_mask(pr::HighOrderPrior)::Option{BitVector}
     imsk = isfinite.(pr.mu) .& isfinite.(LinearAlgebra.diag(pr.sigma))
     imsk .&= comoment_investable(pr.sk, pr.kt, length(pr.mu))
     @argcheck(any(imsk),
-              IsEmptyError("no asset of the prior result is investable: every asset carries a NaN in `mu`, on the diagonal of `sigma`, or on the per-asset diagonal of `sk` or `kt`. Check that the prior estimator received enough observations, that the universe holds at least one active asset, and that `ske` and `kte` carry the same `cvg` as the low order estimators."))
+              NoInvestableAssetError("no asset of the prior result is investable: every asset carries a NaN in `mu`, on the diagonal of `sigma`, or on the per-asset diagonal of `sk` or `kt`. Check that the prior estimator received enough observations, that the universe holds at least one active asset, and that `ske` and `kte` carry the same `cvg` as the low order estimators."))
     return all(imsk) ? nothing : imsk
 end
 """

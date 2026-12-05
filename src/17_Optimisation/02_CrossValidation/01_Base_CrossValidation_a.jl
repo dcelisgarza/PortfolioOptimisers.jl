@@ -184,21 +184,24 @@ This is the sibling of [`cv_nobs`](@ref) for the asset axis. A fold that draws a
 
 The two data-level methods differ only in how they reach the numeric matrix. Returns data holds it directly, and price data holds a `TimeArray`. The two mask-level methods take the `nothing` sentinel of an all-covered window and the mask of a window with gaps.
 
+Returns data is read in the frame of `reader`, see [`reader_coverage_flags`](@ref). An optimiser, a [`Pipeline`](@ref), or a vector of the candidates of a search reads the frame of its fit. A gap of a matrix benchmark is then a gap of the asset in the Excess Frame, as in the fit. Price data, and a `reader` such as `nothing` or a schedule, read the raw window.
+
 # Algorithm
 
- 1. Derive the Coverage Universe of the window's asset matrix and its panel with [`coverage_mask`](@ref).
+ 1. Derive the Coverage Universe of the window: the flags of `reader_coverage_flags` for returns data, and [`coverage_mask`](@ref) for price data. Refuse an empty set with [`coverage_sentinel`](@ref).
  2. Return every position of the asset axis on the `nothing` sentinel.
  3. Return `findall(cmsk)` otherwise.
 
 # Arguments
 
   - `data`: Returns-level or price-level data ([`Prices_RR`](@ref)).
+  - `reader`: The optimiser or the [`Pipeline`](@ref) that fits the window, a vector of the candidates of a search, or `nothing`.
   - `cmsk`: The Coverage Universe, or `nothing`.
   - `N`: The number of assets of the window.
 
 # Validation
 
-  - At least one asset must be in the Coverage Universe of the window. [`coverage_mask`](@ref) throws an `IsEmptyError` on a window in which every asset is dead.
+  - At least one asset must be in the Coverage Universe of the window. [`coverage_sentinel`](@ref) throws an `IsEmptyError` on a window in which every asset is dead.
 
 # Returns
 
@@ -210,10 +213,11 @@ The two data-level methods differ only in how they reach the numeric matrix. Ret
   - [`coverage_mask`](@ref)
   - [`MultipleRandomised`](@ref)
 """
-function cv_live_assets(rd::AbstractReturnsResult)
-    return cv_live_assets(coverage_mask(rd.X, rd.pnl; dims = 1), size(rd.X, 2))
+function cv_live_assets(rd::AbstractReturnsResult, reader = nothing)
+    return cv_live_assets(coverage_sentinel(reader_coverage_flags(rd, reader)),
+                          size(rd.X, 2))
 end
-function cv_live_assets(pr::AbstractPricesResult)
+function cv_live_assets(pr::AbstractPricesResult, ::Any = nothing)
     X = TimeSeries.values(pr.X)
     return cv_live_assets(coverage_mask(X, pr.pnl; dims = 1), size(X, 2))
 end
