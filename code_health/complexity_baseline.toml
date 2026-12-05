@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "d634611fb85"
+commit = "e82dd78d752"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, cyc_sum = 8, cog_sum = 8, arg_sum = 20, macros = [] }
@@ -451,7 +451,7 @@ commit = "d634611fb85"
 "src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { cyc = 5, cog = 4, arg = 9, cyc_sum = 54, cog_sum = 19, arg_sum = 112, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { cyc = 2, cog = 2, arg = 7, cyc_sum = 9, cog_sum = 5, arg_sum = 12, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { cyc = 4, cog = 6, arg = 7, cyc_sum = 46, cog_sum = 17, arg_sum = 42, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { cyc = 6, cog = 4, arg = 5, cyc_sum = 115, cog_sum = 50, arg_sum = 137, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { cyc = 6, cog = 5, arg = 5, cyc_sum = 116, cog_sum = 53, arg_sum = 139, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { cyc = 3, cog = 3, arg = 5, cyc_sum = 16, cog_sum = 11, arg_sum = 25, macros = [] }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 9, cog = 13, arg = 4, cyc_sum = 36, cog_sum = 34, arg_sum = 20, macros = [] }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { cyc = 8, cog = 9, arg = 8, cyc_sum = 55, cog_sum = 45, arg_sum = 74, macros = ["@forward_properties", "@propagatable"] }

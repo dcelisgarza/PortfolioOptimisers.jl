@@ -2717,6 +2717,16 @@ function PortfolioOptimisers.constraint_space_basis(sp::FSPriorSpace, sets, rr,
     return PortfolioOptimisers.constraint_space_basis(sp.s, sets, rr, rd)
 end
 PortfolioOptimisers.pipe_reads(::FSPriorSpace) = (:returns, :prior)
+# A user space that reads the rows and no prior, and keeps the fallback of `space_fit_gaps`,
+# so it states no gap and its set needs no second row.
+struct RowsUserSpace <: PortfolioOptimisers.AbstractConstraintSpace
+    s::FactorSpace
+end
+function PortfolioOptimisers.constraint_space_basis(sp::RowsUserSpace, sets, rr,
+                                                    rd = nothing)
+    return PortfolioOptimisers.constraint_space_basis(sp.s, sets, rr, rd)
+end
+PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
 @testset "A programme set fits a prior only when a slot reads it (#2591)" begin
     po = PortfolioOptimisers
     OPS = po.OnlinePortfolioSelection
@@ -2786,10 +2796,19 @@ PortfolioOptimisers.pipe_reads(::FSPriorSpace) = (:returns, :prior)
         @test isa(po.allocation_set_prior(old(fitted), rows), po.AbstractPriorResult)
         # One row: the prior and the regression hold the step with their own reasons.
         one = vw(fd, 1:1)
-        @test occursin("regression", po.allocation_set_ready(fset, one))
+        @test occursin("cover no asset", po.allocation_set_ready(fset, one))
         @test occursin("covariance", po.allocation_set_ready(pfset, one))
         @test isnothing(po.allocation_set_ready(sset, one))
         @test isnothing(po.allocation_set_ready(fset, vw(fd, 1:2)))
+        @test isnothing(po.allocation_set_ready(fset, nothing))
+        # The hold follows the gaps that the spaces state, not the count of rows. A user
+        # space that reads every row and states no gap is built from the first row.
+        uset = pset(row(RowsUserSpace(stated)))
+        @test isnothing(po.rows_needed(uset)) && !po.set_reads_prior(uset)
+        @test isnothing(po.allocation_set_ready(uset, one))
+        Wu, nu, hu = walk(uset, fd)
+        @test nu == 1:60 && !any(hu)
+        @test dot(M[:, 1], Wu[1]) <= 0.3 + 1e-6
     end
     @testset "A stated basis holds no row and projects the start" begin
         Wn, nn, hn = walk(sset, fd)

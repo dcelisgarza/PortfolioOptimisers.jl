@@ -676,18 +676,30 @@ function projection_solver(proj::AbstractProjectionGeometry, ::BoundedAllocation
     return throw(ArgumentError("a `$(nameof(typeof(proj)))` onto a BoundedAllocationSet is a scalar root, not a programme: no solver is read for it."))
 end
 """
-    allocation_set_ready(set::ProgrammeAllocationSet, X::Option{<:ReturnsResult})
+    allocation_set_ready(set::ProgrammeAllocationSet, X::Nothing)
+    allocation_set_ready(set::ProgrammeAllocationSet, X::ReturnsResult)
 
 Tells whether the set's constraints can be built on the rows `X` of the step.
 
-A programme set reads every row when [`rows_needed`](@ref) of it is `nothing`. Then it fits its prior on the rows, see [`set_reads_prior`](@ref). Or an exposure row of it fits its loadings on the rows, as a [`FactorSpace`](@ref) can. Such a set cannot be built while the head holds fewer than two rows. A covariance of one observation does not exist, and a regression with an intercept needs two observations, see [`asset_fit_rows`](@ref).
+A set that fits its prior on the rows, see [`set_reads_prior`](@ref), cannot be built while the head holds fewer than two rows. A covariance of one observation does not exist.
 
-A set that reads a number of the last rows, or no row, fits neither, so it is built from the first row. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
+A set that fits no prior asks the spaces of its exposure rows. Each space states the assets that its basis cannot cover on the rows, see [`space_fit_gaps`](@ref). The set cannot be built while the spaces mark every asset, because no asset can carry the row yet. A [`FactorSpace`](@ref) that fits its loadings on the rows needs two cells of an asset, so it marks every asset of one row.
+
+A space that marks only some assets leaves them out of the step, see [`exposure_fit_mask`](@ref). A space that fits nothing on the rows marks no asset, so its set is built from the first row. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
 
 # Algorithm
 
- 1. When the set reads every row and `X` holds fewer than two rows, return the reason. It names the prior when the set fits one, and the regression of an exposure row otherwise.
- 2. Otherwise return `nothing`.
+The method that Julia selects is the algorithm.
+
+ 1. No rows: return `nothing`.
+ 2. Rows and a set that fits its prior: return the reason when `X` holds fewer than two rows.
+ 3. Rows and a set that fits no prior: return the reason when [`exposure_fit_gaps`](@ref) marks every asset.
+ 4. Otherwise return `nothing`.
+
+# Arguments
+
+  - `set`: The programme set.
+  - `X`: The rows of the step, or `nothing` outside an Online Update.
 
 # Returns
 
@@ -698,16 +710,21 @@ A set that reads a number of the last rows, or no row, fits neither, so it is bu
   - [`ProgrammeAllocationSet`](@ref)
   - [`project`](@ref)
   - [`HeldStep`](@ref)
+  - [`space_fit_gaps`](@ref)
 """
-function allocation_set_ready(set::ProgrammeAllocationSet, X::Option{<:ReturnsResult})
-    if !isnothing(rows_needed(set)) || isnothing(X) || size(X.X, 1) >= 2
-        return nothing
-    end
-    return if set_reads_prior(set)
-        "the set's prior estimator fits on the head's rows and a covariance of one observation does not exist, so the step trades nothing until the head holds two"
+function allocation_set_ready(::ProgrammeAllocationSet, ::Nothing)
+    return nothing
+end
+function allocation_set_ready(set::ProgrammeAllocationSet, X::ReturnsResult)
+    if set_reads_prior(set)
+        held = size(X.X, 1) < 2
+        reason = "the set's prior estimator fits on the head's rows and a covariance of one observation does not exist, so the step trades nothing until the head holds two"
     else
-        "an exposure row of the set fits its loadings on the head's rows and a regression with an intercept needs two observations, so the step trades nothing until the head holds two"
+        gap = exposure_fit_gaps(set.cbe.lcse, X)
+        held = !isnothing(gap) && all(gap)
+        reason = "the space of an exposure row of the set fits its basis on the head's rows, and the rows cover no asset for it yet, so the step trades nothing until they cover one"
     end
+    return held ? reason : nothing
 end
 """
     project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet, q::AbstractVector, w::AbstractVector)
