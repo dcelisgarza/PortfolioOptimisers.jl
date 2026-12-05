@@ -22,7 +22,7 @@ No copy of [tyler1987](@cite) or of [hettmansperger2002](@cite) was found, so th
 
     With `me = nothing`, the fit solves the location with the shape. On a window that is short against the number of assets, the location can approach an observation. The shape then becomes singular. The fit raises a `DomainError` that names this cause. Examples are 12 observations of 10 assets with no shrinkage, and 5 observations of 3 assets with [`PenalisedShrinkage`](@ref) at a small intensity. A fixed centre, such as `me = MedianExpectedReturns()`, a larger shrinkage intensity or a longer window avoids the raise.
 
-    [`ConditionNumberIntensity`](@ref) takes the smallest larger intensity at which the fit converges and meets its `max_cond`. With [`PenalisedShrinkage`](@ref), every other rule of the intensity takes the smallest larger intensity at which the fit converges. An intensity that is a number stays as it is.
+    [`ConditionNumberIntensity`](@ref) takes the smallest larger intensity at which the fit converges and meets its `max_cond`. Every other rule of the intensity takes the smallest larger intensity at which the fit converges. An intensity that is a number stays as it is.
 
 The estimator has no exact update, so an [`Online`](@ref) wrapper refits it over the rows of its Sample Buffer, see [`SampleBufferState`](@ref).
 

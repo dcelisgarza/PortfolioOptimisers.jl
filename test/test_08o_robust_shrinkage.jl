@@ -618,8 +618,8 @@ end
     end
     @testset "Every rule of the intensity meets the joint fit (ruling g of #2630)" begin
         # With heavy observation weights, the joint fit does not converge at the intensity of
-        # the rule. With `PenalisedShrinkage` and a free centre, the fit takes the smallest
-        # larger intensity at which it converges, after every rule. Without that step each fit
+        # the rule. With a free centre, the fit takes the smallest larger intensity at which it
+        # converges, after every rule. Without that step each fit
         # warns that the fixed point did not converge.
         pn = PenalisedShrinkage()
         for (n, p, seed, rule) in
@@ -628,6 +628,16 @@ end
             X = randn(StableRNG(seed), n, p) ./ 100
             w = eweights(1:n, 0.3)
             ce = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = rule))
+            res = @test_logs StatsAPI.fit(ce, X)
+            @test isposdef(res.sigma)
+            @test 0 < res.intensity < 1
+        end
+        # The trace-normalised form, the same mechanism. The first window is the default
+        # `TylerShrinkage()`, with `OracleIntensity`.
+        for (n, p, lam, shr) in ((3, 5, 0.1, TylerShrinkage()),
+                                 (4, 5, 0.3, TylerShrinkage(; intensity = SphericityIntensity())))
+            X = randn(StableRNG(1), n, p) ./ 100
+            ce = TylerCovariance(; w = eweights(1:n, lam), shr)
             res = @test_logs StatsAPI.fit(ce, X)
             @test isposdef(res.sigma)
             @test 0 < res.intensity < 1
@@ -648,14 +658,14 @@ end
         @test r1 < rho < 1
         @test isnothing(fit)
         @test POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, rho))[3]
-        # A fixed centre, a fixed intensity, the trace-normalised form and the rule of the
-        # condition number, which takes the step itself, keep the intensity, with no fit.
+        # A fixed centre, a fixed intensity and the rule of the condition number, which takes
+        # the step itself, keep the intensity, with no fit.
         @test POR.joint_fit_floor(rule, pn, W, w, zeros(3), r1) == (r1, nothing)
         @test POR.joint_fit_floor(r1, pn, W, w, nothing, r1) == (r1, nothing)
-        @test POR.joint_fit_floor(rule, TraceNormalisedShrinkage(), W, w, nothing, r1) ==
-              (r1, nothing)
-        @test POR.joint_fit_floor(ConditionNumberIntensity(), pn, W, w, nothing, r1) ==
-              (r1, nothing)
+        for alg in (pn, TraceNormalisedShrinkage())
+            @test POR.joint_fit_floor(ConditionNumberIntensity(), alg, W, w, nothing, r1) ==
+                  (r1, nothing)
+        end
         # No intensity below one converges: the rule keeps its intensity, and the fit warns as
         # before, with no raise.
         X = randn(StableRNG(2), 3, 10) ./ 100

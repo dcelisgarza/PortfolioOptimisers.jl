@@ -15,7 +15,7 @@ Description = "Migration notes: SCovariance takes a rule for a degenerate start 
 
 A rule of your own for a degenerate start subtypes `AbstractDegenerateStartRule` and implements `degenerate_start_scale`, the M-scale that the search gives to the start.
 
-With `PenalisedShrinkage` and no fixed centre, the fit checks the fit with the joint location at the intensity of each rule, a rule of your own included. When that fit does not converge, the fit takes the smallest larger intensity at which it converges. An intensity that is a number stays as it is.
+With no fixed centre, the fit checks the fit with the joint location at the intensity of each rule, a rule of your own included. When that fit does not converge, the fit takes the smallest larger intensity at which it converges. An intensity that is a number stays as it is.
 
 Before:
 
