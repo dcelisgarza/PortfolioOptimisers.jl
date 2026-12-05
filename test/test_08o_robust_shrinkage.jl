@@ -616,6 +616,56 @@ end
             @test isposdef(@test_logs cov(ce, X))
         end
     end
+    @testset "Every rule of the intensity meets the joint fit (ruling g of #2630)" begin
+        # With heavy observation weights, the joint fit does not converge at the intensity of
+        # the rule. With `PenalisedShrinkage` and a free centre, the fit takes the smallest
+        # larger intensity at which it converges, after every rule. Without that step each fit
+        # warns that the fixed point did not converge.
+        pn = PenalisedShrinkage()
+        for (n, p, seed, rule) in
+            ((3, 3, 1, SphericityIntensity()), (4, 3, 5, OracleIntensity()),
+             (10, 5, 1, AsymptoticIntensity()), (22, 10, 4, SphericityIntensity()))
+            X = randn(StableRNG(seed), n, p) ./ 100
+            w = eweights(1:n, 0.3)
+            ce = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = rule))
+            res = @test_logs StatsAPI.fit(ce, X)
+            @test isposdef(res.sigma)
+            @test 0 < res.intensity < 1
+        end
+        # A joint fit that converges at the intensity of the rule keeps it, and the fit
+        # reuses that fixed point. A joint fit that is singular moves the intensity up.
+        X = randn(StableRNG(1), 3, 3) ./ 100
+        w = eweights(1:3, 0.3)
+        W = X .- median(X; dims = 1)
+        rule = SphericityIntensity()
+        r0 = POR.tyler_intensity(rule, pn, W, w, nothing)
+        mu, V, done = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r0))
+        @test done
+        @test POR.joint_fit_floor(rule, pn, W, w, nothing, r0) == (r0, (mu, V))
+        r1 = 0.4
+        @test isnothing(POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r1)))
+        rho, fit = POR.joint_fit_floor(rule, pn, W, w, nothing, r1)
+        @test r1 < rho < 1
+        @test isnothing(fit)
+        @test POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, rho))[3]
+        # A fixed centre, a fixed intensity, the trace-normalised form and the rule of the
+        # condition number, which takes the step itself, keep the intensity, with no fit.
+        @test POR.joint_fit_floor(rule, pn, W, w, zeros(3), r1) == (r1, nothing)
+        @test POR.joint_fit_floor(r1, pn, W, w, nothing, r1) == (r1, nothing)
+        @test POR.joint_fit_floor(rule, TraceNormalisedShrinkage(), W, w, nothing, r1) ==
+              (r1, nothing)
+        @test POR.joint_fit_floor(ConditionNumberIntensity(), pn, W, w, nothing, r1) ==
+              (r1, nothing)
+        # No intensity below one converges: the rule keeps its intensity, and the fit warns as
+        # before, with no raise.
+        X = randn(StableRNG(2), 3, 10) ./ 100
+        w = eweights(1:3, 0.3)
+        ce = TylerCovariance(; w,
+                             shr = TylerShrinkage(; alg = pn,
+                                                  intensity = OracleIntensity()))
+        res = @test_logs (:warn, r"did not converge") match_mode=:any StatsAPI.fit(ce, X)
+        @test 0 < res.intensity < 1
+    end
     @testset "The singular shape names `me` only for a free centre (#2633)" begin
         # Two observations centred at their median are opposite vectors, so an intensity above
         # the bound of a fixed centre can still give a singular shape. The fixed centre is
