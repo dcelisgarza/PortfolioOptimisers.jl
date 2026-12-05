@@ -110,7 +110,17 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
      budget.
    - **The field `d_src` picks the source of a deficit** (the ruling J4-a.2 of the maintainer,
      2026-12-05). A side can need more mass than it frees, to lift its floors and its thresholds.
-     A rule of the other side funds such a deficit first, so the budget stays. When no rule can
+     The deficit is net: a side whose rule is `nothing` first sets the mass that it frees against
+     the mass that it lifts, and only the rest is a deficit (the net reading of J4-a.1, built; the
+     maintainer rules later). The other reading takes each mass on its own: a freed mass goes to
+     cash, and a lift draws on cash. Under the default it fails 1 413 of 3 000 long-only books
+     with forced floors, against 728 for the net reading. With a real rule on the other side it
+     keeps the budget on fewer books. The research took 3 000 random long-short books with forced
+     floors on 15 % of the assets, under either `d_src`. With `nothing` on the long side alone
+     (`SideRedistribution` with `l = nothing`), the reading of each mass kept the budget on 377
+     books, against 519 for the net reading. With `nothing` on the short side alone
+     (`s = nothing`), it kept the budget on 834 books, against 1 133.
+     A rule of the other side funds a net deficit first, so the budget stays. When no rule can
      fund it and the rule is `nothing` on a side, `d_src` picks its source, a singleton of the
      family `AbstractDeficitSource`: a source is named, not flagged (ADR 0044, ADR 0212). The
      default `NoDeficitSource()` fails as before, because a draw on cash lifts the sum of a long
@@ -132,8 +142,8 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
      `0.2` of the short side in cash. The other choice, option A, retried a run that moved a mass
      to cash, and a later run that kept the budget won: that book kept `[0.8, 0.4, 0, -0.2]`. A
      undoes the nearer choice of the last held asset. It lifts that asset to its threshold, and
-     the rule of the other side, or the mass that the same side frees, funds it, against the
-     meaning of `nothing`. The measure took 4 000 random books for each `d_src`, with `nothing` on
+     the rule of the other side funds the net deficit of that lift, so the other side grows to
+     keep a budget that the `nothing` of the user gave up. The measure took 4 000 random books for each `d_src`, with `nothing` on
      a side. A kept the budget on 71 more books, and the failures were equal. On those books A
      moved the weights a median 3 times as far, and it raised the gross exposure by a median
      29 %, to avoid a median cash of 0.0078. A also ran three more runs on each book with cash and
