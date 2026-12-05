@@ -181,6 +181,36 @@
         @test PO.non_investable_universe(bl, ["A1"]) isa Blend
     end
 
+    @testset "a view of the Blend views the steps of a Pipeline member (#2626)" begin
+        # A12 has the largest variance, so the selector drops it, and the bounds of the
+        # member, stated over the twelve assets of the Blend, must follow the view.
+        Xs = copy(X)
+        Xs[:, 12] .*= 10
+        rds = ReturnsResult(; nx = nx, X = Xs)
+        sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = N - 1))
+        hb(n) = HierarchicalRiskParity(;
+                                       opt = HierarchicalOptimiser(;
+                                                                   wb = WeightBounds(;
+                                                                                     lb = zeros(n),
+                                                                                     ub = fill(0.2,
+                                                                                               n))))
+        pm(n) = Pipeline(; steps = ("prior" => EmpiricalPrior(), "opt" => hb(n)))
+        res = fit(Pipeline(;
+                           steps = ("sel" => sel,
+                                    "opt" => Blend(; members = [pm(N), EqualWeighted()]))),
+                  rds)
+        @test res.ctx.returns.nx == nx[1:(N - 1)]
+        ref = optimise(Blend(; members = [pm(N - 1), EqualWeighted()]),
+                       PO.port_opt_view(rds, :, 1:(N - 1)))
+        @test res.w == ref.w
+        # The view is the view of a nested Pipeline step, and a member that starts from
+        # prices keeps its steps, because a universe step cuts no prices.
+        v = PO.blend_member_view(pm(N), 1:6, X)
+        @test v.steps[end].opt.wb.ub == fill(0.2, 6)
+        pp = Pipeline(; steps = [PricesToReturns(), hb(N)])
+        @test PO.blend_member_view(pp, 1:6, X) === pp
+    end
+
     @testset "three windows of one strategy equal three fits on rows sliced by hand" begin
         # Each member keeps the last rows of the call: one, three and five years of daily
         # returns in the case of the ticket, 100, 300 and 500 rows here.

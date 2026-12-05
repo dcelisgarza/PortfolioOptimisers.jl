@@ -113,7 +113,7 @@ end
 
 View a [`Pipeline`](@ref) member of a [`Blend`](@ref) at the asset indices `i`.
 
-A `Pipeline` with no state stays unchanged. The `Blend` fits it on the returns of the view, and puts its weights on the assets of the view by name.
+The `Blend` fits a `Pipeline` that starts from returns on the returns of the view, as a nested `Pipeline` step fits on the `returns` slot. The caller states the values of its steps over the assets of the `Blend`. The view views each step that writes no data slot at `i`, through [`pipeline_step_view`](@ref). A `Pipeline` that starts from prices reads the `prices` slot of the `Pipeline` that holds the `Blend`. A universe step cuts no prices, so the steps of that member stay unchanged. The `Blend` puts the weights of each member on the assets of the view by name.
 
 A `Pipeline` that folded rows holds a state over all the assets of the `Blend`. Its result must read the assets of the view alone, as the batch fit on the returns of the view does. The buffer of `Online(pipe)` holds the returns of the `Blend`, so the view slices its columns at `i`. A bare `Pipeline` that folded rows holds the fitted universe of the pipeline. That state has no view, so the method refuses it.
 
@@ -121,7 +121,7 @@ A `Pipeline` that folded rows holds a state over all the assets of the `Blend`. 
 
   - `p`: The member pipeline.
   - `i`: Indices of the assets that the view keeps.
-  - `X`: The returns matrix that the view reads. The method does not read it.
+  - `X`: The returns matrix over the assets of the `Blend`, which the view of a step reads.
 
 # Validation
 
@@ -129,15 +129,17 @@ A `Pipeline` that folded rows holds a state over all the assets of the `Blend`. 
 
 # Returns
 
-  - `p`: The member, unchanged or with its buffer viewed at `i`.
+  - `p`: The member, with its steps and its buffer viewed at `i`, or with its steps unchanged when it starts from prices.
 
 # Related
 
   - [`blend_member_view`](@ref)
   - [`port_opt_view(bl::Blend, i, X::MatNum, args...)`](@ref)
+  - [`pipeline_step_view`](@ref)
 """
-function blend_member_view(p::Pipeline, i, ::MatNum)
-    return pipeline_member_view(p, p.cache, i)
+function blend_member_view(p::Pipeline, i, X::MatNum)
+    p = pipeline_member_view(p, p.cache, i)
+    return :prices in pipe_reads(p) ? p : pipeline_step_view(p, i, X)
 end
 """
     pipeline_member_view(p::Pipeline, cache::PipelineBufferState, i)

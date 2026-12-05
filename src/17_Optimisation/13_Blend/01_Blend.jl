@@ -491,7 +491,7 @@ $(val_dict[:count_fraction_grid])
 
   - `wb` and `sets` recurse through [`port_opt_view`](@ref) with the index alone.
   - `fees` and `wf` recurse through [`port_opt_view`](@ref) with the returns matrix.
-  - Each member recurses through [`blend_member_view`](@ref) with the returns matrix. A member whose weights carry names stays unchanged, because the `Blend` puts it on the assets of the view by name. A `Pipeline` member that folded rows is the exception, see [`blend_member_view(p::Pipeline, i, X::MatNum)`](@ref).
+  - Each member recurses through [`blend_member_view`](@ref) with the returns matrix. A Result whose weights carry names stays unchanged, because the `Blend` puts it on the assets of the view by name. A `Pipeline` member views its steps and its buffer, see [`blend_member_view(p::Pipeline, i, X::MatNum)`](@ref).
   - `cache` is sliced to the selected assets through [`port_opt_view`](@ref).
   - `fb` recurses through [`view_child`](@ref) with the returns matrix.
   - `scale` stays unchanged. It holds one entry for each member, not one for each asset.
@@ -811,7 +811,7 @@ end
 
 View a member of a [`Blend`](@ref) at the asset indices `i`.
 
-A member whose weights carry no names takes the view of [`port_opt_view`](@ref), because the `Blend` reads it by position. An estimator is viewed. An optimisation Result and a finite allocation Result refuse a view of a subset of their assets. A [`Pipeline`](@ref), a [`PipelineResult`](@ref) and an [`AbstractPredictionResult`](@ref) carry the names of their weights. The `Blend` puts them on the assets of the view by name, and the view leaves them unchanged.
+A member whose weights carry no names takes the view of [`port_opt_view`](@ref), because the `Blend` reads it by position. An estimator is viewed. An optimisation Result and a finite allocation Result refuse a view of a subset of their assets. A [`PipelineResult`](@ref) and an [`AbstractPredictionResult`](@ref) carry the names of their weights. The `Blend` puts them on the assets of the view by name, and the view leaves them unchanged. A [`Pipeline`](@ref) carries the names of its weights too, and the view views the values that its steps state over the assets of the `Blend`.
 
 The pipeline file holds the method for a `PipelineResult`, and the file of the prediction members holds the method for a prediction. The file of the online step holds the method for a `Pipeline`. It slices the rows that `Online(pipe)` buffered, and refuses the state of a bare `Pipeline` that folded rows.
 
