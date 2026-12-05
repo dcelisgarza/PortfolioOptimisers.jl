@@ -675,6 +675,12 @@ end
                                                   intensity = OracleIntensity()))
         res = @test_logs (:warn, r"did not converge") match_mode=:any StatsAPI.fit(ce, X)
         @test 0 < res.intensity < 1
+        # A rule can give the intensity one, at which the joint fit need not converge. The
+        # search above it then has an empty interval, and makes no probe, each of which would
+        # solve a fixed point that does not converge.
+        calls = Ref(0)
+        @test POR.smallest_intensity(r -> (calls[] += 1; true), 1.0) == 1
+        @test iszero(calls[])
     end
     @testset "The singular shape names `me` only for a free centre (#2633)" begin
         # Two observations centred at their median are opposite vectors, so an intensity above

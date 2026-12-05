@@ -191,7 +191,7 @@ end
 
 Returns the smallest intensity in `(max(lo, 0), 1]` at which `reaches` is `true`, up to the width ``2^{-10}`` of the last interval.
 
-The function bisects the interval ten times. `reaches(1)` must be `true`, and the function does not call it there. The returned intensity is an end of an interval at which `reaches` is `true`.
+The function bisects the interval ten times. `reaches(1)` must be `true`, and the function does not call it there. With `lo` at one, the interval is empty, and the function returns one with no call. The returned intensity is an end of an interval at which `reaches` is `true`.
 
 # Arguments
 
@@ -209,6 +209,9 @@ The function bisects the interval ten times. `reaches(1)` must be `true`, and th
 function smallest_intensity(reaches, lo::Number)
     lo = max(lo, zero(lo))
     hi = one(lo)
+    if lo >= hi
+        return hi
+    end
     for _ in 1:10
         mid = (lo + hi) / 2
         if reaches(mid)
