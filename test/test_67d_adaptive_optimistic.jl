@@ -844,8 +844,20 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, StatsBas
         @test isapprox(prior(pe9, W6).sigma, pr.sigma; atol = 1e-12)
         # Orientation.
         @test isapprox(prior(pe1, permutedims(W6); dims = 2).mu, pr.mu; atol = 1e-12)
-        # Too few rows for the regressor covariance.
-        @test_throws ArgumentError prior(pe1, W6[1:2, :])
+        # Too few rows for the regressor covariance. The window covers every asset, and the
+        # prior prices none of them, so it gives the `NaN` estimate, and only a consumer
+        # refuses it (#2587). A solve over it fails, and its fallback answers. The previous
+        # release raised an `ArgumentError`, and no fallback ran.
+        pr2 = prior(pe1, W6[1:2, :])
+        @test po.prices_no_asset(pr2)
+        @test size(pr2.sigma) == (N, N) && pr2.X == W6[1:2, :]
+        @test_throws po.NoInvestableAssetError po.investable_mask(pr2)
+        rd2 = ReturnsResult(; nx = nx, X = W6[1:2, :])
+        res2 = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe1, slv = slv),
+                                 fb = EqualWeighted()), rd2)
+        @test isa(res2.retcode, OptimisationSuccess)
+        @test isa(res2.fb[1][2].retcode, OptimisationFailure)
+        @test res2.w ≈ fill(inv(N), N)
         # Factor returns and a panel are ignored.
         @test isapprox(prior(pe1, W6, W6[:, 1:1]).mu, pr.mu; atol = 1e-12)
     end

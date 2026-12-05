@@ -209,6 +209,8 @@ of a window that covers no asset is a different case, and it stays (ADR 0117, am
   Descriptor warm-up and the exposure lag gives the same estimate over the rows of the window,
   in the batch fit and in the call with no data of the carry fold (#2601). A window inside the
   Descriptor warm-up still raises its `ArgumentError`.
+- A `LowDimensionEnsemblePrior` over fewer than three rows returns `no_asset_prior`, because two
+  regression pairs are the fewest whose regressor covariance exists.
 - The read of a folded prior keeps its arm for the error. A prior that a user writes can still
   raise it, and the read then states `no_asset_prior`, so the online solve fails as the batch
   solve does.
