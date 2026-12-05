@@ -229,6 +229,14 @@ end
         agrees("an include with logic",
                "f(x) = include(x)\ninclude.(fs)\nx = include(\"a.jl\")",
                ["code", "code", "code"])
+        agrees("an include that carries more is code",
+               "include(f, \"a.jl\")\nBase.include(M, \"a.jl\")\ninclude(\"a.jl\"; k = 1)\n" *
+               "include(\"a.jl\"); x = 1\ninclude(\"a.jl\") |> f\n@eval include(\"a.jl\")\n" *
+               "include(joinpath(d, \"a.jl\"))", fill("code", 7))
+        agrees("an include over two lines is two include lines", "include(\n\"a.jl\")",
+               ["include", "include"])
+        agrees("an include of an interpolated path is code",
+               "include(\"\$(f()).jl\")\ninclude(\"a\$x.jl\")", ["code", "code"])
         agrees("an include in a function", "function f()\n    include(\"a.jl\")\nend",
                ["code", "include", "code"])
     end

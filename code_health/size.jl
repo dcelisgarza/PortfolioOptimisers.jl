@@ -122,7 +122,8 @@ end
 Flag the bytes of every `include("path")` call in `tree`: a call of `include` with one string
 literal. A line that carries nothing else is an entry of a manifest of files, not logic, so it is
 counted as `include` and not as `code`. A call with any other argument, such as `include(f, x)` or
-`include.(files)`, is logic and stays code.
+`include.(files)`, is logic and stays code, and so is a literal that interpolates, because
+`include("\$(f()).jl")` runs code inside the string.
 """
 function mark_includes!(isinc::BitVector, tree)
     walk_syntax(tree) do n
@@ -131,7 +132,8 @@ function mark_includes!(isinc::BitVector, tree)
             if cs !== nothing &&
                length(cs) == 2 &&
                JuliaSyntax.sourcetext(cs[1]) == "include" &&
-               kind(cs[2]) === K"string"
+               kind(cs[2]) === K"string" &&
+               all(c -> kind(c) === K"String", something(JuliaSyntax.children(cs[2]), ()))
                 mark!(isinc, JuliaSyntax.byte_range(n))
             end
         end
