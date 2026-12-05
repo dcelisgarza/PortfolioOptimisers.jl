@@ -320,13 +320,15 @@ end
 
 # The rule before #2588: a space that reads the graph as a `DependencySpace` and keeps the
 # fallback need of every row, so its set fits a prior at each step and holds the first one.
+# Since #2591 a set fits its prior only when a slot reads it, so the stand-in states that it
+# reads the prior.
 struct DSEveryRowSpace <: PO.AbstractConstraintSpace
     s::DependencySpace
 end
 function PO.constraint_space_basis(sp::DSEveryRowSpace, sets, rr, rd = nothing)
     return PO.constraint_space_basis(sp.s, sets, rr, rd)
 end
-PO.pipe_reads(::DSEveryRowSpace) = (:returns,)
+PO.pipe_reads(::DSEveryRowSpace) = (:returns, :prior)
 @testset "an online programme set reads the last row alone" begin
     function set(space; val = "S <= 0.3")
         ece = ExposureConstraintEstimator(; lce = LinearConstraintEstimator(; val = val),

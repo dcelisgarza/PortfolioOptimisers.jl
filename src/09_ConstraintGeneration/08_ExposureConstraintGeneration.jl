@@ -78,10 +78,12 @@ The generic fallback returns an algorithm unchanged. It is wrong for a space tha
 ## Rows of an online step
 
   - `PortfolioOptimisers.rows_needed(space::AbstractConstraintSpace) -> Option{<:Integer}`: The number of rows of an online head that the space reads at a step. The fallback gives `nothing`, every row folded so far. A [`ProgrammeAllocationSet`](@ref) with an exposure row over the space holds that many rows.
+  - `PortfolioOptimisers.space_fit_gaps(space::AbstractConstraintSpace, rd::ReturnsResult) -> Option{BitVector}`: The assets that a basis fitted on the rows `rd` cannot cover. The fallback gives `nothing`, no gap. A [`ProgrammeAllocationSet`](@ref) that fits no prior leaves these assets out of the step.
 
 ### Arguments
 
   - `space`: The basis.
+  - `rd`: The rows that the space fits its basis on.
 
 # Related
 
@@ -203,18 +205,22 @@ function assert_space_constraint(::AbstractConstraintSpace, ::Any)::Nothing
 end
 """
     rows_needed(space::AbstractConstraintSpace)
+    rows_needed(space::FactorSpace{<:AbstractLoadingsRegressionResult})
     rows_needed(space::DependencySpace)
 
 Returns the number of rows of an online head that a constraint space reads at a step.
 
-A [`ProgrammeAllocationSet`](@ref) resolves an exposure row of its `lcse` on the rows that the head holds at each step. The head keeps at least the number of rows that this function gives for the space of the row, see [`exposure_rows_needed`](@ref). It keeps more when its rule reads more. A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row, so it reads one row. A view of the returns data on its last row keeps the graph in force there, see [`graph_view`](@ref). A [`FactorSpace`](@ref) can fit its loadings on the rows or read them from a prior fitted on the rows, so it takes the fallback.
+A [`ProgrammeAllocationSet`](@ref) resolves an exposure row of its `lcse` on the rows that the head holds at each step. The head keeps at least the number of rows that this function gives for the space of the row, see [`exposure_rows_needed`](@ref). It keeps more when its rule reads more.
+
+A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row, so it reads one row. A view of the returns data on its last row keeps the graph in force there, see [`graph_view`](@ref). A [`FactorSpace`](@ref) whose `re` is a [`Regression`](@ref) states its loadings, so it reads no row, see [`factor_space_regression`](@ref). Any other [`FactorSpace`](@ref) fits its loadings on the rows or reads them from a prior fitted on the rows, so it takes the fallback.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
  1. Any space: return `nothing`, every row folded so far.
- 2. A [`DependencySpace`](@ref): return `1`.
+ 2. A [`FactorSpace`](@ref) that states its loadings: return `0`.
+ 3. A [`DependencySpace`](@ref): return `1`.
 
 # Arguments
 
@@ -232,6 +238,47 @@ The method that Julia selects is the algorithm.
 """
 function rows_needed(::AbstractConstraintSpace)
     return nothing
+end
+# A stated basis reads no row, as it reads no prior, see `factor_space_regression`.
+function rows_needed(::FactorSpace{<:AbstractLoadingsRegressionResult})
+    return 0
+end
+"""
+    space_fit_gaps(space::AbstractConstraintSpace, rd::ReturnsResult)
+    space_fit_gaps(space::FactorSpace{<:AbstractTimeSeriesRegressionEstimator}, rd::ReturnsResult)
+
+Returns the assets that the basis of a constraint space cannot cover when the space fits it on the rows `rd`.
+
+A [`ProgrammeAllocationSet`](@ref) that fits no prior has no Investable Mask from a prior, see [`allocation_set_prior`](@ref). Its exposure rows then fit their basis on the rows of the head. A [`FactorSpace`](@ref) with a regression estimator under a source of the returns data fits its loadings on the rows. The regression needs two cells of each asset, see [`asset_fit_rows`](@ref). An asset that lists late has fewer, so the set leaves it out of the step, see [`exposure_fit_mask`](@ref). A space that reads the loadings of a prior fits nothing on the rows, and the mask of the prior covers it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Any space: return `nothing`. It fits no basis on the rows.
+ 2. A [`FactorSpace`](@ref) with a regression estimator: return `nothing` when the space reads the prior, [`pipe_reads`](@ref). Otherwise return the gaps of the regression on `rd`, [`regression_fit_gaps`](@ref).
+
+# Arguments
+
+  - `space`: The constraint space.
+  - $(arg_dict[:rd])
+
+# Returns
+
+  - `gap::Option{BitVector}`: One mark for each asset, `true` at an asset that the basis cannot cover, or `nothing` when the space covers every asset.
+
+# Related
+
+  - [`AbstractConstraintSpace`](@ref)
+  - [`regression_fit_gaps`](@ref)
+  - [`exposure_fit_gaps`](@ref)
+"""
+function space_fit_gaps(::AbstractConstraintSpace, ::ReturnsResult)
+    return nothing
+end
+function space_fit_gaps(space::FactorSpace{<:AbstractTimeSeriesRegressionEstimator},
+                        rd::ReturnsResult)
+    return :prior in pipe_reads(space) ? nothing : regression_fit_gaps(space.re, rd)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -801,4 +848,5 @@ function reader_frames(ece::ExposureConstraintEstimator, path::AbstractString, r
 end
 
 export FactorSpace, ExposureConstraintEstimator
-public AbstractConstraintSpace, constraint_space_basis, assert_space_constraint
+public AbstractConstraintSpace, constraint_space_basis, assert_space_constraint,
+       space_fit_gaps

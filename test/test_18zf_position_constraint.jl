@@ -122,8 +122,10 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
         fl = PO.reader_frames(rr.lce, "lcse.lce", false)
         @test fr.excess == fl.excess && fr.raw == fl.raw
         @test PO.name_keyed(rr) && !PO.name_keyed(pce(lc))
-        # A factor row reads every row, and a plain row none.
+        # A factor row that fits its loadings reads every row, and a row over stated
+        # loadings or a plain row none (#2591).
         @test isnothing(PO.exposure_rows_needed(rr))
+        @test PO.exposure_rows_needed(pe) == 0
         @test PO.exposure_rows_needed(pce(lce("A <= 1"))) == 0
         @test isnothing(PO.exposure_rows_needed([pce([lce("A <= 1"), rr.lce])]))
         # A fold reduction that drops an asset meets the check of the width.

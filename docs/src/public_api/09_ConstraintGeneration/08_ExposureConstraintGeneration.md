@@ -11,6 +11,7 @@ ExposureConstraintEstimator
 constraint_space_basis
 assert_space_constraint
 PortfolioOptimisers.rows_needed(::PortfolioOptimisers.AbstractConstraintSpace)
+PortfolioOptimisers.space_fit_gaps(::PortfolioOptimisers.AbstractConstraintSpace, ::ReturnsResult)
 port_opt_view(space::FactorSpace, i, args...)
 port_opt_view(ece::ExposureConstraintEstimator, i, args...)
 ```

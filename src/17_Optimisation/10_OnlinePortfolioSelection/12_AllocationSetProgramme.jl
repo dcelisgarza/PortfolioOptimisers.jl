@@ -680,7 +680,14 @@ end
 
 Tells whether the set's constraints can be built on the rows `X` of the step.
 
-A programme set fits its prior on the rows when [`rows_needed`](@ref) of it is `nothing`. Such a set cannot be built while the head holds fewer than two rows, because a covariance of one observation does not exist. A set that reads a number of the last rows fits no prior, so it is built from the first row. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
+A programme set reads every row when [`rows_needed`](@ref) of it is `nothing`. Then it fits its prior on the rows, see [`set_reads_prior`](@ref). Or an exposure row of it fits its loadings on the rows, as a [`FactorSpace`](@ref) can. Such a set cannot be built while the head holds fewer than two rows. A covariance of one observation does not exist, and a regression with an intercept needs two observations, see [`asset_fit_rows`](@ref).
+
+A set that reads a number of the last rows, or no row, fits neither, so it is built from the first row. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
+
+# Algorithm
+
+ 1. When the set reads every row and `X` holds fewer than two rows, return the reason. It names the prior when the set fits one, and the regression of an exposure row otherwise.
+ 2. Otherwise return `nothing`.
 
 # Returns
 
@@ -693,10 +700,14 @@ A programme set fits its prior on the rows when [`rows_needed`](@ref) of it is `
   - [`HeldStep`](@ref)
 """
 function allocation_set_ready(set::ProgrammeAllocationSet, X::Option{<:ReturnsResult})
-    if isnothing(rows_needed(set)) && !isnothing(X) && size(X.X, 1) < 2
-        return "the set's prior estimator fits on the head's rows and a covariance of one observation does not exist, so the step trades nothing until the head holds two"
+    if !isnothing(rows_needed(set)) || isnothing(X) || size(X.X, 1) >= 2
+        return nothing
     end
-    return nothing
+    return if set_reads_prior(set)
+        "the set's prior estimator fits on the head's rows and a covariance of one observation does not exist, so the step trades nothing until the head holds two"
+    else
+        "an exposure row of the set fits its loadings on the head's rows and a regression with an intercept needs two observations, so the step trades nothing until the head holds two"
+    end
 end
 """
     project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet, q::AbstractVector, w::AbstractVector)
@@ -711,7 +722,11 @@ Under [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrier
 
 A solved programme returns its weights. A programme that does not solve, or whose constraints cannot be built on the step's rows ([`allocation_set_ready`](@ref)), is a Held Step. Then [`record_held_step!`](@ref) writes the record to the current [`ProjectionStep`](@ref), and the function returns a copy of `w`, the book the fund already holds.
 
-A set that reads the rows fits its prior on the rows of the step, as a batch head does. The programme then runs on the prior's Investable Mask, also as a batch head does. It solves over the assets the prior prices, and gives a zero weight to every other asset. Under a time-varying panel, an asset without a listing for part of the window is outside the universe of a plain prior until the window no longer holds that part. So the programme gives it a zero, which is the one zero in the recursion's allocation that the rule's step did not make. A batch head gives the same zero. The asset comes back at the first step at which the prior prices it, and the rule's geometry decides whether the raw step then gives it weight, as for a zero in the Start Allocation. A set that reads no rows fits no prior, and neither does a set that reads only its last rows, as an exposure row over a [`DependencySpace`](@ref) does. Such a set solves over the full universe, less the assets that the rule leaves out.
+A set that reads the rows fits its prior on the rows of the step, as a batch head does. The programme then runs on the prior's Investable Mask, also as a batch head does. It solves over the assets the prior prices, and gives a zero weight to every other asset. Under a time-varying panel, an asset without a listing for part of the window is outside the universe of a plain prior until the window no longer holds that part. So the programme gives it a zero, which is the one zero in the recursion's allocation that the rule's step did not make. A batch head gives the same zero. The asset comes back at the first step at which the prior prices it, and the rule's geometry decides whether the raw step then gives it weight, as for a zero in the Start Allocation.
+
+A set fits its prior only when a slot reads it, see [`set_reads_prior`](@ref). A set that reads no rows fits no prior. Neither does a set whose exposure rows read the rows and no prior, as a row over a [`DependencySpace`](@ref) does. Such a set solves over the full universe, less the assets that the rule leaves out.
+
+An exposure row that fits its loadings on the rows also leaves out an asset with fewer than two cells in the rows, see [`exposure_fit_mask`](@ref).
 
 A rule whose loss or forecaster cannot price every asset passes its own Investable Mask as `imsk`. The programme then solves on the intersection of that mask with the mask of the set, and gives a zero weight to every asset that either of them leaves out.
 

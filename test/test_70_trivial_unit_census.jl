@@ -406,6 +406,7 @@ end
                                                :held_sides => "one method for each indicator bundle: the `HeldIndicators` method sets the sides of the bounds of a call through `rebuild_struct`, which many functions share, and every other bundle carries its sign in its bits and comes back unchanged (rule 3, rule 6, #2372)",
                                                :rule_state_view => "its callee `port_opt_view` is a shared public verb (rule 3, #2102)",
                                                :exposure_rows_needed => "one method for each entry of a linear-constraint slot: an exposure row answers through `rows_needed` of its space, a shared public verb (rule 3, #2588)",
+                                               :exposure_fit_gaps => "one method for each entry of a linear-constraint slot: an exposure row answers through `space_fit_gaps` of its space, a public verb that a user space extends (rule 3, #2591)",
                                                :buffer_column_view => "19 functions share its callee `sample_buffer` (rule 3, #2102)",
                                                :rule_state_seed => "one method for each rule: the forecast-reading rules share one method on `ForecastReadingRule`, which calls `forecaster_seed`, a function of its own (rule 3, #2102, the review of #2072)",
                                                :predictor_state_seed => "2 functions share its callee `forecaster_seed` (rule 3, #2102)",
