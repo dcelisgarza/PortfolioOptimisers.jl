@@ -220,7 +220,9 @@ of a window that covers no asset is a different case, and it stays (ADR 0117, am
   `RankOneCovariance`, `DistanceCovariance` and an `ImpliedVolatility` with
   `ImpliedVolatilityRegression` have such a limit. `fit_rows_message` states it: an estimator with
   a limit answers for itself, and every other moment estimator answers for its fields, so a
-  wrapper needs no method. The limit counts the assets of the Coverage Universe, as the fit does.
+  wrapper needs no method. The start `RobustStartS` of an `SCovariance` is an algorithm, not an
+  estimator, and it fits its estimator on the window, so it takes a method that walks its fields
+  (#2627). The limit counts the assets of the Coverage Universe, as the fit does.
   The batch fit and the read of the fold read the same rows, so they agree. A direct call of each
   estimator keeps its named error, built from the same message.
 - A `LowDimensionEnsemblePrior` over fewer than three rows returns `no_asset_prior`, because two

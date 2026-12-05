@@ -2446,6 +2446,7 @@ end
                                                 intensity = 0.1))
     tnone = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
     srk = SCovariance(; rho = RockeRho(; arp = 0.45))
+    srs = SCovariance(; alg = RobustStartS())
     cases = (("MCDCovariance", EmpiricalPrior(; ce = MCDCovariance()), rd4,
               r"robust scatter of p assets"),
              ("shrunk MCDCovariance",
@@ -2488,7 +2489,14 @@ end
              ("the Rocke rho", EmpiricalPrior(; ce = srk), rd, r"width of the Rocke rho"),
              ("the Rocke rho of an MMCovariance",
               EmpiricalPrior(; ce = MMCovariance(; s = srk)), rd,
-              r"width of the Rocke rho"))
+              r"width of the Rocke rho"),
+             # The start estimator of `RobustStartS` fits the window, so its limit is a limit
+             # of the S estimate (#2627).
+             ("the start estimator of an SCovariance", EmpiricalPrior(; ce = srs), rd8,
+              r"small-sample correction of the MCD has no positive factor for 8 observations"),
+             ("the start estimator of an MMCovariance",
+              EmpiricalPrior(; ce = MMCovariance(; s = srs)), rd8,
+              r"small-sample correction of the MCD"))
     @testset "$(name)" for (name, pe, r, msg) in cases
         pr = @test_logs((:warn,
                          Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: .*" *
@@ -2528,7 +2536,7 @@ end
     # reads (#2612).
     for (ce, Y) in
         ((MCDCovariance(), rd8.X), (MCDCovariance(; rw = nothing), rd6.X), (tpen, rd4.X),
-         (tnone, rd4.X), (srk, X))
+         (tnone, rd4.X), (srk, X), (srs, rd8.X))
         err = try
             cov(ce, Y)
         catch e
@@ -2547,6 +2555,12 @@ end
     @test isnothing(PO.fit_rows_message(tpen, rd6.X))
     @test isnothing(PO.fit_rows_message(SCovariance(), X))
     @test isnothing(PO.fit_rows_message(srk, hcat(X, X, X, X)))
+    @test isnothing(PO.fit_rows_message(srs, X))
+    @test isnothing(PO.fit_rows_message(SCovariance(;
+                                                    alg = RobustStartS(;
+                                                                       ce = MCDCovariance(;
+                                                                                          ssc = nothing))),
+                                        rd8.X))
     # A window above each limit fits, and the limit counts the assets of the Coverage
     # Universe: 12 rows cover 5 of 13 assets, so a robust scatter fits the 5.
     @test isnothing(PO.fit_rows_message(EmpiricalPrior(; ce = MCDCovariance()), X))

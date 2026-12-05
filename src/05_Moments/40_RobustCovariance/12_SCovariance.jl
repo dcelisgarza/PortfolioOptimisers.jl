@@ -480,6 +480,12 @@ function fit_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel} 
         return isnothing(msg) ? s_rho_message(ce.rho, p) : msg
     end
 end
+# The start estimator fits the window, so the start answers for its limit as a wrapper does
+# (#2627). `fit_rows_message` documents every method.
+function fit_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fields_rows_message(alg, X, pnl, active_mask)
+end
 """
     srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number, q::Number)
         -> RobustCovarianceResult
