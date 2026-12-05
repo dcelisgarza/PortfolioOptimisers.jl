@@ -322,6 +322,13 @@ Walk the readers of a [`ProgrammeAllocationSet`](@ref) for the group of the head
 
 The set holds no source of its own. Its prior `pe`, each graph slot in `cte` and `ple`, the regression of each exposure slot in `lcse`, and the readers inside its measures are the outermost readers of the head's rows, so the walk counts each one. [`field_frames`](@ref) walks every field, and it enters the [`ConstraintBlock`](@ref) in `cbe` through `reader_frames(cbe::ConstraintBlock, path, refit)`. So the path of a slot passes through the block, as `"set.cbe.ple"`. The walk reads the refit rule of the set's own prior, because a regression reader of the set reads the loadings of that prior, see [`refits_regression`](@ref).
 
+A set that fits no prior never reads its `pe`, see [`set_reads_prior`](@ref), and the walk leaves `pe` out. The source of `pe` then sets neither the frame of the group nor its gap rule.
+
+# Algorithm
+
+ 1. Take every field of the set. Leave `pe` out when the set fits no prior.
+ 2. Walk the fields with [`field_frames`](@ref), under the refit rule of `pe`.
+
 # Arguments
 
   - `set`: The programme set.
@@ -338,7 +345,11 @@ The set holds no source of its own. Its prior `pe`, each graph slot in `cte` and
   - [`group_frames`](@ref)
 """
 function reader_frames(set::ProgrammeAllocationSet, path::AbstractString, ::Bool)
-    return field_frames(set, path, refits_regression(set.pe))
+    names = fieldnames(typeof(set))
+    if !set_reads_prior(set)
+        names = filter(!=(:pe), names)
+    end
+    return field_frames(set, path, refits_regression(set.pe), names)
 end
 """
     name_keyed(x)

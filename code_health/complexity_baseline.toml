@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "e82dd78d752"
+commit = "61f65c5a17f"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, cyc_sum = 8, cog_sum = 8, arg_sum = 20, macros = [] }
@@ -349,7 +349,7 @@ commit = "e82dd78d752"
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { cyc = 3, cog = 4, arg = 10, cyc_sum = 98, cog_sum = 54, arg_sum = 408, macros = [] }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { cyc = 2, cog = 2, arg = 3, cyc_sum = 29, cog_sum = 9, arg_sum = 33, macros = [] }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { cyc = 2, cog = 3, arg = 7, cyc_sum = 53, cog_sum = 30, arg_sum = 250, macros = [] }
-"src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { cyc = 4, cog = 3, arg = 3, cyc_sum = 35, cog_sum = 19, arg_sum = 36, macros = [] }
+"src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { cyc = 4, cog = 3, arg = 4, cyc_sum = 35, cog_sum = 19, arg_sum = 37, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { cyc = 4, cog = 7, arg = 3, cyc_sum = 18, cog_sum = 17, arg_sum = 11, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { cyc = 5, cog = 6, arg = 7, cyc_sum = 120, cog_sum = 85, arg_sum = 68, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { cyc = 2, cog = 2, arg = 8, cyc_sum = 22, cog_sum = 6, arg_sum = 54, macros = [] }

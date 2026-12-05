@@ -2648,8 +2648,11 @@ end
         fr = po.group_frames(OPS(; x_src = xs,
                                  set = gset(; pe = FactorPrior(; x_src = xs), lcse = ece)))
         @test fr.excess && isempty(fr.raw)
-        # A schedule of sets walks each entry.
-        td = TimeDependent([gset(), gset(; pe = EmpiricalPrior())])
+        # A schedule of sets walks each entry. The prior of an entry joins the group only
+        # when the entry fits it.
+        cap = Variance(; settings = RiskMeasureSettings(; ub = 1e-3))
+        td = TimeDependent([gset(; pe = EmpiricalPrior()),
+                            gset(; pe = EmpiricalPrior(), r = cap)])
         @test po.group_frames(OPS(; x_src = xs, set = td)).raw == ["set.val[2].pe"]
     end
 end
@@ -2892,4 +2895,57 @@ PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
         @test all(w -> iszero(w[6]), Wo[2:end]) && all(w -> iszero(w[6]), Wn[2:31])
         @test any(w -> w[6] > 1e-6, Wn[32:end])
     end
+end
+
+@testset "A set that fits no prior adds no prior to the group of the head (#2600)" begin
+    po = PortfolioOptimisers
+    OPS = po.OnlinePortfolioSelection
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 settings = Dict("verbose" => false))
+    fx = ["A", "B", "C", "D", "E", "F"]
+    M = [1.0 0.0; 0.5 0.5; 0.0 1.0; 0.8 0.2; 0.2 0.8; 0.3 0.3]
+    F = 0.01 .* randn(StableRNG(5), 60, 2)
+    X = F * transpose(M) .+ 0.001 .* randn(StableRNG(6), 60, 6)
+    # The benchmark has a gap at rows 5 and 20.
+    B = 0.001 .* randn(StableRNG(7), 60)
+    B[[5, 20]] .= NaN
+    rd = ReturnsResult(; nx = fx, X = X, nf = ["f1", "f2"], F = F, B = B)
+    fsets = UniverseSets(;
+                         dict = Dict("nx" => fx, "nf" => ["f1", "f2"],
+                                     "hubs" => ["S", "U"]))
+    row(space, val) = ExposureConstraintEstimator(;
+                                                  lce = LinearConstraintEstimator(;
+                                                                                  val = val),
+                                                  space = space)
+    fitted = row(FactorSpace(; re = StepwiseRegression(; x_src = DataSource())),
+                 "f1 <= 0.3")
+    xpe = EmpiricalPrior(; x_src = ExcessSource())
+    pset(lcse, pe; kw...) = ProgrammeAllocationSet(; slv = slv, sets = fsets, lcse = lcse,
+                                                   pe = pe, kw...)
+    fset = pset(fitted, xpe)
+    dset = pset(row(DependencySpace(), "S <= 0.3"), xpe)
+    for set in (fset, dset)
+        @test !po.set_reads_prior(set)
+        fr = po.group_frames(OPS(; set = set))
+        @test !fr.excess && isnothing(po.group_source(OPS(; set = set)))
+    end
+    # A slot that reads the prior brings it back into the group.
+    cset = pset(fitted, xpe; r = Variance(; settings = RiskMeasureSettings(; ub = 1e-3)))
+    @test po.set_reads_prior(cset) && po.group_frames(OPS(; set = cset)).excess
+    # The head warns of no mixed group, and the source of the prior it never fits moves no
+    # weight: the walk matches the walk of the same set under a raw prior.
+    function walk(set)
+        o = OPS(; set = set)
+        W = Vector{Vector{Float64}}()
+        for t in axes(rd.X, 1)
+            o = partial_fit!(o, po.port_opt_view(rd, t:t, :))
+            push!(W, copy(o.cache.w))
+        end
+        return W
+    end
+    tl = Test.TestLogger(; min_level = Logging.Warn)
+    Wx = with_logger(() -> walk(fset), tl)
+    @test !any(l -> occursin("ExcessSource", string(l.message)), tl.logs)
+    Wr = with_logger(() -> walk(pset(fitted, EmpiricalPrior())), NullLogger())
+    @test Wx == Wr
 end
