@@ -1149,7 +1149,7 @@ A mass that the other side takes keeps its sign in the weights, so the budget st
 
  1. A positive `dropped` is the net mass that the gap side frees. Give it to cash when `wr` is `nothing` on the gap side, see [`leaves_cash`](@ref).
  2. Otherwise give it to the other side with [`threshold_place!`](@ref). A plain function rule cannot reduce the other side, see [`redistributes_deficit`](@ref).
- 3. When the other side does not take it, and `wr` is `nothing` on the other side, give it to cash. A deficit within the tolerance of [`weights_bound_tolerance`](@ref) is a rounding error, and cash takes it too.
+ 3. When the other side does not take it, and `wr` is `nothing` on the other side, give it to cash. A deficit within the tolerance of [`weights_bound_tolerance`](@ref) is a rounding error, and cash takes it too when `wr` is `nothing` on a side.
  4. A deficit that the other side does not take comes from cash when `wr` is `nothing` on a side and [`deficit_from_cash`](@ref) holds. [`cash_settles`](@ref) decides steps 3 and 4.
  5. Otherwise give the text of the failure from [`threshold_transfer_msg`](@ref).
 
@@ -1201,6 +1201,7 @@ Tell whether cash takes or gives the mass `dropped` that no side of a [`Threshol
 
  1. A deficit, a negative `dropped`, comes from cash when `funds` holds and [`deficit_from_cash`](@ref) holds for `d_src`.
  2. Otherwise cash takes `dropped` when `cash` holds and `dropped` is not a deficit beyond the tolerance of [`weights_bound_tolerance`](@ref). A smaller deficit is a rounding error.
+ 3. Cash also takes a rounding error when `funds` holds. A side whose rule is `nothing` nets the mass that it frees against its deficit, and the net can be a rounding error under zero.
 
 # Arguments
 
@@ -1224,7 +1225,8 @@ function cash_settles(d_src::AbstractDeficitSource, dropped::Number, cash::Bool,
     if dropped < zero(dropped) && funds && deficit_from_cash(d_src)
         return true
     end
-    return cash && dropped >= -weights_bound_tolerance(typeof(dropped))
+    tol = weights_bound_tolerance(typeof(dropped))
+    return cash && dropped >= -tol || funds && abs(dropped) <= tol
 end
 """
     threshold_transfer_msg(wr, σ::Integer, dropped::Number, moves::Bool, cash::Bool,

@@ -351,6 +351,17 @@ using HiGHS, JuMP
         @test PO.cash_settles(NoDeficitSource(), -1e-17, true, true)
         @test !PO.cash_settles(cd, -0.1, false, false) &&
               !PO.cash_settles(cd, 0.1, false, true)
+        @test PO.cash_settles(NoDeficitSource(), -1e-17, false, true)
+        # The long side frees 0.04 and lifts asset 6 by 0.04, a net of -7e-18. Its rule is
+        # `nothing`, so cash takes that rounding error, also when the short side has a rule
+        # and holds no asset: the answer is that of `wr = nothing`.
+        wbr = WeightBounds(; lb = [0, 0, 0, 0, 0, 0.04], ub = 1.0)
+        wr0 = [0.17, 0.32, 0.14, 0.29, 0.04, 0.03]
+        rcs = map((nothing, SideRedistribution(; s = ProportionalRedistribution()))) do r
+            return @test_logs fin(tf(; lt = Threshold(0.07), wr = r), wbr, wr0)
+        end
+        @test all(r -> isa(r[1], OptimisationSuccess), rcs) && rcs[1][2] == rcs[2][2]
+        @test rcs[2][2] == [0.17, 0.32, 0.14, 0.29, 0, 0.07]
         # A forced asset under its floor reaches its floor, and the sum rises above the budget.
         wc = tf(; lt = Threshold(0.05), wr = nothing, d_src = CashDeficitSource())
         wbf = WeightBounds(; lb = [0, 0, 0.02], ub = 1.0)
