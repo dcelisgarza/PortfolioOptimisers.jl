@@ -324,6 +324,201 @@
         end
     end
 
+    @testset "A Blend carries the memory to its members (#2624)" begin
+        # On this sample the memory changes the order of 12 of the 16 folds, so a member
+        # with no memory differs from the bare online HRP.
+        cv = OnlineIndexWalkForward(30, 10)
+        sp = HierarchicalRiskParity(; ser = SpectralSeriation())
+        ope = HierarchicalOptimiser(; pe = Online(EmpiricalPrior()))
+        hr = HierarchicalRiskParity(; opt = ope, ser = SpectralSeriation())
+        sch = SchurComplementHierarchicalRiskParity(; opt = ope, ser = SpectralSeriation())
+        ew = EqualWeighted()
+        r3 = StableRNG(3)
+        X3 = randn(r3, 200, 8) * randn(r3, 8, 8) / 100
+        nx = ["A$i" for i in 1:8]
+        pr3 = PricesResult(;
+                           X = TimeArray(Date(2020, 1, 1) .+ Day.(0:199),
+                                         cumprod(1 .+ X3; dims = 1), nx))
+        rr3 = prices_to_returns(pr3)
+        named(p) = [collect(q.rd.nx)[q.res.ser.order] for q in p.pred]
+        # The order of member `k` of the Blend, by name, and of a Pipeline member.
+        mo(p, k = 1) = [collect(q.rd.nx)[q.res.res[k].ser.order] for q in p.pred]
+        pmo(p) = [collect(getfield(q.res.res[1], :ctx).returns.nx)[getfield(q.res.res[1],
+                                                                            :ctx).opt.ser.order]
+                  for q in p.pred]
+        nomem = [nx[optimise(sp, PO.port_opt_view(rr3, 1:(30 + 10 * (i - 1)), :)).ser.order]
+                 for i in 1:16]
+        ref = named(cross_val_predict(hr, rr3, cv))
+        @test count(ref .!= nomem) == 12
+        # An HRP and a Schur member, a nested Blend, and a member with a zero Combination
+        # Weight, which has no Result and keeps no memory.
+        bl = cross_val_predict(Blend(; members = [hr, ew]), rr3, cv)
+        @test mo(bl) == ref
+        @test bl.opt.members[1].ser.cache isa SpectralSeriationState
+        @test mo(cross_val_predict(Blend(; members = [sch, ew]), rr3, cv)) ==
+              named(cross_val_predict(sch, rr3, cv))
+        bn = cross_val_predict(Blend(; members = [Blend(; members = [hr, ew]), ew]), rr3,
+                               cv)
+        @test [nx[q.res.res[1].res[1].ser.order] for q in bn.pred] == ref
+        bz = cross_val_predict(Blend(; members = [hr, ew, hr], scale = [1, 1, 0]), rr3, cv)
+        @test mo(bz) == ref
+        @test isnothing(bz.opt.members[3].ser.cache)
+        # A Pipeline member, bare and as `Online(pipe)`. The Blend owns the rows of a
+        # Pipeline too, by member steps and as `Online(blend)`.
+        pmem = Pipeline(; steps = ("prior" => EmpiricalPrior(), "opt" => sp))
+        bp = cross_val_predict(Blend(;
+                                     members = [Pipeline(;
+                                                         steps = ("prior" =>
+                                                                      Online(EmpiricalPrior()),
+                                                                  "opt" => sp)), ew]), rr3,
+                               cv)
+        @test pmo(bp) == ref
+        @test pmo(cross_val_predict(Blend(; members = [Online(pmem), ew]), rr3, cv)) == ref
+        @test mo(cross_val_predict(Pipeline(; steps = [Blend(; members = [hr, ew])]), rr3,
+                                   cv)) == ref
+        @test mo(cross_val_predict(Pipeline(;
+                                            steps = [Online(Blend(; members = [sp, ew]))]),
+                                   rr3, cv)) == ref
+        # A Blend as the optimisation step of a Pipeline, and as an inner optimiser of a
+        # Stacking.
+        pb = cross_val_predict(Pipeline(;
+                                        steps = ("prior" => Online(EmpiricalPrior()),
+                                                 "opt" => Blend(; members = [sp, ew]))),
+                               rr3, cv)
+        @test mo(pb) == ref
+        st = cross_val_predict(Stacking(; pe = Online(EmpiricalPrior()),
+                                        opti = [Blend(; members = [sp, ew]),
+                                                InverseVolatility()], opto = sp), rr3, cv)
+        st0 = cross_val_predict(Stacking(; pe = Online(EmpiricalPrior()),
+                                         opti = [sp, InverseVolatility()], opto = sp), rr3,
+                                cv)
+        @test [q.res.resi[1].res[1].ser.order for q in st.pred] ==
+              [q.res.resi[1].ser.order for q in st0.pred]
+        # A schedule of the members replaces them at each fold, so it keeps no memory.
+        tds = Blend(; members = TimeDependent([[sp, ew] for _ in 1:16]))
+        @test mo(cross_val_predict(Pipeline(; steps = [Online(tds)]), rr3, cv)) == nomem
+        # A Blend whose members keep no memory keeps its identity.
+        bv = cross_val_predict(Blend(;
+                                     members = [InverseVolatility(;
+                                                                  pe = Online(EmpiricalPrior())),
+                                                ew]), rr3, cv)
+        @test PO.carry_fold_state(bv.opt, bv.pred[1]) === bv.opt
+        # An allocation step after the Blend, and a member that ends in one, under the
+        # target and the realised weights. The reference is the HRP on the prices.
+        steps3(pe, opt, alc...) = ("ret" => PricesToReturns(), "prior" => pe, "opt" => opt,
+                                   alc...)
+        refp = named(cross_val_predict(Pipeline(;
+                                                steps = steps3(Online(EmpiricalPrior()),
+                                                               sp)), pr3, cv))
+        for mws in (RealisedWeights(), TargetWeights())
+            alc = "alloc" => WeightsToShares(; cash = 1e6, mws = mws)
+            fda = cross_val_predict(Pipeline(;
+                                             steps = steps3(Online(EmpiricalPrior()),
+                                                            Blend(; members = [sp, ew]),
+                                                            alc)), pr3, cv)
+            ona = cross_val_predict(Online(Pipeline(;
+                                                    steps = steps3(EmpiricalPrior(),
+                                                                   Blend(;
+                                                                         members = [sp, ew]),
+                                                                   alc))), pr3, cv)
+            @test mo(fda) == refp
+            @test mo(ona) == refp
+            @test fda.opt.steps[end - 1].members[1].ser.cache isa SpectralSeriationState
+            mp = Pipeline(;
+                          steps = ("ret" => PricesToReturns(), "prior" => EmpiricalPrior(),
+                                   "opt" => sp, alc))
+            mpe = Pipeline(; steps = ("ret" => PricesToReturns(), "opt" => ew, alc))
+            onm = cross_val_predict(Online(Pipeline(;
+                                                    steps = ("ret" => PricesToReturns(),
+                                                             "opt" => Blend(;
+                                                                            members = [mp, mpe],
+                                                                            mws = mws)))),
+                                    pr3, cv)
+            @test pmo(onm) == refp
+        end
+        # A universe step before the Blend: A3 has the largest variance at each fold, so the
+        # selector drops it, and each member must give the bare HRP over the other assets.
+        # The memory is over the eight assets, and a member that selects too composes its
+        # own map with the map of the Blend.
+        r1 = StableRNG(1)
+        X1 = randn(r1, 200, 8) * randn(r1, 8, 8) / 100
+        X1s = copy(X1)
+        X1s[:, 3] .*= 10
+        rds = ReturnsResult(; nx = nx, X = X1s)
+        keep = [1, 2, 4, 5, 6, 7, 8]
+        rdk = ReturnsResult(; nx = nx[keep], X = X1[:, keep])
+        sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 7))
+        refk = named(cross_val_predict(hr, rdk, cv))
+        cut(m) = cross_val_predict(Pipeline(;
+                                            steps = ("sel" => sel,
+                                                     "prior" => Online(EmpiricalPrior()),
+                                                     "opt" => Blend(; members = [m, ew]))),
+                                   rds, cv)
+        ch = cut(sp)
+        cq = cut(pmem)
+        @test mo(ch) == refk
+        @test pmo(cq) == refk
+        @test length(ch.opt.steps[end].members[1].ser.cache.coordinates) == 8
+        @test isnan(cq.opt.steps[end].members[1].steps[end].ser.cache.coordinates[3])
+        msel = Pipeline(; steps = ("sel" => sel, "prior" => EmpiricalPrior(), "opt" => sp))
+        @test pmo(cross_val_predict(Blend(; members = [Online(msel), ew]), rds, cv)) == refk
+        X1t = copy(X1s)
+        X1t[:, 6] .*= 4
+        rdt = ReturnsResult(; nx = nx, X = X1t)
+        sel6 = ScoreSelector(; score = SCM(), rule = RankRule(; best = 6))
+        refd = cross_val_predict(Online(Pipeline(;
+                                                 steps = ("sel" => sel, "sel6" => sel6,
+                                                          "prior" => EmpiricalPrior(),
+                                                          "opt" => sp))), rdt, cv)
+        m6 = Pipeline(; steps = ("sel6" => sel6, "prior" => EmpiricalPrior(), "opt" => sp))
+        dd = cross_val_predict(Pipeline(;
+                                        steps = ("sel" => sel,
+                                                 "prior" => Online(EmpiricalPrior()),
+                                                 "opt" => Blend(; members = [m6, ew]))),
+                               rdt, cv)
+        @test pmo(dd) == named(refd)
+        # A selection that changes from fold to fold. A member that starts from prices reads
+        # the prices of the outer Pipeline, which the selector does not cut, so its memory
+        # is over the eight priced assets.
+        sel5 = ScoreSelector(; score = SCM(), rule = RankRule(; best = 5))
+        ref5 = cross_val_predict(Online(Pipeline(;
+                                                 steps = ("ret" => PricesToReturns(),
+                                                          "sel" => sel5,
+                                                          "prior" => EmpiricalPrior(),
+                                                          "opt" => sp))), pr3, cv)
+        @test length(unique([collect(q.rd.nx) for q in ref5.pred])) > 1
+        ov = cross_val_predict(Pipeline(;
+                                        steps = ("ret" => PricesToReturns(), "sel" => sel5,
+                                                 "opt" =>
+                                                     Blend(; members = [Online(pmem), ew]))),
+                               pr3, cv)
+        @test pmo(ov) == named(ref5)
+        pps = Pipeline(;
+                       steps = ("ret" => PricesToReturns(), "prior" => EmpiricalPrior(),
+                                "opt" => sp))
+        op = @test_logs (:warn, r"do not hold") match_mode = :any cross_val_predict(Online(Pipeline(;
+                                                                                                    steps = ("ret" =>
+                                                                                                                 PricesToReturns(),
+                                                                                                             "sel" =>
+                                                                                                                 sel5,
+                                                                                                             "opt" =>
+                                                                                                                 Blend(;
+                                                                                                                       members = [pps,
+                                                                                                                                  ew])))),
+                                                                                    pr3, cv)
+        @test pmo(op) == named(cross_val_predict(Online(Pipeline(;
+                                                                 steps = steps3(EmpiricalPrior(), sp))),
+                                                 pr3, cv))
+        # The memory folds no rows, so the cold start reads a stated memory as
+        # configuration, and a state under another field of the seriation still counts.
+        mem = bl.opt.members[1].ser.cache
+        @test isnothing(PO.online_entry_state(SpectralSeriation(; cache = mem)))
+        cst = partial_fit!(PortfolioOptimisersCovariance(), X1)
+        @test PO.online_entry_state(SpectralSeriation(; ce = cst)) == "ce.ce.cache"
+        hs = HierarchicalRiskParity(; opt = ope, ser = SpectralSeriation(; cache = mem))
+        @test length(cross_val_predict(hs, rr3, cv).pred) == 16
+    end
+
     @testset "A Float32 sample stays in Float32" begin
         rd32 = ReturnsResult(; nx = ["A$i" for i in 1:8], X = Float32.(X))
         @test eltype(optimise(HierarchicalRiskParity(; ser = SpectralSeriation()), rd32).w) ==

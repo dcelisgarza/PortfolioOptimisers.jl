@@ -320,6 +320,20 @@ end
 function returns_source(ser::SpectralSeriation)
     return ser.x_src
 end
+# The memory in `cache` orients the next fit and folds no rows, so the walk of the states
+# at the entry of the online arm reads the other fields alone.
+function online_entry_state(ser::SpectralSeriation)
+    for f in fieldnames(typeof(ser))
+        if f === :cache
+            continue
+        end
+        path = online_entry_state(getfield(ser, f))
+        if !isnothing(path)
+            return tree_path(f, path)
+        end
+    end
+    return nothing
+end
 function reader_frames(ser::SpectralSeriation, path::AbstractString, ::Bool)
     return source_frames(ser.x_src, path, true)
 end

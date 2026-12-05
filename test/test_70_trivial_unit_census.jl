@@ -424,6 +424,8 @@ end
                                                :blend_member_wrapper_path => "5 functions share its callee `element_path`, and the method of a schedule answers `nothing` (rule 3, #2536)",
                                                :blend_returns_result => "one method for each state of a `Blend`: its callee `returns_result` is a shared verb, the buffer gives its data, and no state refuses (rule 3, #2536)",
                                                :assert_online_blend_member => "one method for each kind of member: 4 functions share its callee `assert_online_entry`, a `Pipeline` checks its input first, and a Result passes (rule 3, #2536)",
+                                               :carry_blend_member => "one method for each kind of member: an estimator calls `carry_fold_state`, which 3 functions share, and a `Pipeline` maps the memory of its optimisation step to its input universe (rule 3, #2624)",
+                                               :fold_context_names => "one method for each state of a row owner: a `Blend` forwards to its state, a returns buffer holds the names, and the buffer of `Online(blend)` reads the names of its data through `input_universe`, which 4 functions share (rule 3, #2624)",
                                                :reprojection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :blend_projection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                # src/18_ExpectedReturns (#2104).

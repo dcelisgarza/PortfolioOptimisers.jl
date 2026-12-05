@@ -12,8 +12,8 @@ PortfolioOptimisers.fold_context
 PortfolioOptimisers.fold_returns
 PortfolioOptimisers.fold_optimiser
 PortfolioOptimisers.online_state_seed(::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio}, max_history::PortfolioOptimisers.Option{<:Integer})
-PortfolioOptimisers.carry_fold_state(est::Union{PortfolioOptimisers.HierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}, PortfolioOptimisers.SchurComplementHierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}}, pred::PortfolioOptimisers.PredictionResult)
-PortfolioOptimisers.carry_fold_state(est::Stacking, pred::PortfolioOptimisers.PredictionResult)
+PortfolioOptimisers.carry_fold_state(est::Union{PortfolioOptimisers.HierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}, PortfolioOptimisers.SchurComplementHierarchicalRiskParity{<:Any, <:PortfolioOptimisers.SpectralSeriation}}, res::Union{PortfolioOptimisers.HierarchicalRiskParityResult{<:Any, <:PortfolioOptimisers.SpectralSeriationResult}, PortfolioOptimisers.SchurComplementHierarchicalRiskParityResult{<:Any, <:Any, <:PortfolioOptimisers.SpectralSeriationResult}}, umap::PortfolioOptimisers.Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
+PortfolioOptimisers.carry_fold_state(est::Stacking, res::PortfolioOptimisers.StackingResult, umap::PortfolioOptimisers.Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
 PortfolioOptimisers.universe_map
 PortfolioOptimisers.fold_context_names
 PortfolioOptimisers.update_online_estimator(opt::PortfolioOptimisers.JuMPOptimisationEstimator)

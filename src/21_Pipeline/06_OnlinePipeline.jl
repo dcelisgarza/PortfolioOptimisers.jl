@@ -1075,14 +1075,12 @@ end
 
 Write the fold memory of the fit of a fold into the optimisation step of a [`Pipeline`](@ref).
 
-The optimisation step is the last step, or the step before a last allocation step ([`assert_terminal_order`](@ref)), and `pred.res` is its result. A universe step before it can select other assets at each fold, so the step keeps its memory over the input universe of the pipeline, [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). The names of the assets of the prediction are the universe of the fold, because [`assert_universe_aligned`](@ref) holds the test window to the training universe. Before the next fit, [`universe_step_view`](@ref) views the memory to the assets that the fit selects. A pipeline with no universe step needs no map.
+`pred.res` is the result of the optimisation step. A universe step before it can select other assets at each fold, so the step keeps its memory over the input universe of the pipeline, [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). The names of the assets of the prediction are the universe of the fold, because [`assert_universe_aligned`](@ref) holds the test window to the training universe. Before the next fit, [`universe_step_view`](@ref) views the memory to the assets that the fit selects. A pipeline with no universe step needs no map.
 
 # Algorithm
 
- 1. Find the optimisation step: the last step, or the step before it when the last step is an allocation step, see [`is_allocation_step`](@ref). Read its estimator through [`step_estimator`](@ref), giving `est`.
- 2. Carry the memory of `pred.res` into `est` through [`carry_fold_state`](@ref), giving `carried`. Return `pipe` when `carried` is `est`, because the step keeps no memory.
- 3. Find the map from the assets of the prediction to the universe through [`universe_map`](@ref), giving `umap`. When `umap` is not `nothing`, carry the memory again with `umap`, so that it is over the universe.
- 4. Return `pipe` with the optimisation step replaced through [`rewrap_step`](@ref) and [`replace_step`](@ref).
+ 1. Carry the memory of `pred.res` into the optimisation step through [`carry_optimisation_step`](@ref).
+ 2. When the step keeps a memory, find the map from the assets of the prediction to the universe through [`universe_map`](@ref). The memory is then over the universe.
 
 # Arguments
 
@@ -1100,17 +1098,50 @@ The optimisation step is the last step, or the step before a last allocation ste
   - [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref)
 """
 function carry_fold_state(pipe::Pipeline, pred::PredictionResult)
-    n = lastindex(pipe.steps)
-    i = is_allocation_step(pipe.steps[n]) ? n - 1 : n
+    return carry_optimisation_step(pipe, pred.res) do
+        return universe_map(universe_names(pipe, pipe.cache), pred.rd.nx)
+    end
+end
+"""
+    carry_optimisation_step(umap_of, pipe::Pipeline, res)
+
+Write the fold memory of the optimisation result `res` into the optimisation step of a [`Pipeline`](@ref).
+
+The optimisation step is the last step, or the step before a last allocation step, see [`optimisation_step_index`](@ref). The step keeps its memory over the universe of the pipeline, and `umap_of()` gives the map from the assets of `res` to that universe. The caller knows the universe: [`carry_fold_state(pipe::Pipeline, pred::PredictionResult)`](@ref) for the threaded pipeline, and [`carry_blend_member`](@ref) for a member of a [`Blend`](@ref). The map is found only when the step keeps a memory, so a pipeline whose step keeps none reads no universe.
+
+# Algorithm
+
+ 1. Find the optimisation step through [`optimisation_step_index`](@ref), and read its estimator through [`step_estimator`](@ref), giving `est`.
+ 2. Carry the memory of `res` into `est` through [`carry_fold_state`](@ref), giving `carried`. Return `pipe` when `carried` is `est`, because the step keeps no memory.
+ 3. Call `umap_of()`, giving `umap`. When `umap` is not `nothing`, carry the memory again with `umap`, so that it is over the universe.
+ 4. Return `pipe` with the optimisation step replaced through [`rewrap_step`](@ref) and [`replace_step`](@ref).
+
+# Arguments
+
+  - `umap_of`: A function of no argument that gives the map of the universe, as [`universe_map`](@ref) gives it.
+  - `pipe`: The pipeline.
+  - `res`: The result of the optimisation step.
+
+# Returns
+
+  - `pipe`: The pipeline with the new memory in its optimisation step, or `pipe` itself.
+
+# Related
+
+  - [`carry_fold_state`](@ref)
+  - [`optimisation_step_index`](@ref)
+"""
+function carry_optimisation_step(umap_of, pipe::Pipeline, res)
+    i = optimisation_step_index(pipe.steps)
     step = pipe.steps[i]
     est = step_estimator(step)
-    carried = carry_fold_state(est, pred.res)
+    carried = carry_fold_state(est, res)
     if carried === est
         return pipe
     end
-    umap = universe_map(universe_names(pipe, pipe.cache), pred.rd.nx)
+    umap = umap_of()
     if !isnothing(umap)
-        carried = carry_fold_state(est, pred.res, umap)
+        carried = carry_fold_state(est, res, umap)
     end
     return rebuild_struct(pipe,
                           (;

@@ -27,4 +27,6 @@ assert_stateless_schedule(bl::Blend)
 assert_online_entry(bl::Blend)
 assert_online_blend_member
 is_time_dependent(o::Online{<:Blend})
+carry_fold_state(bl::Blend, res::BlendResult, umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
+carry_blend_member
 ```

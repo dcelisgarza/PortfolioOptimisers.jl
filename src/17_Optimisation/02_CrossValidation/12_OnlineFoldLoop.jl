@@ -112,15 +112,18 @@ function one_previous_portfolio(::Any, w_prev::VecNum)
 end
 """
     carry_fold_state(est, pred, umap = nothing)
+    carry_fold_state(est, pred::PredictionResult)
 
 Write the memory of the fit of a fold into the estimator that the online arm threads.
 
-A member above the prior can keep a memory of its last fit, as a [`SpectralSeriation`](@ref) in the seriation of [`HierarchicalRiskParity`](@ref) or of [`SchurComplementHierarchicalRiskParity`](@ref) does. The fit of a fold reads the threaded estimator and returns a prediction, so the arm writes the memory back after the fit, through this function. A [`Stacking`](@ref) forwards it to its inner and outer optimisers, and a [`Pipeline`](@ref) forwards it to its optimisation step. The generic method returns `est`, because most estimators keep no memory of their fit. An ordinary walk-forward fits each fold from the configuration, so it keeps no memory, and it does not call this function.
+A member above the prior can keep a memory of its last fit, as a [`SpectralSeriation`](@ref) in the seriation of [`HierarchicalRiskParity`](@ref) or of [`SchurComplementHierarchicalRiskParity`](@ref) does. The fit of a fold reads the threaded estimator and returns a prediction, so the arm writes the memory back after the fit, through this function.
+
+A prediction gives its optimisation result `pred.res` to the method of `est`. A [`Stacking`](@ref) forwards the memory to its inner and outer optimisers, a [`Blend`](@ref) to its members, and a [`Pipeline`](@ref) to its optimisation step. The method for a `Pipeline` takes the prediction itself, because it also reads the names of the assets of the fold. The generic method returns `est`, because most estimators keep no memory of their fit. An ordinary walk-forward fits each fold from the configuration, so it keeps no memory, and it does not call this function.
 
 # Arguments
 
   - `est`: The threaded estimator, before its schedules resolve.
-  - `pred`: The prediction of the fold.
+  - `pred`: The prediction of the fold, or the optimisation result of the prediction.
   - `umap`: The map of the universe of the fold, which the method for a `Pipeline` gives. The generic method does not read it.
 
 # Returns
@@ -134,6 +137,9 @@ A member above the prior can keep a memory of its last fit, as a [`SpectralSeria
 """
 function carry_fold_state(est, ::Any, ::Any = nothing)
     return est
+end
+function carry_fold_state(est, pred::PredictionResult)
+    return carry_fold_state(est, pred.res)
 end
 function one_previous_portfolio(est, w_prev::VecVecNum)
     return throw(ArgumentError("`$(typeof(est).name.name)` reads the previous fold's weights (`needs_previous_weights` is `true`), but the previous fold gave a population of $(length(w_prev)) portfolios, one per point of a frontier sweep. Each fold resolves its own frontier span from its own data, so a sweep point at one fold is not the same portfolio as the point with the same index at the next fold, and no one portfolio is the previous one. A frontier sweep and a term that reads the previous weights (a turnover, a tracking error, a fee, or a custom constraint or objective on the weights) contradict each other in a walk-forward. Optimise one portfolio per fold, or fix the previous weights of the term, for example `fixed = true` on a turnover, so that no fold reads them."))

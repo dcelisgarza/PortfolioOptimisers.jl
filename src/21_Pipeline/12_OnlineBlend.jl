@@ -656,3 +656,101 @@ function assert_time_dependent_fold_count(o::Online{<:Blend}, n::Integer,
                                           all_binds::Bool = true)::Nothing
     return assert_time_dependent_fold_count(o.est, n, all_binds)
 end
+"""
+    carry_fold_state(bl::Blend, res::BlendResult,
+                     umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
+
+Write the memory of the fit of a fold into the members of a [`Blend`](@ref).
+
+Each member of a `Blend` fits on the returns of the call. The universe of a member is then the universe of the `Blend`, as for an inner optimiser of a [`Stacking`](@ref). The method writes the memory of the Result of each member into the member, through [`carry_blend_member`](@ref). The map `umap` of the universe reaches each member.
+
+The memory reaches the members under both forms of the online step. Under the member step each member folds. Under the refit `Online(blend)` the members are batch configuration, and each fold fits them again.
+
+A member with a zero Combination Weight has no Result, and a Result member holds no memory, so both stay unchanged. A [`TimeDependent`](@ref) schedule of the members stays unchanged, because a schedule replaces the members at each fold.
+
+# Algorithm
+
+ 1. Dispatch on the optimisation result `res`. A fallback result takes the generic method, which returns `bl` unchanged.
+ 2. Carry the Result of each member of `res.res` into its member through [`carry_blend_member`](@ref), with the names of the assets of the call, `res.pr.nx`.
+ 3. Return `bl` when no member changed, and `bl` rebuilt around the new members otherwise.
+
+# Arguments
+
+  - `bl`: The threaded `Blend`.
+  - `res`: The optimisation result of the prediction of the fold.
+  - `umap`: The map of the universe of the call, as the method of [`carry_fold_state`](@ref) for HRP takes it.
+
+# Returns
+
+  - `bl`: The `Blend` with the new memories, or `bl` itself.
+
+# Related
+
+  - [`carry_fold_state`](@ref)
+  - [`carry_blend_member`](@ref)
+  - [`Blend`](@ref)
+"""
+function carry_fold_state(bl::Blend, res::BlendResult,
+                          umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
+    members = bl.members
+    if !isa(members, AbstractVector)
+        return bl
+    end
+    nx = res.pr.nx
+    carried = map((m, r) -> carry_blend_member(m, r, umap, nx), members, res.res)
+    if all(map(===, carried, members))
+        return bl
+    end
+    return rebuild_struct(bl, (; members = carried))
+end
+"""
+    carry_blend_member(member, res, umap, nx::AbstractVector)
+    carry_blend_member(p::Pipeline, res::PipelineResult, umap, nx::AbstractVector)
+
+Write the memory of the Result `res` of one member of a [`Blend`](@ref) into the member.
+
+An optimisation estimator member fits on the returns of the call, and its memory takes the map `umap` of the call, through [`carry_fold_state`](@ref). A [`Pipeline`](@ref) member keeps the memory of its optimisation step over its input universe, through [`carry_optimisation_step`](@ref). The map goes from the assets of its fit, `res.ctx.returns.nx`, to that universe.
+
+  - A `Pipeline` that starts from returns fits on the returns of the call, so its input universe is the universe of the `Blend`. The map of its fit to the call is composed with `umap`. A view of the `Blend` views the memory with the steps of the member, see [`blend_member_view(p::Pipeline, i, X::MatNum)`](@ref).
+  - A `Pipeline` that starts from prices reads the prices of the `Pipeline` that holds the `Blend`, and a universe step cuts no prices. Its input universe is the universe of those prices, so `umap` does not reach it.
+
+# Arguments
+
+  - `member`, `p`: The member.
+  - `res`: The Result of the member, or `nothing` for a member with a zero Combination Weight.
+  - `umap`: The map of the universe of the call, or `nothing`.
+  - `nx`: The names of the assets of the call.
+
+# Returns
+
+  - The member with the new memory, or the member itself.
+
+# Related
+
+  - [`carry_fold_state(bl::Blend, res::BlendResult, umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)`](@ref)
+  - [`carry_optimisation_step`](@ref)
+  - [`universe_map`](@ref)
+"""
+function carry_blend_member(member, res, umap, ::AbstractVector)
+    return carry_fold_state(member, res, umap)
+end
+function carry_blend_member(p::Pipeline, res::PipelineResult, umap, nx::AbstractVector)
+    ctx = getfield(res, :ctx)
+    return carry_optimisation_step(p, ctx.opt) do
+        if :prices in pipe_reads(p)
+            return universe_map(input_universe(ctx.prices), ctx.returns.nx)
+        end
+        fmap = universe_map(nx, ctx.returns.nx)
+        if isnothing(umap)
+            return fmap
+        elseif isnothing(fmap)
+            return umap
+        end
+        return umap[1][fmap[1]], umap[2]
+    end
+end
+function fold_context_names(bl::Blend)
+    return fold_context_names(bl.cache)
+end
+fold_context_names(cache::ReturnsBufferState) = cache.nx
+fold_context_names(cache::PipelineBufferState) = input_universe(cache.data)
