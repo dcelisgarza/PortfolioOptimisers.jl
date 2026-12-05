@@ -195,7 +195,12 @@ end
                 catch err
                     err
                 end
-                if isa(b, LowOrderPrior)
+                if isa(b, LowOrderPrior) && po.prices_no_asset(b)
+                    # A window that the prior cannot price gives the `NaN` estimate, in the
+                    # batch fit and in the fold (#2587, #2601).
+                    @test po.prices_no_asset(x.pr)
+                    @test isequal(x.pr.mu, b.mu) && isequal(x.pr.sigma, b.sigma)
+                elseif isa(b, LowOrderPrior)
                     fitted += 1
                     rf, rb = x.pr.rr.rf, b.rr.rf
                     @test same(x.pr.mu, b.mu) && same(x.pr.sigma, b.sigma)
