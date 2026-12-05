@@ -459,6 +459,56 @@ signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
         @test iszero(wide.intensity)
         @test relerr(wide.sigma, cov(10 * Y)) < 0.2
     end
+    @testset "The bound of a fit that solves the location (#2619)" begin
+        # With n <= p and no fixed centre, the location lies in the affine span of the
+        # observations, of dimension n - 1, so the penalised shape needs rho > 1 - (n - 1)/p.
+        pn = PenalisedShrinkage()
+        X = randn(StableRNG(1), 30, 45)
+        ew = eweights(1:30, 0.05)
+        @test POR.tyler_intensity_bound(X, nothing, false) ≈ 1 - 29 / 45
+        @test POR.tyler_intensity_bound(X, ew, false) ≈
+              max(POR.tyler_intensity_bound(X, ew), 1 - 29 / 45)
+        @test POR.tyler_intensity_bound(X, nothing, true) ==
+              POR.tyler_intensity_bound(X, nothing) ≈
+              1 - 30 / 45
+        Y = randn(StableRNG(1), 20, 4)
+        @test POR.tyler_intensity_bound(Y, nothing, false) == -4
+        pen(intensity; kw...) = TylerCovariance(;
+                                                shr = TylerShrinkage(; alg = pn, intensity),
+                                                kw...)
+        # A fixed intensity at or below the bound gets the named cause, not a singular shape.
+        X4 = randn(StableRNG(7), 4, 5) ./ 100
+        @test_throws "needs an intensity above 0.4" cov(pen(0.2), X4)
+        @test_throws "needs an intensity above 0.4" cov(pen(0.38), X4)
+        @test isposdef(cov(pen(0.45), X4))
+        # A fixed centre keeps the bound 1 - n/p.
+        @test isposdef(@test_logs cov(pen(0.25; me = MedianExpectedReturns()), X4))
+        # The rule of the condition number returns an intensity above the bound of the fit,
+        # at which the joint fit converges.
+        for (n, p) in ((4, 5), (7, 10), (9, 20))
+            Xs = randn(StableRNG(2), n, p) ./ 100
+            res = @test_logs StatsAPI.fit(pen(ConditionNumberIntensity()), Xs)
+            @test res.intensity > 1 - (n - 1) / p
+            @test isposdef(res.sigma)
+            # At the centre zero, the rule finds an intensity at or below the bound. The
+            # second bisection reads the shapes of the joint fit, so the rule holds there.
+            W = Xs .- median(Xs; dims = 1)
+            lo = POR.tyler_intensity_bound(W, nothing, false)
+            @test POR.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing) <= lo
+            rho = POR.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing, nothing)
+            @test rho > lo
+            V = last(POR.tyler_fixed_point(W, nothing, nothing,
+                                           POR.ShapeShrinkage(pn, rho)))
+            @test cond(V) <= 50
+            # A fixed centre, and the trace-normalised form, keep the intensity at the centre
+            # zero.
+            for (alg, centre) in ((pn, zeros(p)), (TraceNormalisedShrinkage(), nothing))
+                @test POR.tyler_intensity(ConditionNumberIntensity(), alg, W, nothing,
+                                          centre) ==
+                      POR.tyler_intensity(ConditionNumberIntensity(), alg, W, nothing)
+            end
+        end
+    end
     @testset "One asset" begin
         # A window of one asset, such as a cluster of one. Every rule gives an estimate.
         x = 10 * randn(StableRNG(3), 400, 1)

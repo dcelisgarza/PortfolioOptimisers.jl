@@ -773,7 +773,10 @@ const RULED_SELF_FORWARDS = Dict{Symbol, Tuple{String, String}}(#
                                                                      "a dispatch problem: the slot of a composite holds a measure or a vector, `BaseRM_VecBaseRM`. One measure scores the prediction itself, so that a measure that refuses a prediction still refuses it, and a vector scores the return series of the prediction, read once. So no caller can pass the canonical form (#2100, #2103)"),
                                                                 :make_p_grid =>
                                                                     ("keep (b)",
-                                                                     "a dispatch problem: the field `p` of a randomised search holds one parameter set or a vector of sets, as the grid of a grid search does, so no caller can pass the canonical form, the vector of sets (#2100, #2103)"))
+                                                                     "a dispatch problem: the field `p` of a randomised search holds one parameter set or a vector of sets, as the grid of a grid search does, so no caller can pass the canonical form, the vector of sets (#2100, #2103)"),
+                                                                :tyler_intensity =>
+                                                                    ("keep (b)",
+                                                                     "a dispatch problem: the slot `intensity` of a `TylerShrinkage` holds a number or a rule, and a rule of the user implements the method with four arguments, as the interface of `AbstractRobustShrinkageIntensity` states. The fit passes the centre to the rules that read it, so the fallback drops it for the others (#2619)"))
 
 """
     self_verdict(t::Tree, d, call) -> Tuple{String, String}

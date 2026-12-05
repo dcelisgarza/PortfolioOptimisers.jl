@@ -11,6 +11,8 @@ A subtype implements one method for [`TylerShrinkage`](@ref):
 
   - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix.
 
+The fit calls the method with a fifth argument, the centre of the fit, or `nothing` for the joint location. The fallback of that method drops the centre, so the method above is enough. A rule that reads the centre implements the method with it. It returns an intensity at which the shape of the fit at that centre exists.
+
 A rule that [`MCDShrinkage`](@ref) can also hold subtypes [`AbstractSubsetShrinkageIntensity`](@ref).
 
 # Related
@@ -47,6 +49,8 @@ $(DocStringExtensions.TYPEDEF)
 Takes the smallest shrinkage intensity at which the condition number of the scatter is not above a bound.
 
 Section 2.4 of [boudt2020](@cite) gives the rule for the shrunk minimum covariance determinant. The condition number is the one of the scatter in the coordinates that turn the target into the identity matrix. A scatter that meets the bound gets no shrinkage. For a subset the rule has a closed form. This library extends the rule to [`TylerShrinkage`](@ref), where a bisection over the fits of the shape finds the intensity, at the pilot centre of the fit.
+
+A fit with [`PenalisedShrinkage`](@ref) and no fixed centre can need a larger intensity, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of that fit.
 
 # Mathematical definition
 
@@ -311,7 +315,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Blends each step of the shape equation with the target, with no normalisation, so the shape is the minimum of a penalised cost.
 
-[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
+[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre and ``n \\le p``, the fit needs an intensity above ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
 
 # Mathematical definition
 
