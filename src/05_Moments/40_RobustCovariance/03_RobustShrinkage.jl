@@ -56,11 +56,7 @@ The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for b
 
 To implement a new rule, subtype `AbstractJointFitRule`, and implement one method:
 
-  - `PortfolioOptimisers.joint_rule_intensity(rule, cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Number`: Returns the intensity of `cn` with no fixed centre. `W` is the centred data in the coordinates of the target. `PortfolioOptimisers.tyler_intensity(cn, alg, W, w, zeros(size(W, 2)))` returns the intensity at the pilot centre.
-
-A rule can also implement:
-
-  - `PortfolioOptimisers.joint_rule_fit(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, rho::Number) -> Option{Tuple{VecNum, MatNum}}`: Returns the location and the shape of the fit at `rho`. The default returns `nothing`, and the fit then solves the joint location and the shape at `rho`.
+  - `PortfolioOptimisers.joint_rule_fit(rule, cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}`: Returns the intensity of `cn` with no fixed centre, and the fit at that intensity. The fit is a location and a shape, or `nothing`. With `nothing`, the fit solves the joint location and the shape at the intensity. `W` is the centred data in the coordinates of the target. `PortfolioOptimisers.tyler_intensity(cn, alg, W, w, nothing)` returns the intensity at the pilot centre.
 
 # Related
 
