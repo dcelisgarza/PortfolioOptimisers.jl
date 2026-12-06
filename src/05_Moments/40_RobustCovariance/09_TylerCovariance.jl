@@ -283,7 +283,7 @@ A search over the shrinkage intensity reads the result, so the function does not
      1. Factor the shape with [`scatter_cholesky`](@ref). When the shape is not positive definite, return `nothing`. Compute the squared distances `d2` in the metric of the shape, as [`squared_distances`](@ref) does. An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
      2. Update the shape with [`tyler_shape_step`](@ref), and scale it to the trace `p`, or shrink it with [`shrink_shape!`](@ref).
      3. With no fixed centre, update the location with [`spatial_median_step`](@ref).
-     4. Stop when the relative change of the shape and the change of the location are both below `sqrt(eps)`. [`shape_converged`](@ref) measures the change of the location in the metric of the scatter ``s_0 \\mathbf{V}``. ``s_0`` is the mean of the squared robust scales of step 1, so ``s_0`` times the start shape is the start scatter. The test does not change when the data are multiplied by a constant. ``s_0`` stays fixed, so a shape that becomes singular does not loosen the test.
+     4. Stop when the relative change of the shape and the change of the location are both below `sqrt(eps)`. [`shape_converged`](@ref) measures the change of the location in the metric of the scatter ``s_0 \\mathbf{V}``. ``s_0`` is the mean of the squared robust scales of step 1, so ``s_0`` times the start shape is the start scatter. With observation weights, ``s_0`` reads the weighted scales of [`quantile_scale`](@ref) instead. These are the scales of the observations that carry the weight. The test does not change when the data are multiplied by a constant. ``s_0`` stays fixed, so a shape that becomes singular does not loosen the test.
  3. Return the last iterate.
 
 # Arguments
@@ -324,7 +324,9 @@ A search over the shrinkage intensity reads the result, so the function does not
     V = trace_normalise!(Matrix(LinearAlgebra.Diagonal(abs2.(s))))
     tol = sqrt(eps(real(eltype(V))))
     # The start scatter is the diagonal of the robust variances, `s0` times the start shape.
-    s0 = sum(abs2, s) / size(X, 2)
+    # With weights, the scales of the weighted observations, which `tyler_fit` whitens with.
+    sw = isnothing(w) ? s : map(x -> quantile_scale(x, w), eachcol(D))
+    s0 = sum(abs2, sw) / size(X, 2)
     for _ in 1:TYLER_MAX_ITER
         C = scatter_cholesky(V)
         if isnothing(C)
