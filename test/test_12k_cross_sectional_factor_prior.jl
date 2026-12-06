@@ -2026,6 +2026,12 @@ end
                                    ce = Covariance(), minra = 5)
     st = partial_fit!(pc, PO.port_opt_view(rd, 1:20, :))
     @test isnothing(st.cache.ce) && isnothing(st.cache.Sc)
+    # The call with no data then gives the estimate of the batch fit. A state that carried
+    # the unfitted `ce` raised here, because that `ce` holds no partial-fit state.
+    pb20, ps20 = with_logger(NullLogger()) do
+        return prior(pc, PO.port_opt_view(rd, 1:20, :)), prior(st)
+    end
+    @test isequal(ps20.mu, pb20.mu) && isequal(ps20.sigma, pb20.sigma)
     st = partial_fit!(st, PO.port_opt_view(rd, 21:90, :))
     @test !isnothing(st.cache.ce)
     pb = prior(pc, rd)
