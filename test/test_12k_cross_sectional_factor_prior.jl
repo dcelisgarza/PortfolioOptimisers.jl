@@ -278,6 +278,29 @@ end
                          rows(rdp, 1:150))
         @test isa(o.cache, PO.SampleBufferState)
     end
+    @testset "minra takes a count or a fraction of the assets of the window (#2661)" begin
+        f = csfp_factors()
+        est(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = f, kw...)
+        @test est(; minra = 5).minra === CountOf(5)
+        @test est(; minra = 0.5).minra === FractionOf(0.5)
+        @test_throws DomainError est(; minra = 1.0)
+        @test PO.cross_sectional_minra(est(), 4, 60) == 30
+        @test PO.cross_sectional_minra(est(), 20, 60) == 40
+        @test PO.cross_sectional_minra(est(; minra = 5), 20, 60) == 5
+        @test PO.cross_sectional_minra(est(; minra = 0.25), 4, 10) == 3
+        # The batch fit and the carry fold resolve a fraction over the assets of the window.
+        rdp = csfp_panel(; n_assets = 20, n_observations = 160, n_industries = 3,
+                         seed = 782_101).rd
+        N = size(rdp.X, 2)
+        rows = PO.port_opt_view(rdp, 1:150, :)
+        msg = "minra = $N eligible assets"
+        @test_throws msg prior(est(; minra = FractionOf(1)), rows)
+        @test_throws msg partial_fit!(est(; minra = FractionOf(1)), rows)
+        @test isequal(prior(est(; minra = FractionOf(0.25)), rows).sigma,
+                      prior(est(; minra = 5), rows).sigma)
+        @test isequal(prior(partial_fit!(est(; minra = FractionOf(0.25)), rows)).sigma,
+                      prior(partial_fit!(est(; minra = 5), rows)).sigma)
+    end
     @testset "A pin has nothing to read from a buffer that fits nothing or holds no panel (#1912)" begin
         # A pinned choice writes the dropped member of each family into `families` at the first
         # fit of the refit route, and a step with nothing to fit leaves the family as written.
@@ -2310,7 +2333,13 @@ end
 @testset "A Scatter Completion gives each pair that a robust idiosyncratic scatter leaves out a fit on the rows that the pair shares (#2661)" begin
     PO = PortfolioOptimisers
     @test_throws DomainError PairwiseCompletion(; minobs = 0)
-    @test PairwiseCompletion(3).minobs == 3
+    @test_throws DomainError PairwiseCompletion(; minobs = 1.0)
+    # `minobs` takes a count or a fraction of the kept rows, and a plain number is the
+    # shorthand of `count_or_fraction` (#2661).
+    @test PairwiseCompletion(3).minobs === CountOf(3)
+    @test PairwiseCompletion().minobs === CountOf(30)
+    @test PairwiseCompletion(; minobs = 0.25).minobs === FractionOf(0.25)
+    @test PairwiseCompletion(; minobs = FractionOf(1)).minobs === FractionOf(1)
     # Under the default, an asset outside the core takes the diagonal. Under the pairwise
     # rule it correlates with the assets that it trades beside, the fold equals the batch
     # fit, and a window with no listing reads every asset, so the rule changes nothing.
@@ -2378,6 +2407,21 @@ end
     R3 = PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = 3), Covariance(),
                                              C, S, cmsk)
     @test R3[1, 4] ≈ cor(S[6:8, 1], S[6:8, 4]) && isnan(R3[3, 4])
+    # A fraction is a part of the rows that the joint fit keeps, the rows with a finite cell
+    # at an asset of the core, and it rounds up. Row 9 holds no finite cell of the core, so
+    # the fit keeps 8 rows: `0.375` of them asks for 3 rows, as `minobs = 3`, where 9 rows
+    # would ask for 4. Half of them asks for 4, as `minobs = 4`.
+    S9 = vcat(S, [NaN NaN NaN 0.3])
+    for (f, k) in ((0.375, 3), (FractionOf(0.5), 4))
+        @test isequal(PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = f),
+                                                          Covariance(), C, S9, cmsk),
+                      PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = k),
+                                                          Covariance(), C, S9, cmsk))
+    end
+    @test !isnan(PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = 0.375),
+                                                     Covariance(), C, S9, cmsk)[1, 4])
+    @test PO.cross_sectional_least_count(FractionOf(0.25), 10) == 3
+    @test PO.cross_sectional_least_count(CountOf(30), 10) == 30
     # A pair whose fit warns or refuses its rows keeps `NaN`, and one warning names each such
     # pair. A message below the level of a warning reaches the logger of the caller, and an
     # error of another kind passes through.

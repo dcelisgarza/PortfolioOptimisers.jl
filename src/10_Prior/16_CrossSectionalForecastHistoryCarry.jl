@@ -401,9 +401,10 @@ The method that Julia selects is the algorithm.
  1. [`DiagonalCompletion`](@ref): return `C`. Each pair with an asset outside the core keeps `NaN`, so the threshold gives it zero.
  2. [`PairwiseCompletion`](@ref):
      1. Convert `C` to a correlation. The core block is the correlation that the threshold computes from `C`, and the diagonal is one.
-     2. For each pair with an asset outside `cmsk`, take the rows of `S` at which both assets are finite. With fewer than `minobs` such rows, keep `NaN`.
-     3. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError`, or that warns, keeps `NaN`, see [`cross_sectional_pair_correlation`](@ref).
-     4. Warn once with the pairs that keep `NaN` after a fit, and return the correlation.
+     2. Resolve `minobs` to a number of rows `m` with [`cross_sectional_least_count`](@ref). A fraction is a part of the rows that the joint fit keeps, the rows of `S` with a finite cell at an asset of `cmsk`.
+     3. For each pair with an asset outside `cmsk`, take the rows of `S` at which both assets are finite. With fewer than `m` such rows, keep `NaN`.
+     4. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError`, or that warns, keeps `NaN`, see [`cross_sectional_pair_correlation`](@ref).
+     5. Warn once with the pairs that keep `NaN` after a fit, and return the correlation.
 
 # Arguments
 
@@ -436,13 +437,18 @@ function cross_sectional_complete_scatter(scomp::PairwiseCompletion,
     # core block reaches it as the correlation that it computes from `C` itself.
     R = StatsBase.cov2cor(Matrix(C), sqrt.(LinearAlgebra.diag(C)))
     F = isfinite.(S)
+    # A fraction in `minobs` is a part of the rows that the joint fit of the core keeps: the
+    # rows with a finite cell at an asset of the core (#2661).
+    m = cross_sectional_least_count(scomp.minobs,
+                                    count(t -> any(i -> cmsk[i] && F[t, i], axes(F, 2)),
+                                          axes(F, 1)))
     bad = Tuple{Int, Int}[]
     for j in axes(R, 2), i in 1:(j - 1)
         if cmsk[i] && cmsk[j]
             continue
         end
         rows = view(F, :, i) .& view(F, :, j)
-        if count(rows) < scomp.minobs
+        if count(rows) < m
             continue
         end
         r = cross_sectional_pair_correlation(obs_weights_view(ce, rows), S[rows, [i, j]])

@@ -584,7 +584,9 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
     msk = cross_sectional_eligible(Xr, Zl, emsk[rw[r], :])
     mcl = cross_sectional_rows(mcw, r .- pe.lag)
     cross_sectional_cap_finite!(msk, mcl)
-    assert_cross_sectional_coverage(msk, cross_sectional_minra(pe, size(Zl, 2)), cb)
+    assert_cross_sectional_coverage(msk,
+                                    cross_sectional_minra(pe, size(Zl, 2), size(msk, 2)),
+                                    cb)
     W = cs_weights_initial(pe.wa, mcl, msk)
     # The Unseen Member rule states the return of a member of a constrained family that no
     # asset of an observation loads on (#1606).

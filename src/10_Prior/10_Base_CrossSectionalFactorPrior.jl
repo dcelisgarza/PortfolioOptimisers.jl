@@ -888,7 +888,7 @@ Fit each pair that has an asset outside the core of a robust idiosyncratic scatt
 
 For each such pair, the rule fits the covariance estimator of the prior on the two columns. It reads the rows at which both assets are finite, with no fill. The correlation of that fit is the correlation of the pair. A late listing then correlates with the assets that it trades beside. The core block keeps the joint fit.
 
-A pair with fewer than `minobs` shared rows keeps no correlation, as under [`DiagonalCompletion`](@ref). A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. The `pdm` of the prior repairs it after the threshold, and the repair moves the core block only when it acts.
+A pair with fewer shared rows than `minobs` asks for keeps no correlation, as under [`DiagonalCompletion`](@ref). A [`FractionOf`](@ref) in `minobs` is a part of the rows that the joint fit of the core keeps, and rounds up with [`cross_sectional_least_count`](@ref). A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. The `pdm` of the prior repairs it after the threshold, and the repair moves the core block only when it acts.
 
 # Fields
 
@@ -896,30 +896,81 @@ $(DocStringExtensions.TYPEDFIELDS)
 
 # Constructors
 
-    PairwiseCompletion(; minobs::Integer = 30)
+    PairwiseCompletion(; minobs::Real_CountFraction = CountOf(30))
+
+A plain number in `minobs` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
 
 ## Validation
 
-  - `minobs > 0`.
+  - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `minobs`.
+
+# Examples
+
+```jldoctest
+julia> PairwiseCompletion(; minobs = 0.25).minobs
+FractionOf
+  val ┴ Float64: 0.25
+```
 
 # Related
 
   - [`AbstractScatterCompletion`](@ref)
   - [`DiagonalCompletion`](@ref)
   - [`cross_sectional_complete_scatter`](@ref)
+  - [`CountOf`](@ref)
+  - [`FractionOf`](@ref)
 """
 @concrete struct PairwiseCompletion <: AbstractScatterCompletion
     """
-    The fewest rows at which both assets of a pair are finite for the pair to take a fit.
+    The fewest rows at which both assets of a pair are finite for the pair to take a fit, as a [`CountOf`](@ref) of rows or a [`FractionOf`](@ref) of the rows that the joint fit keeps. The default is `CountOf(30)`.
     """
     minobs
-    function PairwiseCompletion(minobs::Integer)
-        assert_gt0(minobs, :minobs)
+    function PairwiseCompletion(minobs::Real_CountFraction)
+        minobs = count_or_fraction(minobs)
         return new{typeof(minobs)}(minobs)
     end
 end
-function PairwiseCompletion(; minobs::Integer = 30)
+function PairwiseCompletion(; minobs::Real_CountFraction = CountOf(30))
     return PairwiseCompletion(minobs)
+end
+"""
+    cross_sectional_least_count(part::CountOf, n::Integer)
+    cross_sectional_least_count(part::FractionOf, n::Integer)
+
+Returns the least number of members of a set of `n` members that a floor of a Cross-Sectional Factor Prior asks for.
+
+The floors `minra` of [`CrossSectionalFactorPrior`](@ref) and `minobs` of [`PairwiseCompletion`](@ref) take a [`CountOf`](@ref) or a [`FractionOf`](@ref). A count gives its number, and is not clamped to the set, so a count above `n` admits no member. A fraction rounds up with [`fraction_ceil`](@ref), because a floor that rounds down asks for less than the stated part.
+
+# Arguments
+
+  - `part`: The floor.
+  - `n`: The size of the set, `n >= 0`.
+
+# Returns
+
+  - `m::Integer`: The number of members that the floor asks for.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.cross_sectional_least_count(FractionOf(0.25), 10)
+3
+
+julia> PortfolioOptimisers.cross_sectional_least_count(CountOf(30), 10)
+30
+```
+
+# Related
+
+  - [`fraction_ceil`](@ref)
+  - [`cross_sectional_minra`](@ref)
+  - [`cross_sectional_complete_scatter`](@ref)
+"""
+function cross_sectional_least_count(part::CountOf, ::Integer)
+    return part.val
+end
+function cross_sectional_least_count(part::FractionOf, n::Integer)
+    return fraction_ceil(part.val, n)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

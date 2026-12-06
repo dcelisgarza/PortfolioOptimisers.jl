@@ -349,7 +349,7 @@ $(DocStringExtensions.FIELDS)
                               th::Real = 0.0, bp::Real = 1.0,
                               mcap::AbstractString = "market_cap",
                               bw::AbstractString = "benchmark_weights", lag::Integer = 1,
-                              minra::Option{<:Integer} = nothing,
+                              minra::Option{<:Real_CountFraction} = nothing,
                               rfe::Option{<:AbstractReturnForecastEstimator} = nothing,
                               lambda::Num_SpanShrinkCal = PrecisionBlend(),
                               c::Num_OrthFcScaleCal = 1.0,
@@ -377,7 +377,7 @@ Keywords correspond to the struct's fields. `factors`, `neutralise` and `familie
   - `mcap` and `bw` are not empty.
   - Every factor whose Exposure Estimator reads benchmark weights names `bw` in its own `bw`, as [`assert_cross_sectional_benchmark_field`](@ref) states.
   - `lag` is `> 0`.
-  - `minra`, when it is stated, is `> 0`.
+  - A stated `minra` passes [`count_or_fraction`](@ref), whose constructors check it. A plain number then becomes a [`CountOf`](@ref) or a [`FractionOf`](@ref).
   - A stated `lambda` lies in `[0, 1]`, by [`assert_spanned_shrinkage`](@ref).
   - A stated `c` is finite and `>= 0`, by [`assert_orthogonal_forecast_scale`](@ref).
   - A rule in `lambda` or in `c` that reads the Return Forecast history needs a fitted `rfe`, as [`assert_forecast_history_rule`](@ref) states. A rule of the wrong family is refused by the bound of the slot. The number a rule returns is checked when the prior resolves it.
@@ -523,7 +523,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     """
     lag
     """
-    Smallest eligible asset count an observation may carry, or `nothing` for `max(2K, 30)` over the reduced factor count `K`.
+    Smallest eligible asset count an observation may carry, as a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the assets of the window, or `nothing` for `max(2K, 30)` over the reduced factor count `K`. A fraction rounds up, see [`cross_sectional_minra`](@ref).
     """
     minra
     """
@@ -593,7 +593,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
                                        mp::AbstractMatrixProcessingEstimator,
                                        srep::Option{<:AbstractSystematicRepair}, th::Real,
                                        bp::Real, mcap::AbstractString, bw::AbstractString,
-                                       lag::Integer, minra::Option{<:Integer},
+                                       lag::Integer, minra::Option{<:Real_CountFraction},
                                        rfe::Option{<:AbstractReturnForecastEstimator},
                                        lambda::Num_SpanShrinkCal, c::Num_OrthFcScaleCal,
                                        ofit::AbstractOrthogonalForecastFit,
@@ -623,9 +623,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
                       ArgumentError("lx names the Panel Field of net returns \"$lx\", and the prior reads net returns only under observed factors. Add an observed member to factors, for example CurrencyExposure(), or drop lx"))
         end
         assert_gt0(lag, :lag)
-        if !isnothing(minra)
-            assert_gt0(minra, :minra)
-        end
+        minra = count_or_fraction(minra)
         assert_spanned_shrinkage(lambda)
         assert_orthogonal_forecast_scale(c)
         assert_forecast_history_rule(lambda, rfe, :lambda)
@@ -664,7 +662,8 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
                                    th::Real = 0.0, bp::Real = 1.0,
                                    mcap::AbstractString = "market_cap",
                                    bw::AbstractString = "benchmark_weights",
-                                   lag::Integer = 1, minra::Option{<:Integer} = nothing,
+                                   lag::Integer = 1,
+                                   minra::Option{<:Real_CountFraction} = nothing,
                                    rfe::Option{<:AbstractReturnForecastEstimator} = nothing,
                                    lambda::Num_SpanShrinkCal = PrecisionBlend(),
                                    c::Num_OrthFcScaleCal = 1.0,
@@ -1977,24 +1976,27 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the smallest eligible asset count of an observation of a Cross-Sectional Factor Prior.
 
-The batch fit and the carry fold refuse an observation with fewer eligible assets, through [`assert_cross_sectional_coverage`](@ref).
+The batch fit and the carry fold refuse an observation with fewer eligible assets, through [`assert_cross_sectional_coverage`](@ref). A [`FractionOf`](@ref) in `pe.minra` is a part of the `N` assets of the window, and rounds up with [`cross_sectional_least_count`](@ref).
 
 # Arguments
 
   - `pe`: Cross-Sectional Factor Prior estimator.
   - `K`: Number of factors on the reduced factor axis.
+  - `N`: Number of assets of the window.
 
 # Returns
 
-  - `minra::Integer`: `pe.minra`, or `max(2K, 30)` when it is `nothing`.
+  - `minra::Integer`: The count that `pe.minra` gives over `N` assets, or `max(2K, 30)` when it is `nothing`.
 
 # Related
 
   - [`CrossSectionalFactorPrior`](@ref)
   - [`assert_cross_sectional_coverage`](@ref)
+  - [`cross_sectional_least_count`](@ref)
 """
-function cross_sectional_minra(pe::CrossSectionalFactorPrior, K::Integer)::Integer
-    return isnothing(pe.minra) ? max(2 * K, 30) : pe.minra
+function cross_sectional_minra(pe::CrossSectionalFactorPrior, K::Integer,
+                               N::Integer)::Integer
+    return isnothing(pe.minra) ? max(2 * K, 30) : cross_sectional_least_count(pe.minra, N)
 end
 
 export CrossSectionalFactorPrior
