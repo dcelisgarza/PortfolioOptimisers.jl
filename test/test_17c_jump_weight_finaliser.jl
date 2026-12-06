@@ -1060,6 +1060,56 @@ end
               Pipeline)
 end
 
+@testset "Every head resolves the schedule of the prior of its finaliser at each fold" begin
+    # The heads that the schedule testset above leaves out walk the schedule in `wf.pe` too,
+    # so each fold reads its own prior, as a schedule of the whole finaliser does (#2589).
+    # A head that fits a prior and skips the walk reads its own prior at every fold.
+    pes = [FactorPrior(; re = DimensionReductionRegression()), EmpiricalPrior(),
+           FactorPrior()]
+    cv = IndexWalkForward(60, 20)
+    iv = InverseVolatility()
+    heads = (ffheads[2], ffheads[3], ffheads[4],
+             wf -> NestedClustered(; opti = iv, opto = iv, sets = ffsets, wf),
+             wf -> Stacking(; opti = [iv, EqualWeighted()], opto = iv, sets = ffsets, wf),
+             wf -> SubsetResampling(; opt = iv, sets = ffsets, wf, rng = StableRNG(1),
+                                    seed = 3))
+    for h in heads
+        books(wf) = [r.res.w for r in cross_val_predict(h(wf), ffd, cv).pred]
+        scheduled = books(fwf(TimeDependent(pes)))
+        @test scheduled == books(TimeDependent(fwf.(pes)))
+        @test scheduled != books(fwf(pes[2]))
+    end
+    # A schedule that reads the weights of the previous fold makes the fold loop run in
+    # sequence, so the context of each fold after the first holds them.
+    function prior_after_previous(ctx)
+        if ctx.i > 1 && isnothing(ctx.w_prev)
+            error("the context of fold $(ctx.i) holds no previous weights")
+        end
+        return EmpiricalPrior()
+    end
+    pwf = TimeDependent(PreviousWeightsFunction(; f = prior_after_previous))
+    @test PO.needs_previous_weights(fwf(pwf))
+    @test all(h -> PO.needs_previous_weights(h(fwf(pwf))), ffheads)
+    @test !PO.needs_previous_weights(fwf(TimeDependent(pes)))
+    @test length(cross_val_predict(ffheads[1](fwf(pwf)), ffd, cv).pred) == 3
+end
+
+@testset "The read-out and the copy of the state of the prior of the finaliser" begin
+    # `optimise(opt)` with no returns reads the prior of the finaliser out of its state, and
+    # `partial_fit` copies that state, so a step of the copy leaves the state of `opt` (#2589).
+    o = PO.update_online_estimator(ffheads[1](fwf(PO.Online(EmpiricalPrior()))))
+    rd1 = ReturnsResult(; nx = ffx, X = ffd.X[1:30, :], nf = ["f1", "f2"],
+                        F = ffd.F[1:30, :])
+    o1 = PO.partial_fit(o, rd1)
+    ro = PO.read_out_head_finaliser(o1)
+    @test isa(ro.wf.pe, PO.AbstractPriorResult)
+    @test isapprox(ro.wf.pe.sigma, prior(EmpiricalPrior(), rd1).sigma)
+    c = PO.copy_states(o1)
+    @test c.wf !== o1.wf
+    @test c.wf.pe.cache !== o1.wf.pe.cache
+    @test c.wf.pe.cache.n == o1.wf.pe.cache.n
+end
+
 @testset "A graph reader under PriorSource reads the prior of the finaliser in every head" begin
     # A head that fits a prior fits the graph readers of its finaliser before its solve. A
     # reader that states `x_src = PriorSource()` reads the prior that the block reads there
