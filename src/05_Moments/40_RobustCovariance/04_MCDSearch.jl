@@ -163,7 +163,7 @@ Abstract supertype for the rules that state what the fit of an `MCDCovariance` d
 
 An exact fit is a subset of `h` observations that lie on a hyperplane. Its covariance matrix is singular, so its determinant is zero, the least that a subset can have. Ties or discrete returns can give one. For example, an asset whose return is zero on `h` days or more gives such a subset. The distances in the metric of a singular matrix do not exist, so the concentration steps of [`mcd_csteps`](@ref) cannot go on from it.
 
-The field `exact_fit` of [`MCDCovariance`](@ref) holds the rule. `exact_fit = nothing` skips the rule: the fit raises a `DomainError` at the first exact fit that it reaches.
+The field `exact_fit` of [`MCDCovariance`](@ref) holds the rule, [`DropExactFit`](@ref) by default. `exact_fit = nothing` skips the rule: the fit raises a `DomainError` at the first exact fit that it reaches.
 
 The rule acts at four places of the fit:
 
@@ -214,6 +214,8 @@ abstract type AbstractExactFitRule <: AbstractAlgorithm end
 $(DocStringExtensions.TYPEDEF)
 
 Drops each exact fit of the search of an `MCDCovariance`, and keeps the best subset that is not an exact fit.
+
+It is the default rule of [`MCDCovariance`](@ref). Where `exact_fit = nothing` returns a fit, this rule returns the same fit.
 
 A start whose concentration steps reach an exact fit keeps its last regular subset, which is not an exact fit. Its objective is the one of that subset, see [`exact_fit_objective`](@ref). A start whose first subset is an exact fit has the objective `Inf`, so the search keeps another start. The search then returns the subset of the least determinant over the subsets that are not exact fits. When every start is an exact fit, [`best_mcd_subset`](@ref) raises a `DomainError`.
 

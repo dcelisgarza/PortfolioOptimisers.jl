@@ -274,19 +274,24 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
     end
     @testset "Exact fit" begin
         drop = MCDCovariance(; exact_fit = DropExactFit())
+        # The rule is the default, and `nothing` raises at an exact fit.
+        @test MCDCovariance().exact_fit === DropExactFit()
+        raise = MCDCovariance(; exact_fit = nothing)
         @test MCDCovariance(nothing, DetMCD(), DropExactFit(), 0.5, nothing,
                             MCDSmallSampleCorrection(), MCDReweighting(), 0.975,
                             nothing).exact_fit === DropExactFit()
         # The rule changes nothing on data with no exact fit.
         Xc, = robust_test_sample(StableRNG(7), 150, 3; nbad = 20, shift = 5)
-        @test cov(drop, Xc) == cov(MCDCovariance(), Xc)
+        @test cov(drop, Xc) == cov(raise, Xc)
         # 60 % of the returns of the last asset are zero, so the search reaches an exact fit.
         X = exact_fit_sample(1, 0.6)
         Z = first(POR.mcd_standardise(X, nothing))
         h = POR.mcd_subset_size(nothing, 0.5, 100, 4)
         for alg in (DetMCD(), FastMCD(; seed = 1, n_starts = 50))
-            @test_throws "exact_fit = DropExactFit()" cov(MCDCovariance(; alg = alg), X)
-            @test isposdef(cov(MCDCovariance(; alg = alg, exact_fit = DropExactFit()), X))
+            @test_throws "exact_fit = DropExactFit()" cov(MCDCovariance(; alg = alg,
+                                                                        exact_fit = nothing),
+                                                          X)
+            @test isposdef(cov(MCDCovariance(; alg = alg), X))
         end
         # The steps from a regular start stop at the last subset that is not an exact fit, whose
         # objective is its own log-determinant. The next step is the exact fit.
@@ -325,7 +330,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         raws = StatsAPI.fit(MCDCovariance(; shr = tiny, rw = nothing), X)
         @test all(iszero, X[.!POR.robust_outliers(raws.intensity, raws.d2, 4, 0.975), 4])
         rs = StatsAPI.fit(MCDCovariance(; shr = tiny, exact_fit = DropExactFit()), X)
-        @test rs.sigma == cov(MCDCovariance(; shr = tiny), X)
+        @test rs.sigma == cov(MCDCovariance(; shr = tiny, exact_fit = nothing), X)
         @test rs.w != raws.w
         # The bisquare M-step stops at its last iterate before the weights of an exact fit.
         bq = MCDCovariance(; exact_fit = DropExactFit(), rw = BisquareReweighting())
@@ -352,12 +357,13 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         sx = sort(vec(x))
         best = minimum(var(sx[k:(k + hx - 1)])
                        for k in 1:(100 - hx + 1) if sx[k] != sx[k + hx - 1])
-        @test_throws "exact fit" cov(MCDCovariance(; rw = nothing), x)
+        @test_throws "exact fit" cov(MCDCovariance(; rw = nothing, exact_fit = nothing), x)
         r1 = StatsAPI.fit(MCDCovariance(; rw = nothing, ssc = nothing,
                                         exact_fit = DropExactFit()), x)
         @test r1.sigma[1] ≈ best * POR.mcd_consistency(1, hx / 100)
         med = MedianExpectedReturns()
-        @test_throws "exact fit" cov(MCDCovariance(; me = med, rw = nothing), x)
+        @test_throws "exact fit" cov(MCDCovariance(; me = med, rw = nothing,
+                                                   exact_fit = nothing), x)
         rf = StatsAPI.fit(MCDCovariance(; me = med, rw = nothing, ssc = nothing,
                                         exact_fit = DropExactFit()), x)
         @test rf.mu == [0.0]
@@ -367,7 +373,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # and the rule keeps it.
         shr = MCDShrinkage(; intensity = 0.2)
         for me in (nothing, med)
-            r0 = StatsAPI.fit(MCDCovariance(; me = me, shr = shr, rw = nothing), x)
+            r0 = StatsAPI.fit(MCDCovariance(; me = me, shr = shr, rw = nothing,
+                                            exact_fit = nothing), x)
             @test all(iszero, x[r0.w .> 0, 1])
             @test r0.sigma == cov(MCDCovariance(; me = me, shr = shr, rw = nothing,
                                                 exact_fit = DropExactFit()), x)
