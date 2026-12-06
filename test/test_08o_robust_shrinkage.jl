@@ -764,6 +764,25 @@ end
         @test 0.3 <= rho < 0.3 + 2.0^-10
         @test val == 2rho
         @test POR.smallest_intensity(r -> nothing, 0.0) == (1, nothing)
+        # The first check of the joint fit costs no byte beyond the fixed point that it
+        # solves: its `nothing` or its tuple is not boxed on the path of the default fit.
+        Wc = randn(StableRNG(3), 60, 4)
+        tnc = TraceNormalisedShrinkage()
+        joint_check(alg, W, rho) = first(POR.converged_joint_fit(alg, W, nothing, rho))[1]
+        fixed_point(alg, W, rho) = first(POR.tyler_steps(W, nothing, nothing,
+                                                         POR.ShapeShrinkage(alg, rho)))[1]
+        @test joint_check(tnc, Wc, 0.3) == fixed_point(tnc, Wc, 0.3)
+        @test (@allocated joint_check(tnc, Wc, 0.3)) ==
+              (@allocated fixed_point(tnc, Wc, 0.3))
+        # The weighted start scale reads the columns with a function, not a comprehension
+        # that captures the reassigned `D`, so no variable of the loop is boxed (#2656).
+        @test !occursin("Core.Box", string(Base.code_lowered(POR.tyler_steps)))
+        ew = typeof(eweights(1:4, 0.3))
+        for w in (Nothing, ew), centre in (Nothing, Vector{Float64})
+            typed = Base.code_typed(POR.tyler_steps, (Matrix{Float64}, w, centre, Nothing))
+            @test !isempty(typed)
+            @test !occursin("Core.Box", string(typed))
+        end
     end
     @testset "The singular shape names `me` only for a free centre (#2633)" begin
         # Two observations centred at their median are opposite vectors, so an intensity above

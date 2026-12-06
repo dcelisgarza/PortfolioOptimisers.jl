@@ -473,8 +473,10 @@ The fit is the one of [`tyler_steps`](@ref). The function returns `nothing` when
   - [`joint_fit_intensity`](@ref)
   - [`bounded_joint_fit`](@ref)
 """
-function converged_joint_fit(alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                             w::Option{<:StatsBase.AbstractWeights}, rho::Number)
+@inline function converged_joint_fit(alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
+                                     w::Option{<:StatsBase.AbstractWeights}, rho::Number)
+    # Inlined, as `tyler_steps` is, so that the `nothing` or the tuple of the result is not
+    # boxed on the path of every fit with a free centre and a rule (32 bytes a fit, measured).
     fit = tyler_steps(W, w, nothing, ShapeShrinkage(alg, rho))
     return !isnothing(fit) && fit[3] ? (fit[1], fit[2]) : nothing
 end

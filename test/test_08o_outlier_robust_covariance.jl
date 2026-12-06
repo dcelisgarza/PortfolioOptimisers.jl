@@ -494,6 +494,25 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                 @test b[2] == c^2 .* a[2]
             end
         end
+        # With observation weights, the scale of the test is the scale of the observations
+        # that carry the weight. The fit stays scale equivariant.
+        w = eweights(1:40, 0.3)
+        X = randn(StableRNG(4), 40, 10)
+        w60 = eweights(1:60, 0.1)
+        X60 = randn(StableRNG(4), 60, 5)
+        for (ce, Y) in ((TylerCovariance(; w = w60), X60),
+                        (TylerCovariance(; w, shr = TylerShrinkage()), X))
+            a = StatsAPI.fit(ce, Y)
+            b = StatsAPI.fit(ce, c .* Y)
+            @test b.mu == c .* a.mu
+            @test b.sigma == c^2 .* a.sigma
+        end
+        # A shrunk fit reads data whitened by the weighted scales, so the scale of its test is near
+        # one, and the fit keeps the intensity of the test in the units of the data. A scale of
+        # all the observations, larger under these weights, loosened the test, and the joint fit
+        # converged at the intensity 0.605.
+        res = StatsAPI.fit(TylerCovariance(; w, shr = TylerShrinkage()), X)
+        @test isapprox(res.intensity, 0.6946210247209748; rtol = 1e-9)
     end
     @testset "The step of the location reads the factor of the shape (#2653)" begin
         # With an observation at the centre, the step of the location reads the length of a
