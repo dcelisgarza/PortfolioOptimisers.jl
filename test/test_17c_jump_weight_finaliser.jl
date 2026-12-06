@@ -1059,3 +1059,37 @@ end
     @test isa(Pipeline(; steps = ("prior" => pex, "opt" => InverseVolatility(; wf = wft))),
               Pipeline)
 end
+
+@testset "A graph reader under PriorSource reads the prior of the finaliser in every head" begin
+    # A head that fits a prior fits the graph readers of its finaliser before its solve. A
+    # reader that states `x_src = PriorSource()` reads the prior that the block reads there
+    # too: the prior `pe` of the finaliser, and not the prior of the head (#2589). The
+    # expected book is the book of the constraint that the reader gives on the prior of the
+    # finaliser. A `SubsetResampling` fits the readers by the same call, and its programme
+    # fails on this row, so its book does not tell the two priors apart.
+    prz = prior(EmpiricalPrior(),
+                ReturnsResult(; nx = nx,
+                              X = 0.01 .* randn(StableRNG(77), 160, N) .+ 0.0005))
+    ccp = CentralityConstraint(; x_src = PriorSource())
+    cz = centrality_constraints(ccp, prz; rd = rd)
+    ch = centrality_constraints(ccp, prior(EmpiricalPrior(), rd); rd = rd)
+    @test cz.ineq.A != ch.ineq.A
+    iv = InverseVolatility()
+    heads = (wf -> EqualWeighted(; wf), wf -> InverseVolatility(; wf), wf -> hrp(; wf),
+             wf -> HierarchicalEqualRiskContribution(; opt = hopt(; wf)),
+             wf -> NestedClustered(; opti = iv, opto = iv, wf),
+             wf -> Stacking(; opti = [iv, EqualWeighted()], opto = iv, wf))
+    for h in heads
+        a = optimise(h(JuMPWeightFinaliser(; slv = cslv, pe = prz, cte = ccp)), rd).w
+        @test a == optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = cz)), rd).w
+        @test a != optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = ch)), rd).w
+    end
+    # The fitted prior takes the place of `pe`, so the programme of the finaliser does not
+    # fit it again. A finaliser that states no prior keeps none.
+    pr = prior(EmpiricalPrior(), rd)
+    rwf = PO.fit_finaliser_readers(JuMPWeightFinaliser(; slv = cslv, pe = EmpiricalPrior(),
+                                                       cte = ccp), pr, rd, false)
+    @test isa(rwf.pe, PO.AbstractPriorResult)
+    @test isnothing(PO.fit_finaliser_readers(JuMPWeightFinaliser(; slv = cslv, cte = ccp),
+                                             pr, rd, false).pe)
+end

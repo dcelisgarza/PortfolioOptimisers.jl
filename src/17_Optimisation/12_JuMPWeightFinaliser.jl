@@ -304,10 +304,16 @@ function fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::AbstractPriorResult,
     if !any(fitted_on_rows, finaliser_readers(wf))
         return wf
     end
-    cte = centrality_constraints(wf.cte, pr; iv = rd.iv, ivpa = rd.ivpa, rd = rd,
+    # A reader under `PriorSource()` reads the prior that the block reads, which is the prior
+    # `pe` of the finaliser when it states one. That prior takes the place of `pe`, so the
+    # programme of the finaliser does not fit it again.
+    wf = reset_time_dependent_estimator(wf)
+    prb = finaliser_prior(wf, pr, rd)
+    cte = centrality_constraints(wf.cte, prb; iv = rd.iv, ivpa = rd.ivpa, rd = rd,
                                  strict = strict)
-    ple = phylogeny_constraints(wf.ple, pr; iv = rd.iv, ivpa = rd.ivpa, rd = rd)
-    return rebuild_struct(wf, (; cbe = rebuild_struct(wf.cbe, (; cte = cte, ple = ple))))
+    ple = phylogeny_constraints(wf.ple, prb; iv = rd.iv, ivpa = rd.ivpa, rd = rd)
+    cbe = rebuild_struct(wf.cbe, (; cte = cte, ple = ple))
+    return rebuild_struct(wf, isnothing(wf.pe) ? (; cbe = cbe) : (; cbe = cbe, pe = prb))
 end
 function assert_prior_free_finaliser(wf::JuMPWeightFinaliser, head::Symbol)::Nothing
     # A finaliser with a prior, a Prior Result or a schedule of them fits the prior that its

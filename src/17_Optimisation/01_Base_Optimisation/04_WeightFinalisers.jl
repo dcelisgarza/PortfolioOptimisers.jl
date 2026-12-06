@@ -632,6 +632,8 @@ Fits the distance readers of a weight finaliser on the reduced prior and rows of
 
 A distance reader can refuse an asset that the prior keeps, see [`DistanceReaderRefusalError`](@ref). A head calls this function through [`distance_reader_call`](@ref) before its own solve, so a refusal costs no solve, and the head fits again without the asset. The method for any other finaliser returns it unchanged.
 
+A reader of a [`JuMPWeightFinaliser`](@ref) that states `x_src = PriorSource()` reads the prior that the block reads, see [`finaliser_prior`](@ref). It is the fit of the prior `pe` of the finaliser when the finaliser states one, and the prior `pr` of the head otherwise. The returned finaliser then holds the prior of its block in `pe`, and its programme does not fit `pe` again.
+
 # Arguments
 
   - `wf`: The weight finaliser, on the assets of the mask.
@@ -641,12 +643,13 @@ A distance reader can refuse an asset that the prior keeps, see [`DistanceReader
 
 # Returns
 
-  - `wf::WeightFinaliser`: The finaliser, with the results of its readers in the slots `cte` and `ple` of its block.
+  - `wf::WeightFinaliser`: The finaliser, with the results of its readers in the slots `cte` and `ple` of its block. A finaliser that states a prior holds the prior of its block in `pe`.
 
 # Related
 
   - [`distance_reader_call`](@ref)
   - [`finaliser_readers`](@ref)
+  - [`finaliser_prior`](@ref)
   - [`distance_reader_refusal_mask`](@ref)
 """
 function fit_finaliser_readers(wf::WeightFinaliser, ::Any, ::Any, ::Bool)
