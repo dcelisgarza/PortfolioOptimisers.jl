@@ -1055,6 +1055,28 @@ end
                   calls(w, () -> POR.joint_fit_floor(fp, alg, W, w, zeros(p))) + 1
         end
         @test POR.converged_fit(nothing) === nothing
+        # ClimbJointFit with PenalisedShrinkage where no step of the second search passes. The
+        # rows of the identity are orthonormal, so the shape at the pilot centre is the identity
+        # at each intensity, and the search there stops at or below the bound of the joint fit.
+        # The joint shape at the last step of the second search, below one, does not meet a
+        # `max_cond` this close to one. That search keeps no fit, and the climb solves the joint
+        # fit at the intensity one, whose shape is the identity.
+        tight = ConditionNumberIntensity(; max_cond = 1 + 1e-6)
+        I5 = Matrix(1.0I, 5, 5)
+        lo5 = POR.tyler_intensity_bound(I5, nothing, false)
+        @test POR.tyler_intensity(tight, pn, I5, nothing, nothing) <= lo5
+        @test POR.smallest_intensity(r -> POR.bounded_fit(tight, pn, I5, nothing, nothing,
+                                                          r), lo5) == (1, nothing)
+        rho, (mu, V) = POR.joint_rule_fit(ClimbJointFit(), tight, pn, I5, nothing)
+        @test rho == 1
+        @test mu ≈ fill(0.2, 5)
+        @test V == I
+        res = StatsAPI.fit(TylerCovariance(;
+                                           shr = TylerShrinkage(; alg = pn,
+                                                                intensity = tight)),
+                           I5 ./ 100)
+        @test res.intensity == 1
+        @test res.mu ≈ fill(0.002, 5)
     end
     @testset "The singular shape names `me` only for a free centre (#2633)" begin
         # Two observations centred at their median are opposite vectors, so an intensity above
