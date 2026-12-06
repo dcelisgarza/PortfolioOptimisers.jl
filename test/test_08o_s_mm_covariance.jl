@@ -10,8 +10,9 @@ The reference values come from R 4.5.3 with `rrcov` 1.7-7: `CovSest` with `metho
 `AsymptoticRightSide` reproduces them. The default `FiniteSampleRightSide` takes
 `b = bdp (1 - p/n)`, the right side of `CovSest(bdp = (n - p)/(2n))`. The measurement of #2628
 put the default within 1e-8 (S) and 5e-5 (MM) of that call on samples of this shape, so its
-pins are the values of this fit, held to the same tolerances. The other tests check the resistance to outliers, the efficiency on clean data, the
-fixed centre, the determinism of the search, the tuning constants and the refusals.
+pins are the values of this fit, held to the same tolerances. The other tests check the
+resistance to outliers, the efficiency on clean data, the fixed centre, the determinism of the
+search, the tuning constants and the refusals.
 =#
 using Test, PortfolioOptimisers, Statistics, StatsBase, LinearAlgebra, StableRNGs, Random
 
@@ -365,9 +366,15 @@ end
             end
         end
         @test cov(SCovariance(), X) != cov(asy, X)
+        # The default is the old rule at the breakdown point `b`, the form of the call
+        # `CovSest(bdp = (n - p)/(2n))`.
+        Z = s_parity_sample(4, 40, 6, 3)
+        b6 = POS.s_tuning(BisquareRho(), 0.5, 40, 6)[2]
+        @test b6 ≈ 0.5 * (1 - 6 / 40)
+        @test cov(SCovariance(), Z) == cov(SCovariance(; rho = asy.rho, bdp = b6), Z)
         # 15 observations of 10 assets, p < n < 2p. Under `b = bdp`, the minimum need not
-        # exist, and more starts find a smaller determinant. Under the default, the search
-        # does not depend on its starts.
+        # exist, and more starts find a smaller determinant. Under the default, more starts
+        # find the same estimate.
         Y = s_parity_sample(201, 15, 10, 0)
         fs(rho, k) = SCovariance(; rho = rho, alg = FastS(; n_starts = k, seed = 1))
         s20 = cov(fs(BisquareRho(), 20), Y)
