@@ -2040,6 +2040,45 @@ end
     @test isapprox(ps.sigma[i, i], pb.sigma[i, i]; rtol = 1e-12)
 end
 
+@testset "A window whose idiosyncratic scatter keeps no observation gives the diagonal, and calls no estimator (#2637)" begin
+    PO = PortfolioOptimisers
+    # Under a finite fill, a window wholly in the warm-up of `ve` keeps no row. Over no row,
+    # `SpearmanCovariance` and `MutualInfoCovariance` raise an `ArgumentError`, and the view
+    # of a fixed observation weight is empty, which `Covariance` refuses with `IsEmptyError`.
+    # The fill of zeros before #2637 gave each of them a correlation of no finite or no
+    # nonzero entry, so the diagonal. The fit now reads no pair over no row: the block is the
+    # diagonal of `th = 0`, and no estimator runs.
+    S = fill(NaN, 5, 4)
+    amsk = trues(5, 4)
+    ev = [1.0, 2.0, 3.0, 4.0]
+    cw = PO.factory(Covariance(), StatsBase.aweights(1.0:5.0))
+    ces = (Covariance(), SpearmanCovariance(), MutualInfoCovariance(), cw)
+    for ce in ces
+        _, X, _ = PO.cross_sectional_correlation_rows(ce, S, amsk)
+        @test size(X) == (0, 4)
+        @test isnothing(PO.cross_sectional_scatter_message(ce, S, amsk))
+        D = PO.cross_sectional_idiosyncratic_covariance(0.5, ce, Posdef(), S, ev, amsk)
+        @test LinearAlgebra.isdiag(D) && LinearAlgebra.diag(D) ≈ ev
+    end
+    # A robust scatter keeps its row limit over no row, so the prior gives the `NaN` estimate.
+    @test !isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk))
+    # Through the prior: an `EmpiricalPrior` of the factors has no warm-up, so over 30 rows
+    # the factors fit while every standardised return lies in the warm-up of `ve`. The prior
+    # prices no asset there, because no asset has a variance, and it raised before.
+    rd = csfp_panel(; n_assets = 40, n_observations = 30, late_listing_proba = 0,
+                    delisting_proba = 0, missing_ratio = 0).rd
+    for ce in
+        (SpearmanCovariance(), PO.factory(Covariance(), StatsBase.aweights(1.0:29.0)))
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                       ce = ce, minra = 5, pe = EmpiricalPrior())
+        pr, pro = with_logger(NullLogger()) do
+            return prior(pe, rd), prior(partial_fit!(pe, rd))
+        end
+        @test PO.prices_no_asset(pr)
+        @test isequal(pro.mu, pr.mu) && isequal(pro.sigma, pr.sigma)
+    end
+end
+
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose
 # warm-up is longer than the history of one factor. It writes `NaN` over the mean, the row
 # and the column of each factor in `k` of the factor prior it wraps.

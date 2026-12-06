@@ -867,7 +867,7 @@ Where:
 
  1. If `th` is zero, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
  2. If `S` is `nothing`, the carry fold folded `ce` over the rows, so read `C` from the state of `ce` with the call of `Statistics.cov` with no data.
- 3. Otherwise, take the rows with [`cross_sectional_correlation_rows`](@ref), with their keyword arguments and `ce` over those rows. Estimate the covariance `C` of the rows with that `ce`.
+ 3. Otherwise, take the rows with [`cross_sectional_correlation_rows`](@ref), with their keyword arguments and `ce` over those rows. Estimate the covariance `C` of the rows with that `ce`. When it keeps no row, the rows observe no pair, so `C` is the identity and no estimator runs.
  4. Threshold, rescale and repair `C` with [`cross_sectional_thresholded_covariance`](@ref).
 
 # Arguments
@@ -903,9 +903,15 @@ function cross_sectional_idiosyncratic_covariance(th::Real,
         return ev
     end
     cex, X, kw = cross_sectional_correlation_rows(ce, S, amsk)
-    return cross_sectional_thresholded_covariance(th, pdm,
-                                                  Statistics.cov(cex, X; dims = 1, kw...),
-                                                  ev)
+    # No row observes no pair, so the correlation is the identity, and the block is the
+    # diagonal of `th = 0`. Some estimators raise over no row, so none runs (#2637).
+    N = size(X, 2)
+    C = if iszero(size(X, 1))
+        Matrix{real(eltype(X))}(LinearAlgebra.I, N, N)
+    else
+        Statistics.cov(cex, X; dims = 1, kw...)
+    end
+    return cross_sectional_thresholded_covariance(th, pdm, C, ev)
 end
 function cross_sectional_idiosyncratic_covariance(th::Real,
                                                   ce::StatsBase.CovarianceEstimator,

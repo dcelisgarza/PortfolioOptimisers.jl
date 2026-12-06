@@ -278,7 +278,7 @@ The batch fit passes them to `Statistics.cov`, and the carry fold passes the row
 # Algorithm
 
  1. Get `fv` from `ce` with [`gap_fill_value`](@ref). `fv` is the value that `ce` gives a gapped cell of `S`. A cell of `S` is non-finite where the asset is inactive, and where it is active with no finite standardised return: a missing return, or a variance in its warm-up.
- 2. If `fv` is finite, keep the rows of `S` with at least one finite cell. Write `fv` over every non-finite cell of a copy of them, and give no keyword argument. Cut each fixed observation weight of `ce` to the kept rows with [`obs_weights_view`](@ref), as the gap of a Shared Series does. The fallback `fv` is zero, which is the mean of a standardised series. A row with no finite cell observes no pair, as a row in the warm-up of every variance. Filled, it is the same point at each such row, and the subset of a robust scatter fits that point.
+ 2. If `fv` is finite, keep the rows of `S` with at least one finite cell. Write `fv` over every non-finite cell of a copy of them, and give no keyword argument. Cut each fixed observation weight of `ce` to the kept rows with [`obs_weights_view`](@ref), as the gap of a Shared Series does. When no row is kept, give `ce` as it stands, because the view of a weight over no row is empty, and no reader fits `ce` over no row. The fallback `fv` is zero, which is the mean of a standardised series. A row with no finite cell observes no pair, as a row in the warm-up of every variance. Filled, it is the same point at each such row, and the subset of a robust scatter fits that point.
  3. If `fv` is not finite, give `ce` and `S` as they stand, with `amsk` as the `active_mask`. A gap-aware `ce`, such as [`ExpWeightedCovariance`](@ref), then resets the block of an asset that turns inactive, so a relisting starts a new history, and it takes an active non-finite cell as a holiday, which holds the block and does not decay it.
 
 # Arguments
@@ -313,7 +313,9 @@ function cross_sectional_correlation_rows(ce::StatsBase.CovarianceEstimator, S::
             Z[k] = fv
         end
     end
-    return obs_weights_view(ce, obs), Z, (;)
+    # The view of a weight over no row is empty, and an estimator refuses it. No reader fits
+    # `ce` over no row, so it stays as it is.
+    return any(obs) ? obs_weights_view(ce, obs) : ce, Z, (;)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
