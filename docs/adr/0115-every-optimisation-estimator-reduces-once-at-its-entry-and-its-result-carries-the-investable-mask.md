@@ -231,6 +231,11 @@ of a window that covers no asset is a different case, and it stays (ADR 0117, am
   probabilities weigh, the factor returns for a factor prior, and the investable returns for the
   mean of the residuals under `rsd`. A cause gives the `NaN` estimate of the low order block with
   no co-moment, with a warning. The fold of a `HighOrderPriorEstimator` reads the same rows.
+  A co-moment whose mean estimator gives no finite value, as a shrunk mean over a covariance
+  that is not finite does, has no finite entry, and no row limit states it. Each prior reads
+  `comoment_no_asset_message` after the fit of its co-moments and gives the same estimate
+  (#2646). The kernels of the cokurtosis and of the negative spectral coskewness return such a
+  tensor as it is, as the composite covariance returns a covariance of one row (#2551).
 - A `CrossSectionalFactorPrior` with `th > 0` reads `fit_rows_message` of its `ce` over the rows
   that `ce` reads, the standardised idiosyncratic returns of `cross_sectional_correlation_rows`,
   before the scatter (#2608). A cause gives the `NaN` estimate through

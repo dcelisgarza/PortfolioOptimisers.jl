@@ -2868,3 +2868,70 @@ end
     @test_throws DomainError cokurtosis(Cokurtosis(; me = bop), rd4.X)
     @test_throws DomainError cov(wtc, X)
 end
+@testset "A co-moment whose mean gives no finite value gives the `NaN` estimate, so a solve falls back (#2646)" begin
+    PO = PortfolioOptimisers
+    # A shrunk mean over a covariance that is not finite is `NaN` at every asset (#2607), so a
+    # co-moment over it has no finite entry. The cokurtosis repaired that tensor and the
+    # coskewness took its eigenvalues, and both raised a LAPACK `ArgumentError` from `prior`
+    # and from `optimise`. The window is not short, so no row limit states it (#2613). A
+    # tensor with no finite diagonal now stays `NaN` (#2551), and each high order prior gives
+    # the `NaN` estimate of its low order block with no co-moment.
+    wce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred())
+    wme = ShrunkExpectedReturns(; ce = wce)
+    js = ShrunkExpectedReturns()
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :], nf = nf, F = F[1:1, :])
+    rd10 = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
+    cases = (("a high order prior in the warm-up of the mean of its co-moments",
+              HighOrderPriorEstimator(; kte = Cokurtosis(; me = wme),
+                                      ske = Coskewness(; me = wme)), rd10,
+              "HighOrderPriorEstimator"),
+             ("a high order prior over one row",
+              HighOrderPriorEstimator(; kte = Cokurtosis(; me = js),
+                                      ske = Coskewness(; me = js)), rd1,
+              "HighOrderPriorEstimator"),
+             ("a coskewness alone",
+              HighOrderPriorEstimator(; kte = nothing, ske = Coskewness(; me = wme)), rd10,
+              "HighOrderPriorEstimator"),
+             ("a high order factor prior in the warm-up of the mean of its co-moments",
+              HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = wme),
+                                            ske = Coskewness(; me = wme)), rd10,
+              "HighOrderFactorPriorEstimator"),
+             ("a factor cokurtosis alone",
+              HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = wme), ske = nothing),
+              rd10, "HighOrderFactorPriorEstimator"))
+    @testset "$(name)" for (name, pe, r, who) in cases
+        pr = @test_logs((:warn,
+                         Regex("$(who) prices no asset of the window, and returns the `NaN` estimate: .*no finite co-moment")),
+                        match_mode = :any, prior(pe, r))
+        @test PO.prices_no_asset(pr)
+        @test isnothing(pr.kt)
+        @test isnothing(pr.sk)
+        @test size(pr.X) == size(r.X)
+        res = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                     fb = EqualWeighted()), r)
+        end
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+    # A direct call gives the tensor with no finite entry, as a covariance of one row is.
+    kt = cokurtosis(Cokurtosis(; me = wme), rd10.X)
+    @test size(kt) == (N^2, N^2)
+    @test all(isnan, kt)
+    sk, V = coskewness(Coskewness(; me = wme), rd10.X)
+    @test size(sk) == (N, N^2)
+    @test all(isnan, sk)
+    @test size(V) == (N, N)
+    @test all(isnan, V)
+    # A finite co-moment keeps the prior, and a mean past the warm-up gives the co-moments.
+    pr = prior(HighOrderPriorEstimator(; kte = Cokurtosis(; me = wme),
+                                       ske = Coskewness(; me = wme)), rd)
+    @test !PO.prices_no_asset(pr)
+    @test all(isfinite, pr.kt)
+    @test all(isfinite, pr.V)
+    @test isnothing(PO.comoment_no_asset_message(nothing, nothing, N))
+    @test isnothing(PO.comoment_no_asset_message(pr.sk, pr.kt, N))
+    @test !isnothing(PO.comoment_no_asset_message(sk, nothing, N))
+    @test !isnothing(PO.comoment_no_asset_message(nothing, kt, N))
+end

@@ -707,8 +707,8 @@ Where:
 
  1. Orient `X` and `F` to `observations × variables` with [`dims_oriented`](@ref).
  2. Compute the low order block `pr` with `pe.pe`. When `pr` prices no asset, see [`prices_no_asset`](@ref), return a [`HighOrderPrior`](@ref) over `pr` with no co-moment, the `NaN` estimate of the low order block. A wrapped [`FactorPrior`](@ref) over a factor prior in its warm-up prices no asset. Otherwise, check that `pr` holds a regression result, and derive the Investable Mask from it with [`investable_mask`](@ref). Cut the whole prior result to the investable universe with [`port_opt_view`](@ref), and call the result `rpr`. `X` is an argument and not a block of the prior result, so cut it in the same way, and call it `Xr`. Take the reconstructed returns `posterior_X = rpr.X` and the loadings `M = rpr.rr.M`. When every asset is investable, the mask is `nothing`, the method cuts nothing, and the steps below run on `pr`. The cut comes **before** the lift, because the lift spreads a non-investable asset much further. One `NaN` row of loadings makes a full `NaN` band of `kron(M, M)`, and the projection spreads it over most of the cokurtosis. [`posdef!`](@ref) then refuses the matrix with a LAPACK error that does not name the asset.
- 3. Read the probabilities `w = pr.w` of the scenarios. Cut `F` to the rows `Fw` that `w` weighs, with [`scenario_rows`](@ref). The mean estimator of `pe.kte` or `pe.ske` can need more observations than `Fw` holds. Under `pe.rsd`, the mean estimator of the residuals of step 6 can need more than the rows of `Xr`. In both cases, return the `NaN` estimate with a warning that names the cause, see [`factor_comoment_rows_message`](@ref). Read the counts `T_sk` and `T_kt` of `factory(pe.ske, w)` and `factory(pe.kte, w)` over `Fw` with [`high_order_observation_count`](@ref). Compute the factor square cokurtosis `f_kt` with `factory(pe.kte, w)` on `Fw`. When `f_kt` is not `nothing`, build `kM = kron(M, M)`, and project `posterior_kt = kM * f_kt * transpose(kM)`. Process `posterior_kt` with the estimator that [`cokurtosis_processor`](@ref)`(pe.kte)` gives, through [`sample_matrix_processing!`](@ref) at the count `T_kt`.
- 4. Compute the factor coskewness `f_sk` and its negative spectral form `f_V` with `factory(pe.ske, w)` on `Fw`. When `f_sk` is not `nothing`, build `kM` if step 3 did not, and project `posterior_sk = M * f_sk * transpose(kM)`.
+ 3. Read the probabilities `w = pr.w` of the scenarios. Cut `F` to the rows `Fw` that `w` weighs, with [`scenario_rows`](@ref). The mean estimator of `pe.kte` or `pe.ske` can need more observations than `Fw` holds. Under `pe.rsd`, the mean estimator of the residuals of step 6 can need more than the rows of `Xr`. In both cases, return the `NaN` estimate with a warning that names the cause, see [`factor_comoment_rows_message`](@ref). Read the counts `T_sk` and `T_kt` of `factory(pe.ske, w)` and `factory(pe.kte, w)` over `Fw` with [`high_order_observation_count`](@ref). Compute the factor square cokurtosis `f_kt` with `factory(pe.kte, w)`, and the factor coskewness `f_sk` and its negative spectral form `f_V` with `factory(pe.ske, w)`, both on `Fw`. A factor co-moment whose mean estimator gives no finite value has no finite entry. When the factor co-moments price no factor, return the `NaN` estimate with a warning that names the cause, see [`comoment_no_asset_message`](@ref). When `f_kt` is not `nothing`, build `kM = kron(M, M)`, and project `posterior_kt = kM * f_kt * transpose(kM)`. Process `posterior_kt` with the estimator that [`cokurtosis_processor`](@ref)`(pe.kte)` gives, through [`sample_matrix_processing!`](@ref) at the count `T_kt`.
+ 4. When `f_sk` is not `nothing`, build `kM` if step 3 did not, and project `posterior_sk = M * f_sk * transpose(kM)`.
  5. Build the structure matrices with [`dup_elim_sum_matrices`](@ref) two times. Build `D2`, `L2` and `S2` at the **full** asset count, and `f_D2`, `f_L2` and `f_S2` at the factor count. The asset count is the full count, because step 12 expands the co-moments, and the constructor checks the matrices against `length(pr.mu)`. At both dimensions, the method selects the matrices by the rule of `prior(::HighOrderPriorEstimator, …)`.
  6. When `pe.rsd` is `true`, take the reconstruction error `err = Xr - posterior_X`. Under a Scenario Cap, `posterior_X` holds only the last rows. Then the method uses `F * transpose(M) .+ transpose(b)` over every row in place of `posterior_X`, as the residual block of `sigma` does.
  7. Under `pe.rsd`, when step 4 gave a `posterior_sk`, add [`coskewness_residuals`](@ref)`(err, me)` to it. `me` comes from [`coskewness_expected_returns`](@ref)`(pe.ske)`.
@@ -831,13 +831,20 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
     T_kt = high_order_observation_count(pe.kte, w, Fw; kwargs...)
     eoc = map(c -> moment_count_entry(c, size(pr.X, 1)), (T_sk, T_kt))
     f_kt = cokurtosis(factory(pe.kte, w), Fw; kwargs...)
+    f_sk, f_V = coskewness(factory(pe.ske, w), Fw; kwargs...)
+    # A factor co-moment whose mean gives no finite value has no finite entry, and its lift
+    # has none either, so the prior gives the `NaN` estimate with its cause (#2646).
+    msg = comoment_no_asset_message(f_sk, f_kt, size(Fw, 2))
+    if !isnothing(msg)
+        return high_order_no_asset_prior("HighOrderFactorPriorEstimator", msg, @log_id(),
+                                         pr)
+    end
     if !isnothing(f_kt)
         kM = kron(M, M)
         posterior_kt = kM * f_kt * transpose(kM)
         sample_matrix_processing!(cokurtosis_processor(pe.kte), posterior_kt, posterior_X,
                                   T_kt; kwargs...)
     end
-    f_sk, f_V = coskewness(factory(pe.ske, w), Fw; kwargs...)
     if !isnothing(f_sk)
         if isnothing(kM)
             kM = kron(M, M)

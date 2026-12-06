@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "30eb151143a"
+commit = "7299a7b0b6f"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 2, arg = 6, cyc_sum = 6, cog_sum = 4, arg_sum = 16, macros = [] }
@@ -270,7 +270,7 @@ commit = "30eb151143a"
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { cyc = 6, cog = 6, arg = 16, cyc_sum = 95, cog_sum = 68, arg_sum = 289, macros = [] }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { cyc = 20, cog = 24, arg = 18, cyc_sum = 95, cog_sum = 72, arg_sum = 188, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { cyc = 5, cog = 5, arg = 9, cyc_sum = 36, cog_sum = 28, arg_sum = 87, macros = ["@propagatable"] }
-"src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { cyc = 25, cog = 42, arg = 7, cyc_sum = 71, cog_sum = 82, arg_sum = 37, macros = ["@forward_properties", "@propagatable"] }
+"src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { cyc = 26, cog = 43, arg = 7, cyc_sum = 72, cog_sum = 83, arg_sum = 37, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { cyc = 3, cog = 4, arg = 4, cyc_sum = 27, cog_sum = 13, arg_sum = 27, macros = ["@propagatable"] }
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { cyc = 10, cog = 16, arg = 11, cyc_sum = 103, cog_sum = 73, arg_sum = 106, macros = [] }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { cyc = 7, cog = 8, arg = 32, cyc_sum = 69, cog_sum = 44, arg_sum = 143, macros = ["@propagatable"] }
