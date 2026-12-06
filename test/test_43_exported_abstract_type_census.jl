@@ -133,6 +133,9 @@
     `AbstractRetryRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2605):
     `FailureRetry`, `BudgetRetry` and `LeastCashRetry` subtype it, and the field `retry` of a
     `ThresholdWeightFinaliser` holds one of them.
+    `AbstractDegenerateStartRule` joined with its `# Interfaces` section on 2026-12-05 (issue
+    #2619, the ruling of judgement 4 of PR 2630): `DropDegenerateStart` subtypes it, and the
+    field `degenerate` of an `SCovariance` holds it or `nothing`.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -169,6 +172,7 @@
         :AbstractCrossSectionalWeightsAlgorithm,
         :AbstractDeficitSource,
         :AbstractDeformationCalibrationAlgorithm,
+        :AbstractDegenerateStartRule,
         :AbstractDenoiseAlgorithm,
         :AbstractDenoiseEstimator,
         :AbstractDependencyReach,

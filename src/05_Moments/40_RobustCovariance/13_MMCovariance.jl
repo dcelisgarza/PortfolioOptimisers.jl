@@ -252,11 +252,12 @@ Keywords correspond to the struct's fields.
 julia> MMCovariance()
 MMCovariance
    s ┼ SCovariance
-     │    me ┼ nothing
-     │   rho ┼ BisquareRho()
-     │   bdp ┼ Float64: 0.5
-     │   alg ┼ DetS()
-     │     q ┴ Float64: 0.975
+     │           me ┼ nothing
+     │          rho ┼ BisquareRho()
+     │          bdp ┼ Float64: 0.5
+     │          alg ┼ DetS()
+     │   degenerate ┼ DropDegenerateStart()
+     │            q ┴ Float64: 0.975
   rw ┼ BisquareReweighting
      │      eff ┼ Float64: 0.95
      │   target ┴ ShapeEfficiency()

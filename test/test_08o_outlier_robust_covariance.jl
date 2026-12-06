@@ -336,6 +336,84 @@ end
         @test_logs (:warn, r"did not converge") POR.tyler_fixed_point(Yb, nothing, zeros(2),
                                                                       nothing)
     end
+    @testset "The joint Tyler fit is scale equivariant (#2652)" begin
+        # The fit of `c X` is the fit of `X` with the location times `c` and the covariance
+        # times `c^2`, and it raises when the fit of `X` raises. A power of two scales every
+        # step of the iteration exactly, so the two fits agree bit for bit. On these short
+        # windows the location moves slowly, and a stop test in the units of the data stopped
+        # the two fits at other iterates, or let one of them reach an observation.
+        c = 2.0^-6
+        function fit_or_nothing(X)
+            return try
+                res = StatsAPI.fit(TylerCovariance(), X)
+                (res.mu, res.sigma)
+            catch err
+                err isa DomainError || rethrow()
+                nothing
+            end
+        end
+        for (n, p) in ((5, 3), (9, 7), (12, 10)), seed in 1:8
+            X = randn(StableRNG(seed), n, p)
+            a = fit_or_nothing(X)
+            b = fit_or_nothing(c .* X)
+            @test isnothing(a) == isnothing(b)
+            if !isnothing(a) && !isnothing(b)
+                @test b[1] == c .* a[1]
+                @test b[2] == c^2 .* a[2]
+            end
+        end
+        # With observation weights, the scale of the test is the scale of the observations
+        # that carry the weight. The fit stays scale equivariant.
+        w = eweights(1:40, 0.3)
+        X = randn(StableRNG(4), 40, 10)
+        w60 = eweights(1:60, 0.1)
+        X60 = randn(StableRNG(4), 60, 5)
+        for (ce, Y) in ((TylerCovariance(; w = w60), X60),
+                        (TylerCovariance(; w, shr = TylerShrinkage()), X))
+            a = StatsAPI.fit(ce, Y)
+            b = StatsAPI.fit(ce, c .* Y)
+            @test b.mu == c .* a.mu
+            @test b.sigma == c^2 .* a.sigma
+        end
+        # A shrunk fit reads data whitened by the weighted scales, so the scale of its test is near
+        # one, and the fit keeps the intensity of the test in the units of the data. A scale of
+        # all the observations, larger under these weights, loosened the test, and the joint fit
+        # converged at the intensity 0.605.
+        res = StatsAPI.fit(TylerCovariance(; w, shr = TylerShrinkage()), X)
+        @test isapprox(res.intensity, 0.6946210247209748; rtol = 1e-9)
+    end
+    @testset "The step of the location reads the factor of the shape (#2653)" begin
+        # With an observation at the centre, the step of the location reads the length of a
+        # vector in the metric of the shape. On these windows the shape has a condition number
+        # near `1/eps`: `scatter_cholesky` accepts it, and an LU factorisation of it finds a
+        # zero pivot. The step reads the accepted Cholesky factor, so the fit raises no
+        # `SingularException`: it fits, or it raises the named error.
+        for seed in (12, 36)
+            X = 0.01 .* randn(StableRNG(seed), 12, 10)
+            ce = TylerCovariance(; w = eweights(1:12, 0.1))
+            out = try
+                cov(ce, X)
+            catch e
+                e
+            end
+            @test out isa DomainError || isposdef(out)
+        end
+        # The step equals the step that solves with the shape.
+        X = randn(StableRNG(1), 20, 3)
+        V = [2.0 0.3 0.1; 0.3 1.0 0.2; 0.1 0.2 0.5]
+        mu = vec(median(X; dims = 1))
+        d2 = POR.squared_distances(X, mu, V)
+        pos = trues(20)
+        pos[3] = false
+        C = POR.scatter_cholesky(V)
+        wt = ones(20)
+        step = POR.spatial_median_step(X, mu, C, d2, wt, pos)
+        a = ifelse.(pos, wt ./ sqrt.(d2), 0.0)
+        R = vec(transpose(X .- transpose(mu)) * a)
+        r = sqrt(dot(R, V \ R))
+        mt = vec(transpose(X) * a) / sum(a)
+        @test step ≈ max(0, 1 - 1 / r) * mt + min(1, 1 / r) * mu
+    end
     @testset "Element type, orientation and composition" begin
         X, = robust_test_sample(StableRNG(8), 200, 3)
         X32 = Float32.(X)
