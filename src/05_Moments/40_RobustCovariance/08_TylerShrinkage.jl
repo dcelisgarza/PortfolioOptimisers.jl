@@ -458,7 +458,7 @@ end
 
 Returns the smallest intensity above `lo` at which the Tyler fit with the joint location converges and its shape meets the bound `max_cond` of `cn`. Also returns that fit.
 
-The search is the one of [`tyler_intensity`](@ref) at a fixed centre, over the fits of [`bounded_joint_fit`](@ref). With a negative `lo`, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound. Otherwise, the function bisects the interval as [`smallest_intensity`](@ref) does. It keeps the fit at the upper end of the interval, so [`tyler_fit`](@ref) does not solve that fit again.
+The search is the one of [`tyler_intensity`](@ref) at a fixed centre, over the fits of [`bounded_joint_fit`](@ref). With a negative `lo`, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound. Otherwise, the function bisects the interval above `lo` with [`smallest_intensity`](@ref). It keeps the fit at the upper end of the interval, so [`tyler_fit`](@ref) does not solve that fit again.
 
 # Arguments
 
@@ -488,19 +488,9 @@ function joint_bisection(cn::ConditionNumberIntensity, alg::AbstractTylerShrinka
     if !isnothing(fit)
         return z, fit
     end
-    lo = max(lo, z)
-    hi = one(lo)
-    for _ in 1:10
-        mid = (lo + hi) / 2
-        mid_fit = bounded_joint_fit(cn, alg, W, w, mid)
-        if isnothing(mid_fit)
-            lo = mid
-        else
-            hi, fit = mid, mid_fit
-        end
-    end
+    rho, fit = smallest_intensity(t -> bounded_joint_fit(cn, alg, W, w, t), lo)
     @argcheck(!isnothing(fit), DomainError(size(W), JOINT_SEARCH_FAILURE))
-    return hi, fit
+    return rho, fit
 end
 """
     condition_reached(rule::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm,
