@@ -12,6 +12,8 @@ set_trade_bound_constraints!
 set_weight_constraints!
 set_weight_parts!
 weight_parts!
+has_block_parts
+block_parts
 assert_long_only_weight_bounds
 budget_upper_bound
 assert_net_budget_admissible
@@ -20,6 +22,8 @@ gross_exposure_bound
 set_gross_exposure_bound!
 non_zero_real_or_vec
 set_linear_weight_constraints!
+linear_row_reading!
+block_position_reading!
 linear_open_sides
 linear_side_maximum!
 linear_relaxation

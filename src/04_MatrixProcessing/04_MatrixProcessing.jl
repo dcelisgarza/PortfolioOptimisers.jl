@@ -1053,7 +1053,7 @@ end
 """
     matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator},
                              sigma::MatNum, X::MatNum, T::Real = size(X, 1);
-                             kwargs...) -> MatNum
+                             nx::Option{<:VecStr} = nothing, kwargs...) -> MatNum
 
 Repair the finite block of a covariance-like frame in place, and leave the frame around it alone.
 
@@ -1075,7 +1075,7 @@ The plain [`matrix_processing!`](@ref) and [`posdef!`](@ref) do not change, so t
  4. Set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref), and take the block `blk` as the rows of `fin` whose variance is not zero.
  5. When `blk` holds no `false`, run the plain repair on `sigma` itself and return. A complete matrix has no frame to keep.
  6. When `blk` holds no `true`, return `sigma`. Every finite variance is zero, so nothing is left to repair.
- 7. Copy the block out, repair the copy with [`sample_matrix_processing!`](@ref) under `T` and the columns of `X` of the assets of the block, write it back into `sigma`, and return `sigma`. [`block_assets`](@ref) gives those assets. A cokurtosis matrix has an axis of asset pairs, so its assets are the assets whose own pair is in the block. The repair then reads the same sample as the batch verb over the columns that the block covers.
+ 7. Copy the block out, repair the copy with [`sample_matrix_processing!`](@ref) under `T` and the columns of `X` of the assets of the block, write it back into `sigma`, and return `sigma`. [`block_assets`](@ref) gives those assets. A cokurtosis matrix has an axis of asset pairs, so its assets are the assets whose own pair is in the block. The repair then reads the same sample as the batch verb over the columns that the block covers. [`asset_names_at`](@ref) cuts the names of the call, `nx`, to the same assets.
 
 # Arguments
 
@@ -1083,6 +1083,7 @@ The plain [`matrix_processing!`](@ref) and [`posdef!`](@ref) do not change, so t
   - $(arg_dict[:sigrho])
   - $(arg_dict[:X])
   - `T`: The effective number of observations of the moment. It is `size(X, 1)` by default, the count of an unweighted moment. The block keeps it, because the block cuts assets and not observations.
+  - `nx`: The names of the assets of `X`, or `nothing`. A prior gives them, and the block passes on the names of its assets.
   - `kwargs...`: The keyword arguments for [`matrix_processing!`](@ref).
 
 # Validation
@@ -1102,12 +1103,13 @@ The plain [`matrix_processing!`](@ref) and [`posdef!`](@ref) do not change, so t
   - [`zero_variance_rows!`](@ref)
 """
 function matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator},
-                                  sigma::MatNum, X::MatNum, T::Real = size(X, 1); kwargs...)
+                                  sigma::MatNum, X::MatNum, T::Real = size(X, 1);
+                                  nx::Option{<:VecStr} = nothing, kwargs...)
     fin = isfinite.(LinearAlgebra.diag(sigma))
     # A matrix with no finite diagonal has no block to repair, so it is the plain repair's and
     # its refusal is the one its caller already met.
     if !any(fin)
-        sample_matrix_processing!(mp, sigma, X, T; kwargs...)
+        sample_matrix_processing!(mp, sigma, X, T; nx = nx, kwargs...)
         return sigma
     end
     assert_finite_block(view(sigma, fin, fin))
@@ -1116,16 +1118,47 @@ function matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator
     # A complete matrix has no frame to leave alone, so the repair runs on it whole. The
     # refusal above has already covered its block, which is the matrix itself.
     if all(blk)
-        sample_matrix_processing!(mp, sigma, X, T; kwargs...)
+        sample_matrix_processing!(mp, sigma, X, T; nx = nx, kwargs...)
         return sigma
     end
     if !any(blk)
         return sigma
     end
     block = sigma[blk, blk]
-    sample_matrix_processing!(mp, block, X[:, block_assets(blk, size(X, 2))], T; kwargs...)
+    a = block_assets(blk, size(X, 2))
+    sample_matrix_processing!(mp, block, X[:, a], T; nx = asset_names_at(nx, a), kwargs...)
     sigma[blk, blk] = block
     return sigma
+end
+"""
+    asset_names_at(nx, i) -> Option{<:VecStr}
+
+Cut the names of the assets of a call to the assets `i`.
+
+A step can cut its matrix to some of its assets, as the block of [`matrix_processing_block!`](@ref) and the Investable Mask of a Black-Litterman prior do. Then it cuts the names of the call, the keyword `nx`, with it. A [`PrecomputedDistance`](@ref) in a [`LoGo`](@ref) of the step then selects the rows of the assets of the cut, see [`precomputed_rows`](@ref).
+
+# Arguments
+
+  - `nx`: The names of the assets of the call, or `nothing`. A prior gives them.
+  - `i`: The assets that the step keeps, a mask or indices, or `nothing` for every asset.
+
+# Returns
+
+  - `nx::Option{<:VecStr}`: The names at `i`, or `nx` when one of the two is `nothing`.
+
+# Related
+
+  - [`matrix_processing_block!`](@ref)
+  - [`PrecomputedDistance`](@ref)
+"""
+function asset_names_at(nx::VecStr, i)
+    return view(nx, i)
+end
+function asset_names_at(nx::VecStr, ::Nothing)
+    return nx
+end
+function asset_names_at(::Nothing, ::Any)
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

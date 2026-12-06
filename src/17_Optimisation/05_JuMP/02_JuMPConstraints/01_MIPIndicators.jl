@@ -1308,6 +1308,8 @@ The rows bind the bits of the bundle `ind` to the shared parts `lw` and `sw`. Th
 
 The bounds of each call close sides of the weights, so each call then adds the rows of [`set_held_parts_constraints!`](@ref) under its own prefix, also when it reads the bundle of the weights. These rows exist under a head that holds each asset alone.
 
+A block after a long-only block has no shared parts, and its budgets and its [`PositionConstraint`](@ref) read the parts that [`weight_parts!`](@ref) made under its prefix. Those parts bound the weights, so the rows take the [`PartsBoundWeights`](@ref) form on them, under the keys of the space of the call, see [`block_parts`](@ref).
+
 # Arguments
 
   - $(arg_dict[:model])
@@ -1330,10 +1332,17 @@ The bounds of each call close sides of the weights, so each call then adds the r
 """
 function pin_decomposition!(model::JuMP.Model, sp::AbstractMIPSpace,
                             ind::AbstractMIPIndicators, wx::VecNum, wb::WeightBounds, ss)
-    bsp = mip_bit_space(sp, model, ind)
+    # The shared parts are facts of the weights, so the space of the bits keys their pin. The
+    # parts of a block after a long-only block are facts of the block, so its space keys them.
+    shared = shared_has(model, :sw)
+    bsp = shared ? mip_bit_space(sp, model, ind) : sp
     # `mip_key` composes the whole key, so the interface reads it under the empty prefix.
     if !state_has(model, Symbol(""), mip_key(bsp, :xbgt_lw_ub))
-        set_exact_budget_constraints!(model, bsp, ind, wx, wb, ss)
+        if shared
+            set_exact_budget_constraints!(model, bsp, ind, wx, wb, ss)
+        else
+            set_exact_budget_constraints!(model, bsp, ind, wx, wb, ss, PartsBoundWeights())
+        end
     end
     set_held_parts_constraints!(model, sp, ind, wb, decomposition_contract(model))
     return nothing
@@ -1576,7 +1585,9 @@ Selects among the three builders on flags shared by the asset space and every su
     indicator).
   - [`short_mip_threshold_constraints`](@ref) when an explicit `xbgt` pins the decomposition, or
     when an entry of `sp` admits both signs ([`mip_sides`](@ref)) and a sign-specific feature
-    needs the sign — a threshold, a fixed fee, or a pinned decomposition.
+    needs the sign — a threshold, a fixed fee, or a pinned decomposition. `xbgt_flag` holds
+    only when the block has parts, shared or its own after a long-only block, see
+    [`has_block_parts`](@ref).
   - [`mip_constraints`](@ref) otherwise — the held builder, whose bounds give the side of each
     entry ([`HeldIndicators`](@ref)).
 
@@ -1633,6 +1644,8 @@ function run_mip_builder!(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBou
     end
     lng, sht = mip_sides(sp, wb)
     signed = lt_flag || st_flag || ffl_flag || ffs_flag || pin_flag
+    # A pin needs a sign bit. `xbgt_flag` holds only when the block has parts, shared or its
+    # own after a long-only block, so it needs no check of the sides (#2398).
     return if xbgt_flag || signed && any(lng[i] && sht[i] for i in eachindex(lng, sht))
         short_mip_threshold_constraints(model, sp, wb, lt, st, ffl, ffs, ss, lt_flag,
                                         st_flag, ffl_flag, ffs_flag, pin_flag)
@@ -1657,7 +1670,9 @@ Two callers want the decomposition pinned, and they are the same request:
 
 Both route to [`set_exact_budget_constraints!`](@ref), which reads the contract back off the model and emits what that contract needs.
 
-Pinning needs a per-asset *sign* bit. The `ib` of the held builder [`mip_constraints`](@ref) marks an asset as *held* and is what cardinality counts, and only the bounds of an asset give it a sign. So either request is served by [`sign_mip_constraints`](@ref) when nothing else in the model needs binaries (`N` of them). Otherwise an explicit `xbgt` goes to [`short_mip_threshold_constraints`](@ref), whose `ilb`/`isb` it reuses for free, and a [`WeightsFromParts`](@ref) head goes there when an asset admits both signs. A [`WeightsFromParts`](@ref) head whose assets each admit one sign takes the held builder, whose bit gives the side of the bounds ([`HeldIndicators`](@ref)). An explicit `xbgt` is ignored when the model has no short side, there being no decomposition to pin.
+Pinning needs a per-asset *sign* bit. The `ib` of the held builder [`mip_constraints`](@ref) marks an asset as *held* and is what cardinality counts, and only the bounds of an asset give it a sign. So either request is served by [`sign_mip_constraints`](@ref) when nothing else in the model needs binaries (`N` of them). Otherwise an explicit `xbgt` goes to [`short_mip_threshold_constraints`](@ref), whose `ilb`/`isb` it reuses for free, and a [`WeightsFromParts`](@ref) head goes there when an asset admits both signs. A [`WeightsFromParts`](@ref) head whose assets each admit one sign takes the held builder, whose bit gives the side of the bounds ([`HeldIndicators`](@ref)).
+
+An explicit `xbgt` is ignored when the block has no parts, there being no decomposition to pin. A block after a long-only block has parts of its own under its prefix ([`has_block_parts`](@ref)), so its `xbgt` pins them ([`block_parts`](@ref)).
 
 So a row that reads the held bit of a short reads a bit of that side: the gate of a finite negative bound, ``w_i \\geq \\ell_i z_i``, a long threshold, ``w_i \\geq t_i z_i``, and a cardinality, a group cardinality or an integer phylogeny, which count each side. An asset that admits both signs has a long bit and a short bit, and the held indicator `ilb + isb` of the long-short builder counts both sides. An asset that admits one sign has a held bit on that side.
 
@@ -1706,9 +1721,10 @@ function set_mip_constraints!(model::JuMP.Model, wb::WeightBounds, card::Option{
                 isa(pl, AbstractVector) && any(x -> isa(x, IntegerPhylogeny), pl)
     lt_flag = !isnothing(lt)
     st_flag = !isnothing(st)
-    # Pinning the decomposition is meaningless without a short side to pin: with no `sw`
-    # the weights are their own long part and the budgets are already exact.
-    xbgt_flag = xbgt && shared_has(model, :sw)
+    # Pinning the decomposition is meaningless without parts to pin: with no `sw` the weights
+    # are their own long part and the budgets are already exact. A block after a long-only
+    # block has parts of its own under `prefix`, and they need the pin too (#2398).
+    xbgt_flag = xbgt && has_block_parts(model, prefix)
     # A `WeightsFromParts` head needs no flag of its own to ask for the decomposition to be
     # pinned: `w = lw - sw` is what its parts are *for*.
     pin_flag = xbgt_flag || isa(decomposition_contract(model), WeightsFromParts)

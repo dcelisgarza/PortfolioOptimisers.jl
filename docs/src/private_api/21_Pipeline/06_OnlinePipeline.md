@@ -39,4 +39,7 @@ PortfolioOptimisers.copy_states(p::Pipeline)
 PortfolioOptimisers.copy_states(ps::PipelineStep)
 PortfolioOptimisers.held_timestamps(p::Pipeline)
 PortfolioOptimisers.held_timestamps(cache::PortfolioOptimisers.PipelineBufferState)
+PortfolioOptimisers.carry_fold_state(pipe::Pipeline, pred::PortfolioOptimisers.PredictionResult)
+PortfolioOptimisers.carry_optimisation_step
+PortfolioOptimisers.universe_names(::Pipeline, cache::PortfolioOptimisers.PipelineBufferState)
 ```

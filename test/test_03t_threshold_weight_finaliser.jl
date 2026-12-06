@@ -1,6 +1,9 @@
 # The MIP check of the claimed failures builds its model with the JuMP macros, which the
 # file loads before the test set is lowered.
 using HiGHS, JuMP
+# A retry rule of the caller: a run costs the mass of its short side in cash.
+struct ShortCashRetry <: PortfolioOptimisers.AbstractRetryRule end
+PortfolioOptimisers.retry_cost(::ShortCashRetry, cash::NTuple{2, Number}) = abs(cash[2])
 @testset "ThresholdWeightFinaliser: a least weight with no MIP" begin
     using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra
     PO = PortfolioOptimisers
@@ -225,7 +228,8 @@ using HiGHS, JuMP
         @test nok > 1000
         # The stop: a side that needs one more pass than it has left fails with its cause.
         b = PO.threshold_book(tf(; lt = Threshold(0.05)), wb01, [0.6, 0.3, 0.08, 0.02])
-        dropped, cause, passes = PO.threshold_side!(b, ProportionalRedistribution(), 1, 0)
+        dropped, freed, cause, passes = PO.threshold_side!(b, ProportionalRedistribution(),
+                                                           1, 0, true)
         @test occursin("limit of 3N", cause) && iszero(passes)
     end
 
@@ -414,6 +418,111 @@ using HiGHS, JuMP
         @test isa(res.retcode, OptimisationSuccess) && res.w ≈ [0.25, 0.25, 0.25, 0.3]
     end
 
+    @testset "The rule retry picks the run after a side moves its last held asset" begin
+        fin(wf, wb, w) = PO.finalise_weight_bounds(wf, wb, w)
+        cash(l, s) = Regex("a weight of $l on its long side and $s on its short side")
+        wls = WeightBounds(; lb = -1.0, ub = 1.0)
+        @test isa(tf().retry, FailureRetry)
+        # The cost of a success with a mass in cash, by each rule.
+        @test PO.retry_cost(FailureRetry(), (0.02, 0.06)) === 0.0
+        @test PO.retry_cost(BudgetRetry(), (0.02, 0.06)) === 1.0
+        @test PO.retry_cost(LeastCashRetry(), (0.02, -0.06)) ≈ 0.08
+        # A failure costs the most, and a success within the tolerance costs zero.
+        @test PO.threshold_run_cost(LeastCashRetry(), "failed", (0.0, 0.0)) == Inf
+        @test PO.threshold_run_cost(BudgetRetry(), nothing, (1e-17, 0.0)) === 0.0
+        # Under `retry = nothing` each run costs zero, so no other choice runs.
+        @test PO.threshold_run_cost(nothing, "failed", (0.0, 0.0)) === 0.0
+        # The short side under `nothing` drops -0.0001 and moves it to cash. FailureRetry
+        # keeps that run. BudgetRetry and LeastCashRetry try the other choice: the short asset
+        # goes to its threshold, and the rule of the long side funds it, so the budget stays
+        # and the gross exposure grows from 0.105 to 0.2411.
+        w = [0.0968, -0.0001, 0.0084]
+        mk(r) = tf(; st = Threshold(0.068), retry = r,
+                   wr = SideRedistribution(; l = ProportionalRedistribution()))
+        for r in (FailureRetry(), nothing)
+            rc, wn = @test_logs (:warn, cash(0.0, 0.0001)) fin(mk(r), wls, w)
+            @test isa(rc, OptimisationSuccess) && wn == [0.0968, 0, 0.0084]
+        end
+        f = (0.1052 + 0.0679) / 0.1052
+        for r in (BudgetRetry(), LeastCashRetry())
+            rc, wn = @test_logs fin(mk(r), wls, w)
+            @test isa(rc, OptimisationSuccess) && wn ≈ [0.0968 * f, -0.068, 0.0084 * f]
+            @test sum(wn) ≈ sum(w) && sum(abs, wn) ≈ 0.2411
+        end
+        # The nearer sum of the last long asset needs 0.01 that no rule gives. Each rule
+        # tries the other choice, which moves the asset to cash. `nothing` keeps the failure.
+        wb01c = WeightBounds(; lb = 0.0, ub = 1.0)
+        for r in (FailureRetry(), BudgetRetry(), LeastCashRetry())
+            rc, wn = @test_logs (:warn, cash(0.04, 0.0)) fin(tf(; lt = Threshold(0.05),
+                                                                wr = nothing, retry = r),
+                                                             wb01c, [0.03, 0.01])
+            @test isa(rc, OptimisationSuccess) && wn == [0, 0]
+        end
+        rc, wn = @test_logs fin(tf(; lt = Threshold(0.05), wr = nothing, retry = nothing),
+                                wb01c, [0.03, 0.01])
+        @test isa(rc, OptimisationFailure) && occursin("The long side needs a mass", rc.res)
+        # No run keeps the budget: the long side moves 0.02 to cash in each run. The last
+        # short asset sits at an equal distance from zero and its threshold, so it goes to
+        # zero, and 0.06 of the short side goes to cash. BudgetRetry keeps that first run.
+        # LeastCashRetry keeps the run that lifts the asset to -0.06, funded by the 0.03 that
+        # the short side frees.
+        w = [0.08, -0.03, -0.03, 0.02, 0.96]
+        mk3(r) = tf(; lt = Threshold(0.07), st = Threshold(0.06), wr = nothing, retry = r)
+        for r in (FailureRetry(), BudgetRetry(), nothing)
+            rc, wn = @test_logs (:warn, cash(0.02, 0.06)) fin(mk3(r), wls, w)
+            @test isa(rc, OptimisationSuccess) && wn == [0.08, 0, 0, 0, 0.96]
+        end
+        rc, wn = @test_logs (:warn, cash(0.02, 0.0)) fin(mk3(LeastCashRetry()), wls, w)
+        @test isa(rc, OptimisationSuccess) && wn == [0.08, 0, -0.06, 0, 0.96]
+        # A rule of the caller states its own cost, and the finaliser reads it: the run with
+        # no short mass in cash costs zero.
+        rc, wn = @test_logs (:warn, cash(0.02, 0.0)) fin(mk3(ShortCashRetry()), wls, w)
+        @test isa(rc, OptimisationSuccess) && wn == [0.08, 0, -0.06, 0, 0.96]
+        # A view keeps the rule and the reading of the masses.
+        v = PO.port_opt_view(tf(; wr = AssetRedistribution([1, 3]), retry = nothing,
+                                net = false), [1, 2])
+        @test isnothing(v.retry) && !v.net && v.wr.idx == [1]
+    end
+
+    @testset "The field net sets the freed mass of a side against its lifts, or not" begin
+        fin(wf, wb, w) = PO.finalise_weight_bounds(wf, wb, w)
+        cash(l, s) = Regex("a weight of $l on its long side and $s on its short side")
+        wls = WeightBounds(; lb = -1.0, ub = 1.0)
+        @test tf().net
+        # The short side frees 0.05 from asset 3, and lifts asset 4 by 0.05 to its threshold.
+        # Net: the two masses cancel, and the budget stays.
+        w = [0.8, 0.4, -0.05, -0.15]
+        for d_src in (NoDeficitSource(), CashDeficitSource())
+            rc, wn = @test_logs fin(tf(; st = Threshold(0.2), wr = nothing, d_src), wls, w)
+            @test isa(rc, OptimisationSuccess) && wn == [0.8, 0.4, 0, -0.2]
+        end
+        # Each: the 0.05 goes to cash, and the lift needs a source of its own. Under
+        # NoDeficitSource the first run fails, and the retry sends asset 4 to zero.
+        wf = tf(; st = Threshold(0.2), wr = nothing, net = false)
+        rc, wn = @test_logs (:warn, cash(0.0, 0.2)) fin(wf, wls, w)
+        @test isa(rc, OptimisationSuccess) && wn == [0.8, 0.4, 0, 0]
+        rc, wn = @test_logs fin(tf(; st = Threshold(0.2), wr = nothing, net = false,
+                                   retry = nothing), wls, w)
+        @test isa(rc, OptimisationFailure) &&
+              occursin("The short side needs a mass", rc.res)
+        # Under CashDeficitSource cash gives the lift, and takes the freed mass: as net.
+        rc, wn = @test_logs fin(tf(; st = Threshold(0.2), wr = nothing, net = false,
+                                   d_src = CashDeficitSource()), wls, w)
+        @test isa(rc, OptimisationSuccess) && wn == [0.8, 0.4, 0, -0.2]
+        # A rule of the long side funds the lift, and the freed 0.05 stays in cash.
+        wr = SideRedistribution(; l = ProportionalRedistribution())
+        rc, wn = @test_logs fin(tf(; st = Threshold(0.2), wr), wls, w)
+        @test isa(rc, OptimisationSuccess) && wn == [0.8, 0.4, 0, -0.2]
+        rc, wn = @test_logs (:warn, cash(0.0, 0.05)) fin(tf(; st = Threshold(0.2), wr,
+                                                            net = false), wls, w)
+        @test isa(rc, OptimisationSuccess) &&
+              wn ≈ [0.8 * 1.25 / 1.2, 0.4 * 1.25 / 1.2, 0, -0.2]
+        # A side with a built-in rule places its masses, so `net` changes nothing there.
+        wp = [0.6, 0.3, 0.08, 0.02]
+        @test owb(tf(; lt = Threshold(0.05), net = false), wb01, wp) ==
+              owb(tf(; lt = Threshold(0.05)), wb01, wp)
+    end
+
     @testset "Each claimed failure on random books is checked against a MIP" begin
         # The MIP of the same feasible set: each side and each zero kept. `drop` holds
         # each asset that the finaliser removed at zero, unless the bounds force it.
@@ -490,9 +599,12 @@ using HiGHS, JuMP
         @test PO.weight_finaliser_constraints(IterativeWeightFinaliser(), sets) ===
               IterativeWeightFinaliser()
         @test PO.weight_finaliser_constraints(tf(; lt = te), sets).lt.val == [0.05, 0, 0]
-        @test isa(PO.weight_finaliser_constraints(tf(; lt = te,
-                                                     d_src = CashDeficitSource()), sets).d_src,
-                  CashDeficitSource)
+        rwf = PO.weight_finaliser_constraints(tf(; lt = te, d_src = CashDeficitSource(),
+                                                 retry = LeastCashRetry(), net = false),
+                                              sets)
+        @test isa(rwf.d_src, CashDeficitSource) &&
+              isa(rwf.retry, LeastCashRetry) &&
+              !rwf.net
         @test_throws IsNothingError PO.weight_finaliser_constraints(tf(; lt = te), nothing)
         # Each optimiser with a `wf` field refuses a keyed finaliser with no sets.
         @test_throws IsNothingError EqualWeighted(; wf = tf(; lt = te))
@@ -617,7 +729,7 @@ using HiGHS, JuMP
         # book that removes a long moves it to cash.
         @test isnothing(tf(; lt = Threshold(0.21), wr = nothing).wr)
         @test isnothing(ThresholdWeightFinaliser(Threshold(0.21), nothing, nothing,
-                                                 NoDeficitSource()).wr)
+                                                 NoDeficitSource(), FailureRetry(), true).wr)
         wbls = WeightBounds(; lb = -1.0, ub = 1.0)
         wn = tf(; lt = Threshold(0.2), wr = nothing)
         rc, w = @test_logs (:warn, long01) PO.finalise_weight_bounds(wn, wbls,

@@ -136,13 +136,15 @@ end
 
 Fits the prior result that a programme set's row-reading slots are built on.
 
-The set fits its `pe` on the rows that the head holds, the same way a batch head fits a prior on any returns data. The prior reads its own source, whatever the source of the head's step is. When it states `x_src = ExcessSource()` the fit reads `X - B`, which [`benchmark_relative_returns`](@ref) gives. The fit reads the Asset Panel beside the rows, so the result answers `NaN` at an asset outside the prior's Coverage Universe. A set that reads no rows fits nothing. A [`BoundedAllocationSet`](@ref) reads no rows, so no caller asks it for a prior.
+The set fits its `pe` on the rows that the head holds, the same way a batch head fits a prior on any returns data. The prior reads its own source, whatever the source of the head's step is. When it states `x_src = ExcessSource()` the fit reads `X - B`, which [`benchmark_relative_returns`](@ref) gives. The fit reads the Asset Panel beside the rows, so the result answers `NaN` at an asset outside the prior's Coverage Universe.
+
+A set fits its prior only when a slot reads it, see [`set_reads_prior`](@ref). A set whose readers read the rows and no prior fits nothing. An exposure row over a [`DependencySpace`](@ref) is such a reader. A [`BoundedAllocationSet`](@ref) reads no rows, so no caller asks it for a prior.
 
 # Algorithm
 
- 1. Ask [`rows_needed`](@ref) whether the set reads the head's rows. It answers `nothing` when a slot reads them.
- 2. If no slot reads them, return `nothing`.
- 3. Check that `X` is not `nothing`.
+ 1. Ask [`rows_needed`](@ref) for the rows that the set reads. If it reads none, return `nothing`.
+ 2. Check that `X` is not `nothing`.
+ 3. If no slot of the set reads the prior, [`set_reads_prior`](@ref), return `nothing`.
  4. Fit `set.pe` on `X` with [`prior`](@ref), and return the result.
 
 # Arguments
@@ -166,12 +168,12 @@ The set fits its `pe` on the rows that the head holds, the same way a batch head
   - [`project`](@ref)
 """
 function allocation_set_prior(set::ProgrammeAllocationSet, X::Option{<:ReturnsResult})
-    if isnothing(rows_needed(set))
-        @argcheck(!isnothing(X),
-                  ArgumentError("a ProgrammeAllocationSet with a slot that reads the head's rows — weight bounds that read the returns, a ceiling built on its prior, a tracking error, a centrality or phylogeny estimator, an exposure row, a return floor or a Calibration Rule — reads them inside an Online Update alone; `project` was called with none."))
-        return prior(set.pe, X)
+    if rows_needed(set) == 0
+        return nothing
     end
-    return nothing
+    @argcheck(!isnothing(X),
+              ArgumentError("a ProgrammeAllocationSet with a slot that reads the head's rows — weight bounds that read the returns, a ceiling built on its prior, a tracking error, a centrality or phylogeny estimator, an exposure row, a return floor or a Calibration Rule — reads them inside an Online Update alone; `project` was called with none."))
+    return set_reads_prior(set) ? prior(set.pe, X) : nothing
 end
 """
     assert_set_prior_priced(pr::Nothing, X)
@@ -234,7 +236,7 @@ An entry is the block of a [`ProgrammeAllocationSet`](@ref) beside the block of 
 
 # Returns
 
-  - `(set, X, pr)::Tuple`: The entry with the prior result of the set, [`allocation_set_prior`](@ref) of the set on `X`. `pr` is `nothing` when the set reads no rows.
+  - `(set, X, pr)::Tuple`: The entry with the prior result of the set, [`allocation_set_prior`](@ref) of the set on `X`. `pr` is `nothing` when the set fits no prior, see [`set_reads_prior`](@ref).
 
 # Related
 
@@ -312,16 +314,80 @@ function allocation_set_priced_mask(imsk::Option{BitVector}, pmsk::BitVector,
     return keep
 end
 """
+    exposure_fit_mask(imsk::Option{BitVector}, gap::Nothing, X::ReturnsResult, strict::Bool)
+    exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsResult, strict::Bool)
+
+Composes the Investable Mask of a head with the assets that the exposure rows of a set can cover on the rows of the step.
+
+A set that fits no prior has no mask from a prior, see [`allocation_set_prior`](@ref). An exposure row over a [`FactorSpace`](@ref) that fits its loadings on the rows needs two cells of each asset, see [`regression_fit_gaps`](@ref). An asset that lists late has fewer cells while the window holds its first rows.
+
+The asset then departs from the step, as an asset that the prior of a set cannot price departs, see [`allocation_set_priced_mask`](@ref). It comes back at the first step at which the rows hold two cells of it. The function warns once, and names the assets. Under `strict` it refuses them. An asset that the head already left out raises no warning.
+
+# Algorithm
+
+ 1. When `gap` is `nothing`, the rows cover every asset. Return `imsk`.
+ 2. Keep the marks of the assets that `imsk` keeps. When none is left, return `imsk`.
+ 3. Refuse the assets under `strict`. Otherwise warn, and name them from `X.nx`, or by their indices when `X` has no names.
+ 4. Return `imsk` with the marked assets dropped.
+
+# Arguments
+
+  - `imsk`: The Investable Mask of the head and of the blocks before this one, or `nothing` when every asset is investable.
+  - `gap`: The assets that the exposure rows cannot cover, [`exposure_fit_gaps`](@ref), or `nothing`.
+  - `X`: The rows of the set, read for the asset names.
+  - `strict`: The `strict` flag of the online head that holds the set, [`projection_step_strict`](@ref).
+
+# Validation
+
+  - Under `strict = true`, the rows cover every asset that `imsk` keeps. Raises an [`IsNonFiniteError`](@ref).
+  - At least one asset stays. Raises an [`IsEmptyError`](@ref).
+
+# Returns
+
+  - `imsk::Option{BitVector}`: The composed mask.
+
+# Related
+
+  - [`allocation_set_entry_mask`](@ref)
+  - [`exposure_fit_gaps`](@ref)
+  - [`allocation_set_priced_mask`](@ref)
+"""
+function exposure_fit_mask(imsk::Option{BitVector}, ::Nothing, ::ReturnsResult, ::Bool)
+    return imsk
+end
+function exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsResult,
+                           strict::Bool)
+    # A user space states the gaps through `space_fit_gaps`, and its vector can be a field of
+    # the space, so the composition copies it and writes nothing into it.
+    gap = isnothing(imsk) ? gap : gap .& imsk
+    if !any(gap)
+        return imsk
+    end
+    assets = something(X.nx, eachindex(gap))[gap]
+    msg = "an exposure row of the Allocation Set fits its loadings on the rows of the step, and the rows hold fewer than two cells of $(count(gap)) asset(s) that the programme keeps: $(assets). A regression with an intercept needs two cells of each asset"
+    remedy = "The asset comes back at the first step at which the rows hold two of its cells. To keep it now, state the loadings on the space, `FactorSpace(; re = Regression(; M = M))`."
+    @argcheck(!strict,
+              IsNonFiniteError("$(msg), and `strict = true` refuses them. $(remedy)"))
+    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
+          maxlog = log_limit(:warn), _id = @log_id())
+    keep = isnothing(imsk) ? .!gap : imsk .& .!gap
+    @argcheck(any(keep),
+              IsEmptyError("the rows of the step hold two cells of no asset that the programme keeps, so the exposure rows of the Allocation Set cover no asset. $(remedy)"))
+    return keep
+end
+"""
     allocation_set_entry_mask(imsk::Option{BitVector}, b::Tuple{ProgrammeAllocationSet, ReturnsResult, Nothing})
     allocation_set_entry_mask(imsk::Option{BitVector}, b::Tuple{ProgrammeAllocationSet, ReturnsResult, AbstractPriorResult})
 
 Intersects the Investable Mask of a JuMP head with the mask of a block of a set, at the entry of the head.
 
-The shared entry [`resolve_block_entry`](@ref) folds the function over the entries of its blocks. A JuMP head first composes the mask of its own block with [`distance_reader_entry_mask`](@ref), in [`resolve_jump_optimiser`](@ref). The bare head of the projection programme of [`project`](@ref) starts from the mask of the prior of its set, so the set prices every asset that the bare head keeps, and no asset raises the warning of [`allocation_set_priced_mask`](@ref). The mask of the block of a set follows the same rules as the mask of the head, on the prior and the rows of the set. So an asset that one block cannot read departs from every block. A set that reads no rows fits no prior and has no distance reader, so its block keeps the mask.
+The shared entry [`resolve_block_entry`](@ref) folds the function over the entries of its blocks. A JuMP head first composes the mask of its own block with [`distance_reader_entry_mask`](@ref), in [`resolve_jump_optimiser`](@ref). The bare head of the projection programme of [`project`](@ref) starts from the mask of the prior of its set, so the set prices every asset that the bare head keeps, and no asset raises the warning of [`allocation_set_priced_mask`](@ref). The mask of the block of a set follows the same rules as the mask of the head, on the prior and the rows of the set. So an asset that one block cannot read departs from every block.
+
+A set that fits no prior has no distance reader. Its exposure rows can still fit their basis on the rows, and an asset that such a fit cannot cover departs, see [`exposure_fit_mask`](@ref).
 
 # Algorithm
 
- 1. When the prior `pr` of the entry is `nothing`, return `imsk`.
+ 1. When the prior `pr` of the entry is `nothing`, compose `imsk` with the assets that the exposure rows cover on `X`, [`exposure_fit_mask`](@ref). Return it.
  2. Read the `strict` flag of the online head with [`projection_step_strict`](@ref).
  3. Intersect `imsk` with the assets that `pr` prices, with [`allocation_set_priced_mask`](@ref).
  4. Compose the result with the assets that a [`FeatureDistance`](@ref) of the readers `ple` and `cte` of the set can read, [`feature_readable_mask`](@ref), on `X`.
@@ -334,7 +400,7 @@ The shared entry [`resolve_block_entry`](@ref) folds the function over the entri
 
 # Validation
 
-  - The rules of [`allocation_set_priced_mask`](@ref), [`feature_readable_mask`](@ref) and [`graph_reader_mask`](@ref), under the `strict` flag of the online head.
+  - The rules of [`allocation_set_priced_mask`](@ref), [`feature_readable_mask`](@ref), [`graph_reader_mask`](@ref) and [`exposure_fit_mask`](@ref), under the `strict` flag of the online head.
 
 # Returns
 
@@ -348,8 +414,10 @@ The shared entry [`resolve_block_entry`](@ref) folds the function over the entri
   - [`resolve_allocation_set_block`](@ref)
 """
 function allocation_set_entry_mask(imsk::Option{BitVector},
-                                   ::Tuple{ProgrammeAllocationSet, ReturnsResult, Nothing})
-    return imsk
+                                   b::Tuple{ProgrammeAllocationSet, ReturnsResult, Nothing})
+    set, X, _ = b
+    return exposure_fit_mask(imsk, exposure_fit_gaps(set.cbe.lcse, X), X,
+                             projection_step_strict())
 end
 function allocation_set_entry_mask(imsk::Option{BitVector},
                                    b::Tuple{ProgrammeAllocationSet, ReturnsResult,

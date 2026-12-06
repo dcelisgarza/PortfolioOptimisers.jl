@@ -3,7 +3,7 @@
  * ==========================================================================
  *
  *   docs/src/capability_catalogue.md   <- docs/generate_capability_catalogue.jl
- *   docs/src/api/NN_TypeHierarchy.md   <- docs/generate_type_hierarchy.jl
+ *   docs/src/TypeHierarchy.md          <- docs/generate_type_hierarchy.jl
  *
  * Wired in through `assets = [...]` in docs/make.jl.
  *

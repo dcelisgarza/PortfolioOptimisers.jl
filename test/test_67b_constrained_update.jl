@@ -10,7 +10,7 @@ programme under a slack linear constraint equals the closed form in both geometr
 Gram programme on the bare simplex matches a hand-written quadratic programme.
 =#
 using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates, Clarabel,
-      HiGHS, Pajarito, JuMP, Accessors
+      HiGHS, Pajarito, JuMP, Accessors, Logging
 # Two custom terms with the set as their owner (#1206).
 struct FirstAtMost <: PortfolioOptimisers.CustomJuMPConstraint
     ub::Float64
@@ -1601,8 +1601,10 @@ end
                                               space = FactorSpace(;
                                                                   re = Regression(; M = M)))
             eset = ProgrammeAllocationSet(; slv = slv, sets = sets3, lcse = ece)
-            @test isnothing(po.rows_needed(eset))
-            @test po.exposure_keyed(eset.lcse) && !po.exposure_keyed(nothing)
+            # Stated loadings read no row (#2591).
+            @test po.rows_needed(eset) == 0
+            @test po.exposure_rows_needed(eset.lcse) == 0
+            @test po.exposure_rows_needed(nothing) == 0
             wex = proj(resolve(eset, 3))
             @test dot(M[:, 1], wex) <= 0.3 + 1e-6
             @test !isapprox(wex, free; atol = 1e-4)
@@ -2646,8 +2648,11 @@ end
         fr = po.group_frames(OPS(; x_src = xs,
                                  set = gset(; pe = FactorPrior(; x_src = xs), lcse = ece)))
         @test fr.excess && isempty(fr.raw)
-        # A schedule of sets walks each entry.
-        td = TimeDependent([gset(), gset(; pe = EmpiricalPrior())])
+        # A schedule of sets walks each entry. The prior of an entry joins the group only
+        # when the entry fits it.
+        cap = Variance(; settings = RiskMeasureSettings(; ub = 1e-3))
+        td = TimeDependent([gset(; pe = EmpiricalPrior()),
+                            gset(; pe = EmpiricalPrior(), r = cap)])
         @test po.group_frames(OPS(; x_src = xs, set = td)).raw == ["set.val[2].pe"]
     end
 end
@@ -2684,7 +2689,7 @@ end
     ops = OPS()
     @test po.non_investable_universe(ops, ["A"]) === ops
     # A vector of slots reads rows when one of its entries does.
-    @test !po.exposure_keyed([1, 2])
+    @test po.exposure_rows_needed([1, 2]) == 0
     @test !po.fitted_on_rows([1, 2])
     @test po.fitted_on_rows([1, CentralityConstraint()])
     # The copy of a head shares no array with the original: the forecaster of its rule folds
@@ -2703,4 +2708,244 @@ end
     # again and keeps no forecaster state.
     fp = OPS(; alg = ForecastReversion(; me = PriorExpectedReturns()))
     @test isnothing(partial_fit!(fp, vw(1, 10)).cache.st)
+end
+
+# The rule before #2591: a factor space that keeps the fallback need of every row and reads
+# the prior, so its set fits a prior at each step, holds every row and holds the first step.
+struct FSPriorSpace <: PortfolioOptimisers.AbstractConstraintSpace
+    s::FactorSpace
+end
+function PortfolioOptimisers.constraint_space_basis(sp::FSPriorSpace, sets, rr,
+                                                    rd = nothing)
+    return PortfolioOptimisers.constraint_space_basis(sp.s, sets, rr, rd)
+end
+PortfolioOptimisers.pipe_reads(::FSPriorSpace) = (:returns, :prior)
+# A user space that reads the rows and no prior, and keeps the fallback of `space_fit_gaps`,
+# so it states no gap and its set needs no second row.
+struct RowsUserSpace <: PortfolioOptimisers.AbstractConstraintSpace
+    s::FactorSpace
+end
+function PortfolioOptimisers.constraint_space_basis(sp::RowsUserSpace, sets, rr,
+                                                    rd = nothing)
+    return PortfolioOptimisers.constraint_space_basis(sp.s, sets, rr, rd)
+end
+PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
+@testset "A programme set fits a prior only when a slot reads it (#2591)" begin
+    po = PortfolioOptimisers
+    OPS = po.OnlinePortfolioSelection
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 settings = Dict("verbose" => false))
+    fx = ["A", "B", "C", "D", "E", "F"]
+    M = [1.0 0.0; 0.5 0.5; 0.0 1.0; 0.8 0.2; 0.2 0.8; 0.3 0.3]
+    F = 0.01 .* randn(StableRNG(5), 60, 2)
+    X = F * transpose(M) .+ 0.001 .* randn(StableRNG(6), 60, 6)
+    fd = ReturnsResult(; nx = fx, X = X, nf = ["f1", "f2"], F = F)
+    # The asset F lists at row 31.
+    am = trues(60, 6)
+    am[1:30, 6] .= false
+    Xl = copy(X)
+    Xl[.!am] .= NaN
+    late = ReturnsResult(; nx = fx, X = Xl, nf = ["f1", "f2"], F = F,
+                         pnl = AssetPanel(; amsk = am, emsk = copy(am)))
+    fsets = UniverseSets(; dict = Dict("nx" => fx, "nf" => ["f1", "f2"]))
+    row(space) = ExposureConstraintEstimator(;
+                                             lce = LinearConstraintEstimator(;
+                                                                             val = "f1 <= 0.3"),
+                                             space = space)
+    pset(lcse; kw...) = ProgrammeAllocationSet(; slv = slv, sets = fsets, lcse = lcse,
+                                               kw...)
+    stated = FactorSpace(; re = Regression(; M = M))
+    fitted = FactorSpace(; re = StepwiseRegression(; x_src = DataSource()))
+    excess = FactorSpace(; re = StepwiseRegression(; x_src = ExcessSource()))
+    viaprior = FactorSpace(; re = StepwiseRegression())
+    sset, fset, pfset = pset(row(stated)), pset(row(fitted)), pset(row(viaprior))
+    old(space) = pset(row(FSPriorSpace(space)))
+    vw(rd, r) = po.port_opt_view(rd, r, :)
+    function walk(set, rd; w0 = nothing, alg = ExponentiatedGradient())
+        o = OPS(; alg = alg, set = set, w0 = w0)
+        W, n, held = Vector{Vector{Float64}}(), Int[], Bool[]
+        with_logger(NullLogger()) do
+            for t in axes(rd.X, 1)
+                o = partial_fit!(o, vw(rd, t:t))
+                push!(W, copy(o.cache.w))
+                push!(n, isnothing(o.cache.X) ? 0 : o.cache.X.n)
+                push!(held, !isnothing(o.cache.hold))
+            end
+        end
+        return W, n, held
+    end
+    @testset "The rows that the set holds and the prior that it fits" begin
+        # A stated basis reads no row. A fit on the rows reads every row and no prior.
+        @test po.rows_needed(stated) == 0 && isnothing(po.rows_needed(fitted))
+        @test po.rows_needed(sset) == 0 && !po.set_reads_prior(sset)
+        @test po.rows_needed(pset(PositionConstraintEstimator(; lce = row(stated)))) == 0
+        for space in (fitted, excess)
+            @test isnothing(po.rows_needed(pset(row(space))))
+            @test !po.set_reads_prior(pset(row(space)))
+        end
+        @test isnothing(po.rows_needed(pset([row(stated), row(fitted)])))
+        # A space that reads the loadings of the prior, and a slot that reads the prior,
+        # still fit it.
+        @test isnothing(po.rows_needed(pfset)) && po.set_reads_prior(pfset)
+        cset = pset(row(stated);
+                    r = Variance(; settings = RiskMeasureSettings(; ub = 1e-3)))
+        @test isnothing(po.rows_needed(cset)) && po.set_reads_prior(cset)
+        rows = vw(fd, 1:10)
+        @test isnothing(po.allocation_set_prior(sset, rows))
+        @test isnothing(po.allocation_set_prior(sset, nothing))
+        @test isnothing(po.allocation_set_prior(fset, rows))
+        @test_throws ArgumentError po.allocation_set_prior(fset, nothing)
+        @test isa(po.allocation_set_prior(pfset, rows), po.AbstractPriorResult)
+        @test isa(po.allocation_set_prior(old(fitted), rows), po.AbstractPriorResult)
+        # One row: the prior and the regression hold the step with their own reasons.
+        one = vw(fd, 1:1)
+        @test occursin("cover no asset", po.allocation_set_ready(fset, one))
+        @test occursin("covariance", po.allocation_set_ready(pfset, one))
+        @test isnothing(po.allocation_set_ready(sset, one))
+        @test isnothing(po.allocation_set_ready(fset, vw(fd, 1:2)))
+        @test isnothing(po.allocation_set_ready(fset, nothing))
+        # The hold follows the gaps that the spaces state, not the count of rows. A user
+        # space that reads every row and states no gap is built from the first row.
+        uset = pset(row(RowsUserSpace(stated)))
+        @test isnothing(po.rows_needed(uset)) && !po.set_reads_prior(uset)
+        @test isnothing(po.allocation_set_ready(uset, one))
+        Wu, nu, hu = walk(uset, fd)
+        @test nu == 1:60 && !any(hu)
+        @test dot(M[:, 1], Wu[1]) <= 0.3 + 1e-6
+    end
+    @testset "A stated basis holds no row and projects the start" begin
+        Wn, nn, hn = walk(sset, fd)
+        Wo, no, ho = walk(old(stated), fd)
+        @test all(iszero, nn) && no == 1:60
+        @test ho[1] && !any(hn)
+        @test dot(M[:, 1], Wn[1]) <= 0.3 + 1e-6
+        w0 = fill(1 / 6, 6)
+        ws = po.project_start(EntropicProjection(), sset, w0)
+        @test ws !== w0 && dot(M[:, 1], ws) <= 0.3 + 1e-6
+        @test po.project_start(EntropicProjection(), fset, w0) === w0
+        # The earlier rule held the first step and traded from the start that it did not
+        # project, so the books part. On the same book and the same rows, each step
+        # projects to the same weights.
+        q = [0.3, 0.1, 0.1, 0.2, 0.1, 0.2]
+        for r in (1:2, 1:10, 1:60)
+            step(set) = first(po.with_projection_step(vw(fd, r), 1) do
+                                  return po.project(EntropicProjection(), set, q, w0)
+                              end)
+            @test step(sset) == step(old(stated))
+        end
+    end
+    @testset "A fit on the rows fits no prior and gives the same weights" begin
+        for space in (fitted, excess)
+            rd = if space === excess
+                ReturnsResult(; nx = fx, X = X, nf = ["f1", "f2"], F = F,
+                              B = 0.001 .* randn(StableRNG(7), 60))
+            else
+                fd
+            end
+            Wn, nn, hn = walk(pset(row(space)), rd)
+            Wo, no, ho = walk(old(space), rd)
+            @test nn == no == 1:60
+            @test hn == ho && hn[1] && !any(hn[2:end])
+            @test Wn == Wo
+        end
+    end
+    @testset "An asset that lists late leaves the step until the rows hold two cells" begin
+        X10, X40 = vw(late, 1:10), vw(late, 1:40)
+        gap = po.exposure_fit_gaps(fset.cbe.lcse, X10)
+        @test gap == [false, false, false, false, false, true]
+        @test isnothing(po.exposure_fit_gaps(fset.cbe.lcse, X40))
+        @test po.exposure_fit_gaps(PositionConstraintEstimator(; lce = row(fitted)), X10) ==
+              gap
+        @test po.exposure_fit_gaps([row(stated), row(fitted)], X10) == gap
+        @test isnothing(po.exposure_fit_gaps([row(stated)], X10))
+        @test isnothing(po.space_fit_gaps(viaprior, X10))
+        @test isnothing(po.space_fit_gaps(stated, X10))
+        msk = @test_logs (:warn, r"fewer than two cells") po.allocation_set_entry_mask(nothing,
+                                                                                       (fset,
+                                                                                        X10,
+                                                                                        nothing))
+        @test msk == .!gap
+        @test isnothing(po.allocation_set_entry_mask(nothing, (fset, X40, nothing)))
+        # An asset that the head already left out raises no warning.
+        @test (@test_logs po.exposure_fit_mask(msk, copy(gap), X10, false)) == msk
+        # The gaps of a user space can be a field of the space, so the mask writes nothing
+        # into them.
+        g = BitVector([false, true, true, false, false, false])
+        g0 = copy(g)
+        imsk = BitVector([true, true, false, true, true, true])
+        @test with_logger(NullLogger()) do
+            return po.exposure_fit_mask(imsk, g, X10, false)
+        end == BitVector([true, false, false, true, true, true])
+        @test g == g0
+        @test_throws po.IsNonFiniteError po.exposure_fit_mask(nothing, copy(gap), X10, true)
+        @test_throws po.IsEmptyError with_logger(NullLogger()) do
+            return po.exposure_fit_mask(nothing, trues(6), X10, false)
+        end
+        # One row holds one cell of each asset.
+        @test po.regression_fit_gaps(fitted.re, vw(fd, 1:1)) == trues(6)
+        @test isnothing(po.regression_fit_gaps(fitted.re, vw(fd, 1:2)))
+        # The prior of the earlier rule left the asset out of the set at every step. The
+        # set now keeps it, and the Euclidean step gives it weight.
+        @test !po.investable_mask(po.allocation_set_prior(old(fitted), X40))[6]
+        alg = MirrorDescent(; proj = EuclideanProjection())
+        Wn, _, hn = walk(fset, late; alg = alg)
+        Wo, _, _ = walk(old(fitted), late; alg = alg)
+        @test count(hn) == 1
+        # The first step is held, so it keeps the start.
+        @test all(w -> iszero(w[6]), Wo[2:end]) && all(w -> iszero(w[6]), Wn[2:31])
+        @test any(w -> w[6] > 1e-6, Wn[32:end])
+    end
+end
+
+@testset "A set that fits no prior adds no prior to the group of the head (#2600)" begin
+    po = PortfolioOptimisers
+    OPS = po.OnlinePortfolioSelection
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 settings = Dict("verbose" => false))
+    fx = ["A", "B", "C", "D", "E", "F"]
+    M = [1.0 0.0; 0.5 0.5; 0.0 1.0; 0.8 0.2; 0.2 0.8; 0.3 0.3]
+    F = 0.01 .* randn(StableRNG(5), 60, 2)
+    X = F * transpose(M) .+ 0.001 .* randn(StableRNG(6), 60, 6)
+    # The benchmark has a gap at rows 5 and 20.
+    B = 0.001 .* randn(StableRNG(7), 60)
+    B[[5, 20]] .= NaN
+    rd = ReturnsResult(; nx = fx, X = X, nf = ["f1", "f2"], F = F, B = B)
+    fsets = UniverseSets(;
+                         dict = Dict("nx" => fx, "nf" => ["f1", "f2"],
+                                     "hubs" => ["S", "U"]))
+    row(space, val) = ExposureConstraintEstimator(;
+                                                  lce = LinearConstraintEstimator(;
+                                                                                  val = val),
+                                                  space = space)
+    fitted = row(FactorSpace(; re = StepwiseRegression(; x_src = DataSource())),
+                 "f1 <= 0.3")
+    xpe = EmpiricalPrior(; x_src = ExcessSource())
+    pset(lcse, pe; kw...) = ProgrammeAllocationSet(; slv = slv, sets = fsets, lcse = lcse,
+                                                   pe = pe, kw...)
+    fset = pset(fitted, xpe)
+    dset = pset(row(DependencySpace(), "S <= 0.3"), xpe)
+    for set in (fset, dset)
+        @test !po.set_reads_prior(set)
+        fr = po.group_frames(OPS(; set = set))
+        @test !fr.excess && isnothing(po.group_source(OPS(; set = set)))
+    end
+    # A slot that reads the prior brings it back into the group.
+    cset = pset(fitted, xpe; r = Variance(; settings = RiskMeasureSettings(; ub = 1e-3)))
+    @test po.set_reads_prior(cset) && po.group_frames(OPS(; set = cset)).excess
+    # The head warns of no mixed group, and the source of the prior it never fits moves no
+    # weight: the walk matches the walk of the same set under a raw prior.
+    function walk(set)
+        o = OPS(; set = set)
+        W = Vector{Vector{Float64}}()
+        for t in axes(rd.X, 1)
+            o = partial_fit!(o, po.port_opt_view(rd, t:t, :))
+            push!(W, copy(o.cache.w))
+        end
+        return W
+    end
+    tl = Test.TestLogger(; min_level = Logging.Warn)
+    Wx = with_logger(() -> walk(fset), tl)
+    @test !any(l -> occursin("ExcessSource", string(l.message)), tl.logs)
+    Wr = with_logger(() -> walk(pset(fitted, EmpiricalPrior())), NullLogger())
+    @test Wx == Wr
 end

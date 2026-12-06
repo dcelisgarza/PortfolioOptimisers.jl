@@ -202,6 +202,19 @@ quietly(f) = withenv(f, "GITHUB_ACTIONS" => nothing, "GITHUB_STEP_SUMMARY" => no
                   vcat(["docs/Twice.jl", "docs/notes.jl"], FIXTURE_SCOPED)
             @test CH.source_files(; root = dir) == FIXTURE_SCOPED
 
+            # A path with a merge conflict sits in the index at stages 1, 2 and 3 (issue #2496),
+            # and is listed once.
+            blob = strip(read(`git -C $dir rev-parse :docs/notes.jl`, String))
+            entries = join(("100644 $blob $s\tdocs/notes.jl\n" for s in 1:3))
+            run(pipeline(`git -C $dir update-index --force-remove docs/notes.jl`;
+                         stdout = devnull, stderr = devnull))
+            run(pipeline(`git -C $dir update-index --index-info`; stdin = IOBuffer(entries),
+                         stdout = devnull, stderr = devnull))
+            @test count(==("docs/notes.jl"), split(read(`git -C $dir ls-files`, String))) ==
+                  3
+            @test CH.tracked_jl_files(; root = dir) ==
+                  vcat(["docs/Twice.jl", "docs/notes.jl"], FIXTURE_SCOPED)
+
             # The fixture has no commit, so the reader gives its own answer rather than the live
             # checkout's commit.
             @test CH.git_short_commit(; root = dir) == "unknown"
