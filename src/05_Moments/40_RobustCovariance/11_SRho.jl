@@ -76,13 +76,15 @@ $(DocStringExtensions.TYPEDEF)
 
 Sets the right side of the M-scale of the bisquare rho to ``b = \\mathrm{bdp} \\, (1 - p/n)``, the default rule.
 
-The constant ``c^2`` comes from the same ``b``, see [`bisquare_constant`](@ref). Since ``b \\le (n - p)/(2n)``, ``n (1 - b) \\ge (n + p)/2 > p``. The condition of [`AbstractRightSideRule`](@ref) then holds on every sample of ``n > p`` observations in general position, and the S estimate exists. The search then does not depend on the number of its starts.
+The constant ``c^2`` comes from the same ``b``, see [`bisquare_constant`](@ref). Since ``b \\le (n - p)/(2n)``, ``n (1 - b) \\ge (n + p)/2 > p``. The condition of [`AbstractRightSideRule`](@ref) then holds on every sample of ``n > p`` observations in general position, and the S estimate exists.
+
+More starts of the search then do not take the determinant towards zero. The search can still stop at a local minimum. On 3 of 48 normal samples of 9 to 30 observations of 5 or 10 assets, [`FastS`](@ref) found a smaller determinant than [`DetS`](@ref). Its 20, 200 and 2000 starts found the same determinant.
 
 At `bdp = 1/2`, ``b = (n - p)/(2n)``. [lopuhaa1991](@citet) tie this right side to the largest breakdown point of an affine equivariant estimator of ``n`` observations of ``p`` assets. As ``n`` grows, ``b`` tends to `bdp`, and the asymptotic breakdown point is `bdp`. [`RockeRho`](@ref) takes the same right side.
 
-The S estimate agrees with `CovSest(bdp = (n - p)/(2n))` of the R package `rrcov`, version 1.7-7. The MM estimate agrees with `CovMMest(bdp = (n - p)/(2n))`. The manual of `CovSest` gives ``(n - p)/(2n)`` as the lowest `bdp`. On 118 samples of 2 to 10 assets, the median distance was `1e-9` for the S estimate and `1e-4` for the MM estimate. On 4 samples, the two searches reached different local minima.
+At `bdp = 1/2`, the S estimate agrees with `CovSest(bdp = (n - p)/(2n))` of the R package `rrcov`, version 1.7-7. The MM estimate agrees with `CovMMest(bdp = (n - p)/(2n))`. The manual of `CovSest` gives ``(n - p)/(2n)`` as the lowest `bdp`. On 118 samples of 2 to 10 assets, the median distance was `1e-9` for the S estimate and `1e-4` for the MM estimate. On 4 samples, the two searches reached different local minima.
 
-On a short window, the estimate is nearer the sample covariance than the one of [`AsymptoticRightSide`](@ref), because a small ``b`` gives a large ``c^2``. On a sample of 100 observations of 3 assets with 5 outliers, the S estimates differ by 3.7 % and the MM estimates by 0.7 %. With 5 or 10 assets, the S estimates differ by 3 % to 7 % at ``n = 5p``, and by 30 % to 60 % at ``n \\le 3p``.
+On a short window, the estimate is nearer the sample covariance than the one of [`AsymptoticRightSide`](@ref), because a small ``b`` gives a large ``c^2``. On a sample of 100 observations of 3 assets with 5 outliers, the S estimates differ by 3.7 % and the MM estimates by 0.7 %. With 5 or 10 assets, the median S estimates differ by 3 % to 16 % at ``n = 5p``. They differ by 15 % to 50 % at ``n \\le 3p``.
 
 # Examples
 
