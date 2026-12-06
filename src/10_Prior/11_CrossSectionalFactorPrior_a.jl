@@ -478,7 +478,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
 
     A robust scatter, such as [`MCDCovariance`](@ref) or [`TylerCovariance`](@ref), needs more observations than assets, and the fit counts only the observations that it keeps. Over a shorter window the prior gives the `NaN` estimate with a warning. A robust scatter also needs data in general position, as [`needs_general_position`](@ref) answers. Zero in the cells of a late listing, before it lists and while its variance warms up, puts the rows on a hyperplane. The scatter reads only the assets that are active at every observation of the window, and each other asset takes the diagonal. A missing return of such an asset takes zero, as for a plain estimator.
 
-    Such an asset can also hold a block of gaps. A Leverage-One Pair under [`MaskedLeverageOne`](@ref) holds one, and so does an asset that lists inside the warm-up of a Descriptor. A robust scatter can then still raise a `DomainError`.
+    Such an asset can also hold a block of gaps. A Leverage-One Pair under [`MaskedLeverageOne`](@ref) holds one, and so does an asset that lists inside the warm-up of a Descriptor. The scatter also leaves out each asset whose standardised return is finite at no more than half of the observations that it keeps. Such an asset takes the diagonal too, see [`cross_sectional_scatter_assets`](@ref).
     """
     @fprop @vprop ce
     """

@@ -154,6 +154,16 @@ end
 # recoverable from the carrier and that count alone.
 fit_rows(rd, pr) = (size(rd.X, 1) - size(pr.X, 1) + 1):size(rd.X, 1)
 
+# The standardised idiosyncratic returns with no fill that the scatter of `pe` reads, and their
+# active mask, rebuilt from the result `pr` of the batch fit on `rd`.
+function csfp_scatter_input(pe, pr, rd)
+    PO = PortfolioOptimisers
+    rr = pr.rr
+    amr = view(rd.pnl.amsk, fit_rows(rd, pr), :)
+    E = PO.leverage_one_residuals(pe.l1mask, rr.csr.h1, rr.csr.eps)
+    return PO.cross_sectional_standardised_residuals(E, rr.vs, amr; filled = false), amr
+end
+
 # A matrix processing estimator of a caller, which is not a `MatrixProcessing`. The prior builds it
 # and never fits it.
 struct CsfpCallerMatrixProcessing <: PortfolioOptimisers.AbstractMatrixProcessingEstimator end
@@ -2140,8 +2150,7 @@ end
     end
     @test isequal(pro.sigma, pr.sigma) && isequal(pro.mu, pr.mu)
     @test isnothing(PO.cross_sectional_scatter_assets(MCDCovariance(),
-                                                      view(rdh.pnl.amsk, fit_rows(rdh, pr),
-                                                           :)))
+                                                      csfp_scatter_input(pe, pr, rdh)...))
     @test all(isfinite, pr.sigma[csfp_investable(pr), csfp_investable(pr)])
     # The rows: asset 1 lists at row 2, and assets 2 to 4 are active at every row, with one
     # missing return each. A robust scatter reads assets 2 to 4, with zero in each gap. A plain
@@ -2167,11 +2176,74 @@ end
     ev = [1.0, 2.0, 3.0, 4.0]
     amsk0 = copy(amsk)
     amsk0[1, :] .= false
-    @test PO.cross_sectional_scatter_assets(MCDCovariance(), amsk0) == falses(4)
+    @test PO.cross_sectional_scatter_assets(MCDCovariance(), S, amsk0) == falses(4)
     @test isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk0))
     D = PO.cross_sectional_idiosyncratic_covariance(0.5, MCDCovariance(), Posdef(), S, ev,
                                                     amsk0)
     @test LinearAlgebra.isdiag(D) && LinearAlgebra.diag(D) ≈ ev
+end
+
+@testset "A robust idiosyncratic scatter leaves out an asset that is active at every observation and finite at no more than half of the kept rows (#2660)" begin
+    PO = PortfolioOptimisers
+    # An asset that is active at every row can still hold a block of gaps. One that lists
+    # inside the warm-up of a Descriptor has no residual until that warm-up ends, and the
+    # residual of a Leverage-One Pair is a gap at each row. The fill made the block one
+    # value, so MCD, S, MM, Tyler and the shrunk scatters raised a `DomainError` from `prior`
+    # on 10 to 12 of 12 seeds of each panel below. Such an asset now takes the diagonal.
+    mom = vcat(csfp_factors(),
+               ["mom" =>
+                    CompositeExposure(; descriptors = [RollingLogReturn(; window = 60)],
+                                      family = "style")])
+    rd1 = csfp_panel(; n_assets = 40, n_observations = 150, late_listing_proba = 0.3,
+                     delisting_proba = 0, missing_ratio = 0, seed = 1).rd
+    rd2 = csfp_panel(; n_assets = 40, n_observations = 200, n_industries = 16,
+                     late_listing_proba = 0, delisting_proba = 0, missing_ratio = 0,
+                     seed = 1).rd
+    ce4 = (MCDCovariance(), SCovariance(), MMCovariance(), TylerCovariance())
+    for (f, rd, ces) in ((mom, rd1,
+                          (ce4..., MCDCovariance(; shr = MCDShrinkage()),
+                           TylerCovariance(; shr = TylerShrinkage()))), (csfp_factors(), rd2, ce4))
+        for ce in ces
+            pe = CrossSectionalFactorPrior(; lambda = 1, factors = f, th = 0.5, ce = ce,
+                                           minra = 5)
+            pr, pro = with_logger(NullLogger()) do
+                return prior(pe, rd), prior(partial_fit!(pe, rd))
+            end
+            @test !PO.prices_no_asset(pr)
+            i = csfp_investable(pr)
+            @test all(isfinite, pr.sigma[i, i])
+            # The fold reads the rows of the batch fit.
+            @test isequal(pro.sigma, pr.sigma) && isequal(pro.mu, pr.mu)
+            # Some investable asset that is active at every row is left out, and it
+            # covaries with no asset, up to the round-off of the repair. A Leverage-One Pair
+            # can have no idiosyncratic variance, so the bound is on the covariance.
+            S, amr = csfp_scatter_input(pe, pr, rd)
+            cmsk = PO.cross_sectional_scatter_assets(ce, S, amr)
+            out = filter(j -> all(view(amr, :, j)) && !cmsk[j], i)
+            @test !isempty(out)
+            D = pr.rr.esigma
+            tol = 1e-12 * maximum(LinearAlgebra.diag(D)[i])
+            @test all(abs(D[j, k]) <= tol for j in out for k in i if k != j)
+        end
+    end
+    # The rows: asset 1 has one missing return, asset 2 is finite at three of the six kept
+    # rows, asset 3 at four of them, and asset 4 lists at row 2. Rows 7 and 8 hold a finite
+    # cell at asset 4 alone, so the scatter keeps none of them, and they count for no asset.
+    S = [0.1 NaN NaN NaN; 0.2 NaN NaN 0.5; NaN NaN 0.3 0.1; 0.4 0.1 0.2 0.3;
+         0.5 0.6 -0.1 0.2;
+         -0.3 0.2 0.7 0.4; NaN NaN NaN 0.9; NaN NaN NaN -0.2]
+    amsk = trues(8, 4)
+    amsk[1, 4] = false
+    @test PO.cross_sectional_scatter_assets(MCDCovariance(), S, amsk) ==
+          [true, false, true, false]
+    _, X, _, _ = PO.cross_sectional_correlation_rows(MCDCovariance(), S, amsk)
+    @test X == [0.1 0.0; 0.2 0.0; 0.0 0.3; 0.4 0.2; 0.5 -0.1; -0.3 0.7]
+    # A plain `ce` reads every asset.
+    @test isnothing(PO.cross_sectional_scatter_assets(Covariance(), S, amsk))
+    # With no kept row, half of the rows is no rule, so the scatter keeps the assets that are
+    # active at every row, and the guard reads the row limit over no row.
+    @test isnothing(PO.cross_sectional_scatter_assets(MCDCovariance(), fill(NaN, 3, 2),
+                                                      trues(3, 2)))
 end
 
 # A covariance estimator of a caller that folds through the `Covariance` that it holds, and
