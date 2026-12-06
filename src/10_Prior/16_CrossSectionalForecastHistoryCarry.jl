@@ -228,7 +228,7 @@ Brings the input of the idiosyncratic correlation of the carry fold of a Cross-S
 
  1. Return no rows and no estimator when `th` is zero, because the correlation reads no residual.
  2. Standardise the rows of the step with no fill with [`cross_sectional_standardised_residuals`](@ref).
- 3. When `pe.ce` does not fold, as [`supports_partial_fit`](@ref) answers, append the rows to `Sc0`. The call with no data estimates the correlation over them again.
+ 3. When `pe.ce` does not fold, as [`supports_partial_fit`](@ref) answers, append the rows to `Sc0`. The call with no data estimates the correlation over them again. Do the same when `pe.ce` answers `true` to [`needs_general_position`](@ref) and its [`gap_fill_value`](@ref) is finite. Such a `ce` reads the assets of [`cross_sectional_scatter_assets`](@ref) over every fitted observation, and a step does not know them.
  4. Otherwise, fold the rows into `ce0` with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps, and keep no row. When `ce0` is `nothing`, fold them into `pe.ce`. The call with no data reads the correlation from the state of `ce`. A step that this rule leaves with no row folds nothing and keeps `ce0`. While `ce0` is `nothing`, the state carries no `ce`. The call with no data then estimates the correlation over every fitted observation, as the batch fit does.
 
 # Arguments
@@ -256,7 +256,10 @@ function cross_sectional_carry_correlation(pe::CrossSectionalFactorPrior, Sc0, c
         return (; Sc = nothing, ce = nothing)
     end
     Sc = cross_sectional_standardised_residuals(E, V, A; filled = false)
-    if !supports_partial_fit(pe.ce)
+    # A scatter that needs general position reads the assets of every fitted observation,
+    # which no step knows, so it keeps its rows (#2655).
+    if !supports_partial_fit(pe.ce) ||
+       (needs_general_position(pe.ce) && isfinite(gap_fill_value(pe.ce)))
         return (; Sc = cross_sectional_fold_append(Sc0, Sc), ce = nothing)
     end
     # A `ce` that folds carries the correlation, so the state keeps no row with no fill
@@ -273,7 +276,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the estimator, the rows, the keyword arguments and the assets with which a covariance estimator reads the standardised idiosyncratic returns.
 
-The batch fit passes them to `Statistics.cov`, and the carry fold passes the rows of each step to [`partial_fit!`](@ref). So the two routes read the gaps of the rows by one rule. The guard of the batch fit, [`cross_sectional_scatter_message`](@ref), reads the same rows. A robust scatter does not fold. The carry fold keeps its rows, and the call with no data reads them as the batch fit does.
+The batch fit passes them to `Statistics.cov`, and the carry fold passes the rows of each step to [`partial_fit!`](@ref). So the two routes read the gaps of the rows by one rule. The guard of the batch fit, [`cross_sectional_scatter_message`](@ref), reads the same rows. The carry fold keeps the rows of a `ce` that needs data in general position, and the call with no data reads them as the batch fit does.
 
 # Algorithm
 

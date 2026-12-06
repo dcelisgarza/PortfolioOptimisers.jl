@@ -2167,6 +2167,49 @@ end
     @test LinearAlgebra.isdiag(D) && LinearAlgebra.diag(D) ≈ ev
 end
 
+# A covariance estimator of a caller that folds through the `Covariance` that it holds, and
+# that needs data in general position. Each trait is public, so a caller can state both.
+struct CsfpGeneralPositionFold{T} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    ce::T
+end
+function PortfolioOptimisers.needs_general_position(::CsfpGeneralPositionFold)
+    return true
+end
+function PortfolioOptimisers.supports_partial_fit(::CsfpGeneralPositionFold)
+    return true
+end
+function Statistics.cov(ce::CsfpGeneralPositionFold, X::PortfolioOptimisers.MatNum;
+                        kwargs...)
+    return cov(ce.ce, X; kwargs...)
+end
+function Statistics.cov(ce::CsfpGeneralPositionFold)
+    return cov(ce.ce)
+end
+function PortfolioOptimisers.partial_fit!(ce::CsfpGeneralPositionFold,
+                                          X::PortfolioOptimisers.MatNum; kwargs...)
+    return CsfpGeneralPositionFold(partial_fit!(ce.ce, X; kwargs...))
+end
+
+@testset "A scatter that folds and needs data in general position keeps its rows on the carry fold, so the fold reads the assets of the batch fit (#2655)" begin
+    PO = PortfolioOptimisers
+    # The batch fit reads the assets that are active at every fitted observation. A step
+    # knows only its own rows, so a fold of the rows of each step read other assets at each
+    # step, and the state held the covariance of those assets alone.
+    rd = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0.3,
+                    delisting_proba = 0, missing_ratio = 0).rd
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                   ce = CsfpGeneralPositionFold(Covariance()), minra = 5)
+    st = partial_fit!(pe, PO.port_opt_view(rd, 1:120, :))
+    st = partial_fit!(st, PO.port_opt_view(rd, 121:200, :))
+    @test isnothing(st.cache.ce) && !isnothing(st.cache.Sc)
+    pr, ps, po = with_logger(NullLogger()) do
+        return prior(pe, rd), prior(st), prior(partial_fit!(pe, rd))
+    end
+    @test isequal(po.sigma, pr.sigma) && isequal(po.mu, pr.mu)
+    i = csfp_investable(pr)
+    @test isapprox(ps.sigma[i, i], pr.sigma[i, i]; rtol = 1e-12)
+end
+
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose
 # warm-up is longer than the history of one factor. It writes `NaN` over the mean, the row
 # and the column of each factor in `k` of the factor prior it wraps.
