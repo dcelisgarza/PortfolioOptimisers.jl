@@ -266,6 +266,8 @@ end
     tyler_intensity(rule::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm,
                     W::MatNum, w::Option{<:StatsBase.AbstractWeights},
                     centre::Option{<:VecNum})
+    tyler_intensity(rule::ConditionNumberIntensity, alg::TraceNormalisedShrinkage,
+                    W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::VecNum)
     tyler_intensity(rule::SphericityIntensity, alg::AbstractTylerShrinkageAlgorithm,
                     W::MatNum, w::Option{<:StatsBase.AbstractWeights},
                     centre::Option{<:VecNum})
@@ -283,7 +285,9 @@ One asset has one shape, which every intensity gives. The formulas of [`Spherici
 
 [`tyler_fit`](@ref) calls the method with the centre of its fit, `nothing` for the joint location. A number, [`SphericityIntensity`](@ref), [`OracleIntensity`](@ref) and [`AsymptoticIntensity`](@ref) do not read the centre. [`assert_tyler_intensity`](@ref) then refuses an intensity at or below the bound of the fit, see [`tyler_intensity_bound`](@ref).
 
-[`ConditionNumberIntensity`](@ref) reads the shapes at the centre zero, see [`condition_reached`](@ref). With no fixed centre, the rule of its field `joint_fit` gives the intensity, see [`joint_rule_intensity`](@ref). Under the default [`ClimbJointFit`](@ref) with [`PenalisedShrinkage`](@ref), the intensity at the centre zero can be at or below the bound of the fit. The rule then bisects again above that bound, and reads the shapes of [`tyler_steps`](@ref) with the joint location. This occurs with no more observations than assets. The rule then takes the smallest intensity from there up at which the fit with the joint location converges, see [`joint_fit_intensity`](@ref).
+[`ConditionNumberIntensity`](@ref) reads the shapes at the centre zero, see [`condition_reached`](@ref). With [`PenalisedShrinkage`](@ref), its bisection starts at the bound of [`tyler_intensity_bound`](@ref). [`TraceNormalisedShrinkage`](@ref) reads only the sign of that bound, so its shape exists at every intensity above zero, and its bisection starts at zero. Otherwise the two methods are the same search.
+
+With no fixed centre, the rule of its field `joint_fit` gives the intensity, see [`joint_rule_intensity`](@ref). Under the default [`ClimbJointFit`](@ref) with [`PenalisedShrinkage`](@ref), the intensity at the centre zero can be at or below the bound of the fit. The rule then bisects again above that bound, and reads the shapes of [`tyler_steps`](@ref) with the joint location. This occurs with no more observations than assets. The rule then takes the smallest intensity from there up at which the fit with the joint location converges, see [`joint_fit_intensity`](@ref).
 
 With no fixed centre, [`tyler_fit`](@ref) takes the same step after the intensity of every other rule, see [`joint_fit_floor`](@ref). The method of another rule returns the intensity of its own formula.
 
@@ -316,6 +320,13 @@ function tyler_intensity(rule::ConditionNumberIntensity,
     reaches(rho) = condition_reached(rule, alg, W, w, centre, rho, false)
     z = zero(lo)
     return lo < z && reaches(z) ? z : smallest_intensity(reaches, lo)
+end
+function tyler_intensity(rule::ConditionNumberIntensity, alg::TraceNormalisedShrinkage,
+                         W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::VecNum)
+    lo = tyler_intensity_bound(W, w)
+    reaches(rho) = condition_reached(rule, alg, W, w, centre, rho, false)
+    z = zero(lo)
+    return lo < z && reaches(z) ? z : smallest_intensity(reaches, z)
 end
 function tyler_intensity(rule::ConditionNumberIntensity,
                          alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
