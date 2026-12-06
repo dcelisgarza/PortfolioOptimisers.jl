@@ -453,7 +453,7 @@ commit = "4722d63ba37"
 "src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { cyc = 4, cog = 6, arg = 7, cyc_sum = 52, cog_sum = 24, arg_sum = 50, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { cyc = 6, cog = 5, arg = 5, cyc_sum = 116, cog_sum = 53, arg_sum = 139, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { cyc = 3, cog = 3, arg = 5, cyc_sum = 16, cog_sum = 11, arg_sum = 25, macros = [] }
-"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 9, cog = 13, arg = 8, cyc_sum = 131, cog_sum = 128, arg_sum = 115, macros = ["@propagatable"] }
+"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 10, cog = 14, arg = 8, cyc_sum = 142, cog_sum = 138, arg_sum = 134, macros = ["@propagatable"] }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { cyc = 8, cog = 9, arg = 8, cyc_sum = 55, cog_sum = 45, arg_sum = 74, macros = ["@forward_properties", "@propagatable"] }
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { cyc = 5, cog = 5, arg = 13, cyc_sum = 64, cog_sum = 25, arg_sum = 73, macros = ["@propagatable"] }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { cyc = 5, cog = 8, arg = 4, cyc_sum = 21, cog_sum = 9, arg_sum = 43, macros = [] }

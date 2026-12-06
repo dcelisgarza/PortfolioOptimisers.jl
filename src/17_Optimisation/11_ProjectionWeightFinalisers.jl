@@ -539,6 +539,139 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype of the rules that pick the run of a `ThresholdWeightFinaliser` after a side moves its last asset.
+
+A side whose last held weight is under its threshold moves it to the nearer of zero and that threshold. The other choice gives another run. The field `retry` of the finaliser holds the rule that states when the finaliser tries the other choice, and which run it keeps. `retry = nothing` tries no other choice, and keeps the first run.
+
+The finaliser gives each run a cost. A failure costs the most, and a success that moves no mass to cash costs zero. The rule states the cost of a success that moves a mass to cash or from cash. The finaliser runs the other choices while the kept run costs more than zero, and it keeps the first run of the least cost.
+
+| Value                    | A success with a mass in cash                                                                    |
+|:------------------------ |:------------------------------------------------------------------------------------------------ |
+| [`FailureRetry`](@ref)   | costs zero. It stands, and the finaliser tries the other choice after a failure alone.           |
+| [`BudgetRetry`](@ref)    | costs one. A later run that keeps the budget replaces it, and the first such success stands.     |
+| [`LeastCashRetry`](@ref) | costs its mass in cash. A later run that keeps the budget, or that moves less mass, replaces it. |
+
+A concrete type that names a rule subtypes `AbstractRetryRule`.
+
+# Interfaces
+
+To implement a new concrete type that works seamlessly with the library, subtype `AbstractRetryRule` and implement the following method:
+
+## retry_cost
+
+  - `retry_cost(rule::AbstractRetryRule, cash::NTuple{2, Number}) -> Number`: The non-negative cost of a run that succeeds with the mass `cash` in cash.
+
+### Arguments
+
+  - `rule`: The concrete subtype instance.
+  - `cash`: The mass that the run moved to cash on each side, in the absolute weights of the side. A deficit from cash is a negative mass.
+
+### Returns
+
+  - `cost::Number`: The cost. Zero keeps the run and ends the retry.
+
+### Examples
+
+```jldoctest
+julia> struct LongCashRetry <: PortfolioOptimisers.AbstractRetryRule end
+
+julia> PortfolioOptimisers.retry_cost(::LongCashRetry, cash::NTuple{2, Number}) = abs(cash[1]);
+
+julia> PortfolioOptimisers.retry_cost(LongCashRetry(), (0.02, 0.1))
+0.02
+```
+
+# Related
+
+  - [`FailureRetry`](@ref)
+  - [`BudgetRetry`](@ref)
+  - [`LeastCashRetry`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+  - [`retry_cost`](@ref)
+"""
+abstract type AbstractRetryRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Tries the other choice of the last held asset of a side after a failure alone. A run of a `ThresholdWeightFinaliser` that moves a mass to cash succeeds, so it stands.
+
+This is the default. The first run that succeeds stands. When every run fails, the finaliser reports the failure of the first run.
+
+# Related
+
+  - [`AbstractRetryRule`](@ref)
+  - [`BudgetRetry`](@ref)
+  - [`LeastCashRetry`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+"""
+struct FailureRetry <: AbstractRetryRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Tries the other choice of the last held asset of a side after a failure or a move to cash.
+
+A run of a `ThresholdWeightFinaliser` that keeps the budget wins.
+
+The first run that succeeds and moves no mass to cash stands. When no run keeps the budget, the first run that succeeds stands. The other choice can lift the last held asset to its threshold, and the rule of the other side then funds the lift. The weights can then move further than under [`FailureRetry`](@ref), and the gross exposure can rise.
+
+# Related
+
+  - [`AbstractRetryRule`](@ref)
+  - [`FailureRetry`](@ref)
+  - [`LeastCashRetry`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+"""
+struct BudgetRetry <: AbstractRetryRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Tries the other choice of the last held asset of a side, and keeps the run of the least mass in cash.
+
+It tries the other choices as [`BudgetRetry`](@ref) does. A run of a `ThresholdWeightFinaliser` that keeps the budget wins. When no run keeps it, the run that succeeds with the least sum of the absolute masses in cash stands. The first run wins a tie.
+
+# Related
+
+  - [`AbstractRetryRule`](@ref)
+  - [`FailureRetry`](@ref)
+  - [`BudgetRetry`](@ref)
+  - [`ThresholdWeightFinaliser`](@ref)
+"""
+struct LeastCashRetry <: AbstractRetryRule end
+"""
+    retry_cost(rule::AbstractRetryRule, cash::NTuple{2, Number}) -> Number
+
+Give the cost of a run of a [`ThresholdWeightFinaliser`](@ref) that succeeds with the mass `cash` in cash.
+
+A deficit from cash is a negative mass.
+
+[`threshold_run_cost`](@ref) reads it for a run whose mass in cash is over the tolerance of [`weights_bound_tolerance`](@ref).
+
+# Arguments
+
+  - `rule`: The retry rule of the finaliser.
+  - `cash::NTuple{2, Number}`: The mass that the run moved to cash, long side then short side, each in the absolute weights of its side.
+
+# Returns
+
+  - `cost::Number`: The cost of the run. [`FailureRetry`](@ref) gives zero, and [`BudgetRetry`](@ref) gives one. [`LeastCashRetry`](@ref) gives the sum of the absolute masses of the two sides.
+
+# Related
+
+  - [`AbstractRetryRule`](@ref)
+  - [`threshold_run_cost`](@ref)
+"""
+function retry_cost(::FailureRetry, cash::NTuple{2, Number})
+    return zero(eltype(cash))
+end
+function retry_cost(::BudgetRetry, cash::NTuple{2, Number})
+    return one(eltype(cash))
+end
+function retry_cost(::LeastCashRetry, cash::NTuple{2, Number})
+    return sum(abs, cash)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Removes each held position under a least weight, holds the bounds, and moves the mass inside each side by a rule.
 
 It needs no solver and no binary variable. The least weight of a long is `lt`, and the least absolute weight of a short is `st`. The greatest absolute weight is the cap that the weight bounds give: `ub` for a long and `-lb` for a short. The rule `wr` is a member of [`AbstractWeightRedistributionAlgorithm`](@ref), or `nothing`, and it states where every moved mass goes. Each side keeps its sign, and a zero weight stays zero unless its bounds force a holding. Unlike the other members of [`WeightFinaliser`](@ref), it changes weights that lie in their bounds when a held weight is under its threshold.
@@ -549,7 +682,7 @@ A side that cannot keep its sum is a gap side. Its held weights can all be under
 
 A rule that is `nothing` on a side moves the mass of that side to cash, as in every other slot of a rule. A mass that the other side must take goes to cash too when the rule of the other side is `nothing`. The weight goes where its threshold or its bound sends it, to zero or to its cap, and the finaliser does not fail. Each side keeps its sign, and its absolute sum falls by the mass that it moves to cash. A mass of the long side in cash lowers the sum of the weights, and a mass of the short side raises it.
 
-[`finalise_weight_bounds`](@ref) logs a warning that gives the mass of each side. Under `strict` it raises an `ArgumentError`. A [`Blend`](@ref) does the same for a weight that its rule leaves as cash. Cash takes the net mass that a side frees.
+[`finalise_weight_bounds`](@ref) logs a warning that gives the mass of each side. Under `strict` it raises an `ArgumentError`. A [`Blend`](@ref) does the same for a weight that its rule leaves as cash. Under the default `net = true`, a side whose rule is `nothing` sets the mass that it frees against the mass that it lifts. Cash takes the net mass that it frees. Under `net = false`, cash takes each mass that the side frees, and each lift is a deficit of its own.
 
 A side can also need more mass than it frees, to lift its floors and its thresholds. The field `d_src` picks the source of that deficit when no rule can fund it, see [`AbstractDeficitSource`](@ref). Under the default [`NoDeficitSource`](@ref) the finaliser fails. Under [`CashDeficitSource`](@ref) cash gives the deficit, and the weights can sum above the budget. The finaliser reports the draw as it reports a move to cash.
 
@@ -557,7 +690,7 @@ The failure names the step that failed. It does not state that no feasible vecto
 
 A [`JuMPWeightFinaliser`](@ref) with `lt` and `st` is the exact path over the same feasible set. It needs a mixed-integer solver.
 
-A side whose last held weight is under its threshold keeps the nearer of zero and that threshold. When the other side cannot take that difference, the finaliser tries the other sum.
+A side whose last held weight is under its threshold keeps the nearer of zero and that threshold. The field `retry` states when the finaliser tries the other sum, and which run it keeps, see [`AbstractRetryRule`](@ref). Under the default [`FailureRetry`](@ref), the finaliser tries it when the other side cannot take the difference. A run that moves a mass to cash stands.
 
 A JuMP optimiser has no `wf` field, and a JuMP book has two forms of a threshold. A [`JuMPOptimiser`](@ref) with a threshold states `lt` and `st` as mixed-integer constraints of its model, so its weights are those of the solve. A [`Blend`](@ref) of one member, `Blend(; members = [opt], wf = ThresholdWeightFinaliser(; lt))`, runs this finaliser on the weights of a JuMP optimiser `opt` after the solve, and needs no binary variable.
 
@@ -617,9 +750,9 @@ The steps are those of [`threshold_weight_finalise`](@ref).
  2. Fail when a forced asset has a cap under its floor.
  3. Set each side whose sum is within the tolerance of [`weights_bound_tolerance`](@ref) of zero to zero.
  4. On each side, mask the assets of one kind in each pass, with [`threshold_mask!`](@ref). Move their mass with `wr` to the held assets of the side that are not masked, with [`threshold_place!`](@ref). A masked asset takes a mass only when no other asset can take it, and only a mass that moves it back inside its bounds. The kinds, first to last: an asset whose cap is under its threshold, which goes to zero. Each forced asset under its floor, which goes to its floor. Each asset over its cap, which goes to its cap. The smallest held asset under its threshold, which goes to zero. When it is the last held asset of its side, it goes to the nearer of zero and its threshold.
- 5. When `wr` cannot place a mass, the side is a gap side. At the end of the loop of the side, the net mass that it frees goes to cash when `wr` is `nothing` on the side. Any other mass goes to the other side, by `wr`. When no asset of the other side can take it, a freed mass goes to cash if `wr` is `nothing` on the other side. A deficit comes from cash if `wr` is `nothing` on a side and `d_src` is [`CashDeficitSource`](@ref). Fail otherwise.
+ 5. When `wr` cannot place a mass, the side is a gap side. At the end of the loop of the side, the net mass that it frees goes to cash when `wr` is `nothing` on the side. Under `net = false`, each mass that such a side frees goes to cash, and the sum of its lifts is its deficit. Any other mass goes to the other side, by `wr`. When no asset of the other side can take it, a freed mass goes to cash if `wr` is `nothing` on the other side. A deficit comes from cash if `wr` is `nothing` on a side and `d_src` is [`CashDeficitSource`](@ref). Fail otherwise.
  6. Repeat steps 4 and 5 until no side moves mass to the other side. A pass masks at least one asset, and the loop stops after `3N` passes for `N` assets.
- 7. When the run fails after a side moved its last held asset in step 4, run again from step 3. The other choice goes to the long side, then the short side, then both. Keep the first run that succeeds. A run that moves a mass to cash succeeds, so it gets no retry.
+ 7. When a side moved its last held asset in step 4, the rule `retry` gives the run a cost. While the cost is more than zero, run again from step 3. The other choice goes to the long side, then the short side, then both. Stop at a run that costs zero, and keep the first run of the least cost, see [`threshold_run_cost`](@ref). Under the default [`FailureRetry`](@ref), a failure alone costs more than zero, so a run that moves a mass to cash gets no retry. `retry = nothing` skips this step.
 
 # Fields
 
@@ -631,12 +764,16 @@ $(DocStringExtensions.FIELDS)
         lt::Option{<:BtE_Bt} = nothing,
         st::Option{<:BtE_Bt} = nothing,
         wr::Option{<:RedistributionAlg_Func} = ProportionalRedistribution(),
-        d_src::AbstractDeficitSource = NoDeficitSource()
+        d_src::AbstractDeficitSource = NoDeficitSource(),
+        retry::Option{<:AbstractRetryRule} = FailureRetry(),
+        net::Bool = true
     ) -> ThresholdWeightFinaliser
 
 Keywords correspond to the struct's fields. With `lt` and `st` both `nothing`, the finaliser is a repair of the bounds that keeps each side and each zero. With `wr = nothing`, the finaliser moves each mass that it takes from an asset to cash. The weights can then sum to less than the budget. A side that needs more mass than it frees fails, and the fallback chain runs.
 
-`d_src = CashDeficitSource()` takes that mass from cash. `d_src` takes no [`TimeDependent`](@ref) schedule, as no other field does.
+`d_src = CashDeficitSource()` takes that mass from cash. `net = false` sends each mass that such a side frees to cash, so each lift of the side needs a source of its own. `retry` picks the run that the finaliser keeps when a side moves its last held asset.
+
+No field takes a [`TimeDependent`](@ref) schedule. The `wf` field of an optimiser takes one, so a schedule of the whole finaliser changes a field per fold.
 
 ## Validation
 
@@ -651,7 +788,7 @@ Keywords correspond to the struct's fields. With `lt` and `st` both `nothing`, t
   - `st`: Recursively viewed through [`port_opt_view`](@ref).
   - `wr`: Viewed through [`port_opt_view`](@ref). An [`AssetRedistribution`](@ref) maps its positions to the selected assets. When it keeps none, the view is `nothing`, which moves the mass of the view to cash.
 
-The view keeps `d_src`, which reads no asset.
+The view keeps `d_src`, `retry` and `net`, which read no asset.
 
 # Examples
 
@@ -662,7 +799,9 @@ ThresholdWeightFinaliser
         │   val ┴ Float64: 0.05
      st ┼ nothing
      wr ┼ ProportionalRedistribution()
-  d_src ┴ NoDeficitSource()
+  d_src ┼ NoDeficitSource()
+  retry ┼ FailureRetry()
+    net ┴ Bool: true
 
 julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Threshold(0.05)),
                                              WeightBounds(; lb = 0.0, ub = 1.0),
@@ -681,6 +820,7 @@ julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Thr
   - [`ThresholdEstimator`](@ref)
   - [`AbstractWeightRedistributionAlgorithm`](@ref)
   - [`AbstractDeficitSource`](@ref)
+  - [`AbstractRetryRule`](@ref)
   - [`EntropicWeightFinaliser`](@ref)
   - [`EuclideanWeightFinaliser`](@ref)
   - [`weight_finaliser_constraints`](@ref)
@@ -703,17 +843,29 @@ julia> PortfolioOptimisers.opt_weight_bounds(ThresholdWeightFinaliser(; lt = Thr
     Source of a deficit that no rule funds when `wr` is `nothing` on a side, an [`AbstractDeficitSource`](@ref). [`NoDeficitSource`](@ref) fails, and [`CashDeficitSource`](@ref) takes the deficit from cash.
     """
     d_src
+    """
+    Rule that picks the run to keep when a side moves its last held asset, an [`AbstractRetryRule`](@ref), or `nothing`, which tries no other choice. [`FailureRetry`](@ref) tries the other choice after a failure alone.
+    """
+    retry
+    """
+    Whether a side whose rule is `nothing` sets the mass that it frees against the mass that it lifts. `true` gives cash the net mass. `false` gives cash each freed mass, and each lift is a deficit for the other side, or for `d_src`.
+    """
+    net
     function ThresholdWeightFinaliser(lt::Option{<:BtE_Bt}, st::Option{<:BtE_Bt},
                                       wr::Option{<:RedistributionAlg_Func},
-                                      d_src::AbstractDeficitSource)
-        return new{typeof(lt), typeof(st), typeof(wr), typeof(d_src)}(lt, st, wr, d_src)
+                                      d_src::AbstractDeficitSource,
+                                      retry::Option{<:AbstractRetryRule}, net::Bool)
+        return new{typeof(lt), typeof(st), typeof(wr), typeof(d_src), typeof(retry),
+                   typeof(net)}(lt, st, wr, d_src, retry, net)
     end
 end
 function ThresholdWeightFinaliser(; lt::Option{<:BtE_Bt} = nothing,
                                   st::Option{<:BtE_Bt} = nothing,
                                   wr::Option{<:RedistributionAlg_Func} = ProportionalRedistribution(),
-                                  d_src::AbstractDeficitSource = NoDeficitSource())::ThresholdWeightFinaliser
-    return ThresholdWeightFinaliser(lt, st, wr, d_src)
+                                  d_src::AbstractDeficitSource = NoDeficitSource(),
+                                  retry::Option{<:AbstractRetryRule} = FailureRetry(),
+                                  net::Bool = true)::ThresholdWeightFinaliser
+    return ThresholdWeightFinaliser(lt, st, wr, d_src, retry, net)
 end
 function name_keyed(wf::ThresholdWeightFinaliser)
     return name_keyed(wf.lt) || name_keyed(wf.st)
@@ -765,7 +917,8 @@ function weight_finaliser_constraints(wf::ThresholdWeightFinaliser,
     return ThresholdWeightFinaliser(threshold_constraints(wf.lt, sets; datatype = datatype,
                                                           strict = strict),
                                     threshold_constraints(wf.st, sets; datatype = datatype,
-                                                          strict = strict), wf.wr, wf.d_src)
+                                                          strict = strict), wf.wr, wf.d_src,
+                                    wf.retry, wf.net)
 end
 """
     finaliser_threshold_values(t::Threshold, w::VecNum, name::Symbol) -> VecNum
@@ -1047,8 +1200,8 @@ function threshold_fix!(b::ThresholdBook, m::AbstractVector{Bool}, a::VecNum, x:
     return true, d
 end
 """
-    threshold_side!(b::ThresholdBook, wr, σ::Integer, n::Integer)
-        -> Tuple{Number, Option{<:AbstractString}, Int}
+    threshold_side!(b::ThresholdBook, wr, σ::Integer, n::Integer, net::Bool)
+        -> Tuple{Number, Number, Option{<:AbstractString}, Int}
 
 Run the passes of one side until no asset of the side breaks a bound or a threshold. These are steps 4 and 5 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
 
@@ -1060,37 +1213,43 @@ Each pass masks assets with [`threshold_mask!`](@ref), and moves their mass to t
   - `wr`: The rule of the finaliser.
   - `σ::Integer`: The side.
   - `n::Integer`: The number of passes that the run has left.
+  - `net::Bool`: The field `net` of the finaliser. Under `false`, a mass that the side frees goes to cash on its own when `wr` is `nothing` on the side, see [`leaves_cash`](@ref). It does not join the net mass of the side.
 
 # Returns
 
-  - `(dropped, cause, passes)`: `dropped` is the mass that the side did not place, in the absolute weights of the side. `cause` is `nothing`, or the text of a failure. A failure is a deficit that `wr` cannot move, which [`redistributes_deficit`](@ref) tells, or a side that needs more than `n` passes. `passes` is the count of passes.
+  - `(dropped, freed, cause, passes)`: `dropped` is the mass that the side did not place, in the absolute weights of the side. `freed` is the freed mass that goes to cash on its own, zero under `net`. `cause` is `nothing`, or the text of a failure. A failure is a deficit that `wr` cannot move, which [`redistributes_deficit`](@ref) tells, or a side that needs more than `n` passes. `passes` is the count of passes.
 
 # Related
 
   - [`threshold_mask!`](@ref)
   - [`threshold_transfer!`](@ref)
 """
-function threshold_side!(b::ThresholdBook, wr, σ::Integer, n::Integer)
-    dropped = zero(eltype(b.w))
+function threshold_side!(b::ThresholdBook, wr, σ::Integer, n::Integer, net::Bool)
+    dropped = freed = zero(eltype(b.w))
     passes = 0
     long = σ > 0
+    split = !net && leaves_cash(wr, long)
     while true
         masked, d = threshold_mask!(b, σ)
         if !masked
-            return dropped, nothing, passes
+            return dropped, freed, nothing, passes
         end
         if passes >= n
-            return dropped,
+            return dropped, freed,
                    "The passes reached their limit of 3N, where N is the number of assets, before each weight met its bounds and its thresholds.",
                    passes
         end
         passes += 1
         if d < zero(d) && !redistributes_deficit(wr, long)
-            return dropped,
+            return dropped, freed,
                    "The rule $wr moves the weights through its functor, which moves no deficit, and a weight under its floor needs one. Use a built-in rule of AbstractWeightRedistributionAlgorithm.",
                    passes
         end
-        if !threshold_place!(b, wr, σ, d)
+        if threshold_place!(b, wr, σ, d)
+            continue
+        elseif split && d > zero(d)
+            freed += d
+        else
             dropped += d
         end
     end
@@ -1300,7 +1459,15 @@ end
 
 Run the algorithm of [`ThresholdWeightFinaliser`](@ref) on the weights `w`.
 
-[`opt_weight_bounds`](@ref) and [`finalise_weight_bounds`](@ref) call it. A run of [`threshold_run!`](@ref) moves the last held asset of a side under its threshold to the nearer of zero and its threshold. When that run fails, the method runs again with the other choice on the long side, on the short side, and on both. It keeps the first run that succeeds. A run that moves a mass to cash succeeds, so it gets no retry.
+[`opt_weight_bounds`](@ref) and [`finalise_weight_bounds`](@ref) call it. A run of [`threshold_run!`](@ref) moves the last held asset of a side under its threshold to the nearer of zero and its threshold. When that run fails or moves a mass to cash, the rule `retry` of the finaliser can run it again with the other choice.
+
+# Algorithm
+
+ 1. Build the book with [`threshold_book`](@ref). Return a failure for a non-finite weight, or for a forced asset whose cap is under its floor.
+ 2. Run the book with [`threshold_run!`](@ref). Return the run when it succeeds and moves no mass to cash.
+ 3. Give the run its cost with [`threshold_run_cost`](@ref). A run in which no side moved its last held asset costs zero.
+ 4. While the kept run costs more than zero, take the next choice. The choices are the other choice on the long side, on the short side, and on both. Build a new book, and run it.
+ 5. Keep a new run that costs less than the kept run, so the first run of the least cost stands.
 
 # Arguments
 
@@ -1321,6 +1488,7 @@ Run the algorithm of [`ThresholdWeightFinaliser`](@ref) on the weights `w`.
 
   - [`threshold_book`](@ref)
   - [`threshold_run!`](@ref)
+  - [`threshold_run_cost`](@ref)
 """
 function threshold_weight_finalise(wf::ThresholdWeightFinaliser, wb::WeightBounds,
                                    w::VecNum)
@@ -1335,23 +1503,69 @@ function threshold_weight_finalise(wf::ThresholdWeightFinaliser, wb::WeightBound
                "No feasible weights exist: the bounds force asset $i to be held, and its cap is under its floor.",
                0, nothing
     end
-    cause, passes, cash = threshold_run!(b, wf.wr, wf.d_src)
+    cause, passes, cash = threshold_run!(b, wf.wr, wf.d_src, wf.net)
     if isnothing(cause) && maximum(abs, cash) <= weights_bound_tolerance(eltype(w))
         return b.w, nothing, passes, nothing
-    elseif isnothing(cause) || !any(b.met)
-        return b.w, cause, passes, cash
     end
+    wk = b.w
+    cost = any(b.met) ? threshold_run_cost(wf.retry, cause, cash) : zero(eltype(cash))
     for far in ((true, false), (false, true), (true, true))
+        if iszero(cost)
+            break
+        end
         bf = threshold_book(wf, wb, w, far)
-        c, p, cf = threshold_run!(bf, wf.wr, wf.d_src)
-        if isnothing(c)
-            return bf.w, nothing, p, cf
+        c, p, cf = threshold_run!(bf, wf.wr, wf.d_src, wf.net)
+        k = threshold_run_cost(wf.retry, c, cf)
+        if k < cost
+            wk, passes, cash, cost = bf.w, p, cf, k
+            cause = nothing
         end
     end
-    return b.w, cause, passes, cash
+    # A failure returns its text, a concrete type, so the tuple of the return is concrete.
+    return isnothing(cause) ? (wk, nothing, passes, cash) : (wk, cause, passes, cash)
 end
 """
-    threshold_run!(b::ThresholdBook, wr, d_src::AbstractDeficitSource)
+    threshold_run_cost(rule::AbstractRetryRule, cause::Nothing, cash::NTuple{2, Number})
+        -> Number
+    threshold_run_cost(::AbstractRetryRule, cause::AbstractString, cash::NTuple{2, Number})
+        -> Number
+    threshold_run_cost(::Nothing, cause, cash::NTuple{2, Number}) -> Number
+
+Give the cost of a run of [`threshold_run!`](@ref), for step 7 of the algorithm of [`ThresholdWeightFinaliser`](@ref).
+
+A failure costs the most: the greatest value of the element type of `cash`. A success that moves no mass to cash, to the tolerance of [`weights_bound_tolerance`](@ref), costs zero. [`retry_cost`](@ref) gives the cost of any other success. Under `retry = nothing` each run costs zero, so [`threshold_weight_finalise`](@ref) tries no other choice.
+
+# Arguments
+
+  - `rule`: The retry rule of the finaliser, or `nothing`.
+  - `cause`: `nothing` for a success, else the text of the failure.
+  - `cash::NTuple{2, Number}`: The mass that the run moved to cash, long side then short side.
+
+# Returns
+
+  - `cost::Number`: The cost of the run.
+
+# Related
+
+  - [`threshold_weight_finalise`](@ref)
+  - [`retry_cost`](@ref)
+"""
+function threshold_run_cost(rule::AbstractRetryRule, ::Nothing, cash::NTuple{2, Number})
+    T = eltype(cash)
+    return if maximum(abs, cash) <= weights_bound_tolerance(T)
+        zero(T)
+    else
+        retry_cost(rule, cash)
+    end
+end
+function threshold_run_cost(::AbstractRetryRule, ::AbstractString, cash::NTuple{2, Number})
+    return typemax(eltype(cash))
+end
+function threshold_run_cost(::Nothing, ::Option{<:AbstractString}, cash::NTuple{2, Number})
+    return zero(eltype(cash))
+end
+"""
+    threshold_run!(b::ThresholdBook, wr, d_src::AbstractDeficitSource, net::Bool)
         -> Tuple{Option{<:AbstractString}, Int, NTuple{2, Number}}
 
 Run steps 3 to 6 of the algorithm of [`ThresholdWeightFinaliser`](@ref) on the book `b`, for [`threshold_weight_finalise`](@ref).
@@ -1363,17 +1577,18 @@ A pass masks at least one asset, and a mass that no free asset can take can move
   - `b::ThresholdBook`: The state, changed in place.
   - `wr`: The rule of the finaliser.
   - `d_src::AbstractDeficitSource`: The source of a deficit that no rule funds.
+  - `net::Bool`: The field `net` of the finaliser. Under `false`, [`threshold_side!`](@ref) gives cash each mass that a side whose rule is `nothing` frees.
 
 # Returns
 
-  - `(cause, passes, cash)`: `cause` is `nothing`, or the text of the failure. `passes` is the count of the passes of both sides. `cash` is the mass that [`threshold_transfer!`](@ref) moved to cash, long side then short side, each in the absolute weights of its side.
+  - `(cause, passes, cash)`: `cause` is `nothing`, or the text of the failure. `passes` is the count of the passes of both sides. `cash` is the mass that the run moved to cash, long side then short side, each in the absolute weights of its side. It holds the mass of [`threshold_transfer!`](@ref) and the freed masses of [`threshold_side!`](@ref).
 
 # Related
 
   - [`threshold_side!`](@ref)
   - [`threshold_transfer!`](@ref)
 """
-function threshold_run!(b::ThresholdBook, wr, d_src::AbstractDeficitSource)
+function threshold_run!(b::ThresholdBook, wr, d_src::AbstractDeficitSource, net::Bool)
     T = eltype(b.w)
     tol = weights_bound_tolerance(T)
     for σ in (Int8(1), Int8(-1))
@@ -1390,13 +1605,14 @@ function threshold_run!(b::ThresholdBook, wr, d_src::AbstractDeficitSource)
     while pending
         pending = false
         for (k, σ) in enumerate((Int8(1), Int8(-1)))
-            dropped, cause, p = threshold_side!(b, wr, σ, limit - passes)
+            dropped, freed, cause, p = threshold_side!(b, wr, σ, limit - passes, net)
             passes += p
+            c = zero(T)
             if isnothing(cause) && !iszero(dropped)
                 cause, c = threshold_transfer!(b, wr, d_src, σ, dropped)
-                cash = Base.setindex(cash, cash[k] + c, k)
                 pending = true
             end
+            cash = Base.setindex(cash, cash[k] + freed + c, k)
             if !isnothing(cause)
                 return cause, passes, cash
             end
@@ -1479,5 +1695,6 @@ function finalise_weight_bounds(wf::ThresholdWeightFinaliser, wb::WeightBounds, 
 end
 
 export EuclideanWeightFinaliser, EntropicWeightFinaliser, ThresholdWeightFinaliser,
-       NoDeficitSource, CashDeficitSource
-public weight_finaliser_constraints, AbstractDeficitSource, deficit_from_cash
+       NoDeficitSource, CashDeficitSource, FailureRetry, BudgetRetry, LeastCashRetry
+public weight_finaliser_constraints, AbstractDeficitSource, deficit_from_cash,
+       AbstractRetryRule, retry_cost
