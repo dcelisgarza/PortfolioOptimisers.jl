@@ -576,12 +576,15 @@ end
         # With observation weights and n <= p, the joint fit can be singular a little above
         # the bound of the fit. With a fixed centre, a step of the bisection can be singular.
         # The search reads either as an intensity that does not reach the bound.
+        # The weights are built outside `@test_logs`, which then reads the logs of the fit
+        # alone: StatsBase warns that `eweights` will change its default.
         Y = randn(StableRNG(12), 5, 10) ./ 100
-        res = @test_logs StatsAPI.fit(shrunk(pn; w = eweights(1:5, 0.1)), Y)
-        @test res.intensity > POR.tyler_intensity_bound(Y, eweights(1:5, 0.1), false)
+        w5 = eweights(1:5, 0.1)
+        res = @test_logs StatsAPI.fit(shrunk(pn; w = w5), Y)
+        @test res.intensity > POR.tyler_intensity_bound(Y, w5, false)
         Z = randn(StableRNG(2041), 4, 2) ./ 100
-        @test isposdef(@test_logs cov(shrunk(pn; w = eweights(1:4, 0.1),
-                                             me = MedianExpectedReturns()), Z))
+        w4 = eweights(1:4, 0.1)
+        @test isposdef(@test_logs cov(shrunk(pn; w = w4, me = MedianExpectedReturns()), Z))
         # No intensity below one meets the bound: the named error.
         X = randn(StableRNG(1), 5, 3) ./ 100
         W = X .- median(X; dims = 1)
