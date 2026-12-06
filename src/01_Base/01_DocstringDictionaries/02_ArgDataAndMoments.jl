@@ -111,6 +111,12 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :fdstrict => "`strict`: Whether a `sel` entry throws when it names a field, a level, a label or a group that the Asset Panel does not hold. When `strict` is `false`, the entry warns, and the estimator drops it.",#
                  :fdrows => "`rows`: The observation rows a time-varying Asset Panel stacks, as positions or as a `Bool` mask, and `Colon()` for every row. A static panel has no observation axis and refuses any other value.",#
                  :fdplc => "`placeholder`: The value that the Feature Matrix holds at a value column's cell that holds the placeholder of a blank that no fill reached, or `nothing` to keep the stored placeholder. A cell that a fill policy wrote holds data, and the Feature Matrix keeps its value. The default `NaN` shows where no data exists, so no reader takes the placeholder as data.",#
+                 :bddes => "`des`: The parts of the blend, a non-empty vector of distance estimators. Each part computes its own distance matrix from the same arguments.",#
+                 :bdw => "`w`: The weight of each part, one entry for each part, or `nothing` for equal weights. The kernel divides the weights by their sum. A part with weight `0` computes nothing and drops no asset.",#
+                 :bdalg => "`alg`: The blend rule, which joins the distance matrices of the parts into one.",#
+                 :bdscale => "`scale`: The scale rule that changes the units of the distance matrix of a part before the blend. One rule for every part, a vector with one rule or `nothing` for each part, or `nothing` to read each part in its own units.",#
+                 :bdsim => "`sim`: Similarity matrix algorithm that computes the similarity matrix from the blended distance matrix.",#
+                 :bdp => "`p`: The exponent of the power mean, above `1` and not `2`, or `Inf` for the largest distance over the parts with a positive weight.",#
                  # Stats.
                  :sigma => "`sigma`: Covariance matrix `assets × assets`.",#
                  :mu => "`mu`: Expected returns vector `assets × 1`.",#
@@ -129,6 +135,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :Z => "`Z`: Feature matrix, `assets × features` when `dims = 1` and `features × assets` when `dims = 2`. It can also be a 3-D array of time-varying features, whose last axis is always the observation axis: `assets × features × observations` when `dims = 1`, and `features × assets × observations` when `dims = 2`.",#
                  :plfe => "`pl`: Structure source, always an estimator so that it refits per fold: a network estimator (a graph, whose `sep` measures the separations `alg` grades) or a clustering estimator (a partition, for which `alg` is inert). A precomputed result is not accepted -- an Estimator does not hold a Result.",#
                  :plfalg => "`alg`: Phylogeny feature algorithm: the rule turning the source's separations into feature values. Inert for a partition source, which has no separation to grade.",#
+                 :pfname => "`name`: Name of the Panel Field that the producer builds, or `nothing` for the name that the producer derives. A non-empty string replaces the derived name. The Feature Selector `sel`, [`feature_labels`](@ref) and every message read the resolved name.",#
                  :dims => "`dims`: Dimension along which the computation runs.",#
                  :dims_rd => "`dims`: Accepted and ignored. A `ReturnsResult` holds its observations along the rows, so the call passes `dims = 1`. The method takes no other keyword that it does not list: an unknown keyword raises the `MethodError` of the language, and no estimator swallows it.",#
                  :dims_chk => "`dims`: Dimension selector to check.",#
@@ -142,6 +149,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rf => "`rf`: Risk-free rate.",#
                  # Fields of the returns data and the price data.
                  :ivpa_iv => "`ivpa`: Implied volatility risk premium adjustment, a positive number that every asset shares, or a vector of positive numbers with one entry per asset.",#
+                 :ng => "`ng`: Names of the Exogenous Graphs (graphs × 1). A consumer of a graph selects an entry of `G` by one of these names.",#
+                 :G => "`G`: Exogenous Graphs (graphs × 1): one [`ExogenousGraph`](@ref) or one [`ExogenousGraphSeries`](@ref) for each name of `ng`. An integer key of a series is a row of the observation axis.",#
                  # Cross-sectional transforms.
                  :min_group_size => "`min_group_size`: Smallest estimation set a group may carry and still be estimated from. A group below it, and every asset that carries no group, takes the whole observation's statistics instead.",#
                  :atol_cs => "`atol`: Absolute tolerance below which a cross-sectional scale counts as zero. An observation at or below it carries no dispersion, so its finite cells score zero rather than dividing by that scale.",#
@@ -250,6 +259,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rob_q => "`q`: Probability of the cut-off of the squared distance above which an observation is an outlier, `0 < q < 1`. See [`robust_outliers`](@ref).",#
                  :rob_ce => "`ce`: Robust covariance estimator whose location is the expected return.",#
                  :mcd_alg => "`alg`: Search algorithm of the subset of the minimum covariance determinant, a subtype of [`AbstractMCDAlgorithm`](@ref).",#
+                 :mcd_exact_fit => "`exact_fit`: Rule for an exact fit, a subset of `h` observations that lie on a hyperplane, a subtype of [`AbstractExactFitRule`](@ref). [`DropExactFit`](@ref), the default, keeps the best subset that is not an exact fit. If `nothing`, the fit raises a `DomainError` at the first exact fit.",#
                  :mcd_alpha => "`alpha`: Subset fraction of the minimum covariance determinant, `1/2 <= alpha <= 1`. The subset holds `h` observations, `h = (n + p + 1) ÷ 2` at `alpha = 1/2` and `h = n` at `alpha = 1`. With a shrinkage, `h = ⌈alpha n⌉` and at least `n ÷ 2 + 1`.",#
                  :mcd_ssc => "`ssc`: Optional small-sample correction of the covariance. If `nothing`, the covariance gets the consistency factor alone. It is `nothing` when the fit shrinks.",#
                  :mcd_rw => "`rw`: Optional reweighting step that follows the raw fit, a subtype of [`AbstractRobustReweighting`](@ref). If `nothing`, the estimate is the raw fit.",#
@@ -257,6 +267,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :s_rho => "`rho`: Rho function of the M-scale of the S estimate, a subtype of [`AbstractSRho`](@ref).",#
                  :s_bdp => "`bdp`: Breakdown point of the S estimate, the largest share of outliers that cannot move it without bound, `0 < bdp <= 1/2`.",#
                  :s_alg => "`alg`: Search algorithm of the S estimate, a subtype of [`AbstractSAlgorithm`](@ref).",#
+                 :s_degenerate => "`degenerate`: Rule for a start of the S search whose weights keep too few observations, a subtype of [`AbstractDegenerateStartRule`](@ref). [`DropDegenerateStart`](@ref), the default, drops such a start. If `nothing`, the search raises a `DomainError` at the first such start.",#
                  :s_arp => "`arp`: Asymptotic rejection probability of the Rocke rho, the share of the observations of a normal sample that get the weight zero, `0 < arp < 1`.",#
                  :s_rhs => "`rhs`: Rule for the right side of the equation of the M-scale of the bisquare rho, a subtype of [`AbstractRightSideRule`](@ref). [`FiniteSampleRightSide`](@ref) takes `bdp * (1 - p/n)`, and [`AsymptoticRightSide`](@ref) takes `bdp`.",#
                  :s_n_refine => "`n_refine`: Number of I-steps from each start before the search keeps the best starts.",#

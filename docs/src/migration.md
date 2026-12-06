@@ -1650,3 +1650,267 @@ alc = res.ctx.allocation
 - **A positional call** of `PipelineContext` with seven arguments raises a `MethodError`. Add `nothing` for the slot `allocation`, or use the keyword constructor.
 - **A method** that names all the type parameters of `PipelineContext` or of `PipelineResult` names one more.
 - **A step that wraps an allocator** in a `PipelineStep` declares `writes = :allocation`.
+
+## From v0.45.0 to v0.46.0
+
+### [Graph distances, Exogenous Graphs, dependency exposure and seriation](@id migration-next-graph-distances)
+
+#### [Renamed keywords and changed defaults](@id migration-next-graph-distances-renames)
+
+| Before | Now |
+| --- | --- |
+| The keyword `branchorder::Symbol` of `clusterise`, `phylogeny_matrix`, `optimise` of `HierarchicalEqualRiskContribution`, `NestedClustered`, `Stacking` and `SubsetResampling` | The field `branchorder` of the algorithm: `ClustersEstimator(; alg = HClustAlgorithm(; branchorder = BarJosephOrder()))` or `DBHT(; branchorder = ROrder())`. The three Symbols become singletons: `:optimal` is `OptimalLeafOrder()`, the default, `:barjoseph` is `BarJosephOrder()`, and `:r` is `ROrder()`. `nothing` gives the tree order. Each method refuses the keyword or absorbs it, as follows. `clusterise(cle, X)` of `HClustAlgorithm`, of `DBHT` and of a `NetworkClustersEstimator`, and `phylogeny_matrix(cle, X)` of a clustering estimator or result, raise a `ConflictingArgumentError` that names the field. `clusterise(cle, pr)` and `phylogeny_matrix(cle, pr)` over a prior result raise a `MethodError`, as each graph verb does. `optimise` absorbs the keyword in its `kwargs...`, so the call runs with the default order: move the order into the algorithm. |
+| `DBHTs(D, S; branchorder = :optimal)`, and a Symbol with no method of its own, such as `:default`, to keep the merges that the hierarchy built | `DBHTs(D, S; branchorder = OptimalLeafOrder())`, and `branchorder = nothing` to keep the merges. A Symbol raises a `TypeError`. |
+| `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` pinned the optimal leaf order, and a `branchorder` keyword had no effect | They read the leaf order of the branch order of their clustering algorithm. The default, `OptimalLeafOrder()`, gives the weights of the earlier release. A clustering with `branchorder = nothing` gives the tree order, the order of a SciPy linkage matrix. |
+| `HClustAlgorithm(; linkage = :ward)`, the default, and `:single`, `:complete`, `:average` | `HClustAlgorithm(; linkage = WardLinkage())`, `SingleLinkage()`, `CompleteLinkage()`, `AverageLinkage()`. The tree is the same tree. A Symbol raises a `TypeError` at construction, where the earlier release built `HClustAlgorithm(; linkage = :nonsense)` and `clusterise` raised. |
+| `HClustAlgorithm(; linkage = :ward_presquared)` | `HClustAlgorithm(; linkage = WardLinkage(; presquared = true))`. |
+| No WPGMA, centroid or median linkage | `WeightedLinkage()`, `CentroidLinkage()` and `MedianLinkage()` give the trees of SciPy. The centroid and median trees have inversions, see [The cut of a dendrogram](@ref migration-next-graph-distances-cut). |
+| `FeatureDistance()` measured with `AngularDist()`, `acos(cos) / π`, and its `sim` was `AngularSimilarity()` | `FeatureDistance()` measures with the new `ChordDist()`, `sqrt((1 - cos) / 2)`, and its `sim` is the new `ChordSimilarity()`, `1 - 2D²`. The chord is Euclidean, so the default Ward linkage is correct on it, and the angle is not Euclidean. Every distance moves, and the order of the pairs stays, because both metrics fall as the cosine rises. A single or a complete linkage gives the same tree with other heights. A Ward or an average linkage can give another tree, and so other weights. Write `FeatureDistance(; metric = AngularDist())` for the distances of the earlier release. |
+| `RegressionPanel()`, a singleton type with no field, named its panel field `"loadings"` | `RegressionPanel(; name = nothing)` has one field, `name`. `nothing` gives `"loadings"`, and a non-empty string replaces it, so `FeatureDistance(; ape = RegressionPanel(; name = "beta"), sel = ["beta" => "mkt"])` selects one column. `RegressionPanel()` gives the panel of the earlier release. The positional constructor takes the name, `RegressionPanel(nothing)`, and the type has one parameter. A method that dispatches on `RegressionPanel` does not change. An empty string raises an `IsEmptyError`. |
+| `PhylogenyPanel(; pl, alg)` named its panel field `"proximity"` | `PhylogenyPanel(; pl, alg, name = nothing)`. `nothing` gives `"proximity"`, and a non-empty string replaces it. The positional constructor takes three arguments, `PhylogenyPanel(pl, alg, name)`, and the type gains a third parameter. Its show prints the row `name ┴ nothing` last. An empty string raises an `IsEmptyError`. |
+| The show of a parametric type whose every field holds `nothing`, such as `Proximity(; decay = nothing)`, printed the type parameters: `Proximity{Nothing}()` | It prints the name alone, `Proximity()`, as the show of a type with fields does. |
+| `HierarchicalOptimiser(; cle = …)` for `HierarchicalRiskParity` and `SchurComplementHierarchicalRiskParity` | `HierarchicalRiskParity(; ser = HierarchicalSeriation(; cle = …))`, and the same keyword `ser` of `SchurComplementHierarchicalRiskParity`. `HierarchicalOptimiser` has no field `cle`, so the keyword raises a `MethodError`. The default `ser = HierarchicalSeriation()` gives the weights of the earlier release. `ser` also takes `SpectralSeriation()`, an order with no tree, or `FixedSeriationResult(; order)`, an order that you state. |
+| `HierarchicalOptimiser(; cle = …)` for `HierarchicalEqualRiskContribution` | `HierarchicalEqualRiskContribution(; cle = …)`. HERC holds its clustering itself, and the weights do not change. |
+| `res.clr` of a `HierarchicalRiskParityResult` or a `SchurComplementHierarchicalRiskParityResult` | `res.ser.clr` under the default seriation: `res.ser` is a `HierarchicalSeriationResult`, which holds the clustering in `clr` and the order in `order`. A spectral or a stated order has no clustering, so read `res.ser.order`. `res.clr` raises an `ErrorException` for a missing field. `res.clr` of a `HierarchicalEqualRiskContributionResult` does not change. |
+| `TimeDependent` schedule on `HierarchicalOptimiser(; cle = …)` | A schedule of seriations on `HierarchicalRiskParity(; ser = …)` or `SchurComplementHierarchicalRiskParity(; ser = …)`, or of clusterings on `HierarchicalEqualRiskContribution(; cle = …)`. |
+| `plot_network(pl, res::OptimisationResult; rd = pr)`, where the keyword `rd` took a prior result or a returns result | `plot_network(pl, res; pr = pr)` for the prior, and `plot_network(pl, res; rd = rd)` for the returns data, which an `ExogenousNetwork` reads. Pass both to draw a network over an exogenous graph from a prior of your own. A returns result in `rd` alone gives the figure of the earlier release. A prior in `rd` raises a `TypeError`. |
+| A `SpectralSeriation` in the optimisation step of a `Pipeline`, under `OnlineIndexWalkForward` or `OnlineDateWalkForward`, fitted each fold with no memory of the last fold | It keeps the memory of the last fold, as a bare HRP or Schur does, so the order of a fold can change, and so its weights. The memory is over the input universe of the pipeline, with `NaN` at an asset that an asset selector did not select. A `cache` that you state in the optimisation step of a pipeline is over the input universe too, and each fit views it to the assets that the steps before it keep. |
+| `port_opt_view` of a `Stacking` or a `NestedClustered` sliced the outer optimiser `opto` with the asset indices, so a weight bound of `opto` for each inner optimiser or cluster raised a `BoundsError` | `opto` stays unchanged, because it solves over one synthetic asset for each inner optimiser or cluster. An asset view of a `Stacking`, as a `SubsetResampling` takes, keeps such a bound. |
+| A Pipeline step that writes a clustering, with HRP | The clustering goes into the `cle` of the `HierarchicalSeriation` in `ser`, where the earlier release put it into `opt.cle`. A Pipeline now also gives it to Schur, which the earlier release left out, and to HERC, through its own `cle`. A spectral seriation reads no tree, so it takes no clustering. |
+
+#### [The cut of a dendrogram](@id migration-next-graph-distances-cut)
+
+`Clustering.cutree(clr.res; k)` throws a `BoundsError` on a tree of `CentroidLinkage()` or `MedianLinkage()` with an inversion, a merge lower than a merge below it, because it replays the merges in the order of their raw heights. Write `cut_dendrogram(clr.res, k)`. It cuts in the order of the cophenetic heights, so it always gives `k` clusters. On a tree with no inversion, it gives the labels of `Clustering.cutree`, so every result of the earlier release stays. `assignments(clr)`, the number of clusters, HERC and `ROrder()` read it. `clr.res.heights` keeps the raw heights, and `cophenetic_heights(clr.res)` gives the monotone form.
+
+#### [The returns data hold Exogenous Graphs](@id migration-next-graph-distances-graphs)
+
+`ReturnsResult` and `PricesResult` hold named Exogenous Graphs: the names `ng` and one `ExogenousGraph` or `ExogenousGraphSeries` for each name in `G`. The keyword constructors take both with the default `nothing`, so code that builds the two types by keyword does not change.
+
+- **`ReturnsResult`** has the fields `ng` and `G` after `E`, so its positional constructor takes fourteen arguments, `ReturnsResult(nx, X, nf, F, nb, B, ne, E, ng, G, ts, iv, ivpa, pnl)`, where the earlier release took twelve. Pass `nothing, nothing` after `E`, or use the keyword constructor.
+- **`PricesResult`** has the fields `ng` and `G` after `E`, so its positional constructor takes ten arguments, `PricesResult(X, F, B, E, ng, G, iv, ivpa, pnl, span)`, where the earlier release took eight.
+- **The type parameters** of both types gain two entries after the one of `E`. A method that names `ReturnsResult{…}` or `PricesResult{…}` with the parameters after `E` adds two `<:Any` entries.
+- **The show** of both types prints the two fields `ng` and `G` after `E`. A doctest of your own that prints a `ReturnsResult` gains the two rows `ng ┼ nothing` and `G ┼ nothing`.
+- **A returns result of your own** that subtypes `AbstractReturnsResult` holds no graph unless it adds the two fields. The user verbs read the graphs of a `ReturnsResult` and a `PricesResult` only.
+- **`PredictionReturnsResult`**, the `rd` of a fold, has the fields `ng` and `G` after `E` too. A fold keeps the graphs of its test rows, so `dependency_exposure(pred)` reads the graph in force at each row of the fold. The positional constructor takes thirteen arguments, `PredictionReturnsResult(nx, X, nf, F, nb, B, ne, E, ng, G, ts, iv, ivpa)`, where the earlier release took eleven, and the type gains two parameters after the one of `E`. The keyword constructor takes both with the default `nothing`. The series of a path, `MultiPeriodPredictionResult.mrd`, holds no graph.
+
+#### [The slot of the linear constraints](@id migration-next-graph-distances-position)
+
+The slot `lcse` also takes a `PositionConstraintEstimator` and its Result `PositionConstraint`, so a row can cap the gross, long or short position of a group, a factor or a node of a graph. A configuration without one does not change.
+
+- **The resolved slot `lcsr`** of a `ResolvedConstraintBlock` can hold a `PositionConstraint` beside a `LinearConstraint`. Code that reads `lcsr.ineq` under a `PositionConstraintEstimator` reads `lcsr.lc.ineq`.
+- **A vector `lcse` with an entry that wraps a vector, or with an entry whose every row dropped,** raised a `TypeError` at the resolution of the block. The resolved slot now holds the constraints of every entry in one vector, and leaves out a dropped entry.
+- **`xbgt = true` in a block after a long-only block**, such as a `ProgrammeAllocationSet` in the model of a long-only leader, pins the parts that the block makes of its own. The earlier release ignored `xbgt` there, so a floor of `gbgt`, or of a `PositionConstraintEstimator`, held on the parts and not on the realised weights. The pin adds one binary for each asset, so such a model needs a mixed-integer solver.
+
+#### [If you extend the library](@id migration-next-graph-distances-extending)
+
+- **A position reading of your own, a subtype of `AbstractPositionReading`,** also reads a long-only book. A `ConcentrationLimit` read the weights there for every reading. It now calls `position_reading(pos, w, w, zeros)`, so a reading of the short part is zero.
+- **An extension of `set_linear_weight_constraints!`** passes the weight bounds of its block in the keyword `wb` when it holds a `PositionConstraint`.
+- **A branch order of your own is a subtype of `AbstractBranchOrder`**, which is public, with a method `PortfolioOptimisers.order_branches!(hmer::Clustering.HclustMerges, D, ::MyOrder)`. A method of `order_branches!(hmer, D, ::Val{:my_order})` is not called any more.
+- **A linkage of your own is a subtype of `AbstractLinkage`**, which is public, with a method of `PortfolioOptimisers.linkage_symbol` for its label. A Lance-Williams linkage adds a method of `PortfolioOptimisers.lance_williams_update` and runs in the generic algorithm of the library. Any other linkage adds a method of `PortfolioOptimisers.linkage_merges` that returns its merges.
+- **A seriation of your own is a subtype of `AbstractSeriationEstimator`**, which is public, with a method `PortfolioOptimisers.seriate(ser::MySeriation, X::PortfolioOptimisers.MatNum; dims::Int = 1, kwargs...)` that returns a subtype of `AbstractSeriationResult` with the property `order`. HRP and Schur read nothing else.
+- **A rule of your own for an unknown entry, a subtype of `AbstractUnknownEntryRule`,** keeps its six methods for a factor attribution. The family has a second job: the rule of a `GraphUnion` and of `graph_union` for a part that has no graph in force. Your rule raises a `MethodError` there until it adds a method `PortfolioOptimisers.union_parts_in_force(rule::MyRule, known::AbstractVector{Bool})`, which returns the positions of the parts that the union sums, or `nothing` when the union is unknown. `KindwiseUnknown` has no such method.
+- **A source of previous weights of your own, a subtype of `AbstractPreviousWeightsSource`,** keeps its methods for the fold loop. The family has a second job: the `src` of a `DependencyExposure`, which names the weights of a fold that the exposure describes. Your source raises a `MethodError` in `dependency_exposure` until it adds a method `exposure_weights(src::MySource, pred::PredictionResult, j::Integer = 1)`, which returns the rows of weights of member `j` and the row of the fold of each.
+- **A constraint space of your own, a subtype of `AbstractConstraintSpace`,** can return a `PortfolioOptimisers.ConstraintBasis` from `constraint_space_basis`, with `nothing` as the key. The basis holds the matrix and the names of its columns, so the space needs no regression result and no key of a `UniverseSets`. Two optional methods join the interface: `PortfolioOptimisers.assert_space_constraint(space::MySpace, lce)` refuses a wrapped constraint at construction, and `PortfolioOptimisers.pipe_reads(space::MySpace)` states the slots of a pipeline step, `(:returns, :prior)` by default.
+- **A separation of your own, a subtype of `AbstractSeparationAlgorithm`,** measures over an `ExogenousNetwork` when it adds two methods: `PortfolioOptimisers.separation_graph(sep::MySeparation, nte::ExogenousNetwork, X; kwargs...)`, and `PortfolioOptimisers.vertex_separations(sep::MySeparation, g, v)`, the separations from the vertex `v`. Over a `NetworkEstimator` it needs no new method.
+- **A static graph and a series of graphs share the supertype `PortfolioOptimisers.AbstractExogenousGraph`.** The field `G` of a `ReturnsResult`, a `PricesResult` and a `PredictionReturnsResult` takes a vector of it, so a method of your own that takes an entry of `G` dispatches on it. `G = Any[g]` raises a `TypeError`. The family is closed: the views, the joins and the consumers read `ExogenousGraph` and `ExogenousGraphSeries` only.
+- **A consumer of a graph of your own** reads the entries of its `ng` through `graph_names`, and an entry can be a `GraphUnion` as well as a name or `nothing`. The entry check of the user verb walks each entry with `PortfolioOptimisers.assert_consumer_entry`, which checks each part of a union. To read a union in a fit, call `PortfolioOptimisers.consumer_graph(consumer, rd, gu, dir)` with the single direction `dir` of the consumer. It gives one `ExogenousGraph`, as `consumer_graph(consumer, rd, name)` does for a name.
+- **`HClustAlgorithm`** takes two positional arguments, `HClustAlgorithm(linkage, branchorder)`, where the earlier release took the `Symbol` of the linkage alone. The type gains a second parameter, the type of `branchorder`.
+- **`DBHT`** takes three positional arguments, `DBHT(sim, root, branchorder)`, where the earlier release took two. The type gains a third parameter, the type of `branchorder`.
+- **`HierarchicalOptimiser`** has no field `cle`, so its positional constructor takes eight arguments, `HierarchicalOptimiser(pe, slv, wb, fees, sets, wf, strict, cache)`, where the earlier release took nine, with `cle` second. Its type parameters move by one, so a method that dispatches on the type of `slv` or of a later field reads the parameter before the one that it read.
+- **`SchurComplementHierarchicalRiskParityResult`** holds the seriation result `ser` in the third place, where the earlier release held the clustering result `clr`. `ser` is an `AbstractSeriationResult`, and it does not take `nothing`, which `clr` took.
+- **A method that dispatches on the type parameters of `HierarchicalRiskParity`, `SchurComplementHierarchicalRiskParity` or `HierarchicalEqualRiskContribution`** reads one more parameter: the field `ser`, or `cle` for HERC, is the second field, so the risk measure of HRP and the parameters of Schur are the third parameter. The positional constructors take the new field in the second place, and the positional constructors of `HierarchicalResult`, `HierarchicalRiskParityResult` and `HierarchicalEqualRiskContributionResult` move `clr` out of the core into the HERC Result and put `ser` into the HRP Result.
+
+### [An integer `max_k` is the ceiling itself](@id migration-next-integer-max-k)
+
+An integer `max_k` of `OptimalNumberClusters` now sets the ceiling of the number of clusters to `max_k`, lowered to the number of assets `N` when it is larger. Before, the ceiling was `min(floor(Int, sqrt(N)), max_k)`, so a `max_k` above `sqrt(N)` had no effect. `max_k = nothing` keeps the ceiling `floor(Int, sqrt(N))`, and a rule in `max_k` keeps its meaning.
+
+So a stated count above `sqrt(N)` now takes effect when `max_k` states it too. At 10 assets, `floor(Int, sqrt(10))` is `3`. This estimator gave 3 clusters before. It now gives 5, when the tree admits a cut into 5 clusters:
+
+```julia
+onc = OptimalNumberClusters(; max_k = 5, alg = 5)
+```
+
+This one gives 3 clusters, before and now:
+
+```julia
+onc = OptimalNumberClusters(; alg = 5)
+```
+
+The automatic selections, `SecondOrderDifference` and `SilhouetteScore`, now score every count up to an integer `max_k`. A `max_k` above `sqrt(N)` can then select a larger count than before.
+
+To keep the old ceiling, state `max_k = N -> min(floor(Int, sqrt(N)), k)` in place of `max_k = k`.
+
+### [The centre count and a rule for the ceiling of `OptimalNumberClusters`](@id migration-next-optimal-number-clusters-rule)
+
+- **`SecondOrderDifference` takes `centre`.** `SecondOrderDifference(; centre = true)` selects the centre count of the three counts that a second-order difference reads, the discrete curvature at the count that it names. The default `centre = false` selects the smallest of the three counts, as before this change, so the default count does not move.
+- **`OptimalNumberClusters` takes a rule in `max_k`.** A `Function` of the number of assets `N` now returns the ceiling, and the selection lowers it to `N` when it is larger. Before this change `max_k` took an integer or `nothing`, and the ceiling was never above `floor(Int, sqrt(N))`. `nothing` keeps that meaning. An integer is now the ceiling itself, lowered to `N` when it is larger.
+- **The count of a common implementation of the two-order difference gap statistic.** `OptimalNumberClusters(; max_k = N -> max(7, round(Int, sqrt(N)) - 1), alg = SecondOrderDifference(; alg = MeanValue(), centre = true))` reads the cuts into ``1`` to ``\min(N, \max(8, \mathrm{round}(\sqrt{N})))`` clusters, and it selects the count of that implementation on every tree whose cuts are the same in both.
+- **The positional constructor of `SecondOrderDifference` takes two arguments.** `SecondOrderDifference(alg)` is now `SecondOrderDifference(alg, centre)`. The keyword constructor is the same.
+
+### [A distance matrix from the caller](@id migration-next-precomputed-distance)
+
+`PrecomputedDistance(; D, S = nothing, nx = nothing)` is a new member of `AbstractDistanceEstimator`. It gives a distance matrix that the caller measured to every reader of a distance: `seriate`, `partial_fit!`, `clusterise`, the hierarchical optimisers, a `BlendDistance`, the networks of the phylogeny and centrality constraints, the asset selection and a `LoGo` inside a prior. Before, a matrix from another source reached only the internal kernels.
+
+```julia
+de = PrecomputedDistance(; D = D, nx = rd.nx)
+optimise(HierarchicalEqualRiskContribution(; cle = ClustersEstimator(; de = de)), rd)
+seriate(SpectralSeriation(; de = PrecomputedDistance(; D = D)), D)
+```
+
+`nx` names the asset of each row of `D`. A reader of a fit then selects the rows and the columns of the assets of its call by name, as a `FeatureDistance` selects the assets of its panel. So a fit over a subset of the assets reads the distances of that subset at any depth. The subset can be a cluster of a `NestedClustered`, a view of an optimiser, or the assets that a fit keeps after a drop. The reader can be one that no view reaches, such as a network inside a constraint or a `LoGo` inside a prior. Without `nx`, `D` holds the assets of the call in their order, and a direct call passes a matrix for the number of assets alone.
+
+A `NaN` diagonal entry of `D` marks an asset that is not investable, and a fit drops it.
+
+Two behaviours change with it:
+
+- The `partial_fit!` of a `SpectralSeriation` drops an asset that the distance reader refuses, and keeps `NaN` for it in the memory. Before, it raised a `DistanceReaderRefusalError`. A direct `seriate` and `clusterise` still raise it.
+- The view of `HierarchicalEqualRiskContribution`, `NestedClustered` and `HierarchicalSeriation` over a subset of the assets now views the clustering estimator, and so the distance estimator in it. A clustering result stays unchanged, as before.
+
+## From v0.46.0 to v0.47.0
+
+### [ThresholdWeightFinaliser takes a retry rule and the switch net](@id migration-next-threshold-retry-rule)
+
+`ThresholdWeightFinaliser` gains two fields. Their defaults keep each result of a call that names neither field.
+
+| Before | Now |
+| --- | --- |
+| After a side moves its last held asset, the finaliser tries the other choice when the run fails, and the first run that succeeds stands | The field `retry` holds that rule, `FailureRetry()` by default. `BudgetRetry()` also tries the other choice after a run that moves a mass to cash, and a run that keeps the budget wins. `LeastCashRetry()` keeps the run of the least mass in cash. `retry = nothing` tries no other choice |
+| A side whose rule is `nothing` sets the mass that it frees against the mass that it lifts to its floors and its thresholds | The field `net` holds that reading, `true` by default. `net = false` sends each freed mass to cash, and each lift is a deficit for the rule of the other side or for `d_src` |
+| The positional constructor takes `lt`, `st`, `wr` and `d_src` | It also takes `retry` and `net`, in that order. The keyword constructor takes both, with their defaults |
+
+A rule of your own subtypes `AbstractRetryRule` and implements `retry_cost`, the cost of a run that succeeds with a mass in cash.
+
+Before:
+
+```julia
+wf = ThresholdWeightFinaliser(Threshold(0.05), nothing, nothing, NoDeficitSource())
+```
+
+Now:
+
+```julia
+wf = ThresholdWeightFinaliser(Threshold(0.05), nothing, nothing, NoDeficitSource(),
+                              FailureRetry(), true)
+wf = ThresholdWeightFinaliser(; lt = Threshold(0.05), wr = nothing,
+                              retry = BudgetRetry(), net = false)
+```
+
+## From v0.47.0 to v0.48.0
+
+### [SCovariance takes a rule for a degenerate start, and a Tyler intensity rule takes the centre of the fit](@id migration-next-robust-scatter-singular)
+
+`SCovariance` gains the field `degenerate`. Its default keeps each result of a call that does not name the field, and a call that raised at a degenerate start now fits when another start is not degenerate.
+
+| Before | Now |
+| --- | --- |
+| A start of the S search whose `RockeRho` weights keep no more than `p` observations makes the fit raise a `DomainError` that the scatter is singular, also when other starts fit | The field `degenerate` holds the rule for such a start. Its default, `DropDegenerateStart()`, drops the start, and the fit raises a `DomainError` that names the cause only when it drops every start. `degenerate = nothing` drops no start: the search raises a `DomainError` that names the cause at the first such start. `MMCovariance` reads the rule of its field `s` |
+| The positional constructor of `SCovariance` takes `me`, `rho`, `bdp`, `alg`, `q` and `cache` | It takes `degenerate` after `alg`. The keyword constructor takes it with its default |
+| A search of your own implements `s_refine(alg, rho, X, starts, fixed, k, b)` | It implements `s_refine(alg, rho, X, starts, fixed, k, b, degenerate)`, and passes `degenerate` to `s_isteps`, which is public now |
+| A rule of your own for `TylerShrinkage` subtypes `AbstractRobustShrinkageIntensity` and implements `tyler_intensity(rule, alg, W, w)`, with four arguments | It implements `tyler_intensity(rule, alg, W, w, centre)`. `centre` is the centre of the fit, the zero vector in the coordinates of `W`, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. The fit calls the method with five arguments alone, so a rule with the method of four arguments raises a `MethodError` |
+
+A rule of your own for a degenerate start subtypes `AbstractDegenerateStartRule` and implements `degenerate_start_scale`, the M-scale that the search gives to the start.
+
+With no fixed centre, the fit checks the fit with the joint location at the intensity of each rule, a rule of your own included. When that fit does not converge, the fit takes the smallest larger intensity at which it converges. An intensity that is a number stays as it is.
+
+Before:
+
+```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), 0.975, nothing)
+struct MyIntensity <: PortfolioOptimisers.AbstractRobustShrinkageIntensity end
+function PortfolioOptimisers.tyler_intensity(::MyIntensity,
+                                             ::PortfolioOptimisers.AbstractTylerShrinkageAlgorithm,
+                                             W, w)
+    return 0.3
+end
+```
+
+Now:
+
+```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), DropDegenerateStart(), 0.975, nothing)
+ce = SCovariance(; rho = RockeRho(), degenerate = nothing)
+struct MyIntensity <: PortfolioOptimisers.AbstractRobustShrinkageIntensity end
+function PortfolioOptimisers.tyler_intensity(::MyIntensity,
+                                             ::PortfolioOptimisers.AbstractTylerShrinkageAlgorithm,
+                                             W, w, centre)
+    return 0.3
+end
+```
+
+## From v0.48.0 to v0.49.0
+
+### [MCDCovariance takes a rule for an exact fit](@id migration-next-mcd-exact-fit-rule)
+
+`MCDCovariance` gains the field `exact_fit`, `DropExactFit()` by default. A call that does not name the field returns the same result as before, where it returned one. Where it raised on an exact fit, it now returns a fit. The default is a bug fix, not a break: it turns a raise into a fit and moves no result. The positional constructor of `MCDCovariance` and the method `mcd_refine` of a search of your own do break, as the table states.
+
+| Before | Now |
+| --- | --- |
+| A search that reaches `h` observations on a hyperplane, an exact fit, makes the fit raise a `DomainError` that the scatter is singular | The field `exact_fit` holds the rule for an exact fit, `DropExactFit()` by default. `DropExactFit()` keeps the best subset that is not an exact fit, and the fit raises only when each start is an exact fit. Its reweighting step keeps the last fit that is not an exact fit. `exact_fit = nothing` raises a `DomainError` that names the exact fit and the rule |
+| The positional constructor of `MCDCovariance` takes `me`, `alg`, `alpha`, `shr`, `ssc`, `rw`, `q` and `cache` | It takes `exact_fit` after `alg`. The keyword constructor takes it with its default |
+| A search of your own implements `mcd_refine(alg, Z, starts, h, fixed, reg)` | It implements `mcd_refine(alg, Z, starts, h, fixed, reg, exact)`, and passes `exact` to `mcd_csteps` |
+
+A rule of your own subtypes `AbstractExactFitRule` and implements `exact_fit_objective`, the objective that the search gives to a start that reaches an exact fit.
+
+Before:
+
+```julia
+ce = MCDCovariance(nothing, DetMCD(), 0.5, nothing, MCDSmallSampleCorrection(),
+                   MCDReweighting(), 0.975, nothing)
+```
+
+Now:
+
+```julia
+ce = MCDCovariance(nothing, DetMCD(), DropExactFit(), 0.5, nothing,
+                   MCDSmallSampleCorrection(), MCDReweighting(), 0.975, nothing)
+```
+
+A fit that raises on an exact fit, as before, sets `exact_fit = nothing`:
+
+```julia
+ce = MCDCovariance(; exact_fit = nothing)
+```
+
+## From v0.49.0 to v0.50.0
+
+### [The bisquare rho takes the right side of a finite sample](@id migration-next-bisquare-consistent-right-side)
+
+`BisquareRho` gains the field `rhs`, the rule for the right side `b` of the equation of the M-scale. The constant `c²` of the rho comes from the same `b`. The default `FiniteSampleRightSide()` takes `b = bdp (1 - p/n)`, the right side that `RockeRho` already takes. The old rule `b = bdp` is `AsymptoticRightSide()`.
+
+Under the old rule, the S estimate at `bdp = 1/2` need not exist on a window of `n <= 2p` observations of `p` assets. The search then returned a local solution, and more starts of `FastS` gave a smaller determinant. Under the new default, the estimate exists on every window of `n > p` observations, and more starts of the search do not take its determinant towards zero.
+
+| Before | Now |
+| --- | --- |
+| `BisquareRho()` takes `b = bdp`, and `c²` at `bdp` | It takes `b = bdp (1 - p/n)`, and `c²` at that `b`. `BisquareRho(; rhs = AsymptoticRightSide())` takes `b = bdp` |
+| `BisquareRho` has no field, and prints as `BisquareRho()` | It has the field `rhs`, and prints the rule |
+| `s_tuning(BisquareRho(), bdp, n, p)` does not read `n` | It reads `n` through `s_right_side(rho.rhs, bdp, n, p)` |
+| The default S and MM estimates match the default call of `CovSest` and `CovMMest` of the R package `rrcov` | They match `CovSest(bdp = (n - p)/(2n))` and `CovMMest(bdp = (n - p)/(2n))` |
+
+#### Results that move
+
+Each result of a default `SCovariance` or `MMCovariance` moves, and so does each result of an estimator, a prior or an optimisation that reads one of them. A `RockeRho` and an `MCDCovariance` with `BisquareReweighting` do not move. The estimate moves towards the sample covariance, more so on a short window, because a small `b` gives a large `c²`.
+
+| Sample | S estimate | MM estimate |
+| --- | --- | --- |
+| 100 observations of 3 assets, 5 outliers | 3.7 % | 0.7 % |
+| 1000 observations of 3 assets | 0.03 % | below 0.01 % |
+| 500 observations of 10 assets | 0.1 % | 0.01 % |
+| 50 observations of 10 assets | 5.3 % | 0.2 % |
+| 30 observations of 10 assets | 16 % | 0.7 % |
+| 13 to 20 observations of 10 assets | 27 % to 39 % | 26 % to 30 % |
+| 25 observations of 5 assets | 16 % | 2.1 % |
+| 15 observations of 5 assets | 30 % | 6 % |
+| 7 to 10 observations of 5 assets | 44 % to 50 % | 27 % to 48 % |
+
+Each value is the median of `norm(new - old) / norm(old)` of the covariance over 5 normal samples with a random covariance, except the first row, which is one sample. The value changes much from sample to sample on a short window. At 15 observations of 5 assets, the 5 samples give 3.5 % to 42 %.
+
+#### Get the old results back
+
+Name the old rule in the rho of the S estimate:
+
+```julia
+ce = SCovariance(; rho = BisquareRho(; rhs = AsymptoticRightSide()))
+ce = MMCovariance(; s = SCovariance(; rho = BisquareRho(; rhs = AsymptoticRightSide())))
+```
+
+This rule gives the old results bit for bit.

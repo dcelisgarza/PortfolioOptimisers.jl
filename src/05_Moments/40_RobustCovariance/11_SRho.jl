@@ -245,6 +245,12 @@ With many assets, the squared distances of a normal sample are near their mean `
 
 The R package `rrcov`, version 1.7-7, with `method = "rocke"`, gives the same estimate where its iterations reach the minimum. On five of six parity samples, the two agree to `1e-3`, and the M-scale of this fit is the smaller one. On the sixth, 40 observations of 6 assets, `rrcov` stops at a local minimum whose M-scale is 1.7 % larger than the one that [`DetS`](@ref) finds.
 
+!!! warning
+
+    The rho gives the weight zero to each observation outside ``1 - \\gamma \\le t \\le 1 + \\gamma``. On a window that is short against the number ``p`` of assets, the I-steps from a start can keep only ``p`` observations of positive weight or fewer. Their weighted scatter is then singular.
+
+    Such a start is degenerate. Under the default rule `degenerate = DropDegenerateStart()` of [`SCovariance`](@ref), the search drops it, see [`AbstractDegenerateStartRule`](@ref). When it drops every start, [`SCovariance`](@ref) and [`MMCovariance`](@ref) raise a `DomainError`. With the default `arp` and `bdp`, the search dropped every start on 4 of 9 probed windows of 5 assets and 7 to 15 observations. It did so on 14 of 17 windows of 8 assets and 10 to 26 observations. [`BisquareRho`](@ref) or a longer window avoids the raise.
+
 # Mathematical definition
 
 ```math

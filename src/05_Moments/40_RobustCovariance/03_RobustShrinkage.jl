@@ -9,7 +9,7 @@ A shrunk robust scatter is a blend of the scatter of the data and of a target. T
 
 A subtype implements one method for [`TylerShrinkage`](@ref):
 
-  - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix.
+  - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix. `centre` is the centre of the fit, the zero vector in these coordinates, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. A rule that reads it returns an intensity at which the shape of the fit at that centre exists.
 
 A rule that [`MCDShrinkage`](@ref) can also hold subtypes [`AbstractSubsetShrinkageIntensity`](@ref).
 
@@ -47,6 +47,10 @@ $(DocStringExtensions.TYPEDEF)
 Takes the smallest shrinkage intensity at which the condition number of the scatter is not above a bound.
 
 Section 2.4 of [boudt2020](@cite) gives the rule for the shrunk minimum covariance determinant. The condition number is the one of the scatter in the coordinates that turn the target into the identity matrix. A scatter that meets the bound gets no shrinkage. For a subset the rule has a closed form. This library extends the rule to [`TylerShrinkage`](@ref), where a bisection over the fits of the shape finds the intensity, at the pilot centre of the fit.
+
+A fit with [`PenalisedShrinkage`](@ref) and no fixed centre can need a larger intensity, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of that fit.
+
+A fit with no fixed centre solves the location with the shape, and on a short window the location can approach an observation. That fit can fail to converge at the intensity of the rule. The rule then takes the smallest larger intensity at which the fit converges and meets `max_cond`, see [`joint_fit_intensity`](@ref).
 
 # Mathematical definition
 
@@ -311,7 +315,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Blends each step of the shape equation with the target, with no normalisation, so the shape is the minimum of a penalised cost.
 
-[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
+[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre and ``n \\le p``, the fit needs an intensity above ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
 
 # Mathematical definition
 

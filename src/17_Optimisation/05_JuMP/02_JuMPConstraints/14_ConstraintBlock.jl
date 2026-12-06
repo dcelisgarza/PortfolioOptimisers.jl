@@ -39,7 +39,7 @@ $(DocStringExtensions.FIELDS)
         gbgt::TD_Option{<:Num_BgtRg} = nothing,
         lt::TD_Option{<:BtE_Bt} = nothing,
         st::TD_Option{<:BtE_Bt} = nothing,
-        lcse::TD_Option{<:Union{EcE_LcE_Lc, AbstractVector}} = nothing,
+        lcse::TD_Option{<:Union{PcE_Pc_EcE_LcE_Lc, AbstractVector}} = nothing,
         cte::TD_Option{<:Lc_CC_VecCC} = nothing,
         gcarde::TD_Option{<:LcE_Lc} = nothing,
         sgcarde::TD_Option{<:Union{LcE_Lc, AbstractVector}} = nothing,
@@ -246,7 +246,7 @@ FractionOf
     function ConstraintBlock(wb::TD_Option{<:WbE_Wb}, sbgt::TD_Option{<:Num_BgtRg},
                              gbgt::TD_Option{<:Num_BgtRg}, lt::TD_Option{<:BtE_Bt},
                              st::TD_Option{<:BtE_Bt},
-                             lcse::TD_Option{<:EcE_LcE_Lc_VecEcE_LcE_Lc},
+                             lcse::TD_Option{<:PcE_Pc_EcE_LcE_Lc_VecPcE_Pc_EcE_LcE_Lc},
                              cte::TD_Option{<:Lc_CC_VecCC}, gcarde::TD_Option{<:LcE_Lc},
                              sgcarde::TD_Option{<:LcE_Lc_VecLcE_Lc},
                              smtx::TD_Option{<:MatNum_ASetMatE_VecMatNum_ASetMatE},
@@ -328,7 +328,7 @@ function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                          gbgt::TD_Option{<:Num_BgtRg} = nothing,
                          lt::TD_Option{<:BtE_Bt} = nothing,
                          st::TD_Option{<:BtE_Bt} = nothing,
-                         lcse::TD_Option{<:Union{EcE_LcE_Lc, AbstractVector}} = nothing,
+                         lcse::TD_Option{<:Union{PcE_Pc_EcE_LcE_Lc, AbstractVector}} = nothing,
                          cte::TD_Option{<:Lc_CC_VecCC} = nothing,
                          gcarde::TD_Option{<:LcE_Lc} = nothing,
                          sgcarde::TD_Option{<:Union{LcE_Lc, AbstractVector}} = nothing,
@@ -357,7 +357,7 @@ function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                          linf::TD_Option{<:Num_AmbRadCal} = nothing,
                          xbgt::Bool = false)::ConstraintBlock
     return ConstraintBlock(wb, sbgt, gbgt, lt, st,
-                           narrow_mixed_vector(lcse, EcE_LcE_Lc, :lcse), cte, gcarde,
+                           narrow_mixed_vector(lcse, PcE_Pc_EcE_LcE_Lc, :lcse), cte, gcarde,
                            narrow_mixed_vector(sgcarde, LcE_Lc, :sgcarde),
                            narrow_mixed_vector(smtx, MatNum_ASetMatE, :smtx),
                            narrow_mixed_vector(sgmtx, MatNum_ASetMatE, :sgmtx),
@@ -649,7 +649,7 @@ $(DocStringExtensions.FIELDS)
     ResolvedConstraintBlock(; pr::Option{<:AbstractPriorResult},
                             rd::Option{<:ReturnsResult}, wb::Option{<:WeightBounds},
                             lt::Option{<:Threshold}, st::Option{<:Threshold},
-                            lcsr::Option{<:Lc_VecLc}, ctr::Option{<:Lc_CC_VecCC},
+                            lcsr::Option{<:Pc_Lc_VecPc_Lc}, ctr::Option{<:Lc_CC_VecCC},
                             gcardr::Option{<:LinearConstraint},
                             sgcardr::Option{<:Lc_VecLc},
                             smtx::Option{<:MatNum_VecMatNum},
@@ -817,7 +817,8 @@ Builds the Result from the values of stage 2 and the slots of the block that sta
     function ResolvedConstraintBlock(pr::Option{<:AbstractPriorResult},
                                      rd::Option{<:ReturnsResult},
                                      wb::Option{<:WeightBounds}, lt::Option{<:Threshold},
-                                     st::Option{<:Threshold}, lcsr::Option{<:Lc_VecLc},
+                                     st::Option{<:Threshold},
+                                     lcsr::Option{<:Pc_Lc_VecPc_Lc},
                                      ctr::Option{<:Lc_CC_VecCC},
                                      gcardr::Option{<:LinearConstraint},
                                      sgcardr::Option{<:Lc_VecLc},
@@ -853,7 +854,7 @@ end
 function ResolvedConstraintBlock(; pr::Option{<:AbstractPriorResult},
                                  rd::Option{<:ReturnsResult}, wb::Option{<:WeightBounds},
                                  lt::Option{<:Threshold}, st::Option{<:Threshold},
-                                 lcsr::Option{<:Lc_VecLc}, ctr::Option{<:Lc_CC_VecCC},
+                                 lcsr::Option{<:Pc_Lc_VecPc_Lc}, ctr::Option{<:Lc_CC_VecCC},
                                  gcardr::Option{<:LinearConstraint},
                                  sgcardr::Option{<:Lc_VecLc},
                                  smtx::Option{<:MatNum_VecMatNum},
@@ -1056,14 +1057,14 @@ Both owners of a block call it. The shared entry of every head, [`resolve_block_
 
 One rule orders the names and the reduction for every block. Stage 1 resolves before the reduction, and a view at the mask follows its values. This function resolves after the reduction, over the `sets` of the block, which carry the Non-Investable Axis. So a name that left the investable universe drops its row and is not refused, and a precomputed constraint keeps its width. [`assert_investable_constraint_width`](@ref) then refuses a precomputed `lcse` or `gcarde` whose width is not the number of assets of the block.
 
-The method for `pr = nothing` is the method of a programme set that reads no rows, see [`rows_needed`](@ref). Its prior-reading slots hold values that read no prior, so it resolves the slots that read names and the cardinality caps alone, and keeps every other slot. Its Result holds no prior and no rows.
+The method for `pr = nothing` is the method of a programme set that fits no prior, see [`rows_needed`](@ref). It is also the method of a weight finaliser of a head that fits no prior, see [`assert_prior_free_finaliser`](@ref). Its prior-reading slots hold values that read no prior, so it resolves the slots that read names and the cardinality caps alone, and keeps every other slot. An exposure row in `lcse` over a space that reads no prior, such as a [`DependencySpace`](@ref), reads its basis from `rd`. Its Result holds no prior and no rows.
 
 # Algorithm
 
 The method on a prior result runs these steps.
 
  1. Resolve the weight bounds `wb` with [`weight_bounds_constraints`](@ref), with the rows `rd` and the `N` assets of `pr.X`.
- 2. Resolve `lcse` with [`linear_constraints`](@ref), with the factor regression `pr.rr` and the rows, and `gcarde` with integer values. Check the width of both results with [`assert_investable_constraint_width`](@ref).
+ 2. Resolve `lcse` with [`linear_constraints`](@ref), with the factor regression `pr.rr` and the rows, and make one vector of the result with [`flat_linear_constraints`](@ref). Resolve `gcarde` with integer values. Check the width of both results with [`assert_investable_constraint_width`](@ref).
  3. Fit the centrality rows `ctr` with [`centrality_constraints`](@ref) and the phylogeny result `plr` with [`phylogeny_constraints`](@ref). Each reads the prior, the rows and the implied volatilities `rd.iv` and `rd.ivpa`. A reader that cannot estimate an asset raises a [`DistanceReaderRefusalError`](@ref), which the caller catches.
  4. Resolve each Calibration Rule against the prior and the solver `slv`. The norm ceilings `l2c` and `linfc` state their norm order in a [`CalibrationContext`](@ref), and `lpc` goes through [`norm_ceiling_factory`](@ref). The penalties `l1` and `linf` go through [`resolve_calibration_slot`](@ref), and `l2` and `lp` through their own `factory`.
  5. Check the four slots that hold a number, `l2c`, `linfc`, `l1` and `linf`, with [`assert_nonempty_gt0_finite_val`](@ref). A rule states no number at construction, so this is the first point that knows the number.
@@ -1074,7 +1075,7 @@ The method on a prior result runs these steps.
 
   - `cbe`: The block, after stage 1 and the view at the mask.
   - `pr`: The prior result of the block, or `nothing` when the block reads no rows.
-  - `rd`: The rows of the block. The method for `pr = nothing` reads only their element type and their width. Outside an Online Update it takes the number of assets in their place, or `nothing` when that number is not known.
+  - `rd`: The rows of the block. The method for `pr = nothing` reads their element type and their width, and gives them to the resolver of `lcse`, see [`rows_keywords`](@ref). Outside an Online Update it takes the number of assets in their place, or `nothing` when that number is not known.
   - `slv`: The solver of the owner, which a Calibration Rule resolves against.
   - $(arg_dict[:strict])
   - `kwargs...`: Passed to [`centrality_constraints`](@ref) and [`phylogeny_constraints`](@ref).
@@ -1103,8 +1104,8 @@ function resolve_constraint_block(cbe::ConstraintBlock, pr::AbstractPriorResult,
     datatype = eltype(pr.X)
     N = size(pr.X, 2)
     sets = cbe.sets
-    lcsr = linear_constraints(cbe.lcse, sets; datatype = datatype, strict = strict,
-                              rr = pr.rr, rd = rd)
+    lcsr = flat_linear_constraints(linear_constraints(cbe.lcse, sets; datatype = datatype,
+                                                      strict = strict, rr = pr.rr, rd = rd))
     gcardr = linear_constraints(cbe.gcarde, sets; datatype = Int, strict = strict)
     assert_investable_constraint_width(lcsr, N, "lcse")
     assert_investable_constraint_width(gcardr, N, "gcarde")
@@ -1140,7 +1141,8 @@ function resolve_constraint_block(cbe::ConstraintBlock, ::Nothing,
                                   rd::Option{<:Union{ReturnsResult, Integer}};
                                   strict::Bool = false, kwargs...)::ResolvedConstraintBlock
     sets = cbe.sets
-    lcsr = linear_constraints(cbe.lcse, sets; strict = strict, rows_datatype(rd)...)
+    lcsr = flat_linear_constraints(linear_constraints(cbe.lcse, sets; strict = strict,
+                                                      rows_keywords(rd)...))
     gcardr = linear_constraints(cbe.gcarde, sets; datatype = Int, strict = strict)
     N = rows_width(rd)
     assert_rows_constraint_width(lcsr, gcardr, N)
@@ -1151,27 +1153,27 @@ function resolve_constraint_block(cbe::ConstraintBlock, ::Nothing,
     return ResolvedConstraintBlock(cbe; pr = nothing, rd = nothing, vals...)
 end
 """
-    rows_datatype(rd::Option{<:Integer})
-    rows_datatype(rd::ReturnsResult)
+    rows_keywords(rd::Option{<:Integer})
+    rows_keywords(rd::ReturnsResult)
 
-Returns the element type of the rows of a block that reads no prior, as a keyword of a resolver.
+Returns the rows of a block that reads no prior and their element type, as the keywords of a resolver.
 
-A block with no prior and no rows passes no keyword, so the resolver takes its own default.
+An exposure row over a [`DependencySpace`](@ref) reads its basis from the rows, so the resolver of `lcse` takes them. A block with no prior and no rows passes no keyword, so the resolver takes its own defaults.
 
 # Returns
 
-  - `kw::NamedTuple`: `(; datatype = eltype(rd.X))`, or an empty tuple when `rd` holds no rows.
+  - `kw::NamedTuple`: `(; datatype = eltype(rd.X), rd = rd)`, or an empty tuple when `rd` holds no rows.
 
 # Related
 
   - [`resolve_constraint_block`](@ref)
   - [`rows_width`](@ref)
 """
-function rows_datatype(::Option{<:Integer})::NamedTuple
+function rows_keywords(::Option{<:Integer})::NamedTuple
     return (;)
 end
-function rows_datatype(rd::ReturnsResult)::NamedTuple
-    return (; datatype = eltype(rd.X))
+function rows_keywords(rd::ReturnsResult)::NamedTuple
+    return (; datatype = eltype(rd.X), rd = rd)
 end
 """
     rows_width(rd::Option{<:Integer})
@@ -1186,7 +1188,7 @@ Returns the number of assets of a block that reads no prior: the columns of its 
 # Related
 
   - [`resolve_constraint_block`](@ref)
-  - [`rows_datatype`](@ref)
+  - [`rows_keywords`](@ref)
 """
 function rows_width(rd::Option{<:Integer})
     return rd
@@ -1265,7 +1267,7 @@ Every programme that holds a block adds it through these two functions: a JuMP h
 
 Phase 1, `set_block_constraints!`, adds the rows that come before the risk step of the owner. Phase 2, `set_block_post_risk_constraints!`, adds the rows that read the marks of the objective of the owner, `risk_minimised` and `variance_flag`: the semidefinite phylogeny reads them. The integer phylogeny and the custom constraints come after them too.
 
-The first block of a model takes the empty prefix, so its rows have the names of a model with one block. Each block after the first takes a Model State namespace. In the model of a JuMP head, block `i` takes `blk_i_`, see [`later_constraint_blocks`](@ref). Phase 1 registers the weights of the model under it, with the owner `w_owner = Symbol("")`, so [`weights_prefix`](@ref) keeps the lifted matrix and the marks with the weights. Every builder then registers its entries under the prefix. A kind on two blocks gives two sets of rows and no name collision. The MIP bits, the long and short parts of the weights and the pin of `xbgt` belong to the weights, so the blocks share them. The penalties of each block add to the one Objective Penalty.
+The first block of a model takes the empty prefix, so its rows have the names of a model with one block. Each block after the first takes a Model State namespace. In the model of a JuMP head, block `i` takes `blk_i_`, see [`later_constraint_blocks`](@ref). Phase 1 registers the weights of the model under it, with the owner `w_owner = Symbol("")`, so [`weights_prefix`](@ref) keeps the lifted matrix and the marks with the weights. Every builder then registers its entries under the prefix. A kind on two blocks gives two sets of rows and no name collision. The MIP bits, the long and short parts of the weights and the pin of `xbgt` belong to the weights, so the blocks share them. A block after a long-only block is the exception: the weights hold no short part, so the block makes parts of its own under its prefix, and its `xbgt` pins those ([`block_parts`](@ref)). The penalties of each block add to the one Objective Penalty.
 
 The block reads its own prior `cbr.pr` and its own phylogeny `cbr.plr`. The builder takes the values of the owner that the block cannot hold: the net budget `bgt`, for the long-short and gross budgets, the fees, for the MIP kinds and the tracking errors, the tracking errors `tr` that the owner bound to its rows, and the factor loadings `b1` of a factor head. The custom constraints get the owner and the bundle `attrs` that the owner gives them. A block of a set passes the set as the owner, `nothing` as the net budget and the fees, and `nothing` as `attrs`.
 
@@ -1323,7 +1325,8 @@ function set_block_constraints!(model::JuMP.Model, cbr::ResolvedConstraintBlock,
     # Before every variance of the model, the tracking errors of this phase too, so a variance
     # on the weights reads the semidefinite phylogeny of every block on them (#2126).
     mark_sdp_phylogeny!(model, plr; prefix = prefix)
-    set_linear_weight_constraints!(model, lcsr, :lcs_ineq_, :lcs_eq_; prefix = prefix)
+    set_linear_weight_constraints!(model, lcsr, :lcs_ineq_, :lcs_eq_; wb = wb,
+                                   prefix = prefix)
     set_linear_weight_constraints!(model, ctr, :cent_ineq_, :cent_eq_; prefix = prefix)
     set_mip_constraints!(model, wb, cbr.card, gcardr, plr, lt, st, fees, ss, cbr.xbgt;
                          prefix = prefix)

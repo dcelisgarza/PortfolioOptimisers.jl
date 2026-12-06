@@ -1,5 +1,5 @@
 ```@meta
-Description = "MCD search, public API of PortfolioOptimisers.jl: AbstractMCDAlgorithm, DetMCD, FastMCD, mcd_starts, mcd_refine, MCDSample."
+Description = "MCD search, public API of PortfolioOptimisers.jl: AbstractMCDAlgorithm, DetMCD, FastMCD, AbstractExactFitRule, DropExactFit, exact_fit_objective, …"
 ```
 
 # MCD search
@@ -8,6 +8,9 @@ Description = "MCD search, public API of PortfolioOptimisers.jl: AbstractMCDAlgo
 AbstractMCDAlgorithm
 DetMCD
 FastMCD
+AbstractExactFitRule
+DropExactFit
+PortfolioOptimisers.exact_fit_objective
 PortfolioOptimisers.mcd_starts
 PortfolioOptimisers.mcd_refine
 MCDSample

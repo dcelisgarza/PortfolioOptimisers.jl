@@ -559,7 +559,7 @@ Return the [`PipelineContext`](@ref) slots a pipeline step requires to be popula
 
 These are the *required* reads used for construction-time dependency validation, not every slot the step may consume. Slots an estimator can compute internally when absent (for example a phylogeny-constraint estimator's own phylogeny) are not listed.
 
-Constraint estimators read `:returns` — the minimal [`UniverseSets`](@ref) a bare constraint step resolves against is built from the returns' names (see [`pipeline_asset_sets`](@ref)). An [`ExposureConstraintEstimator`](@ref) additionally reads `:prior`, because the basis it re-bases through is the prior's regression loadings.
+Constraint estimators read `:returns` — the minimal [`UniverseSets`](@ref) a bare constraint step resolves against is built from the returns' names (see [`pipeline_asset_sets`](@ref)). An [`ExposureConstraintEstimator`](@ref) reads the slots that its space states through its own method: `:prior` too for a [`FactorSpace`](@ref) that reads the loadings of the prior. Such a space states no `re`, or a regression estimator under the source `nothing` or [`PriorSource`](@ref). A space that states its loadings as a result, or a regression estimator under [`DataSource`](@ref) or [`ExcessSource`](@ref), reads no prior, and neither does a [`DependencySpace`](@ref). A head that fits no prior reads the same answer, see [`exposure_reads_prior`](@ref).
 
 # Arguments
 
@@ -591,7 +591,24 @@ pipe_reads(::AbstractPriorEstimator) = (:returns,)
 pipe_reads(::AbstractPhylogenyEstimator) = (:returns,)
 pipe_reads(::AbstractUncertaintySetEstimator) = (:returns,)
 pipe_reads(::AbstractConstraintEstimator) = (:returns,)
-pipe_reads(::ExposureConstraintEstimator) = (:returns, :prior)
+pipe_reads(ce::ExposureConstraintEstimator) = pipe_reads(ce.space)
+pipe_reads(::AbstractConstraintSpace) = (:returns, :prior)
+# A stated basis reads no prior, see `factor_space_regression`.
+pipe_reads(::FactorSpace{<:AbstractLoadingsRegressionResult}) = (:returns,)
+function pipe_reads(space::FactorSpace{<:AbstractTimeSeriesRegressionEstimator})
+    # A source of the returns data fits the loadings on the returns and reads no prior, see
+    # `source_loadings`. The source `nothing` reads the loadings of a prior that holds them.
+    return if isa(returns_source(space.re), Option{<:PriorSource})
+        (:returns, :prior)
+    else
+        (:returns,)
+    end
+end
+function pipe_reads(pce::PositionConstraintEstimator)
+    # `vcat` gives a one-entry vector for one entry. Only a space reads more than the returns.
+    reads = (pipe_reads(x) for x in vcat(pce.lce) if isa(x, ExposureConstraintEstimator))
+    return Tuple(union((:returns,), reads...))
+end
 function pipe_reads(::Union{OptimisationEstimator, NonFiniteAllocationOptimisationResult})
     return (:returns,)
 end
@@ -612,6 +629,33 @@ Internal machinery, not part of the user-facing API.
   - [`PIPELINE_TERMINAL_SLOTS`](@ref)
 """
 is_allocation_step(step)::Bool = pipe_writes(step) === :allocation
+"""
+    optimisation_step_index(steps) -> Int
+
+Return the index of the optimisation step of a [`Pipeline`](@ref): the last step, or the step before a last allocation step.
+
+[`assert_terminal_order`](@ref) puts the optimisation step there. A pipeline with no optimisation step, such as a prior-only pipeline, gives its last step that is not an allocation step. The caller checks what that step writes.
+
+Internal machinery, not part of the user-facing API.
+
+# Arguments
+
+  - `steps`: The steps of the pipeline, or their estimators.
+
+# Returns
+
+  - `i::Int`: The index of the optimisation step.
+
+# Related
+
+  - [`is_allocation_step`](@ref)
+  - [`assert_terminal_order`](@ref)
+  - [`optimisation_steps`](@ref)
+"""
+function optimisation_step_index(steps)::Int
+    n = lastindex(steps)
+    return is_allocation_step(steps[n]) ? n - 1 : n
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -660,7 +704,7 @@ function assert_terminal_order(ests)::Nothing
         end
         return nothing
     end
-    m = is_allocation_step(ests[n]) ? n - 1 : n
+    m = optimisation_step_index(ests)
     foreach_step(ests) do e, i
         if i < m && pipe_writes(e) === :opt
             throw(ArgumentError("an optimisation step writes the terminal :opt slot, so it must be the last step of a Pipeline, or the step before its allocation step, but one appears at step $i of $n; move it to the end, or drop the steps that follow it"))
@@ -739,6 +783,7 @@ pipe_constraint_targets(::AbstractConstraintEstimator) = ()
 pipe_constraint_targets(::AbstractWeightBoundsEstimator) = (:wb,)
 pipe_constraint_targets(::LinearConstraintEstimator) = (:lcse,)
 pipe_constraint_targets(::ExposureConstraintEstimator) = (:lcse,)
+pipe_constraint_targets(::PositionConstraintEstimator) = (:lcse,)
 pipe_constraint_targets(::AbstractCentralityConstraint) = (:cte,)
 pipe_constraint_targets(::AbstractPhylogenyConstraintEstimator) = (:ple,)
 pipe_constraint_targets(::RiskBudgetEstimator) = (:rkb,)
@@ -908,4 +953,4 @@ pipe_writes(::TD_OptE_Opt_Inferable) = :opt
 pipe_reads(::TD_OptE_Opt_Inferable) = (:returns,)
 
 export PipelineStep
-public AbstractPipelineEstimator, AbstractPipelineResult
+public AbstractPipelineEstimator, AbstractPipelineResult, pipe_reads

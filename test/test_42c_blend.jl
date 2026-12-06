@@ -181,6 +181,45 @@
         @test PO.non_investable_universe(bl, ["A1"]) isa Blend
     end
 
+    @testset "a view of the Blend views the steps of a Pipeline member (#2626)" begin
+        # A12 has the largest variance, so the selector drops it, and the bounds of the
+        # member, stated over the twelve assets of the Blend, must follow the view. Each
+        # asset has its own upper bound, and the bounds of A1 to A7 bind, so a view at
+        # other assets moves the weights.
+        Xs = copy(X)
+        Xs[:, 12] .*= 10
+        rds = ReturnsResult(; nx = nx, X = Xs)
+        sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = N - 1))
+        ub = collect(range(0.07; step = 0.005, length = N))
+        function hb(u)
+            wb = WeightBounds(; lb = zero(u), ub = u)
+            return HierarchicalRiskParity(; opt = HierarchicalOptimiser(; wb = wb))
+        end
+        pm(u) = Pipeline(; steps = ("prior" => EmpiricalPrior(), "opt" => hb(u)))
+        res = fit(Pipeline(;
+                           steps = ("sel" => sel,
+                                    "opt" => Blend(; members = [pm(ub), EqualWeighted()]))),
+                  rds)
+        @test res.ctx.returns.nx == nx[1:(N - 1)]
+        ref = optimise(Blend(; members = [pm(ub[1:(N - 1)]), EqualWeighted()]),
+                       PO.port_opt_view(rds, :, 1:(N - 1)))
+        # The selector views the returns at a vector of positions, and the reference at a
+        # range. Only the strided view of a range goes through BLAS, so the moments differ
+        # in the last bits, by an amount that depends on the BLAS kernel of the CPU: the CI
+        # of #2296 saw a weight differ in its last ulp. A view of the bounds at A2 to A12
+        # moves a weight by 6e-3, far above the tolerance of `≈`.
+        @test res.w ≈ ref.w
+        wrong = optimise(Blend(; members = [pm(ub[2:N]), EqualWeighted()]),
+                         PO.port_opt_view(rds, :, 1:(N - 1)))
+        @test !(res.w ≈ wrong.w)
+        # The view is the view of a nested Pipeline step, and a member that starts from
+        # prices keeps its steps, because a universe step cuts no prices.
+        v = PO.blend_member_view(pm(ub), 1:6, X)
+        @test v.steps[end].opt.wb.ub == ub[1:6]
+        pp = Pipeline(; steps = [PricesToReturns(), hb(ub)])
+        @test PO.blend_member_view(pp, 1:6, X) === pp
+    end
+
     @testset "three windows of one strategy equal three fits on rows sliced by hand" begin
         # Each member keeps the last rows of the call: one, three and five years of daily
         # returns in the case of the ticket, 100, 300 and 500 rows here.

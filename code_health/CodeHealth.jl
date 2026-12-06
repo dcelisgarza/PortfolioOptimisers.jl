@@ -1124,11 +1124,11 @@ end
 Every tracked `.jl` file of `root`, as a path relative to it. ADR 0072's coverage assertion
 and ADR 0074's set equality both read this list. `git ls-files` is used rather than `walkdir`
 because `measure_directory` ignores `.gitignore` and picks up the untracked `NOTRACK_*` scratch
-files (issue #336).
+files (issue #336). A path with a merge conflict sits in the index at stages 1, 2 and 3, so `git ls-files` names it three times. The list is deduplicated, so a gate writes one row for it (issue
+#2496).
 """
 function tracked_jl_files(; root = REPO_ROOT)
     out = read(Cmd(`git ls-files -z -- '*.jl'`; dir = root), String)
-    # An index with a merge conflict lists an unmerged file once per stage, so the list is unique.
     return sort!(unique!(String[f for f in split(out, '\0') if !isempty(f)]))
 end
 

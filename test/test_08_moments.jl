@@ -2700,6 +2700,16 @@
         ex0, ey0, mi0 = PO.pair_entropies(8, PO.gapped_columns(Zno), Zno, 3, 1)
         @test isnan(ex0) && isnan(ey0) && isnan(mi0)
         #=
+        The entropies of a histogram are frequencies of counts, so their type does not follow
+        the data. The arm with no complete row returns the same type as the kernel, and the
+        kernel has one return type, for a `Float32` sample too (review of #2296).
+        =#
+        Zno32 = Float32.(Zno)
+        g32 = PO.gapped_columns(Zno32)
+        @test isnan(first(@inferred(PO.pair_entropies(8, g32, Zno32, 3, 1))))
+        @test @inferred(PO.pair_entropies(8, g32, Zno32, 2, 1)) isa NTuple{3, Float64}
+        @test @inferred(PO.intrinsic_mutual_info(ones(Int, 1, 3))) === 0.0
+        #=
         The value-reading `LoGo` of the issue now processes a covariance over a gap. Its
         PMFG needs nine assets or more, so this part reads ten.
         =#

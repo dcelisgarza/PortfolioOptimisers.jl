@@ -167,6 +167,12 @@ rd59 = prices_to_returns(ptr59, price_ingestion(PriceIngestion(), X59))
                               X59)
         @test size(values(prc.X), 1) < T59
         @test size(prc.span) == size(values(prc.X))
+        # With no panel and no graph, the layer finds no row clock, so it pays for no second
+        # collapse. A period function that raises shows that nothing calls it.
+        noclock = (d -> error("the row clock ran"), last)
+        @test PortfolioOptimisers.project_ingestion_clock(nothing, nothing, collect(ts59),
+                                                          noclock, X59, collect(ts59)) ===
+              (nothing, nothing)
     end
 
     @testset "implied volatilities are carried and clock-aligned, never converted" begin
