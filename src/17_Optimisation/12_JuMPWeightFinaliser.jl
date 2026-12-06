@@ -442,7 +442,9 @@ end
 
 Take the online step of the prior `pe` of a [`JuMPWeightFinaliser`](@ref), as a head takes the step of its own `pe`.
 
-An [`Online`](@ref) in `pe` declares the sample buffer of the prior that the block reads. The warm-up of the head seeds it, and each step of the head folds its rows into it. `optimise(opt)` with no returns reads the fitted prior out of it, as for the `pe` of a head, see [`fold_prior`](@ref). The finaliser folds only a prior that carries a state and that its block reads, see [`finaliser_prior`](@ref). A prior estimator with no state is batch configuration: `optimise(opt)` with no returns refits it from the rows that the head folded. A Prior Result reads no rows.
+An [`Online`](@ref) in `pe` declares the sample buffer of the prior that the block reads. The warm-up of the head seeds it, and each step of the head folds its rows into it. `optimise(opt)` with no returns reads the fitted prior out of it, as for the `pe` of a head, see [`fold_prior`](@ref). The finaliser folds only a prior that carries a state and that its block reads, see [`finaliser_prior`](@ref). A prior estimator with no state is batch configuration: `optimise(opt)` with no returns refits it from the rows that the head folded.
+
+This differs from the `pe` of a head, which folds a prior estimator with no state into a state at each step, see [`fold_prior`](@ref). The two give the same book. The step of the finaliser fits nothing, and `optimise(opt)` with no returns fits the prior once, so a step costs less. A Prior Result reads no rows.
 
 # Algorithm
 
