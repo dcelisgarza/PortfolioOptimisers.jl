@@ -824,6 +824,15 @@ end
         @test joint_check(tnc, Wc, 0.3) == fixed_point(tnc, Wc, 0.3)
         @test (@allocated joint_check(tnc, Wc, 0.3)) ==
               (@allocated fixed_point(tnc, Wc, 0.3))
+        # The weighted start scale reads the columns with a function, not a comprehension
+        # that captures the reassigned `D`, so no variable of the loop is boxed (#2656).
+        @test !occursin("Core.Box", string(Base.code_lowered(POR.tyler_steps)))
+        ew = typeof(eweights(1:4, 0.3))
+        for w in (Nothing, ew), centre in (Nothing, Vector{Float64})
+            typed = Base.code_typed(POR.tyler_steps, (Matrix{Float64}, w, centre, Nothing))
+            @test !isempty(typed)
+            @test !occursin("Core.Box", string(typed))
+        end
     end
     @testset "The rule of a joint fit that fails (#2634)" begin
         pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
