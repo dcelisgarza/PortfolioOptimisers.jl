@@ -732,11 +732,12 @@ end
         for k in 1:3, c in Iterators.product(ntuple(_ -> vals, k)...)
             @test pe.combine_factor_answers(c) === foldl(kleene, c)
         end
-        # A member that holds observation weights refuses the fold by name.
+        # A member that holds observation weights does not fold (#2658), so the fold keeps
+        # its rows and the prior answers as the batch fit does.
         ww = eweights(1:80, inv(40); scale = true)
-        @test_throws ArgumentError fold(EmpiricalPrior(;
-                                                       me = SimpleExpectedReturns(; w = ww)),
-                                        X)
+        pw = EmpiricalPrior(; me = SimpleExpectedReturns(; w = ww))
+        @test !pe.supports_partial_fit(pw.me)
+        @test isapprox(prior(fold(pw, X)).mu, prior(pw, X).mu; rtol = 1e-12)
         # The slice of a carry state takes a `Bool` mask and one index.
         s = pe.partial_fit_cache(fold(EmpiricalPrior(), X))
         push!(s.named, 2, 5)
