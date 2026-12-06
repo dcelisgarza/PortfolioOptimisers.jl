@@ -68,6 +68,42 @@ function suggest_declared_key(key, candidates)
                                                   0.5))
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the first element of `xs` that repeats an earlier element.
+
+An error for a repeated name shows this element, and not the whole collection. The function reads each element one time, with a `Set` of the elements before it, so a check of a long collection, such as the edges of a large Exogenous Graph, stays linear.
+
+# Arguments
+
+  - `xs`: A collection of names, pairs of names, or timestamps.
+
+# Returns
+
+  - The first element that repeats an earlier one, or `nothing` when every element is unique.
+
+# Related
+
+  - [`Pipeline`](@ref)
+  - [`assert_graph_names`](@ref)
+  - [`exogenous_graph`](@ref)
+"""
+function first_duplicate(xs)
+    if isempty(xs)
+        return nothing
+    end
+    #! `typeof(first(xs))`, not `eltype(xs)`: over an abstract `Tuple{Vararg{String}}` the
+    #! latter is inferred as `Union{}`, and JET reports the set's lookup.
+    seen = Set{typeof(first(xs))}()
+    for x in xs
+        if x in seen
+            return x
+        end
+        push!(seen, x)
+    end
+    return nothing
+end
+"""
     unknown_variable_msg(v, nx, key; candidates = nx, axis::AbstractString = "asset",
                          consequence::AbstractString = "term dropped") -> String
 
@@ -137,19 +173,21 @@ function empty_row_msg(eqn, nx, key; noun::AbstractString = "constraint",
     return "$(noun) `$(eqn)` resolved every name against the universe ($(length(nx)) $(axis)s under key `$(key)`) and still summed to zero, so it constrains nothing; row dropped"
 end
 """
-    empty_projected_row_msg(eqn, nf, key, n; noun::AbstractString = "constraint") -> String
+    empty_projected_row_msg(eqn, nf, key, n; noun::AbstractString = "constraint",
+                            axis::AbstractString = "factor") -> String
 
-Build the warning or error text for a re-based equation `eqn` whose terms resolved against the factor universe `nf`, which the sets hold under `key`. The projection of the row through the loadings is all zero over `n` assets.
+Build the warning or error text for a re-based equation `eqn` whose terms resolved against the universe `nf` of the basis, under `key`. The projection of the row through the loadings is all zero over `n` assets.
 
-This failure occurs only under a re-basis, and it is different from the failure of [`empty_row_msg`](@ref). In that failure, the coefficients of the row sum to zero. In this failure, they do not, and the projection through the basis makes them zero. The cause is a factor that no asset loads on. A message about the arithmetic of the equation sends the user to check coefficients that are correct.
+This failure occurs only under a re-basis, and it is different from the failure of [`empty_row_msg`](@ref). In that failure, the coefficients of the row sum to zero. In this failure, they do not, and the projection through the basis makes them zero. The cause is a factor, or another name of the basis, that no asset loads on. A message about the arithmetic of the equation sends the user to check coefficients that are correct.
 
 # Arguments
 
   - `eqn`: The re-based equation whose projection is an all-zero row.
-  - `nf`: The factor universe that the terms resolved against. Only its length goes into the message.
-  - `key`: The key of the factor universe in the sets.
+  - `nf`: The universe that the terms resolved against. Only its length goes into the message.
+  - `key`: The key of that universe.
   - `n`: The number of assets of the projected row.
   - `noun::AbstractString = "constraint"`: `"constraint"` for a linear constraint, and `"view"` for a view.
+  - `axis::AbstractString = "factor"`: The word for one name of the universe.
 
 # Returns
 
@@ -160,8 +198,9 @@ This failure occurs only under a re-basis, and it is different from the failure 
   - [`empty_row_msg`](@ref)
   - [`ExposureConstraintEstimator`](@ref)
 """
-function empty_projected_row_msg(eqn, nf, key, n; noun::AbstractString = "constraint")
-    return "$(noun) `$(eqn)` resolved against the factor universe ($(length(nf)) factors under key `$(key)`) but projected to an all-zero row over $(n) assets: every matched factor has zero loadings; row dropped"
+function empty_projected_row_msg(eqn, nf, key, n; noun::AbstractString = "constraint",
+                                 axis::AbstractString = "factor")
+    return "$(noun) `$(eqn)` resolved against the $(axis) universe ($(length(nf)) $(axis)s under key `$(key)`) but projected to an all-zero row over $(n) assets: every matched $(axis) has zero loadings; row dropped"
 end
 """
     zero_centrality_msg(alg, n) -> String
@@ -233,11 +272,11 @@ end
     strict_diagnostic(msg::AbstractString, strict::Bool; id,
                       exception::Type{<:Exception} = ArgumentError) -> Nothing
 
-Report a term that cannot give a row. Under `strict`, throw an `exception`. In the other case, log a warning. In both cases the library drops the term.
+Report a case in which the library goes on with a defined meaning. Under `strict`, throw an `exception`. In the other case, log a warning and go on.
 
 A builder of linear constraint rows passes `exception = IsZeroError` when it drops a row whose coefficients are all zero. Such a row does not depend on the weights, so it is true for all weights or for none. The builder drops it at construction time in both cases.
 
-`strict` applies to three kinds of term that the library can drop. The first is a name that resolves against nothing. The second is a row whose coefficients hold no information, as with a zero centrality vector. The third is a holding that a factor attribution cannot attribute, in an asset that the prior did not estimate or at an observation with no return. The library refuses nothing else. A malformed entry always throws, because the library has no other meaning of it to use. Every such diagnostic of the library goes through this function, so one edit changes the strictness for all of them.
+`strict` governs a diagnostic. A diagnostic is a case in which the library can go on with a defined meaning, and says so with a warning. Under `strict`, it raises. Examples are a name that resolves against nothing, a row with no information, and a held pair with no return. The list is open, and a new case joins it with a call to this function. Where the library has no meaning to use, it always throws, and `strict` does not govern the case. A case that the library records with no diagnostic is not governed by `strict` either. Every diagnostic goes through this function, so one edit changes the strictness for all of them.
 
 The warning passes `maxlog = log_limit(:warn)` and `_id = id`. The caller gives `id` through [`@log_id`](@ref), because only the caller knows its site and the stable parts of its message. The default `_id` is the line of this function, and every caller shares that line.
 

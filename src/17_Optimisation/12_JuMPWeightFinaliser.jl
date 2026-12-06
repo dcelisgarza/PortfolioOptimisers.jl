@@ -14,7 +14,7 @@ A finaliser with no slots solves no programme for weights that break no bound, a
 The finaliser is the owner of its block. The head gives it its prior result, its returns data, its sets, its fees and its `strict` flag, and the block resolves in the two stages of a JuMP optimiser, [`resolve_constraint_block_names`](@ref) and [`resolve_constraint_block`](@ref). These rules hold for the slots:
 
   - The net budget is the sum of the input weights. A long-short book takes `sbgt`, `gbgt` and `xbgt`.
-  - A slot that reads a prior, such as `tr`, `cte`, an estimator in `ple`, an exposure row in `lcse` or a Calibration Rule, needs a head that fits one. [`EqualWeighted`](@ref), [`RandomWeighted`](@ref) and [`BestConstantRebalancedPortfolio`](@ref) refuse it.
+  - A slot that reads a prior needs a head that fits one, and [`EqualWeighted`](@ref), [`RandomWeighted`](@ref) and [`BestConstantRebalancedPortfolio`](@ref) refuse it. These slots are `tr`, `cte`, an estimator in `ple`, a Calibration Rule, and an exposure row in `lcse` over a space that reads the prior, see [`pipe_reads`](@ref). A [`FactorSpace`](@ref) reads the prior when it states no `re`, or a regression estimator under the source `nothing` or [`PriorSource`](@ref). Every head takes an exposure row over a [`DependencySpace`](@ref), which reads the Exogenous Graph of the returns data of the head. It also takes a row over a [`FactorSpace`](@ref) that states its loadings, or that fits them under [`DataSource`](@ref) or [`ExcessSource`](@ref).
   - A turnover ceiling in `tn` takes the reference that the caller gives, and a fold loop replaces it with the weights of the previous fold, as in [`JuMPOptimiser`](@ref).
   - A tracking error in `tr` reads the fees of the head. No other slot reads them.
   - The penalties `l1`, `l2`, `lp` and `linf` and the custom objective terms `cobj` add to the objective. A penalty weighs against the distance of `alg`. A norm keeps the answer at a feasible input while the dual norm of the gradient of the penalty is at most one. So a penalty has no effect there. Use a penalty with [`SquaredL2Norm`](@ref), with [`EuclideanProjection`](@ref) or with another geometry.
@@ -217,7 +217,7 @@ function fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::AbstractPriorResult,
 end
 function assert_prior_free_finaliser(wf::JuMPWeightFinaliser, head::Symbol)::Nothing
     @argcheck(!block_reads_prior(wf.cbe),
-              IsNothingError("a slot of the `JuMPWeightFinaliser` reads a prior, and `$head` has none: a tracking error, a centrality or phylogeny estimator, an exposure row or a Calibration Rule. Use a head that fits a prior, such as `InverseVolatility`, or state the slot as values."))
+              IsNothingError("a slot of the `JuMPWeightFinaliser` reads a prior, and `$head` has none: a tracking error, a centrality or phylogeny estimator, an exposure row over a space that reads the prior, or a Calibration Rule. A `FactorSpace` reads the prior when it states no `re`, or a regression estimator under `x_src = nothing` or `PriorSource()`. Use a head that fits a prior, such as `InverseVolatility`, or state the slot as values. A `FactorSpace` reads no prior when it states its loadings as a `Regression`, or fits them under `x_src = DataSource()` or `ExcessSource()`."))
     return nothing
 end
 """
