@@ -2443,6 +2443,9 @@ end
         @test logs[1].level == lvl
         @test occursin("for factors with no moment: the view row 1, which reads the factor(s) `f2`.",
                        string(logs[1].message))
+        # A fit with no view left runs no update, so its report does not state one.
+        @test occursin("The update runs over the other factors alone.",
+                       string(logs[1].message)) == !viewless
     end
     logs, _ = Test.collect_test_logs() do
         return PO.announce_bl_departures(String[], String[], String[], false)

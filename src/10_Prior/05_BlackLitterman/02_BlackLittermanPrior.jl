@@ -579,13 +579,15 @@ function announce_bl_departures(ni::VecStr, ledger::VecStr, fdrops::VecStr,
     drop_emptied = viewless && !all(isempty, (ledger, fdrops))
     if isempty(ni) && !isempty(fdrops)
         # No asset departed, so the ledger is empty and `announce_non_investable` would say
-        # nothing. The level follows the asset rule.
-        msg = "$(length(fdrops)) Black-Litterman view row(s) were dropped in this Black-Litterman fit for factors with no moment: $(join(fdrops, "; ")). The update runs over the other factors alone."
+        # nothing. The level follows the asset rule. A fit with no view left runs no update,
+        # so only a fit with a view left states the factors that the update runs over.
+        msg = "$(length(fdrops)) Black-Litterman view row(s) were dropped in this Black-Litterman fit for factors with no moment: $(join(fdrops, "; "))."
         if drop_emptied
             @warn("$msg No view is left, so the fit proceeds with no view at all and its posterior is the unconditioned one.",
                   maxlog = log_limit(:warn), _id = @log_id("Black-Litterman fit"))
         else
-            @info(msg, maxlog = log_limit(:info), _id = @log_id("Black-Litterman fit"))
+            @info("$msg The update runs over the other factors alone.",
+                  maxlog = log_limit(:info), _id = @log_id("Black-Litterman fit"))
         end
         return nothing
     end
