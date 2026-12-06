@@ -265,21 +265,21 @@ function cross_sectional_carry_correlation(pe::CrossSectionalFactorPrior, Sc0, c
     # reads the rows as the batch fit does (#2637).
     ce1 = something(ce0, pe.ce)
     # The fold keeps `ce1`, whose state the view of its weights would drop.
-    _, X, kw = cross_sectional_correlation_rows(ce1, Sc, A)
+    _, X, kw, _ = cross_sectional_correlation_rows(ce1, Sc, A)
     return (; Sc = nothing, ce = isempty(X) ? ce0 : partial_fit!(ce1, X; dims = 1, kw...))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the estimator, the rows and the keyword arguments with which a covariance estimator reads the standardised idiosyncratic returns.
+Return the estimator, the rows, the keyword arguments and the assets with which a covariance estimator reads the standardised idiosyncratic returns.
 
-The batch fit passes them to `Statistics.cov`, and the carry fold passes the rows of each step to [`partial_fit!`](@ref). So the two routes read the gaps of the rows by one rule. The guard of the batch fit, [`cross_sectional_scatter_message`](@ref), reads the same rows.
+The batch fit passes them to `Statistics.cov`, and the carry fold passes the rows of each step to [`partial_fit!`](@ref). So the two routes read the gaps of the rows by one rule. The guard of the batch fit, [`cross_sectional_scatter_message`](@ref), reads the same rows. A robust scatter does not fold. The carry fold keeps its rows, and the call with no data reads them as the batch fit does.
 
 # Algorithm
 
  1. Get `fv` from `ce` with [`gap_fill_value`](@ref). `fv` is the value that `ce` gives a gapped cell of `S`. A cell of `S` is non-finite where the asset is inactive, and where it is active with no finite standardised return: a missing return, or a variance in its warm-up.
- 2. If `fv` is finite, keep the rows of `S` with at least one finite cell. Write `fv` over every non-finite cell of a copy of them, and give no keyword argument. Cut each fixed observation weight of `ce` to the kept rows with [`obs_weights_view`](@ref), as the gap of a Shared Series does. When no row is kept, give `ce` as it stands. The view of a weight over no row is empty, and no reader fits `ce` over no row. The fallback `fv` is zero, which is the mean of a standardised series. A row with no finite cell observes no pair, as a row in the warm-up of every variance. Filled, it is the same point at each such row, and the subset of a robust scatter fits that point.
- 3. If `fv` is not finite, give `ce` and `S` as they stand, with `amsk` as the `active_mask`. A gap-aware `ce`, such as [`ExpWeightedCovariance`](@ref), then resets the block of an asset that turns inactive, so a relisting starts a new history, and it takes an active non-finite cell as a holiday, which holds the block and does not decay it.
+ 2. If `fv` is finite, take the assets `cmsk` of [`cross_sectional_scatter_assets`](@ref), and the columns of `S` at those assets. Every asset is in `cmsk` unless `ce` needs data in general position. Then keep the rows with at least one finite cell. Write `fv` over every non-finite cell of a copy of them, and give no keyword argument. Cut each fixed observation weight of `ce` to the kept rows with [`obs_weights_view`](@ref), as the gap of a Shared Series does. When no row is kept, give `ce` as it stands. The view of a weight over no row is empty, and no reader fits `ce` over no row. The fallback `fv` is zero, which is the mean of a standardised series. A row with no finite cell observes no pair, as a row in the warm-up of every variance. Filled, it is the same point at each such row, and the subset of a robust scatter fits that point.
+ 3. If `fv` is not finite, give `ce` and `S` as they stand, with `amsk` as the `active_mask`. Give every asset. A gap-aware `ce`, such as [`ExpWeightedCovariance`](@ref), then resets the block of an asset that turns inactive, so a relisting starts a new history, and it takes an active non-finite cell as a holiday, which holds the block and does not decay it.
 
 # Arguments
 
@@ -289,12 +289,13 @@ The batch fit passes them to `Statistics.cov`, and the carry fold passes the row
 
 # Returns
 
-  - `(ce, X, kw)::Tuple`: The estimator over the rows, the rows `X` that it reads, and the keyword arguments `kw` that go with them.
+  - `(ce, X, kw, cmsk)::Tuple`: The estimator over the rows, the rows `X`, their keyword arguments `kw`, and the assets `cmsk` of the columns of `X`. A `nothing` `cmsk` stands for every asset.
 
 # Related
 
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
   - [`cross_sectional_carry_standardised`](@ref)
+  - [`cross_sectional_scatter_assets`](@ref)
   - [`gap_fill_value`](@ref)
   - [`obs_weights_view`](@ref)
 """
@@ -302,12 +303,17 @@ function cross_sectional_correlation_rows(ce::StatsBase.CovarianceEstimator, S::
                                           amsk::AbstractMatrix{<:Bool})
     fv = gap_fill_value(ce)
     if !isfinite(fv)
-        return ce, S, (; active_mask = amsk)
+        return ce, S, (; active_mask = amsk), nothing
     end
+    # The fill of a late listing makes a block of one value in its column, so a scatter
+    # that needs general position reads only the assets that are active at every row. The
+    # fill of a holiday is one cell, so it stays (#2655).
+    cmsk = cross_sectional_scatter_assets(ce, amsk)
+    Sc = coverage_columns(S, cmsk, 1)
     # A row with no finite cell is not filled: `fv` repeated over every asset is a point
     # that no observation made. A fixed observation weight leaves with its row (#2637).
-    obs = [any(isfinite, r) for r in eachrow(S)]
-    Z = Matrix{real(eltype(S))}(view(S, obs, :))
+    obs = [any(isfinite, r) for r in eachrow(Sc)]
+    Z = Matrix{real(eltype(S))}(view(Sc, obs, :))
     for k in CartesianIndices(Z)
         if !isfinite(Z[k])
             Z[k] = fv
@@ -315,7 +321,44 @@ function cross_sectional_correlation_rows(ce::StatsBase.CovarianceEstimator, S::
     end
     # The view of a weight over no row is empty, and an estimator refuses it. No reader fits
     # `ce` over no row, so it stays as it is.
-    return any(obs) ? obs_weights_view(ce, obs) : ce, Z, (;)
+    return any(obs) ? obs_weights_view(ce, obs) : ce, Z, (;), cmsk
+end
+"""
+    cross_sectional_scatter_assets(ce::StatsBase.CovarianceEstimator,
+                                   amsk::AbstractMatrix{<:Bool}) -> Option{BitVector}
+
+Return the assets whose standardised idiosyncratic returns a covariance estimator reads under a finite fill, or `nothing` for every asset.
+
+A late listing has a gap at each row before it lists, and at each row of the warm-up of its variance. The fill writes one value into each such cell, so the column holds one value over a block of rows. An estimator that answers `true` to [`needs_general_position`](@ref) can raise on such a block. Such an estimator reads the assets that the active mask keeps at every row, as the Coverage Universe reads the active mask. Each other gap of such an asset is a missing return, or a cell of the warm-up that every variance shares. The fill keeps those cells.
+
+# Algorithm
+
+ 1. Return `nothing` when `ce` answers `false` to [`needs_general_position`](@ref).
+ 2. Otherwise, flag each asset that `amsk` keeps at every row.
+ 3. Return `nothing` when every asset is flagged, and the flags otherwise. A mask with no flag gives every asset the diagonal.
+
+# Arguments
+
+  - `ce`: Covariance estimator of the standardised idiosyncratic returns.
+  - `amsk`: The active mask of the rows of the standardised idiosyncratic returns, `observations × assets`.
+
+# Returns
+
+  - `cmsk::Option{BitVector}`: `true` at each asset that `ce` reads, or `nothing` when it reads every asset.
+
+# Related
+
+  - [`cross_sectional_correlation_rows`](@ref)
+  - [`needs_general_position`](@ref)
+  - [`coverage_mask`](@ref)
+"""
+function cross_sectional_scatter_assets(ce::StatsBase.CovarianceEstimator,
+                                        amsk::AbstractMatrix{<:Bool})
+    if !needs_general_position(ce)
+        return nothing
+    end
+    cmsk = BitVector([all(view(amsk, :, i)) for i in axes(amsk, 2)])
+    return all(cmsk) ? nothing : cmsk
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

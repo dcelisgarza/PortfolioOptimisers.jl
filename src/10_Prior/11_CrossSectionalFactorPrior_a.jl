@@ -476,7 +476,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     """
     $(field_dict[:ce]) It estimates the covariance of the standardised idiosyncratic returns, and the fit reads it only when `th` is positive. [`gap_fill_value`](@ref) on it gives the value of the cell of an inactive asset. The default gives `NaN`, so the fit passes the gap and the active mask of the panel to the estimator. A plain moment estimator gives zero. The fit then leaves out each observation with no finite cell, such as an observation in the warm-up of every variance. It writes zero into each other gap.
 
-    A robust scatter, such as [`MCDCovariance`](@ref) or [`TylerCovariance`](@ref), needs more observations than assets, and the fit counts only the observations that it keeps. Over a shorter window the prior gives the `NaN` estimate with a warning. A robust scatter also needs data in general position. A late listing has a gap before it lists and while its variance warms up. The fit writes zero into those cells while other assets have a value. A robust scatter can then raise a `DomainError` over a longer window too, with or without its shrinkage.
+    A robust scatter, such as [`MCDCovariance`](@ref) or [`TylerCovariance`](@ref), needs more observations than assets, and the fit counts only the observations that it keeps. Over a shorter window the prior gives the `NaN` estimate with a warning. A robust scatter also needs data in general position, as [`needs_general_position`](@ref) answers. Zero in the cells of a late listing, before it lists and while its variance warms up, puts the rows on a hyperplane. The scatter reads only the assets that are active at every observation of the window, and each other asset takes the diagonal. A missing return of such an asset takes zero, as for a plain estimator.
     """
     @fprop @vprop ce
     """
@@ -917,7 +917,7 @@ end
 
 Return the cause when the covariance estimator `ce` of a [`CrossSectionalFactorPrior`](@ref) cannot fit the standardised idiosyncratic returns `S`, and `nothing` when it can.
 
-`ce` reads the rows of [`cross_sectional_correlation_rows`](@ref), so the function reads the limit of `ce` over the same rows with [`fit_rows_message`](@ref). A robust scatter, such as [`MCDCovariance`](@ref), needs more observations than assets. A `nothing` `S` means that the prior reads no residual: its threshold is zero, or the carry fold folded `ce`.
+`ce` reads the rows and the assets of [`cross_sectional_correlation_rows`](@ref), so the function reads the limit of `ce` over the same rows and assets with [`fit_rows_message`](@ref). A robust scatter, such as [`MCDCovariance`](@ref), needs more observations than assets. A `nothing` `S` means that the prior reads no residual: its threshold is zero, or the carry fold folded `ce`.
 
 # Arguments
 
@@ -941,7 +941,7 @@ function cross_sectional_scatter_message(::StatsBase.CovarianceEstimator, ::Noth
 end
 function cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator, S::MatNum,
                                          amsk::AbstractMatrix{<:Bool})
-    cex, X, kw = cross_sectional_correlation_rows(ce, S, amsk)
+    cex, X, kw, _ = cross_sectional_correlation_rows(ce, S, amsk)
     return fit_rows_message(cex, X; kw...)
 end
 """

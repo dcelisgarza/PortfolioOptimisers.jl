@@ -2079,6 +2079,94 @@ end
     end
 end
 
+@testset "A robust idiosyncratic scatter reads the assets that are active at every observation, and a late listing takes the diagonal (#2655)" begin
+    PO = PortfolioOptimisers
+    # A late listing has a gap before it lists and over the warm-up of its variance. Under a
+    # finite fill its column held zero over a block of rows, so the rows lay on a hyperplane.
+    # MCD, S and MM raised a `DomainError` from `prior` over 120 and 200 rows of 40 assets,
+    # above the row limit, and the shrunk MCD and Tyler raised over 60 rows. The scatter now
+    # reads the assets that the active mask keeps at every row, and each other asset takes
+    # the diagonal of `th = 0`.
+    function late_listing_fit(ce, rd)
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                       ce = ce, minra = 5)
+        pr, pro = with_logger(NullLogger()) do
+            return prior(pe, rd), prior(partial_fit!(pe, rd))
+        end
+        @test !PO.prices_no_asset(pr)
+        i = csfp_investable(pr)
+        @test !isempty(i) && all(isfinite, pr.sigma[i, i])
+        # The fold reads the rows of the batch fit.
+        @test isequal(pro.sigma, pr.sigma) && isequal(pro.mu, pr.mu)
+        # An investable asset that lists inside the fitted rows correlates with no asset, up
+        # to the round-off of the repair. The scatter reads the others, so some of them keep a
+        # correlation above `th`.
+        D = pr.rr.esigma
+        R = D ./ sqrt.(LinearAlgebra.diag(D) * transpose(LinearAlgebra.diag(D)))
+        amr = view(rd.pnl.amsk, fit_rows(rd, pr), :)
+        read = [all(view(amr, :, j)) for j in axes(amr, 2)]
+        late = filter(j -> !read[j], i)
+        @test !isempty(late)
+        @test all(abs(R[j, k]) < 1e-12 for j in late for k in i if k != j)
+        @test any(abs(R[j, k]) > 0.5 for j in i for k in i if read[j] && read[k] && k != j)
+        return nothing
+    end
+    for T in (120, 200)
+        rd = csfp_panel(; n_assets = 40, n_observations = T, late_listing_proba = 0.3,
+                        delisting_proba = 0, missing_ratio = 0).rd
+        for ce in (MCDCovariance(), SCovariance(), MMCovariance(),
+                   PortfolioOptimisersCovariance(; ce = MCDCovariance()))
+            late_listing_fit(ce, rd)
+        end
+    end
+    rd60 = csfp_panel(; n_assets = 40, n_observations = 60, late_listing_proba = 0.3,
+                      delisting_proba = 0, missing_ratio = 0).rd
+    for ce in
+        (MCDCovariance(; shr = MCDShrinkage()), TylerCovariance(; shr = TylerShrinkage()))
+        late_listing_fit(ce, rd60)
+    end
+    # A missing return of an asset that is active at every row is one cell, and the fill
+    # keeps it, so a panel with no late listing reads every asset.
+    rd = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0,
+                    delisting_proba = 0, missing_ratio = 0).rd
+    rng = StableRNG(2655)
+    X = copy(rd.X)
+    X[rand(rng, size(X)...) .< 0.01] .= NaN
+    rdh = ReturnsResult(; nx = rd.nx, X = X, ts = rd.ts, pnl = rd.pnl)
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                   ce = MCDCovariance(), minra = 5)
+    pr, pro = with_logger(NullLogger()) do
+        return prior(pe, rdh), prior(partial_fit!(pe, rdh))
+    end
+    @test isequal(pro.sigma, pr.sigma) && isequal(pro.mu, pr.mu)
+    @test isnothing(PO.cross_sectional_scatter_assets(MCDCovariance(),
+                                                      view(rdh.pnl.amsk, fit_rows(rdh, pr),
+                                                           :)))
+    @test all(isfinite, pr.sigma[csfp_investable(pr), csfp_investable(pr)])
+    # The rows: asset 1 lists at row 2, and assets 2 to 4 are active at every row, with one
+    # missing return each. A robust scatter reads assets 2 to 4, with zero in each gap. A plain
+    # `ce` reads every asset, as before. The guard counts the assets that the scatter reads.
+    S = [NaN 0.5 1.0 0.3; 0.2 NaN -1.0 0.1; NaN 0.3 0.4 NaN; 0.1 0.2 NaN 0.7]
+    amsk = Bool[0 1 1 1; 1 1 1 1; 0 1 1 1; 1 1 1 1]
+    _, X, _, cmsk = PO.cross_sectional_correlation_rows(MCDCovariance(), S, amsk)
+    @test cmsk == [false, true, true, true]
+    @test X == [0.5 1.0 0.3; 0.0 -1.0 0.1; 0.3 0.4 0.0; 0.2 0.0 0.7]
+    _, X, _, cmsk = PO.cross_sectional_correlation_rows(Covariance(), S, amsk)
+    @test isnothing(cmsk) && size(X) == (4, 4)
+    @test occursin("4 observations of 3 assets",
+                   PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk))
+    # With no asset active at every row, the scatter reads no asset, so every asset takes
+    # the diagonal and no estimator runs.
+    ev = [1.0, 2.0, 3.0, 4.0]
+    amsk0 = copy(amsk)
+    amsk0[1, :] .= false
+    @test PO.cross_sectional_scatter_assets(MCDCovariance(), amsk0) == falses(4)
+    @test isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk0))
+    D = PO.cross_sectional_idiosyncratic_covariance(0.5, MCDCovariance(), Posdef(), S, ev,
+                                                    amsk0)
+    @test LinearAlgebra.isdiag(D) && LinearAlgebra.diag(D) ≈ ev
+end
+
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose
 # warm-up is longer than the history of one factor. It writes `NaN` over the mean, the row
 # and the column of each factor in `k` of the factor prior it wraps.
