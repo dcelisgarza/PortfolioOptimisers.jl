@@ -216,12 +216,10 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         # as long (#1364). On the 40 rows of the range the levels exempt 11 and 3.
         #
         # The range solves a draw of 40 rows from the same seed. On the 100 rows its two solves
-        # took about 490 s (#1634), and on 40 rows each takes about 1 s. The draw still guards
-        # #1323. Measured: `MIPValueatRisk(; b = 1000)` at the default tolerance leaves the model
-        # 7.6e-4 below the functor and 3.5e-4 below the solve at the tight tolerance, and the
-        # derived constant leaves 1.8e-17 and 1.0e-17.
+        # took about 490 s (#1634), and on 40 rows each takes about 1 s.
         X40 = 0.01 .* randn(StableRNG(1046), 40, 4) .+ 0.0005
         pr40 = prior(EmpiricalPrior(), X40)
+        sol = nothing
         for (r, Xr, prr) in ((ValueatRisk(; alpha = 0.285), X, pr),
                              (DrawdownatRisk(; alpha = 0.285), X, pr),
                              (ValueatRiskRange(; alpha = 0.285, beta = 0.095), X40, pr40))
@@ -234,13 +232,37 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
             @test isapprox(JuMP.value(sol.model[:risk]), JuMP.value(tsol.model[:risk]);
                            atol = 1e-12)
         end
-        # The control: the old constant misses on the draw of 40 rows, so the draw still guards
-        # #1323.
+        # The control reads the model, not how one version of HiGHS rounds its binaries: under
+        # HiGHS_jll 1.16.1 `MIPValueatRisk(; b = 1000)` at the default tolerance missed by
+        # 4.5e-4 on one machine and by 5.2e-18 on CI (#2610). A solver at the default tolerance
+        # counts a binary of 1e-6 as zero. The point below takes the exact optimum of the range,
+        # raises each zero binary to 1e-6 and lowers each tail to the least value that its rows
+        # then allow. The point is feasible at that tolerance, so a solver may return it. With
+        # b = 1000 it understates the range by 2 b 1e-6 = 2e-3, the miss of #1323, and with the
+        # derived constant by about 1e-7.
+        function loose_risk(model, src)
+            pt = Dict(zip(model[:w], JuMP.value.(src[:w])))
+            for t in (:loss_1, :gain_1)
+                z, zs = model[Symbol(:z_var_, t)], src[Symbol(:z_var_, t)]
+                for (v, u) in zip(z, zs)
+                    pt[v] = iszero(round(JuMP.value(u))) ? 1e-6 : 1.0
+                end
+                rv = model[Symbol(:var_risk_, t)]
+                pt[rv] = 0.0
+                row = JuMP.constraint_object(model[Symbol(:cvar_, t)]).func
+                pt[rv] = -minimum(JuMP.value.(v -> pt[v], row)) /
+                         PO.get_constraint_scale(model)
+            end
+            @test isempty(JuMP.primal_feasibility_report(model, pt; atol = 1e-6))
+            return JuMP.value(v -> pt[v], model[:risk])
+        end
+        rr = ValueatRiskRange(; alpha = 0.285, beta = 0.095)
         r = ValueatRiskRange(; alpha = 0.285, beta = 0.095,
                              alg = MIPValueatRisk(; b = 1000))
-        sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
-                                opt = JuMPOptimiser(; pe = pr40, slv = slv)))
-        @test abs(JuMP.value(sol.model[:risk]) - expected_risk(r, sol.w, X40)) > 1e-5
+        bsol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
+                                 opt = JuMPOptimiser(; pe = pr40, slv = slv)))
+        @test expected_risk(rr, sol.w, X40) - loose_risk(bsol.model, sol.model) > 1e-5
+        @test expected_risk(rr, sol.w, X40) - loose_risk(sol.model, sol.model) < 1e-6
         # The constant is the gross bound times the largest spread per unit of weight.
         c = [zeros(1, 4); cumsum(X; dims = 1)]
         d_ret = maximum(maximum(X; dims = 1) - minimum(X; dims = 1))

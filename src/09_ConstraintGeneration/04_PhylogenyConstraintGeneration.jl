@@ -128,6 +128,7 @@ Keywords correspond to the struct's fields. The default `p = 0.05` is the penalt
   - `p >= 0`.
   - `x_src in ALL_RETURNS_SOURCES`, see [`assert_returns_source`](@ref). Otherwise the constructor raises an `ArgumentError`.
   - `returns_source(pl) === nothing`, see [`assert_inner_reader`](@ref). The network or clustering estimator reads the matrix that this estimator selects, so it states no source of its own. Otherwise the constructor raises an `ArgumentError`.
+  - The direction of an [`ExogenousNetwork`](@ref) in `pl` is symmetric, see [`assert_symmetric_network`](@ref). Otherwise the constructor raises an `ArgumentError`.
   - The type bound [`NwE_ClE`](@ref) of `pl` refuses a precomputed [`PhylogenyResult`](@ref) or [`Clusters`](@ref). So the keyword constructor raises a `TypeError` at once, and not later in a solve. To use a precomputed structure, build the [`SemiDefinitePhylogeny`](@ref) that `phylogeny_constraints(estimator, X)` returns.
 
 # Examples
@@ -198,6 +199,7 @@ SemiDefinitePhylogenyEstimator
         assert_nonneg(p, :p)
         assert_returns_source(x_src, ALL_RETURNS_SOURCES, :SemiDefinitePhylogenyEstimator)
         assert_inner_reader(pl, :pl, :SemiDefinitePhylogenyEstimator)
+        assert_symmetric_network(pl)
         return new{typeof(pl), typeof(p), typeof(x_src)}(pl, p, x_src)
     end
 end
@@ -392,7 +394,7 @@ Only the [`ClustersEstimator`](@ref) method checks `B`. The method on [`NwE_ClE`
 
 # Validation
 
-  - `length(B) <= cle.onc.max_k`, when `max_k` is set. A breach raises a `DomainError`.
+  - `length(B) <= cle.onc.max_k`, when `max_k` is an `Integer`. A breach raises a `DomainError`. A `Function` in `max_k` gives the ceiling from the number of assets, which is not known here, so it sets no bound.
   - `length(B) <= cle.onc.alg`, through [`_validate_length_integer_phylogeny_constraint_B`](@ref), when `alg` is an `Integer`.
   - The default `OptimalNumberClusters()` sets neither bound. Its `max_k` is `nothing` and its `alg` is a [`SecondOrderDifference`](@ref), so a `B` of any length passes.
 
@@ -407,7 +409,7 @@ Only the [`ClustersEstimator`](@ref) method checks `B`. The method on [`NwE_ClE`
 """
 function validate_length_integer_phylogeny_constraint_B(cle::ClustersEstimator,
                                                         B::VecReal_CountFraction)
-    if !isnothing(cle.onc.max_k)
+    if isa(cle.onc.max_k, Integer)
         @argcheck(length(B) <= cle.onc.max_k,
                   DomainError((length(B), cle.onc.max_k),
                               "`B` holds $(length(B)) entries, and `cle.onc.max_k` caps the clustering at $(cle.onc.max_k) clusters. Each entry of `B` bounds one cluster, so `length(B) <= cle.onc.max_k` must hold."))
@@ -454,6 +456,8 @@ Keywords correspond to the struct's fields.
   - `x_src in ALL_RETURNS_SOURCES`, see [`assert_returns_source`](@ref). Otherwise the constructor raises an `ArgumentError`.
 
   - `returns_source(pl) === nothing`, see [`assert_inner_reader`](@ref). The network or clustering estimator reads the matrix that this estimator selects, so it states no source of its own. Otherwise the constructor raises an `ArgumentError`.
+
+  - The direction of an [`ExogenousNetwork`](@ref) in `pl` is symmetric, see [`assert_symmetric_network`](@ref). Otherwise the constructor raises an `ArgumentError`.
 
   - The type bound [`NwE_ClE`](@ref) of `pl` refuses a precomputed [`PhylogenyResult`](@ref) or [`Clusters`](@ref). So the keyword constructor raises a `TypeError` at once, and not later in a solve. To use a precomputed structure, build the [`IntegerPhylogeny`](@ref) that `phylogeny_constraints(estimator, X)` returns.
 
@@ -533,6 +537,7 @@ IntegerPhylogenyEstimator
         end
         assert_returns_source(x_src, ALL_RETURNS_SOURCES, :IntegerPhylogenyEstimator)
         assert_inner_reader(pl, :pl, :IntegerPhylogenyEstimator)
+        assert_symmetric_network(pl)
         return new{typeof(pl), typeof(B), typeof(x_src)}(pl, B, x_src)
     end
 end
@@ -547,7 +552,7 @@ function returns_source(x::Union{SemiDefinitePhylogenyEstimator, IntegerPhylogen
 end
 function reader_frames(x::Union{SemiDefinitePhylogenyEstimator, IntegerPhylogenyEstimator},
                        path::AbstractString, ::Bool)
-    return source_frames(x.x_src, path, true)
+    return source_frames(x.x_src, path, reads_network_returns(x.pl))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -916,7 +921,7 @@ function returns_source(cc::CentralityConstraint)
     return cc.x_src
 end
 function reader_frames(cc::CentralityConstraint, path::AbstractString, ::Bool)
-    return source_frames(cc.x_src, path, true)
+    return source_frames(cc.x_src, path, reads_network_returns(cc.A.pl))
 end
 """
     obs_weights_view(cc::CentralityConstraint, i) -> CentralityConstraint

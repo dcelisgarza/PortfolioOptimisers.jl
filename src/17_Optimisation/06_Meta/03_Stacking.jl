@@ -309,7 +309,7 @@ Keywords correspond to the struct's fields.
   - When `scale` is a vector: `all(isfinite, scale)`, and `length(scale) == length(opti)` when `opti` is a vector. The constructor throws an `IsNonFiniteError` or a `DimensionMismatch` otherwise.
   - A schedule in `opto` or `fb` has `bind !== :nearest`. The constructor throws an `ArgumentError` otherwise.
   - `scorer` is `nothing` unless `cv` is a [`CombinatorialCrossValidation`](@ref). The constructor throws an `ArgumentError` otherwise, through [`assert_meta_scorer`](@ref).
-  - `opto` passes [`assert_external_optimiser`](@ref), and every element of `opti` passes it when `cv !== nothing`. The constructor throws an `ArgumentError` otherwise. Such an optimiser runs on the synthetic assets or on the training rows of a fold, which it does not know in advance. So it cannot hold a precomputed prior or a precomputed constraint.
+  - `opto` passes [`assert_external_optimiser`](@ref) and [`assert_outer_readers`](@ref), and every element of `opti` passes it when `cv !== nothing`. The constructor throws an `ArgumentError` otherwise. Such an optimiser runs on the synthetic assets or on the training rows of a fold, which it does not know in advance. So it cannot hold a precomputed prior or a precomputed constraint.
   - When `wb` or `wf` is keyed by name ([`name_keyed`](@ref)), or `fees` is a [`FeesEstimator`](@ref): `!isnothing(sets)`. The constructor throws an `IsNothingError` otherwise.
   - A plain number in `min_solved` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
   - Each entry and the `default` of each schedule give a valid `Stacking`. [`assert_time_dependent_substitution`](@ref) runs the constructor on each of them.
@@ -334,9 +334,10 @@ $(val_dict[:count_fraction_grid])
 
   - The method reads the returns matrix `X` as its third argument. When `pe` holds a prior result, the method replaces `X` with `pe.X`, so it views the children against the observations of that prior.
   - `pe`, `wb`, `sets` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
-  - `fees`, `wf`, `opti` and `opto` recurse through [`port_opt_view`](@ref) with that matrix.
+  - `fees`, `wf` and `opti` recurse through [`port_opt_view`](@ref) with that matrix. `opti` takes the index through [`selection_index`](@ref), because an inner optimiser reads no departure of its parent.
   - `fb` recurses through [`view_child`](@ref) with that matrix.
   - `scale` stays unchanged. It holds one entry for each inner optimiser, not one for each asset.
+  - `opto` stays unchanged. It solves over one synthetic asset for each inner optimiser, so a value for each asset of `opto`, such as a weight bound or a fold memory, is a value for each inner optimiser.
 
 ## Observation weight parameters
 
@@ -462,6 +463,7 @@ $(val_dict[:count_fraction_grid])
         assert_no_nearest_bind_optimiser_schedule(opto, :opto, :Stacking)
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :Stacking)
         assert_external_optimiser(opto)
+        assert_outer_readers(opto)
         if !isnothing(cv)
             assert_external_optimiser(opti)
         end
@@ -699,11 +701,9 @@ function port_opt_view(st::Stacking, i, X::MatNum, args...)::Stacking
     fees = port_opt_view(st.fees, i, X)
     sets = port_opt_view(st.sets, i)
     # An inner head reads no departure of its parent, so its view takes a plain index.
-    j = selection_index(i)
-    opti = port_opt_view(st.opti, j, X)
-    opto = port_opt_view(st.opto, j, X)
+    opti = port_opt_view(st.opti, selection_index(i), X)
     return Stacking(; pe = pe, wb = wb, fees = fees, sets = sets, scale = st.scale,
-                    opti = opti, opto = opto, cv = st.cv, scorer = st.scorer,
+                    opti = opti, opto = st.opto, cv = st.cv, scorer = st.scorer,
                     wf = port_opt_view(st.wf, i, X), min_solved = st.min_solved, ex = st.ex,
                     fb = view_child(st.fb, i, X), strict = st.strict, pcol = st.pcol,
                     cache = port_opt_view(st.cache, i))
@@ -738,7 +738,6 @@ Run the stacking optimisation.
 
   - `st`: The stacking optimiser.
   - $(arg_dict[:rd])
-  - `branchorder`: Passed to each inner optimiser and to the outer optimiser. The branch order of a clusterisation.
   - `str_names`: Passed to each inner optimiser and to the outer optimiser. When `true`, the optimisation uses string names for the assets.
   - `save`: Passed to each inner optimiser and to the outer optimiser. When `true`, a JuMP result keeps its model.
   - `kwargs`: Passed to each inner optimiser and to the outer optimiser.
@@ -757,9 +756,8 @@ Run the stacking optimisation.
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
-function _optimise(st::Stacking, rd::ReturnsResult; branchorder::Symbol = :optimal,
-                   str_names::Bool = false, save::Bool = true,
-                   rmsk::Option{BitVector} = nothing, kwargs...)
+function _optimise(st::Stacking, rd::ReturnsResult; str_names::Bool = false,
+                   save::Bool = true, rmsk::Option{BitVector} = nothing, kwargs...)
     st = reset_time_dependent_estimator(st)
     pr = prior(st.pe, rd)
     # A weight and a fee take the element type of the returns.
@@ -794,8 +792,8 @@ function _optimise(st::Stacking, rd::ReturnsResult; branchorder::Symbol = :optim
     _, pr, st, rdr = investable_reduction(pr, st, rd, imsk)
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rdr, st.strict)
     if rwf isa DistanceReaderRefusalError
-        return _optimise(rebuild_struct(st0, (; pe = pr0)), rd; branchorder = branchorder,
-                         str_names = str_names, save = save,
+        return _optimise(rebuild_struct(st0, (; pe = pr0)), rd; str_names = str_names,
+                         save = save,
                          rmsk = distance_reader_refusal_mask(rwf, imsk, rd, st0.strict),
                          kwargs...)
     end
@@ -805,8 +803,7 @@ function _optimise(st::Stacking, rd::ReturnsResult; branchorder::Symbol = :optim
     wi = zeros(Tf, size(X, 2), Ni)
     resi = Vector{NonFiniteAllocationOptimisationResult}(undef, Ni)
     FLoops.@floop st.ex for (i, opt) in pairs(opti)
-        res = optimise(opt, rdr; branchorder = branchorder, str_names = str_names,
-                       save = save, kwargs...)
+        res = optimise(opt, rdr; str_names = str_names, save = save, kwargs...)
         #! Support efficient frontier?
         @argcheck(!isa(res.retcode, AbstractVector),
                   ArgumentError("res.retcode cannot be an AbstractVector; efficient frontier results are not supported here"))
@@ -820,8 +817,7 @@ function _optimise(st::Stacking, rd::ReturnsResult; branchorder::Symbol = :optim
     # A dropped candidate can hold finite weights, or finite returns in the folds.
     rdo.X[:, dropped] .= NaN
     reso = if any(isfinite, rdo.X)
-        optimise(st.opto, rdo; branchorder = branchorder, str_names = str_names,
-                 save = save, kwargs...)
+        optimise(st.opto, rdo; str_names = str_names, save = save, kwargs...)
     else
         failed_outer_result(rdo)
     end

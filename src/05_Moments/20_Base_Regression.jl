@@ -2040,6 +2040,8 @@ The method calls `regression(re, X, rd.F)` on the observations that it keeps. A 
 
 # Algorithm
 
+[`regression_sample`](@ref) runs steps 1 to 5.
+
  1. Check that `rd` carries both matrices, as `# Validation` states.
  2. Read the source of `re` with [`returns_source`](@ref), and call it `x_src`. A regression that reads the returns data itself states its source in its `x_src` field.
  3. With [`shared_series_fit`](@ref), drop the observations at which a factor return is not finite. Under `x_src = ExcessSource()`, also drop the observations of a gap of a vector benchmark. A regression on such an observation has no regressor for any asset. Each fixed observation weight in the tree of `re` loses the same observations.
@@ -2068,22 +2070,96 @@ The method calls `regression(re, X, rd.F)` on the observations that it keeps. A 
   - [`ReturnsResult`](@ref)
 """
 function regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)
+    re, X, F, amsk = regression_sample(re, rd)
+    # The keyword goes only to an estimator that reads the mask, as a mask-aware variance does,
+    # so an estimator of a caller whose method takes no keyword fits every returns data.
+    return isnothing(amsk) ? regression(re, X, F) : regression(re, X, F; active_mask = amsk)
+end
+function reads_active_mask(::AbstractTimeSeriesRegressionEstimator)
+    return false
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the sample on which a time-series regression estimator fits the loadings of a [`ReturnsResult`](@ref).
+
+[`regression`](@ref) fits on this sample, and [`regression_fit_gaps`](@ref) reads it. Both then read the same observations and the same cells.
+
+# Algorithm
+
+ 1. Check that `rd` carries both matrices, as `# Validation` states.
+ 2. Read the source of `re` with [`returns_source`](@ref), and call it `x_src`.
+ 3. With [`shared_series_fit`](@ref), drop the observations at which a factor return is not finite. Under `x_src = ExcessSource()`, also drop the observations of a gap of a vector benchmark.
+ 4. Read the asset returns with [`benchmark_relative_returns`](@ref) under `x_src`, and call them `X`.
+ 5. Read the active mask of `rd.pnl` with [`panel_moment_masks`](@ref) when [`reads_active_mask`](@ref) of `re` is `true`. Otherwise take no mask.
+
+# Arguments
+
+  - `re`: The time-series regression estimator.
+  - `rd`: The returns result, which carries the asset returns `X` and the factor returns `F`.
+
+# Validation
+
+  - The rules of [`regression`](@ref) on a [`ReturnsResult`](@ref).
+
+# Returns
+
+  - `(re, X, F, amsk)::Tuple`: The estimator on the kept observations, the asset returns, the factor returns, and the active mask or `nothing`.
+
+# Related
+
+  - [`regression`](@ref)
+  - [`regression_fit_gaps`](@ref)
+"""
+function regression_sample(re::AbstractTimeSeriesRegressionEstimator,
+                           rd::ReturnsResult)::Tuple
     @argcheck(!isnothing(rd.X), IsNothingError)
     @argcheck(!isnothing(rd.F), IsNothingError)
     x_src = returns_source(re)
     re, rd = shared_series_fit(re, rd, x_src, true)
     X = benchmark_relative_returns(rd, x_src)
-    amsk = first(panel_moment_masks(rd.pnl))
-    # The keyword goes only to an estimator that reads the mask, as a mask-aware variance does,
-    # so an estimator of a caller whose method takes no keyword fits every returns data.
-    return if isnothing(amsk) || !reads_active_mask(re)
-        regression(re, X, rd.F)
-    else
-        regression(re, X, rd.F; active_mask = amsk)
-    end
+    amsk = reads_active_mask(re) ? first(panel_moment_masks(rd.pnl)) : nothing
+    return re, X, rd.F, amsk
 end
-function reads_active_mask(::AbstractTimeSeriesRegressionEstimator)
-    return false
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the assets that a time-series regression estimator cannot fit on a [`ReturnsResult`](@ref).
+
+Each fit has an intercept, so an asset needs two cells in the fit, see [`asset_fit_rows`](@ref). A cell is in the fit when its return is finite and the active mask admits it. An asset that lists late, or delists early, can have fewer cells than two in a window. [`regression`](@ref) raises on such an asset. A fit that can leave the asset out reads this function first, as a [`ProgrammeAllocationSet`](@ref) that fits no prior does, see [`space_fit_gaps`](@ref).
+
+# Algorithm
+
+ 1. Read the sample of the fit with [`regression_sample`](@ref).
+ 2. For each asset, count the cells in the fit. Mark the asset when the count is less than two.
+ 3. Return the marks, or `nothing` when no asset is marked.
+
+# Arguments
+
+  - `re`: The time-series regression estimator.
+  - `rd`: The returns result, which carries the asset returns `X` and the factor returns `F`.
+
+# Validation
+
+  - The rules of [`regression_sample`](@ref).
+
+# Returns
+
+  - `gap::Option{BitVector}`: One mark for each asset, `true` at an asset with fewer than two cells, or `nothing` when every asset has two.
+
+# Related
+
+  - [`asset_fit_rows`](@ref)
+  - [`regression_sample`](@ref)
+  - [`space_fit_gaps`](@ref)
+"""
+function regression_fit_gaps(re::AbstractTimeSeriesRegressionEstimator,
+                             rd::ReturnsResult)::Option{BitVector}
+    _, X, _, amsk = regression_sample(re, rd)
+    # The rule of a cell in the fit of `asset_fit_rows`.
+    live = isnothing(amsk) ? isfinite.(X) : isfinite.(X) .& amsk
+    gap = vec(count(live; dims = 1)) .< 2
+    return any(gap) ? gap : nothing
 end
 """
     assert_finite_factor_rows(F::MatNum) -> Nothing

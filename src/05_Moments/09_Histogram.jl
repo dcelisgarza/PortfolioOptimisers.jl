@@ -688,7 +688,8 @@ function intrinsic_mutual_info(X::MatNum)
     p_j = vec(sum(X; dims = 1))
 
     if length(p_i) == 1 || length(p_j) == 1
-        return zero(eltype(p_j))
+        # The counts of a histogram are integers, and the sum below is of their frequencies.
+        return zero(float_if_integer(eltype(X)))
     end
 
     mask = findall(.!iszero.(X))
@@ -807,9 +808,12 @@ function pair_entropies(bins::Int_Bin, gaps::AbstractVector{Bool}, X::MatNum, j:
     r = isfinite.(view(X, :, j)) .& isfinite.(view(X, :, i))
     n = count(r)
     if iszero(n)
-        # No complete row, no histogram: the pair has no entropy and no mutual information.
-        z = zero(eltype(X))
-        nan = z / z
+        #=
+        No complete row, no histogram: the pair has no entropy and no mutual information.
+        The kernel reads frequencies, a count divided by a count, whatever the type of `X`,
+        so the empty frequency `n / n` gives the `NaN` of the type that the kernel returns.
+        =#
+        nan = n / n
         return nan, nan, nan
     end
     return pair_entropies(bins, X[r, j], X[r, i], j, i, n)

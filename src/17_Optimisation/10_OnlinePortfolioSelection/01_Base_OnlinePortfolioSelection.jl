@@ -1219,7 +1219,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Projects a start allocation `w` once onto the Allocation Set `set` in the geometry `proj`, with `w` as its own reference.
 
-The head projects its Start Allocation with this function, and so does each expert of an [`ExpertMixture`](@ref) or a [`FollowTheLeadingHistory`](@ref). So the allocation held during the first period lies in the set. When `set` is `nothing`, or when it reads the head's rows and so has no constraints before the first row, the function returns `w` as it is, and the first Online Update projects it.
+The head projects its Start Allocation with this function, and so does each expert of an [`ExpertMixture`](@ref) or a [`FollowTheLeadingHistory`](@ref). So the allocation held during the first period lies in the set. A set that reads any of the head's rows, the last row too, has no constraints before the first row. The function returns `w` as it is when `set` is `nothing`, or when [`rows_needed`](@ref) of it is not `0`. The first Online Update then projects it.
 
 # Related
 
@@ -1229,7 +1229,8 @@ The head projects its Start Allocation with this function, and so does each expe
 """
 function project_start(proj::AbstractProjectionGeometry,
                        set::Option{<:AbstractAllocationSet}, w::AbstractVector)
-    if isnothing(set) || isnothing(rows_needed(set))
+    # A set that reads any row, the last one included, has no constraints before the first.
+    if isnothing(set) || rows_needed(set) != 0
         return w
     end
     return project(proj, set, w, w)

@@ -348,40 +348,6 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the first element of `xs` that repeats an earlier element.
-
-The error for a repeated step name shows this element, and not the whole collection. Only the failure path of the [`Pipeline`](@ref) constructor calls this function.
-
-# Arguments
-
-  - `xs`: A collection of names.
-
-# Returns
-
-  - The first element that repeats an earlier one, or `nothing` when every element is unique.
-
-# Related
-
-  - [`Pipeline`](@ref)
-"""
-function first_duplicate(xs)
-    if isempty(xs)
-        return nothing
-    end
-    #! `typeof(first(xs))`, not `eltype(xs)`: over an abstract `Tuple{Vararg{String}}` the
-    #! latter is inferred as `Union{}`, and JET reports the set's lookup.
-    seen = Set{typeof(first(xs))}()
-    for x in xs
-        if x in seen
-            return x
-        end
-        push!(seen, x)
-    end
-    return nothing
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
 Validate that each step of a [`Pipeline`](@ref) reads only slots that are filled, and makes stale no slot that an earlier step wrote.
 
 The check walks the steps in order, through [`foreach_step`](@ref). `slots` holds the slot that each step writes, see [`pipe_writes`](@ref). [`last_slot_writer`](@ref) reads it to find the last earlier step that writes a slot, so the message can name that step.
@@ -698,7 +664,7 @@ Refuse an asset view of a [`Pipeline`](@ref), or of any other [`AbstractPipeline
 
 A meta-optimiser such as [`NestedClustered`](@ref), [`Stacking`](@ref) or [`SubsetResampling`](@ref) takes a `port_opt_view` of its inner estimator to build a portfolio over a subset of the assets. The asset universe of a pipeline is fitted state, because a missing-data filter selects it from the training window. So an asset view before the fit has no defined meaning. A meta-optimiser cannot wrap a `Pipeline`, but it can be the optimisation step of one.
 
-[`Blend`](@ref) is the one exception. It puts the weights of a member `Pipeline` on the assets of the call by name, so it needs no view of the member. See [`blend_member_view`](@ref).
+[`Blend`](@ref) is the one exception. It puts the weights of a member `Pipeline` on the assets of the call by name. It views the steps of the member, as a `Pipeline` views a nested `Pipeline` step. See [`blend_member_view`](@ref).
 
 # Validation
 
@@ -809,7 +775,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the [routing target](@ref PIPELINE_ROUTING_TARGETS) that a constraint result names by its type alone, or `nothing`.
 
-Five result types name one optimiser field each. A [`WeightBounds`](@ref) goes to `:wb`, a [`LinearConstraint`](@ref) to `:lcse`, a phylogeny constraint result to `:ple`, a [`ConcentrationLimit`](@ref) to `:conc`, and a [`RiskBudget`](@ref) to `:rkb`. Every other type returns `nothing`, and needs a target beside it, see [`TargetedConstraint`](@ref).
+Six result types name one optimiser field each. A [`WeightBounds`](@ref) goes to `:wb`, a [`LinearConstraint`](@ref) and a [`PositionConstraint`](@ref) to `:lcse`, a phylogeny constraint result to `:ple`, a [`ConcentrationLimit`](@ref) to `:conc`, and a [`RiskBudget`](@ref) to `:rkb`. Every other type returns `nothing`, and needs a target beside it, see [`TargetedConstraint`](@ref).
 
 This function is the only part of the fan-out that the type decides. It also decides whether the value of a step needs a wrapper. [`add_constraint_result`](@ref) wraps a value only when the value cannot name its own target, so the `constraints` slot holds a bare result where it can.
 
@@ -827,7 +793,7 @@ This function is the only part of the fan-out that the type decides. It also dec
   - [`TargetedConstraint`](@ref)
 """
 implicit_constraint_target(::WeightBounds)::Symbol = :wb
-implicit_constraint_target(::LinearConstraint)::Symbol = :lcse
+implicit_constraint_target(::Union{LinearConstraint, PositionConstraint})::Symbol = :lcse
 implicit_constraint_target(::AbstractPhylogenyConstraintResult)::Symbol = :ple
 implicit_constraint_target(::RiskBudget)::Symbol = :rkb
 implicit_constraint_target(::ConcentrationLimit)::Symbol = :conc
@@ -864,7 +830,7 @@ function constraint_target_of(c)::Symbol
     if !isnothing(target)
         return target
     end
-    return throw(ArgumentError("cannot route a $(Base.typename(typeof(c)).wrapper) constraint result into any optimiser; supported: WeightBounds, LinearConstraint, RiskBudget, phylogeny constraint results, and any value a constraint step paired with a routing target"))
+    return throw(ArgumentError("cannot route a $(Base.typename(typeof(c)).wrapper) constraint result into any optimiser; supported: WeightBounds, LinearConstraint, PositionConstraint, RiskBudget, phylogeny constraint results, and any value a constraint step paired with a routing target"))
 end
 function constraint_target_of(c::TargetedConstraint)::Symbol
     return c.target
@@ -1111,7 +1077,7 @@ Fit a [`Pipeline`](@ref) on price data or returns data.
  2. When the pipeline has a schedule step, reset each schedule to its `default`.
  3. Fill the slot of the input type, giving `ctx`. A [`PricesResult`](@ref) fills `prices`, and a [`ReturnsResult`](@ref) fills `returns`. So a pipeline for returns data has no price steps, because a price step raises an `IsNothingError` when the `prices` slot is empty.
  4. Find the source of the gap drop of each step with [`pipeline_gap_sources`](@ref). The steps whose values the last optimiser receives, and the optimiser, drop a gap of a vector benchmark when a reader of their group states `ExcessSource()`, as the readers of one head do.
- 5. For each step in order, view the step at the assets of the `returns` slot with [`universe_step_view`](@ref). The view applies when a universe step before it cut the input universe. A value for each asset of the step is stated over the input universe, so the view keeps the values of the assets that survive. Then inject `ctx` into an optimisation step with [`maybe_inject_step`](@ref). Run the step with [`run_group_step`](@ref) under its source. It gives the fitted result of the step and the new `ctx`.
+ 5. For each step in order, view the step at the assets of the `returns` slot with [`universe_step_view`](@ref). The view applies when a universe step before it cut the input universe. A value for each asset of the step is stated over the input universe, so the view keeps the values of the assets that survive. The fold memory of an optimisation step is such a value. Then inject `ctx` into an optimisation step with [`maybe_inject_step`](@ref). Run the step with [`run_group_step`](@ref) under its source. It gives the fitted result of the step and the new `ctx`.
  6. Stop when the first step is an [`ObservationWindow`](@ref) that kept no row, see [`stops_pipeline`](@ref). Return the failed fit of [`empty_window_fit`](@ref).
  7. Return the step names, the fitted results in step order, the last `ctx` and the Weights Source as a [`PipelineResult`](@ref). [`pipeline_weights_source`](@ref) gives the Weights Source of the allocation step that ran.
 

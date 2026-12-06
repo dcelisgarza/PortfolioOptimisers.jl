@@ -1376,12 +1376,12 @@ arguments reads the contract off the model.
 # Arguments
 
   - $(arg_dict[:model])
-  - `sp::AbstractMIPSpace`: Weight space the constraints act on.
+  - `sp::AbstractMIPSpace`: Weight space the constraints act on. The [`PartsBoundWeights`](@ref) method reads the parts of the block under `sp.prefix` with [`block_parts`](@ref): the shared parts, or the parts of a block after a long-only block.
   - `ind::AbstractMIPIndicators`: Indicator bundle supplying the sign.
   - `wx::VecNum`: Weight expression in the space of `sp`.
   - $(arg_dict[:wb_arg]) [`pin_gate_scales`](@ref) reads it.
   - `ss`: Big-M expression, as registered by [`set_mip_ss_expr!`](@ref).
-  - `dc::AbstractDecompositionContract`: The head's contract. There is deliberately no method for `nothing` — a model with no head contract has no short side, so there is no decomposition to pin and a caller that got here is confused.
+  - `dc::AbstractDecompositionContract`: The head's contract. There is deliberately no method for `nothing`. A model with no head contract and no parts has no decomposition to pin. A block after a long-only block makes parts of its own and sets no contract, so its caller passes the contract `PartsBoundWeights()` of those parts ([`block_parts`](@ref)).
 
 # Returns
 
@@ -1436,8 +1436,7 @@ function set_exact_budget_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
                                        ind::Union{LongShortIndicators, SignIndicators},
                                        wx::VecNum, wb::WeightBounds, ss,
                                        ::PartsBoundWeights)
-    lw = shared_get(model, :lw)
-    sw = shared_get(model, :sw)
+    lw, sw = block_parts(model, sp.prefix)
     sc = get_constraint_scale(model)
     ml, ms = pin_gate_scales(ind, wb, ss)
     model[mip_key(sp, :xbgt_lw_ub)] = JuMP.@constraint(model,
