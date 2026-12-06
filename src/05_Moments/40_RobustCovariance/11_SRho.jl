@@ -317,6 +317,8 @@ The bisquare rho takes the right side ``b`` of its rule `rhs`, see [`s_right_sid
 
 The width ``\\gamma`` is positive only when `arp` is below ``1 - F_{\\chi^2_p}(p)``, which is about 0.32 at ``p = 1`` and rises towards one half as ``p`` grows. Otherwise, the method raises a `DomainError`, because every observation would get the weight zero.
 
+The right side of [`FiniteSampleRightSide`](@ref) needs `n > p`. Otherwise, [`s_right_side`](@ref) raises a `DomainError`, for both rho functions.
+
 # Arguments
 
   - `rho`: The rho function.
@@ -539,9 +541,9 @@ function chisq_truncated_moment(p::Integer, c2::Number, a::AbstractVector{<:Numb
     return m
 end
 """
-    bisquare_constant(bdp::Number, p::Integer) -> Number
+    bisquare_constant(b::Number, p::Integer) -> Number
 
-Returns the tuning constant ``c^2`` of [`BisquareRho`](@ref) at which the expected rho function at the normal model is the breakdown point `bdp`.
+Returns the tuning constant ``c^2`` of [`BisquareRho`](@ref) at which the expected rho at the normal model is the right side `b` of the M-scale.
 
 With this constant, the M-scale of the squared distances of a normal sample about its true location, in the metric of its true scatter, tends to one. So the S estimate of the scatter is consistent at the normal model with no more factor. The expected value comes from [`chisq_truncated_moment`](@ref), and it falls from one to zero as ``c^2`` rises, so a bisection finds the constant. The interval holds it, because the expected value is at least ``P(t > c^2)`` and at most ``3p/c^2``.
 
@@ -549,13 +551,13 @@ With this constant, the M-scale of the squared distances of a normal sample abou
 
 ```math
 \\begin{align}
-\\mathbb{E}\\left[\\rho(t)\\right] &= \\mathbb{E}\\left[\\left(3 \\frac{t}{c^2} - 3 \\frac{t^2}{c^4} + \\frac{t^3}{c^6}\\right) \\mathbb{1}\\{t \\le c^2\\}\\right] + 1 - F_{\\chi^2_p}(c^2) = \\mathrm{bdp}\\,.
+\\mathbb{E}\\left[\\rho(t)\\right] &= \\mathbb{E}\\left[\\left(3 \\frac{t}{c^2} - 3 \\frac{t^2}{c^4} + \\frac{t^3}{c^6}\\right) \\mathbb{1}\\{t \\le c^2\\}\\right] + 1 - F_{\\chi^2_p}(c^2) = b\\,.
 \\end{align}
 ```
 
 # Arguments
 
-  - `bdp`: The breakdown point.
+  - `b`: The right side of the equation of the M-scale, see [`s_right_side`](@ref).
   - `p`: The number of assets.
 
 # Returns
@@ -567,14 +569,14 @@ With this constant, the M-scale of the squared distances of a normal sample abou
   - [`BisquareRho`](@ref)
   - [`s_tuning`](@ref)
 """
-function bisquare_constant(bdp::Number, p::Integer)
+function bisquare_constant(b::Number, p::Integer)
     function excess(c2)
         a = inv(c2)
         rho = chisq_truncated_moment(p, c2, [zero(a), 3 * a, -3 * a^2, a^3])
-        return rho + Distributions.ccdf(Distributions.Chisq(p), c2) - bdp
+        return rho + Distributions.ccdf(Distributions.Chisq(p), c2) - b
     end
-    lo = Distributions.quantile(Distributions.Chisq(p), 1 - bdp) / 2
-    return Roots.find_zero(excess, (lo, 6 * p / bdp), Roots.Bisection())
+    lo = Distributions.quantile(Distributions.Chisq(p), 1 - b) / 2
+    return Roots.find_zero(excess, (lo, 6 * p / b), Roots.Bisection())
 end
 """
 $(DocStringExtensions.TYPEDEF)
