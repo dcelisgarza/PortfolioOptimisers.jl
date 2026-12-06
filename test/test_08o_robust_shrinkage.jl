@@ -698,6 +698,19 @@ end
         @test POR.joint_fit_floor(cn, pn, W, nothing, nothing) ==
               POR.joint_fit_intensity(cn, pn, W, nothing, r2) !=
               POR.joint_fit_intensity(cn, pn, W, nothing, r1)
+        # On 3 x 3, a second bisection over the joint shapes that converge gives another
+        # intensity, so the second bisection reads the shapes whether they converge or not.
+        W33 = target_coordinates(randn(StableRNG(2), 3, 3) ./ 100)
+        lo33 = POR.tyler_intensity_bound(W33, nothing, false)
+        @test POR.tyler_intensity(cn, pn, W33, nothing, nothing) <= lo33
+        function second(converged)
+            return POR.smallest_intensity(r -> POR.condition_reached(cn, pn, W33, nothing,
+                                                                     nothing, r, converged),
+                                          lo33)
+        end
+        @test POR.joint_fit_floor(cn, pn, W33, nothing, nothing) ==
+              POR.joint_fit_intensity(cn, pn, W33, nothing, second(false)) !=
+              POR.joint_fit_intensity(cn, pn, W33, nothing, second(true))
         # 6 x 4 with heavy weights: the trace-normalised joint fit does not converge at the
         # intensity of the centre zero. The method of the rule keeps that intensity, and the
         # floor raises it.
