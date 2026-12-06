@@ -336,6 +336,33 @@ end
         @test_logs (:warn, r"did not converge") POR.tyler_fixed_point(Yb, nothing, zeros(2),
                                                                       nothing)
     end
+    @testset "The joint Tyler fit is scale equivariant (#2652)" begin
+        # The fit of `c X` is the fit of `X` with the location times `c` and the covariance
+        # times `c^2`, and it raises when the fit of `X` raises. A power of two scales every
+        # step of the iteration exactly, so the two fits agree bit for bit. On these short
+        # windows the location moves slowly, and a stop test in the units of the data stopped
+        # the two fits at other iterates, or let one of them reach an observation.
+        c = 2.0^-6
+        function fit_or_nothing(X)
+            return try
+                res = StatsAPI.fit(TylerCovariance(), X)
+                (res.mu, res.sigma)
+            catch err
+                err isa DomainError || rethrow()
+                nothing
+            end
+        end
+        for (n, p) in ((5, 3), (9, 7), (12, 10)), seed in 1:8
+            X = randn(StableRNG(seed), n, p)
+            a = fit_or_nothing(X)
+            b = fit_or_nothing(c .* X)
+            @test isnothing(a) == isnothing(b)
+            if !isnothing(a) && !isnothing(b)
+                @test b[1] == c .* a[1]
+                @test b[2] == c^2 .* a[2]
+            end
+        end
+    end
     @testset "Element type, orientation and composition" begin
         X, = robust_test_sample(StableRNG(8), 200, 3)
         X32 = Float32.(X)
