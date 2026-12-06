@@ -230,7 +230,8 @@ of a window that covers no asset is a different case, and it stays (ADR 0117, am
   the co-moments (#2613). Each reads the rows that its fit reads: the rows that the scenario
   probabilities weigh, the factor returns for a factor prior, and the investable returns for the
   mean of the residuals under `rsd`. A cause gives the `NaN` estimate of the low order block with
-  no co-moment, with a warning. The fold of a `HighOrderPriorEstimator` reads the same rows.
+  no co-moment, with a warning. A co-moment over such a mean has no fold, because
+  `partial_fit!` refuses a co-moment over a mean other than the sample mean.
   A co-moment whose mean estimator gives no finite value, as a shrunk mean over a covariance
   that is not finite does, has no finite entry, and no row limit states it. Each prior reads
   `comoment_no_asset_message` after the fit of its co-moments and gives the same estimate
