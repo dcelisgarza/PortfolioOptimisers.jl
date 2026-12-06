@@ -26,3 +26,13 @@ NoDeficitSource
 CashDeficitSource
 deficit_from_cash
 ```
+
+A side whose last held weight is under its threshold moves it to the nearer of zero and that threshold. The field `retry` states when the finaliser tries the other choice, and which run it keeps. [`FailureRetry`](@ref), the default, tries it after a failure alone. [`BudgetRetry`](@ref) also tries it after a run that moves a mass to cash, and keeps a run that keeps the budget. [`LeastCashRetry`](@ref) keeps the run of the least mass in cash. `retry = nothing` tries no other choice. A rule of your own implements [`retry_cost`](@ref).
+
+```@docs
+AbstractRetryRule
+FailureRetry
+BudgetRetry
+LeastCashRetry
+retry_cost
+```

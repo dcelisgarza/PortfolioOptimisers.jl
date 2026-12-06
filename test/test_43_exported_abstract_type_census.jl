@@ -133,6 +133,12 @@
     `AbstractExactFitRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2635,
     the ruling of judgement 4 of PR 2630): `DropExactFit` subtypes it, and the field
     `exact_fit` of an `MCDCovariance` holds it or `nothing`.
+    `AbstractRetryRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2605):
+    `FailureRetry`, `BudgetRetry` and `LeastCashRetry` subtype it, and the field `retry` of a
+    `ThresholdWeightFinaliser` holds one of them.
+    `AbstractDegenerateStartRule` joined with its `# Interfaces` section on 2026-12-05 (issue
+    #2619, the ruling of judgement 4 of PR 2630): `DropDegenerateStart` subtypes it, and the
+    field `degenerate` of an `SCovariance` holds it or `nothing`.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -145,6 +151,7 @@
         :AbstractAssetSelector,
         :AbstractBins,
         :AbstractBootstrapDraws,
+        :AbstractBranchOrder,
         :AbstractCalibrationWarmup,
         :AbstractCandidateWeightAlgorithm,
         :AbstractCarryRule,
@@ -168,18 +175,27 @@
         :AbstractCrossSectionalWeightsAlgorithm,
         :AbstractDeficitSource,
         :AbstractDeformationCalibrationAlgorithm,
+        :AbstractDegenerateStartRule,
         :AbstractDenoiseAlgorithm,
         :AbstractDenoiseEstimator,
+        :AbstractDependencyReach,
         :AbstractDescriptorEstimator,
         :AbstractDetoneEstimator,
         :AbstractDiagonalConstruction,
         :AbstractDistanceAlgorithm,
+        :AbstractDistanceBlendAlgorithm,
         :AbstractDistanceEstimator,
+        :AbstractDistanceScaleAlgorithm,
+        :AbstractEdgeDirection,
+        :AbstractEdgeLength,
+        :AbstractEdgeNormalisation,
+        :AbstractEdgeWeightRule,
         :AbstractEfficiencyTarget,
         :AbstractEmptyPairAlgorithm,
         :AbstractEntropyPoolingViewFormulation,
         :AbstractEstimatorValueAlgorithm,
         :AbstractExactFitRule,
+        :AbstractExogenousGraph,
         :AbstractExpectedReturnsEstimator,
         :AbstractExposureEstimator,
         :AbstractFoldAggregation,
@@ -190,6 +206,7 @@
         :AbstractGapReturnAlgorithm,
         :AbstractGradientPredictor,
         :AbstractGradientTransform,
+        :AbstractGraphRequirement,
         :AbstractHacFloor,
         :AbstractHacVolatilityTiming,
         :AbstractHighOrderPriorEstimator,
@@ -198,6 +215,7 @@
         :AbstractLearningRateSchedule,
         :AbstractLevelRecursion,
         :AbstractLeverageOneMask,
+        :AbstractLinkage,
         :AbstractLongRunForm,
         :AbstractLongRunKernel,
         :AbstractLowOrderPriorEstimator_A,
@@ -210,6 +228,7 @@
         :AbstractMeanTestEstimator,
         :AbstractMeanTestSpan,
         :AbstractMissingDataFilterAlgorithm,
+        :AbstractNetworkScope,
         :AbstractNeutralisationWeights,
         :AbstractNormCeilingCalibrationAlgorithm,
         :AbstractObservationCountAlgorithm,
@@ -256,6 +275,7 @@
         :AbstractRegimeDebias,
         :AbstractRegressionTarget,
         :AbstractReportBlock,
+        :AbstractRetryRule,
         :AbstractReturnForecastEstimator,
         :AbstractReturnsPreprocessingEstimator,
         :AbstractReturnsPreprocessingResult,
@@ -271,6 +291,8 @@
         :AbstractSearchCrossValidationResult,
         :AbstractSearchReduction,
         :AbstractSelectionRule,
+        :AbstractSeriationEstimator,
+        :AbstractSeriationResult,
         :AbstractShrunkExpectedReturnsIntensity,
         :AbstractSignificanceCalibrationAlgorithm,
         :AbstractSortingNetworkMerge,
