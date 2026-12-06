@@ -171,7 +171,7 @@ end
         raw = StatsAPI.fit(MCDCovariance(; rw = nothing), X)
         r = StatsAPI.fit(ce, X)
         ref = POS.bisquare_mstep(BisquareReweighting(), X, raw.mu, raw.sigma, false, 0.975,
-                                 POS.S_MAX_ITER)
+                                 POS.S_MAX_ITER, nothing)
         @test r.sigma ≈ ref.sigma
         @test det(r.sigma) ≈ det(raw.sigma)
         med = vec(median(X; dims = 1))
@@ -187,7 +187,7 @@ end
         s = StatsAPI.fit(SCovariance(), X)
         @test_logs (:warn, r"did not converge") POS.bisquare_mstep(BisquareReweighting(), X,
                                                                    s.mu, s.sigma, false,
-                                                                   0.975, 1)
+                                                                   0.975, 1, nothing)
         _, _, _, done = POS.s_isteps(BisquareRho(), X, vec(mean(X; dims = 1)), cov(X),
                                      false, k, b, 1, DropDegenerateStart())
         @test !done

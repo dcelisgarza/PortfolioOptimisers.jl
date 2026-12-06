@@ -848,7 +848,7 @@ end
 
 Returns the weighted mean of the observations and their weighted scatter about it, scaled to the determinant one.
 
-With a fixed centre, the location stays at `mu`, and the scatter is about `mu`. A common factor of the weights does not change the result.
+With a fixed centre, the location stays at `mu`, and the scatter is about `mu`. A common factor of the weights does not change the result. The scatter comes from [`weighted_scatter`](@ref).
 
 # Arguments
 
@@ -867,23 +867,53 @@ With a fixed centre, the location stays at `mu`, and the scatter is about `mu`. 
   - [`unit_determinant!`](@ref)
 """
 function weighted_shape(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool)
+    mun, S = weighted_scatter(X, w, mu, fixed)
+    return mun, unit_determinant!(S)
+end
+"""
+    weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Tuple{VecNum, MatNum}
+
+Returns the weighted mean of the observations and their weighted scatter about it, the sum of the weighted outer products of the deviations.
+
+With a fixed centre, the location stays at `mu`, and the scatter is about `mu`.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `w`: The weight of each observation.
+  - `mu`: The location, used when `fixed` is `true`.
+  - `fixed`: Whether the centre is fixed at `mu`.
+
+# Returns
+
+  - `(mu, S)`: The location and the scatter.
+
+# Related
+
+  - [`weighted_shape`](@ref)
+  - [`bisquare_mstep`](@ref)
+"""
+function weighted_scatter(X::MatNum, w::VecNum, mu::VecNum, fixed::Bool)
     mun = fixed ? mu : vec(transpose(X) * w) / sum(w)
     D = X .- transpose(mun)
     A = sqrt.(w) .* D
-    return mun, unit_determinant!(transpose(A) * A)
+    return mun, transpose(A) * A
 end
 """
-    unit_determinant!(S::MatNum) -> MatNum
+    unit_determinant!(S::MatNum, C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S)) -> MatNum
 
 Scales a scatter matrix in place to the determinant one.
+
+The function reads the determinant from the Cholesky factorisation `C` of `S`, from [`scatter_cholesky`](@ref). A caller that has the factorisation then does not compute it again.
 
 # Arguments
 
   - `S`: The scatter matrix.
+  - `C`: The Cholesky factorisation of `S`, or `nothing` when `S` is singular.
 
 # Validation
 
-  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a `DomainError` that states that the weighted observations lie on a hyperplane.
+  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a `DomainError` that states that the weighted observations lie on a hyperplane.
 
 # Returns
 
@@ -893,8 +923,8 @@ Scales a scatter matrix in place to the determinant one.
 
   - [`weighted_shape`](@ref)
 """
-function unit_determinant!(S::MatNum)
-    C = scatter_cholesky(S)
+function unit_determinant!(S::MatNum,
+                           C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S))
     @argcheck(!isnothing(C),
               DomainError(size(S),
                           "the weighted scatter matrix is singular, so the observations of positive weight lie on a hyperplane. A robust covariance needs data in general position"))
