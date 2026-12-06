@@ -11,6 +11,8 @@ A subtype implements one method for [`TylerShrinkage`](@ref):
 
   - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix. `centre` is the centre of the fit, the zero vector in these coordinates, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. A rule that reads it returns an intensity at which the shape of the fit at that centre exists.
 
+With no fixed centre, the fit does not call the method of [`ConditionNumberIntensity`](@ref). That method returns the intensity at the pilot centre, where the shape of the fit with the joint location can fail to exist. The rule of the field `joint_fit` gives the intensity of the fit, see [`AbstractJointFitRule`](@ref).
+
 A rule that [`MCDShrinkage`](@ref) can also hold subtypes [`AbstractSubsetShrinkageIntensity`](@ref).
 
 # Related
