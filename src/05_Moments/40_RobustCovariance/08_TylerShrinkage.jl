@@ -289,7 +289,7 @@ One asset has one shape, which every intensity gives. The formulas of [`Spherici
 
 With no fixed centre, the rule of its field `joint_fit` gives the intensity, see [`joint_rule_intensity`](@ref). Under the default [`ClimbJointFit`](@ref) with [`PenalisedShrinkage`](@ref), the intensity at the centre zero can be at or below the bound of the fit. The rule then bisects again above that bound, and reads the shapes of [`tyler_steps`](@ref) with the joint location. This occurs with no more observations than assets. The rule then takes the smallest intensity from there up at which the fit with the joint location converges, see [`joint_fit_intensity`](@ref).
 
-With no fixed centre, [`tyler_fit`](@ref) takes the same step after the intensity of every other rule, see [`joint_fit_floor`](@ref). The method of another rule returns the intensity of its own formula.
+With no fixed centre, [`tyler_fit`](@ref) then raises the intensity of every rule with [`joint_fit_floor`](@ref). It takes the smallest intensity from there up at which the fit with the joint location converges. For [`ConditionNumberIntensity`](@ref), that fit also meets `max_cond`. The method of each rule returns the intensity of its own formula or search.
 
 # Arguments
 
@@ -665,7 +665,7 @@ end
 
 Returns the intensity of a Tyler fit from the intensity `rho` that its rule finds.
 
-With no fixed centre and a rule of the intensity, the function returns the result of [`joint_fit_intensity`](@ref). That is the smallest intensity from `rho` up at which the fit with the joint location converges. A fit that converges at `rho` keeps `rho`, and the function returns that fit too.
+With no fixed centre and a rule of the intensity, the function returns the result of [`joint_fit_intensity`](@ref). That is the smallest intensity from `rho` up at which the fit with the joint location converges. For [`ConditionNumberIntensity`](@ref), the fit also meets `max_cond`. A fit that converges at `rho` keeps `rho`, and the function returns that fit too. [`tyler_fit`](@ref) then does not solve it again.
 
 [`ConditionNumberIntensity`](@ref) takes that step in its method of [`tyler_intensity`](@ref), with each form of the shrinkage. With no fixed centre, the function returns `rho` and the fit of [`joint_rule_fit`](@ref) for the rule of its field `joint_fit`. The function returns `rho` and no fit with a fixed centre, and with an intensity that the user gives as a number.
 
