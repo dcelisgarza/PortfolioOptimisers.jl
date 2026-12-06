@@ -639,7 +639,7 @@ Internal machinery, not part of the user-facing API.
 # Algorithm
 
  1. `:sigma_ucs`: the path `"r.ucs"`, or `"r[i].ucs"` for each element `i` of a vector that is an `UncertaintySetVariance`. Only an optimiser that [`@pipe_route_sigma_ucs`](@ref) declares accepts this target, and each one has a field `r`.
- 2. `:cle` in [`HierarchicalRiskParity`](@ref) or [`SchurComplementHierarchicalRiskParity`](@ref): the paths in the seriation `ser`, after `"ser"`, such as `"ser.cle"`, because [`pipe_route`](@ref) puts the clustering there. `:pe` in a head that holds no prior: the paths in its weight finaliser `wf`, after `"wf"`, because [`pipe_route`](@ref) puts the prior there.
+ 2. `:cle` in [`HierarchicalRiskParity`](@ref) or [`SchurComplementHierarchicalRiskParity`](@ref): the paths in the seriation `ser`, after `"ser"`, such as `"ser.cle"`, because [`pipe_route`](@ref) puts the clustering there. `:pe` in a head that holds no prior: the paths in its weight finaliser `wf`, after `"wf"`, because [`pipe_route`](@ref) puts the prior there. `:pe` in a [`TimeDependent`](@ref) schedule of finalisers: the paths in each entry `i`, after `"val[i]"`, and in the `default`, after `"default"`, as [`reader_frames`](@ref) names them.
  3. A target with a field of the same name in `x`: the name of the field.
  4. Otherwise the paths in the configuration of `x`, after its field name, see [`pipe_config_paths`](@ref).
 
@@ -669,11 +669,6 @@ function pipe_target_paths(x::Union{HierarchicalRiskParity,
                            t::Val{:cle})::Vector{String}
     # `pipe_route` puts a clustering into the seriation `ser` of HRP and Schur (#2174).
     return [join_path("ser", p) for p in pipe_target_paths(x.ser, t)]
-end
-function pipe_target_paths(x::Union{EqualWeighted, RandomWeighted,
-                                    BestConstantRebalancedPortfolio, Blend},
-                           t::Val{:pe})::Vector{String}
-    return [join_path("wf", p) for p in pipe_target_paths(x.wf, t)]
 end
 function pipe_target_paths(x, t::Val{:sigma_ucs})::Vector{String}
     # Only an optimiser that `@pipe_route_sigma_ucs` declares accepts the target, and each
@@ -1372,6 +1367,8 @@ end
 """
     pipe_data_benchmark_path(x) -> Option{<:String}
     pipe_data_benchmark_path(x::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, Blend}) -> Option{<:String}
+    pipe_data_benchmark_path(wf::JuMPWeightFinaliser) -> Option{<:String}
+    pipe_data_benchmark_path(td::TimeDependent) -> Option{<:String}
 
 Return the path of the first [`DataBenchmarkTracking`](@ref) in a measure that reads the prior of the optimiser `x`, or `nothing`.
 
@@ -1384,11 +1381,13 @@ Internal machinery, not part of the user-facing API.
  1. Read the fields `tr`, `r`, `ri`, `ro` and `wf` of `x`, in order. Return the first path that [`data_benchmark_path`](@ref) finds below one of them, after the name of the field. A [`JuMPWeightFinaliser`](@ref) in `wf` reads the prior of the head when it states no prior of its own.
  2. Otherwise return the answer for the [`ConstraintBlock`](@ref) of `x`, after the name of its field, see [`pipe_block_field`](@ref). The block holds the tracking errors `tr` of a [`JuMPOptimiser`](@ref).
  3. An `x` with no block returns the answer for its configuration, after the name of its field. An `x` with neither answers for `nothing`, which is `nothing`.
- 4. A head that holds no prior, such as [`EqualWeighted`](@ref), receives the prior in the `pe` of its `JuMPWeightFinaliser`, see [`pipe_route`](@ref). The prior of the step replaces the prior that the finaliser states. Return the path in the block of the finaliser, after `"wf.cbe"`, whatever prior the finaliser states.
+ 4. A head that holds no prior, such as [`EqualWeighted`](@ref), receives the prior in the `pe` of its `JuMPWeightFinaliser`, see [`pipe_route`](@ref). The prior of the step replaces the prior that the finaliser states. Return the path in the block of the finaliser, after `"wf.cbe"`, whatever prior the finaliser states. A [`TimeDependent`](@ref) schedule of finalisers returns the first path in an entry `i`, after `"wf.val[i]"`, or else in its `default`, after `"wf.default"`.
 
 # Arguments
 
   - `x`: The optimiser or the optimiser configuration.
+  - `wf`: The weight finaliser of a head that holds no prior.
+  - `td`: A schedule of the weight finalisers of such a head.
 
 # Returns
 
@@ -1411,11 +1410,6 @@ function pipe_data_benchmark_path(x)::Option{<:String}
     return isnothing(p) ? nothing : tree_path(something(c), p)
 end
 pipe_data_benchmark_path(::Nothing) = nothing
-function pipe_data_benchmark_path(x::Union{EqualWeighted, RandomWeighted,
-                                           BestConstantRebalancedPortfolio, Blend})::Option{<:String}
-    p = pipe_accepts(x, Val(:pe)) ? data_benchmark_path(x.wf.cbe) : nothing
-    return isnothing(p) ? nothing : tree_path(:wf, tree_path(:cbe, p))
-end
 """
     assert_pipeline_data_benchmark(steps) -> Nothing
 

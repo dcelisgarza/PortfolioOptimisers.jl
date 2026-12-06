@@ -1022,13 +1022,31 @@ end
         @test res.w != optimise(h(stated), ffd).w
         @test PO.pipe_accepts(h(stated), Val(:pe))
         @test PO.pipe_target_paths(h(stated), Val(:pe)) == ["wf.pe"]
-        # A finaliser with no prior, and a schedule of finalisers, take no prior.
-        for wf in (IterativeWeightFinaliser(), TimeDependent([stated]))
+        # A finaliser with no prior, and a function schedule, take no prior.
+        for wf in (IterativeWeightFinaliser(), TimeDependent(ctx -> stated))
             @test !PO.pipe_accepts(h(wf), Val(:pe))
             @test isempty(PO.pipe_target_paths(h(wf), Val(:pe)))
             @test PO.pipe_route(h(wf), Val(:pe), prior(pe, ffd)).wf === h(wf).wf
         end
+        # A schedule of finalisers takes the prior in each entry and in its default that
+        # take one, as the frame walk names them.
+        td = TimeDependent([stated, IterativeWeightFinaliser()]; default = stated)
+        @test PO.pipe_accepts(h(td), Val(:pe))
+        @test PO.pipe_target_paths(h(td), Val(:pe)) == ["wf.val[1].pe", "wf.default.pe"]
+        pr = prior(pe, ffd)
+        tdr = PO.pipe_route(h(td), Val(:pe), pr).wf
+        @test tdr.val[1].pe === tdr.default.pe === pr
+        @test tdr.val[2] === td.val[2]
+        @test tdr.bind === td.bind
     end
+    # The construction checks read the schedule as one finaliser: the frame walk cuts the
+    # prior of each entry, and the group of the schedule equals the group of its entry.
+    sframes(wf) = PO.group_frames(Pipeline(;
+                                           steps = ("prior" => pe, "opt" => ffheads[1](wf))))
+    fs = sframes(stated)
+    ft = sframes(TimeDependent([stated]))
+    @test ft.excess == fs.excess
+    @test replace.(ft.raw, "wf.val[1]" => "wf") == fs.raw
     # A head that fits a prior takes the step in its own `pe`, and its finaliser keeps the
     # prior that it states.
     iv(wf; kw...) = InverseVolatility(; sets = ffsets, wf, kw...)
@@ -1049,6 +1067,25 @@ end
     @test isa(Pipeline(;
                        steps = ("prior" => EmpiricalPrior(),
                                 "opt" => EqualWeighted(; wf = wft))), Pipeline)
+    # A schedule of finalisers is refused at construction too, by the path of its entry or
+    # of its default, and not at the fit.
+    iwf = IterativeWeightFinaliser()
+    @test_throws r"`wf\.val\[2\]\.cbe\.tr\.tr`" Pipeline(;
+                                                         steps = ("prior" => pex,
+                                                                  "opt" => EqualWeighted(;
+                                                                                         wf = TimeDependent([iwf,
+                                                                                                             wft]))))
+    @test_throws r"`wf\.default\.cbe\.tr\.tr`" Pipeline(;
+                                                        steps = ("prior" => pex,
+                                                                 "opt" => EqualWeighted(;
+                                                                                        wf = TimeDependent([iwf];
+                                                                                                           default = wft))))
+    @test isa(Pipeline(;
+                       steps = ("prior" => pex,
+                                "opt" => EqualWeighted(; wf = TimeDependent([iwf])))),
+              Pipeline)
+    # A function schedule gives no entry before a fold resolves it.
+    @test isnothing(PO.pipe_data_benchmark_path(TimeDependent(ctx -> wft)))
     @test_throws r"`wf\.cbe\.tr\.tr`" Pipeline(;
                                                steps = ("prior" => pex,
                                                         "opt" =>
