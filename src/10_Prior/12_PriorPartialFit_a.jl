@@ -57,12 +57,15 @@ Keywords correspond to the struct's fields. The default is the empty state that 
     Coverage Universe of every row that the members folded, `true` at each asset with a finite return and an active row at every such row. It is empty before the first fold. [`fold_coverage`](@ref) states the rule.
     """
     cmsk
+    function PriorCarryState(buf::SampleBufferState, named::Set{Int}, cmsk::BitVector)
+        @argcheck(isnothing(buf.max_history),
+                  ArgumentError("a `PriorCarryState` keeps every row that the members of its prior fold, so its buffer takes no cap, but `buf` has a `max_history` of $(buf.max_history). Cut the rows of the prior result with the `max_scenarios` of the `EmpiricalPrior`, or window the whole fit with `Online(pe; max_history)`."))
+        return new{typeof(buf), typeof(named), typeof(cmsk)}(buf, named, cmsk)
+    end
 end
 function PriorCarryState(; buf::SampleBufferState = SampleBufferState(),
                          named::Set{Int} = Set{Int}(),
                          cmsk::BitVector = fold_coverage(BitVector(), buf))::PriorCarryState
-    @argcheck(isnothing(buf.max_history),
-              ArgumentError("a `PriorCarryState` keeps every row that the members of its prior fold, so its buffer takes no cap, but `buf` has a `max_history` of $(buf.max_history). Cut the rows of the prior result with the `max_scenarios` of the `EmpiricalPrior`, or window the whole fit with `Online(pe; max_history)`."))
     return PriorCarryState(buf, named, cmsk)
 end
 """
