@@ -83,6 +83,21 @@
         @test r.w ≈ W * r.reso.w
     end
 
+    @testset "the outer returns hold no Exogenous Graph, with folds and without (#2396)" begin
+        # A synthetic asset is not a node of the graph, so neither arm passes it on.
+        g = ExogenousGraph(; edges = [("1", "2", 0.4), ("S", "3", 0.5)])
+        rdg = ReturnsResult(; nx = string.(1:N), X = X, ts = ts, ng = ["g"], G = [g])
+        st = Stacking(; opti = opti, opto = InverseVolatility())
+        r = optimise(st, rdg)
+        W = hcat([x.w for x in r.resi]...)
+        for c in (nothing, cv)
+            ro = PO.predict_outer_returns(c, st, PO.FullUniverse(), rdg, r.resi[1].pr,
+                                          nothing, W, r.resi)
+            @test ro.nx == ["_1", "_2", "_3"]
+            @test isnothing(ro.ng) && isnothing(ro.G)
+        end
+    end
+
     @testset "outer_optimisation_finaliser names every failed stage" begin
         st = Stacking(; opti = opti, opto = InverseVolatility())
         r = optimise(st, rd)
@@ -495,7 +510,7 @@ end
                                                                          opto = ivo))
         # The internal check reaches every inner optimiser.
         clr = clusterise(ClustersEstimator(), X)
-        hrp = HierarchicalRiskParity(; opt = HierarchicalOptimiser(; cle = clr))
+        hrp = HierarchicalRiskParity(; ser = HierarchicalSeriation(; cle = clr))
         @test isnothing(PO.assert_internal_optimiser(Stacking(; opti = opti, opto = ivo)))
         @test_throws ArgumentError PO.assert_internal_optimiser(Stacking(;
                                                                          opti = [ivo, hrp],
@@ -547,6 +562,14 @@ end
         @test v.cv === st.cv
         @test v.wf === st.wf
         @test v.opti == st.opti
+        # The outer optimiser solves over one synthetic asset for each inner optimiser, so
+        # the view keeps a bound for each inner optimiser as it is (#2402).
+        wbo = WeightBounds(; lb = zeros(length(opti)), ub = ones(length(opti)))
+        sto = Stacking(; opti = opti,
+                       opto = HierarchicalRiskParity(;
+                                                     opt = HierarchicalOptimiser(;
+                                                                                 wb = wbo)))
+        @test PO.port_opt_view(sto, [1, 3, 5], X).opto === sto.opto
     end
 end
 
@@ -728,10 +751,8 @@ end
                                                                               default = lc)),
                                                    opto = InverseVolatility())
         # So is a schedule of clustering results in a nested clustering optimiser.
-        hrp = HierarchicalRiskParity(;
-                                     opt = HierarchicalOptimiser(;
-                                                                 cle = TimeDependent([r.clr,
-                                                                                      r.clr])))
+        hser = HierarchicalSeriation(; cle = r.clr)
+        hrp = HierarchicalRiskParity(; ser = TimeDependent([hser, hser]))
         @test_throws ArgumentError NestedClustered(; opti = hrp, opto = InverseVolatility())
         @test_throws ArgumentError NestedClustered(; opti = InverseVolatility(),
                                                    opto = NestedClustered(;

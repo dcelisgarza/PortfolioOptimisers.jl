@@ -74,6 +74,14 @@
     siblings name a concrete type for an allocation, and `convert(Float64, x)` names one
     for a conversion. Neither spelling stands in `src/` or `ext/` today. Add the pattern
     with the site, not before it, so that the census is never a rule with no reader.
+
+    Issue #2397. The census reads a spelling, and it cannot read a type that a value brings
+    at run time. Three sites widened a `Float32` blend and a `Float32` walk to `Float64` and
+    named no float type: `inv(n)` of an `Int` count of parts, `.^ inv(p)` of an `Int`
+    exponent, and the `Float64` rate of a default decay in `promote_type(eltype(M),
+    eltype(ws))`. The text `inv(n)` is the same for an `Int` and for a float, so a pattern
+    for it reds on correct sites. A `Float32` case in the test file of the kernel catches
+    this class, and each of the three sites has one.
     =#
 
     ROOT = normpath(joinpath(@__DIR__, ".."))
@@ -130,16 +138,21 @@
       - A feature distance averages the integer count of a metric such as `Hamming`.
       - A graph traversal reads a `Bool` or integer connection matrix, and its distances
         must hold `Inf`.
+      - `dependency_exposure` takes bare weights from the user, and a row with no graph in
+        force must hold `NaN` (#2173).
     =#
     ENTRY = Dict("src/03_InputData/01_AssetPanel.jl" => 2,
                  "src/03_InputData/02_AssetPanelBuilder.jl" => 2,
+                 "src/03_InputData/05_ExogenousGraph/01_ExogenousGraph.jl" => 1,
                  "src/03_InputData/06_PricesResult.jl" => 5,
                  "src/03_InputData/07_PriceIngestion.jl" => 1,
                  "src/03_InputData/10_ReturnsResult.jl" => 5,
                  "src/03_InputData/20_PanelFieldValues.jl" => 1,
+                 "src/05_Moments/09_Histogram.jl" => 1,
                  "src/06_Distance/05_FeatureDistance.jl" => 1,
                  "src/06_Distance/06_FeatureDistanceActiveRows.jl" => 2,
-                 "src/08_Phylogeny/06_DBHT/03_GraphTraversal.jl" => 1)
+                 "src/08_Phylogeny/06_DBHT/03_GraphTraversal.jl" => 1,
+                 "src/24_Report/08_DependencyExposureMethods.jl" => 2)
     repairs = Dict{String, Vector{String}}()
 
     #=

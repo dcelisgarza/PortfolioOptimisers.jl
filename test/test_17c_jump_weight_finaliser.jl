@@ -479,14 +479,16 @@ end
                       (JuMPWeightFinaliser(; slv = cslv,
                                            ple = SemiDefinitePhylogenyEstimator(; pl = NetworkEstimator())),
                        r"graph reader of this optimiser.*\[\"d\"\]"))
-        ho(s) = hopt(; pe, cle, wf, strict = s)
+        ho(s) = hopt(; pe, wf, strict = s)
+        ser = HierarchicalSeriation(; cle)
         prs = [SchurComplementParams(), SchurComplementParams(; gamma = 0.2)]
-        heads = [s -> HierarchicalRiskParity(; opt = ho(s)),
-                 s -> HierarchicalRiskParity(; r = [Variance(), StandardDeviation()],
+        heads = [s -> HierarchicalRiskParity(; ser, opt = ho(s)),
+                 s -> HierarchicalRiskParity(; ser, r = [Variance(), StandardDeviation()],
                                              opt = ho(s)),
-                 s -> HierarchicalEqualRiskContribution(; opt = ho(s)),
-                 s -> SchurComplementHierarchicalRiskParity(; opt = ho(s)),
-                 s -> SchurComplementHierarchicalRiskParity(; params = prs, opt = ho(s)),
+                 s -> HierarchicalEqualRiskContribution(; cle, opt = ho(s)),
+                 s -> SchurComplementHierarchicalRiskParity(; ser, opt = ho(s)),
+                 s -> SchurComplementHierarchicalRiskParity(; ser, params = prs,
+                                                            opt = ho(s)),
                  s -> InverseVolatility(; pe, wf, strict = s),
                  s -> NestedClustered(; pe, cle, wf, strict = s, opti = iv,
                                       opto = InverseVolatility()),
@@ -619,4 +621,93 @@ end
                                                                   err = 1e3,
                                                                   alg = L1Norm()))), rd)
     @test success(rf)
+end
+
+@testset "A head that fits no prior takes an exposure row whose space reads no prior" begin
+    # A `DependencySpace` reads the Exogenous Graph of the returns data and no prior (#2578).
+    # Before, a head that fits no prior refused it, and the block resolved it with no rows.
+    gx = ["A", "B", "C", "D", "E", "F"]
+    gd = ReturnsResult(; nx = gx, X = 0.01 .* randn(StableRNG(2297), 120, 6), ng = ["g"],
+                       G = [ExogenousGraph(;
+                                           edges = [("A", "S", 1.0), ("B", "S", 2.0),
+                                                    ("E", "S", 1.0), ("F", "S", 1.0)])])
+    gsets = UniverseSets(; dict = Dict("nx" => gx))
+    lce(val) = LinearConstraintEstimator(; val = val)
+    node = ExposureConstraintEstimator(; lce = lce("S <= 0.3"), space = DependencySpace())
+    gross(w) = sum(abs, w[[1, 2, 5, 6]])
+    ls = WeightBounds(; lb = -1.0, ub = 1.0)
+    for lcse in (PositionConstraintEstimator(; lce = node), node, [lce("C <= 1"), node])
+        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lcse)
+        @test !PO.block_reads_prior(wf.cbe)
+        for h in (EqualWeighted(; wb = ls, sets = gsets, wf),
+                  RandomWeighted(; wb = ls, sets = gsets, wf, seed = 3, rng = StableRNG(1)))
+            res = optimise(h, gd)
+            @test success(res)
+            @test isapprox(sum(res.w), 1; atol = tol)
+            @test gross(res.w) <= 0.3 + 1e-6
+        end
+    end
+    # A row over a `FactorSpace` reads the loadings of the prior, and the head refuses it.
+    fs = ExposureConstraintEstimator(; lce = lce("f1 <= 0.1"), space = FactorSpace())
+    for lcse in (fs, PositionConstraintEstimator(; lce = fs), [node, fs])
+        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lcse)
+        @test PO.block_reads_prior(wf.cbe)
+        @test_throws r"reads a prior" EqualWeighted(; sets = gsets, wf)
+        @test_throws r"reads a prior" RandomWeighted(; sets = gsets, wf)
+    end
+    # A programme set holds the last row for a row over the graph, because the graph is the
+    # one in force at the last row of the step, and it fits no prior.
+    set = ProgrammeAllocationSet(; slv = cslv, sets = gsets, lcse = node)
+    @test !PO.block_reads_prior(set.cbe)
+    @test PO.rows_needed(set) == 1
+end
+
+@testset "A head that fits no prior takes a factor row whose space states its loadings" begin
+    # A stated basis, or a regression estimator under a source of the returns data, reads
+    # no prior. Before, a head that fits no prior and a pipeline with no prior step
+    # refused both.
+    fx = ["A", "B", "C", "D", "E", "F"]
+    M = [1.0 0.0; 0.5 0.5; 0.0 1.0; 0.8 0.2; 0.2 0.8; 0.3 0.3]
+    F = 0.01 .* randn(StableRNG(5), 120, 2)
+    fd = ReturnsResult(; nx = fx,
+                       X = F * transpose(M) .+ 0.001 .* randn(StableRNG(6), 120, 6),
+                       nf = ["f1", "f2"], F = F)
+    fsets = UniverseSets(; dict = Dict("nx" => fx, "nf" => ["f1", "f2"]))
+    fac(re) = ExposureConstraintEstimator(;
+                                          lce = LinearConstraintEstimator(;
+                                                                          val = "f1 <= 0.2"),
+                                          space = FactorSpace(; re = re))
+    stated = fac(Regression(; M = M))
+    for lcse in (stated, PositionConstraintEstimator(; lce = stated))
+        wf = JuMPWeightFinaliser(; slv = cslv, lcse = lcse)
+        @test !PO.block_reads_prior(wf.cbe)
+        res = optimise(EqualWeighted(; sets = fsets, wf), fd)
+        @test success(res)
+        @test dot(M[:, 1], res.w) <= 0.2 + 1e-6
+    end
+    for src in (DataSource(), ExcessSource())
+        e = fac(StepwiseRegression(; x_src = src))
+        @test PO.pipe_reads(e) == (:returns,)
+        @test !PO.block_reads_prior(JuMPWeightFinaliser(; slv = cslv, lcse = e).cbe)
+    end
+    res = optimise(EqualWeighted(; sets = fsets,
+                                 wf = JuMPWeightFinaliser(; slv = cslv,
+                                                          lcse = fac(StepwiseRegression(;
+                                                                                        x_src = DataSource())))),
+                   fd)
+    @test success(res)
+    # The source `nothing` and `PriorSource()` read the loadings of the prior. The refusal
+    # names the rule, and the sources that read no prior.
+    refusal = r"reads a prior.*`x_src = nothing`.*`x_src = DataSource\(\)`"
+    for re in (nothing, StepwiseRegression(), StepwiseRegression(; x_src = PriorSource()))
+        @test PO.pipe_reads(fac(re)) == (:returns, :prior)
+        @test_throws refusal EqualWeighted(; sets = fsets,
+                                           wf = JuMPWeightFinaliser(; slv = cslv,
+                                                                    lcse = fac(re)))
+    end
+    # A pipeline step over a stated basis needs no prior step.
+    pipe = Pipeline(; steps = (stated, MeanRisk(; opt = JuMPOptimiser(; slv = cslv))))
+    @test pipe.names == ("constraints", "opt")
+    res = fit(pipe, fd)
+    @test dot(M[:, 1], res.w) <= 0.2 + 1e-6
 end
