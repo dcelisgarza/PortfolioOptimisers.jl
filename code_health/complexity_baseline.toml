@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "560ea270c7c"
+commit = "4722d63ba37"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, cyc_sum = 8, cog_sum = 8, arg_sum = 20, macros = [] }
@@ -450,12 +450,12 @@ commit = "560ea270c7c"
 "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader.jl" = { cyc = 5, cog = 4, arg = 7, cyc_sum = 96, cog_sum = 45, arg_sum = 119, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { cyc = 5, cog = 4, arg = 9, cyc_sum = 54, cog_sum = 19, arg_sum = 112, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { cyc = 2, cog = 2, arg = 7, cyc_sum = 9, cog_sum = 5, arg_sum = 12, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { cyc = 4, cog = 6, arg = 7, cyc_sum = 46, cog_sum = 17, arg_sum = 42, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { cyc = 6, cog = 4, arg = 5, cyc_sum = 115, cog_sum = 50, arg_sum = 137, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { cyc = 3, cog = 3, arg = 5, cyc_sum = 17, cog_sum = 10, arg_sum = 26, macros = [] }
-"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 10, cog = 14, arg = 8, cyc_sum = 142, cog_sum = 136, arg_sum = 141, macros = ["@propagatable"] }
-"src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { cyc = 8, cog = 9, arg = 8, cyc_sum = 48, cog_sum = 38, arg_sum = 58, macros = ["@forward_properties", "@propagatable"] }
-"src/17_Optimisation/13_Blend/01_Blend.jl" = { cyc = 5, cog = 5, arg = 13, cyc_sum = 65, cog_sum = 26, arg_sum = 73, macros = ["@propagatable"] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { cyc = 4, cog = 6, arg = 7, cyc_sum = 52, cog_sum = 24, arg_sum = 50, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { cyc = 6, cog = 5, arg = 5, cyc_sum = 116, cog_sum = 53, arg_sum = 139, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { cyc = 3, cog = 3, arg = 5, cyc_sum = 16, cog_sum = 11, arg_sum = 25, macros = [] }
+"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 10, cog = 14, arg = 8, cyc_sum = 142, cog_sum = 138, arg_sum = 134, macros = ["@propagatable"] }
+"src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { cyc = 8, cog = 9, arg = 8, cyc_sum = 55, cog_sum = 45, arg_sum = 74, macros = ["@forward_properties", "@propagatable"] }
+"src/17_Optimisation/13_Blend/01_Blend.jl" = { cyc = 5, cog = 5, arg = 13, cyc_sum = 64, cog_sum = 25, arg_sum = 73, macros = ["@propagatable"] }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { cyc = 5, cog = 8, arg = 4, cyc_sum = 21, cog_sum = 9, arg_sum = 43, macros = [] }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { cyc = 6, cog = 10, arg = 7, cyc_sum = 45, cog_sum = 30, arg_sum = 64, macros = [] }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { cyc = 3, cog = 4, arg = 9, cyc_sum = 55, cog_sum = 27, arg_sum = 179, macros = ["@propagatable"] }
