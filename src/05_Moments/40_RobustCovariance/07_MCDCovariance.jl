@@ -549,16 +549,20 @@ function pooled_intensity(intensity::Union{Number, AbstractSubsetShrinkageIntens
 end
 """
     mcd_fit(ce::MCDCovariance, smp::MCDSample, idx::AbstractVector{<:Integer}, c::Number,
-            rho::Option{<:Number}) -> RobustCovarianceResult
+            rho::Option{<:Number}, exact::Option{<:AbstractExactFitRule} = nothing,
+            raw::Option{<:RobustCovarianceResult} = nothing) -> RobustCovarianceResult
 
 Fits the location and the scatter of the observations `idx`, in the units of the data.
+
+The observations can lie on a hyperplane, an exact fit. The raw subset of the search is not one, but the observations that a reweighting step keeps can be. An asset whose return is zero on most days gives this. The raw fit then flags each day of a return that is not zero. A rule `exact` then returns the raw fit `raw`, see [`exact_fit_stop`](@ref).
 
 # Algorithm
 
  1. Compute the location and the scatter with [`mcd_fit_rows`](@ref).
  2. Multiply the scatter by `c`, and blend it with the target at the intensity `rho`, with [`shrink_scatter!`](@ref).
- 3. Compute the squared distance of each observation with [`squared_distances`](@ref). With a shrinkage, replace the distance of each observation of `idx` with [`leave_one_out!`](@ref).
- 4. Flag the outliers at `ce.q` with [`robust_outliers`](@ref).
+ 3. Factorise the scatter with [`scatter_cholesky`](@ref). Return `raw` when [`exact_fit_stop`](@ref) reads an exact fit.
+ 4. Compute the squared distance of each observation with [`squared_distances`](@ref). With a shrinkage, replace the distance of each observation of `idx` with [`leave_one_out!`](@ref).
+ 5. Flag the outliers at `ce.q` with [`robust_outliers`](@ref).
 
 # Arguments
 
@@ -567,73 +571,39 @@ Fits the location and the scatter of the observations `idx`, in the units of the
   - `idx`: The positions of the observations.
   - `c`: The factor of the scatter.
   - `rho`: The shrinkage intensity, or `nothing`.
+  - `exact`: The rule for an exact fit, or `nothing`.
+  - `raw`: The raw fit that a rule keeps, or `nothing` for the raw fit itself.
+
+# Validation
+
+  - With `exact = nothing`, the scatter is positive definite. Otherwise, the function raises the `DomainError` of [`squared_distances`](@ref).
 
 # Returns
 
-  - `fit::RobustCovarianceResult`: The fit. The weight of an observation is one when it is in `idx`, and zero otherwise.
+  - `fit::RobustCovarianceResult`: The fit, or `raw` at an exact fit under a rule. The weight of an observation is one when it is in `idx`, and zero otherwise.
 
 # Related
 
   - [`MCDSample`](@ref)
   - [`mcd_reweight`](@ref)
+  - [`DropExactFit`](@ref)
 """
 function mcd_fit(ce::MCDCovariance, smp::MCDSample, idx::AbstractVector{<:Integer},
-                 c::Number, rho::Option{<:Number})
+                 c::Number, rho::Option{<:Number},
+                 exact::Option{<:AbstractExactFitRule} = nothing,
+                 raw::Option{<:RobustCovarianceResult} = nothing)
     mu, sigma = mcd_fit_rows(smp.X, idx, smp.centre)
     reg = isnothing(rho) ? c : SubsetShrinkage(rho, c, smp.tgt)
-    shrink_scatter!(sigma, reg)
-    d2 = squared_distances(smp.X, mu, sigma)
+    C = scatter_cholesky(shrink_scatter!(sigma, reg))
+    if exact_fit_stop(exact, C)
+        return raw
+    end
+    d2 = squared_distances(smp.X, mu, sigma, C)
     leave_one_out!(d2, idx, reg, !isnothing(smp.centre))
     w = zeros(eltype(sigma), size(smp.X, 1))
     w[idx] .= one(eltype(w))
     return RobustCovarianceResult(mu, sigma, d2, w,
                                   robust_outliers(rho, d2, length(mu), ce.q), rho)
-end
-"""
-    mcd_reweighted_fit(exact::Nothing, ce::MCDCovariance, smp::MCDSample,
-                       idx::AbstractVector{<:Integer}, c::Number, rho::Option{<:Number},
-                       raw::RobustCovarianceResult) -> RobustCovarianceResult
-    mcd_reweighted_fit(exact::AbstractExactFitRule, ce::MCDCovariance, smp::MCDSample,
-                       idx::AbstractVector{<:Integer}, c::Number, rho::Option{<:Number},
-                       raw::RobustCovarianceResult) -> RobustCovarianceResult
-
-Fits the observations `idx` that a reweighting step keeps, with [`mcd_fit`](@ref).
-
-The kept observations can lie on a hyperplane, an exact fit, when the raw fit flags each observation off it. An asset whose return is zero on most days gives this: the raw fit flags the days of a return that is not zero. The `nothing` method then raises the `DomainError` of [`squared_distances`](@ref). The method of a rule returns the raw fit, the last fit that is not an exact fit, see [`AbstractExactFitRule`](@ref).
-
-# Arguments
-
-  - `exact`: The rule for an exact fit, or `nothing`.
-  - `ce`: The estimator.
-  - `smp`: The data of the fit.
-  - `idx`: The positions of the kept observations.
-  - `c`: The factor of the scatter.
-  - `rho`: The shrinkage intensity, or `nothing`.
-  - `raw`: The raw fit.
-
-# Returns
-
-  - `fit::RobustCovarianceResult`: The fit of the kept observations, or `raw`.
-
-# Related
-
-  - [`mcd_reweight`](@ref)
-  - [`DropExactFit`](@ref)
-"""
-function mcd_reweighted_fit(::Nothing, ce::MCDCovariance, smp::MCDSample,
-                            idx::AbstractVector{<:Integer}, c::Number,
-                            rho::Option{<:Number}, ::RobustCovarianceResult)
-    return mcd_fit(ce, smp, idx, c, rho)
-end
-function mcd_reweighted_fit(::AbstractExactFitRule, ce::MCDCovariance, smp::MCDSample,
-                            idx::AbstractVector{<:Integer}, c::Number,
-                            rho::Option{<:Number}, raw::RobustCovarianceResult)
-    sigma = last(mcd_fit_rows(smp.X, idx, smp.centre))
-    reg = isnothing(rho) ? c : SubsetShrinkage(rho, c, smp.tgt)
-    if isnothing(scatter_cholesky(shrink_scatter!(sigma, reg)))
-        return raw
-    end
-    return mcd_fit(ce, smp, idx, c, rho)
 end
 """
     leave_one_out!(d2::VecNum, idx::AbstractVector{<:Integer}, c::Number, fixed::Bool) -> VecNum
@@ -724,7 +694,7 @@ end
 
 Applies the reweighting step of an [`MCDCovariance`](@ref) to the raw fit.
 
-The `nothing` method returns the raw fit. The [`MCDReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_reweighted_fit`](@ref). That function reads the rule `ce.exact_fit` when the kept observations lie on a hyperplane. When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
+The `nothing` method returns the raw fit. The [`MCDReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_fit`](@ref). When the kept observations lie on a hyperplane, the rule `ce.exact_fit` keeps the raw fit. When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
 
 # Arguments
 
@@ -759,7 +729,8 @@ function mcd_reweight(rw::MCDReweighting, ce::MCDCovariance, smp::MCDSample,
     c = any(out) ? c : one(c)
     idx = findall(.!out)
     rho = mcd_intensity(smp.intensity, smp.Z, idx, c, !isnothing(smp.centre))
-    return mcd_reweighted_fit(ce.exact_fit, ce, smp, idx, c, rho, raw)
+    # The kept observations can be an exact fit. A rule then keeps the raw fit.
+    return mcd_fit(ce, smp, idx, c, rho, ce.exact_fit, raw)
 end
 
 export MCDReweighting, MCDCovariance

@@ -13,6 +13,7 @@ PortfolioOptimisers.fasts_random_start
 PortfolioOptimisers.s_isteps
 PortfolioOptimisers.shape_converged
 PortfolioOptimisers.weighted_shape
+PortfolioOptimisers.weighted_scatter
 PortfolioOptimisers.unit_determinant!
 ```
 

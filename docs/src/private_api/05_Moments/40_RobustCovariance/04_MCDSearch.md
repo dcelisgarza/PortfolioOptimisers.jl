@@ -1,11 +1,12 @@
 ```@meta
-Description = "MCD search, private API of PortfolioOptimisers.jl: MCD_MAX_CSTEPS, mcd_standardise, mcd_subset_fit, SubsetShrinkage, shrink_scatter!, scatter_cholesky, …"
+Description = "MCD search, private API of PortfolioOptimisers.jl: MCD_MAX_CSTEPS, exact_fit_stop, mcd_standardise, mcd_subset_fit, SubsetShrinkage, shrink_scatter!, …"
 ```
 
 # MCD search: private API
 
 ```@docs
 PortfolioOptimisers.MCD_MAX_CSTEPS
+PortfolioOptimisers.exact_fit_stop
 PortfolioOptimisers.mcd_standardise
 PortfolioOptimisers.mcd_subset_fit
 PortfolioOptimisers.SubsetShrinkage

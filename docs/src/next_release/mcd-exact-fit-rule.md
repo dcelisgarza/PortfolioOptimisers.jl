@@ -26,5 +26,10 @@ Now:
 ```julia
 ce = MCDCovariance(nothing, DetMCD(), DropExactFit(), 0.5, nothing,
                    MCDSmallSampleCorrection(), MCDReweighting(), 0.975, nothing)
-ce = MCDCovariance(; exact_fit = nothing) # raise on an exact fit, as before
+```
+
+A fit that raises on an exact fit, as before, sets `exact_fit = nothing`:
+
+```julia
+ce = MCDCovariance(; exact_fit = nothing)
 ```

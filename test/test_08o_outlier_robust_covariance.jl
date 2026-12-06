@@ -283,6 +283,17 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The rule changes nothing on data with no exact fit.
         Xc, = robust_test_sample(StableRNG(7), 150, 3; nbad = 20, shift = 5)
         @test cov(drop, Xc) == cov(raise, Xc)
+        # The rule reads the factor that the fit computes anyway, so it costs no allocation.
+        for rw in (MCDReweighting(), BisquareReweighting())
+            ce = MCDCovariance(; rw = rw)
+            ref = MCDCovariance(; rw = rw, exact_fit = nothing)
+            StatsAPI.fit(ce, Xc)
+            StatsAPI.fit(ref, Xc)
+            @test (@allocated StatsAPI.fit(ce, Xc)) == (@allocated StatsAPI.fit(ref, Xc))
+        end
+        @test !POR.exact_fit_stop(nothing, nothing)
+        @test POR.exact_fit_stop(DropExactFit(), nothing)
+        @test !POR.exact_fit_stop(DropExactFit(), cholesky([2.0 0.5; 0.5 1.0]))
         # 60 % of the returns of the last asset are zero, so the search reaches an exact fit.
         X = exact_fit_sample(1, 0.6)
         Z = first(POR.mcd_standardise(X, nothing))
@@ -319,11 +330,10 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test r.w == raw.w
         @test any(!iszero, X[raw.w .> 0, 4])
         @test all(iszero, X[.!POR.robust_outliers(nothing, raw.d2, 4, 0.975), 4])
-        @test_throws "hyperplane" POR.mcd_reweighted_fit(nothing, drop,
-                                                         POR.mcd_sample(nothing, X,
-                                                                        nothing),
-                                                         findall(iszero, X[:, 4]), 1.0,
-                                                         nothing, raw)
+        smp = POR.mcd_sample(nothing, X, nothing)
+        zidx = findall(iszero, X[:, 4])
+        @test_throws "hyperplane" POR.mcd_fit(drop, smp, zidx, 1.0, nothing)
+        @test POR.mcd_fit(drop, smp, zidx, 1.0, nothing, DropExactFit(), raw) === raw
         # A shrinkage makes the scatter of such kept observations regular, so the step fits
         # them.
         tiny = MCDShrinkage(; intensity = 1e-4)
@@ -339,14 +349,16 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The stop is no failure to converge, so the fit does not warn.
         rb = @test_logs StatsAPI.fit(bq, X)
         @test isposdef(rb.sigma)
-        @test POR.weighted_exact_fit(DropExactFit(), X, rb.w, rb.mu, false)
-        @test !POR.weighted_exact_fit(nothing, X, rb.w, rb.mu, false)
-        @test !POR.weighted_exact_fit(DropExactFit(), X, raw.w, raw.mu, false)
+        wfactor(w, mu, fixed) = POR.scatter_cholesky(last(POR.weighted_scatter(X, w, mu,
+                                                                               fixed)))
+        @test isnothing(wfactor(rb.w, rb.mu, false))
+        @test_throws "hyperplane" POR.weighted_shape(X, rb.w, rb.mu, false)
+        @test !isnothing(wfactor(raw.w, raw.mu, false))
         # The days of a zero return lie on a hyperplane through their mean, and not through a
         # fixed centre off it.
         zw = float.(iszero.(X[:, 4]))
-        @test POR.weighted_exact_fit(DropExactFit(), X, zw, [0, 0, 0, 0.5], false)
-        @test !POR.weighted_exact_fit(DropExactFit(), X, zw, [0, 0, 0, 0.5], true)
+        @test isnothing(wfactor(zw, [0, 0, 0, 0.5], false))
+        @test !isnothing(wfactor(zw, [0, 0, 0, 0.5], true))
         # 80 % of zero returns make each start of the search an exact fit.
         X8 = exact_fit_sample(1, 0.8)
         @test_throws "each start of the search of the MCD is an exact fit" cov(drop, X8)

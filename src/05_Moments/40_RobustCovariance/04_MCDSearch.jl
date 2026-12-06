@@ -271,6 +271,35 @@ function exact_fit_objective(::Nothing, prev::Number)
                              "the search of the MCD reaches h observations that lie on a hyperplane, an exact fit, so the covariance matrix of the subset is singular. Ties or discrete returns give this, such as an asset whose return is zero on h days or more. Use `exact_fit = DropExactFit()`, which keeps the best subset that is not an exact fit, or data in general position"))
 end
 """
+    exact_fit_stop(exact::Nothing, C::Option{<:LinearAlgebra.Cholesky}) -> Bool
+    exact_fit_stop(exact::AbstractExactFitRule, C::Option{<:LinearAlgebra.Cholesky}) -> Bool
+
+Returns whether a reweighting step of an [`MCDCovariance`](@ref) keeps its last fit, because its next fit is an exact fit.
+
+`C` is the factorisation of the scatter of the next fit, from [`scatter_cholesky`](@ref). It is `nothing` at an exact fit. The `nothing` rule returns `false`, so the step goes on and raises the `DomainError` of its scatter. The method of a rule returns `true` at an exact fit.
+
+# Arguments
+
+  - `exact`: The rule for an exact fit, or `nothing`.
+  - `C`: The factorisation of the next scatter, or `nothing`.
+
+# Returns
+
+  - `flag::Bool`: Whether the step keeps its last fit.
+
+# Related
+
+  - [`AbstractExactFitRule`](@ref)
+  - [`mcd_fit`](@ref)
+  - [`bisquare_mstep`](@ref)
+"""
+function exact_fit_stop(::Nothing, ::Option{<:LinearAlgebra.Cholesky})
+    return false
+end
+function exact_fit_stop(::AbstractExactFitRule, C::Option{<:LinearAlgebra.Cholesky})
+    return isnothing(C)
+end
+"""
 $(DocStringExtensions.TYPEDEF)
 
 Holds the data that each step of the fit of an [`MCDCovariance`](@ref) reads.
@@ -494,12 +523,13 @@ function scatter_cholesky(S::MatNum)
     return regular ? C : nothing
 end
 """
-    squared_distances(Z::MatNum, m::VecNum, S::MatNum) -> VecNum
+    squared_distances(Z::MatNum, m::VecNum, S::MatNum,
+                      C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S)) -> VecNum
     squared_distances(Z::MatNum, m::VecNum, C::LinearAlgebra.Cholesky) -> VecNum
 
 Returns the squared Mahalanobis distance of each observation of `Z` from the centre `m` in the metric of `S`.
 
-The method of a factorisation reads `S` through its Cholesky factorisation `C`, from [`scatter_cholesky`](@ref). A caller that has the factorisation then does not compute it again.
+The method of a factorisation reads `S` through its Cholesky factorisation `C`, from [`scatter_cholesky`](@ref). A caller that has the factorisation then does not compute it again. A caller that holds `S` and its factorisation, `nothing` for a singular `S`, passes both.
 
 # Mathematical definition
 
@@ -514,11 +544,11 @@ d_t^2 &= (\\boldsymbol{z}_t - \\boldsymbol{m})^\\intercal \\mathbf{S}^{-1} (\\bo
   - `Z`: The data, `observations × assets`.
   - `m`: The centre.
   - `S`: The scatter matrix. It must be positive definite.
-  - `C`: The Cholesky factorisation of the scatter matrix.
+  - `C`: The Cholesky factorisation of the scatter matrix, from [`scatter_cholesky`](@ref), or `nothing` when `S` is singular.
 
 # Validation
 
-  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a `DomainError` that states that the observations lie on a hyperplane.
+  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a `DomainError` that states that the observations lie on a hyperplane.
 
 # Returns
 
@@ -529,8 +559,8 @@ d_t^2 &= (\\boldsymbol{z}_t - \\boldsymbol{m})^\\intercal \\mathbf{S}^{-1} (\\bo
   - [`mcd_csteps`](@ref)
   - [`RobustCovarianceResult`](@ref)
 """
-function squared_distances(Z::MatNum, m::VecNum, S::MatNum)
-    C = scatter_cholesky(S)
+function squared_distances(Z::MatNum, m::VecNum, S::MatNum,
+                           C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S))
     @argcheck(!isnothing(C),
               DomainError(size(Z),
                           "the scatter matrix is singular, so the observations that it reads lie on a hyperplane. A robust covariance needs data in general position"))

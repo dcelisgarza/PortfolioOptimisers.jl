@@ -108,8 +108,8 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 
  1. Take the constant ``c^2`` of [`mm_constant`](@ref), the shape ``\\mathbf{\\Sigma}_0 / s`` of determinant one with [`unit_determinant!`](@ref), and the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` as the ratio of a diagonal entry of the covariance and of the shape.
  2. Repeat at most `maxsteps` times:
-     1. Take the weight of each observation, [`srho_weight`](@ref) of [`BisquareRho`](@ref) at its squared distance in the metric of the shape, divided by `s`. With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`weighted_exact_fit`](@ref), and keep the last iterate.
-     2. Take the weighted mean and the weighted scatter of determinant one with [`weighted_shape`](@ref).
+     1. Take the weight of each observation, [`srho_weight`](@ref) of [`BisquareRho`](@ref) at its squared distance in the metric of the shape, divided by `s`.
+     2. Take the weighted mean and the weighted scatter with [`weighted_scatter`](@ref). With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`exact_fit_stop`](@ref), and keep the last iterate. Otherwise, scale the scatter to the determinant one with [`unit_determinant!`](@ref).
      3. Stop when the relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`, see [`shape_converged`](@ref).
  3. Warn when the steps do not converge, and keep the last iterate.
  4. Build the fit of the covariance `s` times the shape with [`srho_fit`](@ref), with the weights at ``c^2``.
@@ -155,12 +155,14 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
     done = false
     for _ in 1:maxsteps
         w = srho_weight.(Ref(rho), squared_distances(X, mu, V) ./ s, c2)
+        mun, S = weighted_scatter(X, w, mu, fixed)
+        C = scatter_cholesky(S)
         # The next step is an exact fit, so the last iterate stands.
-        done = weighted_exact_fit(exact, X, w, mu, fixed)
+        done = exact_fit_stop(exact, C)
         if done
             break
         end
-        mun, Vn = weighted_shape(X, w, mu, fixed)
+        Vn = unit_determinant!(S, C)
         done = shape_converged(mu, V, mun, Vn, s, tol)
         mu, V = mun, Vn
         if done
@@ -172,41 +174,6 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return srho_fit(rho, X, mu, s * V, c2, q)
-end
-"""
-    weighted_exact_fit(exact::Nothing, X::MatNum, w::VecNum, mu::VecNum, fixed::Bool) -> Bool
-    weighted_exact_fit(exact::AbstractExactFitRule, X::MatNum, w::VecNum, mu::VecNum,
-                       fixed::Bool) -> Bool
-
-Returns whether the observations of positive weight `w` are an exact fit. Their weighted scatter, from the weighted mean or from the fixed centre `mu`, is then singular, see [`scatter_cholesky`](@ref).
-
-The `nothing` method returns `false` and computes nothing, so the step that follows raises the `DomainError` of [`unit_determinant!`](@ref) at an exact fit. The method of a rule computes the weighted scatter of [`weighted_shape`](@ref).
-
-# Arguments
-
-  - `exact`: The rule for an exact fit, or `nothing`.
-  - `X`: The data matrix, `observations × assets`.
-  - `w`: The weight of each observation.
-  - `mu`: The location of the last iterate.
-  - `fixed`: Whether the centre is fixed at `mu`.
-
-# Returns
-
-  - `flag::Bool`: Whether the weighted scatter is singular.
-
-# Related
-
-  - [`bisquare_mstep`](@ref)
-  - [`AbstractExactFitRule`](@ref)
-"""
-function weighted_exact_fit(::Nothing, ::MatNum, ::VecNum, ::VecNum, ::Bool)
-    return false
-end
-function weighted_exact_fit(::AbstractExactFitRule, X::MatNum, w::VecNum, mu::VecNum,
-                            fixed::Bool)
-    m = fixed ? mu : vec(transpose(X) * w) / sum(w)
-    A = sqrt.(w) .* (X .- transpose(m))
-    return isnothing(scatter_cholesky(transpose(A) * A))
 end
 """
     mcd_reweight(rw::BisquareReweighting, ce::MCDCovariance, smp::MCDSample,
