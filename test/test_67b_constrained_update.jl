@@ -2830,16 +2830,16 @@ PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
         @test isa(po.allocation_set_prior(old(fitted), rows), po.AbstractPriorResult)
         # One row: the prior and the regression hold the step with their own reasons.
         one = vw(fd, 1:1)
-        @test occursin("cover no asset", po.allocation_set_ready(fset, one))
-        @test occursin("covariance", po.allocation_set_ready(pfset, one))
-        @test isnothing(po.allocation_set_ready(sset, one))
-        @test isnothing(po.allocation_set_ready(fset, vw(fd, 1:2)))
-        @test isnothing(po.allocation_set_ready(fset, nothing))
+        @test occursin("cover no asset", first(po.allocation_set_ready(fset, one)))
+        @test occursin("covariance", first(po.allocation_set_ready(pfset, one)))
+        @test po.allocation_set_ready(sset, one) == (nothing, nothing)
+        @test po.allocation_set_ready(fset, vw(fd, 1:2)) == (nothing, nothing)
+        @test po.allocation_set_ready(fset, nothing) == (nothing, nothing)
         # The hold follows the gaps that the spaces state, not the count of rows. A user
         # space that reads every row and states no gap is built from the first row.
         uset = pset(row(RowsUserSpace(stated)))
         @test isnothing(po.rows_needed(uset)) && !po.set_reads_prior(uset)
-        @test isnothing(po.allocation_set_ready(uset, one))
+        @test po.allocation_set_ready(uset, one) == (nothing, nothing)
         Wu, nu, hu = walk(uset, fd)
         @test nu == 1:60 && !any(hu)
         @test dot(M[:, 1], Wu[1]) <= 0.3 + 1e-6
@@ -2851,17 +2851,18 @@ PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
         @test ho[1] && !any(hn)
         @test dot(M[:, 1], Wn[1]) <= 0.3 + 1e-6
         w0 = fill(1 / 6, 6)
-        ws = po.project_start(EntropicProjection(), sset, w0)
+        ws = po.project_start(EntropicProjection(), sset, w0, nothing)
         @test ws !== w0 && dot(M[:, 1], ws) <= 0.3 + 1e-6
-        @test po.project_start(EntropicProjection(), fset, w0) === w0
+        @test po.project_start(EntropicProjection(), fset, w0, nothing) === w0
         # The earlier rule held the first step and traded from the start that it did not
         # project, so the books part. On the same book and the same rows, each step
         # projects to the same weights.
         q = [0.3, 0.1, 0.1, 0.2, 0.1, 0.2]
         for r in (1:2, 1:10, 1:60)
-            step(set) = first(po.with_projection_step(vw(fd, r), 1) do
-                                  return po.project(EntropicProjection(), set, q, w0)
-                              end)
+            function step(set)
+                st = po.ProjectionStep(; rows = vw(fd, r), ts = 1)
+                return po.project(EntropicProjection(), set, q, w0, nothing, st)
+            end
             @test step(sset) == step(old(stated))
         end
     end

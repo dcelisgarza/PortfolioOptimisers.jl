@@ -2674,6 +2674,23 @@ end
         @test isa(err, DomainError)
         @test err.msg == PO.fit_rows_message(ce, Y)
     end
+    # A fit with no fixed centre solves the location too, so a fixed intensity meets the
+    # higher bound of the joint fit. Over 4 rows of 5 assets, 0.3 is above the bound 0.2 of a
+    # fixed centre and below the bound 0.4 of the joint fit, so the cause names the second.
+    tmid = TylerCovariance(;
+                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                intensity = 0.3))
+    tfix = TylerCovariance(; me = MedianExpectedReturns(), shr = tmid.shr)
+    err = try
+        cov(tmid, rd4.X)
+    catch e
+        e
+    end
+    @test isa(err, DomainError)
+    @test err.msg == PO.fit_rows_message(tmid, rd4.X)
+    @test occursin("above 0.4", err.msg)
+    @test isnothing(PO.fit_rows_message(tfix, rd4.X))
+    @test all(isfinite, cov(tfix, rd4.X))
     @test_throws DomainError PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :rew)
     @test PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :raw) > 1
     # A window above each limit, or a configuration with no such limit, gives no cause.

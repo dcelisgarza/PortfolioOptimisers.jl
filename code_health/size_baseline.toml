@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "040949b4ddd"
+commit = "1fd69188944"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41, doc = 0, comment = 6, blank = 4, total = 51 }
@@ -212,7 +212,7 @@ commit = "040949b4ddd"
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { code = 89, doc = 169, comment = 0, blank = 94, total = 352 }
 "src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { code = 195, doc = 420, comment = 8, blank = 187, total = 810 }
 "src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 368, doc = 461, comment = 6, blank = 214, total = 1049 }
-"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 156, doc = 298, comment = 6, blank = 139, total = 599 }
+"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 158, doc = 300, comment = 6, blank = 139, total = 603 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { code = 24, doc = 59, comment = 2, blank = 29, total = 114 }
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 155, doc = 399, comment = 3, blank = 207, total = 764 }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 212, doc = 530, comment = 5, blank = 236, total = 983 }

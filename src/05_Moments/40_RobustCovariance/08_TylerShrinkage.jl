@@ -186,7 +186,7 @@ end
 
 Return the cause when the shape of a [`TylerShrinkage`](@ref) does not exist at the intensity `rho`, and `nothing` otherwise.
 
-The bound `lo` of [`tyler_intensity_bound`](@ref) reads the observation weights and the number of assets alone. A fixed intensity is known before the fit too, so a prior reads the cause of such an intensity before its fit. A rule reads its intensity from the data, so its method gives `nothing`, and [`assert_tyler_intensity`](@ref) refuses the intensity of the rule after it.
+The bound `lo` of [`tyler_intensity_bound`](@ref) reads the observation weights, the number of assets and whether the centre of the fit is fixed. A fixed intensity is known before the fit too, so a prior reads the cause of such an intensity before its fit. A rule reads its intensity from the data, so its method gives `nothing`, and [`assert_tyler_intensity`](@ref) refuses the intensity of the rule after it.
 
 # Arguments
 

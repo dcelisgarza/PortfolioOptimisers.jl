@@ -252,21 +252,25 @@ function fit_rows_message(ce::TylerCovariance, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
-    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p), ce, X, pnl, active_mask)
+    fixed = !isnothing(ce.me)
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, fixed), ce, X, pnl,
+                             active_mask)
 end
 """
-    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer) -> Option{String}
-    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer) -> Option{String}
+    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, fixed::Bool) -> Option{String}
+    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, fixed::Bool)
+        -> Option{String}
 
 Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over observations of weights `wt` and `p` assets, and `nothing` when no limit does.
 
-The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights and on `p` alone.
+The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights, on `p` and on whether the centre is fixed. A fit with no fixed centre solves the location too, and with no more observations than assets its bound is higher.
 
 # Arguments
 
   - `shr`: The shrinkage, or `nothing`.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
+  - `fixed`: Whether the fit has a fixed centre, which it has when `me` is not `nothing`.
 
 # Returns
 
@@ -278,13 +282,13 @@ The fit reads the number of observations of positive weight, see [`tyler_rows_me
   - [`tyler_rows_message`](@ref)
   - [`tyler_intensity_message`](@ref)
 """
-function tyler_fit_message(::Nothing, wt::VecNum, p::Integer)
+function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, ::Bool)
     return tyler_rows_message(nothing, count(!iszero, wt), p)
 end
-function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer)
+function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, fixed::Bool)
     msg = tyler_rows_message(shr, count(!iszero, wt), p)
     return if isnothing(msg)
-        tyler_intensity_message(shr.alg, shr.intensity, tyler_intensity_bound(wt, p))
+        tyler_intensity_message(shr.alg, shr.intensity, tyler_intensity_bound(wt, p, fixed))
     else
         msg
     end
