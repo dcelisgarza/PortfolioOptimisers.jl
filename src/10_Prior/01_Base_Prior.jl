@@ -415,7 +415,7 @@ Compute a prior result from the returns data with a prior estimator.
  4. Read the source that `pe` states with [`returns_source`](@ref). Call it `x_src`.
  5. Drop the observations of a Shared Series gap with [`shared_series_view`](@ref). These are a gap of a vector benchmark under `x_src = ExcessSource()`, and a gap of the factor returns when [`needs_factor_returns`](@ref) answers `true`. Every field of `rd` loses the same observations, and every fixed observation weight in the tree of `pe` loses them too, through [`shared_series_estimator`](@ref).
  6. Read the asset returns `X` with [`benchmark_relative_returns`](@ref) under `x_src`. `X` is `rd.X`, or `rd.X - rd.B` under `ExcessSource()`.
- 7. Call the returns-matrix method of the estimator with `X`, `rd.F` and `rd.pnl`. Pass `rd.iv`, `rd.ivpa`, `rd.ne`, `rd.E`, `strict` and `cache_reg` as keyword arguments. A wrapper prior passes its keyword arguments to the estimator that it holds. The Exogenous Series gets to a [`CrossSectionalFactorPrior`](@ref) whose observed factors read it, and every other estimator ignores it. The call passes `dims = 1`, because a `ReturnsResult` holds its observations along the rows. The keyword `dims` has no effect.
+ 7. Call the returns-matrix method of the estimator with `X`, `rd.F` and `rd.pnl`. Pass `rd.iv`, `rd.ivpa`, `rd.ne`, `rd.E`, the asset names `rd.nx` as `nx`, `strict` and `cache_reg` as keyword arguments. A wrapper prior passes its keyword arguments to the estimator that it holds. The names reach the matrix processing of the asset covariance, where a [`PrecomputedDistance`](@ref) in a [`LoGo`](@ref) selects the assets of the call by name. The Exogenous Series gets to a [`CrossSectionalFactorPrior`](@ref) whose observed factors read it, and every other estimator ignores it. The call passes `dims = 1`, because a `ReturnsResult` holds its observations along the rows. The keyword `dims` has no effect.
  8. Record the observations that step 5 dropped with [`shared_series_record`](@ref). A reader that holds `rd` then pairs the rows of `X` with the correct observations.
  9. Record `x_src` in the prior result with [`stamp_returns_source`](@ref).
 
@@ -461,7 +461,7 @@ function prior(pe::AbstractPriorEstimator, rd::ReturnsResult; strict::Bool = fal
     rows = shared_series_rows(rd, x_src, rf)
     rd = shared_series_view(rd, x_src, rf)
     pr = prior(shared_series_estimator(pe, rows, T), benchmark_relative_returns(rd, x_src),
-               rd.F, rd.pnl; iv = rd.iv, ivpa = rd.ivpa, ne = rd.ne, E = rd.E,
+               rd.F, rd.pnl; iv = rd.iv, ivpa = rd.ivpa, ne = rd.ne, E = rd.E, nx = rd.nx,
                strict = strict, dims = 1, cache_reg = cache_reg)
     return stamp_returns_source(shared_series_record(pr, rows, T), pe)
 end

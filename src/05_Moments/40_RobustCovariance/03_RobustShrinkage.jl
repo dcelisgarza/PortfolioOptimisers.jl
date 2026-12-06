@@ -115,7 +115,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Reads the Tyler fit with the joint location at each step of the search of the intensity.
 
-The rule bisects the interval above the bound of the joint fit, see [`tyler_intensity_bound`](@ref). It keeps the intensities at which the joint fit converges and its shape meets `max_cond`, see [`condition_reached`](@ref). With [`TraceNormalisedShrinkage`](@ref), which reads only the sign of that bound, the interval starts at zero. It reads no shape at the pilot centre, and each step solves a joint fit. Its intensity differs from that of [`ClimbJointFit`](@ref) also where the joint fit converges at the intensity of the pilot centre. When no intensity below one passes, the fit raises a `DomainError`.
+The rule bisects the interval above the bound of the joint fit, see [`tyler_intensity_bound`](@ref). It keeps the intensities at which the joint fit converges and its shape meets `max_cond`, see [`bounded_joint_fit`](@ref). With [`TraceNormalisedShrinkage`](@ref), which reads only the sign of that bound, the interval starts at zero. It reads no shape at the pilot centre, and each step solves a joint fit. Its intensity differs from that of [`ClimbJointFit`](@ref) also where the joint fit converges at the intensity of the pilot centre. When no intensity below one passes, the fit raises a `DomainError`.
 
 # Examples
 

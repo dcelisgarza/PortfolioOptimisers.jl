@@ -544,17 +544,19 @@ function OptimisationFailure(; res = nothing)
     return OptimisationFailure(res)
 end
 """
-    field_frames(x, path::AbstractString, refit::Bool) -> ReturnsFrames
+    field_frames(x, path::AbstractString, refit::Bool,
+                 names::Tuple = fieldnames(typeof(x))) -> ReturnsFrames
 
 Return the frames that the fields of `x` add to the group of a head, for the frame walk.
 
-A head and the configuration that it holds walk every field of their type with [`reader_frames`](@ref), at the path that [`join_path`](@ref) gives. A field that holds no reader adds nothing through the default method of `reader_frames`. An inner optimiser and a fallback have no method either, so the walk stops at them, because each one is a head with its own group. A new slot that holds a reader therefore joins the group with no edit here.
+A head and the configuration that it holds walk every field of their type with [`reader_frames`](@ref), at the path that [`join_path`](@ref) gives. A field that holds no reader adds nothing through the default method of `reader_frames`. An inner optimiser and a fallback have no method either, so the walk stops at them, because each one is a head with its own group. A new slot that holds a reader therefore joins the group with no edit here. An owner that never reads one of its fields passes the other `names`, as a [`ProgrammeAllocationSet`](@ref) that fits no prior does for its `pe`.
 
 # Arguments
 
   - $(arg_dict[:frame_x])
   - $(arg_dict[:frame_path])
   - $(arg_dict[:frame_refit])
+  - `names`: The fields to walk. The default is every field of `x`.
 
 # Returns
 
@@ -566,10 +568,10 @@ A head and the configuration that it holds walk every field of their type with [
   - [`reader_frames`](@ref)
   - [`warn_raw_readers`](@ref)
 """
-function field_frames(x, path::AbstractString, refit::Bool)
+function field_frames(x, path::AbstractString, refit::Bool,
+                      names::Tuple = fieldnames(typeof(x)))
     return merge_frames(map(f -> reader_frames(getfield(x, f), join_path(path, f),
-                                               refit)::ReturnsFrames,
-                            fieldnames(typeof(x)))...)
+                                               refit)::ReturnsFrames, names)...)
 end
 """
     composite_frames(x, path::AbstractString, refit::Bool) -> ReturnsFrames

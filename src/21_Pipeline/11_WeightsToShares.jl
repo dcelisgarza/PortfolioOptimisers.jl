@@ -532,6 +532,12 @@ end
 function result_investable_mask(res::RealisedWeightsResult)
     return result_investable_mask(res.opt)
 end
+# The fold memory of an optimisation step is that of its optimisation result, and the
+# allocation that `RealisedWeights` scores keeps none.
+function carry_fold_state(est, res::RealisedWeightsResult,
+                          umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
+    return carry_fold_state(est, res.opt, umap)
+end
 """
     assert_allocation_input(pipe, data::Prices_RR) -> Nothing
 

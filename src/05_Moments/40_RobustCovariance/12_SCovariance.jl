@@ -836,6 +836,7 @@ The relative change of the shape is in the Frobenius norm. The change of the loc
 
   - [`s_isteps`](@ref)
   - [`bisquare_mstep`](@ref)
+  - [`tyler_steps`](@ref)
 """
 function shape_converged(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum, s::Number,
                          tol::Number)

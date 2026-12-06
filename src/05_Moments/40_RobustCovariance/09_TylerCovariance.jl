@@ -283,7 +283,7 @@ A search over the shrinkage intensity reads the result, so the function does not
      1. Factor the shape with [`scatter_cholesky`](@ref). When the shape is not positive definite, return `nothing`. Compute the squared distances `d2` in the metric of the shape, as [`squared_distances`](@ref) does. An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
      2. Update the shape with [`tyler_shape_step`](@ref), and scale it to the trace `p`, or shrink it with [`shrink_shape!`](@ref).
      3. With no fixed centre, update the location with [`spatial_median_step`](@ref).
-     4. Stop when the relative change of the shape and the change of the location in the metric of the shape are both below `sqrt(eps)`.
+     4. Stop when the relative change of the shape and the change of the location are both below `sqrt(eps)`. [`shape_converged`](@ref) measures the change of the location in the metric of the scatter ``s_0 \\mathbf{V}``. ``s_0`` is the mean of the squared robust scales of step 1, so ``s_0`` times the start shape is the start scatter. The test does not change when the data are multiplied by a constant. ``s_0`` stays fixed, so a shape that becomes singular does not loosen the test.
  3. Return the last iterate.
 
 # Arguments
@@ -323,6 +323,8 @@ A search over the shrinkage intensity reads the result, so the function does not
     s = map(robust_column_scale, eachcol(D))
     V = trace_normalise!(Matrix(LinearAlgebra.Diagonal(abs2.(s))))
     tol = sqrt(eps(real(eltype(V))))
+    # The start scatter is the diagonal of the robust variances, `s0` times the start shape.
+    s0 = sum(abs2, s) / size(X, 2)
     for _ in 1:TYLER_MAX_ITER
         C = scatter_cholesky(V)
         if isnothing(C)
@@ -332,9 +334,8 @@ A search over the shrinkage intensity reads the result, so the function does not
         pos = away_from_centre(d2)
         Vs = tyler_shape_step(D, d2, wt, pos)
         Vn = isnothing(reg) ? trace_normalise!(Vs) : shrink_shape!(reg.alg, Vs, reg.rho)
-        mun = isnothing(centre) ? spatial_median_step(X, mu, V, d2, wt, pos) : mu
-        dmu = squared_distances(transpose(mun), mu, V)[1]
-        done = LinearAlgebra.norm(Vn - V) <= tol * LinearAlgebra.norm(V) && dmu <= tol^2
+        mun = isnothing(centre) ? spatial_median_step(X, mu, C, d2, wt, pos) : mu
+        done = shape_converged(mu, V, mun, Vn, s0, tol)
         mu, V = mun, Vn
         D = X .- transpose(mu)
         if done
@@ -464,18 +465,18 @@ function tyler_shape_step(D::MatNum, d2::VecNum, wt::VecNum, pos::AbstractVector
     return size(D, 2) * (transpose(A) * A) / sum(wt[pos])
 end
 """
-    spatial_median_step(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
-                        pos::AbstractVector{Bool}) -> Vector
+    spatial_median_step(X::MatNum, mu::VecNum, C::LinearAlgebra.Cholesky, d2::VecNum,
+                        wt::VecNum, pos::AbstractVector{Bool}) -> Vector
 
-Returns one step of the weighted spatial median in the metric of the shape `V`, the location equation of [`TylerCovariance`](@ref).
+Returns one step of the weighted spatial median in the metric of the shape with the Cholesky factorisation `C`, the location equation of [`TylerCovariance`](@ref).
 
-The step is the Weiszfeld step ``\\tilde{\\boldsymbol{\\mu}} = \\sum_t (w_t/d_t) \\boldsymbol{x}_t / \\sum_t (w_t/d_t)`` over the observations away from the centre. When some observations are at the centre, with the total weight ``\\eta``, the step is the modification of Vardi and Zhang: ``\\max(0, 1 - \\eta/r) \\tilde{\\boldsymbol{\\mu}} + \\min(1, \\eta/r) \\boldsymbol{\\mu}``, where ``r`` is the length of ``\\sum_t w_t (\\boldsymbol{x}_t - \\boldsymbol{\\mu})/d_t`` in the metric of `V`. The R package `ICSNP`, version 1.2-0, takes the same step in its spatial median.
+The step is the Weiszfeld step ``\\tilde{\\boldsymbol{\\mu}} = \\sum_t (w_t/d_t) \\boldsymbol{x}_t / \\sum_t (w_t/d_t)`` over the observations away from the centre. When some observations are at the centre, with the total weight ``\\eta``, the step is the modification of Vardi and Zhang: ``\\max(0, 1 - \\eta/r) \\tilde{\\boldsymbol{\\mu}} + \\min(1, \\eta/r) \\boldsymbol{\\mu}``, where ``r`` is the length of ``\\sum_t w_t (\\boldsymbol{x}_t - \\boldsymbol{\\mu})/d_t`` in the metric of the shape. The function reads ``r`` with the factor of `C`, which [`scatter_cholesky`](@ref) accepted, so it solves no other factorisation of the shape. The R package `ICSNP`, version 1.2-0, takes the same step in its spatial median.
 
 # Arguments
 
   - `X`: The data matrix, `observations × assets`.
   - `mu`: The location.
-  - `V`: The shape.
+  - `C`: The Cholesky factorisation of the shape.
   - `d2`: The squared distance of each observation.
   - `wt`: The weight of each observation.
   - `pos`: The observations away from the centre.
@@ -492,8 +493,8 @@ The step is the Weiszfeld step ``\\tilde{\\boldsymbol{\\mu}} = \\sum_t (w_t/d_t)
 
   - $(ref_dict[:hettmansperger2002])
 """
-function spatial_median_step(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
-                             pos::AbstractVector{Bool})
+function spatial_median_step(X::MatNum, mu::VecNum, C::LinearAlgebra.Cholesky, d2::VecNum,
+                             wt::VecNum, pos::AbstractVector{Bool})
     a = ifelse.(pos, wt ./ sqrt.(d2), zero(eltype(d2)))
     mt = vec(transpose(X) * a) / sum(a)
     eta = sum(wt[.!pos])
@@ -501,7 +502,7 @@ function spatial_median_step(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::V
         return mt
     end
     R = vec(transpose(X .- transpose(mu)) * a)
-    r = sqrt(LinearAlgebra.dot(R, V \ R))
+    r = LinearAlgebra.norm(C.L \ R)
     return max(zero(r), 1 - eta / r) * mt + min(one(r), eta / r) * mu
 end
 """
