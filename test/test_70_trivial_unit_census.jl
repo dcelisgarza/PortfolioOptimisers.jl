@@ -259,6 +259,7 @@ end
                                                         (:effective_observation_count, :observation_count) => "(interface) `observation_count` walks the composites by their fields, so its composites call it: it is a function of its own, not a worker of `effective_observation_count` (#2116, #2092)",
                                                         (:partial_fit!, :fold_rows) => "(interface) the block arms of `SimpleExpectedReturns`, `SimpleVariance`, `GeneralCovariance` and `Covariance` share the loop over the rows of a Welford update. No one method can hold it: the fallback method of `Covariance`, which refuses a moment algorithm, is ambiguous with a method on their union (rule 3, #2285)",
                                                         (:partial_fit, :partial_fit!) => "(b) a measured loss (rule 4): the overrides of `Coskewness` and `Cokurtosis` fold one row in 0.11 ms and 0.46 MiB, and 6.27 ms and 13.2 MiB, where the driver `partial_fit!(copy_states(est), x)` takes 0.13 ms and 0.67 MiB, and 6.86 ms and 19.6 MiB, at 30 assets (#2092, remeasured by #2228)",
+                                                        (:fit_rows_message, :fields_rows_message) => "public: (a) the keyword form of a public verb passes `active_mask` as a slot of the walk of the fields of an estimator, which `leaf_rows_message` shares (rule 3, #2604, #2613, #2627)",
                                                         # src/09_ConstraintGeneration (#2096).
                                                         (:rebase_linear_constraints, :project_linear_constraint) => "(interface) `project_linear_constraint` walks a `LinearConstraint` by its fields `ineq` and `eq`, so its composite method calls it: it is a function of its own, and its body does not move into `rebase_linear_constraints` (#2116, #2096)",
                                                         # src/11_UncertaintySets (#2098).
@@ -363,6 +364,7 @@ end
                                                :coskewness => "its Coverage Universe method of a panel shares the callee `coverage_panel_moment` with 7 other functions (rule 3, #2092)",
                                                :coverage_inner_corrected => "3 functions share its callee `partial_fit_corrected` (rule 3, #2092)",
                                                :supports_partial_fit => "its callee `folds` is a shared public verb, and a driver of the hook must call it (rule 3, #2089, #2092)",
+                                               :mcd_reweight_message => "3 functions share its callee `mcd_correction_message` (rule 3, #2612)",
                                                # src/11_UncertaintySets (#2098).
                                                :calibration_series_vec => "one method for each series marker: the drawdown forms call `absolute_drawdown_vec` and `relative_drawdown_vec`, which 3 functions share each (rule 3, #2098)",
                                                :calibration_series_matrix => "one method for each series marker: the drawdown forms call `absolute_drawdown_arr`, which 3 functions share, and `relative_drawdown_arr`, which 2 functions share (rule 3, #2098)",
@@ -380,6 +382,7 @@ end
                                                :prior_probability_factory => "its callee `factory` is a shared public verb, and its other methods walk the composites of the prior tree (rule 3, #2116, #2097)",
                                                :regression_factor_names => "its callee `cs_diagnostic_factor_names` is a shared public verb (rule 3, #2097)",
                                                :leverage_one_residuals => "4 functions share its callee `leverage_one_nan` (rule 3, #2097)",
+                                               :cross_sectional_no_asset_prior => "3 functions share its callee `warned_no_asset_prior` (rule 3, #2602)",
                                                :forget_row_positions => "3 functions share its callee `set_row_key` (rule 3, #2097)",
                                                :systematic_processing! => "a public contract verb: its `::Nothing` arm on the empty slot has a body of its own, and its `SystematicRepair` method calls `sample_matrix_processing!`, which other functions share (rule 3, #2108, #2111, #2097)",
                                                # src/17_Optimisation/05_JuMP (#2101).
