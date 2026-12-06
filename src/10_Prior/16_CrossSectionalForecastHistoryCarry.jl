@@ -210,7 +210,7 @@ function cross_sectional_carry_standardised(pe::CrossSectionalFactorPrior,
     A = view(st.amsk, pe.lag .+ rn, :)
     # A step that fits every observation again makes every row again, and folds them into
     # the `ce` of the prior.
-    S0, Sc0, ce0 = iszero(k) ? (nothing, nothing, pe.ce) : (st.S, st.Sc, st.ce)
+    S0, Sc0, ce0 = iszero(k) ? (nothing, nothing, nothing) : (st.S, st.Sc, st.ce)
     S = cross_sectional_fold_append(S0, cross_sectional_standardised_residuals(E, V, A))
     return cross_sectional_carry_with(st,
                                       (; S = S,
@@ -229,13 +229,13 @@ Brings the input of the idiosyncratic correlation of the carry fold of a Cross-S
  1. Return no rows and no estimator when `th` is zero, because the correlation reads no residual.
  2. Standardise the rows of the step with no fill with [`cross_sectional_standardised_residuals`](@ref).
  3. When `pe.ce` does not fold, as [`supports_partial_fit`](@ref) answers, append the rows to `Sc0`. The call with no data estimates the correlation over them again.
- 4. Otherwise, fold the rows into `ce0` with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps, and keep no row. The call with no data reads the correlation from the state of `ce`.
+ 4. Otherwise, fold the rows into `ce0` with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps, and keep no row. When `ce0` is `nothing`, fold them into `pe.ce`. The call with no data reads the correlation from the state of `ce`. A step that this rule leaves with no row folds nothing and keeps `ce0`. While `ce0` is `nothing`, the state carries no `ce`. The call with no data then estimates the correlation over every fitted observation, as the batch fit does.
 
 # Arguments
 
   - `pe`: Cross-Sectional Factor Prior estimator.
   - `Sc0`: The rows with no fill that the state carries, or `nothing`.
-  - `ce0`: The folded `ce` that the state carries, or `pe.ce` at a fit of every observation.
+  - `ce0`: The folded `ce` that the state carries, or `nothing` at a fit of every observation and while no step has kept a row.
   - `E`: The idiosyncratic returns of the rows of the step, under the Leverage-One Mask of the prior.
   - `V`: The idiosyncratic variances of the rows of the step.
   - `A`: The active mask of the rows of the step.
@@ -259,22 +259,27 @@ function cross_sectional_carry_correlation(pe::CrossSectionalFactorPrior, Sc0, c
     if !supports_partial_fit(pe.ce)
         return (; Sc = cross_sectional_fold_append(Sc0, Sc), ce = nothing)
     end
-    # A `ce` that folds carries the correlation, so the state keeps no row with no fill (#1594).
-    X, kw = cross_sectional_correlation_rows(ce0, Sc, A)
-    return (; Sc = nothing, ce = partial_fit!(ce0, X; dims = 1, kw...))
+    # A `ce` that folds carries the correlation, so the state keeps no row with no fill
+    # (#1594). A step whose rows hold no finite cell under a finite fill brings no row, and
+    # folds nothing. Before its first row the state carries no `ce`, so the call with no data
+    # reads the rows as the batch fit does (#2637).
+    ce1 = something(ce0, pe.ce)
+    # The fold keeps `ce1`, whose state the view of its weights would drop.
+    _, X, kw = cross_sectional_correlation_rows(ce1, Sc, A)
+    return (; Sc = nothing, ce = isempty(X) ? ce0 : partial_fit!(ce1, X; dims = 1, kw...))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the rows and the keyword arguments with which a covariance estimator reads the standardised idiosyncratic returns.
+Return the estimator, the rows and the keyword arguments with which a covariance estimator reads the standardised idiosyncratic returns.
 
-The batch fit passes them to `Statistics.cov`, and the carry fold passes the rows of each step to [`partial_fit!`](@ref). So the two routes read the gaps of the rows by one rule.
+The batch fit passes them to `Statistics.cov`, and the carry fold passes the rows of each step to [`partial_fit!`](@ref). So the two routes read the gaps of the rows by one rule. The guard of the batch fit, [`cross_sectional_scatter_message`](@ref), reads the same rows.
 
 # Algorithm
 
  1. Get `fv` from `ce` with [`gap_fill_value`](@ref). `fv` is the value that `ce` gives a gapped cell of `S`. A cell of `S` is non-finite where the asset is inactive, and where it is active with no finite standardised return: a missing return, or a variance in its warm-up.
- 2. If `fv` is finite, write it over every non-finite cell of a copy of `S`, and give no keyword argument. The fallback `fv` is zero, which is the mean of a standardised series.
- 3. If `fv` is not finite, give `S` as it stands, with `amsk` as the `active_mask`. A gap-aware `ce`, such as [`ExpWeightedCovariance`](@ref), then resets the block of an asset that turns inactive, so a relisting starts a new history, and it takes an active non-finite cell as a holiday, which holds the block and does not decay it.
+ 2. If `fv` is finite, keep the rows of `S` with at least one finite cell. Write `fv` over every non-finite cell of a copy of them, and give no keyword argument. Cut each fixed observation weight of `ce` to the kept rows with [`obs_weights_view`](@ref), as the gap of a Shared Series does. The fallback `fv` is zero, which is the mean of a standardised series. A row with no finite cell observes no pair, as a row in the warm-up of every variance. Filled, it is the same point at each such row, and the subset of a robust scatter fits that point.
+ 3. If `fv` is not finite, give `ce` and `S` as they stand, with `amsk` as the `active_mask`. A gap-aware `ce`, such as [`ExpWeightedCovariance`](@ref), then resets the block of an asset that turns inactive, so a relisting starts a new history, and it takes an active non-finite cell as a holiday, which holds the block and does not decay it.
 
 # Arguments
 
@@ -284,27 +289,31 @@ The batch fit passes them to `Statistics.cov`, and the carry fold passes the row
 
 # Returns
 
-  - `(X, kw)::Tuple`: The rows `X` that `ce` reads, and the keyword arguments `kw` that go with them.
+  - `(ce, X, kw)::Tuple`: The estimator over the rows, the rows `X` that it reads, and the keyword arguments `kw` that go with them.
 
 # Related
 
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
   - [`cross_sectional_carry_standardised`](@ref)
   - [`gap_fill_value`](@ref)
+  - [`obs_weights_view`](@ref)
 """
 function cross_sectional_correlation_rows(ce::StatsBase.CovarianceEstimator, S::MatNum,
                                           amsk::AbstractMatrix{<:Bool})
     fv = gap_fill_value(ce)
     if !isfinite(fv)
-        return S, (; active_mask = amsk)
+        return ce, S, (; active_mask = amsk)
     end
-    Z = Matrix{real(eltype(S))}(S)
+    # A row with no finite cell is not filled: `fv` repeated over every asset is a point
+    # that no observation made. A fixed observation weight leaves with its row (#2637).
+    obs = [any(isfinite, r) for r in eachrow(S)]
+    Z = Matrix{real(eltype(S))}(view(S, obs, :))
     for k in CartesianIndices(Z)
         if !isfinite(Z[k])
             Z[k] = fv
         end
     end
-    return Z, (;)
+    return obs_weights_view(ce, obs), Z, (;)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

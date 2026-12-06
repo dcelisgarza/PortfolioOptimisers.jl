@@ -1913,12 +1913,15 @@ end
     # Under `th > 0` the prior fits `ce` over the standardised idiosyncratic returns. A robust
     # scatter needs more observations than assets, and the prior read no such limit there, so
     # 19 rows of 30 assets raised the `DomainError` of the scatter from `prior`, from the fold
-    # and from `optimise`, and no fallback ran.
+    # and from `optimise`, and no fallback ran. Each of the 19 rows lies in the warm-up of the
+    # default `ve`, so it holds no finite standardised return, and the scatter reads none of
+    # them (#2637): the count is 0. Before #2637 the fill made 19 rows of zeros, and the count
+    # was 19.
     rd = csfp_panel(; n_assets = 30, n_observations = 20, late_listing_proba = 0,
                     delisting_proba = 0, missing_ratio = 0).rd
     pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
                                    ce = MCDCovariance(), minra = 5)
-    msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the number of observations to be larger than p, got the number of observations = 19 and p = 30"
+    msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the number of observations to be larger than p, got the number of observations = 0 and p = 30"
     pr = @test_logs((:warn, msg), match_mode = :any, prior(pe, rd))
     @test PO.prices_no_asset(pr)
     @test size(pr.X) == (19, 30)
@@ -1944,6 +1947,91 @@ end
     @test isnothing(PO.cross_sectional_scatter_message(ExpWeightedCovariance(), S, amsk))
     # A direct call of the scatter keeps its named error.
     @test_throws DomainError cov(MCDCovariance(), S)
+end
+
+@testset "The idiosyncratic scatter under a finite fill reads no observation that holds no finite standardised return (#2637)" begin
+    PO = PortfolioOptimisers
+    # The default `ve` gives no variance over the first rows of the window, so each
+    # standardised idiosyncratic return of those rows is a gap. A `ce` with a finite fill
+    # value wrote that value into each gap, so each such row was the same point, the origin,
+    # and the subset of a robust scatter chose those rows. MCD, S and MM raised a
+    # `DomainError` from `prior` over 90 rows of 40 assets, above the row limit, and over 60
+    # rows every robust scatter raised, so no fallback ran. The scatter now reads only the
+    # rows with a finite standardised return, and the guard of #2608 counts those rows.
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    ces = (MCDCovariance(), TylerCovariance(), SCovariance(), MMCovariance())
+    rd = csfp_panel(; n_assets = 40, n_observations = 90, late_listing_proba = 0,
+                    delisting_proba = 0, missing_ratio = 0).rd
+    for ce in ces
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                       ce = ce, minra = 5)
+        pr = prior(pe, rd)
+        @test !PO.prices_no_asset(pr)
+        i = csfp_investable(pr)
+        @test !isempty(i) && all(isfinite, pr.sigma[i, i])
+        @test isa(pr.rr.esigma, AbstractMatrix)
+        # The fold reads the rows of the batch fit.
+        pro = prior(partial_fit!(pe, rd))
+        @test isequal(pro.sigma, pr.sigma) && isequal(pro.mu, pr.mu)
+    end
+    # Over 60 rows the window holds fewer rows with a finite standardised return than assets,
+    # so the prior gives the `NaN` estimate with the cause, and a solve falls back.
+    rd60 = csfp_panel(; n_assets = 40, n_observations = 60, late_listing_proba = 0,
+                      delisting_proba = 0, missing_ratio = 0).rd
+    # Each scatter names its own count: the observations (MCD), the observations of positive
+    # weight (Tyler) or the size of a start subset (S, MM).
+    msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the .+ to be larger than p, got .+ and p = 40"
+    for ce in ces
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                       ce = ce, minra = 5)
+        pr = @test_logs((:warn, msg), match_mode = :any, prior(pe, rd60))
+        @test PO.prices_no_asset(pr)
+        pro = @test_logs((:warn, msg), match_mode = :any, prior(partial_fit!(pe, rd60)))
+        @test isequal(pro.mu, pr.mu) && isequal(pro.sigma, pr.sigma)
+        res = with_logger(NullLogger()) do
+            optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                              fb = EqualWeighted()), rd60)
+        end
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(inv(40), 40)
+    end
+    # The rows: under a finite fill, a row with no finite cell is left out, and each other
+    # gap takes the fill value. A gap-aware `ce` reads the rows as they are, with the mask.
+    S = [NaN NaN NaN; 0.5 NaN -1.0; NaN NaN NaN; 1.0 2.0 Inf]
+    amsk = trues(4, 3)
+    ce, X, kw = PO.cross_sectional_correlation_rows(Covariance(), S, amsk)
+    @test X == [0.5 0.0 -1.0; 1.0 2.0 0.0]
+    @test isempty(kw)
+    _, X, _ = PO.cross_sectional_correlation_rows(Covariance(), fill(NaN, 2, 3),
+                                                  trues(2, 3))
+    @test size(X) == (0, 3)
+    ew = ExpWeightedCovariance()
+    ce, X, kw = PO.cross_sectional_correlation_rows(ew, S, amsk)
+    @test ce === ew && X === S && kw.active_mask === amsk
+    # A fixed observation weight leaves with its row, as the gap of a Shared Series takes it,
+    # so the estimator reads one weight for each row that it reads.
+    ce, X, _ = PO.cross_sectional_correlation_rows(PO.factory(Covariance(),
+                                                              StatsBase.aweights(1.0:4.0)),
+                                                   S, amsk)
+    @test size(X, 1) == 2
+    @test cov(ce, X) == cov(PO.factory(Covariance(), StatsBase.aweights([2.0, 4.0])), X)
+    # A step whose rows hold no finite standardised return folds nothing. Before the first
+    # row that it keeps, the state carries no `ce`, and the call with no data estimates the
+    # correlation over every fitted row, as the batch fit does. A plain `ce` folds, so the
+    # fold and the batch fit agree to round-off.
+    pc = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                   ce = Covariance(), minra = 5)
+    st = partial_fit!(pc, PO.port_opt_view(rd, 1:20, :))
+    @test isnothing(st.cache.ce) && isnothing(st.cache.Sc)
+    st = partial_fit!(st, PO.port_opt_view(rd, 21:90, :))
+    @test !isnothing(st.cache.ce)
+    pb = prior(pc, rd)
+    ps = prior(st)
+    i = csfp_investable(pb)
+    @test isapprox(ps.sigma[i, i], pb.sigma[i, i]; rtol = 1e-12)
 end
 
 # A factor prior that states no moment for the factors in `k`, as a factor prior does whose

@@ -867,7 +867,7 @@ Where:
 
  1. If `th` is zero, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
  2. If `S` is `nothing`, the carry fold folded `ce` over the rows, so read `C` from the state of `ce` with the call of `Statistics.cov` with no data.
- 3. Otherwise, take the rows and the keyword arguments of `ce` with [`cross_sectional_correlation_rows`](@ref), and estimate the covariance `C` of the rows with `ce`.
+ 3. Otherwise, take the rows with [`cross_sectional_correlation_rows`](@ref), with their keyword arguments and `ce` over those rows. Estimate the covariance `C` of the rows with that `ce`.
  4. Threshold, rescale and repair `C` with [`cross_sectional_thresholded_covariance`](@ref).
 
 # Arguments
@@ -902,9 +902,9 @@ function cross_sectional_idiosyncratic_covariance(th::Real,
     if iszero(th)
         return ev
     end
-    X, kw = cross_sectional_correlation_rows(ce, S, amsk)
+    cex, X, kw = cross_sectional_correlation_rows(ce, S, amsk)
     return cross_sectional_thresholded_covariance(th, pdm,
-                                                  Statistics.cov(ce, X; dims = 1, kw...),
+                                                  Statistics.cov(cex, X; dims = 1, kw...),
                                                   ev)
 end
 function cross_sectional_idiosyncratic_covariance(th::Real,

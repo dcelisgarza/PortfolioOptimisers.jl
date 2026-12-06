@@ -474,9 +474,9 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     """
     @fprop @vprop ve
     """
-    $(field_dict[:ce]) It estimates the covariance of the standardised idiosyncratic returns, and the fit reads it only when `th` is positive. [`gap_fill_value`](@ref) on it gives the value of the cell of an inactive asset. The default gives `NaN`, so the fit passes the gap and the active mask of the panel to the estimator. A plain moment estimator gives zero, and the fit writes zero into the cell.
+    $(field_dict[:ce]) It estimates the covariance of the standardised idiosyncratic returns, and the fit reads it only when `th` is positive. [`gap_fill_value`](@ref) on it gives the value of the cell of an inactive asset. The default gives `NaN`, so the fit passes the gap and the active mask of the panel to the estimator. A plain moment estimator gives zero. The fit then leaves out each observation with no finite cell, such as an observation in the warm-up of every variance. It writes zero into each other gap.
 
-    A robust scatter, such as [`MCDCovariance`](@ref) or [`TylerCovariance`](@ref), needs more observations than assets. Over a shorter window the prior gives the `NaN` estimate with a warning. A robust scatter also needs data in general position, and these residuals are often not. The regression makes the residuals of each observation orthogonal to its exposures. The fill writes zero into each cell of an asset whose variance is in its warm-up, and a column can then be constant. A robust scatter can then raise a `DomainError` over a longer window too, with or without its shrinkage.
+    A robust scatter, such as [`MCDCovariance`](@ref) or [`TylerCovariance`](@ref), needs more observations than assets, and the fit counts only the observations that it keeps. Over a shorter window the prior gives the `NaN` estimate with a warning. A robust scatter also needs data in general position. A late listing, whose variance is in its warm-up while other assets have a value, keeps zero in those cells. A robust scatter can then raise a `DomainError` over a longer window too, with or without its shrinkage.
     """
     @fprop @vprop ce
     """
@@ -941,8 +941,8 @@ function cross_sectional_scatter_message(::StatsBase.CovarianceEstimator, ::Noth
 end
 function cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator, S::MatNum,
                                          amsk::AbstractMatrix{<:Bool})
-    X, kw = cross_sectional_correlation_rows(ce, S, amsk)
-    return fit_rows_message(ce, X; kw...)
+    cex, X, kw = cross_sectional_correlation_rows(ce, S, amsk)
+    return fit_rows_message(cex, X; kw...)
 end
 """
     cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,

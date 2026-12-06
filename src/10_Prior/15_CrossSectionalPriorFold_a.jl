@@ -158,7 +158,7 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     Sc
     """
-    The covariance estimator `ce` of the prior, folded over the standardised idiosyncratic returns with no fill of every fitted observation, or `nothing` before the first fit, when the threshold `th` of the prior is zero, and when `ce` does not fold, as [`supports_partial_fit`](@ref) answers. A step folds the rows of its new observations into it, so the call with no data reads the correlation from its state.
+    The covariance estimator `ce` of the prior, folded over the standardised idiosyncratic returns with no fill of every fitted observation, or `nothing` before the first fit, when the threshold `th` of the prior is zero, when `ce` does not fold, as [`supports_partial_fit`](@ref) answers, and while `ce` has folded no row. A step folds the rows of its new observations into it, so the call with no data reads the correlation from its state.
     """
     ce
     """
