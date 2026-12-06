@@ -552,14 +552,14 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     rdy, fmsk, rfpr = ready_factor_view(fpr)
     f_mu, f_sigma = rfpr.mu, rfpr.sigma
     # `pe.sets` goes through unreduced and unminted: the views resolve against `tfkey`, and
-    # the reduction took asset columns, which that universe does not describe. The ledger
+    # the reduction took asset columns, which that universe does not describe. `fdrops`
     # takes the rows that a factor with no moment drops, and no row for a departed asset.
     # The default `tau` is one over the count of the factor mean, which the factor prior
     # states, and not one over the rows of `F` (#1893).
-    ledger = String[]
+    fdrops = String[]
     blp = bl_ready_preroll(pe.views, pe.sets, pe.views_conf, fpr.sigma, pe.tau,
                            moment_observation_count(fpr, 1), eltype(posterior_X), strict,
-                           rdy; ledger = ledger)
+                           rdy; fdrops = fdrops)
     # A view set with no row left takes an empty block rather than the prior pair, and this
     # is the one member where that is the *right* answer rather than a stacking convenience.
     # The update below is a precision sum — `sigma_hat = inv(f_sigma) + P'Ω⁻¹P` — so a
@@ -610,7 +610,8 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # that weighting's diagnostics forward untouched (ADR 0046).
     posterior_fpr = forward_prior(fpr; mu = mu_hat, sigma = f_posterior_sigma,
                                   chol = nothing)
-    announce_bl_departures(investable_universe_names(pe.sets, imsk), ledger, isnothing(blp))
+    announce_bl_departures(investable_universe_names(pe.sets, imsk), String[], fdrops,
+                           isnothing(blp))
     # The expansion, onto the caller's own universe: a prior result lives on the FULL asset
     # axis, with a `NaN` in `mu` and on the diagonal of `sigma` for an asset that is not
     # investable, so that the next layer derives the same mask this one did. The factor block

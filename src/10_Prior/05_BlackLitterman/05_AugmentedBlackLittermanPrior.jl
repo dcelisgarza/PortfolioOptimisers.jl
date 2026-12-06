@@ -481,7 +481,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
  5. Fit `pe.f_pe` on `F`, with `strict` and `cache_reg` alone. The result is `f_prior`. A factor prior in its warm-up prices no factor. When `f_prior` prices no factor, the cross-covariance of the joint prior has no finite entry. The joint posterior then determines no asset. Return `a_prior` through [`forward_prior`](@ref) with `NaN` at every entry of `mu` and `sigma`, and `chol = nothing`.
  6. Reduce `X` at the Investable Mask of `a_prior` from [`investable_mask`](@ref), with [`reduce_columns`](@ref). Regress it on `F` with [`factor_reconstruction`](@ref), under `pe.re` viewed to the same mask with [`coverage_regression`](@ref). The results are `rr` and the reconstructed returns `posterior_X`. Take the view of the fit at the assets whose moments the factor moments determine with [`factor_determined_view`](@ref). When it determines no asset, return the `NaN` estimate of step 5. An asset that it does not determine leaves the asset side too: `a_prior` states `NaN` in `mu` for it.
  7. Find the Investable Mask and the reduced universe of the asset views with [`investable_views`](@ref). A view that names an asset of step 6 is dropped. Refuse a precomputed asset view matrix over a universe with gaps, with [`assert_bl_precomputed_universe`](@ref). View `a_prior` at the mask with [`investable_prior`](@ref). From this step on, `N` is the reduced count of assets. Cut the factor moments of `f_prior`, the loadings and the columns of `F` to the ready factors of [`ready_factor_mask`](@ref), and let `K` be their count.
- 8. Make the asset views with [`bl_preroll`](@ref) at the default `:xkey`, over the reduced asset prior covariance. Make the factor views at `:tfkey` with [`bl_ready_preroll`](@ref), over the factor prior covariance. It drops a view that reads a factor that is not ready, and records the drop in the ledger of step 8. Either half can lose all its rows. [`bl_view_block`](@ref) then gives that half no row, and the stack stays, because the other half still conditions the joint posterior. A *departure* can empty only the asset half, because a factor axis holds no asset name. When **both** halves are empty, no view is left, and step 12 takes the joint prior.
+ 8. Make the asset views with [`bl_preroll`](@ref) at the default `:xkey`, over the reduced asset prior covariance. Make the factor views at `:tfkey` with [`bl_ready_preroll`](@ref), over the factor prior covariance. It drops a view that reads a factor that is not ready. It records the drop in the list of the factor drops, and not in the Departure Ledger of the asset views. Either half can lose all its rows. [`bl_view_block`](@ref) then gives that half no row, and the stack stays, because the other half still conditions the joint posterior. A *departure* can empty only the asset half, because a factor axis holds no asset name. When **both** halves are empty, no view is left, and step 12 takes the joint prior.
  9. Build ``\\boldsymbol{\\Sigma}_{aug}``. Its off-diagonal blocks are the cross-covariance ``\\mathbf{M}\\boldsymbol{\\Sigma}_f`` of the factor model and its transpose.
 10. Stack ``\\mathbf{P}_{aug}`` block-diagonally, and stack ``\\boldsymbol{q}_{aug}`` and ``\\boldsymbol{\\Omega}_{aug}`` to match. The asset rows are above the factor rows.
 11. Put the stacked prior mean on the total-return scale of the views. The result is `aug_prior_mu`. When `pe.l` is `nothing`, it stacks the wrapped means, which are on that scale already. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref), plus `pe.rf` from [`apply_rf`](@ref), plus `rr.b` on the asset half. The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref).
@@ -596,8 +596,9 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     a_result = bl_preroll(pe.a_views, vsets, pe.a_views_conf, a_prior_sigma, pe.tau, T, dt,
                           strict; ledger = ledger)
     P, Q, a_omega = bl_view_block(a_result, N, dt)
+    fdrops = String[]
     f_result = bl_ready_preroll(pe.f_views, vsets, pe.f_views_conf, f_prior.sigma, pe.tau,
-                                T, dt, strict, rdy; ledger = ledger)
+                                T, dt, strict, rdy; fdrops = fdrops)
     f_P, f_Q, f_omega = bl_view_block(f_result, size(f_prior_sigma, 1), dt)
     # Neither half kept a row, which is the one case the stack has nothing to condition on.
     # It is read twice below -- once by the master equations and once by the announcement --
@@ -699,7 +700,7 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # `posterior_sigma` supersedes the covariance `a_prior.chol` factorises. This site merges
     # two priors rather than forwarding one along its own axis, so it builds the prior
     # result directly instead of going through [`forward_prior`](@ref).
-    announce_bl_departures(ni, ledger, viewless)
+    announce_bl_departures(ni, ledger, fdrops, viewless)
     # The expansion, onto the caller's own universe. The moment pair goes back through
     # [`expand_moment`](@ref), the reconstruction through [`expand_columns`](@ref) and the
     # regression through [`expand_regression`](@ref), so a prior result again lives on the

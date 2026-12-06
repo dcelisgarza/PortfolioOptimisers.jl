@@ -2335,8 +2335,7 @@ end
             return res = f()
         end
         return res,
-               filter(l -> occursin("whose moments the factor prior does not state",
-                                    string(l.message)), logs)
+               filter(l -> occursin("for factors with no moment", string(l.message)), logs)
     end
     fv2 = LinearConstraintEstimator(; val = ["f2 == 0.001", "f3 == 0.002"])
     f3v = LinearConstraintEstimator(; val = "f3 == 0.002")
@@ -2395,39 +2394,84 @@ end
             end
         end
     end
-    # The announce, on its own: no asset departed and the ledger holds a factor drop.
+    # The report gives each cause a sentence of its own. A departed asset did not drop the
+    # row of a factor with no moment, so that row does not stand under "Dropped over them".
+    # Assets b and c depart in each fit over `rdl`.
+    bv = LinearConstraintEstimator(; val = "b == 0.002")
+    dep = "2 asset(s) left the investable universe and are excluded from this Black-Litterman fit: [\"b\", \"c\"]."
+    asen = "Dropped over them: the view row `b == 0.002`."
+    fsen = "Dropped for factors with no moment: the view row 1, which reads the factor(s) `f2`."
+    cases = (
+             # An asset departs and a factor drops a row, with a view left and with none.
+             (AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = fv2,
+                                           sets = sw), Logging.Info, "$asen $fsen"),
+             (AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = bv, f_views = f2v,
+                                           sets = sw), Logging.Warn, "$asen $fsen"),
+             # The views are on the factor axis, so only the factor drops a row.
+             (FactorBlackLittermanPrior(; pe = nfp, views = fv2, sets = sw), Logging.Info,
+              fsen),
+             (FactorBlackLittermanPrior(; pe = nfp, views = f2v, sets = sw), Logging.Warn,
+              fsen),
+             (BayesianBlackLittermanPrior(; pe = fp, views = fv2, sets = sw), Logging.Info,
+              fsen),
+             (BayesianBlackLittermanPrior(; pe = fp, views = f2v, sets = sw), Logging.Warn,
+              fsen),
+             # Only the departure drops a row: the report is the one before the factor list.
+             (AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = fv,
+                                           sets = sw), Logging.Info, asen),
+             (BlackLittermanPrior(; pe = fp, views = bv, sets = sw), Logging.Warn, asen))
+    @testset "$(nameof(typeof(pe2))), $(lvl)" for (pe2, lvl, tail) in cases
+        logs, _ = Test.collect_test_logs() do
+            return prior(pe2, rdl)
+        end
+        @test length(logs) == 1
+        @test logs[1].level == lvl
+        msg = string(logs[1].message)
+        @test startswith(msg, dep)
+        @test endswith(msg, tail)
+        @test count("Dropped over them", msg) == count("Dropped over them", tail)
+        @test count("`f2`", msg) == count("`f2`", tail)
+    end
+    # The announce, on its own: no asset departed and the list holds a factor drop.
     for (viewless, lvl) in ((false, Logging.Info), (true, Logging.Warn))
         logs, _ = Test.collect_test_logs() do
-            return PO.announce_bl_departures(String[],
+            return PO.announce_bl_departures(String[], String[],
                                              ["the view row 1, which reads the factor(s) `f2`"],
                                              viewless)
         end
         @test length(logs) == 1
         @test logs[1].level == lvl
-        @test occursin("`f2`", string(logs[1].message))
+        @test occursin("for factors with no moment: the view row 1, which reads the factor(s) `f2`.",
+                       string(logs[1].message))
     end
     logs, _ = Test.collect_test_logs() do
-        return PO.announce_bl_departures(String[], String[], false)
+        return PO.announce_bl_departures(String[], String[], String[], false)
     end
     @test isempty(logs)
-    # The ledger takes the drop at the site, and a fit with no factor to drop writes nothing.
-    ledger = String[]
+    # No drop emptied a fit with no view, so the report of the departure stays at `@info`,
+    # and a warning of its own states the fit with no view.
+    logs, _ = Test.collect_test_logs() do
+        return PO.announce_bl_departures(["b"], String[], String[], true)
+    end
+    @test [l.level for l in logs] == [Logging.Info, Logging.Warn]
+    @test occursin("No Black-Litterman view resolved", string(logs[2].message))
+    # The list takes the drop at the site, and a fit with no factor to drop writes nothing.
+    fdrops = String[]
     rdy = BitVector([true, false, true])
     blp = PO.bl_ready_preroll(fv2, sw, 0.5, Matrix(1.0I, 3, 3), nothing, 100, Float64,
-                              false, rdy; ledger = ledger)
+                              false, rdy; fdrops = fdrops)
     @test size(blp.P) == (1, 2)
-    @test length(ledger) == 1
-    @test occursin("`f2`", ledger[1])
-    empty!(ledger)
+    @test fdrops == ["the view row 1, which reads the factor(s) `f2`"]
+    empty!(fdrops)
     PO.bl_ready_preroll(fv, sw, 0.5, Matrix(1.0I, 3, 3), nothing, 100, Float64, false,
-                        trues(3); ledger = ledger)
-    @test isempty(ledger)
+                        trues(3); fdrops = fdrops)
+    @test isempty(fdrops)
     # A precomputed view with no `sets` numbers the factors.
-    ledger = String[]
+    fdrops = String[]
     PO.bl_ready_preroll(BlackLittermanViews(; P = [0.0 1.0 0.0], Q = [0.001]), nothing, 0.5,
                         Matrix(1.0I, 3, 3), nothing, 100, Float64, false, rdy;
-                        ledger = ledger)
-    @test occursin("factor(s) `2`", ledger[1])
+                        fdrops = fdrops)
+    @test occursin("factor(s) `2`", fdrops[1])
     # A dense regression loads every asset on f2, so no asset is determined, and the prior
     # gives the `NaN` estimate.
     pdr = quiet(() -> prior(FactorPrior(; pe = nfp, re = DimensionReductionRegression()),
