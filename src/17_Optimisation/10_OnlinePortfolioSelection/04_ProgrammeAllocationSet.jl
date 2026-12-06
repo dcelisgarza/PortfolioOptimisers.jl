@@ -32,7 +32,11 @@ At every step [`factory`](@ref) replaces the reference of a turnover ceiling, an
 
 The readers of the set join the group of the head, see [`group_frames`](@ref). A [`DataBenchmarkTracking`](@ref) in `tr` or `r` refuses a `pe` that states `ExcessSource()`, because it would subtract the benchmark twice. A reader of the Excess Frame refuses rows with no benchmark.
 
-A set that reads the rows, for which [`rows_needed`](@ref) returns `nothing`, fits its prior once over the whole prefix at every step, and then solves its programme. A caller who wants a window states it on `pe`. A covariance of one observation does not exist. So while the head holds fewer than two rows, the set fits no prior, and the step is a Held Step with its reason recorded ([`allocation_set_ready`](@ref)). A prior over the whole prefix covers no asset either once each asset has had a gap or an inactive row in it. A late listing and the departure of every other asset make such a row. The step at such a row is a Held Step too, and a window on `pe` lets the set forget the gap. A caller who wants a covariance ceiling from the first row gives `r` its matrix. A MIP projection is not unique. So the identity between the Causal Pass and the Recursion Result is a property of the code path, the same solves in the same order on the same rows, and it holds exactly only with a deterministic solver.
+A set with a slot that reads the prior fits its prior over the whole prefix at every step, see [`set_reads_prior`](@ref). A caller who wants a window states it on `pe`. A covariance of one observation does not exist. So while the head holds fewer than two rows, the set fits no prior, and the step is a Held Step with its reason recorded ([`allocation_set_ready`](@ref)). A prior over the whole prefix covers no asset either once each asset has had a gap or an inactive row in it. A late listing and the departure of every other asset make such a row. The step at such a row is a Held Step too, and a window on `pe` lets the set forget the gap. A caller who wants a covariance ceiling from the first row gives `r` its matrix.
+
+A set whose readers read the rows and no prior fits no prior, and [`rows_needed`](@ref) states the rows that it holds. An exposure row over a [`FactorSpace`](@ref) that fits its loadings on the rows reads every row. Its space marks each asset with fewer than two cells, see [`space_fit_gaps`](@ref), and a user space states its own marks. The set holds a step while every asset is marked, as on the first row. An exposure row over a [`DependencySpace`](@ref) reads the last row alone, so the set projects from the first row. A [`FactorSpace`](@ref) that states its loadings reads no row, so the set projects the Start Allocation.
+
+A MIP projection is not unique. So the identity between the Causal Pass and the Recursion Result is a property of the code path, the same solves in the same order on the same rows, and it holds exactly only with a deterministic solver.
 
 The set has no field for a budget, fees, the return term as an objective, the scalariser or the execution settings of the optimiser, and no slot of its block holds a `TimeDependent` schedule. At construction [`assert_risk_ceiling`](@ref) refuses a frontier or a per-asset `ub` on a measure, because a ceiling is one number. The set does not read the `rke` or the `scale` of a measure. The ceiling is a constraint, and the objective is the divergence plus the penalties. The Euclidean, Gram and diagonal geometries admit a negative lower bound. The entropic, Tsallis and log-barrier geometries refuse it, at the head's construction when the bound is a value ([`assert_geometry_admits_set`](@ref)) and at the projection when an estimator resolves it. The wealth factor of a leveraged allocation can reach zero on an extreme day. At that point the log wealth and the next gradient are undefined, and the set does not guard against it.
 
@@ -327,6 +331,13 @@ Walk the readers of a [`ProgrammeAllocationSet`](@ref) for the group of the head
 
 The set holds no source of its own. Its prior `pe`, each graph slot in `cte` and `ple`, the regression of each exposure slot in `lcse`, and the readers inside its measures are the outermost readers of the head's rows, so the walk counts each one. [`field_frames`](@ref) walks every field, and it enters the [`ConstraintBlock`](@ref) in `cbe` through `reader_frames(cbe::ConstraintBlock, path, refit)`. So the path of a slot passes through the block, as `"set.cbe.ple"`. The walk reads the refit rule of the set's own prior, because a regression reader of the set reads the loadings of that prior, see [`refits_regression`](@ref).
 
+A set that fits no prior never reads its `pe`, see [`set_reads_prior`](@ref), and the walk leaves `pe` out. The source of `pe` then sets neither the frame of the group nor its gap rule.
+
+# Algorithm
+
+ 1. Take every field of the set. Leave `pe` out when the set fits no prior.
+ 2. Walk the fields with [`field_frames`](@ref), under the refit rule of `pe`.
+
 # Arguments
 
   - `set`: The programme set.
@@ -343,11 +354,17 @@ The set holds no source of its own. Its prior `pe`, each graph slot in `cte` and
   - [`group_frames`](@ref)
 """
 function reader_frames(set::ProgrammeAllocationSet, path::AbstractString, ::Bool)
-    return field_frames(set, path, refits_regression(set.pe))
+    names = fieldnames(typeof(set))
+    if !set_reads_prior(set)
+        names = filter(!=(:pe), names)
+    end
+    return field_frames(set, path, refits_regression(set.pe), names)
 end
 """
     name_keyed(x)
     name_keyed(cl::ConcentrationLimitEstimator)
+    name_keyed(pce::PositionConstraintEstimator)
+    name_keyed(wf::ThresholdWeightFinaliser)
     name_keyed(x::AbstractVector)
     name_keyed(cbe::ConstraintBlock)
     name_keyed(tr::RiskTrackingError)
@@ -356,7 +373,9 @@ end
 
 Tells whether a constraint slot holds an estimator that resolves its names over `sets`.
 
-The owner of such a slot must carry `sets`. The estimators are every [`AbstractWeightBoundsEstimator`](@ref), [`LinearConstraintEstimator`](@ref), [`ExposureConstraintEstimator`](@ref), [`ThresholdEstimator`](@ref), [`AssetSetsMatrixEstimator`](@ref) and [`TurnoverEstimator`](@ref). A [`ScoreWeightBounds`](@ref) is the exception: it is keyed by name only when its `val` or its static bounds name assets. A [`ConcentrationLimitEstimator`](@ref) is keyed by name only when its `set` is. A vector is keyed by name when one of its entries is, a [`ConstraintBlock`](@ref) when one of its slots is, and a [`JuMPWeightFinaliser`](@ref) when its block is. The tracking slot `tr` of a block is keyed by name when a [`RiskTrackingError`](@ref) tracks a [`Variance`](@ref) whose risk contribution rows `rc` are.
+The owner of such a slot must carry `sets`. The estimators are every [`AbstractWeightBoundsEstimator`](@ref), [`LinearConstraintEstimator`](@ref), [`ExposureConstraintEstimator`](@ref), [`ThresholdEstimator`](@ref), [`AssetSetsMatrixEstimator`](@ref) and [`TurnoverEstimator`](@ref). A [`ScoreWeightBounds`](@ref) is the exception: it is keyed by name only when its `val` or its static bounds name assets. A [`ConcentrationLimitEstimator`](@ref) is keyed by name only when its `set` is, and a [`PositionConstraintEstimator`](@ref) only when its `lce` is.
+
+A [`ThresholdWeightFinaliser`](@ref) is keyed by name when its `lt` or its `st` is. A vector is keyed by name when one of its entries is, a [`ConstraintBlock`](@ref) when one of its slots is, and a [`JuMPWeightFinaliser`](@ref) when its block is. The tracking slot `tr` of a block is keyed by name when a [`RiskTrackingError`](@ref) tracks a [`Variance`](@ref) whose risk contribution rows `rc` are.
 
 # Returns
 
@@ -377,6 +396,9 @@ function name_keyed(::Union{AbstractWeightBoundsEstimator, LinearConstraintEstim
 end
 function name_keyed(cl::ConcentrationLimitEstimator)
     return name_keyed(cl.set)
+end
+function name_keyed(pce::PositionConstraintEstimator)
+    return name_keyed(pce.lce)
 end
 function name_keyed(x::AbstractVector)
     return any(name_keyed, x)
@@ -442,30 +464,121 @@ function resolve_allocation_set(set::ProgrammeAllocationSet, N::Integer, strict:
     return rebuild_struct(set, (; cbe = cbe, wb = wb, strict = strict))
 end
 """
-    exposure_keyed(x)
-    exposure_keyed(x::AbstractVector)
+    exposure_rows_needed(x)
+    exposure_rows_needed(ece::ExposureConstraintEstimator)
+    exposure_rows_needed(pce::PositionConstraintEstimator)
+    exposure_rows_needed(x::AbstractVector)
 
-Tells whether a linear-constraint slot holds an [`ExposureConstraintEstimator`](@ref).
+Returns the number of the head's rows that the exposure rows of a linear-constraint slot read at a step. A row is an [`ExposureConstraintEstimator`](@ref), bare or in a [`PositionConstraintEstimator`](@ref).
 
-An exposure estimator writes its rows in the basis of the factors, and the loadings of a factor prior take them to the assets. So such a slot resolves on the head's rows at every step, and not once per fold. A vector is keyed by exposure when one of its entries is.
+An exposure estimator writes its rows in the basis of its space. A [`FactorSpace`](@ref) reads loadings, and a [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row. So such a slot resolves on the head's rows at every step, and not once per fold. The space states the number of rows that it reads with [`rows_needed`](@ref). [`exposure_reads_prior`](@ref) tells whether the basis is read from a prior.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A slot with no exposure estimator: return `0`.
+ 2. An exposure estimator: return [`rows_needed`](@ref) of its space.
+ 3. A position wrapper: return the answer of the rows that it wraps.
+ 4. A vector: return the largest answer of its entries, with [`rows_needed_max`](@ref).
 
 # Returns
 
-  - `::Bool`: `true` when the slot holds an exposure estimator.
+  - `need::Option{<:Integer}`: The number of rows, `0` for a slot with no exposure row, or `nothing` for every row.
 
 # Related
 
-  - [`resolve_allocation_set`](@ref)
+  - [`rows_needed`](@ref)
   - [`resolve_constraint_block`](@ref)
+  - [`exposure_reads_prior`](@ref)
 """
-function exposure_keyed(::Any)
+function exposure_rows_needed(::Any)
+    return 0
+end
+function exposure_rows_needed(ece::ExposureConstraintEstimator)
+    return rows_needed(ece.space)
+end
+function exposure_rows_needed(pce::PositionConstraintEstimator)
+    return exposure_rows_needed(pce.lce)
+end
+function exposure_rows_needed(x::AbstractVector)
+    return mapreduce(exposure_rows_needed, rows_needed_max, x; init = 0)
+end
+"""
+    exposure_reads_prior(x)
+    exposure_reads_prior(x::Union{ExposureConstraintEstimator, PositionConstraintEstimator})
+    exposure_reads_prior(x::AbstractVector)
+
+Tells whether a linear-constraint slot holds an exposure row whose space reads the prior, bare or in a [`PositionConstraintEstimator`](@ref).
+
+The space states the slots that it reads with [`pipe_reads`](@ref), and a space that reads the prior lists `:prior`. A [`FactorSpace`](@ref) with no `re` reads the loadings of the prior. A [`DependencySpace`](@ref) reads the Exogenous Graph of the returns data and no prior. A vector reads the prior when one of its entries does.
+
+# Returns
+
+  - `::Bool`: `true` when an exposure row of the slot reads the prior.
+
+# Related
+
+  - [`block_reads_prior`](@ref)
+  - [`exposure_rows_needed`](@ref)
+  - [`pipe_reads`](@ref)
+"""
+function exposure_reads_prior(::Any)
     return false
 end
-function exposure_keyed(::ExposureConstraintEstimator)
-    return true
+function exposure_reads_prior(x::Union{ExposureConstraintEstimator,
+                                       PositionConstraintEstimator})
+    return :prior in pipe_reads(x)
 end
-function exposure_keyed(x::AbstractVector)
-    return any(exposure_keyed, x)
+function exposure_reads_prior(x::AbstractVector)
+    return any(exposure_reads_prior, x)
+end
+"""
+    exposure_fit_gaps(x, rd::ReturnsResult)
+    exposure_fit_gaps(ece::ExposureConstraintEstimator, rd::ReturnsResult)
+    exposure_fit_gaps(pce::PositionConstraintEstimator, rd::ReturnsResult)
+    exposure_fit_gaps(x::AbstractVector, rd::ReturnsResult)
+
+Returns the assets that the exposure rows of a linear-constraint slot cannot cover when their spaces fit the basis on the rows `rd`.
+
+A row is an [`ExposureConstraintEstimator`](@ref), bare or in a [`PositionConstraintEstimator`](@ref). Its space states the assets with [`space_fit_gaps`](@ref). A [`ProgrammeAllocationSet`](@ref) that fits no prior reads this function at the entry of each step, see [`allocation_set_entry_mask`](@ref).
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A slot with no exposure estimator: return `nothing`.
+ 2. An exposure estimator: return [`space_fit_gaps`](@ref) of its space on `rd`.
+ 3. A position wrapper: return the answer of the rows that it wraps.
+ 4. A vector: mark an asset that any entry marks. Return `nothing` when no entry marks an asset.
+
+# Arguments
+
+  - `x`: The slot.
+  - $(arg_dict[:rd])
+
+# Returns
+
+  - `gap::Option{BitVector}`: One mark for each asset, `true` at an asset that a row cannot cover, or `nothing` when the rows cover every asset.
+
+# Related
+
+  - [`space_fit_gaps`](@ref)
+  - [`exposure_rows_needed`](@ref)
+  - [`exposure_fit_mask`](@ref)
+"""
+function exposure_fit_gaps(::Any, ::ReturnsResult)
+    return nothing
+end
+function exposure_fit_gaps(ece::ExposureConstraintEstimator, rd::ReturnsResult)
+    return space_fit_gaps(ece.space, rd)
+end
+function exposure_fit_gaps(pce::PositionConstraintEstimator, rd::ReturnsResult)
+    return exposure_fit_gaps(pce.lce, rd)
+end
+function exposure_fit_gaps(x::AbstractVector, rd::ReturnsResult)
+    gaps = filter(!isnothing, map(e -> exposure_fit_gaps(e, rd), x))
+    return isempty(gaps) ? nothing : reduce((a, b) -> a .| b, gaps)
 end
 """
     fitted_on_rows(x)
@@ -527,31 +640,69 @@ end
 
 Returns the number of rows that a programme set reads at a step.
 
-The set reads every row that the head has folded when one of its slots reads the rows. These slots are weight bounds that read them ([`bounds_read_rows`](@ref)), a risk ceiling that reads them ([`risk_reads_rows`](@ref)), a slot of its block that reads the prior ([`block_reads_prior`](@ref)), and a return floor.
+The set reads every row that the head has folded when it fits its prior on the rows, see [`set_reads_prior`](@ref) and [`allocation_set_prior`](@ref).
+
+Otherwise the exposure rows of `lcse` state the need, through the [`rows_needed`](@ref) of their spaces ([`exposure_rows_needed`](@ref)). The set then fits no prior.
+
+A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row of the step. A set whose exposure rows are all over it reads one row and projects from the first row. The head keeps more rows only when its rule reads more. A [`FactorSpace`](@ref) that states its loadings reads no row. A [`FactorSpace`](@ref) that fits its loadings on the rows reads every row. A set that reads no row has no graph to read, and it projects the Start Allocation before the first row, see [`project_start`](@ref).
+
+# Algorithm
+
+ 1. If the set fits its prior on the rows, return `nothing`.
+ 2. Otherwise return the need of the exposure rows of `lcse`, `0` when it has none.
 
 # Returns
 
-  - `::Union{Nothing, Int}`: `nothing`, every row folded, when a slot reads the rows, and `0` otherwise.
+  - `need::Option{<:Integer}`: `nothing`, every row folded, the number of the last rows that the set reads, or `0` for none.
 
 # Related
 
   - [`ProgrammeAllocationSet`](@ref)
   - [`rows_needed`](@ref)
   - [`risk_reads_rows`](@ref)
+  - [`exposure_rows_needed`](@ref)
+  - [`set_reads_prior`](@ref)
 """
 function rows_needed(set::ProgrammeAllocationSet)
-    reads = bounds_read_rows(set.wb) ||
-            risk_reads_rows(set.r) ||
-            block_reads_prior(set.cbe) ||
-            !isnothing(set.ret)
-    return reads ? nothing : 0
+    return set_reads_prior(set) ? nothing : exposure_rows_needed(set.cbe.lcse)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Tells whether a programme set fits its prior on the head's rows at a step.
+
+Four slots resolve on the prior of the set. The first is weight bounds that read the rows ([`bounds_read_rows`](@ref)), which stage 2 resolves on the rows beside the prior, see [`resolve_constraint_block`](@ref). The others are a risk ceiling that reads the rows ([`risk_reads_rows`](@ref)), a slot of its block that reads the prior ([`block_reads_prior`](@ref)), and a return floor. An exposure row whose space reads no prior does not count. A [`FactorSpace`](@ref) that fits its loadings on the rows is such a row. It reads every row and no prior.
+
+# Algorithm
+
+ 1. Return `true` when one of the four slots reads the prior, and `false` otherwise.
+
+# Arguments
+
+  - `set`: The programme set.
+
+# Returns
+
+  - `flag::Bool`: `true` when the set fits its prior on the rows.
+
+# Related
+
+  - [`rows_needed`](@ref)
+  - [`allocation_set_prior`](@ref)
+  - [`allocation_set_ready`](@ref)
+"""
+function set_reads_prior(set::ProgrammeAllocationSet)::Bool
+    return bounds_read_rows(set.wb) ||
+           risk_reads_rows(set.r) ||
+           block_reads_prior(set.cbe) ||
+           !isnothing(set.ret)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Tells whether a slot of a [`ConstraintBlock`](@ref) reads the prior of its owner.
 
-These slots are a tracking error, a centrality or phylogeny estimator ([`fitted_on_rows`](@ref)), an exposure row ([`exposure_keyed`](@ref)), and a Calibration Rule in a norm ceiling or in a penalty ([`calibrated`](@ref)). The weight bounds read the returns data and no prior, see [`bounds_read_rows`](@ref).
+These slots are a tracking error, a centrality or phylogeny estimator ([`fitted_on_rows`](@ref)), an exposure row whose space reads the prior ([`exposure_reads_prior`](@ref)), and a Calibration Rule in a norm ceiling or in a penalty ([`calibrated`](@ref)). The weight bounds read the returns data and no prior, see [`bounds_read_rows`](@ref).
 
 # Arguments
 
@@ -569,7 +720,7 @@ These slots are a tracking error, a centrality or phylogeny estimator ([`fitted_
 function block_reads_prior(cbe::ConstraintBlock)::Bool
     return !isnothing(cbe.tr) ||
            any(fitted_on_rows, (cbe.cte, cbe.ple)) ||
-           exposure_keyed(cbe.lcse) ||
+           exposure_reads_prior(cbe.lcse) ||
            any(calibrated, (cbe.l2c, cbe.lpc, cbe.linfc, cbe.l1, cbe.l2, cbe.lp, cbe.linf))
 end
 """

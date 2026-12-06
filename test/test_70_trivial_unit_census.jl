@@ -174,6 +174,8 @@ end
                                 :matrix_processing_algorithm => "public seam, the out-of-place arm of an Open Family",
                                 # Private names that are simple and convenient.
                                 :cv_sequential_info => "the one message of the sequential fold loop, named beside the rule that sends a run there",
+                                :adjacency => "public accessor: the adjacency of an Exogenous Graph with the sources in its rows, the convention of the reader, as a lazy transpose of the stored `At` (#2165)",
+                                :graph_requirement_rule => "public interface verb of `AbstractGraphRequirement`: each requirement states its rule for the message of the entry check (#2171)",
                                 :_expr_to_lens => "the base case of the lens-building recursion of `expr_to_lens_chain`",
                                 :no_head_block => "the resolver of the block of a bare head, passed as a function value to `resolve_block_entry`, which takes `f` and its arguments and not a closure, so that no variable of the entry is boxed")
 
@@ -230,9 +232,14 @@ end
     and the forward census reads it too.
     =#
     kept_forwards = Dict{Tuple{Symbol, Symbol}, String}(#
+                                                        (:returns_result, :blend_returns_result) => "(b) the state of a `Blend` is one of its many type parameters, so the method passes the field to a function that dispatches on its type (#2536)",
                                                         (:set_clustering_weight_finaliser_alg!, :set_projection_objective!) => "public: the verb that a deviation of a `JuMPWeightFinaliser` implements; its method for a Projection Geometry is the objective of the projection programme, which the programme of an Allocation Set also writes (#2257)",
                                                         (:performance_summary, :summarise_input) => "(interface) the shared driver of the keyword methods of the exported verb: it takes their keyword bundle, and no one method can hold its body (rule 3, the review of #2072)",
                                                         (:performance_summary, :candidate_summary) => "(interface) the shared driver of the keyword methods of the exported verb that take candidates: it takes their keyword bundle, and no one method can hold its body (rule 3, the review of #2072)",
+                                                        (:exposure_parts, :walk_parts) => "(interface) the fallback of a public interface method of `AbstractEdgeDirection`: a direction that the walk takes needs no method, and `AnyEdges`, which the walk refuses, owns its own (#2173)",
+                                                        (:reach_weights, :directed_weights) => "(interface) the method of each part of a reach: the single directions read `directed_weights`, and `AnyEdges` holds the undirected sum, because `directed_weights` takes no `AnyEdges` method, so a normalised `GraphUnion` raises its `MethodError` (#2173)",
+                                                        (:report_exposure_of, :dependency_exposure) => "(b) a dispatch problem: a pair of the keyword `dependency` holds a configuration or a tuple `(G, de)`, and the method of each spec puts it into the slots of the verb (#2173)",
+                                                        (:assert_graph_entry, :assert_graph_walk) => "public: the entry of the user verb over the names and the graphs, which the methods of `ReturnsResult` and `PricesResult` call with their own fields; the walk is a function of its own because its composites call it (#2171)",
                                                         (:set_compact_show!, :set_default!) => "public: (a) a configuration verb that a user calls (#2071)",
                                                         (:with_compact_show, :with_config) => "public: (a) a configuration verb that a user calls (#2071)",
                                                         (:mip_indicators!, :declare_mip_indicators!) => "(b) its kind methods on `mip_indicators!` would be ambiguous with the `AssetMIPSpace` arm, so the generic arm calls `declare_mip_indicators!` (#2071)",
@@ -291,6 +298,10 @@ end
                                                         # src/17_Optimisation outside the JuMP and the online optimisers (#2103).
                                                         (:update_time_dependent_estimator, :update_time_dependent_fields) => "(interface) the methods of `update_time_dependent_estimator` share the kernel, one for each family of optimiser that holds a schedule: each resolves the fields of its own type with it, then recurses into the optimisers that it holds. The families are not subtypes of one another, so no method of the verb can hold the kernel for the others. It is the case of `ERM_worst_case`, which four methods of `worst_case_distribution` share (rule 3, #2100, #2103)",
                                                         (:reset_time_dependent_estimator, :reset_time_dependent_fields) => "(interface) the methods of `reset_time_dependent_estimator` share the kernel, one for each family of optimiser that holds a schedule: each resets the fields of its own type with it, and the naive, clustering and JuMP methods then recurse into the optimisers that they hold. Four of them have one body in four files, so each stays beside its type. It is the case of `ERM_worst_case` (rule 3, #2100, #2103, the review of #2072)",
+                                                        # src/21_Pipeline/09_ObservationWindow.jl (#2534, #2548).
+                                                        (:window_count, :split_count) => "(interface) `window_count` is the verb of a window length: the method of `CountOf` returns its count and the method of `FractionOf` calls `split_count`, the kernel that the splitters of `src/21_Pipeline` share (rule 3, #2548)",
+                                                        (:failed_window_weights, :failed_hold_weights) => "(interface) the methods of `failed_window_weights` for a returns result and for a prices result call `failed_hold_weights`, the kernel that the failed answer of `NaiveOptimisation` shares, each on the matrix of its own type (rule 3, #2548)",
+                                                        (:reset_time_dependent_step, :reset_time_dependent_fields) => "(interface) the method of `ObservationWindow` calls `reset_time_dependent_fields`, the kernel that the reset of the optimisers of `src/17_Optimisation` shares (rule 3, #2548)",
                                                         (:fold_factor_returns, :investable_returns_view) => "(b) the `Nothing` arm holds a policy: it builds the returns of the fold from `pred`, an argument that the callee does not take, and the pair selects between the returns of the caller and of the fold. The `::Nothing` method of `investable_returns_view` is on the mask, not on the returns (#2111, #2103)",
                                                         (:factory, :SubsetResamplingResult) => "(b) the keyword constructor of `SubsetResamplingResult` expands `w` through the investable mask, so a rebuild through it expands the weights twice: the positional constructor keeps them (#2101, #2103)",
                                                         (:member_solved, :fold_solved) => "(interface) 3 functions share the callee `fold_solved`, and the other method of `member_solved` walks the folds of a path (rule 3, #2317)",
@@ -302,10 +313,14 @@ end
                                                         # src/21_Pipeline (#2106).
                                                         (:pipeline_step_factory, :factory) => "(b) a policy of the pipeline: only the optimiser and a nested pipeline take the weights. Its other method calls `factory`, a shared public verb (#2074, #2109, #2106)",
                                                         (:reset_time_dependent_step, :reset_time_dependent_estimator) => "(b) its `TimeDependent` arm throws for a fit with no folds, a job that differs from the method of the owner. Four functions share the callee (#2074, #2109, #2106)",
-                                                        (:rewrap_step, :rebuild_struct) => "(b) the owner is the constructor `PipelineStep`, which `rebuild_struct` calls and which owns no default. The bare form is a choice of the pipeline (#2109, #2106)")
+                                                        (:rewrap_step, :rebuild_struct) => "(b) the owner is the constructor `PipelineStep`, which `rebuild_struct` calls and which owns no default. The bare form is a choice of the pipeline (#2109, #2106)",
+                                                        # src/05_Moments/40_RobustCovariance (#2649).
+                                                        (:bounded_joint_fit, :converged_joint_fit) => "(interface) the method for a rule with no bound of the condition number: the step of the climb of `joint_fit_intensity` dispatches on the rule, and the method of `ConditionNumberIntensity` adds the test of `max_cond`. 2 functions share the callee `converged_joint_fit`, whose first check of the joint fit asks convergence alone (rule 3, #2649)")
     # The functions whose forward methods are interface methods, with the check that shows
     # it. #2072 adds a name after a check of each one.
     interface_functions = Dict{Symbol, String}(#
+                                               # src/08_Phylogeny (#2175).
+                                               :linkage_merges => "the interface verb of `AbstractLinkage`: its default method and the `WeightedLinkage` method each call a public seam that its `# Interfaces` section names, `generic_linkage_merges` or `nn_chain_merges`, so a linkage of a user calls the same seam (rule 3, #2175)",
                                                # src/02_Tools (#2089).
                                                :port_opt_view => "the leaf of the view traversal: 12 functions share its callee `nothing_scalar_array_view` (rule 3, #2089)",
                                                :obs_weights_index => "its mask method shares the callee `observed_weights` with `observed_sample` (rule 3, #2089)",
@@ -332,6 +347,7 @@ end
                                                # src/06_Distance (#2094).
                                                :collapse_rows => "a public verb with one method for each collapse rule: its `LastActiveRow` method calls `last_active_rows`, which `readable_window_rows` shares (rule 3, #2094)",
                                                :readable_window_rows => "one method for each form of the mask of readable cells: the matrix form calls `last_active_rows`, which two functions share, and every other form calls `collapse_rows`, a public verb (rule 3, #2094)",
+                                               :blend_similarity => "one method for each blend rule: both methods call `default_similarity`, a shared public verb and the hook of a blend rule of a user, which a defaulted slot of that verb would no longer reach (rule 3, #2397)",
                                                # src/08_Phylogeny (#2095).
                                                :reader_frames => "the case that rule 3 names: one method for each reader, and each calls `source_frames`, a shared public verb, or `field_frames`, which two functions share. The methods that call `field_frames` have one body in six files, so each stays beside its type (rule 3, #2095, the review of #2072)",
                                                :calc_distance_weighted_graph => "one method for each branch: the tree branch already weights its edges with the distance, so it calls `calc_weighted_adjacency_graph`, which 5 functions share (rule 3, #2095)",
@@ -365,6 +381,8 @@ end
                                                :coverage_inner_corrected => "3 functions share its callee `partial_fit_corrected` (rule 3, #2092)",
                                                :supports_partial_fit => "its callee `folds` is a shared public verb, and a driver of the hook must call it (rule 3, #2089, #2092)",
                                                :mcd_reweight_message => "3 functions share its callee `mcd_correction_message` (rule 3, #2612)",
+                                               # src/09_ConstraintGeneration (#2297).
+                                               :position_constraints => "one method for each form of a resolved constraint: the `LinearConstraint` form calls the constructor of `PositionConstraint`, and the `nothing` and vector forms give another answer (rule 3, #2297)",
                                                # src/11_UncertaintySets (#2098).
                                                :calibration_series_vec => "one method for each series marker: the drawdown forms call `absolute_drawdown_vec` and `relative_drawdown_vec`, which 3 functions share each (rule 3, #2098)",
                                                :calibration_series_matrix => "one method for each series marker: the drawdown forms call `absolute_drawdown_arr`, which 3 functions share, and `relative_drawdown_arr`, which 2 functions share (rule 3, #2098)",
@@ -398,10 +416,22 @@ end
                                                :gram_geometry => "one method for each geometry: the `GramProjection` method binds the matrix through `rebuild_struct`, which many functions share, and every other geometry comes back unchanged (rule 3, rule 6, #2102)",
                                                :held_sides => "one method for each indicator bundle: the `HeldIndicators` method sets the sides of the bounds of a call through `rebuild_struct`, which many functions share, and every other bundle carries its sign in its bits and comes back unchanged (rule 3, rule 6, #2372)",
                                                :rule_state_view => "its callee `port_opt_view` is a shared public verb (rule 3, #2102)",
+                                               :exposure_rows_needed => "one method for each entry of a linear-constraint slot: an exposure row answers through `rows_needed` of its space, a shared public verb (rule 3, #2588)",
+                                               :exposure_fit_gaps => "one method for each entry of a linear-constraint slot: an exposure row answers through `space_fit_gaps` of its space, a public verb that a user space extends (rule 3, #2591)",
                                                :buffer_column_view => "19 functions share its callee `sample_buffer` (rule 3, #2102)",
                                                :rule_state_seed => "one method for each rule: the forecast-reading rules share one method on `ForecastReadingRule`, which calls `forecaster_seed`, a function of its own (rule 3, #2102, the review of #2072)",
                                                :predictor_state_seed => "2 functions share its callee `forecaster_seed` (rule 3, #2102)",
                                                :predictor_state_view => "its callee `port_opt_view` is a shared public verb, and no other method of `predictor_state_view` calls it, so no driver gives the same answer (rule 3, #2089, #2102)",
+                                               :blend_member_view => "its callee `port_opt_view` is a shared public verb, and the method of a `Pipeline` member returns the member, where the verb refuses a `Pipeline` (rule 3, #2531)",
+                                               :blend_member_result => "its callee `optimise` is a shared public verb, and the methods of a `Pipeline` and a `PipelineResult` member fit or return the member, where the verb refuses a `Pipeline` (rule 3, #2531)",
+                                               :blend_prediction => "2 methods of `blend_prediction` share the callee `blend_fold`, one for a fold and one for each fold of a path, so no one method can hold its body (rule 3, #2535)",
+                                               :step_blend_member => "one method for each kind of member: an estimator calls `partial_fit!`, a shared public verb, a `Pipeline` checks its input first, a Result is held, and a schedule or an unresolved `Online` is refused (rule 3, #2536)",
+                                               :read_out_blend_member => "its callee `optimise` is a shared public verb, and the methods of a `Pipeline` and a Result member fit or return the member (rule 3, #2536)",
+                                               :blend_member_wrapper_path => "5 functions share its callee `element_path`, and the method of a schedule answers `nothing` (rule 3, #2536)",
+                                               :blend_returns_result => "one method for each state of a `Blend`: its callee `returns_result` is a shared verb, the buffer gives its data, and no state refuses (rule 3, #2536)",
+                                               :assert_online_blend_member => "one method for each kind of member: 4 functions share its callee `assert_online_entry`, a `Pipeline` checks its input first, and a Result passes (rule 3, #2536)",
+                                               :carry_blend_member => "one method for each kind of member: an estimator calls `carry_fold_state`, which 3 functions share, and a `Pipeline` maps the memory of its optimisation step to its input universe (rule 3, #2624)",
+                                               :fold_context_names => "one method for each state of a row owner: a `Blend` forwards to its state, a returns buffer holds the names, and the buffer of `Online(blend)` reads the names of its data through `input_universe`, which 4 functions share (rule 3, #2624)",
                                                :reprojection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :blend_projection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :loss_mask => "one method for each objective: the `LogWealth` method calls `relative_mask`, a shared public verb, because log wealth prices every active asset (rule 3, #2405)",
@@ -429,6 +459,7 @@ end
                                                :group_returns_view => "10 functions share its callee `shared_series_fit` (rule 3, #2106)",
                                                :group_frames => "2 functions share its callee `pipeline_frames` (rule 3, #2106)",
                                                :maybe_inject_step => "2 functions share its callee `inject_context` (rule 3, #2106)",
+                                               :universe_names => "one method for each state of a stepped Pipeline: the buffer of `Online(pipe)` reads the names of its data through `input_universe`, which 2 functions share, a returns buffer holds the names, and the fold route reads the Fold Context of the row owner (rule 3, #2477)",
                                                :apply_fitted_step => "one method for each kind of step and of data: each calls `apply_preprocessing`, a shared public verb, or `apply_fitted_steps`, which 2 functions share. #2074 keeps it as (b) (rule 3, #2106)",
                                                :fitted_step_keeps_observations => "its callee `keeps_observations` is a shared public verb (rule 3, #2106)",
                                                :pipeline_lens => "2 functions share its callee `parse_lens` (rule 3, #2106)",
@@ -477,6 +508,7 @@ end
     kept_types = Dict{Symbol, String}(#
                                       :AbstractCrossSectionalRegressionResult => "a second cross-sectional regression result, a robust or a constrained fit",
                                       :AbstractJuMPResult => "a second JuMP result carrier, one that keeps the model",
+                                      :AbstractGraphRequirement => "carries an `# Interfaces` section: an Open Family, each consumer of an Exogenous Graph states its own requirements (#2165)",
                                       :AbstractPenalisedRegressionTarget => "carries an `# Interfaces` section: an Open Family",
                                       :AbstractSearchCrossValidationResult => "carries an `# Interfaces` section: an Open Family",
                                       :AbstractShrunkExpectedReturnsEstimator => "a second shrinkage estimator beside `ShrunkExpectedReturns`, kept by default by #1859 (ADR 0222)",

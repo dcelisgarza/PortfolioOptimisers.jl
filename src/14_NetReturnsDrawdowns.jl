@@ -1780,9 +1780,41 @@ function drawdowns(X::ArrNum, compound::Bool = false; cX::Bool = false, dims::In
 end
 
 """
-    AbstractPreviousWeightsSource <: AbstractAlgorithm
+$(DocStringExtensions.TYPEDEF)
 
-Abstract supertype of the Previous-Weights Source family.
+Abstract supertype of the Weights Source family.
+
+A Weights Source names which weights of a portfolio a consumer reads. A portfolio has three kinds of weights. The target weights are the weights that its optimiser chose. The drifted weights are the weights that it held after the returns of a fold moved them. The realised weights are the weights that the share counts of a finite allocation give. [`TargetWeights`](@ref), [`DriftedWeights`](@ref) and [`RealisedWeights`](@ref) name them.
+
+Each consumer reads the kinds that it can have, and refuses the others by its field bound or by a method:
+
+| Field | Consumer                                                                                                               | Sources                                |
+|:----- |:---------------------------------------------------------------------------------------------------------------------- |:-------------------------------------- |
+| `pws` | the fold loop of a timeline scheme, through the Previous-Weights Source family [`AbstractPreviousWeightsSource`](@ref) | `TargetWeights()`, `DriftedWeights()`  |
+| `mws` | [`Blend`](@ref), on each of its members, bound to `AbstractWeightsSource`, with a refusal of `DriftedWeights()`        | `TargetWeights()`, `RealisedWeights()` |
+
+A member of a `Blend` has no fold behind it, so it has no drifted weights. A fold has no allocation of its own, so it has no realised weights.
+
+# Interfaces
+
+To implement a new weights source, subtype the branch of the consumer that reads it.
+
+  - A source that the fold loop threads subtypes [`AbstractPreviousWeightsSource`](@ref). Its `# Interfaces` section lists its methods.
+  - A source that a `Blend` reads subtypes `AbstractWeightsSource`, because the `mws` field of a `Blend` is bound to this type. It implements two methods of `blend_member_output(mws::MySource, res) -> (retcode, w, nx)`: one for a `NonFiniteAllocationOptimisationResult` and one for a `FiniteAllocationOptimisationResult`. Each returns the return code of the member, its weights, and the names of its weights or `nothing`. It also implements `weights_source_result(mws::MySource, res::PipelineResult) -> OptimisationResult`, which gives the Result whose weights a `PipelineResult` member gives. A prediction member reads the method for its Result.
+
+# Related
+
+  - [`AbstractPreviousWeightsSource`](@ref)
+  - [`TargetWeights`](@ref)
+  - [`DriftedWeights`](@ref)
+  - [`RealisedWeights`](@ref)
+  - [`TargetW_RealisedW`](@ref)
+"""
+abstract type AbstractWeightsSource <: AbstractAlgorithm end
+"""
+    AbstractPreviousWeightsSource <: AbstractWeightsSource
+
+Abstract supertype of the Previous-Weights Source family, the Weights Sources that the fold loop can thread.
 
 A Previous-Weights Source names the weights [`fold_loop`](@ref) threads from a fold into the fold that follows it. The family has two leaves: [`TargetWeights`](@ref) threads the target weights of the previous fold, and [`DriftedWeights`](@ref) threads the weights it held after its last observation.
 
@@ -1808,6 +1840,10 @@ In order to implement a new previous-weights source which will work seamlessly w
   - `previous_weights(pws::AbstractPreviousWeightsSource, prev::PredictionResult) -> VecNum_VecVecNum`: Read the weights the previous fold threads into the fold that follows it. A fallback method reads the held weights of the previous fold, `prev.hw.w`, so it is only needed when the source threads something else.
   - `held_weights_drift(wd::Nothing, pws::AbstractPreviousWeightsSource) -> AbstractWeightDrift`: Give the Weight Drift that computes the held weights when the scheme drifts nothing. A fallback method gives [`SelfFinancingDrift`](@ref), so it is only needed when the source drifts its held weights in another way.
 
+# The second job
+
+The family also names the weights of a fold that a [`DependencyExposure`](@ref) describes, in its field `src`. [`exposure_weights`](@ref) gives them: [`TargetWeights`](@ref) gives the target of each fold, one row for each fold, and [`DriftedWeights`](@ref) gives the weight path, one row for each observation. A new source that the exposure reads implements `exposure_weights(src::MySource, pred::PredictionResult, j::Integer = 1) -> Tuple{Matrix, Vector{Int}}`, the rows of weights of member `j` and the row of the fold of each. A source with no method gives a `MethodError` in [`dependency_exposure`](@ref).
+
 # Related
 
   - [`DriftedWeights`](@ref)
@@ -1815,12 +1851,13 @@ In order to implement a new previous-weights source which will work seamlessly w
   - [`resolve_previous_weights_source`](@ref)
   - [`previous_weights`](@ref)
   - [`held_weights_drift`](@ref)
+  - [`exposure_weights`](@ref)
   - [`AbstractWeightDrift`](@ref)
   - [`IndexWalkForward`](@ref)
   - [`DateWalkForward`](@ref)
   - [`HindsightSplit`](@ref)
 """
-abstract type AbstractPreviousWeightsSource <: AbstractAlgorithm end
+abstract type AbstractPreviousWeightsSource <: AbstractWeightsSource end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -1858,6 +1895,8 @@ An unset `pws` follows the scheme's `wd`: it threads the target weights when `wd
 
 [`resolve_previous_weights_source`](@ref) reads this source as the target read of the fold loop, so it reaches no method of [`previous_weights`](@ref). The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
 
+In the `mws` field of a [`Blend`](@ref), this source reads the weights of the optimisation step of each member. It is the default there. A finite allocation Result has no other weights than its realised weights, so it gives those.
+
 # Examples
 
 ```jldoctest
@@ -1868,11 +1907,54 @@ TargetWeights()
 # Related
 
   - [`AbstractPreviousWeightsSource`](@ref)
+  - [`AbstractWeightsSource`](@ref)
   - [`DriftedWeights`](@ref)
+  - [`RealisedWeights`](@ref)
   - [`resolve_previous_weights_source`](@ref)
   - [`fold_loop`](@ref)
+  - [`Blend`](@ref)
 """
 struct TargetWeights <: AbstractPreviousWeightsSource end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Read the weights that the share counts of a finite allocation **realise**.
+
+A finite allocation rounds the target weights to whole lots, so the weights that it holds differ from the target. This source reads the weights of the share counts. In the `mws` field of a [`Blend`](@ref), a finite allocation Result member gives its realised weights. A member with no finite allocation has no realised weights, and the `Blend` refuses it with an `ArgumentError` that names the member.
+
+The fold loop has no allocation of its own, so this source is not a Previous-Weights Source. The `pws` field of a scheme refuses it.
+
+# Examples
+
+```jldoctest
+julia> RealisedWeights()
+RealisedWeights()
+```
+
+# Related
+
+  - [`AbstractWeightsSource`](@ref)
+  - [`TargetWeights`](@ref)
+  - [`TargetW_RealisedW`](@ref)
+  - [`Blend`](@ref)
+  - [`FiniteAllocationOptimisationResult`](@ref)
+"""
+struct RealisedWeights <: AbstractWeightsSource end
+"""
+    const TargetW_RealisedW = Union{TargetWeights, RealisedWeights}
+
+Alias for the sources of [`AbstractWeightsSource`](@ref) that read the weights of a fitted portfolio: its target weights or its realised weights.
+
+It is the bound of the `mws` field of [`WeightsToShares`](@ref) and of [`PipelineResult`](@ref). The `mws` field of [`Blend`](@ref) takes any `AbstractWeightsSource` and refuses [`DriftedWeights`](@ref) by a method. [`TargetWeights`](@ref) is also a Previous-Weights Source, and [`RealisedWeights`](@ref) is not, so the alias joins members of two branches of the family.
+
+# Related
+
+  - [`AbstractWeightsSource`](@ref)
+  - [`TargetWeights`](@ref)
+  - [`RealisedWeights`](@ref)
+  - [`Blend`](@ref)
+"""
+const TargetW_RealisedW = Union{TargetWeights, RealisedWeights}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -2378,5 +2460,6 @@ function expand_held_weights(imsk::BitVector, hw::HeldWeightsResult)
                              w = expand_investable_weights(imsk, hw.w), wd = hw.wd)
 end
 export calc_net_returns, calc_net_asset_returns, calc_turnover, cumulative_returns,
-       drawdowns, SelfFinancingDrift, DriftedWeights, TargetWeights, HeldWeightsResult
-public AbstractPreviousWeightsSource, held_weights_drift
+       drawdowns, SelfFinancingDrift, DriftedWeights, TargetWeights, RealisedWeights,
+       HeldWeightsResult
+public AbstractWeightsSource, AbstractPreviousWeightsSource, held_weights_drift

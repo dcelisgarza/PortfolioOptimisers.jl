@@ -1168,6 +1168,7 @@ This function holds each step of the estimator after the wrapped prior gives its
   - `pe`: Black-Litterman prior estimator.
   - `prior_model`: The result of the wrapped prior.
   - `strict`: If `true`, a view name that does not resolve raises an error. If `false`, it warns.
+  - `nx`: The names of the assets of the prior, or `nothing`. The matrix processing reads them at the Investable Mask, cut with [`asset_names_at`](@ref) as the covariance is.
   - `kwargs...`: More keyword arguments, for the matrix processing.
 
 # Returns
@@ -1183,7 +1184,7 @@ This function holds each step of the estimator after the wrapped prior gives its
   - [`forward_prior`](@ref)
 """
 function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
-                      strict::Bool; kwargs...)
+                      strict::Bool; nx::Option{<:VecStr} = nothing, kwargs...)
     # A wrapped prior that prices no asset gives the `NaN` estimate, and no view applies to
     # it (#2587).
     if prices_no_asset(prior_model)
@@ -1216,7 +1217,8 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
     # posterior is assembled from the moments of the prior, so the denoiser reads the count of
     # its covariance (#1893).
     sample_matrix_processing!(pe.mp, posterior_sigma, posterior_X,
-                              moment_observation_count(prior_model, 2); kwargs...)
+                              moment_observation_count(prior_model, 2);
+                              nx = asset_names_at(nx, imsk), kwargs...)
     announce_bl_departures(ni, ledger, String[], isnothing(blp))
     # The expansion. The contract is that a prior result lives on the FULL asset universe
     # with a `NaN` in `mu` and on the diagonal of `sigma` for an asset that is not

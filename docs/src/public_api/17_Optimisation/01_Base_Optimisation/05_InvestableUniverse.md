@@ -10,5 +10,5 @@ optimise(opt::OptimisationEstimator, args...; kwargs...)
 _optimise
 optimise(td::TD_OptE_Opt, args...; kwargs...)
 port_opt_view(opt::AbstractOptimisationEstimator, ::Any, args...)
-port_opt_view(res::NonFiniteAllocationOptimisationResult, ::Colon, args...)
+port_opt_view(res::OptimisationResult, ::Colon, args...)
 ```

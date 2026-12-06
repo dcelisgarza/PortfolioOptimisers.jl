@@ -105,8 +105,10 @@ function concrete_typed_array(A::AbstractArray)
     # ADR 0067, amendments of 2026-11-02 and 2026-11-19, measure the compile cost of a narrow
     # type and list the library sites that narrow. `unique` keeps the union of one argument
     # for each distinct type: `Union{typeof.(A)...}` takes quadratic time in the length of `A`,
-    # 0.4 s for 20 000 folds of one type (R73 of #1817).
-    return reshape(Union{unique(typeof.(A))...}[A...], size(A))
+    # 0.4 s for 20 000 folds of one type (R73 of #1817). `map` and not the broadcast `typeof.(A)`,
+    # at the same cost: JET follows the broadcast into a `BitVector` destination, which no
+    # vector of types reaches, and reports a `convert` to `Bool` (#2400).
+    return reshape(Union{unique(map(typeof, A))...}[A...], size(A))
 end
 """
     concrete_typed_array_if_abstract(A::AbstractArray) -> AbstractArray

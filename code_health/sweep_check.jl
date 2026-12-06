@@ -631,10 +631,13 @@ function check_tracker(path, row, map_names, tracker, survey)
 end
 
 """
-    check_titles(tracker, paths, elsewhere) -> Vector{Finding}
+    check_titles(tracker, paths, elsewhere, left) -> Vector{Finding}
 
 One failure for each open sweep issue whose title names a `.jl` file that neither `paths` nor
-`elsewhere` holds, which `CodeHealth.stale_titles` finds. Such a title hides its file from `check_tracker` and from
+`elsewhere` holds, which `CodeHealth.stale_titles` finds, and that `left` says this tree held: the
+file moved or left, so the title is stale. A title of a path that `left` refuses is the ticket of a
+file that never landed here, and one note lists them all (#2595). `left` defaults to `Returns(true)`,
+and `main` passes `CodeHealth.held_in_history`. Such a title hides its file from `check_tracker` and from
 `code_health/sweep_triage.jl`, so every answer about a missing sub-issue is in doubt until it is
 retitled (#1755).
 
@@ -644,19 +647,38 @@ not the standing backlog of a map.
 One note for each branch or worktree of `elsewhere`, with the paths that `CodeHealth.rows_elsewhere`
 found there. Such a title names a row that did not land here yet, so it is correct (#2261).
 """
-function check_titles(tracker, paths, elsewhere = Dict{String, String}())
+function check_titles(tracker, paths, elsewhere = Dict{String, String}(),
+                      left = Returns(true))
     if tracker === nothing
         return Finding[]
     end
     known = union(paths, keys(elsewhere))
-    fs = [Finding(:fail,
-                  "issue #$n names $(join(("`$t`" for t in bad), ", ")), " *
-                  "which is not a path of the manifest.",
-                  ["Its title: $title",
-                   "Retitle it to name the current path of every file it sweeps. If a file",
-                   "moved, this is its ticket: do not file a second one. If another branch",
-                   "added the file, run `git fetch origin` and then this check again."])
-          for (n, title, bad) in CodeHealth.stale_titles(tracker.issues, known)]
+    fs = Finding[]
+    foreign = Pair{Int, String}[]
+    for (n, title, bad) in CodeHealth.stale_titles(tracker.issues, known)
+        if any(left, bad)
+            push!(fs,
+                  Finding(:fail,
+                          "issue #$n names $(join(("`$t`" for t in bad), ", ")), " *
+                          "which is not a path of the manifest.",
+                          ["Its title: $title",
+                           "Retitle it to name the current path of every file it sweeps. If a file",
+                           "moved, this is its ticket: do not file a second one. If another branch",
+                           "added the file, run `git fetch origin` and then this check again."]))
+        else
+            push!(foreign, n => join(("`$t`" for t in bad), ", "))
+        end
+    end
+    if !(isempty(foreign))
+        push!(fs,
+              Finding(:note,
+                      "$(length(foreign)) open `$LABEL` issue(s) name a path that no manifest holds " *
+                      "and that this history never held.",
+                      ["Each is the ticket of a file that did not land here, so this check does not " *
+                       "refuse it (#2595). A shallow clone cannot tell a moved file from one that " *
+                       "never landed.";
+                       ["#$n: $t" for (n, t) in foreign]]))
+    end
     for (place, held) in CodeHealth.by_place(elsewhere)
         push!(fs,
               Finding(:note,
@@ -804,7 +826,7 @@ function main(args)
     else
         CodeHealth.rows_elsewhere(tracker.issues, keys(rows))
     end
-    titles = check_titles(tracker, keys(rows), elsewhere)
+    titles = check_titles(tracker, keys(rows), elsewhere, CodeHealth.held_in_history)
     if !(isempty(titles))
         stale = filter(x -> x.level === :fail, titles)
         failures += length(stale)

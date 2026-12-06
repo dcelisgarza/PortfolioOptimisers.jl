@@ -726,7 +726,8 @@ end
           pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, ne::Option{<:VecStr} = nothing,
           E::Option{<:MatNum} = nothing, iv::Option{<:MatNum} = nothing,
           ivpa::Option{<:Num_VecNum} = nothing, ts::Option{<:VecDate} = nothing,
-          strict::Bool = false, cache_reg::Bool = false, kwargs...) -> LowOrderPrior
+          nx::Option{<:VecStr} = nothing, strict::Bool = false, cache_reg::Bool = false,
+          kwargs...) -> LowOrderPrior
 
 Fit a cross-sectional factor model on an Asset Panel, and return the asset prior it lifts.
 
@@ -803,6 +804,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
   - `iv`: Implied volatilities, written onto the rebuilt returns data.
   - `ivpa`: Implied-volatility risk-premium adjustment, written onto the rebuilt returns data.
   - $(arg_dict[:ts]) It has one entry for each observation of `X`, and the block records the entries of the rows it fits, or `nothing`.
+  - `nx`: The names of the assets of `X`, which a wrapper prior passes on. The method does not read them and does not pass them on. The verbs that take `kwargs...` fit the factor axis, and a [`PrecomputedDistance`](@ref) there names factors.
   - $(arg_dict[:strict]) It is forwarded to the nested factor prior `pe.pe`.
   - $(arg_dict[:cache_reg])
   - `kwargs...`: Additional keyword arguments passed to the verbs of the algorithm.
@@ -839,8 +841,8 @@ function prior(pe::CrossSectionalFactorPrior, X::MatNum, F::Option{<:MatNum} = n
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1,
                ne::Option{<:VecStr} = nothing, E::Option{<:MatNum} = nothing,
                iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
-               ts::Option{<:VecDate} = nothing, strict::Bool = false,
-               cache_reg::Bool = false, kwargs...)
+               ts::Option{<:VecDate} = nothing, nx::Option{<:VecStr} = nothing,
+               strict::Bool = false, cache_reg::Bool = false, kwargs...)
     X, F, E = dims_oriented(dims, X, F, E)
     # Checked before the early return below, so a short window refuses a wrong `ts` too.
     @argcheck(isnothing(ts) || length(ts) == size(X, 1),

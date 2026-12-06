@@ -681,18 +681,23 @@ end
 
 Fits the prior of a programme set on the rows `X` of the step, and tells whether the set's constraints can be built on them.
 
-A programme set that fits its prior on the rows cannot be built while the head holds fewer than two rows, because a covariance of one observation does not exist. It cannot be built either when no asset is in the Coverage Universe of the rows in the frame of its prior. A plain prior then refuses the rows, because a moment over no asset has no value. An asset that lists late has a gap at the first rows that the head holds. An asset that departs has an inactive row. A set whose prior reads every row of the head can thus meet such rows in the middle of a fold.
+A set that fits its prior on the rows, see [`set_reads_prior`](@ref), cannot be built while the head holds fewer than two rows, because a covariance of one observation does not exist. It cannot be built either when no asset is in the Coverage Universe of the rows in the frame of its prior. A plain prior then refuses the rows, because a moment over no asset has no value. An asset that lists late has a gap at the first rows that the head holds. An asset that departs has an inactive row. A set whose prior reads every row of the head can thus meet such rows in the middle of a fold.
 
-The step is then a Held Step, as for a programme that does not solve. When the held book holds an asset that departed, the Recursion Result of the row is an [`OptimisationFailure`](@ref) that the fallback of the head answers. A caller that wants the set to forget the gap states a window on `pe`. The function fits the prior through [`covered_window_fit`](@ref), so it catches that refusal alone, and a window that covers an asset pays nothing for the check. The prior of a set that reads no rows is `nothing`. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
+The step is then a Held Step, as for a programme that does not solve. When the held book holds an asset that departed, the Recursion Result of the row is an [`OptimisationFailure`](@ref) that the fallback of the head answers. A caller that wants the set to forget the gap states a window on `pe`. The function fits the prior through [`covered_window_fit`](@ref), so it catches that refusal alone, and a window that covers an asset pays nothing for the check.
+
+A set that fits no prior asks the spaces of its exposure rows, and its prior is `nothing`. Each space states the assets that its basis cannot cover on the rows, see [`space_fit_gaps`](@ref). The set cannot be built while the spaces mark every asset, because no asset can carry the row yet. A [`FactorSpace`](@ref) that fits its loadings on the rows needs two cells of an asset, so it marks every asset of one row.
+
+A space that marks only some assets leaves them out of the step, see [`exposure_fit_mask`](@ref). A space that fits nothing on the rows marks no asset, so its set is built from the first row. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
 
 With no rows, `X === nothing` outside an Online Update, the function fits nothing, and [`resolve_projection_entry`](@ref) refuses a set that reads the rows.
 
 # Algorithm
 
  1. With no rows, return no reason and no prior. Stop.
- 2. When a slot reads the rows and `X` holds fewer than two rows, return the reason and no prior. Stop.
- 3. Fit the prior with [`allocation_set_prior`](@ref), through [`covered_window_fit`](@ref) with the prior of the set as the reader. Return no reason and the prior.
- 4. When the fit refuses rows that cover no asset in the frame of the prior, return the reason and no prior.
+ 2. When the set fits no prior, return the reason and no prior when [`exposure_fit_gaps`](@ref) marks every asset, and no reason and no prior otherwise. Stop.
+ 3. When `X` holds fewer than two rows, return the reason and no prior. Stop.
+ 4. Fit the prior with [`allocation_set_prior`](@ref), through [`covered_window_fit`](@ref) with the prior of the set as the reader. Return no reason and the prior.
+ 5. When the fit refuses rows that cover no asset in the frame of the prior, return the reason and no prior.
 
 # Arguments
 
@@ -710,12 +715,21 @@ With no rows, `X === nothing` outside an Online Update, the function fits nothin
   - [`HeldStep`](@ref)
   - [`allocation_set_prior`](@ref)
   - [`leader_allocation`](@ref)
+  - [`space_fit_gaps`](@ref)
 """
 function allocation_set_ready(::ProgrammeAllocationSet, ::Nothing)
     return nothing, nothing
 end
 function allocation_set_ready(set::ProgrammeAllocationSet, X::ReturnsResult)
-    if isnothing(rows_needed(set)) && size(X.X, 1) < 2
+    if !set_reads_prior(set)
+        gap = exposure_fit_gaps(set.cbe.lcse, X)
+        if !isnothing(gap) && all(gap)
+            return "the space of an exposure row of the set fits its basis on the head's rows, and the rows cover no asset for it yet, so the step trades nothing until they cover one",
+                   nothing
+        end
+        return nothing, nothing
+    end
+    if size(X.X, 1) < 2
         return "the set's prior estimator fits on the head's rows and a covariance of one observation does not exist, so the step trades nothing until the head holds two",
                nothing
     end
@@ -739,7 +753,11 @@ Under [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrier
 
 A rule calls the six-argument form with its Investable Mask and the [`ProjectionStep`](@ref) `step` of the row. The four-argument form is a call outside a fold, with no mask and no step. A solved programme returns its weights. A programme that does not solve, or whose constraints cannot be built on the step's rows ([`allocation_set_ready`](@ref)), is a Held Step. Then [`record_held_step!`](@ref) writes the record to `step`, and the function returns a copy of `w`, the book the fund already holds. A Gram projection at a mask reaches its programme through the generic entry, which views the set at the mask.
 
-A set that reads the rows fits its prior on the rows of the step, as a batch head does. The programme then runs on the prior's Investable Mask, also as a batch head does. It solves over the assets the prior prices, and gives a zero weight to every other asset. Under a time-varying panel, an asset without a listing for part of the window is outside the universe of a plain prior until the window no longer holds that part. So the programme gives it a zero, which is the one zero in the recursion's allocation that the rule's step did not make. A batch head gives the same zero. The asset comes back at the first step at which the prior prices it, and the rule's geometry decides whether the raw step then gives it weight, as for a zero in the Start Allocation. A set that reads no rows fits no prior and solves over the full universe.
+A set that reads the rows fits its prior on the rows of the step, as a batch head does. The programme then runs on the prior's Investable Mask, also as a batch head does. It solves over the assets the prior prices, and gives a zero weight to every other asset. Under a time-varying panel, an asset without a listing for part of the window is outside the universe of a plain prior until the window no longer holds that part. So the programme gives it a zero, which is the one zero in the recursion's allocation that the rule's step did not make. A batch head gives the same zero. The asset comes back at the first step at which the prior prices it, and the rule's geometry decides whether the raw step then gives it weight, as for a zero in the Start Allocation.
+
+A set fits its prior only when a slot reads it, see [`set_reads_prior`](@ref). A set that reads no rows fits no prior. Neither does a set whose exposure rows read the rows and no prior, as a row over a [`DependencySpace`](@ref) does. Such a set solves over the full universe, less the assets that the rule leaves out.
+
+An exposure row that fits its loadings on the rows also leaves out an asset with fewer than two cells in the rows, see [`exposure_fit_mask`](@ref).
 
 A rule passes its own Investable Mask as `imsk` when it cannot price every asset: an asset is inactive, or the loss or the forecaster of the rule reads no price of it. The programme then solves on the intersection of that mask with the mask of the set, and gives a zero weight to every asset that either of them leaves out.
 
@@ -767,7 +785,7 @@ Where:
 # Algorithm
 
  1. Read the rows `X` of `step`, with [`projection_step_rows`](@ref).
- 2. Fit the set's prior on `X` with [`allocation_set_ready`](@ref). When it gives a reason, record the Held Step with it and return a copy of `w`. Stop. The reasons are a head with fewer than two rows, and rows that cover no asset in the frame of the prior.
+ 2. Fit the set's prior on `X` with [`allocation_set_ready`](@ref). When it gives a reason, record the Held Step with it and return a copy of `w`. Stop. The reasons are a head with fewer than two rows, rows that cover no asset in the frame of the prior, and, for a set that fits no prior, rows on which its exposure rows cover no asset.
  3. Resolve the set for the step with [`resolve_projection_entry`](@ref), from that prior, under the `strict` flag of the set. A programme set resolves its block through the shared entry of a bare head, [`resolve_block_entry`](@ref). The entry composes the Investable Mask `imsk`, resolves the block at the mask, and fits again without an asset that a distance reader of the set refuses.
  4. Build and solve the programme at `imsk` with the method that takes the entry of the step and `step`, and return its value. It reduces the geometry and `q` to the mask, adds the set's constraints, the custom objective terms and the objective, and solves on [`projection_solver`](@ref) with [`solve_projection_programme!`](@ref), which solves a second stage only under a geometry whose divergence has many minimisers. A solve that gives an allocation returns it with a zero at every asset outside the mask. Otherwise the method records the Held Step with the solver trials, and returns a copy of `w`.
 

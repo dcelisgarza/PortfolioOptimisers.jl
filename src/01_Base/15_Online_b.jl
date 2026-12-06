@@ -337,23 +337,26 @@ function update_online_estimator(x::Any)
 end
 """
     estimator_fields(x)
+    estimator_fields(T::Type)
 
-Field names of `x` whose type admits an estimator, the candidate set that [`online_wrapper_path`](@ref) and [`copy_states`](@ref) walk.
+Field names of `x`, or of the type `T`, whose type admits an estimator, the candidate set that [`online_wrapper_path`](@ref) and [`copy_states`](@ref) walk.
 
-`fieldtype` alone decides whether a field can hold an estimator, because a `@concrete` estimator records the type of the value in the type parameter of the field. So a generated function computes the tuple once for each estimator type, as for [`online_candidate_fields`](@ref). A field that holds a vector of estimators or a result is not a candidate. A vector is a batch configuration that the step never folds into, and a result carries no state field. A walk that must reach the estimators a vector holds reads every field instead, as [`online_entry_state`](@ref) and [`seed_window_path`](@ref) do. A field that holds a [`TimeDependent`](@ref) schedule is a candidate, because a schedule is an estimator. The `TimeDependent` methods of the two walks answer `nothing` for it, because the entries of a schedule resolve at each fold.
+`fieldtype` alone decides whether a field can hold an estimator, because a `@concrete` estimator records the type of the value in the type parameter of the field. So a generated function computes the tuple once for each estimator type, as for [`online_candidate_fields`](@ref). The method for a type computes the tuple, and the generated function of `online_wrapper_path` reads it too. A field that holds a vector of estimators or a result is not a candidate. A vector is a batch configuration that the step never folds into, and a result carries no state field. A walk that must reach the estimators a vector holds reads every field instead, as [`online_entry_state`](@ref) and [`seed_window_path`](@ref) do. A field that holds a [`TimeDependent`](@ref) schedule is a candidate, because a schedule is an estimator. The `TimeDependent` methods of the two walks answer `nothing` for it, because the entries of a schedule resolve at each fold.
 
 # Related
 
   - [`online_entry_state`](@ref)
   - [`online_candidate_fields`](@ref)
 """
+function estimator_fields(::Type{T}) where {T}
+    return Tuple(f
+                 for f in fieldnames(T)
+                 if typeintersect(fieldtype(T, f),
+                                  Union{AbstractEstimator, StatsBase.CovarianceEstimator}) !==
+                    Union{})
+end
 @generated function estimator_fields(::T) where {T}
-    fns = Tuple(f
-                for f in fieldnames(T)
-                if typeintersect(fieldtype(T, f),
-                                 Union{AbstractEstimator, StatsBase.CovarianceEstimator}) !==
-                   Union{})
-    return :($fns)
+    return :($(estimator_fields(T)))
 end
 """
     online_entry_state(est)
@@ -363,7 +366,7 @@ end
 
 Names the first field of an estimator tree that carries a partial-fit state, or answers `nothing`.
 
-The cold start of the fold loop uses this walk. The online arm of [`fold_loop`](@ref) reads its argument as configuration only, so it refuses by name an estimator that holds a state, and this walk finds the state. The answer is the path from the root, for example `"opt.pe.me.cache"` for the state of a mean estimator under a JuMP head. The walk reads every field, not only the fields of [`estimator_fields`](@ref), because a state can stand in an estimator that a vector holds. A Descriptor that the caller folded before the call, in the factor list of a [`CrossSectionalFactorPrior`](@ref), is such an estimator, and the first step of the carry fold reads its state. So the first [`partial_fit!`](@ref) of that prior refuses a state with this walk too, because a direct call does not pass through the fold loop. A vector answers with the index of its element in brackets, as [`element_path`](@ref) states, and a Pair answers through its value, so the path is `"factors[2].descriptors[1].cache"` for that Descriptor. A [`TimeDependent`](@ref) schedule answers `nothing`, because its entries are batch configuration that resolves at each fold, and the loop passes no state through them. A value that is not an estimator also answers `nothing`.
+The cold start of the fold loop uses this walk. The online arm of [`fold_loop`](@ref) reads its argument as configuration only, so it refuses by name an estimator that holds a state, and this walk finds the state. The answer is the path from the root, for example `"opt.pe.me.cache"` for the state of a mean estimator under a JuMP head. The walk reads every field, not only the fields of [`estimator_fields`](@ref), because a state can stand in an estimator that a vector holds. A Descriptor that the caller folded before the call, in the factor list of a [`CrossSectionalFactorPrior`](@ref), is such an estimator, and the first step of the carry fold reads its state. So the first [`partial_fit!`](@ref) of that prior refuses a state with this walk too, because a direct call does not pass through the fold loop. A vector answers with the index of its element in brackets, as [`element_path`](@ref) states, and a Pair answers through its value, so the path is `"factors[2].descriptors[1].cache"` for that Descriptor. A [`TimeDependent`](@ref) schedule answers `nothing`, because its entries are batch configuration that resolves at each fold, and the loop passes no state through them. A value that is not an estimator also answers `nothing`. A [`SpectralSeriation`](@ref) answers for its other fields alone. Its `cache` is the memory of its last fit, see [`carry_fold_state`](@ref). The memory orients the next fit and folds no rows, so a fit reads it as configuration.
 
 # Algorithm
 
@@ -486,14 +489,15 @@ Names the first field of an estimator tree that holds an [`Online`](@ref) declar
   - [`estimator_fields`](@ref)
   - [`update_online_estimator`](@ref)
 """
-function online_wrapper_path(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator})
-    for f in estimator_fields(est)
-        path = online_wrapper_path(getfield(est, f))
-        if !isnothing(path)
-            return tree_path(f, path)
-        end
-    end
-    return nothing
+@generated function online_wrapper_path(est::Union{AbstractEstimator,
+                                                   StatsBase.CovarianceEstimator})
+    # One read for each field, so that each `getfield` reads a constant name. A loop over the
+    # names reads each field by a value of the name, and boxes the field that it reads, on
+    # every batch call of `optimise` (#2536).
+    reads = [:(path = online_wrapper_path(getfield(est, $(QuoteNode(f))));
+             isnothing(path) || return tree_path($(QuoteNode(f)), path))
+             for f in estimator_fields(est)]
+    return Expr(:block, reads..., :(return nothing))
 end
 function online_wrapper_path(::Online)
     return ""

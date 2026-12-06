@@ -495,6 +495,7 @@ This function holds all the work of the estimator after the fit of the wrapped p
   - `prior_result`: The result of the wrapped prior `pe.pe`.
   - `F`: Factor returns, `observations × factors`.
   - `strict`: If `true`, enforce strict validation of views and sets.
+  - `nx`: The names of the assets of the prior, or `nothing`. The matrix processing reads them at the Investable Mask, cut with [`asset_names_at`](@ref) as the covariance is.
   - `kwargs...`: More keyword arguments, for matrix processing.
 
 # Validation
@@ -512,7 +513,7 @@ This function holds all the work of the estimator after the fit of the wrapped p
   - [`scenario_prior`](@ref)
 """
 function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPriorResult,
-                       F::MatNum, strict::Bool; kwargs...)
+                       F::MatNum, strict::Bool; nx::Option{<:VecStr} = nothing, kwargs...)
     # A wrapped prior that prices no asset gives the `NaN` estimate, and no view applies to
     # it. The check comes before the check of the regression, because a `NaN` estimate can
     # carry none, as that of an `AugmentedBlackLittermanPrior` over an asset prior in its
@@ -589,7 +590,8 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # The posterior is assembled from the moments of the prior, so the denoiser reads the
     # count of the covariance of the prior (#1893).
     sample_matrix_processing!(pe.mp, posterior_sigma, posterior_X,
-                              moment_observation_count(prior_result, 2); kwargs...)
+                              moment_observation_count(prior_result, 2);
+                              nx = asset_names_at(nx, imsk), kwargs...)
     # The views land on the *factors*, so `mu_hat` and `sigma_hat` are the posterior factor
     # moments — `sigma_hat` is a precision (`inv(f_sigma) + P'Ω⁻¹P`), so the covariance is its
     # inverse. Reporting them rather than the prior ones is what makes this prior result

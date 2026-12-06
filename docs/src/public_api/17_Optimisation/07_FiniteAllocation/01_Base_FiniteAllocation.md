@@ -19,6 +19,7 @@ SideRedistribution
 PortfolioOptimisers.redistribute_weights
 FiniteAllocationInput
 port_opt_view(fai::FiniteAllocationInput, i, args...)
+port_opt_view(wr::AssetRedistribution, i, args...)
 factory(res::FiniteAllocationOptimisationResult, fb::Option{<:FOptE_FOpt_FbChain})
 ```
 

@@ -458,15 +458,15 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Compute an [`ExposureConstraintEstimator`](@ref) step's value: re-base its rows through the loadings of the *pipeline's* prior into an asset-space [`LinearConstraint`](@ref).
+Compute an [`ExposureConstraintEstimator`](@ref) step's value: re-base its rows through the basis of its space into an asset-space [`LinearConstraint`](@ref). A [`PositionConstraintEstimator`](@ref) step resolves the constraint that it wraps in the same way, and its value is a [`PositionConstraint`](@ref).
 
-This is the one constraint step that reads a computed slot other than `:returns`. The basis is `ctx.prior.rr`, so a prior step must come earlier; a prior that carries no regression makes [`constraint_space_basis`](@ref) throw, which is the intended failure — see [`ExposureConstraintEstimator`](@ref).
+This is the one constraint step that can read a computed slot other than `:returns`. [`pipe_reads`](@ref) of the space gives them. For a [`FactorSpace`](@ref) with no `re`, the basis is `ctx.prior.rr`, so a prior step must come earlier; a prior that carries no regression makes [`constraint_space_basis`](@ref) throw, which is the intended failure — see [`ExposureConstraintEstimator`](@ref).
 
-`ctx.returns` is passed as well, so a space that names a regression **estimator** refits the loadings here rather than throwing. That is the one arrangement in which a prior carrying no factor block still admits a factor mandate — see [`FactorSpace`](@ref). The refit reads the returns from the source that the regression of the space states, as it does in the `lcse` field of an optimiser.
+`ctx.returns` is passed as well, so a space that names a regression **estimator** refits the loadings here rather than throwing. That is the one arrangement in which a prior carrying no factor block still admits a factor mandate — see [`FactorSpace`](@ref). The refit reads the returns from the source that the regression of the space states, as it does in the `lcse` field of an optimiser. A [`DependencySpace`](@ref) reads the Exogenous Graph of `ctx.returns`, and it needs no prior step.
 
 !!! warning
 
-    The constraint is **pinned to the pipeline's prior**. Its rows were projected through the loadings this step saw, and a downstream optimiser that refits its own prior does not re-project them. Passing the estimator to the optimiser's `lcse` field instead recomputes the projection with the optimiser's own prior, per fold, which is what a cross-validated factor mandate needs.
+    Under a [`FactorSpace`](@ref) the constraint is **pinned to the pipeline's prior**. Its rows were projected through the loadings this step saw, and a downstream optimiser that refits its own prior does not re-project them. Passing the estimator to the optimiser's `lcse` field instead recomputes the projection with the optimiser's own prior, per fold, which is what a cross-validated factor mandate needs.
 
 # Related
 
@@ -475,10 +475,11 @@ This is the one constraint step that reads a computed slot other than `:returns`
   - [`linear_constraints`](@ref)
   - [`pipeline_asset_sets`](@ref)
 """
-function constraint_step_value(ce::ExposureConstraintEstimator, ctx::PipelineContext)
-    require_slot(ctx, :prior, ce)
-    return linear_constraints(ce, pipeline_asset_sets(ctx, ce); rr = ctx.prior.rr,
-                              rd = ctx.returns)
+function constraint_step_value(ce::Union{ExposureConstraintEstimator,
+                                         PositionConstraintEstimator}, ctx::PipelineContext)
+    foreach(s -> require_slot(ctx, s, ce), pipe_reads(ce))
+    rr = isnothing(ctx.prior) ? nothing : ctx.prior.rr
+    return linear_constraints(ce, pipeline_asset_sets(ctx, ce); rr = rr, rd = ctx.returns)
 end
 function constraint_step_value(ce::AbstractPhylogenyConstraintEstimator,
                                ctx::PipelineContext)
@@ -564,7 +565,7 @@ Return the prior estimator that a step of a [`Pipeline`](@ref) fits into the `pr
 
 The answer sees through a [`PipelineStep`](@ref) and an [`Online`](@ref) wrapper. A nested `Pipeline` answers for its last step. A callable and a precomputed Prior Result state no source, so they answer `nothing`.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Arguments
 
@@ -590,7 +591,7 @@ Return the [routing targets](@ref PIPELINE_ROUTING_TARGETS) that the value of a 
 
 [`inject_context`](@ref) puts the `prior` slot into `pe`, and a clustering result in the `phylogeny` slot into `cle`. Every other target comes from [`pipe_required_targets`](@ref). A network step writes a phylogeny matrix, which reaches no target.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
@@ -633,13 +634,14 @@ Return the paths, from the optimiser `x`, of the slots that a value at a [routin
 
 The walk follows [`pipe_route`](@ref). A target goes into the field of the same name, or into the configuration that [`@pipe_delegates`](@ref) names. `:mu_ucs` goes into `ret.ucs` of a [`JuMPOptimiser`](@ref), and `:sigma_ucs` goes into the `ucs` of each [`UncertaintySetVariance`](@ref) in the field `r`. The frame walk of a [`Pipeline`](@ref) leaves these slots out of the group of the optimiser, because the value of the step replaces the reader that they hold.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
  1. `:sigma_ucs`: the path `"r.ucs"`, or `"r[i].ucs"` for each element `i` of a vector that is an `UncertaintySetVariance`. Only an optimiser that [`@pipe_route_sigma_ucs`](@ref) declares accepts this target, and each one has a field `r`.
- 2. A target with a field of the same name in `x`: the name of the field.
- 3. Otherwise the paths in the configuration of `x`, after its field name, see [`pipe_config_paths`](@ref).
+ 2. `:cle` in [`HierarchicalRiskParity`](@ref) or [`SchurComplementHierarchicalRiskParity`](@ref): the paths in the seriation `ser`, after `"ser"`, such as `"ser.cle"`, because [`pipe_route`](@ref) puts the clustering there.
+ 3. A target with a field of the same name in `x`: the name of the field.
+ 4. Otherwise the paths in the configuration of `x`, after its field name, see [`pipe_config_paths`](@ref).
 
 # Arguments
 
@@ -662,6 +664,12 @@ end
 function pipe_target_paths(::JuMPOptimiser, ::Val{:mu_ucs})::Vector{String}
     return ["ret.ucs"]
 end
+function pipe_target_paths(x::Union{HierarchicalRiskParity,
+                                    SchurComplementHierarchicalRiskParity},
+                           t::Val{:cle})::Vector{String}
+    # `pipe_route` puts a clustering into the seriation `ser` of HRP and Schur (#2174).
+    return [join_path("ser", p) for p in pipe_target_paths(x.ser, t)]
+end
 function pipe_target_paths(x, t::Val{:sigma_ucs})::Vector{String}
     # Only an optimiser that `@pipe_route_sigma_ucs` declares accepts the target, and each
     # one holds the measures in its own field `r`.
@@ -682,7 +690,7 @@ Return the paths of [`pipe_target_paths`](@ref) in the configuration of `x`, aft
 
 A target that the [`ConstraintBlock`](@ref) of `x` accepts goes into the block, as [`pipe_route`](@ref) puts it there. So its path starts with the field that [`pipe_block_field`](@ref) names, such as `"cbe.ple"`, which is the path that the frame walk gives to the slot.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Arguments
 
@@ -713,7 +721,7 @@ Return the prior that the optimiser `x` holds in the field that receives the `:p
 
 The walk follows [`pipe_route`](@ref): the field `pe` of `x`, or of the configuration that [`@pipe_delegates`](@ref) names.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Arguments
 
@@ -742,7 +750,7 @@ Return the frames that `x` adds to a group, without the slots at the paths in `c
 
 The walk of a [`Pipeline`](@ref) calls this function on its last optimiser. A step value replaces each slot in `cut`, so the reader that the slot holds never runs. The function enters only the values on the way to a cut slot, field by field and element by element, and gives every other value to [`reader_frames`](@ref). The optimiser itself is at the empty path, and it always enters, because a head has no method of `reader_frames`.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
@@ -789,7 +797,7 @@ Return the frames of the fields of `x`, or of the elements of a vector, through 
 
 [`cut_frames`](@ref) calls this function on a value on the way to a cut slot. A field is at the path that [`join_path`](@ref) gives, and an element is at `"<path>[i]"`, as [`reader_frames`](@ref) names it. Each field goes through [`cut_slot_frames`](@ref), as each field of [`field_frames`](@ref) goes through [`slot_frames`](@ref). A field whose type holds no reader thus adds no path and no frames.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Arguments
 
@@ -874,6 +882,42 @@ function cut_slot_frames(::Union{NoReaderValue, AbstractRelistingAlgorithm,
     return nothing
 end
 """
+    optimisation_steps(ests)
+
+Return the steps of a [`Pipeline`](@ref) without a last allocation step, or `ests` itself when the last step writes no `:allocation` slot.
+
+An allocation step, such as a [`WeightsToShares`](@ref), reads the `:opt` and `:prices` slots and no routing target, and it joins no group of readers. The checks and the walks that compare the earlier steps with the last optimiser read the steps before it: [`assert_routable`](@ref), [`assert_pipeline_data_benchmark`](@ref), [`pipeline_frames`](@ref) and [`pipeline_gap_sources`](@ref).
+
+The steps without the last one come from [`front_steps`](@ref).
+
+Internal machinery, not part of the user-facing API.
+
+# Related
+
+  - [`is_allocation_step`](@ref)
+  - [`assert_terminal_order`](@ref)
+  - [`pipe_terminal_optimiser`](@ref)
+"""
+function optimisation_steps(ests)
+    return is_allocation_step(ests[end]) ? front_steps(ests) : ests
+end
+"""
+    front_steps(x::Union{Tuple, AbstractVector})
+
+Return the steps or the names of a [`Pipeline`](@ref) without the last entry.
+
+A `Tuple` gives the tuple without its last entry, and a vector gives a new vector. Neither copies a step.
+
+Internal machinery, not part of the user-facing API.
+
+# Related
+
+  - [`optimisation_steps`](@ref)
+  - [`pipeline_of_fold`](@ref)
+"""
+front_steps(x::Tuple) = Base.front(x)
+front_steps(x::AbstractVector) = x[begin:(end - 1)]
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the optimiser of the last step of a [`Pipeline`](@ref), or `nothing` when the pipeline has none that a construction check can read.
@@ -888,7 +932,7 @@ The checks that compare the earlier steps with the optimiser read it here: [`ass
 
 # Arguments
 
-  - `ests`: The step estimators, with the optimisation step last, see [`assert_opt_last`](@ref).
+  - `ests`: The step estimators, with the optimisation step last, see [`assert_terminal_order`](@ref).
 
 # Returns
 
@@ -909,17 +953,17 @@ function pipe_terminal_optimiser(ests)
     return pipe_writes(ests[n]) === :opt ? opt : nothing
 end
 """
-    pipeline_frames(ests) -> ReturnsFrames
+    pipeline_frames(steps) -> ReturnsFrames
 
 Return the frames of the group that the steps of a [`Pipeline`](@ref) join: the group of its last optimiser.
 
 [`inject_context`](@ref) puts the value of each step into a slot of the last optimiser, so the step reads the returns for that optimiser. The steps whose values the optimiser receives join its group, and the readers that those values replace leave it. A network step writes a phylogeny matrix that no slot receives, so it stays out. A prior step decides `refit` for the optimiser when the optimiser receives its value, because that prior then replaces the prior of the optimiser. A step reads the `prior` slot, so the last prior step decides `refit` for the steps. With no prior step a step reads a Prior Result that the input gave, which reads as raw. [`group_frames`](@ref) of a `Pipeline` calls this function.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
- 1. Read the optimiser `opt` of the last step with [`pipe_terminal_optimiser`](@ref). Answer that the group holds no reader when there is none.
+ 1. Drop a last allocation step with [`optimisation_steps`](@ref), which joins no group. Read the optimiser `opt` of the last step with [`pipe_terminal_optimiser`](@ref). Answer that the group holds no reader when there is none.
  2. For each earlier step, keep the targets of [`pipe_step_targets`](@ref) that `opt` accepts ([`pipe_accepts`](@ref)). The value of a step with no such target does not reach `opt`.
  3. Find `refit` for the steps and for `opt` with [`pipeline_refits`](@ref).
  4. Walk each step that `opt` receives with [`reader_frames`](@ref), at the path `"steps[i]"`.
@@ -927,7 +971,7 @@ Internal machinery — not part of the user-facing API.
 
 # Arguments
 
-  - `ests`: The step estimators, with the optimisation step last, see [`assert_opt_last`](@ref).
+  - `steps`: The step estimators, with the optimisation step last or before a last allocation step, see [`assert_terminal_order`](@ref).
 
 # Returns
 
@@ -941,7 +985,8 @@ Internal machinery — not part of the user-facing API.
   - [`terminal_frames`](@ref)
   - [`pipe_step_targets`](@ref)
 """
-function pipeline_frames(ests)::ReturnsFrames
+function pipeline_frames(steps)::ReturnsFrames
+    ests = optimisation_steps(steps)
     opt = pipe_terminal_optimiser(ests)
     if isnothing(opt)
         return ReturnsFrames()
@@ -961,11 +1006,11 @@ Return, for each step of a [`Pipeline`](@ref) before the last, the routing targe
 
 A step with no such target does not reach `opt`, so it stays out of the group of `opt`.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Arguments
 
-  - `ests`: The step estimators, with the optimisation step last, see [`assert_opt_last`](@ref).
+  - `ests`: The step estimators, with the optimisation step last, see [`assert_terminal_order`](@ref).
   - `opt`: The optimiser of the last step.
 
 # Returns
@@ -990,17 +1035,17 @@ Return, for each step of a [`Pipeline`](@ref), the source under which the Pipeli
 
 The steps whose values the last optimiser receives join its group, see [`pipeline_frames`](@ref). A head drops a gap of a vector benchmark when any reader of its group states [`ExcessSource`](@ref), see [`group_source`](@ref), so every reader of the head pairs the same observations. The Pipeline applies the same rule: each step of the group, and the optimiser, reads the returns data with the gaps of the group dropped. A raw reader of the group loses the observations too. The rule decides which observations a step reads, and not its frame: each reader still reads the frame that its own `x_src` states. A step outside the group gets `nothing`, so it drops by the rule of its own reader alone.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
- 1. Read the optimiser `opt` of the last step with [`pipe_terminal_optimiser`](@ref). When there is none, answer `nothing` for every step, except for a Pipeline of one optimiser step: that step is a head alone, so it gets [`group_source`](@ref) of its optimiser.
+ 1. Answer `nothing` for a last allocation step, which reads no returns data, and answer the other steps without it. Read the optimiser `opt` of the last step with [`pipe_terminal_optimiser`](@ref). When there is none, answer `nothing` for every step, except for a Pipeline of one optimiser step: that step is a head alone, so it gets [`group_source`](@ref) of its optimiser.
  2. Find the source of the group with [`group_source`](@ref) of [`pipeline_frames`](@ref), giving `gsrc`.
  3. Answer `gsrc` for each step that `opt` receives ([`pipeline_received`](@ref)) and for the last step, and `nothing` for every other step.
 
 # Arguments
 
-  - `ests`: The step estimators, with the optimisation step last, see [`assert_opt_last`](@ref).
+  - `ests`: The step estimators, with the optimisation step last or before a last allocation step, see [`assert_terminal_order`](@ref).
 
 # Returns
 
@@ -1013,6 +1058,10 @@ Internal machinery — not part of the user-facing API.
   - [`group_source`](@ref)
 """
 function pipeline_gap_sources(ests)::Vector{Option{ExcessSource}}
+    if is_allocation_step(ests[end])
+        # The allocation step reads no returns data, so it drops no gap.
+        return push!(pipeline_gap_sources(front_steps(ests)), nothing)
+    end
     n = length(ests)
     gsrcs = Vector{Option{ExcessSource}}(nothing, n)
     opt = pipe_terminal_optimiser(ests)
@@ -1043,7 +1092,7 @@ Run one step of a [`Pipeline`](@ref) with the gaps of the group of its optimiser
 
 The step reads the `returns` slot with each observation at which a vector benchmark has a gap dropped, through [`shared_series_view`](@ref) under `gsrc`. The returns data is then put back in the slot, so the next step, and the context of the [`PipelineResult`](@ref), hold the returns data that the caller gave. A step of the group never writes the `returns` slot, because the optimiser receives no Data Slot. The reader of the step then drops a gap of the factor returns, and a gap of the benchmark under its own source, as it does in a head. Both drops are idempotent on a view with no gap left.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
@@ -1085,7 +1134,7 @@ Return the step and the returns data that a step of the group of a [`Pipeline`](
 
 A slot that holds no [`ReturnsResult`](@ref), such as an empty slot before a step that reads prices, is returned unchanged with the step.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Related
 
@@ -1302,7 +1351,7 @@ Return `refit` for the steps of a [`Pipeline`](@ref) and `refit` for its last op
 
 A step reads the `prior` slot, so the last prior step decides `refit` for the steps. With no prior step a step reads a Prior Result that the input gave, which reads as raw. A prior step decides `refit` for the optimiser when the optimiser receives its value, because that prior then replaces the prior of the optimiser.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
@@ -1341,7 +1390,7 @@ end
 
 Return the frames of the last optimiser of a [`Pipeline`](@ref), without the slots that the earlier steps replace, at the path of the last step.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
@@ -1379,7 +1428,7 @@ Return the path of the first [`DataBenchmarkTracking`](@ref) in a measure that r
 
 Every tracking form compares `pr.X * w` with its benchmark series, so the prior that the measure reads decides its frame. The measures that read the prior of a head are the tracking errors `tr` of its configuration and the risk measures `r`, `ri` and `ro` of the head. The walk follows the path of the `:pe` routing target through [`pipe_config_field`](@ref), so it reads the fields that hold the prior and the fields beside them. It does not enter an inner optimiser or a fallback, because each one checks its own prior.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
@@ -1413,23 +1462,23 @@ function pipe_data_benchmark_path(x)::Option{<:String}
 end
 pipe_data_benchmark_path(::Nothing) = nothing
 """
-    assert_pipeline_data_benchmark(ests) -> Nothing
+    assert_pipeline_data_benchmark(steps) -> Nothing
 
 Refuse at construction a [`Pipeline`](@ref) whose prior step states `x_src = ExcessSource()` when the optimiser that receives the prior tracks a [`DataBenchmarkTracking`](@ref).
 
 The optimiser receives the Prior Result of the step in its field `pe`. In the Excess Frame `pr.X` holds `X - B`, so a data benchmark gives the series `(X - B) * w - B`, and the benchmark is subtracted two times. The constructor of the optimiser refuses this pair for its own prior. It cannot see the source of the step, because the step value replaces its prior only when the pipeline runs. So the `Pipeline` constructor refuses it. The configuration alone decides the refusal. A prior step that holds a precomputed Prior Result, or a callable, states no source, so it reads as raw and passes.
 
-Internal machinery — not part of the user-facing API.
+Internal machinery, not part of the user-facing API.
 
 # Algorithm
 
- 1. Read the optimiser `opt` of the last step with [`pipe_terminal_optimiser`](@ref). Stop when there is none, or when it has no field for the `:pe` routing target.
+ 1. Drop a last allocation step with [`optimisation_steps`](@ref). Read the optimiser `opt` of the last step with [`pipe_terminal_optimiser`](@ref). Stop when there is none, or when it has no field for the `:pe` routing target.
  2. Find the last prior step, whose Prior Result the `prior` slot holds when `opt` runs, with [`step_prior`](@ref). Stop when there is none, or when its source is not `ExcessSource()`.
  3. Find a data benchmark in a measure of `opt` that reads its prior with [`pipe_data_benchmark_path`](@ref).
 
 # Arguments
 
-  - `ests`: The step estimators, with the optimisation step last, see [`assert_opt_last`](@ref).
+  - `steps`: The step estimators, with the optimisation step last or before a last allocation step, see [`assert_terminal_order`](@ref).
 
 # Validation
 
@@ -1446,7 +1495,8 @@ Internal machinery — not part of the user-facing API.
   - [`pipe_data_benchmark_path`](@ref)
   - [`assert_data_benchmark_prior`](@ref)
 """
-function assert_pipeline_data_benchmark(ests)::Nothing
+function assert_pipeline_data_benchmark(steps)::Nothing
+    ests = optimisation_steps(steps)
     opt = pipe_terminal_optimiser(ests)
     if isnothing(opt) || !pipe_accepts(opt, Val(:pe))
         return nothing

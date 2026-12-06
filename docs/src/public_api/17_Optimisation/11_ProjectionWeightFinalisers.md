@@ -1,5 +1,5 @@
 ```@meta
-Description = "Projection weight finalisers, public API of PortfolioOptimisers.jl: EuclideanWeightFinaliser, EntropicWeightFinaliser."
+Description = "Projection weight finalisers, public API of PortfolioOptimisers.jl: EuclideanWeightFinaliser, EntropicWeightFinaliser, ThresholdWeightFinaliser, …"
 ```
 
 # Projection weight finalisers
@@ -9,4 +9,30 @@ The two weight finalisers below move weights into their bounds by an exact proje
 ```@docs
 EuclideanWeightFinaliser
 EntropicWeightFinaliser
+```
+
+The threshold finaliser below removes each held weight under a least absolute weight, holds the bounds, and moves the mass inside each side by a rule of [`AbstractWeightRedistributionAlgorithm`](@ref). It needs no solver. When only the caps bind on a side, the result of [`ProportionalRedistribution`](@ref) is the entropic projection of that side. Each optimiser with a `wf` field resolves its thresholds against the universe of the fit with [`weight_finaliser_constraints`](@ref).
+
+```@docs
+ThresholdWeightFinaliser
+weight_finaliser_constraints
+```
+
+A side of the threshold finaliser can need more mass than it frees, to lift its weights to their floors and their thresholds. When its rule is `nothing` on a side and no rule can fund that deficit, the field `d_src` picks its source. [`NoDeficitSource`](@ref), the default, fails, and the fallback chain runs. [`CashDeficitSource`](@ref) takes the deficit from cash, so the weights can sum above the budget. A source of your own implements [`deficit_from_cash`](@ref).
+
+```@docs
+AbstractDeficitSource
+NoDeficitSource
+CashDeficitSource
+deficit_from_cash
+```
+
+A side whose last held weight is under its threshold moves it to the nearer of zero and that threshold. The field `retry` states when the finaliser tries the other choice, and which run it keeps. [`FailureRetry`](@ref), the default, tries it after a failure alone. [`BudgetRetry`](@ref) also tries it after a run that moves a mass to cash, and keeps a run that keeps the budget. [`LeastCashRetry`](@ref) keeps the run of the least mass in cash. `retry = nothing` tries no other choice. A rule of your own implements [`retry_cost`](@ref).
+
+```@docs
+AbstractRetryRule
+FailureRetry
+BudgetRetry
+LeastCashRetry
+retry_cost
 ```

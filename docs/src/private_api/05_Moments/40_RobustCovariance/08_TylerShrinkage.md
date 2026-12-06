@@ -15,6 +15,16 @@ PortfolioOptimisers.smallest_intensity
 PortfolioOptimisers.penalised_intensity
 PortfolioOptimisers.asymptotic_weight
 PortfolioOptimisers.tyler_rows_message
+PortfolioOptimisers.condition_reached
+PortfolioOptimisers.bounded_fit
+PortfolioOptimisers.condition_search
+PortfolioOptimisers.search_start
+PortfolioOptimisers.joint_fit_intensity
+PortfolioOptimisers.JOINT_SEARCH_FAILURE
+PortfolioOptimisers.converged_joint_fit
+PortfolioOptimisers.converged_fit
+PortfolioOptimisers.bounded_joint_fit
+PortfolioOptimisers.joint_fit_floor
 PortfolioOptimisers.tyler_fit
 ```
 

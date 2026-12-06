@@ -281,6 +281,7 @@ For each grid point, build the candidate through [`search_candidate`](@ref), and
 # Validation
 
   - No candidate holds a `TrainTestSplit`, through [`assert_no_holdout`](@ref).
+  - No candidate holds an allocation step that skips the folds and scores the realised weights, through [`assert_allocation_folds`](@ref).
 
 # Returns
 
@@ -294,7 +295,9 @@ For each grid point, build the candidate through [`search_candidate`](@ref), and
 """
 function assert_search_candidates(pipe::Pipeline, lens_grid, val_grid)::Nothing
     for (lenses, vals) in zip(lens_grid, val_grid)
-        assert_no_holdout(search_candidate(pipe, lenses, vals))
+        candidate = search_candidate(pipe, lenses, vals)
+        assert_no_holdout(candidate)
+        assert_allocation_folds(candidate)
     end
     return nothing
 end
@@ -339,9 +342,9 @@ The scorer never reads the column of a candidate that failed a fold, so the sear
 
 For `gscv`:
 
- 1. Refuse a pipeline that carries a partial-fit state, through [`assert_search_entry`](@ref).
+ 1. Refuse a pipeline that carries a partial-fit state, through [`assert_search_entry`](@ref), and returns data for a pipeline with an allocation step, through [`assert_allocation_input`](@ref).
  2. Build `lens_grid` and `val_grid` through [`pipeline_lens_val_grid`](@ref).
- 3. Refuse a candidate that holds a [`TrainTestSplit`](@ref), through [`assert_search_candidates`](@ref).
+ 3. Refuse a candidate that holds a [`TrainTestSplit`](@ref), or an allocation step that skips the folds and scores the realised weights, through [`assert_search_candidates`](@ref).
  4. Split `data` by `gscv.cv` once with [`reader_split`](@ref), giving `cv`. Every candidate scores the folds of `cv`, so a scheme whose `split` draws at random draws once. A [`MultipleRandomised`](@ref) draws its subsets from the assets that every candidate can price.
  5. Read the rows of the folds through [`score_rows`](@ref), giving `rows`.
  6. Allocate `test_scores`, of size `M × N` for `M` folds and `N` candidates, with the element type from [`cv_data_eltype`](@ref), through [`allocate_search_scores`](@ref). When `gscv.train_score` is `true`, it allocates `train_scores` of the same size.
@@ -367,7 +370,8 @@ For `rscv`:
 # Validation
 
   - `pipe` carries no partial-fit state, through [`assert_search_entry`](@ref). Under an Online Scheme, `pipe` also passes every check of [`assert_online_entry`](@ref).
-  - No candidate holds a [`TrainTestSplit`](@ref), through [`assert_search_candidates`](@ref).
+  - No candidate holds a [`TrainTestSplit`](@ref), or an allocation step that skips the folds and scores the realised weights, through [`assert_search_candidates`](@ref).
+  - A pipeline with an allocation step fits on price data, through [`assert_allocation_input`](@ref).
   - The grid is not empty, it holds at most `RESOURCE_LIMITS[].max_search_grid` candidates, and every key names a step or a path rooted at `steps`, through [`pipeline_lens_val_grid`](@ref).
   - A [`TimeDependent`](@ref) schedule of a candidate holds one entry per fold. The fold loop checks each candidate as it runs it.
   - At least one candidate finishes every fold. Otherwise [`finite_candidate_order`](@ref) throws an `IsNonFiniteError`.
@@ -392,6 +396,7 @@ For `rscv`:
 function search_cross_validation(pipe::Pipeline, gscv::GridSearchCrossValidation,
                                  data::Prices_RR)
     assert_search_entry(pipe, gscv.cv)
+    assert_allocation_input(pipe, data)
     lens_grid, val_grid = pipeline_lens_val_grid(pipe, gscv.p)
     assert_search_candidates(pipe, lens_grid, val_grid)
     cv = reader_split(gscv.cv, data, pipe, lens_grid, val_grid)
@@ -461,7 +466,7 @@ The scorer never reads the column of a candidate that failed a path, so the sear
 
  1. Refuse a pipeline that carries a partial-fit state, through [`assert_search_entry`](@ref).
  2. Build `lens_grid` and `val_grid` through [`pipeline_lens_val_grid`](@ref).
- 3. Refuse a candidate that holds a [`TrainTestSplit`](@ref), through [`assert_search_candidates`](@ref).
+ 3. Refuse a candidate that holds a [`TrainTestSplit`](@ref), or an allocation step that skips the folds and scores the realised weights, through [`assert_search_candidates`](@ref).
  4. Split `data` by `gscv.cv`, giving `cv`.
  5. Set `M`, the count of the paths, to the greatest entry of `cv.path_ids`.
  6. Allocate `test_scores`, of size `M × N` for `N` candidates, with the element type from [`cv_data_eltype`](@ref), through [`allocate_search_scores`](@ref). When `gscv.train_score` is `true`, it allocates `train_scores`, one matrix per path, with one row per fold of the path and one column per candidate.
@@ -480,7 +485,8 @@ The scorer never reads the column of a candidate that failed a path, so the sear
 # Validation
 
   - `pipe` carries no partial-fit state, through [`assert_search_entry`](@ref).
-  - No candidate holds a [`TrainTestSplit`](@ref), through [`assert_search_candidates`](@ref).
+  - No candidate holds a [`TrainTestSplit`](@ref), or an allocation step that skips the folds and scores the realised weights, through [`assert_search_candidates`](@ref).
+  - A pipeline with an allocation step fits on price data. The entry of [`cross_val_predict`](@ref) checks each candidate, through [`assert_allocation_entry`](@ref).
   - The grid is not empty, it holds at most `RESOURCE_LIMITS[].max_search_grid` candidates, and every key names a step or a path rooted at `steps`, through [`pipeline_lens_val_grid`](@ref).
   - At least one candidate finishes every path. Otherwise [`finite_candidate_order`](@ref) throws an `IsNonFiniteError`.
 
