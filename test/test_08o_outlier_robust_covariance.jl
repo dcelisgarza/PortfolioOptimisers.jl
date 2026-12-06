@@ -363,6 +363,38 @@ end
             end
         end
     end
+    @testset "The step of the location reads the factor of the shape (#2653)" begin
+        # With an observation at the centre, the step of the location reads the length of a
+        # vector in the metric of the shape. On these windows the shape has a condition number
+        # near `1/eps`: `scatter_cholesky` accepts it, and an LU factorisation of it finds a
+        # zero pivot. The step reads the accepted Cholesky factor, so the fit raises no
+        # `SingularException`: it fits, or it raises the named error.
+        for seed in (12, 36)
+            X = 0.01 .* randn(StableRNG(seed), 12, 10)
+            ce = TylerCovariance(; w = eweights(1:12, 0.1))
+            out = try
+                cov(ce, X)
+            catch e
+                e
+            end
+            @test out isa DomainError || isposdef(out)
+        end
+        # The step equals the step that solves with the shape.
+        X = randn(StableRNG(1), 20, 3)
+        V = [2.0 0.3 0.1; 0.3 1.0 0.2; 0.1 0.2 0.5]
+        mu = vec(median(X; dims = 1))
+        d2 = POR.squared_distances(X, mu, V)
+        pos = trues(20)
+        pos[3] = false
+        C = POR.scatter_cholesky(V)
+        wt = ones(20)
+        step = POR.spatial_median_step(X, mu, C, d2, wt, pos)
+        a = ifelse.(pos, wt ./ sqrt.(d2), 0.0)
+        R = vec(transpose(X .- transpose(mu)) * a)
+        r = sqrt(dot(R, V \ R))
+        mt = vec(transpose(X) * a) / sum(a)
+        @test step ≈ max(0, 1 - 1 / r) * mt + min(1, 1 / r) * mu
+    end
     @testset "Element type, orientation and composition" begin
         X, = robust_test_sample(StableRNG(8), 200, 3)
         X32 = Float32.(X)
