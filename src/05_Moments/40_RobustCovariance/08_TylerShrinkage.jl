@@ -361,7 +361,7 @@ Returns the intensity of [`ConditionNumberIntensity`](@ref) with no fixed centre
 
   - [`ClimbJointFit`](@ref): with [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit. The method returns the result of [`joint_fit_intensity`](@ref).
   - [`FixPilotCentre`](@ref): returns the intensity at the pilot centre, and the joint fit when it converges there, see [`converged_joint_fit`](@ref). Otherwise, it returns the fit of [`tyler_fixed_point`](@ref) at the fixed pilot centre.
-  - [`BisectJointFit`](@ref): returns the intensity of [`joint_bisection`](@ref) above the bound of the joint fit, and no fit. [`TraceNormalisedShrinkage`](@ref) reads only the sign of that bound, so its search starts at zero when the bound is positive. The search at the pilot centre does the same.
+  - [`BisectJointFit`](@ref): returns the intensity of [`joint_bisection`](@ref) above the bound of the joint fit, and the joint fit at that intensity. [`TraceNormalisedShrinkage`](@ref) reads only the sign of that bound, so its search starts at zero when the bound is positive. The search at the pilot centre does the same.
   - `nothing`: returns the intensity at the pilot centre and the joint fit, when that fit converges there.
 
 # Arguments
@@ -421,13 +421,13 @@ end
 function joint_rule_fit(::BisectJointFit, cn::ConditionNumberIntensity,
                         alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
                         w::Option{<:StatsBase.AbstractWeights})
-    return joint_bisection(cn, alg, W, w, tyler_intensity_bound(W, w, false)), nothing
+    return joint_bisection(cn, alg, W, w, tyler_intensity_bound(W, w, false))
 end
 function joint_rule_fit(::BisectJointFit, cn::ConditionNumberIntensity,
                         alg::TraceNormalisedShrinkage, W::MatNum,
                         w::Option{<:StatsBase.AbstractWeights})
     lo = tyler_intensity_bound(W, w, false)
-    return joint_bisection(cn, alg, W, w, min(lo, zero(lo))), nothing
+    return joint_bisection(cn, alg, W, w, min(lo, zero(lo)))
 end
 function joint_rule_fit(::Nothing, cn::ConditionNumberIntensity,
                         alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
@@ -441,11 +441,12 @@ function joint_rule_fit(::Nothing, cn::ConditionNumberIntensity,
 end
 """
     joint_bisection(cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm,
-                    W::MatNum, w::Option{<:StatsBase.AbstractWeights}, lo::Number) -> Number
+                    W::MatNum, w::Option{<:StatsBase.AbstractWeights}, lo::Number)
+        -> Tuple{Number, Tuple{VecNum, MatNum}}
 
-Returns the smallest intensity above `lo` at which the Tyler fit with the joint location converges and its shape meets the bound `max_cond` of `cn`.
+Returns the smallest intensity above `lo` at which the Tyler fit with the joint location converges and its shape meets the bound `max_cond` of `cn`. Also returns that fit.
 
-The search is the one of [`tyler_intensity`](@ref) at a fixed centre, over the fits with the joint location, see [`condition_reached`](@ref). With a negative `lo`, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound. Otherwise, the function bisects with [`smallest_intensity`](@ref).
+The search is the one of [`tyler_intensity`](@ref) at a fixed centre, over the fits of [`bounded_joint_fit`](@ref). With a negative `lo`, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound. Otherwise, the function bisects the interval as [`smallest_intensity`](@ref) does. It keeps the fit at the upper end of the interval, so [`tyler_fit`](@ref) does not solve that fit again.
 
 # Arguments
 
@@ -461,7 +462,7 @@ The search is the one of [`tyler_intensity`](@ref) at a fixed centre, over the f
 
 # Returns
 
-  - `rho::Number`: The intensity.
+  - `(rho, fit)`: The intensity, and the location and the shape of the joint fit at `rho`, in the coordinates of `W`.
 
 # Related
 
@@ -470,11 +471,62 @@ The search is the one of [`tyler_intensity`](@ref) at a fixed centre, over the f
 """
 function joint_bisection(cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm,
                          W::MatNum, w::Option{<:StatsBase.AbstractWeights}, lo::Number)
-    reaches(rho) = condition_reached(cn, alg, W, w, nothing, rho, true)
     z = zero(lo)
-    rho = lo < z && reaches(z) ? z : smallest_intensity(reaches, lo)
-    @argcheck(rho < one(rho), DomainError(size(W), JOINT_SEARCH_FAILURE))
-    return rho
+    fit = lo < z ? bounded_joint_fit(cn, alg, W, w, z) : nothing
+    if !isnothing(fit)
+        return z, fit
+    end
+    lo = max(lo, z)
+    hi = one(lo)
+    for _ in 1:10
+        mid = (lo + hi) / 2
+        mid_fit = bounded_joint_fit(cn, alg, W, w, mid)
+        if isnothing(mid_fit)
+            lo = mid
+        else
+            hi, fit = mid, mid_fit
+        end
+    end
+    @argcheck(!isnothing(fit), DomainError(size(W), JOINT_SEARCH_FAILURE))
+    return hi, fit
+end
+"""
+    bounded_joint_fit(cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm,
+                      W::MatNum, w::Option{<:StatsBase.AbstractWeights}, rho::Number)
+        -> Option{Tuple{VecNum, MatNum}}
+
+Returns the Tyler fit with the joint location at the intensity `rho`, or `nothing`.
+
+The function returns the fit when it converges and its shape meets the bound `max_cond` of `cn`.
+
+The fit is the one of [`converged_joint_fit`](@ref). The test of the bound is the one of [`condition_reached`](@ref). It reads the eigenvalues of a copy of the shape, so the function returns the shape unchanged.
+
+# Arguments
+
+  - `cn`: The rule of the intensity.
+  - `alg`: The form of the shrinkage.
+  - `W`: The centred data, in the coordinates that turn the target into the identity matrix.
+  - `w`: The observation weights, or `nothing`.
+  - `rho`: The intensity.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum}}`: The location and the shape, or `nothing` when the fit becomes singular, does not converge, or does not meet the bound.
+
+# Related
+
+  - [`joint_bisection`](@ref)
+  - [`converged_joint_fit`](@ref)
+"""
+function bounded_joint_fit(cn::ConditionNumberIntensity,
+                           alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
+                           w::Option{<:StatsBase.AbstractWeights}, rho::Number)
+    fit = converged_joint_fit(alg, W, w, rho)
+    if isnothing(fit)
+        return nothing
+    end
+    vals = LinearAlgebra.eigvals(LinearAlgebra.Symmetric(last(fit)))
+    return last(vals) <= cn.max_cond * first(vals) ? fit : nothing
 end
 """
     condition_reached(rule::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm,

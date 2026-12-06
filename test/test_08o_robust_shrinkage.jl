@@ -879,8 +879,9 @@ end
         for (X, alg, w) in (failing..., (X45, tn, nothing))
             Wx = target_coordinates(X, w)
             rho, fit = POR.joint_fit_floor(rule(BisectJointFit()), alg, Wx, w, nothing)
-            @test isnothing(fit)
             mu, V = joint(X, alg, rho, w)
+            # The search returns the joint fit at its intensity, for the fit to reuse.
+            @test fit == (mu, V)
             @test cond(V) <= 50
             # TraceNormalisedShrinkage reads the sign of the bound alone.
             lo = alg === pn ? max(POR.tyler_intensity_bound(Wx, w, false), 0) : 0
@@ -893,6 +894,8 @@ end
         # A joint fit that meets `max_cond` with no shrinkage gives the intensity zero.
         Y = randn(StableRNG(4), 200, 3)
         @test StatsAPI.fit(tyler(pn, BisectJointFit()), Y).intensity == 0
+        @test POR.joint_fit_floor(rule(BisectJointFit()), pn, target_coordinates(Y),
+                                  nothing, nothing) == (0, joint(Y, pn, 0.0))
         # No intensity below one meets the bound: the named error.
         tight = ConditionNumberIntensity(; max_cond = 1 + 1e-9,
                                          joint_fit = BisectJointFit())

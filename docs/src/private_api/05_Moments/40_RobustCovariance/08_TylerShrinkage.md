@@ -18,6 +18,7 @@ PortfolioOptimisers.joint_fit_intensity
 PortfolioOptimisers.JOINT_SEARCH_FAILURE
 PortfolioOptimisers.converged_joint_fit
 PortfolioOptimisers.joint_bisection
+PortfolioOptimisers.bounded_joint_fit
 PortfolioOptimisers.joint_fit_floor
 PortfolioOptimisers.tyler_fit
 ```
