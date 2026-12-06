@@ -930,6 +930,16 @@ ffheads = (wf -> EqualWeighted(; sets = ffsets, wf),
     # Outside every fold loop the schedule takes its default.
     @test optimise(ffheads[1](fwf(TimeDependent(pes; default = pes[2]))), ffd).w ==
           optimise(ffheads[1](fwf(pes[2])), ffd).w
+    # A schedule with no default takes `nothing` there, as the default of `pe`. A head that
+    # fits no prior refuses it by the schedule and its fix, and a head that fits one gives
+    # the block its own prior.
+    for h in ffheads
+        @test_throws r"`TimeDependent` schedule with no `default`" optimise(h(fwf(TimeDependent(pes))),
+                                                                            ffd)
+    end
+    ivh(wf) = InverseVolatility(; sets = ffsets, wf)
+    @test optimise(ivh(fwf(TimeDependent(pes))), ffd).w ==
+          optimise(ivh(fwf(nothing)), ffd).w
     # Every head walks the schedule of its finaliser, and checks its fold count.
     tdw = JuMPWeightFinaliser(; slv = cslv, pe = TimeDependent(pes[2:3]),
                               l2 = L2Regularisation(; val = ConcentrationRadius()))

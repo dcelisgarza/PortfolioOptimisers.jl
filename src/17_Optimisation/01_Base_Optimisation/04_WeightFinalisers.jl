@@ -659,20 +659,26 @@ end
     assert_prior_free_finaliser(wf, head::Symbol) -> Nothing
     assert_prior_free_finaliser(wf::JuMPWeightFinaliser, head::Symbol) -> Nothing
     assert_prior_free_finaliser(cbe::ConstraintBlock, head::Symbol) -> Nothing
+    assert_prior_free_finaliser(pe::TimeDependent, cbe::ConstraintBlock) -> Nothing
+    assert_prior_free_finaliser(pe, cbe::ConstraintBlock) -> Nothing
 
 Refuses a weight finaliser whose block reads a prior that no one fits, in the constructor of a head that fits none.
 
 [`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) and [`Blend`](@ref) fit no prior, so a slot that reads one ([`block_reads_prior`](@ref)) needs the prior `pe` of the [`JuMPWeightFinaliser`](@ref), which [`finaliser_prior`](@ref) fits. A finaliser whose `pe` is not `nothing` passes, also when `pe` is a [`TimeDependent`](@ref) schedule. [`finaliser_prior`](@ref) checks the block alone, with the method for a [`ConstraintBlock`](@ref), when the call gives no prior and `pe` is `nothing` at that point. The method for any other finaliser, and for a schedule of finalisers, checks nothing. The constructor of the head runs again with each entry of a schedule.
+
+A schedule in `pe` with no `default` takes `nothing` outside every fold loop. When the call gives no prior, [`programme_finalised_weights`](@ref) checks it with the method for a `TimeDependent` before it resets the schedule. The refusal then names the schedule and its fix. The method for any other `pe` checks nothing.
 
 # Arguments
 
   - `wf`: The weight finaliser of the head.
   - `cbe`: The block of the finaliser.
   - `head`: The name of the head, for the message.
+  - `pe`: The prior of the finaliser.
 
 # Validation
 
   - `wf.pe` is not `nothing`, or no slot of the block reads a prior. An [`IsNothingError`](@ref) is thrown otherwise.
+  - A schedule in `pe` states a `default`, or no slot of the block reads a prior. An [`IsNothingError`](@ref) is thrown otherwise.
 
 # Returns
 

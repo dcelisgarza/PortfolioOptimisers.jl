@@ -24,7 +24,7 @@ The finaliser is the owner of its block. The head gives it its prior result, its
 The prior `pe` takes what the `pe` of a head takes. The fold loop treats it as it treats the `pe` of the head that holds the finaliser.
 
   - A prior estimator fits on the returns data of the head when a slot of the block reads a prior, see [`fit_finaliser_prior`](@ref). A Prior Result is used as it is.
-  - A [`TimeDependent`](@ref) schedule gives each fold its own prior. Every head walks the schedules of its finaliser, as it walks its own. Outside every fold loop the schedule takes its default, see [`reset_time_dependent_estimator`](@ref).
+  - A [`TimeDependent`](@ref) schedule gives each fold its own prior. Every head walks the schedules of its finaliser, as it walks its own. Outside every fold loop the schedule takes its `default`, see [`reset_time_dependent_estimator`](@ref). With no `default` it takes `nothing`, the default of `pe`, as a schedule in the `pe` of a head takes the default of that field. The block then reads the prior of a head that fits one, such as [`InverseVolatility`](@ref). A head that fits none refuses the slot that reads a prior, see [`assert_prior_free_finaliser`](@ref).
   - An [`Online`](@ref) declares a sample buffer. The online arm of the fold loop seeds it and folds the rows of each step into it, see [`step_finaliser`](@ref). A batch fit refuses it, see [`assert_batch_entry`](@ref).
   - In a [`Pipeline`](@ref), the prior of a step goes into `pe` of the finaliser of a head that fits no prior. It replaces the prior that `pe` states, see [`pipe_route`](@ref). A head that fits a prior takes it in its own `pe`, and the finaliser keeps the prior that it states.
 
@@ -323,6 +323,14 @@ end
 function assert_prior_free_finaliser(cbe::ConstraintBlock, head::Symbol)::Nothing
     @argcheck(!block_reads_prior(cbe),
               IsNothingError("a slot of the `JuMPWeightFinaliser` reads a prior, `$head` has none, and the finaliser states no prior `pe` of its own: a tracking error, a centrality or phylogeny estimator that states `x_src = PriorSource()`, an exposure row over a space that reads the prior, or a Calibration Rule. A `FactorSpace` reads the prior when it states no `re`, or a regression estimator under `x_src = nothing` or `PriorSource()`. Give the finaliser its prior, `JuMPWeightFinaliser(; pe = EmpiricalPrior(), ...)`, use a head that fits a prior, such as `InverseVolatility`, or state the slot as values. A `FactorSpace` reads no prior when it states its loadings as a `Regression`, or fits them under `x_src = DataSource()` or `ExcessSource()`."))
+    return nothing
+end
+function assert_prior_free_finaliser(pe::TimeDependent, cbe::ConstraintBlock)::Nothing
+    @argcheck(!isa(pe.default, NoDefault) || !block_reads_prior(cbe),
+              IsNothingError("a slot of the `JuMPWeightFinaliser` reads a prior, the head has none, and the prior `pe` of the finaliser holds a `TimeDependent` schedule with no `default`. Outside every fold loop the schedule takes the default of `pe`, `nothing`, so no prior reaches the block. Give the schedule the prior of a solve with no fold, `TimeDependent([...]; default = EmpiricalPrior())`, or run the head in a fold loop, such as `cross_val_predict`."))
+    return nothing
+end
+function assert_prior_free_finaliser(::Any, ::ConstraintBlock)::Nothing
     return nothing
 end
 """
@@ -845,7 +853,7 @@ Builds and solves the programme of a [`JuMPWeightFinaliser`](@ref).
 # Algorithm
 
  1. Return `wi` with no solve when an entry is not finite, or when the block holds no slot and `wi` breaks no bound.
- 2. Replace a [`TimeDependent`](@ref) schedule in `wf.pe` with its value outside every fold loop, with [`reset_time_dependent_estimator`](@ref). A fold loop resolves the schedule before the call, through the head.
+ 2. Replace a [`TimeDependent`](@ref) schedule in `wf.pe` with its value outside every fold loop, with [`reset_time_dependent_estimator`](@ref). A fold loop resolves the schedule before the call, through the head. When `pr` is `nothing`, first refuse a schedule with no `default` under a block that reads a prior, with [`assert_prior_free_finaliser`](@ref).
  3. Take the prior that the block reads with [`finaliser_prior`](@ref). It is the fit of `wf.pe` on `rd` when a slot of the block reads a prior, and `pr` otherwise. It refuses a slot that reads a prior when both are `nothing`. Refuse a lower bound that the geometry does not admit, with [`assert_geometry_admits_bounds`](@ref).
  4. Build an empty model with the scales of `wf`, the row count of the prior, `k = 1` and the weights `w`.
  5. With a slot, add the resolved block with [`set_finaliser_block!`](@ref). With none, add the bounds and the budget with [`set_finaliser_bounds!`](@ref).
@@ -906,7 +914,11 @@ function programme_finalised_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, 
     if !all(isfinite, wi) || !slotted && !weights_break_bounds(wb, wi)
         return wi, nothing
     end
-    # A schedule in `pe` that reaches the programme is outside every fold loop.
+    # A schedule in `pe` that reaches the programme is outside every fold loop. One with no
+    # `default` leaves no prior to a head that gives none, and the refusal names it.
+    if isnothing(pr)
+        assert_prior_free_finaliser(wf.pe, cbe)
+    end
     wf = reset_time_dependent_estimator(wf)
     pr = finaliser_prior(wf, pr, rd)
     assert_geometry_admits_bounds(alg, wb)
