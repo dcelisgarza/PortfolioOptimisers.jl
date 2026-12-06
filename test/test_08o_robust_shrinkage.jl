@@ -53,6 +53,20 @@ function POR.joint_rule_fit(::HalfJointFit, ::ConditionNumberIntensity,
                             ::POR.Option{<:AbstractWeights})
     return 0.5, nothing
 end
+# Observation weights that count the calls of `observation_weight_vector`. `tyler_steps` makes
+# one call each time it solves a fit, and `tyler_intensity_bound` one each time it reads the
+# bound, so the count shows how many fits a search solves.
+struct CountingWeights{S <: Real, T <: Real, V <: AbstractVector{T}} <:
+       AbstractWeights{S, T, V}
+    values::V
+    sum::S
+    calls::Base.RefValue{Int}
+end
+CountingWeights(values::AbstractVector) = CountingWeights(values, sum(values), Ref(0))
+function POR.observation_weight_vector(::POR.MatNum, w::CountingWeights)
+    w.calls[] += 1
+    return collect(w.values)
+end
 # A rule of the user with the method of four arguments, which the fit does not call.
 struct FourArgumentIntensity <: POR.AbstractRobustShrinkageIntensity end
 function POR.tyler_intensity(::FourArgumentIntensity, ::POR.AbstractTylerShrinkageAlgorithm,
@@ -624,7 +638,7 @@ end
             W = X .- median(X; dims = 1)
             lo = POR.tyler_intensity_bound(W, w, false)
             r0 = POR.tyler_intensity(cn, pn, W, w, zeros(p))
-            step(r) = POR.condition_reached(cn, pn, W, w, nothing, r) || nothing
+            step(r) = POR.bounded_fit(cn, pn, W, w, nothing, r)
             r1 = r0 > lo ? r0 : POR.smallest_intensity(step, lo)[1]
             fit0 = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r1))
             @test isnothing(fit0) || !fit0[3]
@@ -690,9 +704,8 @@ end
         @test first(POR.joint_fit_floor(cn, pn, W, nothing, nothing)) > lo
         # The joint step starts at the intensity of the second bisection, whose shapes need not
         # converge, and not at the intensity of the centre zero.
-        r2 = first(POR.smallest_intensity(r -> POR.condition_reached(cn, pn, W, nothing,
-                                                                     nothing, r) || nothing,
-                                          lo))
+        r2 = first(POR.smallest_intensity(r -> POR.bounded_fit(cn, pn, W, nothing, nothing,
+                                                               r), lo))
         @test POR.joint_fit_floor(cn, pn, W, nothing, nothing) ==
               POR.joint_fit_intensity(cn, pn, W, nothing, r2) !=
               POR.joint_fit_intensity(cn, pn, W, nothing, r1)
@@ -701,7 +714,7 @@ end
         W33 = target_coordinates(randn(StableRNG(2), 3, 3) ./ 100)
         lo33 = POR.tyler_intensity_bound(W33, nothing, false)
         @test POR.tyler_intensity(cn, pn, W33, nothing, nothing) <= lo33
-        reached(r) = POR.condition_reached(cn, pn, W33, nothing, nothing, r) || nothing
+        reached(r) = POR.bounded_fit(cn, pn, W33, nothing, nothing, r)
         converged(r) = POR.bounded_joint_fit(cn, pn, W33, nothing, r)
         second(step) = first(POR.smallest_intensity(step, lo33))
         @test POR.joint_fit_floor(cn, pn, W33, nothing, nothing) ==
@@ -945,6 +958,93 @@ end
         @test res.intensity == half.intensity == 0.5
         @test res.mu == half.mu
         @test res.sigma == half.sigma
+    end
+    @testset "A search of the condition number keeps the fit of its last passing step (#2651)" begin
+        pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
+        cn = ConditionNumberIntensity()
+        calls(w, f) = (w.calls[] = 0; f(); w.calls[])
+        # A fixed centre: the search returns the fit at its intensity when it converged. On a
+        # long window the intensity zero passes; on a short one the search bisects.
+        for (n, p, alg) in ((40, 10, pn), (40, 10, tn), (8, 10, pn), (4, 5, tn))
+            X = randn(StableRNG(1), n, p) ./ 100
+            w = CountingWeights(ones(n))
+            W = target_coordinates(X, w)
+            z = zeros(p)
+            rho, fit = POR.joint_fit_floor(cn, alg, W, w, z)
+            @test rho == POR.tyler_intensity(cn, alg, W, w, z)
+            mu, V, done = POR.tyler_steps(W, w, z, POR.ShapeShrinkage(alg, rho))
+            @test done
+            @test fit == (mu, V)
+            # The fit at a given intensity reads the bound and solves the fixed point. The fit
+            # with the rule takes the fit of the search instead, so it solves no fit beyond
+            # the steps of the search, and gives the same estimate.
+            me = MedianExpectedReturns(; w)
+            res = StatsAPI.fit(TylerCovariance(; w, me,
+                                               shr = TylerShrinkage(; alg, intensity = cn)),
+                               X)
+            num = TylerCovariance(; w, me,
+                                  shr = TylerShrinkage(; alg, intensity = res.intensity))
+            @test res.intensity == rho
+            @test res.sigma == StatsAPI.fit(num, X).sigma
+            c_rule = calls(w,
+                           () -> StatsAPI.fit(TylerCovariance(; w, me,
+                                                              shr = TylerShrinkage(; alg,
+                                                                                   intensity = cn)),
+                                              X))
+            @test c_rule ==
+                  calls(w, () -> StatsAPI.fit(num, X)) - 2 +
+                  calls(w, () -> POR.joint_fit_floor(cn, alg, W, w, z))
+        end
+        # A kept fit that does not converge: the floor returns no fit, and the fit solves it
+        # again with the fixed point, which warns.
+        X = randn(StableRNG(4), 3, 3) ./ 100
+        W = target_coordinates(X)
+        rho, fit = POR.joint_fit_floor(cn, pn, W, nothing, zeros(3))
+        @test isnothing(fit)
+        @test !last(POR.tyler_steps(W, nothing, zeros(3), POR.ShapeShrinkage(pn, rho)))
+        ce = TylerCovariance(; me = MedianExpectedReturns(),
+                             shr = TylerShrinkage(; alg = pn, intensity = cn))
+        res = @test_logs (:warn, r"did not converge") match_mode=:any StatsAPI.fit(ce, X)
+        @test res.intensity == rho
+        # ClimbJointFit with PenalisedShrinkage on 4 x 5: the intensity of the pilot centre is
+        # at or below the bound of the joint fit, and the joint fit converges at the intensity
+        # of the second search. The climb takes the fit of that search, so the method solves
+        # no fit beyond the two searches.
+        X = randn(StableRNG(2), 4, 5) ./ 100
+        w = CountingWeights(ones(4))
+        W = target_coordinates(X, w)
+        lo = POR.tyler_intensity_bound(W, w, false)
+        @test POR.tyler_intensity(cn, pn, W, w, nothing) <= lo
+        step(r) = POR.bounded_fit(cn, pn, W, w, nothing, r)
+        r2, kept = POR.smallest_intensity(step, lo)
+        @test last(kept)
+        @test POR.joint_rule_fit(ClimbJointFit(), cn, pn, W, w) == (r2, kept[1:2])
+        @test calls(w, () -> POR.joint_rule_fit(ClimbJointFit(), cn, pn, W, w)) ==
+              calls(w, () -> POR.tyler_intensity(cn, pn, W, w, nothing)) +
+              1 +
+              calls(w, () -> POR.smallest_intensity(step, lo))
+        # The climb takes a fit that its caller passes, and solves it otherwise.
+        @test POR.joint_fit_intensity(cn, pn, W, w, r2, kept[1:2]) ==
+              POR.joint_fit_intensity(cn, pn, W, w, r2) ==
+              (r2, kept[1:2])
+        @test calls(w, () -> POR.joint_fit_intensity(cn, pn, W, w, r2, kept[1:2])) == 0
+        # FixPilotCentre where the joint fit fails at the intensity of the pilot centre: the
+        # method takes the fit that the search at the pilot centre kept.
+        fp = ConditionNumberIntensity(; joint_fit = FixPilotCentre())
+        for (X, alg) in
+            ((randn(StableRNG(2), 4, 5) ./ 100, pn), (randn(StableRNG(1), 5, 3) ./ 100, pn),
+             (randn(StableRNG(3051), 5, 3) ./ 100, tn))
+            n, p = size(X)
+            w = CountingWeights(ones(n))
+            W = target_coordinates(X, w)
+            rho, pilot = POR.joint_fit_floor(fp, alg, W, w, zeros(p))
+            @test !isnothing(pilot)
+            @test isnothing(POR.converged_joint_fit(alg, W, w, rho))
+            @test POR.joint_rule_fit(FixPilotCentre(), fp, alg, W, w) == (rho, pilot)
+            @test calls(w, () -> POR.joint_rule_fit(FixPilotCentre(), fp, alg, W, w)) ==
+                  calls(w, () -> POR.joint_fit_floor(fp, alg, W, w, zeros(p))) + 1
+        end
+        @test POR.converged_fit(nothing) === nothing
     end
     @testset "The singular shape names `me` only for a free centre (#2633)" begin
         # Two observations centred at their median are opposite vectors, so an intensity above
