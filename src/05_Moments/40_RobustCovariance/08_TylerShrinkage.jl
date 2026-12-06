@@ -432,7 +432,7 @@ end
 """
     condition_search(step, lo::Number) -> Tuple{Number, Any}
 
-Returns the smallest intensity from zero up at which `step` passes, and the value of `step` at that intensity. This is the search of [`ConditionNumberIntensity`](@ref).
+Returns the smallest intensity in `[0, 1]` above `lo` at which `step` passes, and the value of `step` at that intensity. This is the search of [`ConditionNumberIntensity`](@ref).
 
 With a negative `lo`, the function calls `step` at zero first, and returns zero when it passes. Otherwise, it returns the result of [`smallest_intensity`](@ref) above `lo`, which keeps the value of `step` at the intensity that it returns.
 
@@ -750,7 +750,7 @@ Returns the intensity of a Tyler fit, and the fit at that intensity when the fun
 
 The function finds the intensity `rho` of the rule with [`tyler_intensity`](@ref). With no fixed centre, it then returns the result of [`joint_fit_intensity`](@ref). That is the smallest intensity from `rho` up at which the fit with the joint location converges. The function returns that fit too, so [`tyler_fit`](@ref) does not solve it again.
 
-With no fixed centre, [`ConditionNumberIntensity`](@ref) takes the intensity and the fit from [`joint_rule_fit`](@ref), under the rule of its field `joint_fit`. The function returns `rho` and no fit with a fixed centre, and with an intensity that the user gives as a number.
+With no fixed centre, [`ConditionNumberIntensity`](@ref) takes the intensity and the fit from [`joint_rule_fit`](@ref), under the rule of its field `joint_fit`. Another rule returns `rho` and no fit with a fixed centre, and so does an intensity that the user gives as a number.
 
 With a fixed centre, [`ConditionNumberIntensity`](@ref) takes the search of [`tyler_intensity`](@ref), [`condition_search`](@ref) from [`search_start`](@ref), over the fits of [`bounded_fit`](@ref) at that centre. The search keeps the fit at the intensity that it returns, and the function returns that fit when it converged, see [`converged_fit`](@ref).
 
@@ -764,7 +764,7 @@ With a fixed centre, [`ConditionNumberIntensity`](@ref) takes the search of [`ty
 
 # Returns
 
-  - `(rho, fit)`: The intensity, and the location and the shape of the fit at `rho`. `fit` is `nothing` when the function did not solve that fit, or when no intensity below one passes. Under [`FixPilotCentre`](@ref), the fit can be the one at the pilot centre.
+  - `(rho, fit)`: The intensity, and the location and the shape of the fit at `rho`. `fit` is `nothing` when the function did not solve that fit, or when no intensity below one passes. It is also `nothing` when the search at a fixed centre keeps a fit that did not converge. Under [`FixPilotCentre`](@ref), the fit can be the one at the pilot centre.
 
 # Related
 
