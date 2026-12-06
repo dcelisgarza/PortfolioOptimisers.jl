@@ -153,8 +153,10 @@ end
     @testset "Determinism and orientation" begin
         for ce in (SCovariance(), MMCovariance())
             @test cov(ce, X) == StatsAPI.fit(ce, X).sigma
+            # The S search stops at a tolerance of sqrt(eps), so two orientations agree to that
+            # tolerance, not to the last bits.
             @test StatsAPI.fit(ce, permutedims(X); dims = 2).sigma ≈
-                  StatsAPI.fit(ce, X).sigma
+                  StatsAPI.fit(ce, X).sigma rtol = 1e-6
             @test cor(ce, X) ≈ POS.cov2cor_nan!(cov(ce, X))
         end
     end
