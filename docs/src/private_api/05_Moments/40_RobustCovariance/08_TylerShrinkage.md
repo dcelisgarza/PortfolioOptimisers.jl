@@ -15,6 +15,8 @@ PortfolioOptimisers.penalised_intensity
 PortfolioOptimisers.asymptotic_weight
 PortfolioOptimisers.condition_reached
 PortfolioOptimisers.joint_fit_intensity
+PortfolioOptimisers.converged_joint_fit
+PortfolioOptimisers.bounded_joint_fit
 PortfolioOptimisers.joint_fit_floor
 PortfolioOptimisers.tyler_fit
 ```

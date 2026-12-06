@@ -305,7 +305,9 @@ end
                                                         # src/21_Pipeline (#2106).
                                                         (:pipeline_step_factory, :factory) => "(b) a policy of the pipeline: only the optimiser and a nested pipeline take the weights. Its other method calls `factory`, a shared public verb (#2074, #2109, #2106)",
                                                         (:reset_time_dependent_step, :reset_time_dependent_estimator) => "(b) its `TimeDependent` arm throws for a fit with no folds, a job that differs from the method of the owner. Four functions share the callee (#2074, #2109, #2106)",
-                                                        (:rewrap_step, :rebuild_struct) => "(b) the owner is the constructor `PipelineStep`, which `rebuild_struct` calls and which owns no default. The bare form is a choice of the pipeline (#2109, #2106)")
+                                                        (:rewrap_step, :rebuild_struct) => "(b) the owner is the constructor `PipelineStep`, which `rebuild_struct` calls and which owns no default. The bare form is a choice of the pipeline (#2109, #2106)",
+                                                        # src/05_Moments/40_RobustCovariance (#2649).
+                                                        (:bounded_joint_fit, :converged_joint_fit) => "(interface) the method for a rule with no bound of the condition number: the step of the climb of `joint_fit_intensity` dispatches on the rule, and the method of `ConditionNumberIntensity` adds the test of `max_cond`. 2 functions share the callee `converged_joint_fit`, whose first check of the joint fit asks convergence alone (rule 3, #2649)")
     # The functions whose forward methods are interface methods, with the check that shows
     # it. #2072 adds a name after a check of each one.
     interface_functions = Dict{Symbol, String}(#
