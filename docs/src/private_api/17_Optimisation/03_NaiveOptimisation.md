@@ -15,5 +15,7 @@ assert_external_optimiser(opt::InverseVolatility)
 failed_hold_weights
 CoverFixedPointFit
 cover_fixed_point
+coverage_finaliser_reduction
 PortfolioOptimisers.group_frames(::InverseVolatility)
+PortfolioOptimisers.group_frames(::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
 ```

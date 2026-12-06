@@ -607,11 +607,13 @@ true
                                            (; members, scale, mws, wr, wb, wf, fees, sets,
                                             min_solved, ex, fb, strict),
                                            blend_td_defaults())
-        return new{typeof(members), typeof(scale), typeof(mws), typeof(wr), typeof(wb),
-                   typeof(wf), typeof(fees), typeof(sets), typeof(min_solved), typeof(ex),
-                   typeof(fb), typeof(strict), typeof(cache)}(members, scale, mws, wr, wb,
-                                                              wf, fees, sets, min_solved,
-                                                              ex, fb, strict, cache)
+        est = new{typeof(members), typeof(scale), typeof(mws), typeof(wr), typeof(wb),
+                  typeof(wf), typeof(fees), typeof(sets), typeof(min_solved), typeof(ex),
+                  typeof(fb), typeof(strict), typeof(cache)}(members, scale, mws, wr, wb,
+                                                             wf, fees, sets, min_solved, ex,
+                                                             fb, strict, cache)
+        warn_raw_readers(est)
+        return est
     end
 end
 function Blend(; members::Union{AbstractVector, TimeDependent},
@@ -862,6 +864,30 @@ function port_opt_view(bl::Blend, i, X::MatNum, args...)::Blend
 end
 function non_investable_universe(bl::Blend, ni::VecStr)::Blend
     return rebuild_struct(bl, (; sets = non_investable_sets(bl.sets, ni)))
+end
+"""
+    group_frames(bl::Blend) -> ReturnsFrames
+
+Walk the readers of a [`Blend`](@ref), for the warning of a forgotten raw reader and the gap rule of the head.
+
+The blend fits no prior, so its only readers are the slots of the block of its weight finaliser `wf`. [`field_frames`](@ref) walks every field but `members`, because each member is a head with its own group. A member [`Pipeline`](@ref) has a walk of its own. The walk stops at the fallback. With no prior, `refit` is `false`.
+
+# Arguments
+
+  - `bl`: The blend.
+
+# Returns
+
+  - `fr::ReturnsFrames`: The frames of the group of `bl`.
+
+# Related
+
+  - [`field_frames`](@ref)
+  - [`warn_raw_readers`](@ref)
+  - [`group_source`](@ref)
+"""
+function group_frames(bl::Blend)
+    return field_frames(bl, "", false, filter(!=(:members), fieldnames(typeof(bl))))
 end
 """
     blend_member_result(member, rd::ReturnsResult; kwargs...)

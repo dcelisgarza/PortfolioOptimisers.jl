@@ -626,18 +626,18 @@ function investable_finaliser(wf::WeightFinaliser, ::Any, ::Bool, ::Any, ::MatNu
 end
 """
     fit_finaliser_readers(wf::WeightFinaliser, pr, rd, strict::Bool) -> WeightFinaliser
-    fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::AbstractPriorResult, rd::ReturnsResult, strict::Bool) -> JuMPWeightFinaliser
+    fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPriorResult}, rd::ReturnsResult, strict::Bool) -> JuMPWeightFinaliser
 
 Fits the distance readers of a weight finaliser on the reduced prior and rows of its head.
 
 A distance reader can refuse an asset that the prior keeps, see [`DistanceReaderRefusalError`](@ref). A head calls this function through [`distance_reader_call`](@ref) before its own solve, so a refusal costs no solve, and the head fits again without the asset. The method for any other finaliser returns it unchanged.
 
-A reader of a [`JuMPWeightFinaliser`](@ref) that states `x_src = PriorSource()` reads the prior that the block reads, see [`finaliser_prior`](@ref). It is the fit of the prior `pe` of the finaliser when the finaliser states one, and the prior `pr` of the head otherwise. The returned finaliser then holds the prior of its block in `pe`, and its programme does not fit `pe` again.
+A reader of a [`JuMPWeightFinaliser`](@ref) that states `x_src = PriorSource()` reads the prior that the block reads, see [`finaliser_prior`](@ref). It is the fit of the prior `pe` of the finaliser when the finaliser states one, and the prior `pr` of the head otherwise. The returned finaliser then holds the prior of its block in `pe`, and its programme does not fit `pe` again. A head that fits no prior, such as [`EqualWeighted`](@ref), passes `pr = nothing`. A reader of a block that reads no prior then fits on the rows `rd`, as in [`rows_graph_constraints`](@ref). A schedule in `pe` with no `default` is refused by its name, see [`assert_prior_free_finaliser`](@ref).
 
 # Arguments
 
   - `wf`: The weight finaliser, on the assets of the mask.
-  - $(arg_dict[:pr])
+  - $(arg_dict[:pr]) It is `nothing` for a head that fits no prior.
   - $(arg_dict[:rd])
   - $(arg_dict[:strict])
 

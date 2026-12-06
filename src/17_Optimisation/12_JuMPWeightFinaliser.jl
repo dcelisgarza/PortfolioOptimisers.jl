@@ -299,21 +299,32 @@ function investable_finaliser(wf::JuMPWeightFinaliser, sets, strict::Bool, imsk,
     wf = rebuild_struct(wf, (; cbe = rebuild_struct(cbe, (; sets = nothing))))
     return isnothing(imsk) ? wf : port_opt_view(wf, findall(imsk), X)
 end
-function fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::AbstractPriorResult,
+function fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPriorResult},
                                rd::ReturnsResult, strict::Bool)
     if !any(fitted_on_rows, finaliser_readers(wf))
         return wf
     end
+    # A head that fits no prior gives none. A schedule in `pe` with no `default` is then
+    # refused by its name, as the programme refuses it.
+    if isnothing(pr)
+        assert_prior_free_finaliser(wf.pe, wf.cbe)
+    end
     # A reader under `PriorSource()` reads the prior that the block reads, which is the prior
     # `pe` of the finaliser when it states one. That prior takes the place of `pe`, so the
-    # programme of the finaliser does not fit it again.
+    # programme of the finaliser does not fit it again. With no prior, the readers read the
+    # returns data, as the block of a head that fits no prior resolves them.
     wf = reset_time_dependent_estimator(wf)
     prb = finaliser_prior(wf, pr, rd)
-    cte = centrality_constraints(wf.cte, prb; iv = rd.iv, ivpa = rd.ivpa, rd = rd,
+    src = something(prb, rd)
+    cte = centrality_constraints(wf.cte, src; iv = rd.iv, ivpa = rd.ivpa, rd = rd,
                                  strict = strict)
-    ple = phylogeny_constraints(wf.ple, prb; iv = rd.iv, ivpa = rd.ivpa, rd = rd)
+    ple = phylogeny_constraints(wf.ple, src; iv = rd.iv, ivpa = rd.ivpa, rd = rd)
     cbe = rebuild_struct(wf.cbe, (; cte = cte, ple = ple))
-    return rebuild_struct(wf, isnothing(wf.pe) ? (; cbe = cbe) : (; cbe = cbe, pe = prb))
+    return rebuild_struct(wf, if isnothing(wf.pe)
+                              (; cbe = cbe)
+                          else
+                              (; cbe = cbe, pe = something(prb, wf.pe))
+                          end)
 end
 function assert_prior_free_finaliser(wf::JuMPWeightFinaliser, head::Symbol)::Nothing
     # A finaliser with a prior, a Prior Result or a schedule of them fits the prior that its

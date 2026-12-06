@@ -892,6 +892,48 @@ end
     @test isnothing(PO.rows_needed(set))
 end
 
+@testset "A head that fits no prior walks and drops the readers of its finaliser" begin
+    # The frames of a head that fits no prior name the readers of its finaliser, as the frames
+    # of `InverseVolatility` do, so the head warns of a forgotten raw reader (#2638).
+    cc = CentralityConstraint()
+    wfr = JuMPWeightFinaliser(; slv = cslv, cte = cc)
+    heads = (wf -> EqualWeighted(; wf), wf -> RandomWeighted(; wf, seed = 3),
+             wf -> BestConstantRebalancedPortfolio(; wf),
+             wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], wf))
+    for h in heads
+        @test PO.group_frames(h(wfr)).raw == ["wf.cbe.cte"]
+        @test isempty(PO.group_frames(h(JuMPWeightFinaliser(; slv = cslv))).raw)
+        wfx = JuMPWeightFinaliser(; slv = cslv, cte = cc,
+                                  ple = SemiDefinitePhylogenyEstimator(;
+                                                                       x_src = ExcessSource()))
+        @test_logs (:warn,
+                    r"holds a reader that states `x_src = ExcessSource\(\)`.*`wf.cbe.cte`") h(wfx)
+    end
+    # A member of a Blend is a head with its own group, so the walk of the Blend stops at it.
+    @test isempty(PO.group_frames(Blend(; members = [EqualWeighted(; wf = wfr)])).raw)
+    # A reader of the finaliser that refuses an asset with zero variance drops it from the
+    # Coverage Universe, as the reader of `InverseVolatility` drops it from the Investable Mask.
+    # The book is the book of the head on the other assets.
+    Xz = copy(X)
+    Xz[:, 4] .= 0.0005
+    rdz = ReturnsResult(; nx = nx, X = Xz)
+    keep = setdiff(1:N, 4)
+    rdk = PO.port_opt_view(rdz, :, keep)
+    for h in heads[1:3]
+        res = @test_logs (:warn,
+                          r"cannot estimate the correlation of 1 asset\(s\).*\[\"a4\"\]") match_mode = :any optimise(h(wfr),
+                                                                                                                     rdz)
+        @test success(res)
+        @test res.imsk == (1:N .!= 4)
+        @test iszero(res.w[4])
+        @test res.w[keep] == optimise(h(wfr), rdk).w
+        @test_throws IsNonFiniteError optimise(PO.rebuild_struct(h(wfr), (; strict = true)),
+                                               rdz)
+    end
+    # A Blend holds no Investable Mask, so its reader refuses the asset.
+    @test_throws DistanceReaderRefusalError optimise(heads[4](wfr), rdz)
+end
+
 # The factor data of the testsets of the forms of the prior of the finaliser (#2589). The
 # row reads the loadings of the prior of the finaliser, and it binds on the equal book.
 ffx = ["A", "B", "C", "D", "E", "F"]
