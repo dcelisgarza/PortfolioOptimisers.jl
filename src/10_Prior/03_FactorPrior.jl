@@ -525,7 +525,7 @@ end
 
 Take the view of a factor fit at the assets whose moments the factor moments determine.
 
-[`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) call it after the regression and before the lift. A factor prior can state `NaN` for some factors and finite moments for the others. An asset that loads on such a factor has no moment, see [`determined_asset_mask`](@ref). The prior gives `NaN` for it, as for an asset outside the Coverage Universe. The other assets read the ready factors alone, and [`factor_lift`](@ref) lifts their moments.
+[`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) call it after the regression and before the lift. A factor prior can state `NaN` for some factors and finite moments for the others. An asset that loads on such a factor has no moment, see [`determined_asset_mask`](@ref). The prior gives `NaN` for it, as for an asset outside the Coverage Universe. The other assets read the ready factors alone, and [`factor_lift`](@ref) lifts their moments. [`AugmentedBlackLittermanPrior`](@ref) calls it after its regression too, and puts the determined assets into its joint system in place of a lift.
 
 # Algorithm
 
