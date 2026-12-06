@@ -36,6 +36,8 @@ A set with a slot that reads the prior fits its prior over the whole prefix at e
 
 A set whose readers read the rows and no prior fits no prior, and [`rows_needed`](@ref) states the rows that it holds. An exposure row over a [`FactorSpace`](@ref) that fits its loadings on the rows reads every row. Its space marks each asset with fewer than two cells, see [`space_fit_gaps`](@ref), and a user space states its own marks. The set holds a step while every asset is marked, as on the first row. An exposure row over a [`DependencySpace`](@ref) reads the last row alone, so the set projects from the first row. A [`FactorSpace`](@ref) that states its loadings reads no row, so the set projects the Start Allocation.
 
+A centrality or phylogeny estimator that does not state `x_src = PriorSource()` reads every row and no prior. It needs two rows for a correlation, so the set holds a step while the head holds one row. An asset with a gap in the rows that a plain graph reader reads leaves the step, see [`graph_reader_mask`](@ref).
+
 A MIP projection is not unique. So the identity between the Causal Pass and the Recursion Result is a property of the code path, the same solves in the same order on the same rows, and it holds exactly only with a deterministic solver.
 
 The set has no field for a budget, fees, the return term as an objective, the scalariser or the execution settings of the optimiser, and no slot of its block holds a `TimeDependent` schedule. At construction [`assert_risk_ceiling`](@ref) refuses a frontier or a per-asset `ub` on a measure, because a ceiling is one number. The set does not read the `rke` or the `scale` of a measure. The ceiling is a constraint, and the objective is the divergence plus the penalties. The Euclidean, Gram and diagonal geometries admit a negative lower bound. The entropic, Tsallis and log-barrier geometries refuse it, at the head's construction when the bound is a value ([`assert_geometry_admits_set`](@ref)) and at the projection when an estimator resolves it. The wealth factor of a leveraged allocation can reach zero on an extreme day. At that point the log wealth and the next gradient are undefined, and the set does not guard against it.
@@ -208,7 +210,7 @@ ProgrammeAllocationSet
 """
 @concrete struct ProgrammeAllocationSet <: AbstractProgrammeAllocationSet
     """
-    The prior estimator that the set fits on the head's rows at every step. The risk ceilings, the tracking errors, the centrality and phylogeny rows, an exposure row and the return floor use its result. The set does not read it when no slot reads the rows.
+    The prior estimator that the set fits on the head's rows at every step. The risk ceilings, the tracking errors, a centrality or phylogeny row under `x_src = PriorSource()`, an exposure row and the return floor use its result. The set does not read it when no slot reads the prior.
     """
     pe
     """
@@ -656,7 +658,7 @@ end
 
 Returns the number of rows that a programme set reads at a step.
 
-The set reads every row that the head has folded when it fits its prior on the rows, see [`set_reads_prior`](@ref) and [`allocation_set_prior`](@ref).
+The set reads every row that the head has folded when it fits its prior on the rows, see [`set_reads_prior`](@ref) and [`allocation_set_prior`](@ref). It reads every row too when its block holds a centrality or phylogeny estimator ([`fitted_on_rows`](@ref)), which reads the rows and no prior.
 
 Otherwise the exposure rows of `lcse` state the need, through the [`rows_needed`](@ref) of their spaces ([`exposure_rows_needed`](@ref)). The set then fits no prior.
 
@@ -664,7 +666,7 @@ A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row o
 
 # Algorithm
 
- 1. If the set fits its prior on the rows, return `nothing`.
+ 1. If the set fits its prior on the rows, or its block holds a graph reader, return `nothing`.
  2. Otherwise return the need of the exposure rows of `lcse`, `0` when it has none.
 
 # Returns
@@ -680,20 +682,25 @@ A [`DependencySpace`](@ref) reads the Exogenous Graph in force at the last row o
   - [`set_reads_prior`](@ref)
 """
 function rows_needed(set::ProgrammeAllocationSet)
-    return set_reads_prior(set) ? nothing : exposure_rows_needed(set.cbe.lcse)
+    # A graph reader reads every row that the head has folded, and no prior.
+    return if set_reads_prior(set) || any(fitted_on_rows, (set.cbe.cte, set.cbe.ple))
+        nothing
+    else
+        exposure_rows_needed(set.cbe.lcse)
+    end
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Tells whether a programme set fits its prior on the head's rows at a step.
 
-Five slots resolve on the prior of the set. The first is weight bounds that read the rows ([`bounds_read_rows`](@ref)), which stage 2 resolves on the rows beside the prior, see [`resolve_constraint_block`](@ref). The second is a risk ceiling that reads the rows ([`risk_reads_rows`](@ref)). The third is a slot of its block that reads the prior ([`block_reads_prior`](@ref)). The others are a graph reader of its block ([`fitted_on_rows`](@ref)) and a return floor.
+Four slots resolve on the prior of the set. The first is weight bounds that read the rows ([`bounds_read_rows`](@ref)), which stage 2 resolves on the rows beside the prior, see [`resolve_constraint_block`](@ref). The second is a risk ceiling that reads the rows ([`risk_reads_rows`](@ref)). The third is a slot of its block that reads the prior ([`block_reads_prior`](@ref)). The fourth is a return floor.
 
-A graph reader is a centrality or phylogeny estimator. It reads the returns data and no prior, but it reads every row that the head has folded. The set keeps the rows of its prior for it. An exposure row whose space reads no prior does not count. A [`FactorSpace`](@ref) that fits its loadings on the rows is such a row. It reads every row and no prior.
+A centrality or phylogeny estimator reads the prior only when it states `x_src = PriorSource()`, see [`graph_reads_prior`](@ref). Any other one reads every row that the head has folded and no prior, so it does not count. It keeps the set on every row, see [`rows_needed`](@ref). An exposure row whose space reads no prior does not count either. A [`FactorSpace`](@ref) that fits its loadings on the rows is such a row. It reads every row and no prior.
 
 # Algorithm
 
- 1. Return `true` when one of the five slots reads the prior or every row, and `false` otherwise.
+ 1. Return `true` when one of the four slots reads the prior, and `false` otherwise.
 
 # Arguments
 
@@ -713,7 +720,6 @@ function set_reads_prior(set::ProgrammeAllocationSet)::Bool
     return bounds_read_rows(set.wb) ||
            risk_reads_rows(set.r) ||
            block_reads_prior(set.cbe) ||
-           any(fitted_on_rows, (set.cbe.cte, set.cbe.ple)) ||
            !isnothing(set.ret)
 end
 """

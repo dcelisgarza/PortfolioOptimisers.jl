@@ -886,9 +886,9 @@ end
     @test_throws IsNothingError PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv,
                                                                          cte = cc),
                                                      WeightBounds(), fill(0.1, N))
-    # A programme set keeps its prior on every row for a graph reader.
+    # A programme set reads every row for a graph reader, and fits no prior for it (#2654).
     set = ProgrammeAllocationSet(; slv = cslv, cte = cc)
-    @test PO.set_reads_prior(set)
+    @test !PO.set_reads_prior(set)
     @test isnothing(PO.rows_needed(set))
 end
 

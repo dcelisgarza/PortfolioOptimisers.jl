@@ -681,9 +681,9 @@ end
 
 Tells whether the set's constraints can be built on the rows `X` of the step.
 
-A set that fits its prior on the rows, see [`set_reads_prior`](@ref), cannot be built while the head holds fewer than two rows. A covariance of one observation does not exist.
+A set that fits its prior on the rows, see [`set_reads_prior`](@ref), cannot be built while the head holds fewer than two rows. A covariance of one observation does not exist. A centrality or phylogeny estimator of a set that fits no prior reads the rows, and it estimates their correlation. The set cannot be built while the head holds fewer than two rows either.
 
-A set that fits no prior asks the spaces of its exposure rows. Each space states the assets that its basis cannot cover on the rows, see [`space_fit_gaps`](@ref). The set cannot be built while the spaces mark every asset, because no asset can carry the row yet. A [`FactorSpace`](@ref) that fits its loadings on the rows needs two cells of an asset, so it marks every asset of one row.
+A set that fits no prior then asks the spaces of its exposure rows. Each space states the assets that its basis cannot cover on the rows, see [`space_fit_gaps`](@ref). The set cannot be built while the spaces mark every asset, because no asset can carry the row yet. A [`FactorSpace`](@ref) that fits its loadings on the rows needs two cells of an asset, so it marks every asset of one row.
 
 A space that marks only some assets leaves them out of the step, see [`exposure_fit_mask`](@ref). A space that fits nothing on the rows marks no asset, so its set is built from the first row. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
 
@@ -693,8 +693,9 @@ The method that Julia selects is the algorithm.
 
  1. No rows: return `nothing`.
  2. Rows and a set that fits its prior: return the reason when `X` holds fewer than two rows.
- 3. Rows and a set that fits no prior: return the reason when [`exposure_fit_gaps`](@ref) marks every asset.
- 4. Otherwise return `nothing`.
+ 3. Rows, a set that fits no prior and a graph reader in its block ([`fitted_on_rows`](@ref)): return the reason when `X` holds fewer than two rows.
+ 4. Rows and a set that fits no prior: return the reason when [`exposure_fit_gaps`](@ref) marks every asset.
+ 5. Otherwise return `nothing`.
 
 # Arguments
 
@@ -719,6 +720,9 @@ function allocation_set_ready(set::ProgrammeAllocationSet, X::ReturnsResult)
     if set_reads_prior(set)
         held = size(X.X, 1) < 2
         reason = "the set's prior estimator fits on the head's rows and a covariance of one observation does not exist, so the step trades nothing until the head holds two"
+    elseif size(X.X, 1) < 2 && any(fitted_on_rows, (set.cbe.cte, set.cbe.ple))
+        held = true
+        reason = "a centrality or phylogeny estimator of the set reads the correlation of the head's rows, and a correlation of one observation does not exist, so the step trades nothing until the head holds two"
     else
         gap = exposure_fit_gaps(set.cbe.lcse, X)
         held = !isnothing(gap) && all(gap)
@@ -741,7 +745,7 @@ A solved programme returns its weights. A programme that does not solve, or whos
 
 A set that reads the rows fits its prior on the rows of the step, as a batch head does. The programme then runs on the prior's Investable Mask, also as a batch head does. It solves over the assets the prior prices, and gives a zero weight to every other asset. Under a time-varying panel, an asset without a listing for part of the window is outside the universe of a plain prior until the window no longer holds that part. So the programme gives it a zero, which is the one zero in the recursion's allocation that the rule's step did not make. A batch head gives the same zero. The asset comes back at the first step at which the prior prices it, and the rule's geometry decides whether the raw step then gives it weight, as for a zero in the Start Allocation.
 
-A set fits its prior only when a slot reads it, see [`set_reads_prior`](@ref). A set that reads no rows fits no prior. Neither does a set whose exposure rows read the rows and no prior, as a row over a [`DependencySpace`](@ref) does. Such a set solves over the full universe, less the assets that the rule leaves out.
+A set fits its prior only when a slot reads it, see [`set_reads_prior`](@ref). A set that reads no rows fits no prior. Neither does a set whose readers read the rows and no prior. An exposure row over a [`DependencySpace`](@ref) is such a reader. A centrality or phylogeny estimator that does not state `x_src = PriorSource()` is one too. Such a set solves over the full universe, less the assets that the rule leaves out and that its readers cannot read on the rows.
 
 An exposure row that fits its loadings on the rows also leaves out an asset with fewer than two cells in the rows, see [`exposure_fit_mask`](@ref).
 

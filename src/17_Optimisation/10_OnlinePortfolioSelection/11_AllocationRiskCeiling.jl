@@ -138,7 +138,7 @@ Fits the prior result that a programme set's row-reading slots are built on.
 
 The set fits its `pe` on the rows that the head holds, the same way a batch head fits a prior on any returns data. The prior reads its own source, whatever the source of the head's step is. When it states `x_src = ExcessSource()` the fit reads `X - B`, which [`benchmark_relative_returns`](@ref) gives. The fit reads the Asset Panel beside the rows, so the result answers `NaN` at an asset outside the prior's Coverage Universe.
 
-A set fits its prior only when a slot reads it, see [`set_reads_prior`](@ref). A set whose readers read the rows and no prior fits nothing. An exposure row over a [`DependencySpace`](@ref) is such a reader. A [`BoundedAllocationSet`](@ref) reads no rows, so no caller asks it for a prior.
+A set fits its prior only when a slot reads it, see [`set_reads_prior`](@ref). A set whose readers read the rows and no prior fits nothing. An exposure row over a [`DependencySpace`](@ref) is such a reader. A centrality or phylogeny estimator that does not state `x_src = PriorSource()` is one too. A [`BoundedAllocationSet`](@ref) reads no rows, so no caller asks it for a prior.
 
 # Algorithm
 
@@ -376,22 +376,20 @@ function exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsRe
     return keep
 end
 """
-    allocation_set_entry_mask(imsk::Option{BitVector}, b::Tuple{ProgrammeAllocationSet, ReturnsResult, Nothing})
-    allocation_set_entry_mask(imsk::Option{BitVector}, b::Tuple{ProgrammeAllocationSet, ReturnsResult, AbstractPriorResult})
+    allocation_set_entry_mask(imsk::Option{BitVector}, b::Tuple{ProgrammeAllocationSet, ReturnsResult, Option{<:AbstractPriorResult}})
 
 Intersects the Investable Mask of a JuMP head with the mask of a block of a set, at the entry of the head.
 
 The shared entry [`resolve_block_entry`](@ref) folds the function over the entries of its blocks. A JuMP head first composes the mask of its own block with [`distance_reader_entry_mask`](@ref), in [`resolve_jump_optimiser`](@ref). The bare head of the projection programme of [`project`](@ref) starts from the mask of the prior of its set, so the set prices every asset that the bare head keeps, and no asset raises the warning of [`allocation_set_priced_mask`](@ref). The mask of the block of a set follows the same rules as the mask of the head, on the prior and the rows of the set. So an asset that one block cannot read departs from every block.
 
-A set that fits no prior has no distance reader. Its exposure rows can still fit their basis on the rows, and an asset that such a fit cannot cover departs, see [`exposure_fit_mask`](@ref).
+A set that fits no prior has no mask from a prior. Its exposure rows can still fit their basis on the rows, and an asset that such a fit cannot cover departs, see [`exposure_fit_mask`](@ref). Its centrality and phylogeny estimators read the rows and no prior. The rules of the graph readers then read the rows in place of the prior.
 
 # Algorithm
 
- 1. When the prior `pr` of the entry is `nothing`, compose `imsk` with the assets that the exposure rows cover on `X`, [`exposure_fit_mask`](@ref). Return it.
- 2. Read the `strict` flag of the online head with [`projection_step_strict`](@ref).
- 3. Intersect `imsk` with the assets that `pr` prices, with [`allocation_set_priced_mask`](@ref).
- 4. Compose the result with the assets that a [`FeatureDistance`](@ref) of the readers `ple` and `cte` of the set can read, [`feature_readable_mask`](@ref), on `X`.
- 5. Compose the result with the assets that a plain graph reader of the set can read, [`graph_reader_mask`](@ref), on `pr` and `X`, and return it. Its warning names the Allocation Set as the owner of the reader.
+ 1. Read the `strict` flag of the online head with [`projection_step_strict`](@ref).
+ 2. When the prior `pr` of the entry is `nothing`, compose `imsk` with the assets that the exposure rows cover on `X`, [`exposure_fit_mask`](@ref). Otherwise intersect `imsk` with the assets that `pr` prices, with [`allocation_set_priced_mask`](@ref).
+ 3. Compose the result with the assets that a [`FeatureDistance`](@ref) of the readers `ple` and `cte` of the set can read, [`feature_readable_mask`](@ref), on `X`.
+ 4. Compose the result with the assets that a plain graph reader of the set can read, [`graph_reader_mask`](@ref), on `pr` and `X`, and return it. `X` stands in for a `pr` that is `nothing`. Its warning names the Allocation Set as the owner of the reader.
 
 # Arguments
 
@@ -414,20 +412,20 @@ A set that fits no prior has no distance reader. Its exposure rows can still fit
   - [`resolve_allocation_set_block`](@ref)
 """
 function allocation_set_entry_mask(imsk::Option{BitVector},
-                                   b::Tuple{ProgrammeAllocationSet, ReturnsResult, Nothing})
-    set, X, _ = b
-    return exposure_fit_mask(imsk, exposure_fit_gaps(set.cbe.lcse, X), X,
-                             projection_step_strict())
-end
-function allocation_set_entry_mask(imsk::Option{BitVector},
                                    b::Tuple{ProgrammeAllocationSet, ReturnsResult,
-                                            AbstractPriorResult})
+                                            Option{<:AbstractPriorResult}})
     set, X, pr = b
     strict = projection_step_strict()
     readers = (set.ple, set.cte)
-    pmsk = allocation_set_priced_mask(imsk, investable_mask(pr), X, strict)
-    return graph_reader_mask(readers, feature_readable_mask(readers, pmsk, X), pr, X,
-                             strict, "the Allocation Set")
+    pmsk = if isnothing(pr)
+        exposure_fit_mask(imsk, exposure_fit_gaps(set.cbe.lcse, X), X, strict)
+    else
+        allocation_set_priced_mask(imsk, investable_mask(pr), X, strict)
+    end
+    # A graph reader of a set that fits no prior reads the rows, which stand in for the
+    # prior, as they do when the block resolves it.
+    return graph_reader_mask(readers, feature_readable_mask(readers, pmsk, X),
+                             something(pr, X), X, strict, "the Allocation Set")
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
