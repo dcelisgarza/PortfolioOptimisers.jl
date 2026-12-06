@@ -383,6 +383,169 @@ function cross_sectional_scatter_assets(ce::StatsBase.CovarianceEstimator, S::Ma
     return all(cmsk) ? nothing : cmsk
 end
 """
+    cross_sectional_complete_scatter(scomp::DiagonalCompletion,
+                                     ce::StatsBase.CovarianceEstimator, C::MatNum, S::MatNum,
+                                     cmsk::BitVector) -> MatNum
+    cross_sectional_complete_scatter(scomp::PairwiseCompletion,
+                                     ce::StatsBase.CovarianceEstimator, C::MatNum, S::MatNum,
+                                     cmsk::BitVector) -> MatNum
+
+Return the matrix that the threshold of a Cross-Sectional Factor Prior reads, with the pairs that a robust scatter leaves out.
+
+[`cross_sectional_idiosyncratic_covariance`](@ref) calls it when `ce` reads only the assets of `cmsk`, which [`cross_sectional_scatter_assets`](@ref) gives. The batch fit and the call with no data of the carry fold reach it over the same rows, and the two agree.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`DiagonalCompletion`](@ref): return `C`. Each pair with an asset outside the core keeps `NaN`, so the threshold gives it zero.
+ 2. [`PairwiseCompletion`](@ref):
+     1. Convert `C` to a correlation. The core block is the correlation that the threshold computes from `C`, and the diagonal is one.
+     2. For each pair with an asset outside `cmsk`, take the rows of `S` at which both assets are finite. With fewer than `minobs` such rows, keep `NaN`.
+     3. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError`, or that warns, keeps `NaN`, see [`cross_sectional_pair_correlation`](@ref).
+     4. Warn once with the pairs that keep `NaN` after a fit, and return the correlation.
+
+# Arguments
+
+  - `scomp`: The Scatter Completion of the prior.
+  - `ce`: Covariance estimator of the standardised idiosyncratic returns.
+  - `C`: The covariance of the core, expanded onto every asset with `NaN` outside the core.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`.
+  - `cmsk`: `true` at each asset of the core.
+
+# Returns
+
+  - `C::MatNum`: `C` under [`DiagonalCompletion`](@ref), and the correlation under [`PairwiseCompletion`](@ref).
+
+# Related
+
+  - [`AbstractScatterCompletion`](@ref)
+  - [`cross_sectional_idiosyncratic_covariance`](@ref)
+  - [`cross_sectional_thresholded_covariance`](@ref)
+  - [`cross_sectional_pair_correlation`](@ref)
+"""
+function cross_sectional_complete_scatter(::DiagonalCompletion,
+                                          ::StatsBase.CovarianceEstimator, C::MatNum,
+                                          ::MatNum, ::BitVector)
+    return C
+end
+function cross_sectional_complete_scatter(scomp::PairwiseCompletion,
+                                          ce::StatsBase.CovarianceEstimator, C::MatNum,
+                                          S::MatNum, cmsk::BitVector)
+    # The threshold divides by the square roots of the diagonal, which are one here, so the
+    # core block reaches it as the correlation that it computes from `C` itself.
+    R = StatsBase.cov2cor(Matrix(C), sqrt.(LinearAlgebra.diag(C)))
+    F = isfinite.(S)
+    bad = Tuple{Int, Int}[]
+    for j in axes(R, 2), i in 1:(j - 1)
+        if cmsk[i] && cmsk[j]
+            continue
+        end
+        rows = view(F, :, i) .& view(F, :, j)
+        if count(rows) < scomp.minobs
+            continue
+        end
+        r = cross_sectional_pair_correlation(obs_weights_view(ce, rows), S[rows, [i, j]])
+        if !(isfinite(r))
+            push!(bad, (i, j))
+        end
+        R[i, j] = R[j, i] = r
+    end
+    for i in axes(R, 1)
+        R[i, i] = one(eltype(R))
+    end
+    if !isempty(bad)
+        @warn("The pairwise fit of the idiosyncratic scatter refused its rows or warned for the asset pairs $(bad). Each such pair takes no correlation.",
+              maxlog = log_limit(:warn), _id = @log_id())
+    end
+    return R
+end
+"""
+    cross_sectional_pair_correlation(ce::StatsBase.CovarianceEstimator, X::MatNum) -> Number
+
+Return the correlation of a fit of a covariance estimator on two columns, or `NaN` when the fit fails.
+
+[`PairwiseCompletion`](@ref) fits each pair on few rows, and a robust fit can fail there. A fit fails when it refuses the rows with a `DomainError`, as a robust scatter does with rows on a line. It also fails when it warns, as a fixed point that does not converge does. Such a fit returns its last iterate, which need not be a fit of the rows. The function reads the warning and does not pass it on, so the caller names the pair once.
+
+# Arguments
+
+  - `ce`: Covariance estimator, with its observation weights cut to the rows of `X`.
+  - `X`: The two columns over the rows that both assets share, `observations × 2`.
+
+# Returns
+
+  - `r::Number`: The correlation of the fit, or `NaN`.
+
+# Related
+
+  - [`cross_sectional_complete_scatter`](@ref)
+  - [`WarnFlagLogger`](@ref)
+"""
+function cross_sectional_pair_correlation(ce::StatsBase.CovarianceEstimator, X::MatNum)
+    lg = WarnFlagLogger(Base.CoreLogging.current_logger(), Ref(false))
+    C = try
+        Base.CoreLogging.with_logger(() -> Statistics.cov(ce, X; dims = 1), lg)
+    catch err
+        if !(err isa DomainError)
+            rethrow()
+        end
+        nothing
+    end
+    T = real(eltype(X))
+    return if isnothing(C) || lg.warned[]
+        T(NaN)
+    else
+        C[1, 2] / sqrt(C[1, 1] * C[2, 2])
+    end
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+A logger that records whether a call warned, and passes each message of a lower level on.
+
+[`cross_sectional_pair_correlation`](@ref) runs a fit under it, so that a warning of the fit marks the fit as failed. A message of the level `Warn` or above sets `warned` and goes no further. Each other message goes to `parent` under its own filters.
+
+# Fields
+
+$(DocStringExtensions.TYPEDFIELDS)
+
+# Related
+
+  - [`cross_sectional_pair_correlation`](@ref)
+"""
+@concrete struct WarnFlagLogger <: Base.CoreLogging.AbstractLogger
+    """
+    The logger that takes each message below the level `Warn`.
+    """
+    parent
+    """
+    `true` once a message of the level `Warn` or above arrives.
+    """
+    warned
+    function WarnFlagLogger(parent::Base.CoreLogging.AbstractLogger,
+                            warned::Base.RefValue{Bool})
+        return new{typeof(parent), typeof(warned)}(parent, warned)
+    end
+end
+function Base.CoreLogging.min_enabled_level(lg::WarnFlagLogger)
+    return min(Base.CoreLogging.Warn, Base.CoreLogging.min_enabled_level(lg.parent))
+end
+function Base.CoreLogging.shouldlog(lg::WarnFlagLogger, level, args...)
+    return level >= Base.CoreLogging.Warn ||
+           (level >= Base.CoreLogging.min_enabled_level(lg.parent) &&
+            Base.CoreLogging.shouldlog(lg.parent, level, args...))
+end
+function Base.CoreLogging.catch_exceptions(lg::WarnFlagLogger)
+    return Base.CoreLogging.catch_exceptions(lg.parent)
+end
+function Base.CoreLogging.handle_message(lg::WarnFlagLogger, level, args...; kwargs...)
+    if level >= Base.CoreLogging.Warn
+        lg.warned[] = true
+        return nothing
+    end
+    return Base.CoreLogging.handle_message(lg.parent, level, args...; kwargs...)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the idiosyncratic covariance of the latest observation from the covariance of the standardised idiosyncratic returns.
@@ -771,3 +934,5 @@ function cross_sectional_carry_forecast_returns(pe::CrossSectionalFactorPrior,
     end
     return cross_sectional_forecast_window(pe, st.win, st.der)
 end
+
+public cross_sectional_complete_scatter

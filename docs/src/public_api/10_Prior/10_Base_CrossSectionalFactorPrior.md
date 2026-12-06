@@ -34,4 +34,12 @@ UnmaskedUnfittedReturn
 PortfolioOptimisers.unfitted_factor_returns
 ```
 
+The scatter completion rule of a [`CrossSectionalFactorPrior`](@ref) says what correlation a pair takes when a robust idiosyncratic scatter leaves out one of its assets. [`DiagonalCompletion`](@ref), the default, gives it none, and [`PairwiseCompletion`](@ref) fits the pair on the rows that it shares. [`cross_sectional_complete_scatter`](@ref) applies the rule.
+
+```@docs
+AbstractScatterCompletion
+DiagonalCompletion
+PairwiseCompletion
+```
+
 Every other name of this topic is private. The [private page](@ref private-api-base-cross-sectional-factor-prior) documents them.

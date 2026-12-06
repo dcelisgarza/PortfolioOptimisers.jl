@@ -1087,14 +1087,18 @@ end
         # A threshold of zero answers the variances and never reads `ce`, so it never asks.
         @test PO.cross_sectional_idiosyncratic_covariance(0.0,
                                                           PortfolioOptimisersCovariance(),
-                                                          nothing, S, ev, amsk) === ev
+                                                          nothing,
+                                                          PortfolioOptimisers.DiagonalCompletion(),
+                                                          S, ev, amsk) === ev
 
         # A plain moment estimator refuses a gapped sample, so the overlay fills for it, and
         # the fill is the fallback zero and nothing else.
         plain = PortfolioOptimisersCovariance()
         @test iszero(PO.gap_fill_value(plain))
         @test_throws PO.IsNonFiniteError Statistics.cov(plain, S; dims = 1)
-        Dp = PO.cross_sectional_idiosyncratic_covariance(th, plain, nothing, S, ev, amsk)
+        Dp = PO.cross_sectional_idiosyncratic_covariance(th, plain, nothing,
+                                                         PortfolioOptimisers.DiagonalCompletion(),
+                                                         S, ev, amsk)
         @test isapprox(Dp, overlay_tail(Statistics.cov(plain, Z; dims = 1)))
         @test all(isfinite, Dp)
 
@@ -1102,7 +1106,9 @@ end
         # masked estimator's own.
         ce = ExpWeightedCovariance(; centring = PreCentred())
         @test isnan(PO.gap_fill_value(ce))
-        Dg = PO.cross_sectional_idiosyncratic_covariance(th, ce, nothing, S, ev, amsk)
+        Dg = PO.cross_sectional_idiosyncratic_covariance(th, ce, nothing,
+                                                         PortfolioOptimisers.DiagonalCompletion(),
+                                                         S, ev, amsk)
         @test isapprox(Dg,
                        overlay_tail(Statistics.cov(ce, S; dims = 1, active_mask = amsk)))
         # The fill would have moved it: the mask freezes a delisted asset's block, and the
@@ -1124,8 +1130,9 @@ end
                                                                                                  ce = ce,
                                                                                                  mp = MatrixProcessing(;
                                                                                                                        pdm = nothing)),
-                                                                   nothing, S, ev, amsk),
-                       Dg)
+                                                                   nothing,
+                                                                   PortfolioOptimisers.DiagonalCompletion(),
+                                                                   S, ev, amsk), Dg)
     end
     @testset "The overlay block is exactly symmetric, so the clip keeps a square root (#1604)" begin
         # `R .* se .* se'` multiplies the two triangles in a different order. On this block the
@@ -1147,9 +1154,13 @@ end
         clip = Posdef(; alg = ClippedNearestCorrelation())
         @test !LinearAlgebra.issymmetric(Dp)
         @test PO.posdef_accepts(clip.alg, Dp)
-        D0 = PO.cross_sectional_idiosyncratic_covariance(th, ce, nothing, S, ev, amsk)
+        D0 = PO.cross_sectional_idiosyncratic_covariance(th, ce, nothing,
+                                                         PortfolioOptimisers.DiagonalCompletion(),
+                                                         S, ev, amsk)
         @test D0 == LinearAlgebra.Symmetric(Dp, :L)
-        D = PO.cross_sectional_idiosyncratic_covariance(th, ce, clip, S, ev, amsk)
+        D = PO.cross_sectional_idiosyncratic_covariance(th, ce, clip,
+                                                        PortfolioOptimisers.DiagonalCompletion(),
+                                                        S, ev, amsk)
         @test LinearAlgebra.issymmetric(D)
         @test D == D0
         Q = PO.matrix_square_root(EigenFallbackSquareRoot(), D)
@@ -2067,7 +2078,9 @@ end
         _, X, _ = PO.cross_sectional_correlation_rows(ce, S, amsk)
         @test size(X) == (0, 4)
         @test isnothing(PO.cross_sectional_scatter_message(ce, S, amsk))
-        D = PO.cross_sectional_idiosyncratic_covariance(0.5, ce, Posdef(), S, ev, amsk)
+        D = PO.cross_sectional_idiosyncratic_covariance(0.5, ce, Posdef(),
+                                                        PortfolioOptimisers.DiagonalCompletion(),
+                                                        S, ev, amsk)
         @test LinearAlgebra.isdiag(D) && LinearAlgebra.diag(D) ≈ ev
     end
     # A robust scatter keeps its row limit over no row, so the prior gives the `NaN` estimate.
@@ -2178,8 +2191,9 @@ end
     amsk0[1, :] .= false
     @test PO.cross_sectional_scatter_assets(MCDCovariance(), S, amsk0) == falses(4)
     @test isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk0))
-    D = PO.cross_sectional_idiosyncratic_covariance(0.5, MCDCovariance(), Posdef(), S, ev,
-                                                    amsk0)
+    D = PO.cross_sectional_idiosyncratic_covariance(0.5, MCDCovariance(), Posdef(),
+                                                    PortfolioOptimisers.DiagonalCompletion(),
+                                                    S, ev, amsk0)
     @test LinearAlgebra.isdiag(D) && LinearAlgebra.diag(D) ≈ ev
 end
 
@@ -2244,6 +2258,129 @@ end
     # active at every row, and the guard reads the row limit over no row.
     @test isnothing(PO.cross_sectional_scatter_assets(MCDCovariance(), fill(NaN, 3, 2),
                                                       trues(3, 2)))
+end
+
+# A covariance estimator of a caller that needs data in general position and fits as
+# `Covariance()`. Its fit logs `msg` at `level`, or raises `err` when it is not `nothing`, so
+# it stands for a fit that does not converge or that refuses its rows.
+struct CsfpLoggingScatter{E} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    level::Base.CoreLogging.LogLevel
+    err::E
+end
+function PortfolioOptimisers.needs_general_position(::CsfpLoggingScatter)
+    return true
+end
+function Statistics.cov(ce::CsfpLoggingScatter, X::PortfolioOptimisers.MatNum; kwargs...)
+    if !(isnothing(ce.err))
+        throw(ce.err)
+    end
+    @logmsg ce.level "the fit of the pair logs"
+    return cov(Covariance(), X; kwargs...)
+end
+
+@testset "A Scatter Completion gives each pair that a robust idiosyncratic scatter leaves out a fit on the rows that the pair shares (#2661)" begin
+    PO = PortfolioOptimisers
+    @test_throws DomainError PairwiseCompletion(; minobs = 0)
+    @test PairwiseCompletion(3).minobs == 3
+    # Under the default, an asset outside the core takes the diagonal. Under the pairwise
+    # rule it correlates with the assets that it trades beside, the fold equals the batch
+    # fit, and a window with no listing reads every asset, so the rule changes nothing.
+    rd = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0.3,
+                    delisting_proba = 0, missing_ratio = 0, seed = 1).rd
+    rd0 = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0,
+                     delisting_proba = 0, missing_ratio = 0, seed = 1).rd
+    for ce in
+        (MCDCovariance(), SCovariance(), MMCovariance(), TylerCovariance(), Covariance())
+        pa = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                       ce = ce, minra = 5)
+        pp = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                       ce = ce, minra = 5, scomp = PairwiseCompletion())
+        @test pa.scomp === DiagonalCompletion()
+        pra, prp, pro, pa0, pp0 = with_logger(NullLogger()) do
+            return prior(pa, rd), prior(pp, rd), prior(partial_fit!(pp, rd)),
+                   prior(pa, rd0), prior(pp, rd0)
+        end
+        @test isequal(pp0.sigma, pa0.sigma)
+        # A robust `ce` keeps its rows on the fold, so the fold equals the batch fit bitwise.
+        # A plain `ce` folds its moments, so it agrees up to round-off.
+        @test isapprox(pro.sigma, prp.sigma; rtol = 1e-12, nans = true) &&
+              isequal(pro.mu, prp.mu)
+        @test !PO.needs_general_position(ce) || isequal(pro.sigma, prp.sigma)
+        st = partial_fit!(pp, PO.port_opt_view(rd, 1:120, :))
+        st = partial_fit!(st, PO.port_opt_view(rd, 121:200, :))
+        ps = with_logger(() -> prior(st), NullLogger())
+        i = csfp_investable(prp)
+        @test isapprox(ps.sigma[i, i], prp.sigma[i, i]; rtol = 1e-12)
+        S, amr = csfp_scatter_input(pp, prp, rd)
+        cmsk = PO.cross_sectional_scatter_assets(ce, S, amr)
+        if isnothing(cmsk)
+            # A plain `ce` reads every asset, so the rule changes nothing.
+            @test isequal(prp.sigma, pra.sigma)
+            continue
+        end
+        out = filter(j -> !cmsk[j], i)
+        Da, Dp = pra.rr.esigma, prp.rr.esigma
+        tol = 1e-12 * maximum(LinearAlgebra.diag(Da)[i])
+        @test all(abs(Da[j, k]) <= tol for j in out for k in i if k != j)
+        @test any(abs(Dp[j, k]) > tol for j in out for k in i if k != j)
+        @test isapprox(LinearAlgebra.diag(Dp)[i], LinearAlgebra.diag(Da)[i])
+        @test LinearAlgebra.isposdef(LinearAlgebra.Symmetric(Dp[i, i]))
+    end
+    # Asset 3 shares rows 1 to 6 with assets 1 and 2, and asset 4 shares three rows with each
+    # asset. With `minobs = 4` the pairs of asset 3 take the correlation of a fit on their
+    # rows, the pairs of asset 4 keep `NaN`, and the core block is the correlation of `C`.
+    S = [0.1 0.3 -0.2 NaN; 0.2 -0.1 0.4 NaN; -0.4 0.2 -0.3 NaN; 0.5 0.6 0.2 NaN;
+         0.3 -0.5 0.1 NaN; -0.2 0.1 -0.6 0.7; 0.6 0.4 NaN -0.1; -0.1 -0.3 NaN 0.2]
+    cmsk = BitVector([true, true, false, false])
+    C = PO.expand_moment([2.0 0.5; 0.5 1.0], cmsk)
+    pc = PairwiseCompletion(; minobs = 4)
+    @test PO.cross_sectional_complete_scatter(DiagonalCompletion(), Covariance(), C, S,
+                                              cmsk) === C
+    R = PO.cross_sectional_complete_scatter(pc, Covariance(), C, S, cmsk)
+    @test R[1, 2] == R[2, 1] == 0.5 / sqrt(2.0)
+    @test all(isone, LinearAlgebra.diag(R))
+    for j in 1:2
+        @test R[j, 3] == R[3, j] ≈ cor(S[1:6, j], S[1:6, 3])
+        @test isnan(R[j, 4]) && isnan(R[4, j])
+    end
+    @test isnan(R[3, 4])
+    # With `minobs = 3` the three rows of asset 4 are enough, and the one row that it shares
+    # with asset 3 is not.
+    R3 = PO.cross_sectional_complete_scatter(PairwiseCompletion(; minobs = 3), Covariance(),
+                                             C, S, cmsk)
+    @test R3[1, 4] ≈ cor(S[6:8, 1], S[6:8, 4]) && isnan(R3[3, 4])
+    # A pair whose fit warns or refuses its rows keeps `NaN`, and one warning names each such
+    # pair. A message below the level of a warning reaches the logger of the caller, and an
+    # error of another kind passes through.
+    for ce in (CsfpLoggingScatter(Base.CoreLogging.Warn, nothing),
+               CsfpLoggingScatter(Base.CoreLogging.Info, DomainError(0.0, "a line")))
+        R = @test_logs (:warn, r"\(1, 3\), \(2, 3\)") PO.cross_sectional_complete_scatter(pc,
+                                                                                          ce,
+                                                                                          C,
+                                                                                          S,
+                                                                                          cmsk)
+        @test isnan(R[1, 3]) && isnan(R[2, 3]) && R[1, 2] == 0.5 / sqrt(2.0)
+    end
+    ce = CsfpLoggingScatter(Base.CoreLogging.Info, nothing)
+    r = @test_logs (:info, "the fit of the pair logs") PO.cross_sectional_pair_correlation(ce,
+                                                                                           S[1:6,
+                                                                                             [1,
+                                                                                              3]])
+    @test r ≈ cor(S[1:6, 1], S[1:6, 3])
+    @test_throws ArgumentError PO.cross_sectional_pair_correlation(CsfpLoggingScatter(Base.CoreLogging.Info,
+                                                                                      ArgumentError("no")),
+                                                                   S[1:6, [1, 3]])
+    # The logger of the fit takes its exception rule from the logger of the caller.
+    for c in (true, false)
+        parent = Test.TestLogger(; catch_exceptions = c)
+        @test Base.CoreLogging.catch_exceptions(PO.WarnFlagLogger(parent, Ref(false))) == c
+    end
+    # A Tyler fit of two assets, most of whose returns at one asset are zero, has no fixed
+    # point, so it warns that it does not converge. The pair keeps `NaN`, and the warning of
+    # the fit does not reach the caller.
+    rng = StableRNG(2661)
+    X = [hcat(randn(rng, 40), vcat(zeros(z), randn(rng, 40 - z))) for z in (20, 25)][2]
+    @test (@test_logs PO.cross_sectional_pair_correlation(TylerCovariance(), X)) |> isnan
 end
 
 # A covariance estimator of a caller that folds through the `Covariance` that it holds, and

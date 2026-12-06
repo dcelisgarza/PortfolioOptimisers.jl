@@ -174,7 +174,9 @@ end
         Df = PO.cross_sectional_idiosyncratic_covariance(0.1,
                                                          ExpWeightedCovariance(;
                                                                                centring = PreCentred()),
-                                                         nothing, Sf, pr.rr.vs[end, :], amr)
+                                                         nothing,
+                                                         PortfolioOptimisers.DiagonalCompletion(),
+                                                         Sf, pr.rr.vs[end, :], amr)
         @test count(!iszero, Df[rs, rs]) - length(rs) == 72
 
         # On the large panel the block before its repair agrees on every pair whose two assets
@@ -196,7 +198,9 @@ end
         B = PO.cross_sectional_idiosyncratic_covariance(0.1,
                                                         ExpWeightedCovariance(;
                                                                               centring = PreCentred()),
-                                                        nothing, Z, pl.rr.vs[end, :], amr)
+                                                        nothing,
+                                                        PortfolioOptimisers.DiagonalCompletion(),
+                                                        Z, pl.rr.vs[end, :], amr)
         E = load("PitLargeOverlayRaw", "IdioCov")
         st = partial_fit!(ExpWeightedCovariance(; centring = PreCentred()), Z;
                           active_mask = amr).cache

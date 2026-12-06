@@ -342,6 +342,7 @@ $(DocStringExtensions.FIELDS)
                               ve::StatsBase.CovarianceEstimator = RegimeAdjustedExpWeightedVariance(; centring = PreCentred()),
                               ce::StatsBase.CovarianceEstimator = ExpWeightedCovariance(; centring = PreCentred()),
                               pdm::AbstractPosdefEstimator = Posdef(; alg = ClippedNearestCorrelation()),
+                              scomp::AbstractScatterCompletion = DiagonalCompletion(),
                               f_mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                               mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                               srep::Option{<:AbstractSystematicRepair} = nothing,
@@ -486,6 +487,10 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     """
     pdm
     """
+    Scatter Completion, the rule that states the correlation of each pair with an asset outside the core of a robust `ce`, a member of [`AbstractScatterCompletion`](@ref). The core is the set of assets of [`cross_sectional_scatter_assets`](@ref). Under [`DiagonalCompletion`](@ref), the default, such an asset takes the diagonal. Under [`PairwiseCompletion`](@ref), each such pair takes the correlation of a fit of `ce` on the rows that the pair shares, and `pdm` repairs the matrix. The fit reads it only when `th` is positive and `ce` answers `true` to [`needs_general_position`](@ref).
+    """
+    scomp
+    """
     $(field_dict[:f_mp]) It processes the factor covariance that `pe` states, which is a different matrix from the asset covariance that `mp` processes. The factor covariance is on the factor axis, `pe` estimates it from the factor-return series, and a Factor Family that drops a member can leave it singular. [`cross_sectional_lift`](@ref) takes its square root under `mtx_sqrt` for the low-rank square root, so under the default `mtx_sqrt` a factor covariance that is not positive definite fails there rather than in the asset block.
     """
     @fprop f_mp
@@ -583,6 +588,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
                                        ve::StatsBase.CovarianceEstimator,
                                        ce::StatsBase.CovarianceEstimator,
                                        pdm::AbstractPosdefEstimator,
+                                       scomp::AbstractScatterCompletion,
                                        f_mp::AbstractMatrixProcessingEstimator,
                                        mp::AbstractMatrixProcessingEstimator,
                                        srep::Option{<:AbstractSystematicRepair}, th::Real,
@@ -629,9 +635,9 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
         assert_systematic_repair(srep, mp)
         assert_matrix_processing_posdef(mp)
         # One tuple of the fields gives both the type parameters and the values.
-        fs = (factors, neutralise, families, unseen, cre, wa, pe, ve, ce, pdm, f_mp, mp,
-              srep, th, bp, mcap, bw, lag, minra, rfe, lambda, c, ofit, l1mask, ufmask, lx,
-              mtx_sqrt, ex, choice, carry, cache)
+        fs = (factors, neutralise, families, unseen, cre, wa, pe, ve, ce, pdm, scomp, f_mp,
+              mp, srep, th, bp, mcap, bw, lag, minra, rfe, lambda, c, ofit, l1mask, ufmask,
+              lx, mtx_sqrt, ex, choice, carry, cache)
         return new{map(typeof, fs)..., typeof(x_src)}(fs..., x_src)
     end
 end
@@ -651,6 +657,7 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
                                                                                              centring = PreCentred()),
                                    pdm::AbstractPosdefEstimator = Posdef(;
                                                                          alg = ClippedNearestCorrelation()),
+                                   scomp::AbstractScatterCompletion = DiagonalCompletion(),
                                    f_mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                    mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                    srep::Option{<:AbstractSystematicRepair} = nothing,
@@ -674,9 +681,10 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
     return CrossSectionalFactorPrior(cross_sectional_prior_pairs(factors, :factors),
                                      cross_sectional_prior_pairs(neutralise, :neutralise),
                                      cross_sectional_prior_pairs(families, :families),
-                                     unseen, cre, wa, pe, ve, ce, pdm, f_mp, mp, srep, th,
-                                     bp, mcap, bw, lag, minra, rfe, lambda, c, ofit, l1mask,
-                                     ufmask, lx, mtx_sqrt, ex, choice, carry, cache, x_src)
+                                     unseen, cre, wa, pe, ve, ce, pdm, scomp, f_mp, mp,
+                                     srep, th, bp, mcap, bw, lag, minra, rfe, lambda, c,
+                                     ofit, l1mask, ufmask, lx, mtx_sqrt, ex, choice, carry,
+                                     cache, x_src)
 end
 # `lambda` and `c` are the two Calibration Slots of the prior. The prior resolves them itself,
 # inside `cross_sectional_assemble`, so the declaration serves the two `assert_` walks alone.
@@ -1028,8 +1036,8 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
     if !isnothing(msg)
         return cross_sectional_no_asset_prior(msg, @log_id(), f_pr, Xs, Xo[rs, :])
     end
-    esigma = cross_sectional_idiosyncratic_covariance(pe.th, ce, pe.pdm, Sc, vs[end, :],
-                                                      amr)
+    esigma = cross_sectional_idiosyncratic_covariance(pe.th, ce, pe.pdm, pe.scomp, Sc,
+                                                      vs[end, :], amr)
     fnow = factor_basis_slice(ca.fcb, r)
     # The block's `fcb` covers its own rows alone, and the factor return of row `t` is stated
     # in the basis of row `t - lag`, so the raw-axis history is expanded here, where the basis
