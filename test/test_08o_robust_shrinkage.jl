@@ -1077,6 +1077,21 @@ end
                            I5 ./ 100)
         @test res.intensity == 1
         @test res.mu ≈ fill(0.002, 5)
+        # A pilot intensity at the bound of the joint fit. The joint shape does not exist at the
+        # bound, so the climb takes the second search, and not the climb from the bound. On 2 x 4
+        # the bound is 0.75, the first step of the search at the pilot centre. With `max_cond`
+        # at the condition number of the pilot shape there, that search stops at the bound.
+        W24 = target_coordinates(randn(StableRNG(1), 2, 4) ./ 100)
+        lo24 = POR.tyler_intensity_bound(W24, nothing, false)
+        V24 = POR.tyler_steps(W24, nothing, zeros(4), POR.ShapeShrinkage(pn, lo24))[2]
+        ev = eigvals(Symmetric(V24))
+        at = ConditionNumberIntensity(; max_cond = last(ev) / first(ev))
+        @test POR.tyler_intensity(at, pn, W24, nothing, nothing) == lo24 == 0.75
+        r24 = first(POR.smallest_intensity(r -> POR.bounded_fit(at, pn, W24, nothing,
+                                                                nothing, r), lo24))
+        rho, fit = POR.joint_rule_fit(ClimbJointFit(), at, pn, W24, nothing)
+        @test (rho, fit) == POR.joint_fit_intensity(at, pn, W24, nothing, r24)
+        @test rho != first(POR.joint_fit_intensity(at, pn, W24, nothing, lo24))
     end
     @testset "The singular shape names `me` only for a free centre (#2633)" begin
         # Two observations centred at their median are opposite vectors, so an intensity above
