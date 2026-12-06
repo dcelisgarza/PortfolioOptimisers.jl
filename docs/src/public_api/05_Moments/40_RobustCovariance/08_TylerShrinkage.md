@@ -1,5 +1,5 @@
 ```@meta
-Description = "Tyler shrinkage, public API of PortfolioOptimisers.jl: shrink_shape!, tyler_intensity."
+Description = "Tyler shrinkage, public API of PortfolioOptimisers.jl: shrink_shape!, tyler_intensity, joint_rule_fit."
 ```
 
 # Tyler shrinkage
@@ -7,4 +7,5 @@ Description = "Tyler shrinkage, public API of PortfolioOptimisers.jl: shrink_sha
 ```@docs
 PortfolioOptimisers.shrink_shape!
 PortfolioOptimisers.tyler_intensity
+PortfolioOptimisers.joint_rule_fit
 ```
