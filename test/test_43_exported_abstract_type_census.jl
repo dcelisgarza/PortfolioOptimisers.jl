@@ -130,6 +130,9 @@
     `AbstractDeficitSource` joined with its `# Interfaces` section on 2026-12-05 (issue
     #2566, the ruling J4-a.2): `NoDeficitSource` and `CashDeficitSource` subtype it, and the
     field `d_src` of a `ThresholdWeightFinaliser` holds one of them.
+    `AbstractRightSideRule` joined with its `# Interfaces` section on 2026-12-06 (issue
+    #2628, the maintainer's ruling): `FiniteSampleRightSide` and `AsymptoticRightSide` subtype
+    it, and the field `rhs` of a `BisquareRho` holds one of them.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -257,6 +260,7 @@
         :AbstractReturnsPreprocessingResult,
         :AbstractReturnsResult,
         :AbstractReturnsSource,
+        :AbstractRightSideRule,
         :AbstractRiskMeasureSettings,
         :AbstractRobustCovarianceEstimator,
         :AbstractRobustReweighting,

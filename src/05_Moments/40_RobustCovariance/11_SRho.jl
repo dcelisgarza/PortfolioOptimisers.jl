@@ -31,9 +31,151 @@ abstract type AbstractSRho <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rules that set the right side of the equation of the M-scale of the bisquare rho.
+
+The right side ``b`` is the mean of the rho function at the M-scale, see [`m_scale`](@ref). The bisquare rho takes its constant ``c^2`` at the same value, see [`bisquare_constant`](@ref), so the M-scale stays consistent at the normal model. The rule gives ``b`` from the breakdown point `bdp`, the number of observations ``n`` and the number of assets ``p``. [`BisquareRho`](@ref) holds the rule. [`FiniteSampleRightSide`](@ref), the default, and [`AsymptoticRightSide`](@ref) are its subtypes.
+
+The S estimate is the location and the shape of determinant one with the smallest M-scale. [davies1987](@cite) states that this minimum exists when no hyperplane holds ``n (1 - b)`` observations or more. In general position, a hyperplane holds ``p`` observations, so the condition is ``n (1 - b) > p``. Where the condition fails, a shape can collapse onto the hyperplane through ``p`` observations, and its determinant falls towards zero. The search then returns a local solution, and more starts give a smaller determinant.
+
+The field `rhs` of [`BisquareRho`](@ref) holds the rule. The rule of [`RockeRho`](@ref) is fixed at the one of [`FiniteSampleRightSide`](@ref).
+
+# Interfaces
+
+To implement a new rule, subtype `AbstractRightSideRule`, and implement one method:
+
+  - `PortfolioOptimisers.s_right_side(rule, bdp::Number, n::Integer, p::Integer) -> Number`: Returns the right side ``b``, `0 < b < 1`, from the breakdown point `bdp` of `n` observations of `p` assets. [`s_tuning`](@ref) of [`BisquareRho`](@ref) takes the constant ``c^2`` at the same value.
+
+# Examples
+
+```jldoctest
+julia> struct HalfRightSide <: PortfolioOptimisers.AbstractRightSideRule end
+
+julia> function PortfolioOptimisers.s_right_side(::HalfRightSide, bdp::Number, ::Integer,
+                                                 ::Integer)
+           return bdp / 2
+       end;
+
+julia> PortfolioOptimisers.s_tuning(BisquareRho(; rhs = HalfRightSide()), 0.5, 100, 3)[2]
+0.25
+```
+
+# Related
+
+  - [`FiniteSampleRightSide`](@ref)
+  - [`AsymptoticRightSide`](@ref)
+  - [`BisquareRho`](@ref)
+  - [`s_right_side`](@ref)
+
+# References
+
+  - $(ref_dict[:davies1987]) Not read. The condition is the one that the R package `rrcov`, version 1.7-7, reads in its lowest breakdown point.
+"""
+abstract type AbstractRightSideRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Sets the right side of the M-scale of the bisquare rho to ``b = \\mathrm{bdp} \\, (1 - p/n)``, the default rule.
+
+The constant ``c^2`` comes from the same ``b``, see [`bisquare_constant`](@ref). Since ``b \\le (n - p)/(2n)``, ``n (1 - b) \\ge (n + p)/2 > p``. The condition of [`AbstractRightSideRule`](@ref) then holds on every sample of ``n > p`` observations in general position, and the S estimate exists. The search then does not depend on the number of its starts.
+
+At `bdp = 1/2`, ``b = (n - p)/(2n)``. [lopuhaa1991](@citet) tie this right side to the largest breakdown point of an affine equivariant estimator of ``n`` observations of ``p`` assets. As ``n`` grows, ``b`` tends to `bdp`, and the asymptotic breakdown point is `bdp`. [`RockeRho`](@ref) takes the same right side.
+
+The S estimate agrees with `CovSest(bdp = (n - p)/(2n))` of the R package `rrcov`, version 1.7-7. The MM estimate agrees with `CovMMest(bdp = (n - p)/(2n))`. The manual of `CovSest` gives ``(n - p)/(2n)`` as the lowest `bdp`. On 118 samples of 2 to 10 assets, the median distance was `1e-9` for the S estimate and `1e-4` for the MM estimate. On 4 samples, the two searches reached different local minima.
+
+On a short window, the estimate is nearer the sample covariance than the one of [`AsymptoticRightSide`](@ref), because a small ``b`` gives a large ``c^2``. On a sample of 100 observations of 3 assets with 5 outliers, the S estimates differ by 3.7 % and the MM estimates by 0.7 %. With 5 or 10 assets, the S estimates differ by 3 % to 7 % at ``n = 5p``, and by 30 % to 60 % at ``n \\le 3p``.
+
+# Examples
+
+```jldoctest
+julia> FiniteSampleRightSide()
+FiniteSampleRightSide()
+
+julia> PortfolioOptimisers.s_right_side(FiniteSampleRightSide(), 0.5, 100, 3)
+0.485
+```
+
+# Related
+
+  - [`AbstractRightSideRule`](@ref)
+  - [`AsymptoticRightSide`](@ref)
+  - [`BisquareRho`](@ref)
+
+# References
+
+  - $(ref_dict[:lopuhaa1991]) Not read. The right side agrees with the manual of the R package `rrcov`, version 1.7-7.
+"""
+struct FiniteSampleRightSide <: AbstractRightSideRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Sets the right side of the M-scale of the bisquare rho to the breakdown point, ``b = \\mathrm{bdp}``.
+
+Neither ``b`` nor the constant ``c^2`` depends on the number of observations. This is the right side of the default call of `CovSest` and `CovMMest` of the R package `rrcov`, version 1.7-7. It was the only rule of the bisquare rho before [`FiniteSampleRightSide`](@ref) became the default.
+
+!!! warning
+
+    The condition of [`AbstractRightSideRule`](@ref) asks ``n (1 - \\mathrm{bdp}) > p``, so ``n > 2p`` at `bdp = 1/2`. On a shorter window, the S estimate need not exist, and the search returns a local solution that depends on its starts. On samples of 10 assets and 15 observations, [`FastS`](@ref) with 2000 starts found a determinant about ``e^{-10}`` times the one of [`DetS`](@ref). More starts found smaller ones. Use the default [`FiniteSampleRightSide`](@ref) on such a window.
+
+# Examples
+
+```jldoctest
+julia> AsymptoticRightSide()
+AsymptoticRightSide()
+
+julia> PortfolioOptimisers.s_right_side(AsymptoticRightSide(), 0.5, 100, 3)
+0.5
+```
+
+# Related
+
+  - [`AbstractRightSideRule`](@ref)
+  - [`FiniteSampleRightSide`](@ref)
+  - [`BisquareRho`](@ref)
+"""
+struct AsymptoticRightSide <: AbstractRightSideRule end
+"""
+    s_right_side(rule::FiniteSampleRightSide, bdp::Number, n::Integer, p::Integer) -> Number
+    s_right_side(rule::AsymptoticRightSide, bdp::Number, n::Integer, p::Integer) -> Number
+
+Returns the right side of the equation of the M-scale, see [`AbstractRightSideRule`](@ref).
+
+[`FiniteSampleRightSide`](@ref) returns ``\\mathrm{bdp} \\, (1 - p/n)``, and [`AsymptoticRightSide`](@ref) returns `bdp`.
+
+# Arguments
+
+  - `rule`: The rule for the right side.
+  - `bdp`: The breakdown point.
+  - `n`: The number of observations.
+  - `p`: The number of assets.
+
+# Validation
+
+  - For [`FiniteSampleRightSide`](@ref), `n > p`. Otherwise, the method raises a `DomainError`, because the right side is not positive.
+
+# Returns
+
+  - `b::Number`: The right side.
+
+# Related
+
+  - [`AbstractRightSideRule`](@ref)
+  - [`s_tuning`](@ref)
+"""
+function s_right_side(::FiniteSampleRightSide, bdp::Number, n::Integer, p::Integer)
+    @argcheck(n > p,
+              DomainError(n,
+                          "the right side bdp * (1 - p/n) of the M-scale is positive only when the number of observations n is above the number of assets p = $p"))
+    return bdp * (1 - p / n)
+end
+function s_right_side(::AsymptoticRightSide, bdp::Number, ::Integer, ::Integer)
+    return bdp
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 The bisquare rho function of Tukey, the rho function of the S estimator of [`SCovariance`](@ref).
 
-The function rises from zero at the centre to one at the squared distance ``c^2``, and stays at one beyond it. So an observation beyond ``c^2`` has the weight zero. The constant ``c^2`` makes the M-scale consistent at the normal model for the breakdown point `bdp`, see [`bisquare_constant`](@ref). It is ``3.4529^2`` for three assets at `bdp = 0.5`, the value of the R package `rrcov`, version 1.7-7.
+The function rises from zero at the centre to one at the squared distance ``c^2``, and stays at one beyond it. So an observation beyond ``c^2`` has the weight zero. The constant ``c^2`` makes the M-scale consistent at the normal model for the right side ``b`` of the equation of the M-scale, see [`bisquare_constant`](@ref). The rule `rhs` gives ``b`` from the breakdown point `bdp`, see [`AbstractRightSideRule`](@ref). Under the default [`FiniteSampleRightSide`](@ref), ``b = \\mathrm{bdp} \\, (1 - p/n)``, and ``c^2`` is ``3.5390^2`` for 100 observations of three assets at `bdp = 0.5`. Under [`AsymptoticRightSide`](@ref), ``b = \\mathrm{bdp}``, and ``c^2`` is the ``3.4529^2`` of the R package `rrcov`, version 1.7-7, for three assets at `bdp = 0.5`.
 
 # Mathematical definition
 
@@ -49,16 +191,30 @@ Where:
   - ``c^2``: The tuning constant.
   - ``w``: The weight of the observation, the derivative of ``\\rho`` divided by its value at the centre.
 
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    BisquareRho(;
+        rhs::AbstractRightSideRule = FiniteSampleRightSide()
+    ) -> BisquareRho
+
+Keywords correspond to the struct's fields.
+
 # Examples
 
 ```jldoctest
 julia> BisquareRho()
-BisquareRho()
+BisquareRho
+  rhs ┴ FiniteSampleRightSide()
 ```
 
 # Related
 
   - [`AbstractSRho`](@ref)
+  - [`AbstractRightSideRule`](@ref)
   - [`SCovariance`](@ref)
   - [`BisquareReweighting`](@ref)
 
@@ -66,7 +222,18 @@ BisquareRho()
 
   - $(ref_dict[:maronna2019]) Not read. The tuning constants agree with the R package `rrcov`, version 1.7-7.
 """
-struct BisquareRho <: AbstractSRho end
+@concrete struct BisquareRho <: AbstractSRho
+    """
+    $(field_dict[:s_rhs])
+    """
+    rhs
+    function BisquareRho(rhs::AbstractRightSideRule)
+        return new{typeof(rhs)}(rhs)
+    end
+end
+function BisquareRho(; rhs::AbstractRightSideRule = FiniteSampleRightSide())::BisquareRho
+    return BisquareRho(rhs)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -146,7 +313,7 @@ end
 
 Returns the tuning constant of the rho function and the right side of the equation of the M-scale.
 
-The bisquare rho takes the constant ``c^2`` of [`bisquare_constant`](@ref), and the right side is `bdp`. Neither depends on the number of observations. The Rocke rho takes the width ``\\gamma`` of [`RockeRho`](@ref), and the right side ``\\mathrm{bdp} \\, (1 - p/n)``. At `bdp = 1/2` that is the right side of the largest breakdown point that ``n`` observations of ``p`` assets permit.
+The bisquare rho takes the right side ``b`` of its rule `rhs`, see [`s_right_side`](@ref), and the constant ``c^2`` of [`bisquare_constant`](@ref) at ``b``. The Rocke rho takes the width ``\\gamma`` of [`RockeRho`](@ref), and the right side ``\\mathrm{bdp} \\, (1 - p/n)`` of [`FiniteSampleRightSide`](@ref). At `bdp = 1/2` that is the right side of the largest breakdown point that ``n`` observations of ``p`` assets permit.
 
 The width ``\\gamma`` is positive only when `arp` is below ``1 - F_{\\chi^2_p}(p)``, which is about 0.32 at ``p = 1`` and rises towards one half as ``p`` grows. Otherwise, the method raises a `DomainError`, because every observation would get the weight zero.
 
@@ -166,8 +333,9 @@ The width ``\\gamma`` is positive only when `arp` is below ``1 - F_{\\chi^2_p}(p
   - [`AbstractSRho`](@ref)
   - [`m_scale`](@ref)
 """
-function s_tuning(::BisquareRho, bdp::Number, ::Integer, p::Integer)
-    return bisquare_constant(bdp, p), bdp
+function s_tuning(rho::BisquareRho, bdp::Number, n::Integer, p::Integer)
+    b = s_right_side(rho.rhs, bdp, n, p)
+    return bisquare_constant(b, p), b
 end
 function s_tuning(rho::RockeRho, bdp::Number, n::Integer, p::Integer)
     chisq = Distributions.Chisq(p)
@@ -175,7 +343,7 @@ function s_tuning(rho::RockeRho, bdp::Number, n::Integer, p::Integer)
     @argcheck(g > 0,
               DomainError(rho.arp,
                           "the width of the Rocke rho is positive only when `arp < 1 - cdf(Chisq(p), p)`, which is $(1 - Distributions.cdf(chisq, p)) for p = $p, got arp = $(rho.arp)"))
-    return min(g, one(g)), bdp * (1 - p / n)
+    return min(g, one(g)), s_right_side(FiniteSampleRightSide(), bdp, n, p)
 end
 """
     srho(rho::BisquareRho, t::Number, c2::Number) -> Number
@@ -522,6 +690,7 @@ function bisquare_efficiency(::ShapeEfficiency, p::Integer, c2::Number)
     return abs2(den) / num
 end
 
-public AbstractSRho, s_tuning, srho, srho_weight, s_consistency, AbstractEfficiencyTarget,
-       bisquare_efficiency
-export BisquareRho, RockeRho, ShapeEfficiency, LocationEfficiency
+public AbstractSRho, AbstractRightSideRule, s_right_side, s_tuning, srho, srho_weight,
+       s_consistency, AbstractEfficiencyTarget, bisquare_efficiency
+export FiniteSampleRightSide, AsymptoticRightSide, BisquareRho, RockeRho, ShapeEfficiency,
+       LocationEfficiency
