@@ -2151,6 +2151,13 @@ end
     _, X, _, cmsk = PO.cross_sectional_correlation_rows(MCDCovariance(), S, amsk)
     @test cmsk == [false, true, true, true]
     @test X == [0.5 1.0 0.3; 0.0 -1.0 0.1; 0.3 0.4 0.0; 0.2 0.0 0.7]
+    # A row whose finite cells all lie at assets that the scatter does not read is a row
+    # with no finite cell for the scatter, so it leaves the row out, and writes no point of
+    # zeros.
+    _, X5, _, _ = PO.cross_sectional_correlation_rows(MCDCovariance(),
+                                                      vcat(S, [0.4 NaN NaN NaN]),
+                                                      vcat(amsk, trues(1, 4)))
+    @test X5 == X
     _, X, _, cmsk = PO.cross_sectional_correlation_rows(Covariance(), S, amsk)
     @test isnothing(cmsk) && size(X) == (4, 4)
     @test occursin("4 observations of 3 assets",
