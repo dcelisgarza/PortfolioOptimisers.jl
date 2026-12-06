@@ -4,7 +4,7 @@ Description = "Migration notes: MCDCovariance takes a rule for an exact fit of i
 
 # [MCDCovariance takes a rule for an exact fit](@id migration-next-mcd-exact-fit-rule)
 
-`MCDCovariance` gains the field `exact_fit`, `DropExactFit()` by default. A call that does not name the field returns the same result as before, where it returned one. Where it raised on an exact fit, it now returns a fit. This is a bug fix, not a break: the default turns a raise into a fit and moves no result.
+`MCDCovariance` gains the field `exact_fit`, `DropExactFit()` by default. A call that does not name the field returns the same result as before, where it returned one. Where it raised on an exact fit, it now returns a fit. The default is a bug fix, not a break: it turns a raise into a fit and moves no result. The positional constructor of `MCDCovariance` and the method `mcd_refine` of a search of your own do break, as the table states.
 
 | Before | Now |
 | --- | --- |
