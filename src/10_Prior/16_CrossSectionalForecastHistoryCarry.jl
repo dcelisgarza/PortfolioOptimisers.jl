@@ -332,7 +332,7 @@ end
 
 Return the assets whose standardised idiosyncratic returns a covariance estimator reads under a finite fill, or `nothing` for every asset.
 
-A late listing has a gap at each row before it lists, and at each row of the warm-up of its variance. The fill writes one value into each such cell, so the column holds one value over a block of rows. An estimator that answers `true` to [`needs_general_position`](@ref) can raise on such a block. Such an estimator reads the assets that the active mask keeps at every row, as the Coverage Universe reads the active mask. Each other gap of such an asset is a missing return, or a cell of the warm-up that every variance shares. The fill keeps those cells.
+A late listing has a gap at each row before it lists, and at each row of the warm-up of its variance. The fill writes one value into each such cell, so the column holds one value over a block of rows. An estimator that answers `true` to [`needs_general_position`](@ref) can raise on such a block. Such an estimator reads the assets that the active mask keeps at every row, as the Coverage Universe reads the active mask. The fill keeps each other gap of such an asset. A missing return is one such cell. An asset that is active at every row can also hold a block of gaps, such as a Leverage-One Pair under [`MaskedLeverageOne`](@ref), or an asset that lists inside the warm-up of a Descriptor. The estimator can then still raise.
 
 # Algorithm
 
