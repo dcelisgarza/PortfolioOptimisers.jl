@@ -325,7 +325,7 @@ A search over the shrinkage intensity reads the result, so the function does not
     tol = sqrt(eps(real(eltype(V))))
     # The start scatter is the diagonal of the robust variances, `s0` times the start shape.
     # With weights, the scales of the weighted observations, which `tyler_fit` whitens with.
-    sw = isnothing(w) ? s : [quantile_scale(view(D, :, j), w) for j in axes(D, 2)]
+    sw = isnothing(w) ? s : map(x -> quantile_scale(x, w), eachcol(D))
     s0 = sum(abs2, sw) / size(X, 2)
     for _ in 1:TYLER_MAX_ITER
         C = scatter_cholesky(V)
