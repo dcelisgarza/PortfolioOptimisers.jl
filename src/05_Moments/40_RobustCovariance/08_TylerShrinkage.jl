@@ -637,7 +637,7 @@ const JOINT_SEARCH_FAILURE = "`ConditionNumberIntensity` finds no intensity belo
 
 Returns the location and the shape of the Tyler fit with the joint location at the intensity `rho`, when that fit converges.
 
-The fit is the one of [`tyler_steps`](@ref), read by [`converged_fit`](@ref). The function returns `nothing` when a shape of the fit becomes singular, or when the fit does not converge. With [`PenalisedShrinkage`](@ref), the shape does not exist at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). The fit then becomes singular or does not converge.
+The fit is the one of [`tyler_steps`](@ref), and the test of convergence is the one of [`converged_fit`](@ref). The function returns `nothing` when a shape of the fit becomes singular, or when the fit does not converge. With [`PenalisedShrinkage`](@ref), the shape does not exist at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). The fit then becomes singular or does not converge.
 
 # Arguments
 
@@ -656,9 +656,13 @@ The fit is the one of [`tyler_steps`](@ref), read by [`converged_fit`](@ref). Th
   - [`joint_rule_fit`](@ref)
   - [`bounded_joint_fit`](@ref)
 """
-function converged_joint_fit(alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
-                             w::Option{<:StatsBase.AbstractWeights}, rho::Number)
-    return converged_fit(tyler_steps(W, w, nothing, ShapeShrinkage(alg, rho)))
+@inline function converged_joint_fit(alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
+                                     w::Option{<:StatsBase.AbstractWeights}, rho::Number)
+    # Inlined, as `tyler_steps` is, so that the `nothing` or the tuple of the result is not
+    # boxed on the path of every fit with a free centre and a rule (32 bytes a fit, measured).
+    # The test of `converged_fit` is written out: a call of it here costs 64 bytes a fit.
+    fit = tyler_steps(W, w, nothing, ShapeShrinkage(alg, rho))
+    return !isnothing(fit) && fit[3] ? (fit[1], fit[2]) : nothing
 end
 """
     converged_fit(fit::Option{<:Tuple{<:VecNum, <:MatNum, Bool}})

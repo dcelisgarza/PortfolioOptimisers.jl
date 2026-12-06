@@ -814,6 +814,16 @@ end
         @test 0.3 <= rho < 0.3 + 2.0^-10
         @test val == 2rho
         @test POR.smallest_intensity(r -> nothing, 0.0) == (1, nothing)
+        # The first check of the joint fit costs no byte beyond the fixed point that it
+        # solves: its `nothing` or its tuple is not boxed on the path of the default fit.
+        Wc = randn(StableRNG(3), 60, 4)
+        tnc = TraceNormalisedShrinkage()
+        joint_check(alg, W, rho) = first(POR.converged_joint_fit(alg, W, nothing, rho))[1]
+        fixed_point(alg, W, rho) = first(POR.tyler_steps(W, nothing, nothing,
+                                                         POR.ShapeShrinkage(alg, rho)))[1]
+        @test joint_check(tnc, Wc, 0.3) == fixed_point(tnc, Wc, 0.3)
+        @test (@allocated joint_check(tnc, Wc, 0.3)) ==
+              (@allocated fixed_point(tnc, Wc, 0.3))
     end
     @testset "The rule of a joint fit that fails (#2634)" begin
         pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
