@@ -249,6 +249,35 @@ end
         @test PO.rebuild_struct(q, (; cache = nothing)).families === q.families
         @test PO.string_key_pairs([:a => 1]) == ["a" => 1]
     end
+    @testset "The step selects its route by the type of the state alone (#2662)" begin
+        # The step of the prior dispatches on the type of the prior with no parameter, so a
+        # field added to the prior leaves the route of each state unchanged. The route reads
+        # the type of `pe.cache`: no state or the state of the carry fold takes the carry, and
+        # any other state, such as the buffer of `Online`, takes the refit.
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors())
+        m = which(PO.fold_prior_step, Tuple{typeof(pe), ReturnsResult, Nothing})
+        @test m.sig.parameters[2] === CrossSectionalFactorPrior
+        route(C) = which(PO.cross_sectional_fold_route,
+                         Tuple{typeof(pe), C, ReturnsResult, Nothing}).sig.parameters[3]
+        carry = Union{Nothing, PO.CrossSectionalCarryState}
+        @test route(Nothing) == carry
+        @test route(PO.CrossSectionalCarryState) == carry
+        @test route(PO.SampleBufferState) === PO.AbstractPartialFitState
+        @test route(PO.PriorCarryState) === PO.AbstractPartialFitState
+        rdp = csfp_panel(; n_assets = 20, n_observations = 160, n_industries = 3,
+                         seed = 782_101).rd
+        rows(r, i) = PO.port_opt_view(r, i, :)
+        st = partial_fit!(CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                                    minra = 5), rows(rdp, 1:150))
+        @test isa(st.cache, PO.CrossSectionalCarryState)
+        @test isa(partial_fit!(st, rows(rdp, 151:160)).cache, PO.CrossSectionalCarryState)
+        o = partial_fit!(PO.update_online_estimator(Online(CrossSectionalFactorPrior(;
+                                                                                     lambda = 1,
+                                                                                     factors = csfp_factors(),
+                                                                                     minra = 5))),
+                         rows(rdp, 1:150))
+        @test isa(o.cache, PO.SampleBufferState)
+    end
     @testset "A pin has nothing to read from a buffer that fits nothing or holds no panel (#1912)" begin
         # A pinned choice writes the dropped member of each family into `families` at the first
         # fit of the refit route, and a step with nothing to fit leaves the family as written.
