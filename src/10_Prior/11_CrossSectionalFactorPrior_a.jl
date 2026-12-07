@@ -929,46 +929,6 @@ $(DocStringExtensions.FIELDS)
     hist
 end
 """
-    cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
-                                    mincore::Option{<:AbstractCountOrFraction}, S::Nothing,
-                                    amsk::AbstractMatrix{<:Bool}) -> nothing
-    cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
-                                    mincore::Option{<:AbstractCountOrFraction}, S::MatNum,
-                                    amsk::AbstractMatrix{<:Bool}) -> Option{String}
-
-Return the cause when the covariance estimator `ce` of a [`CrossSectionalFactorPrior`](@ref) cannot fit the standardised idiosyncratic returns `S`, and `nothing` when it can.
-
-`ce` reads the rows and the assets of [`cross_sectional_correlation_rows`](@ref), so the function reads the limit of `ce` over the same rows and assets with [`fit_rows_message`](@ref). A robust scatter, such as [`MCDCovariance`](@ref), needs more observations than assets. A `nothing` `S` means that the prior reads no residual: its threshold is zero, or the carry fold folded `ce`.
-
-# Arguments
-
-  - `ce`: Covariance estimator of the standardised idiosyncratic returns.
-  - `mincore`: The Core Bound of the prior, which [`cross_sectional_scatter_assets`](@ref) reads.
-  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, or `nothing`.
-  - `amsk`: The active mask of the rows of `S`, `observations × assets`.
-
-# Returns
-
-  - `msg::Option{String}`: The cause, or `nothing`.
-
-# Related
-
-  - [`cross_sectional_assemble`](@ref)
-  - [`cross_sectional_idiosyncratic_covariance`](@ref)
-  - [`fit_rows_message`](@ref)
-"""
-function cross_sectional_scatter_message(::StatsBase.CovarianceEstimator,
-                                         ::Option{<:AbstractCountOrFraction}, ::Nothing,
-                                         ::AbstractMatrix{<:Bool})
-    return nothing
-end
-function cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
-                                         mincore::Option{<:AbstractCountOrFraction},
-                                         S::MatNum, amsk::AbstractMatrix{<:Bool})
-    cex, X, kw, _ = cross_sectional_correlation_rows(ce, mincore, S, amsk)
-    return fit_rows_message(cex, X; kw...)
-end
-"""
     cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
                              ca::AppendedFactorModel, fit::NamedTuple, rde::ReturnsResult;
                              cache_reg::Bool = false, kwargs...) -> LowOrderPrior

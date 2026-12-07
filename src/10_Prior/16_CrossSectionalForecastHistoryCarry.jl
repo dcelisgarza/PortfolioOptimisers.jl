@@ -612,6 +612,192 @@ function Base.CoreLogging.handle_message(lg::WarnFlagLogger, level, args...; kwa
     return Base.CoreLogging.handle_message(lg.parent, level, args...; kwargs...)
 end
 """
+    cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
+                                    mincore::Option{<:AbstractCountOrFraction}, S::Nothing,
+                                    amsk::AbstractMatrix{<:Bool}) -> nothing
+    cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
+                                    mincore::Option{<:AbstractCountOrFraction}, S::MatNum,
+                                    amsk::AbstractMatrix{<:Bool}) -> Option{String}
+
+Return the cause when the covariance estimator `ce` of a [`CrossSectionalFactorPrior`](@ref) cannot fit the standardised idiosyncratic returns `S`, and `nothing` when it can.
+
+`ce` reads the rows and the assets of [`cross_sectional_correlation_rows`](@ref), so the function reads the limit of `ce` over the same rows and assets with [`fit_rows_message`](@ref). A robust scatter, such as [`MCDCovariance`](@ref), needs more observations than assets. A `nothing` `S` means that the prior reads no residual: its threshold is zero, or the carry fold folded `ce`.
+
+# Arguments
+
+  - `ce`: Covariance estimator of the standardised idiosyncratic returns.
+  - `mincore`: The Core Bound of the prior, which [`cross_sectional_scatter_assets`](@ref) reads.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, or `nothing`.
+  - `amsk`: The active mask of the rows of `S`, `observations × assets`.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`cross_sectional_assemble`](@ref)
+  - [`cross_sectional_idiosyncratic_covariance`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function cross_sectional_scatter_message(::StatsBase.CovarianceEstimator,
+                                         ::Option{<:AbstractCountOrFraction}, ::Nothing,
+                                         ::AbstractMatrix{<:Bool})
+    return nothing
+end
+function cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator,
+                                         mincore::Option{<:AbstractCountOrFraction},
+                                         S::MatNum, amsk::AbstractMatrix{<:Bool})
+    cex, X, kw, _ = cross_sectional_correlation_rows(ce, mincore, S, amsk)
+    return fit_rows_message(cex, X; kw...)
+end
+"""
+    cross_sectional_least_count(part::CountOf, n::Integer)
+    cross_sectional_least_count(part::FractionOf, n::Integer)
+
+Returns the least number of members of a set of `n` members that a floor of a Cross-Sectional Factor Prior asks for.
+
+The floors `minra` of [`CrossSectionalFactorPrior`](@ref) and `minobs` of [`PairwiseCompletion`](@ref) take a [`CountOf`](@ref) or a [`FractionOf`](@ref). A count gives its number, and is not clamped to the set, so a count above `n` admits no member. A fraction rounds up with [`fraction_ceil`](@ref), because a floor that rounds down asks for less than the stated part.
+
+# Arguments
+
+  - `part`: The floor.
+  - `n`: The size of the set, `n >= 0`.
+
+# Returns
+
+  - `m::Integer`: The number of members that the floor asks for.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.cross_sectional_least_count(FractionOf(0.25), 10)
+3
+
+julia> PortfolioOptimisers.cross_sectional_least_count(CountOf(30), 10)
+30
+```
+
+# Related
+
+  - [`fraction_ceil`](@ref)
+  - [`cross_sectional_minra`](@ref)
+  - [`cross_sectional_complete_scatter`](@ref)
+"""
+function cross_sectional_least_count(part::CountOf, ::Integer)
+    return part.val
+end
+function cross_sectional_least_count(part::FractionOf, n::Integer)
+    return fraction_ceil(part.val, n)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the idiosyncratic covariance of the latest observation.
+
+The variances come from the latest idiosyncratic variances alone, and `ce` gives only the correlations. So the diagonal of the answer does not depend on `ce`, and a positive threshold changes only the entries off the diagonal.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\rho_{ij} &= \\frac{C_{ij}}{\\sqrt{C_{ii} \\, C_{jj}}}\\,, \\\\
+\\tilde{\\rho}_{ij} &= \\begin{cases}
+    1 & i = j\\,, \\\\
+    \\rho_{ij} \\, \\mathbb{1}\\left[\\lvert \\rho_{ij} \\rvert > \\tau\\right] & i \\neq j\\,,
+\\end{cases} \\\\
+D_{ij} &= \\sqrt{v_{Ti} \\, v_{Tj}} \\, \\tilde{\\rho}_{ij}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``C_{ij}``: Entry of the covariance that `ce` estimates from the standardised idiosyncratic returns ``z_{ti}``, with no fill. A cell with no finite value stays a gap for `ce`, because a value written into it is not an observation of the pair: the mean of the other assets of its observation, which the scenarios take, would correlate the asset with each of them.
+  - ``\\rho_{ij}``, ``\\tilde{\\rho}_{ij}``: Correlation of assets ``i`` and ``j``, before and after the threshold. The indicator is ``0`` when ``\\rho_{ij}`` is not finite.
+  - ``\\tau``: The correlation threshold. At ``\\tau = 0`` the answer is the vector of the latest variances ``v_{Ti}``, which is the diagonal of ``\\mathbf{D}``.
+  - ``D_{ij}``: Entry of ``\\mathbf{D}``.
+  - $(math_dict[:D_orth])
+  - $(math_dict[:z_ti_idio])
+  - $(math_dict[:v_ti_idio])
+  - $(math_dict[:T])
+
+# Algorithm
+
+ 1. If `t` is zero, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
+ 2. If `S` is `nothing`, the carry fold folded `ce` over the rows, so read `C` from the state of `ce` with the call of `Statistics.cov` with no data.
+ 3. Otherwise, take the rows with [`cross_sectional_correlation_rows`](@ref), with their keyword arguments and `ce` over those rows. Estimate the covariance `C` of the rows with that `ce`. When it keeps no row, the rows observe no pair, so `C` is the identity and no estimator runs. Expand `C` with [`expand_moment`](@ref) onto every asset, with `NaN` at each asset that the rows leave out. The threshold gives such an asset the diagonal, unless the Scatter Completion `scomp` gives its pairs a correlation through [`cross_sectional_complete_scatter`](@ref).
+ 4. Threshold, rescale and repair `C` with [`cross_sectional_thresholded_covariance`](@ref).
+
+# Arguments
+
+  - `t`: The correlation threshold.
+  - `ce`: Covariance estimator of the standardised idiosyncratic returns. When `S` is `nothing`, it is the estimator that the carry fold folded over them.
+  - `pdm`: Positive definite matrix estimator, or `nothing`.
+  - `scomp`: Scatter Completion, a member of [`AbstractScatterCompletion`](@ref). It reads only `S`, so it does nothing when `S` is `nothing`.
+  - `mincore`: Core Bound, which [`cross_sectional_scatter_assets`](@ref) reads. It reads only `S`, so it does nothing when `S` is `nothing`.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with `filled = false`, or `nothing` when `ce` carries their fold.
+  - `ev`: The latest idiosyncratic variances, one per asset.
+  - `amsk`: The active mask, `observations × assets`. Only a `ce` with a non-finite [`gap_fill_value`](@ref) reads it.
+
+# Returns
+
+  - `esigma::VecNum`: The latest idiosyncratic variances, when `t` is zero.
+  - `esigma::MatNum`: The idiosyncratic covariance, when `t` is positive.
+
+# Related
+
+  - [`cross_sectional_standardised_residuals`](@ref)
+  - [`cross_sectional_correlation_rows`](@ref)
+  - [`cross_sectional_thresholded_covariance`](@ref)
+  - [`cross_sectional_complete_scatter`](@ref)
+  - [`gap_fill_value`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+  - [`CrossSectionalFactorModel`](@ref)
+  - [`posdef!`](@ref)
+"""
+function cross_sectional_idiosyncratic_covariance(t::Real,
+                                                  ce::StatsBase.CovarianceEstimator,
+                                                  pdm::Option{<:AbstractPosdefEstimator},
+                                                  scomp::AbstractScatterCompletion,
+                                                  mincore::Option{<:AbstractCountOrFraction},
+                                                  S::MatNum, ev::VecNum,
+                                                  amsk::AbstractMatrix{<:Bool})
+    if iszero(t)
+        return ev
+    end
+    cex, X, kw, cmsk = cross_sectional_correlation_rows(ce, mincore, S, amsk)
+    # No row observes no pair, so the correlation is the identity, and the block is the
+    # diagonal of `t = 0`. Some estimators raise over no row, so none runs (#2637). An
+    # asset that `ce` does not read takes the diagonal too (#2655). Rows with no asset hold
+    # no finite cell, so a `ce` that reads no asset keeps no row.
+    N = size(X, 2)
+    C = if iszero(size(X, 1))
+        Matrix{real(eltype(X))}(LinearAlgebra.I, N, N)
+    else
+        Statistics.cov(cex, X; dims = 1, kw...)
+    end
+    # A pair with an asset outside the core takes the answer of the Scatter Completion
+    # (#2661). With no core, there is no such pair.
+    C = if isnothing(cmsk)
+        C
+    else
+        cross_sectional_complete_scatter(scomp, ce, expand_moment(C, cmsk), S, cmsk)
+    end
+    return cross_sectional_thresholded_covariance(t, pdm, C, ev)
+end
+function cross_sectional_idiosyncratic_covariance(t::Real,
+                                                  ce::StatsBase.CovarianceEstimator,
+                                                  pdm::Option{<:AbstractPosdefEstimator},
+                                                  ::AbstractScatterCompletion,
+                                                  ::Option{<:AbstractCountOrFraction},
+                                                  ::Nothing, ev::VecNum, ::Any)
+    return if iszero(t)
+        ev
+    else
+        cross_sectional_thresholded_covariance(t, pdm, Statistics.cov(ce), ev)
+    end
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the idiosyncratic covariance of the latest observation from the covariance of the standardised idiosyncratic returns.
