@@ -40,6 +40,15 @@ mixed-integer solver is Pajarito, which uses HiGHS for the integer part and Clar
 conic part. Pajarito can print `Warning: integral solution repeated` on some solves. This is
 progress information, and the solve still succeeds.
 
+Pajarito stops when the gap between its bound and its best solution is under an absolute
+tolerance, `tol_abs_gap`, or under a relative tolerance, `tol_rel_gap`. The default absolute
+tolerance is `1e-4`, and a daily variance is about `1e-4` too. So with the defaults, Pajarito
+can stop at the first portfolio that meets the constraints, report that it is optimal, and leave
+a relative gap of 20%. We set `tol_abs_gap` to `1e-10`, so the relative tolerance, which does not
+depend on the scale of the objective, stops the solve. We set `tol_rel_gap` to 1%. On two problems
+below, the bound of Pajarito stops moving at a relative gap under 0.5%, and with the default
+`1e-5` the solve runs to its iteration limit and fails.
+
 The [`UniverseSets`](@ref) name the groups, the clusters and the industries that the constraints
 below refer to. We chose them so that every problem on this page has a solution.
 =#
@@ -64,6 +73,8 @@ slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
 
 mip_slv = [Solver(; name = :mip1,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
+                                                     "tol_abs_gap" => 1e-10,
+                                                     "tol_rel_gap" => 1e-2,
                                                      "oa_solver" =>
                                                          optimizer_with_attributes(HiGHS.Optimizer,
                                                                                    JuMP.MOI.Silent() =>
@@ -75,6 +86,8 @@ mip_slv = [Solver(; name = :mip1,
                   check_sol = (; allow_local = true, allow_almost = true)),
            Solver(; name = :mip2,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
+                                                     "tol_abs_gap" => 1e-10,
+                                                     "tol_rel_gap" => 1e-2,
                                                      "oa_solver" =>
                                                          optimizer_with_attributes(HiGHS.Optimizer,
                                                                                    JuMP.MOI.Silent() =>
