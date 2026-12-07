@@ -359,7 +359,7 @@ The walk reads every schedule, whatever its `bind`. A schedule that a loop neare
  1. A [`TimeDependent`](@ref) whose value is a vector returns `true` if one of its entries does, by this function. An entry is a fixed value, so it reads no context. An optimiser entry can hold a schedule of its own.
  2. Any other [`TimeDependent`](@ref) answers as [`needs_previous_weights`](@ref) does: `true` for a [`PreviousWeightsFunction`](@ref), the answer of a [`TimeDependentCallable`](@ref), and `false` for a bare function.
  3. An optimisation estimator returns `true` if one of the fields of [`schedule_tree_fields`](@ref) does. An [`OnlinePortfolioSelection`](@ref) adds its rule tree on `alg`, and a rule walks the fields of [`rule_tree_fields`](@ref).
- 4. A vector of optimisers or of rules returns `true` if one of its elements does.
+ 4. A vector of optimisers or of rules returns `true` if one of its elements does, and so does a vector whose type [`schedule_reachable`](@ref) accepts.
  5. Another [`NestedScheduleHolder`](@ref), such as a prior, returns `true` if one of the fields of [`time_dependent_candidate_fields`](@ref) does.
  6. Every other value returns `false`.
 
@@ -386,6 +386,9 @@ function schedule_reads_previous_weights(opt::AbstractOptimisationEstimator)::Bo
 end
 function schedule_reads_previous_weights(opt::VecOptE_Opt_TD)::Bool
     return any(schedule_reads_previous_weights, opt)
+end
+function schedule_reads_previous_weights(v::AbstractVector)::Bool
+    return schedule_reachable(v) && any(schedule_reads_previous_weights, v)
 end
 function schedule_reads_previous_weights(x::NestedScheduleHolder)::Bool
     return any(f -> schedule_reads_previous_weights(time_dependent_slot(x, f)),
@@ -573,6 +576,7 @@ end
     schedule_slot_resolves(td::TimeDependent, entitled::Bool)
     schedule_slot_resolves(x::NestedScheduleHolder, entitled::Bool)
     schedule_slot_resolves(x::Union{AbstractOptimisationEstimator, TimeDependent}, entitled::Bool)
+    schedule_slot_resolves(v::AbstractVector, entitled::Bool)
     schedule_slot_resolves(x, entitled::Bool)
 
 Returns `true` when the current fold loop resolves a schedule in the value `x` of a candidate field.
@@ -586,7 +590,8 @@ The method that Julia selects is the algorithm.
  1. A [`TimeDependent`](@ref): `true` when `entitled` is `true` or its `bind` is `:outermost`.
  2. An optimiser: `false`. The methods of its family walk its schedules.
  3. Another [`NestedScheduleHolder`](@ref), such as a prior or a covariance estimator: `true` when one of its own fields resolves, by [`time_dependent_fields`](@ref) with `all_binds = entitled`. The walk goes down one level for each estimator.
- 4. Any other value: `false`.
+ 4. A vector: `true` when [`schedule_reachable`](@ref) answers `true` for its type and one of its elements resolves. The type decides a vector of numbers, or of estimators with no schedule, at no cost.
+ 5. Any other value: `false`.
 
 # Related
 
@@ -601,6 +606,9 @@ function schedule_slot_resolves(x::NestedScheduleHolder, entitled::Bool)::Bool
 end
 function schedule_slot_resolves(::AbstractOptimisationEstimator, ::Bool)::Bool
     return false
+end
+function schedule_slot_resolves(v::AbstractVector, entitled::Bool)::Bool
+    return schedule_reachable(v) && any(x -> schedule_slot_resolves(x, entitled), v)
 end
 function schedule_slot_resolves(::Any, ::Bool)::Bool
     return false
@@ -667,6 +675,7 @@ end
 """
     assert_schedule_slot_fold_count(td::TimeDependent, n::Integer, field::Symbol, all_binds::Bool)
     assert_schedule_slot_fold_count(x::NestedScheduleHolder, n::Integer, field::Symbol, all_binds::Bool)
+    assert_schedule_slot_fold_count(v::AbstractVector, n::Integer, field::Symbol, all_binds::Bool)
     assert_schedule_slot_fold_count(x, n::Integer, field::Symbol, all_binds::Bool)
 
 Checks the fold count of the schedules in the value `x` of one field that [`time_dependent_fields`](@ref) returns.
@@ -678,7 +687,8 @@ The method that Julia selects is the algorithm.
  1. A [`TimeDependent`](@ref): check its length, then check each entry of a vector schedule by this function. An entry that holds a schedule in its own fields is sized before any fold runs, as the swap resolves it at the same fold.
  2. An optimiser: check nothing. The method of the optimiser that holds it checks it, see [`assert_time_dependent_fold_count`](@ref).
  3. Another [`NestedScheduleHolder`](@ref): check its own fields with [`assert_time_dependent_fields_fold_count`](@ref).
- 4. Any other value: check nothing.
+ 4. A vector whose type [`schedule_reachable`](@ref) accepts: check each element by this function.
+ 5. Any other value: check nothing.
 
 # Validation
 
@@ -707,6 +717,13 @@ function assert_schedule_slot_fold_count(x::NestedScheduleHolder, n::Integer, ::
 end
 function assert_schedule_slot_fold_count(::AbstractOptimisationEstimator, ::Integer,
                                          ::Symbol, ::Bool)::Nothing
+    return nothing
+end
+function assert_schedule_slot_fold_count(v::AbstractVector, n::Integer, field::Symbol,
+                                         all_binds::Bool)::Nothing
+    if schedule_reachable(v)
+        foreach(x -> assert_schedule_slot_fold_count(x, n, field, all_binds), v)
+    end
     return nothing
 end
 function assert_schedule_slot_fold_count(::Any, ::Integer, ::Symbol, ::Bool)::Nothing
@@ -892,6 +909,7 @@ end
 """
     resolve_schedule_slot(td::TimeDependent, ctx::TimeDependentContext, all_binds::Bool)
     resolve_schedule_slot(x::NestedScheduleHolder, ctx::TimeDependentContext, all_binds::Bool)
+    resolve_schedule_slot(v::AbstractVector, ctx::TimeDependentContext, all_binds::Bool)
     resolve_schedule_slot(x, ctx::TimeDependentContext, all_binds::Bool)
 
 Returns the value of one field that [`time_dependent_fields`](@ref) returns, at the fold that `ctx` describes.
@@ -900,10 +918,11 @@ Returns the value of one field that [`time_dependent_fields`](@ref) returns, at 
 
 The method that Julia selects is the algorithm.
 
- 1. A [`TimeDependent`](@ref): take its value at the fold with [`time_dependent_value`](@ref). When [`schedule_slot_resolves`](@ref) answers `true` for that value, resolve its fields with [`update_time_dependent_fields`](@ref). An entry can hold schedules in its own fields, and they resolve at the same fold.
+ 1. A [`TimeDependent`](@ref): take its value at the fold with [`time_dependent_value`](@ref). When [`schedule_slot_resolves`](@ref) answers `true` for that value, resolve it by this function. An entry can hold schedules in its own fields, and they resolve at the same fold.
  2. An optimiser: return it unchanged. The method of the optimiser that holds it resolves it, see [`update_time_dependent_estimator`](@ref).
  3. Another [`NestedScheduleHolder`](@ref): rebuild it with its own fields resolved, through [`update_time_dependent_fields`](@ref).
- 4. Any other value: return it unchanged.
+ 4. A vector: when [`schedule_slot_resolves`](@ref) answers `true` for it, return the vector of its elements, each resolved by this function. Else return it unchanged.
+ 5. Any other value: return it unchanged.
 
 # Related
 
@@ -914,7 +933,7 @@ function resolve_schedule_slot(td::TimeDependent, ctx::TimeDependentContext,
                                all_binds::Bool)
     x = time_dependent_value(td, ctx)
     return if schedule_slot_resolves(x, all_binds)
-        update_time_dependent_fields(x, ctx, all_binds)
+        resolve_schedule_slot(x, ctx, all_binds)
     else
         x
     end
@@ -926,6 +945,14 @@ end
 function resolve_schedule_slot(x::AbstractOptimisationEstimator, ::TimeDependentContext,
                                ::Bool)
     return x
+end
+function resolve_schedule_slot(v::AbstractVector, ctx::TimeDependentContext,
+                               all_binds::Bool)
+    return if schedule_slot_resolves(v, all_binds)
+        map(x -> resolve_schedule_slot(x, ctx, all_binds), v)
+    else
+        v
+    end
 end
 function resolve_schedule_slot(x, ::TimeDependentContext, ::Bool)
     return x
@@ -1044,6 +1071,7 @@ end
 """
     reset_schedule_slot(td::TimeDependent, defaults::NamedTuple, field::Symbol, opt)
     reset_schedule_slot(x::NestedScheduleHolder, defaults::NamedTuple, field::Symbol, opt)
+    reset_schedule_slot(v::AbstractVector, defaults::NamedTuple, field::Symbol, opt)
     reset_schedule_slot(x, defaults::NamedTuple, field::Symbol, opt)
 
 Returns the value of one field that [`time_dependent_fields`](@ref) returns, outside every fold loop.
@@ -1052,10 +1080,11 @@ Returns the value of one field that [`time_dependent_fields`](@ref) returns, out
 
 The method that Julia selects is the algorithm.
 
- 1. A [`TimeDependent`](@ref): take its value outside every fold loop with [`time_dependent_reset_value`](@ref). When [`schedule_slot_resolves`](@ref) answers `true` for that value, reset its fields with [`reset_time_dependent_fields`](@ref). The value can hold schedules in its own fields.
+ 1. A [`TimeDependent`](@ref): take its value outside every fold loop with [`time_dependent_reset_value`](@ref). When [`schedule_slot_resolves`](@ref) answers `true` for that value, reset it by this function. The value can hold schedules in its own fields.
  2. An optimiser: return it unchanged. The method of the optimiser that holds it resets it, see [`reset_time_dependent_estimator`](@ref).
  3. Another [`NestedScheduleHolder`](@ref): rebuild it with its own fields reset, through [`reset_time_dependent_fields`](@ref).
- 4. Any other value: return it unchanged.
+ 4. A vector: when [`schedule_slot_resolves`](@ref) answers `true` for it, return the vector of its elements, each reset by this function. Else return it unchanged.
+ 5. Any other value: return it unchanged.
 
 # Validation
 
@@ -1068,7 +1097,11 @@ The method that Julia selects is the algorithm.
 """
 function reset_schedule_slot(td::TimeDependent, defaults::NamedTuple, field::Symbol, opt)
     x = time_dependent_reset_value(td, defaults, field, opt)
-    return schedule_slot_resolves(x, true) ? reset_time_dependent_fields(x) : x
+    return if schedule_slot_resolves(x, true)
+        reset_schedule_slot(x, defaults, field, opt)
+    else
+        x
+    end
 end
 function reset_schedule_slot(x::NestedScheduleHolder, ::NamedTuple, ::Symbol, ::Any)
     return reset_time_dependent_fields(x)
@@ -1076,6 +1109,13 @@ end
 function reset_schedule_slot(x::AbstractOptimisationEstimator, ::NamedTuple, ::Symbol,
                              ::Any)
     return x
+end
+function reset_schedule_slot(v::AbstractVector, defaults::NamedTuple, field::Symbol, opt)
+    return if schedule_slot_resolves(v, true)
+        map(x -> reset_schedule_slot(x, defaults, field, opt), v)
+    else
+        v
+    end
 end
 function reset_schedule_slot(x, ::NamedTuple, ::Symbol, ::Any)
     return x

@@ -1047,7 +1047,7 @@ Changes one optimiser input from fold to fold of a cross-validation scheme.
 
 A `TimeDependent` goes directly into the optimiser field that it changes, for example `JuMPOptimiser(; lt = TimeDependent([...]))`. So the field names the target, and a field holds a static value or a schedule, never both.
 
-The fold loop finds a schedule in a field of an optimiser. It also finds one in a field of an estimator or an algorithm that the optimiser holds, see [`nested_schedule_fields`](@ref). A field of the robust covariance estimator in the prior is such a field. A field of a [`Fees`](@ref) or of a risk measure takes no schedule, and the walk does not enter a vector. A [`PreviousWeightsFunction`](@ref) there reads the weights of the previous fold too, see [`needs_previous_weights`](@ref).
+The fold loop finds a schedule in a field of an optimiser. It also finds one in a field of an estimator or an algorithm that the optimiser holds, see [`nested_schedule_fields`](@ref). A field of the robust covariance estimator in the prior is such a field. A field of a [`Fees`](@ref) or of a risk measure takes no schedule. The walk enters a vector of estimators, such as the priors of an [`OpinionPoolingPrior`](@ref), see [`schedule_reachable`](@ref). A [`PreviousWeightsFunction`](@ref) there reads the weights of the previous fold too, see [`needs_previous_weights`](@ref).
 
 The field `val` is a vector or a function. Entry `i` of a vector is the complete value of the field at fold `i`. A function is called at each fold with the [`TimeDependentContext`](@ref) of the fold. It is a bare function, a bare function in a [`PreviousWeightsFunction`](@ref), or a [`TimeDependentCallable`](@ref).
 
@@ -1235,18 +1235,23 @@ const NestedScheduleHolder = Union{AbstractEstimator, AbstractAlgorithm,
                                    StatsBase.CovarianceEstimator}
 """
     schedule_reachable(T::Type) -> Bool
+    schedule_reachable(T::Type{<:AbstractVector}) -> Bool
+    schedule_reachable(x) -> Bool
 
 Returns `true` when a value of type `T` can hold a [`TimeDependent`](@ref) in one of its fields, or in a field below them.
 
-The function reads the types alone, so the generated function [`nested_schedule_fields`](@ref) calls it once for each type.
+The function reads the types alone, so the generated function [`nested_schedule_fields`](@ref) calls it once for each type. The method for a value is a generated function too. The walk of a vector reads its answer at no cost.
 
-A concrete [`NestedScheduleHolder`](@ref) type answers `true` when the type of a field intersects `TimeDependent`. It also answers `true` when this function answers `true` for the type of a field. Every other type answers `false`. A type that is not concrete, an optimiser and a schedule are such types. A number, a matrix and a vector are such types too. An optimiser walks its own schedules, and the walk does not enter a vector, as [`estimator_fields`](@ref) does not.
+A concrete [`NestedScheduleHolder`](@ref) type answers `true` when the type of a field intersects `TimeDependent`. It also answers `true` when this function answers `true` for the type of a field. An optimiser walks its own schedules, so an optimiser type answers `false`, and so does a schedule.
 
-No fold loop resolves a schedule below a vector, and [`reset_time_dependent_fit`](@ref) refuses it at a fit inside a fold.
+A vector answers by the type of its elements. A concrete element type answers as this function answers for it, so the types decide the walk of the vector at compile time. A vector of priors of one type is such a vector. An element type that is not concrete answers `true` when it can be a [`NestedScheduleHolder`](@ref) that is not an optimiser. The walk then reads each element at run time. A vector of risk measures of several types is such a vector.
+
+Every other type answers `false`. A type that is not concrete, a number, a matrix, a tuple and a Pair are such types. No fold loop resolves a schedule below one of them, and [`reset_time_dependent_fit`](@ref) refuses it at a fit inside a fold.
 
 # Arguments
 
   - `T`: The type of a field.
+  - `x`: A value, read for its type.
 
 # Returns
 
@@ -1266,6 +1271,17 @@ function schedule_reachable(::Type{T})::Bool where {T}
     end
     return any(f -> (typeintersect(fieldtype(T, f), TimeDependent) !== Union{} ||
                      schedule_reachable(fieldtype(T, f))), fieldnames(T))
+end
+function schedule_reachable(::Type{T})::Bool where {T <: AbstractVector}
+    E = eltype(T)
+    if isconcretetype(E)
+        return schedule_reachable(E)
+    end
+    S = typeintersect(E, NestedScheduleHolder)
+    return S !== Union{} && !(S <: AbstractOptimisationEstimator)
+end
+@generated function schedule_reachable(::T) where {T}
+    return :($(schedule_reachable(T)))
 end
 """
     nested_schedule_fields(x)
@@ -1309,7 +1325,7 @@ Resets the [`TimeDependent`](@ref) schedules of an estimator at the start of its
 
 A robust covariance estimator and a [`RobustExpectedReturns`](@ref) call this function at the start of a fit. Outside every fold loop, each schedule takes its value outside every fold loop, see [`reset_time_dependent_fields`](@ref). Inside a fold, [`fold_loop`](@ref) resolved each schedule that its walk reaches before the fit. The solve of an inner optimiser resets its own schedules.
 
-The walk does not enter a vector, a tuple or a Pair, see [`schedule_reachable`](@ref). The priors of an [`OpinionPoolingPrior`](@ref) are such a vector. A schedule that a fit meets inside a fold is therefore a schedule that no fold loop resolves. Without the refusal, each fold runs at the value outside every fold loop, and the schedule has no effect. The function refuses it with an error that names its path. The `bind` of the schedule does not change the answer, because each fold loop walks the same fields.
+The walk enters the fields and the vectors of an estimator. It does not enter a tuple, a Pair or a field whose type is not concrete, see [`schedule_reachable`](@ref). A schedule that a fit meets inside a fold is therefore a schedule that no fold loop resolves. Without the refusal, each fold runs at the value outside every fold loop, and the schedule has no effect. The function refuses it with an error that names its path. The `bind` of the schedule does not change the answer, because each fold loop walks the same fields.
 
 # Algorithm
 
@@ -1346,7 +1362,7 @@ function reset_time_dependent_fit(est)
             x, path = time_dependent_slot(x, f),
                       isempty(path) ? string(f) : string(path, ".", f)
         end
-        throw(ArgumentError("`$(nameof(typeof(est)))` reaches its fit inside a fold holding a `TimeDependent` at `$(path)`. A fold loop resolves a schedule through the fields of the estimators that it walks, and it does not enter a vector, a tuple or a Pair, such as the priors of an `OpinionPoolingPrior`. So this schedule would run every fold at its value outside every fold loop. Schedule the field that holds the container instead, with one complete value for each fold, for example the `pe` of the optimiser: `pe = TimeDependent([prior_1, prior_2, …])`."))
+        throw(ArgumentError("`$(nameof(typeof(est)))` reaches its fit inside a fold holding a `TimeDependent` at `$(path)`. A fold loop resolves a schedule through the fields and the vectors of the estimators that it walks, and it does not enter a tuple, a Pair or a field whose type is not concrete. So this schedule would run every fold at its value outside every fold loop. Hold the estimator in a field or a vector, or schedule the field that holds the container, with one complete value for each fold, for example the `pe` of the optimiser: `pe = TimeDependent([prior_1, prior_2, …])`."))
     end
     return reset_time_dependent_fields(est)
 end

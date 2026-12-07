@@ -830,7 +830,7 @@ loop does not narrow the folds. [`MultiPeriodPredictionResult`](@ref) narrows th
 concrete type, which does not hold the type of the optimiser, because `res` is not a type
 parameter of [`PredictionResult`](@ref).
 
-The arms run under [`IN_FOLD`](@ref). The walk of step 5 below does not enter a vector, a tuple or a Pair. A schedule below one stays in place, and [`reset_time_dependent_fit`](@ref) refuses it at the fit that reads it.
+The arms run under [`IN_FOLD`](@ref). The walk of step 5 below does not enter a tuple, a Pair or a field whose type is not concrete. A schedule below one stays in place, and [`reset_time_dependent_fit`](@ref) refuses it at the fit that reads it.
 
 # Algorithm
 
