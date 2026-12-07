@@ -888,7 +888,9 @@ Fit each pair that has an asset outside the core of a robust idiosyncratic scatt
 
 For each such pair, the rule fits the covariance estimator of the prior on the two columns. It reads the rows at which both assets are finite, with no fill. The correlation of that fit is the correlation of the pair. A late listing then correlates with the assets that it trades beside. The core block keeps the joint fit.
 
-A pair with fewer shared rows than `minobs` asks for keeps no correlation, as under [`DiagonalCompletion`](@ref). A [`FractionOf`](@ref) in `minobs` is a part of the rows that the joint fit of the core keeps, and rounds up with [`cross_sectional_least_count`](@ref). A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. The `pdm` of the prior repairs it after the threshold, and the repair moves the core block only when it acts.
+A pair with fewer shared rows than `minobs` asks for keeps no correlation, as under [`DiagonalCompletion`](@ref). A [`FractionOf`](@ref) in `minobs` is a part of the rows that the joint fit of the core keeps, and rounds up with [`cross_sectional_least_count`](@ref).
+
+A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. The `pdm` of the prior repairs it after the threshold, and the repair moves the core block only when it acts.
 
 # Fields
 
@@ -922,7 +924,7 @@ FractionOf
 """
 @concrete struct PairwiseCompletion <: AbstractScatterCompletion
     """
-    The fewest rows at which both assets of a pair are finite for the pair to take a fit, as a [`CountOf`](@ref) of rows or a [`FractionOf`](@ref) of the rows that the joint fit keeps. The default is `CountOf(30)`.
+    The fewest rows at which both assets of a pair are finite for the pair to take a fit. It is a [`CountOf`](@ref) of rows or a [`FractionOf`](@ref) of the rows that the joint fit keeps. The default is `CountOf(30)`.
     """
     minobs
     function PairwiseCompletion(minobs::Real_CountFraction)

@@ -340,7 +340,9 @@ A late listing has a gap at each row before it lists, and at each row of the war
 
 An asset that is active at every row can still hold a block of gaps. A Leverage-One Pair under [`MaskedLeverageOne`](@ref) holds one at each row. An asset that lists inside the warm-up of a Descriptor holds one until its exposure starts.
 
-Such an estimator also leaves out each asset whose column is finite at fewer of the kept rows than the Core Bound `mincore` asks for, see [`cross_sectional_core_rows`](@ref). Under the default `FractionOf(0.5)`, it leaves out each asset that is finite at no more than half of the kept rows. The column of such an asset holds one value at no fewer than half of the kept rows. An estimator of breakdown point one half can fit such rows on a hyperplane. MCD at the default `alpha`, and S and MM at the default `bdp`, are such estimators. An estimator of a lower breakdown point, such as MCD at a larger `alpha` or Tyler, tolerates a longer block. The bound of one half serves each of them.
+Such an estimator also leaves out each asset whose column is finite at too few of the kept rows. The Core Bound `mincore` states that number, see [`cross_sectional_core_rows`](@ref).
+
+Under the default `FractionOf(0.5)`, it leaves out each asset that is finite at no more than half of the kept rows. The column of such an asset holds one value at no fewer than half of the kept rows. An estimator of breakdown point one half can fit such rows on a hyperplane. MCD at the default `alpha`, and S and MM at the default `bdp`, are such estimators. An estimator of a lower breakdown point, such as MCD at a larger `alpha` or Tyler, tolerates a longer block. The bound of one half serves each of them.
 
 The fill keeps each other gap, such as a missing return. A panel with holidays then reads the same assets.
 
@@ -393,9 +395,9 @@ end
     cross_sectional_core_rows(mincore::CountOf, n::Integer)
     cross_sectional_core_rows(mincore::FractionOf, n::Integer)
 
-Returns the least number of the `n` kept rows at which the column of an asset is finite for a robust idiosyncratic scatter to read the asset.
+Returns the least number of the `n` kept rows at which a robust idiosyncratic scatter needs the column of an asset to be finite.
 
-This is the reader of the Core Bound `mincore` of [`CrossSectionalFactorPrior`](@ref). A fraction asks for more than its part of the kept rows, because the column of an asset that is finite at exactly half of them holds one value at the other half, which an estimator of breakdown point one half can fit on a hyperplane. It asks for every kept row at `FractionOf(1)`. A count clamps to the kept rows, so a count above `n` asks for every kept row too.
+This is the reader of the Core Bound `mincore` of [`CrossSectionalFactorPrior`](@ref). A fraction asks for more than its part of the kept rows. The column of an asset that is finite at exactly half of them holds one value at the other half. An estimator of breakdown point one half can fit those rows on a hyperplane. It asks for every kept row at `FractionOf(1)`. A count clamps to the kept rows, so a count above `n` asks for every kept row too.
 
 # Algorithm
 
@@ -461,7 +463,7 @@ The method that Julia selects is the algorithm.
  1. [`DiagonalCompletion`](@ref): return `C`. Each pair with an asset outside the core keeps `NaN`, so the threshold gives it zero.
  2. [`PairwiseCompletion`](@ref):
      1. Convert `C` to a correlation. The core block is the correlation that the threshold computes from `C`, and the diagonal is one.
-     2. Resolve `minobs` to a number of rows `m` with [`cross_sectional_least_count`](@ref). A fraction is a part of the rows that the joint fit keeps, the rows of `S` with a finite cell at an asset of `cmsk`.
+     2. Resolve `minobs` to a number of rows `m` with [`cross_sectional_least_count`](@ref). A fraction is a part of the rows that the joint fit keeps. These are the rows of `S` with a finite cell at an asset of `cmsk`.
      3. For each pair with an asset outside `cmsk`, take the rows of `S` at which both assets are finite. With fewer than `m` such rows, keep `NaN`.
      4. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError`, or that warns, keeps `NaN`, see [`cross_sectional_pair_correlation`](@ref).
      5. Warn once with the pairs that keep `NaN` after a fit, and return the correlation.
@@ -695,7 +697,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the idiosyncratic covariance of the latest observation.
 
-The variances come from the latest idiosyncratic variances alone, and `ce` gives only the correlations. So the diagonal of the answer does not depend on `ce`, and a positive threshold changes only the entries off the diagonal.
+The variances come from the latest idiosyncratic variances alone, and `ce` gives only the correlations. The diagonal of the answer thus does not depend on `ce`, and a positive threshold changes only the entries off the diagonal.
 
 # Mathematical definition
 
@@ -712,7 +714,7 @@ D_{ij} &= \\sqrt{v_{Ti} \\, v_{Tj}} \\, \\tilde{\\rho}_{ij}\\,.
 
 Where:
 
-  - ``C_{ij}``: Entry of the covariance that `ce` estimates from the standardised idiosyncratic returns ``z_{ti}``, with no fill. A cell with no finite value stays a gap for `ce`, because a value written into it is not an observation of the pair: the mean of the other assets of its observation, which the scenarios take, would correlate the asset with each of them.
+  - ``C_{ij}``: Entry of the covariance that `ce` estimates from the standardised idiosyncratic returns ``z_{ti}``, with no fill. A cell with no finite value stays a gap for `ce`, because a value written into it is not an observation of the pair. A fill with the mean of the other assets of its observation, as the scenarios take, correlates the asset with each of them.
   - ``\\rho_{ij}``, ``\\tilde{\\rho}_{ij}``: Correlation of assets ``i`` and ``j``, before and after the threshold. The indicator is ``0`` when ``\\rho_{ij}`` is not finite.
   - ``\\tau``: The correlation threshold. At ``\\tau = 0`` the answer is the vector of the latest variances ``v_{Ti}``, which is the diagonal of ``\\mathbf{D}``.
   - ``D_{ij}``: Entry of ``\\mathbf{D}``.
@@ -724,7 +726,7 @@ Where:
 # Algorithm
 
  1. If `t` is zero, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
- 2. If `S` is `nothing`, the carry fold folded `ce` over the rows, so read `C` from the state of `ce` with the call of `Statistics.cov` with no data.
+ 2. If `S` is `nothing`, the carry fold folded `ce` over the rows. Read `C` from the state of `ce` with the call of `Statistics.cov` with no data.
  3. Otherwise, take the rows with [`cross_sectional_correlation_rows`](@ref), with their keyword arguments and `ce` over those rows. Estimate the covariance `C` of the rows with that `ce`. When it keeps no row, the rows observe no pair, so `C` is the identity and no estimator runs. Expand `C` with [`expand_moment`](@ref) onto every asset, with `NaN` at each asset that the rows leave out. The threshold gives such an asset the diagonal, unless the Scatter Completion `scomp` gives its pairs a correlation through [`cross_sectional_complete_scatter`](@ref).
  4. Threshold, rescale and repair `C` with [`cross_sectional_thresholded_covariance`](@ref).
 

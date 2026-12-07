@@ -378,7 +378,7 @@ Keywords correspond to the struct's fields. `factors`, `neutralise` and `familie
   - `mcap` and `bw` are not empty.
   - Every factor whose Exposure Estimator reads benchmark weights names `bw` in its own `bw`, as [`assert_cross_sectional_benchmark_field`](@ref) states.
   - `lag` is `> 0`.
-  - A stated `minra` passes [`count_or_fraction`](@ref), whose constructors check it. A plain number then becomes a [`CountOf`](@ref) or a [`FractionOf`](@ref). So does a stated `mincore`.
+  - A stated `minra` passes [`count_or_fraction`](@ref), whose constructors check it. A plain number then becomes a [`CountOf`](@ref) or a [`FractionOf`](@ref). A stated `mincore` passes it too.
   - A stated `lambda` lies in `[0, 1]`, by [`assert_spanned_shrinkage`](@ref).
   - A stated `c` is finite and `>= 0`, by [`assert_orthogonal_forecast_scale`](@ref).
   - A rule in `lambda` or in `c` that reads the Return Forecast history needs a fitted `rfe`, as [`assert_forecast_history_rule`](@ref) states. A rule of the wrong family is refused by the bound of the slot. The number a rule returns is checked when the prior resolves it.
@@ -480,7 +480,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
 
     A robust scatter, such as [`MCDCovariance`](@ref) or [`TylerCovariance`](@ref), needs more observations than assets, and the fit counts only the observations that it keeps. Over a shorter window the prior gives the `NaN` estimate with a warning. A robust scatter also needs data in general position, as [`needs_general_position`](@ref) answers. Zero in the cells of a late listing, before it lists and while its variance warms up, puts the rows on a hyperplane. The scatter reads only the assets that are active at every observation of the window, and each other asset takes the diagonal. A missing return of such an asset takes zero, as for a plain estimator.
 
-    Such an asset can also hold a block of gaps. A Leverage-One Pair under [`MaskedLeverageOne`](@ref) holds one, and so does an asset that lists inside the warm-up of a Descriptor. The scatter also leaves out each asset whose standardised return is finite at fewer of the observations that it keeps than `mincore` asks for, under the default at no more than half of them. Such an asset takes the diagonal too, see [`cross_sectional_scatter_assets`](@ref).
+    Such an asset can also hold a block of gaps. A Leverage-One Pair under [`MaskedLeverageOne`](@ref) holds one, and so does an asset that lists inside the warm-up of a Descriptor. The scatter also leaves out each asset whose standardised return is finite at fewer of the observations that it keeps than `mincore` asks for. Under the default, this is an asset that is finite at no more than half of them. Such an asset takes the diagonal too, see [`cross_sectional_scatter_assets`](@ref).
     """
     @fprop @vprop ce
     """
@@ -492,9 +492,11 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     """
     scomp
     """
-    Core Bound, the part of the observations that a robust `ce` keeps at which the standardised return of an asset must be finite for `ce` to read the asset, as a [`CountOf`](@ref) of observations or a [`FractionOf`](@ref) of them, or `nothing` for no bound. An asset that the bound leaves out takes the diagonal, or the correlations of `scomp`. A fraction asks for more than its part of the kept observations, and `FractionOf(1)` for every one, see [`cross_sectional_core_rows`](@ref). The fit reads it only when `t` is positive and `ce` answers `true` to [`needs_general_position`](@ref).
+    Core Bound, the least part of the observations that the scatter keeps at which an asset must have a finite standardised return. A robust `ce` reads only an asset that meets it. The bound is a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of them, or `nothing` for no bound. An asset that the bound leaves out takes the diagonal, or the correlations of `scomp`. A fraction asks for more than its part of the kept observations, and `FractionOf(1)` for every one, see [`cross_sectional_core_rows`](@ref). The fit reads it only when `t` is positive and `ce` answers `true` to [`needs_general_position`](@ref).
 
-    The default `FractionOf(0.5)` is safe for an estimator whose breakdown point is at most one half, which is each robust scatter of the library at its default. The column of an asset holds one value at each kept observation at which it is not finite. An estimator of breakdown point `b` fits a part `1 - b` of the observations, and it can fit them on a hyperplane when the block of one value holds them, that is when the asset is finite at no more than the part `b`. So a bound below the breakdown point of `ce`, and `nothing` with it, can bring back the raise of a fit that is not in general position. An estimator of a lower breakdown point, such as [`MCDCovariance`](@ref) at a larger `alpha`, tolerates a lower bound.
+    The default `FractionOf(0.5)` is safe for an estimator whose breakdown point is at most one half. Each robust scatter of the library has such a breakdown point at its default. The column of an asset holds one value at each kept observation at which it is not finite.
+
+    An estimator of breakdown point `b` fits a part `1 - b` of the observations. It can fit them on a hyperplane when the block of one value holds them. The block holds them when the asset is finite at no more than the part `b`. A bound below the breakdown point of `ce`, or `nothing`, can thus bring back the raise of a fit out of general position. An estimator of a lower breakdown point, such as [`MCDCovariance`](@ref) at a larger `alpha`, tolerates a lower bound.
     """
     mincore
     """
@@ -530,7 +532,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     """
     lag
     """
-    Smallest eligible asset count an observation may carry, as a [`CountOf`](@ref) of assets or a [`FractionOf`](@ref) of the assets of the window, or `nothing` for `max(2K, 30)` over the reduced factor count `K`. A fraction rounds up, see [`cross_sectional_minra`](@ref).
+    Smallest eligible asset count an observation may carry. It is a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets of the window, or `nothing` for `max(2K, 30)` over the reduced factor count `K`. A fraction rounds up, see [`cross_sectional_minra`](@ref).
     """
     minra
     """

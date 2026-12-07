@@ -378,6 +378,7 @@ end
                                                :range_tails => "an interface verb: each method builds `RangeTails`, the public type of its contract, and the method of `GenericValueatRiskRange` passes the two tails that the caller stated (rule 3, #2113, #2100)",
                                                # src/10_Prior (#2097).
                                                :dup_elim_sum_view => "4 functions share its callee `dup_elim_sum_matrices` (rule 3, #2097)",
+                                               :cross_sectional_least_count => "one method for each form of a floor of rows or assets: its method on a fraction calls `fraction_ceil`, which 4 functions share (rule 3, #2661)",
                                                :scenario_factory => "its callee `factory` is a shared public verb (rule 3, #2097)",
                                                :prior_probability_factory => "its callee `factory` is a shared public verb, and its other methods walk the composites of the prior tree (rule 3, #2116, #2097)",
                                                :regression_factor_names => "its callee `cs_diagnostic_factor_names` is a shared public verb (rule 3, #2097)",
