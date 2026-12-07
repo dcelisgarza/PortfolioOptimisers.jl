@@ -496,7 +496,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
 
     The default `FractionOf(0.5)` is safe for an estimator whose breakdown point is at most one half. Each robust scatter of the library has such a breakdown point at its default. The column of an asset holds one value at each kept observation at which it is not finite.
 
-    An estimator of breakdown point `b` fits a part `1 - b` of the observations. It can fit them on a hyperplane when the block of one value holds them. The block holds them when the asset is finite at no more than the part `b`. A bound below the breakdown point of `ce`, or `nothing`, can thus bring back the raise of a fit out of general position. An estimator of a lower breakdown point, such as [`MCDCovariance`](@ref) at a larger `alpha`, tolerates a lower bound.
+    An estimator of breakdown point `b` fits a part `1 - b` of the observations. It can fit them on a hyperplane when the block of one value holds them. The block holds them when the asset is finite at no more than the part `b`. A bound below the breakdown point of `ce`, or `nothing`, can thus give a fit out of general position. The prior then gives the `NaN` estimate with a warning. An estimator of a lower breakdown point, such as [`MCDCovariance`](@ref) at a larger `alpha`, tolerates a lower bound.
     """
     mincore
     """

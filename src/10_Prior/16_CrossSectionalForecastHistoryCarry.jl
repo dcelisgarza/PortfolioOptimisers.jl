@@ -465,7 +465,7 @@ The method that Julia selects is the algorithm.
      1. Convert `C` to a correlation. The core block is the correlation that the threshold computes from `C`, and the diagonal is one.
      2. Resolve `minobs` to a number of rows `m` with [`cross_sectional_least_count`](@ref). A fraction is a part of the rows that the joint fit keeps. These are the rows of `S` with a finite cell at an asset of `cmsk`.
      3. For each pair with an asset outside `cmsk`, take the rows of `S` at which both assets are finite. With fewer than `m` such rows, keep `NaN`.
-     4. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError`, or that warns, keeps `NaN`, see [`cross_sectional_pair_correlation`](@ref).
+     4. Otherwise, fit `ce` on the two columns over those rows, and write the correlation of the fit at the pair. [`obs_weights_view`](@ref) cuts each fixed observation weight of `ce` to the rows. A fit that refuses its rows with a `DomainError` or a [`SingularFitError`](@ref), or that warns, keeps `NaN`, see [`cross_sectional_pair_correlation`](@ref).
      5. Warn once with the pairs that keep `NaN` after a fit, and return the correlation.
 
 # Arguments
