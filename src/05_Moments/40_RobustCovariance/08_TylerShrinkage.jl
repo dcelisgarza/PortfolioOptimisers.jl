@@ -667,7 +667,7 @@ The fit is the one of [`tyler_steps`](@ref), and the test of convergence is the 
     return !isnothing(fit) && fit[3] ? (fit[1], fit[2]) : nothing
 end
 """
-    converged_fit(fit::Option{<:Tuple{<:VecNum, <:MatNum, Bool}})
+    converged_fit(fit::Option{<:Tuple{VecNum, MatNum, Bool}})
         -> Option{Tuple{VecNum, MatNum}}
 
 Returns the location and the shape of a result of [`tyler_steps`](@ref) when its iterations converged, or `nothing`.
@@ -687,7 +687,7 @@ A search over the intensity keeps the fit of its last passing step, see [`bounde
   - [`converged_joint_fit`](@ref)
   - [`joint_fit_floor`](@ref)
 """
-function converged_fit(fit::Option{<:Tuple{<:VecNum, <:MatNum, Bool}})
+function converged_fit(fit::Option{<:Tuple{VecNum, MatNum, Bool}})
     return !isnothing(fit) && fit[3] ? (fit[1], fit[2]) : nothing
 end
 """
