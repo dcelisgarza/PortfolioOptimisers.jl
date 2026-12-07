@@ -6,8 +6,13 @@ The robust covariance estimators of #2255 with a high efficiency: the S estimato
 
 The reference values come from R 4.5.3 with `rrcov` 1.7-7: `CovSest` with `method = "sdet"` and
 `CovMMest` from that start, both with a tight tolerance. The drivers are in the parity folder
-`smm2255`. The other tests check the resistance to outliers, the efficiency on clean data, the
-fixed centre, the determinism of the search, the tuning constants and the refusals.
+`smm2255`. They are the default call, whose right side is `b = bdp`, so the bisquare rho of
+`AsymptoticRightSide` reproduces them. The default `FiniteSampleRightSide` takes
+`b = bdp (1 - p/n)`, the right side of `CovSest(bdp = (n - p)/(2n))`. The measurement of #2628
+put the default within 1e-8 (S) and 5e-5 (MM) of that call on samples of this shape, so its
+pins are the values of this fit, held to the same tolerances. The other tests check the
+resistance to outliers, the efficiency on clean data, the fixed centre, the determinism of the
+search, the tuning constants and the refusals.
 =#
 using Test, PortfolioOptimisers, Statistics, StatsBase, LinearAlgebra, StableRNGs, Random
 
@@ -41,7 +46,7 @@ function POS.degenerate_start_scale(rule::CountingDegenerateStart, s::Number)
     return 1e6 * s
 end
 # A rho of a user with the three methods of the interface of v0.34.15 alone, and no
-# `s_consistency`: the bisquare rho under another name.
+# `s_consistency`: the default bisquare rho under another name.
 struct UserBisquareRho <: POS.AbstractSRho end
 function POS.s_tuning(::UserBisquareRho, bdp::Number, n::Integer, p::Integer)
     return POS.s_tuning(BisquareRho(), bdp, n, p)
@@ -53,19 +58,45 @@ function POS.srho_weight(::UserBisquareRho, t::Number, k::Number)
     return POS.srho_weight(BisquareRho(), t, k)
 end
 
+# The bisquare rho with the tuning of v0.34.x, `b = bdp` and `c²` at `bdp`, written out.
+struct OldBisquareRho <: POS.AbstractSRho end
+function POS.s_tuning(::OldBisquareRho, bdp::Number, ::Integer, p::Integer)
+    return POS.bisquare_constant(bdp, p), bdp
+end
+function POS.srho(::OldBisquareRho, t::Number, k::Number)
+    return POS.srho(BisquareRho(), t, k)
+end
+function POS.srho_weight(::OldBisquareRho, t::Number, k::Number)
+    return POS.srho_weight(BisquareRho(), t, k)
+end
+
 @testset "S and MM covariance estimators (#2255)" begin
     X = s_parity_sample(2255, 100, 3, 5)
+    asy = SCovariance(; rho = BisquareRho(; rhs = AsymptoticRightSide()))
     @testset "Parity with R" begin
-        s = StatsAPI.fit(SCovariance(), X)
+        s = StatsAPI.fit(asy, X)
         @test s.mu ≈ [0.37055574224751581, -0.13610232568127398, 0.40299993224787495] rtol = 1e-7
         @test s.sigma ≈ [4.01738346083710773 0.17649232054976494 0.77746979221516122
                          0.17649232054976494 1.74135904146847875 -0.79936564345125105
                          0.77746979221516110 -0.79936564345125127 2.96285192237424200] rtol = 1e-7
-        m = StatsAPI.fit(MMCovariance(), X)
+        m = StatsAPI.fit(MMCovariance(; s = asy), X)
         @test m.mu ≈ [0.36418906407044999, -0.11020145574040709, 0.27854590508127985] rtol = 1e-6
         @test m.sigma ≈ [4.172412753852932532 -0.024876612646107462 1.464235161901686455
                          -0.024876612646107462 1.413674116754670695 -0.543058524168229306
                          1.464235161901686455 -0.543058524168229306 3.563656346515132967] rtol = 1e-6
+        # The default right side, `b = 0.5 (1 - 3/100)`, the one of `CovSest(bdp = 0.485)`.
+        s = StatsAPI.fit(SCovariance(), X)
+        @test s.mu ≈ [0.37252272058500463, -0.13384048576818147, 0.39749091140141846] rtol = 1e-7
+        @test s.sigma ≈ [4.068971359051848 0.1567323123790297 0.8873584233098257
+                         0.1567323123790297 1.7022564808140623 -0.775669739157389
+                         0.8873584233098257 -0.775669739157389 3.067228290830282] rtol = 1e-7
+        m = StatsAPI.fit(MMCovariance(), X)
+        @test m.mu ≈ [0.3641489882908923, -0.11011322795822166, 0.27813381165332784] rtol = 1e-6
+        @test m.sigma ≈ [4.203197550944705 -0.02553551714836193 1.4760057402589812
+                         -0.02553551714836193 1.4235215371884007 -0.5465778516273456
+                         1.4760057402589812 -0.5465778516273456 3.5905414453736895] rtol = 1e-6
+        # The constant at the default right side, `bisquare_constant(0.485, 3)`.
+        @test sqrt(POS.s_tuning(BisquareRho(), 0.5, 100, 3)[1]) ≈ 3.538966018133118 rtol = 1e-7
         # `.csolve.bw.S(0.5, p)$cc` and the `c1` of `CovMMest`, both on the distance.
         ref = Dict(1 => (1.5476449798823020, 5.4902492392321349),
                    2 => (2.6608033928547403, 5.8103156171575172),
@@ -102,13 +133,17 @@ end
     end
     @testset "Weights and distances" begin
         s = StatsAPI.fit(SCovariance(), X)
-        c2 = POS.bisquare_constant(0.5, 3)
+        c2, b = POS.s_tuning(BisquareRho(), 0.5, 100, 3)
+        @test c2 ≈ POS.bisquare_constant(0.485, 3)
         @test s.d2 ≈ POS.squared_distances(X, s.mu, s.sigma)
         @test s.w ≈ ifelse.(s.d2 .< c2, (1 .- s.d2 ./ c2) .^ 2, 0.0)
         @test isnothing(s.intensity)
         @test s.outlier == (s.d2 .> quantile(POS.Distributions.Chisq(3), 0.975))
-        # The scale of an S estimate is its M-scale: the mean rho is the breakdown point.
-        @test mean(t -> POS.srho(BisquareRho(), t, c2), s.d2) ≈ 0.5
+        # The scale of an S estimate is its M-scale: the mean rho is the right side.
+        @test mean(t -> POS.srho(BisquareRho(), t, c2), s.d2) ≈ b
+        sa = StatsAPI.fit(asy, X)
+        ca = POS.bisquare_constant(0.5, 3)
+        @test mean(t -> POS.srho(BisquareRho(), t, ca), sa.d2) ≈ 0.5
         @test POS.srho(BisquareRho(), 2 * c2, c2) == 1
         @test POS.srho_weight(BisquareRho(), 2 * c2, c2) == 0
         m = StatsAPI.fit(MMCovariance(), X)
@@ -118,8 +153,10 @@ end
     @testset "Determinism and orientation" begin
         for ce in (SCovariance(), MMCovariance())
             @test cov(ce, X) == StatsAPI.fit(ce, X).sigma
+            # The S search stops at a tolerance of sqrt(eps), so two orientations agree to that
+            # tolerance, not to the last bits.
             @test StatsAPI.fit(ce, permutedims(X); dims = 2).sigma ≈
-                  StatsAPI.fit(ce, X).sigma
+                  StatsAPI.fit(ce, X).sigma rtol = 1e-6
             @test cor(ce, X) ≈ POS.cov2cor_nan!(cov(ce, X))
         end
     end
@@ -171,14 +208,14 @@ end
         raw = StatsAPI.fit(MCDCovariance(; rw = nothing), X)
         r = StatsAPI.fit(ce, X)
         ref = POS.bisquare_mstep(BisquareReweighting(), X, raw.mu, raw.sigma, false, 0.975,
-                                 POS.S_MAX_ITER)
+                                 POS.S_MAX_ITER, nothing)
         @test r.sigma ≈ ref.sigma
         @test det(r.sigma) ≈ det(raw.sigma)
         med = vec(median(X; dims = 1))
         @test StatsAPI.fit(ce, X; mean = med).mu ≈ med
     end
     @testset "Warnings and edge rules" begin
-        k, b = POS.s_tuning(BisquareRho(), 0.5, 100, 3)
+        k, b = POS.s_tuning(BisquareRho(; rhs = AsymptoticRightSide()), 0.5, 100, 3)
         @test k ≈ POS.bisquare_constant(0.5, 3)
         @test b == 0.5
         @test_logs (:warn, r"did not converge") POS.s_search(DetS(), BisquareRho(), X,
@@ -187,7 +224,7 @@ end
         s = StatsAPI.fit(SCovariance(), X)
         @test_logs (:warn, r"did not converge") POS.bisquare_mstep(BisquareReweighting(), X,
                                                                    s.mu, s.sigma, false,
-                                                                   0.975, 1)
+                                                                   0.975, 1, nothing)
         _, _, _, done = POS.s_isteps(BisquareRho(), X, vec(mean(X; dims = 1)), cov(X),
                                      false, k, b, 1, DropDegenerateStart())
         @test !done
@@ -223,7 +260,7 @@ end
         @test POS.srho_weight(RockeRho(), 1 + 2 * g8, g8) == 0
         # `CovMMest(eff.shape = FALSE)` from the start `sdet`.
         lo = BisquareReweighting(; target = LocationEfficiency())
-        m = StatsAPI.fit(MMCovariance(; rw = lo), X)
+        m = StatsAPI.fit(MMCovariance(; s = asy, rw = lo), X)
         @test sqrt(POS.mm_constant(lo, 3)) ≈ 5.4902491720703317 rtol = 1e-7
         @test sqrt(POS.mm_constant(lo, 1)) ≈ 4.685 rtol = 1e-4
         @test m.mu ≈ [0.36552643973540061, -0.11309528305381154, 0.29215635967462883] rtol = 1e-6
@@ -319,6 +356,57 @@ end
         @test_throws DomainError RockeRho(; arp = 1)
         @test_throws DomainError FastS(; n_starts = 0)
         @test_throws DomainError FastS(; n_starts = 3, n_best = 5)
+    end
+    @testset "The right side of the bisquare rho (#2628)" begin
+        @test BisquareRho().rhs isa FiniteSampleRightSide
+        @test BisquareRho(AsymptoticRightSide()).rhs isa AsymptoticRightSide
+        @test POS.s_right_side(FiniteSampleRightSide(), 0.5, 100, 3) ≈ 0.485
+        @test POS.s_right_side(AsymptoticRightSide(), 0.5, 100, 3) == 0.5
+        @test POS.s_right_side(FiniteSampleRightSide(), 0.25, 8, 2) == 0.1875
+        @test_throws DomainError POS.s_right_side(FiniteSampleRightSide(), 0.5, 3, 3)
+        @test (@inferred POS.s_tuning(BisquareRho(), 0.5, 100, 3)) isa
+              Tuple{Float64, Float64}
+        # The Rocke rho takes the same right side.
+        @test POS.s_tuning(RockeRho(), 0.5, 40, 6)[2] ==
+              POS.s_tuning(BisquareRho(), 0.5, 40, 6)[2]
+        # `AsymptoticRightSide` is the tuning of v0.34.x, bit for bit.
+        old = SCovariance(; rho = OldBisquareRho())
+        for (ce, ref) in ((asy, old), (MMCovariance(; s = asy), MMCovariance(; s = old)),
+                          (SCovariance(; rho = asy.rho, alg = FastS(; seed = 3)),
+                           SCovariance(; rho = OldBisquareRho(), alg = FastS(; seed = 3))))
+            for Y in (X, s_parity_sample(5, 9, 5, 0))
+                a = StatsAPI.fit(ce, Y)
+                r = StatsAPI.fit(ref, Y)
+                @test a.mu == r.mu
+                @test a.sigma == r.sigma
+                @test a.w == r.w
+            end
+        end
+        @test cov(SCovariance(), X) != cov(asy, X)
+        # The default is the old rule at the breakdown point `b`, the form of the call
+        # `CovSest(bdp = (n - p)/(2n))`.
+        Z = s_parity_sample(4, 40, 6, 3)
+        b6 = POS.s_tuning(BisquareRho(), 0.5, 40, 6)[2]
+        @test b6 ≈ 0.5 * (1 - 6 / 40)
+        @test cov(SCovariance(), Z) == cov(SCovariance(; rho = asy.rho, bdp = b6), Z)
+        # 15 observations of 10 assets, p < n < 2p. Under `b = bdp`, the minimum need not
+        # exist, and more starts find a smaller determinant. Under the default, more starts
+        # find the same estimate.
+        Y = s_parity_sample(201, 15, 10, 0)
+        fs(rho, k) = SCovariance(; rho = rho, alg = FastS(; n_starts = k, seed = 1))
+        s20 = cov(fs(BisquareRho(), 20), Y)
+        @test cov(fs(BisquareRho(), 200), Y) ≈ s20 rtol = 1e-6
+        @test cov(SCovariance(), Y) ≈ s20 rtol = 1e-6
+        @test logdet(cov(fs(asy.rho, 200), Y)) < logdet(cov(fs(asy.rho, 20), Y)) - 1
+        # The mean rho of the default fit is the right side `0.5 (1 - 10/15)`.
+        r = StatsAPI.fit(SCovariance(), Y)
+        c2, b = POS.s_tuning(BisquareRho(), 0.5, 15, 10)
+        @test b ≈ 1 / 6
+        @test mean(t -> POS.srho(BisquareRho(), t, c2), r.d2) ≈ b
+        # The window of p + 1 observations, which `rrcov` refuses, has an estimate.
+        r = StatsAPI.fit(SCovariance(), s_parity_sample(3, 4, 3, 0))
+        @test all(isfinite, r.sigma)
+        @test isposdef(r.sigma)
     end
     @testset "The Rocke rho over a short window (#2619)" begin
         # The Rocke rho gives the weight zero outside a band about the typical distance, so on

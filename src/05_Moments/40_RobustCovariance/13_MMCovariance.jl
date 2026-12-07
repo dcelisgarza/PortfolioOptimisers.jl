@@ -99,7 +99,8 @@ function mm_constant(rw::BisquareReweighting, p::Integer)
 end
 """
     bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                   fixed::Bool, q::Number, maxsteps::Integer) -> RobustCovarianceResult
+                   fixed::Bool, q::Number, maxsteps::Integer,
+                   exact::Option{<:AbstractExactFitRule}) -> RobustCovarianceResult
 
 Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the covariance `sigma` of a raw fit.
 
@@ -108,7 +109,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
  1. Take the constant ``c^2`` of [`mm_constant`](@ref), the shape ``\\mathbf{\\Sigma}_0 / s`` of determinant one with [`unit_determinant!`](@ref), and the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` as the ratio of a diagonal entry of the covariance and of the shape.
  2. Repeat at most `maxsteps` times:
      1. Take the weight of each observation, [`srho_weight`](@ref) of [`BisquareRho`](@ref) at its squared distance in the metric of the shape, divided by `s`.
-     2. Take the weighted mean and the weighted scatter of determinant one with [`weighted_shape`](@ref).
+     2. Take the weighted mean and the weighted scatter with [`weighted_scatter`](@ref). With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`exact_fit_stop`](@ref), and keep the last iterate. Otherwise, scale the scatter to the determinant one with [`unit_determinant!`](@ref).
      3. Stop when the relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`, see [`shape_converged`](@ref).
  3. Warn when the steps do not converge, and keep the last iterate.
  4. Build the fit of the covariance `s` times the shape with [`srho_fit`](@ref), with the weights at ``c^2``.
@@ -122,10 +123,11 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - `fixed`: Whether the centre is fixed at `mu`.
   - `q`: The probability of the cut-off of the outliers.
   - `maxsteps`: The largest number of steps, [`S_MAX_ITER`](@ref) in a fit.
+  - `exact`: The rule for an exact fit of an [`MCDCovariance`](@ref), see [`AbstractExactFitRule`](@ref), or `nothing`. [`MMCovariance`](@ref) passes `nothing`.
 
 # Validation
 
-  - `sigma` is positive definite, and so is the weighted scatter of each step. Otherwise, the method raises the `DomainError` of [`unit_determinant!`](@ref).
+  - `sigma` is positive definite, and so is the weighted scatter of each step. Otherwise, the method raises the `DomainError` of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that is singular stops the steps instead.
 
 # Returns
 
@@ -142,7 +144,8 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - $(ref_dict[:tatsuoka2000]) Not read. The fixed point agrees with the R package `rrcov`, version 1.7-7.
 """
 function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                        fixed::Bool, q::Number, maxsteps::Integer)
+                        fixed::Bool, q::Number, maxsteps::Integer,
+                        exact::Option{<:AbstractExactFitRule})
     p = size(X, 2)
     c2 = mm_constant(rw, p)
     V = unit_determinant!(copy(sigma))
@@ -152,7 +155,14 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
     done = false
     for _ in 1:maxsteps
         w = srho_weight.(Ref(rho), squared_distances(X, mu, V) ./ s, c2)
-        mun, Vn = weighted_shape(X, w, mu, fixed)
+        mun, S = weighted_scatter(X, w, mu, fixed)
+        C = scatter_cholesky(S)
+        # The next step is an exact fit, so the last iterate stands.
+        done = exact_fit_stop(exact, C)
+        if done
+            break
+        end
+        Vn = unit_determinant!(S, C)
         done = shape_converged(mu, V, mun, Vn, s, tol)
         mu, V = mun, Vn
         if done
@@ -171,12 +181,12 @@ end
 
 Applies the M-step of [`BisquareReweighting`](@ref) to the raw fit of an [`MCDCovariance`](@ref), with [`bisquare_mstep`](@ref).
 
-The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`.
+The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`. The step reads the rule `ce.exact_fit`, see [`AbstractExactFitRule`](@ref).
 
 # Arguments
 
   - `rw`: The reweighting step.
-  - `ce`: The estimator, for its `q`.
+  - `ce`: The estimator, for its `q` and its rule for an exact fit.
   - `smp`: The data of the fit.
   - `raw`: The raw fit.
 
@@ -192,7 +202,7 @@ The scale of the step is the one of the raw covariance, which has the consistenc
 function mcd_reweight(rw::BisquareReweighting, ce::MCDCovariance, smp::MCDSample,
                       raw::RobustCovarianceResult)
     return bisquare_mstep(rw, smp.X, raw.mu, raw.sigma, !isnothing(smp.centre), ce.q,
-                          S_MAX_ITER)
+                          S_MAX_ITER, ce.exact_fit)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -204,7 +214,7 @@ The MM estimator of [tatsuoka2000](@cite) and [salibianbarrera2006](@cite) has t
  1. The S estimate `s`, see [`SCovariance`](@ref). It gives the breakdown point and the scale.
  2. The M-step `rw` from the S estimate, with the scale fixed, see [`BisquareReweighting`](@ref). It gives the efficiency.
 
-The default gives the breakdown point one half and the efficiency 95 % of the shape. The estimate agrees with `CovMMest` of the R package `rrcov`, version 1.7-7, with the start `method = "sdet"`.
+The default gives the breakdown point one half and the efficiency 95 % of the shape. The estimate agrees with `CovMMest(bdp = (n - p)/(2n))` of the R package `rrcov`, version 1.7-7, with the start `method = "sdet"`. The S estimate takes the right side of [`FiniteSampleRightSide`](@ref) by default. With [`AsymptoticRightSide`](@ref), the estimate agrees with the default call of `CovMMest`.
 
 `StatsAPI.fit` returns the location, the covariance, and the squared distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref). The weight of an observation is its bisquare weight in the M-step. `cov` returns the covariance of that fit.
 
@@ -253,7 +263,8 @@ julia> MMCovariance()
 MMCovariance
    s ┼ SCovariance
      │           me ┼ nothing
-     │          rho ┼ BisquareRho()
+     │          rho ┼ BisquareRho
+     │              │   rhs ┴ FiniteSampleRightSide()
      │          bdp ┼ Float64: 0.5
      │          alg ┼ DetS()
      │   degenerate ┼ DropDegenerateStart()
@@ -368,7 +379,7 @@ function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing
     raw = StatsAPI.fit(ce.s, X; dims = dims, mean = mean, kwargs...)
     fixed = !(isnothing(mean) && isnothing(ce.s.me))
     return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, fixed, ce.q,
-                          S_MAX_ITER)
+                          S_MAX_ITER, nothing)
 end
 
 export BisquareReweighting, MMCovariance

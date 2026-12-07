@@ -12,5 +12,6 @@ PortfolioOptimisers.s_search
 PortfolioOptimisers.fasts_random_start
 PortfolioOptimisers.shape_converged
 PortfolioOptimisers.weighted_shape
+PortfolioOptimisers.weighted_scatter
 PortfolioOptimisers.unit_determinant!
 ```
