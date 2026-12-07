@@ -268,7 +268,7 @@ function cross_sectional_carry_correlation(pe::CrossSectionalFactorPrior, Sc0, c
     # reads the rows as the batch fit does (#2637).
     ce1 = something(ce0, pe.ce)
     # The fold keeps `ce1`, whose state the view of its weights would drop.
-    _, X, kw, _ = cross_sectional_correlation_rows(ce1, Sc, A)
+    _, X, kw, _ = cross_sectional_correlation_rows(ce1, pe.mincore, Sc, A)
     return (; Sc = nothing, ce = isempty(X) ? ce0 : partial_fit!(ce1, X; dims = 1, kw...))
 end
 """
@@ -287,6 +287,7 @@ The batch fit passes them to `Statistics.cov`, and the carry fold passes the row
 # Arguments
 
   - `ce`: Covariance estimator of the standardised idiosyncratic returns.
+  - `mincore`: The Core Bound of the prior, which [`cross_sectional_scatter_assets`](@ref) reads.
   - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`.
   - `amsk`: The active mask of the rows of `S`, `observations × assets`.
 
@@ -302,17 +303,18 @@ The batch fit passes them to `Statistics.cov`, and the carry fold passes the row
   - [`gap_fill_value`](@ref)
   - [`obs_weights_view`](@ref)
 """
-function cross_sectional_correlation_rows(ce::StatsBase.CovarianceEstimator, S::MatNum,
-                                          amsk::AbstractMatrix{<:Bool})
+function cross_sectional_correlation_rows(ce::StatsBase.CovarianceEstimator,
+                                          mincore::Option{<:AbstractCountOrFraction},
+                                          S::MatNum, amsk::AbstractMatrix{<:Bool})
     fv = gap_fill_value(ce)
     if !isfinite(fv)
         return ce, S, (; active_mask = amsk), nothing
     end
     # The fill of a late listing makes a block of one value in its column, so a scatter
     # that needs general position reads only the assets that are active at every row and
-    # finite at more than half of the kept rows. The fill of a holiday is one cell, so it
-    # stays (#2655, #2660).
-    cmsk = cross_sectional_scatter_assets(ce, S, amsk)
+    # finite at the kept rows that the Core Bound asks for. The fill of a holiday is one
+    # cell, so it stays (#2655, #2660).
+    cmsk = cross_sectional_scatter_assets(ce, mincore, S, amsk)
     Sc = coverage_columns(S, cmsk, 1)
     # A row with no finite cell is not filled: `fv` repeated over every asset is a point
     # that no observation made. A fixed observation weight leaves with its row (#2637).
@@ -328,7 +330,8 @@ function cross_sectional_correlation_rows(ce::StatsBase.CovarianceEstimator, S::
     return any(obs) ? obs_weights_view(ce, obs) : ce, Z, (;), cmsk
 end
 """
-    cross_sectional_scatter_assets(ce::StatsBase.CovarianceEstimator, S::MatNum,
+    cross_sectional_scatter_assets(ce::StatsBase.CovarianceEstimator,
+                                   mincore::Option{<:AbstractCountOrFraction}, S::MatNum,
                                    amsk::AbstractMatrix{<:Bool}) -> Option{BitVector}
 
 Return the assets whose standardised idiosyncratic returns a covariance estimator reads under a finite fill, or `nothing` for every asset.
@@ -337,7 +340,7 @@ A late listing has a gap at each row before it lists, and at each row of the war
 
 An asset that is active at every row can still hold a block of gaps. A Leverage-One Pair under [`MaskedLeverageOne`](@ref) holds one at each row. An asset that lists inside the warm-up of a Descriptor holds one until its exposure starts.
 
-Such an estimator also leaves out each asset whose column is finite at no more than half of the kept rows. The column of such an asset holds one value at no fewer than half of the kept rows. An estimator of breakdown point one half can fit such rows on a hyperplane. MCD at the default `alpha`, and S and MM at the default `bdp`, are such estimators. An estimator of a lower breakdown point, such as MCD at a larger `alpha` or Tyler, tolerates a longer block. The bound of one half serves each of them.
+Such an estimator also leaves out each asset whose column is finite at fewer of the kept rows than the Core Bound `mincore` asks for, see [`cross_sectional_core_rows`](@ref). Under the default `FractionOf(0.5)`, it leaves out each asset that is finite at no more than half of the kept rows. The column of such an asset holds one value at no fewer than half of the kept rows. An estimator of breakdown point one half can fit such rows on a hyperplane. MCD at the default `alpha`, and S and MM at the default `bdp`, are such estimators. An estimator of a lower breakdown point, such as MCD at a larger `alpha` or Tyler, tolerates a longer block. The bound of one half serves each of them.
 
 The fill keeps each other gap, such as a missing return. A panel with holidays then reads the same assets.
 
@@ -345,12 +348,13 @@ The fill keeps each other gap, such as a missing return. A panel with holidays t
 
  1. Return `nothing` when `ce` answers `false` to [`needs_general_position`](@ref).
  2. Otherwise, flag each asset that `amsk` keeps at every row.
- 3. Count the kept rows `n`: the rows of `S` with a finite cell at a flagged asset. When `n` is above zero, unflag each asset whose column of `S` is finite at no more than `n / 2` of the kept rows. An asset that leaves removes only rows at which no other flagged asset is finite. Each asset that stays is then finite at more than half of the rows that the estimator keeps. With no kept row the flags stay, and the guard reads the row limit of `ce`.
+ 3. Count the kept rows `n`: the rows of `S` with a finite cell at a flagged asset. When `n` is above zero, unflag each asset whose column of `S` is finite at fewer than `cross_sectional_core_rows(mincore, n)` rows. An asset that leaves removes only rows at which no other flagged asset is finite. Each finite cell of a flagged asset lies in a kept row, so the count of the column is its count over the kept rows. With no kept row the flags stay, and the guard reads the row limit of `ce`.
  4. Return `nothing` when every asset is flagged, and the flags otherwise. A mask with no flag gives every asset the diagonal.
 
 # Arguments
 
   - `ce`: Covariance estimator of the standardised idiosyncratic returns.
+  - `mincore`: The Core Bound of the prior, the `mincore` field of [`CrossSectionalFactorPrior`](@ref).
   - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`.
   - `amsk`: The active mask of the rows of `S`, `observations × assets`.
 
@@ -361,26 +365,82 @@ The fill keeps each other gap, such as a missing return. A panel with holidays t
 # Related
 
   - [`cross_sectional_correlation_rows`](@ref)
+  - [`cross_sectional_core_rows`](@ref)
   - [`needs_general_position`](@ref)
   - [`coverage_mask`](@ref)
 """
-function cross_sectional_scatter_assets(ce::StatsBase.CovarianceEstimator, S::MatNum,
-                                        amsk::AbstractMatrix{<:Bool})
+function cross_sectional_scatter_assets(ce::StatsBase.CovarianceEstimator,
+                                        mincore::Option{<:AbstractCountOrFraction},
+                                        S::MatNum, amsk::AbstractMatrix{<:Bool})
     if !needs_general_position(ce)
         return nothing
     end
     cmsk = BitVector([all(view(amsk, :, i)) for i in axes(amsk, 2)])
     # An asset that is active at every row can still hold a block of gaps, which the fill
-    # makes a block of one value. A column that is finite at no more than half of the kept
-    # rows holds one value at no fewer than half of them, which an estimator of breakdown
-    # point one half can fit on a hyperplane (#2660). With no kept row, the flags stay, and
-    # the guard reads the row limit. Each finite cell of a flagged asset lies in a kept row.
+    # makes a block of one value. A column that is finite at fewer of the kept rows than the
+    # Core Bound asks for leaves (#2660). With no kept row, the flags stay, and the guard
+    # reads the row limit. Each finite cell of a flagged asset lies in a kept row.
     obs = [any(i -> cmsk[i] && isfinite(S[t, i]), axes(S, 2)) for t in axes(S, 1)]
     n = count(obs)
     if !iszero(n)
-        cmsk .&= [2 * count(isfinite, view(S, :, i)) > n for i in axes(S, 2)]
+        m = cross_sectional_core_rows(mincore, n)
+        cmsk .&= [count(isfinite, view(S, :, i)) >= m for i in axes(S, 2)]
     end
     return all(cmsk) ? nothing : cmsk
+end
+"""
+    cross_sectional_core_rows(mincore::Nothing, n::Integer)
+    cross_sectional_core_rows(mincore::CountOf, n::Integer)
+    cross_sectional_core_rows(mincore::FractionOf, n::Integer)
+
+Returns the least number of the `n` kept rows at which the column of an asset is finite for a robust idiosyncratic scatter to read the asset.
+
+This is the reader of the Core Bound `mincore` of [`CrossSectionalFactorPrior`](@ref). A fraction asks for more than its part of the kept rows, because the column of an asset that is finite at exactly half of them holds one value at the other half, which an estimator of breakdown point one half can fit on a hyperplane. It asks for every kept row at `FractionOf(1)`. A count clamps to the kept rows, so a count above `n` asks for every kept row too.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`: return zero. No bound leaves out no asset.
+ 2. [`CountOf`](@ref): return `min(mincore.val, n)`.
+ 3. [`FractionOf`](@ref): return `min(fraction_floor(mincore.val, n) + 1, n)`, the least count whose share of the kept rows is more than the fraction, see [`fraction_floor`](@ref).
+
+# Arguments
+
+  - `mincore`: The Core Bound.
+  - `n`: The number of kept rows, `n >= 1`.
+
+# Returns
+
+  - `m::Int`: The number of finite rows that the bound asks for, in `0:n`.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.cross_sectional_core_rows(FractionOf(0.5), 10)
+6
+
+julia> PortfolioOptimisers.cross_sectional_core_rows(FractionOf(1), 10)
+10
+
+julia> PortfolioOptimisers.cross_sectional_core_rows(CountOf(40), 10)
+10
+```
+
+# Related
+
+  - [`cross_sectional_scatter_assets`](@ref)
+  - [`fraction_floor`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function cross_sectional_core_rows(::Nothing, ::Integer)
+    return 0
+end
+function cross_sectional_core_rows(mincore::CountOf, n::Integer)
+    return min(mincore.val, n)
+end
+function cross_sectional_core_rows(mincore::FractionOf, n::Integer)
+    return min(fraction_floor(mincore.val, n) + 1, n)
 end
 """
     cross_sectional_complete_scatter(scomp::DiagonalCompletion,

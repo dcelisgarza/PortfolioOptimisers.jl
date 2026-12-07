@@ -176,7 +176,8 @@ end
                                                                                centring = PreCentred()),
                                                          nothing,
                                                          PortfolioOptimisers.DiagonalCompletion(),
-                                                         Sf, pr.rr.vs[end, :], amr)
+                                                         FractionOf(0.5), Sf,
+                                                         pr.rr.vs[end, :], amr)
         @test count(!iszero, Df[rs, rs]) - length(rs) == 72
 
         # On the large panel the block before its repair agrees on every pair whose two assets
@@ -200,7 +201,8 @@ end
                                                                               centring = PreCentred()),
                                                         nothing,
                                                         PortfolioOptimisers.DiagonalCompletion(),
-                                                        Z, pl.rr.vs[end, :], amr)
+                                                        FractionOf(0.5), Z,
+                                                        pl.rr.vs[end, :], amr)
         E = load("PitLargeOverlayRaw", "IdioCov")
         st = partial_fit!(ExpWeightedCovariance(; centring = PreCentred()), Z;
                           active_mask = amr).cache

@@ -1141,7 +1141,8 @@ end
                                                           PortfolioOptimisersCovariance(),
                                                           nothing,
                                                           PortfolioOptimisers.DiagonalCompletion(),
-                                                          S, ev, amsk) === ev
+                                                          FractionOf(0.5), S, ev, amsk) ===
+              ev
 
         # A plain moment estimator refuses a gapped sample, so the overlay fills for it, and
         # the fill is the fallback zero and nothing else.
@@ -1150,7 +1151,7 @@ end
         @test_throws PO.IsNonFiniteError Statistics.cov(plain, S; dims = 1)
         Dp = PO.cross_sectional_idiosyncratic_covariance(th, plain, nothing,
                                                          PortfolioOptimisers.DiagonalCompletion(),
-                                                         S, ev, amsk)
+                                                         FractionOf(0.5), S, ev, amsk)
         @test isapprox(Dp, overlay_tail(Statistics.cov(plain, Z; dims = 1)))
         @test all(isfinite, Dp)
 
@@ -1160,7 +1161,7 @@ end
         @test isnan(PO.gap_fill_value(ce))
         Dg = PO.cross_sectional_idiosyncratic_covariance(th, ce, nothing,
                                                          PortfolioOptimisers.DiagonalCompletion(),
-                                                         S, ev, amsk)
+                                                         FractionOf(0.5), S, ev, amsk)
         @test isapprox(Dg,
                        overlay_tail(Statistics.cov(ce, S; dims = 1, active_mask = amsk)))
         # The fill would have moved it: the mask freezes a delisted asset's block, and the
@@ -1184,7 +1185,8 @@ end
                                                                                                                        pdm = nothing)),
                                                                    nothing,
                                                                    PortfolioOptimisers.DiagonalCompletion(),
-                                                                   S, ev, amsk), Dg)
+                                                                   FractionOf(0.5), S, ev,
+                                                                   amsk), Dg)
     end
     @testset "The overlay block is exactly symmetric, so the clip keeps a square root (#1604)" begin
         # `R .* se .* se'` multiplies the two triangles in a different order. On this block the
@@ -1208,11 +1210,11 @@ end
         @test PO.posdef_accepts(clip.alg, Dp)
         D0 = PO.cross_sectional_idiosyncratic_covariance(th, ce, nothing,
                                                          PortfolioOptimisers.DiagonalCompletion(),
-                                                         S, ev, amsk)
+                                                         FractionOf(0.5), S, ev, amsk)
         @test D0 == LinearAlgebra.Symmetric(Dp, :L)
         D = PO.cross_sectional_idiosyncratic_covariance(th, ce, clip,
                                                         PortfolioOptimisers.DiagonalCompletion(),
-                                                        S, ev, amsk)
+                                                        FractionOf(0.5), S, ev, amsk)
         @test LinearAlgebra.issymmetric(D)
         @test D == D0
         Q = PO.matrix_square_root(EigenFallbackSquareRoot(), D)
@@ -2015,9 +2017,13 @@ end
     # reads no limit.
     S = fill(0.5, 19, 30)
     amsk = trues(19, 30)
-    @test occursin("p = 30", PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk))
-    @test isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), nothing, amsk))
-    @test isnothing(PO.cross_sectional_scatter_message(ExpWeightedCovariance(), S, amsk))
+    @test occursin("p = 30",
+                   PO.cross_sectional_scatter_message(MCDCovariance(), FractionOf(0.5), S,
+                                                      amsk))
+    @test isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), FractionOf(0.5),
+                                                       nothing, amsk))
+    @test isnothing(PO.cross_sectional_scatter_message(ExpWeightedCovariance(),
+                                                       FractionOf(0.5), S, amsk))
     # A direct call of the scatter keeps its named error.
     @test_throws DomainError cov(MCDCovariance(), S)
 end
@@ -2075,20 +2081,20 @@ end
     # gap takes the fill value. A gap-aware `ce` reads the rows as they are, with the mask.
     S = [NaN NaN NaN; 0.5 NaN -1.0; NaN NaN NaN; 1.0 2.0 Inf]
     amsk = trues(4, 3)
-    ce, X, kw = PO.cross_sectional_correlation_rows(Covariance(), S, amsk)
+    ce, X, kw = PO.cross_sectional_correlation_rows(Covariance(), FractionOf(0.5), S, amsk)
     @test X == [0.5 0.0 -1.0; 1.0 2.0 0.0]
     @test isempty(kw)
-    _, X, _ = PO.cross_sectional_correlation_rows(Covariance(), fill(NaN, 2, 3),
-                                                  trues(2, 3))
+    _, X, _ = PO.cross_sectional_correlation_rows(Covariance(), FractionOf(0.5),
+                                                  fill(NaN, 2, 3), trues(2, 3))
     @test size(X) == (0, 3)
     ew = ExpWeightedCovariance()
-    ce, X, kw = PO.cross_sectional_correlation_rows(ew, S, amsk)
+    ce, X, kw = PO.cross_sectional_correlation_rows(ew, FractionOf(0.5), S, amsk)
     @test ce === ew && X === S && kw.active_mask === amsk
     # A fixed observation weight leaves with its row, as the gap of a Shared Series takes it,
     # so the estimator reads one weight for each row that it reads.
     ce, X, _ = PO.cross_sectional_correlation_rows(PO.factory(Covariance(),
                                                               StatsBase.aweights(1.0:4.0)),
-                                                   S, amsk)
+                                                   FractionOf(0.5), S, amsk)
     @test size(X, 1) == 2
     @test cov(ce, X) == cov(PO.factory(Covariance(), StatsBase.aweights([2.0, 4.0])), X)
     # A step whose rows hold no finite standardised return folds nothing. Before the first
@@ -2127,16 +2133,17 @@ end
     cw = PO.factory(Covariance(), StatsBase.aweights(1.0:5.0))
     ces = (Covariance(), SpearmanCovariance(), MutualInfoCovariance(), cw)
     for ce in ces
-        _, X, _ = PO.cross_sectional_correlation_rows(ce, S, amsk)
+        _, X, _ = PO.cross_sectional_correlation_rows(ce, FractionOf(0.5), S, amsk)
         @test size(X) == (0, 4)
-        @test isnothing(PO.cross_sectional_scatter_message(ce, S, amsk))
+        @test isnothing(PO.cross_sectional_scatter_message(ce, FractionOf(0.5), S, amsk))
         D = PO.cross_sectional_idiosyncratic_covariance(0.5, ce, Posdef(),
                                                         PortfolioOptimisers.DiagonalCompletion(),
-                                                        S, ev, amsk)
+                                                        FractionOf(0.5), S, ev, amsk)
         @test LinearAlgebra.isdiag(D) && LinearAlgebra.diag(D) ≈ ev
     end
     # A robust scatter keeps its row limit over no row, so the prior gives the `NaN` estimate.
-    @test !isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk))
+    @test !isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), FractionOf(0.5), S,
+                                                        amsk))
     # Through the prior: an `EmpiricalPrior` of the factors has no warm-up, so over 30 rows
     # the factors fit while every standardised return lies in the warm-up of `ve`. The prior
     # prices no asset there, because no asset has a variance, and it raised before.
@@ -2214,7 +2221,7 @@ end
         return prior(pe, rdh), prior(partial_fit!(pe, rdh))
     end
     @test isequal(pro.sigma, pr.sigma) && isequal(pro.mu, pr.mu)
-    @test isnothing(PO.cross_sectional_scatter_assets(MCDCovariance(),
+    @test isnothing(PO.cross_sectional_scatter_assets(MCDCovariance(), FractionOf(0.5),
                                                       csfp_scatter_input(pe, pr, rdh)...))
     @test all(isfinite, pr.sigma[csfp_investable(pr), csfp_investable(pr)])
     # The rows: asset 1 lists at row 2, and assets 2 to 4 are active at every row, with one
@@ -2222,30 +2229,35 @@ end
     # `ce` reads every asset, as before. The guard counts the assets that the scatter reads.
     S = [NaN 0.5 1.0 0.3; 0.2 NaN -1.0 0.1; NaN 0.3 0.4 NaN; 0.1 0.2 NaN 0.7]
     amsk = Bool[0 1 1 1; 1 1 1 1; 0 1 1 1; 1 1 1 1]
-    _, X, _, cmsk = PO.cross_sectional_correlation_rows(MCDCovariance(), S, amsk)
+    _, X, _, cmsk = PO.cross_sectional_correlation_rows(MCDCovariance(), FractionOf(0.5), S,
+                                                        amsk)
     @test cmsk == [false, true, true, true]
     @test X == [0.5 1.0 0.3; 0.0 -1.0 0.1; 0.3 0.4 0.0; 0.2 0.0 0.7]
     # A row whose finite cells all lie at assets that the scatter does not read is a row
     # with no finite cell for the scatter, so it leaves the row out, and writes no point of
     # zeros.
-    _, X5, _, _ = PO.cross_sectional_correlation_rows(MCDCovariance(),
+    _, X5, _, _ = PO.cross_sectional_correlation_rows(MCDCovariance(), FractionOf(0.5),
                                                       vcat(S, [0.4 NaN NaN NaN]),
                                                       vcat(amsk, trues(1, 4)))
     @test X5 == X
-    _, X, _, cmsk = PO.cross_sectional_correlation_rows(Covariance(), S, amsk)
+    _, X, _, cmsk = PO.cross_sectional_correlation_rows(Covariance(), FractionOf(0.5), S,
+                                                        amsk)
     @test isnothing(cmsk) && size(X) == (4, 4)
     @test occursin("4 observations of 3 assets",
-                   PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk))
+                   PO.cross_sectional_scatter_message(MCDCovariance(), FractionOf(0.5), S,
+                                                      amsk))
     # With no asset active at every row, the scatter reads no asset, so every asset takes
     # the diagonal and no estimator runs.
     ev = [1.0, 2.0, 3.0, 4.0]
     amsk0 = copy(amsk)
     amsk0[1, :] .= false
-    @test PO.cross_sectional_scatter_assets(MCDCovariance(), S, amsk0) == falses(4)
-    @test isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), S, amsk0))
+    @test PO.cross_sectional_scatter_assets(MCDCovariance(), FractionOf(0.5), S, amsk0) ==
+          falses(4)
+    @test isnothing(PO.cross_sectional_scatter_message(MCDCovariance(), FractionOf(0.5), S,
+                                                       amsk0))
     D = PO.cross_sectional_idiosyncratic_covariance(0.5, MCDCovariance(), Posdef(),
                                                     PortfolioOptimisers.DiagonalCompletion(),
-                                                    S, ev, amsk0)
+                                                    FractionOf(0.5), S, ev, amsk0)
     @test LinearAlgebra.isdiag(D) && LinearAlgebra.diag(D) ≈ ev
 end
 
@@ -2284,7 +2296,7 @@ end
             # covaries with no asset, up to the round-off of the repair. A Leverage-One Pair
             # can have no idiosyncratic variance, so the bound is on the covariance.
             S, amr = csfp_scatter_input(pe, pr, rd)
-            cmsk = PO.cross_sectional_scatter_assets(ce, S, amr)
+            cmsk = PO.cross_sectional_scatter_assets(ce, FractionOf(0.5), S, amr)
             out = filter(j -> all(view(amr, :, j)) && !cmsk[j], i)
             @test !isempty(out)
             D = pr.rr.esigma
@@ -2292,6 +2304,22 @@ end
             @test all(abs(D[j, k]) <= tol for j in out for k in i if k != j)
         end
     end
+    # The Core Bound reaches the batch fit and the carry fold. With no bound the scatter
+    # reads the assets that are active at every row, and MCD raises again on the first panel.
+    # `FractionOf(1)` asks for every kept row, as a count above the kept rows does, and the
+    # fold reads the rows of the batch fit.
+    pb(b) = CrossSectionalFactorPrior(; lambda = 1, factors = mom, th = 0.5,
+                                      ce = MCDCovariance(), minra = 5, mincore = b)
+    @test_throws DomainError with_logger(() -> prior(pb(nothing), rd1), NullLogger())
+    pv, pvo = with_logger(NullLogger()) do
+        return prior(pb(FractionOf(1)), rd1), prior(partial_fit!(pb(FractionOf(1)), rd1))
+    end
+    @test isequal(pv.sigma, pvo.sigma)
+    @test isequal(pv.sigma,
+                  with_logger(() -> prior(pb(CountOf(10_000)), rd1), NullLogger()).sigma)
+    S, amr = csfp_scatter_input(pb(FractionOf(1)), pv, rd1)
+    @test count(PO.cross_sectional_scatter_assets(MCDCovariance(), FractionOf(1), S, amr)) <
+          count(PO.cross_sectional_scatter_assets(MCDCovariance(), FractionOf(0.5), S, amr))
     # The rows: asset 1 has one missing return, asset 2 is finite at three of the six kept
     # rows, asset 3 at four of them, and asset 4 lists at row 2. Rows 7 and 8 hold a finite
     # cell at asset 4 alone, so the scatter keeps none of them, and they count for no asset.
@@ -2300,16 +2328,58 @@ end
          -0.3 0.2 0.7 0.4; NaN NaN NaN 0.9; NaN NaN NaN -0.2]
     amsk = trues(8, 4)
     amsk[1, 4] = false
-    @test PO.cross_sectional_scatter_assets(MCDCovariance(), S, amsk) ==
+    @test PO.cross_sectional_scatter_assets(MCDCovariance(), FractionOf(0.5), S, amsk) ==
           [true, false, true, false]
-    _, X, _, _ = PO.cross_sectional_correlation_rows(MCDCovariance(), S, amsk)
+    _, X, _, _ = PO.cross_sectional_correlation_rows(MCDCovariance(), FractionOf(0.5), S,
+                                                     amsk)
     @test X == [0.1 0.0; 0.2 0.0; 0.0 0.3; 0.4 0.2; 0.5 -0.1; -0.3 0.7]
     # A plain `ce` reads every asset.
-    @test isnothing(PO.cross_sectional_scatter_assets(Covariance(), S, amsk))
+    @test isnothing(PO.cross_sectional_scatter_assets(Covariance(), FractionOf(0.5), S,
+                                                      amsk))
     # With no kept row, half of the rows is no rule, so the scatter keeps the assets that are
     # active at every row, and the guard reads the row limit over no row.
-    @test isnothing(PO.cross_sectional_scatter_assets(MCDCovariance(), fill(NaN, 3, 2),
-                                                      trues(3, 2)))
+    @test isnothing(PO.cross_sectional_scatter_assets(MCDCovariance(), FractionOf(0.5),
+                                                      fill(NaN, 3, 2), trues(3, 2)))
+    # The Core Bound `mincore` states the part of the six kept rows. Asset 1 is finite at 5
+    # of them, asset 2 at 3 and asset 3 at 4. A fraction asks for more than its part, and
+    # `FractionOf(1)` for every kept row; a count clamps to the kept rows; `nothing` is no
+    # bound, and keeps each asset that is active at every row.
+    core(b) = PO.cross_sectional_scatter_assets(MCDCovariance(), b, S, amsk)
+    @test core(nothing) == [true, true, true, false]
+    @test core(CountOf(3)) == [true, true, true, false]
+    @test core(FractionOf(0.6)) == [true, false, true, false]
+    @test core(FractionOf(0.7)) == core(CountOf(5)) == [true, false, false, false]
+    @test core(FractionOf(1)) == core(CountOf(40)) == falses(4)
+    @test PO.cross_sectional_core_rows(nothing, 10) == 0
+    @test PO.cross_sectional_core_rows(FractionOf(0.5), 10) == 6
+    @test PO.cross_sectional_core_rows(FractionOf(0.5), 7) == 4
+    @test PO.cross_sectional_core_rows(FractionOf(1), 10) == 10
+    @test PO.cross_sectional_core_rows(CountOf(40), 10) == 10
+    @test PO.cross_sectional_core_rows(CountOf(4), 10) == 4
+    # The default gives the rule of #2660 bit for bit: an asset is kept when it is finite at
+    # more than half of the kept rows.
+    rng = StableRNG(2660)
+    for _ in 1:200
+        T, N = rand(rng, 1:12), rand(rng, 1:5)
+        Sr = ifelse.(rand(rng, T, N) .< rand(rng), NaN, randn(rng, T, N))
+        ar = rand(rng, T, N) .< 0.95
+        flags = BitVector([all(view(ar, :, i)) for i in 1:N])
+        n = count(t -> any(i -> flags[i] && isfinite(Sr[t, i]), 1:N), 1:T)
+        if !iszero(n)
+            flags .&= [2 * count(isfinite, view(Sr, :, i)) > n for i in 1:N]
+        end
+        h50 = all(flags) ? nothing : flags
+        @test isequal(PO.cross_sectional_scatter_assets(MCDCovariance(), FractionOf(0.5),
+                                                        Sr, ar), h50)
+    end
+    # The field: a plain number is the shorthand, and the default is `FractionOf(0.5)`.
+    f = csfp_factors()
+    @test CrossSectionalFactorPrior(; factors = f).mincore === FractionOf(0.5)
+    @test CrossSectionalFactorPrior(; factors = f, mincore = 0.75).mincore ===
+          FractionOf(0.75)
+    @test CrossSectionalFactorPrior(; factors = f, mincore = 20).mincore === CountOf(20)
+    @test isnothing(CrossSectionalFactorPrior(; factors = f, mincore = nothing).mincore)
+    @test_throws DomainError CrossSectionalFactorPrior(; factors = f, mincore = 1.0)
 end
 
 # A covariance estimator of a caller that needs data in general position and fits as
@@ -2370,7 +2440,7 @@ end
         i = csfp_investable(prp)
         @test isapprox(ps.sigma[i, i], prp.sigma[i, i]; rtol = 1e-12)
         S, amr = csfp_scatter_input(pp, prp, rd)
-        cmsk = PO.cross_sectional_scatter_assets(ce, S, amr)
+        cmsk = PO.cross_sectional_scatter_assets(ce, FractionOf(0.5), S, amr)
         if isnothing(cmsk)
             # A plain `ce` reads every asset, so the rule changes nothing.
             @test isequal(prp.sigma, pra.sigma)

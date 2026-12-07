@@ -1016,6 +1016,7 @@ Where:
   - `ce`: Covariance estimator of the standardised idiosyncratic returns. When `S` is `nothing`, it is the estimator that the carry fold folded over them.
   - `pdm`: Positive definite matrix estimator, or `nothing`.
   - `scomp`: Scatter Completion, a member of [`AbstractScatterCompletion`](@ref). It reads only `S`, so it does nothing when `S` is `nothing`.
+  - `mincore`: Core Bound, which [`cross_sectional_scatter_assets`](@ref) reads. It reads only `S`, so it does nothing when `S` is `nothing`.
   - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with `filled = false`, or `nothing` when `ce` carries their fold.
   - `ev`: The latest idiosyncratic variances, one per asset.
   - `amsk`: The active mask, `observations × assets`. Only a `ce` with a non-finite [`gap_fill_value`](@ref) reads it.
@@ -1040,12 +1041,13 @@ function cross_sectional_idiosyncratic_covariance(th::Real,
                                                   ce::StatsBase.CovarianceEstimator,
                                                   pdm::Option{<:AbstractPosdefEstimator},
                                                   scomp::AbstractScatterCompletion,
+                                                  mincore::Option{<:AbstractCountOrFraction},
                                                   S::MatNum, ev::VecNum,
                                                   amsk::AbstractMatrix{<:Bool})
     if iszero(th)
         return ev
     end
-    cex, X, kw, cmsk = cross_sectional_correlation_rows(ce, S, amsk)
+    cex, X, kw, cmsk = cross_sectional_correlation_rows(ce, mincore, S, amsk)
     # No row observes no pair, so the correlation is the identity, and the block is the
     # diagonal of `th = 0`. Some estimators raise over no row, so none runs (#2637). An
     # asset that `ce` does not read takes the diagonal too (#2655). Rows with no asset hold
@@ -1068,8 +1070,9 @@ end
 function cross_sectional_idiosyncratic_covariance(th::Real,
                                                   ce::StatsBase.CovarianceEstimator,
                                                   pdm::Option{<:AbstractPosdefEstimator},
-                                                  ::AbstractScatterCompletion, ::Nothing,
-                                                  ev::VecNum, ::Any)
+                                                  ::AbstractScatterCompletion,
+                                                  ::Option{<:AbstractCountOrFraction},
+                                                  ::Nothing, ev::VecNum, ::Any)
     return if iszero(th)
         ev
     else
