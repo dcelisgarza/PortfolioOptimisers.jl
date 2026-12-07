@@ -12,7 +12,7 @@ commit = "b0bd54d7d67"
 [file]
 "ext/PortfolioOptimisersPlotsExt/13_CovarianceForecastPlots.jl" = { so_opener = 3, related_unlinked = 47, words = 2273 }
 "src/01_Base/01_DocstringDictionaries/01_Tables.jl" = { long_sentence = 1, private_word = 1, notjust = 1, words = 823 }
-"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { long_sentence = 33, long_paragraph = 2, modal = 2, so_opener = 1, words = 6628 }
+"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { long_sentence = 33, long_paragraph = 2, modal = 2, so_opener = 1, words = 6655 }
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { long_sentence = 21, long_paragraph = 5, words = 4167 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { long_sentence = 28, long_paragraph = 3, semicolon = 1, history = 1, emdash = 3, words = 4518 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { long_sentence = 36, long_paragraph = 1, modal = 1, semicolon = 3, so_opener = 1, history = 1, private_word = 12, emdash = 7, words = 3602 }
@@ -179,15 +179,15 @@ commit = "b0bd54d7d67"
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { long_sentence = 1, so_opener = 1, summary_long = 1, words = 525 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { long_sentence = 2, long_paragraph = 1, so_opener = 1, words = 1474 }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { long_sentence = 10, so_opener = 1, summary_link = 2, summary_long = 4, words = 2113 }
-"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { long_sentence = 7, so_opener = 3, rationale = 1, summary_link = 2, words = 3710 }
+"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { long_sentence = 7, so_opener = 3, rationale = 1, summary_link = 2, words = 2260 }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { long_sentence = 3, so_opener = 1, endash = 2, words = 578 }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { long_sentence = 2, summary_link = 1, words = 766 }
-"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { long_sentence = 8, modal = 1, so_opener = 1, summary_long = 1, words = 2352 }
+"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { long_sentence = 8, modal = 1, so_opener = 1, summary_long = 1, words = 2126 }
 "src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { long_sentence = 1, words = 2032 }
-"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { long_sentence = 7, long_paragraph = 1, so_opener = 1, words = 2037 }
-"src/05_Moments/40_RobustCovariance/11_SRho.jl" = { long_sentence = 13, long_paragraph = 1, modal = 1, so_opener = 4, summary_link = 3, summary_long = 3, words = 1854 }
-"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { long_sentence = 10, rationale = 1, summary_link = 1, words = 2937 }
-"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { long_sentence = 5, summary_long = 2, words = 1050 }
+"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { long_sentence = 7, long_paragraph = 1, so_opener = 1, words = 2016 }
+"src/05_Moments/40_RobustCovariance/11_SRho.jl" = { long_sentence = 13, long_paragraph = 1, modal = 1, so_opener = 4, summary_link = 3, summary_long = 3, words = 2595 }
+"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { long_sentence = 10, rationale = 1, summary_link = 1, words = 3006 }
+"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { long_sentence = 5, summary_long = 2, words = 1072 }
 "src/06_Distance/01_Base_Distance.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 6, words = 1719 }
 "src/06_Distance/02_Distance.jl" = { long_sentence = 2, so_opener = 5, private_word = 7, words = 2582 }
 "src/06_Distance/03_DistanceDistance.jl" = { so_opener = 2, private_word = 2, words = 846 }

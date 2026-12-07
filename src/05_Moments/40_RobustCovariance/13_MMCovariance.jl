@@ -214,7 +214,7 @@ The MM estimator of [tatsuoka2000](@cite) and [salibianbarrera2006](@cite) has t
  1. The S estimate `s`, see [`SCovariance`](@ref). It gives the breakdown point and the scale.
  2. The M-step `rw` from the S estimate, with the scale fixed, see [`BisquareReweighting`](@ref). It gives the efficiency.
 
-The default gives the breakdown point one half and the efficiency 95 % of the shape. The estimate agrees with `CovMMest` of the R package `rrcov`, version 1.7-7, with the start `method = "sdet"`.
+The default gives the breakdown point one half and the efficiency 95 % of the shape. The estimate agrees with `CovMMest(bdp = (n - p)/(2n))` of the R package `rrcov`, version 1.7-7, with the start `method = "sdet"`. The S estimate takes the right side of [`FiniteSampleRightSide`](@ref) by default. With [`AsymptoticRightSide`](@ref), the estimate agrees with the default call of `CovMMest`.
 
 `StatsAPI.fit` returns the location, the covariance, and the squared distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref). The weight of an observation is its bisquare weight in the M-step. `cov` returns the covariance of that fit.
 
@@ -263,7 +263,8 @@ julia> MMCovariance()
 MMCovariance
    s ┼ SCovariance
      │           me ┼ nothing
-     │          rho ┼ BisquareRho()
+     │          rho ┼ BisquareRho
+     │              │   rhs ┴ FiniteSampleRightSide()
      │          bdp ┼ Float64: 0.5
      │          alg ┼ DetS()
      │   degenerate ┼ DropDegenerateStart()

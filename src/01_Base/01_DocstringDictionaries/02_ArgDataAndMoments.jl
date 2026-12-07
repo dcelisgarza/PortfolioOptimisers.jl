@@ -269,6 +269,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :s_alg => "`alg`: Search algorithm of the S estimate, a subtype of [`AbstractSAlgorithm`](@ref).",#
                  :s_degenerate => "`degenerate`: Rule for a start of the S search whose weights keep too few observations, a subtype of [`AbstractDegenerateStartRule`](@ref). [`DropDegenerateStart`](@ref), the default, drops such a start. If `nothing`, the search raises a `DomainError` at the first such start.",#
                  :s_arp => "`arp`: Asymptotic rejection probability of the Rocke rho, the share of the observations of a normal sample that get the weight zero, `0 < arp < 1`.",#
+                 :s_rhs => "`rhs`: Rule for the right side of the equation of the M-scale of the bisquare rho, a subtype of [`AbstractRightSideRule`](@ref). [`FiniteSampleRightSide`](@ref) takes `bdp * (1 - p/n)`, and [`AsymptoticRightSide`](@ref) takes `bdp`.",#
                  :s_n_refine => "`n_refine`: Number of I-steps from each start before the search keeps the best starts.",#
                  :s_start_ce => "`ce`: Robust covariance estimator whose fit is the start of the S search, a subtype of [`AbstractRobustCovarianceEstimator`](@ref).",#
                  :mm_target => "`target`: Part of the estimate whose efficiency `eff` tunes the constant of the M-step, a subtype of [`AbstractEfficiencyTarget`](@ref).",#

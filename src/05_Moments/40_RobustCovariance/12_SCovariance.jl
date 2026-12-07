@@ -308,6 +308,8 @@ The S estimator of [davies1987](@cite) takes the location ``\\boldsymbol{\\mu}``
 
 With many assets, [`RockeRho`](@ref) gives a better balance of efficiency and resistance than the bisquare rho.
 
+The rule `rhs` of [`BisquareRho`](@ref) sets the right side ``b`` of the equation of the M-scale, see [`AbstractRightSideRule`](@ref). The default [`FiniteSampleRightSide`](@ref) takes ``b = \\mathrm{bdp} \\, (1 - p/n)``, so the estimate exists on every window of ``n > p`` observations. More starts of the search then do not take its determinant towards zero. At the default `bdp = 0.5`, it agrees with `CovSest(bdp = (n - p)/(2n))` of the R package `rrcov`, version 1.7-7. [`AsymptoticRightSide`](@ref) takes ``b = \\mathrm{bdp}``, the right side of the default call of `CovSest`.
+
 At `bdp = 0.5`, the efficiency of the S estimate at the normal model is low for few assets. [`MMCovariance`](@ref) takes an M-step from it to a high efficiency, with the same breakdown point.
 
 `StatsAPI.fit` returns the location, the covariance, and the squared distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref). `cov` returns the covariance of that fit.
@@ -382,7 +384,8 @@ Keywords correspond to the struct's fields.
 julia> SCovariance()
 SCovariance
           me ┼ nothing
-         rho ┼ BisquareRho()
+         rho ┼ BisquareRho
+             │   rhs ┴ FiniteSampleRightSide()
          bdp ┼ Float64: 0.5
          alg ┼ DetS()
   degenerate ┼ DropDegenerateStart()
