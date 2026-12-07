@@ -200,10 +200,10 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     BisquareRho(;
-        rhs::AbstractRightSideRule = FiniteSampleRightSide()
+        rhs::TD{<:AbstractRightSideRule} = FiniteSampleRightSide()
     ) -> BisquareRho
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
 
 # Examples
 
@@ -229,12 +229,18 @@ BisquareRho
     $(field_dict[:s_rhs])
     """
     rhs
-    function BisquareRho(rhs::AbstractRightSideRule)
+    function BisquareRho(rhs::TD{<:AbstractRightSideRule})
+        assert_time_dependent_substitution(BisquareRho, (; rhs),
+                                           time_dependent_field_defaults(BisquareRho))
         return new{typeof(rhs)}(rhs)
     end
 end
-function BisquareRho(; rhs::AbstractRightSideRule = FiniteSampleRightSide())::BisquareRho
+function BisquareRho(;
+                     rhs::TD{<:AbstractRightSideRule} = FiniteSampleRightSide())::BisquareRho
     return BisquareRho(rhs)
+end
+function time_dependent_field_defaults(::Type{<:BisquareRho})::NamedTuple
+    return (; rhs = FiniteSampleRightSide())
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -273,14 +279,14 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RockeRho(;
-        arp::Number = 0.1
+        arp::TD{<:Number} = 0.1
     ) -> RockeRho
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
 
 ## Validation
 
-  - `0 < arp < 1`.
+  - `0 < arp < 1`. A rule meets each entry of a schedule.
   - At the fit, `arp < 1 - cdf(Chisq(p), p)`, so that the width is positive, see [`s_tuning`](@ref).
 
 # Examples
@@ -307,13 +313,18 @@ RockeRho
     $(field_dict[:s_arp])
     """
     arp
-    function RockeRho(arp::Number)
+    function RockeRho(arp::TD{<:Number})
         assert_open_probability(arp, :arp)
+        assert_time_dependent_substitution(RockeRho, (; arp),
+                                           time_dependent_field_defaults(RockeRho))
         return new{typeof(arp)}(arp)
     end
 end
-function RockeRho(; arp::Number = 0.1)::RockeRho
+function RockeRho(; arp::TD{<:Number} = 0.1)::RockeRho
     return RockeRho(arp)
+end
+function time_dependent_field_defaults(::Type{<:RockeRho})::NamedTuple
+    return (; arp = 0.1)
 end
 """
     s_tuning(rho::BisquareRho, bdp::Number, n::Integer, p::Integer) -> Tuple{Number, Number}

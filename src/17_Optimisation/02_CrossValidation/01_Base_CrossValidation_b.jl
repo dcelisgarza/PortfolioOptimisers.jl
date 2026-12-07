@@ -830,6 +830,8 @@ loop does not narrow the folds. [`MultiPeriodPredictionResult`](@ref) narrows th
 concrete type, which does not hold the type of the optimiser, because `res` is not a type
 parameter of [`PredictionResult`](@ref).
 
+The arms run under [`IN_FOLD`](@ref). The walk of step 5 below does not enter a tuple, a Pair or a field whose type is not concrete. A schedule below one stays in place, and [`reset_time_dependent_fit`](@ref) refuses it at the fit that reads it.
+
 # Algorithm
 
  1. When `est` [`is_time_dependent`](@ref), check the number of folds against its schedules with [`assert_time_dependent_fold_count`](@ref).
@@ -904,14 +906,17 @@ function fold_loop(fit_fold, est, n::Integer, ex::FLoops.Transducers.Executor,
     # so inference decides the route from types alone and eliminates the arms that cannot
     # run. A `Bool` keyword would leave the `run_folds` arm inferred, and its
     # abstractly-typed `predictions[i - 1]` is a runtime dispatch. See the ADR 0067
-    # amendments.
-    return if folds_are_stepped(cv)
-        online_folds(resolve, est, n, ElT, path_id; rd = rd, train_idx = train_idx,
-                     test_idx = test_idx, fold_view = fold_view, pws = pws)
-    elseif folds_are_time_ordered(cv) && prev_w_flag
-        (run_folds(fold, n, ElT; pws = pws), nothing)
-    else
-        (parallel_folds(i -> fold(i, nothing), n, ex, ElT), nothing)
+    # amendments. The folds run under `IN_FOLD`, so a fit refuses a schedule that the walk
+    # did not reach.
+    return Base.ScopedValues.with(IN_FOLD => true) do
+        if folds_are_stepped(cv)
+            online_folds(resolve, est, n, ElT, path_id; rd = rd, train_idx = train_idx,
+                         test_idx = test_idx, fold_view = fold_view, pws = pws)
+        elseif folds_are_time_ordered(cv) && prev_w_flag
+            (run_folds(fold, n, ElT; pws = pws), nothing)
+        else
+            (parallel_folds(i -> fold(i, nothing), n, ex, ElT), nothing)
+        end
     end
 end
 function fit_and_predict(opt::OptE_Opt_TD, rd::ReturnsResult, cv::NonSeqCVER,

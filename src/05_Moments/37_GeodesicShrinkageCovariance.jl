@@ -313,7 +313,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Checks a covariance shrinkage target at construction.
 
-A target rule needs no check, because [`shrinkage_target`](@ref) builds it from the matrix it shrinks. A fixed matrix must be a valid target for every matrix it meets, so this function checks it once, when the estimator is built.
+A target rule needs no check, because [`shrinkage_target`](@ref) builds it from the matrix it shrinks. A fixed matrix must be a valid target for every matrix it meets, so this function checks it once, when the estimator is built. A [`TimeDependent`](@ref) schedule needs no check here, because the constructor of the estimator checks each of its entries.
 
 # Arguments
 
@@ -333,7 +333,8 @@ A target rule needs no check, because [`shrinkage_target`](@ref) builds it from 
   - [`GeodesicShrinkageCovariance`](@ref)
   - [`shrinkage_target`](@ref)
 """
-function assert_shrinkage_target(::Union{AbstractCovarianceShrinkageTarget, DiagonalTarget})::Nothing
+function assert_shrinkage_target(::Union{AbstractCovarianceShrinkageTarget, DiagonalTarget,
+                                         TimeDependent})::Nothing
     return nothing
 end
 function assert_shrinkage_target(tgt::MatNum)::Nothing

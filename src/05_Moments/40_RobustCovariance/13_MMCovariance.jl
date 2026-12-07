@@ -14,15 +14,17 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     BisquareReweighting(;
-        eff::Number = 0.95,
-        target::AbstractEfficiencyTarget = ShapeEfficiency()
+        eff::TD{<:Number} = 0.95,
+        target::TD{<:AbstractEfficiencyTarget} = ShapeEfficiency()
     ) -> BisquareReweighting
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
 
 ## Validation
 
   - `0 < eff < 1`.
+
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
 # Examples
 
@@ -55,14 +57,19 @@ BisquareReweighting
     $(field_dict[:mm_target])
     """
     target
-    function BisquareReweighting(eff::Number, target::AbstractEfficiencyTarget)
+    function BisquareReweighting(eff::TD{<:Number}, target::TD{<:AbstractEfficiencyTarget})
         assert_open_probability(eff, :eff)
+        assert_time_dependent_substitution(BisquareReweighting, (; eff, target),
+                                           time_dependent_field_defaults(BisquareReweighting))
         return new{typeof(eff), typeof(target)}(eff, target)
     end
 end
-function BisquareReweighting(; eff::Number = 0.95,
-                             target::AbstractEfficiencyTarget = ShapeEfficiency())::BisquareReweighting
+function BisquareReweighting(; eff::TD{<:Number} = 0.95,
+                             target::TD{<:AbstractEfficiencyTarget} = ShapeEfficiency())::BisquareReweighting
     return BisquareReweighting(eff, target)
+end
+function time_dependent_field_defaults(::Type{<:BisquareReweighting})::NamedTuple
+    return (; eff = 0.95, target = ShapeEfficiency())
 end
 """
     mm_constant(rw::BisquareReweighting, p::Integer) -> Number
@@ -229,18 +236,22 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MMCovariance(;
-        s::SCovariance = SCovariance(),
-        rw::BisquareReweighting = BisquareReweighting(),
-        q::Number = s.q,
+        s::TD{<:SCovariance} = SCovariance(),
+        rw::TD{<:BisquareReweighting} = BisquareReweighting(),
+        q::TD{<:Number} = fold_less_value(s, SCovariance()).q,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> MMCovariance
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `cache` holds the state of an incremental fit, so it takes no schedule.
+
+The default of `q` reads the S estimator outside every fold loop, see [`fold_less_value`](@ref). With a schedule in `s`, the default is the `q` of the `default` of that schedule, or of `SCovariance()`.
 
 ## Validation
 
   - `0 < q < 1`.
   - `isnothing(s.cache)`.
+
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
 ## Propagated parameters
 
@@ -306,18 +317,53 @@ MMCovariance
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
-    function MMCovariance(s::SCovariance, rw::BisquareReweighting, q::Number,
-                          cache::Option{<:AbstractPartialFitState})
+    function MMCovariance(s::TD{<:SCovariance}, rw::TD{<:BisquareReweighting},
+                          q::TD{<:Number}, cache::Option{<:AbstractPartialFitState})
         assert_open_probability(q, :q)
-        @argcheck(isnothing(s.cache),
-                  ArgumentError("an `Online` wrapper reads the `cache` of the MM estimator, not the `cache` of its S estimate. Set the `cache` of `MMCovariance`, and `cache = nothing` on `s`"))
+        if !isa(s, TimeDependent)
+            @argcheck(isnothing(s.cache),
+                      ArgumentError("an `Online` wrapper reads the `cache` of the MM estimator, not the `cache` of its S estimate. Set the `cache` of `MMCovariance`, and `cache = nothing` on `s`"))
+        end
+        assert_time_dependent_substitution(MMCovariance, (; s, rw, q, cache),
+                                           merge(time_dependent_field_defaults(MMCovariance),
+                                                 (; q = mm_default_q(s))))
         return new{typeof(s), typeof(rw), typeof(q), typeof(cache)}(s, rw, q, cache)
     end
 end
-function MMCovariance(; s::SCovariance = SCovariance(),
-                      rw::BisquareReweighting = BisquareReweighting(), q::Number = s.q,
+function MMCovariance(; s::TD{<:SCovariance} = SCovariance(),
+                      rw::TD{<:BisquareReweighting} = BisquareReweighting(),
+                      q::TD{<:Number} = fold_less_value(s, SCovariance()).q,
                       cache::Option{<:AbstractPartialFitState} = nothing)::MMCovariance
     return MMCovariance(s, rw, q, cache)
+end
+function time_dependent_field_defaults(::Type{<:MMCovariance})::NamedTuple
+    return (; s = SCovariance(), rw = BisquareReweighting(), q = NoDefault())
+end
+function time_dependent_field_defaults(ce::MMCovariance)::NamedTuple
+    return merge(time_dependent_field_defaults(MMCovariance), (; q = mm_default_q(ce.s)))
+end
+"""
+    mm_default_q(s) -> Number
+
+Returns the static default of the quantile `q` of an [`MMCovariance`](@ref) from its S estimator `s`.
+
+The default of `q` is the `q` of the S estimator. A [`TimeDependent`](@ref) schedule in `s`, or in the `q` of the S estimator, answers with its value outside every fold loop, see [`fold_less_value`](@ref). The check of the schedules at construction and the reset of a fit with no fold read this function.
+
+# Arguments
+
+  - `s`: The S estimator, or a schedule of them.
+
+# Returns
+
+  - `q::Number`: The static default of `q`.
+
+# Related
+
+  - [`MMCovariance`](@ref)
+  - [`time_dependent_field_defaults`](@ref)
+"""
+function mm_default_q(s)
+    return fold_less_value(fold_less_value(s, SCovariance()).q, 0.975)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -348,9 +394,10 @@ Fits the MM estimate of [`MMCovariance`](@ref) to the data.
 
 # Algorithm
 
- 1. Fit the S estimate `ce.s` with its `StatsAPI.fit`, with `dims`, `mean` and `kwargs`.
- 2. Orient `X` with [`dims_oriented`](@ref).
- 3. Do the M-step of `ce.rw` from the S estimate with [`bisquare_mstep`](@ref). The centre is fixed when the `mean` keyword or the `me` of `ce.s` is not `nothing`.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
+ 2. Fit the S estimate `ce.s` with its `StatsAPI.fit`, with `dims`, `mean` and `kwargs`.
+ 3. Orient `X` with [`dims_oriented`](@ref).
+ 4. Do the M-step of `ce.rw` from the S estimate with [`bisquare_mstep`](@ref). The centre is fixed when the `mean` keyword or the `me` of `ce.s` is not `nothing`.
 
 # Arguments
 
@@ -376,10 +423,18 @@ Fits the MM estimate of [`MMCovariance`](@ref) to the data.
   - [`bisquare_mstep`](@ref)
 """
 function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
+    ce = reset_time_dependent_fit(ce)
     raw = StatsAPI.fit(ce.s, X; dims = dims, mean = mean, kwargs...)
     fixed = !(isnothing(mean) && isnothing(ce.s.me))
     return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, fixed, ce.q,
                           S_MAX_ITER, nothing)
+end
+# The limit of the fit reads the estimator that the fit reads, so a schedule takes its value
+# outside every fold loop first, and a fit inside a fold refuses it. `fit_rows_message`
+# documents every method.
+function fit_rows_message(ce::MMCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fields_rows_message(reset_time_dependent_fit(ce), X, pnl, active_mask)
 end
 
 export BisquareReweighting, MMCovariance
