@@ -805,10 +805,13 @@ For a prior owner:
 function fold_pipeline_owner(pe::AbstractPriorEstimator,
                              cache::Option{<:ReturnsBufferState}, rd::ReturnsResult,
                              gsrc::Option{<:ExcessSource})
-    pe = fold_prior(pe, rd, gap_source(gsrc, returns_source(pe)))
+    # The fold keeps the source, and the type of the folded prior is not inferred, so the
+    # source is read once, from the prior before the fold.
+    x_src = returns_source(pe)
+    pe = fold_prior(pe, rd, gap_source(gsrc, x_src))
     rows = prior_returns_buffer(pe)
     own_factors = needs_factor_returns(pe) === false
-    own_returns = reads_excess_frame(returns_source(pe))
+    own_returns = reads_excess_frame(x_src)
     return pe,
            fold_context(cache, rd, rows.max_history, own_returns, own_factors,
                         !reads_exogenous_series(pe))
