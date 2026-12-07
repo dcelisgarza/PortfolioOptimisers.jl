@@ -32,14 +32,14 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MCDReweighting(;
-        q::Number = 0.975
+        q::TD{<:Number} = 0.975
     ) -> MCDReweighting
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
 
 ## Validation
 
-  - `0 < q < 1`.
+  - `0 < q < 1`. A schedule meets the rule at each entry.
 
 # Examples
 
@@ -63,18 +63,26 @@ MCDReweighting
     $(field_dict[:rw_q])
     """
     q
-    function MCDReweighting(q::Number)
+    function MCDReweighting(q::TD{<:Number})
         assert_open_probability(q, :q)
+        assert_time_dependent_substitution(MCDReweighting, (; q),
+                                           time_dependent_field_defaults(MCDReweighting))
         return new{typeof(q)}(q)
     end
 end
-function MCDReweighting(; q::Number = 0.975)::MCDReweighting
+function MCDReweighting(; q::TD{<:Number} = 0.975)::MCDReweighting
     return MCDReweighting(q)
+end
+function time_dependent_field_defaults(::Type{<:MCDReweighting})::NamedTuple
+    return (; q = 0.975)
 end
 """
     assert_open_probability(q::Number, name::Symbol)
+    assert_open_probability(q::UnresolvedValue, name::Symbol)
 
 Refuses a probability outside the open interval from zero to one.
+
+An [`UnresolvedValue`](@ref), such as a [`TimeDependent`](@ref) schedule, has no number to test, so its method checks nothing. The constructor of the estimator checks each entry of a schedule.
 
 # Arguments
 
@@ -96,6 +104,9 @@ Refuses a probability outside the open interval from zero to one.
 """
 function assert_open_probability(q::Number, name::Symbol)
     @argcheck(zero(q) < q < one(q), DomainError(q, "`$(name)` must be in (0, 1), got $q"))
+    return nothing
+end
+function assert_open_probability(::UnresolvedValue, ::Symbol)
     return nothing
 end
 """
@@ -135,19 +146,20 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MCDCovariance(;
-        me::Option{<:AbstractExpectedReturnsEstimator} = nothing,
-        alg::AbstractMCDAlgorithm = DetMCD(),
-        exact_fit::Option{<:AbstractExactFitRule} = DropExactFit(),
-        alpha::Number = 0.5,
-        shr::Option{<:MCDShrinkage} = nothing,
-        ssc::Option{<:MCDSmallSampleCorrection} = isnothing(shr) ?
-                                                  MCDSmallSampleCorrection() : nothing,
-        rw::Option{<:AbstractRobustReweighting} = MCDReweighting(),
-        q::Number = 0.975,
+        me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
+        alg::TD{<:AbstractMCDAlgorithm} = DetMCD(),
+        exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
+        alpha::TD{<:Number} = 0.5,
+        shr::TD_Option{<:MCDShrinkage} = nothing,
+        ssc::TD_Option{<:MCDSmallSampleCorrection} = mcd_default_ssc(shr),
+        rw::TD_Option{<:AbstractRobustReweighting} = MCDReweighting(),
+        q::TD{<:Number} = 0.975,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> MCDCovariance
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `cache` holds the state of an incremental fit, so it takes no schedule.
+
+The default of `ssc` reads the value of `shr` outside every fold loop, see [`mcd_default_ssc`](@ref). With a schedule in `shr`, a fold can hold a shrinkage and the default correction. That breaks the rule that one of the two is `nothing`, and the constructor raises an error. Schedule `ssc` too, with `nothing` at each fold that shrinks.
 
 ## Validation
 
@@ -155,6 +167,8 @@ Keywords correspond to the struct's fields.
   - `0 < q < 1`.
   - `shr` or `ssc` is `nothing`.
   - `shr` is `nothing` when `rw` is a [`BisquareReweighting`](@ref). The M-step needs more observations than assets, and it does not shrink.
+
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref). The rebuild at each fold checks the rules again.
 
 ## Propagated parameters
 
@@ -245,38 +259,77 @@ MCDCovariance
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
-    function MCDCovariance(me::Option{<:AbstractExpectedReturnsEstimator},
-                           alg::AbstractMCDAlgorithm,
-                           exact_fit::Option{<:AbstractExactFitRule}, alpha::Number,
-                           shr::Option{<:MCDShrinkage},
-                           ssc::Option{<:MCDSmallSampleCorrection},
-                           rw::Option{<:AbstractRobustReweighting}, q::Number,
+    function MCDCovariance(me::TD_Option{<:AbstractExpectedReturnsEstimator},
+                           alg::TD{<:AbstractMCDAlgorithm},
+                           exact_fit::TD_Option{<:AbstractExactFitRule},
+                           alpha::TD{<:Number}, shr::TD_Option{<:MCDShrinkage},
+                           ssc::TD_Option{<:MCDSmallSampleCorrection},
+                           rw::TD_Option{<:AbstractRobustReweighting}, q::TD{<:Number},
                            cache::Option{<:AbstractPartialFitState})
-        @argcheck(one(alpha) / 2 <= alpha <= one(alpha),
-                  DomainError(alpha, "`alpha` must be in [1/2, 1], got $alpha"))
+        if !isa(alpha, TimeDependent)
+            @argcheck(one(alpha) / 2 <= alpha <= one(alpha),
+                      DomainError(alpha, "`alpha` must be in [1/2, 1], got $alpha"))
+        end
         assert_open_probability(q, :q)
-        @argcheck(isnothing(shr) || isnothing(ssc),
-                  ArgumentError("the small-sample correction holds for an MCD with no shrinkage. Set `ssc = nothing` with a `shr`"))
-        @argcheck(isnothing(shr) || !isa(rw, BisquareReweighting),
-                  ArgumentError("the bisquare M-step needs more observations than assets, and it does not shrink. Use `rw = MCDReweighting()` or `rw = nothing` with a `shr`"))
+        if !isa(shr, TimeDependent) && !isa(ssc, TimeDependent)
+            @argcheck(isnothing(shr) || isnothing(ssc),
+                      ArgumentError("the small-sample correction holds for an MCD with no shrinkage. Set `ssc = nothing` with a `shr`"))
+        end
+        if !isa(shr, TimeDependent) && !isa(rw, TimeDependent)
+            @argcheck(isnothing(shr) || !isa(rw, BisquareReweighting),
+                      ArgumentError("the bisquare M-step needs more observations than assets, and it does not shrink. Use `rw = MCDReweighting()` or `rw = nothing` with a `shr`"))
+        end
+        assert_time_dependent_substitution(MCDCovariance,
+                                           (; me, alg, exact_fit, alpha, shr, ssc, rw, q,
+                                            cache),
+                                           merge(time_dependent_field_defaults(MCDCovariance),
+                                                 (; ssc = mcd_default_ssc(shr))))
         return new{typeof(me), typeof(alg), typeof(exact_fit), typeof(alpha), typeof(shr),
                    typeof(ssc), typeof(rw), typeof(q), typeof(cache)}(me, alg, exact_fit,
                                                                       alpha, shr, ssc, rw,
                                                                       q, cache)
     end
 end
-function MCDCovariance(; me::Option{<:AbstractExpectedReturnsEstimator} = nothing,
-                       alg::AbstractMCDAlgorithm = DetMCD(),
-                       exact_fit::Option{<:AbstractExactFitRule} = DropExactFit(),
-                       alpha::Number = 0.5, shr::Option{<:MCDShrinkage} = nothing,
-                       ssc::Option{<:MCDSmallSampleCorrection} = if isnothing(shr)
-                           MCDSmallSampleCorrection()
-                       else
-                           nothing
-                       end, rw::Option{<:AbstractRobustReweighting} = MCDReweighting(),
-                       q::Number = 0.975,
+function MCDCovariance(; me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
+                       alg::TD{<:AbstractMCDAlgorithm} = DetMCD(),
+                       exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
+                       alpha::TD{<:Number} = 0.5, shr::TD_Option{<:MCDShrinkage} = nothing,
+                       ssc::TD_Option{<:MCDSmallSampleCorrection} = mcd_default_ssc(shr),
+                       rw::TD_Option{<:AbstractRobustReweighting} = MCDReweighting(),
+                       q::TD{<:Number} = 0.975,
                        cache::Option{<:AbstractPartialFitState} = nothing)::MCDCovariance
     return MCDCovariance(me, alg, exact_fit, alpha, shr, ssc, rw, q, cache)
+end
+function time_dependent_field_defaults(::Type{<:MCDCovariance})::NamedTuple
+    return (; alg = DetMCD(), exact_fit = DropExactFit(), alpha = 0.5, ssc = NoDefault(),
+            rw = MCDReweighting(), q = 0.975)
+end
+function time_dependent_field_defaults(ce::MCDCovariance)::NamedTuple
+    return merge(time_dependent_field_defaults(MCDCovariance),
+                 (; ssc = mcd_default_ssc(ce.shr)))
+end
+"""
+    mcd_default_ssc(shr) -> Option{<:MCDSmallSampleCorrection}
+
+Returns the default of the small-sample correction `ssc` of an [`MCDCovariance`](@ref) from its shrinkage `shr`.
+
+The correction holds for a scatter with no shrinkage, so the default is [`MCDSmallSampleCorrection`](@ref) when `shr` is `nothing`, and `nothing` otherwise. A [`TimeDependent`](@ref) schedule in `shr` answers with its value outside every fold loop, see [`fold_less_value`](@ref). The keyword constructor, the check of the schedules at construction, and the reset of a fit with no fold read this function. The three then take one default.
+
+# Arguments
+
+  - `shr`: The shrinkage, `nothing`, or a schedule of them.
+
+# Returns
+
+  - `ssc::Option{<:MCDSmallSampleCorrection}`: The default correction.
+
+# Related
+
+  - [`MCDCovariance`](@ref)
+  - [`time_dependent_field_defaults`](@ref)
+"""
+function mcd_default_ssc(shr)
+    return isnothing(fold_less_value(shr, nothing)) ? MCDSmallSampleCorrection() : nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -307,12 +360,13 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 
 # Algorithm
 
- 1. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
- 2. Compute the subset size `h` with [`mcd_subset_size`](@ref), which refuses a sample that is too small.
- 3. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
- 4. Standardise the data with [`mcd_sample`](@ref), and find the subset and the shrinkage intensity with [`mcd_search`](@ref).
- 5. Fit the raw location and scatter of the subset in the units of the data with [`mcd_fit`](@ref), with the product of [`mcd_consistency`](@ref) at `h / n` and of the raw factor of [`mcd_correction`](@ref).
- 6. Reweight with [`mcd_reweight`](@ref).
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fields`](@ref). An estimator with no schedule passes unchanged.
+ 2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
+ 3. Compute the subset size `h` with [`mcd_subset_size`](@ref), which refuses a sample that is too small.
+ 4. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
+ 5. Standardise the data with [`mcd_sample`](@ref), and find the subset and the shrinkage intensity with [`mcd_search`](@ref).
+ 6. Fit the raw location and scatter of the subset in the units of the data with [`mcd_fit`](@ref), with the product of [`mcd_consistency`](@ref) at `h / n` and of the raw factor of [`mcd_correction`](@ref).
+ 7. Reweight with [`mcd_reweight`](@ref).
 
 # Arguments
 
@@ -343,6 +397,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 """
 function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothing,
                       kwargs...)
+    ce = reset_time_dependent_fields(ce)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     n, p = size(X)

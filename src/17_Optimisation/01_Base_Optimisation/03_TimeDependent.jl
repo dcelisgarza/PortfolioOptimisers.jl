@@ -1,46 +1,4 @@
 #! Start: Overload these for all estimators which can use time-dependent constraints.
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Abstract supertype for the callable structs that compute the value of a schedule at each fold.
-
-A subtype takes the place of a bare function in a [`TimeDependent`](@ref), and holds its parameters as data. Because it is a type, it can declare that it reads the previous weights with a method of `needs_previous_weights`. A bare function needs the wrapper [`PreviousWeightsFunction`](@ref) for that.
-
-A subtype can also record what it computed. A bare function `ctx -> …` selects no entry by index, so a later reader cannot recover its value at a fold. A functor can hold a mutable field, for example a vector, and write the value of fold `ctx.i` into it.
-
-The family is divided by what the functor returns, and a subtype states that kind by its supertype. Subtype [`TimeDependentConstraintCallable`](@ref) when the value is a constraint value, and [`TimeDependentOptimiserCallable`](@ref) when the value is an optimiser. Only the second is admitted in a field that holds an optimiser before any fold runs, see [`TD_OptE_Opt`](@ref). Do not subtype this root directly.
-
-# Interfaces
-
-Subtype one of the two children, not this root, and implement the methods below.
-
-## The functor
-
-  - `(x::MySubtype)(ctx::TimeDependentContext)`: Returns the value of the field at the fold that `ctx` describes.
-
-### Arguments
-
-  - `x`: The concrete subtype instance.
-  - `ctx`: The context of the fold. It holds the index of the fold, the data of the fold loop, and the weights of the previous fold when the loop runs its folds in sequence.
-
-### Returns
-
-  - The complete value of the field at that fold, of the kind that the supertype of the subtype states.
-
-## `needs_previous_weights`
-
-  - `needs_previous_weights(::MySubtype) -> Bool`: States whether the functor reads `ctx.w_prev`. The fallback returns `false`. Return `true` to make the fold loop run its folds in sequence, as [`PreviousWeightsFunction`](@ref) does for a bare function.
-
-# Related
-
-  - [`TimeDependentConstraintCallable`](@ref)
-  - [`TimeDependentOptimiserCallable`](@ref)
-  - [`TimeDependent`](@ref)
-  - [`TimeDependentContext`](@ref)
-  - [`PreviousWeightsFunction`](@ref)
-  - [`needs_previous_weights`](@ref)
-"""
-abstract type TimeDependentCallable <: AbstractEstimator end
 function needs_previous_weights(::TimeDependentCallable)::Bool
     return false
 end
@@ -86,78 +44,9 @@ The methods are those of [`TimeDependentCallable`](@ref): the functor `(x::MySub
   - [`TimeDependentContext`](@ref)
 """
 abstract type TimeDependentOptimiserCallable <: TimeDependentCallable end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-States that a function in a schedule reads the weights of the previous fold.
-
-No code can find out whether a bare function in a [`TimeDependent`](@ref) reads the previous weights. So a bare function gives `false` to [`needs_previous_weights`](@ref), and its context holds `w_prev` only when another input makes the fold loop run in sequence. A function in a `PreviousWeightsFunction` gives `true`. Then the fold loop runs its folds in sequence, and the [`TimeDependentContext`](@ref) of each fold after the first holds `w_prev`.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Constructors
-
-    PreviousWeightsFunction(; f) -> PreviousWeightsFunction
-
-Keywords correspond to the struct's fields.
-
-# Examples
-
-```jldoctest
-julia> PreviousWeightsFunction(; f = identity)
-PreviousWeightsFunction
-  f ┴ typeof(identity): identity
-```
-
-# Related
-
-  - [`TimeDependent`](@ref)
-  - [`TimeDependentContext`](@ref)
-  - [`needs_previous_weights`](@ref)
-"""
-@concrete struct PreviousWeightsFunction <: AbstractAlgorithm
-    """
-    Function that the fold loop calls at each fold as `f(ctx::TimeDependentContext)`. It returns the value of the field at that fold.
-    """
-    f
-end
-function PreviousWeightsFunction(; f)::PreviousWeightsFunction
-    return PreviousWeightsFunction(f)
-end
 function needs_previous_weights(::PreviousWeightsFunction)::Bool
     return true
 end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-States that no value exists for a field outside every fold loop.
-
-It has two uses.
-
-  - As the `default` of a [`TimeDependent`](@ref), it states that the schedule gives no value outside every fold loop. A solve with no fold then uses the static default of the field, see [`time_dependent_field_defaults`](@ref).
-  - As an entry of the [`time_dependent_field_defaults`](@ref) of an optimiser, it states that the field is required and has no static default. The fields that hold an optimiser are such fields. A schedule in one of them must carry its own `default`, else a solve with no fold throws a [`TimeDependentDefaultError`](@ref).
-
-# Constructors
-
-    NoDefault() -> NoDefault
-
-# Examples
-
-```jldoctest
-julia> NoDefault()
-NoDefault()
-```
-
-# Related
-
-  - [`TimeDependent`](@ref)
-  - [`TimeDependentDefaultError`](@ref)
-  - [`time_dependent_field_defaults`](@ref)
-  - [`reset_time_dependent_estimator`](@ref)
-"""
-struct NoDefault <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -186,149 +75,9 @@ $(DocStringExtensions.FIELDS)
     """
     msg
 end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Changes one optimiser input from fold to fold of a cross-validation scheme.
-
-A `TimeDependent` goes directly into the optimiser field that it changes, for example `JuMPOptimiser(; lt = TimeDependent([...]))`. So the field names the target, and a field holds a static value or a schedule, never both. The fold loop finds a schedule only in a field of an optimiser. It does not find one inside another input, for example inside a [`Fees`](@ref) or a risk measure.
-
-The field `val` is a vector or a function. Entry `i` of a vector is the complete value of the field at fold `i`. A function is called at each fold with the [`TimeDependentContext`](@ref) of the fold. It is a bare function, a bare function in a [`PreviousWeightsFunction`](@ref), or a [`TimeDependentCallable`](@ref).
-
-A field that takes a vector of constraints takes the whole vector at each fold. So a schedule of constraint vectors is a vector of vectors, `TimeDependent([[c₁ᵃ, c₁ᵇ], [c₂ᵃ, c₂ᵇ], …])`. To change one constraint of a vector and keep the others, make the vector in a function, `TimeDependent(ctx -> [dynamic(ctx), static])`.
-
-Fold `i` is fold `i` of the enumeration of `split(cv, rd)`, and the schedule sets no other order. That order is the order of time for a walk-forward scheme and for a `KFold` with no shuffle. For a scheme whose enumeration is not an order of time, such as a combinatorial or a randomised scheme, a function can read the windows of its fold, `ctx.train_idx[ctx.i]` and `ctx.test_idx[ctx.i]`.
-
-A schedule has an effect only at a fold. An `optimise` with no fold replaces it with the value of the field outside every fold loop, see [`reset_time_dependent_estimator`](@ref). That value is the static default of the field, or `default` when the schedule sets one. A required field, such as a field that holds an optimiser, has no static default. So a schedule in such a field must set `default`, else a solve with no fold throws a [`TimeDependentDefaultError`](@ref).
-
-A vector must have one entry for each fold of the scheme, and the fold loop checks the length after `split`. An entry can be `nothing`, which gives the field the value `nothing` at that fold.
-
-The constructor stores a vector whose entries are all optimisers or precomputed results, [`OptE_Opt`](@ref), as a `Vector{OptE_Opt}`. So a mixed schedule, which optimises at some folds and predicts at others, is admitted in a field that holds an optimiser by its element type, see [`TD_OptE_Opt`](@ref). Else the vector is a `Vector{Any}`, which the field does not take.
-
-A schedule and an [`Online`](@ref) do not wrap each other, because they resolve at different times. An `Online` resolves once, at the warm-up, because the step passes its sample buffer on to the next step. A schedule resolves at each fold. So `val`, an entry of `val` and `default` must not be an `Online`. The other order works: an estimator in an `Online` can hold schedules, which resolve at each fold after the warm-up.
-
-Schedules do not nest. So `val`, an entry of `val` and `default` must not be a `TimeDependent`. An estimator that a schedule puts into a field can hold schedules in its own fields. Those resolve against the same fold after the swap.
-
-To find the entry that ran at a fold, read the index of the fold. [`time_dependent_value`](@ref) reads `val[ctx.i]`, so `val[i]` is the value at fold `i`. For a walk-forward scheme, a `KFold` with no shuffle and a [`Pipeline`](@ref), fold `i` is also entry `i` of the [`MultiPeriodPredictionResult`](@ref). [`MultipleRandomised`](@ref) and the combinatorial schemes put their predictions in a different order. For them, run `split(cv, rd)` again, and read the map from fold to path in its `path_ids`.
-
-A function computes its value and selects no entry, so no index records its value. To get the value again, call the function with the context of the fold, or let a [`TimeDependentCallable`](@ref) write its value into one of its fields.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Constructors
-
-    TimeDependent(val, bind::Symbol = :outermost; default = NoDefault())
-    TimeDependent(; val::Union{AbstractVector, Base.Callable,
-                               PreviousWeightsFunction, TimeDependentCallable,
-                               TimeDependent}, bind::Symbol = :outermost,
-                  default = NoDefault())
-
-## Validation
-
-  - If `val` is a vector: `!isempty(val)`, and no entry is a `TimeDependent` or an [`Online`](@ref).
-  - `val` is not a `TimeDependent`, else an `ArgumentError` is thrown. The constructor has no method for a `val` that is not a vector, a function, a [`PreviousWeightsFunction`](@ref) or a [`TimeDependentCallable`](@ref), such as an `Online`.
-  - `default` is not a `TimeDependent` or an [`Online`](@ref).
-  - `bind in (:outermost, :nearest)`.
-
-# Examples
-
-```jldoctest
-julia> TimeDependent([Fees(; l = 0.001), Fees(; l = 0.002)])
-TimeDependent
-      val ┼ 2-element Vector{Fees}
-          │ Fees ⋯
-          │ Fees ⋯
-     bind ┼ Symbol: :outermost
-  default ┴ NoDefault()
-```
-
-# Related
-
-  - [`TimeDependentContext`](@ref)
-  - [`PreviousWeightsFunction`](@ref)
-  - [`NoDefault`](@ref)
-  - [`TimeDependentDefaultError`](@ref)
-  - [`TD_OptE_Opt`](@ref)
-  - [`is_time_dependent`](@ref)
-  - [`update_time_dependent_estimator`](@ref)
-  - [`reset_time_dependent_estimator`](@ref)
-"""
-@concrete struct TimeDependent <: AbstractEstimator
-    """
-    Vector with one value for each fold, in the order of `split`, or a function of the [`TimeDependentContext`](@ref) of the fold. The function is a bare function, a bare function in a [`PreviousWeightsFunction`](@ref), or a [`TimeDependentCallable`](@ref).
-    """
-    val
-    """
-    Fold loop that resolves the schedule. `:outermost`, the default, selects the outermost fold loop over the estimator. `:nearest` selects the nearest fold loop around the field. In an inner estimator of a meta-optimiser, that is the cross-validation of the meta-optimiser, also when an outer fold loop runs the meta-optimiser.
-    """
-    bind::Symbol
-    """
-    Value of the field outside every fold loop. It replaces the static default that [`time_dependent_field_defaults`](@ref) gives for the field. [`NoDefault`](@ref), the default, keeps the static default. A field with no static default needs this value.
-    """
-    default
-    function TimeDependent(val::Union{AbstractVector, Base.Callable,
-                                      PreviousWeightsFunction, TimeDependentCallable,
-                                      TimeDependent}, bind::Symbol = :outermost;
-                           default = NoDefault())
-        @argcheck(!isa(val, TimeDependent),
-                  ArgumentError("val cannot be a TimeDependent: schedules do not nest. An estimator swapped in by a schedule may carry schedules of its own — they resolve against the same fold context after the swap — but they belong in its fields, not inside this wrapper."))
-        if isa(val, AbstractVector)
-            @argcheck(!isempty(val), IsEmptyError("val cannot be empty"))
-            @argcheck(!any(x -> isa(x, TimeDependent), val),
-                      ArgumentError("no entry of val may be a TimeDependent: entry i is fold i's complete field value, so schedules do not nest. To vary parts of a vector-valued field, assemble the fold's vector in a callable: TimeDependent(ctx -> [dynamic(ctx), static])."))
-            @argcheck(!any(x -> isa(x, Online), val),
-                      ArgumentError("no entry of val may be an Online: a schedule resolves once per fold, and an `Online` resolves once at warm-up, before the fold loop runs. A wrapper reached through an entry would therefore either be resolved at no fold at all, or re-seeded at every one, throwing away the buffer the step threads. Wrap the estimator that holds the schedule instead, or wrap each entry's own inner estimator."))
-            if !(eltype(val) <: OptE_Opt) && all(x -> isa(x, OptE_Opt), val)
-                val = convert(Vector{OptE_Opt}, val)
-            end
-        end
-        @argcheck(!isa(default, TimeDependent),
-                  ArgumentError("default cannot be a TimeDependent: it is the field's value outside every fold loop, where a schedule is undefined."))
-        @argcheck(!isa(default, Online),
-                  ArgumentError("default cannot be an Online: it is the field's value outside every fold loop, and an `Online` is resolved at warm-up rather than per fold, so a wrapper there is resolved at no fold at all. Wrap the estimator that holds the schedule instead."))
-        @argcheck(bind in (:outermost, :nearest),
-                  ArgumentError("bind must be :outermost or :nearest, got :$bind"))
-        return new{typeof(val), typeof(default)}(val, bind, default)
-    end
-end
 function Online(::TimeDependent, args...; kwargs...)
     return throw(ArgumentError("est cannot be a TimeDependent: a schedule is not one estimator, so there is nothing for a buffer to belong to. The two wrappers resolve at different times and neither wraps the other — an `Online` resolves once at warm-up, because the buffer it seeds is threaded from step to step, and a schedule resolves once per fold, because its value is the fold's. They compose in the other order: an estimator an `Online` wraps may hold schedules of its own, which resolve per fold after the seeding, and one estimator may hold a wrapper in one field and a schedule in another."))
 end
-function TimeDependent(;
-                       val::Union{AbstractVector, Base.Callable, PreviousWeightsFunction,
-                                  TimeDependentCallable, TimeDependent},
-                       bind::Symbol = :outermost, default = NoDefault())::TimeDependent
-    return TimeDependent(val, bind; default = default)
-end
-"""
-    const TD_Option{X} = Union{Nothing, TimeDependent, X}
-
-Alias for an optimiser field that takes `nothing`, a static value of type `X`, or a [`TimeDependent`](@ref) schedule.
-
-The fields whose constructor signatures use this alias, or [`TD`](@ref), are the optimiser inputs that can change from fold to fold. No other list of them exists.
-
-# Related
-
-  - [`TimeDependent`](@ref)
-  - [`Option`](@ref)
-"""
-const TD_Option{X} = Union{Nothing, TimeDependent, X}
-"""
-    const TD{X} = Union{TimeDependent, X}
-
-Alias for a required optimiser field that takes a static value of type `X` or a [`TimeDependent`](@ref) schedule, but not `nothing`.
-
-The prior estimator, the returns model, the scalariser, the clustering estimator and the weight finaliser always hold a value. They use this alias and not [`TD_Option`](@ref), so they do not take `nothing`. Such a field has a static default, so a solve with no fold resets a schedule in it to that default. A field that holds an optimiser has no static default, see [`TD_OptE_Opt`](@ref).
-
-# Related
-
-  - [`TimeDependent`](@ref)
-  - [`TD_Option`](@ref)
-  - [`time_dependent_field_defaults`](@ref)
-"""
-const TD{X} = Union{TimeDependent, X}
 """
     const TD_OptE_Opt = Union{TimeDependent{<:AbstractVector{<:OptE_Opt}},
                               TimeDependent{<:TimeDependentOptimiserCallable},
@@ -611,7 +360,8 @@ The walk reads every schedule, whatever its `bind`. A schedule that a loop neare
  2. Any other [`TimeDependent`](@ref) answers as [`needs_previous_weights`](@ref) does: `true` for a [`PreviousWeightsFunction`](@ref), the answer of a [`TimeDependentCallable`](@ref), and `false` for a bare function.
  3. An optimisation estimator returns `true` if one of the fields of [`schedule_tree_fields`](@ref) does. An [`OnlinePortfolioSelection`](@ref) adds its rule tree on `alg`, and a rule walks the fields of [`rule_tree_fields`](@ref).
  4. A vector of optimisers or of rules returns `true` if one of its elements does.
- 5. Every other value returns `false`.
+ 5. Another [`NestedScheduleHolder`](@ref), such as a prior, returns `true` if one of the fields of [`time_dependent_candidate_fields`](@ref) does.
+ 6. Every other value returns `false`.
 
 # Related
 
@@ -636,6 +386,10 @@ function schedule_reads_previous_weights(opt::AbstractOptimisationEstimator)::Bo
 end
 function schedule_reads_previous_weights(opt::VecOptE_Opt_TD)::Bool
     return any(schedule_reads_previous_weights, opt)
+end
+function schedule_reads_previous_weights(x::NestedScheduleHolder)::Bool
+    return any(f -> schedule_reads_previous_weights(time_dependent_slot(x, f)),
+               time_dependent_candidate_fields(x))
 end
 """
     schedule_tree_fields(opt)
@@ -736,7 +490,7 @@ end
 
 Returns the names under which `opt` can hold a [`TimeDependent`](@ref).
 
-[`time_dependent_fields`](@ref) reads the values of these names only. The fallback returns the fields of [`typed_time_dependent_fields`](@ref). An owner of a [`ConstraintBlock`](@ref), such as [`JuMPOptimiser`](@ref), also returns the slots of its block that can hold a schedule, under their flat names. [`time_dependent_slot`](@ref) reads such a name, and [`rebuild_struct`](@ref) passes it to the keyword constructor of the owner, which replaces that slot of the block.
+[`time_dependent_fields`](@ref) reads the values of these names only. The fallback returns the fields of [`typed_time_dependent_fields`](@ref), then the fields of [`nested_schedule_fields`](@ref). An owner of a [`ConstraintBlock`](@ref), such as [`JuMPOptimiser`](@ref), also returns the slots of its block that can hold a schedule, under their flat names. [`time_dependent_slot`](@ref) reads such a name, and [`rebuild_struct`](@ref) passes it to the keyword constructor of the owner, which replaces that slot of the block.
 
 For a `JuMPOptimiser` that holds no schedule, the tuple is empty at compile time, so `split` and `_optimise` read none of its fields.
 
@@ -748,7 +502,7 @@ For a `JuMPOptimiser` that holds no schedule, the tuple is empty at compile time
   - [`time_dependent_slot`](@ref)
 """
 function time_dependent_candidate_fields(opt)::Tuple
-    return typed_time_dependent_fields(opt)
+    return (typed_time_dependent_fields(opt)..., nested_schedule_fields(opt)...)
 end
 """
     time_dependent_slot(opt, f::Symbol)
@@ -812,115 +566,44 @@ So every ordinary fold loop passes `all_binds = true`. Such a loop is the outerm
 """
 function time_dependent_fields(opt, all_binds::Bool = true)
     fns = time_dependent_candidate_fields(opt)
-    return filter(f -> begin
-                      x = time_dependent_slot(opt, f)
-                      if isa(x, TimeDependent)
-                          (entitled(opt, f, all_binds) || x.bind === :outermost)
-                      else
-                          false
-                      end
-                  end, fns)
+    return filter(f -> schedule_slot_resolves(time_dependent_slot(opt, f),
+                                              entitled(opt, f, all_binds)), fns)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    schedule_slot_resolves(td::TimeDependent, entitled::Bool)
+    schedule_slot_resolves(x::NestedScheduleHolder, entitled::Bool)
+    schedule_slot_resolves(x::Union{AbstractOptimisationEstimator, TimeDependent}, entitled::Bool)
+    schedule_slot_resolves(x, entitled::Bool)
 
-Checks each entry of the schedules in `args` with the keyword constructor of `T`, or with the keyword function `T`.
+Returns `true` when the current fold loop resolves a schedule in the value `x` of a candidate field.
 
-The constructor of an optimiser calls this function, so a type error or an error between two fields shows at construction and not in the middle of a backtest. The argument `args` holds the arguments of the constructor, and `defaults` holds the static defaults that [`time_dependent_field_defaults`](@ref) gives. A call that the check makes holds no schedule, so the recursion stops. A check that reads only some fields of an estimator passes a keyword function of those fields as `T`, as the budget check of a [`FollowTheLeader`](@ref) leader does.
+[`time_dependent_fields`](@ref) calls it on the value of each name of [`time_dependent_candidate_fields`](@ref). The argument `entitled` is the answer of [`entitled`](@ref) for the field.
 
 # Algorithm
 
- 1. Collect the names `tdfs` of the arguments that hold a [`TimeDependent`](@ref). Return when there is none.
- 2. Find a static value for each of them with [`time_dependent_stand_in`](@ref). Return with no check when one of them has none. That is a function schedule in a required field, whose value exists only at a fold.
- 3. Replace each schedule in `args` with its static value, giving `base`.
- 4. For each name in `tdfs`, call `T` with `base` as keywords, once for each entry of the schedule and once for its explicit `default`, see [`substitute_time_dependent_entries`](@ref).
+The method that Julia selects is the algorithm.
+
+ 1. A [`TimeDependent`](@ref): `true` when `entitled` is `true` or its `bind` is `:outermost`.
+ 2. An optimiser: `false`. The methods of its family walk its schedules.
+ 3. Another [`NestedScheduleHolder`](@ref), such as a prior or a covariance estimator: `true` when one of its own fields resolves, by [`time_dependent_fields`](@ref) with `all_binds = entitled`. The walk goes down one level for each estimator.
+ 4. Any other value: `false`.
 
 # Related
 
-  - [`TimeDependent`](@ref)
   - [`time_dependent_fields`](@ref)
-  - [`time_dependent_stand_in`](@ref)
+  - [`nested_schedule_fields`](@ref)
 """
-function assert_time_dependent_substitution(T::F, args::NamedTuple,
-                                            defaults::NamedTuple)::Nothing where {F <:
-                                                                                  Base.Callable}
-    tdfs = filter(f -> isa(args[f], TimeDependent), keys(args))
-    if isempty(tdfs)
-        return nothing
-    end
-    stand_ins = map(f -> time_dependent_stand_in(args[f], defaults, f), tdfs)
-    if any(isnothing, stand_ins)
-        return nothing
-    end
-    base = merge(args, NamedTuple{tdfs}(map(something, stand_ins)))
-    for f in tdfs
-        substitute_time_dependent_entries(T, base, f, args[f])
-    end
-    return nothing
+function schedule_slot_resolves(td::TimeDependent, entitled::Bool)::Bool
+    return entitled || td.bind === :outermost
 end
-"""
-    substitute_time_dependent_entries(T::Base.Callable, base::NamedTuple, f::Symbol, td::TimeDependent)
-    substitute_time_dependent_entries(::Base.Callable, ::NamedTuple, ::Symbol, ::Any)
-
-Calls the keyword constructor of `T`, or the keyword function `T`, with each vector entry of the schedule `td`, and with its explicit `default`, in the field `f` of `base`.
-
-The second method takes a value that is not a schedule, and calls nothing. [`assert_time_dependent_substitution`](@ref) passes only schedules. The second method states this fact to a static analyser, which cannot read the filter at a call whose arguments hold no schedule.
-
-# Related
-
-  - [`assert_time_dependent_substitution`](@ref)
-  - [`TimeDependent`](@ref)
-"""
-function substitute_time_dependent_entries(T::F, base::NamedTuple, f::Symbol,
-                                           td::TimeDependent)::Nothing where {F <:
-                                                                              Base.Callable}
-    v = td.val
-    if isa(v, AbstractVector)
-        for x in v
-            T(; merge(base, NamedTuple{(f,)}((x,)))...)
-        end
-    end
-    d = td.default
-    if !isa(d, NoDefault)
-        T(; merge(base, NamedTuple{(f,)}((d,)))...)
-    end
-    return nothing
+function schedule_slot_resolves(x::NestedScheduleHolder, entitled::Bool)::Bool
+    return !isempty(time_dependent_fields(x, entitled))
 end
-function substitute_time_dependent_entries(::Base.Callable, ::NamedTuple, ::Symbol,
-                                           ::Any)::Nothing
-    return nothing
+function schedule_slot_resolves(::AbstractOptimisationEstimator, ::Bool)::Bool
+    return false
 end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Returns a valid static value for a field that holds a [`TimeDependent`](@ref), in a `Some`, or `nothing` when none exists.
-
-[`assert_time_dependent_substitution`](@ref) gives the other scheduled fields these values while it checks one of them. This function never throws, unlike [`time_dependent_reset_value`](@ref). A schedule with no value outside every fold loop is valid at construction, and fails only when it reaches a solve with no fold.
-
-# Algorithm
-
- 1. When `td.default` is not [`NoDefault`](@ref), return it.
- 2. Read the static default of `field` from `defaults`, which is `nothing` for a field that `defaults` does not list. Return it when it is not `NoDefault`.
- 3. When `td.val` is a vector, return its first entry.
- 4. Else return `nothing`. A function schedule in a required field has a value only at a fold.
-
-# Related
-
-  - [`assert_time_dependent_substitution`](@ref)
-  - [`time_dependent_reset_value`](@ref)
-  - [`NoDefault`](@ref)
-"""
-function time_dependent_stand_in(td::TimeDependent, defaults::NamedTuple, field::Symbol)
-    d = td.default
-    if !isa(d, NoDefault)
-        return Some(d)
-    end
-    d = get(defaults, field, nothing)
-    if !isa(d, NoDefault)
-        return Some(d)
-    end
-    v = td.val
-    return isa(v, AbstractVector) ? Some(v[1]) : nothing
+function schedule_slot_resolves(::Any, ::Bool)::Bool
+    return false
 end
 """
     assert_time_dependent_fold_count(opt, n::Integer, all_binds::Bool = true)
@@ -971,8 +654,57 @@ Checks the fold count of each field of an optimiser that holds a [`TimeDependent
 function assert_time_dependent_fields_fold_count(opt, n::Integer,
                                                  all_binds::Bool = true)::Nothing
     for f in time_dependent_fields(opt, all_binds)
-        assert_time_dependent_fold_count(time_dependent_slot(opt, f), n, f)
+        assert_schedule_slot_fold_count(time_dependent_slot(opt, f), n, f,
+                                        entitled(opt, f, all_binds))
     end
+    return nothing
+end
+"""
+    assert_schedule_slot_fold_count(td::TimeDependent, n::Integer, field::Symbol, all_binds::Bool)
+    assert_schedule_slot_fold_count(x::NestedScheduleHolder, n::Integer, field::Symbol, all_binds::Bool)
+    assert_schedule_slot_fold_count(x, n::Integer, field::Symbol, all_binds::Bool)
+
+Checks the fold count of the schedules in the value `x` of one field that [`time_dependent_fields`](@ref) returns.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A [`TimeDependent`](@ref): check its length, then check each entry of a vector schedule by this function. An entry that holds a schedule in its own fields is sized before any fold runs, as the swap resolves it at the same fold.
+ 2. An optimiser: check nothing. The method of the optimiser that holds it checks it, see [`assert_time_dependent_fold_count`](@ref).
+ 3. Another [`NestedScheduleHolder`](@ref): check its own fields with [`assert_time_dependent_fields_fold_count`](@ref).
+ 4. Any other value: check nothing.
+
+# Validation
+
+  - Each vector schedule has `n` entries, else a `DimensionMismatch` that names the field is thrown.
+
+# Related
+
+  - [`assert_time_dependent_fields_fold_count`](@ref)
+  - [`schedule_slot_resolves`](@ref)
+"""
+function assert_schedule_slot_fold_count(td::TimeDependent, n::Integer, field::Symbol,
+                                         all_binds::Bool)::Nothing
+    assert_time_dependent_fold_count(td, n, field)
+    v = td.val
+    if isa(v, AbstractVector)
+        for x in v
+            assert_schedule_slot_fold_count(x, n, field, all_binds)
+        end
+    end
+    return nothing
+end
+function assert_schedule_slot_fold_count(x::NestedScheduleHolder, n::Integer, ::Symbol,
+                                         all_binds::Bool)::Nothing
+    assert_time_dependent_fields_fold_count(x, n, all_binds)
+    return nothing
+end
+function assert_schedule_slot_fold_count(::AbstractOptimisationEstimator, ::Integer,
+                                         ::Symbol, ::Bool)::Nothing
+    return nothing
+end
+function assert_schedule_slot_fold_count(::Any, ::Integer, ::Symbol, ::Bool)::Nothing
     return nothing
 end
 """
@@ -1138,16 +870,63 @@ function update_time_dependent_fields(opt, ctx::TimeDependentContext,
     if isempty(tdfs)
         return opt
     end
-    repl = NamedTuple{tdfs}(map(f -> time_dependent_value(time_dependent_slot(opt, f), ctx),
+    repl = NamedTuple{tdfs}(map(f -> resolve_schedule_slot(time_dependent_slot(opt, f), ctx,
+                                                           entitled(opt, f, all_binds)),
                                 tdfs))
     return rebuild_struct(opt, repl)
 end
 """
+    resolve_schedule_slot(td::TimeDependent, ctx::TimeDependentContext, all_binds::Bool)
+    resolve_schedule_slot(x::NestedScheduleHolder, ctx::TimeDependentContext, all_binds::Bool)
+    resolve_schedule_slot(x, ctx::TimeDependentContext, all_binds::Bool)
+
+Returns the value of one field that [`time_dependent_fields`](@ref) returns, at the fold that `ctx` describes.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A [`TimeDependent`](@ref): take its value at the fold with [`time_dependent_value`](@ref). When [`schedule_slot_resolves`](@ref) answers `true` for that value, resolve its fields with [`update_time_dependent_fields`](@ref). An entry can hold schedules in its own fields, and they resolve at the same fold.
+ 2. An optimiser: return it unchanged. The method of the optimiser that holds it resolves it, see [`update_time_dependent_estimator`](@ref).
+ 3. Another [`NestedScheduleHolder`](@ref): rebuild it with its own fields resolved, through [`update_time_dependent_fields`](@ref).
+ 4. Any other value: return it unchanged.
+
+# Related
+
+  - [`update_time_dependent_fields`](@ref)
+  - [`schedule_slot_resolves`](@ref)
+"""
+function resolve_schedule_slot(td::TimeDependent, ctx::TimeDependentContext,
+                               all_binds::Bool)
+    x = time_dependent_value(td, ctx)
+    return if schedule_slot_resolves(x, all_binds)
+        update_time_dependent_fields(x, ctx, all_binds)
+    else
+        x
+    end
+end
+function resolve_schedule_slot(x::NestedScheduleHolder, ctx::TimeDependentContext,
+                               all_binds::Bool)
+    return update_time_dependent_fields(x, ctx, all_binds)
+end
+function resolve_schedule_slot(x::AbstractOptimisationEstimator, ::TimeDependentContext,
+                               ::Bool)
+    return x
+end
+function resolve_schedule_slot(x, ::TimeDependentContext, ::Bool)
+    return x
+end
+"""
     time_dependent_field_defaults(opt)
+    time_dependent_field_defaults(T::Type)
 
-Returns a `NamedTuple` of the static defaults of the optimiser fields that can hold a [`TimeDependent`](@ref), for the fields whose default is not `nothing`.
+Returns a `NamedTuple` of the static defaults of the fields that can hold a [`TimeDependent`](@ref), for the fields whose default is not `nothing`.
 
-[`reset_time_dependent_estimator`](@ref) reads it to replace the schedules in a solve with no fold. A field that the tuple does not list has the default `nothing`. A required field has no static default, and the fields that hold an optimiser are such fields. The tuple lists a required field with [`NoDefault`](@ref). That is not a value of the field. It states that a schedule in the field must carry its own `default`. The fallback method returns an empty tuple.
+The fields are those of an optimiser, or of an estimator that an optimiser holds.
+
+[`reset_time_dependent_estimator`](@ref) reads it to replace the schedules in a solve with no fold. A field that the tuple does not list has the default `nothing`. A required field has no static default, and the fields that hold an optimiser are such fields. The tuple lists a required field with [`NoDefault`](@ref). That is not a value of the field. It states that a schedule in the field must carry its own `default`. A default can read another field, as `ssc` of [`MCDCovariance`](@ref) reads `shr`. The method for the type lists such a field with `NoDefault`, and the method for the value computes it.
+
+The fallback for a value returns the tuple of its type. The method for a type serves the constructor too, which reads it before the value exists, see [`assert_time_dependent_substitution`](@ref). The fallback for a type returns an empty tuple.
 
 # Related
 
@@ -1156,7 +935,10 @@ Returns a `NamedTuple` of the static defaults of the optimiser fields that can h
   - [`NoDefault`](@ref)
   - [`TD_Option`](@ref)
 """
-function time_dependent_field_defaults(::Any)::NamedTuple
+function time_dependent_field_defaults(x)::NamedTuple
+    return time_dependent_field_defaults(typeof(x))
+end
+function time_dependent_field_defaults(::Type)::NamedTuple
     return (;)
 end
 """
@@ -1241,9 +1023,48 @@ function reset_time_dependent_fields(opt)
         return opt
     end
     defaults = time_dependent_field_defaults(opt)
-    repl = NamedTuple{tdfs}(map(f -> time_dependent_reset_value(time_dependent_slot(opt, f),
-                                                                defaults, f, opt), tdfs))
+    repl = NamedTuple{tdfs}(map(f -> reset_schedule_slot(time_dependent_slot(opt, f),
+                                                         defaults, f, opt), tdfs))
     return rebuild_struct(opt, repl)
+end
+"""
+    reset_schedule_slot(td::TimeDependent, defaults::NamedTuple, field::Symbol, opt)
+    reset_schedule_slot(x::NestedScheduleHolder, defaults::NamedTuple, field::Symbol, opt)
+    reset_schedule_slot(x, defaults::NamedTuple, field::Symbol, opt)
+
+Returns the value of one field that [`time_dependent_fields`](@ref) returns, outside every fold loop.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A [`TimeDependent`](@ref): take its value outside every fold loop with [`time_dependent_reset_value`](@ref). When [`schedule_slot_resolves`](@ref) answers `true` for that value, reset its fields with [`reset_time_dependent_fields`](@ref). The value can hold schedules in its own fields.
+ 2. An optimiser: return it unchanged. The method of the optimiser that holds it resets it, see [`reset_time_dependent_estimator`](@ref).
+ 3. Another [`NestedScheduleHolder`](@ref): rebuild it with its own fields reset, through [`reset_time_dependent_fields`](@ref).
+ 4. Any other value: return it unchanged.
+
+# Validation
+
+  - Everything that [`time_dependent_reset_value`](@ref) refuses.
+
+# Related
+
+  - [`reset_time_dependent_fields`](@ref)
+  - [`time_dependent_reset_value`](@ref)
+"""
+function reset_schedule_slot(td::TimeDependent, defaults::NamedTuple, field::Symbol, opt)
+    x = time_dependent_reset_value(td, defaults, field, opt)
+    return schedule_slot_resolves(x, true) ? reset_time_dependent_fields(x) : x
+end
+function reset_schedule_slot(x::NestedScheduleHolder, ::NamedTuple, ::Symbol, ::Any)
+    return reset_time_dependent_fields(x)
+end
+function reset_schedule_slot(x::AbstractOptimisationEstimator, ::NamedTuple, ::Symbol,
+                             ::Any)
+    return x
+end
+function reset_schedule_slot(x, ::NamedTuple, ::Symbol, ::Any)
+    return x
 end
 #! End: Overload these for all estimators which can use time-dependent constraints.
 #! Begin: TimeDependent as an optimiser in its own right.
@@ -1634,7 +1455,6 @@ function assert_time_dependent_fold_count(opt::VecOptE_Opt_TD, n::Integer,
     return nothing
 end
 
-export TimeDependent, TimeDependentContext, PreviousWeightsFunction, NoDefault,
-       TimeDependentDefaultError
-public time_dependent_field_defaults, TimeDependentCallable,
-       TimeDependentConstraintCallable, TimeDependentOptimiserCallable
+export TimeDependentContext, TimeDependentDefaultError
+public time_dependent_field_defaults, TimeDependentConstraintCallable,
+       TimeDependentOptimiserCallable

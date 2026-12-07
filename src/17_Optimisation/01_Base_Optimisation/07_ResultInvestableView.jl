@@ -265,17 +265,24 @@ function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
     return expected_risk(sca, r, w, pr, fees; kwargs...)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    needs_previous_weights(::Option{<:AbstractResult}) -> Bool
+    needs_previous_weights(x::NestedScheduleHolder) -> Bool
 
-Returns `false`, the fallback for `nothing` and for every estimator, algorithm and result that has no method of its own.
+The fallback for `nothing`, for a result, and for every estimator and algorithm that has no method of its own.
+
+`nothing` and a result return `false`. An estimator or an algorithm returns `true` when a schedule in its fields reads the weights of the previous fold, see [`time_dependent_fields`](@ref). A prior that an optimiser holds is such an estimator. An optimiser asks this of each field that holds a schedule. A [`PreviousWeightsFunction`](@ref) in a field of the robust covariance estimator of its prior then makes the fold loop run its folds in sequence. An estimator that holds no schedule returns `false`.
 
 A type whose value reads the weights of the previous fold adds a method that returns `true`, for example a turnover, a tracking error or a fee.
 
 # Related
 
   - [`needs_previous_weights`](@ref)
+  - [`NestedScheduleHolder`](@ref)
 """
-function needs_previous_weights(::Option{<:Union{AbstractEstimator, AbstractAlgorithm,
-                                                 AbstractResult}})
+function needs_previous_weights(::Option{<:AbstractResult})
     return false
+end
+function needs_previous_weights(x::NestedScheduleHolder)
+    return any(f -> needs_previous_weights(time_dependent_slot(x, f)),
+               time_dependent_fields(x))
 end

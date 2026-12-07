@@ -66,19 +66,21 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     FastS(;
-        n_starts::Integer = 20,
-        n_refine::Integer = 2,
-        n_best::Integer = 5,
+        n_starts::TD{<:Integer} = 20,
+        n_refine::TD{<:Integer} = 2,
+        n_best::TD{<:Integer} = 5,
         rng::Random.AbstractRNG = Random.default_rng(),
         seed::Option{<:Integer} = nothing
     ) -> FastS
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `rng` and `seed` control the execution, so they take no schedule.
 
 ## Validation
 
   - `n_starts`, `n_refine` and `n_best` are positive.
   - `n_best <= n_starts`.
+
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
 # Examples
 
@@ -124,22 +126,29 @@ FastS
     $(field_dict[:seed])
     """
     seed
-    function FastS(n_starts::Integer, n_refine::Integer, n_best::Integer,
+    function FastS(n_starts::TD{<:Integer}, n_refine::TD{<:Integer}, n_best::TD{<:Integer},
                    rng::Random.AbstractRNG, seed::Option{<:Integer})
-        @argcheck(n_starts > 0 && n_refine > 0 && n_best > 0,
-                  DomainError((n_starts, n_refine, n_best),
-                              "n_starts, n_refine and n_best must be positive"))
-        @argcheck(n_best <= n_starts,
-                  DomainError((n_best, n_starts),
-                              "n_best must not be larger than n_starts, got n_best = $n_best and n_starts = $n_starts"))
+        if !any(x -> isa(x, TimeDependent), (n_starts, n_refine, n_best))
+            @argcheck(n_starts > 0 && n_refine > 0 && n_best > 0,
+                      DomainError((n_starts, n_refine, n_best),
+                                  "n_starts, n_refine and n_best must be positive"))
+            @argcheck(n_best <= n_starts,
+                      DomainError((n_best, n_starts),
+                                  "n_best must not be larger than n_starts, got n_best = $n_best and n_starts = $n_starts"))
+        end
+        assert_time_dependent_substitution(FastS, (; n_starts, n_refine, n_best, rng, seed),
+                                           time_dependent_field_defaults(FastS))
         return new{typeof(n_starts), typeof(n_refine), typeof(n_best), typeof(rng),
                    typeof(seed)}(n_starts, n_refine, n_best, rng, seed)
     end
 end
-function FastS(; n_starts::Integer = 20, n_refine::Integer = 2, n_best::Integer = 5,
-               rng::Random.AbstractRNG = Random.default_rng(),
+function FastS(; n_starts::TD{<:Integer} = 20, n_refine::TD{<:Integer} = 2,
+               n_best::TD{<:Integer} = 5, rng::Random.AbstractRNG = Random.default_rng(),
                seed::Option{<:Integer} = nothing)::FastS
     return FastS(n_starts, n_refine, n_best, rng, seed)
+end
+function time_dependent_field_defaults(::Type{<:FastS})::NamedTuple
+    return (; n_starts = 20, n_refine = 2, n_best = 5)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -155,10 +164,14 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RobustStartS(;
-        ce::AbstractRobustCovarianceEstimator = MCDCovariance()
+        ce::TD{<:AbstractRobustCovarianceEstimator} = MCDCovariance()
     ) -> RobustStartS
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. `ce` can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves the schedule at each fold. A fit with no fold sets it to its `default`, or to `MCDCovariance()`, see [`reset_time_dependent_fields`](@ref).
+
+## Validation
+
+  - Each entry of a schedule in `ce` is a robust covariance estimator, see [`assert_time_dependent_substitution`](@ref).
 
 ## Propagated parameters
 
@@ -197,13 +210,18 @@ RobustStartS
     $(field_dict[:s_start_ce])
     """
     @fprop @vprop ce
-    function RobustStartS(ce::AbstractRobustCovarianceEstimator)
+    function RobustStartS(ce::TD{<:AbstractRobustCovarianceEstimator})
+        assert_time_dependent_substitution(RobustStartS, (; ce),
+                                           time_dependent_field_defaults(RobustStartS))
         return new{typeof(ce)}(ce)
     end
 end
 function RobustStartS(;
-                      ce::AbstractRobustCovarianceEstimator = MCDCovariance())::RobustStartS
+                      ce::TD{<:AbstractRobustCovarianceEstimator} = MCDCovariance())::RobustStartS
     return RobustStartS(ce)
+end
+function time_dependent_field_defaults(::Type{<:RobustStartS})::NamedTuple
+    return (; ce = MCDCovariance())
 end
 """
     S_MAX_ITER
@@ -346,21 +364,23 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     SCovariance(;
-        me::Option{<:AbstractExpectedReturnsEstimator} = nothing,
-        rho::AbstractSRho = BisquareRho(),
-        bdp::Number = 0.5,
-        alg::AbstractSAlgorithm = DetS(),
-        degenerate::Option{<:AbstractDegenerateStartRule} = DropDegenerateStart(),
-        q::Number = 0.975,
+        me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
+        rho::TD{<:AbstractSRho} = BisquareRho(),
+        bdp::TD{<:Number} = 0.5,
+        alg::TD{<:AbstractSAlgorithm} = DetS(),
+        degenerate::TD_Option{<:AbstractDegenerateStartRule} = DropDegenerateStart(),
+        q::TD{<:Number} = 0.975,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> SCovariance
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `cache` holds the state of an incremental fit, so it takes no schedule.
 
 ## Validation
 
   - `0 < bdp <= 1/2`.
   - `0 < q < 1`.
+
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
 ## Propagated parameters
 
@@ -440,24 +460,34 @@ SCovariance
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
-    function SCovariance(me::Option{<:AbstractExpectedReturnsEstimator}, rho::AbstractSRho,
-                         bdp::Number, alg::AbstractSAlgorithm,
-                         degenerate::Option{<:AbstractDegenerateStartRule}, q::Number,
-                         cache::Option{<:AbstractPartialFitState})
-        @argcheck(zero(bdp) < bdp <= one(bdp) / 2,
-                  DomainError(bdp, "`bdp` must be in (0, 1/2], got $bdp"))
+    function SCovariance(me::TD_Option{<:AbstractExpectedReturnsEstimator},
+                         rho::TD{<:AbstractSRho}, bdp::TD{<:Number},
+                         alg::TD{<:AbstractSAlgorithm},
+                         degenerate::TD_Option{<:AbstractDegenerateStartRule},
+                         q::TD{<:Number}, cache::Option{<:AbstractPartialFitState})
+        if !isa(bdp, TimeDependent)
+            @argcheck(zero(bdp) < bdp <= one(bdp) / 2,
+                      DomainError(bdp, "`bdp` must be in (0, 1/2], got $bdp"))
+        end
         assert_open_probability(q, :q)
+        assert_time_dependent_substitution(SCovariance,
+                                           (; me, rho, bdp, alg, degenerate, q, cache),
+                                           time_dependent_field_defaults(SCovariance))
         return new{typeof(me), typeof(rho), typeof(bdp), typeof(alg), typeof(degenerate),
                    typeof(q), typeof(cache)}(me, rho, bdp, alg, degenerate, q, cache)
     end
 end
-function SCovariance(; me::Option{<:AbstractExpectedReturnsEstimator} = nothing,
-                     rho::AbstractSRho = BisquareRho(), bdp::Number = 0.5,
-                     alg::AbstractSAlgorithm = DetS(),
-                     degenerate::Option{<:AbstractDegenerateStartRule} = DropDegenerateStart(),
-                     q::Number = 0.975,
+function SCovariance(; me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
+                     rho::TD{<:AbstractSRho} = BisquareRho(), bdp::TD{<:Number} = 0.5,
+                     alg::TD{<:AbstractSAlgorithm} = DetS(),
+                     degenerate::TD_Option{<:AbstractDegenerateStartRule} = DropDegenerateStart(),
+                     q::TD{<:Number} = 0.975,
                      cache::Option{<:AbstractPartialFitState} = nothing)::SCovariance
     return SCovariance(me, rho, bdp, alg, degenerate, q, cache)
+end
+function time_dependent_field_defaults(::Type{<:SCovariance})::NamedTuple
+    return (; rho = BisquareRho(), bdp = 0.5, alg = DetS(),
+            degenerate = DropDegenerateStart(), q = 0.975)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -488,12 +518,13 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
 
 # Algorithm
 
- 1. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
- 2. Refuse a sample whose start subsets of ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations are too small, with [`assert_robust_rows`](@ref).
- 3. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
- 4. Take the tuning constant and the right side of the M-scale with [`s_tuning`](@ref).
- 5. Find the location, the shape and the scale with [`s_search`](@ref).
- 6. Build the fit with [`srho_fit`](@ref).
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fields`](@ref). An estimator with no schedule passes unchanged.
+ 2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
+ 3. Refuse a sample whose start subsets of ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations are too small, with [`assert_robust_rows`](@ref).
+ 4. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
+ 5. Take the tuning constant and the right side of the M-scale with [`s_tuning`](@ref).
+ 6. Find the location, the shape and the scale with [`s_search`](@ref).
+ 7. Build the fit with [`srho_fit`](@ref).
 
 # Arguments
 
@@ -523,6 +554,7 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
   - [`s_search`](@ref)
 """
 function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
+    ce = reset_time_dependent_fields(ce)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     n, p = size(X)
