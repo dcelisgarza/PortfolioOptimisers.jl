@@ -76,9 +76,7 @@ function assert_pipeline_step_fold_count(x::Union{NestedScheduleHolder, OptE_Opt
 end
 function assert_pipeline_step_fold_count(ps::PipelineStep, n::Integer,
                                          all_binds::Bool)::Nothing
-    if !isa(ps.est, Function)
-        assert_pipeline_step_fold_count(ps.est, n, all_binds)
-    end
+    assert_pipeline_step_fold_count(ps.est, n, all_binds)
     return nothing
 end
 function assert_time_dependent_fold_count(p::Pipeline, n::Integer,
