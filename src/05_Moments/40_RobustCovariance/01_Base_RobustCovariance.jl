@@ -200,14 +200,89 @@ function robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum
     end
 end
 """
-    robust_rows_message(n::Integer, p::Integer, what::AbstractString, fixed::Bool = false)
+    centre_in_affine_hull(me::SimpleExpectedReturns) -> Bool
+    centre_in_affine_hull(me::RobustExpectedReturns) -> Bool
+    centre_in_affine_hull(me) -> Bool
+
+Answer whether the centre that `me` estimates from a window lies in the affine hull of the observations of that window, whatever their values.
+
+The scatter of `n` observations about a centre in their affine hull has rank at most ``n - 1``, as the scatter about their own mean has. A robust scatter about such a centre then needs ``n > p``, also when the centre is fixed. About a centre off the hull it has rank at most ``n``, and it needs ``n \\ge p``.
+
+A sample mean and a weighted mean with weights that are not negative lie in the hull. The location of an [`MCDCovariance`](@ref) is a mean of a subset, and lies in it too. A vector of the user, a shrunk mean or a median does not in general. The row limit of a robust scatter with a fixed centre reads this answer, see [`centre_off_hull`](@ref).
+
+The answer reads the type of `me` alone, so the compiler folds it. `false` means that the type does not decide it. The limit then stays the one of a centre off the hull, ``n \\ge p``. A fit over a centre that lies in the hull at ``n = p`` then raises a [`SingularFitError`](@ref).
+
+# Interfaces
+
+An expected returns estimator of your own answers `false` with no method. One whose centre lies in the affine hull of the observations for every value of the data adds a method that returns `true`. Answer from the type alone. Answer `false` when a value of a field decides it, such as a weight that can be negative, a shrinkage intensity or a target.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. On a [`SimpleExpectedReturns`](@ref) with no [`CoveragePolicy`](@ref) and no weights or a `StatsBase.AbstractWeights`, return `true`. Its constructor refuses a negative weight. A [`DynamicAbstractWeights`](@ref) gives its weights at the fit, unchecked, and a policy centres each asset on its own observations, so either answers `false`.
+ 2. On a [`RobustExpectedReturns`](@ref) of an [`MCDCovariance`](@ref), return `true` when the estimator fits its own location, a mean of the observations that it keeps. Otherwise, return the answer of its field `me`.
+ 3. On every other value, a vector included, return `false`.
+
+# Arguments
+
+  - `me`: The expected returns estimator, or another value that gives a centre.
+
+# Returns
+
+  - `flag::Bool`: `true` when the centre lies in the affine hull of the observations whatever their values.
+
+# Related
+
+  - [`centre_off_hull`](@ref)
+  - [`robust_rows_message`](@ref)
+  - [`SimpleExpectedReturns`](@ref)
+  - [`RobustExpectedReturns`](@ref)
+  - [`needs_general_position`](@ref)
+"""
+function centre_in_affine_hull(::SimpleExpectedReturns{<:Option{<:StatsBase.AbstractWeights},
+                                                       Nothing})
+    return true
+end
+function centre_in_affine_hull(::Any)
+    return false
+end
+"""
+    centre_off_hull(me::Option{<:AbstractExpectedReturnsEstimator}, mean) -> Bool
+
+Answer whether the fixed centre of a robust fit can lie off the affine hull of its observations.
+
+The `mean` keyword wins over `me`, as in [`robust_centre`](@ref). A given `mean` is a value, whose place the types cannot decide, so the answer is `true`. With no `mean`, a fixed centre from `me` answers the negation of [`centre_in_affine_hull`](@ref). A free centre, `me = nothing`, is the location of the fit, which lies in the hull, so the answer is `false`.
+
+A fixed centre off the hull lowers the row limit of a robust scatter from ``n > p`` to ``n \\ge p``, see [`robust_rows_message`](@ref).
+
+# Arguments
+
+  - `me`: The expected returns estimator of the robust estimator, or `nothing`.
+  - $(arg_dict[:omean])
+
+# Returns
+
+  - `flag::Bool`: `true` when the centre is fixed and can lie off the hull.
+
+# Related
+
+  - [`centre_in_affine_hull`](@ref)
+  - [`robust_centre`](@ref)
+  - [`robust_rows_message`](@ref)
+"""
+function centre_off_hull(me::Option{<:AbstractExpectedReturnsEstimator}, mean)
+    return !isnothing(mean) || !(isnothing(me) || centre_in_affine_hull(me))
+end
+"""
+    robust_rows_message(n::Integer, p::Integer, what::AbstractString, off_hull::Bool = false)
         -> Option{String}
 
 Return the cause when a sample has too few observations for a robust scatter, and `nothing` otherwise.
 
-The scatter of `n` observations about their own mean has rank at most ``n - 1``, so with a free centre it needs ``n > p``. About a fixed centre it has rank at most ``n``, so with `fixed = true` it needs ``n \\ge p``. Otherwise the matrix is singular whatever the values.
+The scatter of `n` observations about a centre in their affine hull, such as their own mean, has rank at most ``n - 1``, so it needs ``n > p``. About a fixed centre off the hull it has rank at most ``n``, so with `off_hull = true` it needs ``n \\ge p``. Otherwise the matrix is singular whatever the values.
 
-[`MCDCovariance`](@ref) and [`SCovariance`](@ref) pass whether the centre is fixed, see [`mcd_rows_message`](@ref) and [`s_rows_message`](@ref). [`TylerCovariance`](@ref) reads the cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. It passes `fixed = false` with either centre: the shape of Tyler does not exist at ``n = p``, see [`tyler_intensity_bound`](@ref).
+[`MCDCovariance`](@ref) and [`SCovariance`](@ref) pass whether the centre can lie off the hull, see [`centre_off_hull`](@ref), [`mcd_rows_message`](@ref) and [`s_rows_message`](@ref). [`TylerCovariance`](@ref) reads the cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. It passes `off_hull = false` with either centre: the shape of Tyler does not exist at ``n = p``, see [`tyler_intensity_bound`](@ref).
 
 The fit of each robust scatter raises the cause as a `DomainError` that names `n`, `p` and the limit. The methods of [`fit_rows_message`](@ref) of the robust scatters give it to a prior, which returns the `NaN` estimate in place of the raise.
 
@@ -216,11 +291,11 @@ The fit of each robust scatter raises the cause as a `DomainError` that names `n
   - `n`: The number of observations that define the scatter.
   - `p`: The number of assets.
   - `what`: The name of `n` in the message.
-  - `fixed`: Whether the centre of the scatter is fixed.
+  - `off_hull`: Whether the centre of the scatter is fixed and can lie off the affine hull of the observations.
 
 # Returns
 
-  - `msg::Option{String}`: The cause, or `nothing` when `n > p`, or when `n == p` with a fixed centre.
+  - `msg::Option{String}`: The cause, or `nothing` when `n > p`, or when `n == p` with a centre off the hull.
 
 # Related
 
@@ -230,13 +305,13 @@ The fit of each robust scatter raises the cause as a `DomainError` that names `n
   - [`tyler_rows_message`](@ref)
 """
 function robust_rows_message(n::Integer, p::Integer, what::AbstractString,
-                             fixed::Bool = false)
-    # A free centre needs one observation more than a fixed one.
-    if n >= p + !fixed
+                             off_hull::Bool = false)
+    # A centre in the affine hull needs one observation more than a centre off it.
+    if n >= p + !off_hull
         return nothing
     end
-    need = if fixed
-        "about a fixed centre needs $(what) to be at least p"
+    need = if off_hull
+        "about a fixed centre off the affine hull of the observations needs $(what) to be at least p"
     else
         "needs $(what) to be larger than p"
     end
@@ -245,16 +320,20 @@ end
 
 """
     fixed_centre_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                              active_mask::Option{<:AbstractMatrix{<:Bool}}) -> Option{String}
+                              active_mask::Option{<:AbstractMatrix{<:Bool}}, off_hull::Bool)
+        -> Option{String}
 
 Return the cause of [`fit_rows_message`](@ref) for an estimator that its caller fits with a `mean` keyword, and `nothing` when no limit stops that fit.
 
-The start [`RobustStartS`](@ref) of an [`SCovariance`](@ref) fits its estimator with the `mean` keyword at the fixed centre of the S estimate. The `mean` keyword fixes the centre of a robust fit whatever its field `me` holds, see [`robust_centre`](@ref). A fixed centre lowers the row limit of [`MCDCovariance`](@ref) and of [`SCovariance`](@ref), and the intensity bound of [`TylerCovariance`](@ref). The method of each of these reads its limit with a fixed centre, and the method of [`MMCovariance`](@ref) reads the one of its S estimate. Each other estimator gives its cause of [`fit_rows_message`](@ref).
+Two callers fit an estimator with the `mean` keyword at a centre of their own. The start [`RobustStartS`](@ref) of an [`SCovariance`](@ref) fits its estimator at the fixed centre of the S estimate. A [`Covariance`](@ref) fits its inner estimator `ce` at the centre of its field `me`. The `mean` keyword fixes the centre of a robust fit whatever its field `me` holds, see [`robust_centre`](@ref).
+
+A fixed centre off the affine hull of the observations lowers the row limit of [`MCDCovariance`](@ref) and of [`SCovariance`](@ref), and the intensity bound of [`TylerCovariance`](@ref). The method of each of these reads its limit with a fixed centre and with `off_hull`. The flag `off_hull` is the answer of [`centre_off_hull`](@ref) for the centre of the caller. The method of [`MMCovariance`](@ref) reads the limit of its S estimate. [`GeneralCovariance`](@ref) and [`PortfolioOptimisersCovariance`](@ref) pass the `mean` keyword to their estimator `ce`, so their methods read the limit of `ce`. Each other estimator gives its cause of [`fit_rows_message`](@ref).
 
 # Arguments
 
   - `est`: The estimator.
   - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `off_hull`: Whether the centre of the caller can lie off the affine hull of the observations.
 
 # Returns
 
@@ -264,11 +343,125 @@ The start [`RobustStartS`](@ref) of an [`SCovariance`](@ref) fits its estimator 
 
   - [`fit_rows_message`](@ref)
   - [`robust_rows_message`](@ref)
+  - [`centre_off_hull`](@ref)
   - [`RobustStartS`](@ref)
+  - [`assert_centre_rows`](@ref)
 """
 function fixed_centre_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}}, ::Bool)
     return fit_rows_message(est, X, pnl; active_mask = active_mask)
+end
+"""
+    assert_centre_rows(ce::AbstractRobustCovarianceEstimator, X::MatNum, dims::Int,
+                       off_hull::Bool)
+    assert_centre_rows(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance},
+                       X::MatNum, dims::Int, off_hull::Bool)
+    assert_centre_rows(ce, X::MatNum, dims::Int, off_hull::Bool)
+
+Refuse a window that a robust estimator cannot fit about the centre of a [`Covariance`](@ref).
+
+A [`Covariance`](@ref) fits its inner estimator with the `mean` keyword at the centre of its field `me`. The inner fit sees a vector, and the types cannot decide where a vector lies. The inner fit then reads the limit of a centre off the affine hull of the observations.
+
+The default sample mean lies in the hull. When the centre of `me` lies in the hull, this function raises the limit of a centre in the hull. [`fit_rows_message`](@ref) of the [`Covariance`](@ref) gives the same limit to a prior. A fit of the estimator itself with that `me` raises the same `DomainError`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. On an [`AbstractRobustCovarianceEstimator`](@ref) about a centre in the hull, raise the cause of [`fixed_centre_rows_message`](@ref) as a `DomainError`. About a centre off the hull, the fit reads the same limit, so the method checks nothing.
+ 2. On a [`GeneralCovariance`](@ref) or a [`PortfolioOptimisersCovariance`](@ref), which pass the `mean` keyword to their estimator `ce`, check `ce`.
+ 3. On every other estimator, check nothing. The compiler removes the call.
+
+# Arguments
+
+  - `ce`: The inner estimator of the [`Covariance`](@ref).
+  - $(arg_dict[:X])
+  - $(arg_dict[:dims])
+  - `off_hull`: Whether the centre can lie off the affine hull of the observations, see [`covariance_centre_off_hull`](@ref).
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`fixed_centre_rows_message`](@ref)
+  - [`covariance_centre_off_hull`](@ref)
+  - [`coverage_covariance`](@ref)
+"""
+function assert_centre_rows(ce::AbstractRobustCovarianceEstimator, X::MatNum, dims::Int,
+                            off_hull::Bool)
+    if off_hull
+        return nothing
+    end
+    Xo = dims_oriented(dims, X)
+    msg = fixed_centre_rows_message(ce, Xo, nothing, nothing, false)
+    if !isnothing(msg)
+        throw(DomainError(size(Xo), msg))
+    end
+    return nothing
+end
+function assert_centre_rows(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance},
+                            X::MatNum, dims::Int, off_hull::Bool)
+    return assert_centre_rows(ce.ce, X, dims, off_hull)
+end
+function assert_centre_rows(::Any, ::MatNum, ::Int, ::Bool)
+    return nothing
+end
+"""
+    covariance_centre_off_hull(ce::Covariance{<:Any, <:Any, <:FullMoment}, mean) -> Bool
+    covariance_centre_off_hull(ce::Covariance, mean) -> Bool
+
+Answer whether the centre at which a [`Covariance`](@ref) fits its inner estimator can lie off the affine hull of the observations.
+
+[`coverage_covariance`](@ref) passes the inner estimator the centre of [`covariance_centre_and_estimator`](@ref) as the `mean` keyword. Under [`FullMoment`](@ref) that centre is the `mean` of the caller, or the mean of `me` with the weights `w`, which replace the weights of `me`. It lies in the hull when the caller gives no `mean`, `me` answers `true` to [`centre_in_affine_hull`](@ref), and `w` is `nothing` or a `StatsBase.AbstractWeights`. The constructor of a `StatsBase.AbstractWeights` refuses a negative weight. Under [`SemiMoment`](@ref) the inner estimator fits the clipped returns at the centre zero, so the method of every other moment algorithm answers `true`.
+
+The answer reads the types alone, so the compiler folds it.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - $(arg_dict[:omean])
+
+# Returns
+
+  - `flag::Bool`: `true` when the centre can lie off the hull.
+
+# Related
+
+  - [`centre_in_affine_hull`](@ref)
+  - [`centre_off_hull`](@ref)
+  - [`assert_centre_rows`](@ref)
+"""
+function covariance_centre_off_hull(ce::Covariance{<:Any, <:Any, <:FullMoment}, mean)
+    return !(isnothing(mean) &&
+             isa(ce.w, Option{<:StatsBase.AbstractWeights}) &&
+             centre_in_affine_hull(ce.me))
+end
+function covariance_centre_off_hull(::Covariance, ::Any)
+    return true
+end
+# The fit reads the centre of `me`, then fits `ce` at that centre with the `mean` keyword, so
+# `ce` reads the limit of that centre and not of its own `me`; the other fields state no limit
+# (#2672). `fit_rows_message` documents every method.
+function fit_rows_message(ce::Covariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    msg = fit_rows_message(ce.me, X, pnl; active_mask = active_mask)
+    return if isnothing(msg)
+        fixed_centre_rows_message(ce.ce, X, pnl, active_mask,
+                                  covariance_centre_off_hull(ce, nothing))
+    else
+        msg
+    end
+end
+# These pass the `mean` keyword to `ce`, and their other fields state no limit (#2672).
+# `fixed_centre_rows_message` documents every method.
+function fixed_centre_rows_message(ce::Union{GeneralCovariance,
+                                             PortfolioOptimisersCovariance}, X::MatNum,
+                                   pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    return fixed_centre_rows_message(ce.ce, X, pnl, active_mask, off_hull)
 end
 """
     needs_general_position(est::AbstractRobustCovarianceEstimator) -> Bool
@@ -320,4 +513,4 @@ function needs_general_position(::Any)
 end
 
 export RobustCovarianceResult
-public AbstractRobustCovarianceEstimator, needs_general_position
+public AbstractRobustCovarianceEstimator, needs_general_position, centre_in_affine_hull

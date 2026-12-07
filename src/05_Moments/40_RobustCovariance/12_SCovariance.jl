@@ -506,7 +506,7 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
 
   - $(val_dict[:dims])
   - `all(isfinite, X)`.
-  - `h > p` with a free centre, and `n >= p` with a fixed one, see [`s_rows_message`](@ref). Otherwise, the method raises a `DomainError` that names the limit.
+  - `h > p` with a free centre, and `n > p` with a fixed centre in the affine hull of the observations, see [`centre_in_affine_hull`](@ref). With a fixed centre off it, `n >= p`, see [`s_rows_message`](@ref). Otherwise, the method raises a `DomainError` that names the limit.
   - With [`FiniteSampleRightSide`](@ref), the default, and with [`RockeRho`](@ref), `n > p` also with a fixed centre. Otherwise, the method raises the `DomainError` of [`s_right_side`](@ref).
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The scatter of each step is positive definite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) or of [`unit_determinant!`](@ref).
@@ -527,7 +527,8 @@ function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing,
     assert_finite_sample(X)
     n, p = size(X)
     h = div(n + p + 1, 2)
-    msg = s_rows_message(n, p, !(isnothing(mean) && isnothing(ce.me)))
+    msg = s_rows_message(n, p, !(isnothing(mean) && isnothing(ce.me)),
+                         centre_off_hull(ce.me, mean))
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
     end
@@ -537,11 +538,13 @@ function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing,
     return srho_fit(ce.rho, X, mu, s * V, k, ce.q)
 end
 """
-    s_rows_message(n::Integer, p::Integer, fixed::Bool) -> Option{String}
+    s_rows_message(n::Integer, p::Integer, fixed::Bool, off_hull::Bool) -> Option{String}
 
 Return the cause when the start subsets of an [`SCovariance`](@ref) are too small for a sample of `n` observations of `p` assets, and `nothing` otherwise.
 
-A start subset holds ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations. With a free centre its scatter has rank ``h - 1`` and needs ``h > p``, which holds exactly when ``n > p``, see [`robust_rows_message`](@ref). With a fixed centre its scatter has rank ``h`` and needs ``h \\ge p``, and the subset needs ``h \\le n``. Both hold exactly when ``n \\ge p``: at ``n = p - 1``, ``h = p > n``. The method thus reads the limit of a fixed centre on `n`.
+A start subset holds ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations. With a free centre its scatter has rank ``h - 1`` and needs ``h > p``, which holds exactly when ``n > p``, see [`robust_rows_message`](@ref). With a fixed centre off the affine hull of the sample its scatter has rank ``h`` and needs ``h \\ge p``, and the subset needs ``h \\le n``. Both hold exactly when ``n \\ge p``: at ``n = p - 1``, ``h = p > n``. The method thus reads the limit of a fixed centre on `n`.
+
+A fixed centre in the hull lies in the hull of the subset of all `n` observations, see [`centre_in_affine_hull`](@ref). That subset is the start subset at ``n = p``. The scatter of the estimate about such a centre has rank ``n - 1``, so it then needs ``n > p``.
 
 The fit of the estimator raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior. [`MMCovariance`](@ref) starts from an S estimate, so it reads the same cause through its field.
 
@@ -550,6 +553,7 @@ The fit of the estimator raises the cause, and the method of [`fit_rows_message`
   - `n`: The number of observations.
   - `p`: The number of assets.
   - `fixed`: Whether the centre of the fit is fixed, by the `mean` keyword or by the field `me`, see [`robust_centre`](@ref).
+  - `off_hull`: Whether the fixed centre can lie off the affine hull of the sample, see [`centre_off_hull`](@ref).
 
 # Returns
 
@@ -561,9 +565,9 @@ The fit of the estimator raises the cause, and the method of [`fit_rows_message`
   - [`s_right_side_message`](@ref)
   - [`fit_rows_message`](@ref)
 """
-function s_rows_message(n::Integer, p::Integer, fixed::Bool)
+function s_rows_message(n::Integer, p::Integer, fixed::Bool, off_hull::Bool)
     return if fixed
-        robust_rows_message(n, p, "the number of observations", true)
+        robust_rows_message(n, p, "the number of observations", off_hull)
     else
         robust_rows_message(div(n + p + 1, 2), p, "the size h of a start subset")
     end
@@ -574,17 +578,19 @@ end
 # is not `nothing`. `fit_rows_message` documents every method.
 function fit_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return s_fit_message(ce, X, pnl, active_mask, !isnothing(ce.me))
+    return s_fit_message(ce, X, pnl, active_mask, !isnothing(ce.me),
+                         centre_off_hull(ce.me, nothing))
 end
 # A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
 function fixed_centre_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
-    return s_fit_message(ce, X, pnl, active_mask, true)
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    return s_fit_message(ce, X, pnl, active_mask, true, off_hull)
 end
 """
     s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
-                  active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
-        -> Option{String}
+                  active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool,
+                  off_hull::Bool) -> Option{String}
 
 Return the first cause that stops the fit of an [`SCovariance`](@ref) over a window, and `nothing` when no limit does.
 
@@ -602,6 +608,7 @@ It then reads the fields of `ce` with [`leaf_rows_message`](@ref).
   - `ce`: The estimator.
   - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
   - `fixed`: Whether the centre is fixed. [`fit_rows_message`](@ref) reads whether `ce.me` is set, and [`fixed_centre_rows_message`](@ref) passes `true`.
+  - `off_hull`: Whether the fixed centre can lie off the affine hull of the observations. [`fit_rows_message`](@ref) reads [`centre_off_hull`](@ref) of `ce.me`, and [`fixed_centre_rows_message`](@ref) passes the answer for the centre of its caller.
 
 # Returns
 
@@ -614,10 +621,11 @@ It then reads the fields of `ce` with [`leaf_rows_message`](@ref).
   - [`s_start_rows_message`](@ref)
 """
 function s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
-                       active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
+                       active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool,
+                       off_hull::Bool)
     return leaf_rows_message(ce, X, pnl, active_mask) do p
         n = size(X, 1)
-        msg = s_rows_message(n, p, fixed)
+        msg = s_rows_message(n, p, fixed, off_hull)
         if isnothing(msg)
             msg = s_rho_message(ce.rho, p)
         end
@@ -625,7 +633,7 @@ function s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
             msg = s_right_side_message(ce.rho, n, p)
         end
         return if isnothing(msg)
-            s_start_rows_message(ce.alg, X, pnl, active_mask, fixed)
+            s_start_rows_message(ce.alg, X, pnl, active_mask, fixed, off_hull)
         else
             msg
         end
@@ -633,15 +641,15 @@ function s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
 end
 """
     s_start_rows_message(alg::AbstractSAlgorithm, X::MatNum, pnl::Option{<:AssetPanel},
-                         active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
-        -> Nothing
+                         active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool,
+                         off_hull::Bool) -> Nothing
     s_start_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetPanel},
-                         active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
-        -> Option{String}
+                         active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool,
+                         off_hull::Bool) -> Option{String}
 
 Return the cause that stops the fit of the start estimator of an [`SCovariance`](@ref), and `nothing` when no limit does.
 
-[`DetS`](@ref) and [`FastS`](@ref) fit no estimator. [`RobustStartS`](@ref) fits its estimator over the window, with the `mean` keyword at the centre of the S estimate. With a fixed centre, the start reads the limit of [`fixed_centre_rows_message`](@ref). With a joint location, the `mean` keyword is `nothing`, and the start reads the limit of [`fit_rows_message`](@ref), which reads the field `me` of its estimator.
+[`DetS`](@ref) and [`FastS`](@ref) fit no estimator. [`RobustStartS`](@ref) fits its estimator over the window, with the `mean` keyword at the centre of the S estimate. With a fixed centre, the start reads the limit of [`fixed_centre_rows_message`](@ref), with whether that centre can lie off the affine hull of the observations. With a joint location, the `mean` keyword is `nothing`, and the start reads the limit of [`fit_rows_message`](@ref), which reads the field `me` of its estimator.
 
 The S estimate reads its start, so [`fit_rows_message`](@ref) has no method of its own for a start.
 
@@ -650,6 +658,7 @@ The S estimate reads its start, so [`fit_rows_message`](@ref) has no method of i
   - `alg`: The search of the S estimate.
   - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
   - `fixed`: Whether the centre of the S estimate is fixed.
+  - `off_hull`: Whether that centre can lie off the affine hull of the observations, see [`centre_off_hull`](@ref).
 
 # Returns
 
@@ -662,13 +671,14 @@ The S estimate reads its start, so [`fit_rows_message`](@ref) has no method of i
   - [`RobustStartS`](@ref)
 """
 function s_start_rows_message(::AbstractSAlgorithm, ::MatNum, ::Option{<:AssetPanel},
-                              ::Option{<:AbstractMatrix{<:Bool}}, ::Bool)
+                              ::Option{<:AbstractMatrix{<:Bool}}, ::Bool, ::Bool)
     return nothing
 end
 function s_start_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetPanel},
-                              active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
+                              active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool,
+                              off_hull::Bool)
     return if fixed
-        fixed_centre_rows_message(alg.ce, X, pnl, active_mask)
+        fixed_centre_rows_message(alg.ce, X, pnl, active_mask, off_hull)
     else
         fit_rows_message(alg.ce, X, pnl; active_mask = active_mask)
     end

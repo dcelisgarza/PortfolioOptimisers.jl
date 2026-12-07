@@ -539,6 +539,19 @@ end
         @test isposdef(cov(pen(0.45), X4))
         # A fixed centre keeps the bound 1 - n/p.
         @test isposdef(@test_logs cov(pen(0.25; me = MedianExpectedReturns()), X4))
+        # A fixed centre in the affine hull, such as the sample mean, keeps the bound of the
+        # joint location, 1 - (n - 1)/p, in the fit, in a prior and as the start of an S
+        # estimate (#2672).
+        ser_pen = pen(0.25; me = SimpleExpectedReturns())
+        @test_throws DomainError cov(ser_pen, X4)
+        @test_throws "needs an intensity above 0.4" cov(ser_pen, X4)
+        @test occursin("needs an intensity above 0.4", POR.fit_rows_message(ser_pen, X4))
+        @test occursin("needs an intensity above 0.4",
+                       POR.fixed_centre_rows_message(pen(0.25), X4, nothing, nothing,
+                                                     false))
+        @test isnothing(POR.fixed_centre_rows_message(pen(0.25), X4, nothing, nothing,
+                                                      true))
+        @test isposdef(cov(pen(0.45; me = SimpleExpectedReturns()), X4))
         # The rule of the condition number returns an intensity above the bound of the fit,
         # at which the joint fit converges.
         for (n, p) in ((4, 5), (7, 10), (9, 20))
@@ -1250,13 +1263,13 @@ end
         zero_fixed = MCDCovariance(; me = MedianExpectedReturns(),
                                    shr = MCDShrinkage(; intensity = 0))
         @test isnothing(PortfolioOptimisers.mcd_rows_message(zero_fixed.shr, 0.5, 20, 11,
-                                                             true))
+                                                             true, true))
         @test isnothing(PortfolioOptimisers.fit_rows_message(zero_fixed, X[:, 1:11]))
         zres = StatsAPI.fit(zero_fixed, X[:, 1:11])
         @test all(isfinite, zres.sigma)
         @test isposdef(zres.sigma)
         @test isposdef(cov(zero_mcd, X[:, 1:11]; mean = vec(median(X[:, 1:11]; dims = 1))))
-        @test occursin("about a fixed centre needs $(h_cause) to be at least p, got $(h_cause) = 11 and p = 12",
+        @test occursin("about a fixed centre off the affine hull of the observations needs $(h_cause) to be at least p, got $(h_cause) = 11 and p = 12",
                        PortfolioOptimisers.fit_rows_message(zero_fixed, X[:, 1:12]))
         @test_throws "$(h_cause) = 11 and p = 12" cov(zero_fixed, X[:, 1:12])
         # A prior reads the same limit, and gives the `NaN` estimate only when it refuses.

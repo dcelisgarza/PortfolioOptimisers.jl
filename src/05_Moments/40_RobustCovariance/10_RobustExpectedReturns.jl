@@ -110,5 +110,11 @@ function effective_observation_count(me::RobustExpectedReturns{<:Union{MCDCovari
                                      X::MatNum; kwargs...)
     return effective_observation_count(me.ce.me, X; kwargs...)
 end
+# The location of an MCD is a mean of the observations that it keeps, or a weighted mean with
+# the bisquare weights, which are not negative; a given `me` fixes it (#2672).
+# `centre_in_affine_hull` documents every method.
+function centre_in_affine_hull(me::RobustExpectedReturns{<:MCDCovariance})
+    return isnothing(me.ce.me) || centre_in_affine_hull(me.ce.me)
+end
 
 export RobustExpectedReturns

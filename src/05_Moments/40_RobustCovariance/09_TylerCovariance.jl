@@ -239,7 +239,8 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
     @argcheck(isnothing(w) || length(w) == n,
               DimensionMismatch("the observation weights must have one entry for each of the $n observations. Got $(length(w))"))
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
-    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, centre; kwargs...)
+    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, centre, centre_off_hull(ce.me, mean);
+                               kwargs...)
     d2 = squared_distances(X, mu, sigma)
     return RobustCovarianceResult(mu, sigma, d2,
                                   ifelse.(away_from_centre(d2), p ./ d2, zero(eltype(d2))),
@@ -254,33 +255,35 @@ function fit_rows_message(ce::TylerCovariance, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
-    fixed = !isnothing(ce.me)
-    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, fixed), ce, X, pnl,
+    off_hull = centre_off_hull(ce.me, nothing)
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
                              active_mask)
 end
 # A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
 function fixed_centre_rows_message(ce::TylerCovariance, X::MatNum,
                                    pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
     wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
-    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, true), ce, X, pnl,
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
                              active_mask)
 end
 """
-    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, fixed::Bool) -> Option{String}
-    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, fixed::Bool)
+    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, off_hull::Bool)
+        -> Option{String}
+    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, off_hull::Bool)
         -> Option{String}
 
 Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over observations of weights `wt` and `p` assets, and `nothing` when no limit does.
 
-The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights, on `p` and on whether the centre is fixed. A fit with no fixed centre solves the location too, and with no more observations than assets its bound is higher.
+The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights, on `p` and on whether the centre can lie off the affine hull of the observations. A fit with no fixed centre solves the location too, which lies in the hull. A fixed centre such as the sample mean lies in the hull too, see [`centre_in_affine_hull`](@ref). With no more observations than assets its bound is then higher.
 
 # Arguments
 
   - `shr`: The shrinkage, or `nothing`.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
-  - `fixed`: Whether the centre of the fit is fixed, by `me` or by the `mean` keyword of a start, see [`fixed_centre_rows_message`](@ref).
+  - `off_hull`: Whether the centre of the fit is fixed and can lie off the affine hull of the observations, see [`centre_off_hull`](@ref). The `me` field or the `mean` keyword of a caller fixes it, see [`fixed_centre_rows_message`](@ref).
 
 # Returns
 
@@ -295,10 +298,11 @@ The fit reads the number of observations of positive weight, see [`tyler_rows_me
 function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, ::Bool)
     return tyler_rows_message(nothing, count(!iszero, wt), p)
 end
-function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, fixed::Bool)
+function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, off_hull::Bool)
     msg = tyler_rows_message(shr, count(!iszero, wt), p)
     return if isnothing(msg)
-        tyler_intensity_message(shr.alg, shr.intensity, tyler_intensity_bound(wt, p, fixed))
+        tyler_intensity_message(shr.alg, shr.intensity,
+                                tyler_intensity_bound(wt, p, off_hull))
     else
         msg
     end

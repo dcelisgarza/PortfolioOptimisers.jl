@@ -385,8 +385,9 @@ end
 # The fit passes its `mean` keyword to the S estimate, and its other fields state no limit
 # (#2672). `fixed_centre_rows_message` documents every method.
 function fixed_centre_rows_message(ce::MMCovariance, X::MatNum, pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
-    return fixed_centre_rows_message(ce.s, X, pnl, active_mask)
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    return fixed_centre_rows_message(ce.s, X, pnl, active_mask, off_hull)
 end
 
 export BisquareReweighting, MMCovariance

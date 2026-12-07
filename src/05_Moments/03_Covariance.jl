@@ -1034,12 +1034,13 @@ function coverage_covariance end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The `Nothing` method of the [`FullMoment`](@ref) arm of [`coverage_covariance`](@ref) is the Coverage Universe arm. It gets the centre and the inner estimator with [`covariance_centre_and_estimator`](@ref), and then calls the inner estimator. This is the body that the verb had before the `cvg` field existed. It refuses a gap and an inactive cell of `active_mask` with [`assert_finite_sample`](@ref), because a plain estimator reads an inactive cell as a return that is not finite.
+The `Nothing` method of the [`FullMoment`](@ref) arm of [`coverage_covariance`](@ref) is the Coverage Universe arm. It gets the centre and the inner estimator with [`covariance_centre_and_estimator`](@ref), and then calls the inner estimator. Before the call, a robust inner estimator reads the row limit of the centre of `me` with [`assert_centre_rows`](@ref). The inner estimator gets that centre as a vector, and cannot read whether it lies in the affine hull of the observations. This is the body that the verb had before the `cvg` field existed. It refuses a gap and an inactive cell of `active_mask` with [`assert_finite_sample`](@ref), because a plain estimator reads an inactive cell as a return that is not finite.
 
 # Related
 
   - [`coverage_covariance`](@ref)
   - [`covariance_centre_and_estimator`](@ref)
+  - [`assert_centre_rows`](@ref)
 """
 function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:FullMoment}, ::Nothing,
                              X::MatNum; dims::Int = 1, mean = nothing,
@@ -1047,6 +1048,8 @@ function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:FullMoment}, :
                              kwargs...) where {F}
     assert_finite_sample(X, active_mask)
     mu, cel = covariance_centre_and_estimator(ce, X; dims = dims, mean = mean, kwargs...)
+    # A robust inner estimator sees a vector; it reads the limit of the centre of `me` here.
+    assert_centre_rows(cel, X, dims, covariance_centre_off_hull(ce, mean))
     return f(cel, X; dims = dims, mean = mu, kwargs...)
 end
 """

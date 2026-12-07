@@ -326,7 +326,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 
   - $(val_dict[:dims])
   - `all(isfinite, X)`.
-  - With `shr = nothing`, the number of observations is more than `p`, or at least `p` with a fixed centre. With a shrinkage, it is more than one. At a fixed intensity of zero, the subset size `h` is more than `p`, or at least `p` with a fixed centre. Otherwise, the method raises a `DomainError` with the cause of [`mcd_rows_message`](@ref).
+  - With `shr = nothing`, the number of observations is more than `p`. With a fixed centre off the affine hull of the observations, it is at least `p`, see [`centre_in_affine_hull`](@ref). With a shrinkage, it is more than one. At a fixed intensity of zero, the subset size `h` is more than `p`. With a fixed centre it is at least `p`, unless the centre lies in the hull and `h = n`. Otherwise, the method raises a `DomainError` with the cause of [`mcd_rows_message`](@ref).
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The factor of `ce.ssc` is positive, see [`mcd_correction`](@ref).
   - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the [`SingularFitError`](@ref) of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), the default, it raises the [`SingularFitError`](@ref) of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.
@@ -346,7 +346,8 @@ function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothin
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     n, p = size(X)
-    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, !(isnothing(mean) && isnothing(ce.me)))
+    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, !(isnothing(mean) && isnothing(ce.me)),
+                           centre_off_hull(ce.me, mean))
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
     end
@@ -362,17 +363,19 @@ end
 # method.
 function fit_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, !isnothing(ce.me)), ce,
-                             X, pnl, active_mask)
+    off_hull = centre_off_hull(ce.me, nothing)
+    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, !isnothing(ce.me),
+                                                  off_hull), ce, X, pnl, active_mask)
 end
 # A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
 function fixed_centre_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
-    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, true), ce, X, pnl,
-                             active_mask)
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, true, off_hull), ce, X,
+                             pnl, active_mask)
 end
 """
-    mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, fixed::Bool)
+    mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, fixed::Bool, off_hull::Bool)
         -> Option{String}
 
 Return the first cause that stops the fit of an [`MCDCovariance`](@ref) over `n` observations of `p` assets, else `nothing`.
@@ -389,6 +392,7 @@ The fit reads three limits that depend on `n` and `p` alone. The function reads 
   - `n`: The number of observations.
   - `p`: The number of assets.
   - `fixed`: Whether the centre is fixed. A prior passes no `mean` keyword, so [`fit_rows_message`](@ref) reads whether `ce.me` is set. A start fits the estimator with the `mean` keyword, so [`fixed_centre_rows_message`](@ref) passes `true`.
+  - `off_hull`: Whether the fixed centre can lie off the affine hull of the observations. [`fit_rows_message`](@ref) reads [`centre_off_hull`](@ref) of `ce.me`, and [`fixed_centre_rows_message`](@ref) passes the answer for the centre of its caller.
 
 # Returns
 
@@ -401,8 +405,9 @@ The fit reads three limits that depend on `n` and `p` alone. The function reads 
   - [`mcd_rows_message`](@ref)
   - [`mcd_correction_message`](@ref)
 """
-function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, fixed::Bool)
-    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, fixed)
+function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, fixed::Bool,
+                         off_hull::Bool)
+    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, fixed, off_hull)
     if isnothing(msg)
         msg = mcd_correction_message(ce.ssc, p, n, ce.alpha, :raw)
     end

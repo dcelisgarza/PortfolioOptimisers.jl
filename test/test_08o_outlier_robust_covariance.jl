@@ -25,6 +25,12 @@ function robust_test_sample(rng, n, p; nbad = 0, shift = 8)
     return X, clean, bad
 end
 relerr(A, B) = norm(A - B) / norm(B)
+# A mean of the user with no method of `centre_in_affine_hull`, and dynamic weights of the user.
+struct HullUserMean <: POR.AbstractExpectedReturnsEstimator end
+function Statistics.mean(::HullUserMean, X::AbstractMatrix; dims::Int = 1, kwargs...)
+    return Statistics.mean(X; dims = dims)
+end
+struct HullUserWeights <: POR.DynamicAbstractWeights end
 # The samples that R read. The outliers are the first rows.
 function r_parity_sample(seed, n, p, nbad)
     rng = StableRNG(seed)
@@ -158,11 +164,11 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test POR.mcd_subset_size(nothing, 0.5, 8, 8) == 8
         @test POR.mcd_subset_size(nothing, 0.5, 9, 8) == 9
         @test occursin("the number of observations = 8 and p = 8",
-                       POR.mcd_rows_message(nothing, 0.5, 8, 8, false))
-        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 9, 8, false))
-        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 8, 8, true))
-        @test occursin("about a fixed centre needs the number of observations to be at least p, got the number of observations = 7 and p = 8",
-                       POR.mcd_rows_message(nothing, 0.5, 7, 8, true))
+                       POR.mcd_rows_message(nothing, 0.5, 8, 8, false, false))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 9, 8, false, false))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 8, 8, true, true))
+        @test occursin("needs the number of observations to be at least p, got the number of observations = 7 and p = 8",
+                       POR.mcd_rows_message(nothing, 0.5, 7, 8, true, true))
         X = randn(StableRNG(4), 9, 8)
         med = MedianExpectedReturns()
         free = MCDCovariance(; ssc = nothing)
@@ -195,6 +201,115 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test POR.prices_no_asset(pr) == refused
         end
     end
+    @testset "A fixed centre in the affine hull reads the limit of a free centre" begin
+        # The scatter of n observations about a centre in their affine hull has rank n - 1, so
+        # a fixed sample mean or MCD location needs n > p, as a free centre does, and a centre
+        # off the hull, such as a median, needs n >= p (#2672). The type decides the answer.
+        ser = SimpleExpectedReturns()
+        med = MedianExpectedReturns()
+        @test POR.centre_in_affine_hull(ser)
+        @test POR.centre_in_affine_hull(SimpleExpectedReturns(;
+                                                              w = StatsBase.Weights(ones(8))))
+        @test !POR.centre_in_affine_hull(SimpleExpectedReturns(; w = HullUserWeights()))
+        @test !POR.centre_in_affine_hull(SimpleExpectedReturns(; cvg = CoveragePolicy()))
+        @test POR.centre_in_affine_hull(RobustExpectedReturns(; ce = MCDCovariance()))
+        @test POR.centre_in_affine_hull(RobustExpectedReturns(;
+                                                              ce = MCDCovariance(;
+                                                                                 me = ser)))
+        @test !POR.centre_in_affine_hull(RobustExpectedReturns(;
+                                                               ce = MCDCovariance(;
+                                                                                  me = med)))
+        @test !POR.centre_in_affine_hull(RobustExpectedReturns(; ce = TylerCovariance()))
+        for me in (med, ShrunkExpectedReturns(), HullUserMean(), zeros(8))
+            @test !POR.centre_in_affine_hull(me)
+        end
+        @test !POR.centre_off_hull(nothing, nothing)
+        @test !POR.centre_off_hull(ser, nothing)
+        @test POR.centre_off_hull(med, nothing)
+        @test POR.centre_off_hull(ser, zeros(8))
+        @test POR.centre_off_hull(nothing, zeros(8))
+        @test @inferred(POR.centre_off_hull(ser, nothing)) === false
+        X = randn(StableRNG(4), 9, 8)
+        cause = "the number of observations to be larger than p, got the number of observations = 8 and p = 8"
+        rob = RobustExpectedReturns(; ce = MCDCovariance(; shr = MCDShrinkage()))
+        for me in (ser, rob)
+            ce = MCDCovariance(; me = me, ssc = nothing)
+            @test_throws DomainError cov(ce, X[1:8, :])
+            @test_throws cause cov(ce, X[1:8, :])
+            @test occursin(cause, POR.fit_rows_message(ce, X[1:8, :]))
+            pr = @test_logs((:warn,
+                             Regex("prices no asset of the window.*observations = 8 and p = 8")),
+                            match_mode = :any, prior(EmpiricalPrior(; ce = ce), X[1:8, :]))
+            @test POR.prices_no_asset(pr)
+            @test isposdef(cov(ce, X))
+        end
+        # A centre whose place the types do not decide keeps the limit of a centre off the
+        # hull: a mean of the user with no method, and a `mean` vector. The scatter about the
+        # sample mean at n = p is then singular on the values.
+        user = MCDCovariance(; me = HullUserMean(), ssc = nothing)
+        @test isnothing(POR.fit_rows_message(user, X[1:8, :]))
+        @test_throws SingularFitError cov(user, X[1:8, :])
+        @test_throws SingularFitError cov(MCDCovariance(; ssc = nothing), X[1:8, :];
+                                          mean = vec(mean(X[1:8, :]; dims = 1)))
+        # At the intensity zero the subset of h rows reads the hull only when it is the sample:
+        # 14 observations of 8 assets have h = p = 8 < n, which a fixed sample mean fits and a
+        # free centre refuses.
+        zshr = MCDShrinkage(; intensity = 0)
+        Y = randn(StableRNG(5), 14, 8)
+        @test POR.mcd_subset_size(zshr, 0.5, 14, 8) == 8
+        @test isnothing(POR.mcd_rows_message(zshr, 0.5, 14, 8, true, false))
+        @test isnothing(POR.fit_rows_message(MCDCovariance(; me = ser, shr = zshr), Y))
+        @test isposdef(cov(MCDCovariance(; me = ser, shr = zshr), Y))
+        @test !isnothing(POR.fit_rows_message(MCDCovariance(; shr = zshr), Y))
+        @test occursin("intensity zero = 8 and p = 8",
+                       POR.mcd_rows_message(zshr, 1, 8, 8, true, false))
+        @test isnothing(POR.mcd_rows_message(zshr, 1, 8, 8, true, true))
+        @test occursin("intensity zero = 8 and p = 8",
+                       POR.fit_rows_message(MCDCovariance(; me = ser, alpha = 1,
+                                                          shr = zshr), X[1:8, :]))
+        # A `Covariance` fits its inner estimator at the centre of its own `me`, so the inner
+        # limit reads that centre, through a `GeneralCovariance` or a
+        # `PortfolioOptimisersCovariance` too, in the direct fit and in a prior.
+        mcd = MCDCovariance(; ssc = nothing)
+        for ce in
+            (Covariance(; ce = mcd), Covariance(; ce = GeneralCovariance(; ce = mcd)),
+             Covariance(; ce = PortfolioOptimisersCovariance(; ce = mcd)),
+             Covariance(; ce = MCDCovariance(; me = med, ssc = nothing)))
+            @test_throws cause cov(ce, X[1:8, :])
+            @test_throws cause cor(ce, X[1:8, :])
+            @test occursin(cause, POR.fit_rows_message(ce, X[1:8, :]))
+            @test isposdef(cov(ce, X))
+        end
+        @test_throws cause cov(Covariance(; ce = mcd), permutedims(X[1:8, :]); dims = 2)
+        # The limit of `me` comes first, as the fit reads the centre first.
+        bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        @test startswith(POR.fit_rows_message(Covariance(; me = bop, ce = mcd), X[1:8, :]),
+                         "the Bodnar-Okhrin-Parolya coefficients")
+        # A median centre off the hull reads the limit of a fixed centre off it, also
+        # through a wrapper whose inner estimator fits its own location.
+        for ice in
+            (mcd, GeneralCovariance(; ce = mcd), PortfolioOptimisersCovariance(; ce = mcd))
+            cmed = Covariance(; me = med, ce = ice)
+            @test isnothing(POR.fit_rows_message(cmed, X[1:8, :]))
+            @test isposdef(cov(cmed, X[1:8, :]))
+            mpr = prior(EmpiricalPrior(; ce = cmed), X[1:8, :])
+            @test !POR.prices_no_asset(mpr)
+            @test all(isfinite, mpr.sigma)
+        end
+        # A `mean` of the caller, dynamic weights and the clipped returns of `SemiMoment` are
+        # not decided by the types.
+        @test !POR.covariance_centre_off_hull(Covariance(), nothing)
+        @test POR.covariance_centre_off_hull(Covariance(), zeros(8))
+        @test POR.covariance_centre_off_hull(Covariance(; w = HullUserWeights()), nothing)
+        @test POR.covariance_centre_off_hull(Covariance(; alg = SemiMoment()), nothing)
+        @test isnothing(POR.fit_rows_message(Covariance(; alg = SemiMoment(), ce = mcd),
+                                             X[1:8, :]))
+        @test_throws SingularFitError cov(Covariance(; ce = mcd), X[1:8, :];
+                                          mean = vec(mean(X[1:8, :]; dims = 1)))
+        # The check reads a robust estimator alone, and a centre off the hull reads nothing.
+        @test isnothing(POR.assert_centre_rows(GeneralCovariance(), X[1:8, :], 1, false))
+        @test isnothing(POR.assert_centre_rows(mcd, X[1:8, :], 1, true))
+    end
     @testset "Factors" begin
         # Croux-Haesbroeck at p = 2, a = 1/2 has a closed form: q = 2 log 2 and
         # F_{chi2_4}(q) = 1 - e^{-q/2} (1 + q/2).
@@ -207,8 +322,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # sample, in each numeric type of the fraction.
         @test POR.mcd_subset_size(nothing, 3 // 4, 6, 5) == 6
         @test occursin("the number of observations = 6 and p = 8",
-                       POR.mcd_rows_message(nothing, 0.75, 6, 8, false))
-        @test isnothing(POR.mcd_rows_message(nothing, 0.75, 6, 5, false))
+                       POR.mcd_rows_message(nothing, 0.75, 6, 8, false, false))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.75, 6, 5, false, false))
         @test_throws "the number of observations = 6 and p = 8" cov(MCDCovariance(;
                                                                                   alpha = 0.75),
                                                                     randn(StableRNG(1), 6,

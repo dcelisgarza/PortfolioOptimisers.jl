@@ -327,7 +327,7 @@ Return the cause when the right side of the M-scale is not positive for `n` obse
 
 The right side ``\\mathrm{bdp} \\, (1 - p/n)`` of [`FiniteSampleRightSide`](@ref) is positive only when ``n > p``, and [`s_right_side`](@ref) raises the cause. Another rule reads no limit. The bisquare rho reads the rule of its field `rhs`. Another rho function reads [`FiniteSampleRightSide`](@ref). That is the rule of the Rocke rho, see [`s_tuning`](@ref). A rho of a user states no rule, and the limit keeps it on the refusal of the previous release.
 
-With a free centre, the start subsets of an [`SCovariance`](@ref) already need ``n > p``, see [`s_rows_message`](@ref). With a fixed centre they need ``n \\ge p``. At ``n = p`` this limit then binds, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+With a free centre, the start subsets of an [`SCovariance`](@ref) already need ``n > p``, see [`s_rows_message`](@ref). With a fixed centre off the affine hull of the observations they need ``n \\ge p``, see [`centre_off_hull`](@ref). At ``n = p`` this limit then binds, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
 
 # Arguments
 

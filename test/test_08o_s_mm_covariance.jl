@@ -485,11 +485,11 @@ end
         asy_rho = BisquareRho(; rhs = AsymptoticRightSide())
         W = randn(StableRNG(3), 7, 6)
         @test occursin("the size h of a start subset = 6 and p = 6",
-                       POS.s_rows_message(6, 6, false))
-        @test isnothing(POS.s_rows_message(7, 6, false))
-        @test isnothing(POS.s_rows_message(6, 6, true))
-        @test occursin("about a fixed centre needs the number of observations to be at least p, got the number of observations = 5 and p = 6",
-                       POS.s_rows_message(5, 6, true))
+                       POS.s_rows_message(6, 6, false, false))
+        @test isnothing(POS.s_rows_message(7, 6, false, false))
+        @test isnothing(POS.s_rows_message(6, 6, true, true))
+        @test occursin("needs the number of observations to be at least p, got the number of observations = 5 and p = 6",
+                       POS.s_rows_message(5, 6, true, true))
         @test_throws "start subset = 6 and p = 6" cov(SCovariance(; rho = asy_rho),
                                                       W[1:6, :])
         @test isposdef(cov(SCovariance(; rho = asy_rho), W))
@@ -548,17 +548,46 @@ end
             @test isnothing(POS.fit_rows_message(MMCovariance(; s = sfix), W[1:6, :]))
         end
         @test isnothing(POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
-                                                 true))
+                                                 true, true))
         # A joint location passes no centre, so the start reads its own limit.
         @test occursin("observations = 6 and p = 6",
                        POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
-                                                false))
-        @test isnothing(POS.s_start_rows_message(DetS(), W[1:6, :], nothing, nothing, true))
+                                                false, false))
+        @test isnothing(POS.s_start_rows_message(DetS(), W[1:6, :], nothing, nothing, true,
+                                                 true))
+        # A fixed centre in the affine hull of the window, such as the sample mean, gives a
+        # scatter of rank n - 1, so the S estimate, its start and the MM estimate read n > p
+        # about it, as about a free centre (#2672).
+        ser = SimpleExpectedReturns()
+        sser = SCovariance(; rho = asy_rho, me = ser)
+        hull_cause = "the number of observations to be larger than p, got the number of observations = 6 and p = 6"
+        @test occursin(hull_cause, POS.s_rows_message(6, 6, true, false))
+        for ce in (sser, MMCovariance(; s = sser),
+                   SCovariance(; rho = asy_rho, me = ser, alg = mcd_start))
+            @test_throws DomainError cov(ce, W[1:6, :])
+            @test_throws hull_cause cov(ce, W[1:6, :])
+            @test occursin(hull_cause, POS.fit_rows_message(ce, W[1:6, :]))
+            @test isposdef(cov(ce, W))
+        end
+        @test occursin(hull_cause,
+                       POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
+                                                true, false))
+        @test occursin(hull_cause,
+                       POS.fixed_centre_rows_message(MMCovariance(;
+                                                                  s = SCovariance(;
+                                                                                  rho = asy_rho)),
+                                                     W[1:6, :], nothing, nothing, false))
+        # A `Covariance` fits an S estimate at its own centre.
+        @test_throws hull_cause cov(Covariance(; ce = SCovariance(; rho = asy_rho)),
+                                    W[1:6, :])
+        smed = Covariance(; me = med, ce = SCovariance(; rho = asy_rho))
+        @test isnothing(POS.fit_rows_message(smed, W[1:6, :]))
+        @test isposdef(cov(smed, W[1:6, :]))
         # An estimator whose limit does not read the centre gives its cause of `fit_rows_message`.
         @test isnothing(POS.fixed_centre_rows_message(Covariance(), W[1:6, :], nothing,
-                                                      nothing))
-        @test POS.fixed_centre_rows_message(TylerCovariance(), W[1:6, :], nothing,
-                                            nothing) ==
+                                                      nothing, true))
+        @test POS.fixed_centre_rows_message(TylerCovariance(), W[1:6, :], nothing, nothing,
+                                            true) ==
               POS.fit_rows_message(TylerCovariance(), W[1:6, :])
         # The Tyler start fits about the centre that the S estimate passes, at an intensity
         # below the bound of its joint fit. The S search from it can still fail on the values.
