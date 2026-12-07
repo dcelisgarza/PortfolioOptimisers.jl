@@ -231,17 +231,15 @@ pretty_table(DataFrame("Rule" => rule_labels,
 
 @assert all(a -> iszero(a.shares[jnj]), nan_allocs)
 @assert nan_allocs[1].cash > cash * res.w[jnj] - 1
+@assert all(iszero, nan_allocs[3].shares[res.w .< 1e-5])
 
 #=
-Under `nothing` the money of JNJ stays in cash. Each rule spends it on other assets. The even rule
-buys more assets than the others. The minimum-risk portfolio holds every asset that it does not
-want at a weight under `1e-5`, which is not zero, so the even rule gives each of them an equal
-part.
-
-!!! tip "Give the even rule exact zeros"
-    A solver leaves a weight near zero, not at zero. Set the weights that you do not hold to zero
-    before you give them to [`EvenRedistribution`](@ref), or use
-    [`ProportionalRedistribution`](@ref), whose part for a weight near zero is near zero too.
+Under `nothing` the money of JNJ stays in cash. Each rule spends it on other assets. The
+minimum-risk portfolio leaves each asset that it does not hold at a weight under `1e-5`, not at
+zero. The proportional and the even rules read a weight as held only when it is larger than their
+`rtol` times the largest weight of the other assets of the side, `1e-4` by default. So the even
+rule gives an equal part to the assets that the portfolio holds, and none to the others, and it
+buys no asset that the portfolio does not hold.
 
 ## 8. Target and allocated weights
 

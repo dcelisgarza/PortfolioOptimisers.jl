@@ -1268,6 +1268,60 @@ end
     @test_throws ArgumentError AssetRedistribution(; idx = [true, true, true])
     @test_throws ArgumentError AssetRedistribution(; idx = trues(3))
 end
+@testset "A weight that a solver left near zero is not held (#2691)" begin
+    using PortfolioOptimisers, Test, HiGHS
+    PO = PortfolioOptimisers
+    # Assets 4 and 5 hold weights that a conic solver leaves at an asset it does not hold.
+    w = [0.5, 0.3, 0.2, 1e-7, 3e-6]
+    msk = [false, false, true, false, false]
+    @test EvenRedistribution()(w, msk) ≈ [0.6, 0.4, 0.0, 1e-7, 3e-6]
+    wp = ProportionalRedistribution()(w, msk)
+    @test wp ≈ [0.625, 0.375, 0.0, 1e-7, 3e-6]
+    @test wp[4:5] == w[4:5]
+    # At `rtol = 0` each nonzero weight is held, as before #2691.
+    @test EvenRedistribution(; rtol = 0)(w, msk) ≈ w .+ [0.05, 0.05, -0.2, 0.05, 0.05]
+    @test ProportionalRedistribution(; rtol = 0)(w, msk)[5] > w[5]
+    # The tolerance is relative to the largest receiver of the side, so a budget of 100
+    # and the short side read the same assets as held.
+    @test EvenRedistribution()(100 .* w, msk) ≈ 100 .* [0.6, 0.4, 0.0, 1e-7, 3e-6]
+    ws = [0.9, 0.5, -0.2, -0.2, -1e-7]
+    @test EvenRedistribution()(ws, [false, false, true, false, false]) ≈
+          [0.9, 0.5, 0.0, -0.4, -1e-7]
+    # A larger tolerance reads more assets as not held. The largest receiver stays held,
+    # so a side whose receivers all lie near zero still takes the weight.
+    @test EvenRedistribution(; rtol = 0.5)([0.5, 0.3, 0.2, 0.1],
+                                           [false, false, true, false]) ≈
+          [0.6, 0.4, 0.0, 0.1]
+    @test EvenRedistribution()([0.9, 1e-7, 2e-7], [true, false, false]) ≈
+          [0.0, 0.45 + 1e-7, 0.45 + 2e-7]
+    # A Rational book stays Rational.
+    wq = Rational{Int}[1 // 2, 3 // 10, 1 // 5, 1 // 10^7]
+    wqe = EvenRedistribution()(wq, [false, false, true, false])
+    @test eltype(wqe) == Rational{Int}
+    @test wqe == Rational{Int}[3 // 5, 2 // 5, 0, 1 // 10^7]
+    @test PO.held_receivers(trues(3), zeros(3), 1e-4) == falses(3)
+    # Both allocators buy none of an asset near zero under the even rule.
+    slv = Solver(; name = :highs1, solver = HiGHS.Optimizer,
+                 settings = Dict("log_to_console" => false),
+                 check_sol = (; allow_local = true, allow_almost = true))
+    fai = FiniteAllocationInput(; w = [0.5, 0.3, 0.2, 2e-6],
+                                prices = [10.0, 20.0, NaN, 1.0], cash = 1000.0,
+                                wr = EvenRedistribution())
+    for alg in (GreedyAllocation(), DiscreteAllocation(; slv = slv, fb = nothing))
+        r = optimise(alg, fai)
+        @test isa(r.retcode, OptimisationSuccess)
+        @test collect(r.shares) == [60.0, 20.0, 0.0, 0.0]
+    end
+    # Validation: at `rtol = 1` no asset is held, so the rule would move nothing.
+    for R in (EvenRedistribution, ProportionalRedistribution)
+        @test_throws DomainError R(; rtol = -0.1)
+        @test_throws DomainError R(; rtol = 1)
+        @test_throws DomainError R(; rtol = NaN)
+        @test_throws DomainError R(1.5)
+        @test R(; rtol = 0).rtol == 0
+        @test R().rtol == 1e-4
+    end
+end
 @testset "The cash of a finite allocation is the cash that the account holds (#1961)" begin
     using PortfolioOptimisers, Test, HiGHS
     slv = Solver(; name = :highs1, solver = HiGHS.Optimizer,
