@@ -81,8 +81,7 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
                                   cache_reg = cache_reg, kwargs...)
     return shared_series_record(pr, st.buf)
 end
-function cross_sectional_fold_route(pe::CrossSectionalFactorPrior,
-                                    ::AbstractPartialFitState, rd::ReturnsResult,
-                                    gaps::Option{<:AbstractVector{Bool}})
+function fold_prior_step(pe::CrossSectionalFactorPrior, ::AbstractPartialFitState,
+                         rd::ReturnsResult, gaps::Option{<:AbstractVector{Bool}})
     return cross_sectional_pin_choice(pe.choice, refit_prior_fold(pe, rd, gaps))
 end

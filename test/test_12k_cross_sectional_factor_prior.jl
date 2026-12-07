@@ -257,13 +257,18 @@ end
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors())
         m = which(PO.fold_prior_step, Tuple{typeof(pe), ReturnsResult, Nothing})
         @test m.sig.parameters[2] === CrossSectionalFactorPrior
-        route(C) = which(PO.cross_sectional_fold_route,
-                         Tuple{typeof(pe), C, ReturnsResult, Nothing}).sig.parameters[3]
+        route(C) = which(PO.fold_prior_step, Tuple{typeof(pe), C, ReturnsResult, Nothing}).sig.parameters[3]
         carry = Union{Nothing, PO.CrossSectionalCarryState}
         @test route(Nothing) == carry
         @test route(PO.CrossSectionalCarryState) == carry
         @test route(PO.SampleBufferState) === PO.AbstractPartialFitState
         @test route(PO.PriorCarryState) === PO.AbstractPartialFitState
+        # The Choice Rule of the carry reads the type of `pe.families`, not a type parameter
+        # of the prior.
+        fc(F) = which(PO.cross_sectional_fold_choice,
+                      Tuple{PO.BatchChoice, F, PO.CrossSectionalCarryState}).sig.parameters[3]
+        @test fc(Nothing) === Nothing
+        @test fc(Vector{Pair{String, Nothing}}) == AbstractVector{<:Pair}
         rdp = csfp_panel(; n_assets = 20, n_observations = 160, n_industries = 3,
                          seed = 782_101).rd
         rows(r, i) = PO.port_opt_view(r, i, :)
