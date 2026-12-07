@@ -162,9 +162,13 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # One observation more than the assets is the smallest sample. Its subset is the whole
         # sample, in each numeric type of the fraction.
         @test POR.mcd_subset_size(nothing, 3 // 4, 6, 5) == 6
-        @test_throws "the number of observations = 6 and p = 8" POR.mcd_subset_size(nothing,
-                                                                                    0.75, 6,
-                                                                                    8)
+        @test occursin("the number of observations = 6 and p = 8",
+                       POR.mcd_rows_message(nothing, 0.75, 6, 8))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.75, 6, 5))
+        @test_throws "the number of observations = 6 and p = 8" cov(MCDCovariance(;
+                                                                                  alpha = 0.75),
+                                                                    randn(StableRNG(1), 6,
+                                                                          8))
         # The floor is exact in the fraction that the decimal states. With 101 observations
         # of one asset, the floating-point product is one too small at 0.57 and at 0.58.
         @test all(50:100) do k

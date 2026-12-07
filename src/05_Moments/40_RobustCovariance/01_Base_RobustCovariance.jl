@@ -200,46 +200,13 @@ function robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum
     end
 end
 """
-    assert_robust_rows(n::Integer, p::Integer, what::AbstractString)
-
-Refuses a sample with too few observations for a robust scatter.
-
-A robust scatter of `p` assets needs more than `p` observations in the set that defines it. Otherwise the matrix is singular. [`MCDCovariance`](@ref) passes the number of observations, because its subset holds more than `p` observations exactly when the sample does. [`TylerCovariance`](@ref) reads the same cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. [`SCovariance`](@ref) passes the size `h` of its start subsets.
-
-# Arguments
-
-  - `n`: The number of observations that define the scatter.
-  - `p`: The number of assets.
-  - `what`: The name of `n` in the message.
-
-# Validation
-
-  - `n > p`. Otherwise, the function raises a `DomainError` that names `n`, `p` and the limit.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`robust_rows_message`](@ref)
-  - [`MCDCovariance`](@ref)
-  - [`TylerCovariance`](@ref)
-  - [`SCovariance`](@ref)
-"""
-function assert_robust_rows(n::Integer, p::Integer, what::AbstractString)
-    msg = robust_rows_message(n, p, what)
-    if !isnothing(msg)
-        throw(DomainError((n, p), msg))
-    end
-    return nothing
-end
-"""
     robust_rows_message(n::Integer, p::Integer, what::AbstractString) -> Option{String}
 
 Return the cause when a sample has too few observations for a robust scatter, and `nothing` otherwise.
 
-[`assert_robust_rows`](@ref) raises the cause. The methods of [`fit_rows_message`](@ref) of the robust scatters give it to a prior, which returns the `NaN` estimate in place of the raise.
+A robust scatter of `p` assets needs more than `p` observations in the set that defines it. Otherwise the matrix is singular. [`MCDCovariance`](@ref) passes the number of observations, because its subset holds more than `p` observations exactly when the sample does, see [`mcd_rows_message`](@ref). [`TylerCovariance`](@ref) reads the same cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. [`SCovariance`](@ref) passes the size `h` of its start subsets.
+
+The fit of each robust scatter raises the cause as a `DomainError` that names `n`, `p` and the limit. The methods of [`fit_rows_message`](@ref) of the robust scatters give it to a prior, which returns the `NaN` estimate in place of the raise.
 
 # Arguments
 
@@ -253,8 +220,9 @@ Return the cause when a sample has too few observations for a robust scatter, an
 
 # Related
 
-  - [`assert_robust_rows`](@ref)
   - [`fit_rows_message`](@ref)
+  - [`mcd_rows_message`](@ref)
+  - [`tyler_rows_message`](@ref)
 """
 function robust_rows_message(n::Integer, p::Integer, what::AbstractString)
     return if n > p

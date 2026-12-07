@@ -343,7 +343,7 @@ end
 
 Return the cause when a moment estimator cannot fit the observations of a window, and `nothing` when it can.
 
-Some estimators need more observations than the window holds. A robust scatter of `p` assets needs more than `p` observations, see [`assert_robust_rows`](@ref), and the Bodnar-Okhrin-Parolya shrunk mean needs more observations than assets. A direct call of such an estimator raises a named error.
+Some estimators need more observations than the window holds. A robust scatter of `p` assets needs more than `p` observations, see [`robust_rows_message`](@ref), and the Bodnar-Okhrin-Parolya shrunk mean needs more observations than assets. A direct call of such an estimator raises a named error.
 
 A prior that holds the estimator reads this function before its fit. Over such a window, it returns the `NaN` estimate with a warning that states the cause, through [`warned_no_asset_prior`](@ref). A solve over the prior then fails, and its fallback chain runs. An [`EmpiricalPrior`](@ref) reads it over its members, in the batch fit and in the read of its fold, so the two agree. A [`HighOrderPriorEstimator`](@ref) and a [`HighOrderFactorPriorEstimator`](@ref) read it over their coskewness and cokurtosis estimators, see [`high_order_rows_message`](@ref).
 
