@@ -132,7 +132,7 @@ The method that Julia selects is the algorithm.
 
  1. Pass `pe.cache` as `cache` to the method that takes the state.
 
- 2. The refit, `cache` a state other than a [`PriorCarryState`](@ref): fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and apply the Choice Rule with [`pin_buffer_choice`](@ref).
+ 2. The refit, `cache` a state other than a [`PriorCarryState`](@ref): take the generic method of this verb. It folds `rd` and `gaps` with [`refit_prior_fold`](@ref), and applies the Choice Rule with [`pin_buffer_choice`](@ref).
 
  3. The carry, `cache` at `nothing` or a [`PriorCarryState`](@ref):
 
@@ -169,7 +169,10 @@ function fold_prior_step(pe::EmpiricalPrior, rd::ReturnsResult,
 end
 function fold_prior_step(pe::EmpiricalPrior, ::AbstractPartialFitState, rd::ReturnsResult,
                          gaps::Option{<:AbstractVector{Bool}})
-    return pin_buffer_choice(refit_prior_fold(pe, rd, gaps))
+    # A buffer takes the refit of every prior, the method that the prior reached before it
+    # took a method of its own.
+    return invoke(fold_prior_step,
+                  Tuple{AbstractPriorEstimator, ReturnsResult, typeof(gaps)}, pe, rd, gaps)
 end
 function fold_prior_step(pe::EmpiricalPrior, ::Option{<:PriorCarryState}, rd::ReturnsResult,
                          gaps::Option{<:AbstractVector{Bool}})
