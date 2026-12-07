@@ -224,7 +224,9 @@ end
 """
     smallest_intensity(step, lo::Number) -> Tuple{Number, Any}
 
-Returns the smallest intensity in `(max(lo, 0), 1]` at which `step` passes, up to the width ``2^{-10}`` of the last interval. Also returns the value of `step` at that intensity.
+Returns an intensity in `(max(lo, 0), 1]` at which `step` passes. Also returns the value of `step` at that intensity.
+
+The intensity is the upper end of an interval of width ``2^{-10}`` (or the lower end of the search), and `step` fails at the lower end of that interval. When `step` passes once as the intensity grows, that is the smallest intensity at which it passes, up to the width of the last interval. When `step` does not pass once, a smaller intensity at which it passes can exist, as in the fit with the joint location, where the test of convergence is not monotone at the scale of one ulp.
 
 `step` returns `nothing` at an intensity that fails, and a value at an intensity that passes. A test that returns a `Bool` is the step `t -> test(t) || nothing`.
 
@@ -390,7 +392,7 @@ Returns the intensity of [`ConditionNumberIntensity`](@ref) with no fixed centre
 
   - [`ClimbJointFit`](@ref): with [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit, see [`bounded_fit`](@ref). It keeps the joint fit at its intensity, which [`joint_fit_intensity`](@ref) takes when it converged. The method returns the result of [`joint_fit_intensity`](@ref).
   - [`FixPilotCentre`](@ref): returns the intensity at the pilot centre, and the joint fit when it converges there, see [`converged_joint_fit`](@ref). Otherwise, it returns the fit at the fixed pilot centre. That fit is the one that the search of [`joint_fit_floor`](@ref) keeps when it converged, or else the fit of [`tyler_fixed_point`](@ref).
-  - [`BisectJointFit`](@ref): returns the smallest intensity above the bound of the joint fit at which the joint fit meets `max_cond` and converges. It returns the joint fit there too. The search is the one of [`condition_search`](@ref) from [`search_start`](@ref), as at the pilot centre. It reads the fits of [`bounded_joint_fit`](@ref), and keeps the fit at its intensity. With a negative bound, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound.
+  - [`BisectJointFit`](@ref): returns an intensity above the bound of the joint fit at which the joint fit meets `max_cond` and converges. It is the smallest such intensity when the test turns `true` once, see [`smallest_intensity`](@ref). It returns the joint fit there too. The search is the one of [`condition_search`](@ref) from [`search_start`](@ref), as at the pilot centre. It reads the fits of [`bounded_joint_fit`](@ref), and keeps the fit at its intensity. With a negative bound, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound.
   - `nothing`: returns the intensity at the pilot centre and the joint fit, when that fit converges there.
 
 # Arguments
@@ -470,7 +472,7 @@ end
 """
     condition_search(step, lo::Number) -> Tuple{Number, Any}
 
-Returns the smallest intensity in `[0, 1]` above `lo` at which `step` passes, and the value of `step` at that intensity. This is the search of [`ConditionNumberIntensity`](@ref).
+Returns the intensity in `[0, 1]` above `lo` at which `step` passes, and the value of `step` at that intensity. It is the smallest one when `step` passes once, see [`smallest_intensity`](@ref). This is the search of [`ConditionNumberIntensity`](@ref).
 
 With a negative `lo`, the function calls `step` at zero first, and returns zero when it passes. Otherwise, it returns the result of [`smallest_intensity`](@ref) above `lo`, which keeps the value of `step` at the intensity that it returns.
 
@@ -607,7 +609,7 @@ end
                         fit::Option{<:Tuple} = converged_joint_fit(alg, W, w, rho))
         -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}
 
-Returns the smallest intensity from `rho` up at which the Tyler fit with the joint location converges, and that fit.
+Returns an intensity from `rho` up at which the Tyler fit with the joint location converges, and that fit. It is the smallest such intensity when the convergence turns `true` once, see [`smallest_intensity`](@ref).
 
 A rule finds `rho` from the data or from the shapes at the centre zero. With the joint location, the location can approach an observation on a window that is short against the number of assets. The shape then becomes singular, or the fit does not converge.
 
@@ -703,7 +705,7 @@ The fit is the one of [`tyler_steps`](@ref), and the test of convergence is the 
     return !isnothing(fit) && fit[3] ? (fit[1], fit[2]) : nothing
 end
 """
-    converged_fit(fit::Option{<:Tuple{<:VecNum, <:MatNum, Bool}})
+    converged_fit(fit::Option{<:Tuple{VecNum, MatNum, Bool}})
         -> Option{Tuple{VecNum, MatNum}}
 
 Returns the location and the shape of a result of [`tyler_steps`](@ref) when its iterations converged, or `nothing`.
@@ -723,7 +725,7 @@ A search over the intensity keeps the fit of its last passing step, see [`bounde
   - [`converged_joint_fit`](@ref)
   - [`joint_fit_floor`](@ref)
 """
-function converged_fit(fit::Option{<:Tuple{<:VecNum, <:MatNum, Bool}})
+function converged_fit(fit::Option{<:Tuple{VecNum, MatNum, Bool}})
     return !isnothing(fit) && fit[3] ? (fit[1], fit[2]) : nothing
 end
 """
