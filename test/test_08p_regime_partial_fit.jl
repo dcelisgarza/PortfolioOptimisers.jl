@@ -708,6 +708,23 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         end
         @test PO.supports_partial_fit(Coskewness())
         @test PO.supports_partial_fit(Cokurtosis())
+        # The answer reads the refusal of `partial_fit!` (#2658).
+        wt = StatsBase.Weights(ones(10))
+        for (T, kw) in ((Coskewness, (; me = RobustExpectedReturns())),
+                        (Coskewness, (; me = SimpleExpectedReturns(; w = wt))),
+                        (Coskewness, (; w = wt)), (Cokurtosis, (; me = MedianExpectedReturns())),
+                        (Cokurtosis, (; w = wt)), (Covariance, (; me = RobustExpectedReturns())),
+                        (Covariance, (; w = wt)), (GeneralCovariance, (; w = wt)))
+            @test !PO.supports_partial_fit(T(; kw...))
+        end
+        @test !PO.supports_partial_fit(SimpleExpectedReturns(; w = wt))
+        @test !PO.supports_partial_fit(SimpleVariance(; w = wt))
+        @test !PO.supports_partial_fit(SimpleVariance(; me = RobustExpectedReturns()))
+        @test PO.supports_partial_fit(SimpleExpectedReturns())
+        @test PO.supports_partial_fit(SimpleVariance())
+        @test PO.supports_partial_fit(GeneralCovariance())
+        @test PO.supports_partial_fit(Covariance())
+        @test PO.supports_partial_fit(Covariance(; me = SimpleExpectedReturns()))
         # `Online` keeps the rows, so the step runs and the estimate is the batch one.
         warm = PO.update_online_estimator(Online(ske))
         @test PO.supports_partial_fit(warm)

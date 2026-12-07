@@ -3534,3 +3534,19 @@ end
     @test got.pc === pf.pc
     @test got.X === none.X && got.sigma === none.sigma
 end
+
+@testset "A ce whose centre or weights partial_fit! refuses does not fold in the carry (#2658)" begin
+    PO = PortfolioOptimisers
+    rd = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0,
+                    delisting_proba = 0, missing_ratio = 0, seed = 1).rd
+    for ce in (Covariance(; me = RobustExpectedReturns()),
+               Covariance(; me = MedianExpectedReturns()))
+        @test !PO.supports_partial_fit(ce)
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+                                       ce = ce, minra = 5)
+        batch = prior(pe, rd)
+        folded = prior(partial_fit!(pe, rd))
+        @test isapprox(folded.sigma, batch.sigma; rtol = 1e-9)
+    end
+    @test PO.supports_partial_fit(Covariance())
+end
