@@ -224,6 +224,13 @@ end
                     @test x.pr isa Exception
                     continue
                 end
+                # A window that the prior cannot price gives the `NaN` estimate on both sides
+                # (#2587, #2601).
+                if po.prices_no_asset(b)
+                    @test po.prices_no_asset(x.pr)
+                    @test isequal(x.pr.mu, b.mu) && isequal(x.pr.sigma, b.sigma)
+                    continue
+                end
                 if k > 1
                     @test isa(st.csr.f, SubArray) == !isa(pe.ve, WindowedVariance)
                 end

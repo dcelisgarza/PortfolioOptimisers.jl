@@ -1,830 +1,4 @@
 """
-$(DocStringExtensions.TYPEDEF)
-
-Names the past periods on which a follow-the-leader rule re-solves its held estimator.
-
-A [`FollowTheLeader`](@ref) rule holds a Sample Selector on `sel`. The solved rules of the online selection literature solve one programme and differ in the sample alone. Follow the leader takes every period so far, and the successive variable rebalanced portfolio takes the last `W`. The pattern-matching rules take the periods whose preceding window resembles the latest window, by histogram cell, kernel radius, nearest neighbours, correlation or cluster. A selector reads the price relatives that the head holds and returns row indices. It holds no rows of its own.
-
-# Interfaces
-
-In order to implement a new selector, subtype `AbstractSampleSelector` with the parameters of the selector as part of the struct, and implement:
-
-  - `select_rows(sel::AbstractSampleSelector, X::AbstractMatrix) -> AbstractVector{<:Integer}`: The indices of the rows of `X` in the sample, in time order. An empty vector is the empty sample.
-  - `rows_needed(sel::AbstractSampleSelector) -> Union{Nothing, Integer}`: The number of rows that the selector reads at a step, or `nothing` for every row folded so far.
-
-## Arguments
-
-  - `sel`: The selector.
-  - `X`: The price relatives `1 .+ r` of every row that the head holds, `observations × assets`, in time order. A gap reads as one, through [`price_relative`](@ref). So a window that spans a listing compares as a window in which that asset sat in cash, which is the number that the step reads there.
-
-## Returns
-
-  - `idx::AbstractVector{<:Integer}`: The row indices of the sample, in time order.
-
-# Related
-
-  - [`FollowTheLeader`](@ref)
-  - [`Prefix`](@ref)
-  - [`LastRows`](@ref)
-  - [`HistogramMatch`](@ref)
-  - [`KernelMatch`](@ref)
-  - [`NearestNeighbourMatch`](@ref)
-  - [`CorrelationMatch`](@ref)
-  - [`ClusterMatch`](@ref)
-"""
-abstract type AbstractSampleSelector <: AbstractAlgorithm end
-"""
-    select_rows(sel::AbstractSampleSelector, X::AbstractMatrix)
-
-Returns the row indices of the sample that a Sample Selector names, from the price relatives that the head holds.
-
-# Arguments
-
-  - `sel`: The selector.
-  - `X`: The price relatives, `observations × assets`, in time order.
-
-# Returns
-
-  - `idx::AbstractVector{<:Integer}`: The row indices of the sample ``C_t``, in time order, with ``t`` the row count of `X`.
-
-# Related
-
-  - [`AbstractSampleSelector`](@ref)
-  - [`FollowTheLeader`](@ref)
-"""
-function select_rows end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Selects every period so far, the sample of follow the leader.
-
-Under the default log-optimal estimator the leader is the best constant rebalanced portfolio to date. This is the successive constant rebalanced portfolio (SCRP) of [gaivoronski2000](@citet).
-
-# Mathematical definition
-
-```math
-\\begin{align}
-C_t &= \\left\\lbrace 1, \\ldots, t \\right\\rbrace\\,.
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:C_t_sample])
-  - $(math_dict[:t_period])
-
-# Examples
-
-```jldoctest
-julia> Prefix()
-Prefix()
-```
-
-# Related
-
-  - [`AbstractSampleSelector`](@ref)
-  - [`FollowTheLeader`](@ref)
-  - [`LastRows`](@ref): the sample of the last `W` periods, which equals this sample while ``t \\leq W``.
-
-# References
-
-  - $(ref_dict[:gaivoronski2000]) Section 2, Definition 2, Equations 5 and 6.
-"""
-struct Prefix <: AbstractSampleSelector end
-function select_rows(::Prefix, X::AbstractMatrix)
-    return axes(X, 1)
-end
-function rows_needed(::Prefix)
-    return nothing
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Selects the last `W` periods, the sample of the successive variable rebalanced portfolio.
-
-Under the default log-optimal estimator the leader is the best constant rebalanced portfolio of a moving window. [gaivoronski2000](@citet) call the rule the successive variable rebalanced portfolio. Before `W` periods exist the sample is every period so far, as in [gaivoronski2000](@cite).
-
-# Mathematical definition
-
-```math
-\\begin{align}
-C_t &= \\left\\lbrace \\max(1,\\, t - W + 1), \\ldots, t \\right\\rbrace\\,.
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:C_t_sample])
-  - ``W``: Window of the sample, the `W` field.
-  - $(math_dict[:t_period])
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Constructors
-
-    LastRows(; W::Integer = 30) -> LastRows
-
-Keywords correspond to the struct's fields.
-
-## Validation
-
-  - `W >= 1`. A `DomainError` is thrown otherwise.
-
-# Examples
-
-```jldoctest
-julia> LastRows()
-LastRows
-  W ┴ Int64: 30
-```
-
-# Related
-
-  - [`AbstractSampleSelector`](@ref)
-  - [`FollowTheLeader`](@ref)
-  - [`Prefix`](@ref): the sample of every period so far, which this sample equals while ``t \\leq W``.
-
-# References
-
-  - $(ref_dict[:gaivoronski2000]) Section 4, Definition 8, Equations 47 and 48.
-"""
-@concrete struct LastRows <: AbstractSampleSelector
-    """
-    The number of rows of the window.
-    """
-    W
-    function LastRows(W::Integer)
-        @argcheck(W >= 1, DomainError(W, "W must be at least 1"))
-        return new{typeof(W)}(W)
-    end
-end
-function LastRows(; W::Integer = 30)::LastRows
-    return LastRows(W)
-end
-function select_rows(sel::LastRows, X::AbstractMatrix)
-    T = size(X, 1)
-    return max(1, T - sel.W + 1):T
-end
-function rows_needed(sel::LastRows)
-    return sel.W
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Selects the periods whose preceding window resembles the latest window, the pattern-matching family.
-
-The selector compares each candidate period through the window of the `window` periods before it. The latest window holds the last `window` periods, and it precedes the next period, which has no price relative yet. Before `window + 1` periods exist no candidate exists, the sample is empty, and the rule plays the uniform portfolio. Every selector of the family reads every row folded so far.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-C_t &= \\left\\lbrace w < i \\leq t : m\\left(\\boldsymbol{x}_{i-w}^{i-1},\\, \\boldsymbol{x}_{t-w+1}^{t}\\right) \\right\\rbrace\\,.
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:C_t_sample])
-  - $(math_dict[:w_win])
-  - $(math_dict[:x_win])
-  - ``m``: Similarity test of the selector, true when a candidate window matches the latest window.
-  - $(math_dict[:t_period])
-
-# Algorithm
-
-The steps of [`select_rows`](@ref) on every selector of the family:
-
- 1. Call `pattern_candidates` on `sel.window` and `X`, giving the candidate rows `rows`, their flattened windows `cands` and the flattened latest window `latest`. When it returns `nothing`, return the empty vector.
- 2. Call `matched_rows` on `sel`, `X`, `cands` and `latest`, giving the matched positions.
- 3. Return `rows` at those positions.
-
-# Interfaces
-
-In order to implement a new pattern-matching selector, subtype `AbstractPatternMatchSelector` with a `window` field and the parameters of its similarity test, and implement:
-
-  - `matched_rows(sel::AbstractPatternMatchSelector, X::AbstractMatrix, cands::AbstractVector, latest::AbstractVector) -> AbstractVector{<:Integer}`: The positions in `cands` of the candidates that match. `cands` holds one flattened window for each candidate, and `latest` is the latest window flattened the same way.
-
-# Related
-
-  - [`AbstractSampleSelector`](@ref)
-  - [`HistogramMatch`](@ref)
-  - [`KernelMatch`](@ref)
-  - [`NearestNeighbourMatch`](@ref)
-  - [`CorrelationMatch`](@ref)
-  - [`ClusterMatch`](@ref)
-"""
-abstract type AbstractPatternMatchSelector <: AbstractSampleSelector end
-"""
-    matched_rows(sel::AbstractPatternMatchSelector, X::AbstractMatrix, cands::AbstractVector, latest::AbstractVector)
-
-Returns the positions of the candidates that a pattern-matching selector matches against the latest window.
-
-# Arguments
-
-  - `sel`: The selector.
-  - `X`: The price relatives that the head holds, for a selector that reads more than the windows.
-  - `cands`: One flattened window for each candidate period, in time order.
-  - `latest`: The latest window, flattened the same way.
-
-# Returns
-
-  - `idx::AbstractVector{<:Integer}`: The positions in `cands` of the matched candidates, increasing.
-
-# Related
-
-  - [`AbstractPatternMatchSelector`](@ref)
-  - [`select_rows`](@ref)
-"""
-function matched_rows end
-function rows_needed(::AbstractPatternMatchSelector)
-    return nothing
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Forms the candidate periods of a pattern-matching selector, their flattened windows and the flattened latest window.
-
-A window flattens column by column, so the entries of one asset stay together.
-
-# Arguments
-
-  - `window`: The number of rows in each window.
-  - `X`: The price relatives, `T × N`, in time order.
-
-# Returns
-
-  - `nothing` when `T <= window`, because no candidate exists.
-  - `(rows, cands, latest)` otherwise. `rows` is `(window + 1):T`. The entry of `cands` for the candidate row `i` is `vec(X[(i - window):(i - 1), :])`. `latest` is `vec(X[(T - window + 1):T, :])`.
-
-# Related
-
-  - [`AbstractPatternMatchSelector`](@ref)
-  - [`select_rows`](@ref)
-"""
-function pattern_candidates(window::Integer, X::AbstractMatrix)
-    T = size(X, 1)
-    if T <= window
-        return nothing
-    end
-    latest = vec(X[(T - window + 1):T, :])
-    rows = (window + 1):T
-    cands = map(i -> vec(X[(i - window):(i - 1), :]), rows)
-    return rows, cands, latest
-end
-function select_rows(sel::AbstractPatternMatchSelector, X::AbstractMatrix)
-    c = pattern_candidates(sel.window, X)
-    if isnothing(c)
-        return Int[]
-    end
-    rows, cands, latest = c
-    return rows[matched_rows(sel, X, cands, latest)]
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Checks that the window of a pattern-matching selector holds at least one row.
-
-# Arguments
-
-  - `window`: The number of rows in each window.
-
-# Validation
-
-  - `window >= 1`. A `DomainError` is thrown otherwise.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`AbstractPatternMatchSelector`](@ref)
-"""
-function assert_pattern_window(window::Integer)::Nothing
-    @argcheck(window >= 1, DomainError(window, "window must be at least 1"))
-    return nothing
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Selects the periods whose preceding window falls in the same histogram cell as the latest window (BH).
-
-This is the partitioning portfolio of [gyorfischafer2003](@citet). [lihoi2014](@citet) state it as a similarity set and call the selector histogram-based, and they name its log-optimal rule BH. [gyorfischafer2003](@citet) quantise each price relative vector by a finite partition of the feature space, and a period matches when its window gives the same string of cell labels as the latest window. [gyorfischafer2003](@citet) leave the partition to the user. The consistency theorem of [gyorfischafer2003](@cite) asks for a nested sequence of partitions whose cells shrink. [gyorfischafer2003](@citet) mix the experts of that sequence by wealth. That mixture is an [`ExpertMixture`](@ref) over [`FollowTheLeader`](@ref) rules with one selector each.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-C_t &= \\left\\lbrace w < i \\leq t : G\\left(\\boldsymbol{x}_{i-w}^{i-1}\\right) = G\\left(\\boldsymbol{x}_{t-w+1}^{t}\\right) \\right\\rbrace\\,, \\\\
-G(\\boldsymbol{v})_j &= \\left\\lvert \\left\\lbrace k : e_k \\leq v_j \\right\\rbrace \\right\\rvert\\,.
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:C_t_sample])
-  - $(math_dict[:w_win])
-  - $(math_dict[:x_win])
-  - ``G``: Cell map, which sends a flattened window to the bin index of each of its entries.
-  - ``e_1 < \\cdots < e_m``: Cell edges, the `edges` field.
-  - ``v_j``: Entry ``j`` of a flattened window ``\\boldsymbol{v}``.
-  - $(math_dict[:t_period])
-
-The bins of every entry form a partition of the positive orthant into products of intervals, which is one partition of the kind in [gyorfischafer2003](@cite). At the default `edges = [1]` the bin of an entry shows whether the asset rose or fell. So two windows match when every asset moved the same way in every period of the window. More edges give a finer partition and a smaller sample.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Constructors
-
-    HistogramMatch(; window::Integer = 5, edges::AbstractVector{<:Real} = [1]) -> HistogramMatch
-
-Keywords correspond to the struct's fields.
-
-## Validation
-
-  - `window >= 1`. A `DomainError` is thrown otherwise.
-  - `!isempty(edges)`. An `IsEmptyError` is thrown otherwise.
-  - `edges` is finite and strictly increasing. An `ArgumentError` is thrown otherwise.
-
-# Examples
-
-```jldoctest
-julia> HistogramMatch()
-HistogramMatch
-  window ┼ Int64: 5
-   edges ┴ Vector{Int64}: [1]
-```
-
-# Related
-
-  - [`AbstractPatternMatchSelector`](@ref)
-  - [`FollowTheLeader`](@ref)
-  - [`KernelMatch`](@ref): the rule that matches by distance in place of a cell.
-  - [`ExpertMixture`](@ref): the mixture by wealth over a grid of these selectors.
-
-# References
-
-  - $(ref_dict[:gyorfischafer2003]) Section 16.4, Theorem 2.
-  - $(ref_dict[:lihoi2014]) Sections 3.4.1 and 3.4.3.
-"""
-@concrete struct HistogramMatch <: AbstractPatternMatchSelector
-    """
-    The number of rows of the windows compared.
-    """
-    window
-    """
-    The cell boundaries of every entry's binning, increasing.
-    """
-    edges
-    function HistogramMatch(window::Integer, edges::AbstractVector{<:Real})
-        assert_pattern_window(window)
-        @argcheck(!isempty(edges), IsEmptyError("edges cannot be empty"))
-        @argcheck(all(isfinite, edges) && issorted(edges; lt = <=),
-                  ArgumentError("edges must be finite and strictly increasing, got $edges"))
-        return new{typeof(window), typeof(edges)}(window, edges)
-    end
-end
-function HistogramMatch(; window::Integer = 5,
-                        edges::AbstractVector{<:Real} = [1])::HistogramMatch
-    return HistogramMatch(window, edges)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Returns the histogram cell of a flattened window, the bin index of each of its entries.
-
-# Arguments
-
-  - `edges`: The cell edges, increasing.
-  - `v`: The flattened window.
-
-# Returns
-
-  - `cell::AbstractVector{<:Integer}`: Entry `j` is the number of `edges` at or below `v[j]`.
-
-# Related
-
-  - [`HistogramMatch`](@ref)
-"""
-function histogram_cell(edges::AbstractVector, v::AbstractVector)
-    return map(x -> searchsortedlast(edges, x), v)
-end
-function matched_rows(sel::HistogramMatch, ::AbstractMatrix, cands::AbstractVector,
-                      latest::AbstractVector)
-    cell = histogram_cell(sel.edges, latest)
-    return findall(c -> histogram_cell(sel.edges, c) == cell, cands)
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Selects the periods whose preceding window lies within `radius` of the latest window (BK).
-
-This is the kernel rule of [gyorfi2006](@citet) under the uniform kernel, in the Euclidean norm of the flattened windows. [lihoi2014](@citet) call its log-optimal rule BK. The experts of [gyorfi2006](@cite) run over a grid of windows ``w`` and radii ``c / \\ell``, and [gyorfi2006](@citet) mix them by wealth. That mixture is an [`ExpertMixture`](@ref) over [`FollowTheLeader`](@ref) rules with one selector each, and each selector holds one radius.
-
-Three later rules use this selector under another objective, which the held estimator on the rule's `opt` states. The semi-log-optimal rule of [gyorfi2007semilog](@citet) maximises the second-order expansion of the log at one. The Markowitz-type rule of [ottucsakvajda2007](@citet) maximises a mean-variance utility. The rule of [gyorfivajda2008](@citet) compares windows of one period and maximises the log return net of proportional costs.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-C_t &= \\left\\lbrace w < i \\leq t : \\left\\lVert \\boldsymbol{x}_{i-w}^{i-1} - \\boldsymbol{x}_{t-w+1}^{t} \\right\\rVert_2 \\leq r \\right\\rbrace\\,.
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:C_t_sample])
-  - $(math_dict[:w_win])
-  - $(math_dict[:x_win])
-  - ``r``: Radius of the uniform kernel, the `radius` field.
-  - $(math_dict[:t_period])
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Constructors
-
-    KernelMatch(; window::Integer = 5, radius::Real) -> KernelMatch
-
-Keywords correspond to the struct's fields. The radius has no default, because [gyorfi2006,gyorfi2007semilog,ottucsakvajda2007,gyorfivajda2008](@cite) scan it. Its scale is the scale of a window of price relatives.
-
-## Validation
-
-  - `window >= 1`. A `DomainError` is thrown otherwise.
-  - `radius > 0` and finite. A `DomainError` is thrown otherwise.
-
-# Examples
-
-```jldoctest
-julia> KernelMatch(; radius = 0.1)
-KernelMatch
-  window ┼ Int64: 5
-  radius ┴ Float64: 0.1
-```
-
-# Related
-
-  - [`AbstractPatternMatchSelector`](@ref)
-  - [`FollowTheLeader`](@ref)
-  - [`NearestNeighbourMatch`](@ref): the rule that keeps a count of the nearest windows in place of a radius.
-  - [`ExpertMixture`](@ref): the mixture by wealth over a grid of these selectors.
-
-# References
-
-  - $(ref_dict[:gyorfi2006]) Section 3, Equation 3.1 and Theorem 3.1.
-  - $(ref_dict[:gyorfi2007semilog]) Section 3 and Equations 4.1 to 4.3.
-  - $(ref_dict[:ottucsakvajda2007]) Sections 3.1 and 5, Equation 5.3.
-  - $(ref_dict[:gyorfivajda2008]) Section 2, Algorithms 1 and 2, Equations 6 and 7.
-  - $(ref_dict[:lihoi2014]) Sections 3.4.1 and 3.4.3.
-"""
-@concrete struct KernelMatch <: AbstractPatternMatchSelector
-    """
-    The number of rows of the windows compared.
-    """
-    window
-    """
-    The radius of the uniform kernel, in the Euclidean norm of the concatenated windows.
-    """
-    radius
-    function KernelMatch(window::Integer, radius::Real)
-        assert_pattern_window(window)
-        @argcheck(isfinite(radius) && radius > zero(radius),
-                  DomainError(radius, "radius must be positive and finite"))
-        return new{typeof(window), typeof(radius)}(window, radius)
-    end
-end
-function KernelMatch(; window::Integer = 5, radius::Real)::KernelMatch
-    return KernelMatch(window, radius)
-end
-function matched_rows(sel::KernelMatch, ::AbstractMatrix, cands::AbstractVector,
-                      latest::AbstractVector)
-    return findall(c -> LinearAlgebra.norm(c - latest) <= sel.radius, cands)
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Selects the periods whose preceding windows are the `neighbours` nearest to the latest window (BNN).
-
-This is the nearest-neighbour rule of [gyorfi2008](@citet), in the Euclidean norm of the flattened windows. [lihoi2014](@citet) call its log-optimal rule BNN. The rule of [gyorfi2008](@cite) invests at period ``n = t + 1`` with ``\\lfloor p\\, n \\rfloor`` neighbours, a count that grows with the history. So `neighbours` is a [`CountOf`](@ref) or a [`FractionOf`](@ref). The fraction applies to the ``t - w`` candidates and not to the period, so the count never exceeds the candidates. It is below the count of [gyorfi2008](@cite) by at most ``\\lceil p (w + 1) \\rceil``. A fraction that rounds down to zero gives the empty sample. [gyorfi2008](@citet) assume that ties have zero probability. Here the earlier period wins a tie at the boundary.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-C_t &= \\left\\lbrace w < i \\leq t : \\boldsymbol{x}_{i-w}^{i-1} \\text{ is one of the } \\ell \\text{ windows nearest to } \\boldsymbol{x}_{t-w+1}^{t} \\right\\rbrace\\,, \\\\
-\\ell &= \\begin{cases} \\min(k,\\, t - w) & \\text{for a count } k\\,, \\\\ \\lfloor p\\, (t - w) \\rfloor & \\text{for a fraction } p\\,. \\end{cases}
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:C_t_sample])
-  - $(math_dict[:w_win])
-  - $(math_dict[:x_win])
-  - ``\\ell``: Neighbour count at period ``t``.
-  - ``k``: Count, the `val` of the `neighbours` field when it is a [`CountOf`](@ref).
-  - ``p``: Fraction, the `val` of the `neighbours` field when it is a [`FractionOf`](@ref).
-  - $(math_dict[:t_period])
-
-The distance between two windows is the Euclidean norm of their difference.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Constructors
-
-    NearestNeighbourMatch(; window::Integer = 5,
-                          neighbours::Real_CountFraction = FractionOf(0.1)) -> NearestNeighbourMatch
-
-Keywords correspond to the struct's fields. A plain `neighbours` is read through [`count_or_fraction`](@ref).
-
-## Validation
-
-  - `window >= 1`. A `DomainError` is thrown otherwise.
-  - `neighbours` passes [`count_or_fraction`](@ref).
-
-$(val_dict[:count_fraction_grid])
-
-# Examples
-
-```jldoctest
-julia> NearestNeighbourMatch()
-NearestNeighbourMatch
-      window ┼ Int64: 5
-  neighbours ┼ FractionOf
-             │   val ┴ Float64: 0.1
-```
-
-# Related
-
-  - [`AbstractPatternMatchSelector`](@ref)
-  - [`FollowTheLeader`](@ref)
-  - [`KernelMatch`](@ref): the rule that keeps every window within a radius in place of a count.
-
-# References
-
-  - $(ref_dict[:gyorfi2008]) Section 3, Equations 3.1 to 3.3 and Theorem 3.1.
-  - $(ref_dict[:lihoi2014]) Sections 3.4.1 and 3.4.3.
-"""
-@concrete struct NearestNeighbourMatch <: AbstractPatternMatchSelector
-    """
-    The number of rows of the windows compared.
-    """
-    window
-    """
-    The number of neighbours to keep, a [`CountOf`](@ref) or a [`FractionOf`](@ref) of the candidate rows.
-    """
-    neighbours
-    function NearestNeighbourMatch(window::Integer, neighbours::Real_CountFraction)
-        assert_pattern_window(window)
-        neighbours = count_or_fraction(neighbours)
-        return new{typeof(window), typeof(neighbours)}(window, neighbours)
-    end
-end
-function NearestNeighbourMatch(; window::Integer = 5,
-                               neighbours::Real_CountFraction = FractionOf(0.1))::NearestNeighbourMatch
-    return NearestNeighbourMatch(window, neighbours)
-end
-"""
-    neighbour_count(neighbours::CountOf, n::Integer)
-    neighbour_count(neighbours::FractionOf, n::Integer)
-
-Returns the number of neighbours that a nearest-neighbour selector keeps out of `n` candidates.
-
-# Arguments
-
-  - `neighbours`: The [`CountOf`](@ref) or the [`FractionOf`](@ref) of the candidates.
-  - `n`: The number of candidates.
-
-# Returns
-
-  - `l::Integer`: `min(neighbours.val, n)` for a count, and [`fraction_floor`](@ref)`(neighbours.val, n)` for a fraction.
-
-# Related
-
-  - [`NearestNeighbourMatch`](@ref)
-  - [`fraction_floor`](@ref)
-"""
-function neighbour_count(neighbours::CountOf, n::Integer)
-    return min(neighbours.val, n)
-end
-function neighbour_count(neighbours::FractionOf, n::Integer)
-    return fraction_floor(neighbours.val, n)
-end
-function matched_rows(sel::NearestNeighbourMatch, ::AbstractMatrix, cands::AbstractVector,
-                      latest::AbstractVector)
-    l = neighbour_count(sel.neighbours, length(cands))
-    if l < 1
-        return Int[]
-    end
-    d = map(c -> LinearAlgebra.norm(c - latest), cands)
-    return sort!(partialsortperm(d, 1:l))
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Selects the periods whose preceding window correlates with the latest window at `rho` or more (CORN).
-
-This is the correlation-driven rule of [li2011corn](@citet). The correlation is the Pearson correlation of the two flattened windows.
-
-The CORN-U of [li2011corn](@cite) mixes the experts of the windows 1 to ``W`` at one threshold, from a uniform start and by wealth. The CORN-K of [li2011corn](@cite) runs over the windows 1 to ``W`` and the thresholds ``0, 1/P, \\ldots, (P - 1)/P``, and it keeps the ``K`` wealthiest experts, weighted by wealth. Both are an [`ExpertMixture`](@ref) over [`FollowTheLeader`](@ref) rules with one selector each, CORN-K under the [`TopK`](@ref) weighting. [li2011corn](@citet) set ``W = 5``, ``P = 10`` and ``K = 5``, and run CORN-U at the threshold 0.1 with no tuning. The defaults of one selector take the window 5 and the threshold 0.1 from these values.
-
-[wang2018racorn](@citet) add a risk penalty to each expert (RACORN-K). Their programme maximises the mean log return over the sample less ``\\lambda`` times the standard deviation of the log return ``\\log \\langle \\boldsymbol{w}, \\boldsymbol{x}_i \\rangle``. Their experts run over windows, thresholds and values of ``\\lambda``, and the wealthiest tenth of them combine as in CORN-K. The nearest programme of the library is [`MeanRisk`](@ref) under [`MaximumUtility`](@ref) at `l = λ` over [`StandardDeviation`](@ref), with [`LogarithmicReturn`](@ref). It penalises the standard deviation of the return ``\\langle \\boldsymbol{w}, \\boldsymbol{x}_i \\rangle - 1`` in place of the log return, and the two penalties agree to the first order in the return.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-C_t &= \\left\\lbrace w < i \\leq t : \\rho\\left(\\boldsymbol{x}_{i-w}^{i-1},\\, \\boldsymbol{x}_{t-w+1}^{t}\\right) \\geq \\bar{\\rho} \\right\\rbrace\\,, \\\\
-\\rho(\\boldsymbol{u}, \\boldsymbol{v}) &= \\begin{cases} \\dfrac{\\operatorname{cov}(\\boldsymbol{u}, \\boldsymbol{v})}{\\sigma(\\boldsymbol{u})\\, \\sigma(\\boldsymbol{v})} & \\text{if } \\sigma(\\boldsymbol{u})\\, \\sigma(\\boldsymbol{v}) > 0\\,, \\\\ 0 & \\text{otherwise}\\,. \\end{cases}
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:C_t_sample])
-  - $(math_dict[:w_win])
-  - $(math_dict[:x_win])
-  - ``\\rho(\\boldsymbol{u}, \\boldsymbol{v})``: Correlation of two flattened windows, taken over their entries.
-  - ``\\operatorname{cov}``, ``\\sigma``: Covariance and standard deviation over the entries of a flattened window.
-  - ``\\bar{\\rho}``: Threshold, the `rho` field.
-  - $(math_dict[:t_period])
-
-A window with no variation correlates at zero, as [li2011corn](@cite) sets it. So it matches at a threshold of zero or less, and at no positive threshold.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Constructors
-
-    CorrelationMatch(; window::Integer = 5, rho::Real = 0.1) -> CorrelationMatch
-
-Keywords correspond to the struct's fields.
-
-## Validation
-
-  - `window >= 1`. A `DomainError` is thrown otherwise.
-  - `-1 <= rho <= 1`. A `DomainError` is thrown otherwise.
-
-# Examples
-
-```jldoctest
-julia> CorrelationMatch()
-CorrelationMatch
-  window ┼ Int64: 5
-     rho ┴ Float64: 0.1
-```
-
-# Related
-
-  - [`AbstractPatternMatchSelector`](@ref)
-  - [`FollowTheLeader`](@ref)
-  - [`ExpertMixture`](@ref): CORN-U and CORN-K combine rules over this selector.
-  - [`TopK`](@ref): the weighting of CORN-K and RACORN-K.
-
-# References
-
-  - $(ref_dict[:li2011corn]) Equation 6, Algorithms 1 to 3 and Section 5.2.
-  - $(ref_dict[:wang2018racorn]) Section 3.2, Equation 3 and Section 4.2.
-"""
-@concrete struct CorrelationMatch <: AbstractPatternMatchSelector
-    """
-    The number of rows of the windows compared.
-    """
-    window
-    """
-    The correlation threshold a candidate window must reach.
-    """
-    rho
-    function CorrelationMatch(window::Integer, rho::Real)
-        assert_pattern_window(window)
-        @argcheck(-one(rho) <= rho <= one(rho), DomainError(rho, "rho must lie in [-1, 1]"))
-        return new{typeof(window), typeof(rho)}(window, rho)
-    end
-end
-function CorrelationMatch(; window::Integer = 5, rho::Real = 0.1)::CorrelationMatch
-    return CorrelationMatch(window, rho)
-end
-function matched_rows(sel::CorrelationMatch, ::AbstractMatrix, cands::AbstractVector,
-                      latest::AbstractVector)
-    return findall(cands) do c
-        r = Statistics.cor(c, latest)
-        # A window with no variation has no correlation, and the paper sets it to zero.
-        return ifelse(isnan(r), zero(r), r) >= sel.rho
-    end
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Selects the periods whose preceding window falls in the same cluster as the latest window (KMNLOG).
-
-This follows the cluster-based rule of [khedmatiazin2020](@citet). [khedmatiazin2020](@citet) cluster the windows by k-means (KMNLOG), k-medoids (KMDLOG), spectral clustering (SPCLOG) and hierarchical clustering (HRCLOG). The `clusterer` field takes one of the library's clustering estimators, which partitions the windows through a distance that it forms from them. [`KMeansAlgorithm`](@ref) and [`HClustAlgorithm`](@ref) are among its algorithms. The programme of [khedmatiazin2020](@cite) holds a transaction cost, and the `fees` slot of the rule's `opt` holds that cost. Fewer than two candidates cannot be partitioned, so they give the empty sample.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-C_t &= \\left\\lbrace w < i \\leq t : \\kappa\\left(\\boldsymbol{x}_{i-w}^{i-1}\\right) = \\kappa\\left(\\boldsymbol{x}_{t-w+1}^{t}\\right) \\right\\rbrace\\,.
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:C_t_sample])
-  - $(math_dict[:w_win])
-  - $(math_dict[:x_win])
-  - ``\\kappa``: Cluster label of a window, from one clustering of the ``t - w`` candidate windows and the latest window together.
-  - $(math_dict[:t_period])
-
-# Algorithm
-
-The steps of `matched_rows` on this selector:
-
- 1. When `cands` holds fewer than two windows, return the empty vector.
- 2. Lay the candidate windows and `latest` out as the columns of `M`, with `latest` in the last column.
- 3. Cluster the columns of `M` with `clusterise` on `sel.clusterer`, giving `labels`.
- 4. Return the positions of the candidates whose label is the label of `latest`.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Constructors
-
-    ClusterMatch(;
-        window::Integer = 5,
-        clusterer::AbstractClustersEstimator = ClustersEstimator(; alg = KMeansAlgorithm())
-    ) -> ClusterMatch
-
-Keywords correspond to the struct's fields.
-
-## Validation
-
-  - `window >= 1`. A `DomainError` is thrown otherwise.
-  - `returns_source(clusterer) === nothing`: the clustering reads the windows that the selector lays out, in the frame of the head's step, so it states no source of its own, see [`assert_inner_reader`](@ref). An `ArgumentError` is thrown otherwise.
-
-# Examples
-
-```jldoctest
-julia> ClusterMatch(; clusterer = ClustersEstimator()).window
-5
-```
-
-# Related
-
-  - [`AbstractPatternMatchSelector`](@ref)
-  - [`FollowTheLeader`](@ref)
-  - [`ClustersEstimator`](@ref): the default clusterer.
-  - [`KMeansAlgorithm`](@ref): the default algorithm of the clusterer, KMNLOG in [khedmatiazin2020](@cite).
-  - [`HClustAlgorithm`](@ref): HRCLOG in [khedmatiazin2020](@cite).
-
-# References
-
-  - $(ref_dict[:khedmatiazin2020]) Page 113546. $(ref_dict[:no_original_source])
-"""
-@concrete struct ClusterMatch <: AbstractPatternMatchSelector
-    """
-    The number of rows of the windows compared.
-    """
-    window
-    """
-    The clustering estimator that partitions the windows.
-    """
-    clusterer
-    function ClusterMatch(window::Integer, clusterer::AbstractClustersEstimator)
-        assert_pattern_window(window)
-        assert_inner_reader(clusterer, :clusterer, :ClusterMatch)
-        return new{typeof(window), typeof(clusterer)}(window, clusterer)
-    end
-end
-function ClusterMatch(; window::Integer = 5,
-                      clusterer::AbstractClustersEstimator = ClustersEstimator(;
-                                                                               alg = KMeansAlgorithm()))::ClusterMatch
-    return ClusterMatch(window, clusterer)
-end
-function matched_rows(sel::ClusterMatch, ::AbstractMatrix, cands::AbstractVector,
-                      latest::AbstractVector)
-    n = length(cands)
-    if n < 2
-        return Int[]
-    end
-    M = Matrix{eltype(latest)}(undef, length(latest), n + 1)
-    for (j, c) in enumerate(cands)
-        M[:, j] .= c
-    end
-    M[:, n + 1] .= latest
-    labels = Clustering.assignments(clusterise(sel.clusterer, M; dims = 1))
-    return findall(==(labels[n + 1]), view(labels, 1:n))
-end
-"""
     const LeaderOptimiser = Union{BestConstantRebalancedPortfolio, JuMPOptimisationEstimator}
 
 Groups the optimisation estimators that a follow-the-leader rule can re-solve under the head's Allocation Set.
@@ -854,9 +28,9 @@ The solver-free default runs Cover's fixed point, which stops on a certificate, 
 
 **The re-solve takes the head's Allocation Set as its feasible region.** The rule passes the set as a second block of the entry of the held JuMP estimator, the keyword `blocks` of [`resolve_jump_optimiser`](@ref), with the rows that the head holds, see [`leader_block`](@ref). The block of the set reads the prior of the set on those rows, and the block of the held estimator reads its own prior on the sample. The rule passes the Price-Adjusted Allocation through [`factory`](@ref) to the held estimator and to the set, as a fold loop does, so a turnover term or a fee on `opt` reads the same book as the set. It plays the optimum with no projection, because the projected leader is not the leader. A constraint of the set and one of the held estimator meet in one model as two constraints, each in its own namespace. So the leader is the optimum over the set and the feasible set of the held estimator together. The constraints of the held estimator restrict the leader, but they do not bind the allocation that the rule plays. At `gamma > 0` the rule projects the damped mix onto the set alone, so the mix can leave the feasible set of the held estimator. A held estimator with no constraint of its own gives the leader over the set alone, which is the rule of the literature. The default `wb` of a [`JuMPOptimiser`](@ref) is `WeightBounds()`, the long-only bounds. So on a set that admits a negative weight, state `wb = nothing` on the held estimator, or the leader stays long-only. The budget is the exception, because the head owns it. The re-solve sets the net budget of the held estimator, and of each member of its fallback chain, to the budget of one, so the leader's model holds the row `Σw = k`, see [`leader_chain`](@ref). So the held estimator takes `bgt = nothing`, a budget of one, or a [`BudgetRange`](@ref) that holds one, and a gross budget that the budget of one can reach. The constructor refuses every other budget and every [`BudgetCostEstimator`](@ref), see [`assert_leader_budget`](@ref). The fallback chain passes the block to each member. So the constructor refuses a member that cannot take the set, see [`assert_leader_chain`](@ref). The solver-free estimator has no model. So a [`BoundedAllocationSet`](@ref) goes into its `wb` and `sets`, and the rule plays its repaired fixed point. The head refuses a [`ProgrammeAllocationSet`](@ref) over the solver-free estimator at construction. The centring model of a [`NearOptimalCentering`](@ref) under [`UnconstrainedNearOptimalCentering`](@ref) holds the bounds and the budgets of a later block alone, so the head also refuses a programme set over a chain that holds one, see [`assert_leader_keeps_programme_set`](@ref). Under a programme set the constrained leader is [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref). A semidefinite phylogeny of the set marks the weights in phase 1 of its block, so a [`Variance`](@ref) of the held estimator takes the semidefinite formulation, see [`mark_sdp_phylogeny!`](@ref). A variance that the objective minimises then holds down the lift that the rows of the phylogeny bind, as in a head with the same phylogeny in its own `ple`. A [`FactorRiskContribution`](@ref) writes no term on the lift of the asset weights, so the head refuses a programme set with a semidefinite phylogeny when any member of the chain of the held estimator is one.
 
-**The rule projects the damped mix alone.** It uses the Euclidean geometry on `proj`, with the Price-Adjusted Allocation as the reference. On a static convex set the projection returns the mix unchanged. A turnover ceiling or a MIP kind needs the repair on a day when the mix leaves the set. The rule skips the projection by type on a [`BoundedAllocationSet`](@ref), and at `gamma = 0`. An empty sample, or a sample too small for the estimator, gives the uniform portfolio projected onto the set, as in [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn](@cite). A JuMP head fits a covariance, so it needs two rows. A re-solve that fails after the fallback chain of the held estimator is a Held Step. The rule then plays the Price-Adjusted Allocation, so the fund trades nothing that period.
+**The rule projects the damped mix alone.** It uses the Euclidean geometry on `proj`, with the Price-Adjusted Allocation as the reference. On a static convex set the projection returns the mix unchanged. A turnover ceiling or a MIP kind needs the repair on a day when the mix leaves the set. The rule skips the projection by type on a [`BoundedAllocationSet`](@ref), and at `gamma = 0`. An empty sample, or a sample too small for the estimator, gives the uniform portfolio projected onto the set, as in [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn](@cite). A JuMP head fits a covariance, so it needs two rows. A sample is too small also when each active asset of the row has a gap or an inactive row in it. An asset that listed after the first row of the sample is an example. The leader then prices no asset. Each member of the chain reads the sample in the frame of its prior. A gap of the benchmark in that frame is a gap of the asset, see [`window_covers_an_asset`](@ref). A re-solve that fails after the fallback chain of the held estimator is a Held Step. A programme set whose prior covers no asset in the rows of the head also gives a Held Step, see [`allocation_set_ready`](@ref). The rule then plays the Price-Adjusted Allocation, so the fund trades nothing that period.
 
-**Under a time-varying panel the re-solve is the batch path.** The estimator reads the head's rows viewed at the sample, with the returns as they are, `NaN` where no return exists, and the active mask. So the estimator reduces to its own universe, as it does on any `ReturnsResult`, and writes a zero at every asset outside it. That universe is the Coverage Universe of the sample for the solver-free leader and for a head with no prior, and the Investable Mask of its prior for a JuMP head. An asset that is not listed for a part of the sample stays outside the universe of a plain estimator until the sample clears that span. A [`Prefix`](@ref) sample never clears it, and a [`LastRows`](@ref) sample clears it when its window has passed the listing. A prior that reads the mask admits the asset after its own warm-up. The selector reads a gap as a price relative of one, as if the asset sat in cash, so it compares a window that spans a listing and does not drop it. The damped mix and the projection read a zero from the leader at such an asset as they read any other zero.
+**Under a time-varying panel the re-solve is the batch path on the active assets.** The sample marks every asset that is inactive at the last row as inactive at each of its rows, see [`investable_sample`](@ref), and the leader holds a zero there. So the leader of a sample of past rows holds no asset that departed after them. The estimator reads the head's rows viewed at the sample, with the returns as they are, `NaN` where no return exists, and the active mask. So the estimator reduces to its own universe, as it does on any `ReturnsResult`, and writes a zero at every asset outside it. That universe is the Coverage Universe of the sample for the solver-free leader and for a head with no prior, and the Investable Mask of its prior for a JuMP head. An asset that is not listed for a part of the sample stays outside the universe of a plain estimator until the sample clears that span. A [`Prefix`](@ref) sample never clears it, and a [`LastRows`](@ref) sample clears it when its window has passed the listing. A prior that reads the mask admits the asset after its own warm-up. The selector reads a gap as a price relative of one, as if the asset sat in cash, so it compares a window that spans a listing and does not drop it. The damped mix and the projection read a zero from the leader at such an asset as they read any other zero.
 
 # Mathematical definition
 
@@ -898,11 +72,14 @@ Where:
 The steps of the Online Update:
 
  1. Compute `wh`, the Price-Adjusted Allocation of `w` over `x`.
- 2. Select `idx`, the rows of the sample, with `select_rows` on `alg.sel` and the price relatives of `rows` in the head's frame, which [`head_frame_returns`](@ref) gives. The leader in step 3 reads the raw rows, and its prior states its own source.
- 3. When `idx` holds fewer rows than `leader_min_rows(alg.opt)`, set `wstar` to the uniform portfolio projected onto `set` with `alg.proj`, from `wh`. Otherwise set `wstar` to the result of `leader_allocation` on `alg.opt`, the view of `rows` at `idx`, `wh`, `set` and `rows`.
- 4. When `wstar` is `nothing`, the step is a Held Step. Return `st` and a copy of `wh`. `st` is the state of the rule: what the rule keeps from one update to the next, or `nothing` for a rule that keeps nothing. This rule returns it unchanged.
- 5. When `alg.gamma` is zero, return `st` and `wstar`.
- 6. Set `mix` to `(1 - alg.gamma) .* wstar .+ alg.gamma .* w`. Return `st` and the result of `blend_projection` of `mix` onto `set` with `alg.proj`, from `wh`.
+ 2. Select `idx`, the rows of the sample, with `select_rows` on `alg.sel` and the price relatives of the active assets of `rows` in the head's frame, which [`head_frame_returns`](@ref) gives. The leader in step 3 reads the raw rows, and its prior states its own source.
+ 3. When `idx` holds fewer rows than `leader_min_rows(alg.opt)`, set `wstar` to the uniform portfolio projected onto `set` with `alg.proj`, from `wh`, through [`leader_start`](@ref). When the bounds of the set at the active assets do not reach the budget, record a Held Step, with `wstar` as `nothing`. Otherwise set `wstar` and the mask of the leader to the result of `leader_allocation` on `alg.opt`, the sample that [`investable_sample`](@ref) gives, `wh`, `set` and `rows`. The call runs through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the sample in the frame of the leader, the sample is too small for the leader. Then `wstar` is the result of [`leader_start`](@ref), and the leader has no mask. The mask of the step is then the intersection of the active mask of the row with the mask of the leader, so an asset that the leader cannot price leaves the step.
+ 4. When `wstar` is `nothing`, the step is a Held Step, and the new allocation is a copy of `wh`.
+ 5. When `alg.gamma` is zero, the new allocation is `wstar`.
+ 6. Otherwise set `mix` to `(1 - alg.gamma) .* wstar .+ alg.gamma .* u`, where `u` is the iterate of `st`, which is `w` while every asset is active. The new allocation is the result of `blend_projection` of `mix` onto `set` with `alg.proj`, from `wh`.
+ 7. Write the new allocation into `st` with [`step_iterate!`](@ref), and return the state and the new allocation. `st` is the state of the rule: what the rule keeps from one update to the next, here an [`AllocationIterateState`](@ref).
+
+At a row with an asset outside the step, the iterate keeps the entry of the asset that the `relist` rule of the head gives it, through [`parked_iterate`](@ref). So at `gamma > 0` the damped mix gives the asset that weight when it comes back. An asset that lists again stays out of the step until the leader can price it on its sample, and the iterate keeps its entry until then.
 
 # Fields
 
@@ -1275,7 +452,7 @@ end
 
 Gives the entry of the head's Allocation Set in the keyword `blocks` of the entry of a held JuMP estimator.
 
-The entry is `(set, X)`, as [`fit_allocation_set_block`](@ref) states: the set after stage 1 and after `factory(set, w)`, and the rows that the head holds. So the block of the set reads its own prior on the rows of the head, and its turnover ceilings and its tracking errors read the Price-Adjusted Allocation of the step. The entry is an argument of one solve, so no estimator holds a Result. A [`BoundedAllocationSet`](@ref) holds no block. Its feasible set is the budget of one and its bounds, so the function puts its bounds `wb` and its `sets` into a [`ProgrammeAllocationSet`](@ref) whose block holds those two slots alone. That set takes the solver of the held estimator. Its block reads no rows and resolves no Calibration Rule, so no reader reads the solver, and the set fits no prior.
+The entry is `(set, X)`, as [`fit_allocation_set_block`](@ref) states: the set after stage 1 and after `factory(set, w)`, and the rows that the head holds. So the block of the set reads its own prior on the rows of the head, and its turnover ceilings and its tracking errors read the Price-Adjusted Allocation of the step. The entry is an argument of one solve, so no estimator holds a Result. A [`BoundedAllocationSet`](@ref) holds no block. Its feasible set is the budget of one and its bounds, so the function puts its bounds `wb` and its `sets` into a [`ProgrammeAllocationSet`](@ref) whose block holds those two slots alone. That set takes the solver and the `strict` flag of the held estimator. Its block reads no rows and resolves no Calibration Rule, so no reader reads the solver, and the set fits no prior.
 
 # Arguments
 
@@ -1300,31 +477,36 @@ function leader_block(set::ProgrammeAllocationSet, ::JuMPOptimisationEstimator,
 end
 function leader_block(set::BoundedAllocationSet, opt::JuMPOptimisationEstimator,
                       ::AbstractVector, X::ReturnsResult)::Tuple
-    return ProgrammeAllocationSet(; slv = opt.opt.slv, wb = set.wb, sets = set.sets), X
+    return ProgrammeAllocationSet(; slv = opt.opt.slv, strict = opt.opt.strict, wb = set.wb,
+                                  sets = set.sets), X
 end
 """
-    leader_allocation(opt::BestConstantRebalancedPortfolio, rd::ReturnsResult, w::AbstractVector, set::BoundedAllocationSet, X)
-    leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult, w::AbstractVector, set::AbstractAllocationSet, X::ReturnsResult)
+    leader_allocation(opt::BestConstantRebalancedPortfolio, rd::ReturnsResult, w::AbstractVector, set::BoundedAllocationSet, X, step)
+    leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult, w::AbstractVector, set::AbstractAllocationSet, X::ReturnsResult, step::Option{<:ProjectionStep})
 
-Re-solves the held estimator on the sample under the head's Allocation Set, and returns the leader, or `nothing` on a Held Step.
+Re-solves the held estimator on the sample under the head's Allocation Set, and returns the leader and the Investable Mask of its Result, or `(nothing, nothing)` on a Held Step.
 
-The estimator runs the batch path that it runs on any `ReturnsResult`. An estimator with no prior reduces to the Coverage Universe of the sample, an estimator with a prior reduces to the Investable Mask of its prior, and both return a zero at every asset outside it. A JuMP estimator takes the set as a second block of its entry, so the one refusal branch of the entry covers the readers of the set, and an asset that the prior of the set cannot price departs with a warning, as in a batch fit with two blocks. A leader that stopped short of its certificate still trades, so the solver-free method warns and plays the fixed point.
+A sample in which the held estimator covers no asset gives `nothing`. A batch solve over such a sample returns an [`OptimisationFailure`](@ref), see [`covered_solve`](@ref). The step of [`FollowTheLeader`](@ref) then plays its start, as on a sample that is too small.
+
+The estimator runs the batch path that it runs on any `ReturnsResult`. An estimator with no prior reduces to the Coverage Universe of the sample, an estimator with a prior reduces to the Investable Mask of its prior, and both return a zero at every asset outside it. That mask, from [`result_investable_mask`](@ref), names the assets that the leader can price, so the step of [`FollowTheLeader`](@ref) leaves out every other asset. A JuMP estimator takes the set as a second block of its entry, so the one refusal branch of the entry covers the readers of the set, and an asset that the prior of the set cannot price departs with a warning, as in a batch fit with two blocks. A leader that stopped short of its certificate still trades, so the solver-free method warns and plays the fixed point.
 
 # Algorithm
 
 The solver-free method:
 
  1. Give `opt` and each member of its chain the bounds and the `sets` of `set` with [`leader_chain`](@ref).
- 2. Optimise the result of `factory` with `w` on `rd`, giving `res`.
+ 2. Optimise the result of `factory` with `w` on `rd`, giving `res`. When `res` is an [`OptimisationFailure`](@ref) and the sample covers no asset, see [`window_covers_an_asset`](@ref), return `nothing`.
  3. When the fixed point stopped at `iters` before its certificate met `tol`, warn once and name the certificate.
- 4. Return `res.w`.
+ 4. Return `res.w` and the mask of `res`.
 
 The JuMP method:
 
- 1. Pass `w` into `opt` with [`factory`](@ref).
- 2. Set the net budget of `opt` and of each member of its chain to one with [`leader_chain`](@ref).
- 3. Optimise on `rd` with the entry of the set, [`leader_block`](@ref), as the keyword `blocks`, giving `res`. When its retcode is an [`OptimisationSuccess`](@ref), return `res.w`.
- 4. Otherwise record a Held Step through [`record_held_step!`](@ref) with the trials of the solver, and return `nothing`.
+ 1. Take the entry of the set with [`leader_block`](@ref), and fit the prior of its set on `X` with [`allocation_set_ready`](@ref). When it gives a reason, record a Held Step on `step` with it, and return `(nothing, nothing)`. Stop. The set holds the step when the rows cover no asset in the frame of its prior, as its projection does.
+ 2. Pass `w` into `opt` with [`factory`](@ref).
+ 3. Set the net budget of `opt` and of each member of its chain to one with [`leader_chain`](@ref).
+ 4. Optimise on `rd` with the entry of the set and its prior as the keyword `blocks`, giving `res`. Each member of the chain reads the one fitted prior of the set. When its retcode is an [`OptimisationSuccess`](@ref), return `res.w` and the mask of `res`.
+ 5. Otherwise return `nothing` when the sample covers no asset in the frame of `opt`, see [`window_covers_an_asset`](@ref).
+ 6. Otherwise record a Held Step on `step` through [`record_held_step!`](@ref) with the trials of the solver, and return `(nothing, nothing)`.
 
 # Arguments
 
@@ -1333,57 +515,143 @@ The JuMP method:
   - `w`: The Price-Adjusted Allocation of the step.
   - `set`: The resolved Allocation Set of the head, a [`BoundedAllocationSet`](@ref) for the solver-free method.
   - `X`: Every row that the head holds, as a [`ReturnsResult`](@ref). The JuMP method gives it to the block of the set, and the solver-free method does not read it.
+  - `step`: The [`ProjectionStep`](@ref) of the row, which takes the Held Step of the JuMP method, or `nothing` outside a fold. The solver-free method does not read it.
 
 # Returns
 
-  - `w::Union{Nothing, AbstractVector}`: The leader, or `nothing` on a Held Step.
+  - `(w, imsk)::Tuple`: The leader, or `nothing` on a Held Step, and the Investable Mask of its Result, or `nothing` when the leader prices every asset or holds.
+  - `nothing`: The sample covers no asset of the held estimator.
 
 # Related
 
   - [`FollowTheLeader`](@ref)
+  - [`result_investable_mask`](@ref)
   - [`leader_block`](@ref)
   - [`leader_chain`](@ref)
   - [`HeldStep`](@ref)
 """
 function leader_allocation(opt::BestConstantRebalancedPortfolio, rd::ReturnsResult,
-                           w::AbstractVector, set::BoundedAllocationSet, ::Any)
+                           w::AbstractVector, set::BoundedAllocationSet, ::Any, ::Any)
     res = optimise(factory(leader_chain(opt, set, one(eltype(w))), w), rd)
+    if isa(res.retcode, OptimisationFailure) && !window_covers_an_asset(rd, opt)
+        return nothing
+    end
     fp = isa(res.retcode, OptimisationSuccess) ? res.retcode.res : nothing
     if isa(fp, NamedTuple) && !get(fp, :converged, true)
         @warn("the solver-free leader stopped at `iters = $(opt.iters)` on $(size(rd.X, 1)) selected rows, $(fp.gap) or less short of the optimal log wealth; later short steps at this `iters` are not reported. The exact leader is `MeanRisk` under `LogarithmicReturn` and `MaximumReturn` on a solver.",
               maxlog = log_limit(:warn, 1), _id = @log_id(opt.iters))
     end
-    return res.w
+    return res.w, result_investable_mask(res)
 end
 function leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult,
-                           w::AbstractVector, set::AbstractAllocationSet, X::ReturnsResult)
+                           w::AbstractVector, set::AbstractAllocationSet, X::ReturnsResult,
+                           step::Option{<:ProjectionStep})
+    b = leader_block(set, opt, w, X)
+    reason, pr = allocation_set_ready(b[1], X)
+    if !isnothing(reason)
+        record_held_step!(step, reason, nothing)
+        return nothing, nothing
+    end
     lead = leader_chain(factory(opt, w), set, one(eltype(w)))
-    res = optimise(lead, rd; blocks = (leader_block(set, opt, w, X),))
+    # The call of the closure splits the `Union` of the prior, so `optimise` sees a block of
+    # one concrete type.
+    solve = p -> optimise(lead, rd; blocks = ((b..., p),))
+    res = solve(pr)
     if isa(res.retcode, OptimisationSuccess)
-        return res.w
+        return res.w, result_investable_mask(res)
     end
-    record_held_step!("the follow-the-leader programme of the `$(nameof(typeof(opt)))` did not solve on the $(size(rd.X, 1)) selected rows, and the step trades nothing",
+    if !window_covers_an_asset(rd, opt)
+        return nothing
+    end
+    record_held_step!(step,
+                      "the follow-the-leader programme of the `$(nameof(typeof(opt)))` did not solve on the $(size(rd.X, 1)) selected rows, and the step trades nothing",
                       res.retcode.res)
-    return nothing
+    return nothing, nothing
 end
-function online_update!(alg::FollowTheLeader, st, w::AbstractVector, x::AbstractVector,
-                        rows::ReturnsResult, set::AbstractAllocationSet,
+"""
+    leader_start(proj::EuclideanProjection, set::AbstractAllocationSet, w::AbstractVector,
+                 wh::AbstractVector, imsk::Option{BitVector},
+                 step::Option{<:ProjectionStep})
+
+Gives the uniform start of a [`FollowTheLeader`](@ref) rule on a sample that is too small, projected onto the Allocation Set.
+
+The start is the uniform portfolio over the Investable Mask of the row.
+
+The literature plays the uniform portfolio on an empty sample [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn](@cite). A sample is too small when it holds fewer rows than [`leader_min_rows`](@ref) of the held estimator. It is too small also when no asset is in its Coverage Universe, see [`covered_window_fit`](@ref). In both cases the leader prices no asset and states no universe. The rule then plays the start on every asset of the mask.
+
+# Algorithm
+
+ 1. Take the uniform portfolio over the assets of `w`, in the element type of `w`.
+ 2. Renormalise it on the mask with [`investable_book`](@ref).
+ 3. Project it onto `set` with `proj`, from `wh`, at the mask, with [`project`](@ref).
+
+# Arguments
+
+  - `proj`: The geometry of the rule.
+  - `set`: The resolved Allocation Set of the head.
+  - `w`: The allocation that the rule played at the last row.
+  - `wh`: The Price-Adjusted Allocation of the step.
+  - `imsk`: The Investable Mask of the row, or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
+
+# Returns
+
+  - `w'::AbstractVector`: The projected uniform portfolio, or a copy of `wh` on a Held Step of the projection.
+
+# Related
+
+  - [`FollowTheLeader`](@ref)
+  - [`leader_min_rows`](@ref)
+  - [`covered_window_fit`](@ref)
+"""
+function leader_start(proj::EuclideanProjection, set::AbstractAllocationSet,
+                      w::AbstractVector, wh::AbstractVector, imsk::Option{BitVector},
+                      step::Option{<:ProjectionStep})
+    u = fill(one(eltype(w)) / length(w), length(w))
+    return project(proj, set, investable_book(u, imsk, step), wh, imsk, step)
+end
+function rule_state_seed(::FollowTheLeader, w::AbstractVector,
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
+    return AllocationIterateState(0, w)
+end
+function online_update!(alg::FollowTheLeader, st::Option{<:AllocationIterateState},
+                        w::AbstractVector, x::AbstractVector, rows::ReturnsResult,
+                        set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
+    imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
-    idx = select_rows(alg.sel, price_relative.(head_frame_returns(rows)))
-    wstar = if length(idx) < leader_min_rows(alg.opt)
-        project(alg.proj, set, fill(one(eltype(w)) / length(w), length(w)), wh)
+    R = investable_weights_view(imsk, head_frame_returns(rows, step))
+    idx = select_rows(alg.sel, price_relative.(R))
+    wstar, lmsk = if length(idx) < leader_min_rows(alg.opt)
+        leader_start(alg.proj, set, w, wh, imsk, step), nothing
+    elseif !isnothing(imsk) && !feasible_bounds(port_opt_view(set, findall(imsk)))
+        record_held_step!(step, infeasible_mask_msg(imsk), nothing), nothing
     else
-        leader_allocation(alg.opt, port_opt_view(rows, idx, :), wh, set, rows)
+        # A sample that covers no asset is a sample too small for the leader.
+        rd = investable_sample(rows, idx, imsk)
+        start = () -> (leader_start(alg.proj, set, w, wh, imsk, step), nothing)
+        covered_window_fit(start, rd, alg.opt) do
+            lead = leader_allocation(alg.opt, rd, wh, set, rows, step)
+            return isnothing(lead) ? start() : lead
+        end
     end
-    if isnothing(wstar)
-        return st, copy(wh)
+    # An asset that the leader cannot price leaves the step, as an inactive asset does, so the
+    # iterate parks it until the leader prices it again. A new name, because the closure
+    # above captures `imsk`, and a captured binding that is assigned again is boxed.
+    smsk = investable_intersection(imsk, lmsk)
+    wn = if isnothing(wstar)
+        copy(wh)
+    elseif iszero(alg.gamma)
+        wstar
+    else
+        u = investable_book(rule_iterate(st, w), smsk, step)
+        blend_projection(alg.proj, set,
+                         (one(alg.gamma) - alg.gamma) .* wstar .+ alg.gamma .* u, wh, smsk,
+                         step)
     end
-    if iszero(alg.gamma)
-        return st, wstar
-    end
-    mix = (one(alg.gamma) - alg.gamma) .* wstar .+ alg.gamma .* w
-    return st, blend_projection(alg.proj, set, mix, wh)
+    return step_iterate!(st, wn, smsk, step), wn
 end
 """
     ShortTermLossControlPortfolio(; window::Integer = 5, gamma::Real = 0.025, slv::Slv_VecSlv, pe::AbstractPriorEstimator = EmpiricalPrior(; ce = RankOneCovariance()), proj::EuclideanProjection = EuclideanProjection(), sc::Number = 1, so::Number = 1)
@@ -1745,7 +1013,7 @@ The steps of the Online Update:
  5. Set `p` to `(1 - 1 / (t + 1)) .* phat`, followed by the share `1 / (t + 1)` of the new copy.
  6. Under `alg.prune`, keep the copies that `expert_alive` finds alive at `t + 1`, with their entries of `p`.
  7. Project `p` onto the Expert Set with the entropic projection. On the bare simplex over the copies this divides `p` by its sum.
- 8. Set `q` to the sum of `p[k] .* h` over the copies. Return the new state of the rule, and the result of `blend_projection` of `q` onto `set` with `alg.proj`, from the Price-Adjusted Allocation.
+ 8. Set `q` to the sum of `p[k] .* h` over the copies, with each `h` on the active assets of the row, renormalised with [`investable_book`](@ref), as `r` reads it. Return the new state of the rule, and the result of `blend_projection` of `q` onto `set` with `alg.proj`, from the Price-Adjusted Allocation.
 
 # Fields
 
@@ -1862,10 +1130,11 @@ function projection_geometry(alg::FollowTheLeadingHistory)
     return alg.proj
 end
 function rule_state_seed(alg::FollowTheLeadingHistory, w::AbstractVector,
-                         set::Option{<:AbstractAllocationSet} = nothing)
+                         set::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     h = project_start(projection_geometry(alg.alg), set,
-                      expert_start_allocation(alg.alg, w))
-    return FollowTheLeadingHistoryState(0, [rule_state_seed(alg.alg, h, set)], [h],
+                      expert_start_allocation(alg.alg, w), step)
+    return FollowTheLeadingHistoryState(0, [rule_state_seed(alg.alg, h, set, step)], [h],
                                         [one(eltype(w))], [1])
 end
 """
@@ -1916,20 +1185,24 @@ function expert_alive(born::Integer, t::Integer)
 end
 function online_update!(alg::FollowTheLeadingHistory, st::FollowTheLeadingHistoryState,
                         w::AbstractVector, x::AbstractVector, rows,
-                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
+                        set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
+                        ::Option{<:AbstractVector} = nothing)
     t = st.n + 1
     K = length(st.h)
-    r = map(h -> LinearAlgebra.dot(h, x), st.h)
+    imsk = relative_mask(x)
+    xc = cash_relative(x)
+    r = map(h -> LinearAlgebra.dot(investable_book(h, imsk, step), xc), st.h)
     q = st.p .* r .^ alg.alpha
     phat = q ./ sum(q)
     for k in 1:K
-        st.st[k], st.h[k] = online_update!(alg.alg, st.st[k], st.h[k], x, rows, set)
+        st.st[k], st.h[k] = online_update!(alg.alg, st.st[k], st.h[k], x, rows, set, step)
     end
     # The newcomer starts where the base rule starts, on the set: a constant rebalanced
     # base answers its own allocation, so the projection follows the start, not the reverse.
     hn = expert_start_allocation(alg.alg, fill(one(eltype(w)) / length(w), length(w)))
-    hn = project(projection_geometry(alg.alg), set, hn, hn)
-    push!(st.st, rule_state_seed(alg.alg, hn, set))
+    hn = project(projection_geometry(alg.alg), set, hn, hn, nothing, step)
+    push!(st.st, rule_state_seed(alg.alg, hn, set, step))
     push!(st.h, hn)
     push!(st.born, t + 1)
     share = one(eltype(phat)) / (t + 1)
@@ -1941,16 +1214,16 @@ function online_update!(alg::FollowTheLeadingHistory, st::FollowTheLeadingHistor
         keepat!(st.born, keep)
         p = p[keep]
     end
+    # The weights move over the experts, so their step holds no rows of assets.
     p = project(EntropicProjection(),
-                resolve_allocation_set(alg.eset, length(p), false, eltype(w)), p, p)
+                resolve_allocation_set(alg.eset, length(p), false, eltype(w)), p, p,
+                nothing, expert_weighting_step(step))
     q = zeros(eltype(w), length(w))
     for (k, h) in enumerate(st.h)
-        q .+= p[k] .* h
+        q .+= p[k] .* investable_book(h, imsk, step)
     end
-    wn = blend_projection(alg.proj, set, q, price_adjusted_allocation(w, x))
+    wn = blend_projection(alg.proj, set, q, price_adjusted_allocation(w, x), imsk, step)
     return FollowTheLeadingHistoryState(t, st.st, st.h, p, st.born), wn
 end
-export Prefix, LastRows, HistogramMatch, KernelMatch, NearestNeighbourMatch,
-       CorrelationMatch, ClusterMatch, FollowTheLeader, ShortTermLossControlPortfolio,
-       LowDimensionEnsemblePortfolio, FollowTheLeadingHistory
-public AbstractSampleSelector, AbstractPatternMatchSelector, select_rows, matched_rows
+export FollowTheLeader, ShortTermLossControlPortfolio, LowDimensionEnsemblePortfolio,
+       FollowTheLeadingHistory

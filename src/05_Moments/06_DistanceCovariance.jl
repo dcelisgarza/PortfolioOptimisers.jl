@@ -329,7 +329,10 @@ In each quotient above, the numerator and the denominator have the same degree i
 function cor_distance(ce::DistanceCovariance, v1::VecNum, v2::VecNum,
                       w::Option{<:StatsBase.AbstractWeights} = nothing)
     N = length(v1)
-    @argcheck(1 < N, DimensionMismatch("1 < length(v1) must hold. Got\nlength(v1) => $N"))
+    msg = distance_rows_message(N)
+    if !isnothing(msg)
+        throw(DimensionMismatch(msg))
+    end
     @argcheck(N == length(v2), DimensionMismatch)
     a, b = calc_pairwise_dists(ce, v1, v2)
     A, B = calc_centred_dists(a, w), calc_centred_dists(b, w)
@@ -500,7 +503,10 @@ The square root takes no absolute value, and it needs none. The doubly centred V
 function cov_distance(ce::DistanceCovariance, v1::VecNum, v2::VecNum,
                       w::Option{<:StatsBase.AbstractWeights} = nothing)
     N = length(v1)
-    @argcheck(1 < N, DimensionMismatch("1 < length(v1) must hold. Got\nlength(v1) => $N"))
+    msg = distance_rows_message(N)
+    if !isnothing(msg)
+        throw(DimensionMismatch(msg))
+    end
     @argcheck(N == length(v2), DimensionMismatch)
     a, b = calc_pairwise_dists(ce, v1, v2)
     A, B = calc_centred_dists(a, w), calc_centred_dists(b, w)
@@ -609,6 +615,38 @@ function Statistics.cov(ce::DistanceCovariance, X::MatNum; dims::Int = 1, kwargs
 end
 function effective_observation_count(ce::DistanceCovariance, X::MatNum; kwargs...)
     return observation_weight_count(get_observation_weights(ce.w, X), size(X, 1))
+end
+
+"""
+    distance_rows_message(N::Integer) -> Option{String}
+
+Return the cause when a window of `N` observations is too short for a [`DistanceCovariance`](@ref), and `nothing` otherwise.
+
+The distance of a pair of observations needs two observations or more. [`cor_distance(ce::DistanceCovariance, v1::VecNum, v2::VecNum)`](@ref) and [`cov_distance(ce::DistanceCovariance, v1::VecNum, v2::VecNum)`](@ref) raise the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+
+# Arguments
+
+  - `N`: The number of observations.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`DistanceCovariance`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function distance_rows_message(N::Integer)
+    return 1 < N ? nothing : "1 < length(v1) must hold. Got\nlength(v1) => $N"
+end
+# The distances read every observation of the window (#2604). `fit_rows_message` documents
+# every method.
+function fit_rows_message(ce::DistanceCovariance, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return leaf_rows_message(_ -> distance_rows_message(size(X, 1)), ce, X, pnl,
+                             active_mask)
 end
 
 export DistanceCovariance

@@ -470,26 +470,26 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
 
 # Returns
 
-  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, and with the asset half of the augmented posterior as `mu` and `sigma`. It carries the observation weighting of the asset prior, its diagnostics, the cache of its opinion pool, and the regression result. Its factor block `fpr` holds the **factor half** of the same posterior. `chol` is `nothing` on both blocks.
+  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, and with the asset half of the augmented posterior as `mu` and `sigma`. It carries the observation weighting of the asset prior, its diagnostics, the cache of its opinion pool, and the regression result. Its factor block `fpr` holds the **factor half** of the same posterior. `chol` is `nothing` on both blocks. When `a_prior` or `f_prior` prices no asset, the result is the `NaN` estimate of steps 4 and 6. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs, see [`covered_solve`](@ref).
 
 # Algorithm
 
  1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. When `pe.a_views` resolves names, check that the declared asset axis has the same length as the width of `X`.
  3. When `pe.f_views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). Only the views that resolve names against an axis check that axis, and a pair of precomputed [`BlackLittermanViews`](@ref) needs no `sets`.
- 4. Fit `pe.a_pe` on `X`. The result is `a_prior`.
- 5. Find the Investable Mask and the reduced universe of the asset views with [`investable_views`](@ref). Refuse a precomputed asset view matrix over a universe with gaps, with [`assert_bl_precomputed_universe`](@ref). View `a_prior` at the mask with [`investable_prior`](@ref). From this step on, `N` is the reduced count of assets.
- 6. Fit `pe.f_pe` on `F`, with `strict` and `cache_reg` alone. The result is `f_prior`.
- 7. Reduce `X` at the mask with [`reduce_columns`](@ref). Regress it on `F` with [`factor_reconstruction`](@ref), under `pe.re` viewed to the same mask with [`coverage_regression`](@ref). The results are `rr` and the reconstructed returns `posterior_X`, both on the reduced asset axis.
- 8. Make the asset views with [`bl_preroll`](@ref) at the default `:xkey`, over the reduced asset prior covariance. Make the factor views at `:tfkey`, over the factor prior covariance. Either half can lose all its rows. [`bl_view_block`](@ref) then gives that half no row, and the stack stays, because the other half still conditions the joint posterior. A *departure* can empty only the asset half, because a factor axis holds no asset name. When **both** halves are empty, no view is left, and step 12 takes the joint prior.
+ 4. Fit `pe.a_pe` on `X`. The result is `a_prior`. When `a_prior` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `a_prior` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the asset prior.
+ 5. Fit `pe.f_pe` on `F`, with `strict` and `cache_reg` alone. The result is `f_prior`. A factor prior in its warm-up prices no factor. When `f_prior` prices no factor, the cross-covariance of the joint prior has no finite entry. The joint posterior then determines no asset. Return `a_prior` through [`forward_prior`](@ref) with `NaN` at every entry of `mu` and `sigma`, and `chol = nothing`.
+ 6. Reduce `X` at the Investable Mask of `a_prior` from [`investable_mask`](@ref), with [`reduce_columns`](@ref). Regress it on `F` with [`factor_reconstruction`](@ref), under `pe.re` viewed to the same mask with [`coverage_regression`](@ref). The results are `rr` and the reconstructed returns `posterior_X`. Take the view of the fit at the assets whose moments the factor moments determine with [`factor_determined_view`](@ref). When it determines no asset, return the `NaN` estimate of step 5. An asset that it does not determine leaves the asset side too: `a_prior` states `NaN` in `mu` for it.
+ 7. Find the Investable Mask and the reduced universe of the asset views with [`investable_views`](@ref). A view that names an asset of step 6 is dropped. Refuse a precomputed asset view matrix over a universe with gaps, with [`assert_bl_precomputed_universe`](@ref). View `a_prior` at the mask with [`investable_prior`](@ref). From this step on, `N` is the reduced count of assets. Cut the factor moments of `f_prior`, the loadings and the columns of `F` to the ready factors of [`ready_factor_mask`](@ref), and let `K` be their count.
+ 8. Make the asset views with [`bl_preroll`](@ref) at the default `:xkey`, over the reduced asset prior covariance. Make the factor views at `:tfkey` with [`bl_ready_preroll`](@ref), over the factor prior covariance. It drops a view that reads a factor that is not ready. It records the drop in the list of the factor drops, and not in the Departure Ledger of the asset views. Either half can lose all its rows. [`bl_view_block`](@ref) then gives that half no row, and the stack stays, because the other half still conditions the joint posterior. A *departure* can empty only the asset half, because a factor axis holds no asset name. When **both** halves are empty, no view is left, and step 12 takes the joint prior.
  9. Build ``\\boldsymbol{\\Sigma}_{aug}``. Its off-diagonal blocks are the cross-covariance ``\\mathbf{M}\\boldsymbol{\\Sigma}_f`` of the factor model and its transpose.
 10. Stack ``\\mathbf{P}_{aug}`` block-diagonally, and stack ``\\boldsymbol{q}_{aug}`` and ``\\boldsymbol{\\Omega}_{aug}`` to match. The asset rows are above the factor rows.
 11. Put the stacked prior mean on the total-return scale of the views. The result is `aug_prior_mu`. When `pe.l` is `nothing`, it stacks the wrapped means, which are on that scale already. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref), plus `pe.rf` from [`apply_rf`](@ref), plus `rr.b` on the asset half. The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref).
 12. Run the master equations with [`vanilla_posteriors`](@ref) over the augmented space. The result is the augmented posterior pair. When **neither** half has a view row left, [`vanilla_posteriors`](@ref) gives back the joint prior. The master equations with an empty ``\\mathbf{P}_{aug}`` add ``\\tau\\boldsymbol{\\Sigma}_{aug}``, and that makes the joint covariance wider with no view to cause it.
-13. Process the augmented posterior covariance in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `hcat(posterior_X, F)` and the smaller of the counts of the two prior covariances.
+13. Process the augmented posterior covariance in place with [`sample_matrix_processing!`](@ref) under `pe.mp`. It reads `posterior_X` beside the columns of `F` at the ready factors, and the smaller of the counts of the two prior covariances.
 14. Truncate the asset half from `1:N`. Add nothing to it. The intercept and the rate went into the prior mean at step 11, and the update is affine in that mean.
 15. Let `n` be the smaller of the row counts of `a_prior.X` and `f_prior.X`. A Scenario Cap in one nested prior keeps only the last rows of its own returns. The two blocks of the result must describe the same observations, so the result keeps the last `n` rows. Cut the nested prior with more rows with [`scenario_tail`](@ref). It refuses to cut a prior that carries weights, and it gives the count of the moments in `eoc`. With no cap, `n` is the count of all observations, and the step cuts nothing. The fit of the moments used every observation, so the cut changes no moment.
-16. Truncate the factor half from `N+1:N+K`. Forward the factor block with [`forward_prior`](@ref), and drop `chol`. The factor half gets no intercept, because the intercept belongs to the regression and to the asset axis alone. It gets no rate, because the stack had the rate before the update. It gets no second processing pass, because it is a principal submatrix of the matrix that step 13 processed. Do not expand the block, because the reduction did not change the factor axis.
+16. Truncate the factor half from `N+1:N+K`. Forward the factor block with [`forward_prior`](@ref), and drop `chol`. The factor half gets no intercept, because the intercept belongs to the regression and to the asset axis alone. It gets no rate, because the stack had the rate before the update. It gets no second processing pass, because it is a principal submatrix of the matrix that step 13 processed. Write the block back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 17. Announce the departures once with [`announce_bl_departures`](@ref).
 18. Build the prior result directly. It takes `w`, its diagnostics and `pc` from `a_prior`. It takes the last `n` rows of the reconstruction as `X` and of the oriented `X` as `o_X`, both cut by [`scenario_window`](@ref). It writes each block on the asset axis back onto the full universe. [`expand_moment`](@ref) writes the moment pair, [`expand_columns`](@ref) writes the reconstruction, and [`expand_regression`](@ref) writes the regression.
 
@@ -525,30 +525,60 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # Asset prior.
     a_prior = prior(pe.a_pe, X, nothing, pnl; strict = strict, cache_reg = cache_reg,
                     kwargs...)
-    # The reduction, once, at this estimator's entry. The asset views are a dense linear form
-    # over the asset axis and `0 * NaN` is `NaN`, so a departed asset poisons `a_omega`, the
-    # whole stacked system, and both truncated posteriors — including under views naming only
-    # live assets. See [`investable_views`](@ref). The mask comes from the *asset prior*, not
-    # from `X`, because a column can be quoted throughout the window and still be
-    # unestimable, and it is the prior's verdict the next layer will re-derive.
-    imsk, vsets, ni = investable_views(a_prior, pe.sets)
-    assert_bl_precomputed_universe(pe.sets, a_prior)
-    vapr = investable_prior(imsk, a_prior)
-    a_prior_mu, a_prior_sigma = vapr.mu, vapr.sigma
+    # An asset prior that prices no asset gives the `NaN` estimate, and no view applies to
+    # it (#2587).
+    if prices_no_asset(a_prior)
+        return forward_prior(a_prior; chol = nothing)
+    end
     # Factor prior.
     # `cache_reg` reaches the factor prior too, so a refit under new scenario weights reads
     # its cache from `fpr` (#1751). The other keywords describe the asset axis, so they do
     # not reach it, as in `FactorPrior`: an active mask of `X` on `F` raised a
     # `DimensionMismatch` (R17 of #1630).
     f_prior = prior(pe.f_pe, F; strict = strict, cache_reg = cache_reg)
-    f_prior_mu, f_prior_sigma = f_prior.mu, f_prior.sigma
-    # The regression of the reduced assets on the factors. Only the reconstruction is shared
-    # with `FactorPrior`:
-    # the asset moments here come out of the augmented system, not out of a lift. It runs on
-    # the reduced returns, so `M` and `b` land on the same axis as `a_prior_sigma`.
-    rr, posterior_X = factor_reconstruction(coverage_regression(pe.re, imsk),
-                                            reduce_columns(X, imsk), F)
-    (; b, M) = rr
+    # The cross-covariance `M * f_sigma` of the joint prior reads the factor moments on the
+    # support of the loadings. A factor prior in its warm-up prices no factor, so the joint
+    # posterior determines no asset, and the result is the `NaN` estimate (#2587). The
+    # master equations would raise a LAPACK error over it. A factor prior that prices some
+    # factors determines the assets that load on them alone (#2598).
+    nan = convert(eltype(a_prior.mu), NaN)
+    Na = length(a_prior.mu)
+    if prices_no_asset(f_prior)
+        return forward_prior(a_prior; mu = fill(nan, Na), sigma = fill(nan, Na, Na),
+                             chol = nothing)
+    end
+    # The regression of the assets that the asset prior prices on the factors. Only the
+    # reconstruction is shared with `FactorPrior`: the asset moments here come out of the
+    # augmented system, not out of a lift.
+    amsk = investable_mask(a_prior)
+    Xa = reduce_columns(X, amsk)
+    rr, posterior_X = factor_reconstruction(coverage_regression(pe.re, amsk), Xa, F)
+    fd = factor_determined_view(rr, Xa, posterior_X, amsk, f_prior.mu, f_prior.sigma)
+    if isnothing(fd)
+        return forward_prior(a_prior; mu = fill(nan, Na), sigma = fill(nan, Na, Na),
+                             chol = nothing)
+    end
+    rr, _, posterior_X, dmsk = fd
+    # An asset that the factor moments do not determine leaves the asset side too, as an
+    # asset that the asset prior does not price does, so a view that names it is dropped.
+    d_prior = determined_prior(a_prior, dmsk)
+    # The reduction, once, at this estimator's entry. The asset views are a dense linear form
+    # over the asset axis and `0 * NaN` is `NaN`, so a departed asset poisons `a_omega`, the
+    # whole stacked system, and both truncated posteriors — including under views naming only
+    # live assets. See [`investable_views`](@ref). The mask comes from the *asset prior*, not
+    # from `X`, because a column can be quoted throughout the window and still be
+    # unestimable, and it is the prior's verdict the next layer will re-derive.
+    imsk, vsets, ni = investable_views(d_prior, pe.sets)
+    assert_bl_precomputed_universe(pe.sets, d_prior)
+    vapr = investable_prior(imsk, d_prior)
+    a_prior_mu, a_prior_sigma = vapr.mu, vapr.sigma
+    # The joint system holds the ready factors alone. The determined assets load on no other
+    # factor, and a view that reads another factor is dropped.
+    rdy, fmsk, rf_prior = ready_factor_view(f_prior)
+    f_prior_mu, f_prior_sigma = rf_prior.mu, rf_prior.sigma
+    Fr = reduce_columns(F, fmsk)
+    b = rr.b
+    M = reduce_columns(rr.M, fmsk)
     dt = eltype(posterior_X)
     # The joint system blends the moments of two priors with one `tau`, so `tau` reads the
     # smaller count of the two means, and the denoiser the smaller count of the two
@@ -566,8 +596,9 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     a_result = bl_preroll(pe.a_views, vsets, pe.a_views_conf, a_prior_sigma, pe.tau, T, dt,
                           strict; ledger = ledger)
     P, Q, a_omega = bl_view_block(a_result, N, dt)
-    f_result = bl_preroll(pe.f_views, vsets, pe.f_views_conf, f_prior_sigma, pe.tau, T, dt,
-                          strict, :tfkey)
+    fdrops = String[]
+    f_result = bl_ready_preroll(pe.f_views, vsets, pe.f_views_conf, f_prior.sigma, pe.tau,
+                                T, dt, strict, rdy; fdrops = fdrops)
     f_P, f_Q, f_omega = bl_view_block(f_result, size(f_prior_sigma, 1), dt)
     # Neither half kept a row, which is the one case the stack has nothing to condition on.
     # It is read twice below -- once by the master equations and once by the announcement --
@@ -612,7 +643,7 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
         apply_rf(pe.rf,
                  equilibrium_mu(pe.l, vcat(a_prior_sigma, f_prior_sigma * transpose(M)),
                                 investable_weights_view(imsk, pe.w))) .+
-        vcat(b, zeros(dt, size(F, 2)))
+        vcat(b, zeros(dt, size(Fr, 2)))
     else
         vcat(a_prior_mu, f_prior_mu)
     end
@@ -627,7 +658,7 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     else
         vanilla_posteriors(tau, aug_prior_mu, aug_prior_sigma, aug_omega, aug_P, aug_Q)
     end
-    sample_matrix_processing!(pe.mp, aug_posterior_sigma, hcat(posterior_X, F), T_sigma)
+    sample_matrix_processing!(pe.mp, aug_posterior_sigma, hcat(posterior_X, Fr), T_sigma)
     # Nothing is added here. `aug_prior_mu` reached the update on the scale this estimator
     # returns, and the update is affine in it, so the asset half comes off that scale with
     # the intercept and the rate already in it. Truncation is the whole of the step.
@@ -652,8 +683,11 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # `chol` is the factor block's only drop: the posterior covariance supersedes the one
     # `f_prior.chol` factorises. The views do not touch the observation axis, so `f_prior`'s own
     # `w` and its diagnostics forward untouched (ADR 0046).
-    fpr = forward_prior(f_kept; mu = aug_posterior_mu[f_idx],
-                        sigma = aug_posterior_sigma[f_idx, f_idx], chol = nothing)
+    # The posterior states no moment for a factor that the prior does not state, so the
+    # factor block keeps the whole factor axis, with `NaN` at that factor.
+    fpr = forward_prior(f_kept; mu = expand_moment(aug_posterior_mu[f_idx], fmsk, 1),
+                        sigma = expand_moment(aug_posterior_sigma[f_idx, f_idx], fmsk),
+                        chol = nothing)
     # The cache of the opinion pool comes from `a_prior` only: `f_prior` is fit on the
     # factors, so its cache holds factor returns and does not describe this asset axis.
     #
@@ -666,7 +700,7 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # `posterior_sigma` supersedes the covariance `a_prior.chol` factorises. This site merges
     # two priors rather than forwarding one along its own axis, so it builds the prior
     # result directly instead of going through [`forward_prior`](@ref).
-    announce_bl_departures(ni, ledger, viewless)
+    announce_bl_departures(ni, ledger, fdrops, viewless)
     # The expansion, onto the caller's own universe. The moment pair goes back through
     # [`expand_moment`](@ref), the reconstruction through [`expand_columns`](@ref) and the
     # regression through [`expand_regression`](@ref), so a prior result again lives on the
@@ -681,6 +715,42 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
                          ens = a_kept.ens, eoc = a_kept.eoc, kld = a_kept.kld,
                          ow = a_kept.ow, rr = expand_regression(rr, imsk), fpr = fpr,
                          pc = opinion_pooling_cache(a_kept))
+end
+"""
+    determined_prior(pr::AbstractPriorResult, dmsk::Nothing) -> AbstractPriorResult
+    determined_prior(pr::AbstractPriorResult, dmsk::BitVector) -> AbstractPriorResult
+
+Write `NaN` into the mean of an asset prior at each asset that the factor moments do not determine.
+
+[`AugmentedBlackLittermanPrior`](@ref) calls it after [`factor_determined_view`](@ref). An asset that loads on a factor with no moment has no cross-covariance with the factors, so the joint posterior states no moment for it. It leaves the asset side as an asset that the asset prior does not price does. [`investable_views`](@ref) then drops a view that names it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. If `dmsk` is `nothing`, every asset is determined, so return `pr`.
+ 2. If `dmsk` is a mask, return `pr` through [`forward_prior`](@ref) with `NaN` in `mu` at each asset outside `dmsk`.
+
+# Arguments
+
+  - $(arg_dict[:pr])
+  - `dmsk`: The mask of the determined assets on the full asset axis, or `nothing`.
+
+# Returns
+
+  - `dpr::AbstractPriorResult`: The asset prior, with `NaN` in `mu` at each asset that the factor moments do not determine.
+
+# Related
+
+  - [`factor_determined_view`](@ref)
+  - [`investable_views`](@ref)
+  - [`AugmentedBlackLittermanPrior`](@ref)
+"""
+function determined_prior(pr::AbstractPriorResult, ::Nothing)
+    return pr
+end
+function determined_prior(pr::AbstractPriorResult, dmsk::BitVector)
+    return forward_prior(pr; mu = ifelse.(dmsk, pr.mu, convert(eltype(pr.mu), NaN)))
 end
 
 function factor_residual_config(::AugmentedBlackLittermanPrior)

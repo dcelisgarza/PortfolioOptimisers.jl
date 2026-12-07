@@ -163,12 +163,13 @@ end
     # there, and writes the gap back as a `NaN` the mask is derived from.
     pr = prior(EmpiricalPrior(), PIT_RD)
     @test PortfolioOptimisers.investable_mask(pr) == pit_coverage(1:size(PIT_RD.X, 1))
-    # A window with no live asset has no universe to weight, and the refusal names that.
+    # A window with no live asset has no universe to weight, so the solve fails and its
+    # reason names that.
     Xdead = copy(PIT_RD.X)
     Xdead[1, :] .= NaN
-    @test_throws PortfolioOptimisers.IsEmptyError optimise(EqualWeighted(),
-                                                           ReturnsResult(; nx = PIT_RD.nx,
-                                                                         X = Xdead))
+    resd = optimise(EqualWeighted(), ReturnsResult(; nx = PIT_RD.nx, X = Xdead))
+    @test isa(resd.retcode, OptimisationFailure)
+    @test occursin("Coverage Universe", resd.retcode.res)
 end
 
 #=

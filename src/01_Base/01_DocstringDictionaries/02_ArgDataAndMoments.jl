@@ -259,6 +259,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rob_q => "`q`: Probability of the cut-off of the squared distance above which an observation is an outlier, `0 < q < 1`. See [`robust_outliers`](@ref).",#
                  :rob_ce => "`ce`: Robust covariance estimator whose location is the expected return.",#
                  :mcd_alg => "`alg`: Search algorithm of the subset of the minimum covariance determinant, a subtype of [`AbstractMCDAlgorithm`](@ref).",#
+                 :mcd_exact_fit => "`exact_fit`: Rule for an exact fit, a subset of `h` observations that lie on a hyperplane, a subtype of [`AbstractExactFitRule`](@ref). [`DropExactFit`](@ref), the default, keeps the best subset that is not an exact fit. If `nothing`, the fit raises a `DomainError` at the first exact fit.",#
                  :mcd_alpha => "`alpha`: Subset fraction of the minimum covariance determinant, `1/2 <= alpha <= 1`. The subset holds `h` observations, `h = (n + p + 1) ÷ 2` at `alpha = 1/2` and `h = n` at `alpha = 1`. With a shrinkage, `h = ⌈alpha n⌉` and at least `n ÷ 2 + 1`.",#
                  :mcd_ssc => "`ssc`: Optional small-sample correction of the covariance. If `nothing`, the covariance gets the consistency factor alone. It is `nothing` when the fit shrinks.",#
                  :mcd_rw => "`rw`: Optional reweighting step that follows the raw fit, a subtype of [`AbstractRobustReweighting`](@ref). If `nothing`, the estimate is the raw fit.",#
@@ -266,7 +267,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :s_rho => "`rho`: Rho function of the M-scale of the S estimate, a subtype of [`AbstractSRho`](@ref).",#
                  :s_bdp => "`bdp`: Breakdown point of the S estimate, the largest share of outliers that cannot move it without bound, `0 < bdp <= 1/2`.",#
                  :s_alg => "`alg`: Search algorithm of the S estimate, a subtype of [`AbstractSAlgorithm`](@ref).",#
+                 :s_degenerate => "`degenerate`: Rule for a start of the S search whose weights keep too few observations, a subtype of [`AbstractDegenerateStartRule`](@ref). [`DropDegenerateStart`](@ref), the default, drops such a start. If `nothing`, the search raises a `DomainError` at the first such start.",#
                  :s_arp => "`arp`: Asymptotic rejection probability of the Rocke rho, the share of the observations of a normal sample that get the weight zero, `0 < arp < 1`.",#
+                 :s_rhs => "`rhs`: Rule for the right side of the equation of the M-scale of the bisquare rho, a subtype of [`AbstractRightSideRule`](@ref). [`FiniteSampleRightSide`](@ref) takes `bdp * (1 - p/n)`, and [`AsymptoticRightSide`](@ref) takes `bdp`.",#
                  :s_n_refine => "`n_refine`: Number of I-steps from each start before the search keeps the best starts.",#
                  :s_start_ce => "`ce`: Robust covariance estimator whose fit is the start of the S search, a subtype of [`AbstractRobustCovarianceEstimator`](@ref).",#
                  :mm_target => "`target`: Part of the estimate whose efficiency `eff` tunes the constant of the M-step, a subtype of [`AbstractEfficiencyTarget`](@ref).",#
@@ -278,6 +281,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :mcd_n_best => "`n_best`: Number of the best starts that the search iterates until their subsets do not change.",#
                  :tyler_ve => "`ve`: Optional variance estimator of the standard deviations of the covariance. If `nothing`, the scale of the shape matrix is the median of the squared distances in its metric, divided by the median of the ``\\chi^2_p`` distribution. The scale of a shrunk shape is then the sum of the robust variances of the assets.",#
                  :max_cond => "`max_cond`: Bound of the condition number of the scatter, `max_cond > 1`.",#
+                 :cn_joint_fit => "`joint_fit`: Rule for a Tyler fit with no fixed centre whose joint location fails at the intensity, a subtype of [`AbstractJointFitRule`](@ref). That fit does not exist or does not converge there. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which that fit converges. If `nothing`, the fit raises a `DomainError` when that fit fails. [`MCDShrinkage`](@ref) does not read it.",#
                  :rob_intensity => "`intensity`: Shrinkage intensity, the weight of the target. A number in `[0, 1]`, or a rule that finds it from the data.",#
                  :tyler_shr_alg => "`alg`: Form of the fixed point of the shrunk shape, a subtype of [`AbstractTylerShrinkageAlgorithm`](@ref). It states the scale on which `intensity` is read.",#
                  :mcd_shr => "`shr`: Optional shrinkage of the scatter of each subset, an [`MCDShrinkage`](@ref). If `nothing`, the scatter is not shrunk.",#

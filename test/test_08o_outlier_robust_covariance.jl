@@ -33,6 +33,17 @@ function r_parity_sample(seed, n, p, nbad)
     X[1:nbad, :] .= 8 .+ 0.5 .* randn(rng, nbad, p)
     return X
 end
+# An asset whose return is zero on a share of the days. A share above one half gives an exact
+# fit: `h` days on the hyperplane of a zero return.
+function exact_fit_sample(seed, share; n = 100, p = 4)
+    rng = StableRNG(seed)
+    X = randn(rng, n, p)
+    X[rand(rng, n) .< share, p] .= 0
+    return X
+end
+# A rule of the caller that drops each start that reaches an exact fit.
+struct DropStartExactFit <: POR.AbstractExactFitRule end
+POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
 
 @testset "Robust covariance estimators (#2025)" begin
     @testset "Parity with R" begin
@@ -203,14 +214,15 @@ end
         X, = robust_test_sample(StableRNG(7), 150, 3; nbad = 20, shift = 5)
         Z = first(POR.mcd_standardise(X, nothing))
         h = POR.mcd_subset_size(nothing, 0.5, 150, 3)
-        idx = first(POR.mcd_search(DetMCD(), POR.mcd_sample(nothing, X, nothing), h, 1.0))
+        idx = first(POR.mcd_search(DetMCD(), POR.mcd_sample(nothing, X, nothing), h, 1.0,
+                                   nothing))
         # The best subset of the search is a fixed point of the C-step.
-        @test first(POR.mcd_csteps(Z, idx, h, false, nothing, 1)) == idx
+        @test first(POR.mcd_csteps(Z, idx, h, false, nothing, 1, nothing)) == idx
         # A C-step never raises the determinant.
         start = collect(1:h)
-        _, o0 = POR.mcd_csteps(Z, start, h, false, nothing, 0)
-        _, o1 = POR.mcd_csteps(Z, start, h, false, nothing, 1)
-        _, o9 = POR.mcd_csteps(Z, start, h, false, nothing, 200)
+        _, o0 = POR.mcd_csteps(Z, start, h, false, nothing, 0, nothing)
+        _, o1 = POR.mcd_csteps(Z, start, h, false, nothing, 1, nothing)
+        _, o9 = POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
         @test o9 <= o1 <= o0
         # A seed makes FastMCD reproducible, and no seed draws from the generator.
         fm = MCDCovariance(; alg = FastMCD(; n_starts = 50, seed = 11))
@@ -259,6 +271,126 @@ end
         F[1:40, 2] .= 0.0f0
         F[41:60, 2] .= randn(StableRNG(6), Float32, 20)
         @test eltype(first(POR.mcd_standardise(F, nothing))) == Float32
+    end
+    @testset "Exact fit" begin
+        drop = MCDCovariance(; exact_fit = DropExactFit())
+        # The rule is the default, and `nothing` raises at an exact fit.
+        @test MCDCovariance().exact_fit === DropExactFit()
+        raise = MCDCovariance(; exact_fit = nothing)
+        @test MCDCovariance(nothing, DetMCD(), DropExactFit(), 0.5, nothing,
+                            MCDSmallSampleCorrection(), MCDReweighting(), 0.975,
+                            nothing).exact_fit === DropExactFit()
+        # The rule changes nothing on data with no exact fit.
+        Xc, = robust_test_sample(StableRNG(7), 150, 3; nbad = 20, shift = 5)
+        @test cov(drop, Xc) == cov(raise, Xc)
+        # The rule reads the factor that the fit computes anyway, so it costs no allocation.
+        for rw in (MCDReweighting(), BisquareReweighting())
+            ce = MCDCovariance(; rw = rw)
+            ref = MCDCovariance(; rw = rw, exact_fit = nothing)
+            StatsAPI.fit(ce, Xc)
+            StatsAPI.fit(ref, Xc)
+            @test (@allocated StatsAPI.fit(ce, Xc)) == (@allocated StatsAPI.fit(ref, Xc))
+        end
+        @test !POR.exact_fit_stop(nothing, nothing)
+        @test POR.exact_fit_stop(DropExactFit(), nothing)
+        @test !POR.exact_fit_stop(DropExactFit(), cholesky([2.0 0.5; 0.5 1.0]))
+        # 60 % of the returns of the last asset are zero, so the search reaches an exact fit.
+        X = exact_fit_sample(1, 0.6)
+        Z = first(POR.mcd_standardise(X, nothing))
+        h = POR.mcd_subset_size(nothing, 0.5, 100, 4)
+        for alg in (DetMCD(), FastMCD(; seed = 1, n_starts = 50))
+            @test_throws "exact_fit = DropExactFit()" cov(MCDCovariance(; alg = alg,
+                                                                        exact_fit = nothing),
+                                                          X)
+            @test isposdef(cov(MCDCovariance(; alg = alg), X))
+        end
+        # The steps from a regular start stop at the last subset that is not an exact fit, whose
+        # objective is its own log-determinant. The next step is the exact fit.
+        start = collect(1:h)
+        idx, obj = POR.mcd_csteps(Z, start, h, false, nothing, 200, DropExactFit())
+        m, S = POR.mcd_subset_fit(Z, idx, false)
+        @test idx != start
+        @test obj == logdet(cholesky(Symmetric(S)))
+        nxt = POR.nearest_positions(POR.squared_distances(Z, m, S), h)
+        @test isnothing(POR.scatter_cholesky(last(POR.mcd_subset_fit(Z, nxt, false))))
+        @test_throws "exact fit" POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
+        # A rule of the caller gives the start an objective of its own.
+        @test POR.mcd_csteps(Z, start, h, false, nothing, 200, DropStartExactFit()) ==
+              (idx, Inf)
+        # A start that is an exact fit has no subset to keep.
+        zs = findall(iszero, X[:, 4])[1:h]
+        @test POR.mcd_csteps(Z, reverse(zs), h, false, nothing, 200, DropExactFit()) ==
+              (zs, Inf)
+        @test_throws "exact fit" POR.mcd_csteps(Z, zs, h, false, nothing, 200, nothing)
+        # The kept observations of the reweighting step are an exact fit, so the fit keeps the
+        # raw fit, whose subset holds days of a return that is not zero.
+        r = StatsAPI.fit(drop, X)
+        raw = StatsAPI.fit(MCDCovariance(; exact_fit = DropExactFit(), rw = nothing), X)
+        @test r.sigma == raw.sigma
+        @test r.w == raw.w
+        @test any(!iszero, X[raw.w .> 0, 4])
+        @test all(iszero, X[.!POR.robust_outliers(nothing, raw.d2, 4, 0.975), 4])
+        smp = POR.mcd_sample(nothing, X, nothing)
+        zidx = findall(iszero, X[:, 4])
+        @test_throws "hyperplane" POR.mcd_fit(drop, smp, zidx, 1.0, nothing)
+        @test POR.mcd_fit(drop, smp, zidx, 1.0, nothing, DropExactFit(), raw) === raw
+        # A shrinkage makes the scatter of such kept observations regular, so the step fits
+        # them.
+        tiny = MCDShrinkage(; intensity = 1e-4)
+        raws = StatsAPI.fit(MCDCovariance(; shr = tiny, rw = nothing), X)
+        @test all(iszero, X[.!POR.robust_outliers(raws.intensity, raws.d2, 4, 0.975), 4])
+        rs = StatsAPI.fit(MCDCovariance(; shr = tiny, exact_fit = DropExactFit()), X)
+        @test rs.sigma == cov(MCDCovariance(; shr = tiny, exact_fit = nothing), X)
+        @test rs.w != raws.w
+        # The bisquare M-step stops at its last iterate before the weights of an exact fit.
+        bq = MCDCovariance(; exact_fit = DropExactFit(), rw = BisquareReweighting())
+        @test_throws "hyperplane" POR.bisquare_mstep(BisquareReweighting(), X, raw.mu,
+                                                     raw.sigma, false, 0.975, 1000, nothing)
+        # The stop is no failure to converge, so the fit does not warn.
+        rb = @test_logs StatsAPI.fit(bq, X)
+        @test isposdef(rb.sigma)
+        wfactor(w, mu, fixed) = POR.scatter_cholesky(last(POR.weighted_scatter(X, w, mu,
+                                                                               fixed)))
+        @test isnothing(wfactor(rb.w, rb.mu, false))
+        @test_throws "hyperplane" POR.weighted_shape(X, rb.w, rb.mu, false)
+        @test !isnothing(wfactor(raw.w, raw.mu, false))
+        # The days of a zero return lie on a hyperplane through their mean, and not through a
+        # fixed centre off it.
+        zw = float.(iszero.(X[:, 4]))
+        @test isnothing(wfactor(zw, [0, 0, 0, 0.5], false))
+        @test !isnothing(wfactor(zw, [0, 0, 0, 0.5], true))
+        # 80 % of zero returns make each start of the search an exact fit.
+        X8 = exact_fit_sample(1, 0.8)
+        @test_throws "each start of the search of the MCD is an exact fit" cov(drop, X8)
+        # One variable: the best run of values that are not all equal, with a free centre, and
+        # `h - 1` zeros with the least value that is not zero, with a fixed centre.
+        x = X[:, 4:4]
+        hx = POR.mcd_subset_size(nothing, 0.5, 100, 1)
+        sx = sort(vec(x))
+        best = minimum(var(sx[k:(k + hx - 1)])
+                       for k in 1:(100 - hx + 1) if sx[k] != sx[k + hx - 1])
+        @test_throws "exact fit" cov(MCDCovariance(; rw = nothing, exact_fit = nothing), x)
+        r1 = StatsAPI.fit(MCDCovariance(; rw = nothing, ssc = nothing,
+                                        exact_fit = DropExactFit()), x)
+        @test r1.sigma[1] ≈ best * POR.mcd_consistency(1, hx / 100)
+        med = MedianExpectedReturns()
+        @test_throws "exact fit" cov(MCDCovariance(; me = med, rw = nothing,
+                                                   exact_fit = nothing), x)
+        rf = StatsAPI.fit(MCDCovariance(; me = med, rw = nothing, ssc = nothing,
+                                        exact_fit = DropExactFit()), x)
+        @test rf.mu == [0.0]
+        @test rf.sigma[1] ≈
+              minimum(abs2, filter(!iszero, vec(x))) / hx * POR.mcd_consistency(1, hx / 100)
+        # A shrinkage makes the scatter of a run of zeros regular, so the run is no exact fit,
+        # and the rule keeps it.
+        shr = MCDShrinkage(; intensity = 0.2)
+        for me in (nothing, med)
+            r0 = StatsAPI.fit(MCDCovariance(; me = me, shr = shr, rw = nothing,
+                                            exact_fit = nothing), x)
+            @test all(iszero, x[r0.w .> 0, 1])
+            @test r0.sigma == cov(MCDCovariance(; me = me, shr = shr, rw = nothing,
+                                                exact_fit = DropExactFit()), x)
+        end
     end
     @testset "Outliers of any size" begin
         # A bad tick can be many orders of magnitude larger than a return.
@@ -336,6 +468,84 @@ end
         @test_logs (:warn, r"did not converge") POR.tyler_fixed_point(Yb, nothing, zeros(2),
                                                                       nothing)
     end
+    @testset "The joint Tyler fit is scale equivariant (#2652)" begin
+        # The fit of `c X` is the fit of `X` with the location times `c` and the covariance
+        # times `c^2`, and it raises when the fit of `X` raises. A power of two scales every
+        # step of the iteration exactly, so the two fits agree bit for bit. On these short
+        # windows the location moves slowly, and a stop test in the units of the data stopped
+        # the two fits at other iterates, or let one of them reach an observation.
+        c = 2.0^-6
+        function fit_or_nothing(X)
+            return try
+                res = StatsAPI.fit(TylerCovariance(), X)
+                (res.mu, res.sigma)
+            catch err
+                err isa DomainError || rethrow()
+                nothing
+            end
+        end
+        for (n, p) in ((5, 3), (9, 7), (12, 10)), seed in 1:8
+            X = randn(StableRNG(seed), n, p)
+            a = fit_or_nothing(X)
+            b = fit_or_nothing(c .* X)
+            @test isnothing(a) == isnothing(b)
+            if !isnothing(a) && !isnothing(b)
+                @test b[1] == c .* a[1]
+                @test b[2] == c^2 .* a[2]
+            end
+        end
+        # With observation weights, the scale of the test is the scale of the observations
+        # that carry the weight. The fit stays scale equivariant.
+        w = eweights(1:40, 0.3)
+        X = randn(StableRNG(4), 40, 10)
+        w60 = eweights(1:60, 0.1)
+        X60 = randn(StableRNG(4), 60, 5)
+        for (ce, Y) in ((TylerCovariance(; w = w60), X60),
+                        (TylerCovariance(; w, shr = TylerShrinkage()), X))
+            a = StatsAPI.fit(ce, Y)
+            b = StatsAPI.fit(ce, c .* Y)
+            @test b.mu == c .* a.mu
+            @test b.sigma == c^2 .* a.sigma
+        end
+        # A shrunk fit reads data whitened by the weighted scales, so the scale of its test is near
+        # one, and the fit keeps the intensity of the test in the units of the data. A scale of
+        # all the observations, larger under these weights, loosened the test, and the joint fit
+        # converged at the intensity 0.605.
+        res = StatsAPI.fit(TylerCovariance(; w, shr = TylerShrinkage()), X)
+        @test isapprox(res.intensity, 0.6946210247209748; rtol = 1e-9)
+    end
+    @testset "The step of the location reads the factor of the shape (#2653)" begin
+        # With an observation at the centre, the step of the location reads the length of a
+        # vector in the metric of the shape. On these windows the shape has a condition number
+        # near `1/eps`: `scatter_cholesky` accepts it, and an LU factorisation of it finds a
+        # zero pivot. The step reads the accepted Cholesky factor, so the fit raises no
+        # `SingularException`: it fits, or it raises the named error.
+        for seed in (12, 36)
+            X = 0.01 .* randn(StableRNG(seed), 12, 10)
+            ce = TylerCovariance(; w = eweights(1:12, 0.1))
+            out = try
+                cov(ce, X)
+            catch e
+                e
+            end
+            @test out isa DomainError || isposdef(out)
+        end
+        # The step equals the step that solves with the shape.
+        X = randn(StableRNG(1), 20, 3)
+        V = [2.0 0.3 0.1; 0.3 1.0 0.2; 0.1 0.2 0.5]
+        mu = vec(median(X; dims = 1))
+        d2 = POR.squared_distances(X, mu, V)
+        pos = trues(20)
+        pos[3] = false
+        C = POR.scatter_cholesky(V)
+        wt = ones(20)
+        step = POR.spatial_median_step(X, mu, C, d2, wt, pos)
+        a = ifelse.(pos, wt ./ sqrt.(d2), 0.0)
+        R = vec(transpose(X .- transpose(mu)) * a)
+        r = sqrt(dot(R, V \ R))
+        mt = vec(transpose(X) * a) / sum(a)
+        @test step ≈ max(0, 1 - 1 / r) * mt + min(1, 1 / r) * mu
+    end
     @testset "Element type, orientation and composition" begin
         X, = robust_test_sample(StableRNG(8), 200, 3)
         X32 = Float32.(X)
@@ -357,7 +567,8 @@ end
             @test !POR.supports_partial_fit(ce)
         end
         # The weights of a factory call reach `me` of MCD and `w` of Tyler.
-        @test POR.show_fields(MCDCovariance()) == (:me, :alg, :alpha, :shr, :ssc, :rw, :q)
+        @test POR.show_fields(MCDCovariance()) ==
+              (:me, :alg, :exact_fit, :alpha, :shr, :ssc, :rw, :q)
         @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :w, :q)
         w = eweights(1:200, 0.05)
         @test POR.factory(MCDCovariance(; me = MedianExpectedReturns()), w).me.w === w
@@ -365,6 +576,20 @@ end
         @test POR.factory(RobustExpectedReturns(; ce = TylerCovariance()), w).ce.w === w
         v = POR.port_opt_view(TylerCovariance(; me = MedianExpectedReturns()), 1:2)
         @test v isa TylerCovariance
+        # A robust fit needs data in general position, and an estimator that holds one
+        # answers for it through its fields (#2655). A plain or a gap-aware estimator does
+        # not.
+        for ce in (MCDCovariance(), TylerCovariance(), SCovariance(), MMCovariance(),
+                   PortfolioOptimisersCovariance(; ce = MCDCovariance()),
+                   POR.CorrelationCovariance(; ce = SCovariance()),
+                   Covariance(; me = RobustExpectedReturns()), RobustExpectedReturns())
+            @test POR.needs_general_position(ce)
+        end
+        for ce in (Covariance(), ExpWeightedCovariance(), SpearmanCovariance(),
+                   PortfolioOptimisersCovariance(), StatsBase.SimpleCovariance(),
+                   SimpleExpectedReturns(), nothing)
+            @test !POR.needs_general_position(ce)
+        end
     end
     @testset "Refusals" begin
         rng = StableRNG(3)

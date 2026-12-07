@@ -830,7 +830,7 @@ end
     @test !PO.graph_walked(1.0)
     @test !PO.graph_walked([1.0, 2.0])
     @test PO.graph_walked([EmpiricalPrior()])
-    @test isnothing(PO.field_reader_frames(nothing, "wf", :pe, false))
+    @test isnothing(PO.slot_frames(nothing, "wf", :pe, false))
     f() = PO.assert_graph_walk(wf, nothing, nothing, "")
     g() = PO.field_frames(wf.cbe, "cbe", false)
     f()

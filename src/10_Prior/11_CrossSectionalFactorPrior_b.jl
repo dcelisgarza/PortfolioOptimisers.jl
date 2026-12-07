@@ -395,3 +395,165 @@ function cross_sectional_live_regression(cre::AbstractCrossSectionalRegressionEs
                                                                                      lv),
                                                    lv = lv), lv)
 end
+"""
+    assert_cross_sectional_rows(st::ExposureSeries, lag::Integer)
+
+Check that a window of a [`CrossSectionalFactorPrior`](@ref) holds rows after the Descriptor warm-up, which leave at least two factor returns after the lag `lag`.
+
+The regression reads the exposures of the row `lag` observations before each return. It answers `t - lag` factor returns over `t` rows after the warm-up. The factor prior states a covariance of them, and a covariance of one observation is not a number. The first method of [`cross_sectional_regression_stage`](@ref) reads this check, so a direct call of that stage keeps the named refusal. The returns-matrix method of [`prior`](@ref) reads the same cause with [`cross_sectional_rows_message`](@ref), and gives the `NaN` estimate in its place.
+
+# Arguments
+
+  - `st`: The output of [`cross_sectional_exposure_stage`](@ref).
+  - `lag`: The exposure lag, `pe.lag`.
+
+# Validation
+
+  - `st.rw` is not empty. Raises an `ArgumentError` that names the factors whose exposure history holds no finite value.
+  - `length(st.rw) > lag`. Raises an `ArgumentError`.
+  - `length(st.rw) - lag >= 2`. Raises an `ArgumentError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`cross_sectional_rows_message`](@ref)
+  - [`cross_sectional_regression_stage`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function assert_cross_sectional_rows(st::ExposureSeries, lag::Integer)
+    msg = cross_sectional_rows_message(st, lag)
+    if !isnothing(msg)
+        throw(ArgumentError(msg))
+    end
+    return nothing
+end
+"""
+    cross_sectional_lag_rows_message(t::Integer, lag::Integer) -> Option{String}
+
+Return the cause when a window of a [`CrossSectionalFactorPrior`](@ref) is too short for its exposure lag, and `nothing` otherwise.
+
+The window is too short when its `t` rows after the Descriptor warm-up leave fewer than two factor returns after the lag `lag`.
+
+[`cross_sectional_rows_message`](@ref) reads it for a window whose rows are not all in the Descriptor warm-up. The call with no data of the carry fold reads it too. A window can cover every asset and still be too short for the lag. The prior then gives the `NaN` estimate with a warning that states the cause, see [`cross_sectional_no_asset_prior`](@ref). A solve over it fails, and its fallback chain runs.
+
+# Arguments
+
+  - `t`: The number of rows after the Descriptor warm-up.
+  - `lag`: The exposure lag, `pe.lag`.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, a sentence that names what the fit lacks and how to give it, or `nothing` when `t - lag >= 2`.
+
+# Related
+
+  - [`cross_sectional_rows_message`](@ref)
+  - [`cross_sectional_no_asset_prior`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function cross_sectional_lag_rows_message(t::Integer, lag::Integer)
+    if t <= lag
+        return "the exposures lag the returns by lag = $(lag), so a fit needs more than $(lag) observations after the Descriptor warm-up, and $(t) are left. Give more observations, shorten the warm-up of the Descriptors, or lower lag."
+    elseif t - lag < 2
+        return "the factor prior states a covariance of the factor returns, and a covariance of one observation is not a number, so a fit needs at least two observations after the Descriptor warm-up and the exposure lag of $(lag), and $(t - lag) is left. Give more observations, or shorten the warm-up of the Descriptors."
+    end
+    return nothing
+end
+"""
+    cross_sectional_rows_message(st::ExposureSeries, lag::Integer) -> Option{String}
+
+Return the cause when a window of a [`CrossSectionalFactorPrior`](@ref) leaves the regression no factor return to fit, and `nothing` otherwise.
+
+A window gives no fit in two cases. Its rows can lie wholly inside the Descriptor warm-up, so that [`cross_sectional_exposure_stage`](@ref) leaves `st.rw` empty. The cause is then the sentence of [`cross_sectional_warmup_message`](@ref), which names the factors whose exposure history holds no finite value. Otherwise, the rows after the warm-up can be too few for the exposure lag, see [`cross_sectional_lag_rows_message`](@ref).
+
+The returns-matrix method of [`prior`](@ref), [`scenario_count`](@ref) and [`prior_probability_factory`](@ref) read the cause before the regression. Such a window can cover every asset, and the prior then gives the `NaN` estimate with a warning that states the cause, see [`cross_sectional_no_asset_prior`](@ref). A solve over it fails, and its fallback chain runs. [`assert_cross_sectional_rows`](@ref) raises the cause.
+
+# Arguments
+
+  - `st`: The output of [`cross_sectional_exposure_stage`](@ref).
+  - `lag`: The exposure lag, `pe.lag`.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, a sentence that names what the fit lacks and how to give it, or `nothing`.
+
+# Related
+
+  - [`cross_sectional_warmup_message`](@ref)
+  - [`cross_sectional_lag_rows_message`](@ref)
+  - [`assert_cross_sectional_rows`](@ref)
+  - [`cross_sectional_no_asset_prior`](@ref)
+"""
+function cross_sectional_rows_message(st::ExposureSeries, lag::Integer)
+    if isempty(st.rw)
+        Zo, nf = isnothing(st.cc) ? (nothing, st.nf) : (st.cc.Z, vcat(st.nf, st.cc.nf))
+        return cross_sectional_warmup_message(cross_sectional_cold_factors(st.Ms, nf, Zo))
+    end
+    return cross_sectional_lag_rows_message(length(st.rw), lag)
+end
+"""
+    cross_sectional_warmup_message(cold::AbstractString) -> String
+
+Return the cause when every observation of a window of a [`CrossSectionalFactorPrior`](@ref) is in the Descriptor warm-up.
+
+[`cross_sectional_warmup`](@ref) raises this cause, and [`cross_sectional_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate with a warning. The call with no data of the carry fold gives it when it holds no row after the warm-up. That fold keeps no exposure history of the warm-up, so its sentence names no factor.
+
+# Arguments
+
+  - `cold`: The sentence of [`cross_sectional_cold_factors`](@ref), or `""`.
+
+# Returns
+
+  - `msg::String`: The cause, with the advice to give more observations or to shorten the warm-up.
+
+# Related
+
+  - [`cross_sectional_warmup`](@ref)
+  - [`cross_sectional_rows_message`](@ref)
+  - [`cross_sectional_cold_factors`](@ref)
+"""
+function cross_sectional_warmup_message(cold::AbstractString)
+    return "no observation of this Asset Panel carries an asset of the estimation universe with both a finite return and a finite Factor Exposure to every factor, so the whole history is Descriptor warm-up.$(cold) Give more observations, or shorten the warm-up of the Descriptors."
+end
+"""
+    cross_sectional_cold_rows(X::MatNum, Ms::Arr3Num, emsk::AbstractMatrix{Bool},
+                              nf::VecStr, Zo::Option{<:Arr3Num} = nothing) -> Int
+
+Return the number of leading cold observations of a Cross-Sectional Factor Prior, or the number of observations when every one is cold.
+
+[`cross_sectional_warmup`](@ref) states the definition of a cold observation, and refuses a history whose every observation is cold. This function refuses no such history, so [`cross_sectional_exposure_stage`](@ref) reads it, and a window wholly inside the warm-up leaves no row to fit.
+
+# Arguments
+
+  - `X`: Asset returns, `observations × assets`.
+  - `Ms`: The exposure history, `assets × factors × observations`.
+  - `emsk`: The estimation mask, `observations × assets`.
+  - `nf`: The name of each factor, the columns of `Ms` and then the columns of `Zo`.
+  - `Zo`: The exposure history of the observed factors, on the axes of `Ms`, or `nothing`.
+
+# Validation
+
+  - `nf` holds one name per factor of `Ms` and `Zo`. Raises a `DimensionMismatch`.
+  - The rules of [`cross_sectional_eligible`](@ref).
+
+# Returns
+
+  - `n::Int`: The count of leading cold observations, `size(X, 1)` when every observation is cold.
+
+# Related
+
+  - [`cross_sectional_warmup`](@ref)
+  - [`cross_sectional_eligible`](@ref)
+"""
+function cross_sectional_cold_rows(X::MatNum, Ms::Arr3Num, emsk::AbstractMatrix{Bool},
+                                   nf::VecStr, Zo::Option{<:Arr3Num} = nothing)::Int
+    K = size(Ms, 2) + (isnothing(Zo) ? 0 : size(Zo, 2))
+    @argcheck(length(nf) == K,
+              DimensionMismatch("the exposure history holds $K factors, but $(length(nf)) names were given"))
+    # The first observation that holds an eligible pair, as the carry fold finds it.
+    t = findfirst(any, eachrow(cross_sectional_eligible(X, Ms, emsk, Zo)))
+    return isnothing(t) ? size(X, 1) : t - 1
+end

@@ -31,6 +31,7 @@ pipe_config_paths
 pipe_prior_estimator
 cut_frames
 cut_children
+cut_slot_frames
 optimisation_steps
 front_steps
 pipe_terminal_optimiser

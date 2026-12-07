@@ -165,3 +165,44 @@ decided the design in the grilling of #2522 (2026-12-03), and #2539 builds it.
 - The `WeightFinaliser` docstring no longer states that a member changes no weight in its bounds.
   That is now a property of each member, because this member removes small positions in the
   bounds.
+
+## Amendment (2026-12-05)
+
+The maintainer ruled the two readings of § 9 that the judgement queue of #2340 held: the library
+offers every reading, and the user picks one (#2605). The defaults are the readings that § 9
+builds, so a call that names neither new field keeps its result.
+
+- **The retry rule is a field, `retry`.** It holds a member of the family `AbstractRetryRule`, or
+  `nothing`. The finaliser gives each run a cost: a failure the greatest, and a run that keeps the
+  budget zero. The rule gives the cost of a run that succeeds with a mass in cash, through the one
+  verb `retry_cost`. The finaliser tries the other choices of step 7 while the kept run costs more
+  than zero, and keeps the first run of the least cost.
+  - `FailureRetry()`, the default, is option B of § 9: such a run costs zero, so it stands.
+  - `BudgetRetry()` is option A: such a run costs one, so a later run that keeps the budget wins.
+  - `LeastCashRetry()` is option D: such a run costs the sum of the absolute masses in cash, so
+    the run of the least cash wins when no run keeps the budget.
+  - `retry = nothing` is option C: each run costs zero, and no other choice runs.
+
+  The family follows the `Abstract…Rule` families of the library, such as `AbstractWindowRule`
+  with `RollingWindow` and `SeedWindow`: each member names the run that stands. `nothing` is a
+  skipped procedure (ADR 0222). One cost verb lets a rule of the caller state any order of the
+  runs, where two predicates, one for the trigger and one for the choice, would fix the order of
+  A and D.
+- **`net` is a `Bool`, `true` by default.** Under `true`, a side whose rule is `nothing` sets the
+  mass that it frees against the mass that it lifts (the net reading of § 9). Under `false`, cash
+  takes each mass that the side frees, and each lift is a deficit for the rule of the other side
+  or for `d_src` (the reading of each mass). A switch with two values and no third reading in view
+  is a `Bool` (ADR 0222). It selects no source, so ADR 0044 asks for no named type.
+- **No new field takes a `TimeDependent` schedule**, as no other field of the finaliser does. The
+  `wf` field of an optimiser takes a schedule, so a schedule of the whole finaliser changes either
+  field for each fold. A view keeps both fields, which read no asset.
+- **The normal path pays no byte.** A first run that succeeds and moves no mass to cash returns
+  before the retry, as before. The retry loop stays inside `threshold_weight_finalise`, and it
+  returns a tuple of one concrete type on each branch. The measure took 4 000 random books against
+  the base 560ea270c7c. The weights, the return codes and the cause of each failure equal those of
+  the base. On the 1 582 books with a built-in rule that keep the budget, the bytes are equal. In
+  one process, the old and the new code take the same time, 4.18 ms for the sum of the least time
+  of each call. Between alternated processes, the new code is 1 % to 2 % slower. A `Val` type for
+  `net` did not close that gap, so the gap does not come from the test of `net`. A success with a
+  mass in cash pays 31 B less for each call, from the concrete tuple. A failure pays about 1.7 kB
+  more, because its report prints the finaliser, with its two new fields.

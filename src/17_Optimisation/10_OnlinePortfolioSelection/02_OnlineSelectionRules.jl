@@ -1,9 +1,377 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype of the rules that decide what the state of an Online Selection Rule holds for an asset outside the step, and so what the asset gets when it comes back.
+
+An asset leaves the step of a rule when the panel marks it inactive at the row, or when a reader of the rule cannot price it. The book holds a zero there. A rule keeps the entry of the asset in its state, and the member of this family decides what that entry is while the asset is out. So it decides the weight of the asset when the asset lists again. A member goes in the `relist` field of [`OnlinePortfolioSelection`](@ref), and every rule of the head reads it. [`BuyAndHold`](@ref) can hold a member of its own.
+
+The family exists because a relisting has more than one correct treatment. [`ResumeRelisting`](@ref), the default, keeps what the rule learned. [`ResetRelisting`](@ref) puts the asset back at its seed, for a ticker that lists again as a different company. [`ZeroRelisting`](@ref) is the literal buy-and-hold of [`BuyAndHold`](@ref) alone. The family is the counterpart in the online step of the [`AbstractCoverageAlgorithm`](@ref) of an available-case fit.
+
+# Interfaces
+
+In order to implement a new concrete type that works seamlessly with the library, subtype `AbstractRelistingAlgorithm` and implement the following method. The second method has a default.
+
+## parked_entries!
+
+  - `parked_entries!(out::AbstractVector, relist::AbstractRelistingAlgorithm, u::AbstractVector, imsk::BitVector, u0) -> Real`: Writes the entry of the iterate at each asset outside the mask `imsk` into `out`, and returns the mass that the assets of the mask keep. [`parked_iterate`](@ref) then spreads that mass over the mask in proportion to the step.
+
+### Arguments
+
+  - `out`: The output vector, written in place. Its entries on the mask are not read.
+  - `relist`: The concrete subtype instance.
+  - `u`: The iterate before the step.
+  - `imsk`: The mask of the step, `true` at an asset in the step.
+  - `u0`: The Start Allocation of the head, or `nothing` for the uniform start.
+
+### Returns
+
+  - `m::Real`: The mass of the mask after the step, the sum of `u` less the sum of the entries outside the mask.
+
+## resets_parked
+
+  - `resets_parked(relist::AbstractRelistingAlgorithm) -> Bool`: Whether a state that is not an iterate, such as a cumulative wealth or a gradient sum, holds its seed at an asset outside the step. The default is `false`: the state moves as the fund moves.
+
+### Examples
+
+```jldoctest
+julia> struct HalfRelisting <: PortfolioOptimisers.AbstractRelistingAlgorithm end
+
+julia> function PortfolioOptimisers.parked_entries!(out, ::HalfRelisting, u, imsk, u0)
+           out .= u ./ 2
+           return sum(u) - sum(out[.!imsk])
+       end;
+
+julia> PortfolioOptimisers.parked_iterate([0.5, 0.25, 0.25], [0.0, 0.5, 0.5], BitVector([0, 1, 1]),
+                                          nothing, HalfRelisting())
+3-element Vector{Float64}:
+ 0.25
+ 0.375
+ 0.375
+```
+
+# Related
+
+  - [`ResumeRelisting`](@ref)
+  - [`ResetRelisting`](@ref)
+  - [`ZeroRelisting`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+  - [`parked_iterate`](@ref)
+  - [`AbstractCoverageAlgorithm`](@ref)
+"""
+abstract type AbstractRelistingAlgorithm <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Keeps the state of an asset outside the step as the state of a sleeping expert, so the asset comes back with what the rule learned.
+
+This is the default rule. While the asset is out of the step, its entry moves as the fund moves, and the rule learns nothing about it. Each kind of state does this in one way:
+
+  - An iterate keeps the weight of the asset, and the step moves the rest of its mass alone, see [`parked_iterate`](@ref). The share of each asset outside the step, and the mass of the assets in it, do not change. This is the update of a sleeping expert for a rule that multiplies its own allocation. Every rule keeps such an iterate under this member, also a rule whose step reads the book, such as [`PassiveAggressiveMeanReversion`](@ref).
+  - The log wealth of [`WeakAggregatingAlgorithm`](@ref) and of [`TopK`](@ref) adds the log of the return of the fund on the assets in the step, so the asset earns the return of the fund.
+  - The gradient sums of [`NewtonStep`](@ref) add the gradient ``\\langle \\boldsymbol{b}, \\boldsymbol{g} \\rangle`` of the learner at the asset, which is one under log wealth. A zero would read as a loss of the whole position at each row.
+  - A belief variance, a gradient mass and the experts of a [`WindowedBestRate`](@ref) keep their entries.
+
+So an asset comes back at the weight that the state kept, and no multiplicative rule holds a zero for ever. It is the rule of [`DecayCoverage`](@ref) for a relisting.
+
+# Related
+
+  - [`AbstractRelistingAlgorithm`](@ref)
+  - [`ResetRelisting`](@ref)
+  - [`ZeroRelisting`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+  - [`parked_iterate`](@ref)
+  - [`DecayCoverage`](@ref)
+"""
+struct ResumeRelisting <: AbstractRelistingAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Puts the state of an asset outside the step back at its seed, so the asset comes back as an asset that lists late.
+
+While the asset is out of the step, its entry holds the seed of the state at each row. An iterate gives the asset its share of the Start Allocation, uniform when `w0` is `nothing`, and the assets in the step share the rest of the mass. The log wealth of [`WeakAggregatingAlgorithm`](@ref) and of [`TopK`](@ref) is zero, the gradient sums of [`NewtonStep`](@ref) and the gradient mass of [`AdaptiveSubgradient`](@ref) are those of the seed, and a belief variance is the seed variance. So the rule forgets what it learned about the asset.
+
+Use it when a relisted ticker is a different company, or when a corporate action makes the old series incomparable with the new one, as [`ResetCoverage`](@ref) does for a fit. The rule also applies to an asset that a reader of the rule cannot price, because the state does not hold the reason why the asset is out of the step.
+
+# Related
+
+  - [`AbstractRelistingAlgorithm`](@ref)
+  - [`ResumeRelisting`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+  - [`parked_iterate`](@ref)
+  - [`ResetCoverage`](@ref)
+"""
+struct ResetRelisting <: AbstractRelistingAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Drops the weight of an asset outside the step from the iterate of a [`BuyAndHold`](@ref), so the rule never buys the asset again.
+
+It is the literal reading of buy-and-hold. The iterate holds a zero at the asset from the first row at which the asset is out of the step, and the step of the rule multiplies the zero. So a zero is absorbing. An asset that departs is never bought again when it lists again, and an asset that lists after the start is never bought at all, because it is out of the step at the first row.
+
+!!! warning
+
+    Only [`BuyAndHold`](@ref) takes this rule, on its own `relist` field. [`OnlinePortfolioSelection`](@ref) refuses it, because a zero has no meaning for a rule whose state is not an allocation, such as the gradient sums of [`NewtonStep`](@ref).
+
+# Related
+
+  - [`AbstractRelistingAlgorithm`](@ref)
+  - [`ResumeRelisting`](@ref)
+  - [`BuyAndHold`](@ref)
+"""
+struct ZeroRelisting <: AbstractRelistingAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype of the rules that decide where a step starts when the book holds no mass on an asset in the step.
+
+The case arises when every asset that the book holds departs, or when the reader of a rule prices none of them. The step then meets `0 / 0`, and no limit decides it. A member goes in the `restart` field of [`OnlinePortfolioSelection`](@ref). `restart = nothing` takes no restart: the head holds the book of departed assets, and the Recursion Result fails until an asset of the book lists again, so the fallback answers.
+
+# Interfaces
+
+In order to implement a new concrete type that works seamlessly with the library, subtype `AbstractBookRestart`. The default is the uniform start, and a member with another start implements the following method:
+
+## book_restart!
+
+  - `book_restart!(r::AbstractVector, restart::AbstractBookRestart, w0, imsk::BitVector) -> AbstractVector`: Writes the start of the step over the assets of the mask into `r`, which holds the uniform allocation over them on entry, and returns `r`.
+
+### Arguments
+
+  - `r`: The start over the mask, written in place. It must sum to one.
+  - `restart`: The concrete subtype instance.
+  - `w0`: The Start Allocation of the head over the whole universe, or `nothing`.
+  - `imsk`: The mask of the step.
+
+### Returns
+
+  - `r::AbstractVector`: The start over the mask.
+
+### Examples
+
+```jldoctest
+julia> struct FirstRestart <: PortfolioOptimisers.AbstractBookRestart end
+
+julia> function PortfolioOptimisers.book_restart!(r, ::FirstRestart, w0, imsk)
+           r .= 0
+           r[1] = 1
+           return r
+       end;
+
+julia> PortfolioOptimisers.book_restart!(fill(0.5, 2), FirstRestart(), nothing,
+                                         BitVector([0, 1, 1]))
+2-element Vector{Float64}:
+ 1.0
+ 0.0
+```
+
+# Related
+
+  - [`UniformRestart`](@ref)
+  - [`StartAllocationRestart`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+  - [`investable_start`](@ref)
+"""
+abstract type AbstractBookRestart <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Starts a step from a book with no mass on an asset in the step at the uniform allocation over the assets in the step.
+
+This is the default rule. It needs no stated input, and it is the start of the family and the reading of [`renormalised_view`](@ref) for a slice with no mass. For a fund that holds every asset until it departs, it reinvests the proceeds of the departed book in the equal-weighted portfolio of the active assets.
+
+# Related
+
+  - [`AbstractBookRestart`](@ref)
+  - [`StartAllocationRestart`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+  - [`investable_start`](@ref)
+"""
+struct UniformRestart <: AbstractBookRestart end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Starts a step from a book with no mass on an asset in the step at the Start Allocation over the assets in the step, renormalised.
+
+A stated `w0` keeps its proportions, as the restart of a Learning-Rate Schedule does. When `w0` is `nothing`, or it has no mass on the assets in the step, the start is uniform, so the rule gives the answer of [`UniformRestart`](@ref).
+
+# Related
+
+  - [`AbstractBookRestart`](@ref)
+  - [`UniformRestart`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+  - [`investable_start`](@ref)
+"""
+struct StartAllocationRestart <: AbstractBookRestart end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Carries the iterate of a rule, and the state that the rule keeps beside it.
+
+[`BuyAndHold`](@ref), [`AggregatingAlgorithm`](@ref) and [`SwitchingWeighting`](@ref) multiply their own allocation, and the iterate is all their state. [`PassiveAggressiveMeanReversion`](@ref), [`AntiCorrelation`](@ref), [`FollowTheLeader`](@ref) and the rules that read a Price Relative Forecast step from their book, and the iterate is the book with the weight of each asset outside the step. A rule that reads a forecast keeps the state of its forecaster beside the iterate. Each rule seeds it with the Start Allocation. While every asset is active, the iterate is the allocation that the rule returned last. At a row with an asset outside the step, the book holds a zero at that asset and the iterate keeps the entry that the `relist` rule of the head gives it, see [`parked_iterate`](@ref). So the asset comes back at that weight, where a multiplicative step from a zero would hold the zero for ever.
+
+The state is mutable, and the update writes it in place. A rule with no inactive asset then pays for one pointer in the state of the head, where an immutable state that holds a vector costs 128 bytes at each row of a run of 40 assets.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`price_adjusted_iterate`](@ref)
+  - [`parked_iterate`](@ref)
+  - [`MirrorDescentState`](@ref)
+  - [`AbstractPartialFitState`](@ref)
+"""
+@concrete mutable struct AllocationIterateState <: AbstractPartialFitState
+    """
+    $(field_dict[:pf_n])
+    """
+    n
+    """
+    The iterate, over the full pinned universe or over the experts. It sums to one.
+    """
+    u
+    """
+    The state that the rule keeps beside the iterate, such as the [`ForecasterState`](@ref) of a forecaster that folds, or `nothing`.
+    """
+    st
+end
+function AllocationIterateState(n::Integer, u::AbstractVector)
+    return AllocationIterateState(n, u, nothing)
+end
+function merge_states(::AllocationIterateState, ::AllocationIterateState)
+    return throw(ArgumentError("an `AllocationIterateState` is not merged on its own: it holds an iterate that is order-dependent, so the head's state refuses the merge, and the state of the rule follows it."))
+end
+function Base.copy(x::AllocationIterateState)
+    return AllocationIterateState(x.n, copy(x.u), copy_column(x.st))
+end
+function port_opt_view(x::AllocationIterateState, i, args...)
+    return AllocationIterateState(x.n, renormalised_view(x.u, i),
+                                  rule_state_view(x.st, i, args...))
+end
+"""
+    rule_iterate(st::Nothing, w::AbstractVector)
+    rule_iterate(st::AllocationIterateState, w::AbstractVector)
+
+Returns the iterate from which a rule on an [`AllocationIterateState`](@ref) steps: the iterate of the state, or the allocation `w` when the state is `nothing`.
+
+A direct call of [`online_update!`](@ref) with no state keeps no iterate, so the rule steps from `w` and an asset outside the step comes back at zero. The head always seeds the state with [`rule_state_seed`](@ref).
+
+# Related
+
+  - [`AllocationIterateState`](@ref)
+  - [`step_iterate!`](@ref)
+"""
+function rule_iterate(::Nothing, w::AbstractVector)
+    return w
+end
+function rule_iterate(st::AllocationIterateState, ::AbstractVector)
+    return st.u
+end
+"""
+    price_adjusted_iterate(st::Nothing, w::AbstractVector, wh::AbstractVector, x::AbstractVector, imsk::Nothing, step::Option{<:ProjectionStep})
+    price_adjusted_iterate(st::AllocationIterateState, w::AbstractVector, wh::AbstractVector, x::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
+
+Returns the iterate of a rule, adjusted by the price relative `x` of the row and reduced to the Investable Mask `imsk`.
+
+It is the [`price_adjusted_allocation`](@ref) of the iterate, which the [`investable_book`](@ref) of the mask reduces first. While no asset was ever inactive, the iterate is the allocation `w` itself, and the function returns `wh`. A `nothing` state keeps no iterate, so it returns `wh`.
+
+# Arguments
+
+  - `st`: The state of the rule.
+  - `w`: The allocation held during the period.
+  - `wh`: The price-adjusted allocation of `w`.
+  - `x`: The price relative of the period.
+  - `imsk`: The Investable Mask of `x`, or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, whose restart rule [`investable_book`](@ref) reads, or `nothing` outside a fold.
+
+# Returns
+
+  - `q::AbstractVector`: The adjusted iterate, with a zero at every asset outside the mask.
+
+# Related
+
+  - [`AllocationIterateState`](@ref)
+"""
+function price_adjusted_iterate(::Nothing, ::AbstractVector, wh::AbstractVector,
+                                ::AbstractVector, ::Nothing, ::Option{<:ProjectionStep})
+    return wh
+end
+function price_adjusted_iterate(st::AllocationIterateState, w::AbstractVector,
+                                wh::AbstractVector, x::AbstractVector,
+                                imsk::Option{BitVector}, step::Option{<:ProjectionStep})
+    if st.u === w && isnothing(imsk)
+        return wh
+    end
+    return price_adjusted_allocation(investable_book(st.u, imsk, step), x)
+end
+"""
+    beside_iterate!(st::Nothing, fst)
+    beside_iterate!(st::AllocationIterateState, fst)
+    beside_iterate!(st::AllocationIterateState, ::T, fst::T) where {T}
+    beside_iterate!(st::AllocationIterateState, ::Any, fst)
+
+Puts the state `fst` that a rule keeps beside its iterate into the state `st`, and returns the state.
+
+The method on two arguments passes the state `st.st` that `st` holds as the second argument. The state is written in place when `fst` has the type of `st.st`. A forecaster that folds its first row changes the type of its state, so the function then returns a new state with the same count and iterate. A `nothing` state keeps nothing, so it returns `nothing`.
+
+# Related
+
+  - [`AllocationIterateState`](@ref)
+  - [`ForecastReadingRule`](@ref)
+"""
+function beside_iterate!(::Nothing, ::Any)
+    return nothing
+end
+function beside_iterate!(st::AllocationIterateState, fst)
+    return beside_iterate!(st, st.st, fst)
+end
+function beside_iterate!(st::AllocationIterateState, ::T, fst::T) where {T}
+    st.st = fst
+    return st
+end
+function beside_iterate!(st::AllocationIterateState, ::Any, fst)
+    return AllocationIterateState(st.n, st.u, fst)
+end
+"""
+    step_iterate!(st::Nothing, wn::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep}, relist = nothing)
+    step_iterate!(st::AllocationIterateState, wn::AbstractVector, imsk::Option{BitVector},
+                  step::Option{<:ProjectionStep},
+                  relist::AbstractRelistingAlgorithm = projection_step_relist(step))
+
+Writes the step of a rule that keeps an iterate into its state, and returns the state.
+
+The period count rises by one, and the iterate becomes [`parked_iterate`](@ref) of the new allocation `wn` at the mask `imsk`, under the relisting rule `relist`. While every asset is active, the iterate is `wn` itself. A `nothing` state keeps nothing, so it returns `nothing`.
+
+# Arguments
+
+  - `st`: The state of the rule.
+  - `wn`: The new allocation of the rule.
+  - `imsk`: The Investable Mask of the step, or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
+  - `relist`: The relisting rule of the rule, by default the `relist` rule of the head that [`projection_step_relist`](@ref) reads from `step`.
+
+# Related
+
+  - [`AllocationIterateState`](@ref)
+  - [`parked_iterate`](@ref)
+"""
+function step_iterate!(::Nothing, ::AbstractVector, ::Option{BitVector},
+                       ::Option{<:ProjectionStep}, ::Any = nothing)
+    return nothing
+end
+function step_iterate!(st::AllocationIterateState, wn::AbstractVector,
+                       imsk::Option{BitVector}, step::Option{<:ProjectionStep},
+                       relist::AbstractRelistingAlgorithm = projection_step_relist(step))
+    st.n += 1
+    st.u = parked_iterate(st.u, wn, imsk, step, relist)
+    return st
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Lets the allocation drift with the market and never trades it, the buy-and-hold benchmark (BAH).
 
-It is the benchmark of Section 3.1.1 of the online selection survey [lihoi2014](@cite). From the uniform Start Allocation it is the uniform buy-and-hold portfolio, which [lihoi2014](@citet) call the usual market index. The rule keeps no state and reads no rows.
+It is the benchmark of Section 3.1.1 of the online selection survey [lihoi2014](@cite). From the uniform Start Allocation it is the uniform buy-and-hold portfolio, which [lihoi2014](@citet) call the usual market index. The rule reads no rows. Its state is its iterate, an [`AllocationIterateState`](@ref), which is the allocation itself while every asset is active.
 
 # Mathematical definition
 
@@ -32,7 +400,15 @@ As the weighting of an [`ExpertMixture`](@ref), the rule reads the expert-return
 # Algorithm
 
  1. Compute `wh`, the Price-Adjusted Allocation of `w` over `x`.
- 2. Project `wh` onto the Allocation Set `set` with `alg.proj`, from `wh`. Return `st` unchanged, and the projection. `st` is the state of the rule: what the rule keeps from one update to the next, such as a Gram matrix or a belief covariance, or `nothing` for a rule that keeps nothing.
+ 2. Take `q`, the Price-Adjusted Allocation of the iterate `st.u`, with [`price_adjusted_iterate`](@ref). It is `wh` while every asset is active. `st` is the state of the rule: what the rule keeps from one update to the next, here an [`AllocationIterateState`](@ref).
+ 3. Project `q` onto the Allocation Set `set` with `alg.proj`, from `wh`, giving `wn`.
+ 4. Return the state with the period count raised by one and the iterate `wn`, and `wn`.
+
+At a row with an inactive asset, the steps run on the active assets alone, and the new allocation holds a zero at every other asset, see [`online_update!`](@ref). The iterate keeps the entry of an inactive asset that the relisting rule gives it, through [`parked_iterate`](@ref), so the asset comes back at that weight. The relisting rule is `relist`, or the `relist` rule of the head when `relist` is `nothing`.
+
+!!! warning
+
+    Under `relist = ZeroRelisting()`, a zero is absorbing. The iterate drops the weight of an asset at the first row at which the asset is out of the step, and the rule never buys the asset again. An asset that lists after the start is out of the step at the first row, so the rule never buys it at all.
 
 # Fields
 
@@ -40,7 +416,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    BuyAndHold(; proj::EuclideanProjection = EuclideanProjection()) -> BuyAndHold
+    BuyAndHold(; proj::EuclideanProjection = EuclideanProjection(),
+               relist::Option{<:AbstractRelistingAlgorithm} = nothing) -> BuyAndHold
 
 Keywords correspond to the struct's fields.
 
@@ -49,7 +426,13 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> BuyAndHold()
 BuyAndHold
-  proj ┴ EuclideanProjection()
+    proj ┼ EuclideanProjection()
+  relist ┴ nothing
+
+julia> BuyAndHold(; relist = ZeroRelisting())
+BuyAndHold
+    proj ┼ EuclideanProjection()
+  relist ┴ ZeroRelisting()
 ```
 
 # Related
@@ -58,6 +441,7 @@ BuyAndHold
   - [`OnlinePortfolioSelection`](@ref)
   - [`ExpertMixture`](@ref): the mixture whose default weighting this rule is.
   - [`price_adjusted_allocation`](@ref)
+  - [`AbstractRelistingAlgorithm`](@ref)
 
 # References
 
@@ -69,17 +453,35 @@ BuyAndHold
     $(field_dict[:proj])
     """
     proj
-    function BuyAndHold(proj::EuclideanProjection)
-        return new{typeof(proj)}(proj)
+    """
+    The relisting rule of the rule, or `nothing` to follow the `relist` rule of the head. [`ZeroRelisting`](@ref) is the literal buy-and-hold, which never buys an asset again after it departs.
+    """
+    relist
+    function BuyAndHold(proj::EuclideanProjection,
+                        relist::Option{<:AbstractRelistingAlgorithm})
+        return new{typeof(proj), typeof(relist)}(proj, relist)
     end
 end
-function BuyAndHold(; proj::EuclideanProjection = EuclideanProjection())::BuyAndHold
-    return BuyAndHold(proj)
+function BuyAndHold(; proj::EuclideanProjection = EuclideanProjection(),
+                    relist::Option{<:AbstractRelistingAlgorithm} = nothing)::BuyAndHold
+    return BuyAndHold(proj, relist)
 end
-function online_update!(alg::BuyAndHold, st, w::AbstractVector, x::AbstractVector, ::Any,
-                        set::AbstractAllocationSet, ::Option{<:AbstractVector} = nothing)
+function rule_state_seed(::BuyAndHold, w::AbstractVector,
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
+    return AllocationIterateState(0, w)
+end
+function online_update!(alg::BuyAndHold, st::AllocationIterateState, w::AbstractVector,
+                        x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
+                        ::Option{<:AbstractVector} = nothing)
+    imsk = relative_mask(x)
     wh = price_adjusted_allocation(w, x)
-    return st, project(alg.proj, set, wh, wh)
+    wn = project(alg.proj, set, price_adjusted_iterate(st, w, wh, x, imsk, step), wh, imsk,
+                 step)
+    # The rule's own `relist` rule wins, and `nothing` follows the rule of the head.
+    relist = something(alg.relist, projection_step_relist(step))
+    return step_iterate!(st, wn, imsk, step, relist), wn
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -112,6 +514,8 @@ On the simplex the projection returns ``\\boldsymbol{b}``, so the rule holds ``\
 
  1. Set `q` to `alg.w`, or to the uniform allocation over the assets of `w` when `alg.w` is `nothing`.
  2. Project `q` onto `set` with `alg.proj`, from the Price-Adjusted Allocation of `w` over `x`. Return `st` unchanged, and the projection. `st` is the state of the rule: what the rule keeps from one update to the next, such as a Gram matrix or a belief covariance, or `nothing` for a rule that keeps nothing.
+
+At a row with an inactive asset, the steps run on the active assets alone, and the new allocation holds a zero at every other asset, see [`online_update!`](@ref). The target is then `q` on the active assets, renormalised, or the start that the `restart` rule of the head gives when `q` has no mass there, see [`investable_book`](@ref). An asset that lists again gets its target.
 
 # Fields
 
@@ -190,9 +594,13 @@ function port_opt_view(alg::ConstantRebalancedPortfolio, i, args...)
 end
 function online_update!(alg::ConstantRebalancedPortfolio, st, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
-    q = isnothing(alg.w) ? fill(one(eltype(w)) / length(w), length(w)) : alg.w
-    return st, project(alg.proj, set, q, price_adjusted_allocation(w, x))
+    imsk = relative_mask(x)
+    b = isnothing(alg.w) ? fill(one(eltype(w)) / length(w), length(w)) : alg.w
+    return st,
+           project(alg.proj, set, investable_book(b, imsk, step),
+                   price_adjusted_allocation(w, x), imsk, step)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -285,6 +693,8 @@ Theorem 1 of [agarwal2006](@cite) bounds the regret against the best constant re
  6. Bind `st.A` onto `alg.proj` with [`gram_geometry`](@ref). Project `q` onto `set` in that geometry, from the Price-Adjusted Allocation of `w` over `x`, giving `wn`.
  7. Return a new state of the rule with the count raised by one, which holds the same `A` and `b`, and `wn`.
 
+At a row with an inactive asset, the steps run on the active assets alone, and the new allocation holds a zero at every other asset, see [`online_update!`](@ref). The system is solved on the rows and the columns of the active assets. The gradient of an inactive asset follows the `relist` rule of the head, through [`relisted_gradient`](@ref) and [`relisted_gram!`](@ref). Under [`ResumeRelisting`](@ref) it is the gradient ``\\langle \\boldsymbol{w}, \\boldsymbol{g} \\rangle`` of the learner on the active assets, which is one, so the asset earns the return of the fund. Under [`ResetRelisting`](@ref) the row and the column of the asset in `A` and its entry in `b` go back to the seed.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -363,22 +773,97 @@ function projection_geometry(::NewtonStep)
     return EuclideanProjection()
 end
 function rule_state_seed(::NewtonStep, w::AbstractVector,
-                         ::Option{<:AbstractAllocationSet} = nothing)
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     N = length(w)
     return NewtonStepState(0, Matrix{eltype(w)}(LinearAlgebra.I, N, N), zeros(eltype(w), N))
 end
 function online_update!(alg::NewtonStep, st::NewtonStepState, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
-    g = x ./ LinearAlgebra.dot(w, x)
+    imsk = relative_mask(x)
+    xr = investable_weights_view(imsk, x)
+    wr = investable_start(w, imsk, step)
+    relist = projection_step_relist(step)
+    g = relisted_gradient(xr ./ LinearAlgebra.dot(wr, xr), wr, imsk, relist)
     st.A .+= g * transpose(g)
     st.b .+= (1 + inv(alg.beta)) .* g
-    q = alg.delta .* (LinearAlgebra.Symmetric(st.A) \ st.b)
+    relisted_gram!(st, imsk, relist)
+    A, b = isnothing(imsk) ? (st.A, st.b) : (st.A[imsk, imsk], st.b[imsk])
+    q = alg.delta .* (LinearAlgebra.Symmetric(A) \ b)
     if !iszero(alg.eta)
         q .= (1 - alg.eta) .* q .+ alg.eta / length(q)
     end
-    wn = project(gram_geometry(alg.proj, st.A), set, q, price_adjusted_allocation(w, x))
+    wn = project(gram_geometry(alg.proj, st.A), set, expand_investable_weights(imsk, q),
+                 price_adjusted_allocation(w, x), imsk, step)
     return NewtonStepState(st.n + 1, st.A, st.b), wn
+end
+"""
+    relisted_gradient(g::AbstractVector, w::AbstractVector, imsk::Nothing, relist::AbstractRelistingAlgorithm)
+    relisted_gradient(g::AbstractVector, w::AbstractVector, imsk::BitVector, relist::AbstractRelistingAlgorithm)
+
+Expands the gradient of a [`NewtonStep`](@ref) on the active assets over the full universe, with the entry of an inactive asset that the `relist` rule of the head gives.
+
+Under [`ResumeRelisting`](@ref) an inactive asset takes the gradient of the learner, ``\\langle \\boldsymbol{w}, \\boldsymbol{g} \\rangle``, the specialist rule for a linear loss. Under log wealth it is one, the gradient of an asset that earns the return of the fund. Under [`ResetRelisting`](@ref) the entry is zero, and [`relisted_gram!`](@ref) puts the sums of the asset back at the seed. A `nothing` mask returns `g`.
+
+# Arguments
+
+  - `g`: The gradient on the active assets.
+  - `w`: The allocation of the learner on the active assets.
+  - `imsk`: The mask of the active assets, or `nothing`.
+  - `relist`: The `relist` rule of the head, from [`projection_step_relist`](@ref).
+
+# Returns
+
+  - `g::AbstractVector`: The gradient over the full universe.
+
+# Related
+
+  - [`NewtonStep`](@ref)
+  - [`relisted_gram!`](@ref)
+  - [`AbstractRelistingAlgorithm`](@ref)
+"""
+function relisted_gradient(g::AbstractVector, ::AbstractVector, ::Nothing,
+                           ::AbstractRelistingAlgorithm)
+    return g
+end
+function relisted_gradient(g::AbstractVector, w::AbstractVector, imsk::BitVector,
+                           relist::AbstractRelistingAlgorithm)
+    v = expand_investable_weights(imsk, g)
+    if !resets_parked(relist)
+        gw = LinearAlgebra.dot(w, g)
+        v .= ifelse.(imsk, v, gw)
+    end
+    return v
+end
+"""
+    relisted_gram!(st::NewtonStepState, imsk::Nothing, relist::AbstractRelistingAlgorithm)
+    relisted_gram!(st::NewtonStepState, imsk::BitVector, relist::AbstractRelistingAlgorithm)
+
+Puts the row and the column of the Gram matrix and the entry of the gradient sum of each inactive asset back at the seed. It does so under the [`ResetRelisting`](@ref) rule of the head, which `relist` holds.
+
+The seed is the identity matrix and the zero vector of [`NewtonStepState`](@ref). So an asset that lists again starts with no gradient, as an asset that lists late. Every other rule, and a `nothing` mask, leave the state unchanged. The function writes `st` in place and returns it.
+
+# Related
+
+  - [`NewtonStep`](@ref)
+  - [`relisted_gradient`](@ref)
+  - [`ResetRelisting`](@ref)
+"""
+function relisted_gram!(st::NewtonStepState, ::Nothing, ::AbstractRelistingAlgorithm)
+    return st
+end
+function relisted_gram!(st::NewtonStepState, imsk::BitVector,
+                        relist::AbstractRelistingAlgorithm)
+    if resets_parked(relist)
+        out = .!imsk
+        st.A[out, :] .= zero(eltype(st.A))
+        st.A[:, out] .= zero(eltype(st.A))
+        st.A[LinearAlgebra.diagind(st.A)[out]] .= one(eltype(st.A))
+        st.b[out] .= zero(eltype(st.b))
+    end
+    return st
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -648,7 +1133,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Moves the allocation the least distance that brings the last period's gross return down to `eps`, the passive aggressive mean reversion (PAMR).
 
-It is the rule of [li2012pamr](@citet). The rule sells what rose in the last period, a bet on mean reversion over one period. Its threshold bounds the return on the realised price relative from above. The threshold of [`ForecastReversion`](@ref) bounds the return on a forecast from below. The rule keeps no state and reads no rows.
+It is the rule of [li2012pamr](@citet). The rule sells what rose in the last period, a bet on mean reversion over one period. Its threshold bounds the return on the realised price relative from above. The threshold of [`ForecastReversion`](@ref) bounds the return on a forecast from below. The rule reads no rows. Its state is its iterate, an [`AllocationIterateState`](@ref), which is the allocation itself while every asset is active.
 
 # Mathematical definition
 
@@ -682,12 +1167,15 @@ Section 3.3.2 of [lihoi2014](@cite) restates the problem of PAMR as Equation 7, 
 
 # Algorithm
 
- 1. Compute `dev`, the price relative `x` minus its mean.
- 2. Compute `denom`, the sum of the squares of `dev`.
- 3. Compute `loss`, the hinge loss `max(0, dot(w, x) - eps)`.
- 4. Set `tau` to zero when `denom` is zero. Otherwise, set `tau` to the step of `alg.slack` from `loss` and `denom`.
- 5. Compute `q = w .- tau .* dev`.
- 6. Project `q` onto `set` with `alg.proj`, from the Price-Adjusted Allocation of `w` over `x`. Return `st` unchanged, and the projection. `st` is the state of the rule: what the rule keeps from one update to the next, such as a Gram matrix or a belief covariance, or `nothing` for a rule that keeps nothing.
+ 1. Read the iterate `u` of the state `st`, which is `w` while every asset is active. `st` is the state of the rule: what the rule keeps from one update to the next, here an [`AllocationIterateState`](@ref).
+ 2. Compute `dev`, the price relative `x` minus its mean.
+ 3. Compute `denom`, the sum of the squares of `dev`.
+ 4. Compute `loss`, the hinge loss `max(0, dot(u, x) - eps)`.
+ 5. Set `tau` to zero when `denom` is zero. Otherwise, set `tau` to the step of `alg.slack` from `loss` and `denom`.
+ 6. Compute `q = u .- tau .* dev`.
+ 7. Project `q` onto `set` with `alg.proj`, from the Price-Adjusted Allocation of `w` over `x`, giving `wn`. Write `wn` into the state with [`step_iterate!`](@ref), and return the state and `wn`.
+
+At a row with an inactive asset, the steps run on the active assets alone, and the new allocation holds a zero at every other asset, see [`online_update!`](@ref). The step starts from the iterate on the active assets, renormalised with [`investable_start`](@ref), and the iterate keeps the entry of an inactive asset that the `relist` rule of the head gives it, through [`parked_iterate`](@ref). So the asset comes back at that weight.
 
 # Fields
 
@@ -755,15 +1243,27 @@ function PassiveAggressiveMeanReversion(; eps::Real = 0.5,
                                         proj::EuclideanProjection = EuclideanProjection())::PassiveAggressiveMeanReversion
     return PassiveAggressiveMeanReversion(eps, slack, proj)
 end
-function online_update!(alg::PassiveAggressiveMeanReversion, st, w::AbstractVector,
+function rule_state_seed(::PassiveAggressiveMeanReversion, w::AbstractVector,
+                         ::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
+    return AllocationIterateState(0, w)
+end
+function online_update!(alg::PassiveAggressiveMeanReversion,
+                        st::Option{<:AllocationIterateState}, w::AbstractVector,
                         x::AbstractVector, ::Any, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
-    dev = x .- Statistics.mean(x)
+    imsk = relative_mask(x)
+    wr, xr = investable_start(rule_iterate(st, w), imsk, step),
+             investable_weights_view(imsk, x)
+    dev = xr .- Statistics.mean(xr)
     denom = sum(abs2, dev)
-    loss = max(zero(eltype(w)), LinearAlgebra.dot(w, x) - alg.eps)
+    loss = max(zero(eltype(w)), LinearAlgebra.dot(wr, xr) - alg.eps)
     tau = iszero(denom) ? zero(loss) : passive_aggressive_step(alg.slack, loss, denom)
-    q = w .- tau .* dev
-    return st, project(alg.proj, set, q, price_adjusted_allocation(w, x))
+    q = wr .- tau .* dev
+    wn = project(alg.proj, set, expand_investable_weights(imsk, q),
+                 price_adjusted_allocation(w, x), imsk, step)
+    return step_iterate!(st, wn, imsk, step), wn
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -952,6 +1452,8 @@ Under [`BlendPoint`](@ref) with [`ExponentiatedGradient`](@ref) as the weighting
  6. Project `q` onto `set` with [`blend_projection`](@ref) in `alg.proj`, from the Price-Adjusted Allocation of `w` over `x`, giving `wn`.
  7. Return a new state of the rule with the count raised by one, which holds the new `pst` and `p`, and `wn`.
 
+At a row with an inactive asset, the expert returns and the blend read each expert on the active assets, renormalised with [`investable_book`](@ref), and the projection of the blend is at the active assets.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -994,7 +1496,8 @@ ExpertMixture
           │ MirrorDescent ⋯
           │ NewtonStep ⋯
       alg ┼ BuyAndHold
-          │   proj ┴ EuclideanProjection()
+          │     proj ┼ EuclideanProjection()
+          │   relist ┴ nothing
      eset ┼ nothing
      proj ┼ EuclideanProjection()
      grad ┼ OwnPoint()
@@ -1099,13 +1602,16 @@ function projection_geometry(alg::ExpertMixture)
     return alg.proj
 end
 function rule_state_seed(alg::ExpertMixture, w::AbstractVector,
-                         set::Option{<:AbstractAllocationSet} = nothing)
+                         set::Option{<:AbstractAllocationSet} = nothing,
+                         step::Option{<:ProjectionStep} = nothing)
     K = length(alg.experts)
-    h = [project_start(projection_geometry(e), set, expert_start_allocation(e, w))
+    h = [project_start(projection_geometry(e), set, expert_start_allocation(e, w), step)
          for e in alg.experts]
-    p = expert_start_weights(alg, K, eltype(w))
-    return ExpertMixtureState(0, map(k -> rule_state_seed(alg.experts[k], h[k], set), 1:K),
-                              h, rule_state_seed(alg.alg, p), p)
+    pstep = expert_weighting_step(step)
+    p = expert_start_weights(alg, K, eltype(w), pstep)
+    return ExpertMixtureState(0,
+                              map(k -> rule_state_seed(alg.experts[k], h[k], set, step),
+                                  1:K), h, rule_state_seed(alg.alg, p, nothing, pstep), p)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1125,6 +1631,7 @@ The start is `p0`, or the uniform weights when `p0` is `nothing`. The projection
   - `alg`: The mixture.
   - `K`: The number of experts.
   - `datatype`: The numeric type of the weights.
+  - `step`: The step of the weighting, from [`expert_weighting_step`](@ref), which takes a Held Step of the projection.
 
 # Returns
 
@@ -1136,15 +1643,37 @@ The start is `p0`, or the uniform weights when `p0` is `nothing`. The projection
   - [`resolve_allocation_set`](@ref)
   - [`project`](@ref)
 """
-function expert_start_weights(alg::ExpertMixture, K::Integer, datatype::DataType)
+function expert_start_weights(alg::ExpertMixture, K::Integer, datatype::DataType,
+                              step::Option{<:ProjectionStep})
     p0 = something(alg.p0, fill(one(datatype) / K, K))
     return project(projection_geometry(alg.alg),
-                   resolve_allocation_set(alg.eset, K, false, datatype), p0, p0)
+                   resolve_allocation_set(alg.eset, K, false, datatype), p0, p0, nothing,
+                   step)
 end
 # No start and no set: the uniform start needs no projection.
 function expert_start_weights(::ExpertMixture{<:Any, <:Any, Nothing, <:Any, <:Any, Nothing},
-                              K::Integer, datatype::DataType)
+                              K::Integer, datatype::DataType, ::Option{<:ProjectionStep})
     return fill(one(datatype) / K, K)
+end
+"""
+    expert_weighting_step(step::Nothing)
+    expert_weighting_step(step::ProjectionStep)
+
+Returns the [`ProjectionStep`](@ref) of the weighting of an [`ExpertMixture`](@ref), from the step `step` of the row, or `nothing` outside a fold.
+
+The weighting moves on the Expert Set, over the experts and not over the assets. Its step holds no rows and no Start Allocation, because both are stated over the assets. It shares the log of Held Steps with `step`, so a hold of the weighting is a hold of the row. Its relatives have no Investable Mask, so it reads no `relist` or `restart` rule.
+
+# Related
+
+  - [`ExpertMixture`](@ref)
+  - [`expert_start_weights`](@ref)
+"""
+function expert_weighting_step(::Nothing)
+    return nothing
+end
+function expert_weighting_step(step::ProjectionStep)
+    return ProjectionStep(nothing, step.ts, nothing, step.relist, step.restart, nothing,
+                          step.held)
 end
 """
     expert_start_allocation(alg::AbstractOnlinePortfolioSelectionAlgorithm, w::AbstractVector)
@@ -1184,21 +1713,26 @@ function expert_start_allocation(alg::ConstantRebalancedPortfolio, w::AbstractVe
 end
 function online_update!(alg::ExpertMixture, st::ExpertMixtureState, w::AbstractVector,
                         x::AbstractVector, rows, set::AbstractAllocationSet,
+                        step::Option{<:ProjectionStep} = nothing,
                         ::Option{<:AbstractVector} = nothing)
-    r = [LinearAlgebra.dot(h, x) for h in st.h]
+    imsk = relative_mask(x)
+    xc = cash_relative(x)
+    r = [LinearAlgebra.dot(investable_book(h, imsk, step), xc) for h in st.h]
     point = gradient_point(alg.grad, w)
     for (k, e) in enumerate(alg.experts)
-        st.st[k], st.h[k] = online_update!(e, st.st[k], st.h[k], x, rows, set, point)
+        st.st[k], st.h[k] = online_update!(e, st.st[k], st.h[k], x, rows, set, step, point)
     end
     # The weighting moves on the Expert Set, the bare simplex over the experts by default.
+    # Its step holds no rows of assets, and it writes its holds into the log of the row.
     pst, p = online_update!(alg.alg, st.pst, st.p, r, nothing,
-                            resolve_allocation_set(alg.eset, length(r), false, eltype(w)))
+                            resolve_allocation_set(alg.eset, length(r), false, eltype(w)),
+                            expert_weighting_step(step))
     q = zeros(eltype(w), length(w))
     for (k, h) in enumerate(st.h)
-        q .+= p[k] .* h
+        q .+= p[k] .* investable_book(h, imsk, step)
     end
     # The blend meets the head's set once more, in the mixture's own geometry.
-    wn = blend_projection(alg.proj, set, q, price_adjusted_allocation(w, x))
+    wn = blend_projection(alg.proj, set, q, price_adjusted_allocation(w, x), imsk, step)
     return ExpertMixtureState(st.n + 1, st.st, st.h, pst, p), wn
 end
 """
@@ -1348,7 +1882,9 @@ function UniversalPortfolio(; N::Integer, n_experts::Integer = 2000, alpha::Num_
     experts = [ConstantRebalancedPortfolio(; w = B[:, k], proj = proj) for k in 1:n_experts]
     return ExpertMixture(; experts = experts, alg = alg, eset = eset)
 end
-export BuyAndHold, ConstantRebalancedPortfolio, NewtonStep, LinearSlack, QuadraticSlack,
-       PassiveAggressiveMeanReversion, OwnPoint, BlendPoint, ExpertMixture,
-       UniversalPortfolio
-public AbstractPassiveAggressiveSlack, passive_aggressive_step
+export ResumeRelisting, ResetRelisting, ZeroRelisting, UniformRestart,
+       StartAllocationRestart, BuyAndHold, ConstantRebalancedPortfolio, NewtonStep,
+       LinearSlack, QuadraticSlack, PassiveAggressiveMeanReversion, OwnPoint, BlendPoint,
+       ExpertMixture, UniversalPortfolio
+public AbstractRelistingAlgorithm, AbstractBookRestart, AbstractPassiveAggressiveSlack,
+       passive_aggressive_step

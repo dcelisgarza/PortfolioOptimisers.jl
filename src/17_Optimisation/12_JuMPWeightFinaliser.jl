@@ -282,7 +282,7 @@ function reader_frames(wf::JuMPWeightFinaliser, path::AbstractString, refit::Boo
     # The finaliser fits its own prior only for a block that reads one, as a programme set
     # does, and a regression reader of the block then reads the loadings of that prior.
     return if isnothing(wf.pe)
-        # A field that holds `nothing` adds no frame and no path, see `field_reader_frames`.
+        # A field that holds `nothing` adds no frame and no path, see `slot_frames`.
         field_frames(wf, path, refit)
     elseif !block_reads_prior(wf.cbe)
         field_frames(wf, path, refit, filter(!=(:pe), fieldnames(typeof(wf))))

@@ -1426,7 +1426,7 @@ The measure holds its reader in `ucs`, so the walk passes through to the set at 
   - [`ucs_risk_measure`](@ref)
 """
 function reader_frames(r::UncertaintySetVariance, path::AbstractString, refit::Bool)
-    return reader_frames(r.ucs, join_path(path, :ucs), refit)
+    return @something(slot_frames(r.ucs, path, :ucs, refit), ReturnsFrames())
 end
 function port_opt_view(r::UncertaintySetVariance, i, args...)
     ucs = port_opt_view(r.ucs, i)

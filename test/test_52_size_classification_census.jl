@@ -63,11 +63,12 @@ end
             path = joinpath(dir, "fixture.jl")
             write(path, text)
             counts = S.line_counts(path)
-            tally = Dict("code" => 0, "doc" => 0, "comment" => 0, "blank" => 0)
+            tally = Dict("code" => 0, "doc" => 0, "comment" => 0, "blank" => 0,
+                         "include" => 0)
             for k in expected
                 tally[k] += 1
             end
-            for k in ("code", "doc", "comment", "blank")
+            for k in S.KINDS
                 if counts[k] != tally[k]
                     @info "$name: $k lines" measured = counts[k] expected = tally[k] text
                 end
@@ -209,7 +210,7 @@ end
         for f in files
             path = joinpath(root, f)
             c = S.line_counts(path)
-            if c["code"] + c["doc"] + c["comment"] + c["blank"] != c["total"]
+            if sum(c[k] for k in S.KINDS) != c["total"]
                 push!(bad_partition, f)
             end
             if c["total"] != countlines(path)
@@ -218,6 +219,26 @@ end
         end
         @test isempty(bad_partition)
         @test isempty(bad_total)
+    end
+
+    @testset "an include line is a manifest entry and moves no code (#2621)" begin
+        # The entry file holds one `include("path")` line for each file of the library. They are
+        # not logic, so they are counted as `include`, and a logic line beside them still counts.
+        text = "module M\ninclude(\"a.jl\")\ninclude(\"b.jl\")  # note\nx = 1\nend\n"
+        agrees("include lines", text, ["code", "include", "include", "code", "code"])
+        agrees("an include with logic",
+               "f(x) = include(x)\ninclude.(fs)\nx = include(\"a.jl\")",
+               ["code", "code", "code"])
+        agrees("an include that carries more is code",
+               "include(f, \"a.jl\")\nBase.include(M, \"a.jl\")\ninclude(\"a.jl\"; k = 1)\n" *
+               "include(\"a.jl\"); x = 1\ninclude(\"a.jl\") |> f\n@eval include(\"a.jl\")\n" *
+               "include(joinpath(d, \"a.jl\"))", fill("code", 7))
+        agrees("an include over two lines is two include lines", "include(\n\"a.jl\")",
+               ["include", "include"])
+        agrees("an include of an interpolated path is code",
+               "include(\"\$(f()).jl\")\ninclude(\"a\$x.jl\")", ["code", "code"])
+        agrees("an include in a function", "function f()\n    include(\"a.jl\")\nend",
+               ["code", "include", "code"])
     end
 
     # ------------------------------------------------------------------- the pass rule
@@ -278,13 +299,13 @@ end
             # Under the threshold the ceiling is the threshold, and a row under it changes nothing.
             got = lines(Dict("src/a.jl" => row(1)))
             @test got[1] ==
-                  "src/a.jl: 2 code, 3 doc, 0 comment, 0 blank, 5 total. Ceiling 3 (the threshold), 1 to spare."
+                  "src/a.jl: 2 code, 3 doc, 0 comment, 0 blank, 0 include, 5 total. Ceiling 3 (the threshold), 1 to spare."
             # A file with no row takes the threshold too, and a file over it says so.
             @test got[2] ==
-                  "src/big.jl: 5 code, 0 doc, 0 comment, 0 blank, 5 total. Ceiling 3 (the threshold), 2 OVER: `check` fails."
+                  "src/big.jl: 5 code, 0 doc, 0 comment, 0 blank, 0 include, 5 total. Ceiling 3 (the threshold), 2 OVER: `check` fails."
             # A file outside `src/` and `ext/` has a count and no ceiling.
             @test got[3] ==
-                  "docs/x.jl: 1 code, 0 doc, 0 comment, 0 blank, 1 total. Outside `src/` and `ext/`, so the size gate does not measure it."
+                  "docs/x.jl: 1 code, 0 doc, 0 comment, 0 blank, 0 include, 1 total. Outside `src/` and `ext/`, so the size gate does not measure it."
             # Over the threshold a file is held at its recorded number.
             @test endswith(lines(Dict("src/big.jl" => row(6)))[2],
                            "Ceiling 6 (the baseline), 1 to spare.")
@@ -324,11 +345,10 @@ end
         @test !isempty(rows)
         bad_keys = [f
                     for (f, r) in rows
-                    if !all(k -> haskey(r, k) && r[k] isa Int, S.ROW_NUMBERS)]
+                    if !all(k -> (haskey(r, k) || k == "include") && get(r, k, 0) isa Int,
+                            S.ROW_NUMBERS)]
         @test isempty(bad_keys)
-        bad_sum = [f
-                   for (f, r) in rows
-                   if r["code"] + r["doc"] + r["comment"] + r["blank"] != r["total"]]
+        bad_sum = [f for (f, r) in rows if sum(get(r, k, 0) for k in S.KINDS) != r["total"]]
         @test isempty(bad_sum)
         @test all(f -> S.CodeHealth.in_scope(f), keys(rows))
     end

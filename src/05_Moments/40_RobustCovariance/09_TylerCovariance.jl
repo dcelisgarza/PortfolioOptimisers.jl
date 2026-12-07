@@ -18,6 +18,12 @@ No copy of [tyler1987](@cite) or of [hettmansperger2002](@cite) was found, so th
 
     A fixed centre that is not robust moves with the outliers, and a variance estimator that is not robust gives the outliers a large weight in the scale. `SimpleExpectedReturns` and `SimpleVariance` are such estimators. Use `me = nothing` or a [`MedianExpectedReturns`](@ref) or a [`RobustExpectedReturns`](@ref), and `ve = nothing`.
 
+!!! warning
+
+    With `me = nothing`, the fit solves the location with the shape. On a window that is short against the number of assets, the location can approach an observation. The shape then becomes singular. The fit raises a `DomainError` that names this cause. Examples are 12 observations of 10 assets with no shrinkage, and 5 observations of 3 assets with [`PenalisedShrinkage`](@ref) at a small intensity. A fixed centre, such as `me = MedianExpectedReturns()`, a larger shrinkage intensity or a longer window avoids the raise.
+
+    [`ConditionNumberIntensity`](@ref) takes the smallest larger intensity at which the fit converges and meets its `max_cond`, under its default `joint_fit = ClimbJointFit()`. Its field `joint_fit` holds the other rules, see [`AbstractJointFitRule`](@ref). Every other rule of the intensity takes the smallest larger intensity at which the fit converges. An intensity that is a number stays as it is.
+
 The estimator has no exact update, so an [`Online`](@ref) wrapper refits it over the rows of its Sample Buffer, see [`SampleBufferState`](@ref).
 
 # Mathematical definition
@@ -240,6 +246,53 @@ end
 function effective_observation_count(ce::TylerCovariance, X::MatNum; kwargs...)
     return observation_weight_count(get_observation_weights(ce.w, X), size(X, 1))
 end
+# The shape reads the observation weights, as the fit does (#2604, #2612). `fit_rows_message`
+# documents every method.
+function fit_rows_message(ce::TylerCovariance, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
+    fixed = !isnothing(ce.me)
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, fixed), ce, X, pnl,
+                             active_mask)
+end
+"""
+    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, fixed::Bool) -> Option{String}
+    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, fixed::Bool)
+        -> Option{String}
+
+Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over observations of weights `wt` and `p` assets, and `nothing` when no limit does.
+
+The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights, on `p` and on whether the centre is fixed. A fit with no fixed centre solves the location too, and with no more observations than assets its bound is higher.
+
+# Arguments
+
+  - `shr`: The shrinkage, or `nothing`.
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
+  - `p`: The number of assets.
+  - `fixed`: Whether the fit has a fixed centre, which it has when `me` is not `nothing`.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`fit_rows_message`](@ref)
+  - [`tyler_rows_message`](@ref)
+  - [`tyler_intensity_message`](@ref)
+"""
+function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, ::Bool)
+    return tyler_rows_message(nothing, count(!iszero, wt), p)
+end
+function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, fixed::Bool)
+    msg = tyler_rows_message(shr, count(!iszero, wt), p)
+    return if isnothing(msg)
+        tyler_intensity_message(shr.alg, shr.intensity, tyler_intensity_bound(wt, p, fixed))
+    else
+        msg
+    end
+end
 """
     away_from_centre(d2::VecNum) -> BitVector
 
@@ -263,21 +316,22 @@ function away_from_centre(d2::VecNum)
     return d2 .> eps(eltype(d2)) * Statistics.median(d2)
 end
 """
-    tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
-                      centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
-        -> Tuple{VecNum, MatNum}
+    tyler_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
+                reg::Option{<:ShapeShrinkage}) -> Option{Tuple{VecNum, MatNum, Bool}}
 
-Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and, with no fixed centre, for the location.
+Iterates the fixed-point equations of [`TylerCovariance`](@ref) for the shape and, with no fixed centre, for the location.
+
+A search over the shrinkage intensity reads the result, so the function does not raise on a singular shape and does not warn.
 
 # Algorithm
 
  1. Start the location at the coordinatewise weighted median, or at `centre`. Start the shape at the diagonal matrix of the squares of the robust scales of the centred columns, from [`robust_column_scale`](@ref), scaled to the trace `p`. The start does not move the fixed point, and an outlier of any size does not make it singular.
  2. Repeat at most [`TYLER_MAX_ITER`](@ref) times:
-     1. Compute the squared distances `d2` in the metric of the shape with [`squared_distances`](@ref). An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
+     1. Factor the shape with [`scatter_cholesky`](@ref). When the shape is not positive definite, return `nothing`. Compute the squared distances `d2` in the metric of the shape, as [`squared_distances`](@ref) does. An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
      2. Update the shape with [`tyler_shape_step`](@ref), and scale it to the trace `p`, or shrink it with [`shrink_shape!`](@ref).
      3. With no fixed centre, update the location with [`spatial_median_step`](@ref).
-     4. Stop when the relative change of the shape and the change of the location in the metric of the shape are both below `sqrt(eps)`.
- 3. Warn when the iterations do not converge, and return the last iterate.
+     4. Stop when the relative change of the shape and the change of the location are both below `sqrt(eps)`. [`shape_converged`](@ref) measures the change of the location in the metric of the scatter ``s_0 \\mathbf{V}``. ``s_0`` is the mean of the squared robust scales of step 1, so ``s_0`` times the start shape is the start scatter. With observation weights, ``s_0`` reads the weighted scales of [`quantile_scale`](@ref) instead. These are the scales of the observations that carry the weight. The test does not change when the data are multiplied by a constant. ``s_0`` stays fixed, so a shape that becomes singular does not loosen the test.
+ 3. Return the last iterate.
 
 # Arguments
 
@@ -288,11 +342,12 @@ Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and,
 
 # Returns
 
-  - `(mu, V)`: The location and the shape. The shape has the trace `p`, unless the form of `reg` is [`PenalisedShrinkage`](@ref).
+  - `(mu, V, done)`: The location, the shape, and whether the iterations converged. The shape has the trace `p`, unless the form of `reg` is [`PenalisedShrinkage`](@ref).
+  - `nothing`: The shape of an iterate is singular. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation. A window that is short against the number of assets can give either.
 
 # Related
 
-  - [`TylerCovariance`](@ref)
+  - [`tyler_fixed_point`](@ref)
   - [`tyler_shape_step`](@ref)
   - [`spatial_median_step`](@ref)
 
@@ -301,8 +356,10 @@ Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and,
   - $(ref_dict[:tyler1987])
   - $(ref_dict[:hettmansperger2002])
 """
-function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
-                           centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
+@inline function tyler_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                             centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
+    # Inlined, so that the `nothing` or the tuple of the result is not boxed on the path of
+    # `tyler_fixed_point`, which is the path of every fit (32 bytes a fit, measured).
     wt = observation_weight_vector(X, w)
     mu = if isnothing(centre)
         [observation_median(view(X, :, j), w) for j in axes(X, 2)]
@@ -313,22 +370,73 @@ function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
     s = map(robust_column_scale, eachcol(D))
     V = trace_normalise!(Matrix(LinearAlgebra.Diagonal(abs2.(s))))
     tol = sqrt(eps(real(eltype(V))))
+    # The start scatter is the diagonal of the robust variances, `s0` times the start shape.
+    # With weights, the scales of the weighted observations, which `tyler_fit` whitens with.
+    sw = isnothing(w) ? s : map(x -> quantile_scale(x, w), eachcol(D))
+    s0 = sum(abs2, sw) / size(X, 2)
     for _ in 1:TYLER_MAX_ITER
-        d2 = squared_distances(X, mu, V)
+        C = scatter_cholesky(V)
+        if isnothing(C)
+            return nothing
+        end
+        d2 = vec(sum(abs2, D / C.U; dims = 2))
         pos = away_from_centre(d2)
         Vs = tyler_shape_step(D, d2, wt, pos)
         Vn = isnothing(reg) ? trace_normalise!(Vs) : shrink_shape!(reg.alg, Vs, reg.rho)
-        mun = isnothing(centre) ? spatial_median_step(X, mu, V, d2, wt, pos) : mu
-        dmu = squared_distances(transpose(mun), mu, V)[1]
-        done = LinearAlgebra.norm(Vn - V) <= tol * LinearAlgebra.norm(V) && dmu <= tol^2
+        mun = isnothing(centre) ? spatial_median_step(X, mu, C, d2, wt, pos) : mu
+        done = shape_converged(mu, V, mun, Vn, s0, tol)
         mu, V = mun, Vn
         D = X .- transpose(mu)
         if done
-            return mu, V
+            return mu, V, true
         end
     end
-    @warn("The fixed point of Tyler's M-estimator did not converge in $(TYLER_MAX_ITER) iterations. The last iterate is returned.",
-          maxlog = log_limit(:warn), _id = @log_id())
+    return mu, V, false
+end
+"""
+    tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                      centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
+        -> Tuple{VecNum, MatNum}
+
+Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and, with no fixed centre, for the location.
+
+The function iterates with [`tyler_steps`](@ref), and warns when the iterations do not converge. It then returns the last iterate.
+
+# Arguments
+
+  - `X`: The data matrix, `observations × assets`.
+  - `w`: The observation weights, or `nothing`.
+  - `centre`: The fixed centre, or `nothing`.
+  - `reg`: The shrinkage to the identity matrix, or `nothing`.
+
+# Validation
+
+  - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a `DomainError`. With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular. The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
+
+# Returns
+
+  - `(mu, V)`: The location and the shape. The shape has the trace `p`, unless the form of `reg` is [`PenalisedShrinkage`](@ref).
+
+# Related
+
+  - [`TylerCovariance`](@ref)
+  - [`tyler_steps`](@ref)
+"""
+function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                           centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
+    fit = tyler_steps(X, w, centre, reg)
+    @argcheck(!isnothing(fit),
+              DomainError(size(X),
+                          if isnothing(centre)
+                              "the Tyler shape became singular in its fixed point. The observations lie on a hyperplane, or the location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"
+                          else
+                              "the Tyler shape became singular in its fixed point. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give. Use a larger shrinkage intensity or a longer window"
+                          end))
+    mu, V, done = fit
+    if !done
+        @warn("The fixed point of Tyler's M-estimator did not converge in $(TYLER_MAX_ITER) iterations. The last iterate is returned.",
+              maxlog = log_limit(:warn), _id = @log_id())
+    end
     return mu, V
 end
 """
@@ -406,18 +514,18 @@ function tyler_shape_step(D::MatNum, d2::VecNum, wt::VecNum, pos::AbstractVector
     return size(D, 2) * (transpose(A) * A) / sum(wt[pos])
 end
 """
-    spatial_median_step(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
-                        pos::AbstractVector{Bool}) -> Vector
+    spatial_median_step(X::MatNum, mu::VecNum, C::LinearAlgebra.Cholesky, d2::VecNum,
+                        wt::VecNum, pos::AbstractVector{Bool}) -> Vector
 
-Returns one step of the weighted spatial median in the metric of the shape `V`, the location equation of [`TylerCovariance`](@ref).
+Returns one step of the weighted spatial median in the metric of the shape with the Cholesky factorisation `C`, the location equation of [`TylerCovariance`](@ref).
 
-The step is the Weiszfeld step ``\\tilde{\\boldsymbol{\\mu}} = \\sum_t (w_t/d_t) \\boldsymbol{x}_t / \\sum_t (w_t/d_t)`` over the observations away from the centre. When some observations are at the centre, with the total weight ``\\eta``, the step is the modification of Vardi and Zhang: ``\\max(0, 1 - \\eta/r) \\tilde{\\boldsymbol{\\mu}} + \\min(1, \\eta/r) \\boldsymbol{\\mu}``, where ``r`` is the length of ``\\sum_t w_t (\\boldsymbol{x}_t - \\boldsymbol{\\mu})/d_t`` in the metric of `V`. The R package `ICSNP`, version 1.2-0, takes the same step in its spatial median.
+The step is the Weiszfeld step ``\\tilde{\\boldsymbol{\\mu}} = \\sum_t (w_t/d_t) \\boldsymbol{x}_t / \\sum_t (w_t/d_t)`` over the observations away from the centre. When some observations are at the centre, with the total weight ``\\eta``, the step is the modification of Vardi and Zhang: ``\\max(0, 1 - \\eta/r) \\tilde{\\boldsymbol{\\mu}} + \\min(1, \\eta/r) \\boldsymbol{\\mu}``, where ``r`` is the length of ``\\sum_t w_t (\\boldsymbol{x}_t - \\boldsymbol{\\mu})/d_t`` in the metric of the shape. The function reads ``r`` with the factor of `C`, which [`scatter_cholesky`](@ref) accepted, so it solves no other factorisation of the shape. The R package `ICSNP`, version 1.2-0, takes the same step in its spatial median.
 
 # Arguments
 
   - `X`: The data matrix, `observations × assets`.
   - `mu`: The location.
-  - `V`: The shape.
+  - `C`: The Cholesky factorisation of the shape.
   - `d2`: The squared distance of each observation.
   - `wt`: The weight of each observation.
   - `pos`: The observations away from the centre.
@@ -434,8 +542,8 @@ The step is the Weiszfeld step ``\\tilde{\\boldsymbol{\\mu}} = \\sum_t (w_t/d_t)
 
   - $(ref_dict[:hettmansperger2002])
 """
-function spatial_median_step(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
-                             pos::AbstractVector{Bool})
+function spatial_median_step(X::MatNum, mu::VecNum, C::LinearAlgebra.Cholesky, d2::VecNum,
+                             wt::VecNum, pos::AbstractVector{Bool})
     a = ifelse.(pos, wt ./ sqrt.(d2), zero(eltype(d2)))
     mt = vec(transpose(X) * a) / sum(a)
     eta = sum(wt[.!pos])
@@ -443,7 +551,7 @@ function spatial_median_step(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::V
         return mt
     end
     R = vec(transpose(X .- transpose(mu)) * a)
-    r = sqrt(LinearAlgebra.dot(R, V \ R))
+    r = LinearAlgebra.norm(C.L \ R)
     return max(zero(r), 1 - eta / r) * mt + min(one(r), eta / r) * mu
 end
 """

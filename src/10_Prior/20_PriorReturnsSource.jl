@@ -360,7 +360,7 @@ Every fit that calls [`feature_readable_mask`](@ref) calls this function on the 
 # Validation
 
   - Under `strict = true`, no kept asset holds a non-finite cell in `X`. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises an [`IsEmptyError`](@ref).
+  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
 
 # Returns
 
@@ -394,8 +394,100 @@ function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::Pr_RR, rd::ReturnsR
           maxlog = log_limit(:warn), _id = @log_id())
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
     @argcheck(any(keep),
-              IsEmptyError("every asset that the prior kept holds a gap in the rows that a plain graph reader of $(owner) reads, so the fit has no asset left. $(graph_gap_remedy)"))
+              NoInvestableAssetError("every asset that the prior kept holds a gap in the rows that a plain graph reader of $(owner) reads, so the fit has no asset left. $(graph_gap_remedy)"))
     return keep
+end
+# A graph reader answers for the moment estimators that it holds, as a wrapper does (#2648).
+# `fit_rows_message` documents every method.
+function fit_rows_message(x::Union{AbstractPhylogenyEstimator, AbstractSeriationEstimator,
+                                   AbstractCentralityEstimator,
+                                   AbstractPhylogenyConstraintEstimator,
+                                   CentralityConstraint}, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fields_rows_message(x, X, pnl, active_mask)
+end
+"""
+    graph_reader_rows_message(x, imsk::Option{<:BitVector}, pr::Pr_RR,
+                              rd::ReturnsResult) -> Option{String}
+    graph_reader_rows_message(xs::Tuple, imsk::Option{<:BitVector}, pr::Pr_RR,
+                              rd::ReturnsResult) -> Option{String}
+    graph_reader_rows_message(xs::AbstractVector, imsk::Option{<:BitVector},
+                              pr::Pr_RR, rd::ReturnsResult) -> Option{String}
+
+Return the first cause that stops a graph reader of a fit over the rows of its window, and `nothing` when no reader has one.
+
+A graph reader fits its moment estimator `ce` over the returns that it reads, after [`investable_reduction`](@ref). Such an estimator can need more observations than the window holds, see [`fit_rows_message`](@ref). A prior reads that limit before its fit, and a solve over it falls back.
+
+A graph reader is outside the prior. The entry of the fit reads its limit here, on the rows that the reader reads and on the assets that the fit keeps. [`distance_reader_entry_mask`](@ref) and [`allocation_set_entry_mask`](@ref) raise the cause as a [`NoInvestableAssetError`](@ref). A solve of [`optimise`](@ref) catches it, and its fallback chain runs. A direct call of a graph verb keeps the named error of the estimator.
+
+A limit reads the rows, the gaps and the observation weights of the window, and not its values. A solve drops the rows at which the benchmark has a gap before it fits, see [`shared_series_solve`](@ref). The returns in excess of the benchmark then have the rows and the gaps of the returns data. The function reads the returns data for a reader at `ExcessSource()`, with no subtraction.
+
+A reader whose estimators have no row limit reads no entry of the matrix. The walk of [`fields_rows_message`](@ref) gives `nothing` for it from the types of its fields alone. That walk infers the type `Nothing`, and the function then takes no view at the mask. A view at a mask allocates its indices. A reader whose walk infers a wider type takes the view.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A `Tuple` or a vector: the first cause of its entries, or `nothing`. A `Tuple` reads each entry at its own type.
+ 2. A clustering, network, seriation, centrality or phylogeny estimator: take the returns of the prior when the source of the reader, [`returns_source`](@ref), is `PriorSource()`. Otherwise take the returns data, or the returns of the prior when `rd` holds none, with [`returns_matrix_picker`](@ref). Keep the columns of `imsk` when the walk of the reader can give a cause, and return [`fit_rows_message`](@ref) of the reader over them.
+ 3. Any other value, a precomputed result and `nothing` among them: `nothing`.
+
+# Arguments
+
+  - `x`: A graph reader, or a `Tuple` or a vector of the graph readers of the fit.
+  - `imsk`: The Investable Mask of the fit, or `nothing` when every asset is investable.
+  - `pr`: The prior result of the fit, on the full asset universe. The returns data stand in for it when the fit holds no prior.
+  - $(arg_dict[:rd])
+
+# Returns
+
+  - `msg::Option{String}`: The first cause, or `nothing`.
+
+# Related
+
+  - [`fit_rows_message`](@ref)
+  - [`distance_reader_entry_mask`](@ref)
+  - [`graph_reader_mask`](@ref)
+  - [`NoInvestableAssetError`](@ref)
+"""
+function graph_reader_rows_message(x::Union{AbstractPhylogenyEstimator,
+                                            AbstractSeriationEstimator,
+                                            AbstractCentralityEstimator,
+                                            AbstractPhylogenyConstraintEstimator,
+                                            CentralityConstraint},
+                                   imsk::Option{<:BitVector}, pr::Pr_RR, rd::ReturnsResult)
+    # The benchmark of an `ExcessSource` moves values only: a solve drops its gaps first
+    # (`shared_series_solve`). So the rows of the source need no subtraction here.
+    X = isa(returns_source(x), PriorSource) ? pr.X : returns_matrix_picker(pr, rd, nothing)
+    # A view at a mask collects the indices of the mask. A walk that infers `Nothing` holds
+    # no limit, so it needs no view. The type decides the cost alone: a wider type takes the
+    # view and the same answer.
+    if isnothing(imsk) ||
+       Base.promote_op(fit_rows_message, typeof(x), typeof(X)) === Nothing
+        return fit_rows_message(x, X)
+    end
+    return fit_rows_message(x, view(X, :, imsk))
+end
+function graph_reader_rows_message(::Any, ::Option{<:BitVector}, ::Pr_RR, ::ReturnsResult)
+    return nothing
+end
+# A `map` reads each entry of a `Tuple` at its own type, so the readers of a fit, which have
+# different types, cost no dynamic dispatch.
+function graph_reader_rows_message(xs::Tuple, imsk::Option{<:BitVector}, pr::Pr_RR,
+                                   rd::ReturnsResult)
+    msgs = map(x -> graph_reader_rows_message(x, imsk, pr, rd), xs)
+    return foldl((a, b) -> isnothing(a) ? b : a, msgs; init = nothing)
+end
+function graph_reader_rows_message(xs::AbstractVector, imsk::Option{<:BitVector}, pr::Pr_RR,
+                                   rd::ReturnsResult)
+    for x in xs
+        msg = graph_reader_rows_message(x, imsk, pr, rd)
+        if !isnothing(msg)
+            return msg
+        end
+    end
+    return nothing
 end
 """
     distance_reader_refusal_mask(err::DistanceReaderRefusalError, imsk::Option{<:BitVector},
@@ -425,7 +517,7 @@ The fit warns once, and the warning names the owner of the reader, the assets, t
 # Validation
 
   - Under `strict = true`, the reader refuses no asset. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises an [`IsEmptyError`](@ref).
+  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
 
 # Returns
 
@@ -454,7 +546,7 @@ function distance_reader_refusal_mask(err::DistanceReaderRefusalError,
     @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
           maxlog = log_limit(:warn), _id = @log_id())
     @argcheck(any(keep),
-              IsEmptyError("a distance reader of $(owner) refuses every asset that the prior kept, so the fit has no asset left. $(remedy)"))
+              NoInvestableAssetError("a distance reader of $(owner) refuses every asset that the prior kept, so the fit has no asset left. $(remedy)"))
     return keep
 end
 """

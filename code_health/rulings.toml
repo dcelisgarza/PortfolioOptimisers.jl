@@ -1000,6 +1000,24 @@ definition = "undefined_correlation_diagonal!"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
+# Run 45870019341 (c4e17c5196, #2358, #2404): the `function` line of this helper reads 0 while
+# every line of its body carries hits. Both branches of `online_selection_result` that fail reach
+# the body, through `test_67j_inactive_assets.jl`. The file had no miss before #2358 added it.
+[[coverage_exemption]]
+path = "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl"
+definition = "online_selection_failure"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
+# Run 46409816155 (1735214831, #2358, the fix of #2405): the `function` line of `simplex_bounds`
+# reads 0 while its body carries 3449324 hits. #2358 does not change the method, and the baseline
+# of the file held no miss before the fix of #2405, which adds two function barriers to the fold.
+[[coverage_exemption]]
+path = "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl"
+definition = "simplex_bounds"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
 # #2533: the one-line `pipe_writes` method of the allocation step returns the `Symbol`
 # `:allocation`. `test_30e_weights_to_shares.jl` compares that value, and a mutation of it to
 # `:opt` fails 16 tests, while the line reads 0.
@@ -1231,6 +1249,24 @@ file = "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/16_TrackingRiskMea
 kind = "BuiltinErrorReport"
 message = "invalid builtin function call: getfield"
 count = 2
+rationale = "a-form-its-package-recommends"
+
+# `partialsortperm(d, 1:l)` of `matched_rows` on a `Vector{Float64}`, the documented form of Base
+# that `code_health/perf.jl` recommends, reaches the sort machinery of Base, where JET reads the
+# `Dates` methods of `toms` and `days`. The row of `08_FollowTheLeader.jl` held the three reports as
+# reviewed. The split of that file under #2485 moved `matched_rows` unchanged into part `_a`.
+[[dismissal]]
+file = "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_a.jl"
+kind = "MethodErrorReport"
+message = "no matching method found `toms(::Int64)`"
+count = 2
+rationale = "a-form-its-package-recommends"
+
+[[dismissal]]
+file = "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_a.jl"
+kind = "MethodErrorReport"
+message = "no matching method found `days(::Int64)`"
+count = 1
 rationale = "a-form-its-package-recommends"
 
 [[dismissal]]

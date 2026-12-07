@@ -594,7 +594,7 @@ Allocates the same weight to every asset of the Coverage Universe of the window.
 
 The optimiser fits no prior and reads no covariance matrix. It reads the asset count off the returns data.
 
-``N`` is the size of the Coverage Universe of the window, not of the full asset universe. An asset is in it when its return is finite and the active mask of the [`AssetPanel`](@ref) is `true` at every row of the window. So an asset that is not yet listed, that is delisted, or that carries a stale finite price during an inactive spell holds a zero. The result carries the Coverage Universe as its `imsk`. A window in which no asset is covered throws an `IsEmptyError`.
+``N`` is the size of the Coverage Universe of the window, not of the full asset universe. An asset is in it when its return is finite and the active mask of the [`AssetPanel`](@ref) is `true` at every row of the window. So an asset that is not yet listed, that is delisted, or that carries a stale finite price during an inactive spell holds a zero. The result carries the Coverage Universe as its `imsk`. Over a window in which no asset is covered, [`optimise`](@ref) returns an [`OptimisationFailure`](@ref), see [`covered_solve`](@ref).
 
 The weight finaliser `wf` then imposes the weight bounds, so the weights of the result equal ``1/N`` only when no bound binds.
 
@@ -756,7 +756,7 @@ Run the equal-weighted portfolio optimisation.
  1. Refuse a missing `rd.X` with an `IsNothingError`.
  2. Set every [`TimeDependent`](@ref) field of `ew` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Resolve the fee on the full universe of `rd`, giving `fees`.
- 4. Reduce `ew` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `ew.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask. A window in which no asset is covered throws an `IsEmptyError`.
+ 4. Reduce `ew` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `ew.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
  5. View `fees` on `cmsk`.
  6. Fill `w` with ``1/N`` over the ``N`` assets that `rd` keeps.
  7. Resolve the weight bounds `wb` over the kept assets.
@@ -810,7 +810,7 @@ Draws portfolio weights at random from a Dirichlet distribution with concentrati
 
 A scalar `alpha` gives every asset the same concentration, so the draw is from the symmetric Dirichlet distribution. A vector `alpha` states one concentration per asset of the full universe. The draw takes the float type of `alpha`, not of the returns data, so the default `alpha = 1` gives `Float64` weights and `alpha = 1.0f0` gives `Float32` weights.
 
-``N`` is the size of the Coverage Universe of the window, not of the full asset universe. An asset is in it when its return is finite and the active mask of the [`AssetPanel`](@ref) is `true` at every row of the window. So an asset that is not yet listed, that is delisted, or that carries a stale finite price during an inactive spell holds a zero. A vector `alpha` is sliced to the Coverage Universe. The result carries the Coverage Universe as its `imsk`. A window in which no asset is covered throws an `IsEmptyError`.
+``N`` is the size of the Coverage Universe of the window, not of the full asset universe. An asset is in it when its return is finite and the active mask of the [`AssetPanel`](@ref) is `true` at every row of the window. So an asset that is not yet listed, that is delisted, or that carries a stale finite price during an inactive spell holds a zero. A vector `alpha` is sliced to the Coverage Universe. The result carries the Coverage Universe as its `imsk`. Over a window in which no asset is covered, [`optimise`](@ref) returns an [`OptimisationFailure`](@ref), see [`covered_solve`](@ref).
 
 The weight finaliser `wf` then imposes the weight bounds. The default `wb` is `nothing`, so by default no bound binds and the weights of the result are the draw.
 
@@ -1012,7 +1012,7 @@ Run the random-weighted portfolio optimisation.
  2. Set every [`TimeDependent`](@ref) field of `rw` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Refuse a vector `rw.alpha` whose length is not the width `Nf` of `rd.X`, with a `DimensionMismatch`.
  4. Resolve the fee on the full universe of `rd`, giving `fees`.
- 5. Reduce `rw` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `rw.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask, before the draw. [`port_opt_view`](@ref) slices a vector `rw.alpha` with the rest of `rw`. A window in which no asset is covered throws an `IsEmptyError`.
+ 5. Reduce `rw` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `rw.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask, before the draw. [`port_opt_view`](@ref) slices a vector `rw.alpha` with the rest of `rw`. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
  6. View `fees` on `cmsk`.
  7. Build the Dirichlet distribution `dist` over the ``N`` kept assets, symmetric for a scalar `rw.alpha`.
  8. Draw `w` from `dist` with the generator that `resolve_rng` gives for `rw.rng` and `rw.seed`.
@@ -1468,7 +1468,7 @@ Run the best constant rebalanced portfolio optimisation.
  1. Refuse a missing `rd.X` with an `IsNothingError`.
  2. Set every [`TimeDependent`](@ref) field of `bcrp` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Resolve the fee on the full universe of `rd`, giving `fees`.
- 4. Reduce `bcrp` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `bcrp.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask, before the fixed point runs. A window in which no asset is covered throws an `IsEmptyError`.
+ 4. Reduce `bcrp` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `bcrp.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask, before the fixed point runs. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
  5. View `fees` on `cmsk`.
  6. Form the price relatives `X`, one plus `rd.X`.
  7. Run [`cover_fixed_point`](@ref) on `X` with `bcrp.iters` and `bcrp.tol`, giving `fp`.

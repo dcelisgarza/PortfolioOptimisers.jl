@@ -820,6 +820,37 @@ end
     @test PO.returns_source(PO.Online(epx)) === xs
     @test noframes(PO.reader_frames([0.5, 0.5], "wi", true))
     @test noframes(PO.reader_frames(ArithmeticReturn(), "ret", true))
+    # A field whose type holds no reader adds no path and no frames (#2484). The step into a
+    # field answers `nothing` for it, and every walk skips that answer.
+    for x in (nothing, 1.0, true, [0.5, 0.5], [1.0 0.0; 0.0 1.0], xs, DataSource(),
+              ResumeRelisting(), ResetRelisting(), UniformRestart(), StartAllocationRestart())
+        @test PO.slot_frames(x, "opt", :x, true) === nothing
+        @test PO.cut_slot_frames(x, "opt", :x, true, ["opt.x"]) === nothing
+    end
+    @test PO.cut_slot_frames(EmpiricalPrior(), "opt", :pe, true, ["opt.cle"]).raw ==
+          ["opt.pe"]
+    @test noframes(PO.cut_slot_frames(EmpiricalPrior(), "opt", :pe, true, ["opt.pe"]))
+    @test PO.slot_frames(EmpiricalPrior(), "opt", :pe, false).raw == ["opt.pe"]
+    @test PO.slot_frames(epx, "", :pe, false).excess
+    fm = PO.merge_frames(nothing, PO.slot_frames(epx, "", :pe, true),
+                         PO.slot_frames(EmpiricalPrior(), "opt", :pe, true))
+    @test fm.excess && fm.raw == ["opt.pe"]
+    @test noframes(PO.merge_frames(nothing, nothing))
+    # A tuple names its fields by their position.
+    @test PO.field_frames((nothing, EmpiricalPrior()), "t", false).raw == ["t.2"]
+    @test PO.cut_children((nothing, EmpiricalPrior()), "t", false, ["u"]).raw == ["t.2"]
+    @test noframes(PO.reader_frames(TimeDependent([eraw]; default = nothing), "pe", true))
+    @test noframes(PO.reader_frames(UncertaintySetVariance(; ucs = nothing), "r", true))
+    @test noframes(PO.reader_frames(DeltaUncertaintySet(; pe = nothing), "ucs", true))
+    @test noframes(PO.reader_frames(FactorSpace(), "space", true))
+    # The walk of twelve `nothing` fields costs what the walk of two costs. The answer is
+    # stored in `sink`, so each walk pays for its answer (#2488).
+    sink = Ref{Any}()
+    nts(n) = NamedTuple{ntuple(i -> Symbol(:f, i), n)}(ntuple(_ -> nothing, n))
+    wkb(x) = @allocated sink[] = PO.field_frames(x, "h", false)
+    wkb(nts(2)), wkb(nts(12))
+    @test wkb(nts(12)) == wkb(nts(2))
+    @test noframes(sink[])
 
     # A forgotten raw reader beside a reader of the Excess Frame warns at construction, and
     # names the head and the path. A stated mix is silent.

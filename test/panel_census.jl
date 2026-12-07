@@ -223,6 +223,15 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :coverage_flags => "a step of coverage_mask: the active mask and the returns, whose case is below",
                                            :coverage_keyword_flags => "a step of coverage_keyword_reduction: the active mask, through coverage_flags",
                                            :benchmark_estimation_mask => "narrows the estimation mask to the finite benchmark returns",
+                                           # The row limit of a moment estimator: the count of the assets of the Coverage
+                                           # Universe of a window, and no cell value (#2604, #2613).
+                                           :fit_rows_message => "the row limit of a moment estimator, from the count of covered_asset_count",
+                                           :fields_rows_message => "a step of fit_rows_message: the walk of the fields of an estimator",
+                                           :leaf_rows_message => "a step of fit_rows_message: the count of covered_asset_count",
+                                           :covered_asset_count => "counts the flags of coverage_flags: the active mask and the returns",
+                                           :high_order_rows_message => "fit_rows_message over the co-moment estimators of a high order prior",
+                                           # The fallback of an online reader (#2501): the caller fits the window in `f`.
+                                           :covered_window_fit => "reads coverage_flags after a raise of the fit of the caller, whose consumer the caller is",
                                            # An export of every stored cell. FeatureDistance reads the stack of feature_matrix
                                            # beside the readable mask.
                                            :panel_feature_matrix => "an export of every stored cell beside its observed-mask column",

@@ -9,7 +9,7 @@ Section 3.2 of [hubert2012](@cite) gives the six estimates, and the code of the 
  2. The Spearman correlation of `Z`, the correlation of the ranks. A tie takes the mean rank.
  3. The correlation of the normal scores of `Z`. The score of rank ``r`` of ``n`` is ``\\Phi^{-1}((r - 1/3)/(n + 1/3))``.
  4. The spatial sign covariance: the product moment of the rows of `Z` divided by their norms. A row with a norm below `eps` keeps its values.
- 5. The covariance of the ``\\lceil n/2 \\rceil`` rows of `Z` with the smallest norms, the first step of BACON.
+ 5. The covariance of the ``\\lceil n/2 \\rceil`` rows of `Z` with the smallest norms, the first step of BACON. The covariance of one row does not exist, so two observations give the covariance of both rows.
  6. The raw orthogonalised Gnanadesikan–Kettenring scatter of [`ogk_scatter`](@ref).
 
 With fewer observations than assets, an estimate can be singular. The eigenvectors of its zero eigenvalues are then an arbitrary basis, which the linear algebra library chooses. So the method returns the eigenvectors whose eigenvalue is not zero, with [`regular_directions`](@ref).
@@ -40,7 +40,7 @@ function detmcd_directions(Z::MatNum)
     scores = Distributions.quantile.(Distributions.Normal(), (rk .- third) ./ (n + third))
     nrm = vec(sqrt.(sum(abs2, Z; dims = 2)))
     sgn = Z ./ ifelse.(nrm .> eps(eltype(nrm)), nrm, one(eltype(nrm)))
-    near = nearest_positions(nrm, cld(n, 2))
+    near = nearest_positions(nrm, max(cld(n, 2), min(n, 2)))
     return (ev(Statistics.cor(tanh.(Z))), ev(Statistics.cor(rk)),
             ev(Statistics.cor(scores)), ev(transpose(sgn) * sgn),
             ev(Statistics.cov(view(Z, near, :))), ev(ogk_scatter(Z)))

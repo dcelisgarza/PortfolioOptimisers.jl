@@ -313,12 +313,12 @@ end
     bad[2, 1] = NaN
     @test_throws IsNonFiniteError PO.matrix_processing_block!(mp, bad, Xlist)
 
-    # A matrix with no finite diagonal entry has no block to repair, so it goes to the plain
-    # repair and meets its refusal. This helper adds no failure face of its own, so a caller
-    # whose covariance degenerated for an unrelated reason still meets the error it met
-    # before the seam existed.
+    # A matrix with no finite diagonal entry has an empty block and nothing to repair, so the
+    # function returns it as it is, as the shape form does (#2551). The plain repair keeps
+    # its refusal.
     none = fill(NaN, N, N)
-    @test_throws ArgumentError PO.matrix_processing_block!(mp, none, Xlist)
+    @test PO.matrix_processing_block!(mp, none, Xlist) === none
+    @test all(isnan, none)
     @test_throws ArgumentError matrix_processing!(mp, fill(NaN, N, N), Xlist)
 end
 

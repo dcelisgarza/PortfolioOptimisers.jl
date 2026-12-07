@@ -500,9 +500,10 @@ The cause and the remedy of every error that says that a prior carries no factor
 The string is written once, so the two kinds of consumer give the same cause and remedy.
 The consumers need the loadings for different purposes. Some project factor moments
 through the loadings, and some plot them. Each consumer gives its own first sentence
-in the `lead` of [`assert_prior_regression`](@ref). No consumer writes the cause again. A
-prior has `rr === nothing` for one cause, and one remedy corrects it. Both follow from the
-rule that every wrapper estimator passes on `rr` and the factor block `fpr`.
+in the `lead` of [`assert_prior_regression`](@ref). No consumer writes the cause again. The
+check refuses the `NaN` estimate first, with its own error. Apart from it, a prior has
+`rr === nothing` for one cause, and one remedy corrects it. Both follow from the rule that
+every wrapper estimator passes on `rr` and the factor block `fpr`.
 
 ## Which errors carry it
 
@@ -531,7 +532,9 @@ Check that a prior result carries a factor block, so that a consumer can read it
 
 An estimator whose `pe` field is typed [`AbstractLowOrderPriorEstimator_F_AF`](@ref) admits the [`AbstractLowOrderPriorEstimator_AF`](@ref) part of that union. A member of that part reads factor returns only when the caller gives them. The type limits the returns that the estimator reads, and does not tell whether its result carries a regression. An estimator that projects factor moments through the loadings needs the regression, and must check for it.
 
-A prior has `pr.rr === nothing` for one cause: no estimator in the chain computed a regression, as in `EntropyPoolingPrior(; pe = EmpiricalPrior())`. No estimator removes a regression, because every wrapper estimator passes on `rr` and the factor block `fpr`. The order of the estimators in the chain has no effect. A check of `rr` covers the whole factor block, because [`LowOrderPrior`](@ref) requires `rr` and `fpr` together or not at all. For this reason, a plotting function that reads `fpr.mu` or `fpr.sigma` calls this check on `rr` before it reads them.
+A prior has `pr.rr === nothing` for two causes. The first is the `NaN` estimate, see [`no_asset_prior`](@ref). A prior over a window that it cannot price fits no regression. The window then holds no asset to read, so the check raises the error of [`investable_mask`](@ref), and a solve falls back.
+
+The second cause is a chain in which no estimator computed a regression, as in `EntropyPoolingPrior(; pe = EmpiricalPrior())`. No estimator removes a regression, because every wrapper estimator passes on `rr` and the factor block `fpr`. The order of the estimators in the chain has no effect. A check of `rr` covers the whole factor block, because [`LowOrderPrior`](@ref) requires `rr` and `fpr` together or not at all. For this reason, a plotting function that reads `fpr.mu` or `fpr.sigma` calls this check on `rr` before it reads them.
 
 The plotting functions in the factor space also read the factor block, and they get the same message. Only the first sentence is different. `lead` holds it, and [`prior_regression_remedy`](@ref) holds the rest.
 
@@ -543,6 +546,7 @@ The plotting functions in the factor space also read the factor block, and they 
 
 # Validation
 
+  - `pr` prices an asset when `pr.rr` is `nothing`, see [`prices_no_asset`](@ref). Raises a [`NoInvestableAssetError`](@ref) that names the window.
   - `!isnothing(pr.rr)`, which raises an `IsNothingError` carrying `lead` followed by [`prior_regression_remedy`](@ref).
 
 # Returns
@@ -559,6 +563,8 @@ The plotting functions in the factor space also read the factor block, and they 
 """
 function assert_prior_regression(pr::AbstractPriorResult, sym::Sym_Str = :pe;
                                  lead::AbstractString = "this estimator projects factor moments through the regression loadings, so the prior it wraps must carry one, but `$sym` produced a result with `rr === nothing`. `$sym` accepts estimators that use factor returns only optionally, so the type does not guarantee a regression.")::Nothing
+    @argcheck(!isnothing(pr.rr) || !prices_no_asset(pr),
+              NoInvestableAssetError("`$sym` is the `NaN` estimate: its window prices no asset, so the prior fitted no regression. A window too short for the prior gives this estimate: one row, too few rows for an exposure lag or a regression, or a window in the warm-up of a moment estimator. Give more observations, or shorten the warm-up or the lag."))
     @argcheck(!isnothing(pr.rr), IsNothingError("$lead $prior_regression_remedy"))
     return nothing
 end
@@ -1318,7 +1324,7 @@ The function does not read the entries of `sigma` outside the diagonal. A non-in
 # Algorithm
 
  1. Take the elementwise conjunction of `isfinite.(pr.mu)` and `isfinite.(diag(pr.sigma))`.
- 2. Raise an `IsEmptyError` when the conjunction holds no `true`. An optimisation over no asset has no answer. A problem with no asset that goes further fails at a point far from its cause.
+ 2. Raise a [`NoInvestableAssetError`](@ref) when the conjunction holds no `true`. An optimisation over no asset has no answer. A problem with no asset that goes further fails at a point far from its cause. A solve of [`optimise`](@ref) catches the error and fails, so its fallback chain runs.
  3. Return `nothing` when the conjunction holds no `false`.
  4. Otherwise, return the conjunction.
  5. On `nothing` in place of a prior result, return `nothing`.
@@ -1349,16 +1355,69 @@ true
 
   - [`LowOrderPrior`](@ref)
   - [`port_opt_view`](@ref)
-  - [`IsEmptyError`](@ref)
+  - [`NoInvestableAssetError`](@ref)
 """
 function investable_mask(pr::AbstractPriorResult)::Option{BitVector}
     imsk = isfinite.(pr.mu) .& isfinite.(LinearAlgebra.diag(pr.sigma))
     @argcheck(any(imsk),
-              IsEmptyError("no asset of the prior result is investable: every asset carries a NaN in `mu` or on the diagonal of `sigma`. Check that the prior estimator received enough observations, and that the universe holds at least one active asset."))
+              NoInvestableAssetError("no asset of the prior result is investable: every asset carries a NaN in `mu` or on the diagonal of `sigma`. Check that the prior estimator received enough observations, and that the universe holds at least one active asset."))
     return all(imsk) ? nothing : imsk
 end
 function investable_mask(::Nothing)
     return nothing
+end
+"""
+    prices_no_asset(pr::AbstractPriorResult) -> Bool
+
+Return `true` when no asset of a prior result has both a finite `mu` and a finite variance.
+
+A prior result of this kind prices no asset, and the mask that [`investable_mask`](@ref) derives from its `mu` and `sigma` holds no asset. A prior that wraps another prior reads this answer before it reduces to the Investable Mask of the wrapped result. When the answer is `true`, the wrapper returns the `NaN` estimate, as an [`EmpiricalPrior`](@ref) in its warm-up does. Only a consumer that needs an asset raises, through `investable_mask`. A solve of [`optimise`](@ref) catches that [`NoInvestableAssetError`](@ref), and its fallback chain runs.
+
+The function stops at the first asset that it prices. A prior result that prices an asset costs one pass or less over the diagonal of `sigma`.
+
+# Arguments
+
+  - $(arg_dict[:pr])
+
+# Returns
+
+  - `flag::Bool`: `true` when no asset has a finite entry of `mu` and a finite diagonal entry of `sigma`.
+
+# Related
+
+  - [`investable_mask`](@ref)
+  - [`no_asset_prior`](@ref)
+  - [`NoInvestableAssetError`](@ref)
+"""
+function prices_no_asset(pr::AbstractPriorResult)::Bool
+    mu, sigma = pr.mu, pr.sigma
+    return !any(i -> isfinite(mu[i]) && isfinite(sigma[i, i]), eachindex(mu))
+end
+"""
+    no_asset_prior(X::MatNum; kwargs...) -> LowOrderPrior
+
+Return the `NaN` estimate over the asset returns `X`, a [`LowOrderPrior`](@ref) that prices no asset.
+
+A prior that finds no asset to price returns this result in place of a raise. A consumer that needs an asset refuses it through [`investable_mask`](@ref).
+
+# Arguments
+
+  - `X`: Asset returns matrix (observations × assets).
+  - `kwargs...`: More fields of the result, passed to the keyword constructor of [`LowOrderPrior`](@ref), such as `o_X` and `w`.
+
+# Returns
+
+  - `pr::LowOrderPrior`: The result over `X`, with `NaN` at every entry of `mu` and `sigma`, in the element type of `X`, and the fields of `kwargs`.
+
+# Related
+
+  - [`prices_no_asset`](@ref)
+  - [`investable_mask`](@ref)
+"""
+function no_asset_prior(X::MatNum; kwargs...)
+    nan = convert(eltype(X), NaN)
+    N = size(X, 2)
+    return LowOrderPrior(; X = X, mu = fill(nan, N), sigma = fill(nan, N, N), kwargs...)
 end
 """
     investable_views(pr::AbstractPriorResult, sets::Nothing) -> Tuple
@@ -2220,7 +2279,8 @@ function kept_row_positions(rows::VecInt, pos::VecInt)
     return rows[pos]
 end
 export prior, LowOrderPrior, HighOrderPrior
-public forward_prior, AbstractPriorEstimator, AbstractPriorResult, reconstruct_prior
+public forward_prior, AbstractPriorEstimator, AbstractPriorResult, reconstruct_prior,
+       investable_mask
 # The `# Interfaces`-marked types of #1146 (ADR 0154): the five families
 # `AbstractPriorEstimator`'s own section tells an author to subtype now carry the contract
 # themselves. Their verb, `prior`, is already exported. `AbstractHighOrderPriorEstimator`

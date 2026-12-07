@@ -1159,7 +1159,10 @@ end
     end
     rd_all = ReturnsResult(; nx = nx, X = Xall, pnl = make_panel(amsk_all))
     @test isnothing(PO.investable_mask(prior(pe, rd_all)))
-    @test_throws IsEmptyError optimise(hrp(), rd_all)
+    # The window covers no asset, so the solve states no universe and fails.
+    res_all = optimise(hrp(), rd_all)
+    @test isa(res_all.retcode, OptimisationFailure)
+    @test all(isnan, res_all.w)
 
     # A direct call has no entry of a fit, so it refuses the gap and names the remedies.
     pr = prior(pe, rd)
@@ -1481,6 +1484,29 @@ end
     @test isnothing(reg.imsk) || all(reg.imsk)
 end
 
+@testset "A fit whose reader refuses every asset of a covered window fails, and its fallback runs (#2586)" begin
+    # Every asset is constant, and every row is finite, so the window covers every asset and
+    # the prior prices every asset, with a zero variance. The distance reader refuses each
+    # one, so the fit has no asset left. Before #2586 the refusal was an IsEmptyError, which
+    # the solve rethrew over a covered window, so no fallback ran.
+    Xc = repeat([0.01 0.02 0.0 -0.01], 50)
+    rdc = ReturnsResult(; nx = ["a", "b", "c", "d"], X = Xc)
+    @test all(PO.optimiser_coverage_flags(rdc, HierarchicalRiskParity()))
+    for head in (HierarchicalRiskParity, HierarchicalEqualRiskContribution)
+        res = with_logger(NullLogger()) do
+            return optimise(head(), rdc)
+        end
+        @test isa(res.retcode, OptimisationFailure)
+        @test occursin("refuses every asset that the prior kept", res.retcode.res)
+        @test all(isnan, res.w)
+        resf = with_logger(NullLogger()) do
+            return optimise(head(; fb = EqualWeighted()), rdc)
+        end
+        @test isa(resf.retcode, OptimisationSuccess)
+        @test resf.w ≈ fill(0.25, 4)
+    end
+end
+
 @testset "A programme set drops an asset that its distance reader refuses (#2028)" begin
     # The asset `e` holds the last 60 of 120 observations. The prior of the set keeps it with
     # its fill, and the reader asks for 60 %, so it refuses `e` at every step after row 60.
@@ -1533,11 +1559,10 @@ end
     end
 end
 
-@testset "An asset that never lists parks its share of the uniform start as cash (#2127)" begin
-    # The asset `e` has no row. The uniform start gives it 1/8, the held first row reads it as
-    # cash, and the gradient of the second row reads that cash in the gross return. So the
-    # listed weights differ from the fit without `e` (ADR 0162). A start with a zero at `e`
-    # is the fit without `e`, bit for bit.
+@testset "An asset that never lists takes no part in the step (#2127, #2346)" begin
+    # The asset `e` has no row. The uniform start gives it 1/8, and the first row holds that
+    # book. The step of every later row reads the active assets alone (ADR 0170), so the fit
+    # is the one without `e`, from the uniform start and from a start with a zero at `e`.
     rng7 = StableRNG(424242)
     T7, N7 = 24, 8
     F7 = randn(rng7, T7, 2)
@@ -1567,11 +1592,14 @@ end
     wk7 = (@test_logs held match_mode = :any optimise(ops7(nothing), rdk7)).w
     w7 = (@test_logs held match_mode = :any optimise(ops7(nothing), rd7)).w
     @test iszero(w7[5])
-    @test !isapprox(w7[k7], wk7; rtol = 0, atol = 1e-6)
+    # The step reads the active assets alone, so the parked share enters no gross return
+    # (#2346). Measured: 4.9e-5, and 1.8e-7 at a solver tolerance of 1e-11. A start moved by
+    # 1e-15 moves the book over the seven assets as much.
+    @test isapprox(w7[k7], wk7; rtol = 0, atol = 2e-4)
     w07 = [i == 5 ? 0.0 : 1 / 7 for i in 1:N7]
     wz7 = (@test_logs held match_mode = :any optimise(ops7(w07), rd7)).w
     @test iszero(wz7[5])
-    @test wz7[k7] == wk7
+    @test isapprox(wz7[k7], wk7; rtol = 0, atol = 2e-4)
 end
 
 @testset "The projection resolves its set through the entry of a bare head (#2046)" begin
@@ -1617,26 +1645,23 @@ end
     Xt = PO.port_opt_view(rd8, 1:100, :)
     function step_keys(set0)
         set = PO.resolve_allocation_set(set0, N8, false, Float64)
-        val, _ = PO.with_projection_step(Xt, 1) do
-            imsk, setr, cbr = @test_logs gap match_mode = :any PO.resolve_projection_entry(set,
-                                                                                           fill(1 /
-                                                                                                N8,
-                                                                                                N8),
-                                                                                           Xt)
-            @test imsk == BitVector([1, 1, 1, 1, 0, 1, 1, 1])
-            @test length(setr.wb.ub) == 7
-            # A set whose graph reader reads the rows fits no prior (#2654).
-            @test PO.set_reads_prior(set0) ? size(cbr.pr.X, 2) == 7 : isnothing(cbr.pr)
-            m = JuMP.Model()
-            PO.set_model_scales!(m, 1, 1)
-            PO.set_model_observations!(m, size(Xt.X, 1))
-            JuMP.@expression(m, k, 1)
-            PO.state_set!(m, Symbol(""), :w, JuMP.@variable(m, [1:count(imsk)]))
-            wb, c = PO.set_allocation_set_constraints!(m, setr, cbr)
-            @test c === cbr && wb === cbr.wb
-            return String.(collect(keys(JuMP.object_dictionary(m))))
-        end
-        return val
+        imsk, setr, cbr = @test_logs gap match_mode = :any PO.resolve_projection_entry(set,
+                                                                                       fill(1 /
+                                                                                            N8,
+                                                                                            N8),
+                                                                                       Xt)
+        @test imsk == BitVector([1, 1, 1, 1, 0, 1, 1, 1])
+        @test length(setr.wb.ub) == 7
+        # A set whose graph reader reads the rows fits no prior (#2654).
+        @test PO.set_reads_prior(set0) ? size(cbr.pr.X, 2) == 7 : isnothing(cbr.pr)
+        m = JuMP.Model()
+        PO.set_model_scales!(m, 1, 1)
+        PO.set_model_observations!(m, size(Xt.X, 1))
+        JuMP.@expression(m, k, 1)
+        PO.state_set!(m, Symbol(""), :w, JuMP.@variable(m, [1:count(imsk)]))
+        wb, c = PO.set_allocation_set_constraints!(m, setr, cbr)
+        @test c === cbr && wb === cbr.wb
+        return String.(collect(keys(JuMP.object_dictionary(m))))
     end
     @test !any(k -> occursin("risk", k) || occursin("ret", k), step_keys(mk()))
     @test "variance_risk_1_ub" in
@@ -1674,11 +1699,14 @@ end
     cte9 = CentralityConstraint(; A = CentralityEstimator(; pl = NetworkEstimator()),
                                 B = MinValue(), comp = <=)
     head(s) = MeanRisk(; opt = JuMPOptimiser(; slv = slv, strict = s, cte = cte9))
-    stage1(set) = PO.resolve_allocation_set(set, N9, false, Float64)
-    set9 = stage1(ProgrammeAllocationSet(; slv = slv, pe = pe9,
-                                         ple = SemiDefinitePhylogenyEstimator(;
-                                                                              pl = NetworkEstimator(;
-                                                                                                    ce = sce9))))
+    # The flag `s` is the one of the online head, which the resolution ORs into the set.
+    stage1(set, s = false) = PO.resolve_allocation_set(set, N9, s, Float64)
+    raw9 = ProgrammeAllocationSet(; slv = slv, pe = pe9,
+                                  ple = SemiDefinitePhylogenyEstimator(;
+                                                                       pl = NetworkEstimator(;
+                                                                                             ce = sce9)))
+    set9 = stage1(raw9)
+    @test !set9.strict && stage1(raw9, true).strict
     # Each warning names the owner of the reader that refused (R50 of #1817): the reader of
     # the head refuses `f`, and the reader of the set refuses `e`.
     refused(a, who = "this optimiser") = (:warn,
@@ -1711,25 +1739,24 @@ end
     # The flag of the head refuses the asset of its own reader, and the flag of the online
     # head that holds the set refuses the asset of the reader of the set.
     @test_throws IsNonFiniteError optimise(head(true), rdh; blocks = ((set9, rd9),))
-    @test_throws IsNonFiniteError PO.with_projection_step(() -> optimise(head(false), rdh;
-                                                                         blocks = ((set9,
-                                                                                    rd9),)),
-                                                          rd9, 1; strict = true)
+    @test_throws IsNonFiniteError optimise(head(false), rdh;
+                                           blocks = ((stage1(raw9, true), rd9),))
     # A plain prior of the set cannot price `e`, so `e` departs with the warning of the set
     # prior, before any reader of the set runs. The ceiling makes the set read its rows.
-    setp = stage1(ProgrammeAllocationSet(; slv = slv, pe = EmpiricalPrior(),
-                                         r = Variance(;
-                                                      settings = RiskMeasureSettings(;
-                                                                                     ub = 1.0))))
+    rawp(s) = ProgrammeAllocationSet(; slv = slv, pe = EmpiricalPrior(), strict = s,
+                                     r = Variance(;
+                                                  settings = RiskMeasureSettings(;
+                                                                                 ub = 1.0)))
+    setp = stage1(rawp(false))
     priced = (:warn,
               r"prior of the Allocation Set cannot price 1 asset\(s\) that the programme keeps: \[\"e\"\]")
     resp = @test_logs priced match_mode = :any optimise(head(false), rdh;
                                                         blocks = ((setp, rd9),))
     @test resp.imsk == BitVector([1, 1, 1, 1, 0, 0])
-    @test_throws IsNonFiniteError PO.with_projection_step(() -> optimise(head(false), rdh;
-                                                                         blocks = ((setp,
-                                                                                    rd9),)),
-                                                          rd9, 1; strict = true)
+    # The flag of the set itself refuses as well.
+    @test stage1(rawp(true)).strict
+    @test_throws IsNonFiniteError optimise(head(false), rdh;
+                                           blocks = ((stage1(rawp(true)), rd9),))
     # The prior of the set that prices no asset of the head leaves no asset.
     rd2 = PO.port_opt_view(rd9, :, 1:2)
     ma = BitVector([1, 0])

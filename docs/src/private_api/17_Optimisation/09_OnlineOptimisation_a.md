@@ -1,8 +1,8 @@
 ```@meta
-Description = "Online optimisation, private API of PortfolioOptimisers.jl: step_active_mask, prior_step_returns, fold_prior, fold_context, fold_returns, fold_optimiser, …"
+Description = "Online optimisation (a), private API of PortfolioOptimisers.jl: step_active_mask, prior_step_returns, fold_prior, fold_context, fold_returns, …"
 ```
 
-# Online optimisation: private API
+# Online optimisation (a): private API
 
 ```@docs
 PortfolioOptimisers.step_active_mask
@@ -26,19 +26,13 @@ PortfolioOptimisers.step_fallback
 PortfolioOptimisers.read_out_fallback
 PortfolioOptimisers.returns_result(host::Union{JuMPOptimiser, PortfolioOptimisers.BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
 PortfolioOptimisers.held_timestamps
-PortfolioOptimisers.batch_without_state
-PortfolioOptimisers.batch_from_state
-PortfolioOptimisers.step_head_finaliser
-PortfolioOptimisers.read_out_head_finaliser
-PortfolioOptimisers.read_out_finaliser
-PortfolioOptimisers.online_wrapper_path(::Union{InverseVolatility, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, PortfolioOptimisers.BaseClusteringOptimisationEstimator, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
-PortfolioOptimisers.finaliser_wrapper_path
-PortfolioOptimisers.copy_states(::Union{InverseVolatility, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, PortfolioOptimisers.BaseClusteringOptimisationEstimator, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
-PortfolioOptimisers.show_fields(opt::Union{JuMPOptimiser, PortfolioOptimisers.BaseClusteringOptimisationEstimator, InverseVolatility, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
 PortfolioOptimisers.optimiser_shared_series_rows
 PortfolioOptimisers.prior_shared_series_rows
 PortfolioOptimisers.intersect_kept_rows
 PortfolioOptimisers.optimiser_shared_series_view
+PortfolioOptimisers.window_coverage_flags
+PortfolioOptimisers.optimiser_coverage_flags
+PortfolioOptimisers.optimiser_gap_source
 PortfolioOptimisers.fits_prior
 PortfolioOptimisers.set_result_prior
 ```

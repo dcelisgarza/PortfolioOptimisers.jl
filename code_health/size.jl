@@ -12,7 +12,9 @@
 #
 # It writes `code_health/size_baseline.toml`, one row per file in scope. `code` is the count of
 # lines that carry code, and it is the only number that binds. `doc`, `comment`, `blank` and
-# `total` are context.
+# `total` are context. So is `include`, which a row carries only where it is not zero: a line that
+# holds nothing but an `include("path")` call is a manifest entry rather than logic, and
+# `src/PortfolioOptimisers.jl` holds one for each file of the library (#2621).
 #
 # A raw line count is the wrong instrument on this tree, which is mostly docstring. It fires on
 # documentation, which issue #404 asks for, and it stays silent on sprawl. This script counts what
@@ -32,16 +34,16 @@ using JuliaSyntax, TOML
 const NAME = "size_baseline.toml"
 
 """
-The four kinds a line falls into, in the order a baseline row prints them, followed by the total.
-The kinds partition the file, so the four always sum to `total`.
+The kinds a line falls into, in the order a baseline row prints them, followed by the total.
+The kinds partition the file, so they always sum to `total`.
 """
-const KINDS = ("code", "doc", "comment", "blank")
+const KINDS = ("code", "doc", "comment", "blank", "include")
 
 """
 Every number a row carries. A rename pairs on all of them, which cannot pair two files that merely
 share a code-line count.
 """
-const ROW_NUMBERS = ("code", "doc", "comment", "blank", "total")
+const ROW_NUMBERS = ("code", "doc", "comment", "blank", "include", "total")
 
 # --- classifying a line ----------------------------------------------------
 #
@@ -114,22 +116,49 @@ function mark_documentation!(isdoc::BitVector, tree)
     return nothing
 end
 
+"""
+    mark_includes!(isinc, tree)
+
+Flag the bytes of every `include("path")` call in `tree`: a call of `include` with one string
+literal. A line that carries nothing else is an entry of a manifest of files, not logic, so it is
+counted as `include` and not as `code`. A call with any other argument, such as `include(f, x)` or
+`include.(files)`, is logic and stays code, and so is a literal that interpolates, because
+`include("\$(f()).jl")` runs code inside the string.
+"""
+function mark_includes!(isinc::BitVector, tree)
+    walk_syntax(tree) do n
+        if kind(n) === K"call"
+            cs = JuliaSyntax.children(n)
+            if cs !== nothing &&
+               length(cs) == 2 &&
+               JuliaSyntax.sourcetext(cs[1]) == "include" &&
+               kind(cs[2]) === K"string" &&
+               all(c -> kind(c) === K"String", something(JuliaSyntax.children(cs[2]), ()))
+                mark!(isinc, JuliaSyntax.byte_range(n))
+            end
+        end
+        return nothing
+    end
+    return nothing
+end
+
 is_space(u::UInt8) = u == 0x20 || u == 0x09 || u == 0x0d || u == 0x0a
 
 """
     line_counts(path) -> Dict{String, Int}
 
-The four counts of [`KINDS`](@ref) for one file, plus `total`.
+The counts of [`KINDS`](@ref) for one file, plus `total`.
 
 A line is **code** when it carries one byte that is neither whitespace, nor inside a comment, nor
 inside a docstring. It is **doc** when what it carries is docstring alone, **comment** when what it
 carries is comment alone, and **blank** when it carries nothing. Code wins a line it shares, so
-`\"\"\"docstring\"\"\" f(x) = 1` on one line counts once, as code.
+`\"\"\"docstring\"\"\" f(x) = 1` on one line counts once, as code. A line that carries an
+`include("path")` call and nothing else is **include**, see [`mark_includes!`](@ref).
 """
 function line_counts(path::AbstractString)
     text = read(path, String)
     n = ncodeunits(text)
-    isdoc, iscomment = falses(n), falses(n)
+    isdoc, iscomment, isinc = falses(n), falses(n), falses(n)
     for t in JuliaSyntax.tokenize(text)
         if kind(t) === K"Comment"
             mark!(iscomment, t.range)
@@ -138,6 +167,7 @@ function line_counts(path::AbstractString)
     tree = JuliaSyntax.parseall(JuliaSyntax.SyntaxNode, text; filename = path,
                                 ignore_errors = false)
     mark_documentation!(isdoc, tree)
+    mark_includes!(isinc, tree)
     counts = Dict(k => 0 for k in KINDS)
     total = 0
     first_byte = 1
@@ -148,7 +178,7 @@ function line_counts(path::AbstractString)
             continue
         end
         last_byte = min(b, n)
-        code, doc, comment = false, false, false
+        code, doc, comment, inc = false, false, false, false
         for i in first_byte:last_byte
             if is_space(codeunit(text, i))
                 continue
@@ -156,13 +186,25 @@ function line_counts(path::AbstractString)
                 comment = true
             elseif isdoc[i]
                 doc = true
+            elseif isinc[i]
+                inc = true
             else
                 code = true
             end
         end
         if b <= n || last_byte >= first_byte
             total += 1
-            key = code ? "code" : doc ? "doc" : comment ? "comment" : "blank"
+            key = if code
+                "code"
+            elseif doc
+                "doc"
+            elseif inc
+                "include"
+            elseif comment
+                "comment"
+            else
+                "blank"
+            end
             counts[key] += 1
         end
         first_byte = b + 1
@@ -209,7 +251,9 @@ function provenance()
             "commit" => CodeHealth.git_short_commit()]
 end
 
-row(c) = [k => c[k] for k in ROW_NUMBERS]
+# `include` is written only where it is not zero, so the thousand rows of files without a manifest
+# keep the shape they had.
+row(c) = [k => c[k] for k in ROW_NUMBERS if k != "include" || c[k] != 0]
 
 rows(m) = Dict(f => Dict(row(m.counts[f])) for f in m.files)
 
@@ -277,7 +321,7 @@ function render(m, recorded, accept_rise::Bool)
     rec = recorded_rows(recorded)
     if !isempty(rec)
         missing_rows, dead_rows = CodeHealth.set_differences(m.files, collect(keys(rec)))
-        equal(a, b) = all(k -> a[k] == b[k], ROW_NUMBERS)
+        equal(a, b) = all(k -> get(a, k, 0) == get(b, k, 0), ROW_NUMBERS)
         pairs, _, _ = CodeHealth.pair_renames(dead_rows, missing_rows, rec, measured, equal)
         for (dead, new) in pairs
             println("Paired the row of ", dead, " with ", new, ", which measures the same.")
@@ -291,7 +335,8 @@ function render(m, recorded, accept_rise::Bool)
     # rise was asked for by name.
     io = IOBuffer()
     println(io, "# Generated by code_health/size.jl. Do not edit by hand.")
-    println(io, "# One row per file in scope: `code` binds and the rest is context.")
+    println(io,
+            "# One row per file in scope: `code` binds and the rest is context. `include` is absent at 0.")
     println(io,
             "# `code` binds only where it stands over the threshold in code_health/rulings.toml.")
     println(io, "# ADR 0101.")
@@ -420,7 +465,7 @@ function measure_lines(paths; root::AbstractString = CodeHealth.REPO_ROOT,
         key = replace(relpath(full, root), '\\' => '/')
         c = line_counts(full)
         line = "$key: $(c["code"]) code, $(c["doc"]) doc, $(c["comment"]) comment, " *
-               "$(c["blank"]) blank, $(c["total"]) total."
+               "$(c["blank"]) blank, $(c["include"]) include, $(c["total"]) total."
         if CodeHealth.in_scope(key)
             row = get(rows, key, nothing)
             cap = ceiling(row, limit)

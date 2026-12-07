@@ -627,9 +627,10 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
         @test_throws MethodError PO.feature_asset_names(nothing, rd.X)
         @test isnothing(PO.feature_readable_mask(FeatureDistance(; ape = PhylogenyPanel()),
                                                  nothing, rd))
-        # No asset left refuses.
-        @test_throws IsEmptyError PO.feature_readable_mask(fdist(LastRow()),
-                                                           BitVector([0, 1, 0]), rd)
+        # No asset left refuses, with the error that a solve answers with its fallback (#2586).
+        @test_throws PO.NoInvestableAssetError PO.feature_readable_mask(fdist(LastRow()),
+                                                                        BitVector([0, 1, 0]),
+                                                                        rd)
     end
     @testset "Indexed weights keep their kind, a range included" begin
         # StatsBase rebuilds indexed weights with the type of the stored values, which fails on

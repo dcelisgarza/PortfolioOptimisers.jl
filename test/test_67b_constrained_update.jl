@@ -189,14 +189,14 @@ end
         ret = ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = 0.0))
         s = ProgrammeAllocationSet(; slv = slv, tn = tn, l2 = L2Regularisation(; val = 0.1),
                                    ret = ret, sc = 2)
-        @test fieldnames(typeof(s)) == (:pe, :slv, :cbe, :r, :ret, :sc, :so)
+        @test fieldnames(typeof(s)) == (:pe, :slv, :cbe, :r, :ret, :sc, :so, :strict)
         @test isa(s.cbe, ConstraintBlock)
         @test s.tn === s.cbe.tn === tn
-        @test s.ret === ret && s.sc == 2 && s.so == 1
+        @test s.ret === ret && s.sc == 2 && s.so == 1 && !s.strict
         @test s.wb === s.cbe.wb && isa(s.wb, WeightBounds)
         # The positional constructor takes the fields in their order.
-        sp = ProgrammeAllocationSet(s.pe, slv, s.cbe, nothing, ret, 2, 1)
-        @test sp.cbe === s.cbe
+        sp = ProgrammeAllocationSet(s.pe, slv, s.cbe, nothing, ret, 2, 1, true)
+        @test sp.cbe === s.cbe && sp.strict
         # A flat keyword replaces that slot of a given block, and the other slots keep theirs.
         cbe = ConstraintBlock(; tn = tn, card = 2)
         sb = ProgrammeAllocationSet(; slv = slv, cbe = cbe, card = 3)
@@ -294,6 +294,35 @@ end
         @test po.project_simplex([1 // 2, 0 // 1, 1 // 2]) == [1 // 2, 0 // 1, 1 // 2]
         @test po.project_simplex([1 // 1, 1 // 1]) == [1 // 2, 1 // 2]
         @test po.project_simplex([1 // 2, 0 // 1, 1 // 4]) == [7 // 12, 1 // 12, 1 // 3]
+        # Under caps the root of such a step is a rounding, and a sum below one lifted the
+        # zeros by about 1e-16 on some machines (the CI run of #2358). The cap is on the
+        # zero asset alone, so no real clip moves weight onto it.
+        caps = po.resolve_allocation_set(BoundedAllocationSet(;
+                                                              wb = WeightBounds(; lb = 0.0,
+                                                                                ub = [1.0,
+                                                                                      0.5,
+                                                                                      1.0,
+                                                                                      1.0])),
+                                         4, false, Float64)
+        e = EuclideanProjection()
+        vl = [0.5, 0.0, 0.25, 0.25] .* (1 - 2 * eps())
+        @test po.project(e, caps, vl, vl) == clamp.(vl ./ sum(vl), 0.0, caps.wb.ub)
+        @test po.project(e, caps, vl, vl)[2] == 0
+        @test po.bounded_quadratic_projection(vl, caps.wb, [1.0, 0.0, 2.0, 3.0])[2] == 0
+        wc = [1 / 3, 0.0, 1 / 3, 1 / 3]
+        for _ in 1:1000
+            wc = po.project(e, caps,
+                            po.price_adjusted_allocation(wc, 1 .+ 0.02 .* randn(rng, 4)),
+                            wc)
+        end
+        @test wc[2] == 0 && isapprox(sum(wc), 1; atol = 1e-14) && all(wc .<= caps.wb.ub)
+        # An entry at a cap stays at it. A step outside the bounds, or off the budget by
+        # more than the rounding, takes the root, and the root lifts a zero there.
+        vu = [0.5, 0.5, 0.0, 0.0] .* (1 + 2 * eps())
+        @test po.project(e, caps, vu, vu)[2] <= 0.5
+        @test po.project(e, caps, [0.5, 0.7, 0.0, 0.0], vu) ≈ [0.5, 0.5, 0.0, 0.0]
+        @test po.project(e, caps, [0.5, 0.0, 0.25, 0.2], vu) ≈
+              [0.5125, 0.0125, 0.2625, 0.2125]
     end
 
     @testset "Parity 3: the programme under a slack constraint equals the closed form" begin
@@ -549,6 +578,16 @@ end
         @test po.project(EuclideanProjection(), fset, q, wh) ≈ wc atol = 1e-6
         @test last(po.resolve_projection_entry(fset, wh, nothing)).card == 1
         @test last(po.resolve_allocation_set_step(fset, wh, nothing, nothing)).card == 1
+        # With no rows and a mask, a count cap resolves on the assets of the viewed set
+        # (#2489): a half of four assets is two, and a half of the three in the mask is one.
+        w4 = fill(0.25, 4)
+        m4 = BitVector([1, 1, 1, 0])
+        hset = resolve(ProgrammeAllocationSet(; slv = mip, card = FractionOf(0.5)), 4)
+        @test last(po.resolve_projection_entry(hset, w4, nothing)).card == 2
+        @test last(po.resolve_projection_entry(hset, w4, nothing, m4)).card == 1
+        oset = resolve(ProgrammeAllocationSet(; slv = mip, card = CountOf(1)), 4)
+        @test last(po.resolve_projection_entry(oset, w4, nothing)).card == 1
+        @test last(po.resolve_projection_entry(oset, w4, nothing, m4)).card == 1
         # The set builders add to a model a head did not build (ADR 0164).
         m = JuMP.Model()
         po.set_model_scales!(m, 1, 1)
@@ -602,9 +641,9 @@ end
                                               tn = Turnover(; w = zeros(3), val = 0.01),
                                               wb = WeightBounds(; lb = 0, ub = 0.4)), 3)
         book = [0.7, 0.2, 0.1]
-        (wheld, held) = po.with_projection_step(() -> po.project(EuclideanProjection(),
-                                                                 hset, q, book), nothing,
-                                                Date(2020, 1, 1))
+        hstep = po.ProjectionStep(; ts = Date(2020, 1, 1))
+        wheld = po.project(EuclideanProjection(), hset, q, book, nothing, hstep)
+        held = hstep.held
         @test wheld == book && !(wheld === book)
         @test length(held) == 1
         @test held[1].ts == Date(2020, 1, 1)
@@ -753,8 +792,9 @@ end
         for (proj, v) in ((LogBarrierProjection(), [1, 1e-20, 1e-20, 1e-20]),
                           (LogBarrierProjection(), [1, 1e-70, 1e-70, 1e-70]),
                           (TsallisProjection(; alpha = 0.5), [1, 1e-70, 1e-70, 1e-70]))
-            (wheld, held) = po.with_projection_step(() -> po.project(proj, cset, v, book),
-                                                    nothing, Date(2020, 1, 1))
+            bstep = po.ProjectionStep(; ts = Date(2020, 1, 1))
+            wheld = po.project(proj, cset, v, book, nothing, bstep)
+            held = bstep.held
             @test wheld == book && !(wheld === book)
             @test length(held) == 1
             @test occursin("did not meet the budget", held[1].reason)
@@ -763,12 +803,16 @@ end
         @test (@test_logs (:warn, r"Held Step outside") po.project(LogBarrierProjection(),
                                                                    cset,
                                                                    [1, 1e-20, 1e-20, 1e-20],
-                                                                   book)) == book
+                                                                   book, nothing, nothing)) ==
+              book
+        # The leaf returns the root, and the entry of a rule checks its budget (#2485).
+        @test !isapprox(sum(po.project(LogBarrierProjection(), cset,
+                                       [1, 1e-20, 1e-20, 1e-20], book)), 1)
         # The root is exact on an ordinary step, and no step is held.
-        (wn, held) = po.with_projection_step(() -> po.project(LogBarrierProjection(), cset,
-                                                              [0.5, 0.3, 0.1, 0.1], book),
-                                             nothing, Date(2020, 1, 1))
-        @test isempty(held) && sum(wn) ≈ 1 && all(0 .<= wn .<= 0.4)
+        ostep = po.ProjectionStep(; ts = Date(2020, 1, 1))
+        wn = po.project(LogBarrierProjection(), cset, [0.5, 0.3, 0.1, 0.1], book, nothing,
+                        ostep)
+        @test isempty(ostep.held) && sum(wn) ≈ 1 && all(0 .<= wn .<= 0.4)
         # The barrier bisection halves a bracket as often as its type has binades and bits.
         @test po.bisection_cap(Float64) == 2151
         @test po.bisection_cap(Float32) == 301
@@ -784,16 +828,11 @@ end
         w = [0.5, 0.5]
         tn = resolve(ProgrammeAllocationSet(; slv = slv,
                                             tn = Turnover(; w = zeros(2), val = 0.1)), 2)
-        step(alg, set) = first(po.with_projection_step(() -> po.online_update!(ExpertMixture(;
-                                                                                             experts = experts,
-                                                                                             alg = alg),
-                                                                               po.rule_state_seed(ExpertMixture(;
-                                                                                                                experts = experts,
-                                                                                                                alg = alg),
-                                                                                                  w),
-                                                                               w, x,
-                                                                               nothing, set),
-                                                       nothing, 1))[2]
+        function step(alg, set)
+            mix = ExpertMixture(; experts = experts, alg = alg)
+            return po.online_update!(mix, po.rule_state_seed(mix, w), w, x, nothing, set,
+                                     po.ProjectionStep(; ts = 1))[2]
+        end
         # 1. Under buy-and-hold the blend is the drifted book, and the projection is the
         #    identity under the ceiling.
         @test isapprox(step(BuyAndHold(), tn), [0.6, 0.4]; atol = 1e-8)
@@ -812,9 +851,9 @@ end
         # returned as it is, aliasing nothing.
         qb = [0.55, 0.45]
         @test po.blend_projection(EuclideanProjection(), resolve(BoundedAllocationSet(), 2),
-                                  qb, w) === qb
-        @test po.blend_projection(EuclideanProjection(), tn, [0.9, 0.1], [0.6, 0.4]) ≈
-              [0.7, 0.3] atol = 1e-6
+                                  qb, w, nothing, nothing) === qb
+        @test po.blend_projection(EuclideanProjection(), tn, [0.9, 0.1], [0.6, 0.4],
+                                  nothing, nothing) ≈ [0.7, 0.3] atol = 1e-6
     end
 
     @testset "Any risk measure as the ceiling (#1163)" begin
@@ -872,8 +911,12 @@ end
         free = po.project(EuclideanProjection(),
                           resolve(ProgrammeAllocationSet(; slv = slv), 4), q4, w4)
         @test expected_risk(cvar, free, R) > 0.02
-        (wc, hc) = po.with_projection_step(() -> po.project(EuclideanProjection(), cset, q4,
-                                                            w4), rdR, 1)
+        # The projection of a rule at a row, with the rows of the row and its log of holds.
+        function at_row(set, q, w)
+            st = po.ProjectionStep(; rows = rdR, ts = 1)
+            return po.project(EuclideanProjection(), set, q, w, nothing, st), st.held
+        end
+        (wc, hc) = at_row(cset, q4, w4)
         @test isempty(hc)
         @test expected_risk(cvar, wc, R) <= 0.02 * (1 + 1e-4)
         @test expected_risk(cvar, wc, R) >= 0.02 * (1 - 1e-2)
@@ -881,8 +924,7 @@ end
         # A drawdown ceiling, and a variance built on the fitted prior through the same
         # route as the tail measures, which agrees with the variance that holds its matrix.
         mset = resolve(ProgrammeAllocationSet(; slv = slv, r = mdd), 4)
-        (wm, hm) = po.with_projection_step(() -> po.project(EuclideanProjection(), mset, q4,
-                                                            w4), rdR, 1)
+        (wm, hm) = at_row(mset, q4, w4)
         @test isempty(hm)
         @test expected_risk(mdd, wm, R) <= 0.05 * (1 + 1e-4)
         @test !isapprox(wm, free; atol = 1e-3)
@@ -897,8 +939,7 @@ end
         for r in
             (ranged(tail(0.1); ub = 0.8 * value), ranged(tail(0.1; ub = 0.02); ub = value))
             rset = resolve(ProgrammeAllocationSet(; slv = slv, r = r), 4)
-            (wr, hr) = po.with_projection_step(() -> po.project(EuclideanProjection(), rset,
-                                                                q4, w4), rdR, 1)
+            (wr, hr) = at_row(rset, q4, w4)
             @test isempty(hr)
             if isnothing(r.loss.settings.ub)
                 @test isapprox(expected_risk(r, wr, R), 0.8 * value; rtol = 1e-4)
@@ -918,8 +959,7 @@ end
                                                            settings = RiskMeasureSettings(;
                                                                                           ub = vub))),
                        4)
-        (wf, _) = po.with_projection_step(() -> po.project(EuclideanProjection(), vfit, q4,
-                                                           w4), rdR, 1)
+        (wf, _) = at_row(vfit, q4, w4)
         @test isapprox(wf, po.project(EuclideanProjection(), vmat, q4, w4); atol = 1e-5)
         @test dot(wf, S, wf) <= vub * (1 + 1e-4)
         # A matrix ceiling takes the shared builder's factor. A cash leg makes the matrix
@@ -1012,11 +1052,8 @@ end
         cvar5 = ConditionalValueatRisk(;
                                        settings = RiskMeasureSettings(; ub = 0.02,
                                                                       scale = 5))
-        (wc5, _) = po.with_projection_step(() -> po.project(EuclideanProjection(),
-                                                            resolve(ProgrammeAllocationSet(;
-                                                                                           slv = slv,
-                                                                                           r = cvar5),
-                                                                    4), q4, w4), rdR, 1)
+        (wc5, _) = at_row(resolve(ProgrammeAllocationSet(; slv = slv, r = cvar5), 4), q4,
+                          w4)
         @test isapprox(wc5, wc; atol = 1e-8)
         # A measure that needs a quantity the prior does not carry is refused by name.
         kset = resolve(ProgrammeAllocationSet(; slv = slv,
@@ -1024,9 +1061,7 @@ end
                                                            settings = RiskMeasureSettings(;
                                                                                           ub = 1e-3))),
                        4)
-        @test_throws ArgumentError po.with_projection_step(() -> po.project(EuclideanProjection(),
-                                                                            kset, q4, w4),
-                                                           rdR, 1)
+        @test_throws ArgumentError at_row(kset, q4, w4)
         # Through a head: the tail ceiling holds on every step, and the fold before two
         # rows is the Held Step every fitted ceiling takes.
         rd = ReturnsResult(; nx = ["A", "B", "C", "D"], X = R,
@@ -1079,9 +1114,10 @@ end
         rdR = ReturnsResult(; nx = ["A", "B", "C"], X = R)
         q3 = [0.8, 0.15, 0.05]
         w3 = fill(1 / 3, 3)
-        inside(f) = first(po.with_projection_step(f, rdR, 1))
-        proj(set; q = q3, w = w3) = inside(() -> po.project(EuclideanProjection(), set, q,
-                                                            w))
+        function proj(set; q = q3, w = w3)
+            return po.project(EuclideanProjection(), set, q, w, nothing,
+                              po.ProjectionStep(; rows = rdR, ts = 1))
+        end
         free = proj(pset)
         @testset "Construction: the names, the bounds and the refusals" begin
             # A bare number is not a turnover, as it is not on the optimiser.
@@ -1441,12 +1477,11 @@ end
                                3))
             @test sum(wce) ≈ 1 atol = 1e-8
             # The integer phylogeny: at most one asset per linked pair.
-            wip = inside(() -> po.project(EuclideanProjection(),
-                                          resolve(ProgrammeAllocationSet(; slv = mip,
-                                                                         ple = IntegerPhylogenyEstimator(;
-                                                                                                         pl = NetworkEstimator(),
-                                                                                                         B = 1)),
-                                                  3), q3, w3))
+            wip = proj(resolve(ProgrammeAllocationSet(; slv = mip,
+                                                      ple = IntegerPhylogenyEstimator(;
+                                                                                      pl = NetworkEstimator(),
+                                                                                      B = 1)),
+                               3))
             @test count(x -> x > 1e-6, wip) <= 2
             # The semidefinite phylogeny: the lifted `W` and its rows on the projection,
             # pinned by the penalty, and the variance ceiling under it takes the
@@ -1457,11 +1492,10 @@ end
             po.set_model_observations!(m, T)
             JuMP.@expression(m, k, 1)
             JuMP.@variable(m, w[1:3])
-            inside(() -> po.set_allocation_set_constraints!(m,
-                                                            resolve(ProgrammeAllocationSet(;
-                                                                                           slv = slv,
-                                                                                           ple = sdp),
-                                                                    3), w3, rdR))
+            po.set_allocation_set_constraints!(m,
+                                               resolve(ProgrammeAllocationSet(; slv = slv,
+                                                                              ple = sdp),
+                                                       3), w3, rdR)
             @test haskey(m, :W) && haskey(m, :sdp_plg_1) && haskey(m, :op)
             # With every pair linked `W` is diagonal and `p · tr(W) = p (Σ|w|)²`, a constant
             # on the long-only simplex as `‖w‖₁` is: the step is the free one. A phylogeny
@@ -1537,14 +1571,13 @@ end
             po.set_model_observations!(m4, T)
             JuMP.@expression(m4, k, 1)
             JuMP.@variable(m4, w[1:3])
-            inside(() -> po.set_allocation_set_constraints!(m4,
-                                                            resolve(ProgrammeAllocationSet(;
-                                                                                           slv = slv,
-                                                                                           sets = sets3,
-                                                                                           r = [rc3,
-                                                                                                ceil3(;
-                                                                                                      sigma = S3)]),
-                                                                    3), w3, rdR))
+            po.set_allocation_set_constraints!(m4,
+                                               resolve(ProgrammeAllocationSet(; slv = slv,
+                                                                              sets = sets3,
+                                                                              r = [rc3,
+                                                                                   ceil3(;
+                                                                                         sigma = S3)]),
+                                                       3), w3, rdR)
             @test haskey(m4, :rc_variance) && haskey(m4, :variance_risk_2_ub)
             @test !haskey(m4, :dev_2)
             # In a leader's model both routes build the ceiling on the leader's `W`; only the
@@ -1562,11 +1595,11 @@ end
                     po.mark_objective_variance!(ml, Symbol(""), po.RiskMeasureSettings())
                 end
                 sl = mk3(r, pair)
-                inside() do
+                let
                     setw, cbr = po.resolve_allocation_set_step(sl, w3, rdR,
                                                                po.allocation_set_prior(sl,
                                                                                        rdR))
-                    return po.add_allocation_set_block!(ml, setw, cbr, :blk_2_)
+                    po.add_allocation_set_block!(ml, setw, cbr, :blk_2_)
                 end
                 @test haskey(ml, :W) && !haskey(ml, :blk_2_W)
                 @test haskey(ml, :variance_flag) == leader_minimises
@@ -1617,18 +1650,17 @@ end
             po.set_model_observations!(m, T)
             JuMP.@expression(m, k, 1)
             JuMP.@variable(m, w[1:3])
-            inside(() -> po.set_allocation_set_constraints!(m,
-                                                            resolve(ProgrammeAllocationSet(;
-                                                                                           slv = slv,
-                                                                                           tn = tn3(0.1),
-                                                                                           tr = TrackingError(;
-                                                                                                              tr = WeightsTracking(;
-                                                                                                                                   w = w3),
-                                                                                                              err = 0.01),
-                                                                                           r = cvar,
-                                                                                           l2c = 0.9,
-                                                                                           l1 = 0.1),
-                                                                    3), w3, rdR))
+            po.set_allocation_set_constraints!(m,
+                                               resolve(ProgrammeAllocationSet(; slv = slv,
+                                                                              tn = tn3(0.1),
+                                                                              tr = TrackingError(;
+                                                                                                 tr = WeightsTracking(;
+                                                                                                                      w = w3),
+                                                                                                 err = 0.01),
+                                                                              r = cvar,
+                                                                              l2c = 0.9,
+                                                                              l1 = 0.1), 3),
+                                               w3, rdR)
             @test haskey(m, :tn_1) && haskey(m, :t_tr_1) && haskey(m, :cvar_risk_1_ub)
             @test haskey(m, :t_l1) && haskey(m, :op)
             # Variables are indexed in the order they were created: the tracking term's
@@ -2045,22 +2077,20 @@ end
         @test isnothing(po.renormalised_view(nothing, [1]))
         # The Held Step tolerance is `isapprox`'s default, a relative `sqrt(eps)`.
         b3 = resolve(BoundedAllocationSet(), 3)
-        @test po.budget_or_held_step([0.5, 0.5, 1e-8], wp, EuclideanProjection(), b3) ==
-              [0.5, 0.5, 1e-8]
-        (held, rec) = po.with_projection_step(() -> po.budget_or_held_step([0.5, 0.5, 2e-8],
-                                                                           wp,
-                                                                           EuclideanProjection(),
-                                                                           b3), nothing,
-                                              Date(2020, 1, 1))
-        @test held == wp && !(held === wp) && length(rec) == 1
+        @test po.budget_or_held_step([0.5, 0.5, 1e-8], wp, EuclideanProjection(), b3,
+                                     nothing) == [0.5, 0.5, 1e-8]
+        bstep = po.ProjectionStep(; ts = Date(2020, 1, 1))
+        held = po.budget_or_held_step([0.5, 0.5, 2e-8], wp, EuclideanProjection(), b3,
+                                      bstep)
+        @test held == wp && !(held === wp) && length(bstep.held) == 1
         # The two write points of a schedule's statistic: a schedule that reads the period's
         # row writes before the rate, and a number writes after the step.
         wbr = po.WindowedBestRate(; etas = [0.1, 0.2], window = 3)
         s0 = po.schedule_state_seed(wbr, fill(1 / 3, 3))
-        @test po.statistic_after_step(wbr, s0, wp, xp) === s0
-        @test po.statistic_before_rate(wbr, s0, wp, xp).n == 1
-        @test po.statistic_before_rate(0.1, :s, wp, xp) === :s
-        @test po.statistic_after_step(0.1, :s, wp, xp) === :s
+        @test po.statistic_after_step(wbr, s0, wp, xp, nothing) === s0
+        @test po.statistic_before_rate(wbr, s0, wp, xp, nothing).n == 1
+        @test po.statistic_before_rate(0.1, :s, wp, xp, nothing) === :s
+        @test po.statistic_after_step(0.1, :s, wp, xp, nothing) === :s
         # The copy of a state shares no array with the original, at the top and inside.
         rdc = ReturnsResult(; nx = ["A", "B", "C"], X = 0.02 .* randn(rng, 12, 3),
                             ts = Date(2020, 1, 1) .+ Day.(0:11))
@@ -2569,10 +2599,11 @@ end
         # takes to 2e-7 at the binding ceiling.
         win, wine = rows(rdm, 1:20), rows(exm, 1:20)
         S = cov(wine.X)
-        pj(set, r) = first(po.with_projection_step(() -> po.project(EuclideanProjection(),
-                                                                    resolve(set, N),
-                                                                    [1.0, 0.0, 0.0, 0.0],
-                                                                    fill(0.25, N)), r, 20))
+        function pj(set, r)
+            return po.project(EuclideanProjection(), resolve(set, N), [1.0, 0.0, 0.0, 0.0],
+                              fill(0.25, N), nothing,
+                              po.ProjectionStep(; rows = r, ts = 20))
+        end
         wx = pj(vset(xs), win)
         @test dot(wx, S, wx) ≈ 2e-4 rtol = 1e-8
         @test isapprox(wx, pj(vset(nothing), wine); atol = 1e-6)
@@ -2698,16 +2729,16 @@ end
     fr = OPS(; alg = ForecastReversion(; me = SimpleExpectedReturns()))
     s1 = partial_fit!(fr, vw(1, 10))
     w1 = optimise(s1).w
-    m1 = copy(mean(s1.cache.st.me))
+    m1 = copy(mean(s1.cache.st.st.me))
     s2 = partial_fit(s1, vw(11, 20))
     @test optimise(s1).w == w1
-    @test mean(s1.cache.st.me) == m1
-    @test vec(mean(s2.cache.st.me)) ≈ vec(mean(rdo.X[1:20, :]; dims = 1))
+    @test mean(s1.cache.st.st.me) == m1
+    @test vec(mean(s2.cache.st.st.me)) ≈ vec(mean(rdo.X[1:20, :]; dims = 1))
     @test vec(m1) ≈ vec(mean(rdo.X[1:10, :]; dims = 1))
     # No library prior folds inside a `PriorExpectedReturns`, so the rule fits the prior
     # again and keeps no forecaster state.
     fp = OPS(; alg = ForecastReversion(; me = PriorExpectedReturns()))
-    @test isnothing(partial_fit!(fp, vw(1, 10)).cache.st)
+    @test isnothing(partial_fit!(fp, vw(1, 10)).cache.st.st)
 end
 
 # The rule before #2591: a factor space that keeps the fallback need of every row and reads
@@ -2799,16 +2830,16 @@ PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
         @test isa(po.allocation_set_prior(old(fitted), rows), po.AbstractPriorResult)
         # One row: the prior and the regression hold the step with their own reasons.
         one = vw(fd, 1:1)
-        @test occursin("cover no asset", po.allocation_set_ready(fset, one))
-        @test occursin("covariance", po.allocation_set_ready(pfset, one))
-        @test isnothing(po.allocation_set_ready(sset, one))
-        @test isnothing(po.allocation_set_ready(fset, vw(fd, 1:2)))
-        @test isnothing(po.allocation_set_ready(fset, nothing))
+        @test occursin("cover no asset", first(po.allocation_set_ready(fset, one)))
+        @test occursin("covariance", first(po.allocation_set_ready(pfset, one)))
+        @test po.allocation_set_ready(sset, one) == (nothing, nothing)
+        @test po.allocation_set_ready(fset, vw(fd, 1:2)) == (nothing, nothing)
+        @test po.allocation_set_ready(fset, nothing) == (nothing, nothing)
         # The hold follows the gaps that the spaces state, not the count of rows. A user
         # space that reads every row and states no gap is built from the first row.
         uset = pset(row(RowsUserSpace(stated)))
         @test isnothing(po.rows_needed(uset)) && !po.set_reads_prior(uset)
-        @test isnothing(po.allocation_set_ready(uset, one))
+        @test po.allocation_set_ready(uset, one) == (nothing, nothing)
         Wu, nu, hu = walk(uset, fd)
         @test nu == 1:60 && !any(hu)
         @test dot(M[:, 1], Wu[1]) <= 0.3 + 1e-6
@@ -2820,17 +2851,18 @@ PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
         @test ho[1] && !any(hn)
         @test dot(M[:, 1], Wn[1]) <= 0.3 + 1e-6
         w0 = fill(1 / 6, 6)
-        ws = po.project_start(EntropicProjection(), sset, w0)
+        ws = po.project_start(EntropicProjection(), sset, w0, nothing)
         @test ws !== w0 && dot(M[:, 1], ws) <= 0.3 + 1e-6
-        @test po.project_start(EntropicProjection(), fset, w0) === w0
+        @test po.project_start(EntropicProjection(), fset, w0, nothing) === w0
         # The earlier rule held the first step and traded from the start that it did not
         # project, so the books part. On the same book and the same rows, each step
         # projects to the same weights.
         q = [0.3, 0.1, 0.1, 0.2, 0.1, 0.2]
         for r in (1:2, 1:10, 1:60)
-            step(set) = first(po.with_projection_step(vw(fd, r), 1) do
-                                  return po.project(EntropicProjection(), set, q, w0)
-                              end)
+            function step(set)
+                st = po.ProjectionStep(; rows = vw(fd, r), ts = 1)
+                return po.project(EntropicProjection(), set, q, w0, nothing, st)
+            end
             @test step(sset) == step(old(stated))
         end
     end

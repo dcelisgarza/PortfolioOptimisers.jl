@@ -961,3 +961,15 @@ function show_fields(est::Union{WindowedExpectedReturns, WindowedCovariance,
                                 WindowedVariance, WindowedCoskewness, WindowedCokurtosis})
     return filter(!=(:cache), fieldnames(typeof(est)))
 end
+# A windowed estimator fits its inner estimator over the rows of its window, so the limit of the
+# inner estimator reads those rows, with the panel and the active mask cut to them (#2613).
+# `fit_rows_message` documents every method.
+function fit_rows_message(est::Union{WindowedExpectedReturns, WindowedCovariance,
+                                     WindowedVariance, WindowedCoskewness,
+                                     WindowedCokurtosis}, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    win = get_window(est.window, X, 1)
+    return fields_rows_message(est, windowed_rows(X, win, 1), windowed_panel(pnl, win),
+                               windowed_rows(active_mask, win, 1))
+end

@@ -85,7 +85,7 @@ end
     wv = WindowedVariance(; ve = ExpWeightedVariance(; decay = 2.0^(-1 / 20), min_obs = 5),
                           window = 60)
     # A covariance estimator with no fold, which the idiosyncratic correlation reads under
-    # `th > 0`.
+    # `t > 0`.
     semi = Covariance(; alg = SemiMoment())
     user = vcat(base.factors,
                 ["user" =>
@@ -96,7 +96,7 @@ end
     @testset "The default is FoldOrRefit, and it accepts every part" begin
         @test CrossSectionalFactorPrior(; base...).carry === FoldOrRefit()
         @test isempty(po.carry_growing_parts(CrossSectionalFactorPrior(; base...)))
-        pe = CrossSectionalFactorPrior(; base..., factors = user, ve = wv, th = 0.2,
+        pe = CrossSectionalFactorPrior(; base..., factors = user, ve = wv, t = 0.2,
                                        ce = semi, pe = EntropyPoolingPrior(; pe = GRID_PE))
         @test length(po.carry_growing_parts(pe)) == 4
         @test isnothing(po.assert_carry_rule(FoldOrRefit(), pe))
@@ -116,7 +116,7 @@ end
                  (; ve = wv) => "`ve` (WindowedVariance) does not fold",
                  (; pe = EntropyPoolingPrior(; pe = GRID_PE)) => "the factor prior `pe` (EntropyPoolingPrior) does not fold",
                  (; pe = EmpiricalPrior(; ce = Covariance(; alg = SemiMoment()))) => "the factor prior `pe` (EmpiricalPrior) does not fold",
-                 (; th = 0.2, ce = semi) => "`th = 0.2` estimates the idiosyncratic correlation again over every row, because `ce` (Covariance) does not fold"]
+                 (; t = 0.2, ce = semi) => "`t = 0.2` estimates the idiosyncratic correlation again over every row, because `ce` (Covariance) does not fold"]
         for (cfg, part) in cases
             m = message(() -> CrossSectionalFactorPrior(; base..., cfg...,
                                                         carry = FoldOnly()))
@@ -129,12 +129,12 @@ end
         end
         # One error names every part that grows.
         m = message(() -> CrossSectionalFactorPrior(; base..., factors = user, ve = wv,
-                                                    th = 0.2, ce = semi,
+                                                    t = 0.2, ce = semi,
                                                     pe = EntropyPoolingPrior(;
                                                                              pe = GRID_PE),
                                                     carry = FoldOnly()))
         @test count("\n  - ", m) == 4
-        for part in ("\"user\"", "`ve`", "`pe`", "`th = 0.2`")
+        for part in ("\"user\"", "`ve`", "`pe`", "`t = 0.2`")
             @test occursin(part, m)
         end
         # The verb of the factor prior reads the members of an `EmpiricalPrior` (#1595).
@@ -220,7 +220,7 @@ end
         @test p.carry === FoldOnly()
         @test agrees(prior(p), batch(pe, 3))
         # The default `ce` folds the idiosyncratic correlation, so a threshold passes (#1594).
-        pt = CrossSectionalFactorPrior(; lambda = 1, base..., th = 0.2, carry = FoldOnly())
+        pt = CrossSectionalFactorPrior(; lambda = 1, base..., t = 0.2, carry = FoldOnly())
         @test isempty(po.carry_growing_parts(pt))
         st = stream(pt)
         @test all(k -> agrees(st[k].pr, batch(pt, k)), 1:3)

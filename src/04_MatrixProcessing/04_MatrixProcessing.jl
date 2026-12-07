@@ -934,9 +934,11 @@ This is the shape form of [`matrix_processing_block!`](@ref). An incremental fit
 
 An estimate from the state calls this method, and not the plain one, for the same reason as the [`AssetPanel`](@ref) methods. An estimator fitted over a changing universe gives `NaN` for an asset outside the Coverage Universe. A positive definite repair of a frame that holds such an entry gets a LAPACK error that does not name the cause. A complete matrix has no frame. For it, the body first refuses a non-finite off-diagonal entry with an error that names it, and then runs the plain method on the whole matrix.
 
+A state whose window covers no asset, or holds one row, gives a matrix with no finite diagonal entry. The block is then empty, and the method returns the matrix as it is. The estimate from the state is then `NaN` at every asset, as the estimate of a plain [`Covariance`](@ref) state is. The matrix method returns the same matrix as it is, so the batch fit of the same window gives the same `NaN` estimate. A prior that reads the state refuses a window whose rows cover no asset, see [`assert_carry_covers_an_asset`](@ref).
+
 # Algorithm
 
- 1. Read the finite rows from the diagonal of `sigma`. When no asset is finite, run the plain method and return.
+ 1. Read the finite rows from the diagonal of `sigma`. When no asset is finite, return `sigma`.
  2. Refuse a non-finite entry inside the finite rows with an `IsNonFiniteError`, as the matrix method does.
  3. Set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref), and take the block as the finite rows whose variance is not zero. A zero variance has no correlation, so no step reads it.
  4. When every asset is in the block, run the plain method and return. When no asset is in the block, return `sigma`.
@@ -964,8 +966,8 @@ An estimate from the state calls this method, and not the plain one, for the sam
 function matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator},
                                   sigma::MatNum, T::Option{<:Real}, N::Integer; kwargs...)
     fin = isfinite.(LinearAlgebra.diag(sigma))
+    # A state whose window covers no asset has an empty block, and nothing to repair (#2513).
     if !any(fin)
-        matrix_processing!(mp, sigma, T, N; kwargs...)
         return sigma
     end
     assert_finite_block(view(sigma, fin, fin))
@@ -1063,14 +1065,16 @@ The function reads the block from the diagonal, as [`investable_mask`](@ref) rea
 
 The function refuses an off-diagonal `NaN` inside the finite block with an `IsNonFiniteError`, and does not peel it at this step. A [`CoveragePolicy`](@ref) peels the assets of such a pair at admission, with the rule in its `peel` field, so its covariance gets to this step with no such cell. Under `peel = nothing` the cell stays, and the caller gets this refusal. A peel at this step removes an asset from the covariance and keeps it in the Coverage Universe. Then a consumer of the covariance reads a universe without that asset, and a consumer of the Coverage Universe reads one with it.
 
-When every diagonal entry is finite, the block is the whole matrix, and the refusal also applies. An available-case pair with an empty intersection has a complete diagonal. So a shortcut past the refusal sends to LAPACK the case that the message is for. A matrix with no finite diagonal is the one case that goes directly to the plain repair, because it has no block to check.
+When every diagonal entry is finite, the block is the whole matrix, and the refusal also applies. An available-case pair with an empty intersection has a complete diagonal. So a shortcut past the refusal sends to LAPACK the case that the message is for.
+
+A matrix with no finite diagonal entry has an empty block, and the function returns it as it is. A window of one row gives such a matrix, because a variance over one observation is `NaN`. The estimate is then `NaN` at every asset, as the shape form returns it from a state. The batch fit and the fit from a state then agree. No asset of a prior over such an estimate is investable, see [`investable_mask`](@ref).
 
 The plain [`matrix_processing!`](@ref) and [`posdef!`](@ref) do not change, so they still refuse a `NaN` that gets to them.
 
 # Algorithm
 
  1. Take the finite rows `fin` as `isfinite.(diag(sigma))`.
- 2. When `fin` holds no `true`, run the plain repair and return. A matrix with no finite diagonal has no block to repair, so the plain repair refuses it.
+ 2. When `fin` holds no `true`, return `sigma`. A matrix with no finite diagonal has no block to repair.
  3. Refuse a non-finite entry inside the finite rows with an `IsNonFiniteError`.
  4. Set the rows and columns of the zero variances to zero with [`zero_variance_rows!`](@ref), and take the block `blk` as the rows of `fin` whose variance is not zero.
  5. When `blk` holds no `false`, run the plain repair on `sigma` itself and return. A complete matrix has no frame to keep.
@@ -1106,10 +1110,9 @@ function matrix_processing_block!(mp::Option{<:AbstractMatrixProcessingEstimator
                                   sigma::MatNum, X::MatNum, T::Real = size(X, 1);
                                   nx::Option{<:VecStr} = nothing, kwargs...)
     fin = isfinite.(LinearAlgebra.diag(sigma))
-    # A matrix with no finite diagonal has no block to repair, so it is the plain repair's and
-    # its refusal is the one its caller already met.
+    # A matrix with no finite diagonal has an empty block and nothing to repair, so the
+    # estimate stays `NaN`, as the shape form returns it (#2551).
     if !any(fin)
-        sample_matrix_processing!(mp, sigma, X, T; nx = nx, kwargs...)
         return sigma
     end
     assert_finite_block(view(sigma, fin, fin))

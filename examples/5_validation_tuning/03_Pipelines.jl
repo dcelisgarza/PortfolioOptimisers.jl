@@ -127,15 +127,15 @@ size(values(pr.X), 1), size(res.ctx.returns.X, 1)
 ### 2.2 The choice of assets is fitted
 
 [`MissingDataFilter`](@ref) drops every asset whose fraction of missing prices is above
-`col_thr`. The training window decides which assets stay, and the fitted result stores their
+`col_t`. The training window decides which assets stay, and the fitted result stores their
 names. Applied to another window, the fitted result selects the same assets there. The
 training weights and the test returns then cover the same assets.
 
-JNJ misses half of its history, so `col_thr = 0.4` drops it.
+JNJ misses half of its history, so `col_t = 0.4` drops it.
 =#
 
 pipe = Pipeline(;
-                steps = ("filter" => MissingDataFilter(; col_thr = 0.4), PricesToReturns(),
+                steps = ("filter" => MissingDataFilter(; col_t = 0.4), PricesToReturns(),
                          EmpiricalPrior(), EqualWeighted()))
 res = fit(pipe, pr)
 res["filter"].nx
@@ -156,7 +156,7 @@ instead of fixing it by hand.
 =#
 
 res_lax = fit(Pipeline(;
-                       steps = ("filter" => MissingDataFilter(; col_thr = 0.9),
+                       steps = ("filter" => MissingDataFilter(; col_t = 0.9),
                                 PricesToReturns(), EmpiricalPrior(), EqualWeighted())), pr)
 res_lax["filter"].nx
 
@@ -227,7 +227,7 @@ does outside a pipeline.
 =#
 
 pipe = Pipeline(;
-                steps = ("filter" => MissingDataFilter(; col_thr = 0.4),
+                steps = ("filter" => MissingDataFilter(; col_t = 0.4),
                          "gap_fill" => PriceGapFill(), PricesToReturns(), EmpiricalPrior(),
                          SemiDefinitePhylogenyEstimator(),
                          "wb" => WeightBoundsEstimator(; lb = nothing, ub = 0.4),
@@ -268,10 +268,10 @@ preprocessing of a candidate never sees its test window.
 
 A key of the grid names a step in one of three ways.
 
-  - A step name with a property path, `"filter.col_thr"`, changes one field of that step.
+  - A step name with a property path, `"filter.col_t"`, changes one field of that step.
   - A step name alone, `"gap_fill"`, or the position of the step as an integer key, replaces
     the whole step.
-  - A property path from the pipeline, `"steps[1].col_thr"`, works as it does for an
+  - A property path from the pipeline, `"steps[1].col_t"`, works as it does for an
     optimiser outside a pipeline. The path starts at `steps`.
 
 The table after the search gives the mean test score of each candidate. The search negates a
@@ -279,11 +279,11 @@ risk measure, so the highest score belongs to the lowest mean CVaR.
 =#
 
 pipe = Pipeline(;
-                steps = ("filter" => MissingDataFilter(; col_thr = 0.4),
+                steps = ("filter" => MissingDataFilter(; col_t = 0.4),
                          "gap_fill" => PriceGapFill(), PricesToReturns(), EmpiricalPrior(),
                          "opt" => MeanRisk(; opt = JuMPOptimiser(; slv = slv))))
 
-p = ["filter.col_thr" => [0.0, 0.4],
+p = ["filter.col_t" => [0.0, 0.4],
      "gap_fill" =>
          [PriceGapFill(; fill = MeanValue()), PriceGapFill(; fill = MedianValue())]]
 
@@ -292,7 +292,7 @@ gscv = GridSearchCrossValidation(p; cv = IndexWalkForward(500, 250),
 tuned = search_cross_validation(pipe, gscv, pr)
 
 scores = DataFrame(; candidate = 1:length(tuned.val_grid),
-                   col_thr = [v[1] for v in tuned.val_grid],
+                   col_t = [v[1] for v in tuned.val_grid],
                    gap_fill = [string(nameof(typeof(v[2].fill))) for v in tuned.val_grid],
                    mean_score = vec(mean(tuned.test_scores; dims = 1)))
 pretty_table(scores)
@@ -309,7 +309,7 @@ and `tuned.opt` is that pipeline. We fit it on the full sample, where it drops A
 XOM.
 =#
 
-tuned.idx, tuned.opt.steps[1].col_thr, nameof(typeof(tuned.opt.steps[2].fill))
+tuned.idx, tuned.opt.steps[1].col_t, nameof(typeof(tuned.opt.steps[2].fill))
 
 final = fit(tuned.opt, pr)
 pretty_table(DataFrame(; asset = final.ctx.returns.nx, weight = final.w);
@@ -324,7 +324,7 @@ variance of the prior, so the two priors give different weights.
 =#
 
 pipe_struct = Pipeline(;
-                       steps = (MissingDataFilter(; col_thr = 0.4), PriceGapFill(),
+                       steps = (MissingDataFilter(; col_t = 0.4), PriceGapFill(),
                                 PricesToReturns(), "prior" => EmpiricalPrior(),
                                 MeanRisk(; opt = JuMPOptimiser(; slv = slv))))
 p_struct = ["prior" => [EmpiricalPrior(),

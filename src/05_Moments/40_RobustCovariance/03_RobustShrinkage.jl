@@ -9,7 +9,9 @@ A shrunk robust scatter is a blend of the scatter of the data and of a target. T
 
 A subtype implements one method for [`TylerShrinkage`](@ref):
 
-  - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix.
+  - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix. `centre` is the centre of the fit, the zero vector in these coordinates, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. A rule that reads it returns an intensity at which the shape of the fit at that centre exists.
+
+With no fixed centre, the fit does not call the method of [`ConditionNumberIntensity`](@ref). That method returns the intensity at the pilot centre, where the shape of the fit with the joint location can fail to exist. The rule of the field `joint_fit` gives the intensity of the fit, see [`AbstractJointFitRule`](@ref).
 
 A rule that [`MCDShrinkage`](@ref) can also hold subtypes [`AbstractSubsetShrinkageIntensity`](@ref).
 
@@ -44,9 +46,98 @@ abstract type AbstractSubsetShrinkageIntensity <: AbstractRobustShrinkageIntensi
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rules of a Tyler fit with no fixed centre whose joint location fails at the intensity.
+
+A [`TylerShrinkage`](@ref) with no fixed centre solves the location with the shape. [`ConditionNumberIntensity`](@ref) finds its intensity from the shapes at the pilot centre, the zero vector in the coordinates of the target.
+
+At that intensity the fit with the joint location can fail in two ways. With no more observations than assets and [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of that fit. The shape then does not exist, see [`tyler_intensity_bound`](@ref). With more observations than assets, the location can approach an observation, and the fit becomes singular or does not converge.
+
+The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for both cases. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which the joint fit converges. [`FixPilotCentre`](@ref) keeps the intensity and fits the shape at the pilot centre. [`BisectJointFit`](@ref) reads the joint fit at each step of its search. `joint_fit = nothing` skips the rule: the fit raises a `DomainError` when the joint fit fails at the intensity. A fixed centre, and [`MCDShrinkage`](@ref), do not read the rule.
+
+# Interfaces
+
+To implement a new rule, subtype `AbstractJointFitRule`, and implement one method:
+
+  - `PortfolioOptimisers.joint_rule_fit(rule, cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}`: Returns the intensity of `cn` with no fixed centre, and the fit at that intensity. The fit is a location and a shape, or `nothing`. With `nothing`, the fit solves the joint location and the shape at the intensity. `W` is the centred data in the coordinates of the target. `PortfolioOptimisers.tyler_intensity(cn, alg, W, w, nothing)` returns the intensity at the pilot centre.
+
+# Related
+
+  - [`ClimbJointFit`](@ref)
+  - [`FixPilotCentre`](@ref)
+  - [`BisectJointFit`](@ref)
+  - [`ConditionNumberIntensity`](@ref)
+"""
+abstract type AbstractJointFitRule <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Searches upward for an intensity at which the Tyler fit with the joint location converges.
+
+With [`PenalisedShrinkage`](@ref), the intensity at the pilot centre can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit.
+
+The rule then checks the joint fit at the intensity. When that fit does not converge, it takes the smallest larger intensity at which the fit converges and its shape meets `max_cond`, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the fit raises a `DomainError`. A joint fit that converges at the intensity of the pilot centre keeps that intensity. This is the default of [`ConditionNumberIntensity`](@ref).
+
+# Examples
+
+```jldoctest
+julia> ClimbJointFit()
+ClimbJointFit()
+```
+
+# Related
+
+  - [`AbstractJointFitRule`](@ref)
+  - [`ConditionNumberIntensity`](@ref)
+"""
+struct ClimbJointFit <: AbstractJointFitRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Fits the shape at the pilot centre when the Tyler fit with the joint location fails at the intensity.
+
+The rule keeps the intensity that [`ConditionNumberIntensity`](@ref) finds at the pilot centre, the coordinatewise weighted median. When the fit with the joint location converges there, the estimate is that fit. Otherwise, the estimate is the fit at the fixed pilot centre, which is then the location of the result. The shape of that fit exists at the intensity, and its condition number meets `max_cond`.
+
+# Examples
+
+```jldoctest
+julia> FixPilotCentre()
+FixPilotCentre()
+```
+
+# Related
+
+  - [`AbstractJointFitRule`](@ref)
+  - [`ConditionNumberIntensity`](@ref)
+"""
+struct FixPilotCentre <: AbstractJointFitRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Reads the Tyler fit with the joint location at each step of the search of the intensity.
+
+The rule bisects the interval above the bound of the joint fit, see [`tyler_intensity_bound`](@ref). It keeps the intensities at which the joint fit converges and its shape meets `max_cond`, see [`bounded_joint_fit`](@ref). With [`TraceNormalisedShrinkage`](@ref), which reads only the sign of that bound, the interval starts at zero. It reads no shape at the pilot centre, and each step solves a joint fit. Its intensity differs from that of [`ClimbJointFit`](@ref) also where the joint fit converges at the intensity of the pilot centre. When no intensity below one passes, the fit raises a `DomainError`.
+
+# Examples
+
+```jldoctest
+julia> BisectJointFit()
+BisectJointFit()
+```
+
+# Related
+
+  - [`AbstractJointFitRule`](@ref)
+  - [`ConditionNumberIntensity`](@ref)
+"""
+struct BisectJointFit <: AbstractJointFitRule end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Takes the smallest shrinkage intensity at which the condition number of the scatter is not above a bound.
 
 Section 2.4 of [boudt2020](@cite) gives the rule for the shrunk minimum covariance determinant. The condition number is the one of the scatter in the coordinates that turn the target into the identity matrix. A scatter that meets the bound gets no shrinkage. For a subset the rule has a closed form. This library extends the rule to [`TylerShrinkage`](@ref), where a bisection over the fits of the shape finds the intensity, at the pilot centre of the fit.
+
+A fit with no fixed centre solves the location with the shape. With [`PenalisedShrinkage`](@ref) and no more observations than assets, that fit can need a larger intensity, see [`tyler_intensity_bound`](@ref). On a short window the location can also approach an observation, and the fit can fail to converge at the intensity of the rule. The field `joint_fit` holds the rule for both cases, see [`AbstractJointFitRule`](@ref). Under the default [`ClimbJointFit`](@ref), a second bisection above that bound reads the shapes of that fit. The rule then takes the smallest larger intensity at which the fit converges and meets `max_cond`, see [`joint_fit_intensity`](@ref).
 
 # Mathematical definition
 
@@ -70,7 +161,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ConditionNumberIntensity(;
-        max_cond::Number = 50
+        max_cond::Number = 50,
+        joint_fit::Option{<:AbstractJointFitRule} = ClimbJointFit()
     ) -> ConditionNumberIntensity
 
 Keywords correspond to the struct's fields.
@@ -84,12 +176,14 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> ConditionNumberIntensity()
 ConditionNumberIntensity
-  max_cond ┴ Int64: 50
+   max_cond ┼ Int64: 50
+  joint_fit ┴ ClimbJointFit()
 ```
 
 # Related
 
   - [`AbstractSubsetShrinkageIntensity`](@ref)
+  - [`AbstractJointFitRule`](@ref)
   - [`MCDShrinkage`](@ref)
   - [`TylerShrinkage`](@ref)
 
@@ -102,14 +196,20 @@ ConditionNumberIntensity
     $(field_dict[:max_cond])
     """
     max_cond
-    function ConditionNumberIntensity(max_cond::Number)
+    """
+    $(field_dict[:cn_joint_fit])
+    """
+    joint_fit
+    function ConditionNumberIntensity(max_cond::Number,
+                                      joint_fit::Option{<:AbstractJointFitRule})
         @argcheck(max_cond > one(max_cond),
                   DomainError(max_cond, "`max_cond` must be larger than 1, got $max_cond"))
-        return new{typeof(max_cond)}(max_cond)
+        return new{typeof(max_cond), typeof(joint_fit)}(max_cond, joint_fit)
     end
 end
-function ConditionNumberIntensity(; max_cond::Number = 50)::ConditionNumberIntensity
-    return ConditionNumberIntensity(max_cond)
+function ConditionNumberIntensity(; max_cond::Number = 50,
+                                  joint_fit::Option{<:AbstractJointFitRule} = ClimbJointFit())::ConditionNumberIntensity
+    return ConditionNumberIntensity(max_cond, joint_fit)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -311,7 +411,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Blends each step of the shape equation with the target, with no normalisation, so the shape is the minimum of a penalised cost.
 
-[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
+[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre and ``n \\le p``, the fit needs an intensity above ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
 
 # Mathematical definition
 
@@ -681,6 +781,7 @@ function robust_outliers(::Number, d2::VecNum, ::Integer, q::Number)
 end
 
 export ConditionNumberIntensity, SphericityIntensity, OracleIntensity, AsymptoticIntensity,
-       TraceNormalisedShrinkage, PenalisedShrinkage, MCDShrinkage, TylerShrinkage
+       TraceNormalisedShrinkage, PenalisedShrinkage, MCDShrinkage, TylerShrinkage,
+       ClimbJointFit, FixPilotCentre, BisectJointFit
 public AbstractRobustShrinkageIntensity, AbstractSubsetShrinkageIntensity,
-       AbstractTylerShrinkageAlgorithm
+       AbstractTylerShrinkageAlgorithm, AbstractJointFitRule

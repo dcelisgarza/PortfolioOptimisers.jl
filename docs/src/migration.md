@@ -1765,3 +1765,269 @@ Two behaviours change with it:
 
 - The `partial_fit!` of a `SpectralSeriation` drops an asset that the distance reader refuses, and keeps `NaN` for it in the memory. Before, it raised a `DistanceReaderRefusalError`. A direct `seriate` and `clusterise` still raise it.
 - The view of `HierarchicalEqualRiskContribution`, `NestedClustered` and `HierarchicalSeriation` over a subset of the assets now views the clustering estimator, and so the distance estimator in it. A clustering result stays unchanged, as before.
+
+## From v0.46.0 to v0.47.0
+
+### [ThresholdWeightFinaliser takes a retry rule and the switch net](@id migration-next-threshold-retry-rule)
+
+`ThresholdWeightFinaliser` gains two fields. Their defaults keep each result of a call that names neither field.
+
+| Before | Now |
+| --- | --- |
+| After a side moves its last held asset, the finaliser tries the other choice when the run fails, and the first run that succeeds stands | The field `retry` holds that rule, `FailureRetry()` by default. `BudgetRetry()` also tries the other choice after a run that moves a mass to cash, and a run that keeps the budget wins. `LeastCashRetry()` keeps the run of the least mass in cash. `retry = nothing` tries no other choice |
+| A side whose rule is `nothing` sets the mass that it frees against the mass that it lifts to its floors and its thresholds | The field `net` holds that reading, `true` by default. `net = false` sends each freed mass to cash, and each lift is a deficit for the rule of the other side or for `d_src` |
+| The positional constructor takes `lt`, `st`, `wr` and `d_src` | It also takes `retry` and `net`, in that order. The keyword constructor takes both, with their defaults |
+
+A rule of your own subtypes `AbstractRetryRule` and implements `retry_cost`, the cost of a run that succeeds with a mass in cash.
+
+Before:
+
+```julia
+wf = ThresholdWeightFinaliser(Threshold(0.05), nothing, nothing, NoDeficitSource())
+```
+
+Now:
+
+```julia
+wf = ThresholdWeightFinaliser(Threshold(0.05), nothing, nothing, NoDeficitSource(),
+                              FailureRetry(), true)
+wf = ThresholdWeightFinaliser(; lt = Threshold(0.05), wr = nothing,
+                              retry = BudgetRetry(), net = false)
+```
+
+## From v0.47.0 to v0.48.0
+
+### [SCovariance takes a rule for a degenerate start, and a Tyler intensity rule takes the centre of the fit](@id migration-next-robust-scatter-singular)
+
+`SCovariance` gains the field `degenerate`. Its default keeps each result of a call that does not name the field, and a call that raised at a degenerate start now fits when another start is not degenerate.
+
+| Before | Now |
+| --- | --- |
+| A start of the S search whose `RockeRho` weights keep no more than `p` observations makes the fit raise a `DomainError` that the scatter is singular, also when other starts fit | The field `degenerate` holds the rule for such a start. Its default, `DropDegenerateStart()`, drops the start, and the fit raises a `DomainError` that names the cause only when it drops every start. `degenerate = nothing` drops no start: the search raises a `DomainError` that names the cause at the first such start. `MMCovariance` reads the rule of its field `s` |
+| The positional constructor of `SCovariance` takes `me`, `rho`, `bdp`, `alg`, `q` and `cache` | It takes `degenerate` after `alg`. The keyword constructor takes it with its default |
+| A search of your own implements `s_refine(alg, rho, X, starts, fixed, k, b)` | It implements `s_refine(alg, rho, X, starts, fixed, k, b, degenerate)`, and passes `degenerate` to `s_isteps`, which is public now |
+| A rule of your own for `TylerShrinkage` subtypes `AbstractRobustShrinkageIntensity` and implements `tyler_intensity(rule, alg, W, w)`, with four arguments | It implements `tyler_intensity(rule, alg, W, w, centre)`. `centre` is the centre of the fit, the zero vector in the coordinates of `W`, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. The fit calls the method with five arguments alone, so a rule with the method of four arguments raises a `MethodError` |
+
+A rule of your own for a degenerate start subtypes `AbstractDegenerateStartRule` and implements `degenerate_start_scale`, the M-scale that the search gives to the start.
+
+With no fixed centre, the fit checks the fit with the joint location at the intensity of each rule, a rule of your own included. When that fit does not converge, the fit takes the smallest larger intensity at which it converges. An intensity that is a number stays as it is.
+
+Before:
+
+```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), 0.975, nothing)
+struct MyIntensity <: PortfolioOptimisers.AbstractRobustShrinkageIntensity end
+function PortfolioOptimisers.tyler_intensity(::MyIntensity,
+                                             ::PortfolioOptimisers.AbstractTylerShrinkageAlgorithm,
+                                             W, w)
+    return 0.3
+end
+```
+
+Now:
+
+```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), DropDegenerateStart(), 0.975, nothing)
+ce = SCovariance(; rho = RockeRho(), degenerate = nothing)
+struct MyIntensity <: PortfolioOptimisers.AbstractRobustShrinkageIntensity end
+function PortfolioOptimisers.tyler_intensity(::MyIntensity,
+                                             ::PortfolioOptimisers.AbstractTylerShrinkageAlgorithm,
+                                             W, w, centre)
+    return 0.3
+end
+```
+
+## From v0.48.0 to v0.49.0
+
+### [MCDCovariance takes a rule for an exact fit](@id migration-next-mcd-exact-fit-rule)
+
+`MCDCovariance` gains the field `exact_fit`, `DropExactFit()` by default. A call that does not name the field returns the same result as before, where it returned one. Where it raised on an exact fit, it now returns a fit. The default is a bug fix, not a break: it turns a raise into a fit and moves no result. The positional constructor of `MCDCovariance` and the method `mcd_refine` of a search of your own do break, as the table states.
+
+| Before | Now |
+| --- | --- |
+| A search that reaches `h` observations on a hyperplane, an exact fit, makes the fit raise a `DomainError` that the scatter is singular | The field `exact_fit` holds the rule for an exact fit, `DropExactFit()` by default. `DropExactFit()` keeps the best subset that is not an exact fit, and the fit raises only when each start is an exact fit. Its reweighting step keeps the last fit that is not an exact fit. `exact_fit = nothing` raises a `DomainError` that names the exact fit and the rule |
+| The positional constructor of `MCDCovariance` takes `me`, `alg`, `alpha`, `shr`, `ssc`, `rw`, `q` and `cache` | It takes `exact_fit` after `alg`. The keyword constructor takes it with its default |
+| A search of your own implements `mcd_refine(alg, Z, starts, h, fixed, reg)` | It implements `mcd_refine(alg, Z, starts, h, fixed, reg, exact)`, and passes `exact` to `mcd_csteps` |
+
+A rule of your own subtypes `AbstractExactFitRule` and implements `exact_fit_objective`, the objective that the search gives to a start that reaches an exact fit.
+
+Before:
+
+```julia
+ce = MCDCovariance(nothing, DetMCD(), 0.5, nothing, MCDSmallSampleCorrection(),
+                   MCDReweighting(), 0.975, nothing)
+```
+
+Now:
+
+```julia
+ce = MCDCovariance(nothing, DetMCD(), DropExactFit(), 0.5, nothing,
+                   MCDSmallSampleCorrection(), MCDReweighting(), 0.975, nothing)
+```
+
+A fit that raises on an exact fit, as before, sets `exact_fit = nothing`:
+
+```julia
+ce = MCDCovariance(; exact_fit = nothing)
+```
+
+## From v0.49.0 to v0.50.0
+
+### [The bisquare rho takes the right side of a finite sample](@id migration-next-bisquare-consistent-right-side)
+
+`BisquareRho` gains the field `rhs`, the rule for the right side `b` of the equation of the M-scale. The constant `c²` of the rho comes from the same `b`. The default `FiniteSampleRightSide()` takes `b = bdp (1 - p/n)`, the right side that `RockeRho` already takes. The old rule `b = bdp` is `AsymptoticRightSide()`.
+
+Under the old rule, the S estimate at `bdp = 1/2` need not exist on a window of `n <= 2p` observations of `p` assets. The search then returned a local solution, and more starts of `FastS` gave a smaller determinant. Under the new default, the estimate exists on every window of `n > p` observations, and more starts of the search do not take its determinant towards zero.
+
+| Before | Now |
+| --- | --- |
+| `BisquareRho()` takes `b = bdp`, and `c²` at `bdp` | It takes `b = bdp (1 - p/n)`, and `c²` at that `b`. `BisquareRho(; rhs = AsymptoticRightSide())` takes `b = bdp` |
+| `BisquareRho` has no field, and prints as `BisquareRho()` | It has the field `rhs`, and prints the rule |
+| `s_tuning(BisquareRho(), bdp, n, p)` does not read `n` | It reads `n` through `s_right_side(rho.rhs, bdp, n, p)` |
+| The default S and MM estimates match the default call of `CovSest` and `CovMMest` of the R package `rrcov` | They match `CovSest(bdp = (n - p)/(2n))` and `CovMMest(bdp = (n - p)/(2n))` |
+
+#### Results that move
+
+Each result of a default `SCovariance` or `MMCovariance` moves, and so does each result of an estimator, a prior or an optimisation that reads one of them. A `RockeRho` and an `MCDCovariance` with `BisquareReweighting` do not move. The estimate moves towards the sample covariance, more so on a short window, because a small `b` gives a large `c²`.
+
+| Sample | S estimate | MM estimate |
+| --- | --- | --- |
+| 100 observations of 3 assets, 5 outliers | 3.7 % | 0.7 % |
+| 1000 observations of 3 assets | 0.03 % | below 0.01 % |
+| 500 observations of 10 assets | 0.1 % | 0.01 % |
+| 50 observations of 10 assets | 5.3 % | 0.2 % |
+| 30 observations of 10 assets | 16 % | 0.7 % |
+| 13 to 20 observations of 10 assets | 27 % to 39 % | 26 % to 30 % |
+| 25 observations of 5 assets | 16 % | 2.1 % |
+| 15 observations of 5 assets | 30 % | 6 % |
+| 7 to 10 observations of 5 assets | 44 % to 50 % | 27 % to 48 % |
+
+Each value is the median of `norm(new - old) / norm(old)` of the covariance over 5 normal samples with a random covariance, except the first row, which is one sample. The value changes much from sample to sample on a short window. At 15 observations of 5 assets, the 5 samples give 3.5 % to 42 %.
+
+#### Get the old results back
+
+Name the old rule in the rho of the S estimate:
+
+```julia
+ce = SCovariance(; rho = BisquareRho(; rhs = AsymptoticRightSide()))
+ce = MMCovariance(; s = SCovariance(; rho = BisquareRho(; rhs = AsymptoticRightSide())))
+```
+
+This rule gives the old results bit for bit.
+
+## From v0.50.0 to v0.51.0
+
+### [ConditionNumberIntensity takes a rule for a joint fit that fails](@id migration-next-condition-number-joint-rule)
+
+`ConditionNumberIntensity` gains the field `joint_fit`. Its default, `ClimbJointFit()`, keeps each result of a call that does not name the field.
+
+| Before | Now |
+| --- | --- |
+| With a `TylerShrinkage` and no fixed centre, when the fit with the joint location does not exist or does not converge at the intensity of the rule, the rule searches upward for an intensity at which that fit converges and meets `max_cond` | The field `joint_fit` holds the rule for that case. Its default, `ClimbJointFit()`, does the same search. `FixPilotCentre()` keeps the intensity and fits the shape at the pilot centre, the coordinatewise weighted median. `BisectJointFit()` reads the joint fit at each step of its search. `joint_fit = nothing` raises a `DomainError` that names the cause |
+| The positional constructor of `ConditionNumberIntensity` takes `max_cond` | It takes `joint_fit` after `max_cond`. The keyword constructor takes it with its default |
+
+A rule of your own subtypes `AbstractJointFitRule` and implements `joint_rule_fit`, which returns the intensity of the fit and the fit at that intensity, or `nothing` in place of the fit.
+
+Before:
+
+```julia
+rule = ConditionNumberIntensity(50)
+```
+
+Now:
+
+```julia
+rule = ConditionNumberIntensity(50, ClimbJointFit())
+rule = ConditionNumberIntensity(; joint_fit = FixPilotCentre())
+```
+
+## From v0.51.0 to v0.52.0
+
+### [Online steps at an inactive asset](@id migration-next-inactive-online-step)
+
+An online step removes an asset that the asset panel marks inactive at the row, and the allocation holds a zero there. The previous release read the asset as cash, with a price relative of one, so a step could move the book to it and the Result then held `NaN` weights. A finite return of an inactive asset is not read either, where the previous release read it. On a panel with an asset that never lists, the book of every rule is now the book of the same rule over the other assets. Runs on a panel with no inactive asset, and runs with no panel, do not move, except the restart below.
+
+- **Every rule of an `OnlinePortfolioSelection` head** moves on a panel with an inactive asset. `BuyAndHold` on the default set moves only when an asset lists again: it enters at the weight that the iterate kept, where the previous release compared that weight with the growth of the other assets.
+- **A `FollowTheLeader`** holds no asset that is inactive at the row, also when the sample has every return of it. It also holds no asset that its leader cannot price on the sample, also at `gamma > 0`, so an asset that lists again comes back when the leader prices it.
+- **`SelfConfidentRate`** reads the log of the number of active assets.
+- **A rule of your own** gets a `PortfolioOptimisers.MarkedRelatives` in `x` at a row with an inactive asset. It holds `NaN` at that asset, where the previous release gave one. A row with no inactive asset gives a plain vector, as in the previous release. Take `imsk = PortfolioOptimisers.relative_mask(x)`, which is `nothing` for a plain vector, take the step on the assets of the mask, and pass the mask and the step of the row to `PortfolioOptimisers.project` as its last two arguments. `PortfolioOptimisers.price_adjusted_allocation` reads the `NaN` as one. A `NaN` that the rule does not remove gives an `OptimisationFailure`. A direct call of `online_update!` marks an inactive asset with `PortfolioOptimisers.MarkedRelatives(x, imsk)`, and a plain vector with `NaN` in it is not marked.
+- **`online_update!` of `BuyAndHold`, `AggregatingAlgorithm` and `SwitchingWeighting`** reads a state. Write `PortfolioOptimisers.rule_state_seed(alg, w)` where you wrote `nothing`. The update writes the state in place and returns it, so copy a state that you keep with `copy`.
+- **An asset that lists again comes back at the weight that the state of the rule kept, under every rule.** The new field `relist` of `OnlinePortfolioSelection` holds the rule, `ResumeRelisting()` by default. `PassiveAggressiveMeanReversion`, `ConfidenceWeightedMeanReversion`, `AntiCorrelation`, `AdaptiveSubgradient`, `FollowTheLeader` at `gamma > 0` and every rule that reads a forecast now keep an iterate, where they stepped from the zero of the book. `WeakAggregatingAlgorithm` and `TopK` add the log of the return of the fund to the wealth of an inactive asset, where they added zero. `NewtonStep` gives an inactive asset the gradient of the learner, one under log wealth. An asset that a `RiskLoss` or a forecaster of the rule cannot price is parked in the same way. Write `relist = ResetRelisting()` to put the asset back at its share of `w0`, or of the uniform start, and `BuyAndHold(; relist = ZeroRelisting())` to never buy it again.
+- **The state of `PassiveAggressiveMeanReversion`, `AntiCorrelation`, `FollowTheLeader` and every rule that reads a forecast** is an `AllocationIterateState`, where it was `nothing` or the `ForecasterState` of the forecaster. The state of a forecaster is in its field `st`. A direct call of `online_update!` with the state `nothing` still runs, keeps no iterate, and returns `nothing` as the state. `ConfidenceWeightedMeanReversionState` and `AdaptiveSubgradientState` gain the iterate as their last field `u`.
+- **A book whose every asset departs** restarts on the active assets, and the iterate keeps the weights of the departed assets in proportion beside the mass of a whole book on the active assets, so an asset of the book comes back with a weight that is not zero. The previous release held such a book of `BuyAndHold` in cash, so its Result failed and the fallback answered. The new field `restart` of `OnlinePortfolioSelection` decides where the step starts: `UniformRestart()` by default, at the uniform allocation over the active assets, or `StartAllocationRestart()`, at `w0` over them. `restart = nothing` holds the book, as the previous release did, so the fallback answers.
+- **A restart of an `ExpectationMaximisation` on a `DoublingTrickRate`** projects the start onto the set again, as the restart of a `MirrorDescent` does. So it meets a turnover ceiling of a `ProgrammeAllocationSet`.
+- **`optimise(opt)` with no data, on a head whose bounds at the active assets do not reach the budget,** gives an `OptimisationFailure`, and the fallback answers it. The previous release renormalised the held book over the active assets, so the Result broke the bounds of its own set.
+- **The Euclidean and diagonal projections under bounds other than the simplex** renormalise a raw step that is in the set up to rounding, as the projection onto the simplex does. A zero weight then stays exactly zero, and the weights move by a rounding at most.
+
+### [The step of an online head is an argument](@id migration-next-projection-step-argument)
+
+The head of an `OnlinePortfolioSelection` gives each rule the step of the row as an argument. The previous release put the step in a task-scoped value, which each reader of the step looked up. The lookup cost time and memory at each row with an inactive asset. No result moves. A rule, a schedule or a gradient predictor of your own changes its signature.
+
+- **`online_update!` of a rule of your own** takes the step of the row as the slot after `set`, and the gradient point moves after it: `online_update!(alg, st, w, x, rows, set, step = nothing, point = nothing)`. The head and an `ExpertMixture` call the method with the step, so a method without the slot gives a `MethodError`. Pass `step` on to each call that takes it.
+- **`PortfolioOptimisers.project` at a mask** takes the mask and the step as its last two arguments: `project(proj, set, q, w, imsk, step)`. Write `nothing` for the mask of a row with no inactive asset. A set of your own still adds the method `project(proj, set, q, w)`, and the six-argument form calls it.
+- **The four-argument `project` onto a `BoundedAllocationSet`** returns the root of the projection, in each geometry with no programme: `EuclideanProjection`, `EntropicProjection`, `LogBarrierProjection`, `TsallisProjection` and `DiagonalProjection`. The six-argument form checks the budget of the root and holds the step when the root misses it. The previous release checked the budget in the four-argument form. A direct call of the four-argument form gives the root, also when its sum misses one, and no warning.
+- **`rule_state_seed` of a rule that holds allocations of its own** takes the step as its fourth argument: `rule_state_seed(alg, w, set = nothing, step = nothing)`. It projects each allocation with `step`.
+- **`schedule_update!` of a learning-rate schedule of your own** takes the step as its fifth argument: `schedule_update!(sched, s, w, x, step)`.
+- **`predict_gradient!` of a gradient predictor of your own** takes the step as its last argument.
+- **`PortfolioOptimisers.forecast_relative`** takes the step as its fifth argument, `forecast_relative(me, st, x, rows, step)`. With the step, it reads the rows in the frame of the head. Write `nothing` outside a fold.
+- **`ProgrammeAllocationSet`** has the new keyword `strict`, `false` by default. Under `strict = true`, no distance reader of the set refuses an asset, and the prior of the set prices every asset that the head keeps. The online head that holds the set adds its own `strict` flag, so the head refuses as in the previous release. A set with `strict = true` now refuses outside an online head too, for example in the `blocks` of a JuMP head.
+
+### [Every field that holds a threshold is named `t`](@id migration-next-threshold-field-names)
+
+`GerberCovariance`, `PairwiseCorrelation` and `ConcentrationLimitEstimator` name their threshold `t`. Four types used other names, and they now use `t` too. Each old keyword is gone, so a call that states it raises a `MethodError`. State the new name with the same value. The numbers do not move.
+
+| Type | Old field and keyword | New field and keyword |
+| --- | --- | --- |
+| `CrossSectionalFactorPrior` | `th` | `t` |
+| `RegressionSlope` | `threshold` | `t` |
+| `GaussianWeightedDoubleEstimate` | `cutoff` | `t` |
+| `MissingDataFilter` | `col_thr`, `row_thr` | `col_t`, `row_t` |
+
+- **The keywords of the forecast rules that build these types** follow them. `LocalAdaptiveLearning(; threshold = 0.1)` is `LocalAdaptiveLearning(; t = 0.1)`, and `GaussianWeightingReversion(; cutoff = 0.005)` is `GaussianWeightingReversion(; t = 0.005)`.
+- **`MissingDataFilterResult` holds `row_t`**, where it held `row_thr`.
+- **The message of a threshold outside its range** names the new field, such as `0 <= t <= 1` for `CrossSectionalFactorPrior` and `0 <= col_t <= 1` for `MissingDataFilter`. So does the message of the carry rule of `CrossSectionalFactorPrior`: "`t = 0.2` estimates the idiosyncratic correlation again over every row".
+- **A keyword of a function keeps its name.** `idio_tail_rate`, `idio_calibration_summary`, `factor_model_summary`, `cs_regression_t_stat_exceedance_rate`, their plots and the report keep `threshold` and `weight_threshold`. In `cs_regression_t_stat_exceedance_rate`, `t` already names the t-statistics.
+
+### [A window in which no asset can be priced gives a failed solve](@id migration-next-uncovered-window-failure)
+
+A fit prices only the assets that hold a finite return and an active listing at every row of its window. When the window holds no such asset, an optimiser now returns an `OptimisationFailure`. The previous release raised an `IsEmptyError`, and one such fold stopped a whole walk-forward. The failure lets the fallback chain run, and a fold with no fallback that succeeds holds its book. An online reader falls back on the same window, so batch and online now follow one rule. A direct call of a prior or of a moment verb still raises the `IsEmptyError`.
+
+- **`optimise(opt, rd)` over a window in which no asset can be priced** returns a `NaiveOptimisationResult` whose `retcode` is an `OptimisationFailure`. Its weights are `NaN` at every asset, and `retcode.res` states the reason with the message of the refusal. The previous release raised an `IsEmptyError` from the fit. Code that caught that error from `optimise` reads the return code instead: `isa(res.retcode, OptimisationFailure)`. A fallback in `fb` now answers such a window. This holds for every optimiser, for example `MeanRisk`, `HierarchicalRiskParity`, `EqualWeighted`, `RandomWeighted`, `BestConstantRebalancedPortfolio` and `BudgetedHindsightPath`.
+- **The optimiser reads the window as its prior does.** A prior that states `x_src = ExcessSource()` reads the returns less a matrix benchmark. A gap of the benchmark at a cell is then a gap of the asset of the cell. A window where each asset has a gap of the benchmark at some row prices no asset for that prior, and the solve fails. The same window solves for a prior that reads the raw returns.
+- **An online walk-forward over a prior that folds its moments** follows the same rule. `optimise(opt)` with no data, after `partial_fit!` steps, gives the failure of the batch solve over the folded rows. The previous release raised an `ArgumentError` from the repair of a covariance that held no finite entry. `prior(pe)` with no data raises the `IsEmptyError` of the batch prior over the same rows.
+- **A batch fit over a window of one row** returns the estimate with `NaN` at every entry of the covariance, as the fit from a state does. This holds for `prior` of `EmpiricalPrior` and `HighOrderPriorEstimator`, and for `cov` and `cor` of `PortfolioOptimisersCovariance`. The previous release raised an `ArgumentError` from the repair of that covariance, in the batch fit alone. So a `CrossSectionalFactorPrior` with `ve = PortfolioOptimisersCovariance()` or `ve = WindowedCovariance()`, and an `EWVolatility` with such a `ce`, now fit, with `NaN` in row `1` of their variance series, as with the inner estimator of the composite. The previous release raised that `ArgumentError` from row `1`.
+- **A window over which the prior prices no asset** gives the same failed solve, also when every asset holds a finite return at every row. A window of one row is such a window, and so is a window in the warm-up of a moment estimator. The previous release raised the error of `investable_mask` from `optimise`, and no fallback ran.
+- **`investable_mask` raises a `NoInvestableAssetError`** when no asset of a prior result is investable. The previous release raised an `IsEmptyError`. Code that catches the refusal from `investable_mask` catches the new type.
+- **A prior never raises for a window that it covers and whose assets it cannot price.** It returns the estimate with `NaN` at every asset, and so does a prior that wraps it. A Black-Litterman prior, an entropy pooling prior or a `HighOrderFactorPriorEstimator` over an `EmpiricalPrior` in its warm-up returns the estimate of the prior that it wraps, with no view. The previous release raised an `IsEmptyError` from `investable_mask`. Code that caught that refusal from `prior` calls `investable_mask` on the result, which raises the `NoInvestableAssetError`. A `Pipeline` whose prior step is such a prior now falls back, where the previous release raised, and an `OpinionPoolingPrior` with one opinion in its warm-up answers with the other opinions.
+- **`prior` of a `CrossSectionalFactorPrior` returns the estimate with `NaN` at every asset** when no asset is investable at the latest observation of its window, for example when every idiosyncratic variance is still in its warm-up. A warning names the cause. The previous release raised an `IsEmptyError`. Code that caught that refusal from `prior` calls `investable_mask` on the result. `optimise` over such a window now fails, and the fallback answers, where the previous release raised. So does `optimise(opt)` with no data after `partial_fit!` steps over the same rows.
+- **A fit whose reader refuses every asset that the prior kept raises a `NoInvestableAssetError`**, where the previous release raised an `IsEmptyError`. A distance reader refuses an asset with zero variance, a plain graph reader an asset with a gap in the rows that it reads, and a `FeatureDistance` an asset with no feature value in the window. `optimise` over a window that covers every asset, such as a window of constant returns under `HierarchicalRiskParity`, now fails, and the fallback answers, where the previous release raised. Code that catches the refusal from `graph_reader_mask`, `distance_reader_refusal_mask` or `feature_readable_mask` catches the new type.
+- **`prior` of a `FactorPrior` or a `FactorBlackLittermanPrior` over a factor prior in its warm-up** returns the estimate with `NaN` at every entry of `mu` and `sigma`, as an `EmpiricalPrior` in its warm-up does, also over a window that covers every asset. Its `X` holds the returns, and it fits no regression, so `rr` and `fpr` are `nothing`. The previous release raised an `ArgumentError` from the repair of the lifted covariance. A prior that wraps such a prior, such as a `HighOrderFactorPriorEstimator`, a Black-Litterman prior or an entropy pooling prior, returns that estimate, where it raised the same `ArgumentError`. An `AugmentedBlackLittermanPrior` whose factor prior alone is in its warm-up returns `NaN` at every entry of `mu` and `sigma`. `optimise` over such a window now fails, and the fallback answers, where the previous release raised.
+- **`prior` of a `CrossSectionalFactorPrior` whose factor prior determines the moments of no asset** returns the estimate with `NaN` at every asset, and a warning names the cause, where the previous release raised an `IsNonFiniteError`. A factor prior in its warm-up gives this case. Code that caught that refusal from `prior` calls `investable_mask` on the result. `optimise` over such a window now fails, and the fallback answers, where the previous release raised.
+- **A factor prior over a window of one row** returns the same estimate with `NaN` at every entry of `mu` and `sigma`. This holds for `FactorPrior`, `FactorBlackLittermanPrior` and every prior that wraps a `FactorPrior`. The previous release raised the `ArgumentError` of the regression, which needs two observations for its intercept, from `prior` and from `optimise`, and no fallback ran. `optimise` over such a window now fails, and the fallback answers. A direct call of `regression` over one row still raises that `ArgumentError`.
+- **`prior` of a `CrossSectionalFactorPrior` over a window too short for its exposure lag** returns the estimate with `NaN` at every asset over the rows of the window, and a warning names the cause. A window that leaves fewer than two factor returns after the Descriptor warm-up and the lag is such a window. The previous release raised an `ArgumentError` from `prior`, from `optimise`, from a `Pipeline` and from `prior(pe)` with no data after `partial_fit!` steps over the same rows, and no fallback ran. `optimise` over such a window now fails, and the fallback answers.
+- **`prior` of a `CrossSectionalFactorPrior` over a window that lies wholly inside the Descriptor warm-up** returns the estimate with `NaN` at every asset over the rows of the window, and a warning names each factor with no finite factor exposure. The previous release raised an `ArgumentError` from `prior`, from `optimise`, from a `Pipeline` and from `prior(pe)` with no data after `partial_fit!` steps over the same rows, and no fallback ran. `optimise` over such a window now fails, and the fallback answers. A direct call of `PortfolioOptimisers.cross_sectional_warmup` still raises that `ArgumentError`.
+- **`prior` of an `EmpiricalPrior` whose mean or covariance estimator needs more observations than the window holds** returns the estimate with `NaN` at every entry of `mu` and `sigma`, and a warning names the cause. The previous release raised the error of the estimator from `prior`, from `optimise`, from a `Pipeline` and from `prior(pe)` with no data after `partial_fit!` steps, and no fallback ran.
+  These estimators have such a limit: `MCDCovariance`, `TylerCovariance`, `SCovariance` and `MMCovariance` over no more observations than covered assets, or over one observation with a shrinkage, a `RobustExpectedReturns` over one of them, `ShrunkExpectedReturns` with `BodnarOkhrinParolya` over no more observations than covered assets, `RankOneCovariance` and `DistanceCovariance` over one observation, and an `ImpliedVolatility` with `ImpliedVolatilityRegression` over fewer than five of its windows.
+  A wrapper such as `PortfolioOptimisersCovariance` gives the estimate for the estimator that it holds, and an `SCovariance` or `MMCovariance` with the start `RobustStartS` gives it for the estimator of its start. A windowed estimator, such as `WindowedCovariance`, gives it for the estimator that it holds over the rows of its window. `optimise` over such a window now fails, and the fallback answers. A direct call of each estimator still raises its error. An estimator of your own with such a limit adds a method of `PortfolioOptimisers.fit_rows_message` to join this rule.
+  The default `MCDCovariance()` has a second limit: its small-sample correction has no positive factor over some short windows. With the default `alpha = 0.5`, every window of 7 to 15 observations of 6 assets is such a window, and so is every window of 501 to 686 observations of 500 assets. A `TylerShrinkage` with a fixed `intensity` at which the shape of the window does not exist, and an `SCovariance` or `MMCovariance` with a `RockeRho` whose `arp` gives no width for the covered assets, have such a limit too.
+- **`prior` of a `HighOrderPriorEstimator` or a `HighOrderFactorPriorEstimator` whose coskewness or cokurtosis estimator holds a mean estimator that needs more observations than the window holds** returns the estimate with `NaN` at every entry of `mu` and `sigma`, with no co-moment, and a warning names the cause. A `Coskewness(; me = RobustExpectedReturns())` over 8 observations of 5 assets is such a case, and so is a mean of the residuals of a `HighOrderFactorPriorEstimator` with `rsd = true`. The previous release raised the error of the mean estimator from `prior` and from `optimise`, and no fallback ran. `optimise` over such a window now fails, and the fallback answers. A co-moment over such a mean has no fold: `partial_fit!` refuses it, as before.
+- **`prior` of a `CrossSectionalFactorPrior` with `t > 0` whose `ce` needs more observations than the window holds**, such as `MCDCovariance()` over 19 observations of 30 assets, returns the estimate with `NaN` at every asset, and a warning names the cause. The previous release raised the error of the scatter from `prior`, from `optimise` and from `prior(pe)` with no data after `partial_fit!` steps, and no fallback ran. `optimise` over such a window now fails, and the fallback answers.
+  The scatter now counts only the observations that hold a finite standardised residual. The previous release wrote zero into each cell of an observation in the warm-up of every variance. A robust scatter then read the same point at each such observation, and it raised over a longer window too, such as 90 observations of 40 assets. A `ce` with a finite fill, such as `Covariance()`, now leaves out these observations too, so its `sigma` moves over a window that starts in the warm-up.
+- **`prior` of a `CrossSectionalFactorPrior` with `t > 0` and a robust `ce` over a window with a late listing or a delisting** returns the estimate, where the previous release could raise a `DomainError`. A robust scatter, or a `ce` that holds one, now reads only the assets that are active at every observation of the window. Each other asset takes the diagonal.
+  The previous release wrote zero into the cells of a late listing before it listed and over the warm-up of its variance. The rows of the scatter then lay on a hyperplane. `MCDCovariance()`, `SCovariance()` and `MMCovariance()` raised a `DomainError` over 120 and 200 observations of 40 assets with late listings. The shrunk MCD and Tyler scatters raised over 60.
+  The `sigma` of a robust `ce` moves over a window with a listing or a delisting, because such an asset correlates with no asset. A missing return of an asset that is active at every observation still takes zero, so a window with no listing gives the same `sigma`. An estimator of your own that needs data in general position adds a method of `PortfolioOptimisers.needs_general_position` to join this rule. An asset that is active at every observation can still hold a block of gaps, such as the only member of an industry, or an asset that lists inside the warm-up of a descriptor. The scatter also leaves out each asset whose standardised return is finite at no more than half of the observations that it keeps. Such an asset takes the diagonal too. The previous release raised over 150 observations of 40 assets with late listings and a `RollingLogReturn` descriptor of 60 observations. It also raised over 200 observations of 40 assets in 16 industries.
+  The new keyword `mincore` of `CrossSectionalFactorPrior` states that part as a `CountOf` of the kept observations or a `FractionOf` of them. The default `FractionOf(0.5)` gives the rule above. `FractionOf(1)` keeps only the assets that are finite at every kept observation. `nothing` states no bound, and a robust `ce` can then raise as in the previous release.
+  The new keyword `scomp` of `CrossSectionalFactorPrior` states the correlation of a pair with an asset outside the scatter. `DiagonalCompletion()`, the default, gives it none, as above. `PairwiseCompletion()` fits `ce` on the two assets over the rows at which both are finite, when they share at least `minobs` such rows. `minobs` is a `CountOf` of rows or a `FractionOf` of the rows that the scatter keeps, and `CountOf(30)` by default. The `pdm` of the prior then repairs the matrix. A pair whose fit warns, such as a Tyler fit that does not converge, or whose fit refuses its rows, takes no correlation, and one warning names each such pair. A late listing then correlates with the assets that it trades beside. The rule costs nothing over a window in which the scatter reads every asset.
+  The positional constructor of `CrossSectionalFactorPrior` takes `scomp` and then `mincore` after `pdm`. A call by keyword is unchanged.
+- **`minra` of `CrossSectionalFactorPrior` takes a `CountOf` of assets or a `FractionOf` of the assets of the window.** A plain number is a shorthand: `minra = 40` is `CountOf(40)`, and `minra = 0.25` is `FractionOf(0.25)`, which asks for a quarter of the assets, rounded up. The previous release took an integer alone. The field now holds the `CountOf`, so code that read `pe.minra` as a number reads `pe.minra.val`. The default `nothing` still gives `max(2K, 30)`.
+- **An optimiser whose clustering, network, seriation, centrality or phylogeny estimator holds a moment estimator that needs more observations than the window holds** returns a failed solve, and the fallback answers. `HierarchicalRiskParity(; ser = HierarchicalSeriation(; cle = ClustersEstimator(; ce = MCDCovariance())))` over 8 observations of 5 assets is such a case, and so is a `JuMPOptimiser` with `ple = SemiDefinitePhylogenyEstimator(; pl = NetworkEstimator(; ce = MCDCovariance()))` over 4 observations of 5 assets. The optimiser reads the limit on the assets that its fit keeps, and `retcode.res` names the cause. The previous release raised the error of the estimator from `optimise`, and no fallback ran. An online head whose `ProgrammeAllocationSet` holds such a reader trades nothing at a step whose rows are too few for it. It trades from the first step whose rows allow the fit. A direct call of a graph verb, such as `clusterise`, still raises the error of the estimator.
+- **`mean` of `ShrunkExpectedReturns` over a covariance that is not finite** returns `NaN` at every asset. The covariance of one row is such a covariance, and so is the covariance of a window in the warm-up of an exponentially weighted estimator. The previous release raised the LAPACK `ArgumentError` `matrix contains Infs or NaNs` with `JamesStein` and `BayesStein`, and with `BodnarOkhrinParolya` over more observations than assets. `prior` of an `EmpiricalPrior` over such a window now prices no asset, and the fallback of `optimise` answers.
+- **`prior` of a `HighOrderPriorEstimator` or a `HighOrderFactorPriorEstimator` whose coskewness or cokurtosis holds a mean estimator that gives no finite value over the window**, such as a `ShrunkExpectedReturns` over a covariance that is not finite, returns the estimate with `NaN` at every entry of `mu` and `sigma`, with no co-moment, and a warning names the cause. The previous release raised the LAPACK `ArgumentError` `matrix contains Infs or NaNs` from `prior` and from `optimise`, and no fallback ran. `optimise` over such a window now fails, and the fallback answers. A direct `cokurtosis` or `coskewness` over such a mean returns the co-moment with `NaN` at every entry.
+- **`prior` of a `CrossSectionalFactorPrior` whose spanned shrinkage `lambda` is `SteinShrinkage(; alg = BodnarOkhrinParolya())`** returns the estimate with `NaN` at every asset, with a warning, when the effective sample size of its factor prior is not above the rank of the factor covariance. The previous release raised a `DomainError` from `prior` and from `optimise`. A direct call of the rule still raises it.
+- **`prior` of a `LowDimensionEnsemblePrior` over fewer than three rows** returns the estimate with `NaN` at every entry of `mu` and `sigma`. The previous release raised an `ArgumentError` from `prior` and from `optimise`, and no fallback ran. `optimise` over such a window now fails, and the fallback answers.
+- **A factor prior that states no moment for some factors** gives `NaN` at each asset that loads on such a factor, and the moments of the other assets. This holds for `FactorPrior`, `FactorBlackLittermanPrior`, `BayesianBlackLittermanPrior` and `AugmentedBlackLittermanPrior`, and for every prior that wraps a `FactorPrior`. A Black-Litterman view that reads such a factor is dropped. The fit reports its drops once, and names each factor: at the `@info` level when a view is left, and at the `@warn` level when the drops remove the last view. A regression that loads each asset on every factor, such as `DimensionReductionRegression`, determines no asset, so the prior returns the estimate with `NaN` at every asset. The previous release raised a LAPACK `ArgumentError` from `prior` and from `optimise`, and no fallback ran.
+- **A refusal for another reason still raises.** When the window prices an asset, an `IsEmptyError` of the solve passes through unchanged.
+- **`split(mrcv::MultipleRandomised, rd, opt)`** draws each subset from the assets that `opt` can price over the window of the path. `cross_val_predict(opt, rd, mrcv)` passes its optimiser. With a prior that reads the returns less a matrix benchmark, an asset with a gap of the benchmark is no longer drawn. A seeded split on such data gives different subsets from the previous release. `split(mrcv, rd)` with no optimiser reads the raw window, as before.
+- **A `Pipeline` under `MultipleRandomised`** draws each subset from the assets that its prior step can price, or its optimiser when it has no prior step. `cross_val_predict(pipe, rd, mrcv)` passes the pipeline, and `split(mrcv, rd, pipe)` takes it. A step before the prior that changes the returns, such as a filter of missing data, keeps the raw draw. Price data keeps the raw draw too.
+- **A grid search and a `WeightMassScorer` under `MultipleRandomised`** draw each subset from the assets that every candidate can price, because the candidates share one split. A `WeightMassScorer` offers a candidate only the assets that every candidate can price, under any scheme. An asset with a gap of the benchmark for a prior that reads the returns less a matrix benchmark then gets no score, where the previous release scored it as a weight of zero.
+- **The message of the refusal of a window in which no asset can be priced** names a gap of a matrix benchmark as a gap of the asset, for a prior that reads the returns less the benchmark. The error type is the same.

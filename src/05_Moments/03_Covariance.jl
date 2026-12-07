@@ -1560,7 +1560,7 @@ The [`CovarianceState`](@ref) method of [`partial_fit!`](@ref) folds one observa
 n &\\leftarrow n + 1\\\\
 \\boldsymbol{d} &= \\boldsymbol{x} - \\boldsymbol{\\mu}\\\\
 \\boldsymbol{\\mu} &\\leftarrow \\boldsymbol{\\mu} + \\frac{\\boldsymbol{d}}{n}\\\\
-\\boldsymbol{M} &\\leftarrow \\boldsymbol{M} + \\boldsymbol{d} (\\boldsymbol{x} - \\boldsymbol{\\mu})^{\\intercal}\\, .
+\\boldsymbol{M} &\\leftarrow \\boldsymbol{M} + \\frac{n - 1}{n} \\boldsymbol{d} \\boldsymbol{d}^{\\intercal}\\, .
 \\end{align}
 ```
 
@@ -1572,7 +1572,7 @@ Where:
   - ``\\boldsymbol{d}``: The deviation of the observation from the mean before the fold.
   - ``\\boldsymbol{M}``: The running co-moment accumulator.
 
-The last line reads ``\\boldsymbol{\\mu}`` after the third line changed it, but ``\\boldsymbol{d}`` reads it before the change. This asymmetry is the one of Welford, and it keeps the accumulator positive semi-definite.
+The last line is the Welford update ``\\boldsymbol{d} (\\boldsymbol{x} - \\boldsymbol{\\mu})^{\\intercal}`` with the mean after the fold, because ``\\boldsymbol{x} - \\boldsymbol{\\mu} = \\frac{n - 1}{n} \\boldsymbol{d}`` there. The Welford form is not symmetric in floating point. Entry ``(i, j)`` multiplies ``d_i`` by a rounded ``x_j - \\mu_j``, and entry ``(j, i)`` multiplies ``d_j`` by a rounded ``x_i - \\mu_i``. A Cholesky factor refuses a matrix that is not exactly symmetric. The scaled outer product computes ``d_i d_j`` before it scales it, and ``d_i d_j`` and ``d_j d_i`` are the same number, so the accumulator stays exactly symmetric.
 
 # Algorithm
 
@@ -1580,7 +1580,7 @@ The last line reads ``\\boldsymbol{\\mu}`` after the third line changed it, but 
  2. Add one to the count.
  3. Take the deviation `d` of the observation from the mean before the fold.
  4. Add `d`, divided by the new count, to `mu` in place.
- 5. Add the outer product of `d` and the deviation from the mean after the fold to `M`, in place.
+ 5. Add the outer product of `d` with itself, scaled by `(n - 1) // n`, to `M` in place. The factor is a `Rational`, so the arithmetic of the data sets the type of the product.
  6. Build the state with the new count through its positional constructor, and return it.
 """
 function partial_fit!(state::CovarianceState, x::VecNum)
@@ -1589,7 +1589,7 @@ function partial_fit!(state::CovarianceState, x::VecNum)
     n = state.n + 1
     d = x .- state.mu
     state.mu .+= d ./ n
-    state.M .+= d .* transpose(x .- state.mu)
+    state.M .+= (d .* transpose(d)) .* ((n - 1) // n)
     return CovarianceState(n, state.mu, state.M, state.cvg)
 end
 """

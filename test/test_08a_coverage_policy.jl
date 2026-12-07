@@ -743,11 +743,10 @@ end
     @test_throws PortfolioOptimisers.IsNonFiniteError PortfolioOptimisers.matrix_processing_block!(MatrixProcessing(),
                                                                                                    copy(sigma),
                                                                                                    Xp)
-    # A matrix with no finite diagonal carries no block, so it is the plain repair's and meets
-    # the refusal its caller already met rather than the block rule's.
-    @test_throws ArgumentError PortfolioOptimisers.matrix_processing_block!(MatrixProcessing(),
-                                                                            fill(NaN, 2, 2),
-                                                                            zeros(4, 2))
+    # A matrix with no finite diagonal carries no block, so it is returned as it is (#2551).
+    @test all(isnan,
+              PortfolioOptimisers.matrix_processing_block!(MatrixProcessing(),
+                                                           fill(NaN, 2, 2), zeros(4, 2)))
     @test all(isnan,
               PortfolioOptimisers.matrix_processing_block!(nothing, fill(NaN, 2, 2),
                                                            zeros(4, 2)))

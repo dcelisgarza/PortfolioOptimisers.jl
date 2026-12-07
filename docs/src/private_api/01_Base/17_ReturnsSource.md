@@ -12,7 +12,10 @@ PortfolioOptimisers.assert_returns_source
 PortfolioOptimisers.assert_inner_reader
 PortfolioOptimisers.ReturnsFrames
 PortfolioOptimisers.merge_frames
+PortfolioOptimisers.append_frames!
 PortfolioOptimisers.join_path
+PortfolioOptimisers.NoReaderValue
+PortfolioOptimisers.slot_frames
 PortfolioOptimisers.reader_frames(::Any, ::AbstractString, ::Bool)
 PortfolioOptimisers.refits_regression(::Any)
 PortfolioOptimisers.group_frames

@@ -17,9 +17,14 @@ ResidualBlockConfig
 ```@docs
 factor_reconstruction
 factor_lift
+PortfolioOptimisers.ready_factor_mask
+PortfolioOptimisers.determined_asset_mask
+PortfolioOptimisers.factor_determined_view
+PortfolioOptimisers.ready_factor_view
 residual_variance_counts
 factor_residual_config
 assert_factor_residual_config
 coverage_regression
+PortfolioOptimisers.factor_no_asset_prior
 PortfolioOptimisers.show_fields(::FactorPrior)
 ```
