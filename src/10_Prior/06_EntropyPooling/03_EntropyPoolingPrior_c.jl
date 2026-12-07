@@ -1375,6 +1375,9 @@ end
                               F::Option{<:MatNum}, pnl::Option{<:AssetPanel}; kwargs...)
     prior_probability_factory(pe::OpinionPoolingPrior, w, X::MatNum,
                               F::Option{<:MatNum}, pnl::Option{<:AssetPanel}; kwargs...)
+    prior_probability_factory(pe::OpinionPoolingPrior, w, X::MatNum,
+                              F::Option{<:MatNum}, pnl::Option{<:AssetPanel},
+                              pe1::Option{<:AbstractPriorEstimator}; kwargs...)
     prior_probability_factory(pe::AbstractPriorEstimator, w, n::Integer)
     prior_probability_factory(pe::EmpiricalPrior, w, n::Integer)
     prior_probability_factory(pe::Union{BlackLittermanPrior,
@@ -1382,6 +1385,8 @@ end
                                         EntropyPoolingPrior,
                                         MeucciEntropyPoolingPrior}, w, n::Integer)
     prior_probability_factory(pe::OpinionPoolingPrior, w, n::Integer)
+    prior_probability_factory(pe::OpinionPoolingPrior, w, n::Integer,
+                              pe1::Option{<:AbstractPriorEstimator})
 
 Return [`factory`](@ref) of `pe` under the prior probabilities `w` of the scenarios, with each weighted field on the rows that it reads.
 
@@ -1399,7 +1404,7 @@ The method that Julia selects is the algorithm.
  4. A [`BlackLittermanPrior`](@ref), a [`BayesianBlackLittermanPrior`](@ref) or a nested entropy pooling prior: take [`factory`](@ref) of `pe` under `w`, and replace its `pe` with this function of `pe.pe` under `w` on `X`, `F` and `pnl`, or on the `n` rows.
  5. An [`AugmentedBlackLittermanPrior`](@ref): take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the rows of `X`. Replace `a_pe` with this function of it on `X` and `pnl`, and `f_pe` with this function of it on the number of rows of `F`.
  6. A [`CrossSectionalFactorPrior`](@ref): take the rows `rw` after the Descriptor warm-up with [`cross_sectional_exposure_stage`](@ref), and check them against the exposure lag with [`cross_sectional_lag_rows_message`](@ref). When the rows are too few for the lag, return `pe`, because the prior gives the `NaN` estimate, which reads no weight. The regression answers `n = length(rw) - pe.lag` factor returns. Take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the `n` rows, which the regression, the residual block and every other weighted field read. Replace its `pe` with this function of `pe.pe` under `w` on the `n` rows.
- 7. An [`OpinionPoolingPrior`](@ref): take [`factory`](@ref) of `pe` under `w`, which gives `w` to the opinions and to `pe2` on the scenarios of the pool. When `pe1` is set, replace it with this function of `pe1` under `w` on `X`, `F` and `pnl`, or on the `n` rows, because a Scenario Cap in `pe1` keeps fewer rows than it reads.
+ 7. An [`OpinionPoolingPrior`](@ref): pass `pe.pe1` as `pe1` to the method that takes it. That method reads the type of the field, not a type parameter of the pool. Take [`factory`](@ref) of `pe` under `w`, which gives `w` to the opinions and to `pe2` on the scenarios of the pool. When `pe1` is set, replace it with this function of `pe1` under `w` on `X`, `F` and `pnl`, or on the `n` rows, because a Scenario Cap in `pe1` keeps fewer rows than it reads.
 
 # Arguments
 
@@ -1409,6 +1414,7 @@ The method that Julia selects is the algorithm.
   - `F`: Optional factor returns matrix, already oriented.
   - $(arg_dict[:pnl_prior])
   - `n`: The number of rows that the fit of `pe` reads, in place of the data.
+  - `pe1`: The first prior of an [`OpinionPoolingPrior`](@ref), `pe.pe1`, or `nothing`.
   - `kwargs...`: More keyword arguments of the fit of `pe`, which go to each nested prior that reads `X` and `pnl`.
 
 # Validation

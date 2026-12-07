@@ -819,23 +819,34 @@ end
 # A caller's prior probabilities weigh the scenarios of the pool, the rows of `pe1` when it
 # is set. A Scenario Cap in `pe1` keeps the last rows, so `pe1` takes them on the rows that
 # it reads, and the opinions and `pe2` take them on the scenarios, as `factory` gives them.
+# The pool passes `pe.pe1` to the method that takes it, so the method of a pool with no first
+# prior reads the type of the field and no type parameter of the pool.
 function prior_probability_factory(pe::OpinionPoolingPrior, w, X::MatNum,
                                    F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                                    kwargs...)
+    return prior_probability_factory(pe, w, X, F, pnl, pe.pe1; kwargs...)
+end
+function prior_probability_factory(pe::OpinionPoolingPrior, w, X::MatNum,
+                                   F::Option{<:MatNum}, pnl::Option{<:AssetPanel},
+                                   pe1::AbstractPriorEstimator; kwargs...)
     pool = factory(pe, w)
-    pe1 = prior_probability_factory(pe.pe1, w, X, F, pnl; kwargs...)
+    pe1 = prior_probability_factory(pe1, w, X, F, pnl; kwargs...)
     return rebuild_struct(pool, (; pe1 = pe1))
 end
 function prior_probability_factory(pe::OpinionPoolingPrior, w, n::Integer)
+    return prior_probability_factory(pe, w, n, pe.pe1)
+end
+function prior_probability_factory(pe::OpinionPoolingPrior, w, n::Integer,
+                                   pe1::AbstractPriorEstimator)
     pool = factory(pe, w)
-    return rebuild_struct(pool, (; pe1 = prior_probability_factory(pe.pe1, w, n)))
+    return rebuild_struct(pool, (; pe1 = prior_probability_factory(pe1, w, n)))
 end
 # A pool with no first prior has nothing below it to reweight.
-function prior_probability_factory(pe::OpinionPoolingPrior{<:Any, Nothing}, w, ::MatNum,
-                                   ::Option{<:MatNum}, ::Option{<:AssetPanel}; kwargs...)
+function prior_probability_factory(pe::OpinionPoolingPrior, w, ::MatNum, ::Option{<:MatNum},
+                                   ::Option{<:AssetPanel}, ::Nothing; kwargs...)
     return factory(pe, w)
 end
-function prior_probability_factory(pe::OpinionPoolingPrior{<:Any, Nothing}, w, ::Integer)
+function prior_probability_factory(pe::OpinionPoolingPrior, w, ::Integer, ::Nothing)
     return factory(pe, w)
 end
 function assert_scenario_model(pe::OpinionPoolingPrior)

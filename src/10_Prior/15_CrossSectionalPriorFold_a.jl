@@ -544,6 +544,8 @@ end
 """
     carry_folds(pe)
     carry_folds(pe::EmpiricalPrior)
+    carry_folds(pe::EmpiricalPrior, cache::Option{<:PriorCarryState})
+    carry_folds(pe::EmpiricalPrior, cache::AbstractPartialFitState)
 
 Answers whether the carry fold of a [`CrossSectionalFactorPrior`](@ref) folds the factor prior `pe` one row at a time, at a cost that does not grow with the stream.
 
@@ -551,11 +553,12 @@ This is the verb of a factor prior that folds, and it is `public`. A prior that 
 
 The verb is not [`supports_partial_fit`](@ref). That verb answers `false` for an `EmpiricalPrior`, because the prior keeps its rows, and an outer estimator that holds the rows already refits it from them. The carry fold gives the factor prior its rows and reads its state, so it folds the prior.
 
-An `EmpiricalPrior` on its carry route answers `true` when `me` and `ce` both answer [`supports_partial_fit`](@ref). Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included.
+An `EmpiricalPrior` on its carry route answers `true` when `me` and `ce` both answer [`supports_partial_fit`](@ref). Its fold refits a member that does not fold over every carried row, as [`fold_member`](@ref) states. Every other prior answers `false`, an `EmpiricalPrior` that holds a [`SampleBufferState`](@ref) included. The method of an `EmpiricalPrior` passes `pe.cache` to the method that takes the state. That method reads the type of the state, not a type parameter of the prior. `nothing` and a [`PriorCarryState`](@ref) answer as the carry does, and any other state answers `false`.
 
 # Arguments
 
   - `pe`: The factor prior.
+  - `cache`: The state of an `EmpiricalPrior`, `pe.cache`.
 
 # Returns
 
@@ -572,9 +575,14 @@ An `EmpiricalPrior` on its carry route answers `true` when `me` and `ce` both an
 function carry_folds(::AbstractPriorEstimator)::Bool
     return false
 end
-function carry_folds(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                        <:Option{<:PriorCarryState}})::Bool
+function carry_folds(pe::EmpiricalPrior)::Bool
+    return carry_folds(pe, pe.cache)
+end
+function carry_folds(pe::EmpiricalPrior, ::Option{<:PriorCarryState})::Bool
     return supports_partial_fit(pe.me) && supports_partial_fit(pe.ce)
+end
+function carry_folds(::EmpiricalPrior, ::AbstractPartialFitState)::Bool
+    return false
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

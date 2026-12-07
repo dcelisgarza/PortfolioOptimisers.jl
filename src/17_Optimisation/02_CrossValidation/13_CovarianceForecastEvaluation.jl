@@ -386,6 +386,7 @@ end
     prior_forecast_location(pe::AbstractPriorEstimator, pr::AbstractPriorResult, rd::ReturnsResult; kwargs...)
     prior_forecast_location(pe::AbstractPriorEstimator, pr::AbstractPriorResult, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel}; kwargs...)
     prior_forecast_location(pe::EmpiricalPrior, pr::AbstractPriorResult, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel}; kwargs...)
+    prior_forecast_location(pe::EmpiricalPrior, pr::AbstractPriorResult, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel}, horizon::Option{<:Number}; kwargs...)
     prior_forecast_location(pe::FactorPrior, pr::AbstractPriorResult, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel}; kwargs...)
     prior_forecast_location(pe::Union{HighOrderPriorEstimator, HighOrderFactorPriorEstimator}, pr::HighOrderPrior, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel}; kwargs...)
     prior_forecast_location(pe::AbstractPriorEstimator, pr::AbstractPriorResult; kwargs...)
@@ -395,7 +396,7 @@ Read the location that the `sigma` of a prior is about, from the estimator and t
 
 The rule is the same for every family. The location is the `mu` that the prior would publish if its mean estimator were the centring estimator of its covariance estimator. Only a family that takes its two moments from two independent estimators, or that lifts the moments of such a prior, answers something other than `pr.mu`:
 
-  - [`EmpiricalPrior`](@ref) answers [`forecast_location`](@ref) of its `ce` over the rows that `ce` saw. The horizon arm fits `ce` on the log-returns, so it maps that log location through the map that `mu` takes, ``c_i = \\exp(h c_{\\log, i} + \\tfrac{1}{2} h \\sigma_{\\log, ii}) - 1``. It reads ``h \\sigma_{\\log, ii} = \\log(1 + \\sigma_{ii} / (\\mu_i + 1)^2)`` back off the published pair.
+  - [`EmpiricalPrior`](@ref) answers [`forecast_location`](@ref) of its `ce` over the rows that `ce` saw. Its method passes `pe.horizon` to the method that takes it, one for each type of the horizon. The horizon arm fits `ce` on the log-returns, so it maps that log location through the map that `mu` takes, ``c_i = \\exp(h c_{\\log, i} + \\tfrac{1}{2} h \\sigma_{\\log, ii}) - 1``. It reads ``h \\sigma_{\\log, ii} = \\log(1 + \\sigma_{ii} / (\\mu_i + 1)^2)`` back off the published pair.
   - [`FactorPrior`](@ref) answers the lift of the location of its factor prior, ``\\mathbf{M} \\boldsymbol{c}_f + \\boldsymbol{b}``, which it writes as ``\\boldsymbol{\\mu} + \\mathbf{M} (\\boldsymbol{c}_f - \\boldsymbol{\\mu}_f)``. Its `NaN` estimate, see [`factor_no_asset_prior`](@ref), holds no factor block, and answers `pr.mu`.
   - [`HighOrderPriorEstimator`](@ref) and [`HighOrderFactorPriorEstimator`](@ref) answer the location of the prior that they wrap, because they publish its `mu` and `sigma` unchanged.
   - Every other family answers `pr.mu`. The Black–Litterman and entropy pooling families and [`OpinionPoolingPrior`](@ref) form `sigma` about their posterior or pooled `mu`. [`CrossSectionalFactorPrior`](@ref) and [`LowDimensionEnsemblePrior`](@ref) publish a forecast of the next return as `mu`.
@@ -410,6 +411,7 @@ For the default [`EmpiricalPrior`](@ref), the mean estimator is the centring est
   - `X`: Asset returns matrix, `observations × assets`.
   - `F`: Factor returns matrix, `observations × factors`, or `nothing`.
   - $(arg_dict[:pnl_moment])
+  - `horizon`: The horizon of an `EmpiricalPrior`, `pe.horizon`.
   - `kwargs...`: Additional keyword arguments, passed to the centring estimator as [`prior`](@ref) passes them to `ce`.
 
 # Returns
@@ -434,18 +436,22 @@ function prior_forecast_location(::AbstractPriorEstimator, pr::AbstractPriorResu
                                  kwargs...)
     return pr.mu
 end
-function prior_forecast_location(pe::EmpiricalPrior{<:Any, <:Any, Nothing},
-                                 ::AbstractPriorResult, X::MatNum, ::Option{<:MatNum},
-                                 pnl::Option{<:AssetPanel}; kwargs...)
+function prior_forecast_location(pe::EmpiricalPrior, pr::AbstractPriorResult, X::MatNum,
+                                 F::Option{<:MatNum}, pnl::Option{<:AssetPanel}; kwargs...)
+    return prior_forecast_location(pe, pr, X, F, pnl, pe.horizon; kwargs...)
+end
+function prior_forecast_location(pe::EmpiricalPrior, ::AbstractPriorResult, X::MatNum,
+                                 ::Option{<:MatNum}, pnl::Option{<:AssetPanel}, ::Nothing;
+                                 kwargs...)
     return forecast_location(library_covariance_estimator(pe.ce), X, pnl; dims = 1,
                              kwargs...)
 end
-function prior_forecast_location(pe::EmpiricalPrior{<:Any, <:Any, <:Number},
-                                 pr::AbstractPriorResult, X::MatNum, ::Option{<:MatNum},
-                                 pnl::Option{<:AssetPanel}; kwargs...)
+function prior_forecast_location(pe::EmpiricalPrior, pr::AbstractPriorResult, X::MatNum,
+                                 ::Option{<:MatNum}, pnl::Option{<:AssetPanel},
+                                 horizon::Number; kwargs...)
     c = forecast_location(library_covariance_estimator(pe.ce), log1p.(X), pnl; dims = 1,
                           kwargs...)
-    return horizon_location(c, pr, pe.horizon)
+    return horizon_location(c, pr, horizon)
 end
 function prior_forecast_location(pe::FactorPrior, pr::AbstractPriorResult, ::MatNum,
                                  F::MatNum, ::Option{<:AssetPanel}; kwargs...)
@@ -478,13 +484,14 @@ end
     prior_state_location(pe::AbstractPriorEstimator, pr::AbstractPriorResult, state; kwargs...)
     prior_state_location(pe::AbstractPriorEstimator, pr::AbstractPriorResult, state::SampleBufferState; kwargs...)
     prior_state_location(pe::EmpiricalPrior, pr::AbstractPriorResult, state::PriorCarryState; kwargs...)
+    prior_state_location(pe::EmpiricalPrior, pr::AbstractPriorResult, state::PriorCarryState, horizon::Option{<:Number}; kwargs...)
 
 Read the location of a prior out of the state that its estimator carries, by the type of the state.
 
 This is the data-less arm of [`prior_forecast_location`](@ref), and it takes the routes that the data-less [`prior`](@ref) takes. Each route reads the rows of [`shared_series_buffer`](@ref), which drops the observations of a Shared Series gap, as the data-less [`prior`](@ref) does:
 
   - A [`SampleBufferState`](@ref) is a refit, so the method answers the data form over the rows, the factor rows and the masks of the buffer.
-  - The [`PriorCarryState`](@ref) of an [`EmpiricalPrior`](@ref) answers the location of `ce`. A `ce` that folds answers [`forecast_location`](@ref) of its state. A `ce` that does not fold answers the data form over the carried rows, as [`read_member`](@ref) refits it. The horizon arm reads the log-returns of the rows, and maps the location as the data form does.
+  - The [`PriorCarryState`](@ref) of an [`EmpiricalPrior`](@ref) answers the location of `ce`. A `ce` that folds answers [`forecast_location`](@ref) of its state. A `ce` that does not fold answers the data form over the carried rows, as [`read_member`](@ref) refits it. The method passes `pe.horizon` to the method that takes it, one for each type of the horizon. The horizon arm reads the log-returns of the rows, and maps the location as the data form does.
   - Every other state, and `nothing`, answers `pr.mu`.
 
 # Arguments
@@ -492,6 +499,7 @@ This is the data-less arm of [`prior_forecast_location`](@ref), and it takes the
   - $(arg_dict[:pe])
   - $(arg_dict[:pr])
   - `state`: The state that `pe` carries, or `nothing`.
+  - `horizon`: The horizon of an `EmpiricalPrior`, `pe.horizon`.
   - `kwargs...`: Additional keyword arguments, passed to the data form or to the refit.
 
 # Returns
@@ -514,20 +522,24 @@ function prior_state_location(pe::AbstractPriorEstimator, pr::AbstractPriorResul
     return prior_forecast_location(pe, pr, sample_buffer(state), factor_buffer(state),
                                    nothing; sample_buffer_kwargs(state)..., kwargs...)
 end
-function prior_state_location(pe::EmpiricalPrior{<:Any, <:Any, Nothing},
-                              ::AbstractPriorResult, state::PriorCarryState; kwargs...)
+function prior_state_location(pe::EmpiricalPrior, pr::AbstractPriorResult,
+                              state::PriorCarryState; kwargs...)
+    return prior_state_location(pe, pr, state, pe.horizon; kwargs...)
+end
+function prior_state_location(pe::EmpiricalPrior, ::AbstractPriorResult,
+                              state::PriorCarryState, ::Nothing; kwargs...)
     buf = shared_series_buffer(state.buf)
     return carried_location(buffer_refit_member(pe.ce, state.buf), sample_buffer(buf),
                             buffer_asset_panel(buf);
                             implied_volatility_buffer_kwargs(buf)..., kwargs...)
 end
-function prior_state_location(pe::EmpiricalPrior{<:Any, <:Any, <:Number},
-                              pr::AbstractPriorResult, state::PriorCarryState; kwargs...)
+function prior_state_location(pe::EmpiricalPrior, pr::AbstractPriorResult,
+                              state::PriorCarryState, horizon::Number; kwargs...)
     buf = shared_series_buffer(state.buf)
     c = carried_location(buffer_refit_member(pe.ce, state.buf), log1p.(sample_buffer(buf)),
                          buffer_asset_panel(buf); implied_volatility_buffer_kwargs(buf)...,
                          kwargs...)
-    return horizon_location(c, pr, pe.horizon)
+    return horizon_location(c, pr, horizon)
 end
 """
     carried_location(ce, X::MatNum, pnl::Option{<:AssetPanel}; kwargs...)

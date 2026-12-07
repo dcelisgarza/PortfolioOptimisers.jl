@@ -33,7 +33,6 @@ PortfolioOptimisers.fold_factor_argument
 PortfolioOptimisers.fold_member
 PortfolioOptimisers.fold_carry_members
 PortfolioOptimisers.read_member
-PortfolioOptimisers.fold_prior_step(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any, <:PortfolioOptimisers.Option{<:PortfolioOptimisers.PriorCarryState}}, rd::ReturnsResult, gaps::PortfolioOptimisers.Option{<:AbstractVector{Bool}})
 PortfolioOptimisers.assert_carry_step_panel
 PortfolioOptimisers.step_active_kwargs
 ```

@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "1fd69188944"
+commit = "3541e686fd5"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41, doc = 0, comment = 6, blank = 4, total = 51 }
@@ -293,8 +293,8 @@ commit = "1fd69188944"
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 472, doc = 1026, comment = 25, blank = 453, total = 1976 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 493, doc = 1054, comment = 71, blank = 376, total = 1994 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 151, doc = 271, comment = 4, blank = 133, total = 559 }
-"src/10_Prior/12_PriorPartialFit_a.jl" = { code = 495, doc = 932, comment = 21, blank = 430, total = 1878 }
-"src/10_Prior/12_PriorPartialFit_b.jl" = { code = 113, doc = 189, comment = 12, blank = 84, total = 398 }
+"src/10_Prior/12_PriorPartialFit_a.jl" = { code = 447, doc = 863, comment = 19, blank = 401, total = 1730 }
+"src/10_Prior/12_PriorPartialFit_b.jl" = { code = 177, doc = 277, comment = 18, blank = 120, total = 592 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { code = 56, doc = 129, comment = 4, blank = 55, total = 244 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { code = 97, doc = 169, comment = 19, blank = 48, total = 333 }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 489, doc = 666, comment = 10, blank = 271, total = 1436 }

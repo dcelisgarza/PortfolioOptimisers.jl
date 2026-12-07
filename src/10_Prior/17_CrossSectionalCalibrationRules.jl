@@ -682,15 +682,22 @@ end
     calibration_rows_message(lambda, pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
                              csfm::CrossSectionalFactorModel, sp::SplitReturnForecast)
         -> Option{String}
+    calibration_rows_message(lambda::SteinShrinkage, pe::CrossSectionalFactorPrior,
+                             f_pr::FactorPriorMoments, csfm::CrossSectionalFactorModel,
+                             sp::SplitReturnForecast, alg::AbstractShrunkExpectedReturnsAlgorithm)
+        -> Option{String}
 
 Return the cause when the Spanned Shrinkage `lambda` of a [`CrossSectionalFactorPrior`](@ref) cannot be resolved over the observations of the fit, and `nothing` otherwise.
 
-The method of a number or of a rule with no such limit returns `nothing`, and reads nothing. The method of a [`SteinShrinkage`](@ref) of the [`BodnarOkhrinParolya`](@ref) form reads the inputs of [`cross_sectional_calibration_inputs`](@ref). It reads the rank of the factor covariance through [`spanned_shrinkage_moments`](@ref), as the rule does. It returns the cause of [`stein_rows_message`](@ref). [`cross_sectional_moment_prior`](@ref) reads it before the calibration, and returns the `NaN` estimate with the cause in place of the raise of the rule.
+The method of a number or of a rule with no such limit returns `nothing`, and reads nothing. The method of a [`SteinShrinkage`](@ref) passes its `alg` to the method that takes it. That method reads the type of the field, not a type parameter of the rule. Every algorithm but the [`BodnarOkhrinParolya`](@ref) form returns `nothing`.
+
+The [`BodnarOkhrinParolya`](@ref) form reads the inputs of [`cross_sectional_calibration_inputs`](@ref). It reads the rank of the factor covariance through [`spanned_shrinkage_moments`](@ref), as the rule does. It returns the cause of [`stein_rows_message`](@ref). [`cross_sectional_moment_prior`](@ref) reads it before the calibration, and returns the `NaN` estimate with the cause in place of the raise of the rule.
 
 # Arguments
 
   - `lambda`: The Spanned Shrinkage of `pe`, `pe.lambda`.
   - `pe`, `f_pr`, `csfm`, `sp`: As in [`cross_sectional_calibration`](@ref).
+  - `alg`: The algorithm of a [`SteinShrinkage`](@ref), `lambda.alg`.
 
 # Returns
 
@@ -706,9 +713,20 @@ function calibration_rows_message(::Any, ::CrossSectionalFactorPrior, ::FactorPr
                                   ::CrossSectionalFactorModel, ::SplitReturnForecast)
     return nothing
 end
-function calibration_rows_message(alg::SteinShrinkage{<:BodnarOkhrinParolya},
-                                  pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
-                                  csfm::CrossSectionalFactorModel, sp::SplitReturnForecast)
+function calibration_rows_message(lambda::SteinShrinkage, pe::CrossSectionalFactorPrior,
+                                  f_pr::FactorPriorMoments, csfm::CrossSectionalFactorModel,
+                                  sp::SplitReturnForecast)
+    return calibration_rows_message(lambda, pe, f_pr, csfm, sp, lambda.alg)
+end
+function calibration_rows_message(::SteinShrinkage, ::CrossSectionalFactorPrior,
+                                  ::FactorPriorMoments, ::CrossSectionalFactorModel,
+                                  ::SplitReturnForecast,
+                                  ::AbstractShrunkExpectedReturnsAlgorithm)
+    return nothing
+end
+function calibration_rows_message(::SteinShrinkage, pe::CrossSectionalFactorPrior,
+                                  f_pr::FactorPriorMoments, csfm::CrossSectionalFactorModel,
+                                  sp::SplitReturnForecast, ::BodnarOkhrinParolya)
     pr, ctx = cross_sectional_calibration_inputs(pe, f_pr, csfm, sp)
     cs = cross_sectional_context(ctx)
     m = spanned_shrinkage_moments(pr, cs,

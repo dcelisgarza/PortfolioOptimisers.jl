@@ -90,8 +90,8 @@ A stop on tight rows means that the sequence reached a fixed point, not that the
 
       + `::JuMPEntropyPooling`: Build every tail view into the model.
 
-          * `::JuMPEntropyPooling{<:Any, <:Any, <:Any, <:Any, <:ExpEntropyPooling}`: Write the divergence with the prior probabilities as the reference.
-          * `::JuMPEntropyPooling{<:Any, <:Any, <:Any, <:Any, <:LogEntropyPooling}`: Write the divergence with a unit reference, and subtract the logarithms of the prior probabilities in the objective.
+          * `opt.alg::ExpEntropyPooling`: Write the divergence with the prior probabilities as the reference.
+          * `opt.alg::LogEntropyPooling`: Write the divergence with a unit reference, and subtract the logarithms of the prior probabilities in the objective.
 
       + `::OptimEntropyPooling`: Solve the dual problem, which cannot hold an auxiliary variable, so accept only an empty `tvs`.
 
@@ -410,10 +410,14 @@ end
 """
     ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
                             opt::JuMPEntropyPooling)
+    ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
+                            opt::JuMPEntropyPooling, alg::ExpEntropyPooling)
+    ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
+                            opt::JuMPEntropyPooling, alg::LogEntropyPooling)
 
 Build the entropy pooling model of one set of tail view constraints, and solve it once.
 
-`ep_jump_entropy_pooling` is the body of the [`JuMPEntropyPooling`](@ref) method of [`entropy_pooling`](@ref). That method calls it once for each set of tail view constraints, and calls it again after it reads the sequential constraints again. The two methods of this function differ only in the form of the divergence, and write every view in the same way.
+`ep_jump_entropy_pooling` is the body of the [`JuMPEntropyPooling`](@ref) method of [`entropy_pooling`](@ref). That method calls it once for each set of tail view constraints, and calls it again after it reads the sequential constraints again. The two methods for an algorithm differ only in the form of the divergence, and write every view in the same way. The method with no algorithm passes `opt.alg` to the method that takes it. That method reads the type of the field, not a type parameter of the optimiser.
 
 # Algorithm
 
@@ -478,6 +482,7 @@ Where:
   - `epc`: Dictionary of entropy pooling constraints, which maps each key to an `(lhs, rhs)` pair.
   - `tvs`: Tail view constraints.
   - `opt`: Entropy pooling optimiser.
+  - `alg`: The divergence form of `opt`, `opt.alg`, an [`ExpEntropyPooling`](@ref) or a [`LogEntropyPooling`](@ref).
 
 # Validation
 
@@ -500,8 +505,11 @@ Where:
   - $(ref_dict[:EPTail]) Section 2.1, Equation 1.
 """
 function ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
-                                 opt::JuMPEntropyPooling{<:Any, <:Any, <:Any, <:Any,
-                                                         <:ExpEntropyPooling})
+                                 opt::JuMPEntropyPooling)
+    return ep_jump_entropy_pooling(w, epc, tvs, opt, opt.alg)
+end
+function ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
+                                 opt::JuMPEntropyPooling, ::ExpEntropyPooling)
     (; sc1, sc2, so, slv) = opt
     T = length(w)
     # `collect` reads the values of a weights vector, which StatsBase cannot index when they
@@ -532,8 +540,7 @@ function ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
     return scenario_probabilities(w, LinearAlgebra.normalize(p, 1))
 end
 function ep_jump_entropy_pooling(w::VecNum, epc::AbstractDict, tvs::VecEPTV,
-                                 opt::JuMPEntropyPooling{<:Any, <:Any, <:Any, <:Any,
-                                                         <:LogEntropyPooling})
+                                 opt::JuMPEntropyPooling, ::LogEntropyPooling)
     (; sc1, sc2, so, slv) = opt
     model = JuMP.Model()
     T = length(w)

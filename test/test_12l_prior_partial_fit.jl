@@ -1199,3 +1199,148 @@ end
         @test prior(ep, rdp).mu ≈ prior(pinned, rdp).mu
     end
 end
+@testset "A prior selects its method by the type of a field, never by a type parameter (#2666)" begin
+    # A method that bounds a type parameter of a `@concrete` struct by its position stops
+    # matching when a field is added before that parameter, and Julia then picks another
+    # method with no error (#2662). So each method dispatches on the struct alone, and passes
+    # the field to a method of the same verb that takes it. The tests pin the method of each
+    # type of each field, and the route that it takes.
+    using Test, PortfolioOptimisers, StableRNGs, StatsBase
+    po = PortfolioOptimisers
+    rng = StableRNG(2666)
+    X = randn(rng, 60, 5) ./ 100
+    rd = ReturnsResult(; nx = ["A$i" for i in 1:5], X = X)
+    M, V, RR = Matrix{Float64}, Vector{Float64}, typeof(rd)
+    # The declared type of argument `k` of the method that `f` selects for `T`.
+    arg(f, T, k) = Base.unwrap_unionall(which(f, T).sig).parameters[k + 1]
+    EP = EmpiricalPrior
+    carry = po.Option{<:po.PriorCarryState}
+    @testset "EmpiricalPrior: each verb dispatches on the prior alone" begin
+        for ep in (EmpiricalPrior(), EmpiricalPrior(; horizon = 21))
+            E = typeof(ep)
+            @test arg(prior, Tuple{E, M}, 1) === EP
+            @test arg(prior, Tuple{E}, 1) === EP
+            @test arg(partial_fit!, Tuple{E, V}, 1) === EP
+            @test arg(partial_fit!, Tuple{E, M}, 1) === EP
+            @test arg(po.fold_prior_step, Tuple{E, RR, Nothing}, 1) === EP
+            @test arg(po.carry_folds, Tuple{E}, 1) === EP
+            @test arg(po.prior_forecast_location,
+                      Tuple{E, LowOrderPrior, M, Nothing, Nothing}, 1) === EP
+            @test arg(po.prior_state_location, Tuple{E, LowOrderPrior, po.PriorCarryState},
+                      1) === EP
+        end
+    end
+    @testset "EmpiricalPrior: the type of the horizon selects the method" begin
+        @test arg(prior, Tuple{EP, M, Nothing, Nothing, Nothing}, 5) === Nothing
+        @test arg(prior, Tuple{EP, M, Nothing, Nothing, Int}, 5) === Number
+        @test arg(prior, Tuple{EP, po.PriorCarryState, Nothing}, 3) === Nothing
+        @test arg(prior, Tuple{EP, po.PriorCarryState, Int}, 3) === Number
+        for H in (Nothing, Int)
+            @test arg(partial_fit!, Tuple{EP, V, Nothing, po.PriorCarryState, H}, 1) === EP
+            @test arg(partial_fit!, Tuple{EP, V, Nothing, po.PriorCarryState, H}, 5) ===
+                  (H === Nothing ? Nothing : Number)
+            @test arg(partial_fit!, Tuple{EP, M, Nothing, Nothing, H}, 2) <: po.MatNum
+        end
+        @test arg(po.prior_forecast_location,
+                  Tuple{EP, LowOrderPrior, M, Nothing, Nothing, Nothing}, 6) === Nothing
+        @test arg(po.prior_forecast_location,
+                  Tuple{EP, LowOrderPrior, M, Nothing, Nothing, Int}, 6) === Number
+        @test arg(po.prior_state_location,
+                  Tuple{EP, LowOrderPrior, po.PriorCarryState, Nothing}, 4) === Nothing
+        @test arg(po.prior_state_location,
+                  Tuple{EP, LowOrderPrior, po.PriorCarryState, Int}, 4) === Number
+    end
+    @testset "EmpiricalPrior: the type of the state selects the route" begin
+        buffer = po.AbstractPartialFitState
+        for H in (Nothing, Int)
+            # No state and the carry state take the carry, and a buffer the refit.
+            @test arg(partial_fit!, Tuple{EP, M, Nothing, Nothing, H}, 4) == carry
+            @test arg(partial_fit!, Tuple{EP, V, Nothing, po.PriorCarryState, H}, 4) ==
+                  carry
+            @test arg(partial_fit!, Tuple{EP, M, Nothing, po.SampleBufferState, H}, 4) ===
+                  buffer
+            @test arg(prior, Tuple{EP, po.PriorCarryState, H}, 2) === po.PriorCarryState
+            @test arg(prior, Tuple{EP, po.SampleBufferState, H}, 2) == po.Option{<:buffer}
+            @test arg(prior, Tuple{EP, Nothing, H}, 2) == po.Option{<:buffer}
+        end
+        for (C, R) in
+            ((Nothing, carry), (po.PriorCarryState, carry), (po.SampleBufferState, buffer))
+            @test arg(po.fold_prior_step, Tuple{EP, C, RR, Nothing}, 2) == R
+            @test arg(po.carry_folds, Tuple{EP, C}, 2) == R
+        end
+        # The routes: an unwrapped prior folds into its carry state, and a wrapped one into
+        # its buffer, through the matrix, the vector and the returns data forms alike.
+        for ep in (EmpiricalPrior(), EmpiricalPrior(; horizon = 21))
+            c = partial_fit!(partial_fit!(partial_fit!(ep, X[1:40, :]), X[41, :]),
+                             po.port_opt_view(rd, 42:60, :))
+            @test isa(c.cache, po.PriorCarryState)
+            @test po.carry_folds(ep) && po.carry_folds(c)
+            o = po.update_online_estimator(Online(ep))
+            o = partial_fit!(partial_fit!(partial_fit!(o, X[1:40, :]), X[41, :]),
+                             po.port_opt_view(rd, 42:60, :))
+            @test isa(o.cache, po.SampleBufferState)
+            @test !po.carry_folds(o)
+            # Both answer the batch fit over the same rows.
+            b = prior(ep, X)
+            @test prior(c).sigma ≈ b.sigma && prior(o).sigma ≈ b.sigma
+            @test prior(c).mu ≈ b.mu && prior(o).mu ≈ b.mu
+            # The call with no data refuses a prior with no state, on either route.
+            @test_throws ArgumentError prior(ep)
+        end
+    end
+    @testset "OpinionPoolingPrior: the type of `pe1` selects the method" begin
+        op = OpinionPoolingPrior
+        @test arg(po.prior_probability_factory, Tuple{op, V, M, Nothing, Nothing}, 1) === op
+        @test arg(po.prior_probability_factory, Tuple{op, V, Int}, 1) === op
+        @test arg(po.prior_probability_factory, Tuple{op, V, M, Nothing, Nothing, Nothing},
+                  6) === Nothing
+        @test arg(po.prior_probability_factory, Tuple{op, V, Int, Nothing}, 4) === Nothing
+        @test arg(po.prior_probability_factory, Tuple{op, V, M, Nothing, Nothing, EP},
+                  6) === po.AbstractPriorEstimator
+        @test arg(po.prior_probability_factory, Tuple{op, V, Int, EP}, 4) ===
+              po.AbstractPriorEstimator
+        # A pool with no first prior is the factory of the pool, and a pool with one
+        # reweights it too.
+        w = StatsBase.pweights(fill(1 / 60, 60))
+        bare = OpinionPoolingPrior(; pes = [EntropyPoolingPrior()])
+        @test isnothing(po.prior_probability_factory(bare, w, X, nothing, nothing).pe1)
+        @test isnothing(po.prior_probability_factory(bare, w, 60).pe1)
+        nested = OpinionPoolingPrior(; pes = [EntropyPoolingPrior()],
+                                     pe1 = EmpiricalPrior(; max_scenarios = 30))
+        @test length(po.prior_probability_factory(nested, w, X, nothing, nothing).pe1.me.w) ==
+              60
+    end
+    @testset "Entropy pooling: the type of `opt.alg` selects the method" begin
+        D = Dict{Symbol, Any}
+        for (A, f, T) in
+            ((ExpEntropyPooling, po.entropy_pooling, (V, D, po.OptimEntropyPooling)),
+             (LogEntropyPooling, po.entropy_pooling, (V, D, po.OptimEntropyPooling)),
+             (ExpEntropyPooling, po.ep_jump_entropy_pooling,
+              (V, D, po.VecEPTV, po.JuMPEntropyPooling)),
+             (LogEntropyPooling, po.ep_jump_entropy_pooling,
+              (V, D, po.VecEPTV, po.JuMPEntropyPooling)))
+            n = length(T)
+            @test Base.unwrap_unionall(arg(f, Tuple{T...}, n)) ===
+                  Base.unwrap_unionall(last(T))
+            @test arg(f, Tuple{T..., A}, n + 1) === A
+        end
+        # Both forms answer one posterior.
+        w = fill(1 / 60, 60)
+        A = permutedims(X[:, 1])
+        epc = Dict{Symbol, Any}(:eq => (A, [0.5 * sum(X[:, 1]) / 60]))
+        pe = po.entropy_pooling(w, epc, OptimEntropyPooling(; alg = ExpEntropyPooling()))
+        pl = po.entropy_pooling(w, epc, OptimEntropyPooling(; alg = LogEntropyPooling()))
+        @test isapprox(pe, pl; rtol = 1e-6)
+    end
+    @testset "SteinShrinkage: the type of `alg` selects the method" begin
+        S = SteinShrinkage
+        args = (CrossSectionalFactorPrior, po.FactorPriorMoments,
+                po.CrossSectionalFactorModel, po.SplitReturnForecast)
+        @test arg(po.calibration_rows_message, Tuple{S, args...}, 1) === S
+        @test arg(po.calibration_rows_message, Tuple{S, args..., BodnarOkhrinParolya},
+                  6) === BodnarOkhrinParolya
+        @test arg(po.calibration_rows_message, Tuple{S, args..., BayesStein}, 6) ===
+              po.AbstractShrunkExpectedReturnsAlgorithm
+        @test arg(po.calibration_rows_message, Tuple{Float64, args...}, 1) === Any
+    end
+end

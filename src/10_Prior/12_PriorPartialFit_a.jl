@@ -965,9 +965,9 @@ end
 
 Takes the step of the refit route of a prior: the fold of [`refit_prior_fold`](@ref), and the work a prior adds around it.
 
-This is the verb of every route of the step of a prior. [`partial_fit!`](@ref) over a `ReturnsResult` marks the Shared Series gaps of the step and calls it, and the online step of an optimiser, [`fold_prior`](@ref), calls it with the marks of its own Shared Series. The step is a function of its own, and not a method of [`partial_fit!`](@ref), for two reasons. The marks are a fact of the returns data, and a prior at `x_src = ExcessSource()` folds the excess returns, which hold no benchmark, so the caller finds them from the returns data and not the prior. And every method of this verb that reads a family state narrows the `cache` of its estimator, so a buffer reaches the refit route alone.
+This is the verb of every route of the step of a prior. [`partial_fit!`](@ref) over a `ReturnsResult` marks the Shared Series gaps of the step and calls it, and the online step of an optimiser, [`fold_prior`](@ref), calls it with the marks of its own Shared Series. The step is a function of its own, and not a method of [`partial_fit!`](@ref), for two reasons. The marks are a fact of the returns data, and a prior at `x_src = ExcessSource()` folds the excess returns, which hold no benchmark, so the caller finds them from the returns data and not the prior. And each method of this verb that reads a family state dispatches on the type of `pe.cache`, so only a buffer takes the refit.
 
-The marks `gaps` travel into the buffer of the prior, so every fit through it drops the marked observations with [`shared_series_buffer`](@ref). A prior that adds no work of its own folds `rd` with [`refit_prior_fold`](@ref), and applies the Choice Rule of a regression that it fits with [`pin_buffer_choice`](@ref), over the observations that a fit keeps. The carry of [`EmpiricalPrior`](@ref), [`CrossSectionalFactorPrior`](@ref), [`HighOrderPriorEstimator`](@ref) and [`BlackLittermanPrior`](@ref) have methods of their own. A Cross-Sectional Factor Prior selects its fold by the type of its state, with a method of this verb that takes the state. Its refit applies its Choice Rule after the fold, with [`cross_sectional_pin_choice`](@ref).
+The marks `gaps` travel into the buffer of the prior, so every fit through it drops the marked observations with [`shared_series_buffer`](@ref). A prior that adds no work of its own folds `rd` with [`refit_prior_fold`](@ref), and applies the Choice Rule of a regression that it fits with [`pin_buffer_choice`](@ref), over the observations that a fit keeps. [`EmpiricalPrior`](@ref), [`CrossSectionalFactorPrior`](@ref), [`HighOrderPriorEstimator`](@ref) and [`BlackLittermanPrior`](@ref) have methods of their own. The first two select their fold by the type of their state, through a method of this verb that takes the state. Its refit applies its Choice Rule after the fold, with [`cross_sectional_pin_choice`](@ref).
 
 # Algorithm
 
@@ -1640,149 +1640,6 @@ function read_member(f::F, est, X::MatNum, pnl::Option{<:AssetPanel}; batch = es
     else
         f(batch, X, pnl; dims = 1, shared..., kwargs...)
     end
-end
-"""
-    partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
-                                    <:Option{<:PriorCarryState}}, X, F = nothing; kwargs...)
-    partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
-                                    <:Option{<:PriorCarryState}}, X, F = nothing; kwargs...)
-
-Folds observations into an [`EmpiricalPrior`](@ref), which folds its moments and carries its rows.
-
-`pe.me` and `pe.ce` fold exactly, so a step of the prior is their two steps and an append to the carried rows. The cost of a step grows with the square of the number of assets, and does not grow with the number of observations already folded. The cost of a refit from a buffer grows with that number too. This difference is the reason the carry route exists. A call with no data that is written as `prior(pe, sample_buffer(pe.cache))` passes every parity test and discards both exact folds, so a review must refuse that form.
-
-The two methods differ in one line. The method with no horizon folds the observation as it is. The horizon method folds `log1p` of the observation, because the batch horizon method fits its moments on log returns. It carries the observation itself, because the [`LowOrderPrior`](@ref) it returns carries the arithmetic returns that the caller passed. A buffer of log rows would change the matrix that every scenario risk measure reads.
-
-A matrix of observations can carry the marks `gaps` of its Shared Series gaps, see [`shared_series_gaps`](@ref). A batch fit drops a marked observation, so the two members fold the unmarked observations alone, and the carry state keeps every observation with its mark, because the Fold Context of an optimiser holds one row for each observation. The call with no data reads the unmarked rows, see [`shared_series_buffer`](@ref).
-
-A member that does not fold, such as a `SemiMoment` covariance or a composite whose `mp.alg` reads the sample, stays as it is under [`fold_member`](@ref), and `prior(pe)` with no data refits it over the carried rows. So a caller writes the estimator that they would write in batch, and no member keeps a second copy of the sample.
-
-The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(), X, F)` declares `F` and never reads it. The fold has the arity of the batch verb, so an outer estimator that passes `F` down its tree meets no `MethodError` here. [`needs_factor_returns`](@ref) answers `false` for this estimator, so no estimator above it keeps a factor row for it.
-
-# Algorithm
-
- 1. Orient a matrix `X` and a matrix `iv` to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. Under a matrix `X`, take its unmarked observations and their active mask with [`shared_series_member_rows`](@ref).
- 2. Under the horizon method, take `log1p` of the observations of step 1.
- 3. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 2 under the horizon method and on the observations of step 1 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state.
- 4. Append every arithmetic observation, with `iv`, `ivpa` and the marks `gaps`, to the carry state through [`fold_carry`](@ref). The carry state records the Coverage Universe of the unmarked observations. No member that folds reads `iv`, and a member that does not fold reads it from the carried buffer at the call with no data.
- 5. Under the horizon method, join the Coverage Universe of the log-returns of step 2 to that record with [`fold_coverage`](@ref). A return of -1 has no finite log, so the asset leaves the record, as it leaves the batch fit. Return the estimator with its members and its `cache` field rebound.
-
-# Arguments
-
-  - `pe`: Empirical prior estimator.
-  - `X`: Observations to fold. A matrix holds one observation per row when `dims == 1`, and one per column when `dims == 2`. A vector is one observation across the assets.
-  - `F`: The factor observations beside `X`, or `nothing`. The fold drops them, as the batch verb does.
-  - $(arg_dict[:dims])
-  - `iv`: The implied volatilities of the observations, oriented as `X` is, or `nothing`. The carry state records them.
-  - `ivpa`: The implied volatility risk premium adjustment, or `nothing`. The carry state pins it.
-  - `gaps`: Under a matrix `X`, one mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`. The carry state records them.
-  - `kwargs...`: Additional keyword arguments, forwarded to the two members and to the carry state.
-
-# Validation
-
-  - $(val_dict[:dims])
-  - Every condition that the fold of `pe.me` or `pe.ce` checks. A member that holds observation weights refuses the fold with an `ArgumentError` that names the member, because a weight vector reweights every past observation when a new one arrives.
-  - At the first step, no member holds a partial-fit state, see [`assert_cold_carry_entry`](@ref). The carried rows start empty, so a warm member would read rows that the carried rows, the refitted members and `X` do not read. An `ArgumentError` that names the path of the state is thrown otherwise.
-
-# Returns
-
-  - `pe`: The estimator, with its members folded and its `cache` field rebound.
-
-# Related
-
-  - [`EmpiricalPrior`](@ref)
-  - [`PriorCarryState`](@ref)
-  - [`prior`](@ref)
-  - [`fold_carry_members`](@ref)
-  - [`fold_carry`](@ref)
-  - [`shared_series_member_rows`](@ref)
-"""
-function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
-                                         <:Option{<:PriorCarryState}}, x::VecNum,
-                      ::Option{<:VecNum_MatNum} = nothing; iv::Option{<:VecNum} = nothing,
-                      ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
-    pe = fold_carry_members(pe, x; kwargs...)
-    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa, kwargs...)
-    return rebuild_struct(pe, (; cache = cache))
-end
-function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
-                                         <:Option{<:PriorCarryState}}, X::MatNum,
-                      ::Option{<:VecNum_MatNum} = nothing; dims::Int = 1,
-                      iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
-                      gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
-    X, iv = dims_oriented(dims, X, iv)
-    Xm, kw = shared_series_member_rows(X, gaps; kwargs...)
-    pe = fold_carry_members(pe, Xm; dims = 1, kw...)
-    cache = fold_carry(pe.cache, X; dims = 1, iv = iv, ivpa = ivpa, gaps = gaps, kwargs...)
-    return rebuild_struct(pe, (; cache = cache))
-end
-function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
-                                         <:Option{<:PriorCarryState}}, x::VecNum,
-                      ::Option{<:VecNum_MatNum} = nothing; iv::Option{<:VecNum} = nothing,
-                      ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
-    xl = log1p.(x)
-    pe = fold_carry_members(pe, xl; kwargs...)
-    cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa, kwargs...)
-    # The members fold the log-returns, and a return of -1 has no finite log.
-    return rebuild_struct(pe, (; cache = fold_coverage(cache, xl; kwargs...)))
-end
-function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
-                                         <:Option{<:PriorCarryState}}, X::MatNum,
-                      ::Option{<:VecNum_MatNum} = nothing; dims::Int = 1,
-                      iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
-                      gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
-    X, iv = dims_oriented(dims, X, iv)
-    Xm, kw = shared_series_member_rows(X, gaps; kwargs...)
-    Xl = log1p.(Xm)
-    pe = fold_carry_members(pe, Xl; dims = 1, kw...)
-    cache = fold_carry(pe.cache, X; dims = 1, iv = iv, ivpa = ivpa, gaps = gaps, kwargs...)
-    # The members fold the log-returns, and a return of -1 has no finite log.
-    return rebuild_struct(pe, (; cache = fold_coverage(cache, Xl; dims = 1, kw...)))
-end
-"""
-    fold_prior_step(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                       <:Option{<:PriorCarryState}}, rd::ReturnsResult,
-                    gaps::Option{<:AbstractVector{Bool}})
-
-Folds the observations of a [`ReturnsResult`](@ref) into an [`EmpiricalPrior`](@ref) on its carry route.
-
-This is the carry form of [`fold_prior_step`](@ref), the fold of every prior that [`partial_fit!`](@ref) over a `ReturnsResult` takes. The members fold the observations that `gaps` does not mark, and the carry state keeps every observation with its mark. The carry folds `pe.me` and `pe.ce` exactly, and the exact folds of the moment layer take an active mask and no estimation mask. So the route cannot honour an estimation mask that differs from the active mask, and it refuses one by name. The refit route honours it: wrap the prior in [`Online`](@ref). The prior reads no Panel Field, so a Panel Field is refused as the refit route refuses it for such a prior.
-
-# Algorithm
-
- 1. Refuse `rd` without returns with [`assert_prior_fold_returns`](@ref).
- 2. Refuse the Panel Fields and an estimation mask that differs from the active mask with [`assert_carry_step_panel`](@ref).
- 3. Fold `rd.X` with the active mask that [`step_active_kwargs`](@ref) reads, with `rd.iv` and `rd.ivpa`, and with the marks `gaps`, through the matrix form of the carry. The carried buffer records the implied volatilities, and the call with no data gives them to a member that it refits.
-
-# Arguments
-
-  - `pe`: Empirical prior estimator on its carry route.
-  - $(arg_dict[:rd])
-  - `gaps`: One mark for each observation of `rd`, `true` at an observation with a Shared Series gap, or `nothing`.
-
-# Validation
-
-  - The rules of [`assert_prior_fold_returns`](@ref) and of [`assert_carry_step_panel`](@ref).
-  - Every condition that the matrix form of the carry checks.
-
-# Returns
-
-  - `pe`: The estimator, with its members folded and its `cache` field rebound.
-
-# Related
-
-  - [`EmpiricalPrior`](@ref)
-  - [`PriorCarryState`](@ref)
-  - [`assert_carry_step_panel`](@ref)
-  - [`step_active_kwargs`](@ref)
-"""
-function fold_prior_step(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                            <:Option{<:PriorCarryState}}, rd::ReturnsResult,
-                         gaps::Option{<:AbstractVector{Bool}})
-    assert_prior_fold_returns(rd)
-    assert_carry_step_panel(pe, rd.pnl)
-    return partial_fit!(pe, rd.X; step_active_kwargs(rd.pnl)..., iv = rd.iv, ivpa = rd.ivpa,
-                        gaps = gaps)
 end
 """
     assert_carry_step_panel(pe::EmpiricalPrior, pnl::Nothing) -> nothing

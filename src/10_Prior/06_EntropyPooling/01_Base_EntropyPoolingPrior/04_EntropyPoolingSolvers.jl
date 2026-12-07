@@ -320,12 +320,16 @@ function ep_view_prior(imsk, pr::AbstractPriorResult, w::VecNum)
 end
 """
     entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling)
+    entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling,
+                    alg::ExpEntropyPooling)
+    entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling,
+                    alg::LogEntropyPooling)
 
 Solve the dual of the entropy pooling problem with Optim.jl.
 
 `entropy_pooling` finds the posterior probabilities that minimise the Kullback-Leibler divergence from the prior probabilities, subject to the moment and view constraints. It uses [`Optim.jl`](https://julianlsolvers.github.io/Optim.jl/stable/). [`MeucciEntropyPoolingPrior`](@ref) and [`EntropyPoolingPrior`](@ref) call this method when the optimiser is an [`OptimEntropyPooling`](@ref).
 
-The two optimisation algorithms minimise the same objective and return the same posterior. They differ only in the arithmetic of the evaluation.
+The two optimisation algorithms minimise the same objective and return the same posterior. They differ only in the arithmetic of the evaluation. The method with no algorithm passes `opt.alg` to the method that takes it. That method reads the type of the field, not a type parameter of the optimiser.
 
 The posterior gives a zero probability to each observation whose prior probability is zero, whatever value that observation holds.
 
@@ -392,8 +396,10 @@ Where:
 
   - `opt`: Entropy pooling optimiser that uses Optim.jl.
 
-      + `::OptimEntropyPooling{<:Any, <:Any, <:Any, <:Any, <:ExpEntropyPooling}`: Evaluate the objective through the exponential of the dual variables.
-      + `::OptimEntropyPooling{<:Any, <:Any, <:Any, <:Any, <:LogEntropyPooling}`: Evaluate the objective in log space.
+  - `alg`: The optimisation algorithm of `opt`, `opt.alg`.
+
+      + `::ExpEntropyPooling`: Evaluate the objective through the exponential of the dual variables.
+      + `::LogEntropyPooling`: Evaluate the objective in log space.
 
 # Validation
 
@@ -418,9 +424,11 @@ Where:
 
   - $(ref_dict[:meucci2008]) Appendix A.3, Equations 90 to 93.
 """
-function entropy_pooling(w::VecNum, epc::AbstractDict,
-                         opt::OptimEntropyPooling{<:Any, <:Any, <:Any, <:Any,
-                                                  <:ExpEntropyPooling})
+function entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling)
+    return entropy_pooling(w, epc, opt, opt.alg)
+end
+function entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling,
+                         ::ExpEntropyPooling)
     #! An empty view set states nothing, so the posterior is the prior. Every row of every
     #! family can drop under `strict = false`, and the solve is then skipped rather than run
     #! over the normalisation row alone: that answers `w` to solver tolerance where this
@@ -520,9 +528,8 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
     x = Optim.minimizer(result)
     return scenario_probabilities(w, tilt.(w, .-(transpose(A) * x) .- one(eltype(w))))
 end
-function entropy_pooling(w::VecNum, epc::AbstractDict,
-                         opt::OptimEntropyPooling{<:Any, <:Any, <:Any, <:Any,
-                                                  <:LogEntropyPooling})
+function entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling,
+                         ::LogEntropyPooling)
     #! An empty view set states nothing, so the posterior is the prior. Every row of every
     #! family can drop under `strict = false`, and the solve is then skipped rather than run
     #! over the normalisation row alone: that answers `w` to solver tolerance where this

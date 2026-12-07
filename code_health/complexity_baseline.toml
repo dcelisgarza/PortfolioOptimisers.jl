@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "90a71bf23a8"
+commit = "3541e686fd5"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, cyc_sum = 8, cog_sum = 8, arg_sum = 20, macros = [] }
@@ -268,7 +268,7 @@ commit = "90a71bf23a8"
 "src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { cyc = 3, cog = 2, arg = 4, cyc_sum = 25, cog_sum = 9, arg_sum = 30, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/12_PositionConstraintGeneration.jl" = { cyc = 2, cog = 2, arg = 3, cyc_sum = 21, cog_sum = 13, arg_sum = 19, macros = [] }
 "src/10_Prior/01_Base_Prior.jl" = { cyc = 10, cog = 7, arg = 15, cyc_sum = 132, cog_sum = 87, arg_sum = 126, macros = ["@forward_properties"] }
-"src/10_Prior/02_EmpiricalPrior.jl" = { cyc = 4, cog = 3, arg = 7, cyc_sum = 20, cog_sum = 12, arg_sum = 41, macros = ["@propagatable"] }
+"src/10_Prior/02_EmpiricalPrior.jl" = { cyc = 4, cog = 3, arg = 8, cyc_sum = 21, cog_sum = 13, arg_sum = 48, macros = ["@propagatable"] }
 "src/10_Prior/03_FactorPrior.jl" = { cyc = 6, cog = 6, arg = 11, cyc_sum = 36, cog_sum = 24, arg_sum = 63, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/04_HighOrderPrior.jl" = { cyc = 12, cog = 25, arg = 6, cyc_sum = 72, cog_sum = 78, arg_sum = 90, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { cyc = 11, cog = 21, arg = 6, cyc_sum = 25, cog_sum = 31, arg_sum = 24, macros = [] }
@@ -292,8 +292,8 @@ commit = "90a71bf23a8"
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { cyc = 10, cog = 16, arg = 11, cyc_sum = 101, cog_sum = 73, arg_sum = 115, macros = [] }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { cyc = 7, cog = 8, arg = 34, cyc_sum = 66, cog_sum = 43, arg_sum = 140, macros = ["@propagatable"] }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { cyc = 7, cog = 11, arg = 7, cyc_sum = 40, cog_sum = 43, arg_sum = 29, macros = [] }
-"src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 9, cog = 12, arg = 8, cyc_sum = 132, cog_sum = 80, arg_sum = 224, macros = [] }
-"src/10_Prior/12_PriorPartialFit_b.jl" = { cyc = 3, cog = 3, arg = 4, cyc_sum = 20, cog_sum = 19, arg_sum = 14, macros = [] }
+"src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 9, cog = 12, arg = 7, cyc_sum = 127, cog_sum = 80, arg_sum = 193, macros = [] }
+"src/10_Prior/12_PriorPartialFit_b.jl" = { cyc = 3, cog = 3, arg = 10, cyc_sum = 31, cog_sum = 22, arg_sum = 81, macros = [] }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { cyc = 2, cog = 2, arg = 5, cyc_sum = 15, cog_sum = 9, arg_sum = 31, macros = [] }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { cyc = 4, cog = 3, arg = 7, cyc_sum = 13, cog_sum = 6, arg_sum = 20, macros = [] }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { cyc = 7, cog = 11, arg = 5, cyc_sum = 83, cog_sum = 63, arg_sum = 112, macros = [] }

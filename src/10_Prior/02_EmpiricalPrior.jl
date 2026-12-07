@@ -287,11 +287,46 @@ function horizon_moments(mu::VecNum, sigma::MatNum, horizon::Number)
     return mu_h, sigma_h
 end
 """
-    prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
-          F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-          dims::Int = 1, strict::Bool = false, kwargs...)
+    prior(pe::EmpiricalPrior, X::MatNum, F::Option{<:MatNum} = nothing,
+          pnl::Option{<:AssetPanel} = nothing; kwargs...)
+
+Compute the empirical prior moments of asset returns, by the method that the type of `pe.horizon` selects.
+
+The method dispatches on the type of the prior alone, and passes `pe.horizon` to the method of `prior` that takes the horizon after `pnl`. A horizon of `nothing` fits the moments of `X` itself. A number fits the moments of the log-returns and converts them to the horizon. A field added to the prior then leaves the method of each horizon unchanged.
+
+# Arguments
+
+  - `pe`: Empirical prior estimator.
+  - `X`: Asset returns matrix (observations × assets).
+  - `F`: Factor returns matrix (ignored).
+  - $(arg_dict[:pnl_moment])
+  - `kwargs...`: Additional keyword arguments, passed to the method of the horizon.
+
+# Validation
+
+  - The rules of the method of the horizon.
+
+# Returns
+
+  - `pr::LowOrderPrior`: The prior result of the method of the horizon.
+
+# Related
+
+  - [`EmpiricalPrior`](@ref)
+  - [`LowOrderPrior`](@ref)
+  - [`horizon_moments`](@ref)
+"""
+function prior(pe::EmpiricalPrior, X::MatNum, F::Option{<:MatNum} = nothing,
+               pnl::Option{<:AssetPanel} = nothing; kwargs...)
+    return prior(pe, X, F, pnl, pe.horizon; kwargs...)
+end
+"""
+    prior(pe::EmpiricalPrior, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel},
+          horizon::Nothing; dims::Int = 1, strict::Bool = false, kwargs...)
 
 Compute the empirical prior moments of asset returns with no horizon conversion.
+
+`prior(pe, X, F, pnl)` calls this method when `pe.horizon` is `nothing`.
 
 `pe.me` fits the mean and `pe.ce` fits the covariance on `X` itself, with no log transform and no horizon scale. The method returns them in a [`LowOrderPrior`](@ref).
 
@@ -344,6 +379,7 @@ The fill is silent while the filled share of the worst investable column stays a
   - `X`: Asset returns matrix (observations × assets).
   - `F`: Factor returns matrix (ignored).
   - $(arg_dict[:pnl_moment])
+  - `horizon`: The horizon of `pe`, `nothing`.
   - $(arg_dict[:dims])
   - `strict`: Whether a zero-filled scenario raises an error instead of a warning. Under `strict`, any fill raises. Otherwise a column filled above the limit that [`resolve_fill_limit`](@ref) derives warns, and every fill warns while that limit is `nothing`. `strict` also reaches the covariance, where a peel of a [`CoveragePolicy`](@ref) raises under `strict` and warns otherwise.
   - `kwargs...`: Additional keyword arguments, passed to the mean estimator and the covariance estimator.
@@ -367,9 +403,8 @@ The fill is silent while the filled share of the worst investable column stays a
   - [`coverage_mask`](@ref)
   - [`scenario_fill`](@ref)
 """
-function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
-               ::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-               dims::Int = 1, strict::Bool = false, kwargs...)
+function prior(pe::EmpiricalPrior, X::MatNum, ::Option{<:MatNum}, pnl::Option{<:AssetPanel},
+               ::Nothing; dims::Int = 1, strict::Bool = false, kwargs...)
     X = dims_oriented(dims, X)
     # The limit resolves against the arms' coverage floor at the fit, not at construction,
     # because a floor is a field of the arm and the estimator cannot see it from its own
@@ -398,11 +433,12 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
                          eoc = scenario_moment_counts(pe, X, size(Xs, 1), T_mu; kwargs...))
 end
 """
-    prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
-          F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-          dims::Int = 1, strict::Bool = false, kwargs...)
+    prior(pe::EmpiricalPrior, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel},
+          horizon::Number; dims::Int = 1, strict::Bool = false, kwargs...)
 
 Compute the empirical prior moments of asset returns at an investment horizon.
+
+`prior(pe, X, F, pnl)` calls this method when `pe.horizon` is a number.
 
 `pe.me` and `pe.ce` fit the mean and the covariance of the log-returns. [`horizon_moments`](@ref) scales both moments to the horizon and converts them back to arithmetic returns. The method returns them in a [`LowOrderPrior`](@ref).
 
@@ -467,6 +503,7 @@ Step 8 applies the fill of the method with no horizon. It fills the arithmetic `
   - `X`: Asset returns matrix (observations × assets).
   - `F`: Factor returns matrix (ignored).
   - $(arg_dict[:pnl_moment])
+  - `horizon`: The horizon of `pe`, the number of periods of `X` that the moments describe.
   - $(arg_dict[:dims])
   - `strict`: Whether a zero-filled scenario raises an error instead of a warning. Under `strict`, any fill raises. Otherwise a column filled above the limit that [`resolve_fill_limit`](@ref) derives warns, and every fill warns while that limit is `nothing`. `strict` also reaches the covariance, where a peel of a [`CoveragePolicy`](@ref) raises under `strict` and warns otherwise.
   - `kwargs...`: Additional keyword arguments, passed to the mean estimator and the covariance estimator.
@@ -490,9 +527,8 @@ Step 8 applies the fill of the method with no horizon. It fills the arithmetic `
   - [`coverage_mask`](@ref)
   - [`scenario_fill`](@ref)
 """
-function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
-               ::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-               dims::Int = 1, strict::Bool = false, kwargs...)
+function prior(pe::EmpiricalPrior, X::MatNum, ::Option{<:MatNum}, pnl::Option{<:AssetPanel},
+               horizon::Number; dims::Int = 1, strict::Bool = false, kwargs...)
     X = dims_oriented(dims, X)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     X_log = log1p.(X)
@@ -504,7 +540,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
     mu, T_mu = mean_with_count(pe.me, X_log, pnl; dims = 1, kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(pe.ce), X_log, pnl; dims = 1,
                            strict = strict, kwargs...)
-    mu, sigma = horizon_moments(mu, sigma, pe.horizon)
+    mu, sigma = horizon_moments(mu, sigma, horizon)
     Xs = scenario_window(pe.max_scenarios, X)
     # The fill is on the arithmetic `X` the caller handed in, and it is taken after step 7,
     # because the Investable Mask is read off the arithmetic moments the result carries.
