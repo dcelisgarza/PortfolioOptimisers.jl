@@ -296,6 +296,21 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test !POR.prices_no_asset(mpr)
             @test all(isfinite, mpr.sigma)
         end
+        # A `Covariance` inside a `Covariance` fits its inner estimator at the outer centre,
+        # which wins over its own `me`: under `FullMoment` the outer centre decides the limit,
+        # and under `SemiMoment` the centre zero of the clipped returns lies off their hull.
+        for (ce, refused) in ((Covariance(; ce = Covariance(; ce = mcd)), true),
+                              (Covariance(; ce = Covariance(; me = med, ce = mcd)), true),
+                              (Covariance(; ce = PortfolioOptimisersCovariance(; ce = Covariance(; ce = mcd))),
+                               true), (Covariance(; me = med, ce = Covariance(; ce = mcd)), false),
+                              (Covariance(; ce = Covariance(; alg = SemiMoment(), ce = mcd)), false))
+            @test isnothing(POR.fit_rows_message(ce, X[1:8, :])) == !refused
+            if refused
+                @test_throws cause cov(ce, X[1:8, :])
+            else
+                @test isposdef(cov(ce, X[1:8, :]))
+            end
+        end
         # A `mean` of the caller, dynamic weights and the clipped returns of `SemiMoment` are
         # not decided by the types.
         @test !POR.covariance_centre_off_hull(Covariance(), nothing)

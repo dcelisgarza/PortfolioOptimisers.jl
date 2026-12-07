@@ -329,7 +329,7 @@ Return the cause of [`fit_rows_message`](@ref) for an estimator that its caller 
 
 Two callers fit an estimator with the `mean` keyword at a centre of their own. The start [`RobustStartS`](@ref) of an [`SCovariance`](@ref) fits its estimator at the fixed centre of the S estimate. A [`Covariance`](@ref) fits its inner estimator `ce` at the centre of its field `me`. The `mean` keyword fixes the centre of a robust fit whatever its field `me` holds, see [`robust_centre`](@ref).
 
-A fixed centre off the affine hull of the observations lowers the row limit of [`MCDCovariance`](@ref) and of [`SCovariance`](@ref), and the intensity bound of [`TylerCovariance`](@ref). The method of each of these reads its limit with a fixed centre and with `off_hull`. The flag `off_hull` is the answer of [`centre_off_hull`](@ref) for the centre of the caller. The method of [`MMCovariance`](@ref) reads the limit of its S estimate. [`GeneralCovariance`](@ref) and [`PortfolioOptimisersCovariance`](@ref) pass the `mean` keyword to their estimator `ce`, so their methods read the limit of `ce`. Each other estimator gives its cause of [`fit_rows_message`](@ref).
+A fixed centre off the affine hull of the observations lowers the row limit of [`MCDCovariance`](@ref) and of [`SCovariance`](@ref), and the intensity bound of [`TylerCovariance`](@ref). The method of each of these reads its limit with a fixed centre and with `off_hull`. The flag `off_hull` is the answer of [`centre_off_hull`](@ref) for the centre of the caller. The method of [`MMCovariance`](@ref) reads the limit of its S estimate. [`GeneralCovariance`](@ref) and [`PortfolioOptimisersCovariance`](@ref) pass the `mean` keyword to their estimator `ce`, so their methods read the limit of `ce`. A [`Covariance`](@ref) inside a caller fits its estimator `ce`, with its weights `w`, at the centre of the caller, which wins over its `me`, see [`covariance_inner_estimator`](@ref). Under [`FullMoment`](@ref) its method reads the limit of `ce` with `off_hull`. Under [`SemiMoment`](@ref) the centre zero of the clipped returns can lie off their hull, so its method reads the limit of `ce` with `off_hull = true`. Each other estimator gives its cause of [`fit_rows_message`](@ref).
 
 # Arguments
 
@@ -358,6 +358,8 @@ end
                        off_hull::Bool)
     assert_centre_rows(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance},
                        X::MatNum, dims::Int, off_hull::Bool)
+    assert_centre_rows(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum, dims::Int,
+                       off_hull::Bool)
     assert_centre_rows(ce, X::MatNum, dims::Int, off_hull::Bool)
 
 Refuse a window that a robust estimator cannot fit about the centre of a [`Covariance`](@ref).
@@ -371,7 +373,7 @@ The default sample mean lies in the hull. When the centre of `me` lies in the hu
 The method that Julia selects is the algorithm.
 
  1. On an [`AbstractRobustCovarianceEstimator`](@ref) about a centre in the hull, raise the cause of [`fixed_centre_rows_message`](@ref) as a `DomainError`. About a centre off the hull, the fit reads the same limit, so the method checks nothing.
- 2. On a [`GeneralCovariance`](@ref) or a [`PortfolioOptimisersCovariance`](@ref), which pass the `mean` keyword to their estimator `ce`, check `ce`.
+ 2. On a [`GeneralCovariance`](@ref), a [`PortfolioOptimisersCovariance`](@ref) or a [`Covariance`](@ref) of [`FullMoment`](@ref), which pass the `mean` keyword to their estimator `ce`, check `ce`. The `mean` keyword wins over the `me` of a [`Covariance`](@ref), whose fit reads `ce` with its weights `w`, see [`covariance_inner_estimator`](@ref). A [`Covariance`](@ref) of [`SemiMoment`](@ref) fits `ce` at the centre zero, which can lie off the hull, so the last method checks nothing.
  3. On every other estimator, check nothing. The compiler removes the call.
 
 # Arguments
@@ -406,6 +408,10 @@ end
 function assert_centre_rows(ce::Union{GeneralCovariance, PortfolioOptimisersCovariance},
                             X::MatNum, dims::Int, off_hull::Bool)
     return assert_centre_rows(ce.ce, X, dims, off_hull)
+end
+function assert_centre_rows(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum,
+                            dims::Int, off_hull::Bool)
+    return assert_centre_rows(covariance_inner_estimator(ce), X, dims, off_hull)
 end
 function assert_centre_rows(::Any, ::MatNum, ::Int, ::Bool)
     return nothing
@@ -464,6 +470,21 @@ function fixed_centre_rows_message(ce::Union{GeneralCovariance,
                                    active_mask::Option{<:AbstractMatrix{<:Bool}},
                                    off_hull::Bool)
     return fixed_centre_rows_message(ce.ce, X, pnl, active_mask, off_hull)
+end
+# The `mean` keyword wins over `me`, so a `Covariance` that a caller fits at a centre fits its
+# inner estimator at that centre under `FullMoment`, and at zero under `SemiMoment`, a centre
+# off the hull of the clipped returns (#2672). `fixed_centre_rows_message` documents every method.
+function fixed_centre_rows_message(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum,
+                                   pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    return fixed_centre_rows_message(covariance_inner_estimator(ce), X, pnl, active_mask,
+                                     off_hull)
+end
+function fixed_centre_rows_message(ce::Covariance, X::MatNum, pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}}, ::Bool)
+    return fixed_centre_rows_message(covariance_inner_estimator(ce), X, pnl, active_mask,
+                                     true)
 end
 """
     needs_general_position(est::AbstractRobustCovarianceEstimator) -> Bool
