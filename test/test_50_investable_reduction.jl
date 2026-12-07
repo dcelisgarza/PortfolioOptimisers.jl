@@ -2574,6 +2574,16 @@ end
                            shr = TylerShrinkage(; alg = PenalisedShrinkage(),
                                                 intensity = 0.1))
     tnone = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
+    # A fit with no fixed centre solves the location too, so a fixed intensity meets the
+    # higher bound of the joint fit (#2631). Over 4 rows of 5 assets, the bound of a fixed
+    # centre is 1 - 4/5 and the bound of the joint fit is 1 - 3/5. An intensity of 0.2 is
+    # above the first by one ulp, and 0.3 is between the two.
+    tlow = TylerCovariance(;
+                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                intensity = 0.2))
+    tmid = TylerCovariance(;
+                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                intensity = 0.3))
     srk = SCovariance(; rho = RockeRho(; arp = 0.45))
     srs = SCovariance(; alg = RobustStartS())
     cases = (("MCDCovariance", EmpiricalPrior(; ce = MCDCovariance()), rd4,
@@ -2615,6 +2625,12 @@ end
               r"`PenalisedShrinkage` needs an intensity above"),
              ("a Tyler intensity of zero", EmpiricalPrior(; ce = tnone), rd4,
               r"Tyler shape does not exist"),
+             ("a penalised Tyler intensity one ulp above the bound of a fixed centre",
+              EmpiricalPrior(; ce = tlow), rd4,
+              r"`PenalisedShrinkage` needs an intensity above 0\.4"),
+             ("a penalised Tyler intensity below the bound of the joint fit",
+              EmpiricalPrior(; ce = tmid), rd4,
+              r"`PenalisedShrinkage` needs an intensity above 0\.4"),
              ("the Rocke rho", EmpiricalPrior(; ce = srk), rd, r"width of the Rocke rho"),
              ("the Rocke rho of an MMCovariance",
               EmpiricalPrior(; ce = MMCovariance(; s = srk)), rd,
@@ -2674,12 +2690,8 @@ end
         @test isa(err, DomainError)
         @test err.msg == PO.fit_rows_message(ce, Y)
     end
-    # A fit with no fixed centre solves the location too, so a fixed intensity meets the
-    # higher bound of the joint fit. Over 4 rows of 5 assets, 0.3 is above the bound 0.2 of a
-    # fixed centre and below the bound 0.4 of the joint fit, so the cause names the second.
-    tmid = TylerCovariance(;
-                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
-                                                intensity = 0.3))
+    # The cause of the joint fit names its bound, 0.4. With a fixed centre the bound is the
+    # lower one, so the estimator and a prior over it fit (#2631).
     tfix = TylerCovariance(; me = MedianExpectedReturns(), shr = tmid.shr)
     err = try
         cov(tmid, rd4.X)
@@ -2691,6 +2703,9 @@ end
     @test occursin("above 0.4", err.msg)
     @test isnothing(PO.fit_rows_message(tfix, rd4.X))
     @test all(isfinite, cov(tfix, rd4.X))
+    prfix = prior(EmpiricalPrior(; ce = tfix), rd4)
+    @test !PO.prices_no_asset(prfix)
+    @test all(isfinite, prfix.sigma)
     @test_throws DomainError PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :rew)
     @test PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :raw) > 1
     # A window above each limit, or a configuration with no such limit, gives no cause.
