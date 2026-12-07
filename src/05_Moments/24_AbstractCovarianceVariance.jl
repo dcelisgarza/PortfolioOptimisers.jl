@@ -347,6 +347,8 @@ Some estimators need more observations than the window holds. A robust scatter o
 
 A prior that holds the estimator reads this function before its fit. Over such a window, it returns the `NaN` estimate with a warning that states the cause, through [`warned_no_asset_prior`](@ref). A solve over the prior then fails, and its fallback chain runs. An [`EmpiricalPrior`](@ref) reads it over its members, in the batch fit and in the read of its fold, so the two agree. A [`HighOrderPriorEstimator`](@ref) and a [`HighOrderFactorPriorEstimator`](@ref) read it over their coskewness and cokurtosis estimators, see [`high_order_rows_message`](@ref).
 
+An optimiser reads it over its graph readers at the entry of its fit, see [`graph_reader_rows_message`](@ref). A reader with a cause fails the solve, and its fallback chain runs.
+
 The limit reads the assets that the fit reads. A plain estimator fits the Coverage Universe of the window, so a method counts the assets of that universe with [`covered_asset_count`](@ref).
 
 # Algorithm
@@ -354,7 +356,7 @@ The limit reads the assets that the fit reads. A plain estimator fits the Covera
 Each step is one method, and Julia selects the method from the type of `est`.
 
  1. An estimator with a limit of its own returns its cause, through [`leaf_rows_message`](@ref). The robust scatters [`MCDCovariance`](@ref), [`TylerCovariance`](@ref) and [`SCovariance`](@ref), the [`BodnarOkhrinParolya`](@ref) form of [`ShrunkExpectedReturns`](@ref), [`RankOneCovariance`](@ref), [`DistanceCovariance`](@ref) and the algorithm [`ImpliedVolatilityRegression`](@ref) take such a method.
- 2. Each other covariance, expected returns, coskewness or cokurtosis estimator returns the first cause of its fields, through [`fields_rows_message`](@ref). A [`Coskewness`](@ref) and a [`Cokurtosis`](@ref) answer for their mean estimator `me`. A windowed estimator answers for its inner estimator over the rows of its window. A wrapper, such as [`PortfolioOptimisersCovariance`](@ref) or [`MMCovariance`](@ref), answers for the estimator that it holds, and an [`ImpliedVolatility`](@ref) answers for its algorithm. The start [`RobustStartS`](@ref) of an [`SCovariance`](@ref) answers for its estimator the same way. An [`EmpiricalPrior`](@ref) answers for its fields the same way.
+ 2. Each other covariance, expected returns, coskewness or cokurtosis estimator returns the first cause of its fields, through [`fields_rows_message`](@ref). A [`Coskewness`](@ref) and a [`Cokurtosis`](@ref) answer for their mean estimator `me`. A windowed estimator answers for its inner estimator over the rows of its window. A wrapper, such as [`PortfolioOptimisersCovariance`](@ref) or [`MMCovariance`](@ref), answers for the estimator that it holds, and an [`ImpliedVolatility`](@ref) answers for its algorithm. The start [`RobustStartS`](@ref) of an [`SCovariance`](@ref) answers for its estimator the same way. An [`EmpiricalPrior`](@ref) and a clustering, network, seriation, centrality or phylogeny estimator answer for their fields the same way.
  3. Each other value returns `nothing`.
 
 # Interfaces

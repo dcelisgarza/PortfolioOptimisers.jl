@@ -185,12 +185,15 @@ end
 
 Compose the Investable Mask of a fit that reads distances, at its entry.
 
-Every fit that clusters or builds a phylogeny composes the mask of its prior with two rules before [`investable_reduction`](@ref): the assets that a [`FeatureDistance`](@ref) can read, [`feature_readable_mask`](@ref), and the assets that a plain graph reader can read, [`graph_reader_mask`](@ref). A distance reader can still refuse an asset after the reduction. The fit then fits again from the same prior result, and passes the mask of [`distance_reader_refusal_mask`](@ref) as `rmsk`. That mask already holds the two rules, so this function returns it as it is, and the two rules do not warn a second time.
+Every fit that clusters or builds a phylogeny composes the mask of its prior with two rules before [`investable_reduction`](@ref): the assets that a [`FeatureDistance`](@ref) can read, [`feature_readable_mask`](@ref), and the assets that a plain graph reader can read, [`graph_reader_mask`](@ref). A distance reader can still refuse an asset after the reduction. The fit then fits again from the same prior result, and passes the mask of [`distance_reader_refusal_mask`](@ref) as `rmsk`. That mask already holds the two rules, so this function takes it as it is, and the two rules do not warn a second time.
+
+A graph reader can also need more observations than the window holds, as a robust scatter in its `ce` does. The prior reads the limits of its own estimators, but a reader is outside the prior. The function reads the limit of each reader on the mask, with [`graph_reader_rows_message`](@ref). A reader that cannot fit the window refuses every asset, and the function raises its cause as a [`NoInvestableAssetError`](@ref). A solve of [`optimise`](@ref) catches it, and the fallback chain runs, see [`covered_solve`](@ref).
 
 # Algorithm
 
- 1. Return `rmsk` when it is a `BitVector`.
+ 1. Take `rmsk` when it is a `BitVector`.
  2. Otherwise compose `investable_mask(pr)` with [`feature_readable_mask`](@ref), then with [`graph_reader_mask`](@ref).
+ 3. Read the row limit of the readers on the mask with [`graph_reader_rows_message`](@ref), and return the mask when no reader has a cause.
 
 # Arguments
 
@@ -200,6 +203,10 @@ Every fit that clusters or builds a phylogeny composes the mask of its prior wit
   - `strict`: The `strict` field of the optimiser.
   - `rmsk`: The mask of a fit again after a refusal, or `nothing` on the first fit.
 
+# Validation
+
+  - Each reader can fit the rows of the window over the assets of the mask. Raises a [`NoInvestableAssetError`](@ref) that names the cause otherwise.
+
 # Returns
 
   - `imsk::Option{BitVector}`: The composed mask, or `nothing` when every asset stays.
@@ -208,16 +215,23 @@ Every fit that clusters or builds a phylogeny composes the mask of its prior wit
 
   - [`feature_readable_mask`](@ref)
   - [`graph_reader_mask`](@ref)
+  - [`graph_reader_rows_message`](@ref)
   - [`distance_reader_refusal_mask`](@ref)
   - [`investable_reduction`](@ref)
 """
 function distance_reader_entry_mask(x, pr::AbstractPriorResult, rd::ReturnsResult,
                                     strict::Bool; rmsk::Option{BitVector} = nothing)
-    if !isnothing(rmsk)
-        return rmsk
+    imsk = if isnothing(rmsk)
+        graph_reader_mask(x, feature_readable_mask(x, investable_mask(pr), rd), pr, rd,
+                          strict)
+    else
+        rmsk
     end
-    return graph_reader_mask(x, feature_readable_mask(x, investable_mask(pr), rd), pr, rd,
-                             strict)
+    # A reader outside the prior with a row limit fails the solve, so its fallback runs (#2648).
+    msg = graph_reader_rows_message(x, imsk, pr, rd)
+    @argcheck(isnothing(msg),
+              NoInvestableAssetError("a graph reader of this optimiser cannot fit the rows of the window, so the fit has no asset left: $(msg)"))
+    return imsk
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -538,7 +552,7 @@ end
 
 Return the result of a solve that states no universe over its window: an [`OptimisationFailure`](@ref) with `NaN` weights.
 
-The window has no asset in the Coverage Universe of the solve, or the prior of the solve prices no asset of it, see [`covered_solve`](@ref).
+The window has no asset in the Coverage Universe of the solve, or the prior of the solve prices no asset of it, see [`covered_solve`](@ref). A reader of the solve can also refuse every asset, see [`distance_reader_entry_mask`](@ref).
 
 The result has the form of the failed Recursion Result of an online head. Its weights are `NaN` at every asset, so a fold reads it as a failed fold, and the fold holds its book. It carries no weight bounds, no fees and no Investable Mask, because the solve stated no universe. The reason of the failure restates the refusal of the fit, which names the cause.
 
@@ -558,7 +572,7 @@ The result has the form of the failed Recursion Result of an online head. Its we
 """
 function uncovered_window_failure(rd::ReturnsResult,
                                   err::Union{IsEmptyError, NoInvestableAssetError})
-    msg = "the window has no asset in the Coverage Universe of this optimiser, or its prior prices no asset of the window, so the optimiser states no universe, and its fallback answers when it holds one. The fit refused the window: $(err.msg)"
+    msg = "the window has no asset in the Coverage Universe of this optimiser, its prior prices no asset of the window, or a reader of the fit refuses every asset, so the optimiser states no universe, and its fallback answers when it holds one. The fit refused the window: $(err.msg)"
     return NaiveOptimisationResult(; pr = rd, wb = nothing,
                                    retcode = OptimisationFailure(; res = msg),
                                    w = failed_hold_weights(rd.X), fb = nothing)

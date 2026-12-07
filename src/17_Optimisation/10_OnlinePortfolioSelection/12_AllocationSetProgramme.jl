@@ -751,7 +751,9 @@ These are the programme arms of the Constrained Update. They cover every pair of
 
 Under [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrierProjection`](@ref), [`programme_answer`](@ref) sets every entry of the answer within the tolerance of its element type to zero. The solver gives a weight that the set forces to zero slightly above or slightly below zero, and the next step must read it as zero for either sign. A zero then stays zero at every later step, because the divergence from a zero entry is infinite. When the set later needs that asset, the step is a Held Step.
 
-A rule calls the six-argument form with its Investable Mask and the [`ProjectionStep`](@ref) `step` of the row. The four-argument form is a call outside a fold, with no mask and no step. A solved programme returns its weights. A programme that does not solve, or whose constraints cannot be built on the step's rows ([`allocation_set_ready`](@ref)), is a Held Step. Then [`record_held_step!`](@ref) writes the record to `step`, and the function returns a copy of `w`, the book the fund already holds. A Gram projection at a mask reaches its programme through the generic entry, which views the set at the mask.
+A rule calls the six-argument form with its Investable Mask and the [`ProjectionStep`](@ref) `step` of the row. The four-argument form is a call outside a fold, with no mask and no step.
+
+A solved programme returns its weights. A programme that does not solve, or whose constraints cannot be built on the step's rows ([`allocation_set_ready`](@ref)), is a Held Step. A step whose rows leave the set no asset is a Held Step too, see [`projection_entry`](@ref). Then [`record_held_step!`](@ref) writes the record to `step`, and the function returns a copy of `w`, the book the fund already holds. A Gram projection at a mask reaches its programme through the generic entry, which views the set at the mask.
 
 A set that reads the rows fits its prior on the rows of the step, as a batch head does. The programme then runs on the prior's Investable Mask, also as a batch head does. It solves over the assets the prior prices, and gives a zero weight to every other asset. Under a time-varying panel, an asset without a listing for part of the window is outside the universe of a plain prior until the window no longer holds that part. So the programme gives it a zero, which is the one zero in the recursion's allocation that the rule's step did not make. A batch head gives the same zero. The asset comes back at the first step at which the prior prices it, and the rule's geometry decides whether the raw step then gives it weight, as for a zero in the Start Allocation.
 
@@ -838,7 +840,8 @@ function project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet,
         record_held_step!(step, reason, nothing)
         return copy(w)
     end
-    return project(proj, resolve_projection_entry(set, w, X, nothing, pr), q, w, step)
+    entry = projection_entry(set, w, X, nothing, pr, step)
+    return isnothing(entry) ? copy(w) : project(proj, entry, q, w, step)
 end
 function project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet,
                  q::AbstractVector, w::AbstractVector, imsk::BitVector,
@@ -849,7 +852,59 @@ function project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet,
         record_held_step!(step, reason, nothing)
         return copy(w)
     end
-    return project(proj, resolve_projection_entry(set, w, X, imsk, pr), q, w, step)
+    entry = projection_entry(set, w, X, imsk, pr, step)
+    return isnothing(entry) ? copy(w) : project(proj, entry, q, w, step)
+end
+"""
+    projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::Option{<:ReturnsResult},
+                     imsk::Option{BitVector}, pr::Option{<:AbstractPriorResult},
+                     step::Option{<:ProjectionStep})
+
+Resolves the entry of a projection step with [`resolve_projection_entry`](@ref), or records a Held Step when the rows of the step leave the set no asset.
+
+A graph reader of the set can need more observations than the rows of the step hold, see [`graph_reader_rows_message`](@ref). A reader can also refuse every asset that the prior of the set kept. The entry of the set then raises a [`NoInvestableAssetError`](@ref), see [`allocation_set_entry_mask`](@ref). A batch solve fails on that error, and its fallback answers.
+
+A step of an Online Update holds its book instead, as it does when the prior of the set cannot fit the rows, see [`allocation_set_ready`](@ref). A reader that needs more rows than the first steps hold thus holds those steps. The fold trades from the first step whose rows allow the fit.
+
+# Algorithm
+
+ 1. Return the entry of [`resolve_projection_entry`](@ref) on `set`, `w`, `X`, `imsk` and `pr`.
+ 2. When it raises a [`NoInvestableAssetError`](@ref), record the Held Step with the message of the error through [`record_held_step!`](@ref), and return `nothing`.
+ 3. Rethrow every other error.
+
+# Arguments
+
+  - `set`: The set, resolved once per fold.
+  - `w`: The Price-Adjusted Allocation the step trades from.
+  - `X`: The rows the head holds through the period, a [`ReturnsResult`](@ref), or `nothing`.
+  - `imsk`: The Investable Mask of the rule, or `nothing` when the step prices every asset.
+  - `pr`: The prior of the set on `X`, from [`allocation_set_ready`](@ref), or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
+
+# Returns
+
+  - `entry::Option{<:Tuple}`: The entry `(imsk, set', cbr)` of the step, or `nothing` on a Held Step.
+
+# Related
+
+  - [`project`](@ref)
+  - [`resolve_projection_entry`](@ref)
+  - [`HeldStep`](@ref)
+"""
+function projection_entry(set::ProgrammeAllocationSet, w::AbstractVector,
+                          X::Option{<:ReturnsResult}, imsk::Option{BitVector},
+                          pr::Option{<:AbstractPriorResult}, step::Option{<:ProjectionStep})
+    return try
+        resolve_projection_entry(set, w, X, imsk, pr)
+    catch err
+        if !(isa(err, NoInvestableAssetError))
+            rethrow()
+        end
+        record_held_step!(step,
+                          "$(err.msg). The step trades nothing until the rows leave the set an asset",
+                          nothing)
+        nothing
+    end
 end
 function project(proj::GramProjection, set::BoundedAllocationSet, q::AbstractVector,
                  w::AbstractVector, ::Nothing = nothing,

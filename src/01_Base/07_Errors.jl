@@ -419,6 +419,8 @@ An asset is investable when its expected return and its variance are finite, see
 
 A prior does not raise the error. A prior over such a window returns the `NaN` estimate, and a prior that wraps it returns the `NaN` estimate too, see [`prices_no_asset`](@ref). A [`FactorPrior`](@ref) over a factor prior in its warm-up and a [`CrossSectionalFactorPrior`](@ref) whose factor prior determines no asset are examples. Only a consumer that needs an asset raises the error. [`investable_mask`](@ref) is such a consumer. A fit whose reader refuses every asset that the prior kept is another, see [`graph_reader_mask`](@ref), [`distance_reader_refusal_mask`](@ref) and [`feature_readable_mask`](@ref).
 
+A fit whose graph reader needs more observations than the window holds raises the error too, see [`graph_reader_rows_message`](@ref).
+
 The window can cover every asset, so the refusal is not the refusal of a window that covers no asset. A solve of [`optimise`](@ref) catches this error, as it catches that refusal, and returns an [`OptimisationFailure`](@ref), so the fallback chain runs, see [`covered_solve`](@ref). A direct call of [`investable_mask`](@ref) gets the error.
 
 # Fields

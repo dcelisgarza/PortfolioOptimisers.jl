@@ -2739,6 +2739,103 @@ end
     @test isnothing(PO.fit_rows_message(1.0, X))
     @test isnothing(PO.fit_rows_message(EmpiricalPrior(), X[1:1, :]))
 end
+@testset "A graph reader that needs more observations than the window holds fails the solve, so it falls back (#2648)" begin
+    PO = PortfolioOptimisers
+    # A clustering, a network or another graph reader is outside the prior, so the guard of
+    # the prior (#2604) does not read it. The entry of the fit reads its limit, and the solve
+    # fails, so the fallback answers. The small-sample factor of the default MCD has no
+    # positive value for 8 rows of 5 assets, and a robust scatter of 5 assets needs more than
+    # 4 rows. The previous release raised the error of the MCD from `optimise`.
+    nr = string.(1:5)
+    Xr = randn(StableRNG(1), 8, 5) ./ 100
+    rr8 = ReturnsResult(; nx = nr, X = Xr)
+    rr4 = ReturnsResult(; nx = nr, X = Xr[1:4, :])
+    mcdc = ClustersEstimator(; ce = MCDCovariance())
+    mcdn = SemiDefinitePhylogenyEstimator(; pl = NetworkEstimator(; ce = MCDCovariance()))
+    opts = (("HierarchicalRiskParity, a seriation",
+             HierarchicalRiskParity(; ser = HierarchicalSeriation(; cle = mcdc),
+                                    fb = EqualWeighted())),
+            ("HierarchicalEqualRiskContribution, a clustering",
+             HierarchicalEqualRiskContribution(; cle = mcdc, fb = EqualWeighted())),
+            ("MeanRisk, a network of a phylogeny",
+             MeanRisk(; opt = JuMPOptimiser(; slv = slv, ple = mcdn), fb = EqualWeighted())))
+    @testset "$(name), $(size(r.X, 1)) rows" for (name, opt) in opts, r in (rr8, rr4)
+        res = optimise(opt, r)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test occursin("a graph reader of this optimiser cannot fit the rows of the window",
+                       res.fb[1][2].retcode.res)
+        @test res.w ≈ fill(0.2, 5)
+    end
+    # The estimator of an uncertainty set fits a prior of its own, whose guard reads the limit,
+    # so that solve fails and falls back too.
+    ucs = NormalUncertaintySet(; pe = EmpiricalPrior(; ce = MCDCovariance()))
+    res = with_logger(NullLogger()) do
+        return optimise(MeanRisk(; r = UncertaintySetVariance(; ucs = ucs),
+                                 opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted()),
+                        rr4)
+    end
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test res.w ≈ fill(0.2, 5)
+    # The readers of an Allocation Set read the limit at the entry of the set.
+    pr4 = prior(EmpiricalPrior(), rr4)
+    set = ProgrammeAllocationSet(; slv = slv, ple = mcdn)
+    err = try
+        PO.allocation_set_entry_mask(nothing, (set, rr4, pr4))
+    catch e
+        e
+    end
+    @test isa(err, PO.NoInvestableAssetError)
+    @test occursin("a graph reader of the Allocation Set cannot fit the rows", err.msg)
+    # A step of an Online Update holds its book on such rows, as it does when the prior of
+    # the set cannot fit them, and the fold trades from the first step whose rows allow the
+    # fit. A robust scatter of 5 assets with no small-sample factor needs 6 rows.
+    Xo = randn(StableRNG(1), 30, 5) ./ 100
+    rro = ReturnsResult(; nx = nr, X = Xo)
+    seto = ProgrammeAllocationSet(; slv = slv,
+                                  ple = SemiDefinitePhylogenyEstimator(;
+                                                                       pl = NetworkEstimator(;
+                                                                                             ce = MCDCovariance(;
+                                                                                                                ssc = nothing))))
+    reso = @test_logs((:warn,
+                       r"Held Step at 5: a graph reader of the Allocation Set cannot fit the rows of the window"),
+                      match_mode = :any,
+                      optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+                                                        set = seto), rro))
+    @test isa(reso.retcode, OptimisationSuccess)
+    @test all(isfinite, reso.w) && sum(reso.w) ≈ 1
+    @test isnothing(PO.allocation_set_entry_mask(nothing,
+                                                 (ProgrammeAllocationSet(; slv = slv,
+                                                                         ple = SemiDefinitePhylogenyEstimator(;
+                                                                                                              pl = NetworkEstimator())),
+                                                  rr4, pr4)))
+    # The limit reads the assets that the fit keeps. Over 6 rows of 6 assets a robust scatter
+    # needs more than 6 rows. With one asset out of the Investable Mask it needs more than 5.
+    Y = randn(StableRNG(3), 6, 6) ./ 100
+    ry = ReturnsResult(; nx = string.(1:6), X = Y)
+    pry = prior(EmpiricalPrior(), ry)
+    ser = HierarchicalSeriation(;
+                                cle = ClustersEstimator(;
+                                                        ce = MCDCovariance(; ssc = nothing)))
+    @test occursin("p = 6", PO.graph_reader_rows_message(ser, nothing, pry, ry))
+    msk = trues(6)
+    msk[6] = false
+    @test isnothing(PO.graph_reader_rows_message(ser, msk, pry, ry))
+    # A reader at `PriorSource()` reads the rows of the prior. A vector of readers reads each.
+    serp = HierarchicalSeriation(;
+                                 cle = ClustersEstimator(; ce = MCDCovariance(),
+                                                         x_src = PriorSource()))
+    @test occursin("p = 5", PO.graph_reader_rows_message(serp, nothing, pr4, rr4))
+    @test occursin("p = 5",
+                   PO.graph_reader_rows_message([nothing, mcdn], nothing, pr4, rr4))
+    @test isnothing(PO.graph_reader_rows_message([nothing], nothing, pr4, rr4))
+    # A plain reader, a result and `nothing` give no cause, and a direct call of a graph verb
+    # keeps the named error of the estimator.
+    @test isnothing(PO.graph_reader_rows_message((HierarchicalSeriation(), nothing),
+                                                 nothing, pr4, rr4))
+    @test isnothing(PO.graph_reader_rows_message(HierarchicalSeriation(), msk, pry, ry))
+    @test_throws DomainError clusterise(mcdc, rr4.X)
+end
 @testset "A shrunk mean over a covariance that is not finite is `NaN`, so a solve falls back (#2607)" begin
     PO = PortfolioOptimisers
     # The covariance of one row is `NaN` (#2551), and so is the covariance of a window in the

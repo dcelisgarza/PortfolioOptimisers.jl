@@ -392,7 +392,8 @@ A set that fits no prior has no distance reader. Its exposure rows can still fit
  2. Read the `strict` flag of the set, which holds the flag of the online head ([`resolve_allocation_set`](@ref)).
  3. Intersect `imsk` with the assets that `pr` prices, with [`allocation_set_priced_mask`](@ref).
  4. Compose the result with the assets that a [`FeatureDistance`](@ref) of the readers `ple` and `cte` of the set can read, [`feature_readable_mask`](@ref), on `X`.
- 5. Compose the result with the assets that a plain graph reader of the set can read, [`graph_reader_mask`](@ref), on `pr` and `X`, and return it. Its warning names the Allocation Set as the owner of the reader.
+ 5. Compose the result with the assets that a plain graph reader of the set can read, [`graph_reader_mask`](@ref), on `pr` and `X`. Its warning names the Allocation Set as the owner of the reader.
+ 6. Read the row limit of the readers on the result with [`graph_reader_rows_message`](@ref), as [`distance_reader_entry_mask`](@ref) does, and return the result when no reader has a cause.
 
 # Arguments
 
@@ -402,6 +403,7 @@ A set that fits no prior has no distance reader. Its exposure rows can still fit
 # Validation
 
   - The rules of [`allocation_set_priced_mask`](@ref), [`feature_readable_mask`](@ref), [`graph_reader_mask`](@ref) and [`exposure_fit_mask`](@ref), under the `strict` flag of the set.
+  - Each reader of the set can fit the rows of the set over the assets of the result. Raises a [`NoInvestableAssetError`](@ref) that names the cause otherwise.
 
 # Returns
 
@@ -426,8 +428,13 @@ function allocation_set_entry_mask(imsk::Option{BitVector},
     strict = set.strict
     readers = (set.ple, set.cte)
     pmsk = allocation_set_priced_mask(imsk, investable_mask(pr), X, strict)
-    return graph_reader_mask(readers, feature_readable_mask(readers, pmsk, X), pr, X,
-                             strict, "the Allocation Set")
+    msk = graph_reader_mask(readers, feature_readable_mask(readers, pmsk, X), pr, X, strict,
+                            "the Allocation Set")
+    # A reader of the set with a row limit fails the solve, as one of the head does (#2648).
+    msg = graph_reader_rows_message(readers, msk, pr, X)
+    @argcheck(isnothing(msg),
+              NoInvestableAssetError("a graph reader of the Allocation Set cannot fit the rows of the window, so the fit has no asset left: $(msg)"))
+    return msk
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
