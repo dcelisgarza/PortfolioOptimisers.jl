@@ -1205,7 +1205,7 @@ end
     # method with no error (#2662). So each method dispatches on the struct alone, and passes
     # the field to a method of the same verb that takes it. The tests pin the method of each
     # type of each field, and the route that it takes.
-    using Test, PortfolioOptimisers, StableRNGs, StatsBase
+    using Test, PortfolioOptimisers, StableRNGs, StatsBase, Clarabel
     po = PortfolioOptimisers
     rng = StableRNG(2666)
     X = randn(rng, 60, 5) ./ 100
@@ -1331,6 +1331,43 @@ end
         pe = po.entropy_pooling(w, epc, OptimEntropyPooling(; alg = ExpEntropyPooling()))
         pl = po.entropy_pooling(w, epc, OptimEntropyPooling(; alg = LogEntropyPooling()))
         @test isapprox(pe, pl; rtol = 1e-6)
+        # Each method without the algorithm passes its own `opt.alg` on. The two arms differ
+        # in the last bits, so the posterior of the entry is the one of the arm of its field,
+        # and an entry that passes another algorithm fails here (review of #2694).
+        tvs = po.AbstractEntropyPoolingTailView[]
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     check_sol = (; allow_local = true, allow_almost = true),
+                     settings = Dict("verbose" => false))
+        for (alg, other) in ((ExpEntropyPooling(), LogEntropyPooling()),
+                             (LogEntropyPooling(), ExpEntropyPooling()))
+            opt = OptimEntropyPooling(; alg = alg)
+            q = po.entropy_pooling(w, epc, opt)
+            @test q == po.entropy_pooling(w, epc, opt, alg)
+            @test q != po.entropy_pooling(w, epc, opt, other)
+            jopt = JuMPEntropyPooling(; slv = slv, alg = alg)
+            qj = po.ep_jump_entropy_pooling(w, epc, tvs, jopt)
+            @test qj == po.ep_jump_entropy_pooling(w, epc, tvs, jopt, alg)
+            @test qj != po.ep_jump_entropy_pooling(w, epc, tvs, jopt, other)
+        end
+    end
+    @testset "EmpiricalPrior: each method without the horizon passes its own horizon on" begin
+        # The arms of the two horizons give other moments, so the result of the entry is the
+        # one of the arm of `pe.horizon` (review of #2694).
+        ep = EmpiricalPrior(; horizon = 21)
+        b = prior(ep, X)
+        @test b.mu == prior(ep, X, nothing, nothing, 21).mu
+        @test b.mu != prior(ep, X, nothing, nothing, nothing).mu
+        @test po.prior_forecast_location(ep, b, X, nothing, nothing) ==
+              po.prior_forecast_location(ep, b, X, nothing, nothing, 21)
+        @test po.prior_forecast_location(ep, b, X, nothing, nothing) !=
+              po.prior_forecast_location(ep, b, X, nothing, nothing, nothing)
+        c = partial_fit!(ep, X)
+        pc = prior(c)
+        @test pc.mu == prior(c, c.cache, 21).mu
+        @test po.prior_state_location(c, pc, c.cache) ==
+              po.prior_state_location(c, pc, c.cache, 21)
+        @test po.prior_state_location(c, pc, c.cache) !=
+              po.prior_state_location(c, pc, c.cache, nothing)
     end
     @testset "SteinShrinkage: the type of `alg` selects the method" begin
         S = SteinShrinkage
