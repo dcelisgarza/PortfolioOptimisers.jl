@@ -1,5 +1,5 @@
 ```@meta
-Description = "Prior partial fit (b), private API of PortfolioOptimisers.jl: empirical_partial_fit!, fold_prior_step, empirical_prior, assert_carry_covers_an_asset, fold_coverage, update_online_estimator."
+Description = "Prior partial fit (b), private API of PortfolioOptimisers.jl: empirical_partial_fit!, fold_prior_step, empirical_prior, assert_carry_covers_an_asset, …"
 ```
 
 # Prior partial fit (b): private API

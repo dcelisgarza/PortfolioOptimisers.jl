@@ -1,5 +1,5 @@
 ```@meta
-Description = "Empirical Prior, private API of PortfolioOptimisers.jl: show_fields, horizon_moments, empirical_prior, buffer_refit_member, buffer_refit_members, warned_no_asset_prior."
+Description = "Empirical Prior, private API of PortfolioOptimisers.jl: show_fields, horizon_moments, empirical_prior, buffer_refit_member, buffer_refit_members, …"
 ```
 
 # Empirical Prior: private API
