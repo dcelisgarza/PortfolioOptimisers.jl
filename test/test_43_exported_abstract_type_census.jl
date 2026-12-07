@@ -142,6 +142,10 @@
     `AbstractDegenerateStartRule` joined with its `# Interfaces` section on 2026-12-05 (issue
     #2619, the ruling of judgement 4 of PR 2630): `DropDegenerateStart` subtypes it, and the
     field `degenerate` of an `SCovariance` holds it or `nothing`.
+    `AbstractJointFitRule` joined with its `# Interfaces` section on 2026-12-05 (issue #2634,
+    the rulings of judgements 2 and 3 of PR 2630): `ClimbJointFit`, `FixPilotCentre` and
+    `BisectJointFit` subtype it, and the field `joint_fit` of a `ConditionNumberIntensity`
+    holds one of them or `nothing`.
     They are held to their own list for the same reason — public is API too.
     =#
     #! format: off
@@ -215,6 +219,7 @@
         :AbstractHighOrderPriorEstimator,
         :AbstractHighOrderPriorEstimator_F,
         :AbstractIndefiniteBlockRule,
+        :AbstractJointFitRule,
         :AbstractLearningRateSchedule,
         :AbstractLevelRecursion,
         :AbstractLeverageOneMask,
