@@ -311,6 +311,21 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                 @test isposdef(cov(ce, X[1:8, :]))
             end
         end
+        # The weights `w` of a `Covariance` replace those of `me` and `ce` in the fit, so the
+        # limit reads them too: a weight of zero leaves 7 observations of 8 assets to Tyler.
+        W = randn(StableRNG(4), 10, 8)
+        wz = StatsBase.Weights([zeros(3); ones(7)])
+        tyler_cause = "observations of positive weight = 7 and p = 8"
+        for ce in (Covariance(; w = wz, ce = TylerCovariance()),
+                   Covariance(; me = RobustExpectedReturns(; ce = TylerCovariance()), w = wz))
+            @test occursin(tyler_cause, POR.fit_rows_message(ce, W))
+            @test_throws tyler_cause cov(ce, W)
+            wpr = @test_logs((:warn,
+                              Regex("prices no asset of the window.*$(tyler_cause)")),
+                             match_mode = :any, prior(EmpiricalPrior(; ce = ce), W))
+            @test POR.prices_no_asset(wpr)
+        end
+        @test isnothing(POR.fit_rows_message(Covariance(; w = wz, ce = mcd), W))
         # A `mean` of the caller, dynamic weights and the clipped returns of `SemiMoment` are
         # not decided by the types.
         @test !POR.covariance_centre_off_hull(Covariance(), nothing)

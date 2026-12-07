@@ -451,12 +451,14 @@ function covariance_centre_off_hull(::Covariance, ::Any)
 end
 # The fit reads the centre of `me`, then fits `ce` at that centre with the `mean` keyword, so
 # `ce` reads the limit of that centre and not of its own `me`; the other fields state no limit
-# (#2672). `fit_rows_message` documents every method.
+# (#2672). The weights `w` replace those of `me` and `ce`, as in the fit, see
+# `weighted_centre` and `covariance_inner_estimator`. `fit_rows_message` documents every method.
 function fit_rows_message(ce::Covariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    msg = fit_rows_message(ce.me, X, pnl; active_mask = active_mask)
+    me = isnothing(ce.w) ? ce.me : factory(ce.me, ce.w)
+    msg = fit_rows_message(me, X, pnl; active_mask = active_mask)
     return if isnothing(msg)
-        fixed_centre_rows_message(ce.ce, X, pnl, active_mask,
+        fixed_centre_rows_message(covariance_inner_estimator(ce), X, pnl, active_mask,
                                   covariance_centre_off_hull(ce, nothing))
     else
         msg
