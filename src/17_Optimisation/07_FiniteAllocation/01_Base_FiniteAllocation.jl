@@ -498,7 +498,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Moves the target weight of each masked asset to the unmasked assets of its side, in proportion to their target weights.
 
-The rule keeps the ratios of the target weights of the held unmasked assets of each side. An unmasked asset is held when its target weight is larger than `rtol` times the largest target weight of the unmasked assets of its side. An asset that is not held gets no weight. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does.
+The rule keeps the ratios of the target weights of the held unmasked assets of each side. An unmasked asset is held when its absolute weight is larger than `rtol` times the largest absolute weight of the unmasked assets of its side. An asset that is not held gets no weight. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does.
 
 # Mathematical definition
 
@@ -582,7 +582,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Moves the target weight of each masked asset to the unmasked assets of its side, in equal parts.
 
-Each held unmasked asset of the side gets the same part. An unmasked asset that is not held gets no part, because the optimisation did not hold it. A solver leaves such an asset at a weight near zero, not at zero. An unmasked asset is held when its target weight is larger than `rtol` times the largest target weight of the unmasked assets of its side. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does.
+Each held unmasked asset of the side gets the same part. An unmasked asset that is not held gets no part, because the optimisation did not hold it. A solver leaves such an asset at a weight near zero, not at zero. An unmasked asset is held when its absolute weight is larger than `rtol` times the largest absolute weight of the unmasked assets of its side. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does.
 
 On a long-only book, Clarabel at its default tolerances leaves such a weight mostly under `1e-4` times the largest weight, the default `rtol`. A long-short book with a ratio objective can leave up to `5e-3` times the largest weight. A larger `rtol` reads that weight as not held. An optimum can also hold an asset at `1e-3` times the largest weight, and that `rtol` then gives the asset no part.
 
