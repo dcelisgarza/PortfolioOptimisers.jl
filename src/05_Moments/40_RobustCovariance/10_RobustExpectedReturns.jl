@@ -116,5 +116,15 @@ end
 function centre_in_affine_hull(me::RobustExpectedReturns{<:MCDCovariance})
     return isnothing(me.ce.me) || centre_in_affine_hull(me.ce.me)
 end
+# The joint location of a Tyler fit is a weighted mean of the observations at its fixed point,
+# unless the pilot centre stands for it. A `DynamicAbstractWeights` gives its weights only at
+# the fit, as for `SimpleExpectedReturns`; a given `me` fixes the location (#2672).
+function centre_in_affine_hull(me::RobustExpectedReturns{<:TylerCovariance{Nothing}})
+    return isa(me.ce.w, Option{<:StatsBase.AbstractWeights}) &&
+           keeps_joint_location(me.ce.shr)
+end
+function centre_in_affine_hull(me::RobustExpectedReturns{<:TylerCovariance{<:AbstractExpectedReturnsEstimator}})
+    return centre_in_affine_hull(me.ce.me)
+end
 
 export RobustExpectedReturns

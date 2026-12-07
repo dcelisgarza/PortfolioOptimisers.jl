@@ -469,6 +469,60 @@ function joint_rule_fit(::Nothing, cn::ConditionNumberIntensity,
     return rho, fit
 end
 """
+    keeps_joint_location(shr::Nothing) -> Bool
+    keeps_joint_location(shr::TylerShrinkage) -> Bool
+    keeps_joint_location(intensity::Union{Number, AbstractRobustShrinkageIntensity}) -> Bool
+    keeps_joint_location(intensity::ConditionNumberIntensity) -> Bool
+    keeps_joint_location(shr) -> Bool
+
+Answer whether a [`TylerCovariance`](@ref) with no fixed centre returns the location of its joint fit, whatever the values of the window.
+
+The joint location solves the fixed point of [`tyler_steps`](@ref). Each step of [`spatial_median_step`](@ref) is a weighted mean of the observations. When an observation sits at the last iterate, the step is an affine combination of that mean and the iterate, which is then the observation. A shrinkage solves the fixed point in affine coordinates of the data, which keep the hull. The joint location thus lies in the affine hull of the observations, see [`centre_in_affine_hull`](@ref).
+
+Under [`FixPilotCentre`](@ref), a joint fit that does not converge gives the fit at the pilot centre. That centre is the coordinatewise median, which lies off the hull in general.
+
+The answer reads the types alone, so the compiler folds it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. On `nothing`, return `true`. [`tyler_fit`](@ref) solves the joint location.
+ 2. On a [`TylerShrinkage`](@ref), return the answer for its intensity.
+ 3. On a number or a rule of the intensity, return `true`. [`joint_fit_floor`](@ref) returns a joint fit, or no fit, and [`tyler_fit`](@ref) then solves the joint fit.
+ 4. On a [`ConditionNumberIntensity`](@ref), return `true` when its field `joint_fit` is [`ClimbJointFit`](@ref), [`BisectJointFit`](@ref) or `nothing`. Each of these returns a joint fit or raises, see [`joint_rule_fit`](@ref). [`FixPilotCentre`](@ref) and a rule of your own answer `false`.
+ 5. On every other value, return `false`.
+
+# Arguments
+
+  - `shr`: The shrinkage of the Tyler estimator, its intensity, or `nothing`.
+
+# Returns
+
+  - `flag::Bool`: `true` when the location of the fit is its joint location.
+
+# Related
+
+  - [`centre_in_affine_hull`](@ref)
+  - [`joint_rule_fit`](@ref)
+  - [`tyler_fit`](@ref)
+"""
+function keeps_joint_location(::Nothing)
+    return true
+end
+function keeps_joint_location(shr::TylerShrinkage)
+    return keeps_joint_location(shr.intensity)
+end
+function keeps_joint_location(::Union{Number, AbstractRobustShrinkageIntensity})
+    return true
+end
+function keeps_joint_location(intensity::ConditionNumberIntensity)
+    return isa(intensity.joint_fit, Union{Nothing, ClimbJointFit, BisectJointFit})
+end
+function keeps_joint_location(::Any)
+    return false
+end
+"""
     condition_search(step, lo::Number) -> Tuple{Number, Any}
 
 Returns the intensity in `[0, 1]` above `lo` at which `step` passes, and the value of `step` at that intensity. It is the smallest one when `step` passes once, see [`smallest_intensity`](@ref). This is the search of [`ConditionNumberIntensity`](@ref).

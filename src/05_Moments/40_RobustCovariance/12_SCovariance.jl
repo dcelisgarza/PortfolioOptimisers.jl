@@ -581,6 +581,13 @@ function fit_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel} 
     return s_fit_message(ce, X, pnl, active_mask, !isnothing(ce.me),
                          centre_off_hull(ce.me, nothing))
 end
+# The search keeps only a start that takes an I-step, and each I-step makes the location a mean
+# of the observations with the rho weights, which are not negative: whatever the start, the
+# location lies in the hull. A given `me` fixes it (#2672). `centre_in_affine_hull` documents
+# every method.
+function centre_in_affine_hull(me::RobustExpectedReturns{<:SCovariance})
+    return isnothing(me.ce.me) || centre_in_affine_hull(me.ce.me)
+end
 # A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
 function fixed_centre_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
                                    active_mask::Option{<:AbstractMatrix{<:Bool}},

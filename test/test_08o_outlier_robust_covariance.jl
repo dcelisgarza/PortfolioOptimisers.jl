@@ -219,7 +219,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test !POR.centre_in_affine_hull(RobustExpectedReturns(;
                                                                ce = MCDCovariance(;
                                                                                   me = med)))
-        @test !POR.centre_in_affine_hull(RobustExpectedReturns(; ce = TylerCovariance()))
+        @test POR.centre_in_affine_hull(RobustExpectedReturns(; ce = TylerCovariance()))
         for me in (med, ShrunkExpectedReturns(), HullUserMean(), zeros(8))
             @test !POR.centre_in_affine_hull(me)
         end
@@ -339,6 +339,87 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The check reads a robust estimator alone, and a centre off the hull reads nothing.
         @test isnothing(POR.assert_centre_rows(GeneralCovariance(), X[1:8, :], 1, false))
         @test isnothing(POR.assert_centre_rows(mcd, X[1:8, :], 1, true))
+    end
+    @testset "The S, MM and Tyler locations lie in the affine hull" begin
+        # Each solves M-estimating equations, so it is a weighted mean of the observations,
+        # unless the Joint Fit Rule `FixPilotCentre` keeps the coordinatewise median (#2672).
+        hull(ce) = POR.centre_in_affine_hull(RobustExpectedReturns(; ce = ce))
+        ser = SimpleExpectedReturns()
+        med = MedianExpectedReturns()
+        cn(rule) = TylerShrinkage(;
+                                  intensity = ConditionNumberIntensity(; joint_fit = rule))
+        for ce in
+            (SCovariance(), SCovariance(; alg = RobustStartS()), SCovariance(; me = ser),
+             MMCovariance(), MMCovariance(; s = SCovariance(; me = ser)),
+             TylerCovariance(; shr = TylerShrinkage()), TylerCovariance(; me = ser),
+             TylerCovariance(; shr = TylerShrinkage(; intensity = 0.5)),
+             TylerCovariance(; w = StatsBase.Weights(ones(8))),
+             TylerCovariance(; shr = cn(ClimbJointFit())),
+             TylerCovariance(; shr = cn(BisectJointFit())),
+             TylerCovariance(; shr = cn(nothing)))
+            @test hull(ce)
+        end
+        for ce in (SCovariance(; me = med), MMCovariance(; s = SCovariance(; me = med)),
+                   TylerCovariance(; me = med), TylerCovariance(; w = HullUserWeights()),
+                   TylerCovariance(; shr = cn(FixPilotCentre())))
+            @test !hull(ce)
+        end
+        # A value that no method names, such as a schedule of a later fold, is not known.
+        @test !POR.keeps_joint_location(:schedule)
+        @test @inferred(hull(MMCovariance())) === true
+        # At n = p the scatter about a joint Tyler location has rank p - 1, so a robust fit
+        # about it refuses the window with the cause of the rows, where it raised a
+        # `SingularFitError` of a singular scatter before, and a prior gives the `NaN`
+        # estimate with that cause. One more observation fits.
+        X = randn(StableRNG(11), 7, 6)
+        cause = "the number of observations to be larger than p, got the number of observations = 6 and p = 6"
+        for shr in (TylerShrinkage(), cn(ClimbJointFit()))
+            rob = RobustExpectedReturns(; ce = TylerCovariance(; shr = shr))
+            D = X[1:6, :] .- mean(rob, X[1:6, :])
+            @test rank(transpose(D) * D; rtol = 1e-10) == 5
+            for ce in (MCDCovariance(; me = rob, ssc = nothing),
+                       Covariance(; me = rob, ce = MCDCovariance(; ssc = nothing)))
+                @test_throws DomainError cov(ce, X[1:6, :])
+                @test_throws cause cov(ce, X[1:6, :])
+                @test occursin(cause, POR.fit_rows_message(ce, X[1:6, :]))
+                pr = @test_logs((:warn, Regex("prices no asset of the window.*$(cause)")),
+                                match_mode = :any,
+                                prior(EmpiricalPrior(; ce = ce), X[1:6, :]))
+                @test POR.prices_no_asset(pr)
+                @test isposdef(cov(ce, X))
+            end
+            # The bound of a Tyler intensity about such a centre is the one of the joint fit.
+            tce = TylerCovariance(; me = rob,
+                                  shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                       intensity = 0.1))
+            @test_throws "needs an intensity above 0.1666" cov(tce, X[1:6, :])
+            tpr = @test_logs((:warn, r"prices no asset of the window.*intensity above"),
+                             match_mode = :any,
+                             prior(EmpiricalPrior(; ce = tce), X[1:6, :]))
+            @test POR.prices_no_asset(tpr)
+        end
+        # Under `FixPilotCentre` a joint fit that does not converge leaves the pilot centre,
+        # the coordinatewise median, off the hull: the scatter about it has full rank n.
+        fix = RobustExpectedReturns(;
+                                    ce = TylerCovariance(;
+                                                         shr = TylerShrinkage(;
+                                                                              alg = PenalisedShrinkage(),
+                                                                              intensity = ConditionNumberIntensity(;
+                                                                                                                   joint_fit = FixPilotCentre()))))
+        F = randn(StableRNG(11), 40, 6)[1:6, :]
+        Dfix = F .- mean(fix, F)
+        @test vec(mean(fix, F)) ≈ vec(median(F; dims = 1))
+        @test rank(transpose(Dfix) * Dfix; rtol = 1e-10) == 6
+        # The S and MM locations need n > p themselves, so at n = p a fit about them refuses
+        # the window with the cause of the rows, as before.
+        for rob in (RobustExpectedReturns(; ce = SCovariance()),
+                    RobustExpectedReturns(; ce = MMCovariance()))
+            ce = MCDCovariance(; me = rob, ssc = nothing)
+            @test_throws DomainError cov(ce, X[1:6, :])
+            pr = @test_logs((:warn, r"prices no asset of the window.*p = 6"),
+                            match_mode = :any, prior(EmpiricalPrior(; ce = ce), X[1:6, :]))
+            @test POR.prices_no_asset(pr)
+        end
     end
     @testset "A number as the centre of a robust fit" begin
         # The `SemiMoment` arm of a `Covariance` fits its inner estimator over the clipped

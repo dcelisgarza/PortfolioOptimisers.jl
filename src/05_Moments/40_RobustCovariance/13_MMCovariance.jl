@@ -382,6 +382,12 @@ function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing
                           S_MAX_ITER, nothing)
 end
 
+# The M-step starts at the location of the S estimate, and each step is a mean of the
+# observations with the bisquare weights, or keeps a fixed centre (#2672).
+# `centre_in_affine_hull` documents every method.
+function centre_in_affine_hull(me::RobustExpectedReturns{<:MMCovariance{<:SCovariance}})
+    return centre_in_affine_hull(RobustExpectedReturns(me.ce.s))
+end
 # The fit passes its `mean` keyword to the S estimate, and its other fields state no limit
 # (#2672). `fixed_centre_rows_message` documents every method.
 function fixed_centre_rows_message(ce::MMCovariance, X::MatNum, pnl::Option{<:AssetPanel},
