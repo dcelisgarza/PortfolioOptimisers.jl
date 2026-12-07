@@ -287,6 +287,39 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Answers whether an incremental fit reproduces the centre and the observation weights of an estimator.
+
+[`assert_partial_fittable`](@ref) throws where this function answers `false`, and [`supports_partial_fit`](@ref) of each estimator that the assertion guards answers from it. The answer and the refusal cannot disagree.
+
+# Algorithm
+
+ 1. Return `false` when `w` is set, because observation weights reweight every past observation when a new one arrives.
+ 2. Return `true` when `me` is `nothing`, because an estimator with no centring field centres on the plain sample mean.
+ 3. Return `true` when `me` is a [`SimpleExpectedReturns`](@ref) with no `w`, and `false` for every other centre.
+
+# Arguments
+
+  - `me`: Expected returns estimator of the estimator being fitted, or `nothing`.
+  - `w`: Observation weights of the estimator being fitted.
+
+# Returns
+
+  - `admits::Bool`: `true` when a partial-fit state reproduces the centre and the weights.
+
+# Related
+
+  - [`assert_partial_fittable`](@ref)
+  - [`supports_partial_fit`](@ref)
+  - [`SimpleExpectedReturns`](@ref)
+"""
+function partial_fit_admits(me::Option{<:AbstractExpectedReturnsEstimator},
+                            w::Option{<:ObsWeights})
+    return isnothing(w) &&
+           (isnothing(me) || isa(me, SimpleExpectedReturns) && isnothing(me.w))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Refuses an estimator whose configuration no incremental fit reproduces, naming the field that refuses it.
 
 A partial fit keeps the running sample mean and the central co-moments about it, and nothing else of the sample. Two configuration choices break that. The function refuses both, and it does not approximate either.
@@ -318,6 +351,9 @@ An estimator that carries no centring field hands over `nothing`, which the `Not
 """
 function assert_partial_fittable(me::AbstractExpectedReturnsEstimator,
                                  w::Option{<:ObsWeights}, name::AbstractString)
+    if partial_fit_admits(me, w)
+        return nothing
+    end
     @argcheck(isnothing(w),
               ArgumentError("$name cannot be fitted incrementally while `w` is set, because observation weights reweight every past observation when a new one arrives. Set `w = nothing`, or run the batch verb."))
     @argcheck(isa(me, SimpleExpectedReturns) && isnothing(me.w),
@@ -1130,8 +1166,10 @@ end
 # `partial_fit!` refuses an `mp.alg` that reads the values of the sample. Both take the
 # buffer route of the default `supports_partial_fit`, as `PortfolioOptimisersCovariance` does.
 function supports_partial_fit(ske::Coskewness{<:Any, <:Any, <:FullMoment, <:Any, Nothing})
-    return isa(ske.cache, SampleBufferState) || supports_shape_processing(ske.mp)
+    return isa(ske.cache, SampleBufferState) ||
+           partial_fit_admits(ske.me, ske.w) && supports_shape_processing(ske.mp)
 end
 function supports_partial_fit(kte::Cokurtosis{<:Any, <:Any, <:FullMoment, <:Any, Nothing})
-    return isa(kte.cache, SampleBufferState) || supports_shape_processing(kte.mp)
+    return isa(kte.cache, SampleBufferState) ||
+           partial_fit_admits(kte.me, kte.w) && supports_shape_processing(kte.mp)
 end

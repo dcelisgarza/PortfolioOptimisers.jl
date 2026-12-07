@@ -1274,10 +1274,11 @@ Read the standard deviation of an incremental fit from a [`SimpleVarianceState`]
 function Statistics.std(ve::SimpleVariance, state::SimpleVarianceState)
     return sqrt.(Statistics.var(ve, state))
 end
-# Every configuration of this family folds, for the reason [`SimpleExpectedReturns`](@ref)
-# does (see [`supports_partial_fit`](@ref)).
-function supports_partial_fit(::SimpleVariance)
-    return true
+# Every configuration folds but the ones that [`assert_partial_fittable`](@ref) refuses, for
+# the reason [`SimpleExpectedReturns`](@ref) does. A sample buffer that a wrapper seeded takes
+# the buffer route (see [`supports_partial_fit`](@ref)).
+function supports_partial_fit(ve::SimpleVariance)
+    return isa(ve.cache, SampleBufferState) || partial_fit_admits(ve.me, ve.w)
 end
 """
     simple_variance_count(w::Nothing, corrected::Bool, f::AbstractVector{Bool})

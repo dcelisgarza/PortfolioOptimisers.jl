@@ -2032,7 +2032,8 @@ end
 """
     welford_folds(ce::StatsBase.CovarianceEstimator) -> Bool
     welford_folds(ce::StatsBase.SimpleCovariance) -> Bool
-    welford_folds(ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullMoment}}) -> Bool
+    welford_folds(ce::GeneralCovariance) -> Bool
+    welford_folds(ce::Covariance{<:Any, <:Any, <:FullMoment}) -> Bool
 
 Answers whether the Welford fold of a [`CovarianceState`](@ref) reproduces a covariance estimator.
 
@@ -2043,7 +2044,7 @@ The accumulator gives the full-moment sample covariance of `StatsBase.SimpleCova
 The method that Julia selects is the algorithm.
 
  1. On `StatsBase.SimpleCovariance`, return `true`.
- 2. On a [`GeneralCovariance`](@ref), and on a [`Covariance`](@ref) whose algorithm is [`FullMoment`](@ref), return the answer of its `ce`.
+ 2. On a [`GeneralCovariance`](@ref), and on a [`Covariance`](@ref) whose algorithm is [`FullMoment`](@ref), return `false` when [`partial_fit_admits`](@ref) refuses its centre or weights. Otherwise return the answer of its `ce`.
  3. On every other estimator, return `false`.
 
 # Arguments
@@ -2066,8 +2067,11 @@ end
 function welford_folds(::StatsBase.SimpleCovariance)
     return true
 end
-function welford_folds(ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullMoment}})
-    return welford_folds(ce.ce)
+function welford_folds(ce::GeneralCovariance)
+    return partial_fit_admits(nothing, ce.w) && welford_folds(ce.ce)
+end
+function welford_folds(ce::Covariance{<:Any, <:Any, <:FullMoment})
+    return partial_fit_admits(ce.me, ce.w) && welford_folds(ce.ce)
 end
 # Both fold when their inner estimator is the sample covariance. `Covariance` folds under
 # `FullMoment` alone: the `SemiMoment` clip is taken against the sample mean, so a past

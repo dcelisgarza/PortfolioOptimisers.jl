@@ -22,8 +22,11 @@
       - `DomainError(` followed by a string literal, on the same line or on the next. A
         two-argument raise opens with the value, which is never a literal string, so a
         string in the first slot is the one-argument form.
-      - `DomainError` followed by a closing parenthesis, which is the bare type passed as
-        the second argument of `@argcheck`.
+      - `DomainError` in an argument position, after a comma, an opening parenthesis or
+        the indent of a line, and followed by a closing parenthesis, which is the bare type
+        passed as the second argument of `@argcheck`. A type test such as `!(err isa
+        DomainError)` also closes a parenthesis after the type, but it is not an argument
+        and owes no exception, so the census does not read it.
 
     What it does not read is `DomainError(x)` with an identifier in the slot, because that
     spelling stands nowhere in `src/` or `ext/` today. Add the pattern with the site, not
@@ -51,8 +54,10 @@
     # formatter produces when the argument does not fit the margin.
     SENTENCE_OPEN = r"\bDomainError\($"
     SENTENCE_NEXT = r"^\s*\""
-    # The bare type passed where an exception is owed.
-    BARE = r"\bDomainError\s*\)"
+    # The bare type passed where an exception is owed: an argument that opens the line or
+    # follows a comma or an opening parenthesis. A type test, `err isa DomainError)`, closes
+    # a parenthesis after the type too, but it reads the type and owes no exception.
+    BARE = r"(?:^|[,(])\s*DomainError\s*\)"
 
     sentences = String[]
     bares = String[]
@@ -93,6 +98,10 @@
     @test occursin(SENTENCE_NEXT, "                          \"0 < n must hold\"))")
     @test occursin(BARE, "    @argcheck(zero(n) < n, DomainError)")
     @test occursin(BARE, "                      DomainError)")
+    @test occursin(BARE, "    @argcheck(isfinite(x),DomainError)")
+    @test occursin(BARE, "    @argcheck(DomainError)")
+    @test !occursin(BARE, "        if !(err isa DomainError)")
+    @test !occursin(BARE, "    return err isa DomainError")
     @test !occursin(SENTENCE, "    DomainError(n, \"0 < n must hold\"))")
     @test !occursin(BARE, "    DomainError(n, \"0 < n must hold\"))")
     @test !occursin(BARE, "  - `DomainError`: if `b <= s`.")
