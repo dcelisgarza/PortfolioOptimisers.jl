@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "750231dc181"
+commit = "7e25fd0b747"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, cyc_sum = 8, cog_sum = 8, arg_sum = 20, macros = [] }
@@ -358,7 +358,7 @@ commit = "750231dc181"
 "src/17_Optimisation/01_Base_Optimisation/07_ResultInvestableView.jl" = { cyc = 3, cog = 3, arg = 7, cyc_sum = 19, cog_sum = 10, arg_sum = 59, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/08_UniverseAxisOrder.jl" = { cyc = 5, cog = 6, arg = 7, cyc_sum = 27, cog_sum = 17, arg_sum = 43, macros = [] }
 "src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_a.jl" = { cyc = 17, cog = 23, arg = 13, cyc_sum = 99, cog_sum = 67, arg_sum = 171, macros = ["@forward_properties"] }
-"src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_b.jl" = { cyc = 10, cog = 14, arg = 12, cyc_sum = 56, cog_sum = 42, arg_sum = 109, macros = [] }
+"src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_b.jl" = { cyc = 10, cog = 15, arg = 12, cyc_sum = 56, cog_sum = 43, arg_sum = 109, macros = [] }
 "src/17_Optimisation/02_CrossValidation/02_KFold.jl" = { cyc = 6, cog = 9, arg = 7, cyc_sum = 12, cog_sum = 11, arg_sum = 14, macros = [] }
 "src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl" = { cyc = 11, cog = 21, arg = 9, cyc_sum = 42, cog_sum = 42, arg_sum = 50, macros = [] }
 "src/17_Optimisation/02_CrossValidation/04_WalkForward.jl" = { cyc = 7, cog = 12, arg = 14, cyc_sum = 61, cog_sum = 54, arg_sum = 150, macros = [] }

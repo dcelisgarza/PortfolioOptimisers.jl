@@ -203,7 +203,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
 
 # Algorithm
 
- 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fields`](@ref). An estimator with no schedule passes unchanged.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
  2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
  3. Resolve the observation weights with [`get_observation_weights`](@ref), and refuse a vector of another length.
  4. Take the fixed centre with [`robust_centre`](@ref), or `nothing` for the joint location.
@@ -238,7 +238,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
 """
 function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = nothing,
                       kwargs...)
-    ce = reset_time_dependent_fields(ce)
+    ce = reset_time_dependent_fit(ce)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     n, p = size(X)

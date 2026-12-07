@@ -1145,7 +1145,7 @@ A net budget that charges the cost of the trade against the budget: `BudgetCosts
 *Avoid*: a self-financing equality on the parts of the trade.
 
 **Time-Dependent Input (Schedule)**
-An input of an optimiser, or of an estimator that the optimiser holds, whose value changes across the folds of a cross-validation scheme, in place of one value for the whole horizon. A field of the robust covariance estimator in the prior is such an input. Only **problem definition** may vary this way, never **execution control**.
+An input of an optimiser, or of an estimator that the optimiser holds, whose value changes across the folds of a cross-validation scheme, in place of one value for the whole horizon. A field of the robust covariance estimator in the prior is such an input. The Fold Loop reaches it through the fields of the estimators, not through a vector, a tuple or a Pair. A fit inside a fold refuses an input below one. Only **problem definition** may vary this way, never **execution control**.
 
 **Schedule of Optimisers**
 A Time-Dependent Input whose per-fold values are whole optimisers, so the strategy varies over the backtest.

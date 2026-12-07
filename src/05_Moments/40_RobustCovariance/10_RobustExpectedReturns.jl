@@ -80,7 +80,7 @@ Fits the robust covariance estimator of the adapter on `X`, and returns the robu
 # Algorithm
 
  1. Check `dims`.
- 2. Set a [`TimeDependent`](@ref) schedule in `me.ce` that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fields`](@ref).
+ 2. Set a [`TimeDependent`](@ref) schedule in `me.ce` that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule.
  3. Fit `me.ce` on `X` with `StatsAPI.fit`.
  4. Reshape the `mu` of the fit to `(1, N)` when `dims == 1`, and to `(N, 1)` when `dims == 2`.
 
@@ -107,7 +107,7 @@ Fits the robust covariance estimator of the adapter on `X`, and returns the robu
 """
 function Statistics.mean(me::RobustExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
     assert_dims(dims)
-    me = reset_time_dependent_fields(me)
+    me = reset_time_dependent_fit(me)
     mu = StatsAPI.fit(me.ce, X; dims = dims, kwargs...).mu
     return isone(dims) ? reshape(mu, 1, :) : reshape(mu, :, 1)
 end
@@ -122,12 +122,12 @@ function effective_observation_count(me::RobustExpectedReturns{<:Union{MCDCovari
     return effective_observation_count(me.ce.me, X; kwargs...)
 end
 # A schedule that no fold loop resolved takes its value outside every fold loop first, so the
-# count reads the estimator that the fit reads.
+# count reads the estimator that the fit reads. Inside a fold, the reset refuses it as the fit does.
 function effective_observation_count(me::RobustExpectedReturns{<:Union{TimeDependent,
                                                                        MCDCovariance{<:TimeDependent},
                                                                        TylerCovariance{<:TimeDependent}}},
                                      X::MatNum; kwargs...)
-    return effective_observation_count(reset_time_dependent_fields(me), X; kwargs...)
+    return effective_observation_count(reset_time_dependent_fit(me), X; kwargs...)
 end
 
 export RobustExpectedReturns

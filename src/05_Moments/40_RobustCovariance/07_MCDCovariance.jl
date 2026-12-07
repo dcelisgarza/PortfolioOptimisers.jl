@@ -360,7 +360,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 
 # Algorithm
 
- 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fields`](@ref). An estimator with no schedule passes unchanged.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
  2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
  3. Compute the subset size `h` with [`mcd_subset_size`](@ref), which refuses a sample that is too small.
  4. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
@@ -397,7 +397,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 """
 function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothing,
                       kwargs...)
-    ce = reset_time_dependent_fields(ce)
+    ce = reset_time_dependent_fit(ce)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     n, p = size(X)

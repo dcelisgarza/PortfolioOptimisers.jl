@@ -5,7 +5,9 @@ the rules that they hold takes a `TimeDependent`. The schedule sits below the fi
 optimiser, in the prior, so the fold loop reaches it through the nested walk of
 `nested_schedule_fields`. The tests resolve each scheduled field at two folds through an
 optimiser, set it outside every fold loop, run a walk forward end to end, check the rules of
-construction on each entry, and pin that an estimator with no schedule pays nothing.
+construction on each entry, and pin that an estimator with no schedule pays nothing. A schedule
+that the walk does not reach, below a vector of priors, is refused at its fit inside a fold
+(#2668).
 =#
 using Test, PortfolioOptimisers, LinearAlgebra, StableRNGs, Random, Statistics, StatsBase,
       Clarabel
@@ -39,6 +41,7 @@ rs_leaf(opt, ::RSP.AbstractRobustCovarianceEstimator) = opt.pe.ce.ce
 rs_leaf(opt, ::RobustExpectedReturns) = opt.pe.me
 # A function, so that `@allocated` measures the call and not a global of the test scope.
 rs_reset_bytes(ce) = @allocated RSP.reset_time_dependent_fields(ce)
+rs_fit_bytes(ce) = @allocated RSP.reset_time_dependent_fit(ce)
 
 # One case per scheduled field: a name, a builder of the outer estimator from the value of the
 # field, and the values of the two folds.
@@ -312,6 +315,76 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         bad = mcd(TimeDependent([0.5, 0.6, 0.7]))
         @test_throws DimensionMismatch covariance_forecast_evaluation(bad, RS_RD, cv)
         @test_throws DimensionMismatch cross_val_predict(pipe(bad), RS_RD, cv)
+    end
+    @testset "A fit inside a fold refuses a schedule that no fold loop reaches" begin
+        cv = IndexWalkForward(100, 50)
+        prior(ce) = EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = ce))
+        pool(ce) = OpinionPoolingPrior(;
+                                       pes = [EntropyPoolingPrior(; pe = prior(ce)),
+                                              EntropyPoolingPrior(; pe = prior(ce))])
+        # The walk does not enter the vector of priors, so the loop sees no schedule.
+        opt = InverseVolatility(;
+                                pe = pool(MCDCovariance(;
+                                                        alpha = TimeDependent([0.5, 0.9]))))
+        @test RSP.time_dependent_fields(opt) === ()
+        @test !RSP.is_time_dependent(opt)
+        err = try
+            cross_val_predict(opt, RS_RD, cv)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("`MCDCovariance` reaches its fit inside a fold holding a `TimeDependent` at `alpha`",
+                       err.msg)
+        # The serial arm and a schedule that binds the nearest loop are refused alike.
+        near = InverseVolatility(;
+                                 pe = pool(MCDCovariance(;
+                                                         alpha = TimeDependent([0.5, 0.9],
+                                                                               :nearest))))
+        @test_throws ArgumentError cross_val_predict(near, RS_RD, cv;
+                                                     ex = RSP.FLoops.SequentialEx())
+        # A fold loop rooted at a prior refuses it too, and the path reaches the schedule.
+        deep = MCDCovariance(;
+                             shr = MCDShrinkage(;
+                                                intensity = ConditionNumberIntensity(;
+                                                                                     max_cond = TimeDependent([50,
+                                                                                                               20]))),
+                             ssc = nothing)
+        err = try
+            covariance_forecast_evaluation(pool(deep), RS_RD, cv)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("at `shr.intensity.max_cond`", err.msg)
+        # Outside every fold loop the schedule takes its value outside every fold loop.
+        @test optimise(opt, RS_RD).w ==
+              optimise(InverseVolatility(; pe = pool(MCDCovariance(; alpha = 0.5))), RS_RD).w
+        @test !RSP.IN_FOLD[]
+        # Each fit that takes a schedule refuses it inside a fold, and accepts it outside.
+        infold(f) = Base.ScopedValues.with(f, RSP.IN_FOLD => true)
+        for ce in (MCDCovariance(; q = TimeDependent([0.9, 0.95])),
+                   TylerCovariance(; q = TimeDependent([0.9, 0.95])),
+                   SCovariance(; q = TimeDependent([0.9, 0.95])),
+                   MMCovariance(; q = TimeDependent([0.9, 0.95])))
+            @test_throws ArgumentError infold(() -> RSFit(ce, RS_X))
+            @test RSFit(ce, RS_X).sigma ==
+                  RSFit(RSP.reset_time_dependent_fields(ce), RS_X).sigma
+        end
+        me = RobustExpectedReturns(;
+                                   ce = TimeDependent([MCDCovariance(), TylerCovariance()]))
+        @test_throws ArgumentError infold(() -> mean(me, RS_X))
+        @test_throws ArgumentError infold(() -> RSP.effective_observation_count(me, RS_X))
+        @test mean(me, RS_X) == mean(RobustExpectedReturns(), RS_X)
+        @test RSP.effective_observation_count(me, RS_X) ==
+              RSP.effective_observation_count(RobustExpectedReturns(), RS_X)
+        # An estimator with no schedule passes unchanged inside a fold, at no cost.
+        ce = MCDCovariance()
+        @test infold(() -> RSP.reset_time_dependent_fit(ce)) === ce
+        rs_fit_bytes(ce)
+        @test rs_fit_bytes(ce) == 0
     end
     @testset "Construction checks each entry" begin
         @test_throws DomainError MCDCovariance(; alpha = TimeDependent([0.5, 0.4]))

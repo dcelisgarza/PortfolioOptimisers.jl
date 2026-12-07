@@ -394,7 +394,7 @@ Fits the MM estimate of [`MMCovariance`](@ref) to the data.
 
 # Algorithm
 
- 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fields`](@ref). An estimator with no schedule passes unchanged.
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
  2. Fit the S estimate `ce.s` with its `StatsAPI.fit`, with `dims`, `mean` and `kwargs`.
  3. Orient `X` with [`dims_oriented`](@ref).
  4. Do the M-step of `ce.rw` from the S estimate with [`bisquare_mstep`](@ref). The centre is fixed when the `mean` keyword or the `me` of `ce.s` is not `nothing`.
@@ -423,7 +423,7 @@ Fits the MM estimate of [`MMCovariance`](@ref) to the data.
   - [`bisquare_mstep`](@ref)
 """
 function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
-    ce = reset_time_dependent_fields(ce)
+    ce = reset_time_dependent_fit(ce)
     raw = StatsAPI.fit(ce.s, X; dims = dims, mean = mean, kwargs...)
     fixed = !(isnothing(mean) && isnothing(ce.s.me))
     return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, fixed, ce.q,
