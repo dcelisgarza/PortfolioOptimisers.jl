@@ -732,6 +732,44 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
                        last(coskewness(ske, X10)); atol = 1e-14)
     end
 
+    @testset "supports_partial_fit answers what partial_fit! accepts, under a fixed w and under a buffer (#2669)" begin
+        # A reader takes the fold route when the answer is `true`, so an answer that
+        # `partial_fit!` refuses raised later, at a call that named no field. A sample buffer
+        # that `Online` seeds takes the buffer route, which refits with the weights, so the
+        # answer is `true` there with `w` set too.
+        X10 = randn(StableRNG(2669), 10, 3)
+        w = pweights(fill(0.1, 10))
+        accepts = function (est)
+            return try
+                partial_fit!(est, X10)
+                true
+            catch e
+                isa(e, ArgumentError) || rethrow()
+                false
+            end
+        end
+        gcw = GeneralCovariance(; w = w)
+        for (wtd, plain) in ((SimpleExpectedReturns(; w = w), SimpleExpectedReturns()),
+                             (SimpleVariance(; w = w), SimpleVariance()),
+                             (SimpleVariance(; me = SimpleExpectedReturns(; w = w)), SimpleVariance()),
+                             (gcw, GeneralCovariance()), (Covariance(; w = w), Covariance()),
+                             (Covariance(; ce = gcw), Covariance()),
+                             (Covariance(; me = SimpleExpectedReturns(; w = w)), Covariance()),
+                             (Coskewness(; w = w), Coskewness()), (Cokurtosis(; w = w), Cokurtosis()),
+                             (PortfolioOptimisersCovariance(; ce = Covariance(; ce = gcw)),
+                              PortfolioOptimisersCovariance()),
+                             (GeodesicShrinkageCovariance(; ce = Covariance(; w = w)),
+                              GeodesicShrinkageCovariance()))
+            @test !PO.supports_partial_fit(wtd)
+            @test !accepts(wtd)
+            warm = PO.update_online_estimator(Online(wtd))
+            @test PO.supports_partial_fit(warm)
+            @test accepts(warm)
+            @test PO.supports_partial_fit(plain)
+            @test accepts(plain)
+        end
+    end
+
     @testset "An alg step that reads no value of the sample folds (#2231)" begin
         # The default `LoGo()` reads the correlation matrix alone, so the shape of the sample
         # is enough, and every fold gives the batch answer.
