@@ -382,6 +382,19 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         @test RSP.reset_schedule_slot(plain.pes, (;), :x, nothing) === plain.pes
         # A vector of optimisers keeps its own family.
         @test !RSP.schedule_reachable(Vector{RSP.OptimisationEstimator})
+        # So does a vector of optimisers and schedules of optimisers. The `:nearest` entry
+        # of the `opti` of a `Stacking` stays for its inner cross-validation, through the
+        # reset of a solve and under an outer loop of another fold count.
+        ew, iv = EqualWeighted(), InverseVolatility()
+        st = Stacking(;
+                      opti = [TimeDependent([ew, iv]; default = ew),
+                              TimeDependent([iv, ew, iv], :nearest; default = ew), iv],
+                      opto = iv, cv = KFold(; n = 3), ex = RSP.FLoops.SequentialEx())
+        @test !isconcretetype(eltype(st.opti))
+        @test !RSP.schedule_reachable(typeof(st.opti))
+        @test RSP.time_dependent_fields(st) === ()
+        @test RSP.reset_time_dependent_estimator(st).opti[2] isa TimeDependent
+        @test length(cross_val_predict(st, RS_RD, cv).pred) == 2
     end
     @testset "A fit inside a fold refuses a schedule that no fold loop reaches" begin
         # The callback fits an estimator that the loop does not hold, so the walk never

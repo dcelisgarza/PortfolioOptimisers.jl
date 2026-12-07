@@ -1244,7 +1244,9 @@ The function reads the types alone, so the generated function [`nested_schedule_
 
 A concrete [`NestedScheduleHolder`](@ref) type answers `true` when the type of a field intersects `TimeDependent`. It also answers `true` when this function answers `true` for the type of a field. An optimiser walks its own schedules, so an optimiser type answers `false`, and so does a schedule.
 
-A vector answers by the type of its elements. A concrete element type answers as this function answers for it, so the types decide the walk of the vector at compile time. A vector of priors of one type is such a vector. An element type that is not concrete answers `true` when it can be a [`NestedScheduleHolder`](@ref) that is not an optimiser. The walk then reads each element at run time. A vector of risk measures of several types is such a vector.
+A vector answers by the type of its elements. A concrete element type answers as this function answers for it, so the types decide the walk of the vector at compile time. A vector of priors of one type is such a vector. An element type that is not concrete answers `true` when it can be a [`NestedScheduleHolder`](@ref) that is not an optimiser or a schedule. The walk then reads each element at run time. A vector of risk measures of several types is such a vector.
+
+A vector of optimisers and schedules of optimisers answers `false`, as an optimiser and a schedule do. The `opti` of a [`Stacking`](@ref) is such a vector. The methods of its family walk it, so a schedule that binds `:nearest` there stays for the inner cross-validation.
 
 Every other type answers `false`. A type that is not concrete, a number, a matrix, a tuple and a Pair are such types. No fold loop resolves a schedule below one of them, and [`reset_time_dependent_fit`](@ref) refuses it at a fit inside a fold.
 
@@ -1278,7 +1280,7 @@ function schedule_reachable(::Type{T})::Bool where {T <: AbstractVector}
         return schedule_reachable(E)
     end
     S = typeintersect(E, NestedScheduleHolder)
-    return S !== Union{} && !(S <: AbstractOptimisationEstimator)
+    return S !== Union{} && !(S <: Union{AbstractOptimisationEstimator, TimeDependent})
 end
 @generated function schedule_reachable(::T) where {T}
     return :($(schedule_reachable(T)))
