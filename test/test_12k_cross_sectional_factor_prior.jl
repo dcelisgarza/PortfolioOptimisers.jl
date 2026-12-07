@@ -201,7 +201,7 @@ end
         @test isa(pe.ce, ExpWeightedCovariance)
         @test isa(pe.ce.centring, PreCentred)
         @test isnan(PO.gap_fill_value(pe.ce))
-        @test iszero(pe.th)
+        @test iszero(pe.t)
         @test isone(pe.bp)
         @test pe.mcap == "market_cap"
         @test pe.bw == "benchmark_weights"
@@ -349,7 +349,7 @@ end
     @testset "The scalar guards" begin
         f = csfp_factors()
         @test_throws DomainError CrossSectionalFactorPrior(; lambda = 1, factors = f,
-                                                           th = 1.5)
+                                                           t = 1.5)
         @test_throws DomainError CrossSectionalFactorPrior(; lambda = 1, factors = f,
                                                            bp = -1.0)
         @test_throws DomainError CrossSectionalFactorPrior(; lambda = 1, factors = f,
@@ -839,7 +839,7 @@ scenario mean.
         v = collect(range(1, 3; length = T))
         wn = StatsBase.aweights(v ./ sum(v))
         csc(pe0, ce) = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                                 minra = 5, th = 0.1, pe = pe0, ce = ce)
+                                                 minra = 5, t = 0.1, pe = pe0, ce = ce)
         abl(a, f) = AugmentedBlackLittermanPrior(; a_pe = a, f_pe = f, sets = asets,
                                                  re = DimensionReductionRegression(),
                                                  a_views = LinearConstraintEstimator(;
@@ -1088,7 +1088,7 @@ end
     end
     @testset "A positive threshold turns esigma from a vector into a matrix" begin
         pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
-                                             th = 0.2), rd)
+                                             t = 0.2), rd)
         es = pr.rr.esigma
         i = csfp_investable(pr)
         @test isa(es, AbstractMatrix)
@@ -1107,7 +1107,7 @@ end
         # ever saw the gap. It now asks. The two answers are the two routes, and this testset
         # pins each against the estimator call it is supposed to make: nothing downstream of
         # that call differs between them.
-        T, N, th = 80, 4, 0.2
+        T, N, t = 80, 4, 0.2
         rng = StableRNG(925_001)
         g = randn(rng, T)
         # A shared driver, so the pairwise correlations clear the threshold and the testset is
@@ -1126,7 +1126,7 @@ end
         function overlay_tail(C)
             R = StatsBase.cov2cor(Matrix(C), sqrt.(LinearAlgebra.diag(C)))
             for k in CartesianIndices(R)
-                if k[1] != k[2] && !(abs(R[k]) > th)
+                if k[1] != k[2] && !(abs(R[k]) > t)
                     R[k] = zero(eltype(R))
                 end
             end
@@ -1149,7 +1149,7 @@ end
         plain = PortfolioOptimisersCovariance()
         @test iszero(PO.gap_fill_value(plain))
         @test_throws PO.IsNonFiniteError Statistics.cov(plain, S; dims = 1)
-        Dp = PO.cross_sectional_idiosyncratic_covariance(th, plain, nothing,
+        Dp = PO.cross_sectional_idiosyncratic_covariance(t, plain, nothing,
                                                          PortfolioOptimisers.DiagonalCompletion(),
                                                          FractionOf(0.5), S, ev, amsk)
         @test isapprox(Dp, overlay_tail(Statistics.cov(plain, Z; dims = 1)))
@@ -1159,7 +1159,7 @@ end
         # masked estimator's own.
         ce = ExpWeightedCovariance(; centring = PreCentred())
         @test isnan(PO.gap_fill_value(ce))
-        Dg = PO.cross_sectional_idiosyncratic_covariance(th, ce, nothing,
+        Dg = PO.cross_sectional_idiosyncratic_covariance(t, ce, nothing,
                                                          PortfolioOptimisers.DiagonalCompletion(),
                                                          FractionOf(0.5), S, ev, amsk)
         @test isapprox(Dg,
@@ -1178,7 +1178,7 @@ end
                   CorrelationCovariance(; ce = ce))
             @test isnan(PO.gap_fill_value(w))
         end
-        @test isapprox(PO.cross_sectional_idiosyncratic_covariance(th,
+        @test isapprox(PO.cross_sectional_idiosyncratic_covariance(t,
                                                                    PortfolioOptimisersCovariance(;
                                                                                                  ce = ce,
                                                                                                  mp = MatrixProcessing(;
@@ -1194,7 +1194,7 @@ end
         # triangle alone, so it accepted the block unchanged. The square root then threw
         # `PosDefException(-1)`, "matrix is not Hermitian". The overlay now copies the lower
         # triangle into the upper one, so every repair reads the input it read before.
-        T, N, th = 80, 6, 0.2
+        T, N, t = 80, 6, 0.2
         rng = StableRNG(1604)
         g = randn(rng, T)
         S = 0.7 .* g .+ 0.7 .* randn(rng, T, N)
@@ -1203,16 +1203,16 @@ end
         ce = PortfolioOptimisersCovariance()
         C = Statistics.cov(ce, S; dims = 1)
         R = StatsBase.cov2cor(Matrix(C), sqrt.(LinearAlgebra.diag(C)))
-        R[(abs.(R) .<= th) .& .!LinearAlgebra.I(N)] .= 0
+        R[(abs.(R) .<= t) .& .!LinearAlgebra.I(N)] .= 0
         Dp = R .* sqrt.(ev) .* transpose(sqrt.(ev))
         clip = Posdef(; alg = ClippedNearestCorrelation())
         @test !LinearAlgebra.issymmetric(Dp)
         @test PO.posdef_accepts(clip.alg, Dp)
-        D0 = PO.cross_sectional_idiosyncratic_covariance(th, ce, nothing,
+        D0 = PO.cross_sectional_idiosyncratic_covariance(t, ce, nothing,
                                                          PortfolioOptimisers.DiagonalCompletion(),
                                                          FractionOf(0.5), S, ev, amsk)
         @test D0 == LinearAlgebra.Symmetric(Dp, :L)
-        D = PO.cross_sectional_idiosyncratic_covariance(th, ce, clip,
+        D = PO.cross_sectional_idiosyncratic_covariance(t, ce, clip,
                                                         PortfolioOptimisers.DiagonalCompletion(),
                                                         FractionOf(0.5), S, ev, amsk)
         @test LinearAlgebra.issymmetric(D)
@@ -1225,8 +1225,8 @@ end
         clip = Posdef(; alg = ClippedNearestCorrelation())
         @test CrossSectionalFactorPrior(; factors = fac).pdm == clip
         @test_throws TypeError CrossSectionalFactorPrior(; factors = fac, pdm = nothing)
-        # At `th = 0.2` the thresholded block is indefinite, so each repair binds.
-        est(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = fac, th = 0.2,
+        # At `t = 0.2` the thresholded block is indefinite, so each repair binds.
+        est(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = fac, t = 0.2,
                                                  kw...)
         pc = prior(est(), rd)
         pn = prior(est(; pdm = Posdef()), rd)
@@ -1985,7 +1985,7 @@ end
 
 @testset "A robust idiosyncratic scatter that needs more observations than the window holds gives the `NaN` estimate, and a solve falls back (#2608)" begin
     PO = PortfolioOptimisers
-    # Under `th > 0` the prior fits `ce` over the standardised idiosyncratic returns. A robust
+    # Under `t > 0` the prior fits `ce` over the standardised idiosyncratic returns. A robust
     # scatter needs more observations than assets, and the prior read no such limit there, so
     # 19 rows of 30 assets raised the `DomainError` of the scatter from `prior`, from the fold
     # and from `optimise`, and no fallback ran. Each of the 19 rows lies in the warm-up of the
@@ -1994,7 +1994,7 @@ end
     # was 19.
     rd = csfp_panel(; n_assets = 30, n_observations = 20, late_listing_proba = 0,
                     delisting_proba = 0, missing_ratio = 0).rd
-    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                    ce = MCDCovariance(), minra = 5)
     msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the number of observations to be larger than p, got the number of observations = 0 and p = 30"
     pr = @test_logs((:warn, msg), match_mode = :any, prior(pe, rd))
@@ -2044,7 +2044,7 @@ end
     rd = csfp_panel(; n_assets = 40, n_observations = 90, late_listing_proba = 0,
                     delisting_proba = 0, missing_ratio = 0).rd
     for ce in ces
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                        ce = ce, minra = 5)
         pr = prior(pe, rd)
         @test !PO.prices_no_asset(pr)
@@ -2063,7 +2063,7 @@ end
     # weight (Tyler) or the size of a start subset (S, MM).
     msg = r"returns the `NaN` estimate: a robust scatter of p assets needs the .+ to be larger than p, got .+ and p = 40"
     for ce in ces
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                        ce = ce, minra = 5)
         pr = @test_logs((:warn, msg), match_mode = :any, prior(pe, rd60))
         @test PO.prices_no_asset(pr)
@@ -2101,7 +2101,7 @@ end
     # row that it keeps, the state carries no `ce`, and the call with no data estimates the
     # correlation over every fitted row, as the batch fit does. A plain `ce` folds, so the
     # fold and the batch fit agree to round-off.
-    pc = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+    pc = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                    ce = Covariance(), minra = 5)
     st = partial_fit!(pc, PO.port_opt_view(rd, 1:20, :))
     @test isnothing(st.cache.ce) && isnothing(st.cache.Sc)
@@ -2126,7 +2126,7 @@ end
     # of a fixed observation weight is empty, which `Covariance` refuses with `IsEmptyError`.
     # The fill of zeros before #2637 gave each of them a correlation of no finite or no
     # nonzero entry, so the diagonal. The fit now reads no pair over no row: the block is the
-    # diagonal of `th = 0`, and no estimator runs.
+    # diagonal of `t = 0`, and no estimator runs.
     S = fill(NaN, 5, 4)
     amsk = trues(5, 4)
     ev = [1.0, 2.0, 3.0, 4.0]
@@ -2151,7 +2151,7 @@ end
                     delisting_proba = 0, missing_ratio = 0).rd
     for ce in
         (SpearmanCovariance(), PO.factory(Covariance(), StatsBase.aweights(1.0:29.0)))
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                        ce = ce, minra = 5, pe = EmpiricalPrior())
         pr, pro = with_logger(NullLogger()) do
             return prior(pe, rd), prior(partial_fit!(pe, rd))
@@ -2168,9 +2168,9 @@ end
     # MCD, S and MM raised a `DomainError` from `prior` over 120 and 200 rows of 40 assets,
     # above the row limit, and the shrunk MCD and Tyler raised over 60 rows. The scatter now
     # reads the assets that the active mask keeps at every row, and each other asset takes
-    # the diagonal of `th = 0`.
+    # the diagonal of `t = 0`.
     function late_listing_fit(ce, rd)
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                        ce = ce, minra = 5)
         pr, pro = with_logger(NullLogger()) do
             return prior(pe, rd), prior(partial_fit!(pe, rd))
@@ -2182,7 +2182,7 @@ end
         @test isequal(pro.sigma, pr.sigma) && isequal(pro.mu, pr.mu)
         # An investable asset that lists inside the fitted rows correlates with no asset, up
         # to the round-off of the repair. The scatter reads the others, so some of them keep a
-        # correlation above `th`.
+        # correlation above `t`.
         D = pr.rr.esigma
         R = D ./ sqrt.(LinearAlgebra.diag(D) * transpose(LinearAlgebra.diag(D)))
         amr = view(rd.pnl.amsk, fit_rows(rd, pr), :)
@@ -2215,7 +2215,7 @@ end
     X = copy(rd.X)
     X[rand(rng, size(X)...) .< 0.01] .= NaN
     rdh = ReturnsResult(; nx = rd.nx, X = X, ts = rd.ts, pnl = rd.pnl)
-    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                    ce = MCDCovariance(), minra = 5)
     pr, pro = with_logger(NullLogger()) do
         return prior(pe, rdh), prior(partial_fit!(pe, rdh))
@@ -2282,7 +2282,7 @@ end
                           (ce4..., MCDCovariance(; shr = MCDShrinkage()),
                            TylerCovariance(; shr = TylerShrinkage()))), (csfp_factors(), rd2, ce4))
         for ce in ces
-            pe = CrossSectionalFactorPrior(; lambda = 1, factors = f, th = 0.5, ce = ce,
+            pe = CrossSectionalFactorPrior(; lambda = 1, factors = f, t = 0.5, ce = ce,
                                            minra = 5)
             pr, pro = with_logger(NullLogger()) do
                 return prior(pe, rd), prior(partial_fit!(pe, rd))
@@ -2308,7 +2308,7 @@ end
     # reads the assets that are active at every row, and MCD raises again on the first panel.
     # `FractionOf(1)` asks for every kept row, as a count above the kept rows does, and the
     # fold reads the rows of the batch fit.
-    pb(b) = CrossSectionalFactorPrior(; lambda = 1, factors = mom, th = 0.5,
+    pb(b) = CrossSectionalFactorPrior(; lambda = 1, factors = mom, t = 0.5,
                                       ce = MCDCovariance(), minra = 5, mincore = b)
     @test_throws DomainError with_logger(() -> prior(pb(nothing), rd1), NullLogger())
     pv, pvo = with_logger(NullLogger()) do
@@ -2419,9 +2419,9 @@ end
                      delisting_proba = 0, missing_ratio = 0, seed = 1).rd
     for ce in
         (MCDCovariance(), SCovariance(), MMCovariance(), TylerCovariance(), Covariance())
-        pa = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+        pa = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                        ce = ce, minra = 5)
-        pp = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+        pp = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                        ce = ce, minra = 5, scomp = PairwiseCompletion())
         @test pa.scomp === DiagonalCompletion()
         pra, prp, pro, pa0, pp0 = with_logger(NullLogger()) do
@@ -2556,7 +2556,7 @@ end
     # step, and the state held the covariance of those assets alone.
     rd = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0.3,
                     delisting_proba = 0, missing_ratio = 0).rd
-    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), th = 0.5,
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
                                    ce = CsfpGeneralPositionFold(Covariance()), minra = 5)
     st = partial_fit!(pe, PO.port_opt_view(rd, 1:120, :))
     st = partial_fit!(st, PO.port_opt_view(rd, 121:200, :))

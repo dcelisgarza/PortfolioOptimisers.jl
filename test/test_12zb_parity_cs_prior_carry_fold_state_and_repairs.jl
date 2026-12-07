@@ -160,7 +160,7 @@ end
         # rows with no fill into the `ce` of the prior, so the state keeps no row with no
         # fill. The fold of the default `ExpWeightedCovariance` is its batch recursion, so
         # the carry equals the batch fit to the last bit (#1594).
-        pe = CrossSectionalFactorPrior(; lambda = 1, th = 0.1, style...)
+        pe = CrossSectionalFactorPrior(; lambda = 1, t = 0.1, style...)
         for (k, x) in enumerate(stream(pe, rd, e))
             @test near(x.pr, batch(pe, k, rd, e))
             st = x.pe.cache
@@ -170,7 +170,7 @@ end
         end
         # A `ce` that does not fold makes the state keep the rows with no fill, and the call
         # with no data estimates the correlation over them again.
-        pe = CrossSectionalFactorPrior(; lambda = 1, th = 0.1,
+        pe = CrossSectionalFactorPrior(; lambda = 1, t = 0.1,
                                        ce = Covariance(; alg = SemiMoment()), style...)
         for (k, x) in enumerate(stream(pe, rd, e))
             @test near(x.pr, batch(pe, k, rd, e))
@@ -181,7 +181,7 @@ end
         # A `ce` with a finite fill value folds the filled rows with no mask, as the batch
         # fit estimates them. Its fold is Welford's recursion, which equals the batch fit up
         # to round-off.
-        pe = CrossSectionalFactorPrior(; lambda = 1, th = 0.1, ce = Covariance(), style...)
+        pe = CrossSectionalFactorPrior(; lambda = 1, t = 0.1, ce = Covariance(), style...)
         for (k, x) in enumerate(stream(pe, rd, e))
             b = batch(pe, k, rd, e)
             @test isnothing(x.pe.cache.Sc)

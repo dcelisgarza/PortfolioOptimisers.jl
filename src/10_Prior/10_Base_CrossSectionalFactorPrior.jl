@@ -1005,14 +1005,14 @@ Where:
 
 # Algorithm
 
- 1. If `th` is zero, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
+ 1. If `t` is zero, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
  2. If `S` is `nothing`, the carry fold folded `ce` over the rows, so read `C` from the state of `ce` with the call of `Statistics.cov` with no data.
  3. Otherwise, take the rows with [`cross_sectional_correlation_rows`](@ref), with their keyword arguments and `ce` over those rows. Estimate the covariance `C` of the rows with that `ce`. When it keeps no row, the rows observe no pair, so `C` is the identity and no estimator runs. Expand `C` with [`expand_moment`](@ref) onto every asset, with `NaN` at each asset that the rows leave out. The threshold gives such an asset the diagonal, unless the Scatter Completion `scomp` gives its pairs a correlation through [`cross_sectional_complete_scatter`](@ref).
  4. Threshold, rescale and repair `C` with [`cross_sectional_thresholded_covariance`](@ref).
 
 # Arguments
 
-  - `th`: The correlation threshold.
+  - `t`: The correlation threshold.
   - `ce`: Covariance estimator of the standardised idiosyncratic returns. When `S` is `nothing`, it is the estimator that the carry fold folded over them.
   - `pdm`: Positive definite matrix estimator, or `nothing`.
   - `scomp`: Scatter Completion, a member of [`AbstractScatterCompletion`](@ref). It reads only `S`, so it does nothing when `S` is `nothing`.
@@ -1023,8 +1023,8 @@ Where:
 
 # Returns
 
-  - `esigma::VecNum`: The latest idiosyncratic variances, when `th` is zero.
-  - `esigma::MatNum`: The idiosyncratic covariance, when `th` is positive.
+  - `esigma::VecNum`: The latest idiosyncratic variances, when `t` is zero.
+  - `esigma::MatNum`: The idiosyncratic covariance, when `t` is positive.
 
 # Related
 
@@ -1037,19 +1037,19 @@ Where:
   - [`CrossSectionalFactorModel`](@ref)
   - [`posdef!`](@ref)
 """
-function cross_sectional_idiosyncratic_covariance(th::Real,
+function cross_sectional_idiosyncratic_covariance(t::Real,
                                                   ce::StatsBase.CovarianceEstimator,
                                                   pdm::Option{<:AbstractPosdefEstimator},
                                                   scomp::AbstractScatterCompletion,
                                                   mincore::Option{<:AbstractCountOrFraction},
                                                   S::MatNum, ev::VecNum,
                                                   amsk::AbstractMatrix{<:Bool})
-    if iszero(th)
+    if iszero(t)
         return ev
     end
     cex, X, kw, cmsk = cross_sectional_correlation_rows(ce, mincore, S, amsk)
     # No row observes no pair, so the correlation is the identity, and the block is the
-    # diagonal of `th = 0`. Some estimators raise over no row, so none runs (#2637). An
+    # diagonal of `t = 0`. Some estimators raise over no row, so none runs (#2637). An
     # asset that `ce` does not read takes the diagonal too (#2655). Rows with no asset hold
     # no finite cell, so a `ce` that reads no asset keeps no row.
     N = size(X, 2)
@@ -1065,18 +1065,18 @@ function cross_sectional_idiosyncratic_covariance(th::Real,
     else
         cross_sectional_complete_scatter(scomp, ce, expand_moment(C, cmsk), S, cmsk)
     end
-    return cross_sectional_thresholded_covariance(th, pdm, C, ev)
+    return cross_sectional_thresholded_covariance(t, pdm, C, ev)
 end
-function cross_sectional_idiosyncratic_covariance(th::Real,
+function cross_sectional_idiosyncratic_covariance(t::Real,
                                                   ce::StatsBase.CovarianceEstimator,
                                                   pdm::Option{<:AbstractPosdefEstimator},
                                                   ::AbstractScatterCompletion,
                                                   ::Option{<:AbstractCountOrFraction},
                                                   ::Nothing, ev::VecNum, ::Any)
-    return if iszero(th)
+    return if iszero(t)
         ev
     else
-        cross_sectional_thresholded_covariance(th, pdm, Statistics.cov(ce), ev)
+        cross_sectional_thresholded_covariance(t, pdm, Statistics.cov(ce), ev)
     end
 end
 """
@@ -1910,7 +1910,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the Carry Rule of a [`CrossSectionalFactorPrior`](@ref), the rule that says whether the carry fold accepts a part whose step cost grows with the stream.
 
-The carry fold folds each part that has a fold of its own. It fits every other part again at each step, over every row that the part reads. That refit is exact, but its cost grows with the number of folded observations. Five kinds of part do that, as [`carry_growing_parts`](@ref) states: a factor with no finite look-back, a Return Forecast with no bounded fold, a `ve` that does not fold, a factor prior `pe` that does not fold, and the idiosyncratic correlation under `th > 0` with a `ce` that does not fold. Every test reads the configuration alone, so the constructor of the prior applies the rule. A batch fit and the refit under [`Online`](@ref) ignore it.
+The carry fold folds each part that has a fold of its own. It fits every other part again at each step, over every row that the part reads. That refit is exact, but its cost grows with the number of folded observations. Five kinds of part do that, as [`carry_growing_parts`](@ref) states: a factor with no finite look-back, a Return Forecast with no bounded fold, a `ve` that does not fold, a factor prior `pe` that does not fold, and the idiosyncratic correlation under `t > 0` with a `ce` that does not fold. Every test reads the configuration alone, so the constructor of the prior applies the rule. A batch fit and the refit under [`Online`](@ref) ignore it.
 
 # Interfaces
 
@@ -1923,7 +1923,7 @@ A rule is a marker for dispatch, and it holds no data. In order to implement a n
 ### Arguments
 
   - `carry`: The concrete subtype instance.
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `th`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `t`, `ce`, `choice` and `families`.
 
 ### Returns
 

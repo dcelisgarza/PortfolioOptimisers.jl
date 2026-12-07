@@ -1384,7 +1384,7 @@ The rule accepts every configuration. The carry fold fits a part that does not f
   - A `ve` that does not fold fits every idiosyncratic return again at each step.
   - A factor prior `pe` that does not fold fits every factor return again at each call with no data.
   - A [`BatchChoice`](@ref) with an automatic dropped member folds the factor prior again over every carried factor return at each step that moves the member.
-  - Under `th > 0`, a `ce` that does not fold estimates the idiosyncratic correlation again over every standardised idiosyncratic return at each call with no data. A `ce` that folds, as the default `ExpWeightedCovariance` does, folds the rows of each step.
+  - Under `t > 0`, a `ce` that does not fold estimates the idiosyncratic correlation again over every standardised idiosyncratic return at each call with no data. A `ce` that folds, as the default `ExpWeightedCovariance` does, folds the rows of each step.
 
 [`FoldOnly`](@ref) refuses such a prior in its constructor instead.
 
@@ -1447,12 +1447,12 @@ Each entry names the part and the method that it lacks. The test reads the confi
  2. List `rfe` when [`cross_sectional_forecast_reads_panel`](@ref) answers `true`, because the forecast fits again over every row. Otherwise list it when its [`carry_lookback`](@ref) is `nothing`, because the carry keeps every row under it.
  3. List `ve` when [`supports_partial_fit`](@ref) answers `false`.
  4. List `pe` when [`carry_folds`](@ref) answers `false`.
- 5. List `th` when it is positive and [`supports_partial_fit`](@ref) answers `false` for `ce`, because the idiosyncratic correlation then has no fold.
+ 5. List `t` when it is positive and [`supports_partial_fit`](@ref) answers `false` for `ce`, because the idiosyncratic correlation then has no fold.
  6. List `choice` with [`carry_choice_parts`](@ref) when it is a [`BatchChoice`](@ref) with an automatic dropped member, because a step that moves the member folds the factor prior again over every carried factor return.
 
 # Arguments
 
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `th`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `t`, `ce`, `choice` and `families`.
 
 # Returns
 
@@ -1474,8 +1474,8 @@ function carry_growing_parts(cfg::Union{CrossSectionalFactorPrior, NamedTuple}):
                                    "`ve` ($(nameof(typeof(cfg.ve)))) does not fold, so each step fits every idiosyncratic return again. It needs a method of `partial_fit!` and of `supports_partial_fit`"),
                 carry_growing_part(!carry_folds(cfg.pe),
                                    "the factor prior `pe` ($(nameof(typeof(cfg.pe)))) does not fold, so it fits every factor return again. It needs a method of `carry_folds`, beside `partial_fit!` and `prior` with no data. An `EmpiricalPrior` folds when its `me` and `ce` answer `supports_partial_fit`"),
-                carry_growing_part(cfg.th > 0 && !supports_partial_fit(cfg.ce),
-                                   "`th = $(cfg.th)` estimates the idiosyncratic correlation again over every row, because `ce` ($(nameof(typeof(cfg.ce)))) does not fold. Set `th = 0`, or give a `ce` that answers `supports_partial_fit`"),
+                carry_growing_part(cfg.t > 0 && !supports_partial_fit(cfg.ce),
+                                   "`t = $(cfg.t)` estimates the idiosyncratic correlation again over every row, because `ce` ($(nameof(typeof(cfg.ce)))) does not fold. Set `t = 0`, or give a `ce` that answers `supports_partial_fit`"),
                 carry_choice_parts(cfg.choice, cfg.families))
 end
 """
@@ -1592,7 +1592,7 @@ The method that Julia selects is the algorithm.
 # Arguments
 
   - `carry`: The Carry Rule of the prior.
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `th`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `t`, `ce`, `choice` and `families`.
 
 # Validation
 

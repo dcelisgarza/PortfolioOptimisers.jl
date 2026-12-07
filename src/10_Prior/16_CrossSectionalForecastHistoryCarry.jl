@@ -173,7 +173,7 @@ Brings the standardised idiosyncratic returns of the carry fold of a Cross-Secti
 
 The standardised return of an observation reads the residual, the variance and the active mask of that observation alone, and the fill reads the other assets of the same observation. A step that fits the new observations alone changes no past residual and no past variance, so the state keeps its rows and appends the rows of the new observations. A step that fits every observation again can change every row, so it makes every row again. The call with no data then reads the rows as they are, and its cost does not grow with the history. The residuals of the step take the Leverage-One Mask of the prior through [`leverage_one_residuals`](@ref) before the standardisation, as the batch fit does, so the carry fold equals the batch fit.
 
-Under a threshold `th` above zero, the idiosyncratic correlation reads the rows with no fill, and [`cross_sectional_carry_correlation`](@ref) brings them up. A `ce` that folds, as [`supports_partial_fit`](@ref) answers, folds the rows of the step with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps. So the state keeps the folded `ce` and no row with no fill, and the call with no data reads the correlation from the state of `ce`. A step that fits every observation again folds every row into the `ce` of the prior again. A `ce` that does not fold makes the state keep the rows with no fill, and the call with no data estimates the correlation over them again.
+Under a threshold `t` above zero, the idiosyncratic correlation reads the rows with no fill, and [`cross_sectional_carry_correlation`](@ref) brings them up. A `ce` that folds, as [`supports_partial_fit`](@ref) answers, folds the rows of the step with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps. So the state keeps the folded `ce` and no row with no fill, and the call with no data reads the correlation from the state of `ce`. A step that fits every observation again folds every row into the `ce` of the prior again. A `ce` that does not fold makes the state keep the rows with no fill, and the call with no data estimates the correlation over them again.
 
 # Arguments
 
@@ -184,7 +184,7 @@ Under a threshold `th` above zero, the idiosyncratic correlation reads the rows 
 
 # Returns
 
-  - `st::CrossSectionalCarryState`: The state with `S` at every fitted observation. When the threshold `th` of the prior is not zero, it also holds the folded `ce`, or `Sc` at every fitted observation when `ce` does not fold.
+  - `st::CrossSectionalCarryState`: The state with `S` at every fitted observation. When the threshold `t` of the prior is not zero, it also holds the folded `ce`, or `Sc` at every fitted observation when `ce` does not fold.
 
 # Related
 
@@ -222,11 +222,11 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Brings the input of the idiosyncratic correlation of the carry fold of a Cross-Sectional Factor Prior up to its fitted observations.
 
-[`cross_sectional_carry_standardised`](@ref) calls it with the rows of a step. Under a threshold `th` above zero, the correlation reads the standardised idiosyncratic returns with no fill.
+[`cross_sectional_carry_standardised`](@ref) calls it with the rows of a step. Under a threshold `t` above zero, the correlation reads the standardised idiosyncratic returns with no fill.
 
 # Algorithm
 
- 1. Return no rows and no estimator when `th` is zero, because the correlation reads no residual.
+ 1. Return no rows and no estimator when `t` is zero, because the correlation reads no residual.
  2. Standardise the rows of the step with no fill with [`cross_sectional_standardised_residuals`](@ref).
  3. When `pe.ce` does not fold, as [`supports_partial_fit`](@ref) answers, append the rows to `Sc0`. The call with no data estimates the correlation over them again. Do the same when `pe.ce` answers `true` to [`needs_general_position`](@ref) and its [`gap_fill_value`](@ref) is finite. Such a `ce` reads the assets of [`cross_sectional_scatter_assets`](@ref) over every fitted observation, and a step does not know them.
  4. Otherwise, fold the rows into `ce0` with [`partial_fit!`](@ref), under the rule of [`cross_sectional_correlation_rows`](@ref) for the gaps, and keep no row. When `ce0` is `nothing`, fold them into `pe.ce`. The call with no data reads the correlation from the state of `ce`. A step that this rule leaves with no row folds nothing and keeps `ce0`. While `ce0` is `nothing`, the state carries no `ce`. The call with no data then estimates the correlation over every fitted observation, as the batch fit does.
@@ -252,7 +252,7 @@ Brings the input of the idiosyncratic correlation of the carry fold of a Cross-S
 """
 function cross_sectional_carry_correlation(pe::CrossSectionalFactorPrior, Sc0, ce0,
                                            E::MatNum, V::MatNum, A::AbstractMatrix{<:Bool})
-    if iszero(pe.th)
+    if iszero(pe.t)
         return (; Sc = nothing, ce = nothing)
     end
     Sc = cross_sectional_standardised_residuals(E, V, A; filled = false)
@@ -621,13 +621,13 @@ Return the idiosyncratic covariance of the latest observation from the covarianc
 # Algorithm
 
  1. Convert `C` to the correlation `R`.
- 2. Set to zero every entry of `R` off the diagonal whose magnitude does not exceed `th`, and set the diagonal to one. This step also sets a non-finite correlation to zero.
+ 2. Set to zero every entry of `R` off the diagonal whose magnitude does not exceed `t`, and set the diagonal to one. This step also sets a non-finite correlation to zero.
  3. Rescale `R` by the latest idiosyncratic volatilities, giving `D`. Copy the lower triangle of `D` into the upper one, so `D` is exactly symmetric.
  4. Make the block of `D` over the assets with a finite variance positive definite with [`posdef!`](@ref).
 
 # Arguments
 
-  - `th`: The correlation threshold, above zero.
+  - `t`: The correlation threshold, above zero.
   - `pdm`: Positive definite matrix estimator, or `nothing`.
   - `C`: The covariance of the standardised idiosyncratic returns, `assets × assets`.
   - `ev`: The latest idiosyncratic variances, one per asset.
@@ -641,13 +641,13 @@ Return the idiosyncratic covariance of the latest observation from the covarianc
   - [`cross_sectional_idiosyncratic_covariance`](@ref)
   - [`posdef!`](@ref)
 """
-function cross_sectional_thresholded_covariance(th::Real,
+function cross_sectional_thresholded_covariance(t::Real,
                                                 pdm::Option{<:AbstractPosdefEstimator},
                                                 C::MatNum, ev::VecNum)
     s = sqrt.(LinearAlgebra.diag(C))
     R = StatsBase.cov2cor(Matrix(C), s)
     for k in CartesianIndices(R)
-        if k[1] != k[2] && !(abs(R[k]) > th)
+        if k[1] != k[2] && !(abs(R[k]) > t)
             R[k] = zero(eltype(R))
         end
     end
