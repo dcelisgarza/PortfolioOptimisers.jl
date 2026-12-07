@@ -708,11 +708,79 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         end
         @test PO.supports_partial_fit(Coskewness())
         @test PO.supports_partial_fit(Cokurtosis())
+        # The answer reads the refusal of `partial_fit!` (#2658).
+        wt = StatsBase.Weights(ones(10))
+        for (T, kw) in ((Coskewness, (; me = RobustExpectedReturns())),
+                        (Coskewness, (; me = SimpleExpectedReturns(; w = wt))),
+                        (Coskewness, (; w = wt)), (Cokurtosis, (; me = MedianExpectedReturns())),
+                        (Cokurtosis, (; w = wt)), (Covariance, (; me = RobustExpectedReturns())),
+                        (Covariance, (; w = wt)), (GeneralCovariance, (; w = wt)))
+            @test !PO.supports_partial_fit(T(; kw...))
+        end
+        @test !PO.supports_partial_fit(SimpleExpectedReturns(; w = wt))
+        @test !PO.supports_partial_fit(SimpleVariance(; w = wt))
+        @test !PO.supports_partial_fit(SimpleVariance(; me = RobustExpectedReturns()))
+        @test PO.supports_partial_fit(SimpleExpectedReturns())
+        @test PO.supports_partial_fit(SimpleVariance())
+        @test PO.supports_partial_fit(GeneralCovariance())
+        @test PO.supports_partial_fit(Covariance())
+        @test PO.supports_partial_fit(Covariance(; me = SimpleExpectedReturns()))
         # `Online` keeps the rows, so the step runs and the estimate is the batch one.
         warm = PO.update_online_estimator(Online(ske))
         @test PO.supports_partial_fit(warm)
         @test isapprox(last(coskewness(partial_fit!(warm, X10))),
                        last(coskewness(ske, X10)); atol = 1e-14)
+    end
+
+    @testset "supports_partial_fit answers what partial_fit! accepts, under a fixed w and under a buffer (#2669)" begin
+        # A reader takes the fold route when the answer is `true`, so an answer that
+        # `partial_fit!` refuses raised later, at a call that named no field. A sample buffer
+        # that `Online` seeds takes the buffer route, which refits with the weights, so the
+        # answer is `true` there with `w` set too.
+        X10 = randn(StableRNG(2669), 10, 3)
+        w = pweights(fill(0.1, 10))
+        accepts = function (est)
+            return try
+                partial_fit!(est, X10)
+                true
+            catch e
+                isa(e, ArgumentError) || rethrow()
+                false
+            end
+        end
+        gcw = GeneralCovariance(; w = w)
+        for (wtd, plain) in ((SimpleExpectedReturns(; w = w), SimpleExpectedReturns()),
+                             (SimpleVariance(; w = w), SimpleVariance()),
+                             (SimpleVariance(; me = SimpleExpectedReturns(; w = w)), SimpleVariance()),
+                             (gcw, GeneralCovariance()), (Covariance(; w = w), Covariance()),
+                             (Covariance(; ce = gcw), Covariance()),
+                             (Covariance(; me = SimpleExpectedReturns(; w = w)), Covariance()),
+                             (Coskewness(; w = w), Coskewness()), (Cokurtosis(; w = w), Cokurtosis()),
+                             (PortfolioOptimisersCovariance(; ce = Covariance(; ce = gcw)),
+                              PortfolioOptimisersCovariance()),
+                             (GeodesicShrinkageCovariance(; ce = Covariance(; w = w)),
+                              GeodesicShrinkageCovariance()))
+            @test !PO.supports_partial_fit(wtd)
+            @test !accepts(wtd)
+            warm = PO.update_online_estimator(Online(wtd))
+            @test PO.supports_partial_fit(warm)
+            @test accepts(warm)
+            @test PO.supports_partial_fit(plain)
+            @test accepts(plain)
+        end
+        # A windowed estimator under a `SeedWindow` answers `true` with `w` set, and its fold
+        # refuses the weights by name: a refit over the carried rows would cut the window again.
+        sw = WindowedExpectedReturns(; window = 5, rule = SeedWindow(),
+                                     w = pweights(fill(0.2, 5)))
+        @test PO.supports_partial_fit(sw)
+        @test_throws "observation weights" partial_fit!(sw, X10)
+        # The forecaster of an online selection rule with a fixed `w` takes the refit arm over
+        # the rows that the head holds. With `true`, the fold arm raised at the first row.
+        mew = SimpleExpectedReturns(; w = pweights([1.0]))
+        @test isnothing(PO.forecaster_seed(mew))
+        x = 1 .+ X10[1, :]
+        @test PO.forecast_relative(mew, PO.forecaster_seed(mew), x, nothing, nothing)[2] ≈ x
+        @test isa(PO.forecaster_seed(SimpleExpectedReturns()), PO.ForecasterState)
     end
 
     @testset "An alg step that reads no value of the sample folds (#2231)" begin

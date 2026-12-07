@@ -21,4 +21,16 @@ PortfolioOptimisers.assert_batch_entry
 PortfolioOptimisers.online_state_seed(::Union{PortfolioOptimisers.AbstractEstimator, StatsBase.CovarianceEstimator}, ::PortfolioOptimisers.Option{<:Integer})
 PortfolioOptimisers.tree_path
 PortfolioOptimisers.element_path
+PortfolioOptimisers.TD_Option
+PortfolioOptimisers.TD
+PortfolioOptimisers.fold_less_value
+PortfolioOptimisers.NestedScheduleHolder
+PortfolioOptimisers.schedule_reachable
+PortfolioOptimisers.nested_schedule_fields
+PortfolioOptimisers.IN_FOLD
+PortfolioOptimisers.reset_time_dependent_fit
+PortfolioOptimisers.assert_time_dependent_substitution
+PortfolioOptimisers.substitute_time_dependent_entries
+PortfolioOptimisers.time_dependent_stand_in
+PortfolioOptimisers.schedule_entries
 ```

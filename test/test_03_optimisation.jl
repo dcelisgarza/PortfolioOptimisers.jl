@@ -1819,9 +1819,15 @@ end
         empty!(SUB03E_LOG)
         args = (; a = TimeDependent([1, 2]; default = 3), b = TimeDependent([4, 5]))
         @test isnothing(PO.assert_time_dependent_substitution(Sub03e, args, (; b = 6)))
-        # `a` runs its two entries and its default with `b` at its static default 6, then
-        # `b` runs its two entries with `a` at its default 3.
-        @test SUB03E_LOG == [(1, 6), (2, 6), (3, 6), (3, 4), (3, 5)]
+        # Two schedules of one length run in lockstep: fold `i` checks entry `i` of each.
+        # Then `a` runs its default with `b` at its static default 6.
+        @test SUB03E_LOG == [(1, 4), (2, 5), (3, 6)]
+        # Schedules of different lengths: `a` runs its two entries and its default with `b`
+        # at its static default 6, then `b` runs its three entries with `a` at its default 3.
+        empty!(SUB03E_LOG)
+        args = (; a = TimeDependent([1, 2]; default = 3), b = TimeDependent([4, 5, 7]))
+        @test isnothing(PO.assert_time_dependent_substitution(Sub03e, args, (; b = 6)))
+        @test SUB03E_LOG == [(1, 6), (2, 6), (3, 6), (3, 4), (3, 5), (3, 7)]
         # A function schedule in a required field has no stand-in, so nothing is called.
         empty!(SUB03E_LOG)
         args = (; a = TimeDependent(c -> 1), b = TimeDependent([4, 5]))

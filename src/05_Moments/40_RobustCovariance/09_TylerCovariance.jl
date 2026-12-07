@@ -49,20 +49,22 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     TylerCovariance(;
-        me::Option{<:AbstractExpectedReturnsEstimator} = nothing,
-        ve::Option{<:StatsBase.CovarianceEstimator} = nothing,
-        shr::Option{<:TylerShrinkage} = nothing,
+        me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
+        ve::TD_Option{<:StatsBase.CovarianceEstimator} = nothing,
+        shr::TD_Option{<:TylerShrinkage} = nothing,
         w::Option{<:ObsWeights} = nothing,
-        q::Number = 0.975,
+        q::TD{<:Number} = 0.975,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> TylerCovariance
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `w` takes no schedule, because [`factory`](@ref) replaces it with the weights of the observations of each fit. `cache` holds the state of an incremental fit, so it takes no schedule either.
 
 ## Validation
 
   - $(val_dict[:oow])
   - `0 < q < 1`.
+
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
 ## Propagated parameters
 
@@ -140,22 +142,27 @@ TylerCovariance
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
-    function TylerCovariance(me::Option{<:AbstractExpectedReturnsEstimator},
-                             ve::Option{<:StatsBase.CovarianceEstimator},
-                             shr::Option{<:TylerShrinkage}, w::Option{<:ObsWeights},
-                             q::Number, cache::Option{<:AbstractPartialFitState})
+    function TylerCovariance(me::TD_Option{<:AbstractExpectedReturnsEstimator},
+                             ve::TD_Option{<:StatsBase.CovarianceEstimator},
+                             shr::TD_Option{<:TylerShrinkage}, w::Option{<:ObsWeights},
+                             q::TD{<:Number}, cache::Option{<:AbstractPartialFitState})
         assert_nonempty_nonneg_finite_val(w, :w)
         assert_open_probability(q, :q)
+        assert_time_dependent_substitution(TylerCovariance, (; me, ve, shr, w, q, cache),
+                                           time_dependent_field_defaults(TylerCovariance))
         return new{typeof(me), typeof(ve), typeof(shr), typeof(w), typeof(q),
                    typeof(cache)}(me, ve, shr, w, q, cache)
     end
 end
-function TylerCovariance(; me::Option{<:AbstractExpectedReturnsEstimator} = nothing,
-                         ve::Option{<:StatsBase.CovarianceEstimator} = nothing,
-                         shr::Option{<:TylerShrinkage} = nothing,
-                         w::Option{<:ObsWeights} = nothing, q::Number = 0.975,
+function TylerCovariance(; me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
+                         ve::TD_Option{<:StatsBase.CovarianceEstimator} = nothing,
+                         shr::TD_Option{<:TylerShrinkage} = nothing,
+                         w::Option{<:ObsWeights} = nothing, q::TD{<:Number} = 0.975,
                          cache::Option{<:AbstractPartialFitState} = nothing)::TylerCovariance
     return TylerCovariance(me, ve, shr, w, q, cache)
+end
+function time_dependent_field_defaults(::Type{<:TylerCovariance})::NamedTuple
+    return (; q = 0.975)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -196,12 +203,13 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
 
 # Algorithm
 
- 1. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
- 2. Resolve the observation weights with [`get_observation_weights`](@ref), and refuse a vector of another length.
- 3. Take the fixed centre with [`robust_centre`](@ref), or `nothing` for the joint location.
- 4. Find the location and the covariance with [`tyler_fit`](@ref).
- 5. Compute the squared distance of each observation in the metric of the covariance with [`squared_distances`](@ref). The weight of an observation is `p / d2`, and zero for an observation that [`away_from_centre`](@ref) excludes.
- 6. Flag the outliers with [`robust_outliers`](@ref).
+ 1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
+ 2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
+ 3. Resolve the observation weights with [`get_observation_weights`](@ref), and refuse a vector of another length.
+ 4. Take the fixed centre with [`robust_centre`](@ref), or `nothing` for the joint location.
+ 5. Find the location and the covariance with [`tyler_fit`](@ref).
+ 6. Compute the squared distance of each observation in the metric of the covariance with [`squared_distances`](@ref). The weight of an observation is `p / d2`, and zero for an observation that [`away_from_centre`](@ref) excludes.
+ 7. Flag the outliers with [`robust_outliers`](@ref).
 
 # Arguments
 
@@ -230,6 +238,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
 """
 function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = nothing,
                       kwargs...)
+    ce = reset_time_dependent_fit(ce)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     n, p = size(X)
@@ -246,11 +255,12 @@ end
 function effective_observation_count(ce::TylerCovariance, X::MatNum; kwargs...)
     return observation_weight_count(get_observation_weights(ce.w, X), size(X, 1))
 end
-# The shape reads the observation weights, as the fit does (#2604, #2612). `fit_rows_message`
-# documents every method.
+# The shape reads the observation weights, as the fit does (#2604, #2612). A schedule takes its
+# value outside every fold loop first, as in the fit. `fit_rows_message` documents every method.
 function fit_rows_message(ce::TylerCovariance, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    ce = reset_time_dependent_fit(ce)
     wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
     fixed = !isnothing(ce.me)
     return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, fixed), ce, X, pnl,

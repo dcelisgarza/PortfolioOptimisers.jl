@@ -266,6 +266,7 @@ end
 
 """
     needs_general_position(est::AbstractRobustCovarianceEstimator) -> Bool
+    needs_general_position(est::RobustExpectedReturns) -> Bool
     needs_general_position(est::Union{AbstractCovarianceEstimator,
                                       AbstractExpectedReturnsEstimator}) -> Bool
     needs_general_position(est) -> Bool
@@ -282,7 +283,7 @@ A covariance or an expected returns estimator of your own reads the answer of it
 
 The method that Julia selects is the algorithm.
 
- 1. On an [`AbstractRobustCovarianceEstimator`](@ref), return `true`.
+ 1. On an [`AbstractRobustCovarianceEstimator`](@ref) or a [`RobustExpectedReturns`](@ref), return `true`. The adapter fits a robust scatter, also when its `ce` is a [`TimeDependent`](@ref) schedule.
  2. On another covariance or expected returns estimator, return `true` when a field of `est` answers `true`. A wrapper such as [`PortfolioOptimisersCovariance`](@ref) then answers for the estimator that it holds. A [`Covariance`](@ref) whose `me` is a [`RobustExpectedReturns`](@ref) answers `true` too.
  3. On every other value, return `false`.
 

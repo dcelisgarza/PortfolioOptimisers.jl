@@ -161,15 +161,17 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ConditionNumberIntensity(;
-        max_cond::Number = 50,
-        joint_fit::Option{<:AbstractJointFitRule} = ClimbJointFit()
+        max_cond::TD{<:Number} = 50,
+        joint_fit::TD_Option{<:AbstractJointFitRule} = ClimbJointFit()
     ) -> ConditionNumberIntensity
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
 
 ## Validation
 
   - `max_cond > 1`.
+
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
 # Examples
 
@@ -200,16 +202,25 @@ ConditionNumberIntensity
     $(field_dict[:cn_joint_fit])
     """
     joint_fit
-    function ConditionNumberIntensity(max_cond::Number,
-                                      joint_fit::Option{<:AbstractJointFitRule})
-        @argcheck(max_cond > one(max_cond),
-                  DomainError(max_cond, "`max_cond` must be larger than 1, got $max_cond"))
+    function ConditionNumberIntensity(max_cond::TD{<:Number},
+                                      joint_fit::TD_Option{<:AbstractJointFitRule})
+        if !isa(max_cond, TimeDependent)
+            @argcheck(max_cond > one(max_cond),
+                      DomainError(max_cond,
+                                  "`max_cond` must be larger than 1, got $max_cond"))
+        end
+        assert_time_dependent_substitution(ConditionNumberIntensity,
+                                           (; max_cond, joint_fit),
+                                           time_dependent_field_defaults(ConditionNumberIntensity))
         return new{typeof(max_cond), typeof(joint_fit)}(max_cond, joint_fit)
     end
 end
-function ConditionNumberIntensity(; max_cond::Number = 50,
-                                  joint_fit::Option{<:AbstractJointFitRule} = ClimbJointFit())::ConditionNumberIntensity
+function ConditionNumberIntensity(; max_cond::TD{<:Number} = 50,
+                                  joint_fit::TD_Option{<:AbstractJointFitRule} = ClimbJointFit())::ConditionNumberIntensity
     return ConditionNumberIntensity(max_cond, joint_fit)
+end
+function time_dependent_field_defaults(::Type{<:ConditionNumberIntensity})::NamedTuple
+    return (; max_cond = 50, joint_fit = ClimbJointFit())
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -465,20 +476,22 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MCDShrinkage(;
-        tgt::CovarianceShrinkageTarget = DiagonalTarget(),
-        intensity::Union{Number, AbstractSubsetShrinkageIntensity} = ConditionNumberIntensity()
+        tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
+        intensity::TD{<:Union{Number, AbstractSubsetShrinkageIntensity}} = ConditionNumberIntensity()
     ) -> MCDShrinkage
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
 
 ## Validation
 
   - A matrix `tgt` is square, finite, symmetric and positive definite, as [`assert_shrinkage_target`](@ref) states.
   - A number `intensity` is in `[0, 1]`.
 
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
+
 ## View parameters
 
-[`port_opt_view`](@ref) slices a matrix `tgt` on both axes, and keeps a target rule as it is.
+[`port_opt_view`](@ref) slices a matrix `tgt` on both axes, and keeps a target rule as it is. It slices each matrix of a schedule in `tgt` the same way.
 
 # Examples
 
@@ -510,16 +523,21 @@ MCDShrinkage
     $(field_dict[:rob_intensity])
     """
     intensity
-    function MCDShrinkage(tgt::CovarianceShrinkageTarget,
-                          intensity::Union{Number, AbstractSubsetShrinkageIntensity})
+    function MCDShrinkage(tgt::TD{<:CovarianceShrinkageTarget},
+                          intensity::TD{<:Union{Number, AbstractSubsetShrinkageIntensity}})
         assert_shrinkage_target(tgt)
         assert_closed_unit_interval(intensity, :intensity)
+        assert_time_dependent_substitution(MCDShrinkage, (; tgt, intensity),
+                                           time_dependent_field_defaults(MCDShrinkage))
         return new{typeof(tgt), typeof(intensity)}(tgt, intensity)
     end
 end
-function MCDShrinkage(; tgt::CovarianceShrinkageTarget = DiagonalTarget(),
-                      intensity::Union{Number, AbstractSubsetShrinkageIntensity} = ConditionNumberIntensity())::MCDShrinkage
+function MCDShrinkage(; tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
+                      intensity::TD{<:Union{Number, AbstractSubsetShrinkageIntensity}} = ConditionNumberIntensity())::MCDShrinkage
     return MCDShrinkage(tgt, intensity)
+end
+function time_dependent_field_defaults(::Type{<:MCDShrinkage})::NamedTuple
+    return (; tgt = DiagonalTarget(), intensity = ConditionNumberIntensity())
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -537,21 +555,23 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     TylerShrinkage(;
-        alg::AbstractTylerShrinkageAlgorithm = TraceNormalisedShrinkage(),
-        tgt::CovarianceShrinkageTarget = DiagonalTarget(),
-        intensity::Union{Number, AbstractRobustShrinkageIntensity} = OracleIntensity()
+        alg::TD{<:AbstractTylerShrinkageAlgorithm} = TraceNormalisedShrinkage(),
+        tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
+        intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}} = OracleIntensity()
     ) -> TylerShrinkage
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
 
 ## Validation
 
   - A matrix `tgt` is square, finite, symmetric and positive definite, as [`assert_shrinkage_target`](@ref) states.
   - A number `intensity` is in `[0, 1]`.
 
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
+
 ## View parameters
 
-[`port_opt_view`](@ref) slices a matrix `tgt` on both axes, and keeps a target rule as it is.
+[`port_opt_view`](@ref) slices a matrix `tgt` on both axes, and keeps a target rule as it is. It slices each matrix of a schedule in `tgt` the same way.
 
 # Examples
 
@@ -593,29 +613,37 @@ TylerShrinkage
     $(field_dict[:rob_intensity])
     """
     intensity
-    function TylerShrinkage(alg::AbstractTylerShrinkageAlgorithm,
-                            tgt::CovarianceShrinkageTarget,
-                            intensity::Union{Number, AbstractRobustShrinkageIntensity})
+    function TylerShrinkage(alg::TD{<:AbstractTylerShrinkageAlgorithm},
+                            tgt::TD{<:CovarianceShrinkageTarget},
+                            intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}})
         assert_shrinkage_target(tgt)
         assert_closed_unit_interval(intensity, :intensity)
+        assert_time_dependent_substitution(TylerShrinkage, (; alg, tgt, intensity),
+                                           time_dependent_field_defaults(TylerShrinkage))
         return new{typeof(alg), typeof(tgt), typeof(intensity)}(alg, tgt, intensity)
     end
 end
-function TylerShrinkage(; alg::AbstractTylerShrinkageAlgorithm = TraceNormalisedShrinkage(),
-                        tgt::CovarianceShrinkageTarget = DiagonalTarget(),
-                        intensity::Union{Number, AbstractRobustShrinkageIntensity} = OracleIntensity())::TylerShrinkage
+function TylerShrinkage(;
+                        alg::TD{<:AbstractTylerShrinkageAlgorithm} = TraceNormalisedShrinkage(),
+                        tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
+                        intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}} = OracleIntensity())::TylerShrinkage
     return TylerShrinkage(alg, tgt, intensity)
 end
+function time_dependent_field_defaults(::Type{<:TylerShrinkage})::NamedTuple
+    return (; alg = TraceNormalisedShrinkage(), tgt = DiagonalTarget(),
+            intensity = OracleIntensity())
+end
 """
-    port_opt_view(shr::Union{MCDShrinkage{<:MatNum}, TylerShrinkage{<:Any, <:MatNum}}, i, args...)
+    port_opt_view(shr::Union{MCDShrinkage{<:Union{MatNum, TimeDependent}},
+                             TylerShrinkage{<:Any, <:Union{MatNum, TimeDependent}}}, i, args...)
 
 Restricts the fixed target of a robust shrinkage to the assets `i`.
 
-A fixed target is an asset-by-asset matrix, so the method slices it on both axes. [`shrinkage_target`](@ref) builds the target of a rule from the pilot of the data, so a shrinkage with a rule needs no slice, and this method does not take it.
+A fixed target is an asset-by-asset matrix, so the method slices it on both axes. [`shrinkage_target`](@ref) builds the target of a rule from the pilot of the data, so a shrinkage with a rule needs no slice, and this method does not take it. A [`TimeDependent`](@ref) schedule in `tgt` can hold matrices, so the method slices each of them with [`nothing_scalar_array_view`](@ref), which keeps a rule as it is.
 
 # Arguments
 
-  - `shr`: The shrinkage, with a matrix in `tgt`.
+  - `shr`: The shrinkage, with a matrix or a schedule in `tgt`.
   - `i`: Indices of the selected assets.
   - `args...`: Not read.
 
@@ -629,8 +657,9 @@ A fixed target is an asset-by-asset matrix, so the method slices it on both axes
   - [`TylerShrinkage`](@ref)
   - [`nothing_scalar_array_view`](@ref)
 """
-function port_opt_view(shr::Union{MCDShrinkage{<:MatNum}, TylerShrinkage{<:Any, <:MatNum}},
-                       i, args...)
+function port_opt_view(shr::Union{MCDShrinkage{<:Union{MatNum, TimeDependent}},
+                                  TylerShrinkage{<:Any, <:Union{MatNum, TimeDependent}}}, i,
+                       args...)
     return rebuild_struct(shr, (; tgt = nothing_scalar_array_view(shr.tgt, i)))
 end
 """
