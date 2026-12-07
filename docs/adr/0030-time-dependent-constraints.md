@@ -399,3 +399,43 @@ Two consequences follow for the head.
 Per-field schedules *inside* an Allocation Set stay out of scope: they need
 `time_dependent_fields` to descend one level, which contradicts the top-level rule above. The
 shape a caller uses instead is a schedule of whole sets, or a callable that builds the fold's set.
+
+## Amendment (2026-12-07)
+
+Issue #2644 gives every configuration field of the robust covariance estimators a schedule. Such
+an estimator sits below the fields of the optimiser: in the covariance estimator of the prior, or
+in the expected returns of the prior. So `time_dependent_fields` now descends, and the top-level
+rule above holds for the optimisers alone.
+
+- **The walk enters an estimator or an algorithm.** `time_dependent_candidate_fields` returns the
+  typed fields, then the fields of `nested_schedule_fields`, a generated function over
+  `fieldtype` like `typed_time_dependent_fields`. A field joins when its concrete type is an
+  estimator or an algorithm, not an optimiser and not a schedule, and a field below it can hold a
+  schedule (`schedule_reachable`). A type that holds no schedule still folds to an empty tuple at
+  compile time, so a prior with a plain covariance estimator costs the walk nothing. The walk does
+  not enter a vector, as `estimator_fields` does not.
+- **An optimiser stays the business of its family.** A nested optimiser keeps the walk of
+  `update_time_dependent_estimator`, so the descent stops at it. `JuMPOptimiser` leaves its
+  `cbe` out of the descent, because its block slots answer under their flat names already.
+- **The slot methods dispatch on the value.** `schedule_slot_resolves`, `resolve_schedule_slot`,
+  `reset_schedule_slot` and `assert_schedule_slot_fold_count` take a schedule, an estimator to
+  descend into, an optimiser or any other value. A schedule whose entry holds schedules resolves
+  them at the same fold, and its entries are sized before any fold runs.
+- **A fit outside every fold loop resets.** A robust covariance estimator can be fitted with no
+  optimiser, so its `fit` starts with `reset_time_dependent_fields`, the reset of `_optimise`. An
+  estimator with no schedule passes unchanged.
+- **The declarations moved.** `TimeDependent`, `NoDefault`, `PreviousWeightsFunction`,
+  `TimeDependentCallable`, `TD` and `TD_Option` moved to `src/01_Base/15_Online_b.jl`, because a
+  field bound of a moment estimator names them, and the moments load before the optimisers. The
+  machinery of the fold loop stays in `03_TimeDependent.jl`.
+- **A default that reads another field reads its value outside every fold loop.** The default of
+  `ssc` of `MCDCovariance` reads `shr`, and the default of `q` of `MMCovariance` reads `s`. Both
+  read `fold_less_value`, the `default` of a schedule or the static default of the field, and the
+  method of `time_dependent_field_defaults` for the value computes the same default.
+
+Execution control still takes no schedule: `rng`, `seed` and `cache`. The observation weights `w`
+of `TylerCovariance` take none either, because `factory` replaces them at each fit.
+
+`needs_previous_weights` and `schedule_reads_previous_weights` take a method for an estimator or
+an algorithm that walks its schedules, so a `PreviousWeightsFunction` in a nested field makes the
+fold loop run in sequence, and it reads the weights of the previous fold.

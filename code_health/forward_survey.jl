@@ -1180,6 +1180,9 @@ const RULED_DEFAULTS = Dict{Symbol, Tuple{String, String}}(#
                                                            :ucs_risk_measure =>
                                                                ("keep (default)",
                                                                 "a traversal owns the identity on a leaf and ignores its context slots, as `bind_data_benchmark` does (#2108, #2318)"),
+                                                           :fold_less_value =>
+                                                               ("keep (default)",
+                                                                "a pass-through: a value that is not a schedule is its own value outside every fold loop, as `something(x)` returns a value that is not `nothing`. A keyword default of any field reads it, so the set that reaches it is open (#2644)"),
                                                            :resolve_ellipsoid_chol =>
                                                                ("keep (default)",
                                                                 "a resolution step owns the identity on every set but the ellipsoid with no factor: the `ucs` slot is open to every estimator, result and extension, and only that ellipsoid has a factor to fill, as `ucs_risk_measure` does (#2108, #2379)"),
