@@ -450,6 +450,35 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         rs_fit_bytes(ce)
         @test rs_fit_bytes(ce) == 0
     end
+    @testset "The limit of a fit reads the estimator that the fit reads" begin
+        # Four rows of four assets trip the limit of each robust fit, so each message is a
+        # cause. A schedule takes its value outside every fold loop first, as in the fit.
+        Xs = RS_X[1:4, :]
+        infold(f) = Base.ScopedValues.with(f, RSP.IN_FOLD => true)
+        for ce in (MCDCovariance(; alpha = TimeDependent([0.75, 0.6])),
+                   TylerCovariance(; q = TimeDependent([0.9])),
+                   SCovariance(; rho = TimeDependent([RockeRho()])),
+                   MMCovariance(; s = TimeDependent([SCovariance()])),
+                   RobustExpectedReturns(; ce = TimeDependent([MCDCovariance(), TylerCovariance()])))
+            msg = RSP.fit_rows_message(ce, Xs)
+            @test !isnothing(msg)
+            @test msg == RSP.fit_rows_message(RSP.reset_time_dependent_fields(ce), Xs)
+            @test_throws ArgumentError infold(() -> RSP.fit_rows_message(ce, Xs))
+        end
+        # A prior reads the limit before its fit.
+        for ce in (MCDCovariance(; alpha = TimeDependent([0.75, 0.6])),
+                   TylerCovariance(; shr = TimeDependent([TylerShrinkage()])),
+                   SCovariance(; rho = TimeDependent([RockeRho()])))
+            pe(c) = EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = c))
+            @test prior(pe(ce), RS_X).sigma ==
+                  prior(pe(RSP.reset_time_dependent_fields(ce)), RS_X).sigma
+        end
+        # The adapter fits a robust scatter whatever its schedule holds.
+        @test RSP.needs_general_position(RobustExpectedReturns(;
+                                                               ce = TimeDependent([MCDCovariance(),
+                                                                                   TylerCovariance()])))
+        @test RSP.needs_general_position(Covariance(; me = RobustExpectedReturns()))
+    end
     @testset "Construction checks each entry" begin
         @test_throws DomainError MCDCovariance(; alpha = TimeDependent([0.5, 0.4]))
         @test_throws DomainError MCDCovariance(; q = TimeDependent([0.9, 1.0]))

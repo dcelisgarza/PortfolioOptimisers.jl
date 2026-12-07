@@ -409,10 +409,11 @@ function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothin
     return mcd_reweight(ce.rw, ce, smp, raw)
 end
 # The subset and the small-sample factors read the observations of the window and the assets
-# of its Coverage Universe, as the fit does (#2604, #2612). `fit_rows_message` documents every
-# method.
+# of its Coverage Universe, as the fit does (#2604, #2612). A schedule takes its value outside
+# every fold loop first, as in the fit. `fit_rows_message` documents every method.
 function fit_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    ce = reset_time_dependent_fit(ce)
     return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p), ce, X, pnl,
                              active_mask)
 end

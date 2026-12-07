@@ -129,5 +129,18 @@ function effective_observation_count(me::RobustExpectedReturns{<:Union{TimeDepen
                                      X::MatNum; kwargs...)
     return effective_observation_count(reset_time_dependent_fit(me), X; kwargs...)
 end
+# The adapter fits a robust scatter, also when `ce` is a schedule whose entries the field walk of
+# `needs_general_position` does not read. `needs_general_position` documents every method.
+function needs_general_position(::RobustExpectedReturns)
+    return true
+end
+# The limit of the fit reads the estimator that the fit reads, so a schedule takes its value
+# outside every fold loop first, and a fit inside a fold refuses it. `fit_rows_message`
+# documents every method.
+function fit_rows_message(me::RobustExpectedReturns, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fields_rows_message(reset_time_dependent_fit(me), X, pnl, active_mask)
+end
 
 export RobustExpectedReturns

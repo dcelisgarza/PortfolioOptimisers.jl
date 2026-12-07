@@ -429,5 +429,12 @@ function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing
     return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, fixed, ce.q,
                           S_MAX_ITER, nothing)
 end
+# The limit of the fit reads the estimator that the fit reads, so a schedule takes its value
+# outside every fold loop first, and a fit inside a fold refuses it. `fit_rows_message`
+# documents every method.
+function fit_rows_message(ce::MMCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fields_rows_message(reset_time_dependent_fit(ce), X, pnl, active_mask)
+end
 
 export BisquareReweighting, MMCovariance

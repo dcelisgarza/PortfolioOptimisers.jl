@@ -593,10 +593,12 @@ function s_rows_message(n::Integer, p::Integer)
     return robust_rows_message(div(n + p + 1, 2), p, "the size h of a start subset")
 end
 # The start subsets and the tuning constant read the observations of the window and the assets
-# of its Coverage Universe, as the fit does, in the order of its raises (#2604, #2612).
-# `fit_rows_message` documents every method.
+# of its Coverage Universe, as the fit does, in the order of its raises (#2604, #2612). A
+# schedule takes its value outside every fold loop first, as in the fit. `fit_rows_message`
+# documents every method.
 function fit_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    ce = reset_time_dependent_fit(ce)
     return leaf_rows_message(ce, X, pnl, active_mask) do p
         msg = s_rows_message(size(X, 1), p)
         return isnothing(msg) ? s_rho_message(ce.rho, p) : msg

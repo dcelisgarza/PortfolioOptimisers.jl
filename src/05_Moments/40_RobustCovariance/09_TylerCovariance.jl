@@ -255,11 +255,12 @@ end
 function effective_observation_count(ce::TylerCovariance, X::MatNum; kwargs...)
     return observation_weight_count(get_observation_weights(ce.w, X), size(X, 1))
 end
-# The shape reads the observation weights, as the fit does (#2604, #2612). `fit_rows_message`
-# documents every method.
+# The shape reads the observation weights, as the fit does (#2604, #2612). A schedule takes its
+# value outside every fold loop first, as in the fit. `fit_rows_message` documents every method.
 function fit_rows_message(ce::TylerCovariance, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    ce = reset_time_dependent_fit(ce)
     wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
     fixed = !isnothing(ce.me)
     return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, fixed), ce, X, pnl,
