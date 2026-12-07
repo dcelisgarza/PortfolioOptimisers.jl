@@ -2938,8 +2938,8 @@ PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
             @test isnothing(po.allocation_set_prior(gs, vw(fd, 1:10)))
             @test_throws ArgumentError po.allocation_set_prior(gs, nothing)
             @test occursin("correlation of one observation",
-                           po.allocation_set_ready(gs, vw(fd, 1:1)))
-            @test isnothing(po.allocation_set_ready(gs, vw(fd, 1:2)))
+                           first(po.allocation_set_ready(gs, vw(fd, 1:1))))
+            @test po.allocation_set_ready(gs, vw(fd, 1:2)) == (nothing, nothing)
             @test !any(p -> endswith(p, "pe"), po.group_frames(OPS(; set = gs)).raw)
         end
         gp = ProgrammeAllocationSet(; slv = slv,
