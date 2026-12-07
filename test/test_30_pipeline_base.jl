@@ -357,7 +357,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         # drops an asset at price level and PricesToReturns drops the first observation to
         # the percentage change, so a panel that reaches :returns intact has survived both.
         # The filter is what drops the asset: the conversion itself deletes nothing (ADR
-        # 0133), so `col_thr` has to say so.
+        # 0133), so `col_t` has to say so.
         ts = Date(2020, 1, 1):Day(1):Date(2020, 1, 10)
         Pv = 100 .+ cumsum(rand(StableRNG(987654321), 10, 3); dims = 1)
         Pv[:, 2] .= NaN                       # asset "A2" is entirely missing
@@ -366,7 +366,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         # The array is `assets × features × observations`.
         Z3 = permutedims(reshape(Float64.(1:60), 10, 3, 2), (2, 3, 1))
         nz = ["f1", "f2"]
-        pipe = Pipeline(; steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns()))
+        pipe = Pipeline(; steps = (MissingDataFilter(; col_t = 0.5), PricesToReturns()))
 
         rd = fit(pipe, PricesResult(; X = Px, pnl = matrix_panel(nz, Z3))).ctx.returns
         @test !isnothing(rd.pnl)
@@ -435,32 +435,31 @@ end
     @testset "MissingDataFilter" begin
         # The domain is `[0, 1]`: zero is the tightest policy the estimator can state, and
         # it is a spelling rather than an arithmetic accident (ADR 0133).
-        @test_throws DomainError MissingDataFilter(; col_thr = -0.1)
-        @test_throws DomainError MissingDataFilter(; col_thr = 1.5)
-        @test_throws DomainError MissingDataFilter(; row_thr = -0.1)
-        @test_throws DomainError MissingDataFilter(; row_thr = 1.5)
-        @test MissingDataFilter(; col_thr = 0.0, row_thr = 0.0) isa MissingDataFilter
+        @test_throws DomainError MissingDataFilter(; col_t = -0.1)
+        @test_throws DomainError MissingDataFilter(; col_t = 1.5)
+        @test_throws DomainError MissingDataFilter(; row_t = -0.1)
+        @test_throws DomainError MissingDataFilter(; row_t = 1.5)
+        @test MissingDataFilter(; col_t = 0.0, row_t = 0.0) isa MissingDataFilter
 
         X, ts = make_prices()
         vals = copy(values(X))
-        vals[1:6, 2] .= NaN      # A2: 60% missing -> dropped at col_thr = 0.5
+        vals[1:6, 2] .= NaN      # A2: 60% missing -> dropped at col_t = 0.5
         vals[1, 3] = NaN         # A3: 10% missing -> kept
         Xm = TimeArray(ts, vals, string.("A", 1:4))
         pr = PricesResult(; X = Xm)
 
-        mdf = MissingDataFilter(; col_thr = 0.5, row_thr = 0.5)
+        mdf = MissingDataFilter(; col_t = 0.5, row_t = 0.5)
         res = PortfolioOptimisers.fit_preprocessing(mdf, pr)
         @test res.nx == [:A1, :A3, :A4]
 
-        # apply subsets the universe; row 1 has 1/3 missing <= row_thr so it stays
+        # apply subsets the universe; row 1 has 1/3 missing <= row_t so it stays
         pv = PortfolioOptimisers.apply_preprocessing(res, pr)
         @test TimeSeries.colnames(pv.X) == [:A1, :A3, :A4]
         @test length(TimeSeries.timestamp(pv.X)) == 10
 
         # rows above the row threshold are dropped from the window being transformed
-        res_strict = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(;
-                                                                             col_thr = 0.5,
-                                                                             row_thr = 0.2),
+        res_strict = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 0.5,
+                                                                             row_t = 0.2),
                                                            pr)
         pv_strict = PortfolioOptimisers.apply_preprocessing(res_strict, pr)
         @test length(TimeSeries.timestamp(pv_strict.X)) == 9
@@ -482,7 +481,7 @@ end
         # dropping every asset is an error at fit time
         Xall = TimeArray(ts, fill(NaN, 10, 2), ["A1", "A2"])
         @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.fit_preprocessing(MissingDataFilter(;
-                                                                                                              col_thr = 0.5),
+                                                                                                              col_t = 0.5),
                                                                                             PricesResult(;
                                                                                                          X = Xall))
 
@@ -512,27 +511,26 @@ end
         Xg = TimeArray(ts, vals, string.("A", 1:5))
         pr = PricesResult(; X = Xg, span = listing_span(vals))
 
-        # `col_thr = 0.0` keeps the columns with no gap at all, and nothing else. Only `A1`
+        # `col_t = 0.0` keeps the columns with no gap at all, and nothing else. Only `A1`
         # is priced at every observation of the training window.
-        zc = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_thr = 0.0), pr)
+        zc = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 0.0), pr)
         @test zc.nx == [:A1]
         # A column holding one gap in six is above zero, so the boundary is `count == 0`
         # and not a small fraction: `A3` needs the threshold raised to its own fraction.
-        @test PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_thr = 1 / 6),
+        @test PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 1 / 6),
                                                     pr).nx == [:A1, :A3]
 
-        # `row_thr = 0.0` keeps the observations at which every surviving asset is priced.
+        # `row_t = 0.0` keeps the observations at which every surviving asset is priced.
         # Over the whole universe that is observation 3 alone.
-        zr = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_thr = 1.0,
-                                                                     row_thr = 0.0), pr)
+        zr = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 1.0,
+                                                                     row_t = 0.0), pr)
         pv = PortfolioOptimisers.apply_preprocessing(zr, pr)
         @test TimeSeries.timestamp(pv.X) == [ts[3]]
         @test !any(PortfolioOptimisers.is_missing_value, values(pv.X))
         # A row holding one gap in five is above zero, so the row boundary is `count == 0`
         # too, and it takes `1/5` to admit one.
-        loose = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_thr = 1.0,
-                                                                        row_thr = 1 / 5),
-                                                      pr)
+        loose = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 1.0,
+                                                                        row_t = 1 / 5), pr)
         @test TimeSeries.timestamp(PortfolioOptimisers.apply_preprocessing(loose, pr).X) ==
               ts[[3, 4, 5, 6]]
 
@@ -541,8 +539,8 @@ end
         # filter kept. This is the reading the ticket asked for, and it holds on the axis
         # the fitted universe cuts.
         raw = listing_span(vals)
-        conly = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_thr = 1 / 6,
-                                                                        row_thr = 1.0), pr)
+        conly = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 1 / 6,
+                                                                        row_t = 1.0), pr)
         cpr = PortfolioOptimisers.apply_preprocessing(conly, pr)
         @test conly.nx == [:A1, :A3]
         cut = listing_span(values(cpr.X))
@@ -556,15 +554,14 @@ end
         # and columns, so every surviving observation says of every kept asset what it said
         # before the filter ran.
         for thr in (0.0, 1 / 5, 2 / 5, 1.0)
-            res = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_thr = 1.0,
-                                                                          row_thr = thr),
-                                                        pr)
+            res = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 1.0,
+                                                                          row_t = thr), pr)
             fpr = PortfolioOptimisers.apply_preprocessing(res, pr)
             rows = Vector{Int}(indexin(TimeSeries.timestamp(fpr.X), ts))
             @test fpr.span == view(pr.span, rows, 1:length(res.nx))
         end
 
-        # And that is what keeps a delisting readable. At `row_thr = 1/5` the window opens
+        # And that is what keeps a delisting readable. At `row_t = 1/5` the window opens
         # at observation 3, and `A4`'s two trailing gaps are still outside its span.
         f4 = PortfolioOptimisers.apply_preprocessing(loose, pr)
         @test TimeSeries.timestamp(f4.X) == ts[[3, 4, 5, 6]]
@@ -576,7 +573,7 @@ end
         # The case that proves a re-derivation would be wrong rather than merely different:
         # a row drop can take away every priced observation an asset has inside its
         # listing. `B2` is priced at observations 2 and 5 and suspended between them, and
-        # `row_thr = 0.0` keeps observations 3 and 4 alone. The carried span still reports
+        # `row_t = 0.0` keeps observations 3 and 4 alone. The carried span still reports
         # it listed there -- a Held Gap -- where the rule read off the surviving prices
         # would report an asset that was never listed at all.
         ts2 = collect(Date(2020, 1, 1):Day(1):Date(2020, 1, 6))
@@ -587,10 +584,10 @@ end
               14.0 23.0
               NaN NaN]
         pr2 = PricesResult(; X = TimeArray(ts2, v2, ["B1", "B2"]), span = listing_span(v2))
-        # Observations 3 and 4 hold a gap in `B2` alone, so no row survives `row_thr = 0`;
+        # Observations 3 and 4 hold a gap in `B2` alone, so no row survives `row_t = 0`;
         # `1/2` keeps every row whose gap count is at most one, which is 1 through 5.
-        r2 = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_thr = 1.0,
-                                                                     row_thr = 1 / 2), pr2)
+        r2 = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 1.0,
+                                                                     row_t = 1 / 2), pr2)
         f2 = PortfolioOptimisers.apply_preprocessing(r2, pr2)
         @test TimeSeries.timestamp(f2.X) == ts2[1:5]
         # The carried span says B2 is listed from observation 2 to observation 5.
@@ -813,7 +810,7 @@ end
         X = make_prices()
         pr = PricesResult(; X = X)
         pipe = Pipeline(;
-                        steps = (MissingDataFilter(; col_thr = 0.5), PriceGapFill(),
+                        steps = (MissingDataFilter(; col_t = 0.5), PriceGapFill(),
                                  PricesToReturns(), EmpiricalPrior(),
                                  HierarchicalRiskParity()))
         res = fit(pipe, pr)
@@ -3970,7 +3967,7 @@ end
         ub = [0.9, 0.9, 0.9, 0.15, 0.9, 0.2]
         ivb = InverseVolatility(; wb = WeightBounds(; lb = 0.0, ub = ub))
         r = fit(Pipeline(;
-                         steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns(),
+                         steps = (MissingDataFilter(; col_t = 0.5), PricesToReturns(),
                                   EmpiricalPrior(), ivb)), prs)
         @test r.ctx.returns.nx == ["A1", "A3", "A4", "A5", "A6"]
         @test all(r.w .<= ub[pos(r.ctx.returns.nx)] .+ 1e-12)
@@ -3978,7 +3975,7 @@ end
         # the same at each fit. The values now go over the input universe, so it raises.
         wb5 = WeightBounds(; lb = 0.0, ub = ub[[1, 3, 4, 5, 6]])
         pipe5 = Pipeline(;
-                         steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns(),
+                         steps = (MissingDataFilter(; col_t = 0.5), PricesToReturns(),
                                   EmpiricalPrior(), InverseVolatility(; wb = wb5)))
         @test_throws BoundsError fit(pipe5, prs)
     end

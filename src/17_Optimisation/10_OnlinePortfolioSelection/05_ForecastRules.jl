@@ -752,11 +752,11 @@ function ReweightedPriceRelativeTracking(; window::Integer = 5, theta::Real = 0.
                              proj = proj)
 end
 """
-    GaussianWeightingReversion(; tau::Real = 2.8, cutoff::Real = 0.005, eps::Real = 50, proj::EuclideanProjection = EuclideanProjection())
+    GaussianWeightingReversion(; tau::Real = 2.8, t::Real = 0.005, eps::Real = 50, proj::EuclideanProjection = EuclideanProjection())
 
 Builds the Gaussian weighting reversion, GWR.
 
-It is the rule of [caiye2019](@citet). It is a [`ForecastReversion`](@ref) whose forecast is the [`GaussianWeightedDoubleEstimate`](@ref) over the last price. The defaults `tau = 2.8`, `cutoff = 0.005` and `eps = 50` are the values of Section V-D of [caiye2019](@cite). [caiye2019](@citet) name the target ``\\delta`` and the cutoff ``\\epsilon``.
+It is the rule of [caiye2019](@citet). It is a [`ForecastReversion`](@ref) whose forecast is the [`GaussianWeightedDoubleEstimate`](@ref) over the last price. The defaults `tau = 2.8`, `t = 0.005` and `eps = 50` are the values of Section V-D of [caiye2019](@cite). [caiye2019](@citet) name the target ``\\delta`` and the threshold ``\\epsilon``.
 
 The adaptive variant of Algorithm 5 of [caiye2019](@cite), GWR-A, chooses `tau` online with a bandit over the reward. The library does not build it, because the family has no interface for a parameter that the reward chooses online.
 
@@ -767,8 +767,8 @@ julia> GaussianWeightingReversion()
 ForecastReversion
      me ┼ PriceLevelExpectedReturns
         │   alg ┼ GaussianWeightedDoubleEstimate
-        │       │      tau ┼ Float64: 2.8
-        │       │   cutoff ┴ Float64: 0.005
+        │       │   tau ┼ Float64: 2.8
+        │       │     t ┴ Float64: 0.005
     eps ┼ Int64: 50
   scale ┼ nothing
    proj ┴ EuclideanProjection()
@@ -783,23 +783,23 @@ ForecastReversion
 
   - $(ref_dict[:caiye2019]) Equations 4 to 6, 10 to 12, Algorithms 3 to 5 and Section V-D.
 """
-function GaussianWeightingReversion(; tau::Real = 2.8, cutoff::Real = 0.005, eps::Real = 50,
+function GaussianWeightingReversion(; tau::Real = 2.8, t::Real = 0.005, eps::Real = 50,
                                     proj::EuclideanProjection = EuclideanProjection())::ForecastReversion
     return ForecastReversion(;
                              me = PriceLevelExpectedReturns(;
                                                             alg = GaussianWeightedDoubleEstimate(;
                                                                                                  tau = tau,
-                                                                                                 cutoff = cutoff)),
+                                                                                                 t = t)),
                              eps = eps, proj = proj)
 end
 """
-    LocalAdaptiveLearning(; window::Integer = 5, alpha::Real = 0.5, threshold::Real = 0.1, lambda::Real = 0, eps::Real = 10, proj::EuclideanProjection = EuclideanProjection())
+    LocalAdaptiveLearning(; window::Integer = 5, alpha::Real = 0.5, t::Real = 0.1, lambda::Real = 0, eps::Real = 10, proj::EuclideanProjection = EuclideanProjection())
 
 Builds the local adaptive learning, LOAD.
 
-It is the rule of [guanan2019](@citet). It is a [`ForecastReversion`](@ref) whose forecast is a [`TrendSwitch`](@ref) on the [`RegressionSlope`](@ref). An asset whose slope exceeds `threshold` takes its [`WindowPeak`](@ref), and every other asset takes its [`ExponentialMovingAverage`](@ref). The defaults `window = 5`, `alpha = 0.5` and `threshold = 0.1` are the values of Section 5.1.4 of [guanan2019](@cite).
+It is the rule of [guanan2019](@citet). It is a [`ForecastReversion`](@ref) whose forecast is a [`TrendSwitch`](@ref) on the [`RegressionSlope`](@ref). An asset whose slope exceeds `t` takes its [`WindowPeak`](@ref), and every other asset takes its [`ExponentialMovingAverage`](@ref). The defaults `window = 5`, `alpha = 0.5` and `t = 0.1` are the values of Section 5.1.4 of [guanan2019](@cite).
 
-[guanan2019](@citet) state neither the target `eps` nor the ridge weight `lambda`. The defaults are the `eps = 10` of the moving average reversion and plain least squares. [guanan2019](@citet) fit the slope on the prices. The library fits it on the rebuilt price path, with the last level at one, so `threshold` compares with a slope in units of the current price. The exponential average reads the full history, as the recursion of [guanan2019](@cite) does, so the head holds every row for this rule.
+[guanan2019](@citet) state neither the target `eps` nor the ridge weight `lambda`. The defaults are the `eps = 10` of the moving average reversion and plain least squares. [guanan2019](@citet) fit the slope on the prices. The library fits it on the rebuilt price path, with the last level at one, so `t` compares with a slope in units of the current price. The exponential average reads the full history, as the recursion of [guanan2019](@cite) does, so the head holds every row for this rule.
 
 # Examples
 
@@ -809,9 +809,9 @@ ForecastReversion
      me ┼ PriceLevelExpectedReturns
         │   alg ┼ TrendSwitch
         │       │      test ┼ RegressionSlope
-        │       │           │      window ┼ Int64: 5
-        │       │           │   threshold ┼ Float64: 0.1
-        │       │           │      lambda ┴ Int64: 0
+        │       │           │   window ┼ Int64: 5
+        │       │           │        t ┼ Float64: 0.1
+        │       │           │   lambda ┴ Int64: 0
         │       │    rising ┼ WindowPeak
         │       │           │   window ┴ Int64: 5
         │       │      flat ┼ ExponentialMovingAverage
@@ -833,13 +833,11 @@ ForecastReversion
 
   - $(ref_dict[:guanan2019]) Section 4.2, Equations 3 to 6, 8, 11 and 12, Algorithm 1 and Section 5.1.4.
 """
-function LocalAdaptiveLearning(; window::Integer = 5, alpha::Real = 0.5,
-                               threshold::Real = 0.1, lambda::Real = 0, eps::Real = 10,
+function LocalAdaptiveLearning(; window::Integer = 5, alpha::Real = 0.5, t::Real = 0.1,
+                               lambda::Real = 0, eps::Real = 10,
                                proj::EuclideanProjection = EuclideanProjection())::ForecastReversion
     ema = ExponentialMovingAverage(; alpha = alpha)
-    alg = TrendSwitch(;
-                      test = RegressionSlope(; window = window, threshold = threshold,
-                                             lambda = lambda),
+    alg = TrendSwitch(; test = RegressionSlope(; window = window, t = t, lambda = lambda),
                       rising = WindowPeak(; window = window), flat = ema, falling = ema)
     return ForecastReversion(; me = PriceLevelExpectedReturns(; alg = alg), eps = eps,
                              proj = proj)

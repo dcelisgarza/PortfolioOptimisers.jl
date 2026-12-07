@@ -521,7 +521,7 @@ end
 
         # A price-level filter that drops rows and columns cuts the span with them, and one
         # that only fills leaves it alone.
-        mdf = fit_preprocessing(MissingDataFilter(; row_thr = 0.2), pr)
+        mdf = fit_preprocessing(MissingDataFilter(; row_t = 0.2), pr)
         pf = apply_preprocessing(mdf, pr)
         @test size(pf.span) == size(values(pf.X))
         pgf = fit_preprocessing(PriceGapFill(), pr)

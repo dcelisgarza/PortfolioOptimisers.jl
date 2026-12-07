@@ -332,7 +332,7 @@ end
         keep = [1, 2, 4, 5, 6, 7, 8]
         rf = RecordingDistance(FeatureDistance())
         pipe_f = Pipeline(;
-                          steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns(),
+                          steps = (MissingDataFilter(; col_t = 0.5), PricesToReturns(),
                                    HierarchicalRiskParity(; opt = hopt(rf))))
         res_f = fit(pipe_f, prm)
         @test res_f.ctx.returns.nx == nx[keep]
@@ -344,7 +344,7 @@ end
         # that gives this pipeline its seven-asset universe is the filter's.
         rc = RecordingDistance(FeatureDistance())
         pipe_c = Pipeline(;
-                          steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns(),
+                          steps = (MissingDataFilter(; col_t = 0.5), PricesToReturns(),
                                    ClustersEstimator(; de = rc), plain_hrp()))
         fit(pipe_c, prm)
         @test length(rc.seen) == 1

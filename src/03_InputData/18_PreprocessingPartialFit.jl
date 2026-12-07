@@ -911,11 +911,11 @@ end
 
 Counts the gaps of a block of prices, and returns the block unchanged.
 
-The column filter changes only which assets survive, and a longer window can change that set. So the verb leaves the column filter to the call with no data. There, [`fit_preprocessing`](@ref) with no data gives the [`MissingDataFilterResult`](@ref) of the whole history, and a `Pipeline` applies it as a view. At `row_thr = 1` the row filter drops no row, so every row passes.
+The column filter changes only which assets survive, and a longer window can change that set. So the verb leaves the column filter to the call with no data. There, [`fit_preprocessing`](@ref) with no data gives the [`MissingDataFilterResult`](@ref) of the whole history, and a `Pipeline` applies it as a view. At `row_t = 1` the row filter drops no row, so every row passes.
 
 # Algorithm
 
- 1. Check that `row_thr` is one.
+ 1. Check that `row_t` is one.
  2. Count the missing observations of each asset in the block, the cells of [`asset_gap_cells`](@ref), giving `miss`.
  3. With no state, make a state from the asset names, `miss` and the number of observations of the block. With a state, check that the asset names equal the names that it pinned, and add `miss` and the number of observations to its counts.
  4. Return the step with the new state, and `pr` unchanged.
@@ -927,7 +927,7 @@ The column filter changes only which assets survive, and a longer window can cha
 
 # Validation
 
-  - `row_thr == 1`. A lower threshold drops a row that an earlier step kept when a column leaves the universe, and the returns on each side of that row change. [`supports_partial_fit`](@ref) answers `false` for it, and a `Pipeline` refuses it at warm-up. An `ArgumentError` is thrown otherwise.
+  - `row_t == 1`. A lower threshold drops a row that an earlier step kept when a column leaves the universe, and the returns on each side of that row change. [`supports_partial_fit`](@ref) answers `false` for it, and a `Pipeline` refuses it at warm-up. An `ArgumentError` is thrown otherwise.
   - A later block has the asset names of the first block. An `ArgumentError` is thrown otherwise.
 
 # Returns
@@ -941,8 +941,8 @@ The column filter changes only which assets survive, and a longer window can cha
   - [`MissingDataFilter`](@ref)
 """
 function partial_fit_transform(mdf::MissingDataFilter, pr::PricesResult)
-    @argcheck(isone(mdf.row_thr),
-              ArgumentError("a `MissingDataFilter` with `row_thr = $(mdf.row_thr)` has no online form: a row kept at one step is dropped at the next when a column leaves the fitted universe, and the returns either side of it move. Use `row_thr = 1`, or declare a refit with `Online(pipe)`."))
+    @argcheck(isone(mdf.row_t),
+              ArgumentError("a `MissingDataFilter` with `row_t = $(mdf.row_t)` has no online form: a row kept at one step is dropped at the next when a column leaves the fitted universe, and the returns either side of it move. Use `row_t = 1`, or declare a refit with `Online(pipe)`."))
     names = TimeSeries.colnames(pr.X)
     cells = asset_gap_cells(pr)
     miss = vec(count(cells; dims = 1))
@@ -964,8 +964,8 @@ Reads a stepped [`MissingDataFilter`](@ref) out as the [`MissingDataFilterResult
 # Algorithm
 
  1. Read the state with [`partial_fit_cache`](@ref).
- 2. Keep the assets whose share of missing observations `miss / n` does not exceed `col_thr`, giving `keep`, and check that one asset at least survives. [`share_at_most`](@ref) computes the share in the type of `col_thr`, as the batch fit does.
- 3. Build the [`MissingDataFilterResult`](@ref) from the surviving asset names and `row_thr`.
+ 2. Keep the assets whose share of missing observations `miss / n` does not exceed `col_t`, giving `keep`, and check that one asset at least survives. [`share_at_most`](@ref) computes the share in the type of `col_t`, as the batch fit does.
+ 3. Build the [`MissingDataFilterResult`](@ref) from the surviving asset names and `row_t`.
 
 # Validation
 
@@ -983,13 +983,13 @@ Reads a stepped [`MissingDataFilter`](@ref) out as the [`MissingDataFilterResult
 """
 function fit_preprocessing(mdf::MissingDataFilter)
     state = partial_fit_cache(mdf)
-    keep = share_at_most.(state.miss, state.n, mdf.col_thr)
+    keep = share_at_most.(state.miss, state.n, mdf.col_t)
     @argcheck(any(keep),
-              IsEmptyError("MissingDataFilter with col_thr = $(mdf.col_thr) drops every asset over the observations folded"))
-    return MissingDataFilterResult(state.nx[keep], mdf.row_thr)
+              IsEmptyError("MissingDataFilter with col_t = $(mdf.col_t) drops every asset over the observations folded"))
+    return MissingDataFilterResult(state.nx[keep], mdf.row_t)
 end
 function supports_partial_fit(mdf::MissingDataFilter)
-    return isone(mdf.row_thr)
+    return isone(mdf.row_t)
 end
 #! End: MissingDataFilter.
 #! Begin: PriceJumpFilter.

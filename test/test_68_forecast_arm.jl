@@ -262,7 +262,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         est(u) = sum(g[k] .* P9[u - k + 1, :] for k in 1:9) ./ sum(g)
         pp2 = (g[1] .* est(9) .+ sum(g[k] .* P9[10 - k + 1, :] for k in 2:9)) ./ sum(g)
         @test po.price_level_statistic(gw, P9) ≈ (est(10) .+ pp2) ./ 2
-        @test_throws DomainError GaussianWeightedDoubleEstimate(; tau = 0.1, cutoff = 0.9)
+        @test_throws DomainError GaussianWeightedDoubleEstimate(; tau = 0.1, t = 0.9)
         # A single level has no previous estimate, so the first estimate stands alone.
         @test po.price_level_statistic(gw, ones(1, 3)) == ones(3)
         # The trend tests on a rising, a flat and a falling asset.
@@ -270,10 +270,9 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test po.trend_sign(PairwiseSlopeSum(), Q) == [1, 0, -1]
         # The regression slope is `0.1` per period on the first asset, so the threshold
         # decides on either side of it, and a ridge weight pulls the slope below.
-        @test po.trend_sign(RegressionSlope(; threshold = 0.05), Q) == [1, -1, -1]
-        @test po.trend_sign(RegressionSlope(; threshold = 0.2), Q) == [-1, -1, -1]
-        @test po.trend_sign(RegressionSlope(; threshold = 0.05, lambda = 100), Q) ==
-              [-1, -1, -1]
+        @test po.trend_sign(RegressionSlope(; t = 0.05), Q) == [1, -1, -1]
+        @test po.trend_sign(RegressionSlope(; t = 0.2), Q) == [-1, -1, -1]
+        @test po.trend_sign(RegressionSlope(; t = 0.05, lambda = 100), Q) == [-1, -1, -1]
         # The switch reads each branch on its own window.
         sw = TrendSwitch()
         s = po.price_level_statistic(sw, Q)
@@ -335,7 +334,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         p2 = (g[1] .* est(K - 1) .+ sum(g[k] .* P[K - k + 1, :] for k in 2:9)) ./ sum(g)
         @test pls(gw, P) ≈ (est(K) .+ p2) ./ 2
         @test pls(gw, P) == pls(gw, P[(end - 9):end, :])
-        @test eltype(pls(GaussianWeightedDoubleEstimate(; tau = 2.8f0, cutoff = 0.005f0),
+        @test eltype(pls(GaussianWeightedDoubleEstimate(; tau = 2.8f0, t = 0.005f0),
                          Float32.(P))) == Float32
         # The pairwise test sums ten slopes; the four slopes from the current level that
         # eq. (6) of the paper writes can have the other sign.
@@ -348,16 +347,16 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         # lambda = 0; a slope equal to the threshold is flat, and one below it falls.
         Q = P[(end - 4):end, :]
         ols = [([ones(5) 1:5] \ Q[:, i])[2] for i in 1:6]
-        @test po.trend_sign(RegressionSlope(; threshold = 0), Q) == sign.(ols)
+        @test po.trend_sign(RegressionSlope(; t = 0), Q) == sign.(ols)
         lin = reshape(collect(1.0:5.0), :, 1)
-        @test po.trend_sign(RegressionSlope(; threshold = 1), lin) == [0]
-        @test po.trend_sign(RegressionSlope(; threshold = 1.5), lin) == [-1]
+        @test po.trend_sign(RegressionSlope(; t = 1), lin) == [0]
+        @test po.trend_sign(RegressionSlope(; t = 1.5), lin) == [-1]
         # Over one level no trend exists, and both tests return zero whatever the ridge
         # weight; a Float32 window gives a Float32 sign.
         for test in (PairwiseSlopeSum(), RegressionSlope(), RegressionSlope(; lambda = 1))
             @test po.trend_sign(test, P[end:end, :]) == zeros(6)
         end
-        @test eltype(po.trend_sign(RegressionSlope(; threshold = 0.1f0, lambda = 0.0f0),
+        @test eltype(po.trend_sign(RegressionSlope(; t = 0.1f0, lambda = 0.0f0),
                                    Float32.(Q))) == Float32
         # The switch takes each branch per asset on the sign of its test.
         s = po.trend_sign(PairwiseSlopeSum(), Q)
@@ -1136,10 +1135,10 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         rmr = RobustMedianReversion()
         @test rmr.eps == 5 && rmr.me.alg.window == 5
         gwr = GaussianWeightingReversion()
-        @test gwr.me.alg.tau == 2.8 && gwr.me.alg.cutoff == 0.005
+        @test gwr.me.alg.tau == 2.8 && gwr.me.alg.t == 0.005
         load = LocalAdaptiveLearning()
         @test load.me.alg.test.window == 5 &&
-              load.me.alg.test.threshold == 0.1 &&
+              load.me.alg.test.t == 0.1 &&
               load.me.alg.flat.alpha == 0.5
         aictr = AdaptiveInputCompositeTrend()
         @test aictr.me.alg.window == 5
