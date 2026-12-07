@@ -768,6 +768,19 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
             @test PO.supports_partial_fit(plain)
             @test accepts(plain)
         end
+        # A windowed estimator under a `SeedWindow` answers `true` with `w` set, and its fold
+        # refuses the weights by name: a refit over the carried rows would cut the window again.
+        sw = WindowedExpectedReturns(; window = 5, rule = SeedWindow(),
+                                     w = pweights(fill(0.2, 5)))
+        @test PO.supports_partial_fit(sw)
+        @test_throws "observation weights" partial_fit!(sw, X10)
+        # The forecaster of an online selection rule with a fixed `w` takes the refit arm over
+        # the rows that the head holds. With `true`, the fold arm raised at the first row.
+        mew = SimpleExpectedReturns(; w = pweights([1.0]))
+        @test isnothing(PO.forecaster_seed(mew))
+        x = 1 .+ X10[1, :]
+        @test PO.forecast_relative(mew, PO.forecaster_seed(mew), x, nothing, nothing)[2] ≈ x
+        @test isa(PO.forecaster_seed(SimpleExpectedReturns()), PO.ForecasterState)
     end
 
     @testset "An alg step that reads no value of the sample folds (#2231)" begin

@@ -3582,4 +3582,15 @@ end
     @test isa(err, ArgumentError) && occursin("`t = 0.5`", err.msg)
     @test isa(CrossSectionalFactorPrior(; kw..., ce = Covariance(), carry = FoldOnly()),
               CrossSectionalFactorPrior)
+    # A variance estimator `ve` with a fixed `w` does not fold either, so each step fits it over
+    # every idiosyncratic return, as the batch fit does, and `FoldOnly` names it.
+    ve = SimpleVariance(; w = w)
+    @test !PO.supports_partial_fit(ve)
+    pv = CrossSectionalFactorPrior(; kw..., ve = ve)
+    vb, vf = with_logger(NullLogger()) do
+        return prior(pv, rd), prior(partial_fit!(pv, rd))
+    end
+    @test isequal(vf.sigma, vb.sigma)
+    @test_throws "`ve` (SimpleVariance)" CrossSectionalFactorPrior(; kw..., ve = ve,
+                                                                   carry = FoldOnly())
 end
