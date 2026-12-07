@@ -35,7 +35,7 @@ $(DocStringExtensions.FIELDS)
         q::TD{<:Number} = 0.975
     ) -> MCDReweighting
 
-Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
+Keywords correspond to the struct's fields. `q` can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves the schedule at each fold. A fit with no fold sets it to its `default`, or to `0.975`, see [`reset_time_dependent_fields`](@ref).
 
 ## Validation
 
