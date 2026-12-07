@@ -310,6 +310,19 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test isnothing(POR.assert_centre_rows(GeneralCovariance(), X[1:8, :], 1, false))
         @test isnothing(POR.assert_centre_rows(mcd, X[1:8, :], 1, true))
     end
+    @testset "A number as the centre of a robust fit" begin
+        # The `SemiMoment` arm of a `Covariance` fits its inner estimator over the clipped
+        # returns at the centre zero, a number, as `StatsBase` reads it (#2692).
+        Z = randn(StableRNG(4), 60, 4)
+        D = min.(Z .- mean(Z; dims = 1), 0)
+        for ce in (MCDCovariance(), TylerCovariance(), SCovariance(), MMCovariance())
+            semi = cov(Covariance(; alg = SemiMoment(), ce = ce), Z)
+            @test isposdef(semi)
+            @test semi ≈ cov(ce, D; mean = zeros(4))
+            @test cov(ce, Z; mean = 0) ≈ cov(ce, Z; mean = zeros(4))
+        end
+        @test POR.robust_centre(nothing, Z; mean = 0.5) == fill(0.5, 4)
+    end
     @testset "Factors" begin
         # Croux-Haesbroeck at p = 2, a = 1/2 has a closed form: q = 2 log 2 and
         # F_{chi2_4}(q) = 1 - e^{-q/2} (1 + q/2).

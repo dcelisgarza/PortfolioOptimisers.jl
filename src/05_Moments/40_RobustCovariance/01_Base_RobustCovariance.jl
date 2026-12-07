@@ -171,7 +171,7 @@ end
 
 Returns the fixed centre of a robust fit, or `nothing` for a joint location.
 
-The `mean` keyword wins over `me`, as for [`Covariance`](@ref). With neither, the fit estimates its own location.
+The `mean` keyword wins over `me`, as for [`Covariance`](@ref). With neither, the fit estimates its own location. A number as `mean` is the centre of each asset, as `StatsBase` reads it. The [`SemiMoment`](@ref) arm of a [`Covariance`](@ref) passes its inner estimator the centre zero in that form.
 
 # Arguments
 
@@ -191,7 +191,9 @@ The `mean` keyword wins over `me`, as for [`Covariance`](@ref). With neither, th
 """
 function robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum;
                        mean = nothing, kwargs...)
-    return if !isnothing(mean)
+    return if isa(mean, Number)
+        fill(mean, size(X, 2))
+    elseif !isnothing(mean)
         vec(mean)
     elseif isnothing(me)
         nothing
