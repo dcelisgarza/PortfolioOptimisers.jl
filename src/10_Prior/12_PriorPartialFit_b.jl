@@ -1,14 +1,10 @@
 """
     partial_fit!(pe::EmpiricalPrior, X::VecNum_MatNum, F::Option{<:VecNum_MatNum} = nothing;
                  kwargs...)
-    partial_fit!(pe::EmpiricalPrior, X::VecNum_MatNum, F::Option{<:VecNum_MatNum},
-                 cache::Option{<:PriorCarryState}, horizon::Option{<:Number}; kwargs...)
-    partial_fit!(pe::EmpiricalPrior, X::VecNum_MatNum, F::Option{<:VecNum_MatNum},
-                 cache::AbstractPartialFitState, horizon::Option{<:Number}; kwargs...)
 
 Folds observations into an [`EmpiricalPrior`](@ref), which folds its moments and carries its rows.
 
-The method with no state and no horizon dispatches on the type of the prior alone. It passes `pe.cache` and `pe.horizon` to the method that takes them. No state or a [`PriorCarryState`](@ref) takes the carry, one method for each form of `X` and each type of the horizon. Any other state, such as the [`SampleBufferState`](@ref) of [`Online`](@ref), takes the refit of every prior. That is the generic method of `partial_fit!` over a matrix. A field added to the prior then leaves the method of each state unchanged.
+The method dispatches on the type of the prior alone. It passes `pe.cache` and `pe.horizon` to [`empirical_partial_fit!`](@ref), a private function with one method for each type of the state and of the horizon. No state or a [`PriorCarryState`](@ref) takes the carry. Any other state, such as the [`SampleBufferState`](@ref) of [`Online`](@ref), takes the refit of every prior. That is the generic method of `partial_fit!` over a matrix. A field added to the prior then leaves the method of each state unchanged.
 
 `pe.me` and `pe.ce` fold exactly, so a step of the prior is their two steps and an append to the carried rows. The cost of a step grows with the square of the number of assets, and does not grow with the number of observations already folded. The cost of a refit from a buffer grows with that number too. This difference is the reason the carry route exists. A call with no data that is written as `prior(pe, sample_buffer(pe.cache))` passes every parity test and discards both exact folds, so a review must refuse that form.
 
@@ -22,7 +18,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 
 # Algorithm
 
- 1. Pass `pe.cache` and `pe.horizon` to the method that takes them. A state other than a [`PriorCarryState`](@ref) takes the generic method of `partial_fit!` over a matrix, and steps 2 to 6 do not run.
+ 1. Pass `pe.cache` and `pe.horizon` to [`empirical_partial_fit!`](@ref). A state other than a [`PriorCarryState`](@ref) takes the generic method of `partial_fit!` over a matrix, and steps 2 to 6 do not run.
  2. Orient a matrix `X` and a matrix `iv` to `observations × assets` with `dims_oriented`, transposing them when `dims == 2`. Under a matrix `X`, take its unmarked observations and their active mask with [`shared_series_member_rows`](@ref).
  3. Under the horizon method, take `log1p` of the observations of step 2.
  4. Fold `pe.me` and `pe.ce` through [`fold_carry_members`](@ref), on the observations of step 3 under the horizon method and on the observations of step 2 otherwise. At the first step, when `pe.cache` is `nothing`, it first refuses a member that holds a state.
@@ -34,8 +30,6 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
   - `pe`: Empirical prior estimator.
   - `X`: Observations to fold. A matrix holds one observation per row when `dims == 1`, and one per column when `dims == 2`. A vector is one observation across the assets.
   - `F`: The factor observations beside `X`, or `nothing`. The fold drops them, as the batch verb does.
-  - `cache`: The state of `pe`, `pe.cache`.
-  - `horizon`: The horizon of `pe`, `pe.horizon`.
   - $(arg_dict[:dims])
   - `iv`: The implied volatilities of the observations, oriented as `X` is, or `nothing`. The carry state records them.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`. The carry state pins it.
@@ -64,46 +58,84 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
 """
 function partial_fit!(pe::EmpiricalPrior, X::VecNum_MatNum,
                       F::Option{<:VecNum_MatNum} = nothing; kwargs...)
-    return partial_fit!(pe, X, F, pe.cache, pe.horizon; kwargs...)
+    return empirical_partial_fit!(pe, X, F, pe.cache, pe.horizon; kwargs...)
 end
-function partial_fit!(pe::EmpiricalPrior, X::VecNum_MatNum, F::Option{<:VecNum_MatNum},
-                      ::AbstractPartialFitState, ::Option{<:Number}; kwargs...)
+"""
+    empirical_partial_fit!(pe::EmpiricalPrior, X::VecNum_MatNum, F::Option{<:VecNum_MatNum},
+                           cache::Option{<:PriorCarryState}, horizon::Option{<:Number};
+                           kwargs...)
+    empirical_partial_fit!(pe::EmpiricalPrior, X::VecNum_MatNum, F::Option{<:VecNum_MatNum},
+                           cache::AbstractPartialFitState, horizon::Option{<:Number};
+                           kwargs...)
+
+Folds observations into an [`EmpiricalPrior`](@ref), by the type of its state and of its horizon.
+
+[`partial_fit!`](@ref) passes `pe.cache` and `pe.horizon` here, and its docstring states the fold. The function is private, so no call can pass a state or a horizon that differs from the fields of `pe`. No state or a [`PriorCarryState`](@ref) takes the carry, one method for each form of `X` and each type of the horizon. Any other state takes the generic method of `partial_fit!` over a matrix.
+
+# Arguments
+
+  - `pe`: Empirical prior estimator.
+  - `X`: Observations to fold, as in [`partial_fit!`](@ref).
+  - `F`: The factor observations beside `X`, or `nothing`. The fold drops them.
+  - `cache`: The state of `pe`, `pe.cache`.
+  - `horizon`: The horizon of `pe`, `pe.horizon`.
+  - `kwargs...`: The keyword arguments of [`partial_fit!`](@ref).
+
+# Validation
+
+  - The rules of [`partial_fit!`](@ref).
+
+# Returns
+
+  - `pe`: The estimator, with its members folded and its `cache` field rebound.
+
+# Related
+
+  - [`partial_fit!`](@ref)
+  - [`PriorCarryState`](@ref)
+"""
+function empirical_partial_fit!(pe::EmpiricalPrior, X::VecNum_MatNum,
+                                F::Option{<:VecNum_MatNum}, ::AbstractPartialFitState,
+                                ::Option{<:Number}; kwargs...)
     # A buffer takes the refit of every prior, the method that the prior reached before
     # it took a method of its own.
     return invoke(partial_fit!, Tuple{AbstractPriorEstimator, typeof(X), typeof(F)}, pe, X,
                   F; kwargs...)
 end
-function partial_fit!(pe::EmpiricalPrior, x::VecNum, ::Option{<:VecNum_MatNum},
-                      ::Option{<:PriorCarryState}, ::Nothing;
-                      iv::Option{<:VecNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
-                      kwargs...)
+function empirical_partial_fit!(pe::EmpiricalPrior, x::VecNum, ::Option{<:VecNum_MatNum},
+                                ::Option{<:PriorCarryState}, ::Nothing;
+                                iv::Option{<:VecNum} = nothing,
+                                ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     pe = fold_carry_members(pe, x; kwargs...)
     cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa, kwargs...)
     return rebuild_struct(pe, (; cache = cache))
 end
-function partial_fit!(pe::EmpiricalPrior, X::MatNum, ::Option{<:VecNum_MatNum},
-                      ::Option{<:PriorCarryState}, ::Nothing; dims::Int = 1,
-                      iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
-                      gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
+function empirical_partial_fit!(pe::EmpiricalPrior, X::MatNum, ::Option{<:VecNum_MatNum},
+                                ::Option{<:PriorCarryState}, ::Nothing; dims::Int = 1,
+                                iv::Option{<:MatNum} = nothing,
+                                ivpa::Option{<:Num_VecNum} = nothing,
+                                gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
     X, iv = dims_oriented(dims, X, iv)
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...)
     pe = fold_carry_members(pe, Xm; dims = 1, kw...)
     cache = fold_carry(pe.cache, X; dims = 1, iv = iv, ivpa = ivpa, gaps = gaps, kwargs...)
     return rebuild_struct(pe, (; cache = cache))
 end
-function partial_fit!(pe::EmpiricalPrior, x::VecNum, ::Option{<:VecNum_MatNum},
-                      ::Option{<:PriorCarryState}, ::Number; iv::Option{<:VecNum} = nothing,
-                      ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
+function empirical_partial_fit!(pe::EmpiricalPrior, x::VecNum, ::Option{<:VecNum_MatNum},
+                                ::Option{<:PriorCarryState}, ::Number;
+                                iv::Option{<:VecNum} = nothing,
+                                ivpa::Option{<:Num_VecNum} = nothing, kwargs...)
     xl = log1p.(x)
     pe = fold_carry_members(pe, xl; kwargs...)
     cache = fold_carry(pe.cache, x; iv = iv, ivpa = ivpa, kwargs...)
     # The members fold the log-returns, and a return of -1 has no finite log.
     return rebuild_struct(pe, (; cache = fold_coverage(cache, xl; kwargs...)))
 end
-function partial_fit!(pe::EmpiricalPrior, X::MatNum, ::Option{<:VecNum_MatNum},
-                      ::Option{<:PriorCarryState}, ::Number; dims::Int = 1,
-                      iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
-                      gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
+function empirical_partial_fit!(pe::EmpiricalPrior, X::MatNum, ::Option{<:VecNum_MatNum},
+                                ::Option{<:PriorCarryState}, ::Number; dims::Int = 1,
+                                iv::Option{<:MatNum} = nothing,
+                                ivpa::Option{<:Num_VecNum} = nothing,
+                                gaps::Option{<:AbstractVector{Bool}} = nothing, kwargs...)
     X, iv = dims_oriented(dims, X, iv)
     Xm, kw = shared_series_member_rows(X, gaps; kwargs...)
     Xl = log1p.(Xm)
@@ -183,16 +215,10 @@ function fold_prior_step(pe::EmpiricalPrior, ::Option{<:PriorCarryState}, rd::Re
 end
 """
     prior(pe::EmpiricalPrior; kwargs...)
-    prior(pe::EmpiricalPrior, state::PriorCarryState, horizon::Nothing; strict::Bool = false,
-          kwargs...)
-    prior(pe::EmpiricalPrior, state::PriorCarryState, horizon::Number; strict::Bool = false,
-          kwargs...)
-    prior(pe::EmpiricalPrior, state::Option{<:AbstractPartialFitState},
-          horizon::Option{<:Number}; kwargs...)
 
 Reads an [`EmpiricalPrior`](@ref) out of its fold, with no data matrix.
 
-The call with no data dispatches on the type of the prior alone. It passes `pe.cache` and `pe.horizon` to the method that takes them. A [`PriorCarryState`](@ref) takes the carry read below, one method for each type of the horizon. Any other state, and `nothing`, take the generic call with no data of every prior. That call reads the state with [`partial_fit_cache`](@ref), and refits over a buffer. A field added to the prior then leaves the method of each state and of each horizon unchanged.
+The call with no data dispatches on the type of the prior alone. It passes `pe.cache` and `pe.horizon` to [`empirical_prior`](@ref), a private function with one method for each type of the state and of the horizon. A [`PriorCarryState`](@ref) takes the carry read below, one method for each type of the horizon. Any other state, and `nothing`, take the generic call with no data of every prior. That call reads the state with [`partial_fit_cache`](@ref), and refits over a buffer. A field added to the prior then leaves the method of each state and of each horizon unchanged.
 
 The carry read sets the returns source of its result itself. It skips the stamp of the generic call, a run-time dispatch on a result that inference does not make concrete.
 
@@ -223,7 +249,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
 
 # Algorithm
 
- 1. Pass `pe.cache` as `state` and `pe.horizon` as `horizon` to the method that takes them. A state other than a [`PriorCarryState`](@ref) takes the generic call with no data, and steps 2 to 8 do not run.
+ 1. Pass `pe.cache` as `state` and `pe.horizon` as `horizon` to [`empirical_prior`](@ref). A state other than a [`PriorCarryState`](@ref) takes the generic call with no data, and steps 2 to 8 do not run.
  2. Resolve the fill limit against the coverage floor of the members with [`resolve_fill_limit`](@ref), as the batch method does, giving `fill_limit`.
  3. Drop the carried rows of a Shared Series gap with [`shared_series_buffer`](@ref), and read the rows that remain with [`sample_buffer`](@ref), giving `X`. Under the horizon method, take `log1p` of the rows, giving `Xl`.
  4. Read `mu` and `sigma` through [`read_member`](@ref), which refits a member that did not fold over `X`, or over `Xl` under the horizon method. The mean comes from [`mean_with_count`](@ref), with the count `T_mu` that its fit states. A member that it refits also takes the panel of [`buffer_asset_panel`](@ref), and the implied volatilities and `ivpa` that [`implied_volatility_buffer_kwargs`](@ref) reads from the carried buffer, as the batch verb gives `rd.pnl`, `rd.iv` and `rd.ivpa` to both members. A covariance that it refits is the [`library_covariance_estimator`](@ref) of `pe.ce`, as in the batch verb. An [`ImpliedVolatility`](@ref) has no fold, so it is such a member. Refuse a window that covers no asset with [`assert_carry_covers_an_asset`](@ref), as the batch prior refuses it. The check reads the coverage record of `state`.
@@ -235,8 +261,6 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
 # Arguments
 
   - `pe`: Empirical prior estimator.
-  - `state`: The state of `pe`, `pe.cache`.
-  - `horizon`: The horizon of `pe`, `pe.horizon`.
   - `strict`: Whether a zero-filled scenario raises rather than warns. It also reaches the covariance, where a peel of a [`CoveragePolicy`](@ref) refuses under `strict` and warns otherwise.
   - `kwargs...`: Additional keyword arguments, forwarded to the batch verb of a member that did not fold.
 
@@ -262,16 +286,49 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
   - [`buffer_asset_panel`](@ref)
 """
 function prior(pe::EmpiricalPrior; kwargs...)
-    return prior(pe, pe.cache, pe.horizon; kwargs...)
+    return empirical_prior(pe, pe.cache, pe.horizon; kwargs...)
 end
-function prior(pe::EmpiricalPrior, ::Option{<:AbstractPartialFitState}, ::Option{<:Number};
-               kwargs...)
+"""
+    empirical_prior(pe::EmpiricalPrior, state::PriorCarryState, horizon::Nothing;
+                    strict::Bool = false, kwargs...)
+    empirical_prior(pe::EmpiricalPrior, state::PriorCarryState, horizon::Number;
+                    strict::Bool = false, kwargs...)
+    empirical_prior(pe::EmpiricalPrior, state::Option{<:AbstractPartialFitState},
+                    horizon::Option{<:Number}; kwargs...)
+
+Reads an [`EmpiricalPrior`](@ref) out of its fold, by the type of its state and of its horizon.
+
+`prior(pe)` with no data passes `pe.cache` and `pe.horizon` here, and its docstring states the read. The function is private, so no call can pass a state or a horizon that differs from the fields of `pe`. A [`PriorCarryState`](@ref) takes the carry read, one method for each type of the horizon. Any other state, and `nothing`, take the generic call with no data of every prior.
+
+# Arguments
+
+  - `pe`: Empirical prior estimator.
+  - `state`: The state of `pe`, `pe.cache`.
+  - `horizon`: The horizon of `pe`, `pe.horizon`.
+  - `strict`: Whether a zero-filled scenario raises rather than warns.
+  - `kwargs...`: The keyword arguments of `prior(pe)`.
+
+# Validation
+
+  - The rules of `prior(pe)` with no data.
+
+# Returns
+
+  - `pr::LowOrderPrior`: The prior that the fold holds.
+
+# Related
+
+  - [`prior`](@ref)
+  - [`PriorCarryState`](@ref)
+"""
+function empirical_prior(pe::EmpiricalPrior, ::Option{<:AbstractPartialFitState},
+                         ::Option{<:Number}; kwargs...)
     # Any state but the carry state takes the call with no data of every prior, the method
     # that the prior reached before it took a method of its own.
     return invoke(prior, Tuple{AbstractPriorEstimator}, pe; kwargs...)
 end
-function prior(pe::EmpiricalPrior, state::PriorCarryState, ::Nothing; strict::Bool = false,
-               kwargs...)
+function empirical_prior(pe::EmpiricalPrior, state::PriorCarryState, ::Nothing;
+                         strict::Bool = false, kwargs...)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     # A member that refits on the buffer loses the weights of the dropped observations (#1960).
     pb, buf = buffer_refit_members(pe, state.buf)
@@ -303,8 +360,8 @@ function prior(pe::EmpiricalPrior, state::PriorCarryState, ::Nothing; strict::Bo
                                                     kwargs...), x_src = pe.x_src)
     return shared_series_record(pr, state.buf)
 end
-function prior(pe::EmpiricalPrior, state::PriorCarryState, horizon::Number;
-               strict::Bool = false, kwargs...)
+function empirical_prior(pe::EmpiricalPrior, state::PriorCarryState, horizon::Number;
+                         strict::Bool = false, kwargs...)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     # A member that refits on the buffer loses the weights of the dropped observations (#1960).
     pb, buf = buffer_refit_members(pe, state.buf)

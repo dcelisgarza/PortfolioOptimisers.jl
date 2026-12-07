@@ -292,7 +292,7 @@ end
 
 Compute the empirical prior moments of asset returns, by the method that the type of `pe.horizon` selects.
 
-The method dispatches on the type of the prior alone, and passes `pe.horizon` to the method of `prior` that takes the horizon after `pnl`. A horizon of `nothing` fits the moments of `X` itself. A number fits the moments of the log-returns and converts them to the horizon. A field added to the prior then leaves the method of each horizon unchanged.
+The method dispatches on the type of the prior alone, and passes `pe.horizon` to the method of [`empirical_prior`](@ref) for its type, a private function. A direct call cannot give a horizon that differs from `pe.horizon`. A horizon of `nothing` fits the moments of `X` itself. A number fits the moments of the log-returns and converts them to the horizon. A field added to the prior then leaves the method of each horizon unchanged.
 
 # Arguments
 
@@ -300,15 +300,15 @@ The method dispatches on the type of the prior alone, and passes `pe.horizon` to
   - `X`: Asset returns matrix (observations × assets).
   - `F`: Factor returns matrix (ignored).
   - $(arg_dict[:pnl_moment])
-  - `kwargs...`: Additional keyword arguments, passed to the method of the horizon.
+  - `kwargs...`: Additional keyword arguments, passed to [`empirical_prior`](@ref).
 
 # Validation
 
-  - The rules of the method of the horizon.
+  - The rules of [`empirical_prior`](@ref).
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior result of the method of the horizon.
+  - `pr::LowOrderPrior`: The prior result of [`empirical_prior`](@ref).
 
 # Related
 
@@ -318,11 +318,12 @@ The method dispatches on the type of the prior alone, and passes `pe.horizon` to
 """
 function prior(pe::EmpiricalPrior, X::MatNum, F::Option{<:MatNum} = nothing,
                pnl::Option{<:AssetPanel} = nothing; kwargs...)
-    return prior(pe, X, F, pnl, pe.horizon; kwargs...)
+    return empirical_prior(pe, X, F, pnl, pe.horizon; kwargs...)
 end
 """
-    prior(pe::EmpiricalPrior, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel},
-          horizon::Nothing; dims::Int = 1, strict::Bool = false, kwargs...)
+    empirical_prior(pe::EmpiricalPrior, X::MatNum, F::Option{<:MatNum},
+                    pnl::Option{<:AssetPanel}, horizon::Nothing; dims::Int = 1,
+                    strict::Bool = false, kwargs...)
 
 Compute the empirical prior moments of asset returns with no horizon conversion.
 
@@ -403,8 +404,9 @@ The fill is silent while the filled share of the worst investable column stays a
   - [`coverage_mask`](@ref)
   - [`scenario_fill`](@ref)
 """
-function prior(pe::EmpiricalPrior, X::MatNum, ::Option{<:MatNum}, pnl::Option{<:AssetPanel},
-               ::Nothing; dims::Int = 1, strict::Bool = false, kwargs...)
+function empirical_prior(pe::EmpiricalPrior, X::MatNum, ::Option{<:MatNum},
+                         pnl::Option{<:AssetPanel}, ::Nothing; dims::Int = 1,
+                         strict::Bool = false, kwargs...)
     X = dims_oriented(dims, X)
     # The limit resolves against the arms' coverage floor at the fit, not at construction,
     # because a floor is a field of the arm and the estimator cannot see it from its own
@@ -433,8 +435,9 @@ function prior(pe::EmpiricalPrior, X::MatNum, ::Option{<:MatNum}, pnl::Option{<:
                          eoc = scenario_moment_counts(pe, X, size(Xs, 1), T_mu; kwargs...))
 end
 """
-    prior(pe::EmpiricalPrior, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel},
-          horizon::Number; dims::Int = 1, strict::Bool = false, kwargs...)
+    empirical_prior(pe::EmpiricalPrior, X::MatNum, F::Option{<:MatNum},
+                    pnl::Option{<:AssetPanel}, horizon::Number; dims::Int = 1,
+                    strict::Bool = false, kwargs...)
 
 Compute the empirical prior moments of asset returns at an investment horizon.
 
@@ -527,8 +530,9 @@ Step 8 applies the fill of the method with no horizon. It fills the arithmetic `
   - [`coverage_mask`](@ref)
   - [`scenario_fill`](@ref)
 """
-function prior(pe::EmpiricalPrior, X::MatNum, ::Option{<:MatNum}, pnl::Option{<:AssetPanel},
-               horizon::Number; dims::Int = 1, strict::Bool = false, kwargs...)
+function empirical_prior(pe::EmpiricalPrior, X::MatNum, ::Option{<:MatNum},
+                         pnl::Option{<:AssetPanel}, horizon::Number; dims::Int = 1,
+                         strict::Bool = false, kwargs...)
     X = dims_oriented(dims, X)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     X_log = log1p.(X)

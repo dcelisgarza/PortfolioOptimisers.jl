@@ -1231,15 +1231,19 @@ end
         end
     end
     @testset "EmpiricalPrior: the type of the horizon selects the method" begin
-        @test arg(prior, Tuple{EP, M, Nothing, Nothing, Nothing}, 5) === Nothing
-        @test arg(prior, Tuple{EP, M, Nothing, Nothing, Int}, 5) === Number
-        @test arg(prior, Tuple{EP, po.PriorCarryState, Nothing}, 3) === Nothing
-        @test arg(prior, Tuple{EP, po.PriorCarryState, Int}, 3) === Number
+        @test arg(po.empirical_prior, Tuple{EP, M, Nothing, Nothing, Nothing}, 5) ===
+              Nothing
+        @test arg(po.empirical_prior, Tuple{EP, M, Nothing, Nothing, Int}, 5) === Number
+        @test arg(po.empirical_prior, Tuple{EP, po.PriorCarryState, Nothing}, 3) === Nothing
+        @test arg(po.empirical_prior, Tuple{EP, po.PriorCarryState, Int}, 3) === Number
         for H in (Nothing, Int)
-            @test arg(partial_fit!, Tuple{EP, V, Nothing, po.PriorCarryState, H}, 1) === EP
-            @test arg(partial_fit!, Tuple{EP, V, Nothing, po.PriorCarryState, H}, 5) ===
+            @test arg(po.empirical_partial_fit!,
+                      Tuple{EP, V, Nothing, po.PriorCarryState, H}, 1) === EP
+            @test arg(po.empirical_partial_fit!,
+                      Tuple{EP, V, Nothing, po.PriorCarryState, H}, 5) ===
                   (H === Nothing ? Nothing : Number)
-            @test arg(partial_fit!, Tuple{EP, M, Nothing, Nothing, H}, 2) <: po.MatNum
+            @test arg(po.empirical_partial_fit!, Tuple{EP, M, Nothing, Nothing, H}, 2) <:
+                  po.MatNum
         end
         @test arg(po.prior_forecast_location,
                   Tuple{EP, LowOrderPrior, M, Nothing, Nothing, Nothing}, 6) === Nothing
@@ -1254,19 +1258,22 @@ end
         buffer = po.AbstractPartialFitState
         for H in (Nothing, Int)
             # No state and the carry state take the carry, and a buffer the refit.
-            @test arg(partial_fit!, Tuple{EP, M, Nothing, Nothing, H}, 4) == carry
-            @test arg(partial_fit!, Tuple{EP, V, Nothing, po.PriorCarryState, H}, 4) ==
+            @test arg(po.empirical_partial_fit!, Tuple{EP, M, Nothing, Nothing, H}, 4) ==
                   carry
-            @test arg(partial_fit!, Tuple{EP, M, Nothing, po.SampleBufferState, H}, 4) ===
-                  buffer
-            @test arg(prior, Tuple{EP, po.PriorCarryState, H}, 2) === po.PriorCarryState
-            @test arg(prior, Tuple{EP, po.SampleBufferState, H}, 2) == po.Option{<:buffer}
-            @test arg(prior, Tuple{EP, Nothing, H}, 2) == po.Option{<:buffer}
+            @test arg(po.empirical_partial_fit!,
+                      Tuple{EP, V, Nothing, po.PriorCarryState, H}, 4) == carry
+            @test arg(po.empirical_partial_fit!,
+                      Tuple{EP, M, Nothing, po.SampleBufferState, H}, 4) === buffer
+            @test arg(po.empirical_prior, Tuple{EP, po.PriorCarryState, H}, 2) ===
+                  po.PriorCarryState
+            @test arg(po.empirical_prior, Tuple{EP, po.SampleBufferState, H}, 2) ==
+                  po.Option{<:buffer}
+            @test arg(po.empirical_prior, Tuple{EP, Nothing, H}, 2) == po.Option{<:buffer}
         end
         for (C, R) in
             ((Nothing, carry), (po.PriorCarryState, carry), (po.SampleBufferState, buffer))
             @test arg(po.fold_prior_step, Tuple{EP, C, RR, Nothing}, 2) == R
-            @test arg(po.carry_folds, Tuple{EP, C}, 2) == R
+            @test arg(po.empirical_carry_folds, Tuple{EP, C}, 2) == R
         end
         # The routes: an unwrapped prior folds into its carry state, and a wrapped one into
         # its buffer, through the matrix, the vector and the returns data forms alike.
@@ -1355,19 +1362,35 @@ end
         # one of the arm of `pe.horizon` (review of #2694).
         ep = EmpiricalPrior(; horizon = 21)
         b = prior(ep, X)
-        @test b.mu == prior(ep, X, nothing, nothing, 21).mu
-        @test b.mu != prior(ep, X, nothing, nothing, nothing).mu
+        @test b.mu == po.empirical_prior(ep, X, nothing, nothing, 21).mu
+        @test b.mu != po.empirical_prior(ep, X, nothing, nothing, nothing).mu
         @test po.prior_forecast_location(ep, b, X, nothing, nothing) ==
               po.prior_forecast_location(ep, b, X, nothing, nothing, 21)
         @test po.prior_forecast_location(ep, b, X, nothing, nothing) !=
               po.prior_forecast_location(ep, b, X, nothing, nothing, nothing)
         c = partial_fit!(ep, X)
         pc = prior(c)
-        @test pc.mu == prior(c, c.cache, 21).mu
+        @test pc.mu == po.empirical_prior(c, c.cache, 21).mu
         @test po.prior_state_location(c, pc, c.cache) ==
               po.prior_state_location(c, pc, c.cache, 21)
         @test po.prior_state_location(c, pc, c.cache) !=
               po.prior_state_location(c, pc, c.cache, nothing)
+    end
+    @testset "EmpiricalPrior: a public verb takes no field of the prior as an argument" begin
+        # A public call that passed a state or a horizon other than the field of `pe` would
+        # return a wrong result with no error, so the arms of the fields take private names
+        # and such a call has no method (ruling J4 of #2694).
+        ep = EmpiricalPrior(; horizon = 21)
+        c = partial_fit!(ep, X)
+        @test_throws MethodError prior(ep, X, nothing, nothing, 21)
+        @test_throws MethodError prior(ep, X, nothing, nothing, nothing)
+        @test_throws MethodError prior(c, c.cache, 21)
+        @test_throws MethodError prior(c, c.cache, nothing)
+        @test_throws MethodError prior(ep, nothing, nothing)
+        @test_throws MethodError partial_fit!(ep, X, nothing, nothing, 21)
+        @test_throws MethodError partial_fit!(c, X, nothing, c.cache, nothing)
+        @test_throws MethodError po.carry_folds(c, c.cache)
+        @test_throws MethodError po.carry_folds(ep, nothing)
     end
     @testset "SteinShrinkage: the type of `alg` selects the method" begin
         S = SteinShrinkage

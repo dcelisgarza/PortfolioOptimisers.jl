@@ -21,10 +21,12 @@
     a spelling, and only the resolved signature knows which position `cache` is at.
 
     Issue #2666 gave the better form, which no position reaches. The method dispatches on the
-    estimator alone and passes `pe.cache` to a method of `partial_fit!` that takes the state
-    as an argument, one method for each type of the state, as § *A branch that a type decides
-    is a method* of the source-code instructions states. `EmpiricalPrior` takes this form. The
-    census reads such a family by its methods that take the state: a method that admits a
+    estimator alone and passes `pe.cache` to a private function that takes the state as an
+    argument, one method for each type of the state, as § *A branch that a type decides is a
+    method* of the source-code instructions states. The function is private, so no public call
+    passes a state that differs from the field (ruling J4 of #2694). `EmpiricalPrior` takes
+    this form, with `empirical_partial_fit!`, and `ARMS` lists that function. The census reads
+    such a family by its methods that take the state: a method that admits a
     buffer is the refit arm, and a buffer must reach it, so a wrapped estimator still falls
     through to the generic buffering route. A method that takes no state and does not narrow
     must have such a refit arm. `test_12l` pins the route of each state of `EmpiricalPrior`.
@@ -38,9 +40,11 @@
     # The census reads the library's methods alone. A test file that runs earlier in the same
     # process may define its own `partial_fit!` on a probe estimator whose `cache` field is
     # unbounded, and that probe is the test's business, not the library's.
+    # The private functions that take the state of a family that passes `pe.cache` on.
+    ARMS = (po.empirical_partial_fit!,)
     checked = Tuple{Method, Any, Int}[]
-    routed = Tuple{Method, Any}[]
-    for m in methods(partial_fit!)
+    routed = Tuple{Method, Any, Any}[]
+    for f in (partial_fit!, ARMS...), m in methods(f)
         m.module === po || continue
         sig = Base.unwrap_unionall(m.sig)
         length(sig.parameters) >= 2 || continue
@@ -57,8 +61,8 @@
         p = B.parameters[i]
         # A method on the estimator with no type parameter takes its state from the field.
         if isa(p, TypeVar) && p.ub === Any
-            push!(routed, (m, B))
-        else
+            push!(routed, (m, B, f))
+        elseif f === partial_fit!
             push!(checked, (m, B, i))
         end
     end
@@ -91,7 +95,8 @@
                               !(Nothing <: P[j] && P[j] <: Nothing), eachindex(P))
     end
     @testset "$(Base.typename(B).name), state from the field, at $(basename(String(m.file))):$(m.line)" for (m,
-                                                                                                             B) in
+                                                                                                             B,
+                                                                                                             f) in
                                                                                                             routed
 
         j = state_slot(m)
@@ -109,7 +114,7 @@
             # takes the buffer first.
             T = Tuple{(k == j ? po.SampleBufferState : Base.unwrap_unionall(P[k])
                        for k in eachindex(P) if k > 1)...}
-            @test which(partial_fit!, T) == m
+            @test which(f, T) == m
         else
             # A family arm admits a state and refuses a buffer.
             @test P[j] <: po.Option{<:po.AbstractPartialFitState}
