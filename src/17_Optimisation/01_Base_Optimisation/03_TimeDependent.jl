@@ -610,7 +610,7 @@ end
 
 Checks that each vector schedule in `opt` has exactly `n` entries.
 
-The cross-validation fold loops call it directly after `split`, before any fold runs. The fallback checks nothing. An optimiser with scheduled fields checks the fields that [`time_dependent_fields`](@ref) returns, and an optimiser that wraps others recurses. When `all_binds` is `false`, the check leaves out the schedules with `bind === :nearest`. The nearest fold loop checks them against its own fold count.
+The cross-validation fold loops call it directly after `split`, before any fold runs. The fallback checks nothing. An optimiser with scheduled fields checks the fields that [`time_dependent_fields`](@ref) returns, and an optimiser that wraps others recurses. Another [`NestedScheduleHolder`](@ref), such as a prior or a covariance estimator at the root of a fold loop, checks its fields in the same way. When `all_binds` is `false`, the check leaves out the schedules with `bind === :nearest`. The nearest fold loop checks them against its own fold count.
 
 # Validation
 
@@ -626,6 +626,11 @@ function assert_time_dependent_fold_count(::OptE_Opt, ::Integer, ::Bool = true):
     return nothing
 end
 function assert_time_dependent_fold_count(::Nothing, ::Integer, ::Bool = true)::Nothing
+    return nothing
+end
+function assert_time_dependent_fold_count(x::NestedScheduleHolder, n::Integer,
+                                          all_binds::Bool = true)::Nothing
+    assert_time_dependent_fields_fold_count(x, n, all_binds)
     return nothing
 end
 function assert_time_dependent_fold_count(td::TimeDependent, n::Integer,
@@ -800,7 +805,9 @@ end
 
 Returns `true` if the optimiser holds a schedule.
 
-The fallback returns `false` for every value, because a query trait owns `false`. An optimiser returns `true` when one of its fields holds a [`TimeDependent`](@ref), see [`time_dependent_fields`](@ref). An optimiser that wraps others recurses into its inner optimiser and its fallback. A step of a [`Pipeline`](@ref) that holds no schedule, such as a prior or a callable, answers through the fallback.
+The fallback returns `false` for every value, because a query trait owns `false`. An optimiser returns `true` when one of its fields holds a [`TimeDependent`](@ref), see [`time_dependent_fields`](@ref). An optimiser that wraps others recurses into its inner optimiser and its fallback.
+
+Another [`NestedScheduleHolder`](@ref) answers as an optimiser does. A prior or a covariance estimator can be the root of a fold loop. A step of a [`Pipeline`](@ref) and the estimator of [`covariance_forecast_evaluation`](@ref) are such roots. A schedule in one of their fields then resolves at each fold. A callable answers through the fallback.
 
 # Arguments
 
@@ -819,12 +826,15 @@ The fallback returns `false` for every value, because a query trait owns `false`
 function is_time_dependent(::Any)
     return false
 end
+function is_time_dependent(x::NestedScheduleHolder)
+    return !isempty(time_dependent_fields(x))
+end
 """
     update_time_dependent_estimator(opt, ctx::TimeDependentContext, all_binds::Bool = true)
 
 Resolves the schedules of `opt` at the fold that `ctx` describes.
 
-The fallback returns its argument unchanged, the identity of a traversal on a leaf. A step of a [`Pipeline`](@ref) that holds no schedule, such as a prior or a callable, comes back through it. An optimiser with scheduled fields rebuilds itself with its keyword constructor, which checks the values, and puts the value at the fold into each scheduled field. So the answer is an ordinary static estimator. An optimiser that wraps others recurses.
+The fallback returns its argument unchanged, the identity of a traversal on a leaf. A callable step of a [`Pipeline`](@ref) comes back through it. An optimiser with scheduled fields rebuilds itself with its keyword constructor, which checks the values, and puts the value at the fold into each scheduled field. So the answer is an ordinary static estimator. An optimiser that wraps others recurses. Another [`NestedScheduleHolder`](@ref), such as a prior step of a `Pipeline`, rebuilds itself as an optimiser does, through [`update_time_dependent_fields`](@ref).
 
 # Arguments
 
@@ -844,6 +854,10 @@ The fallback returns its argument unchanged, the identity of a traversal on a le
 """
 function update_time_dependent_estimator(opt, ::TimeDependentContext, ::Bool = true)
     return opt
+end
+function update_time_dependent_estimator(x::NestedScheduleHolder, ctx::TimeDependentContext,
+                                         all_binds::Bool = true)
+    return update_time_dependent_fields(x, ctx, all_binds)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

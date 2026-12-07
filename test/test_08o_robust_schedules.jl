@@ -271,6 +271,48 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                                                                                                                      alpha = pwf)))))
         @test RSP.needs_previous_weights(mrp)
     end
+    @testset "A fold loop rooted at an estimator resolves its schedules" begin
+        cv = IndexWalkForward(100, 50)
+        mcd(alpha) = MCDCovariance(; alpha = alpha)
+        prior(ce) = EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = ce))
+        sched = mcd(TimeDependent([0.5, 0.9]))
+        @test RSP.is_time_dependent(sched)
+        @test !RSP.is_time_dependent(MCDCovariance())
+        # The covariance forecast evaluation of a covariance estimator and of a prior: fold 2
+        # reads the second entry, not the static default 0.5.
+        for (s, a, b) in
+            ((sched, mcd(0.5), mcd(0.9)), (prior(sched), prior(mcd(0.5)), prior(mcd(0.9))))
+            r = covariance_forecast_evaluation(s, RS_RD, cv; store_forecasts = true)
+            ra = covariance_forecast_evaluation(a, RS_RD, cv; store_forecasts = true)
+            rb = covariance_forecast_evaluation(b, RS_RD, cv; store_forecasts = true)
+            @test r.sigma[1] == ra.sigma[1]
+            @test r.sigma[2] == rb.sigma[2]
+            @test r.sigma[2] != ra.sigma[2]
+        end
+        # The online arm resolves the schedule of the threaded estimator at each fold.
+        ocv = OnlineIndexWalkForward(100, 50)
+        r = covariance_forecast_evaluation(Online(sched), RS_RD, ocv;
+                                           store_forecasts = true)
+        ra = covariance_forecast_evaluation(Online(mcd(0.5)), RS_RD, ocv;
+                                            store_forecasts = true)
+        rb = covariance_forecast_evaluation(Online(mcd(0.9)), RS_RD, ocv;
+                                            store_forecasts = true)
+        @test r.sigma[1] == ra.sigma[1]
+        @test r.sigma[2] == rb.sigma[2]
+        # A prior step of a pipeline.
+        pipe(ce) = Pipeline(; steps = (prior(ce), InverseVolatility()))
+        @test RSP.is_time_dependent(pipe(sched))
+        p = cross_val_predict(pipe(sched), RS_RD, cv)
+        pa = cross_val_predict(pipe(mcd(0.5)), RS_RD, cv)
+        pb = cross_val_predict(pipe(mcd(0.9)), RS_RD, cv)
+        @test p.pred[1].res.w == pa.pred[1].res.w
+        @test p.pred[2].res.w == pb.pred[2].res.w
+        @test p.pred[2].res.w != pa.pred[2].res.w
+        # A schedule of the wrong length fails before any fold runs.
+        bad = mcd(TimeDependent([0.5, 0.6, 0.7]))
+        @test_throws DimensionMismatch covariance_forecast_evaluation(bad, RS_RD, cv)
+        @test_throws DimensionMismatch cross_val_predict(pipe(bad), RS_RD, cv)
+    end
     @testset "Construction checks each entry" begin
         @test_throws DomainError MCDCovariance(; alpha = TimeDependent([0.5, 0.4]))
         @test_throws DomainError MCDCovariance(; q = TimeDependent([0.9, 1.0]))
