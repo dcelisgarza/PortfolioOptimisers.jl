@@ -563,7 +563,7 @@ the worked step the paper prints for five assets at its defaults.
             opt = OPS(; alg = alg)
             @test po.rows_needed(opt) == 1
             o = po.partial_fit!(opt, rows(rd, 1:10))
-            @test o.cache.X.X.n == 1 && isa(o.cache.st, po.ForecasterState)
+            @test o.cache.X.X.n == 1 && isa(o.cache.st.st, po.ForecasterState)
             o = po.partial_fit!(o, rows(rd, 11:17))
             o = po.partial_fit!(o, rows(rd, 18:18))
             a = optimise(o)
@@ -572,7 +572,7 @@ the worked step the paper prints for five assets at its defaults.
             @test sum(a.w) ≈ 1 && all(a.w .>= -1e-12)
             @test isnothing(a.pr) && isa(a.retcode, OptimisationSuccess)
             # The folded forecast equals the batch forecast over the same rows.
-            folded = 1 .+ vec(mean(o.cache.st.me))
+            folded = 1 .+ vec(mean(o.cache.st.st.me))
             batch = 1 .+ vec(mean(alg.me, R[1:18, :]))
             @test maxerr(folded, batch) < 1e-12
             # A bounded set is honoured in the rule's Euclidean geometry.
@@ -585,14 +585,14 @@ the worked step the paper prints for five assets at its defaults.
             v = po.port_opt_view(o, [1, 2, 4])
             @test length(optimise(v).w) == 3
             c = copy(o.cache)
-            @test c.st.me.cache !== o.cache.st.me.cache
+            @test c.st.st.me.cache !== o.cache.st.st.me.cache
             # A walk-forward at test_size = 1 through the online arm.
             cv = OnlineIndexWalkForward(5, 1)
             pred = cross_val_predict(opt, rows(rd, 1:12), cv)
             @test isapprox(pred.pred[1].res.w, optimise(opt, rows(rd, 1:5)).w; atol = 1e-14)
         end
         h = po.partial_fit!(OPS(; alg = KernelTrendPatternTracking()), rows(rd, 1:12))
-        @test size(h.cache.st.me.cache.hist) == (10, N)
+        @test size(h.cache.st.st.me.cache.hist) == (10, N)
     end
 
     @testset "Show" begin

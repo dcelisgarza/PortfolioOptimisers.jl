@@ -841,7 +841,7 @@ A [`FactorSpace`](@ref) holds its reader in `re`, and an [`ExposureConstraintEst
   - [`ExposureConstraintEstimator`](@ref)
 """
 function reader_frames(space::FactorSpace, path::AbstractString, refit::Bool)
-    return reader_frames(space.re, join_path(path, :re), refit)
+    return @something(slot_frames(space.re, path, :re, refit), ReturnsFrames())
 end
 function reader_frames(ece::ExposureConstraintEstimator, path::AbstractString, refit::Bool)
     return reader_frames(ece.space, join_path(path, :space), refit)

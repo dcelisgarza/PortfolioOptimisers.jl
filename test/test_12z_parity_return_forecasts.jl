@@ -345,13 +345,18 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         @test isequal(sp[3].pr.sigma, batch(stated, 3).sigma)
         # The choice moves on this stream, so the two rules differ after the first step.
         @test maximum(abs, filter(isfinite, sp[3].pr.sigma - sb[3].pr.sigma)) > 1e-6
-        # A first block that the fit refuses pins nothing. The next block pins the choice of
-        # the fit over every row the buffer holds, the first fit.
+        # A first block that the fit cannot price pins nothing, and its read is the `NaN`
+        # estimate (#2602). The next block pins the choice of the fit over every row the buffer
+        # holds, the first fit.
         e = online(CrossSectionalFactorPrior(; lambda = 1, style...,
                                              choice = PinnedChoice()))
         e = partial_fit!(e, rows(rd, 1:2))
         @test e.families == ["style" => nothing]
-        @test_throws ArgumentError prior(e)
+        p2 = @test_logs((:warn,
+                         r"^CrossSectionalFactorPrior prices no asset of the window"),
+                        match_mode = :any, prior(e))
+        @test all(isnan, p2.sigma) && all(isnan, p2.mu)
+        @test e.families == ["style" => nothing]
         e = partial_fit!(e, rows(rd, 3:90))
         @test e.families == ["style" => "style1"]
         @test isequal(prior(e).sigma, sp[1].pr.sigma)

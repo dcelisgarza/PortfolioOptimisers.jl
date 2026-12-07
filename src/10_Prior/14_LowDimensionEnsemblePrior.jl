@@ -224,7 +224,7 @@ The fit reads the Coverage Universe of the rows, as every prior does. An asset w
 
  1. Orient `X` to observations by assets, giving `Xf`.
  2. Reduce `Xf` to its Coverage Universe with [`coverage_reduction`](@ref), giving the mask `cmsk` and the reduced returns `X` of `T` rows and `N` assets. The reduction reads `active_mask` in the place of the active mask of `pnl` when the caller gives one.
- 3. Check that `T >= 3`.
+ 3. When `T < 3`, return the `NaN` estimate over `Xf` with [`no_asset_prior`](@ref). Two regression pairs are the fewest whose regressor covariance exists. A solve over the estimate fails, and its fallback chain runs.
  4. Form the price relatives `P = 1 + X`. Split them into the targets `Y`, every row but the first, the regressors `Z`, every row but the last, and the last row `z`.
  5. Clip the subsystem size to `N`, giving `s`.
  6. Resolve the random number generator from `rng` and `seed`, and draw `L` subsystems `idxs` of `s` assets each, without replacement. One draw serves every target asset. With a `seed`, every call draws the same subsystems. Without one, every call draws new ones, so a rule that refits the prior at every period draws new subsystems at every period, as in [xi2023oldem](@cite).
@@ -248,13 +248,9 @@ The fit reads the Coverage Universe of the rows, as every prior does. An asset w
   - $(arg_dict[:cvg_active_mask])
   - `kwargs...`: Ignored.
 
-# Validation
-
-  - `size(X, 1) >= 3` after orientation, because two regression pairs are the fewest whose regressor covariance exists. An `ArgumentError` is thrown otherwise.
-
 # Returns
 
-  - `pr::LowOrderPrior`: The rows as given, the forecast mean and the predictive covariance, with `NaN` outside the Coverage Universe.
+  - `pr::LowOrderPrior`: The rows as given, the forecast mean and the predictive covariance, with `NaN` outside the Coverage Universe. Over fewer than three rows, the `NaN` estimate, which prices no asset.
 
 # Related
 
@@ -274,8 +270,12 @@ function prior(pe::LowDimensionEnsemblePrior, X::MatNum, ::Option{<:MatNum} = no
     Xf = dims_oriented(dims, X)
     cmsk, X = coverage_reduction(Xf, pnl; active_mask = dims_oriented(dims, active_mask))
     T, N = size(X)
-    @argcheck(T >= 3,
-              ArgumentError("the low-dimension ensemble needs at least three observations, got $T: two regression pairs are the fewest whose regressor covariance exists"))
+    # Two regression pairs are the fewest whose regressor covariance exists. A shorter window
+    # can cover every asset, and the ensemble then prices none of them, so it gives the `NaN`
+    # estimate, as an `EmpiricalPrior` over one row does (#2587).
+    if T < 3
+        return no_asset_prior(Xf)
+    end
     P = one(eltype(X)) .+ X
     # The regression pairs: every row but the first is a target, and the row before it the
     # regressor; the last row alone regresses the forecast.

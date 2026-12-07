@@ -433,7 +433,7 @@ Keywords correspond to the struct's fields.
 # Validation
 
   - The call supplies a prior result. Raises an [`IsNothingError`](@ref) that names the call site.
-  - The wrapped prior holds a regression, see [`assert_prior_regression`](@ref). The order of nesting has no effect, because every wrapping estimator forwards `rr` and the factor block `fpr`. A prior that computes no regression, such as [`EmpiricalPrior`](@ref), raises the error.
+  - The wrapped prior holds a regression, see [`assert_prior_regression`](@ref). The order of nesting has no effect, because every wrapping estimator forwards `rr` and the factor block `fpr`. A prior that computes no regression, such as [`EmpiricalPrior`](@ref), raises the error. The `NaN` estimate raises a [`NoInvestableAssetError`](@ref).
 
 # Examples
 

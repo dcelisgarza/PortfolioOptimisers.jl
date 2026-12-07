@@ -786,16 +786,16 @@ function cut_frames(x, path::AbstractString, refit::Bool,
     if !below
         return reader_frames(x, path, refit)
     end
-    return merge_frames(cut_children(x, path, refit, cut)...)
+    return cut_children(x, path, refit, cut)
 end
 """
     cut_children(x, path::AbstractString, refit::Bool, cut::AbstractVector{<:AbstractString})
     cut_children(x::AbstractVector, path::AbstractString, refit::Bool,
                  cut::AbstractVector{<:AbstractString})
 
-Return the frames of each field of `x`, or of each element of a vector, through [`cut_frames`](@ref).
+Return the frames of the fields of `x`, or of the elements of a vector, through [`cut_frames`](@ref), joined in order.
 
-[`cut_frames`](@ref) calls this function on a value on the way to a cut slot. A field is at the path that [`join_path`](@ref) gives, and an element is at `"<path>[i]"`, as [`reader_frames`](@ref) names it.
+[`cut_frames`](@ref) calls this function on a value on the way to a cut slot. A field is at the path that [`join_path`](@ref) gives, and an element is at `"<path>[i]"`, as [`reader_frames`](@ref) names it. Each field goes through [`cut_slot_frames`](@ref), as each field of [`field_frames`](@ref) goes through [`slot_frames`](@ref). A field whose type holds no reader thus adds no path and no frames.
 
 Internal machinery, not part of the user-facing API.
 
@@ -808,21 +808,78 @@ Internal machinery, not part of the user-facing API.
 
 # Returns
 
-  - `fs::Vector{ReturnsFrames}`: The frames of each field or element, in order.
+  - `fr::ReturnsFrames`: The frames of the fields or the elements, in order.
 
 # Related
 
   - [`cut_frames`](@ref)
+  - [`cut_slot_frames`](@ref)
 """
 function cut_children(x, path::AbstractString, refit::Bool,
                       cut::AbstractVector{<:AbstractString})
-    return ReturnsFrames[cut_frames(getfield(x, f), join_path(path, f), refit, cut)
-                         for f in fieldnames(typeof(x))]
+    T = typeof(x)
+    excess = false
+    raw = String[]
+    for i in 1:fieldcount(T)
+        excess |= append_frames!(raw,
+                                 cut_slot_frames(getfield(x, i), path, fieldname(T, i),
+                                                 refit, cut))
+    end
+    return ReturnsFrames(excess, raw)
 end
 function cut_children(x::AbstractVector, path::AbstractString, refit::Bool,
                       cut::AbstractVector{<:AbstractString})
-    return ReturnsFrames[cut_frames(y, string(path, "[", i, "]"), refit, cut)
-                         for (i, y) in enumerate(x)]
+    excess = false
+    raw = String[]
+    for (i, y) in enumerate(x)
+        excess |= append_frames!(raw, cut_frames(y, string(path, "[", i, "]"), refit, cut))
+    end
+    return ReturnsFrames(excess, raw)
+end
+"""
+    cut_slot_frames(x, path::AbstractString, name::Union{Symbol, Int}, refit::Bool,
+                    cut::AbstractVector{<:AbstractString}) -> ReturnsFrames
+    cut_slot_frames(x::Union{NoReaderValue, AbstractRelistingAlgorithm, AbstractBookRestart},
+                    path::AbstractString, name::Union{Symbol, Int}, refit::Bool,
+                    cut::AbstractVector{<:AbstractString}) -> Nothing
+
+Return the frames that the field `name` of the value at `path` adds to a group without the cut slots. Return `nothing` when the type of `x` holds no reader.
+
+This is the step of [`cut_children`](@ref) into one field, as [`slot_frames`](@ref) is the step of the walk without a cut. A value that holds no reader by its type adds nothing, whether or not a cut names its path. The step thus builds no path for it. These are the values that [`slot_frames`](@ref) skips: a [`NoReaderValue`](@ref), and the relisting rule and the restart rule of an online head.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `x` holds no reader by its type: return `nothing`.
+ 2. Otherwise return `cut_frames(x, join_path(path, name), refit, cut)`.
+
+# Arguments
+
+  - $(arg_dict[:frame_x])
+  - $(arg_dict[:frame_path])
+  - `name`: The name of the field of the value at `path` that holds `x`, or its position in a `Tuple`, as `fieldname` gives it.
+  - $(arg_dict[:frame_refit])
+  - `cut`: The paths of the replaced slots.
+
+# Returns
+
+  - `fr::Option{ReturnsFrames}`: The frames of the field, or `nothing`.
+
+# Related
+
+  - [`cut_children`](@ref)
+  - [`slot_frames`](@ref)
+  - [`NoReaderValue`](@ref)
+"""
+function cut_slot_frames(x, path::AbstractString, name::Union{Symbol, Int}, refit::Bool,
+                         cut::AbstractVector{<:AbstractString})
+    return cut_frames(x, join_path(path, name), refit, cut)
+end
+function cut_slot_frames(::Union{NoReaderValue, AbstractRelistingAlgorithm,
+                                 AbstractBookRestart}, ::AbstractString,
+                         ::Union{Symbol, Int}, ::Bool, ::AbstractVector{<:AbstractString})
+    return nothing
 end
 """
     optimisation_steps(ests)

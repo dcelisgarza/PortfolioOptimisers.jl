@@ -32,7 +32,7 @@ At every step [`factory`](@ref) replaces the reference of a turnover ceiling, an
 
 The readers of the set join the group of the head, see [`group_frames`](@ref). A [`DataBenchmarkTracking`](@ref) in `tr` or `r` refuses a `pe` that states `ExcessSource()`, because it would subtract the benchmark twice. A reader of the Excess Frame refuses rows with no benchmark.
 
-A set with a slot that reads the prior fits its prior over the whole prefix at every step, see [`set_reads_prior`](@ref). A caller who wants a window states it on `pe`. A covariance of one observation does not exist. So while the head holds fewer than two rows, the set fits no prior, and the step is a Held Step with its reason recorded ([`allocation_set_ready`](@ref)). A caller who wants a covariance ceiling from the first row gives `r` its matrix.
+A set with a slot that reads the prior fits its prior over the whole prefix at every step, see [`set_reads_prior`](@ref). A caller who wants a window states it on `pe`. A covariance of one observation does not exist. So while the head holds fewer than two rows, the set fits no prior, and the step is a Held Step with its reason recorded ([`allocation_set_ready`](@ref)). A prior over the whole prefix covers no asset either once each asset has had a gap or an inactive row in it. A late listing and the departure of every other asset make such a row. The step at such a row is a Held Step too, and a window on `pe` lets the set forget the gap. A caller who wants a covariance ceiling from the first row gives `r` its matrix.
 
 A set whose readers read the rows and no prior fits no prior, and [`rows_needed`](@ref) states the rows that it holds. An exposure row over a [`FactorSpace`](@ref) that fits its loadings on the rows reads every row. Its space marks each asset with fewer than two cells, see [`space_fit_gaps`](@ref), and a user space states its own marks. The set holds a step while every asset is marked, as on the first row. An exposure row over a [`DependencySpace`](@ref) reads the last row alone, so the set projects from the first row. A [`FactorSpace`](@ref) that states its loadings reads no row, so the set projects the Start Allocation.
 
@@ -77,6 +77,7 @@ $(DocStringExtensions.FIELDS)
         ret::Option{<:JRE_VecJRE} = nothing,
         sc::Number = 1,
         so::Number = 1,
+        strict::Bool = false,
         slots...,
     ) -> ProgrammeAllocationSet
 
@@ -118,78 +119,79 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own: the va
 julia> ProgrammeAllocationSet(; slv = Solver(; solver = nothing),
                               tn = Turnover(; w = fill(0.25, 4), val = 0.1))
 ProgrammeAllocationSet
-   pe ┼ EmpiricalPrior
-      │           ce ┼ PortfolioOptimisersCovariance
-      │              │   ce ┼ Covariance
-      │              │      │    me ┼ SimpleExpectedReturns
-      │              │      │       │   w ┴ nothing
-      │              │      │    ce ┼ GeneralCovariance
-      │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-      │              │      │       │    w ┴ nothing
-      │              │      │   alg ┼ FullMoment()
-      │              │      │     w ┴ nothing
-      │              │   mp ┼ MatrixProcessing
-      │              │      │     pdm ┼ Posdef
-      │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-      │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-      │              │      │      dn ┼ nothing
-      │              │      │      dt ┼ nothing
-      │              │      │     alg ┼ nothing
-      │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-      │           me ┼ SimpleExpectedReturns
-      │              │   w ┴ nothing
-      │      horizon ┼ nothing
-      │   fill_limit ┼ nothing
-      │        x_src ┴ nothing
-  slv ┼ Solver
-      │          name ┼ String: \"\"
-      │        solver ┼ nothing
-      │      settings ┼ nothing
-      │     check_sol ┼ @NamedTuple{}: NamedTuple()
-      │   add_bridges ┴ Bool: true
-  cbe ┼ ConstraintBlock
-      │        wb ┼ WeightBounds
-      │           │   lb ┼ Float64: 0.0
-      │           │   ub ┴ Float64: 1.0
-      │      sbgt ┼ nothing
-      │      gbgt ┼ nothing
-      │        lt ┼ nothing
-      │        st ┼ nothing
-      │      lcse ┼ nothing
-      │       cte ┼ nothing
-      │    gcarde ┼ nothing
-      │   sgcarde ┼ nothing
-      │      smtx ┼ nothing
-      │     sgmtx ┼ nothing
-      │       slt ┼ nothing
-      │       sst ┼ nothing
-      │      sglt ┼ nothing
-      │      sgst ┼ nothing
-      │      conc ┼ nothing
-      │        tn ┼ Turnover
-      │           │       w ┼ Vector{Float64}: [0.25, 0.25, 0.25, 0.25]
-      │           │     val ┼ Float64: 0.1
-      │           │   fixed ┴ Bool: false
-      │      sets ┼ nothing
-      │        tr ┼ nothing
-      │       ple ┼ nothing
-      │      ccnt ┼ nothing
-      │      cobj ┼ nothing
-      │        ss ┼ nothing
-      │      card ┼ nothing
-      │     scard ┼ nothing
-      │       l2c ┼ nothing
-      │       lpc ┼ nothing
-      │     linfc ┼ nothing
-      │        l1 ┼ nothing
-      │        l2 ┼ nothing
-      │        lp ┼ nothing
-      │      linf ┼ nothing
-      │      xbgt ┴ Bool: false
-    r ┼ nothing
-  ret ┼ nothing
-   sc ┼ Int64: 1
-   so ┴ Int64: 1
+      pe ┼ EmpiricalPrior
+         │           ce ┼ PortfolioOptimisersCovariance
+         │              │   ce ┼ Covariance
+         │              │      │    me ┼ SimpleExpectedReturns
+         │              │      │       │   w ┴ nothing
+         │              │      │    ce ┼ GeneralCovariance
+         │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+         │              │      │       │    w ┴ nothing
+         │              │      │   alg ┼ FullMoment()
+         │              │      │     w ┴ nothing
+         │              │   mp ┼ MatrixProcessing
+         │              │      │     pdm ┼ Posdef
+         │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │              │      │      dn ┼ nothing
+         │              │      │      dt ┼ nothing
+         │              │      │     alg ┼ nothing
+         │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+         │           me ┼ SimpleExpectedReturns
+         │              │   w ┴ nothing
+         │      horizon ┼ nothing
+         │   fill_limit ┼ nothing
+         │        x_src ┴ nothing
+     slv ┼ Solver
+         │          name ┼ String: \"\"
+         │        solver ┼ nothing
+         │      settings ┼ nothing
+         │     check_sol ┼ @NamedTuple{}: NamedTuple()
+         │   add_bridges ┴ Bool: true
+     cbe ┼ ConstraintBlock
+         │        wb ┼ WeightBounds
+         │           │   lb ┼ Float64: 0.0
+         │           │   ub ┴ Float64: 1.0
+         │      sbgt ┼ nothing
+         │      gbgt ┼ nothing
+         │        lt ┼ nothing
+         │        st ┼ nothing
+         │      lcse ┼ nothing
+         │       cte ┼ nothing
+         │    gcarde ┼ nothing
+         │   sgcarde ┼ nothing
+         │      smtx ┼ nothing
+         │     sgmtx ┼ nothing
+         │       slt ┼ nothing
+         │       sst ┼ nothing
+         │      sglt ┼ nothing
+         │      sgst ┼ nothing
+         │      conc ┼ nothing
+         │        tn ┼ Turnover
+         │           │       w ┼ Vector{Float64}: [0.25, 0.25, 0.25, 0.25]
+         │           │     val ┼ Float64: 0.1
+         │           │   fixed ┴ Bool: false
+         │      sets ┼ nothing
+         │        tr ┼ nothing
+         │       ple ┼ nothing
+         │      ccnt ┼ nothing
+         │      cobj ┼ nothing
+         │        ss ┼ nothing
+         │      card ┼ nothing
+         │     scard ┼ nothing
+         │       l2c ┼ nothing
+         │       lpc ┼ nothing
+         │     linfc ┼ nothing
+         │        l1 ┼ nothing
+         │        l2 ┼ nothing
+         │        lp ┼ nothing
+         │      linf ┼ nothing
+         │      xbgt ┴ Bool: false
+       r ┼ nothing
+     ret ┼ nothing
+      sc ┼ Int64: 1
+      so ┼ Int64: 1
+  strict ┴ Bool: false
 ```
 
 # Related
@@ -235,9 +237,14 @@ ProgrammeAllocationSet
     $(field_dict[:so])
     """
     so
+    """
+    $(field_dict[:strict_opt]) The flag reaches the constraints that the set resolves on the rows at each step, and the readers of the set. The online head resolves the set once per fold with its own `strict` flag, so the set is strict when either flag is `true`.
+    """
+    strict
     function ProgrammeAllocationSet(pe::AbstractPriorEstimator, slv::Slv_VecSlv,
                                     cbe::ConstraintBlock, r::Option{<:RM_VecRM},
-                                    ret::Option{<:JRE_VecJRE}, sc::Number, so::Number)
+                                    ret::Option{<:JRE_VecJRE}, sc::Number, so::Number,
+                                    strict::Bool)
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
@@ -260,7 +267,7 @@ ProgrammeAllocationSet
         assert_data_benchmark_prior(cbe.tr, pe, :tr, :ProgrammeAllocationSet)
         assert_data_benchmark_prior(r, pe, :r, :ProgrammeAllocationSet)
         return new{typeof(pe), typeof(slv), typeof(cbe), typeof(r), typeof(ret), typeof(sc),
-                   typeof(so)}(pe, slv, cbe, r, ret, sc, so)
+                   typeof(so), typeof(strict)}(pe, slv, cbe, r, ret, sc, so, strict)
     end
 end
 function ProgrammeAllocationSet(; slv::Slv_VecSlv,
@@ -268,8 +275,10 @@ function ProgrammeAllocationSet(; slv::Slv_VecSlv,
                                 cbe::Option{<:ConstraintBlock} = nothing,
                                 r::Option{<:RM_VecRM} = nothing,
                                 ret::Option{<:JRE_VecJRE} = nothing, sc::Number = 1,
-                                so::Number = 1, slots...)::ProgrammeAllocationSet
-    return ProgrammeAllocationSet(pe, slv, constraint_block(cbe; slots...), r, ret, sc, so)
+                                so::Number = 1, strict::Bool = false,
+                                slots...)::ProgrammeAllocationSet
+    return ProgrammeAllocationSet(pe, slv, constraint_block(cbe; slots...), r, ret, sc, so,
+                                  strict)
 end
 # Each slot of the block is a property of the set, and a patch of `Accessors.set` can set
 # it, so `set.wb` keeps its meaning (ADR 0237). `r` and `ret` are fields of the set.
@@ -416,15 +425,16 @@ The weight bounds `wb` are a stage 2 slot of the block, because their resolver c
 
 # Algorithm
 
- 1. When `wb` reads no rows, resolve it over the `N` assets with [`weight_bounds_constraints`](@ref). Otherwise keep it.
- 2. Resolve stage 1 of the block with [`resolve_constraint_block_names`](@ref): the thresholds, `sgcarde`, the sub-group matrices and thresholds, and the turnover ceilings `tn`.
- 3. Return `set` rebuilt with [`rebuild_struct`](@ref), with the resolved block in `cbe` and the resolved bounds in its slot `wb`. Every other field keeps its value.
+ 1. Take the `strict` flag of the set or of the head, `set.strict || strict`. Steps 2 and 3 resolve under it.
+ 2. When `wb` reads no rows, resolve it over the `N` assets with [`weight_bounds_constraints`](@ref). Otherwise keep it.
+ 3. Resolve stage 1 of the block with [`resolve_constraint_block_names`](@ref): the thresholds, `sgcarde`, the sub-group matrices and thresholds, and the turnover ceilings `tn`.
+ 4. Return `set` rebuilt with [`rebuild_struct`](@ref). The resolved block goes in `cbe`, the resolved bounds in `wb`, and the flag of step 1 in `strict`. Every reader of the set at a step then reads the flag from the set. Every other field keeps its value.
 
 # Arguments
 
   - `set`: The programme set.
   - `N`: The number of assets.
-  - $(arg_dict[:strict])
+  - `strict`: The `strict` flag of the online head.
   - `datatype`: The element type of the resolved values. The sub-grouped cardinality constraints take `Int`.
 
 # Returns
@@ -440,6 +450,7 @@ The weight bounds `wb` are a stage 2 slot of the block, because their resolver c
 """
 function resolve_allocation_set(set::ProgrammeAllocationSet, N::Integer, strict::Bool,
                                 datatype::DataType)
+    strict = set.strict || strict
     wb = if bounds_read_rows(set.wb)
         set.wb
     else
@@ -448,8 +459,9 @@ function resolve_allocation_set(set::ProgrammeAllocationSet, N::Integer, strict:
     end
     cbe = resolve_constraint_block_names(set.cbe, strict, datatype)
     # The block and its slot `wb` go in one call, so the flat keyword replaces that slot of
-    # the resolved block.
-    return rebuild_struct(set, (; cbe = cbe, wb = wb))
+    # the resolved block. The set keeps the flag under which it resolved, so each reader of
+    # the set at a step reads it from the set.
+    return rebuild_struct(set, (; cbe = cbe, wb = wb, strict = strict))
 end
 """
     exposure_rows_needed(x)
@@ -1043,21 +1055,20 @@ end
 
 Projects the raw step `q` onto a [`BoundedAllocationSet`](@ref) in the Tsallis or the log-barrier geometry. These are the barrier arms of the Constrained Update, and `w` is the Price-Adjusted Allocation.
 
-Neither potential has a closed-form projection onto the simplex, so the arms use the scalar root of [`barrier_projection`](@ref) on every bound, the simplex included. A root whose allocation misses the budget in floating point gives the Held Step ([`budget_or_held_step`](@ref)). This happens, for example, under the log barrier when a raw entry is `1e-20`. Its base is `1e20`, and the multiplier that brings the entry to a share of the budget cancels against that base.
+Neither potential has a closed-form projection onto the simplex, so the arms use the scalar root of [`barrier_projection`](@ref) on every bound, the simplex included. A root whose allocation misses the budget in floating point gives the Held Step at the entry of a rule, [`budget_or_held_step`](@ref). This happens, for example, under the log barrier when a raw entry is `1e-20`. Its base is `1e20`, and the multiplier that brings the entry to a share of the budget cancels against that base.
 
 # Algorithm
 
  1. Refuse a negative or non-finite entry of `q` and a negative floor, with [`assert_barrier_raw_step`](@ref).
  2. Map `q` to its mirror image `b`, `q .^ (alpha - 1)` under the Tsallis geometry and `inv.(q)` under the log barrier. A zero entry maps to `Inf`.
- 3. Find the allocation `wn` with [`barrier_projection`](@ref), on `b`, the inverse mirror map and the bounds of `set`.
- 4. Return `wn`, or the Held Step `w` when `wn` misses the budget in floating point, with [`budget_or_held_step`](@ref).
+ 3. Find the allocation `wn` with [`barrier_projection`](@ref), on `b`, the inverse mirror map and the bounds of `set`, and return it.
 
 # Arguments
 
   - `proj`: The barrier geometry.
   - `set`: The bounded set, its bounds resolved.
   - `q`: The raw step.
-  - `w`: The Price-Adjusted Allocation the step trades from, the answer of a Held Step.
+  - `w`: The Price-Adjusted Allocation the step trades from. The arms do not read it.
 
 # Validation
 
@@ -1067,7 +1078,7 @@ Neither potential has a closed-form projection onto the simplex, so the arms use
 
 # Returns
 
-  - `w'::Vector`: The projected allocation, or `w` copied on a Held Step.
+  - `w'::Vector`: The projected allocation. The entry of a rule checks its budget.
 
 # Related
 
@@ -1080,13 +1091,12 @@ function project(proj::TsallisProjection, set::BoundedAllocationSet, q::Abstract
                  w::AbstractVector)
     assert_barrier_raw_step(q, set.wb)
     a = proj.alpha
-    return budget_or_held_step(barrier_projection(q .^ (a - 1), m -> m^inv(a - 1), set.wb),
-                               w, proj, set)
+    return barrier_projection(q .^ (a - 1), m -> m^inv(a - 1), set.wb)
 end
 function project(proj::LogBarrierProjection, set::BoundedAllocationSet, q::AbstractVector,
                  w::AbstractVector)
     assert_barrier_raw_step(q, set.wb)
-    return budget_or_held_step(barrier_projection(inv.(q), inv, set.wb), w, proj, set)
+    return barrier_projection(inv.(q), inv, set.wb)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

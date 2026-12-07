@@ -39,18 +39,18 @@
         @test l_int(pipe) === pipe.steps[2]
 
         # swapping a whole step
-        pipe2 = Accessors.set(pipe, l_name, MissingDataFilter(; col_thr = 0.7))
+        pipe2 = Accessors.set(pipe, l_name, MissingDataFilter(; col_t = 0.7))
         @test pipe2.steps[2] isa MissingDataFilter
 
         # step name with a trailing property path
-        l_field = PortfolioOptimisers.pipeline_lens(pipe, "filter.col_thr")
-        @test l_field(pipe) == pipe.steps[1].col_thr
+        l_field = PortfolioOptimisers.pipeline_lens(pipe, "filter.col_t")
+        @test l_field(pipe) == pipe.steps[1].col_t
         pipe3 = Accessors.set(pipe, l_field, 0.5)
-        @test pipe3.steps[1].col_thr == 0.5
+        @test pipe3.steps[1].col_t == 0.5
 
         # raw property paths still work (fall through to parse_lens)
-        l_raw = PortfolioOptimisers.pipeline_lens(pipe, "steps[1].col_thr")
-        @test l_raw(pipe) == pipe.steps[1].col_thr
+        l_raw = PortfolioOptimisers.pipeline_lens(pipe, "steps[1].col_t")
+        @test l_raw(pipe) == pipe.steps[1].col_t
         # an indexed string path with no dot is a path too: `Meta.parse` sees the index
         @test PortfolioOptimisers.pipeline_lens(pipe, "steps[1]")(pipe) === pipe.steps[1]
         # a symbol never reaches `Meta.parse`, so an index in one is not structure
@@ -68,7 +68,7 @@
         # field of that literal name, which no Pipeline has: it is refused, and the message
         # asks for a String path
         derr = try
-            PortfolioOptimisers.pipeline_lens(pipe, Symbol("steps[1].col_thr"))
+            PortfolioOptimisers.pipeline_lens(pipe, Symbol("steps[1].col_t"))
             nothing
         catch e
             e
@@ -344,14 +344,13 @@
                         steps = ("filter" => MissingDataFilter(),
                                  "gap_fill" => PriceGapFill(), PricesToReturns(),
                                  EmpiricalPrior(), EqualWeighted()))
-        l = PortfolioOptimisers.pipeline_lens(pipe, :(steps[1].col_thr))
-        @test l(pipe) == pipe.steps[1].col_thr
-        @test Accessors.set(pipe, l, 0.5).steps[1].col_thr == 0.5
+        l = PortfolioOptimisers.pipeline_lens(pipe, :(steps[1].col_t))
+        @test l(pipe) == pipe.steps[1].col_t
+        @test Accessors.set(pipe, l, 0.5).steps[1].col_t == 0.5
         # the String arm refuses a path into the step-name table, and so does the Expr arm:
         # a search wrote the grid value into `names` on every fold
         @test_throws ArgumentError PortfolioOptimisers.pipeline_lens(pipe, :(names[1]))
-        @test_throws ArgumentError PortfolioOptimisers.pipeline_lens(pipe,
-                                                                     :(filter.col_thr))
+        @test_throws ArgumentError PortfolioOptimisers.pipeline_lens(pipe, :(filter.col_t))
         pre = PortfolioOptimisers.parse_lens("steps[2].fill")
         @test PortfolioOptimisers.pipeline_lens(pipe, pre) === pre
         # a dotted Symbol key reaches the grid as a refusal, not as an error from the
@@ -376,10 +375,10 @@
         # one set of pairs: the product, first key fastest, and the same grid as the raw
         # paths give to `lens_val_grid`
         lenses, vals = PortfolioOptimisers.pipeline_lens_val_grid(pipe,
-                                                                  ["filter.col_thr" =>
+                                                                  ["filter.col_t" =>
                                                                        [0.5, 0.6, 0.7],
                                                                    "gap_fill" => fills])
-        rl, rv = PortfolioOptimisers.lens_val_grid(["steps[1].col_thr" => [0.5, 0.6, 0.7],
+        rl, rv = PortfolioOptimisers.lens_val_grid(["steps[1].col_t" => [0.5, 0.6, 0.7],
                                                     "steps[2]" => fills])
         @test length(vals) == 6
         @test vals == rv
@@ -391,16 +390,16 @@
         end
         # a dictionary
         dl, dv = PortfolioOptimisers.pipeline_lens_val_grid(pipe,
-                                                            Dict("filter.col_thr" =>
+                                                            Dict("filter.col_t" =>
                                                                      [0.5, 0.6]))
         @test dv == [(0.5,), (0.6,)]
-        @test dl[1][1](pipe) == pipe.steps[1].col_thr
+        @test dl[1][1](pipe) == pipe.steps[1].col_t
         # a vector of sets concatenates, so the sizes add
         sl, sv = PortfolioOptimisers.pipeline_lens_val_grid(pipe,
                                                             Union{Vector{Pair{String,
                                                                               Vector{Float64}}},
                                                                   Dict{String,
-                                                                       typeof(fills)}}[["filter.col_thr" =>
+                                                                       typeof(fills)}}[["filter.col_t" =>
                                                                                             [0.5,
                                                                                              0.6]],
                                                                                        Dict("gap_fill" =>
@@ -410,22 +409,22 @@
         @test sl[3][1](pipe) === pipe.steps[2]
         # an empty value vector and a grid over the cap are refused
         @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.pipeline_lens_val_grid(pipe,
-                                                                                                 ["filter.col_thr" =>
+                                                                                                 ["filter.col_t" =>
                                                                                                       Float64[]])
         PortfolioOptimisers.with_resource_limits(; max_search_grid = 5) do
             @test_throws DomainError PortfolioOptimisers.pipeline_lens_val_grid(pipe,
-                                                                                ["filter.col_thr" =>
+                                                                                ["filter.col_t" =>
                                                                                      [0.5,
                                                                                       0.6,
                                                                                       0.7],
                                                                                  "gap_fill" =>
                                                                                      fills])
             @test_throws DomainError PortfolioOptimisers.pipeline_lens_val_grid(pipe,
-                                                                                [["filter.col_thr" =>
+                                                                                [["filter.col_t" =>
                                                                                       [0.5,
                                                                                        0.6,
                                                                                        0.7]],
-                                                                                 ["filter.col_thr" =>
+                                                                                 ["filter.col_t" =>
                                                                                       [0.5,
                                                                                        0.6,
                                                                                        0.7]]])

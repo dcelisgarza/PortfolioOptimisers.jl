@@ -79,8 +79,8 @@ Before you choose what to carry, fill or drop, measure the gaps. We compute the 
 missing prices in each asset's column. [`MissingDataFilter`](@ref) compares this fraction, and the
 same fraction for each row, against its two thresholds.
 
-Each threshold is named after the axis it counts, not the axis it drops. `col_thr` counts the
-missing rows of a column and drops the column. `row_thr` counts the missing columns of a row and
+Each threshold is named after the axis it counts, not the axis it drops. `col_t` counts the
+missing rows of a column and drops the column. `row_t` counts the missing columns of a row and
 drops the row. Both default to `1.0`, so the filter drops nothing unless you ask it to. Both accept
 `0.0`, which drops a column or a row with a single gap. The conversion to returns drops neither.
 =#
@@ -175,7 +175,7 @@ threshold. Applied to a later window, the filter keeps those assets and does not
 again from that window's own data.
 =#
 
-mdf = fit_preprocessing(MissingDataFilter(; col_thr = 0.5), pr)
+mdf = fit_preprocessing(MissingDataFilter(; col_t = 0.5), pr)
 println("Assets kept after the 50% column filter: $(length(mdf.nx)) of $N")
 
 #=

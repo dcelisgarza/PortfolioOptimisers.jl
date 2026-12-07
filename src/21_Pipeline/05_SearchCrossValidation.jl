@@ -345,7 +345,7 @@ For `gscv`:
  1. Refuse a pipeline that carries a partial-fit state, through [`assert_search_entry`](@ref), and returns data for a pipeline with an allocation step, through [`assert_allocation_input`](@ref).
  2. Build `lens_grid` and `val_grid` through [`pipeline_lens_val_grid`](@ref).
  3. Refuse a candidate that holds a [`TrainTestSplit`](@ref), or an allocation step that skips the folds and scores the realised weights, through [`assert_search_candidates`](@ref).
- 4. Split `data` by `gscv.cv` once, giving `cv`. Every candidate scores the folds of `cv`, so a scheme whose `split` draws at random draws once.
+ 4. Split `data` by `gscv.cv` once with [`reader_split`](@ref), giving `cv`. Every candidate scores the folds of `cv`, so a scheme whose `split` draws at random draws once. A [`MultipleRandomised`](@ref) draws its subsets from the assets that every candidate can price.
  5. Read the rows of the folds through [`score_rows`](@ref), giving `rows`.
  6. Allocate `test_scores`, of size `M × N` for `M` folds and `N` candidates, with the element type from [`cv_data_eltype`](@ref), through [`allocate_search_scores`](@ref). When `gscv.train_score` is `true`, it allocates `train_scores` of the same size.
  7. For each candidate `i`, in parallel over `gscv.ex`, do steps 8 to 10.
@@ -399,7 +399,7 @@ function search_cross_validation(pipe::Pipeline, gscv::GridSearchCrossValidation
     assert_allocation_input(pipe, data)
     lens_grid, val_grid = pipeline_lens_val_grid(pipe, gscv.p)
     assert_search_candidates(pipe, lens_grid, val_grid)
-    cv = split(gscv.cv, data)
+    cv = reader_split(gscv.cv, data, pipe, lens_grid, val_grid)
     rows = score_rows(cv)
     N = length(val_grid)
     M = length(cv.train_idx)

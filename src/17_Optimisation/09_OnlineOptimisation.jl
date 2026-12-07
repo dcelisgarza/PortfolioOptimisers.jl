@@ -558,6 +558,157 @@ function optimiser_shared_series_view(rd::ReturnsResult,
     return shared_series_cut(rd, group_source(opt), rows)
 end
 """
+    window_coverage_flags(rows::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                          x_src::Option{<:AbstractReturnsSource}, rf::Bool,
+                          iv::Bool = true) -> BitVector
+
+Flags each asset that is in the Coverage Universe of the rows `rows` in the frame of a reader.
+
+The frame is the one of the batch fit. [`shared_series_rows`](@ref) drops each row with a gap of a Shared Series. [`benchmark_relative_returns`](@ref) reads the returns at the source of the reader. A gap of a matrix benchmark is then a gap of the asset of its cell. [`coverage_flags`](@ref) reads the framed returns and the Asset Panel of the kept rows, and the implied volatilities when `iv` is `true`. A window whose every row has a gap of a Shared Series keeps no row, so it covers no asset.
+
+# Algorithm
+
+ 1. Keep the rows of `shared_series_rows` at `gsrc`, with the factor returns when `rf` is `true`.
+ 2. Return a flag of `false` for each asset when no row is kept.
+ 3. Otherwise frame the kept rows at `x_src`. Return the flags of `coverage_flags` over the framed returns and the Asset Panel, with the implied volatilities when `iv` is `true`.
+
+# Arguments
+
+  - `rows`: The rows of the window.
+  - `gsrc`: The source whose Shared Series gaps drop a row.
+  - `x_src`: The source of the frame of the reader.
+  - `rf`: `true` when the reader reads the factor returns of `rows`.
+  - `iv`: `true` when a gap of the implied volatilities puts the asset out.
+
+# Returns
+
+  - `flags::BitVector`: `true` at each asset in the Coverage Universe of the framed window.
+
+# Related
+
+  - [`optimiser_coverage_flags`](@ref)
+  - [`window_covers_an_asset`](@ref)
+  - [`coverage_flags`](@ref)
+"""
+function window_coverage_flags(rows::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
+                               x_src::Option{<:AbstractReturnsSource}, rf::Bool,
+                               iv::Bool = true)::BitVector
+    kept = shared_series_rows(rows, gsrc, rf)
+    if !isnothing(kept) && isempty(kept)
+        return falses(size(rows.X, 2))
+    end
+    rd = shared_series_cut(rows, x_src, kept)
+    return coverage_flags(benchmark_relative_returns(rd, x_src), iv ? rd.iv : nothing,
+                          rd.pnl; dims = 1)
+end
+"""
+    optimiser_coverage_flags(rd::ReturnsResult,
+                             opt::Union{OptimisationEstimator, OptimisationResult},
+                             iv::Bool = true, grp = nothing) -> BitVector
+    optimiser_coverage_flags(rd::ReturnsResult,
+                             opt::Union{JuMPOptimisationEstimator,
+                                        HierarchicalRiskParity,
+                                        HierarchicalEqualRiskContribution,
+                                        SchurComplementHierarchicalRiskParity},
+                             iv::Bool = true, grp = opt) -> BitVector
+    optimiser_coverage_flags(rd::ReturnsResult,
+                             opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+                                        InverseVolatility, NestedClustered,
+                                        BaseStackingOptimisationEstimator,
+                                        BaseSubsetResamplingOptimisationEstimator},
+                             iv::Bool = true, grp = opt) -> BitVector
+
+Flags each asset that is in the Coverage Universe of the returns data `rd` in the frame of one solve of `opt`.
+
+The frame is the frame of the prior of `opt`, on the observations that the solve keeps, see [`optimiser_shared_series_rows`](@ref). A gap of a matrix benchmark is a gap of the asset in the Excess Frame, as in the fit of the prior. An optimiser that holds no prior reads the raw returns, and so does a precomputed result.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. An optimiser with no prior, or a result: return [`window_coverage_flags`](@ref) of the raw rows.
+ 2. An outer estimator: read the prior `opt.opt.pe`.
+ 3. A configuration or a meta-optimiser: read the prior `opt.pe`.
+ 4. With the prior: drop the rows at the source of [`optimiser_gap_source`](@ref), which reads the group `grp` and the prior. Frame the rows at the source of the prior, and return `window_coverage_flags`.
+
+# Arguments
+
+  - $(arg_dict[:rd])
+  - `opt`: The estimator of the solve, or a precomputed result.
+  - `iv`: `true` when a gap of the implied volatilities puts the asset out.
+  - `grp`: The head whose group decides the drop of a gap of a vector benchmark. It is `opt` alone, and the [`Pipeline`](@ref) when `opt` is the last step of one.
+
+# Returns
+
+  - `flags::BitVector`: `true` at each asset in the Coverage Universe of the solve.
+
+# Related
+
+  - [`window_coverage_flags`](@ref)
+  - [`covered_solve`](@ref)
+  - [`cv_live_assets`](@ref)
+"""
+function optimiser_coverage_flags(rd::ReturnsResult,
+                                  ::Union{OptimisationEstimator, OptimisationResult},
+                                  iv::Bool = true, ::Any = nothing)
+    return window_coverage_flags(rd, nothing, nothing, false, iv)
+end
+function optimiser_coverage_flags(rd::ReturnsResult,
+                                  opt::Union{JuMPOptimisationEstimator,
+                                             HierarchicalRiskParity,
+                                             HierarchicalEqualRiskContribution,
+                                             SchurComplementHierarchicalRiskParity},
+                                  iv::Bool = true, grp = opt)
+    pe = opt.opt.pe
+    x_src = returns_source(pe)
+    return window_coverage_flags(rd, optimiser_gap_source(rd, grp, x_src), x_src,
+                                 reads_factor_returns(pe), iv)
+end
+function optimiser_coverage_flags(rd::ReturnsResult,
+                                  opt::Union{JuMPOptimiser,
+                                             BaseClusteringOptimisationEstimator,
+                                             InverseVolatility, NestedClustered,
+                                             BaseStackingOptimisationEstimator,
+                                             BaseSubsetResamplingOptimisationEstimator},
+                                  iv::Bool = true, grp = opt)
+    x_src = returns_source(opt.pe)
+    return window_coverage_flags(rd, optimiser_gap_source(rd, grp, x_src), x_src,
+                                 reads_factor_returns(opt.pe), iv)
+end
+"""
+    optimiser_gap_source(rd::ReturnsResult, opt, x_src::Option{<:AbstractReturnsSource})
+        -> Option{<:AbstractReturnsSource}
+
+Return the source that decides which observations of `rd` one solve of `opt` drops for a gap of a vector benchmark.
+
+The source is [`gap_source`](@ref) of the group of `opt` and of `x_src`, the source of its prior. Only a vector benchmark reads it, see [`shared_series_rows`](@ref). [`group_source`](@ref) walks the frames of every reader of `opt` and allocates. With no vector benchmark in `rd`, the function returns `x_src` and walks nothing.
+
+# Algorithm
+
+ 1. Return `gap_source(group_source(opt), x_src)` when `rd.B` is a vector.
+ 2. Return `x_src` otherwise.
+
+# Arguments
+
+  - $(arg_dict[:rd])
+  - `opt`: The head of the solve: the estimator, or the [`Pipeline`](@ref) that holds it.
+  - `x_src`: The source of the prior that fits the window.
+
+# Returns
+
+  - `src::Option{<:AbstractReturnsSource}`: The source of the drop.
+
+# Related
+
+  - [`optimiser_coverage_flags`](@ref)
+  - [`gap_source`](@ref)
+  - [`group_source`](@ref)
+"""
+function optimiser_gap_source(rd::ReturnsResult, opt,
+                              x_src::Option{<:AbstractReturnsSource})
+    return isa(rd.B, AbstractVector) ? gap_source(group_source(opt), x_src) : x_src
+end
+"""
     fits_prior(opt::Union{JuMPOptimisationEstimator, HierarchicalRiskParity,
                           HierarchicalEqualRiskContribution,
                           SchurComplementHierarchicalRiskParity})
@@ -1293,7 +1444,7 @@ The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `
  1. A JuMP head or a hierarchical head reads out the bundle it holds in `opt`, and rebuilds itself around the bundle.
  2. An optimiser with no state goes to [`batch_without_state`](@ref).
  3. Rebuild `rd` with [`returns_result`](@ref).
- 4. Rebuild the optimiser with `cache = nothing`. An optimiser that holds a prior also replaces `pe` with `prior(pe)`, the result of the folded prior.
+ 4. Rebuild the optimiser with `cache = nothing`. An optimiser that holds a prior also replaces `pe` with the result of the folded prior, through [`read_folded_prior`](@ref). When the read refuses a window that covers no asset, `pe` stays, and the solve refits it over `rd`. When the read prices no asset, `pe` is a prior result that prices no asset, and the solve fails on it.
  5. Return the optimiser and `rd`.
 
 # Arguments
@@ -1316,6 +1467,7 @@ The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `
   - [`partial_fit!`](@ref)
   - [`prior`](@ref)
   - [`prior_shared_series_rows`](@ref)
+  - [`read_folded_prior`](@ref)
 """
 function batch_from_state(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
                                      InverseVolatility, NestedClustered,
@@ -1338,7 +1490,53 @@ function batch_from_state(opt, ::AbstractPartialFitState, ::Nothing)
 end
 function batch_from_state(opt, ::AbstractPartialFitState, pe)
     rd = returns_result(opt)
-    return rebuild_struct(opt, (; pe = prior(pe), cache = nothing)), rd
+    return rebuild_struct(opt, (; pe = read_folded_prior(pe, rd), cache = nothing)), rd
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Reads the folded prior `pe` out for the batch call of [`batch_from_state`](@ref), or returns what the solve reads when the read refuses its window.
+
+A prior read refuses a window with no asset in its Coverage Universe with an `IsEmptyError`, as the batch prior refuses it, see [`assert_carry_covers_an_asset`](@ref). The batch solve meets that refusal inside [`optimise`](@ref), where [`covered_solve`](@ref) turns it into an [`OptimisationFailure`](@ref) and the fallback chain runs.
+
+The function therefore returns the estimator itself. The solve refits it over the rebuilt returns, which hold every observation that the step folded. A batch fit reads no partial-fit state, so the refit is the batch fit over those rows. The online read then answers the window as the batch walk-forward answers it. A read that covers an asset pays nothing for the check.
+
+A prior of the library gives the `NaN` estimate for a covered window whose assets it cannot price, and the read returns it. A prior that a user writes can refuse such a window with a [`NoInvestableAssetError`](@ref), as [`investable_mask`](@ref) does. A refit of such a prior can need data that `rd` does not hold, such as the Panel Fields. The function then returns [`no_asset_prior`](@ref) over the returns of `rd`. The solve fails on it with the same error, see [`covered_solve`](@ref). The fallback chain then runs, as in the batch solve over the same window.
+
+# Arguments
+
+  - `pe`: The folded prior estimator.
+  - $(arg_dict[:rd]) It holds the rows that the head folded.
+
+# Returns
+
+  - `pr::Union{AbstractPriorResult, AbstractPriorEstimator}`: The prior that the state gives, or `pe` when the read raises an `IsEmptyError`. On a [`NoInvestableAssetError`](@ref), a prior result that prices no asset.
+
+# Related
+
+  - [`batch_from_state`](@ref)
+  - [`prior`](@ref)
+  - [`assert_carry_covers_an_asset`](@ref)
+  - [`covered_solve`](@ref)
+  - [`NoInvestableAssetError`](@ref)
+  - [`no_asset_prior`](@ref)
+"""
+function read_folded_prior(pe, rd::ReturnsResult)
+    return try
+        prior(pe)
+    catch err
+        if isa(err, NoInvestableAssetError)
+            # A refit needs data that the buffer of the head may not keep, such as the Panel
+            # Fields of a Cross-Sectional Factor Prior, so the read states the prior that
+            # prices no asset (#2582). A prior of the library states it itself (#2587), so
+            # only a prior that a user writes reaches this arm.
+            no_asset_prior(rd.X)
+        elseif isa(err, IsEmptyError)
+            pe
+        else
+            rethrow()
+        end
+    end
 end
 function batch_from_state(opt::JuMPOptimisationEstimator)
     inner, rd = batch_from_state(opt.opt)

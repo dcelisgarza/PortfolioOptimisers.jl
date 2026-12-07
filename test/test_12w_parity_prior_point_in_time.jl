@@ -15,8 +15,8 @@ both defaults floor at `1e-12`; that moves only a variance in `(0, 1e-12]`:
     scenarios, the exposure history, the regression and benchmark weights, the idiosyncratic
     variance history, the idiosyncratic block and the square root of the covariance on the
     investable assets.
-  - `PitSmallOverlay`: `PitSmall` with `th = 0.1`. `PitLargeOverlayRaw`: `PitLarge` with
-    `th = 0.1`, and the idiosyncratic block before its positive definite repair.
+  - `PitSmallOverlay`: `PitSmall` with `t = 0.1`. `PitLargeOverlayRaw`: `PitLarge` with
+    `t = 0.1`, and the idiosyncratic block before its positive definite repair.
   - `Split<Case>`: the split of a forecast against the latest loadings and weights of `PitSmall`.
   - `EntropyPoolingLarge`: the scenario weights of `PitLarge` under an entropy-pooling factor
     prior with two views.
@@ -143,7 +143,7 @@ end
         # Under a positive threshold each covariance of the asset reads its variance through
         # its idiosyncratic correlation, so both sides write `NaN` over its row, and still
         # state its mean.
-        po = prior(est(; minra = 5, th = 0.1), fxs.rd)
+        po = prior(est(; minra = 5, t = 0.1), fxs.rd)
         @test isfinite(po.mu[i4]) && all(isnan, po.sigma[i4, :])
         @test all(isnan, load("PitSmallOverlay", "Sigma")[i4, :])
     end
@@ -155,7 +155,7 @@ end
         # That value is built from the other assets, so it correlates the asset with each of
         # them. On the small panel it kept 72 correlations above the threshold where the
         # oracle keeps 40. A gap is now a gap for the correlation, as it is for the oracle.
-        pr = prior(est(; minra = 5, th = 0.1), fxs.rd)
+        pr = prior(est(; minra = 5, t = 0.1), fxs.rd)
         c = "PitSmallOverlay"
         K = size(pr.rr.L, 2)
         @test parity_compare(pr.mu, loadv(c, "Mu"); name = "overlay mu").ok
@@ -174,7 +174,10 @@ end
         Df = PO.cross_sectional_idiosyncratic_covariance(0.1,
                                                          ExpWeightedCovariance(;
                                                                                centring = PreCentred()),
-                                                         nothing, Sf, pr.rr.vs[end, :], amr)
+                                                         nothing,
+                                                         PortfolioOptimisers.DiagonalCompletion(),
+                                                         FractionOf(0.5), Sf,
+                                                         pr.rr.vs[end, :], amr)
         @test count(!iszero, Df[rs, rs]) - length(rs) == 72
 
         # On the large panel the block before its repair agrees on every pair whose two assets
@@ -189,14 +192,17 @@ end
         # `pdm = Posdef()` takes the nearest correlation by Newton, and it gives the block from
         # before #1604 bit
         # for bit. Measured: the clip moves `sigma` by 6.7e-7 from that block.
-        pl = prior(est(; th = 0.1), fxl.rd)
+        pl = prior(est(; t = 0.1), fxl.rd)
         eps = pl.rr.csr.eps
         amr = fxl.amsk[(end - size(eps, 1) + 1):end, :]
         Z = PO.cross_sectional_standardised_residuals(eps, pl.rr.vs, amr; filled = false)
         B = PO.cross_sectional_idiosyncratic_covariance(0.1,
                                                         ExpWeightedCovariance(;
                                                                               centring = PreCentred()),
-                                                        nothing, Z, pl.rr.vs[end, :], amr)
+                                                        nothing,
+                                                        PortfolioOptimisers.DiagonalCompletion(),
+                                                        FractionOf(0.5), Z,
+                                                        pl.rr.vs[end, :], amr)
         E = load("PitLargeOverlayRaw", "IdioCov")
         st = partial_fit!(ExpWeightedCovariance(; centring = PreCentred()), Z;
                           active_mask = amr).cache
@@ -215,7 +221,7 @@ end
         posdef!(Posdef(; alg = ClippedNearestCorrelation()), Br)
         @test Br == pl.rr.esigma[il, il]
         posdef!(Posdef(), Bn)
-        @test Bn == prior(est(; th = 0.1, pdm = Posdef()), fxl.rd).rr.esigma[il, il]
+        @test Bn == prior(est(; t = 0.1, pdm = Posdef()), fxl.rd).rr.esigma[il, il]
     end
 
     @testset "The scenario weights and a Scenario Cap" begin
@@ -371,21 +377,35 @@ end
         # and fits the same three: the factor covariance needs 40 observations, the
         # idiosyncratic variance of `Idio*` needs 60, the coverage refuses one asset above the
         # fewest eligible assets of an observation, and a Descriptor that is never finite
-        # leaves the whole history cold.
+        # leaves the whole history cold. In the first two cases and the last the window covers
+        # every asset, so the prior gives the `NaN` estimate, with a warning that names the
+        # cause, and a consumer refuses it (#2587, #2602).
         rows(T) = PO.port_opt_view(fxs.rd, 1:T, :)
         ve60 = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(),
                                                  debias = nothing,
                                                  regime_lohi_mult = (0.7, 1.6),
                                                  min_val = 0.0, min_obs = 60)
-        @test_throws PO.IsNonFiniteError prior(est(; minra = 5), rows(40))
-        @test_throws PO.IsEmptyError prior(est(; minra = 5, ve = ve60), rows(50))
+        @test PO.prices_no_asset(@test_logs((:warn,
+                                             r"so the moments of no asset are determined"),
+                                            match_mode = :any,
+                                            prior(est(; minra = 5), rows(40))))
+        @test PO.prices_no_asset(@test_logs((:warn,
+                                             r"no asset is investable at the latest observation"),
+                                            match_mode = :any,
+                                            prior(est(; minra = 5, ve = ve60), rows(50))))
         nmin = minimum(prs.rr.csr.n)
         @test nmin == 10
         @test_throws ArgumentError prior(est(; minra = nmin + 1), fxs.rd)
         @test isequal(prior(est(; minra = nmin), fxs.rd).mu, prs.mu)
         cold = deepcopy(fxs.rd)
         cold.pnl.pf[findfirst(x -> x.name == "style1", cold.pnl.pf)].vals .= NaN
-        @test_throws ArgumentError prior(est(; minra = 5), cold)
+        # The window lies wholly inside the Descriptor warm-up, so the prior gives the `NaN`
+        # estimate with a warning that names the cold factor, where the oracle refuses
+        # (#2602).
+        @test PO.prices_no_asset(@test_logs((:warn,
+                                             r"have no finite Factor Exposure at any observation"),
+                                            match_mode = :any,
+                                            prior(est(; minra = 5), cold)))
         # The fits on the other side of the boundary, with the `NaN` pattern: both sides state
         # a mean for each active asset in the warm-up of its variance. Measured maxrel
         # 2.3e-15 and 1.1e-14.
@@ -413,7 +433,7 @@ The configuration maps one to one: a passthrough factor is `CompositeExposure` w
 step and no scoring; the benchmark power is `bp`; the regression power is `MarketCapWeights(; p)`;
 a sample factor prior is `EmpiricalPrior()`, and the default one is `PARITY_PE`, with
 `PARITY_VE` as the idiosyncratic variance; the constrained family is `families`, the
-neutralisation `neutralise`, the idiosyncratic correlation threshold `th`, the inverse-variance
+neutralisation `neutralise`, the idiosyncratic correlation threshold `t`, the inverse-variance
 weights `BlendedInverseVarianceWeights`, and the alpha a `CustomValueReturnForecast` under
 `lambda = 0` with the oracle's Orthogonal Forecast Fit.
 =#
@@ -614,7 +634,7 @@ end
         R = betas' .* f .+ eps
         pr = rec_fit(rec_rd(R; fields = ["beta" => bcast(betas, T)]);
                      factors = ["beta" => pass("beta", "market")], bp = 0.0, wa = eqw(),
-                     th = 0.1)
+                     t = 0.1)
         D = pr.rr.esigma
         off = [abs(D[i, j]) for i in 1:N, j in 1:N if i != j && !(minmax(i, j) == (1, 2))]
         @test D[1, 2] > 0

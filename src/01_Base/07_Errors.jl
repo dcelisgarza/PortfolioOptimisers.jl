@@ -17,6 +17,7 @@ All error types of `PortfolioOptimisers.jl` must subtype `PortfolioOptimisersErr
   - [`NonPositiveWealthError`](@ref)
   - [`PosdefRepairError`](@ref)
   - [`DistanceReaderRefusalError`](@ref)
+  - [`NoInvestableAssetError`](@ref)
 """
 abstract type PortfolioOptimisersError <: Exception end
 """
@@ -410,6 +411,55 @@ Stacktrace:
     idx
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Exception type thrown when no asset of a prior result is investable.
+
+An asset is investable when its expected return and its variance are finite, see [`investable_mask`](@ref). A prior result with no such asset prices no asset. A window of one row gives one, because its covariance has no finite entry. A window in the warm-up of a moment estimator gives one too.
+
+A prior does not raise the error. A prior over such a window returns the `NaN` estimate, and a prior that wraps it returns the `NaN` estimate too, see [`prices_no_asset`](@ref). A [`FactorPrior`](@ref) over a factor prior in its warm-up and a [`CrossSectionalFactorPrior`](@ref) whose factor prior determines no asset are examples. Only a consumer that needs an asset raises the error. [`investable_mask`](@ref) is such a consumer. A fit whose reader refuses every asset that the prior kept is another, see [`graph_reader_mask`](@ref), [`distance_reader_refusal_mask`](@ref) and [`feature_readable_mask`](@ref).
+
+A fit whose graph reader needs more observations than the window holds raises the error too, see [`graph_reader_rows_message`](@ref).
+
+The window can cover every asset, so the refusal is not the refusal of a window that covers no asset. A solve of [`optimise`](@ref) catches this error, as it catches that refusal, and returns an [`OptimisationFailure`](@ref), so the fallback chain runs, see [`covered_solve`](@ref). A direct call of [`investable_mask`](@ref) gets the error.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    NoInvestableAssetError(msg) -> NoInvestableAssetError
+
+Arguments correspond to the fields above.
+
+# Examples
+
+```jldoctest
+julia> throw(NoInvestableAssetError(\"no asset of the prior result is investable\"))
+ERROR: NoInvestableAssetError: no asset of the prior result is investable
+Stacktrace:
+ [1] top-level scope
+   @ none:1
+```
+
+# Related
+
+  - [`PortfolioOptimisersError`](@ref)
+  - [`investable_mask`](@ref)
+  - [`prices_no_asset`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+  - [`distance_reader_refusal_mask`](@ref)
+  - [`covered_solve`](@ref)
+  - [`OptimisationFailure`](@ref)
+"""
+@concrete struct NoInvestableAssetError <: PortfolioOptimisersError
+    """
+    $(field_dict[:msg])
+    """
+    msg
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Print a subtype of `PortfolioOptimisersError` to `io` as its type name and its message, with no type parameters.
@@ -442,4 +492,5 @@ end
 
 export IsEmptyError, IsNothingError, IsNonFiniteError, IsZeroError,
        ConflictingArgumentError, PropertyPathError, ObservationWeightsError,
-       NonPositiveWealthError, PosdefRepairError, DistanceReaderRefusalError
+       NonPositiveWealthError, PosdefRepairError, DistanceReaderRefusalError,
+       NoInvestableAssetError

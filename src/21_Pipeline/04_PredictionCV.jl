@@ -348,7 +348,7 @@ function pipeline_path_fit_and_predict(pipe::Pipeline_OnlPipe, data::Prices_RR,
                                        id = path_id, opt = est)
 end
 """
-    cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::MRCVR, cv_res = split(cv, data); ex = FLoops.ThreadedEx(), kwargs...) -> PopulationPredictionResult
+    cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::MRCVR, cv_res = split(cv, data, pipe); ex = FLoops.ThreadedEx(), kwargs...) -> PopulationPredictionResult
 
 Run asset-resampling cross-validation, [`MultipleRandomised`](@ref), over a [`Pipeline`](@ref) on price-level or returns-level data.
 
@@ -356,7 +356,7 @@ Run asset-resampling cross-validation, [`MultipleRandomised`](@ref), over a [`Pi
 
 Each path is an inner walk-forward over a random subset of the assets. The subset applies as a view through [`port_opt_view`](@ref) to the input data and to each step that writes no data slot. The pipeline fits again on the subset, and never selects from its fitted universe. A value for each asset that a step states over the assets of `data` reaches the right asset, as it does for an optimiser. The scheme draws assets and not rows, so each window of observations stays contiguous. Unlike combinatorial cross-validation, the method adds no approximation on price-level data.
 
-`cv` is the scheme or its split, a [`MultipleRandomisedResult`](@ref) from `split(cv, data)`. A split result runs the paths and the asset subsets it holds, and evaluates them with the defaults of [`fold_evaluation`](@ref), as the direct route does. The fourth argument `cv_res` takes the split of `data` by the scheme `cv`, and the default splits `data` there. A search splits once and passes the split to the call of each candidate, so every candidate scores the same folds and evaluates them with the settings of `cv`.
+`cv` is the scheme or its split, a [`MultipleRandomisedResult`](@ref) from `split(cv, data)`. A split result runs the paths and the asset subsets it holds, and evaluates them with the defaults of [`fold_evaluation`](@ref), as the direct route does. The fourth argument `cv_res` takes the split of `data` by the scheme `cv`. The default splits `data` in the frame of `pipe`, as [`fit_and_predict`](@ref) splits in the frame of its optimiser, see [`reader_coverage_flags`](@ref). A search splits once and passes the split to the call of each candidate, so every candidate scores the same folds and evaluates them with the settings of `cv`.
 
 `ex` is the FLoops executor of the paths, and of the folds in each path. The method accepts every other keyword, such as the `id` of the single-path method, and ignores it. Each path carries its own `id`.
 
@@ -386,7 +386,8 @@ Each path is an inner walk-forward over a random subset of the assets. The subse
 """
 function cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::MRCVR,
                            cv_res::NonOptimisationSequentialCrossValidationResult = split(cv,
-                                                                                          data);
+                                                                                          data,
+                                                                                          pipe);
                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(), kwargs...)
     assert_pipeline_entry(pipe, cv)
     assert_allocation_entry(pipe, data)
@@ -408,6 +409,85 @@ function cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::MRCVR,
                                              strict = strict, cv = cv)
     end
     return PopulationPredictionResult(; pred = predictions)
+end
+"""
+    reader_coverage_flags(rd::ReturnsResult, pipe::Pipeline) -> BitVector
+
+Flag each asset of the returns data `rd` that the step that owns the rows of `pipe` can price.
+
+The owner is the first prior step, or the optimisation step when the pipeline has no prior step, see [`pipeline_row_owner`](@ref). It reads `rd` in its own frame, with the gaps of a vector benchmark of the group of `pipe` dropped, see [`optimiser_gap_source`](@ref). A gap of a matrix benchmark is then a gap of the asset in the Excess Frame, as in the fit.
+
+The steps before the owner must leave the values of `rd` as they are. An asset selector only removes assets, see [`is_universe_step`](@ref). Any other step before the owner changes the values or the rows that the owner reads, so the function reads the raw window. That window is the one that the split read before.
+
+# Algorithm
+
+ 1. Find the owner `k` with `pipeline_row_owner`. With no owner, or with a step before it that is not a universe step, return the flags of the raw window.
+ 2. Otherwise return [`owner_coverage_flags`](@ref) of the estimator of step `k`.
+
+# Arguments
+
+  - $(arg_dict[:rd])
+  - `pipe`: The pipeline that fits the window.
+
+# Returns
+
+  - `flags::BitVector`: `true` at each asset that the owner can price.
+
+# Related
+
+  - [`reader_coverage_flags`](@ref)
+  - [`owner_coverage_flags`](@ref)
+  - [`pipeline_row_owner`](@ref)
+  - [`MultipleRandomised`](@ref)
+"""
+function reader_coverage_flags(rd::ReturnsResult, pipe::Pipeline)::BitVector
+    k = pipeline_row_owner(pipe)
+    if iszero(k) || !all(i -> is_universe_step(step_estimator(pipe.steps[i])), 1:(k - 1))
+        return coverage_flags(rd.X, rd.pnl; dims = 1)
+    end
+    return owner_coverage_flags(rd, step_estimator(pipe.steps[k]), pipe)
+end
+"""
+    owner_coverage_flags(rd::ReturnsResult, pe::AbstractPriorEstimator, pipe::Pipeline) -> BitVector
+    owner_coverage_flags(rd::ReturnsResult, opt::OptimisationEstimator, pipe::Pipeline) -> BitVector
+    owner_coverage_flags(rd::ReturnsResult, owner, pipe::Pipeline) -> BitVector
+
+Flag each asset of the returns data `rd` that the row owner `owner` of `pipe` can price.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A prior: frame `rd` at its source, drop the rows at the source of [`optimiser_gap_source`](@ref) of `pipe`, and return [`window_coverage_flags`](@ref).
+ 2. An optimiser: return [`optimiser_coverage_flags`](@ref) with the group of `pipe`.
+ 3. Any other owner, such as a schedule: return the flags of the raw window.
+
+# Arguments
+
+  - $(arg_dict[:rd])
+  - `owner`: The estimator of the step that owns the rows, see [`pipeline_row_owner`](@ref).
+  - `pipe`: The pipeline, whose group decides the drop of a gap of a vector benchmark.
+
+# Returns
+
+  - `flags::BitVector`: `true` at each asset that `owner` can price.
+
+# Related
+
+  - [`reader_coverage_flags`](@ref)
+"""
+function owner_coverage_flags(rd::ReturnsResult, pe::AbstractPriorEstimator,
+                              pipe::Pipeline)::BitVector
+    x_src = returns_source(pe)
+    return window_coverage_flags(rd, optimiser_gap_source(rd, pipe, x_src), x_src,
+                                 reads_factor_returns(pe), false)
+end
+function owner_coverage_flags(rd::ReturnsResult, opt::OptimisationEstimator,
+                              pipe::Pipeline)::BitVector
+    return optimiser_coverage_flags(rd, opt, false, pipe)
+end
+function owner_coverage_flags(rd::ReturnsResult, ::Any, ::Pipeline)::BitVector
+    return coverage_flags(rd.X, rd.pnl; dims = 1)
 end
 """
     cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::CVER = KFold(), cv_res = split(cv, data); ex = FLoops.ThreadedEx(), id = nothing)

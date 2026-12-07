@@ -413,7 +413,7 @@ Section 2 of [nskew](@cite) splits each block as ``\\mathbf{S}_{i} = \\mathbf{S}
 # Algorithm
 
  1. Read `N` from the row count of `cskew`. Take the block `blk` as `isfinite.(cskew[i, (i - 1) * N + i])` over `i`.
- 2. When `blk` holds no `true`, reduce the whole tensor. The tensor has no block, so no cell is refused here, and `LinearAlgebra.eigen` raises `ArgumentError: matrix contains Infs or NaNs` on the first block.
+ 2. When `blk` holds no `true`, the tensor has no block, and nothing to reduce. Return the `NaN` frame of the full width. A centre with no finite value gives such a tensor, and the estimate stays `NaN`, as a covariance of one row does.
  3. Refuse a non-finite cell inside the block with [`assert_finite_block`](@ref). When `blk` holds no `false`, the block is the whole tensor, and the refusal covers that case too.
  4. Cut the tensor to the block, at the rows `blk` and the pair columns of [`coverage_pair_index`](@ref). Step 8 cuts `X` to the same assets. When `blk` holds no `false`, the function does not copy either of them.
  5. Allocate the accumulator `V` of zeros at the width of the block.
@@ -464,16 +464,18 @@ function negative_spectral_coskewness(cskew::MatNum, X::Option{<:MatNum},
                                       end)
     N0 = size(cskew, 1)
     blk = BitVector(isfinite(cskew[i, (i - 1) * N0 + i]) for i in 1:N0)
-    # A tensor with no finite per-asset diagonal has no block, so it is the plain path's and
-    # meets its refusal. Everything else is refused with an error that names it, the
-    # complete tensor included: an available-case triple with an empty intersection has a
-    # complete diagonal, so a short-circuit past the refusal would send the case it was
-    # written for to LAPACK.
-    frame = any(blk) && !all(blk)
-    cskew_b = frame ? cskew[blk, coverage_pair_index(blk)] : cskew
-    if any(blk)
-        assert_finite_block(cskew_b)
+    # A tensor with no finite per-asset diagonal has no block. A centre with no finite value,
+    # such as a shrunk mean over a covariance that is not finite, gives it. It has nothing to
+    # reduce, and the estimate stays `NaN`, as a covariance of one row does (#2551, #2646).
+    if !any(blk)
+        return coverage_nan_frame(similar(cskew, (N0, N0)))
     end
+    # Every other tensor is refused with an error that names it, the complete tensor
+    # included: an available-case triple with an empty intersection has a complete diagonal,
+    # so a short-circuit past the refusal would send the case it was written for to LAPACK.
+    frame = !all(blk)
+    cskew_b = frame ? cskew[blk, coverage_pair_index(blk)] : cskew
+    assert_finite_block(cskew_b)
     N = size(cskew_b, 1)
     V = zeros(eltype(cskew_b), N, N)
     for i in 1:N

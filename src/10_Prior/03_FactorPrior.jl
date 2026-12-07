@@ -268,6 +268,34 @@ function factor_reconstruction(re::AbstractTimeSeriesRegressionEstimator, X::Mat
     return rr, F * transpose(rr.M) .+ transpose(rr.b)
 end
 """
+    factor_no_asset_prior(f_prior::AbstractPriorResult, X::MatNum) -> LowOrderPrior
+
+Return the `NaN` estimate of a factor-axis prior whose factor prior prices no factor.
+
+[`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) call it when [`prices_no_asset`](@ref) holds for their factor prior. Such a factor prior determines no asset. A factor prior in its warm-up is one. A factor prior over a window of one row is another, because a covariance over one row is `NaN`. A regression with an intercept has no fit over one row, so the prior fits no regression. [`AugmentedBlackLittermanPrior`](@ref) gives the `NaN` estimate in the same case.
+
+# Arguments
+
+  - `f_prior`: The result of the factor prior.
+  - `X`: Asset returns matrix, oriented and not reduced (observations × assets).
+
+# Returns
+
+  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over the rows of `X` that `f_prior.X` carries, which [`scenario_window`](@ref) cuts. Its `o_X` is `nothing`, because `X` is the returns themselves. It holds the `w`, `ens`, `eoc`, `kld` and `ow` of `f_prior`. It holds no factor block: the factor block of a prior result pairs `rr` with `fpr`, and the window has no regression. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs.
+
+# Related
+
+  - [`prices_no_asset`](@ref)
+  - [`no_asset_prior`](@ref)
+  - [`FactorPrior`](@ref)
+  - [`FactorBlackLittermanPrior`](@ref)
+"""
+function factor_no_asset_prior(f_prior::AbstractPriorResult, X::MatNum)
+    Xn = scenario_window(size(f_prior.X, 1), X)
+    return no_asset_prior(Xn; w = f_prior.w, ens = f_prior.ens, eoc = f_prior.eoc,
+                          kld = f_prior.kld, ow = f_prior.ow)
+end
+"""
     coverage_regression(re::AbstractTimeSeriesRegressionEstimator, cmsk::Nothing)
     coverage_regression(re::AbstractTimeSeriesRegressionEstimator, cmsk::BitVector)
 
@@ -347,6 +375,211 @@ $(DocStringExtensions.FIELDS)
     ediv
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the factors whose moments a factor prior states.
+
+A factor is ready when its mean and its variance are finite. This is the rule of the Investable Mask of a [`LowOrderPrior`](@ref), read over the factors. A factor prior can state `NaN` for one factor and finite moments for the others. A prior that lifts factor moments then reads the moments of the ready factors alone. [`FactorPrior`](@ref), [`FactorBlackLittermanPrior`](@ref), [`AugmentedBlackLittermanPrior`](@ref) and [`CrossSectionalFactorPrior`](@ref) read this mask.
+
+The covariance of two ready factors must be finite, or the block of the ready factors states no covariance matrix. A factor prior that is a [`LowOrderPrior`](@ref) already keeps that rule. The check thus fails only on moments that a processing step or a direct call gives.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathcal{R} &= \\left\\{k : \\hat{\\mu}_{f,k} \\in \\mathbb{R},\\ \\hat{\\Sigma}_{f,kk} \\in \\mathbb{R}\\right\\}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathcal{R}``: The ready factors.
+  - ``\\hat{\\mu}_{f,k}``: Entry ``k`` of the factor mean that the factor prior states.
+  - ``\\hat{\\Sigma}_{f,kl}``: Entry ``(k, l)`` of the factor covariance that the factor prior states.
+
+# Arguments
+
+  - `mu`: The factor means the factor prior stated.
+  - `sigma`: The factor covariance the factor prior stated.
+
+# Validation
+
+  - `mu` and `sigma` agree on the factor axis. Raises a `DimensionMismatch`.
+  - Every entry of `sigma` between two ready factors is finite. Raises an [`IsNonFiniteError`](@ref) that names the first such pair.
+
+# Returns
+
+  - `rdy::BitVector`: `true` at each ready factor.
+
+# Related
+
+  - [`determined_asset_mask`](@ref)
+  - [`factor_lift`](@ref)
+  - [`cross_sectional_factor_moments`](@ref)
+  - [`cross_sectional_lift`](@ref)
+"""
+function ready_factor_mask(mu::VecNum, sigma::MatNum)::BitVector
+    @argcheck(length(mu) == size(sigma, 1) == size(sigma, 2),
+              DimensionMismatch("mu ($(length(mu))) and sigma ($(size(sigma))) must agree on the factor axis"))
+    rdy = BitVector(map(k -> isfinite(mu[k]) && isfinite(sigma[k, k]), eachindex(mu)))
+    if all(rdy)
+        # Every factor is ready, so the check below reads every entry. A factor prior with
+        # no gap pays one pass over the covariance and no temporary matrix.
+        c = findfirst(!isfinite, sigma)
+    else
+        c = findfirst(.!isfinite.(sigma) .& rdy .& transpose(rdy))
+    end
+    @argcheck(isnothing(c),
+              IsNonFiniteError("the factor prior states a finite mean and a finite variance for factors $(c[1]) and $(c[2]), and a covariance between them of $(sigma[c]), so the block of the factors whose moments it states is not a covariance matrix. Give pe a factor prior whose covariance is finite wherever both factors have a finite mean and a finite variance."))
+    return rdy
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the assets whose moments the factor moments determine.
+
+The mean of an asset reads the factor means only on the support of its loadings, the factors where its loading is not zero. Its covariance with another asset reads the factor covariance only on the two supports. An asset is determined when its loadings are finite and its support holds only ready factors. A factor that is not ready changes no moment of an asset with a zero loading on it. A regression that selects factors, such as a [`StepwiseRegression`](@ref), gives such zero loadings.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathcal{D} &= \\left\\{i : B_{ik} \\in \\mathbb{R} \\ \\forall k,\\ k \\in \\mathcal{R} \\ \\forall k : B_{ik} \\neq 0\\right\\}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathcal{D}``: The determined assets.
+  - ``\\mathcal{R}``: The ready factors, from [`ready_factor_mask`](@ref).
+  - ``B_{ik}``: The loading of asset ``i`` on factor ``k``, entry ``(i, k)`` of `L`.
+
+# Arguments
+
+  - `L`: The loadings, `assets × factors`.
+  - `rdy`: `true` at each ready factor.
+
+# Validation
+
+  - `L` and `rdy` agree on the factor axis. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `det::BitVector`: `true` at each determined asset.
+
+# Related
+
+  - [`ready_factor_mask`](@ref)
+  - [`factor_determined_view`](@ref)
+  - [`cross_sectional_investable`](@ref)
+  - [`cross_sectional_no_asset_prior`](@ref)
+"""
+function determined_asset_mask(L::MatNum, rdy::AbstractVector{Bool})::BitVector
+    @argcheck(size(L, 2) == length(rdy),
+              DimensionMismatch("L ($(size(L, 2)) columns) and rdy ($(length(rdy))) must agree on the factor axis"))
+    return vec(all(isfinite.(L) .& (transpose(rdy) .| iszero.(L)); dims = 2))
+end
+"""
+    ready_factor_view(pr::AbstractPriorResult)
+        -> Tuple{BitVector, Option{BitVector}, AbstractPriorResult}
+
+View a factor prior result at the factors whose moments it states.
+
+[`FactorBlackLittermanPrior`](@ref), [`BayesianBlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) update a factor distribution. Each update runs over the ready factors alone, see [`ready_factor_mask`](@ref), and writes `NaN` back at the other factors.
+
+# Algorithm
+
+ 1. Take the ready factors `rdy` of `pr.mu` and `pr.sigma` with [`ready_factor_mask`](@ref).
+ 2. Let `fmsk` be `nothing` when every factor is ready, and `rdy` otherwise.
+ 3. View `pr` at `fmsk` with [`investable_prior`](@ref). A mask of `nothing` returns `pr` itself.
+
+# Arguments
+
+  - $(arg_dict[:pr])
+
+# Validation
+
+  - The rules of [`ready_factor_mask`](@ref).
+
+# Returns
+
+  - `rdy::BitVector`: `true` at each ready factor.
+  - `fmsk::Option{BitVector}`: `rdy`, or `nothing` when every factor is ready.
+  - `rpr::AbstractPriorResult`: The view of `pr` at the ready factors.
+
+# Related
+
+  - [`ready_factor_mask`](@ref)
+  - [`bl_ready_preroll`](@ref)
+  - [`investable_prior`](@ref)
+"""
+function ready_factor_view(pr::AbstractPriorResult)
+    rdy = ready_factor_mask(pr.mu, pr.sigma)
+    fmsk = all(rdy) ? nothing : rdy
+    return rdy, fmsk, investable_prior(fmsk, pr)
+end
+"""
+    factor_determined_view(rr::Regression, Xc::MatNum, posterior_X::MatNum,
+                           cmsk::Option{BitVector}, f_mu::VecNum, f_sigma::MatNum)
+        -> Option{Tuple}
+
+Take the view of a factor fit at the assets whose moments the factor moments determine.
+
+[`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) call it after the regression and before the lift. A factor prior can state `NaN` for some factors and finite moments for the others. An asset that loads on such a factor has no moment, see [`determined_asset_mask`](@ref). The prior gives `NaN` for it, as for an asset outside the Coverage Universe. The other assets read the ready factors alone, and [`factor_lift`](@ref) lifts their moments. [`AugmentedBlackLittermanPrior`](@ref) calls it after its regression too, and puts the determined assets into its joint system in place of a lift.
+
+# Algorithm
+
+ 1. Take the ready factors with [`ready_factor_mask`](@ref). When every factor is ready, return the arguments unchanged.
+ 2. Take the determined assets with [`determined_asset_mask`](@ref) on `rr.M`. When no asset is determined, return `nothing`. When every asset is determined, return the arguments unchanged.
+ 3. Write the determined assets into the positions of `cmsk` that are `true`, or take them as the mask when `cmsk` is `nothing`.
+ 4. Return the view of `rr` at the determined assets with [`port_opt_view`](@ref). Return also the columns of `Xc` and `posterior_X` at those assets, and the mask of step 3.
+
+# Arguments
+
+  - `rr`: The regression result of the assets of `Xc`.
+  - `Xc`: The asset returns of the Coverage Universe (observations × assets).
+  - `posterior_X`: The reconstructed returns of the same assets.
+  - `cmsk`: The mask of the Coverage Universe on the full asset axis, or `nothing` when it holds every asset.
+  - `f_mu`: The factor means that the lift reads.
+  - `f_sigma`: The factor covariance that the lift reads.
+
+# Validation
+
+  - The rules of [`ready_factor_mask`](@ref) and [`determined_asset_mask`](@ref).
+
+# Returns
+
+  - `fd::Option{Tuple}`: `nothing` when no asset is determined. Otherwise the tuple `(rr, Xc, posterior_X, cmsk)` at the determined assets. Here `cmsk` is the mask of those assets on the full asset axis, or `nothing` when it holds every asset.
+
+# Related
+
+  - [`ready_factor_mask`](@ref)
+  - [`determined_asset_mask`](@ref)
+  - [`factor_lift`](@ref)
+  - [`factor_no_asset_prior`](@ref)
+  - [`coverage_reduction`](@ref)
+"""
+function factor_determined_view(rr::Regression, Xc::MatNum, posterior_X::MatNum,
+                                cmsk::Option{BitVector}, f_mu::VecNum, f_sigma::MatNum)
+    rdy = ready_factor_mask(f_mu, f_sigma)
+    if all(rdy)
+        return rr, Xc, posterior_X, cmsk
+    end
+    det = determined_asset_mask(rr.M, rdy)
+    if !any(det)
+        return nothing
+    end
+    if all(det)
+        return rr, Xc, posterior_X, cmsk
+    end
+    msk = isnothing(cmsk) ? det : copy(cmsk)
+    if !isnothing(cmsk)
+        msk[cmsk] = det
+    end
+    idx = findall(det)
+    return port_opt_view(rr, idx), Xc[:, idx], posterior_X[:, idx], msk
+end
+"""
     factor_lift(mp::AbstractMatrixProcessingEstimator, ve::StatsBase.CovarianceEstimator,
                 rsd::Bool, rr::AbstractLoadingsRegressionResult, f_mu::VecNum, f_sigma::MatNum,
                 X::MatNum, posterior_X::MatNum, T::Real = size(posterior_X, 1);
@@ -385,10 +618,10 @@ The identity ``\\mathtt{chol}^\\intercal \\mathtt{chol} = \\hat{\\mathbf{\\Sigma
 # Algorithm
 
  1. Read the loadings `M` and the intercepts `b` off `rr`.
- 2. Project the factor mean through the loadings to get `posterior_mu`.
- 3. Project the factor covariance through the loadings to get `posterior_sigma`, the systematic block.
+ 2. Take the ready factors of `f_mu` and `f_sigma` with [`ready_factor_mask`](@ref). Project the factor mean through the loadings to get `posterior_mu`. When a factor is not ready, take the product with [`support_product`](@ref), which reads the factor moments on the support of the loadings alone.
+ 3. Project the factor covariance through the loadings to get `posterior_sigma`, the systematic block, in the same way.
  4. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `mp`, `posterior_X` and `T`. The matrix is assembled from the factor moments, so the denoising step reads the count of the factor covariance, and not the number of rows of `posterior_X`.
- 5. Take the square root of `f_sigma` under `mtx_sqrt` with [`matrix_square_root`](@ref), and multiply it by the loadings to get `posterior_csigma`. This reads the `f_sigma` that the caller passed, which step 4 does not change.
+ 5. Take the square root of `f_sigma` under `mtx_sqrt` with [`matrix_square_root`](@ref), and multiply it by the loadings to get `posterior_csigma`. When a factor is not ready, take the square root of the block of the ready factors. Write it into the same block of a zero matrix. This reads the `f_sigma` that the caller passed, which step 4 does not change.
  6. When `rsd` is `true`, take the reconstruction error `err = X - posterior_X`. Measure `esigma`, the column variances of `err`, with `ve`, through [`library_covariance_estimator`](@ref). Read the counts of those variances with [`variance_count`](@ref), and combine them with the `edof` of `rr` through [`residual_variance_counts`](@ref) to get `edof` and `ediv`. Let `err_sigma` be the diagonal matrix of the variances. When `rsd` is `false`, `esigma` and `ediv` are `nothing`, and `edof` is the `edof` of `rr`.
  7. Under `rsd`, add `err_sigma` to `posterior_sigma`, and re-condition the sum with [`posdef!`](@ref) under the estimator that [`matrix_processing_posdef`](@ref) gives for `mp`. This is the only explicit [`posdef!`](@ref) call of the function. For a [`MatrixProcessing`](@ref) that estimator is `mp.pdm`, and it also acts on `posterior_sigma` inside step 4 when `:pdm` is a member of `mp.order`.
  8. Under `rsd`, append the columns of `sqrt.(err_sigma)` to `posterior_csigma`, so the factor also holds the block that step 7 added to the covariance.
@@ -407,6 +640,11 @@ The identity ``\\mathtt{chol}^\\intercal \\mathtt{chol} = \\hat{\\mathbf{\\Sigma
   - `T`: The effective number of observations of `f_sigma`, which the denoising step of `mp` reads. A caller passes the count that the factor prior states, from [`moment_observation_count`](@ref). It is `size(posterior_X, 1)` by default.
   - $(arg_dict[:mtx_sqrt])
   - `kwargs...`: Additional keyword arguments passed to matrix processing.
+
+# Validation
+
+  - The rules of [`ready_factor_mask`](@ref) on `f_mu` and `f_sigma`.
+  - Each asset of `rr` loads on ready factors alone, as [`determined_asset_mask`](@ref) states, or its moments are `NaN`. [`factor_determined_view`](@ref) keeps these assets. The function does not check it.
 
 # Returns
 
@@ -429,10 +667,24 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
                      mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
                      kwargs...)
     (; b, M) = rr
-    posterior_mu = M * f_mu + b
-    posterior_sigma = M * f_sigma * transpose(M)
+    rdy = ready_factor_mask(f_mu, f_sigma)
+    if all(rdy)
+        posterior_mu = M * f_mu + b
+        posterior_sigma = M * f_sigma * transpose(M)
+        Cf = matrix_square_root(mtx_sqrt, f_sigma)
+    else
+        # A factor with no moment is `NaN`, and `0 * NaN` is `NaN`, so each product reads
+        # the factor moments on the support of the loadings alone. The caller keeps the
+        # assets that `determined_asset_mask` determines, so every product is finite, and
+        # the square root of the ready block takes the rows of the ready factors (#2598).
+        posterior_mu = support_product(M, f_mu) + b
+        posterior_sigma = support_product(M, f_sigma, M)
+        Lf = matrix_square_root(mtx_sqrt, f_sigma[rdy, rdy])
+        Cf = zeros(eltype(Lf), size(f_sigma))
+        Cf[rdy, rdy] = Lf
+    end
     sample_matrix_processing!(mp, posterior_sigma, posterior_X, T; kwargs...)
-    posterior_csigma = M * matrix_square_root(mtx_sqrt, f_sigma)
+    posterior_csigma = M * Cf
     esigma = nothing
     edof = rr.edof
     ediv = nothing
@@ -672,7 +924,7 @@ Where:
 
  1. Orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. Fit the wrapped prior `pe.pe` on `F` to get `f_prior`, the factor-axis prior result. The method passes `strict` to it, because `pe.pe` can be a [`BlackLittermanPrior`](@ref) or an [`EntropyPoolingPrior`](@ref), which resolve view names against a universe. The method also passes `cache_reg`, so that such a prior stores the cache that a refit under new scenario weights reads from `fpr`.
- 3. Reduce `X` to its Coverage Universe with [`coverage_reduction`](@ref). When the caller gives `active_mask`, the reduction reads it in place of the active mask of `pnl`. Take the view of `pe.re` at the Coverage Universe with [`coverage_regression`](@ref). Fit the loadings and rebuild the asset returns with [`factor_reconstruction`](@ref) to get `rr` and `posterior_X`.
+ 3. Reduce `X` to its Coverage Universe with [`coverage_reduction`](@ref). When the caller gives `active_mask`, the reduction reads it in place of the active mask of `pnl`. When `f_prior` prices no factor, see [`prices_no_asset`](@ref), return [`factor_no_asset_prior`](@ref) of `f_prior` and `X`, and skip the steps below. Otherwise, take the view of `pe.re` at the Coverage Universe with [`coverage_regression`](@ref). Fit the loadings and rebuild the asset returns with [`factor_reconstruction`](@ref) to get `rr` and `posterior_X`. Take the view of the fit at the assets whose moments the factor moments determine with [`factor_determined_view`](@ref). When it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and `X`. The mask of the Coverage Universe then holds the determined assets alone.
  4. Project `f_prior.mu` and `f_prior.sigma` through `rr` with [`factor_lift`](@ref) to get `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`. The lift processes the covariance at the count of `f_prior.sigma`, from [`moment_observation_count`](@ref).
  5. Write `esigma`, `edof` and `ediv` onto `rr` with [`set_idiosyncratic_covariance`](@ref). Under `pe.rsd = true` the fields hold the residual variances that the lift measured and their counts. Under `pe.rsd = false`, `esigma` and `ediv` hold `nothing`, because the lift added no residual block.
  6. Let `r` be the rows that `f_prior.X` carries, which are the last `size(f_prior.X, 1)` observations. A Scenario Cap of `pe.pe` keeps only the last rows of `F`. The asset side keeps the same rows, so the two blocks describe the same observations. With no cap, `r` is every observation. Steps 2 to 4 fit the moments over every observation, so the cut changes no moment.
@@ -697,10 +949,12 @@ Where:
 
   - `dims in (1, 2)`.
   - If `ts` is not `nothing`, `length(ts)` equals the number of observations of `X`. Otherwise the method raises a `DimensionMismatch`.
+  - A factor prior that prices no factor is not refused. A factor prior in its warm-up is one, and so is a factor prior over a window of one row. Step 3 then gives the `NaN` estimate.
+  - A factor prior that states no moment for some factors is not refused. An asset that loads on such a factor gets `NaN` in `mu` and on the diagonal of `sigma`. An asset outside the Coverage Universe gets the same.
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior result. It holds the posterior asset returns, the mean vector, the covariance matrix, the square-root factor `chol`, the regression result and the factor prior result.
+  - `pr::LowOrderPrior`: The prior result. It holds the posterior asset returns, the mean vector, the covariance matrix, the square-root factor `chol`, the regression result and the factor prior result. When the factor prior prices no factor, `pr` is the `NaN` estimate. Its `X` holds the returns, and `o_X`, `chol`, `rr` and `fpr` are `nothing`. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs.
 
 # Related
 
@@ -709,6 +963,7 @@ Where:
   - [`EmpiricalPrior`](@ref)
   - [`factor_reconstruction`](@ref)
   - [`factor_lift`](@ref)
+  - [`factor_no_asset_prior`](@ref)
   - [`prior`](@ref)
 """
 function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} = nothing;
@@ -733,7 +988,21 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
     # The factor prior stores its cache for a refit under new scenario weights, which reads
     # it from `fpr` (#1751).
     f_prior = prior(pe.pe, F; strict = strict, cache_reg = cache_reg)
+    # A factor prior that prices no factor determines no asset, so the prior gives the `NaN`
+    # estimate and fits no regression. A factor prior in its warm-up gives this case, and so
+    # does a window of one row, where the regression has no fit (#2587, #2597).
+    if prices_no_asset(f_prior)
+        return factor_no_asset_prior(f_prior, X)
+    end
     rr, posterior_X = factor_reconstruction(coverage_regression(pe.re, cmsk), Xc, F)
+    # A factor prior that states no moment for some factors determines the moments of the
+    # assets that load on the others alone. The prior gives `NaN` for the rest, as for an
+    # asset outside the Coverage Universe, and the estimate when it determines none (#2598).
+    fd = factor_determined_view(rr, Xc, posterior_X, cmsk, f_prior.mu, f_prior.sigma)
+    if isnothing(fd)
+        return factor_no_asset_prior(f_prior, X)
+    end
+    rr, Xc, posterior_X, cmsk = fd
     (; mu, sigma, chol, esigma, edof, ediv) = factor_lift(pe.mp, pe.ve, pe.rsd, rr,
                                                           f_prior.mu, f_prior.sigma, Xc,
                                                           posterior_X,

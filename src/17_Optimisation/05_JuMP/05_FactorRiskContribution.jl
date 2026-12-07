@@ -28,7 +28,7 @@ Keywords correspond to the struct's fields.
     """
     Shared JuMP result core, see [`JuMPOptimisationResult`](@ref).
     """
-    jr
+    jr <: JuMPOptimisationResult
     """
     $(field_dict[:r_res])
     """

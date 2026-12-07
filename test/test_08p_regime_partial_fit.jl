@@ -149,10 +149,15 @@ state its estimator no longer matches.
         cvb = Covariance(; ce = StatsBase.SimpleCovariance(; corrected = true))
         @test isapprox(cov(fold(cvb, X)), cov(cvb, X); rtol = 1e-13)
 
-        # The badly-scaled case. The asymmetric update is what buys this, and the textbook
-        # formula is what loses it.
+        # The badly-scaled case. The update about the running mean is what buys this, and
+        # the textbook formula is what loses it.
         @test isapprox(cov(fold(Covariance(), Xp)), cov(Covariance(), Xp); rtol = 1e-9)
         @test maximum(abs, cov(fold(Covariance(), Xp)) - cov(Covariance(), Xp)) < 1e-12
+        # The fold adds a scaled outer product of one deviation, so the accumulator is
+        # exactly symmetric, as a Cholesky factor needs (#2523).
+        @test issymmetric(cv.cache.M)
+        @test issymmetric(fold(Covariance(), Xp).cache.M)
+        @test issymmetric(fold(GeneralCovariance(), Xp).cache.M)
     end
 
     @testset "The block arm folds the same rows" begin
@@ -564,6 +569,11 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         end
         @test isapprox(first(coskewness(ske_v)), cskew_b; atol = 1e-14)
         @test isapprox(cokurtosis(kte_v), ckurt_b; atol = 1e-13)
+        # The shift of the merge sums the terms that the entry `(j, i)` swaps in pairs, so
+        # the fourth accumulator stays exactly symmetric after every fold (#2523).
+        @test issymmetric(kte.cache.M4) && issymmetric(kte_v.cache.M4)
+        @test issymmetric(partial_fit!(partial_fit!(Cokurtosis(), X[1:11, :]),
+                                       X[12:end, :]).cache.M4)
 
         # The state read-out equals the read-out through the estimator's own field.
         ske2 = partial_fit!(Coskewness(), X)

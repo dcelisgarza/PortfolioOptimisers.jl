@@ -262,7 +262,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         est(u) = sum(g[k] .* P9[u - k + 1, :] for k in 1:9) ./ sum(g)
         pp2 = (g[1] .* est(9) .+ sum(g[k] .* P9[10 - k + 1, :] for k in 2:9)) ./ sum(g)
         @test po.price_level_statistic(gw, P9) ≈ (est(10) .+ pp2) ./ 2
-        @test_throws DomainError GaussianWeightedDoubleEstimate(; tau = 0.1, cutoff = 0.9)
+        @test_throws DomainError GaussianWeightedDoubleEstimate(; tau = 0.1, t = 0.9)
         # A single level has no previous estimate, so the first estimate stands alone.
         @test po.price_level_statistic(gw, ones(1, 3)) == ones(3)
         # The trend tests on a rising, a flat and a falling asset.
@@ -270,10 +270,9 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test po.trend_sign(PairwiseSlopeSum(), Q) == [1, 0, -1]
         # The regression slope is `0.1` per period on the first asset, so the threshold
         # decides on either side of it, and a ridge weight pulls the slope below.
-        @test po.trend_sign(RegressionSlope(; threshold = 0.05), Q) == [1, -1, -1]
-        @test po.trend_sign(RegressionSlope(; threshold = 0.2), Q) == [-1, -1, -1]
-        @test po.trend_sign(RegressionSlope(; threshold = 0.05, lambda = 100), Q) ==
-              [-1, -1, -1]
+        @test po.trend_sign(RegressionSlope(; t = 0.05), Q) == [1, -1, -1]
+        @test po.trend_sign(RegressionSlope(; t = 0.2), Q) == [-1, -1, -1]
+        @test po.trend_sign(RegressionSlope(; t = 0.05, lambda = 100), Q) == [-1, -1, -1]
         # The switch reads each branch on its own window.
         sw = TrendSwitch()
         s = po.price_level_statistic(sw, Q)
@@ -335,7 +334,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         p2 = (g[1] .* est(K - 1) .+ sum(g[k] .* P[K - k + 1, :] for k in 2:9)) ./ sum(g)
         @test pls(gw, P) ≈ (est(K) .+ p2) ./ 2
         @test pls(gw, P) == pls(gw, P[(end - 9):end, :])
-        @test eltype(pls(GaussianWeightedDoubleEstimate(; tau = 2.8f0, cutoff = 0.005f0),
+        @test eltype(pls(GaussianWeightedDoubleEstimate(; tau = 2.8f0, t = 0.005f0),
                          Float32.(P))) == Float32
         # The pairwise test sums ten slopes; the four slopes from the current level that
         # eq. (6) of the paper writes can have the other sign.
@@ -348,16 +347,16 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         # lambda = 0; a slope equal to the threshold is flat, and one below it falls.
         Q = P[(end - 4):end, :]
         ols = [([ones(5) 1:5] \ Q[:, i])[2] for i in 1:6]
-        @test po.trend_sign(RegressionSlope(; threshold = 0), Q) == sign.(ols)
+        @test po.trend_sign(RegressionSlope(; t = 0), Q) == sign.(ols)
         lin = reshape(collect(1.0:5.0), :, 1)
-        @test po.trend_sign(RegressionSlope(; threshold = 1), lin) == [0]
-        @test po.trend_sign(RegressionSlope(; threshold = 1.5), lin) == [-1]
+        @test po.trend_sign(RegressionSlope(; t = 1), lin) == [0]
+        @test po.trend_sign(RegressionSlope(; t = 1.5), lin) == [-1]
         # Over one level no trend exists, and both tests return zero whatever the ridge
         # weight; a Float32 window gives a Float32 sign.
         for test in (PairwiseSlopeSum(), RegressionSlope(), RegressionSlope(; lambda = 1))
             @test po.trend_sign(test, P[end:end, :]) == zeros(6)
         end
-        @test eltype(po.trend_sign(RegressionSlope(; threshold = 0.1f0, lambda = 0.0f0),
+        @test eltype(po.trend_sign(RegressionSlope(; t = 0.1f0, lambda = 0.0f0),
                                    Float32.(Q))) == Float32
         # The switch takes each branch per asset on the sign of its test.
         s = po.trend_sign(PairwiseSlopeSum(), Q)
@@ -495,10 +494,10 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             @test po.rows_needed(opt) == 1
             o = po.partial_fit!(opt, rows(rd, 1:9))
             @test o.cache.X.X.n == 1 && o.cache.X.max_history == 1
-            @test isa(o.cache.st, po.ForecasterState)
+            @test isa(o.cache.st.st, po.ForecasterState)
             @test isnothing(po.online_entry_state(me))
             # The folded forecast equals the batch forecast over the same rows.
-            folded = 1 .+ vec(mean(o.cache.st.me))
+            folded = 1 .+ vec(mean(o.cache.st.st.me))
             batch = 1 .+ vec(mean(me, R[1:9, :]))
             @test maxerr(folded, batch) < 1e-13
             # The identity with the batch pass holds through the carrier.
@@ -506,14 +505,14 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             @test optimise(a).w == optimise(opt, rows(rd, 1:18)).w
             # A copy of the state aliases no array of the carrier.
             c = copy(o.cache)
-            @test c.st.me.cache !== o.cache.st.me.cache
+            @test c.st.st.me.cache !== o.cache.st.st.me.cache
             # A view slices the carrier to the selected assets, where the forecaster has a
             # view of its own.
             v = po.port_opt_view(o.cache, [1, 3])
             if !isa(me, ExpWeightedExpectedReturns)
-                @test length(vec(mean(v.st.me))) == 2
+                @test length(vec(mean(v.st.st.me))) == 2
             end
-            @test_throws ArgumentError po.merge_states(o.cache.st, c.st)
+            @test_throws ArgumentError po.merge_states(o.cache.st.st, c.st.st)
         end
         # A stateless forecaster is refit from the head's rows and carries nothing.
         for (me, need) in
@@ -522,7 +521,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             opt = OPS(; alg = ForecastReversion(; me = me))
             @test po.rows_needed(opt) == need
             o = po.partial_fit!(opt, rows(rd, 1:9))
-            @test isnothing(o.cache.st)
+            @test isnothing(o.cache.st.st)
             @test !isnothing(o.cache.X)
         end
         # A forecaster carrying a state at the door is refused: the head starts cold.
@@ -1051,14 +1050,14 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         st = po.rule_state_seed(rprt, w)
         for t in 1:T
             rw = rows(rd, max(1, t - 3):t)
-            _, xr = po.forecast_relative(rprt.me, deepcopy(st), X[t, :], rw)
+            _, xr = po.forecast_relative(rprt.me, deepcopy(st.st), X[t, :], rw, nothing)
             @test dot(w, xr) < rprt.eps
             st, w = po.online_update!(rprt, st, w, X[t, :], rw, set)
             t > 1 && @test count(>(0.01), w) == 1
         end
         # With fewer rows than its window, the preconditioner is the moving average of the
         # levels that the head holds.
-        @test po.scale_relative(MovingAverage(), X[2, :], rows(rd, 1:2)) ≈
+        @test po.scale_relative(MovingAverage(), X[2, :], rows(rd, 1:2), nothing) ≈
               xhat(MovingAverage(; window = 3), R[1:2, :])
         # `ForecastTracking`: the projection is one-hot whenever `eps` times the gap of the
         # unit direction is at least two, from any book on the simplex. From a book on the
@@ -1136,10 +1135,10 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         rmr = RobustMedianReversion()
         @test rmr.eps == 5 && rmr.me.alg.window == 5
         gwr = GaussianWeightingReversion()
-        @test gwr.me.alg.tau == 2.8 && gwr.me.alg.cutoff == 0.005
+        @test gwr.me.alg.tau == 2.8 && gwr.me.alg.t == 0.005
         load = LocalAdaptiveLearning()
         @test load.me.alg.test.window == 5 &&
-              load.me.alg.test.threshold == 0.1 &&
+              load.me.alg.test.t == 0.1 &&
               load.me.alg.flat.alpha == 0.5
         aictr = AdaptiveInputCompositeTrend()
         @test aictr.me.alg.window == 5

@@ -121,7 +121,7 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
 
 # Validation
 
-  - At least one asset must be investable. [`investable_mask`](@ref) throws an `IsEmptyError` otherwise.
+  - At least one asset must be investable. [`investable_mask`](@ref) throws a [`NoInvestableAssetError`](@ref) otherwise.
   - The rules of [`assert_universe_axis_order`](@ref).
 
 # Returns
@@ -185,12 +185,15 @@ end
 
 Compose the Investable Mask of a fit that reads distances, at its entry.
 
-Every fit that clusters or builds a phylogeny composes the mask of its prior with two rules before [`investable_reduction`](@ref): the assets that a [`FeatureDistance`](@ref) can read, [`feature_readable_mask`](@ref), and the assets that a plain graph reader can read, [`graph_reader_mask`](@ref). A distance reader can still refuse an asset after the reduction. The fit then fits again from the same prior result, and passes the mask of [`distance_reader_refusal_mask`](@ref) as `rmsk`. That mask already holds the two rules, so this function returns it as it is, and the two rules do not warn a second time.
+Every fit that clusters or builds a phylogeny composes the mask of its prior with two rules before [`investable_reduction`](@ref): the assets that a [`FeatureDistance`](@ref) can read, [`feature_readable_mask`](@ref), and the assets that a plain graph reader can read, [`graph_reader_mask`](@ref). A distance reader can still refuse an asset after the reduction. The fit then fits again from the same prior result, and passes the mask of [`distance_reader_refusal_mask`](@ref) as `rmsk`. That mask already holds the two rules, so this function takes it as it is, and the two rules do not warn a second time.
+
+A graph reader can also need more observations than the window holds, as a robust scatter in its `ce` does. The prior reads the limits of its own estimators, but a reader is outside the prior. The function reads the limit of each reader on the mask, with [`graph_reader_rows_message`](@ref). A reader that cannot fit the window refuses every asset, and the function raises its cause as a [`NoInvestableAssetError`](@ref). A solve of [`optimise`](@ref) catches it, and the fallback chain runs, see [`covered_solve`](@ref).
 
 # Algorithm
 
- 1. Return `rmsk` when it is a `BitVector`.
+ 1. Take `rmsk` when it is a `BitVector`.
  2. Otherwise compose `investable_mask(pr)` with [`feature_readable_mask`](@ref), then with [`graph_reader_mask`](@ref).
+ 3. Read the row limit of the readers on the mask with [`graph_reader_rows_message`](@ref), and return the mask when no reader has a cause.
 
 # Arguments
 
@@ -200,6 +203,10 @@ Every fit that clusters or builds a phylogeny composes the mask of its prior wit
   - `strict`: The `strict` field of the optimiser.
   - `rmsk`: The mask of a fit again after a refusal, or `nothing` on the first fit.
 
+# Validation
+
+  - Each reader can fit the rows of the window over the assets of the mask. Raises a [`NoInvestableAssetError`](@ref) that names the cause otherwise.
+
 # Returns
 
   - `imsk::Option{BitVector}`: The composed mask, or `nothing` when every asset stays.
@@ -208,21 +215,30 @@ Every fit that clusters or builds a phylogeny composes the mask of its prior wit
 
   - [`feature_readable_mask`](@ref)
   - [`graph_reader_mask`](@ref)
+  - [`graph_reader_rows_message`](@ref)
   - [`distance_reader_refusal_mask`](@ref)
   - [`investable_reduction`](@ref)
 """
 function distance_reader_entry_mask(x, pr::AbstractPriorResult, rd::ReturnsResult,
                                     strict::Bool; rmsk::Option{BitVector} = nothing)
-    if !isnothing(rmsk)
-        return rmsk
+    imsk = if isnothing(rmsk)
+        graph_reader_mask(x, feature_readable_mask(x, investable_mask(pr), rd), pr, rd,
+                          strict)
+    else
+        rmsk
     end
-    return graph_reader_mask(x, feature_readable_mask(x, investable_mask(pr), rd), pr, rd,
-                             strict)
+    # A reader outside the prior with a row limit fails the solve, so its fallback runs (#2648).
+    msg = graph_reader_rows_message(x, imsk, pr, rd)
+    @argcheck(isnothing(msg),
+              NoInvestableAssetError("a graph reader of this optimiser cannot fit the rows of the window, so the fit has no asset left: $(msg)"))
+    return imsk
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Derive the Coverage Universe of a window, and reduce a prior-free optimiser and its returns data to the assets it keeps.
+
+A prior-free head states no source, so it reads the raw returns, and the Coverage Universe of `rd.X` is the Coverage Universe in its frame. A gap of a matrix benchmark does not put an asset out, because the head does not read the benchmark.
 
 This is the twin of [`investable_reduction`](@ref) for a head that fits no prior. No Prior Result exists to derive an Investable Mask from, so the head derives the Coverage Universe of its own window through the verb that the priors use. An asset is kept when its return is finite and the active mask of the [`AssetPanel`](@ref) is `true` at every row of the window. A stale finite price during an inactive spell is therefore outside the mask, and the asset gets a zero weight.
 
@@ -246,7 +262,7 @@ The branch is dispatch rather than a condition, over three methods, as in [`inve
 
 # Validation
 
-  - At least one asset must be in the Coverage Universe. [`coverage_mask`](@ref) throws an `IsEmptyError` otherwise, so every prior-free head refuses an all-dead window in one place.
+  - At least one asset must be in the Coverage Universe. [`coverage_mask`](@ref) throws an `IsEmptyError` otherwise, so every prior-free head refuses an all-dead window in one place. [`optimise`](@ref) turns that refusal into an [`OptimisationFailure`](@ref), see [`covered_solve`](@ref).
   - The rules of [`assert_universe_axis_order`](@ref).
 
 # Returns
@@ -476,6 +492,92 @@ function shared_series_solve(opt, args...; kwargs...)
     return _optimise(opt, args...; kwargs...)
 end
 """
+    covered_solve(opt, rd::ReturnsResult, args...; kwargs...) -> OptimisationResult
+    covered_solve(opt, args...; kwargs...) -> OptimisationResult
+
+Solve `opt` once with [`shared_series_solve`](@ref), or fail when the solve states no universe over `rd`.
+
+A plain fit refuses a window with no asset in its Coverage Universe, see [`coverage_sentinel`](@ref). A window of a walk-forward can be such a window, for example when every asset has a gap at some row. A batch solve then states no universe, as an online reader states none for the same window, see [`covered_window_fit`](@ref). The solve gives an [`OptimisationFailure`](@ref), so [`optimise`](@ref) runs the fallback chain, and a fold with no fallback that succeeds holds its book. A direct call of a prior or a moment verb keeps the refusal.
+
+The check reads `rd` in the frame of the solve, with [`optimiser_coverage_flags`](@ref). A gap of a matrix benchmark in the Excess Frame is a gap of the asset, and a raw reader reads the raw returns. The function catches the `IsEmptyError` alone, and reads the Coverage Universe only after it. It rethrows every other error, and an `IsEmptyError` of a solve whose window covers an asset. A solve that covers an asset pays nothing for the check.
+
+A window can cover every asset, and the prior of the solve can still price none. A window of one row gives a covariance with no finite entry. A window in the warm-up of a moment estimator gives `NaN` at every asset. The prior then returns the `NaN` estimate, and so does a prior that wraps it, see [`prices_no_asset`](@ref). The batch prior returns that estimate, as the fit from a state does. The solve then states no universe too.
+
+[`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref) over the `NaN` estimate. A fit also raises it when its reader refuses every asset that the prior kept, see [`distance_reader_refusal_mask`](@ref). A distance reader refuses an asset with zero variance. The function fails on it, as on the refusal of a window that covers no asset.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. A [`ReturnsResult`](@ref): return `shared_series_solve(opt, rd, args...)`. When it throws and `rd.X` holds returns, return [`uncovered_window_failure`](@ref) on a [`NoInvestableAssetError`](@ref). Do the same on an `IsEmptyError` when no asset of `rd` is in the Coverage Universe of the solve. Otherwise rethrow the error.
+ 2. Any other data: return `shared_series_solve(opt, args...)`.
+
+# Arguments
+
+  - `opt`: The estimator of the attempt, or a precomputed result.
+  - $(arg_dict[:optargs])
+  - `kwargs...`: The keyword arguments of [`_optimise`](@ref), passed on unchanged.
+
+# Returns
+
+  - `res::OptimisationResult`: The result of the solve, or the failure of a window over which the solve states no universe.
+
+# Related
+
+  - [`optimise`](@ref)
+  - [`shared_series_solve`](@ref)
+  - [`optimiser_coverage_flags`](@ref)
+  - [`uncovered_window_failure`](@ref)
+  - [`NoInvestableAssetError`](@ref)
+"""
+function covered_solve(opt, rd::ReturnsResult, args...; kwargs...)
+    return try
+        shared_series_solve(opt, rd, args...; kwargs...)
+    catch err
+        # A prior that prices no asset of a covered window states no universe too (#2559).
+        if !isnothing(rd.X) && (isa(err, NoInvestableAssetError) ||
+                                isa(err, IsEmptyError) && !any(optimiser_coverage_flags(rd, opt)))
+            uncovered_window_failure(rd, err)
+        else
+            rethrow()
+        end
+    end
+end
+function covered_solve(opt, args...; kwargs...)
+    return shared_series_solve(opt, args...; kwargs...)
+end
+"""
+    uncovered_window_failure(rd::ReturnsResult,
+                             err::Union{IsEmptyError, NoInvestableAssetError}) -> NaiveOptimisationResult
+
+Return the result of a solve that states no universe over its window: an [`OptimisationFailure`](@ref) with `NaN` weights.
+
+The window has no asset in the Coverage Universe of the solve, or the prior of the solve prices no asset of it, see [`covered_solve`](@ref). A reader of the solve can also refuse every asset, see [`distance_reader_entry_mask`](@ref).
+
+The result has the form of the failed Recursion Result of an online head. Its weights are `NaN` at every asset, so a fold reads it as a failed fold, and the fold holds its book. It carries no weight bounds, no fees and no Investable Mask, because the solve stated no universe. The reason of the failure restates the refusal of the fit, which names the cause.
+
+# Arguments
+
+  - $(arg_dict[:rd])
+  - `err`: The refusal of the fit, an `IsEmptyError` of a window that covers no asset or a [`NoInvestableAssetError`](@ref).
+
+# Returns
+
+  - `res::NaiveOptimisationResult`: The failure, with `pr = rd`.
+
+# Related
+
+  - [`covered_solve`](@ref)
+  - [`failed_hold_weights`](@ref)
+"""
+function uncovered_window_failure(rd::ReturnsResult,
+                                  err::Union{IsEmptyError, NoInvestableAssetError})
+    msg = "the window has no asset in the Coverage Universe of this optimiser, its prior prices no asset of the window, or a reader of the fit refuses every asset, so the optimiser states no universe, and its fallback answers when it holds one. The fit refused the window: $(err.msg)"
+    return NaiveOptimisationResult(; pr = rd, wb = nothing,
+                                   retcode = OptimisationFailure(; res = msg),
+                                   w = failed_hold_weights(rd.X), fb = nothing)
+end
+"""
     walk_fallbacks(solve, opt::OptimisationEstimator) -> OptimisationResult
 
 Solve an optimisation estimator with `solve`, and walk its fallback chain when a solve fails.
@@ -535,6 +637,8 @@ Solve an optimisation estimator, and walk its fallback chain when a solve fails.
 
 The answer is the first attempt that succeeds, or the last failure when every attempt fails. The `fb` field of that answer records the `(estimator, result)` pair of each failed attempt, in the order they ran (see [`FbChain`](@ref)). When no fallback was needed, `fb` is `nothing`. A fallback that is a precomputed result ends the chain: it has nothing to solve, and it is the answer whatever its return code.
 
+A window with no asset in the Coverage Universe of an attempt does not stop the chain. A window whose every asset the prior of the attempt prices as `NaN` does not stop it either. The attempt fails, see [`covered_solve`](@ref), and the next fallback runs, as an online reader falls back on the same window. A direct call of a prior or a moment verb on such a window keeps its error.
+
 This is a fold-less entry point, so a time-dependent schedule has no fold to select an entry from. The estimator is reset to its fold-less values before the solve (see [`reset_time_dependent_estimator`](@ref)). A scheduled fallback resets to its `default`, or to `nothing` when it has none, *before* the chain is walked. Inside a fold loop the reset changes nothing, because the loop resolves every schedule before it optimises.
 
 It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) anywhere in the tree of the estimator before any solve. The wrapper resolves only at the warm-up of the online arm of the fold loop, and a plain `optimise` runs no warm-up. The call `optimise(opt)` with no data on a stepped estimator never meets this refusal, because the warm-up that seeded its buffer replaced the wrapper.
@@ -543,7 +647,7 @@ It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) a
 
  1. Refuse an [`Online`](@ref) in the tree of `opt` with [`assert_batch_entry`](@ref).
  2. Reset every time-dependent schedule of `opt` to its fold-less value with [`reset_time_dependent_estimator`](@ref), giving `current_opt`.
- 3. Walk the fallback chain of `current_opt` with [`walk_fallbacks`](@ref). Its solve is [`shared_series_solve`](@ref), which drops the observations of a Shared Series gap that an estimator reads before [`_optimise`](@ref) runs. A precomputed result gives itself.
+ 3. Walk the fallback chain of `current_opt` with [`walk_fallbacks`](@ref). Its solve is [`covered_solve`](@ref), which solves with [`shared_series_solve`](@ref). That drops the observations of a Shared Series gap that an estimator reads before [`_optimise`](@ref) runs. A window with no asset in the Coverage Universe of the solve gives an [`OptimisationFailure`](@ref). A precomputed result gives itself.
  4. Return the answer of the chain. [`any_solved`](@ref) reads its return code, so one code must be an [`OptimisationSuccess`](@ref), and a frontier sweep must hold one success among the codes of its points.
 
 # Arguments
@@ -572,7 +676,7 @@ It is a batch fit, so [`assert_batch_entry`](@ref) refuses an [`Online`](@ref) a
 function optimise(opt::OptimisationEstimator, args...; kwargs...)
     assert_batch_entry(opt, "`optimise`")
     assert_graph_entry(opt, args...)
-    return walk_fallbacks(x -> shared_series_solve(x, args...; kwargs...),
+    return walk_fallbacks(x -> covered_solve(x, args...; kwargs...),
                           reset_time_dependent_estimator(opt))
 end
 """

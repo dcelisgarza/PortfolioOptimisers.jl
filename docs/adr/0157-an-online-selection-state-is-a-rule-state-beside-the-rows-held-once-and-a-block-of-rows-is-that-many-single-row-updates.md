@@ -205,3 +205,36 @@ beside an allocation that is not, and the family's parallel route is the Causal 
 - `test/test_24b_optimiser_partial_fit.jl` gains the identity at `test_size = 5`;
   `test/test_62_partial_fit_state_interface_census.jl` gains the state; the Held Gap tests
   gain the step's warning and refusal.
+
+## Amendment (2026-11-25): an inactive asset leaves the step of every rule
+
+Issue #2346. The Decision let the step of a rule read an inactive leg at `x = 1`, over the whole
+pinned universe, with no forced zero in the allocation.
+[ADR 0170](0170-an-online-selection-head-keeps-a-non-finite-return-and-the-active-mask-in-its-rows-buffer-and-every-statistic-over-the-rows-reduces-to-its-coverage-universe.md) records the reversal: the step runs on the assets that are active at the row, and the
+book holds a zero at every other one. Option 8, *run the update on the row's active sub-universe and
+expand with zeros*, is now the decision, and its two costs have an answer. A multiplicative rule keeps
+the weight of the leg on its iterate, so no rule needs a re-entry policy of its own. A state keeps its
+full length, and the update reads and writes its entries at the active assets, so no state is cut and
+grown again.
+
+## Amendment (2026-12-01): a relisting rule on the head, the same for every rule
+
+Issue #2346, the ruling after the re-audit of #2358. The Decision states that "no re-entry policy exists
+anywhere in the family". The family now has one, on the head and not on a rule: the field `relist` of
+`OnlinePortfolioSelection`, an `AbstractRelistingAlgorithm`. Every rule reads it, so the experts of a
+mixture follow it too. It decides what the state of a rule holds for an asset outside the step, and so
+what the asset gets when it comes back.
+
+- **`ResumeRelisting()`, the default**, keeps the Decision: no forced zero, and the asset re-enters at
+  the weight of the recursion. It is the update of a sleeping expert. An iterate keeps the weight of the
+  asset, a cumulative wealth earns the return of the fund, and a gradient sum adds the gradient of the
+  learner.
+- **`ResetRelisting()`** puts the state of the asset back at its seed, as `ResetCoverage` does for a fit.
+  It is for a ticker that lists again as a different company.
+- **`ZeroRelisting()`** is the literal buy-and-hold. Only `BuyAndHold` takes it, on a `relist` field of
+  its own whose default `nothing` follows the head, and the head refuses it.
+
+So option 8 of the Considered options keeps its answer: no rule needs a re-entry policy of its own. Each
+kind of state has one meaning of each member.
+[ADR 0170](0170-an-online-selection-head-keeps-a-non-finite-return-and-the-active-mask-in-its-rows-buffer-and-every-statistic-over-the-rows-reduces-to-its-coverage-universe.md)
+holds the table of the rules.

@@ -204,7 +204,7 @@ end
 
 Refuses a sample with too few observations for a robust scatter.
 
-A robust scatter of `p` assets needs more than `p` observations in the set that defines it. Otherwise the matrix is singular. [`MCDCovariance`](@ref) passes the number of observations, because its subset holds more than `p` observations exactly when the sample does. [`TylerCovariance`](@ref) passes the number of observations with a weight that is not zero. [`SCovariance`](@ref) passes the size `h` of its start subsets.
+A robust scatter of `p` assets needs more than `p` observations in the set that defines it. Otherwise the matrix is singular. [`MCDCovariance`](@ref) passes the number of observations, because its subset holds more than `p` observations exactly when the sample does. [`TylerCovariance`](@ref) reads the same cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. [`SCovariance`](@ref) passes the size `h` of its start subsets.
 
 # Arguments
 
@@ -222,16 +222,96 @@ A robust scatter of `p` assets needs more than `p` observations in the set that 
 
 # Related
 
+  - [`robust_rows_message`](@ref)
   - [`MCDCovariance`](@ref)
   - [`TylerCovariance`](@ref)
   - [`SCovariance`](@ref)
 """
 function assert_robust_rows(n::Integer, p::Integer, what::AbstractString)
-    @argcheck(n > p,
-              DomainError((n, p),
-                          "a robust scatter of p assets needs $(what) to be larger than p, got $(what) = $n and p = $p. Use a longer window or fewer assets, or shrink the scatter: `MCDCovariance(; shr = MCDShrinkage())` or `TylerCovariance(; shr = TylerShrinkage())`"))
+    msg = robust_rows_message(n, p, what)
+    if !isnothing(msg)
+        throw(DomainError((n, p), msg))
+    end
     return nothing
+end
+"""
+    robust_rows_message(n::Integer, p::Integer, what::AbstractString) -> Option{String}
+
+Return the cause when a sample has too few observations for a robust scatter, and `nothing` otherwise.
+
+[`assert_robust_rows`](@ref) raises the cause. The methods of [`fit_rows_message`](@ref) of the robust scatters give it to a prior, which returns the `NaN` estimate in place of the raise.
+
+# Arguments
+
+  - `n`: The number of observations that define the scatter.
+  - `p`: The number of assets.
+  - `what`: The name of `n` in the message.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing` when `n > p`.
+
+# Related
+
+  - [`assert_robust_rows`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function robust_rows_message(n::Integer, p::Integer, what::AbstractString)
+    return if n > p
+        nothing
+    else
+        "a robust scatter of p assets needs $(what) to be larger than p, got $(what) = $n and p = $p. Use a longer window or fewer assets, or shrink the scatter: `MCDCovariance(; shr = MCDShrinkage())` or `TylerCovariance(; shr = TylerShrinkage())`"
+    end
+end
+
+"""
+    needs_general_position(est::AbstractRobustCovarianceEstimator) -> Bool
+    needs_general_position(est::Union{AbstractCovarianceEstimator,
+                                      AbstractExpectedReturnsEstimator}) -> Bool
+    needs_general_position(est) -> Bool
+
+Answer whether the fit of `est` needs data in general position.
+
+A robust scatter raises when a large share of its observations lies on a hyperplane. A column that holds one value over a block of rows puts those rows on a hyperplane. A value that a consumer writes into the gaps of a sample can then make the fit raise. A plain moment estimator, such as [`Covariance`](@ref), fits such a sample. [`cross_sectional_correlation_rows`](@ref) fills the gaps of a sample. It gives an estimator that answers `true` only the assets that the active mask keeps at every row.
+
+# Interfaces
+
+A covariance or an expected returns estimator of your own reads the answer of its fields with no method. An estimator of your own that needs data in general position, and that is not an [`AbstractRobustCovarianceEstimator`](@ref), adds a method that returns `true`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. On an [`AbstractRobustCovarianceEstimator`](@ref), return `true`.
+ 2. On another covariance or expected returns estimator, return `true` when a field of `est` answers `true`. A wrapper such as [`PortfolioOptimisersCovariance`](@ref) then answers for the estimator that it holds. A [`Covariance`](@ref) whose `me` is a [`RobustExpectedReturns`](@ref) answers `true` too.
+ 3. On every other value, return `false`.
+
+# Arguments
+
+  - `est`: The estimator, or one field of an estimator.
+
+# Returns
+
+  - `flag::Bool`: `true` when the fit of `est` needs data in general position.
+
+# Related
+
+  - [`AbstractRobustCovarianceEstimator`](@ref)
+  - [`gap_fill_value`](@ref)
+  - [`cross_sectional_correlation_rows`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function needs_general_position(::AbstractRobustCovarianceEstimator)
+    return true
+end
+function needs_general_position(est::Union{AbstractCovarianceEstimator,
+                                           AbstractExpectedReturnsEstimator})
+    fields = ntuple(i -> getfield(est, i), Val(fieldcount(typeof(est))))
+    return foldl(|, map(needs_general_position, fields); init = false)
+end
+function needs_general_position(::Any)
+    return false
 end
 
 export RobustCovarianceResult
-public AbstractRobustCovarianceEstimator
+public AbstractRobustCovarianceEstimator, needs_general_position

@@ -17,6 +17,9 @@ PortfolioOptimisers.high_order_moment_counts
 PortfolioOptimisers.high_order_observation_count
 PortfolioOptimisers.scenario_rows
 PortfolioOptimisers.read_comoment
+PortfolioOptimisers.high_order_rows_message
+PortfolioOptimisers.high_order_no_asset_prior
+PortfolioOptimisers.comoment_no_asset_message
 PortfolioOptimisers.comoment_investable
 PortfolioOptimisers.assert_matched_coverage
 PortfolioOptimisers.fold_prior_step(pe::HighOrderPriorEstimator, rd::ReturnsResult, gaps::PortfolioOptimisers.Option{<:AbstractVector{Bool}})

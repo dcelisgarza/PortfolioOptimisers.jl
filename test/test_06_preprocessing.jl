@@ -369,7 +369,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
             @test port_opt_view(pr3, :, :) === pr3
 
             # MissingDataFilter drops assets at price level, so it owes Z the same slice.
-            mdf = fit_preprocessing(MissingDataFilter(; col_thr = 0.5), pr3)
+            mdf = fit_preprocessing(MissingDataFilter(; col_t = 0.5), pr3)
             pm = apply_preprocessing(mdf, pr3)
             @test string.(TimeSeries.colnames(pm.X)) == ["A", "C"]
             @test panel_feature_matrix(pm.pnl)[2] == Z3[[1, 3], :, :]
@@ -706,8 +706,8 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         @test !is_missing_value(1.0)
         @test !is_missing_value("a")
 
-        # `MissingDataFilter` splits the two axes across the fit/apply seam: `col_thr`
-        # selects the universe at fit time and `row_thr` drops rows at apply time.
+        # `MissingDataFilter` splits the two axes across the fit/apply seam: `col_t`
+        # selects the universe at fit time and `row_t` drops rows at apply time.
         ts = collect(Date(2020, 1, 1):Day(1):Date(2020, 1, 5))
         vals = Union{Float64, Missing}[missing 1.0 10.0
                                        missing missing 11.0
@@ -718,16 +718,16 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
 
         # `a` is missing in 5 of 5 rows and `b` in 1 of 5, so a threshold of 0.5 keeps both
         # `b` and `c`.
-        fitted = fit_preprocessing(MissingDataFilter(; col_thr = 0.5, row_thr = 1.0), pr)
+        fitted = fit_preprocessing(MissingDataFilter(; col_t = 0.5, row_t = 1.0), pr)
         @test string.(fitted.nx) == ["b", "c"]
-        @test fitted.row_thr == 1.0
-        # `row_thr = 1.0` admits a row in which every surviving asset is missing, so the
+        @test fitted.row_t == 1.0
+        # `row_t = 1.0` admits a row in which every surviving asset is missing, so the
         # window keeps all five rows.
         @test TimeSeries.timestamp(apply_preprocessing(fitted, pr).X) == ts
 
-        # Two surviving assets, so `row_thr = 0.4` admits at most 0.8 missing entries per
+        # Two surviving assets, so `row_t = 0.4` admits at most 0.8 missing entries per
         # row: the second row, which holds one, goes.
-        tight = fit_preprocessing(MissingDataFilter(; col_thr = 0.5, row_thr = 0.4), pr)
+        tight = fit_preprocessing(MissingDataFilter(; col_t = 0.5, row_t = 0.4), pr)
         applied = apply_preprocessing(tight, pr)
         @test TimeSeries.timestamp(applied.X) == ts[[1, 3, 4, 5]]
         @test values(applied.X) == [1.0 10.0; 3.0 12.0; 4.0 13.0; 5.0 14.0]
@@ -744,8 +744,8 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
                        [:ba, :bb, :bc])
         iv = TimeArray(ts, fill(0.2, 5, 3), [:a, :b, :c])
         prc = PricesResult(; X = pr.X, F = F, B = B1, iv = iv, ivpa = [1.0, 2.0, 3.0])
-        apc = apply_preprocessing(fit_preprocessing(MissingDataFilter(; col_thr = 0.5,
-                                                                      row_thr = 0.4), prc),
+        apc = apply_preprocessing(fit_preprocessing(MissingDataFilter(; col_t = 0.5,
+                                                                      row_t = 0.4), prc),
                                   prc)
         @test TimeSeries.timestamp(apc.F) == ts[[1, 3, 4, 5]]
         @test values(apc.F) == values(F)[[1, 3, 4, 5], :]
@@ -760,17 +760,17 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         @test length(rdc.B) == 3
         @test size(rdc.iv) == (3, 2)
         prb = PricesResult(; X = pr.X, B = B3)
-        apb = apply_preprocessing(fit_preprocessing(MissingDataFilter(; col_thr = 0.5,
-                                                                      row_thr = 0.4), prb),
+        apb = apply_preprocessing(fit_preprocessing(MissingDataFilter(; col_t = 0.5,
+                                                                      row_t = 0.4), prb),
                                   prb)
         @test TimeSeries.colnames(apb.B) == [:bb, :bc]
         @test values(apb.B) == values(B3)[[1, 3, 4, 5], 2:3]
         @test size(prices_to_returns(apb).B) == (3, 2)
         # ADR 0133's own composition of the dense matrix, on a carrier with a covariate:
-        # a filter at `row_thr = 0` and the conversion, one after the other.
-        dense = apply_preprocessing(fit_preprocessing(MissingDataFilter(; col_thr = 0.5,
-                                                                        row_thr = 0.0),
-                                                      prc), prc)
+        # a filter at `row_t = 0` and the conversion, one after the other.
+        dense = apply_preprocessing(fit_preprocessing(MissingDataFilter(; col_t = 0.5,
+                                                                        row_t = 0.0), prc),
+                                    prc)
         @test TimeSeries.timestamp(dense.X) == ts[[1, 3, 4, 5]]
         @test size(apply_preprocessing(PricesToReturns(), dense).X) == (3, 2)
 
@@ -784,7 +784,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
                                                                         missing missing],
                                                 [:a, :b]))
         @test_throws PortfolioOptimisers.IsEmptyError fit_preprocessing(MissingDataFilter(;
-                                                                                          col_thr = 0.5),
+                                                                                          col_t = 0.5),
                                                                         allmissing)
         # A window that carries none of the fitted universe is refused, and the message names
         # the first fitted asset it lacks.
@@ -803,31 +803,31 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         @test share_at_most(0, 7, 0) && !share_at_most(1, 7, 0) && share_at_most(7, 7, 1)
 
         ts100 = collect(Date(2020, 1, 1):Day(1):(Date(2020, 1, 1) + Day(99)))
-        # A row with 29 of 100 assets missing has the share 0.29, so row_thr = 0.29 keeps it
-        # and row_thr = 0.28 drops it.
+        # A row with 29 of 100 assets missing has the share 0.29, so row_t = 0.29 keeps it
+        # and row_t = 0.28 drops it.
         v = fill(1.0, 100, 100)
         v[1, 1:29] .= NaN
         pr = PricesResult(; X = TimeArray(ts100, v, Symbol.("a", 1:100)))
-        keep29 = apply_preprocessing(fit_preprocessing(MissingDataFilter(; row_thr = 0.29),
+        keep29 = apply_preprocessing(fit_preprocessing(MissingDataFilter(; row_t = 0.29),
                                                        pr), pr)
         @test size(values(keep29.X), 1) == 100
-        drop28 = apply_preprocessing(fit_preprocessing(MissingDataFilter(; row_thr = 0.28),
+        drop28 = apply_preprocessing(fit_preprocessing(MissingDataFilter(; row_t = 0.28),
                                                        pr), pr)
         @test TimeSeries.timestamp(drop28.X) == ts100[2:end]
 
-        # A column with 29 of 100 observations missing survives col_thr = 0.29 in Float64,
+        # A column with 29 of 100 observations missing survives col_t = 0.29 in Float64,
         # Float32 and Rational, in the batch fit and in the online read-out alike.
         w = fill(1.0, 100, 2)
         w[1:29, 1] .= NaN
         pc = PricesResult(; X = TimeArray(ts100, w, [:a, :b]))
         for thr in (0.29, 0.29f0, 29 // 100)
-            mdf = MissingDataFilter(; col_thr = thr)
+            mdf = MissingDataFilter(; col_t = thr)
             @test fit_preprocessing(mdf, pc).nx == [:a, :b]
             stepped, _ = PortfolioOptimisers.partial_fit_transform(mdf, pc)
             @test fit_preprocessing(stepped).nx == [:a, :b]
         end
         for thr in (0.28, 0.28f0, 28 // 100)
-            @test fit_preprocessing(MissingDataFilter(; col_thr = thr), pc).nx == [:b]
+            @test fit_preprocessing(MissingDataFilter(; col_t = thr), pc).nx == [:b]
         end
 
         # The apply step replays the fitted universe by name, in the fitted order, and
@@ -854,7 +854,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         # A vector ivpa follows the kept columns when the carrier holds no iv series.
         x = [NaN 1.0; NaN 2.0; NaN 3.0; 1.0 4.0; 2.0 5.0]
         pv = PricesResult(; X = TimeArray(t5, x, [:a, :b]), ivpa = [1.0, 2.0])
-        av = apply_preprocessing(fit_preprocessing(MissingDataFilter(; col_thr = 0.5), pv),
+        av = apply_preprocessing(fit_preprocessing(MissingDataFilter(; col_t = 0.5), pv),
                                  pv)
         @test TimeSeries.colnames(av.X) == [:b]
         @test av.ivpa == [2.0]
@@ -863,29 +863,29 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         # A window whose every observation the row filter drops is refused by name.
         allgap = PricesResult(; X = TimeArray(t5, fill(NaN, 5, 2), [:a, :b]))
         e = try
-            apply_preprocessing(fit_preprocessing(MissingDataFilter(; row_thr = 0.0), pv),
+            apply_preprocessing(fit_preprocessing(MissingDataFilter(; row_t = 0.0), pv),
                                 allgap)
         catch err
             err
         end
         @test e isa PortfolioOptimisers.IsEmptyError
-        @test occursin("row_thr = 0.0 drops every observation", e.msg)
+        @test occursin("row_t = 0.0 drops every observation", e.msg)
 
         # Both thresholds are shares in [0, 1].
-        @test_throws DomainError MissingDataFilter(; col_thr = -0.1)
-        @test_throws DomainError MissingDataFilter(; row_thr = 1.1)
+        @test_throws DomainError MissingDataFilter(; col_t = -0.1)
+        @test_throws DomainError MissingDataFilter(; row_t = 1.1)
     end
 
     @testset "MissingDataFilter fits its universe to a fixed point (#1758)" begin
         @test MissingDataFilter().alg isa FixedPointFilter
         ts10 = collect(Date(2020, 1, 1):Day(1):Date(2020, 1, 10))
-        # `c` misses 4 of 10 observations, which col_thr = 0.4 admits. The row filter drops
+        # `c` misses 4 of 10 observations, which col_t = 0.4 admits. The row filter drops
         # the first three, where `a` and `b` miss, and over the 7 that stay `c` misses 4.
         M = [NaN NaN 70; NaN NaN 71; NaN NaN 72; 100 50 NaN; 101 51 NaN; 102 52 NaN;
              103 53 NaN; 104 54 77; 105 55 78; 106 56 79]
         pr = PricesResult(; X = TimeArray(ts10, M, [:a, :b, :c]))
-        fp = MissingDataFilter(; col_thr = 0.4, row_thr = 1 // 3)
-        sp = MissingDataFilter(; col_thr = 0.4, row_thr = 1 // 3, alg = SinglePassFilter())
+        fp = MissingDataFilter(; col_t = 0.4, row_t = 1 // 3)
+        sp = MissingDataFilter(; col_t = 0.4, row_t = 1 // 3, alg = SinglePassFilter())
         rsp = fit_preprocessing(sp, pr)
         @test rsp.nx == [:a, :b, :c]
         psp = apply_preprocessing(rsp, pr)
@@ -907,24 +907,24 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         # The rows come back from the whole window on each pass. Row 7 misses `a` and `c`,
         # 2 of 4, so the first pass drops it. Over the 6 rows that stay `c` misses 3, more
         # than 0.4, so `c` drops. Over `a`, `b` and `d` row 7 misses 1 of 3, which
-        # row_thr = 1/3 admits, so the fixed point keeps it.
+        # row_t = 1/3 admits, so the fixed point keeps it.
         Mr = [NaN NaN 70 80; NaN NaN 71 81; NaN NaN 72 82; 100 50 NaN 83; 101 51 NaN 84;
               102 52 NaN 85; NaN 53 NaN 86; 104 54 77 87; 105 55 78 88; 106 56 79 89]
         prr = PricesResult(; X = TimeArray(ts10, Mr, [:a, :b, :c, :d]))
-        rr = fit_preprocessing(MissingDataFilter(; col_thr = 0.4, row_thr = 1 // 3), prr)
+        rr = fit_preprocessing(MissingDataFilter(; col_t = 0.4, row_t = 1 // 3), prr)
         @test rr.nx == [:a, :b, :d]
         @test TimeSeries.timestamp(apply_preprocessing(rr, prr).X) == ts10[4:10]
-        rs = fit_preprocessing(MissingDataFilter(; col_thr = 0.4, row_thr = 1 // 3,
+        rs = fit_preprocessing(MissingDataFilter(; col_t = 0.4, row_t = 1 // 3,
                                                  alg = SinglePassFilter()), prr)
         @test rs.nx == [:a, :b, :c, :d]
         @test TimeSeries.timestamp(apply_preprocessing(rs, prr).X) ==
               ts10[[4, 5, 6, 8, 9, 10]]
         t4 = ts10[1:4]
 
-        # At row_thr = 1 the first pass is the fixed point, and the two rules agree.
+        # At row_t = 1 the first pass is the fixed point, and the two rules agree.
         for thr in (0.3, 0.4, 0.5, 1.0)
-            @test fit_preprocessing(MissingDataFilter(; col_thr = thr), pr).nx ==
-                  fit_preprocessing(MissingDataFilter(; col_thr = thr,
+            @test fit_preprocessing(MissingDataFilter(; col_t = thr), pr).nx ==
+                  fit_preprocessing(MissingDataFilter(; col_t = thr,
                                                       alg = SinglePassFilter()), pr).nx
         end
 
@@ -933,30 +933,30 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         Mz = [1.0 NaN; NaN 2.0; NaN 3.0; 4.0 NaN]
         prz = PricesResult(; X = TimeArray(t4, Mz, [:a, :b]))
         @test_throws PortfolioOptimisers.IsEmptyError fit_preprocessing(MissingDataFilter(;
-                                                                                          col_thr = 0.5,
-                                                                                          row_thr = 0.0),
+                                                                                          col_t = 0.5,
+                                                                                          row_t = 0.0),
                                                                         prz)
-        rz = fit_preprocessing(MissingDataFilter(; col_thr = 0.5, row_thr = 0.0,
+        rz = fit_preprocessing(MissingDataFilter(; col_t = 0.5, row_t = 0.0,
                                                  alg = SinglePassFilter()), prz)
         @test rz.nx == [:a, :b]
         @test_throws PortfolioOptimisers.IsEmptyError apply_preprocessing(rz, prz)
 
-        # An asset with no price stays at col_thr = 1, so a row filter below 1 drops every
+        # An asset with no price stays at col_t = 1, so a row filter below 1 drops every
         # observation. The fit refuses, and the message names the asset and the way out.
         pe = PricesResult(;
                           X = TimeArray(t4,
                                         [1.0 2.0 NaN; 1.1 2.1 NaN; 1.2 2.2 NaN;
                                          1.3 2.3 NaN], [:a, :b, :c]))
         e = try
-            fit_preprocessing(MissingDataFilter(; row_thr = 0.0), pe)
+            fit_preprocessing(MissingDataFilter(; row_t = 0.0), pe)
         catch err
             err
         end
         @test e isa PortfolioOptimisers.IsEmptyError
-        @test occursin("row_thr = 0.0 drops every observation", e.msg)
+        @test occursin("row_t = 0.0 drops every observation", e.msg)
         @test occursin("The assets c have no observation", e.msg)
-        @test occursin("col_thr below 1", e.msg)
-        @test fit_preprocessing(MissingDataFilter(; col_thr = 0.99, row_thr = 0.0), pe).nx ==
+        @test occursin("col_t below 1", e.msg)
+        @test fit_preprocessing(MissingDataFilter(; col_t = 0.99, row_t = 0.0), pe).nx ==
               [:a, :b]
 
         # A factor with a gap at every observation misses every asset everywhere, and no
@@ -966,8 +966,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
                           X = TimeArray(t4, [1.0 2.0; 1.1 2.1; 1.2 2.2; 1.3 2.3], [:a, :b]),
                           F = Ff)
         e = try
-            apply_preprocessing(fit_preprocessing(MissingDataFilter(; row_thr = 0.5), pf),
-                                pf)
+            apply_preprocessing(fit_preprocessing(MissingDataFilter(; row_t = 0.5), pf), pf)
         catch err
             err
         end
@@ -1030,7 +1029,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
             @test fit_preprocessing(stepped).nx == [:a]
             @test only(stepped.cache.tail) == 3.0
             @test PO.asset_gap_cells(pv) == reshape(isnan.(v), :, 1)
-            @test fit_preprocessing(MissingDataFilter(; col_thr = 0.5), pv).nx == [:a]
+            @test fit_preprocessing(MissingDataFilter(; col_t = 0.5), pv).nx == [:a]
         end
 
         # An absence from the listing ends a pair, and a gap does not.
@@ -1168,7 +1167,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         # Deleting is still expressible, and it is a fitted step's job rather than the
         # conversion's own: `B` and `C` each hold two gaps over six rows and go when
         # `MissingDataFilter`'s tolerated fraction is tightened below a third.
-        mdfZ = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_thr = 0.1),
+        mdfZ = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 0.1),
                                                      PricesResult(; X = Z))
         @test mdfZ.nx == [:A]
 
@@ -1556,7 +1555,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         # A pipeline runs a price-level estimator on the prices slot alone, and a fitted
         # result of one level passes a window of the other level through with no change.
         ctx = PO.PipelineContext(; prices = pr)
-        res, ctx′ = PO.run_step(MissingDataFilter(; col_thr = 0.0), ctx)
+        res, ctx′ = PO.run_step(MissingDataFilter(; col_t = 0.0), ctx)
         @test res isa MissingDataFilterResult
         @test ctx′.prices isa PricesResult
         @test isnothing(ctx′.returns)

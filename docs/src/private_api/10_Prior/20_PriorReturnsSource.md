@@ -18,6 +18,7 @@ graph_gap_remedy
 assert_graph_readable
 graph_reader_gaps
 graph_reader_mask
+graph_reader_rows_message
 distance_reader_refusal_mask
 distance_reader_call
 implied_volatility_picker

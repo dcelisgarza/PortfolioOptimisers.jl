@@ -103,7 +103,7 @@ The direct call of [`set_allocation_set_constraints!`](@ref) has a model of a fi
 
  1. Check that the prior prices every asset in `X` with [`assert_set_prior_priced`](@ref).
  2. Give the set the Price-Adjusted Allocation `w` with `factory(set, w)`, so a turnover ceiling, a tracking error, a risk ceiling, a custom constraint and a custom objective term that read the previous weights read the book of the step.
- 3. Resolve stage 2 of the block of the set against `pr` and `X` with [`resolve_constraint_block`](@ref). When `X` is `nothing`, the number of assets in `w` takes its place. The step runs under the solver of the set and the `strict` flag of the current [`ProjectionStep`](@ref).
+ 3. Resolve stage 2 of the block of the set against `pr` and `X` with [`resolve_constraint_block`](@ref). When `X` is `nothing`, the number of assets in `w` takes its place. The step runs under the solver and the `strict` flag of the set.
  4. Check the bounds of the step against the budget of one with [`assert_feasible_bounds`](@ref). A bound that reads the rows resolves only here ([`bounds_read_rows`](@ref)).
 
 # Arguments
@@ -132,7 +132,7 @@ function resolve_allocation_set_step(set::ProgrammeAllocationSet, w::AbstractVec
     assert_set_prior_priced(pr, X)
     setw = factory(set, w)
     cbr = resolve_constraint_block(setw.cbe, pr, something(X, length(w)); slv = setw.slv,
-                                   strict = projection_step_strict())
+                                   strict = setw.strict)
     assert_feasible_bounds(cbr.wb)
     return setw, cbr
 end
@@ -679,57 +679,71 @@ end
     allocation_set_ready(set::ProgrammeAllocationSet, X::Nothing)
     allocation_set_ready(set::ProgrammeAllocationSet, X::ReturnsResult)
 
-Tells whether the set's constraints can be built on the rows `X` of the step.
+Fits the prior of a programme set on the rows `X` of the step, and tells whether the set's constraints can be built on them.
 
-A set that fits its prior on the rows, see [`set_reads_prior`](@ref), cannot be built while the head holds fewer than two rows. A covariance of one observation does not exist.
+A set that fits its prior on the rows, see [`set_reads_prior`](@ref), cannot be built while the head holds fewer than two rows, because a covariance of one observation does not exist. It cannot be built either when no asset is in the Coverage Universe of the rows in the frame of its prior. A plain prior then refuses the rows, because a moment over no asset has no value. An asset that lists late has a gap at the first rows that the head holds. An asset that departs has an inactive row. A set whose prior reads every row of the head can thus meet such rows in the middle of a fold.
 
-A set that fits no prior asks the spaces of its exposure rows. Each space states the assets that its basis cannot cover on the rows, see [`space_fit_gaps`](@ref). The set cannot be built while the spaces mark every asset, because no asset can carry the row yet. A [`FactorSpace`](@ref) that fits its loadings on the rows needs two cells of an asset, so it marks every asset of one row.
+The step is then a Held Step, as for a programme that does not solve. When the held book holds an asset that departed, the Recursion Result of the row is an [`OptimisationFailure`](@ref) that the fallback of the head answers. A caller that wants the set to forget the gap states a window on `pe`. The function fits the prior through [`covered_window_fit`](@ref), so it catches that refusal alone, and a window that covers an asset pays nothing for the check.
+
+A set that fits no prior asks the spaces of its exposure rows, and its prior is `nothing`. Each space states the assets that its basis cannot cover on the rows, see [`space_fit_gaps`](@ref). The set cannot be built while the spaces mark every asset, because no asset can carry the row yet. A [`FactorSpace`](@ref) that fits its loadings on the rows needs two cells of an asset, so it marks every asset of one row.
 
 A space that marks only some assets leaves them out of the step, see [`exposure_fit_mask`](@ref). A space that fits nothing on the rows marks no asset, so its set is built from the first row. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
 
+With no rows, `X === nothing` outside an Online Update, the function fits nothing, and [`resolve_projection_entry`](@ref) refuses a set that reads the rows.
+
 # Algorithm
 
-The method that Julia selects is the algorithm.
-
- 1. No rows: return `nothing`.
- 2. Rows and a set that fits its prior: return the reason when `X` holds fewer than two rows.
- 3. Rows and a set that fits no prior: return the reason when [`exposure_fit_gaps`](@ref) marks every asset.
- 4. Otherwise return `nothing`.
+ 1. With no rows, return no reason and no prior. Stop.
+ 2. When the set fits no prior, return the reason and no prior when [`exposure_fit_gaps`](@ref) marks every asset, and no reason and no prior otherwise. Stop.
+ 3. When `X` holds fewer than two rows, return the reason and no prior. Stop.
+ 4. Fit the prior with [`allocation_set_prior`](@ref), through [`covered_window_fit`](@ref) with the prior of the set as the reader. Return no reason and the prior.
+ 5. When the fit refuses rows that cover no asset in the frame of the prior, return the reason and no prior.
 
 # Arguments
 
-  - `set`: The programme set.
-  - `X`: The rows of the step, or `nothing` outside an Online Update.
+  - `set`: The resolved Allocation Set.
+  - `X`: The rows that the head holds, a [`ReturnsResult`](@ref), or `nothing` outside an Online Update.
 
 # Returns
 
-  - `reason`: `nothing` when the constraints can be built, and otherwise the reason for the Held Step as a `String`.
+  - `(reason, pr)::Tuple`: `reason` is `nothing` when the constraints can be built, and otherwise the reason for the Held Step as a `String`. `pr` is the prior of the set on `X` when it fits one, and `nothing` otherwise.
 
 # Related
 
   - [`ProgrammeAllocationSet`](@ref)
   - [`project`](@ref)
   - [`HeldStep`](@ref)
+  - [`allocation_set_prior`](@ref)
+  - [`leader_allocation`](@ref)
   - [`space_fit_gaps`](@ref)
 """
 function allocation_set_ready(::ProgrammeAllocationSet, ::Nothing)
-    return nothing
+    return nothing, nothing
 end
 function allocation_set_ready(set::ProgrammeAllocationSet, X::ReturnsResult)
-    if set_reads_prior(set)
-        held = size(X.X, 1) < 2
-        reason = "the set's prior estimator fits on the head's rows and a covariance of one observation does not exist, so the step trades nothing until the head holds two"
-    else
+    if !set_reads_prior(set)
         gap = exposure_fit_gaps(set.cbe.lcse, X)
-        held = !isnothing(gap) && all(gap)
-        reason = "the space of an exposure row of the set fits its basis on the head's rows, and the rows cover no asset for it yet, so the step trades nothing until they cover one"
+        if !isnothing(gap) && all(gap)
+            return "the space of an exposure row of the set fits its basis on the head's rows, and the rows cover no asset for it yet, so the step trades nothing until they cover one",
+                   nothing
+        end
+        return nothing, nothing
     end
-    return held ? reason : nothing
+    if size(X.X, 1) < 2
+        return "the set's prior estimator fits on the head's rows and a covariance of one observation does not exist, so the step trades nothing until the head holds two",
+               nothing
+    end
+    held = () -> ("no asset is in the Coverage Universe of the rows that the prior of the set reads: every asset has a gap or an inactive row in them, so the set prices no asset and the step trades nothing until the rows cover an asset. A window on the `pe` of the set forgets the gap.",
+                  nothing)
+    return covered_window_fit(held, X, set.pe) do
+        return nothing, allocation_set_prior(set, X)
+    end
 end
 """
     project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet, q::AbstractVector, w::AbstractVector)
-    project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet, q::AbstractVector, w::AbstractVector, imsk::BitVector)
+    project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
     project(proj::GramProjection, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector)
+    project(proj::GramProjection, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Nothing, step::Option{<:ProjectionStep})
 
 Projects the raw step `q` onto the Allocation Set in the geometry's divergence, as a JuMP programme.
 
@@ -737,7 +751,9 @@ These are the programme arms of the Constrained Update. They cover every pair of
 
 Under [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrierProjection`](@ref), [`programme_answer`](@ref) sets every entry of the answer within the tolerance of its element type to zero. The solver gives a weight that the set forces to zero slightly above or slightly below zero, and the next step must read it as zero for either sign. A zero then stays zero at every later step, because the divergence from a zero entry is infinite. When the set later needs that asset, the step is a Held Step.
 
-A solved programme returns its weights. A programme that does not solve, or whose constraints cannot be built on the step's rows ([`allocation_set_ready`](@ref)), is a Held Step. Then [`record_held_step!`](@ref) writes the record to the current [`ProjectionStep`](@ref), and the function returns a copy of `w`, the book the fund already holds.
+A rule calls the six-argument form with its Investable Mask and the [`ProjectionStep`](@ref) `step` of the row. The four-argument form is a call outside a fold, with no mask and no step.
+
+A solved programme returns its weights. A programme that does not solve, or whose constraints cannot be built on the step's rows ([`allocation_set_ready`](@ref)), is a Held Step. A step whose rows leave the set no asset is a Held Step too, see [`projection_entry`](@ref). Then [`record_held_step!`](@ref) writes the record to `step`, and the function returns a copy of `w`, the book the fund already holds. A Gram projection at a mask reaches its programme through the generic entry, which views the set at the mask.
 
 A set that reads the rows fits its prior on the rows of the step, as a batch head does. The programme then runs on the prior's Investable Mask, also as a batch head does. It solves over the assets the prior prices, and gives a zero weight to every other asset. Under a time-varying panel, an asset without a listing for part of the window is outside the universe of a plain prior until the window no longer holds that part. So the programme gives it a zero, which is the one zero in the recursion's allocation that the rule's step did not make. A batch head gives the same zero. The asset comes back at the first step at which the prior prices it, and the rule's geometry decides whether the raw step then gives it weight, as for a zero in the Start Allocation.
 
@@ -745,7 +761,7 @@ A set fits its prior only when a slot reads it, see [`set_reads_prior`](@ref). A
 
 An exposure row that fits its loadings on the rows also leaves out an asset with fewer than two cells in the rows, see [`exposure_fit_mask`](@ref).
 
-A rule whose loss or forecaster cannot price every asset passes its own Investable Mask as `imsk`. The programme then solves on the intersection of that mask with the mask of the set, and gives a zero weight to every asset that either of them leaves out.
+A rule passes its own Investable Mask as `imsk` when it cannot price every asset: an asset is inactive, or the loss or the forecaster of the rule reads no price of it. The programme then solves on the intersection of that mask with the mask of the set, and gives a zero weight to every asset that either of them leaves out.
 
 The programme is a bare head of the shared entry [`resolve_block_entry`](@ref): it holds no block of its own, and it passes the block of its set. So the mask of the step follows the rules of the entry of a JuMP head. An asset that a [`FeatureDistance`](@ref) of a reader of the set cannot read, an asset with a gap in the rows that a plain graph reader of the set reads, and an asset that a distance reader of the set refuses each take a zero weight at the step, with a warning. Under the `strict` flag of the step, the programme refuses them.
 
@@ -770,10 +786,10 @@ Where:
 
 # Algorithm
 
- 1. Read the rows `X` of the current [`ProjectionStep`](@ref).
- 2. When [`allocation_set_ready`](@ref) gives a reason, record the Held Step with it and return a copy of `w`. Stop.
- 3. Resolve the set for the step with [`resolve_projection_entry`](@ref). A programme set resolves its block through the shared entry of a bare head, [`resolve_block_entry`](@ref). The entry fits the set's prior on `X`, composes the Investable Mask `imsk`, resolves the block at the mask, and fits again without an asset that a distance reader of the set refuses.
- 4. Build and solve the programme at `imsk` with the five-argument method, which takes the entry of the step, and return its value. It reduces the geometry and `q` to the mask, adds the set's constraints, the custom objective terms and the objective, and solves on [`projection_solver`](@ref) with [`solve_projection_programme!`](@ref), which solves a second stage only under a geometry whose divergence has many minimisers. A solve that gives an allocation returns it with a zero at every asset outside the mask. Otherwise the method records the Held Step with the solver trials, and returns a copy of `w`.
+ 1. Read the rows `X` of `step`, with [`projection_step_rows`](@ref).
+ 2. Fit the set's prior on `X` with [`allocation_set_ready`](@ref). When it gives a reason, record the Held Step with it and return a copy of `w`. Stop. The reasons are a head with fewer than two rows, rows that cover no asset in the frame of the prior, and, for a set that fits no prior, rows on which its exposure rows cover no asset.
+ 3. Resolve the set for the step with [`resolve_projection_entry`](@ref), from that prior, under the `strict` flag of the set. A programme set resolves its block through the shared entry of a bare head, [`resolve_block_entry`](@ref). The entry composes the Investable Mask `imsk`, resolves the block at the mask, and fits again without an asset that a distance reader of the set refuses.
+ 4. Build and solve the programme at `imsk` with the method that takes the entry of the step and `step`, and return its value. It reduces the geometry and `q` to the mask, adds the set's constraints, the custom objective terms and the objective, and solves on [`projection_solver`](@ref) with [`solve_projection_programme!`](@ref), which solves a second stage only under a geometry whose divergence has many minimisers. A solve that gives an allocation returns it with a zero at every asset outside the mask. Otherwise the method records the Held Step with the solver trials, and returns a copy of `w`.
 
 # JuMP formulation
 
@@ -796,11 +812,12 @@ Where:
   - `set`: The set, resolved.
   - `q`: The raw step.
   - `w`: The Price-Adjusted Allocation the step trades from.
-  - `imsk`: The Investable Mask of the loss or of the forecaster of the rule.
+  - `imsk`: The Investable Mask of the rule, or `nothing` when the step prices every asset.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
 
 # Validation
 
-  - Under [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrierProjection`](@ref): `all(>= 0, lb)` over the bounds of the step, through [`assert_geometry_admits_bounds`](@ref) in the five-argument method. A `DomainError` is thrown otherwise.
+  - Under [`EntropicProjection`](@ref), [`TsallisProjection`](@ref) and [`LogBarrierProjection`](@ref): `all(>= 0, lb)` over the bounds of the step, through [`assert_geometry_admits_bounds`](@ref) in the method that takes the entry of the step. A `DomainError` is thrown otherwise.
 
 # Returns
 
@@ -815,42 +832,98 @@ Where:
   - [`optimise_JuMP_model!`](@ref)
 """
 function project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet,
-                 q::AbstractVector, w::AbstractVector)
-    X = projection_step_rows()
-    reason = allocation_set_ready(set, X)
+                 q::AbstractVector, w::AbstractVector, ::Nothing = nothing,
+                 step::Option{<:ProjectionStep} = nothing)
+    X = projection_step_rows(step)
+    reason, pr = allocation_set_ready(set, X)
     if !isnothing(reason)
-        record_held_step!(reason, nothing)
+        record_held_step!(step, reason, nothing)
         return copy(w)
     end
-    return project(proj, resolve_projection_entry(set, w, X), q, w, X)
+    entry = projection_entry(set, w, X, nothing, pr, step)
+    return isnothing(entry) ? copy(w) : project(proj, entry, q, w, step)
 end
 function project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet,
-                 q::AbstractVector, w::AbstractVector, imsk::BitVector)
-    X = projection_step_rows()
-    reason = allocation_set_ready(set, X)
+                 q::AbstractVector, w::AbstractVector, imsk::BitVector,
+                 step::Option{<:ProjectionStep})
+    X = projection_step_rows(step)
+    reason, pr = allocation_set_ready(set, X)
     if !isnothing(reason)
-        record_held_step!(reason, nothing)
+        record_held_step!(step, reason, nothing)
         return copy(w)
     end
-    return project(proj, resolve_projection_entry(set, w, X, imsk), q, w, X)
+    entry = projection_entry(set, w, X, imsk, pr, step)
+    return isnothing(entry) ? copy(w) : project(proj, entry, q, w, step)
+end
+"""
+    projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::Option{<:ReturnsResult},
+                     imsk::Option{BitVector}, pr::Option{<:AbstractPriorResult},
+                     step::Option{<:ProjectionStep})
+
+Resolves the entry of a projection step with [`resolve_projection_entry`](@ref), or records a Held Step when the rows of the step leave the set no asset.
+
+A graph reader of the set can need more observations than the rows of the step hold, see [`graph_reader_rows_message`](@ref). A reader can also refuse every asset that the prior of the set kept. The entry of the set then raises a [`NoInvestableAssetError`](@ref), see [`allocation_set_entry_mask`](@ref). A batch solve fails on that error, and its fallback answers.
+
+A step of an Online Update holds its book instead, as it does when the prior of the set cannot fit the rows, see [`allocation_set_ready`](@ref). A reader that needs more rows than the first steps hold thus holds those steps. The fold trades from the first step whose rows allow the fit.
+
+# Algorithm
+
+ 1. Return the entry of [`resolve_projection_entry`](@ref) on `set`, `w`, `X`, `imsk` and `pr`.
+ 2. When it raises a [`NoInvestableAssetError`](@ref), record the Held Step with the message of the error through [`record_held_step!`](@ref), and return `nothing`.
+ 3. Rethrow every other error.
+
+# Arguments
+
+  - `set`: The set, resolved once per fold.
+  - `w`: The Price-Adjusted Allocation the step trades from.
+  - `X`: The rows the head holds through the period, a [`ReturnsResult`](@ref), or `nothing`.
+  - `imsk`: The Investable Mask of the rule, or `nothing` when the step prices every asset.
+  - `pr`: The prior of the set on `X`, from [`allocation_set_ready`](@ref), or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
+
+# Returns
+
+  - `entry::Option{<:Tuple}`: The entry `(imsk, set', cbr)` of the step, or `nothing` on a Held Step.
+
+# Related
+
+  - [`project`](@ref)
+  - [`resolve_projection_entry`](@ref)
+  - [`HeldStep`](@ref)
+"""
+function projection_entry(set::ProgrammeAllocationSet, w::AbstractVector,
+                          X::Option{<:ReturnsResult}, imsk::Option{BitVector},
+                          pr::Option{<:AbstractPriorResult}, step::Option{<:ProjectionStep})
+    return try
+        resolve_projection_entry(set, w, X, imsk, pr)
+    catch err
+        if !(isa(err, NoInvestableAssetError))
+            rethrow()
+        end
+        record_held_step!(step,
+                          "$(err.msg). The step trades nothing until the rows leave the set an asset",
+                          nothing)
+        nothing
+    end
 end
 function project(proj::GramProjection, set::BoundedAllocationSet, q::AbstractVector,
-                 w::AbstractVector)
-    X = projection_step_rows()
-    return project(proj, resolve_projection_entry(set, w, X), q, w, X)
+                 w::AbstractVector, ::Nothing = nothing,
+                 step::Option{<:ProjectionStep} = nothing)
+    return project(proj, resolve_projection_entry(set, w, projection_step_rows(step)), q, w,
+                   step)
 end
 """
     project(proj::AbstractProjectionGeometry, e::Tuple, q::AbstractVector,
-            w::AbstractVector, X::Option{<:ReturnsResult})
+            w::AbstractVector, step::Option{<:ProjectionStep})
 
-Builds and solves the projection programme of one step at the Investable Mask `imsk`, from the entry `e = (imsk, set, cbr)` that the shared entry resolved for the step.
+Builds and solves the projection programme of one step at the Investable Mask `imsk`, from the entry `e = (imsk, set, cbr)` that the shared entry resolved for the step, under the [`ProjectionStep`](@ref) `step`.
 
 [`resolve_projection_entry`](@ref) gives the entry. The method takes the three values as one `Tuple`, so a bounded set always comes with no block Result and a programme set with its own block Result. The entry already dropped every asset that a distance reader of the set refuses, so the model is built once, at the final mask. The refused asset takes a zero weight at the step, as an asset that the prior cannot price does. The Investable Mask of the Recursion Result does not change, because it is the active mask of the last row.
 
 # Algorithm
 
  1. Reduce the geometry and `q` to the mask with [`investable_geometry_view`](@ref).
- 2. Make a bare model with the set's two scales and the row count of `X`, zero when there are no rows. Register `k = 1`, and the vector `w` of weight variables.
+ 2. Make a bare model with the set's two scales and the row count of the rows `X` of `step`, zero when there are no rows. Register `k = 1`, and the vector `w` of weight variables.
  3. Add the set's constraints with the three-argument form of [`set_allocation_set_constraints!`](@ref). This gives the weight bounds `wb` of the step.
  4. Refuse a floor of `wb` that the geometry does not admit, with [`assert_geometry_admits_bounds`](@ref).
  5. Add the set's custom objective terms with the block builder [`set_block_objective_terms!`](@ref), with the geometry as the objective and the set as the owner. The terms read `cbr`.
@@ -896,11 +969,12 @@ Where:
   - [`resolve_jump_optimiser`](@ref)
 """
 function project(proj::AbstractProjectionGeometry, e::Tuple, q::AbstractVector,
-                 w::AbstractVector, X::Option{<:ReturnsResult})
+                 w::AbstractVector, step::Option{<:ProjectionStep})
     imsk, set, cbr = e
     projr, qr = investable_geometry_view(imsk, proj, q)
     model = JuMP.Model()
     set_model_scales!(model, projection_scale(set, :sc), projection_scale(set, :so))
+    X = projection_step_rows(step)
     set_model_observations!(model, isnothing(X) ? 0 : size(X.X, 1))
     JuMP.@expression(model, k, 1)
     state_set!(model, Symbol(""), :w,
@@ -915,14 +989,15 @@ function project(proj::AbstractProjectionGeometry, e::Tuple, q::AbstractVector,
     if !isnothing(wn)
         return expand_investable_weights(imsk, programme_answer(projr, wn, wb))
     end
-    record_held_step!("the projection onto the `$(nameof(typeof(set)))` in the `$(nameof(typeof(proj)))` geometry did not solve, and the step trades nothing",
+    record_held_step!(step,
+                      "the projection onto the `$(nameof(typeof(set)))` in the `$(nameof(typeof(proj)))` geometry did not solve, and the step trades nothing",
                       res.trials)
     return copy(w)
 end
 """
     resolve_projection_entry(set::BoundedAllocationSet, w::AbstractVector, X)
-    resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::ReturnsResult, imsk::Option{BitVector} = nothing)
-    resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::Nothing, imsk::Option{BitVector} = nothing)
+    resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::ReturnsResult, imsk::Option{BitVector} = nothing, pr::Option{<:AbstractPriorResult} = allocation_set_prior(set, X))
+    resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::Nothing, imsk::Option{BitVector} = nothing, pr::Nothing = nothing)
 
 Resolves the Allocation Set of a projection programme for one step, through the shared entry of a bare head.
 
@@ -932,9 +1007,9 @@ The projection programme holds no block of its own, so it is a bare head of [`re
 
  1. On a bounded set, return no mask, the set and no block Result. Stop.
  2. Give the set the Price-Adjusted Allocation `w` with `factory(set, w)`, so a turnover ceiling, a tracking error, a risk ceiling, a custom constraint and a custom objective term that read the previous weights read the book of the step.
- 3. With no rows, refuse a mask with [`programme_investable_reduction`](@ref), resolve the block with [`resolve_constraint_block`](@ref) on no prior and the number of assets in `w`, check the bounds with [`assert_feasible_bounds`](@ref), and return no mask, the set and the block Result. Stop.
- 4. Fit the prior of the set on `X` with [`fit_allocation_set_block`](@ref).
- 5. Resolve the block through [`resolve_block_entry`](@ref), from the intersection of `imsk` with the mask of the prior, [`investable_mask`](@ref), under the `strict` flag of the step, [`projection_step_strict`](@ref).
+ 3. With no rows, view the set at `imsk` with [`programme_investable_reduction`](@ref), resolve the block with [`resolve_constraint_block`](@ref) on no prior and the number of assets of the viewed set, `count(imsk)` under a mask and the length of `w` with no mask, check the bounds with [`assert_feasible_bounds`](@ref), and return `imsk`, the set and the block Result. Stop.
+ 4. Take the prior `pr` of the set on `X`. [`project`](@ref) passes the prior that [`allocation_set_ready`](@ref) fitted, and a direct call fits it with [`allocation_set_prior`](@ref). Form the block with [`fit_allocation_set_block`](@ref).
+ 5. Resolve the block through [`resolve_block_entry`](@ref), from the intersection of `imsk` with the mask of the prior, [`investable_mask`](@ref), under the `strict` flag of the set.
  6. Check the bounds of the step against the budget of one with [`assert_feasible_bounds`](@ref). A bound that reads the rows resolves only at stage 2 ([`bounds_read_rows`](@ref)).
  7. View the set at the mask with [`programme_investable_reduction`](@ref), for the builders. Return the mask, the viewed set and the block Result.
 
@@ -943,14 +1018,14 @@ The projection programme holds no block of its own, so it is a bare head of [`re
   - `set`: The set, resolved once per fold.
   - `w`: The Price-Adjusted Allocation the step trades from.
   - `X`: The rows the head holds through the period, a [`ReturnsResult`](@ref), or `nothing`.
-  - `imsk`: The Investable Mask of the loss or of the forecaster of the rule, or `nothing` when it prices every asset.
+  - `imsk`: The Investable Mask of the rule, or `nothing` when the step prices every asset.
+  - `pr`: The prior of the set on `X`, or `nothing` for a set that reads no rows.
 
 # Validation
 
-  - The rules of [`allocation_set_prior`](@ref), [`resolve_block_entry`](@ref) and [`assert_feasible_bounds`](@ref).
-  - The prior of the set prices at least one asset of `imsk`, through [`allocation_set_priced_mask`](@ref). Raises an [`IsEmptyError`](@ref), or an [`IsNonFiniteError`](@ref) under the `strict` flag of the step.
-  - `imsk` is `nothing` when `X` is `nothing`. Raises an `IsNothingError`.
-  - Under the `strict` flag of the step, no reader of the set drops an asset. Raises an [`IsNonFiniteError`](@ref).
+  - The rules of [`allocation_set_prior`](@ref), [`resolve_block_entry`](@ref) and [`assert_feasible_bounds`](@ref). A direct call on rows that cover no asset in the frame of the prior of the set raises the [`IsEmptyError`](@ref) of the fit. [`project`](@ref) does not reach this function on such rows: [`allocation_set_ready`](@ref) holds the step first.
+  - The prior of the set prices at least one asset of `imsk`, through [`allocation_set_priced_mask`](@ref). Raises an [`IsEmptyError`](@ref), or an [`IsNonFiniteError`](@ref) under the `strict` flag of the set. Such a prior prices assets of the rows, so the refusal is not a Held Step. The mask of the rule and the prior of the set disagree, and the refusal names the remedy.
+  - Under the `strict` flag of the set, no reader of the set drops an asset. Raises an [`IsNonFiniteError`](@ref).
 
 # Returns
 
@@ -966,12 +1041,13 @@ function resolve_projection_entry(set::BoundedAllocationSet, ::AbstractVector, :
     return nothing, set, nothing
 end
 function resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector,
-                                  X::ReturnsResult,
-                                  imsk::Option{BitVector} = nothing)::Tuple
-    b = fit_allocation_set_block((factory(set, w), X))
+                                  X::ReturnsResult, imsk::Option{BitVector} = nothing,
+                                  pr::Option{<:AbstractPriorResult} = allocation_set_prior(set,
+                                                                                           X))::Tuple
+    b = fit_allocation_set_block((factory(set, w), X, pr))
     imsk = investable_intersection(imsk, investable_mask(b[3]))
-    imsk, _, cbrs = resolve_block_entry(no_head_block, (), imsk, (b,), X,
-                                        projection_step_strict())
+    # A bare head holds no block, so the flag of the head is the flag of its set.
+    imsk, _, cbrs = resolve_block_entry(no_head_block, (), imsk, (b,), X, set.strict)
     # The entry returns after its last fit again, so the one block is resolved.
     cbr = only(cbrs)::ResolvedConstraintBlock
     assert_feasible_bounds(cbr.wb)
@@ -979,33 +1055,38 @@ function resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector
     return imsk, setr, cbr
 end
 function resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, ::Nothing,
-                                  imsk::Option{BitVector} = nothing)::Tuple
-    # With no rows the set fits no prior, so it has no mask and runs no reader: stage 2
-    # alone resolves the block. `allocation_set_prior` refuses a set that reads the rows,
-    # and the reduction refuses a mask.
+                                  imsk::Option{BitVector} = nothing,
+                                  ::Nothing = nothing)::Tuple
+    # With no rows the set fits no prior and runs no reader, so the mask is the one of the
+    # rule, and stage 2 alone resolves the block. `allocation_set_prior` refuses a set that
+    # reads the rows.
     setw, _, _ = programme_investable_reduction(imsk, factory(set, w), nothing, nothing)
-    cbr = resolve_constraint_block(setw.cbe, allocation_set_prior(setw, nothing), length(w);
-                                   slv = setw.slv, strict = projection_step_strict())
+    # A count cap of the block resolves against the assets of the viewed set.
+    N = isnothing(imsk) ? length(w) : count(imsk)
+    cbr = resolve_constraint_block(setw.cbe, allocation_set_prior(setw, nothing), N;
+                                   slv = setw.slv, strict = setw.strict)
     assert_feasible_bounds(cbr.wb)
-    return nothing, setw, cbr
+    return imsk, setw, cbr
 end
 """
-    project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Nothing)
-    project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::BitVector)
+    project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Nothing, step::Option{<:ProjectionStep})
+    project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::BitVector, step::Option{<:ProjectionStep})
 
-Projects the raw step `q` onto the Allocation Set at the Investable Mask of the step, and gives a zero weight to every asset outside it.
+Projects the raw step `q` onto the Allocation Set at the Investable Mask of the step, and gives a zero weight to every asset outside it. This is the entry that a rule calls, with the [`ProjectionStep`](@ref) `step` of the row.
 
-A rule passes the mask when a reader of the step cannot price every asset: the loss of a first-order rule, or the forecaster of a rule that reads a forecast. The projection then leaves such an asset out, as a batch optimiser leaves out an asset that its prior cannot price, and its answer holds a zero there. A `nothing` mask is the projection over every asset.
+A rule passes the mask when the step cannot price every asset. An asset can be inactive at the row, or the loss of a first-order rule or the forecaster of a rule that reads a forecast can read no price of it. The projection then leaves such an asset out, as a batch optimiser leaves out an asset that its prior cannot price, and its answer holds a zero there. A `nothing` mask is the projection over every asset.
 
 The method serves every set that [`port_opt_view`](@ref) views at the assets of the mask. A [`ProgrammeAllocationSet`](@ref) has a method of its own, which intersects the mask with the mask of the prior of the set.
 
 # Algorithm
 
+With no mask, project with the leaf of the geometry and the set. When the answer does not meet the budget, [`budget_or_held_step`](@ref) records a Held Step on `step` and returns a copy of `w`.
+
 With a mask:
 
  1. Reduce the geometry and `q` to the mask with [`investable_geometry_view`](@ref), and view the set at it.
- 2. When the bounds of the set at the mask do not reach the budget, by [`feasible_bounds`](@ref), record a Held Step with [`record_held_step!`](@ref), and return a copy of `w`. Stop.
- 3. Project onto the reduced set, from `w` cut to the mask and not renormalised. When the answer does not meet the budget, it is the Held Step of that projection, and the method returns a copy of `w`.
+ 2. When the bounds of the set at the mask do not reach the budget, by [`feasible_bounds`](@ref), record a Held Step on `step` with [`record_held_step!`](@ref), and return a copy of `w`. Stop.
+ 3. Project onto the reduced set with the entry with no mask, from `w` cut to the mask and not renormalised. When the answer does not meet the budget, that entry recorded the Held Step, and the method returns a copy of `w`.
  4. Return the answer with a zero at every asset outside the mask, with [`expand_investable_weights`](@ref).
 
 # Arguments
@@ -1015,6 +1096,7 @@ With a mask:
   - `q`: The raw step over the full universe. The method does not read an entry outside the mask.
   - `w`: The Price-Adjusted Allocation the step trades from, over the full universe. A Held Step returns it, so it trades nothing, also at an asset outside the mask.
   - `imsk`: The Investable Mask of the step, or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
 
 # Returns
 
@@ -1027,19 +1109,22 @@ With a mask:
   - [`programme_investable_reduction`](@ref)
 """
 function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
-                 q::AbstractVector, w::AbstractVector, ::Nothing)
-    return project(proj, set, q, w)
+                 q::AbstractVector, w::AbstractVector, ::Nothing,
+                 step::Option{<:ProjectionStep})
+    return budget_or_held_step(project(proj, set, q, w), w, proj, set, step)
 end
 function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
-                 q::AbstractVector, w::AbstractVector, imsk::BitVector)
+                 q::AbstractVector, w::AbstractVector, imsk::BitVector,
+                 step::Option{<:ProjectionStep})
     projr, qr = investable_geometry_view(imsk, proj, q)
     setr = port_opt_view(set, findall(imsk))
     if !feasible_bounds(setr)
-        record_held_step!("no allocation summing to one lies between the bounds of the $(count(imsk)) assets that the step can price, and the step trades nothing",
-                          nothing)
+        record_held_step!(step, infeasible_mask_msg(imsk), nothing)
         return copy(w)
     end
-    wn = project(projr, setr, qr, w[imsk])
+    # The unmasked entry records the hold of the projection on the viewed set, so a held
+    # answer here records nothing more.
+    wn = project(projr, setr, qr, w[imsk], nothing, step)
     return if isapprox(sum(wn), one(eltype(wn)))
         expand_investable_weights(imsk, wn)
     else
@@ -1047,300 +1132,20 @@ function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
     end
 end
 """
-    investable_mask(v::VecNum) -> Option{BitVector}
-
-Derives the Investable Mask of a gradient or of a forecast, which holds `NaN` at an asset that its reader cannot price.
-
-A prior result holds `NaN` in `mu` and on the diagonal of `sigma` at such an asset. A vector with `NaN` at every asset states no universe, so it has no mask, and the projection refuses the raw step that reads it.
-
-# Algorithm
-
- 1. When no entry is `NaN`, or every entry is, return `nothing`.
- 2. Otherwise, return the mask of the entries that are not `NaN`.
-
-# Related
-
-  - [`loss_gradient`](@ref)
-  - [`forecast_relative`](@ref)
-  - [`project`](@ref)
-"""
-function investable_mask(v::VecNum)::Option{BitVector}
-    if !any(isnan, v) || all(isnan, v)
-        return nothing
-    end
-    return .!isnan.(v)
-end
-"""
-    investable_book(w::AbstractVector, imsk::Nothing)
-    investable_book(w::AbstractVector, imsk::BitVector)
-
-Reduces an allocation to the Investable Mask of a step, over the full universe: the entries on the mask renormalised to sum to one with [`renormalised_view`](@ref), and a zero outside it.
-
-A step whose reader cannot price every asset starts from this allocation, so it is the step of the same rule over the assets that the reader prices. A `nothing` mask returns `w`.
-
-# Related
-
-  - [`renormalised_view`](@ref)
-  - [`expand_investable_weights`](@ref)
-  - [`project`](@ref)
-"""
-function investable_book(w::AbstractVector, ::Nothing)
-    return w
-end
-function investable_book(w::AbstractVector, imsk::BitVector)
-    return expand_investable_weights(imsk, renormalised_view(w, imsk))
-end
-"""
-    investable_intersection(a::Nothing, b::Option{BitVector})
-    investable_intersection(a::BitVector, b::Nothing)
-    investable_intersection(a::BitVector, b::BitVector)
-
-Intersects the Investable Masks of two readers of one step. A `nothing` mask keeps every asset. Two masks that share no asset give `a`, and the entry of a programme set, the reader of `b`, refuses the mask with [`allocation_set_priced_mask`](@ref).
-
-# Related
-
-  - [`investable_mask`](@ref)
-  - [`resolve_projection_entry`](@ref)
-"""
-function investable_intersection(::Nothing, b::Option{BitVector})
-    return b
-end
-function investable_intersection(a::BitVector, ::Nothing)
-    return a
-end
-function investable_intersection(a::BitVector, b::BitVector)
-    keep = a .& b
-    return any(keep) ? keep : a
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Splits the gradient of a loss into a finite gradient, which holds a zero at every asset that the loss cannot price, and its Investable Mask.
-
-The averages of a Gradient Transform, the gradient mass of an [`AdaptiveSubgradient`](@ref) and the hint of a Gradient Predictor read the finite gradient, so such an asset adds nothing to them. The projection of the step reads the mask. A gradient that prices every asset passes unchanged, with no mask.
-
-# Returns
-
-  - `(g, imsk)::Tuple`: The finite gradient, and the mask from [`investable_mask`](@ref) or `nothing`.
-
-# Related
-
-  - [`loss_gradient`](@ref)
-  - [`investable_mask`](@ref)
-  - [`project`](@ref)
-"""
-function investable_gradient(g::AbstractVector)
-    imsk = investable_mask(g)
-    return isnothing(imsk) ? g : ifelse.(imsk, g, zero(eltype(g))), imsk
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Views the rows that a [`RiskLoss`](@ref) reads at a step: the last `min(window, n)` of the `n` rows of `rows`.
-
-The head can hold more rows than the loss reads, because another part of the head can need more. [`loss_gradient`](@ref) and [`loss_mask`](@ref) read the same view, so the two cannot drift.
-
-# Returns
-
-  - `window::Option{ReturnsResult}`: The view, or `nothing` when `rows` is `nothing` or holds fewer than two rows. The loss then reads no rows.
-
-# Related
-
-  - [`RiskLoss`](@ref)
-  - [`loss_gradient`](@ref)
-  - [`loss_mask`](@ref)
-"""
-function loss_window(obj::RiskLoss, rows::Option{<:ReturnsResult})
-    if isnothing(rows) || size(rows.X, 1) < 2
-        return nothing
-    end
-    n = size(rows.X, 1)
-    return port_opt_view(rows, (n - min(obj.window, n) + 1):n, :)
-end
-"""
-    loss_mask(obj::AbstractOnlineObjective, u::AbstractVector, x::AbstractVector, rows)
-    loss_mask(obj::LogWealth, u::AbstractVector, x::AbstractVector, rows)
-    loss_mask(obj::RiskLoss, u::AbstractVector, x::AbstractVector, rows)
-
-Answers the Investable Mask of the period's loss with no gradient.
-
-A restart of a Learning-Rate Schedule re-enters the Start Allocation on the assets that the loss prices, and it takes no step. So it reads the mask alone, and it does not compute the gradient of the measure of a [`RiskLoss`](@ref). The answer is the mask of [`loss_gradient`](@ref) at the same arguments.
-
-# Algorithm
-
- 1. For an objective of a user, return [`investable_mask`](@ref) of [`loss_gradient`](@ref).
- 2. For [`LogWealth`](@ref), return `nothing`. Its gradient holds `NaN` at no entry, or at each entry through the dot product, so it has no mask.
- 3. For a [`RiskLoss`](@ref), return `nothing` when [`loss_window`](@ref) gives no view.
- 4. Return `nothing` when [`mask_reads_returns`](@ref) of the prior of the loss is `true` and [`window_without_gap`](@ref) of the view is `true`. The prior then prices every asset, so the restart fits no prior, as on rows with no gap before the mask existed.
- 5. Otherwise fit the prior of the loss on the view, and return its [`investable_mask`](@ref). The gradient is `NaN` exactly off that mask.
-
-!!! warning
-
-    Step 4 changes one result. A prior whose Coverage Policy or `min_obs` needs more rows than the view holds prices no asset, even on a view with no gap. The fit of step 5 raises an `IsEmptyError` for such a prior. After step 4 the restart returns the Start Allocation, and the next step raises the error.
-
-# Related
-
-  - [`loss_gradient`](@ref)
-  - [`loss_window`](@ref)
-  - [`mask_reads_returns`](@ref)
-  - [`window_without_gap`](@ref)
-  - [`investable_mask`](@ref)
-"""
-function loss_mask(obj::AbstractOnlineObjective, u::AbstractVector, x::AbstractVector, rows)
-    return investable_mask(loss_gradient(obj, u, x, rows))
-end
-function loss_mask(::LogWealth, ::AbstractVector, ::AbstractVector, ::Any)
-    return nothing
-end
-function loss_mask(obj::RiskLoss, ::AbstractVector, ::AbstractVector,
-                   rows::Option{<:ReturnsResult})
-    window = loss_window(obj, rows)
-    if isnothing(window) || (mask_reads_returns(obj.pe) && window_without_gap(window))
-        return nothing
-    end
-    return investable_mask(prior(obj.pe, window))
-end
-"""
-    mask_reads_returns(pe::AbstractPriorEstimator) -> Bool
-    mask_reads_returns(pe::EmpiricalPrior) -> Bool
-    mask_reads_returns(est::Union{AbstractEstimator, AbstractCovarianceEstimator}) -> Bool
-    mask_reads_returns(est::Union{ImpliedVolatility, PriorExpectedReturns, CustomValueExpectedReturns}) -> Bool
-    mask_reads_returns(v::AbstractVector) -> Bool
-    mask_reads_returns(p::Pair) -> Bool
-    mask_reads_returns(x) -> Bool
-
-Returns `true` when the Investable Mask of a prior reads only the finiteness of the returns and the active mask of the panel.
-
-Such a prior prices every asset on rows with no gap, see [`window_without_gap`](@ref). So [`loss_mask`](@ref) skips its fit there. A `false` answer is always safe, because the fit then answers the mask.
-
-# Algorithm
-
-Each step is one method, and Julia selects the method from the type of the argument.
-
- 1. A prior estimator returns `false`. A factor prior reads the factor returns, and a cross-sectional prior reads the Panel Fields.
- 2. An [`EmpiricalPrior`](@ref) returns `true` when it states no `horizon`, and both `pe.me` and `pe.ce` return `true`. A horizon takes `log(1 + x)`, which is not finite at `x = -1`.
- 3. An [`ImpliedVolatility`](@ref), a [`PriorExpectedReturns`](@ref) and a [`CustomValueExpectedReturns`](@ref) return `false`. They read the implied volatility surface, an inner prior, and a value of the user.
- 4. Each other estimator returns `true` when each of its fields returns `true`. A covariance estimator subtypes `StatsBase.CovarianceEstimator` and not `AbstractEstimator`, so the method takes both supertypes.
- 5. A vector returns `true` when each of its entries returns `true`. A `Pair` returns the result for its value.
- 6. Each other value returns `true`.
-
-# Interfaces
-
-A moment estimator of a user whose answer for an asset reads an input other than the returns and the panel masks implements `mask_reads_returns(est::MyEstimator) = false`.
-
-# Arguments
-
-  - `pe`: A prior estimator, or a member or a field of one.
-
-# Returns
-
-  - `flag::Bool`: `true` when the mask of the prior reads only the returns and the active mask.
-
-# Related
-
-  - [`loss_mask`](@ref)
-  - [`window_without_gap`](@ref)
-  - [`reads_implied_volatility`](@ref)
-"""
-function mask_reads_returns(::AbstractPriorEstimator)
-    return false
-end
-function mask_reads_returns(pe::EmpiricalPrior)
-    return isnothing(pe.horizon) && mask_reads_returns(pe.me) && mask_reads_returns(pe.ce)
-end
-function mask_reads_returns(est::Union{AbstractEstimator, AbstractCovarianceEstimator})
-    # A tuple of the fields, unrolled at a constant count, reads each field at its own
-    # type, so the walk allocates nothing.
-    fields = ntuple(i -> getfield(est, i), Val(fieldcount(typeof(est))))
-    return all(map(mask_reads_returns, fields))
-end
-function mask_reads_returns(::Union{ImpliedVolatility, PriorExpectedReturns,
-                                    CustomValueExpectedReturns})
-    return false
-end
-function mask_reads_returns(v::AbstractVector)
-    return eltype(v) <: Number || all(mask_reads_returns, v)
-end
-function mask_reads_returns(p::Pair)
-    return mask_reads_returns(p.second)
-end
-function mask_reads_returns(::Any)
-    return true
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Answers whether the rows of a loss hold no gap: every return is finite, every benchmark return is finite, and the panel marks every asset active and estimable at every row.
-
-A prior for which [`mask_reads_returns`](@ref) is `true` then prices every asset, so [`loss_mask`](@ref) skips its fit. The check reads the benchmark of every prior, also one that reads the raw returns, so it can answer `false` where the fit prices every asset. Such an answer costs one fit, and it is never wrong.
-
-# Returns
-
-  - `flag::Bool`: `true` when the rows hold no gap.
-
-# Related
-
-  - [`loss_mask`](@ref)
-  - [`coverage_flags`](@ref)
-"""
-function window_without_gap(rows::ReturnsResult)
-    pnl = rows.pnl
-    return all(coverage_flags(rows.X, pnl; dims = 1)) &&
-           (isnothing(rows.B) || all(isfinite, rows.B)) &&
-           (isnothing(pnl) || isnothing(pnl.emsk) || all(pnl.emsk))
-end
-"""
-    parked_iterate(u::AbstractVector, v::AbstractVector, imsk::Nothing)
-    parked_iterate(u::AbstractVector, v::AbstractVector, imsk::BitVector)
-
-Returns the iterate of a [`MirrorDescent`](@ref) rule after a step at the Investable Mask `imsk`.
-
-The book of such a step holds a zero at every asset outside the mask. The iterate keeps its own weight there, and the step moves the rest of its mass alone. So an asset that the loss prices again comes back at the weight of the iterate, where a multiplicative step from a zero would hold the zero for ever. A `nothing` mask returns `v`.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-u^{+}_i &= \\begin{cases} v_i \\sum_{j \\in \\mathcal{I}} u_j \\big/ \\sum_{j \\in \\mathcal{I}} v_j & \\text{if } i \\in \\mathcal{I}\\,, \\\\ u_i & \\text{otherwise}\\,. \\end{cases}
-\\end{align}
-```
-
-Where:
-
-  - ``u_i``: Entry of the iterate before the step, the argument `u`, for asset ``i``.
-  - ``v_i``: Entry of the projected step, the argument `v`, for asset ``i``.
-  - ``u^{+}_i``: Entry of the iterate after the step for asset ``i``.
-  - ``\\mathcal{I}``: Assets of the mask.
-
-When the iterate has no mass on the mask, the function returns `v` on the mask and a zero outside it, with [`investable_book`](@ref).
-
-# Related
-
-  - [`MirrorDescentState`](@ref)
-  - [`investable_book`](@ref)
-"""
-function parked_iterate(::AbstractVector, v::AbstractVector, ::Nothing)
-    return v
-end
-function parked_iterate(u::AbstractVector, v::AbstractVector, imsk::BitVector)
-    s = sum(view(u, imsk))
-    b = investable_book(v, imsk)
-    return iszero(s) ? b : ifelse.(imsk, s .* b, u)
-end
-"""
     programme_investable_reduction(imsk::Nothing, set::AbstractAllocationSet, X::Option{<:ReturnsResult}, pr)
     programme_investable_reduction(imsk::BitVector, set::AbstractAllocationSet, X::ReturnsResult, pr::Option{<:AbstractPriorResult})
+    programme_investable_reduction(imsk::BitVector, set::ProgrammeAllocationSet, X::Nothing, pr::Nothing)
     programme_investable_reduction(imsk::BitVector, set::AbstractAllocationSet, X, pr)
 
 Reduces the set, the rows that the head holds and the set's prior to the Investable Mask of the entry, the intersection of the masks of every block.
 
 The projection programme then runs on the assets the prior can price, as a batch head does with [`investable_reduction`](@ref). The shared entry reduces the block of a set to the mask of every block in this way, [`resolve_allocation_set_block`](@ref), and [`resolve_projection_entry`](@ref) views the set for the builders of the projection. The projection views the raw step at the same mask with [`investable_geometry_view`](@ref).
 
-Dispatch selects one of three methods. A `nothing` mask means that every asset is investable, which is true at every step on a static panel and at every step of a set that reads no rows. That method returns its arguments unchanged. The `BitVector` method takes the views at `findall(imsk)`. A set that reads no rows has no prior, and the method views the set and the rows alone. This pair occurs at the entry of a JuMP head, whose blocks give the mask. The third method refuses a mask with no rows, because a mask is read on the rows. The set is viewed against the full returns matrix of the rows, because a view of a tracking estimator needs it. After the view, the method declares the names outside the mask on the Non-Investable Axis of the set's `sets`, with [`non_investable_universe`](@ref), as [`investable_reduction`](@ref) does for a head. So a row of `lcse` or `gcarde` that names such an asset drops at stage 2 of the block, and `strict` does not refuse the name. The Price-Adjusted Allocation is cut to the mask and is not renormalised, as the batch reduction cuts a turnover reference. So an asset the prior cannot price leaves the reference, and the programme allocates the budget of one over the investable assets. The function writes no warning for such an asset, because the Investable Mask of the Recursion Result already shows it at every step.
+Dispatch selects one of four methods. A `nothing` mask means that every asset is investable, which is true at every step on a static panel and at every step of a set that reads no rows. That method returns its arguments unchanged. The `BitVector` method takes the views at `findall(imsk)`. A set that reads no rows has no prior, and the method views the set and the rows alone. This pair occurs at the entry of a JuMP head, whose blocks give the mask. A programme set that reads no rows, on a head that holds none, gets a mask too, from a row with an inactive asset. The third method views it, and reads the names outside the mask off the `sets` of the set. The fourth method refuses any other mask with no rows. The set is viewed against the full returns matrix of the rows, because a view of a tracking estimator needs it. After the view, the method declares the names outside the mask on the Non-Investable Axis of the set's `sets`, with [`non_investable_universe`](@ref), as [`investable_reduction`](@ref) does for a head. So a row of `lcse` or `gcarde` that names such an asset drops at stage 2 of the block, and `strict` does not refuse the name. The Price-Adjusted Allocation is cut to the mask and is not renormalised, as the batch reduction cuts a turnover reference. So an asset the prior cannot price leaves the reference, and the programme allocates the budget of one over the investable assets. The function writes no warning for such an asset, because the Investable Mask of the Recursion Result already shows it at every step.
 
 # Validation
 
-  - A mask with no rows. An `IsNothingError` is thrown.
+  - A mask with no rows, and a set that is not a programme set or holds a prior. An `IsNothingError` is thrown.
 
 # Returns
 
@@ -1367,6 +1172,14 @@ function programme_investable_reduction(imsk::BitVector, set::AbstractAllocation
     return non_investable_universe(port_opt_view(set, idx, X.X),
                                    non_investable_names(X.nx, imsk)),
            port_opt_view(X, idx.idx), port_opt_view(pr, idx.idx)
+end
+function programme_investable_reduction(imsk::BitVector, set::ProgrammeAllocationSet,
+                                        ::Nothing, ::Nothing)
+    # No rows give the names, so the set reads the departed names off its own universe.
+    sets = set.sets
+    nx = isnothing(sets) ? nothing : sets.dict[sets.xkey]
+    return non_investable_universe(port_opt_view(set, findall(imsk)),
+                                   non_investable_names(nx, imsk)), nothing, nothing
 end
 function programme_investable_reduction(::BitVector, ::AbstractAllocationSet, ::Any, ::Any)
     return throw(IsNothingError("an Investable Mask is read on the rows that the head holds, so a mask with no rows cannot be reduced on."))
@@ -1549,25 +1362,115 @@ function programme_answer(::Union{EntropicProjection, TsallisProjection,
     return clip_at_zero(w, something(wb.lb, zero(eltype(w))))
 end
 """
-    blend_projection(proj::EuclideanProjection, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector)
-    blend_projection(proj::EuclideanProjection, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector)
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Writes the reason of a Held Step whose set has bounds that do not reach the budget on the assets of the mask.
+
+# Related
+
+  - [`project`](@ref)
+  - [`feasible_bounds`](@ref)
+"""
+function infeasible_mask_msg(imsk::BitVector)
+    return "no allocation summing to one lies between the bounds of the $(count(imsk)) assets that the step can price, and the step trades nothing"
+end
+"""
+    investable_sample(rows::ReturnsResult, idx, imsk::Nothing)
+    investable_sample(rows::ReturnsResult, idx, imsk::BitVector)
+
+Views the rows that the head holds at the sample `idx` of a [`FollowTheLeader`](@ref) rule, with every asset outside the Investable Mask of the row inactive at every row of the view.
+
+The re-solve of the leader then leaves such an asset out as a batch head leaves out an asset that is inactive in its window, also when the sample has every return of it. A `nothing` mask returns the plain view.
+
+# Arguments
+
+  - `rows`: The rows that the head holds, under a static or a time-varying panel with no Panel Field.
+  - `idx`: The row indices of the sample.
+  - `imsk`: The Investable Mask of the row, or `nothing`.
+
+# Returns
+
+  - `rd::ReturnsResult`: The sample.
+
+# Related
+
+  - [`select_rows`](@ref)
+  - [`leader_allocation`](@ref)
+  - [`AssetPanel`](@ref)
+"""
+function investable_sample(rows::ReturnsResult, idx, ::Nothing)
+    return port_opt_view(rows, idx, :)
+end
+function investable_sample(rows::ReturnsResult, idx, imsk::BitVector)
+    rd = port_opt_view(rows, idx, :)
+    static = isnothing(rd.pnl) || panel_is_static(rd.pnl)
+    M = static ? trues(size(rd.X)) : BitMatrix(rd.pnl.amsk)
+    M .&= transpose(imsk)
+    return rebuild_struct(rd, (; pnl = AssetPanel(; amsk = M, emsk = M)))
+end
+"""
+    reprojection(proj::AbstractProjectionGeometry, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
+    reprojection(proj::AbstractProjectionGeometry, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
+
+Projects onto the head's Allocation Set an allocation that a [`MirrorDescent`](@ref) rule plays without a step to it.
+
+There are two such allocations. One is the uniform mix of the iterate under `alpha`. The other is the Start Allocation that a restart of a Learning-Rate Schedule returns to. Either can lie outside the set. The mix does when the set excludes the uniform allocation. The start does when a turnover ceiling or a MIP kind excludes it from the book the fund now holds. So the head projects them again, in the rule's own geometry, as an [`ExpertMixture`](@ref) projects its blend with [`blend_projection`](@ref).
+
+On a [`BoundedAllocationSet`](@ref), the function returns an allocation inside the bounds unchanged, so the default set costs nothing. On every other set the projection is a programme, and a rule with a positive `alpha` solves two programmes per period. With an Investable Mask, the function projects `q` at the mask on every set.
+
+# Arguments
+
+  - `proj`: The rule's geometry.
+  - `set`: The set, resolved.
+  - `q`: The allocation to play.
+  - `w`: The Price-Adjusted Allocation the step trades from.
+  - `imsk`: The Investable Mask of the step, or `nothing`.
+  - `step`: The [`ProjectionStep`](@ref) of the row, which takes the Held Step of the projection, or `nothing` outside a fold.
+
+# Returns
+
+  - `w'::AbstractVector`: `q` itself on a bounded set it lies in, its projection at the mask otherwise.
+
+# Related
+
+  - [`project`](@ref)
+  - [`blend_projection`](@ref)
+  - [`played_allocation`](@ref)
+"""
+function reprojection(proj::AbstractProjectionGeometry, set::BoundedAllocationSet,
+                      q::AbstractVector, w::AbstractVector, imsk::Option{BitVector},
+                      step::Option{<:ProjectionStep})
+    wb = set.wb
+    inside = isnothing(imsk) && all(wb.lb .<= q .<= wb.ub)
+    return inside ? q : project(proj, set, q, w, imsk, step)
+end
+function reprojection(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
+                      q::AbstractVector, w::AbstractVector, imsk::Option{BitVector},
+                      step::Option{<:ProjectionStep})
+    return project(proj, set, q, w, imsk, step)
+end
+"""
+    blend_projection(proj::EuclideanProjection, set::BoundedAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
+    blend_projection(proj::EuclideanProjection, set::AbstractAllocationSet, q::AbstractVector, w::AbstractVector, imsk::Option{BitVector}, step::Option{<:ProjectionStep})
 
 Projects the blend of an [`ExpertMixture`](@ref) onto the head's set a second time, when the set needs it.
 
-On a [`BoundedAllocationSet`](@ref) dispatch returns the blend unchanged. The bounds and the budget define a convex set, so a convex blend of allocations in it is in it too, and the projection is the identity. On every other set the function calls [`project`](@ref), which gives the repair that a turnover ceiling or a MIP kind needs.
+On a [`BoundedAllocationSet`](@ref) with no mask, the function returns the blend unchanged. The bounds and the budget define a convex set, so a convex blend of allocations in it is in it too, and the projection is the identity. On every other set the function calls [`project`](@ref), which gives the repair that a turnover ceiling or a MIP kind needs. With an Investable Mask, the function projects the blend at the mask on every set, because the book of an expert that held its step can hold an asset outside it. A Held Step of the projection goes to the [`ProjectionStep`](@ref) `step` of the row.
 
 # Related
 
   - [`ExpertMixture`](@ref)
   - [`project`](@ref)
 """
-function blend_projection(::EuclideanProjection, ::BoundedAllocationSet, q::AbstractVector,
-                          ::AbstractVector)
+function blend_projection(proj::EuclideanProjection, set::BoundedAllocationSet,
+                          q::AbstractVector, w::AbstractVector, ::Nothing,
+                          ::Option{<:ProjectionStep})
     return q
 end
 function blend_projection(proj::EuclideanProjection, set::AbstractAllocationSet,
-                          q::AbstractVector, w::AbstractVector)
-    return project(proj, set, q, w)
+                          q::AbstractVector, w::AbstractVector, imsk::Option{BitVector},
+                          step::Option{<:ProjectionStep})
+    return project(proj, set, q, w, imsk, step)
 end
 function assert_rule_admits_set(alg::FollowTheLeader{<:Any, <:JuMPOptimisationEstimator},
                                 set::ProgrammeAllocationSet)::Nothing
@@ -1634,4 +1537,4 @@ function assert_leader_keeps_programme_set(::FactorRiskContribution,
               ArgumentError("a `FollowTheLeader` over a `FactorRiskContribution` cannot take a `ProgrammeAllocationSet` whose `ple` holds a semidefinite phylogeny, and neither can a leader with a `FactorRiskContribution` in its fallback chain. The re-solve gives the set to the leader as a block. The rows of the phylogeny bind the lift of the asset weights, and the factor head writes no term on that lift, so the rows would bind nothing. Put the phylogeny on a `MeanRisk` leader, or use an `IntegerPhylogeny` on the set."))
     return nothing
 end
-public set_allocation_set_constraints!, set_divergence_objective!, mask_reads_returns
+public set_allocation_set_constraints!, set_divergence_objective!

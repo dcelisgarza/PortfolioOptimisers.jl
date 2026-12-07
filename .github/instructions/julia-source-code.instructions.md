@@ -884,14 +884,15 @@ decide when the function runs, how many times it runs, or inside what it runs:
   the function once for each item.
 - **Between steps of the callee.** A hook such as the one of `frontier_sweep!` or
   `exp_weighted_pass!` runs inside a loop that the callee owns.
-- **Inside a scope.** `with_projection_step` and `with_config` set a `ScopedValue` for the time
-  that the function runs.
+- **Inside a scope.** `with_config` sets a `ScopedValue` for the time that the function runs.
 
 If the callee calls the function once, with no condition and with nothing around it, pass the
 value. A scope that a caller opens only to give settings to one call is the same case. Give the
 call a keyword instead. For example, `suggest_declared_key` passes its configuration to
 `did_you_mean` in the keyword `sd`. It does not open a `with_string_distance` scope for that one
-call (#1839).
+call (#1839). A value that the callees of one call read down a chain of calls is an argument of
+each, not a scope. The online head passes the `ProjectionStep` of a row to the rule, and the rule
+passes it to `project` (#2485).
 
 A `do` block that a memoise verb takes is not a candidate. In
 `state_build!(model, prefix, :W1_vr_sk_kt) do … end`, the value form builds the variables and the

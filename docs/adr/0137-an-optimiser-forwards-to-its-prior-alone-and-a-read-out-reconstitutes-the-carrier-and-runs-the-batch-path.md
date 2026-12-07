@@ -326,3 +326,37 @@ the coordinates and the order of its last fit, a `SpectralSeriationState` in its
 - `merge_states` refuses two states, because the memory is not a sufficient statistic.
 - An ordinary walk-forward fits each fold from the configuration, so it keeps no memory, as in
   the oracle. `partial_fit!(ser, X)` is the step of the memory outside an optimiser.
+
+## Amendment (2026-12-03, #2513)
+
+**A read-out over a window that covers no asset refits the prior in the batch path.** The read-out
+puts `prior(pe)` in the place of the folded prior. The carry of `EmpiricalPrior` read a mean and a
+covariance that were `NaN` at every asset when every asset had a gap in the folded rows, and the
+positive definite repair of that matrix raised a LAPACK error that named no cause. Batch and online
+then differed: the batch prior refuses such a window with `IsEmptyError`, and the solve turns that
+refusal into an `OptimisationFailure` (ADR 0117, amendment of #2503).
+
+- **The carry read refuses as the batch prior does.** A folded member has no reduction to the
+  Coverage Universe, so its estimate is `NaN` off that universe. The read refuses a mean or a
+  covariance with no finite entry with the `IsEmptyError` of `coverage_sentinel`
+  (`assert_carry_covers_an_asset`), when every row that the members folded covers no asset. A
+  member in its own warm-up is `NaN` over a covered window, and the batch prior passes that
+  estimate on. The `PriorCarryState` records the Coverage Universe of every folded row (`cmsk`,
+  `fold_coverage`, #2547), because a buffer with a cap keeps fewer rows than the members fold. The shape form of `matrix_processing_block!` repairs nothing on
+  a matrix with no finite diagonal entry, as a plain folded covariance answers `NaN` there. The
+  matrix form returns such a matrix as it is too (#2551), so a covered window of one row gives
+  the same `NaN` estimate in the batch fit and in the carry read.
+- **The read-out refits on that refusal alone.** `read_folded_prior` catches the `IsEmptyError` of
+  the read and leaves the folded estimator in `pe`. The batch path then fits it over the rebuilt
+  carrier, which holds every folded observation, and a batch fit reads no partial-fit state. So the
+  solve meets the refusal of the batch fit inside `optimise`, the fallback chain runs, and the
+  online walk-forward holds the same folds as the batch expanding walk-forward. A read that covers
+  an asset is unchanged, and it costs no time and no byte more.
+- **A read that prices no asset of a covered window gives a prior result that prices none
+  (#2582, #2587).** The read of a Cross-Sectional Factor Prior gives the `NaN` estimate when no
+  asset is investable at its latest observation, as the batch prior does (ADR 0115, amendment of
+  #2559). A prior that a user writes can still raise `NoInvestableAssetError` from its read. A
+  refit cannot reach that refusal, because the rebuilt carrier holds no Panel Field. So
+  `read_folded_prior` puts a `LowOrderPrior` with `NaN` at every entry in `pe`. The solve meets
+  the `NoInvestableAssetError` of `investable_mask` inside `optimise`, and the fallback chain
+  runs, as in the batch solve over the same window.

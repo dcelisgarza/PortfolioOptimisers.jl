@@ -1,14 +1,10 @@
 ```@meta
-Description = "Follow the leader, private API of PortfolioOptimisers.jl: pattern_candidates, assert_pattern_window, histogram_cell, neighbour_count, LeaderOptimiser, …"
+Description = "Follow the leader (b), private API of PortfolioOptimisers.jl: LeaderOptimiser, assert_leader_budget, leader_budget_admits_one, assert_net_budget_admits_one, …"
 ```
 
-# Follow the leader: private API
+# Follow the leader (b): private API
 
 ```@docs
-PortfolioOptimisers.pattern_candidates
-PortfolioOptimisers.assert_pattern_window
-PortfolioOptimisers.histogram_cell
-PortfolioOptimisers.neighbour_count
 PortfolioOptimisers.LeaderOptimiser
 PortfolioOptimisers.assert_leader_budget
 PortfolioOptimisers.leader_budget_admits_one
@@ -18,6 +14,7 @@ PortfolioOptimisers.assert_leader_chain
 PortfolioOptimisers.leader_chain
 PortfolioOptimisers.leader_block
 PortfolioOptimisers.leader_allocation
+PortfolioOptimisers.leader_start
 PortfolioOptimisers.loss_control_programme
 PortfolioOptimisers.ensemble_programme
 PortfolioOptimisers.FollowTheLeadingHistoryState
