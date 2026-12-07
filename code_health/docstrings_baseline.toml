@@ -33,7 +33,7 @@ commit = "b0bd54d7d67"
 "src/01_Base/13_KappaLog.jl" = { long_sentence = 1, words = 167 }
 "src/01_Base/14_PartialFit.jl" = { long_sentence = 4, so_opener = 9, rationale = 1, private_word = 1, words = 2791 }
 "src/01_Base/15_Online_a.jl" = { long_sentence = 62, long_paragraph = 9, modal = 11, so_opener = 15, rationale = 2, private_word = 1, notjust = 1, words = 8893 }
-"src/01_Base/15_Online_b.jl" = { long_sentence = 46, long_paragraph = 9, modal = 12, so_opener = 12, private_word = 5, notjust = 2, filler = 2, summary_long = 4, words = 5573 }
+"src/01_Base/15_Online_b.jl" = { long_sentence = 45, long_paragraph = 9, modal = 12, so_opener = 12, private_word = 5, notjust = 2, filler = 2, summary_long = 4, words = 5671 }
 "src/01_Base/16_CoveragePolicy.jl" = { long_sentence = 27, long_paragraph = 2, modal = 4, so_opener = 3, history = 1, filler = 2, bold_label = 2, words = 5559 }
 "src/01_Base/17_ReturnsSource.jl" = { long_sentence = 14, modal = 1, so_opener = 2, filler = 1, no_typedef = 1, words = 2609 }
 "src/01_Base/18_CountFraction.jl" = { long_sentence = 7, so_opener = 1, private_word = 1, summary_link = 1, summary_long = 1, words = 1413 }
