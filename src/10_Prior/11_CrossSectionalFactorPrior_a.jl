@@ -1973,8 +1973,9 @@ The state a `cache` holds is the running detail of an incremental fit, not the c
 """
 function show_fields(::CrossSectionalFactorPrior)
     return (:factors, :neutralise, :families, :unseen, :cre, :wa, :pe, :ve, :ce, :pdm,
-            :mincore, :f_mp, :mp, :srep, :th, :bp, :mcap, :bw, :lag, :minra, :rfe, :lambda,
-            :c, :ofit, :l1mask, :ufmask, :lx, :mtx_sqrt, :ex, :choice, :carry, :x_src)
+            :scomp, :mincore, :f_mp, :mp, :srep, :th, :bp, :mcap, :bw, :lag, :minra, :rfe,
+            :lambda, :c, :ofit, :l1mask, :ufmask, :lx, :mtx_sqrt, :ex, :choice, :carry,
+            :x_src)
 end
 function factor_residual_config(::CrossSectionalFactorPrior)
     # The declaration names a variance estimator that a consumer re-runs on the
