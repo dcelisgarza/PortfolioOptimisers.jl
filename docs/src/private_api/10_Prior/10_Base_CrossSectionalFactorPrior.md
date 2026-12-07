@@ -11,7 +11,7 @@ The functions below are the steps of a [`CrossSectionalFactorPrior`](@ref) fit. 
 - The active mask and the estimation mask of the asset panel.
 - The regression of each observation on the factors that are not empty, and the moments of the factors, with no mean and no variance for a factor whose exposure is zero at every asset that the fit weights.
 - The factors whose mean and variance the factor prior states, and the assets whose loadings read only those factors. An asset that loads on another factor has no moment, and the fit refuses only when no asset has a moment.
-- The idiosyncratic covariance of the latest observation, and the degrees of freedom and the divisor of each idiosyncratic variance.
+- The degrees of freedom and the divisor of each idiosyncratic variance. The idiosyncratic covariance of the latest observation is on the page of the [Cross-Sectional Forecast History Carry](@ref private-api-cross-sectional-forecast-history-carry).
 - The moments of the assets, from the moments of the factors and the loadings.
 
 The scenario weights of the factors, the return scenarios of the assets and the forecast of the expected returns are on the page of the [Prior Scenarios](@ref private-api-prior-scenarios).
@@ -45,7 +45,6 @@ PortfolioOptimisers.assert_history_backing_axes
 PortfolioOptimisers.cross_sectional_eligible
 PortfolioOptimisers.assert_cross_sectional_coverage
 PortfolioOptimisers.cross_sectional_no_asset_prior
-PortfolioOptimisers.cross_sectional_idiosyncratic_covariance
 PortfolioOptimisers.cross_sectional_variance_counts
 PortfolioOptimisers.cross_sectional_finite_mean
 PortfolioOptimisers.cross_sectional_standardised_residuals

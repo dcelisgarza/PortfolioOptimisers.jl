@@ -833,89 +833,107 @@ function cross_sectional_variance_counts(cnt::VarianceCount, csr::CrossSectional
                                   cnt.m)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+$(DocStringExtensions.TYPEDEF)
 
-Return the idiosyncratic covariance of the latest observation.
+Abstract supertype for the Scatter Completion rules of a Cross-Sectional Factor Prior.
 
-The variances come from the latest idiosyncratic variances alone, and `ce` gives only the correlations. So the diagonal of the answer does not depend on `ce`, and a positive threshold changes only the entries off the diagonal.
+A covariance estimator that answers `true` to [`needs_general_position`](@ref) reads only the assets of [`cross_sectional_scatter_assets`](@ref), the core of its joint fit. A rule of this family states the correlation of each pair that has an asset outside the core. The rule does not change the core block, and it does nothing when the scatter reads every asset.
 
-# Mathematical definition
+# Interfaces
 
-```math
-\\begin{align}
-\\rho_{ij} &= \\frac{C_{ij}}{\\sqrt{C_{ii} \\, C_{jj}}}\\,, \\\\
-\\tilde{\\rho}_{ij} &= \\begin{cases}
-    1 & i = j\\,, \\\\
-    \\rho_{ij} \\, \\mathbb{1}\\left[\\lvert \\rho_{ij} \\rvert > \\tau\\right] & i \\neq j\\,,
-\\end{cases} \\\\
-D_{ij} &= \\sqrt{v_{Ti} \\, v_{Tj}} \\, \\tilde{\\rho}_{ij}\\,.
-\\end{align}
-```
+The prior holds a rule in its `scomp` field. To implement a new rule, subtype `AbstractScatterCompletion` and implement the following method:
 
-Where:
+## `cross_sectional_complete_scatter`
 
-  - ``C_{ij}``: Entry of the covariance that `ce` estimates from the standardised idiosyncratic returns ``z_{ti}``, with no fill. A cell with no finite value stays a gap for `ce`, because a value written into it is not an observation of the pair: the mean of the other assets of its observation, which the scenarios take, would correlate the asset with each of them.
-  - ``\\rho_{ij}``, ``\\tilde{\\rho}_{ij}``: Correlation of assets ``i`` and ``j``, before and after the threshold. The indicator is ``0`` when ``\\rho_{ij}`` is not finite.
-  - ``\\tau``: The correlation threshold. At ``\\tau = 0`` the answer is the vector of the latest variances ``v_{Ti}``, which is the diagonal of ``\\mathbf{D}``.
-  - ``D_{ij}``: Entry of ``\\mathbf{D}``.
-  - $(math_dict[:D_orth])
-  - $(math_dict[:z_ti_idio])
-  - $(math_dict[:v_ti_idio])
-  - $(math_dict[:T])
+  - `cross_sectional_complete_scatter(scomp::MyScatterCompletion, ce::StatsBase.CovarianceEstimator, C::MatNum, S::MatNum, cmsk::BitVector) -> MatNum`: The matrix that the threshold reads. The batch fit and the carry fold both call it.
 
-# Algorithm
+### Arguments
 
- 1. If `th` is zero, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
- 2. If `S` is `nothing`, the carry fold folded `ce` over the rows, so read `C` from the state of `ce` with the call of `Statistics.cov` with no data.
- 3. Otherwise, take the rows and the keyword arguments of `ce` with [`cross_sectional_correlation_rows`](@ref), and estimate the covariance `C` of the rows with `ce`.
- 4. Threshold, rescale and repair `C` with [`cross_sectional_thresholded_covariance`](@ref).
+  - `scomp`: The concrete subtype instance.
+  - `ce`: Covariance estimator of the standardised idiosyncratic returns.
+  - `C`: The covariance of the core, expanded onto every asset with `NaN` outside the core.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`.
+  - `cmsk`: `true` at each asset of the core.
 
-# Arguments
+### Returns
 
-  - `th`: The correlation threshold.
-  - `ce`: Covariance estimator of the standardised idiosyncratic returns. When `S` is `nothing`, it is the estimator that the carry fold folded over them.
-  - `pdm`: Positive definite matrix estimator, or `nothing`.
-  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with `filled = false`, or `nothing` when `ce` carries their fold.
-  - `ev`: The latest idiosyncratic variances, one per asset.
-  - `amsk`: The active mask, `observations × assets`. Only a `ce` with a non-finite [`gap_fill_value`](@ref) reads it.
-
-# Returns
-
-  - `esigma::VecNum`: The latest idiosyncratic variances, when `th` is zero.
-  - `esigma::MatNum`: The idiosyncratic covariance, when `th` is positive.
+  - `C::MatNum`: A covariance or a correlation, with `NaN` at each pair that has no answer.
 
 # Related
 
-  - [`cross_sectional_standardised_residuals`](@ref)
-  - [`cross_sectional_correlation_rows`](@ref)
-  - [`cross_sectional_thresholded_covariance`](@ref)
-  - [`gap_fill_value`](@ref)
+  - [`DiagonalCompletion`](@ref)
+  - [`PairwiseCompletion`](@ref)
+  - [`cross_sectional_complete_scatter`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
-  - [`CrossSectionalFactorModel`](@ref)
-  - [`posdef!`](@ref)
+  - [`AbstractAlgorithm`](@ref)
 """
-function cross_sectional_idiosyncratic_covariance(th::Real,
-                                                  ce::StatsBase.CovarianceEstimator,
-                                                  pdm::Option{<:AbstractPosdefEstimator},
-                                                  S::MatNum, ev::VecNum,
-                                                  amsk::AbstractMatrix{<:Bool})
-    if iszero(th)
-        return ev
+abstract type AbstractScatterCompletion <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Give each asset outside the core of a robust idiosyncratic scatter no correlation.
+
+This is the default Scatter Completion of a [`CrossSectionalFactorPrior`](@ref). An asset that the scatter does not read takes the diagonal, so it correlates with no asset. The rule costs nothing.
+
+# Related
+
+  - [`AbstractScatterCompletion`](@ref)
+  - [`PairwiseCompletion`](@ref)
+"""
+struct DiagonalCompletion <: AbstractScatterCompletion end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Fit each pair that has an asset outside the core of a robust idiosyncratic scatter on the rows that the pair shares.
+
+For each such pair, the rule fits the covariance estimator of the prior on the two columns. It reads the rows at which both assets are finite, with no fill. The correlation of that fit is the correlation of the pair. A late listing then correlates with the assets that it trades beside. The core block keeps the joint fit.
+
+A pair with fewer shared rows than `minobs` asks for keeps no correlation, as under [`DiagonalCompletion`](@ref). A [`FractionOf`](@ref) in `minobs` is a part of the rows that the joint fit of the core keeps, and rounds up with [`cross_sectional_least_count`](@ref).
+
+A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. The `pdm` of the prior repairs it after the threshold, and the repair moves the core block only when it acts.
+
+# Fields
+
+$(DocStringExtensions.TYPEDFIELDS)
+
+# Constructors
+
+    PairwiseCompletion(; minobs::Real_CountFraction = CountOf(30))
+
+A plain number in `minobs` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
+
+## Validation
+
+  - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `minobs`.
+
+# Examples
+
+```jldoctest
+julia> PairwiseCompletion(; minobs = 0.25).minobs
+FractionOf
+  val ┴ Float64: 0.25
+```
+
+# Related
+
+  - [`AbstractScatterCompletion`](@ref)
+  - [`DiagonalCompletion`](@ref)
+  - [`cross_sectional_complete_scatter`](@ref)
+  - [`CountOf`](@ref)
+  - [`FractionOf`](@ref)
+"""
+@concrete struct PairwiseCompletion <: AbstractScatterCompletion
+    """
+    The fewest rows at which both assets of a pair are finite for the pair to take a fit. It is a [`CountOf`](@ref) of rows or a [`FractionOf`](@ref) of the rows that the joint fit keeps. The default is `CountOf(30)`.
+    """
+    minobs
+    function PairwiseCompletion(minobs::Real_CountFraction)
+        minobs = count_or_fraction(minobs)
+        return new{typeof(minobs)}(minobs)
     end
-    X, kw = cross_sectional_correlation_rows(ce, S, amsk)
-    return cross_sectional_thresholded_covariance(th, pdm,
-                                                  Statistics.cov(ce, X; dims = 1, kw...),
-                                                  ev)
 end
-function cross_sectional_idiosyncratic_covariance(th::Real,
-                                                  ce::StatsBase.CovarianceEstimator,
-                                                  pdm::Option{<:AbstractPosdefEstimator},
-                                                  ::Nothing, ev::VecNum, ::Any)
-    return if iszero(th)
-        ev
-    else
-        cross_sectional_thresholded_covariance(th, pdm, Statistics.cov(ce), ev)
-    end
+function PairwiseCompletion(; minobs::Real_CountFraction = CountOf(30))
+    return PairwiseCompletion(minobs)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1748,7 +1766,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the Carry Rule of a [`CrossSectionalFactorPrior`](@ref), the rule that says whether the carry fold accepts a part whose step cost grows with the stream.
 
-The carry fold folds each part that has a fold of its own. It fits every other part again at each step, over every row that the part reads. That refit is exact, but its cost grows with the number of folded observations. Five kinds of part do that, as [`carry_growing_parts`](@ref) states: a factor with no finite look-back, a Return Forecast with no bounded fold, a `ve` that does not fold, a factor prior `pe` that does not fold, and the idiosyncratic correlation under `th > 0` with a `ce` that does not fold. Every test reads the configuration alone, so the constructor of the prior applies the rule. A batch fit and the refit under [`Online`](@ref) ignore it.
+The carry fold folds each part that has a fold of its own. It fits every other part again at each step, over every row that the part reads. That refit is exact, but its cost grows with the number of folded observations. Five kinds of part do that, as [`carry_growing_parts`](@ref) states: a factor with no finite look-back, a Return Forecast with no bounded fold, a `ve` that does not fold, a factor prior `pe` that does not fold, and the idiosyncratic correlation under `t > 0` with a `ce` that does not fold. Every test reads the configuration alone, so the constructor of the prior applies the rule. A batch fit and the refit under [`Online`](@ref) ignore it.
 
 # Interfaces
 
@@ -1761,7 +1779,7 @@ A rule is a marker for dispatch, and it holds no data. In order to implement a n
 ### Arguments
 
   - `carry`: The concrete subtype instance.
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `th`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `t`, `ce`, `choice` and `families`.
 
 ### Returns
 
@@ -1971,6 +1989,7 @@ function cross_sectional_lift(srep::Option{<:AbstractSystematicRepair},
     return LiftedMoments(mu, sigma, chol)
 end
 
-export MaskedLeverageOne, UnmaskedLeverageOne, MaskedUnfittedReturn, UnmaskedUnfittedReturn
+export MaskedLeverageOne, UnmaskedLeverageOne, MaskedUnfittedReturn, UnmaskedUnfittedReturn,
+       DiagonalCompletion, PairwiseCompletion
 public AbstractLeverageOneMask, leverage_one_residuals, AbstractUnfittedReturnMask,
-       unfitted_factor_returns
+       unfitted_factor_returns, AbstractScatterCompletion

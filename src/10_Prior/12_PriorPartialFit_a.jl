@@ -962,20 +962,16 @@ function partial_fit!(pe::AbstractPriorEstimator, rd::ReturnsResult)
 end
 """
     fold_prior_step(pe::AbstractPriorEstimator, rd::ReturnsResult, gaps::Option{<:AbstractVector{Bool}})
-    fold_prior_step(pe::CrossSectionalFactorPrior, rd::ReturnsResult, gaps::Option{<:AbstractVector{Bool}})
 
 Takes the step of the refit route of a prior: the fold of [`refit_prior_fold`](@ref), and the work a prior adds around it.
 
 This is the verb of every route of the step of a prior. [`partial_fit!`](@ref) over a `ReturnsResult` marks the Shared Series gaps of the step and calls it, and the online step of an optimiser, [`fold_prior`](@ref), calls it with the marks of its own Shared Series. The step is a function of its own, and not a method of [`partial_fit!`](@ref), for two reasons. The marks are a fact of the returns data, and a prior at `x_src = ExcessSource()` folds the excess returns, which hold no benchmark, so the caller finds them from the returns data and not the prior. And every method of this verb that reads a family state narrows the `cache` of its estimator, so a buffer reaches the refit route alone.
 
-The marks `gaps` travel into the buffer of the prior, so every fit through it drops the marked observations with [`shared_series_buffer`](@ref). A prior that adds no work of its own folds `rd` with [`refit_prior_fold`](@ref), and applies the Choice Rule of a regression that it fits with [`pin_buffer_choice`](@ref), over the observations that a fit keeps. A [`CrossSectionalFactorPrior`](@ref) applies its Choice Rule after the fold, with [`cross_sectional_pin_choice`](@ref). The carry of [`EmpiricalPrior`](@ref), the carry of [`CrossSectionalFactorPrior`](@ref), [`HighOrderPriorEstimator`](@ref) and [`BlackLittermanPrior`](@ref) have methods of their own.
+The marks `gaps` travel into the buffer of the prior, so every fit through it drops the marked observations with [`shared_series_buffer`](@ref). A prior that adds no work of its own folds `rd` with [`refit_prior_fold`](@ref), and applies the Choice Rule of a regression that it fits with [`pin_buffer_choice`](@ref), over the observations that a fit keeps. The carry of [`EmpiricalPrior`](@ref), [`CrossSectionalFactorPrior`](@ref), [`HighOrderPriorEstimator`](@ref) and [`BlackLittermanPrior`](@ref) have methods of their own. A Cross-Sectional Factor Prior selects its fold by the type of its state, with a method of this verb that takes the state. Its refit applies its Choice Rule after the fold, with [`cross_sectional_pin_choice`](@ref).
 
 # Algorithm
 
-The method that Julia selects is the algorithm.
-
- 1. Any prior: fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and apply the Choice Rule over the rows of the buffer with [`pin_buffer_choice`](@ref).
- 2. A [`CrossSectionalFactorPrior`](@ref): fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and pin the dropped members under a [`PinnedChoice`](@ref).
+ 1. Fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and apply the Choice Rule over the rows of the buffer with [`pin_buffer_choice`](@ref).
 
 # Arguments
 
@@ -985,7 +981,7 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - The rules of [`refit_prior_fold`](@ref), and for a Cross-Sectional Factor Prior those of [`cross_sectional_pinned_families`](@ref).
+  - The rules of [`refit_prior_fold`](@ref).
 
 # Returns
 
@@ -998,7 +994,6 @@ The method that Julia selects is the algorithm.
   - [`refit_prior_fold`](@ref)
   - [`pin_buffer_choice`](@ref)
   - [`pin_prior_choice`](@ref)
-  - [`cross_sectional_pin_choice`](@ref)
   - [`shared_series_gaps`](@ref)
   - [`shared_series_buffer`](@ref)
 """

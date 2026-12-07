@@ -864,19 +864,19 @@ end
     pr = PricesResult(; X = Xp, B = Bp, F = Fp, iv = ivp)
     # A gap in a one-column benchmark or a factor misses every asset of its observation.
     @test PO.shared_gap_rows(pr) == [false, false, true, false, true, false]
-    res = fit_preprocessing(MissingDataFilter(; row_thr = 0.5), pr)
+    res = fit_preprocessing(MissingDataFilter(; row_t = 0.5), pr)
     out = apply_preprocessing(res, pr)
     @test timestamp(out.X) == d[[1, 2, 4, 6]]
     # The default threshold drops no observation, so the default output does not change.
     @test timestamp(apply_preprocessing(fit_preprocessing(MissingDataFilter(), pr), pr).X) ==
           collect(d)
     # A gap in the implied volatility of an asset is a missing observation of that asset.
-    @test fit_preprocessing(MissingDataFilter(; col_thr = 0.1), pr).nx == [:A]
-    @test fit_preprocessing(MissingDataFilter(; col_thr = 0.1), PricesResult(; X = Xp)).nx ==
+    @test fit_preprocessing(MissingDataFilter(; col_t = 0.1), pr).nx == [:A]
+    @test fit_preprocessing(MissingDataFilter(; col_t = 0.1), PricesResult(; X = Xp)).nx ==
           [:A, :B]
     # So does a gap in the own column of a per-asset benchmark.
     Bm = TimeArray(d, [10.0 20; 11 21; 12 22; 13 23; 14 NaN; 15 25], ["BA", "BB"])
-    @test fit_preprocessing(MissingDataFilter(; col_thr = 0.1),
+    @test fit_preprocessing(MissingDataFilter(; col_t = 0.1),
                             PricesResult(; X = Xp, B = Bm)).nx == [:A]
     @test !any(PO.shared_gap_rows(PricesResult(; X = Xp, B = Bm)))
     # A series that holds no entry at a timestamp of X has a gap there.
@@ -884,7 +884,7 @@ end
     @test PO.shared_gap_rows(PricesResult(; X = Xp, F = Fs)) ==
           [false, false, false, true, false, false]
     # The stepped filter counts the same cells.
-    mdf, _ = PO.partial_fit_transform(MissingDataFilter(; col_thr = 0.1), pr)
+    mdf, _ = PO.partial_fit_transform(MissingDataFilter(; col_t = 0.1), pr)
     @test fit_preprocessing(mdf).nx == [:A]
 end
 

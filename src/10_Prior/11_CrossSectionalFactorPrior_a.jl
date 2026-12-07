@@ -312,7 +312,7 @@ The Carry Rule `carry` states what the carry fold does with a part that has no f
   - A Return Forecast with no fold of its rows fits again over every row at each call with no data.
   - A `ve` that does not fold, as [`supports_partial_fit`](@ref) answers, fits every idiosyncratic return again at each step.
   - A factor prior `pe` that does not fold, as [`carry_folds`](@ref) answers, fits every factor return again at each call with no data.
-  - The idiosyncratic correlation under `th > 0` with a `ce` that does not fold is estimated again over every standardised idiosyncratic return at each call with no data. A `ce` that folds, as the default `ExpWeightedCovariance` does, folds the rows of each step.
+  - The idiosyncratic correlation under `t > 0` with a `ce` that does not fold is estimated again over every standardised idiosyncratic return at each call with no data. A `ce` that folds, as the default `ExpWeightedCovariance` does, folds the rows of each step.
 
 [`FoldOnly`](@ref) makes the constructor refuse each of these parts, and names it. A batch fit and the refit under [`Online`](@ref) ignore the rule.
 
@@ -342,13 +342,15 @@ $(DocStringExtensions.FIELDS)
                               ve::StatsBase.CovarianceEstimator = RegimeAdjustedExpWeightedVariance(; centring = PreCentred()),
                               ce::StatsBase.CovarianceEstimator = ExpWeightedCovariance(; centring = PreCentred()),
                               pdm::AbstractPosdefEstimator = Posdef(; alg = ClippedNearestCorrelation()),
+                              scomp::AbstractScatterCompletion = DiagonalCompletion(),
+                              mincore::Option{<:Real_CountFraction} = FractionOf(0.5),
                               f_mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                               mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                               srep::Option{<:AbstractSystematicRepair} = nothing,
-                              th::Real = 0.0, bp::Real = 1.0,
+                              t::Real = 0.0, bp::Real = 1.0,
                               mcap::AbstractString = "market_cap",
                               bw::AbstractString = "benchmark_weights", lag::Integer = 1,
-                              minra::Option{<:Integer} = nothing,
+                              minra::Option{<:Real_CountFraction} = nothing,
                               rfe::Option{<:AbstractReturnForecastEstimator} = nothing,
                               lambda::Num_SpanShrinkCal = PrecisionBlend(),
                               c::Num_OrthFcScaleCal = 1.0,
@@ -371,12 +373,12 @@ Keywords correspond to the struct's fields. `factors`, `neutralise` and `familie
   - No Factor Family holds both estimated and observed factors, and `families` constrains no observed family, as [`assert_cross_sectional_observed_families`](@ref) states.
   - `lx`, when it is stated, is not empty, and `factors` holds an observed factor, because the prior reads net returns only under observed factors.
   - `neutralise` and `families` repeat no key.
-  - `th` lies in `[0, 1]`.
+  - `t` lies in `[0, 1]`.
   - `bp` is finite and `>= 0`.
   - `mcap` and `bw` are not empty.
   - Every factor whose Exposure Estimator reads benchmark weights names `bw` in its own `bw`, as [`assert_cross_sectional_benchmark_field`](@ref) states.
   - `lag` is `> 0`.
-  - `minra`, when it is stated, is `> 0`.
+  - A stated `minra` passes [`count_or_fraction`](@ref), whose constructors check it. A plain number then becomes a [`CountOf`](@ref) or a [`FractionOf`](@ref). A stated `mincore` passes it too.
   - A stated `lambda` lies in `[0, 1]`, by [`assert_spanned_shrinkage`](@ref).
   - A stated `c` is finite and `>= 0`, by [`assert_orthogonal_forecast_scale`](@ref).
   - A rule in `lambda` or in `c` that reads the Return Forecast history needs a fitted `rfe`, as [`assert_forecast_history_rule`](@ref) states. A rule of the wrong family is refused by the bound of the slot. The number a rule returns is checked when the prior resolves it.
@@ -474,15 +476,29 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     """
     @fprop @vprop ve
     """
-    $(field_dict[:ce]) It estimates the covariance of the standardised idiosyncratic returns, and the fit reads it only when `th` is positive. [`gap_fill_value`](@ref) on it gives the value of the cell of an inactive asset. The default gives `NaN`, so the fit passes the gap and the active mask of the panel to the estimator. A plain moment estimator gives zero, and the fit writes zero into the cell.
+    $(field_dict[:ce]) It estimates the covariance of the standardised idiosyncratic returns, and the fit reads it only when `t` is positive. [`gap_fill_value`](@ref) on it gives the value of the cell of an inactive asset. The default gives `NaN`, so the fit passes the gap and the active mask of the panel to the estimator. A plain moment estimator gives zero. The fit then leaves out each observation with no finite cell, such as an observation in the warm-up of every variance. It writes zero into each other gap.
 
-    A robust scatter, such as [`MCDCovariance`](@ref) or [`TylerCovariance`](@ref), needs more observations than assets. Over a shorter window the prior gives the `NaN` estimate with a warning. A robust scatter also needs data in general position, and these residuals are often not. The regression makes the residuals of each observation orthogonal to its exposures. The fill writes zero into each cell of an asset whose variance is in its warm-up, and a column can then be constant. A robust scatter can then raise a `DomainError` over a longer window too, with or without its shrinkage.
+    A robust scatter, such as [`MCDCovariance`](@ref) or [`TylerCovariance`](@ref), needs more observations than assets, and the fit counts only the observations that it keeps. Over a shorter window the prior gives the `NaN` estimate with a warning. A robust scatter also needs data in general position, as [`needs_general_position`](@ref) answers. Zero in the cells of a late listing, before it lists and while its variance warms up, puts the rows on a hyperplane. The scatter reads only the assets that are active at every observation of the window, and each other asset takes the diagonal. A missing return of such an asset takes zero, as for a plain estimator.
+
+    Such an asset can also hold a block of gaps. A Leverage-One Pair under [`MaskedLeverageOne`](@ref) holds one, and so does an asset that lists inside the warm-up of a Descriptor. The scatter also leaves out each asset whose standardised return is finite at fewer of the observations that it keeps than `mincore` asks for. Under the default, this is an asset that is finite at no more than half of them. Such an asset takes the diagonal too, see [`cross_sectional_scatter_assets`](@ref).
     """
     @fprop @vprop ce
     """
-    $(field_dict[:pdm]) It repairs the idiosyncratic covariance alone, after the threshold, over the assets with a finite variance, and the fit reads it only when `th` is positive. `mp.pdm` repairs a different matrix: the asset covariance, which is the sum of the systematic block and this one. The default clips the correlation eigenvalues with [`ClippedNearestCorrelation`](@ref), because the carry fold runs this repair at each call with no data, and the clip costs less than the nearest correlation matrix. `pdm = Posdef()` gives the nearest correlation matrix by `NearestCorrelationMatrix.Newton`.
+    $(field_dict[:pdm]) It repairs the idiosyncratic covariance alone, after the threshold, over the assets with a finite variance, and the fit reads it only when `t` is positive. `mp.pdm` repairs a different matrix: the asset covariance, which is the sum of the systematic block and this one. The default clips the correlation eigenvalues with [`ClippedNearestCorrelation`](@ref), because the carry fold runs this repair at each call with no data, and the clip costs less than the nearest correlation matrix. `pdm = Posdef()` gives the nearest correlation matrix by `NearestCorrelationMatrix.Newton`.
     """
     pdm
+    """
+    Scatter Completion, the rule that states the correlation of each pair with an asset outside the core of a robust `ce`, a member of [`AbstractScatterCompletion`](@ref). The core is the set of assets of [`cross_sectional_scatter_assets`](@ref). Under [`DiagonalCompletion`](@ref), the default, such an asset takes the diagonal. Under [`PairwiseCompletion`](@ref), each such pair takes the correlation of a fit of `ce` on the rows that the pair shares, and `pdm` repairs the matrix. The fit reads it only when `t` is positive and `ce` answers `true` to [`needs_general_position`](@ref).
+    """
+    scomp
+    """
+    Core Bound, the least part of the observations that the scatter keeps at which an asset must have a finite standardised return. A robust `ce` reads only an asset that meets it. The bound is a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of them, or `nothing` for no bound. An asset that the bound leaves out takes the diagonal, or the correlations of `scomp`. A fraction asks for more than its part of the kept observations, and `FractionOf(1)` for every one, see [`cross_sectional_core_rows`](@ref). The fit reads it only when `t` is positive and `ce` answers `true` to [`needs_general_position`](@ref).
+
+    The default `FractionOf(0.5)` is safe for an estimator whose breakdown point is at most one half. Each robust scatter of the library has such a breakdown point at its default. The column of an asset holds one value at each kept observation at which it is not finite.
+
+    An estimator of breakdown point `b` fits a part `1 - b` of the observations. It can fit them on a hyperplane when the block of one value holds them. The block holds them when the asset is finite at no more than the part `b`. A bound below the breakdown point of `ce`, or `nothing`, can thus bring back the raise of a fit out of general position. An estimator of a lower breakdown point, such as [`MCDCovariance`](@ref) at a larger `alpha`, tolerates a lower bound.
+    """
+    mincore
     """
     $(field_dict[:f_mp]) It processes the factor covariance that `pe` states, which is a different matrix from the asset covariance that `mp` processes. The factor covariance is on the factor axis, `pe` estimates it from the factor-return series, and a Factor Family that drops a member can leave it singular. [`cross_sectional_lift`](@ref) takes its square root under `mtx_sqrt` for the low-rank square root, so under the default `mtx_sqrt` a factor covariance that is not positive definite fails there rather than in the asset block.
     """
@@ -498,7 +514,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     """
     Idiosyncratic correlation threshold. A value of zero leaves the idiosyncratic covariance diagonal, and a positive value keeps every correlation above it and zeroes the rest, so the block becomes a matrix.
     """
-    th
+    t
     """
     Power the benchmark weights raise the market capitalisation to. A value of zero gives every asset of the estimation universe the same benchmark weight, and reads no market capitalisation.
     """
@@ -516,7 +532,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
     """
     lag
     """
-    Smallest eligible asset count an observation may carry, or `nothing` for `max(2K, 30)` over the reduced factor count `K`.
+    Smallest eligible asset count an observation may carry. It is a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets of the window, or `nothing` for `max(2K, 30)` over the reduced factor count `K`. A fraction rounds up, see [`cross_sectional_minra`](@ref).
     """
     minra
     """
@@ -581,11 +597,13 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
                                        ve::StatsBase.CovarianceEstimator,
                                        ce::StatsBase.CovarianceEstimator,
                                        pdm::AbstractPosdefEstimator,
+                                       scomp::AbstractScatterCompletion,
+                                       mincore::Option{<:Real_CountFraction},
                                        f_mp::AbstractMatrixProcessingEstimator,
                                        mp::AbstractMatrixProcessingEstimator,
-                                       srep::Option{<:AbstractSystematicRepair}, th::Real,
+                                       srep::Option{<:AbstractSystematicRepair}, t::Real,
                                        bp::Real, mcap::AbstractString, bw::AbstractString,
-                                       lag::Integer, minra::Option{<:Integer},
+                                       lag::Integer, minra::Option{<:Real_CountFraction},
                                        rfe::Option{<:AbstractReturnForecastEstimator},
                                        lambda::Num_SpanShrinkCal, c::Num_OrthFcScaleCal,
                                        ofit::AbstractOrthogonalForecastFit,
@@ -600,7 +618,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :CrossSectionalFactorPrior)
         assert_inner_reader(pe, :pe, :CrossSectionalFactorPrior)
         assert_covariance_estimator(ce, :ce)
-        assert_closed_unit_interval(th, :th)
+        assert_closed_unit_interval(t, :t)
         assert_finite(bp, :bp)
         assert_nonneg(bp, :bp)
         assert_panel_terms(mcap, :mcap)
@@ -615,21 +633,20 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
                       ArgumentError("lx names the Panel Field of net returns \"$lx\", and the prior reads net returns only under observed factors. Add an observed member to factors, for example CurrencyExposure(), or drop lx"))
         end
         assert_gt0(lag, :lag)
-        if !isnothing(minra)
-            assert_gt0(minra, :minra)
-        end
+        minra = count_or_fraction(minra)
+        mincore = count_or_fraction(mincore)
         assert_spanned_shrinkage(lambda)
         assert_orthogonal_forecast_scale(c)
         assert_forecast_history_rule(lambda, rfe, :lambda)
         assert_forecast_history_rule(c, rfe, :c)
         assert_orthogonal_forecast_fit(ofit, rfe)
-        assert_carry_rule(carry, (; factors, pe, ve, rfe, th, ce, choice, families))
+        assert_carry_rule(carry, (; factors, pe, ve, rfe, t, ce, choice, families))
         assert_systematic_repair(srep, mp)
         assert_matrix_processing_posdef(mp)
         # One tuple of the fields gives both the type parameters and the values.
-        fs = (factors, neutralise, families, unseen, cre, wa, pe, ve, ce, pdm, f_mp, mp,
-              srep, th, bp, mcap, bw, lag, minra, rfe, lambda, c, ofit, l1mask, ufmask, lx,
-              mtx_sqrt, ex, choice, carry, cache)
+        fs = (factors, neutralise, families, unseen, cre, wa, pe, ve, ce, pdm, scomp,
+              mincore, f_mp, mp, srep, t, bp, mcap, bw, lag, minra, rfe, lambda, c, ofit,
+              l1mask, ufmask, lx, mtx_sqrt, ex, choice, carry, cache)
         return new{map(typeof, fs)..., typeof(x_src)}(fs..., x_src)
     end
 end
@@ -649,13 +666,16 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
                                                                                              centring = PreCentred()),
                                    pdm::AbstractPosdefEstimator = Posdef(;
                                                                          alg = ClippedNearestCorrelation()),
+                                   scomp::AbstractScatterCompletion = DiagonalCompletion(),
+                                   mincore::Option{<:Real_CountFraction} = FractionOf(0.5),
                                    f_mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                    mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                    srep::Option{<:AbstractSystematicRepair} = nothing,
-                                   th::Real = 0.0, bp::Real = 1.0,
+                                   t::Real = 0.0, bp::Real = 1.0,
                                    mcap::AbstractString = "market_cap",
                                    bw::AbstractString = "benchmark_weights",
-                                   lag::Integer = 1, minra::Option{<:Integer} = nothing,
+                                   lag::Integer = 1,
+                                   minra::Option{<:Real_CountFraction} = nothing,
                                    rfe::Option{<:AbstractReturnForecastEstimator} = nothing,
                                    lambda::Num_SpanShrinkCal = PrecisionBlend(),
                                    c::Num_OrthFcScaleCal = 1.0,
@@ -672,9 +692,10 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
     return CrossSectionalFactorPrior(cross_sectional_prior_pairs(factors, :factors),
                                      cross_sectional_prior_pairs(neutralise, :neutralise),
                                      cross_sectional_prior_pairs(families, :families),
-                                     unseen, cre, wa, pe, ve, ce, pdm, f_mp, mp, srep, th,
-                                     bp, mcap, bw, lag, minra, rfe, lambda, c, ofit, l1mask,
-                                     ufmask, lx, mtx_sqrt, ex, choice, carry, cache, x_src)
+                                     unseen, cre, wa, pe, ve, ce, pdm, scomp, mincore, f_mp,
+                                     mp, srep, t, bp, mcap, bw, lag, minra, rfe, lambda, c,
+                                     ofit, l1mask, ufmask, lx, mtx_sqrt, ex, choice, carry,
+                                     cache, x_src)
 end
 # `lambda` and `c` are the two Calibration Slots of the prior. The prior resolves them itself,
 # inside `cross_sectional_assemble`, so the declaration serves the two `assert_` walks alone.
@@ -770,7 +791,7 @@ Where:
   - $(math_dict[:N])
   - $(math_dict[:K])
 
-The prior states an entry exactly when the model determines it. An asset of ``\\mathcal{S}`` outside ``\\mathcal{I}``, for example one in the warm-up of its idiosyncratic variance, has a finite expected return, and under a diagonal ``\\mathbf{D}`` a finite covariance with each other asset of ``\\mathcal{S}``, because the model sets the idiosyncratic covariance of two assets to zero. Its variance is `NaN`, and under a positive `th` so is each of its covariances, which read its variance. Every entry of ``\\boldsymbol{\\mu}`` and every row and column of ``\\mathbf{\\Sigma}`` outside ``\\mathcal{S}`` is `NaN`. The Investable Mask needs a finite mean and a finite variance, so an optimiser still reads ``\\mathcal{I}`` alone. An Empty Factor, an estimated factor whose exposure is zero at every pair of positive weight, has ``f_{tk} = 0`` at every observation, and ``\\hat{\\mathbf{\\Sigma}}_{f}`` holds a zero row and column for it. It keeps its place on every factor axis, so a sub-universe with no asset in one level of a one-hot factor still fits. Without a Return Forecast Estimator the forecast terms are zero, so ``\\boldsymbol{\\mu}_{\\mathcal{S}} = \\lambda \\mathbf{Z}_{T, \\mathcal{S}} \\hat{\\boldsymbol{\\mu}}_{f}``. At ``\\lambda = 0`` and ``c = 1`` the two parts of the forecast add up to ``\\boldsymbol{\\alpha}_{T}``, so the expected return of an asset of ``\\mathcal{S}`` with a finite forecast is that forecast.
+The prior states an entry exactly when the model determines it. An asset of ``\\mathcal{S}`` outside ``\\mathcal{I}``, for example one in the warm-up of its idiosyncratic variance, has a finite expected return, and under a diagonal ``\\mathbf{D}`` a finite covariance with each other asset of ``\\mathcal{S}``, because the model sets the idiosyncratic covariance of two assets to zero. Its variance is `NaN`, and under a positive `t` so is each of its covariances, which read its variance. Every entry of ``\\boldsymbol{\\mu}`` and every row and column of ``\\mathbf{\\Sigma}`` outside ``\\mathcal{S}`` is `NaN`. The Investable Mask needs a finite mean and a finite variance, so an optimiser still reads ``\\mathcal{I}`` alone. An Empty Factor, an estimated factor whose exposure is zero at every pair of positive weight, has ``f_{tk} = 0`` at every observation, and ``\\hat{\\mathbf{\\Sigma}}_{f}`` holds a zero row and column for it. It keeps its place on every factor axis, so a sub-universe with no asset in one level of a one-hot factor still fits. Without a Return Forecast Estimator the forecast terms are zero, so ``\\boldsymbol{\\mu}_{\\mathcal{S}} = \\lambda \\mathbf{Z}_{T, \\mathcal{S}} \\hat{\\boldsymbol{\\mu}}_{f}``. At ``\\lambda = 0`` and ``c = 1`` the two parts of the forecast add up to ``\\boldsymbol{\\alpha}_{T}``, so the expected return of an asset of ``\\mathcal{S}`` with a finite forecast is that forecast.
 
 # Algorithm
 
@@ -824,7 +845,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior on the full asset universe. An entry that the model does not determine is `NaN`: the whole entry of `mu` and row and column of `sigma` of an asset with no finite latest exposure, each entry that reads a factor moment the factor prior does not state, and the variance of an asset with no idiosyncratic variance, with its covariances under a positive `th`. An asset that loads on a factor whose mean or variance the factor prior does not state leaves the Investable Mask, and every other asset keeps its moments. `rr` is a [`CrossSectionalFactorModel`](@ref), and `fpr` is the factor prior on the raw factor axis. `w` holds the scenario weights of the factor prior divided by their sum, so they sum to one, and `fpr` holds the same `w`. It is `nothing` when the factor prior carries no weights. The result is the `NaN` estimate, `NaN` at every entry of `mu` and `sigma`, in three cases. In the first, the factor prior determines the factor moments of no asset. In the second, no asset is investable at the latest observation. In the third, the window lies wholly inside the Descriptor warm-up, or is too short for the exposure lag, see [`cross_sectional_rows_message`](@ref). The estimate then holds every row of `X`. An asset is determined only when each factor that it loads on has a finite mean and a finite variance. A factor prior in its warm-up gives the first case. A warning names the cause, see [`cross_sectional_no_asset_prior`](@ref). A solve of [`optimise`](@ref) over this result fails with a [`NoInvestableAssetError`](@ref), and its fallback chain runs.
+  - `pr::LowOrderPrior`: The prior on the full asset universe. An entry that the model does not determine is `NaN`: the whole entry of `mu` and row and column of `sigma` of an asset with no finite latest exposure, each entry that reads a factor moment the factor prior does not state, and the variance of an asset with no idiosyncratic variance, with its covariances under a positive `t`. An asset that loads on a factor whose mean or variance the factor prior does not state leaves the Investable Mask, and every other asset keeps its moments. `rr` is a [`CrossSectionalFactorModel`](@ref), and `fpr` is the factor prior on the raw factor axis. `w` holds the scenario weights of the factor prior divided by their sum, so they sum to one, and `fpr` holds the same `w`. It is `nothing` when the factor prior carries no weights. The result is the `NaN` estimate, `NaN` at every entry of `mu` and `sigma`, in three cases. In the first, the factor prior determines the factor moments of no asset. In the second, no asset is investable at the latest observation. In the third, the window lies wholly inside the Descriptor warm-up, or is too short for the exposure lag, see [`cross_sectional_rows_message`](@ref). The estimate then holds every row of `X`. An asset is determined only when each factor that it loads on has a finite mean and a finite variance. A factor prior in its warm-up gives the first case. A warning names the cause, see [`cross_sectional_no_asset_prior`](@ref). A solve of [`optimise`](@ref) over this result fails with a [`NoInvestableAssetError`](@ref), and its fallback chain runs.
 
 # Related
 
@@ -912,41 +933,6 @@ $(DocStringExtensions.FIELDS)
     hist
 end
 """
-    cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator, S::Nothing,
-                                    amsk::AbstractMatrix{<:Bool}) -> nothing
-    cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator, S::MatNum,
-                                    amsk::AbstractMatrix{<:Bool}) -> Option{String}
-
-Return the cause when the covariance estimator `ce` of a [`CrossSectionalFactorPrior`](@ref) cannot fit the standardised idiosyncratic returns `S`, and `nothing` when it can.
-
-`ce` reads the rows of [`cross_sectional_correlation_rows`](@ref), so the function reads the limit of `ce` over the same rows with [`fit_rows_message`](@ref). A robust scatter, such as [`MCDCovariance`](@ref), needs more observations than assets. A `nothing` `S` means that the prior reads no residual: its threshold is zero, or the carry fold folded `ce`.
-
-# Arguments
-
-  - `ce`: Covariance estimator of the standardised idiosyncratic returns.
-  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, or `nothing`.
-  - `amsk`: The active mask of the rows of `S`, `observations × assets`.
-
-# Returns
-
-  - `msg::Option{String}`: The cause, or `nothing`.
-
-# Related
-
-  - [`cross_sectional_assemble`](@ref)
-  - [`cross_sectional_idiosyncratic_covariance`](@ref)
-  - [`fit_rows_message`](@ref)
-"""
-function cross_sectional_scatter_message(::StatsBase.CovarianceEstimator, ::Nothing,
-                                         ::AbstractMatrix{<:Bool})
-    return nothing
-end
-function cross_sectional_scatter_message(ce::StatsBase.CovarianceEstimator, S::MatNum,
-                                         amsk::AbstractMatrix{<:Bool})
-    X, kw = cross_sectional_correlation_rows(ce, S, amsk)
-    return fit_rows_message(ce, X; kw...)
-end
-"""
     cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
                              ca::AppendedFactorModel, fit::NamedTuple, rde::ReturnsResult;
                              cache_reg::Bool = false, kwargs...) -> LowOrderPrior
@@ -1006,7 +992,7 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
     # mean of the other assets of an observation into a gap, and that value correlates the
     # asset with each of them (#1384). The threshold of zero reads no residual, and a `ce`
     # that the carry fold folded reads its state alone (#1594).
-    Sc = if iszero(pe.th) || !isnothing(fit.ce)
+    Sc = if iszero(pe.t) || !isnothing(fit.ce)
         nothing
     elseif isnothing(fit.Sc)
         cross_sectional_standardised_residuals(leverage_one_residuals(pe.l1mask, csr.h1,
@@ -1024,12 +1010,12 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
     rs = (length(r) - size(Xs, 1) + 1):length(r)
     # A scatter that needs more observations than the residuals hold gives the `NaN` estimate
     # with its cause, as a member of an `EmpiricalPrior` does (#2604, #2608).
-    msg = cross_sectional_scatter_message(ce, Sc, amr)
+    msg = cross_sectional_scatter_message(ce, pe.mincore, Sc, amr)
     if !isnothing(msg)
         return cross_sectional_no_asset_prior(msg, @log_id(), f_pr, Xs, Xo[rs, :])
     end
-    esigma = cross_sectional_idiosyncratic_covariance(pe.th, ce, pe.pdm, Sc, vs[end, :],
-                                                      amr)
+    esigma = cross_sectional_idiosyncratic_covariance(pe.t, ce, pe.pdm, pe.scomp,
+                                                      pe.mincore, Sc, vs[end, :], amr)
     fnow = factor_basis_slice(ca.fcb, r)
     # The block's `fcb` covers its own rows alone, and the factor return of row `t` is stated
     # in the basis of row `t - lag`, so the raw-axis history is expanded here, where the basis
@@ -1951,14 +1937,15 @@ The state a `cache` holds is the running detail of an incremental fit, not the c
 """
 function show_fields(::CrossSectionalFactorPrior)
     return (:factors, :neutralise, :families, :unseen, :cre, :wa, :pe, :ve, :ce, :pdm,
-            :f_mp, :mp, :srep, :th, :bp, :mcap, :bw, :lag, :minra, :rfe, :lambda, :c, :ofit,
-            :l1mask, :ufmask, :lx, :mtx_sqrt, :ex, :choice, :carry, :x_src)
+            :scomp, :mincore, :f_mp, :mp, :srep, :t, :bp, :mcap, :bw, :lag, :minra, :rfe,
+            :lambda, :c, :ofit, :l1mask, :ufmask, :lx, :mtx_sqrt, :ex, :choice, :carry,
+            :x_src)
 end
 function factor_residual_config(::CrossSectionalFactorPrior)
     # The declaration names a variance estimator that a consumer re-runs on the
     # reconstruction error to rebuild the residual block and subtract it (see
     # [`factor_residual_config`](@ref)). This estimator's block is not that quantity: it is
-    # the last row of an idiosyncratic variance history, and under a positive `th` it is a
+    # the last row of an idiosyncratic variance history, and under a positive `t` it is a
     # full matrix. The block it added is on the result, at `rr.esigma`, so a consumer reads
     # it there rather than rebuilding it. An explicit `nothing` would say that no block was
     # added, which is false, so the method refuses instead.
@@ -1969,24 +1956,27 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the smallest eligible asset count of an observation of a Cross-Sectional Factor Prior.
 
-The batch fit and the carry fold refuse an observation with fewer eligible assets, through [`assert_cross_sectional_coverage`](@ref).
+The batch fit and the carry fold refuse an observation with fewer eligible assets, through [`assert_cross_sectional_coverage`](@ref). A [`FractionOf`](@ref) in `pe.minra` is a part of the `N` assets of the window, and rounds up with [`cross_sectional_least_count`](@ref).
 
 # Arguments
 
   - `pe`: Cross-Sectional Factor Prior estimator.
   - `K`: Number of factors on the reduced factor axis.
+  - `N`: Number of assets of the window.
 
 # Returns
 
-  - `minra::Integer`: `pe.minra`, or `max(2K, 30)` when it is `nothing`.
+  - `minra::Integer`: The count that `pe.minra` gives over `N` assets, or `max(2K, 30)` when it is `nothing`.
 
 # Related
 
   - [`CrossSectionalFactorPrior`](@ref)
   - [`assert_cross_sectional_coverage`](@ref)
+  - [`cross_sectional_least_count`](@ref)
 """
-function cross_sectional_minra(pe::CrossSectionalFactorPrior, K::Integer)::Integer
-    return isnothing(pe.minra) ? max(2 * K, 30) : pe.minra
+function cross_sectional_minra(pe::CrossSectionalFactorPrior, K::Integer,
+                               N::Integer)::Integer
+    return isnothing(pe.minra) ? max(2 * K, 30) : cross_sectional_least_count(pe.minra, N)
 end
 
 export CrossSectionalFactorPrior

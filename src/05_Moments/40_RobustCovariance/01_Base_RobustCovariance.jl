@@ -264,5 +264,54 @@ function robust_rows_message(n::Integer, p::Integer, what::AbstractString)
     end
 end
 
+"""
+    needs_general_position(est::AbstractRobustCovarianceEstimator) -> Bool
+    needs_general_position(est::Union{AbstractCovarianceEstimator,
+                                      AbstractExpectedReturnsEstimator}) -> Bool
+    needs_general_position(est) -> Bool
+
+Answer whether the fit of `est` needs data in general position.
+
+A robust scatter raises when a large share of its observations lies on a hyperplane. A column that holds one value over a block of rows puts those rows on a hyperplane. A value that a consumer writes into the gaps of a sample can then make the fit raise. A plain moment estimator, such as [`Covariance`](@ref), fits such a sample. [`cross_sectional_correlation_rows`](@ref) fills the gaps of a sample. It gives an estimator that answers `true` only the assets that the active mask keeps at every row.
+
+# Interfaces
+
+A covariance or an expected returns estimator of your own reads the answer of its fields with no method. An estimator of your own that needs data in general position, and that is not an [`AbstractRobustCovarianceEstimator`](@ref), adds a method that returns `true`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. On an [`AbstractRobustCovarianceEstimator`](@ref), return `true`.
+ 2. On another covariance or expected returns estimator, return `true` when a field of `est` answers `true`. A wrapper such as [`PortfolioOptimisersCovariance`](@ref) then answers for the estimator that it holds. A [`Covariance`](@ref) whose `me` is a [`RobustExpectedReturns`](@ref) answers `true` too.
+ 3. On every other value, return `false`.
+
+# Arguments
+
+  - `est`: The estimator, or one field of an estimator.
+
+# Returns
+
+  - `flag::Bool`: `true` when the fit of `est` needs data in general position.
+
+# Related
+
+  - [`AbstractRobustCovarianceEstimator`](@ref)
+  - [`gap_fill_value`](@ref)
+  - [`cross_sectional_correlation_rows`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function needs_general_position(::AbstractRobustCovarianceEstimator)
+    return true
+end
+function needs_general_position(est::Union{AbstractCovarianceEstimator,
+                                           AbstractExpectedReturnsEstimator})
+    fields = ntuple(i -> getfield(est, i), Val(fieldcount(typeof(est))))
+    return foldl(|, map(needs_general_position, fields); init = false)
+end
+function needs_general_position(::Any)
+    return false
+end
+
 export RobustCovarianceResult
-public AbstractRobustCovarianceEstimator
+public AbstractRobustCovarianceEstimator, needs_general_position

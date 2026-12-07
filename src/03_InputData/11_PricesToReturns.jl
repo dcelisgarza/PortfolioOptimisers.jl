@@ -375,7 +375,7 @@ The conversion applies the same rule to a benchmark ``B``, and carries the bench
 12. View the Exogenous Graphs `pr.G` on the returns clock with [`graphs_clock_view`](@ref), and pass `pr.ng` through. A return row keeps the timestamp of its later price row, so an integer key moves to the return row of its price row, and the first return row takes the graph in force at its price row.
 13. Return the [`ReturnsResult`](@ref).
 
-**The conversion removes no observation and no asset.** A deletion is a **Universe Policy**. A policy is fit on a training window and applied again by name, and a stateless conversion cannot do that. [`MissingDataFilter`](@ref) owns the deletion. Its `col_thr` deletes an asset and its `row_thr` deletes an observation.
+**The conversion removes no observation and no asset.** A deletion is a **Universe Policy**. A policy is fit on a training window and applied again by name, and a stateless conversion cannot do that. [`MissingDataFilter`](@ref) owns the deletion. Its `col_t` deletes an asset and its `row_t` deletes an observation.
 
 # Arguments
 
