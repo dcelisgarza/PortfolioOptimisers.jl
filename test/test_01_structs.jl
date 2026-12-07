@@ -14,6 +14,7 @@ struct Holder
     r::Any
     re::Any
 end
+struct OwnSource <: PO.AbstractReturnsSource end
 function PO.returns_source(x::Reader)
     return x.x_src
 end
@@ -376,6 +377,12 @@ end
             f = PO.source_frames(x_src, "pe", true)
             @test !f.excess && isempty(f.raw)
         end
+        # The queries on the source: one answer per source, and a source of the caller's
+        # own takes the answer of the abstract type.
+        srcs = (nothing, DataSource(), ExcessSource(), PriorSource(), sr.OwnSource())
+        @test map(PO.reads_excess_frame, srcs) == (false, false, true, false, false)
+        @test map(PO.reads_prior_returns, srcs) == (false, false, false, true, false)
+        @test map(PO.takes_prior_loadings, srcs) == (true, false, false, true, false)
         f = PO.reader_frames(1.0, "x", true)
         @test !f.excess && isempty(f.raw)
         f = PO.reader_frames([sr.Reader(nothing), 1.0, sr.Reader(ExcessSource())], "r",

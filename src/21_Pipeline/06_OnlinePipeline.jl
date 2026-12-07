@@ -808,7 +808,7 @@ function fold_pipeline_owner(pe::AbstractPriorEstimator,
     pe = fold_prior(pe, rd, gap_source(gsrc, returns_source(pe)))
     rows = prior_returns_buffer(pe)
     own_factors = needs_factor_returns(pe) === false
-    own_returns = isa(returns_source(pe), ExcessSource)
+    own_returns = reads_excess_frame(returns_source(pe))
     return pe,
            fold_context(cache, rd, rows.max_history, own_returns, own_factors,
                         !reads_exogenous_series(pe))

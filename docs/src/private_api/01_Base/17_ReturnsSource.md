@@ -21,5 +21,8 @@ PortfolioOptimisers.refits_regression(::Any)
 PortfolioOptimisers.group_frames
 PortfolioOptimisers.group_source
 PortfolioOptimisers.gap_source
+PortfolioOptimisers.reads_excess_frame
+PortfolioOptimisers.reads_prior_returns
+PortfolioOptimisers.takes_prior_loadings
 PortfolioOptimisers.warn_raw_readers
 ```
