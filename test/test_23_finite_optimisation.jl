@@ -1281,6 +1281,15 @@ end
     # At `rtol = 0` each nonzero weight is held, as before #2691.
     @test EvenRedistribution(; rtol = 0)(w, msk) ≈ w .+ [0.05, 0.05, -0.2, 0.05, 0.05]
     @test ProportionalRedistribution(; rtol = 0)(w, msk)[5] > w[5]
+    # A zero weight is not held at `rtol = 0` either.
+    @test EvenRedistribution(; rtol = 0)([0.5, 0.3, 0.2, 0.0],
+                                         [false, false, true, false]) ≈ [0.6, 0.4, 0.0, 0.0]
+    # Each side reads its own largest receiver. Asset 4 holds 2e-3 times the largest
+    # receiver of the short side, so it is held, though it is under 1e-4 times the long
+    # weight.
+    @test EvenRedistribution()([1.002, -0.001, -0.001, -2e-6],
+                               [false, true, false, false]) ≈
+          [1.002, 0.0, -0.0015, -0.000502]
     # The tolerance is relative to the largest receiver of the side, so a budget of 100
     # and the short side read the same assets as held.
     @test EvenRedistribution()(100 .* w, msk) ≈ 100 .* [0.6, 0.4, 0.0, 1e-7, 3e-6]
