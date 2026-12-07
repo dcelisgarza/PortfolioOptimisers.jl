@@ -258,6 +258,14 @@ function fit_rows_message(ce::TylerCovariance, X::MatNum,
     return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, fixed), ce, X, pnl,
                              active_mask)
 end
+# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
+function fixed_centre_rows_message(ce::TylerCovariance, X::MatNum,
+                                   pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
+    wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, true), ce, X, pnl,
+                             active_mask)
+end
 """
     tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, fixed::Bool) -> Option{String}
     tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, fixed::Bool)
@@ -272,7 +280,7 @@ The fit reads the number of observations of positive weight, see [`tyler_rows_me
   - `shr`: The shrinkage, or `nothing`.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
-  - `fixed`: Whether the fit has a fixed centre, which it has when `me` is not `nothing`.
+  - `fixed`: Whether the centre of the fit is fixed, by `me` or by the `mean` keyword of a start, see [`fixed_centre_rows_message`](@ref).
 
 # Returns
 

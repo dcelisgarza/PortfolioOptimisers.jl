@@ -146,7 +146,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Searches the S estimate from the fit of another robust estimator.
 
-The search takes one start, the location and the covariance of the fit of `ce`, and does I-steps from it until the estimate does not change. An MCD fit with [`DetMCD`](@ref), the default, is deterministic, so two calls give the same estimate. The S estimate is then the nearest minimum of the M-scale to the MCD fit, and it has the efficiency of an S estimate, which the MCD has not. A fixed centre of the S fit is the `mean` keyword of the fit of `ce`, so it wins over the `me` of `ce`.
+The search takes one start, the location and the covariance of the fit of `ce`, and does I-steps from it until the estimate does not change. An MCD fit with [`DetMCD`](@ref), the default, is deterministic, so two calls give the same estimate. The S estimate is then the nearest minimum of the M-scale to the MCD fit, and it has the efficiency of an S estimate, which the MCD has not. A fixed centre of the S fit is the `mean` keyword of the fit of `ce`, so it wins over the `me` of `ce`. A prior reads the limit of `ce` with that centre, see [`s_start_rows_message`](@ref).
 
 # Fields
 
@@ -568,26 +568,110 @@ function s_rows_message(n::Integer, p::Integer, fixed::Bool)
         robust_rows_message(div(n + p + 1, 2), p, "the size h of a start subset")
     end
 end
-# The start subsets and the tuning constant read the observations of the window and the assets
-# of its Coverage Universe, as the fit does, in the order of its raises (#2604, #2612). A
-# prior passes no `mean` keyword, so the centre is fixed when `ce.me` is not `nothing`.
-# `fit_rows_message` documents every method.
+# The start subsets, the tuning constant and the start estimator read the observations of the
+# window and the assets of its Coverage Universe, as the fit does, in the order of its raises
+# (#2604, #2612, #2627). A prior passes no `mean` keyword, so the centre is fixed when `ce.me`
+# is not `nothing`. `fit_rows_message` documents every method.
 function fit_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return s_fit_message(ce, X, pnl, active_mask, !isnothing(ce.me))
+end
+# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
+function fixed_centre_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
+    return s_fit_message(ce, X, pnl, active_mask, true)
+end
+"""
+    s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                  active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
+        -> Option{String}
+
+Return the first cause that stops the fit of an [`SCovariance`](@ref) over a window, and `nothing` when no limit does.
+
+The function reads the limits in the order in which the fit raises them:
+
+ 1. The start subsets, see [`s_rows_message`](@ref).
+ 2. The width of the rho function, see [`s_rho_message`](@ref).
+ 3. The right side of the M-scale, see [`s_right_side_message`](@ref).
+ 4. The start estimator, see [`s_start_rows_message`](@ref). It reads whether the centre is fixed, because the fit passes its centre to the start.
+
+It then reads the fields of `ce` with [`leaf_rows_message`](@ref).
+
+# Arguments
+
+  - `ce`: The estimator.
+  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `fixed`: Whether the centre is fixed. [`fit_rows_message`](@ref) reads whether `ce.me` is set, and [`fixed_centre_rows_message`](@ref) passes `true`.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`fit_rows_message`](@ref)
+  - [`fixed_centre_rows_message`](@ref)
+  - [`s_start_rows_message`](@ref)
+"""
+function s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                       active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
     return leaf_rows_message(ce, X, pnl, active_mask) do p
         n = size(X, 1)
-        msg = s_rows_message(n, p, !isnothing(ce.me))
+        msg = s_rows_message(n, p, fixed)
         if isnothing(msg)
             msg = s_rho_message(ce.rho, p)
         end
-        return isnothing(msg) ? s_right_side_message(ce.rho, n, p) : msg
+        if isnothing(msg)
+            msg = s_right_side_message(ce.rho, n, p)
+        end
+        return if isnothing(msg)
+            s_start_rows_message(ce.alg, X, pnl, active_mask, fixed)
+        else
+            msg
+        end
     end
 end
-# The start estimator fits the window, so the start answers for its limit as a wrapper does
-# (#2627). `fit_rows_message` documents every method.
-function fit_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fields_rows_message(alg, X, pnl, active_mask)
+"""
+    s_start_rows_message(alg::AbstractSAlgorithm, X::MatNum, pnl::Option{<:AssetPanel},
+                         active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
+        -> Nothing
+    s_start_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetPanel},
+                         active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
+        -> Option{String}
+
+Return the cause that stops the fit of the start estimator of an [`SCovariance`](@ref), and `nothing` when no limit does.
+
+[`DetS`](@ref) and [`FastS`](@ref) fit no estimator. [`RobustStartS`](@ref) fits its estimator over the window, with the `mean` keyword at the centre of the S estimate. With a fixed centre, the start reads the limit of [`fixed_centre_rows_message`](@ref). With a joint location, the `mean` keyword is `nothing`, and the start reads the limit of [`fit_rows_message`](@ref), which reads the field `me` of its estimator.
+
+The S estimate reads its start, so [`fit_rows_message`](@ref) has no method of its own for a start.
+
+# Arguments
+
+  - `alg`: The search of the S estimate.
+  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `fixed`: Whether the centre of the S estimate is fixed.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`s_fit_message`](@ref)
+  - [`fixed_centre_rows_message`](@ref)
+  - [`RobustStartS`](@ref)
+"""
+function s_start_rows_message(::AbstractSAlgorithm, ::MatNum, ::Option{<:AssetPanel},
+                              ::Option{<:AbstractMatrix{<:Bool}}, ::Bool)
+    return nothing
+end
+function s_start_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetPanel},
+                              active_mask::Option{<:AbstractMatrix{<:Bool}}, fixed::Bool)
+    return if fixed
+        fixed_centre_rows_message(alg.ce, X, pnl, active_mask)
+    else
+        fit_rows_message(alg.ce, X, pnl; active_mask = active_mask)
+    end
 end
 """
     srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number, q::Number)

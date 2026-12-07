@@ -526,6 +526,54 @@ end
             end
             @test POS.prices_no_asset(pr) == refused
         end
+        # The S estimate fits its start with the `mean` keyword at its centre, so a prior reads
+        # the limit of the start with that centre (#2672). An MCD start about a fixed centre
+        # fits n = p and refuses n = p - 1, an MM start reads the limit of its S estimate, and
+        # a Tyler start reads the intensity bound of a fixed centre.
+        mcd_start = RobustStartS(; ce = MCDCovariance(; ssc = nothing))
+        tyler_start = RobustStartS(;
+                                   ce = TylerCovariance(;
+                                                        shr = TylerShrinkage(;
+                                                                             alg = PenalisedShrinkage(),
+                                                                             intensity = 0.1)))
+        mm_start = RobustStartS(; ce = MMCovariance(; s = SCovariance(; rho = asy_rho)))
+        for alg in (mcd_start, mm_start)
+            sfix = SCovariance(; rho = asy_rho, me = med, alg = alg)
+            @test isnothing(POS.fit_rows_message(sfix, W[1:6, :]))
+            spr = prior(EmpiricalPrior(; ce = sfix), W[1:6, :])
+            @test !POS.prices_no_asset(spr)
+            @test all(isfinite, spr.sigma)
+            @test isposdef(cov(sfix, W[1:6, :]))
+            # The MM wrapper reads the same limit through its S estimate.
+            @test isnothing(POS.fit_rows_message(MMCovariance(; s = sfix), W[1:6, :]))
+        end
+        @test isnothing(POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
+                                                 true))
+        # A joint location passes no centre, so the start reads its own limit.
+        @test occursin("observations = 6 and p = 6",
+                       POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
+                                                false))
+        @test isnothing(POS.s_start_rows_message(DetS(), W[1:6, :], nothing, nothing, true))
+        # An estimator whose limit does not read the centre gives its cause of `fit_rows_message`.
+        @test isnothing(POS.fixed_centre_rows_message(Covariance(), W[1:6, :], nothing,
+                                                      nothing))
+        @test POS.fixed_centre_rows_message(TylerCovariance(), W[1:6, :], nothing,
+                                            nothing) ==
+              POS.fit_rows_message(TylerCovariance(), W[1:6, :])
+        # The Tyler start fits about the centre that the S estimate passes, at an intensity
+        # below the bound of its joint fit. The S search from it can still fail on the values.
+        @test occursin("`PenalisedShrinkage` needs an intensity above",
+                       POS.fit_rows_message(tyler_start.ce, W[1:6, :]))
+        @test isnothing(POS.fit_rows_message(SCovariance(; rho = asy_rho, me = med,
+                                                         alg = tyler_start), W[1:6, :]))
+        @test isposdef(cov(tyler_start.ce, W[1:6, :];
+                           mean = vec(median(W[1:6, :]; dims = 1))))
+        smcd = SCovariance(; rho = asy_rho, me = med, alg = mcd_start)
+        @test_throws "observations = 5 and p = 6" cov(smcd, W[1:5, :])
+        spr = @test_logs((:warn,
+                          r"prices no asset of the window.*observations = 5 and p = 6"),
+                         match_mode = :any, prior(EmpiricalPrior(; ce = smcd), W[1:5, :]))
+        @test POS.prices_no_asset(spr)
         Z = randn(StableRNG(2), 40, 3)
         Z[:, 2] .= 1
         @test_throws SingularFitError StatsAPI.fit(SCovariance(), Z)

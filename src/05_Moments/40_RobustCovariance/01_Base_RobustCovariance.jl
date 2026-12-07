@@ -244,6 +244,33 @@ function robust_rows_message(n::Integer, p::Integer, what::AbstractString,
 end
 
 """
+    fixed_centre_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
+                              active_mask::Option{<:AbstractMatrix{<:Bool}}) -> Option{String}
+
+Return the cause of [`fit_rows_message`](@ref) for an estimator that its caller fits with a `mean` keyword, and `nothing` when no limit stops that fit.
+
+The start [`RobustStartS`](@ref) of an [`SCovariance`](@ref) fits its estimator with the `mean` keyword at the fixed centre of the S estimate. The `mean` keyword fixes the centre of a robust fit whatever its field `me` holds, see [`robust_centre`](@ref). A fixed centre lowers the row limit of [`MCDCovariance`](@ref) and of [`SCovariance`](@ref), and the intensity bound of [`TylerCovariance`](@ref). The method of each of these reads its limit with a fixed centre, and the method of [`MMCovariance`](@ref) reads the one of its S estimate. Each other estimator gives its cause of [`fit_rows_message`](@ref).
+
+# Arguments
+
+  - `est`: The estimator.
+  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`fit_rows_message`](@ref)
+  - [`robust_rows_message`](@ref)
+  - [`RobustStartS`](@ref)
+"""
+function fixed_centre_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
+    return fit_rows_message(est, X, pnl; active_mask = active_mask)
+end
+"""
     needs_general_position(est::AbstractRobustCovarianceEstimator) -> Bool
     needs_general_position(est::Union{AbstractCovarianceEstimator,
                                       AbstractExpectedReturnsEstimator}) -> Bool

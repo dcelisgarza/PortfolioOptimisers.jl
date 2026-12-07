@@ -362,17 +362,24 @@ end
 # method.
 function fit_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p), ce, X, pnl,
+    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, !isnothing(ce.me)), ce,
+                             X, pnl, active_mask)
+end
+# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
+function fixed_centre_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
+    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, true), ce, X, pnl,
                              active_mask)
 end
 """
-    mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer) -> Option{String}
+    mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, fixed::Bool)
+        -> Option{String}
 
 Return the first cause that stops the fit of an [`MCDCovariance`](@ref) over `n` observations of `p` assets, else `nothing`.
 
 The fit reads three limits that depend on `n` and `p` alone. The function reads them in the order in which the fit raises them:
 
- 1. The size of the subset, see [`mcd_rows_message`](@ref). A prior passes no `mean` keyword, so the centre is fixed when `ce.me` is not `nothing`.
+ 1. The size of the subset, see [`mcd_rows_message`](@ref).
  2. The raw small-sample factor, see [`mcd_correction_message`](@ref).
  3. The reweighted small-sample factor, see [`mcd_reweight_message`](@ref).
 
@@ -381,6 +388,7 @@ The fit reads three limits that depend on `n` and `p` alone. The function reads 
   - `ce`: The estimator.
   - `n`: The number of observations.
   - `p`: The number of assets.
+  - `fixed`: Whether the centre is fixed. A prior passes no `mean` keyword, so [`fit_rows_message`](@ref) reads whether `ce.me` is set. A start fits the estimator with the `mean` keyword, so [`fixed_centre_rows_message`](@ref) passes `true`.
 
 # Returns
 
@@ -389,11 +397,12 @@ The fit reads three limits that depend on `n` and `p` alone. The function reads 
 # Related
 
   - [`fit_rows_message`](@ref)
+  - [`fixed_centre_rows_message`](@ref)
   - [`mcd_rows_message`](@ref)
   - [`mcd_correction_message`](@ref)
 """
-function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer)
-    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, !isnothing(ce.me))
+function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, fixed::Bool)
+    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, fixed)
     if isnothing(msg)
         msg = mcd_correction_message(ce.ssc, p, n, ce.alpha, :raw)
     end

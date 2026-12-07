@@ -382,4 +382,11 @@ function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing
                           S_MAX_ITER, nothing)
 end
 
+# The fit passes its `mean` keyword to the S estimate, and its other fields state no limit
+# (#2672). `fixed_centre_rows_message` documents every method.
+function fixed_centre_rows_message(ce::MMCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}})
+    return fixed_centre_rows_message(ce.s, X, pnl, active_mask)
+end
+
 export BisquareReweighting, MMCovariance
