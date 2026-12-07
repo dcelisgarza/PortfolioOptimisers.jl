@@ -646,7 +646,7 @@ end
 
 Answer `true` when a prior at `x_src` fits on the Excess Frame, `rd.X - rd.B`.
 
-The buffer of such a prior holds no raw row, so the Fold Context keeps the raw returns, see [`fold_returns`](@ref) and [`fold_pipeline_owner`](@ref). A data benchmark of a measure that reads such a prior subtracts `B` a second time, so a `Pipeline` refuses it, see [`assert_pipeline_data_benchmark`](@ref).
+A data benchmark of a measure that reads such a prior subtracts `B` a second time, so a `Pipeline` refuses it, see [`assert_pipeline_data_benchmark`](@ref). Whether the Fold Context keeps the raw returns is another question, which [`folds_raw_returns`](@ref) answers, because a source that a caller writes can fill the buffer of the prior with another matrix and still subtract no `B`.
 
 # Algorithm
 
@@ -676,6 +676,7 @@ false
 # Related
 
   - [`ExcessSource`](@ref)
+  - [`folds_raw_returns`](@ref)
   - [`reads_prior_returns`](@ref)
   - [`takes_prior_loadings`](@ref)
 """
@@ -787,6 +788,55 @@ function takes_prior_loadings(::AbstractReturnsSource)
 end
 function takes_prior_loadings(::PriorSource)
     return true
+end
+"""
+    folds_raw_returns(x_src::Nothing) -> Bool
+    folds_raw_returns(x_src::DataSource) -> Bool
+    folds_raw_returns(x_src::AbstractReturnsSource) -> Bool
+
+Answer `true` when a prior at `x_src` folds the raw returns `rd.X` into its buffer.
+
+The online step of a prior folds the matrix that its source picks, see [`prior_step_returns`](@ref). Only `nothing` and [`DataSource`](@ref) pick `rd.X` itself. Any other source fills the buffer with another matrix, `rd.X - rd.B` under [`ExcessSource`](@ref), so the Fold Context keeps the raw returns beside it, and the call with no returns rebuilds the returns data that the caller gave, see [`fold_returns`](@ref) and [`fold_pipeline_owner`](@ref).
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing` or `DataSource()`: return `true`.
+ 2. Any other source: return `false`. A source that a caller writes gets this default, because the step folds the matrix of its [`benchmark_relative_returns`](@ref) method.
+
+# Arguments
+
+  - $(arg_dict[:x_src_pe])
+
+# Returns
+
+  - `flag::Bool`: `true` when the buffer of the prior holds the raw returns.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.folds_raw_returns(DataSource())
+true
+
+julia> PortfolioOptimisers.folds_raw_returns(ExcessSource())
+false
+```
+
+# Related
+
+  - [`prior_step_returns`](@ref)
+  - [`reads_excess_frame`](@ref)
+  - [`ReturnsBufferState`](@ref)
+"""
+function folds_raw_returns(::Nothing)
+    return true
+end
+function folds_raw_returns(::DataSource)
+    return true
+end
+function folds_raw_returns(::AbstractReturnsSource)
+    return false
 end
 """
     warn_raw_readers(head, fr::ReturnsFrames = group_frames(head)) -> Nothing

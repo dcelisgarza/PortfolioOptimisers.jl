@@ -31,6 +31,34 @@ function PortfolioOptimisers.prior(::PanelStepProbe, X::PortfolioOptimisers.MatN
     return LowOrderPrior(; X = Matrix(X), mu = vec(Statistics.mean(X; dims = 1)),
                          sigma = Statistics.cov(X) + LinearAlgebra.Diagonal(v .^ 2))
 end
+# A source of a caller's own that scales each asset by its column number (#2686), and a prior
+# that states it. The step folds the scaled returns into the buffer of the prior, so the
+# Fold Context must keep the raw rows. The scale differs by asset, so a rebuild that reads the
+# buffer moves the weights of an inverse-volatility optimiser.
+struct ColumnScaledSource <: PortfolioOptimisers.AbstractReturnsSource end
+function PortfolioOptimisers.benchmark_relative_returns(rd::PortfolioOptimisers.ReturnsResult,
+                                                        ::ColumnScaledSource)
+    return rd.X .* transpose(1:size(rd.X, 2))
+end
+function PortfolioOptimisers.source_frames(::ColumnScaledSource, ::AbstractString, ::Bool)
+    return PortfolioOptimisers.ReturnsFrames()
+end
+struct ScaledSourceProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+    cache::T
+end
+function ScaledSourceProbe(; cache = nothing)
+    return ScaledSourceProbe(cache)
+end
+function PortfolioOptimisers.returns_source(::ScaledSourceProbe)
+    return ColumnScaledSource()
+end
+function PortfolioOptimisers.prior(::ScaledSourceProbe, X::PortfolioOptimisers.MatNum,
+                                   ::Union{Nothing, <:PortfolioOptimisers.MatNum} = nothing,
+                                   ::Union{Nothing, <:PortfolioOptimisers.AssetPanel} = nothing;
+                                   dims::Int = 1, kwargs...)
+    return LowOrderPrior(; X = Matrix(X), mu = vec(Statistics.mean(X; dims = 1)),
+                         sigma = Statistics.cov(X))
+end
 @testset "Optimiser partial fit: the step folds, the read-out runs the batch path" begin
     using Test, PortfolioOptimisers, Clarabel, StableRNGs, Statistics, Dates, LinearAlgebra
     po = PortfolioOptimisers
@@ -176,6 +204,25 @@ end
         @test_throws ArgumentError partial_fit!(InverseVolatility(; pe = epx),
                                                 rows(rd, 1:1))
         @test_throws ArgumentError optimise(InverseVolatility(; pe = epx), rows(rd, 1:t))
+    end
+
+    @testset "A source of the caller's own keeps the raw rows in the context (#2686)" begin
+        # The step folds the matrix of the source into the prior, and that is not the raw
+        # returns, so the Fold Context keeps the raw rows, as under `ExcessSource()`. The
+        # optimiser and the prior owner of a Pipeline decide it alike.
+        t = 40
+        b = rows(rd, 1:t)
+        probe = ScaledSourceProbe()
+        opt = InverseVolatility(; pe = probe)
+        o = step(po.update_online_estimator(InverseVolatility(; pe = po.Online(probe))), rd,
+                 t)
+        @test !isnothing(o.cache.X)
+        @test same_fields(po.returns_result(o), b)
+        @test isapprox(optimise(o).w, optimise(opt, b).w; rtol = 1e-12)
+        seeded = po.update_online_estimator(po.Online(probe))
+        pe, cache = po.fold_pipeline_owner(seeded, nothing, b, nothing)
+        @test !isnothing(cache.X)
+        @test isequal(po.returns_result(cache, po.prior_returns_buffer(pe)).X, b.X)
     end
 
     @testset "A factor prior folds both matrices, and a wrapping prior forwards" begin

@@ -383,6 +383,7 @@ end
         @test map(PO.reads_excess_frame, srcs) == (false, false, true, false, false)
         @test map(PO.reads_prior_returns, srcs) == (false, false, false, true, false)
         @test map(PO.takes_prior_loadings, srcs) == (true, false, false, true, false)
+        @test map(PO.folds_raw_returns, srcs) == (true, true, false, false, false)
         f = PO.reader_frames(1.0, "x", true)
         @test !f.excess && isempty(f.raw)
         f = PO.reader_frames([sr.Reader(nothing), 1.0, sr.Reader(ExcessSource())], "r",
