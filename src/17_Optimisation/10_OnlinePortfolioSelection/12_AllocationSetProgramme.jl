@@ -724,8 +724,34 @@ With no rows, `X === nothing` outside an Online Update, the function fits nothin
 function allocation_set_ready(::ProgrammeAllocationSet, ::Nothing)
     return nothing, nothing
 end
-# The reason that a set which fits no prior holds the step, or `nothing`. Its graph readers
-# read the rows, and its exposure rows fit their basis on them.
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Gives the reason that a programme set which fits no prior holds the step on the rows `X`, or `nothing`.
+
+A set that fits no prior reads the rows through its graph readers and through its exposure rows. A centrality or phylogeny estimator estimates a correlation, which needs two rows. An exposure row fits its basis on the rows, and a space can mark every asset.
+
+# Algorithm
+
+ 1. When `X` holds fewer than two rows and a reader of the block is fitted on the rows ([`fitted_on_rows`](@ref)), return the reason for the correlation.
+ 2. When [`exposure_fit_gaps`](@ref) marks every asset, return the reason for the exposure rows.
+ 3. Otherwise return `nothing`.
+
+# Arguments
+
+  - `set`: The resolved Allocation Set.
+  - `X`: The rows that the head holds, a [`ReturnsResult`](@ref).
+
+# Returns
+
+  - `reason::Option{String}`: The reason for the Held Step, or `nothing` when the constraints can be built.
+
+# Related
+
+  - [`allocation_set_ready`](@ref)
+  - [`exposure_fit_gaps`](@ref)
+  - [`fitted_on_rows`](@ref)
+"""
 function no_prior_set_reason(set::ProgrammeAllocationSet, X::ReturnsResult)
     if size(X.X, 1) < 2 && any(fitted_on_rows, (set.cbe.cte, set.cbe.ple))
         return "a centrality or phylogeny estimator of the set reads the correlation of the head's rows, and a correlation of one observation does not exist, so the step trades nothing until the head holds two"
