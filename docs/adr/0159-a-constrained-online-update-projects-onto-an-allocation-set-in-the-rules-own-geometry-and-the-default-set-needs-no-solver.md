@@ -440,3 +440,23 @@ has its own method, which lifts its decision vector.
 
 This also removes the defect of #2406: a builder made the bound cone of a measure, and no row read
 it, because the owner ignored the bound after the cone was built.
+
+## Amendment (2026-12-02): the Projection Step is an argument of each rule
+
+The Decision put the rows and the record of a Held Step on a task-scoped Projection Step, so that no
+rule threads them. A read of the scoped value costs a lookup and a dynamic dispatch. The rules
+that #2358 added read the step at each asset that is inactive at the row, and the lookup made such
+a row slow (#2485). The rule of the library also passes an argument only to a callee that controls the call,
+and a rule calls `project` itself.
+
+So the head builds one `ProjectionStep` for each row and passes it to the Online Update as the slot
+after `set`: `online_update!(alg, st, w, x, rows, set, step, point)`. The rule passes it on to
+`project(proj, set, q, w, imsk, step)`, to `rule_state_seed`, to `schedule_update!`, to
+`predict_gradient!` and to `forecast_relative`. Each reader of the step dispatches on `Nothing` and
+on `ProjectionStep`, and `nothing` gives the defaults outside a fold. The four-argument `project`
+stays the method that a set implements, and the six-argument form checks the budget of its answer
+and holds the step when the answer misses it.
+
+The `strict` flag left the step. It belongs to the owner of the readers that refuse an asset, as
+the field `strict` of `JuMPOptimiser` does. So `ProgrammeAllocationSet` holds a field `strict`, and
+the resolution of the set in the online head adds the flag of the head to it.

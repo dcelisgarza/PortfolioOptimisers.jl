@@ -107,7 +107,7 @@ end
         pr = PricesResult(; X = Xm, span = trues(size(vals)))
 
         pipe = Pipeline(;
-                        steps = ("filter" => MissingDataFilter(; col_thr = 0.5),
+                        steps = ("filter" => MissingDataFilter(; col_t = 0.5),
                                  "gap_fill" => PriceGapFill(), PricesToReturns(),
                                  EmpiricalPrior(), EqualWeighted()))
         train_idx, test_idx = 1:80, 81:120
@@ -266,7 +266,7 @@ end
         # records the surviving names on the training window and replays them, so both
         # windows carry the same three names and the fold aligns for that reason instead.
         pipe_ok = Pipeline(;
-                           steps = (MissingDataFilter(; col_thr = 0.5), PricesToReturns(),
+                           steps = (MissingDataFilter(; col_t = 0.5), PricesToReturns(),
                                     EmpiricalPrior(), EqualWeighted()))
         res_ok = fit(pipe_ok, PortfolioOptimisers.port_opt_view(pr, 1:30))
         @test res_ok.ctx.returns.nx == ["A1", "A3", "A4"]

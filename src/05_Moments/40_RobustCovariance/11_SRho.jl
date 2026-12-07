@@ -323,7 +323,7 @@ Returns the tuning constant of the rho function and the right side of the equati
 
 The bisquare rho takes the right side ``b`` of its rule `rhs`, see [`s_right_side`](@ref), and the constant ``c^2`` of [`bisquare_constant`](@ref) at ``b``. The Rocke rho takes the width ``\\gamma`` of [`RockeRho`](@ref), and the right side ``\\mathrm{bdp} \\, (1 - p/n)`` of [`FiniteSampleRightSide`](@ref). At `bdp = 1/2` that is the right side of the largest breakdown point that ``n`` observations of ``p`` assets permit.
 
-The width ``\\gamma`` is positive only when `arp` is below ``1 - F_{\\chi^2_p}(p)``, which is about 0.32 at ``p = 1`` and rises towards one half as ``p`` grows. Otherwise, the method raises a `DomainError`, because every observation would get the weight zero.
+The width ``\\gamma`` is positive only when `arp` is below ``1 - F_{\\chi^2_p}(p)``, which is about 0.32 at ``p = 1`` and rises towards one half as ``p`` grows. Otherwise, the method raises a `DomainError`, because every observation would get the weight zero. [`s_rho_message`](@ref) gives the cause.
 
 The right side of [`FiniteSampleRightSide`](@ref) needs `n > p`. Otherwise, [`s_right_side`](@ref) raises a `DomainError`, for both rho functions.
 
@@ -342,18 +342,76 @@ The right side of [`FiniteSampleRightSide`](@ref) needs `n > p`. Otherwise, [`s_
 
   - [`AbstractSRho`](@ref)
   - [`m_scale`](@ref)
+  - [`s_rho_message`](@ref)
 """
 function s_tuning(rho::BisquareRho, bdp::Number, n::Integer, p::Integer)
     b = s_right_side(rho.rhs, bdp, n, p)
     return bisquare_constant(b, p), b
 end
 function s_tuning(rho::RockeRho, bdp::Number, n::Integer, p::Integer)
-    chisq = Distributions.Chisq(p)
-    g = Distributions.quantile(chisq, 1 - rho.arp) / p - 1
-    @argcheck(g > 0,
-              DomainError(rho.arp,
-                          "the width of the Rocke rho is positive only when `arp < 1 - cdf(Chisq(p), p)`, which is $(1 - Distributions.cdf(chisq, p)) for p = $p, got arp = $(rho.arp)"))
+    msg = s_rho_message(rho, p)
+    if !isnothing(msg)
+        throw(DomainError(rho.arp, msg))
+    end
+    g = rocke_width(rho.arp, p)
     return min(g, one(g)), s_right_side(FiniteSampleRightSide(), bdp, n, p)
+end
+"""
+    rocke_width(arp::Real, p::Integer) -> Real
+
+Returns the width ``\\gamma = \\chi^2_{p, 1 - \\mathrm{arp}}/p - 1`` of the Rocke rho before its cap at one, see [`RockeRho`](@ref).
+
+[`s_tuning`](@ref) caps the width, and [`s_rho_message`](@ref) reads its sign.
+
+# Arguments
+
+  - `arp`: The asymptotic rejection probability.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `g::Real`: The width.
+
+# Related
+
+  - [`s_tuning`](@ref)
+  - [`s_rho_message`](@ref)
+"""
+function rocke_width(arp::Real, p::Integer)
+    return Distributions.cquantile(Distributions.Chisq(p), arp) / p - 1
+end
+"""
+    s_rho_message(rho::AbstractSRho, p::Integer) -> Nothing
+    s_rho_message(rho::RockeRho, p::Integer) -> Option{String}
+
+Return the cause when the rho function of an [`SCovariance`](@ref) has no tuning constant for `p` assets, and `nothing` otherwise.
+
+The constant of the bisquare rho exists for every `p`, and the method of the abstract type gives `nothing`. The width ``\\gamma`` of the Rocke rho is positive only when `arp` is below ``1 - F_{\\chi^2_p}(p)``, see [`s_tuning`](@ref). The bound rises with `p`, so a window that covers fewer assets can have no width. [`s_tuning`](@ref) raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+
+# Arguments
+
+  - `rho`: The rho function.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`s_tuning`](@ref)
+  - [`RockeRho`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function s_rho_message(::AbstractSRho, ::Integer)
+    return nothing
+end
+function s_rho_message(rho::RockeRho, p::Integer)
+    return if rocke_width(rho.arp, p) > 0
+        nothing
+    else
+        "the width of the Rocke rho is positive only when `arp < 1 - cdf(Chisq(p), p)`, which is $(1 - Distributions.cdf(Distributions.Chisq(p), p)) for p = $p, got arp = $(rho.arp)"
+    end
 end
 """
     srho(rho::BisquareRho, t::Number, c2::Number) -> Number

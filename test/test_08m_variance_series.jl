@@ -797,31 +797,33 @@ removed the integer case: integer data convert at the carrier.
     end
 end
 #=
-Issue #2221. The variance of a `PortfolioOptimisersCovariance` is the diagonal of its processed
-covariance, so the root method runs `mp` on the fit of each row. Row 1 is a fit on one
-observation, so its covariance is `NaN`, and `Posdef`, `Denoise` and `Detone` refuse it. The
-docstring of the composite states this in a warning, with the configuration that avoids it. This
-testset pins each claim of that warning.
+Issue #2221, then #2551 and #2584. The variance of a `PortfolioOptimisersCovariance` is the
+diagonal of its processed covariance, so the root method runs `mp` on the fit of each row. Row 1
+is a fit on one observation, so its covariance has no finite entry. Since #2551 the composite
+returns such a matrix as it is, without `mp`, where `Posdef`, `Denoise` and `Detone` raised.
+The series then has `NaN` in row 1, as the series of the inner estimator has. This testset pins
+each claim of the docstring of the composite.
 =#
-# A positive definite repair of the caller that returns a non-finite matrix without change.
-struct NonFinitePassPosdef <: PO.AbstractPosdefEstimator end
-function PO.posdef!(::NonFinitePassPosdef, X::PO.MatNum)
-    return all(isfinite, X) ? PO.posdef!(Posdef(), X) : X
-end
-@testset "a composite with a step in mp raises on row 1 of its variance series" begin
+@testset "a composite with a step in mp gives NaN in row 1 of its variance series" begin
     X = 0.01 .* randn(StableRNG(78), 40, 3)
+    # Each step keeps the diagonal of the correlation, so each series equals the series of the
+    # inner estimator, with `NaN` in row 1 alone.
+    sc = PO.variance_series(Covariance(), X)
     for mp in (MatrixProcessing(), MatrixProcessing(; pdm = nothing, dn = Denoise()),
-               MatrixProcessing(; pdm = nothing, dt = Detone()))
-        @test_throws ArgumentError PO.variance_series(PortfolioOptimisersCovariance(;
-                                                                                    mp = mp),
-                                                      X)
+               MatrixProcessing(; pdm = nothing, dt = Detone()),
+               MatrixProcessing(; dn = Denoise()))
+        s = PO.variance_series(PortfolioOptimisersCovariance(; mp = mp), X)
+        @test all(isnan, s[1, :])
+        @test all(isfinite, s[2:end, :])
+        @test s ≈ sc nans = true rtol = 1e-12
     end
-    @test_throws ArgumentError PO.variance_series(WindowedCovariance(; window = 10), X)
+    sw = PO.variance_series(WindowedCovariance(; window = 10), X)
+    @test all(isnan, sw[1, :])
+    @test all(isfinite, sw[2:end, :])
     # The variance of the composite is the diagonal of its processed covariance, bit for bit.
     ce = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; dn = Denoise()))
     @test vec(var(ce, X)) == LinearAlgebra.diag(cov(ce, X))
-    # With no step in `mp`, the series answers, row 1 is `NaN`, and it equals the series of the
-    # inner estimator.
+    # With no step in `mp`, the series equals the series of the inner estimator.
     for inner in (Covariance(), ExpWeightedCovariance(; decay = 0.9))
         nopd = PortfolioOptimisersCovariance(; ce = inner,
                                              mp = MatrixProcessing(; pdm = nothing))
@@ -832,20 +834,4 @@ end
         @test all(isnan, sw[1, :])
         @test sw ≈ PO.variance_series(WindowedCovariance(; window = 10, ce = inner), X) nans = true rtol = 1e-14
     end
-    # A `pdm` of the caller that returns a non-finite matrix without change avoids the raise,
-    # and it repairs every later row. A `dn` beside it still raises.
-    ownpd = PortfolioOptimisersCovariance(;
-                                          mp = MatrixProcessing(;
-                                                                pdm = NonFinitePassPosdef()))
-    s = PO.variance_series(ownpd, X)
-    @test all(isnan, s[1, :])
-    @test s ≈ PO.variance_series(PortfolioOptimisersCovariance(;
-                                                               mp = MatrixProcessing(;
-                                                                                     pdm = nothing)),
-                                 X) nans = true rtol = 1e-14
-    @test_throws ArgumentError PO.variance_series(PortfolioOptimisersCovariance(;
-                                                                                mp = MatrixProcessing(;
-                                                                                                      pdm = NonFinitePassPosdef(),
-                                                                                                      dn = Denoise())),
-                                                  X)
 end

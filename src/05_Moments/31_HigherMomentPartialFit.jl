@@ -232,7 +232,7 @@ The function adds the shifted accumulator into `out`, so a merge writes the two 
  1. Transpose `M3`. Then visit each entry ``((p - 1) N + q, (r - 1) N + s)`` of `out`, ordered as in [`comoment_block`](@ref).
  2. Take the four third-order terms, one for each index of the fourth accumulator.
  3. Take the six second-order terms, one for each pair of indices, and the displacement to the fourth power scaled by the block count.
- 4. Add the entry of `M4`, less the third-order terms and plus the others, to the entry of `out`.
+ 4. Add the entry of `M4`, less the third-order terms and plus the others, to the entry of `out`. The entry ``(j, i)`` reads the same terms in a swapped order. Each pair of terms that the swap exchanges is summed first, and the two entries get the same number. A symmetric `M2`, `M4` and `out` then give a symmetric `out`.
 
 # Arguments
 
@@ -274,14 +274,13 @@ function shift_comoment4!(out::MatNum, m::Number, a::VecNum, M2::MatNum, M3::Mat
         i = (p - 1) * N + q
         j = (r - 1) * N + s
         ap, aq, ar, as = a[p], a[q], a[r], a[s]
-        t3 = ap * M3[q, j] + aq * M3[p, j] + ar * M3t[i, s] + as * M3t[i, r]
-        t2 = ap * aq * M2[s, r] +
-             ar * as * M2[q, p] +
-             ap * ar * M2[q, s] +
-             aq * as * M2[p, r] +
-             ap * as * M2[q, r] +
-             aq * ar * M2[s, p]
-        out[i, j] += M4[i, j] - t3 + t2 + m * ap * aq * ar * as
+        # Each pair of terms that swaps with the entry `(j, i)` is summed first, so that
+        # entry adds the same numbers in the same pairs, and `out` stays exactly symmetric.
+        t3 = (ap * M3[q, j] + aq * M3[p, j]) + (ar * M3t[i, s] + as * M3t[i, r])
+        t2 = (ap * aq * M2[s, r] + ar * as * M2[q, p]) +
+             (ap * ar * M2[q, s] + aq * as * M2[p, r]) +
+             (ap * as * M2[q, r] + aq * ar * M2[s, p])
+        out[i, j] += M4[i, j] - t3 + t2 + m * ((ap * aq) * (ar * as))
     end
     return out
 end

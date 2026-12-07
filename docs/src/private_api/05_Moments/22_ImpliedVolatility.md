@@ -11,4 +11,5 @@ PortfolioOptimisers.coverage_reduced_ivpa
 PortfolioOptimisers.assert_implied_volatility
 PortfolioOptimisers.show_fields(::ImpliedVolatility)
 PortfolioOptimisers.reads_implied_volatility
+PortfolioOptimisers.iv_rows_message
 ```

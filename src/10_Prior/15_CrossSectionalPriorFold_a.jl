@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Carries the carry fold of a Cross-Sectional Factor Prior between two online steps.
 
-A [`CrossSectionalFactorPrior`](@ref) with no `cache` seeds this state at its first [`partial_fit!`](@ref), as the carry of [`EmpiricalPrior`](@ref) seeds a [`PriorCarryState`](@ref). The state applies the rule of the carry fold: it folds what folds and refits the rest. A new observation changes no past Factor Exposure, no past regression and no past idiosyncratic variance, so a step computes them for the new observations alone. The idiosyncratic variance and the factor prior fold exactly. So does the idiosyncratic correlation under `th > 0` when its `ce` folds, as [`supports_partial_fit`](@ref) answers. The Return Forecast, and a `ce` that does not fold, refit at the call with no data from the carried rows. A Return Forecast that computes its history one observation at a time, as [`folds_forecast_rows`](@ref) answers, folds too: the state carries its Descriptor scores and its rows, and a step computes the rows of its new observations alone.
+A [`CrossSectionalFactorPrior`](@ref) with no `cache` seeds this state at its first [`partial_fit!`](@ref), as the carry of [`EmpiricalPrior`](@ref) seeds a [`PriorCarryState`](@ref). The state applies the rule of the carry fold: it folds what folds and refits the rest. A new observation changes no past Factor Exposure, no past regression and no past idiosyncratic variance, so a step computes them for the new observations alone. The idiosyncratic variance and the factor prior fold exactly. So does the idiosyncratic correlation under `t > 0` when its `ce` folds, as [`supports_partial_fit`](@ref) answers. The Return Forecast, and a `ce` that does not fold, refit at the call with no data from the carried rows. A Return Forecast that computes its history one observation at a time, as [`folds_forecast_rows`](@ref) answers, folds too: the state carries its Descriptor scores and its rows, and a step computes the rows of its new observations alone.
 
 Two choices read every fitted observation: the automatic dropped member of a Factor Family under a [`BatchChoice`](@ref), and the mark of the Empty Factors. A step that moves the dropped member solves no observation of full rank again: [`cross_sectional_fold_move`](@ref) selects the columns of the raw factor returns that the new member keeps, and folds the factor prior again over them. That fold reads every fitted factor return, so its cost grows with the stream. The move solves each rank-deficient observation again with [`cross_sectional_move_solve`](@ref): an observation with an Unseen Member under [`SolvedUnseenMember`](@ref), or one with a dependent factor set. Under a [`CrossSectionalTargetRegression`](@ref) whose target answers `false` to [`is_basis_invariant`](@ref), a move fits every carried observation again, as [`cross_sectional_move_basis`](@ref) states. Under a [`GeneralisedLinearModel`](@ref) target the move folds too, because its iterative fit takes the same iterates in every basis. A step where an Empty Factor comes alive solves no fitted observation again: the factor has a return of zero at each of them, and [`cross_sectional_step_factors`](@ref) folds the factor prior again over every fitted factor return. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. Under a regression estimator that changes the answer of an observation whose design gains a zero column, as [`cross_sectional_alive_folds`](@ref) answers, that step fits every carried observation again.
 
@@ -154,11 +154,11 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     S
     """
-    The standardised idiosyncratic returns of every fitted observation with no fill, which the idiosyncratic correlation reads, or `nothing` before the first fit, when the threshold `th` of the prior is zero, and when `ce` folds them.
+    The standardised idiosyncratic returns of every fitted observation with no fill, which the idiosyncratic correlation reads, or `nothing` before the first fit, when the threshold `t` of the prior is zero, and when `ce` folds them.
     """
     Sc
     """
-    The covariance estimator `ce` of the prior, folded over the standardised idiosyncratic returns with no fill of every fitted observation, or `nothing` before the first fit, when the threshold `th` of the prior is zero, and when `ce` does not fold, as [`supports_partial_fit`](@ref) answers. A step folds the rows of its new observations into it, so the call with no data reads the correlation from its state.
+    The covariance estimator `ce` of the prior, folded over the standardised idiosyncratic returns with no fill of every fitted observation, or `nothing` before the first fit, when the threshold `t` of the prior is zero, when `ce` does not fold, as [`supports_partial_fit`](@ref) answers, and while `ce` has folded no row. A step folds the rows of its new observations into it, so the call with no data reads the correlation from its state.
     """
     ce
     """
@@ -678,7 +678,9 @@ function cross_sectional_fold_regression(pe::CrossSectionalFactorPrior, blk::Nam
     (; Zl, Xr, em, am, mcl, cb) = blk
     msk = cross_sectional_eligible(Xr, Zl, em)
     cross_sectional_cap_finite!(msk, mcl)
-    assert_cross_sectional_coverage(msk, cross_sectional_minra(pe, size(Zl, 2)), cb)
+    assert_cross_sectional_coverage(msk,
+                                    cross_sectional_minra(pe, size(Zl, 2), size(msk, 2)),
+                                    cb)
     W = cs_weights_initial(pe.wa, mcl, msk)
     p1 = cross_sectional_fold_pass(pe, blk, W, prev.lv1)
     if isnothing(p1) || !needs_second_pass(pe.wa)
@@ -900,24 +902,29 @@ function cross_sectional_dropped_names(families::AbstractVector{<:Pair},
     return map(j -> first(families[j]) => nf[fcb.fi[j][fcb.di[j]]], eachindex(families))
 end
 """
-    cross_sectional_fold_choice(choice::PinnedChoice, pe::CrossSectionalFactorPrior,
+    cross_sectional_fold_choice(choice::PinnedChoice,
+                                families::Option{<:AbstractVector{<:Pair}},
                                 st::CrossSectionalCarryState)
-    cross_sectional_fold_choice(choice::BatchChoice, pe::CrossSectionalFactorPrior,
+    cross_sectional_fold_choice(choice::BatchChoice, families::Nothing,
+                                st::CrossSectionalCarryState)
+    cross_sectional_fold_choice(choice::BatchChoice, families::AbstractVector{<:Pair},
                                 st::CrossSectionalCarryState)
 
 Applies the Choice Rule of a Cross-Sectional Factor Prior at a step of its carry fold.
 
-A pinned choice keeps the dropped members of the first fit, which the state records. A batch choice chooses each automatic member again over every observation after the warm-up. It reads the sums that the state carries, with the rule of [`factor_family_basis`](@ref): the member with the largest sum of absolute benchmark-weighted exposures, and the first such member on a tie. The state adds the rows to the sums in the order of the batch fit, so the two choose the same member. When the member moves, [`cross_sectional_fold_move`](@ref) folds the move: it solves no observation of full rank again, and folds the factor prior again over every fitted factor return.
+The caller passes `pe.families`, and the method reads the type of the field and no type parameter of the prior.
+
+A pinned choice keeps the dropped members of the first fit, which the state records. A batch choice with no constrained Factor Family chooses nothing. A batch choice chooses each automatic member again over every observation after the warm-up. It reads the sums that the state carries, with the rule of [`factor_family_basis`](@ref): the member with the largest sum of absolute benchmark-weighted exposures, and the first such member on a tie. The state adds the rows to the sums in the order of the batch fit, so the two choose the same member. When the member moves, [`cross_sectional_fold_move`](@ref) folds the move: it solves no observation of full rank again, and folds the factor prior again over every fitted factor return.
 
 # Arguments
 
-  - `choice`: The Choice Rule of `pe`.
-  - `pe`: Cross-Sectional Factor Prior estimator.
+  - `choice`: The Choice Rule of the prior.
+  - `families`: The constrained Factor Families of the prior, `pe.families`, or `nothing`.
   - `st`: The state after the rows of the step.
 
 # Returns
 
-  - `families::Option{<:Vector{<:Pair}}`: Pairs of `family label => dropped member`, or `nothing`.
+  - `dropped::Option{<:Vector{<:Pair}}`: Pairs of `family label => dropped member`, or `nothing`.
 
 # Related
 
@@ -925,24 +932,22 @@ A pinned choice keeps the dropped members of the first fit, which the state reco
   - [`BatchChoice`](@ref)
   - [`cross_sectional_carry_fold`](@ref)
 """
-function cross_sectional_fold_choice(::PinnedChoice, ::CrossSectionalFactorPrior,
+function cross_sectional_fold_choice(::PinnedChoice, ::Option{<:AbstractVector{<:Pair}},
                                      st::CrossSectionalCarryState)
     return st.families
 end
-function cross_sectional_fold_choice(::BatchChoice, pe::CrossSectionalFactorPrior,
+function cross_sectional_fold_choice(::BatchChoice, ::Nothing, ::CrossSectionalCarryState)
+    return nothing
+end
+function cross_sectional_fold_choice(::BatchChoice, families::AbstractVector{<:Pair},
                                      st::CrossSectionalCarryState)
     C = reshape(st.sums, 1, :)
-    return map(eachindex(pe.families)) do j
+    return map(eachindex(families)) do j
         idx = st.fcb.fi[j]
-        d = resolve_dropped_member(last(pe.families[j]), String(first(pe.families[j])), idx,
+        d = resolve_dropped_member(last(families[j]), String(first(families[j])), idx,
                                    st.nf, C)
-        return first(pe.families[j]) => st.nf[idx[d]]
+        return first(families[j]) => st.nf[idx[d]]
     end
-end
-function cross_sectional_fold_choice(::BatchChoice,
-                                     ::CrossSectionalFactorPrior{<:Any, <:Any, Nothing},
-                                     ::CrossSectionalCarryState)
-    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1361,7 +1366,7 @@ function cross_sectional_carry_fold(pe::CrossSectionalFactorPrior,
     # one row, so the step brings `m >= 1` new observations. A variance estimator that does
     # not fold has no state to carry, so every step fits every observation again, over the
     # carried histories.
-    families = cross_sectional_fold_choice(pe.choice, pe, st)
+    families = cross_sectional_fold_choice(pe.choice, pe.families, st)
     mv = cross_sectional_fold_move(pe, st, families, m)
     stepped = isnothing(mv) ? nothing : cross_sectional_fold_step(pe, mv, families, m)
     st, stepped = if isnothing(stepped)
@@ -1372,33 +1377,30 @@ function cross_sectional_carry_fold(pe::CrossSectionalFactorPrior,
     return cross_sectional_carry_outputs(pe, st, stepped)
 end
 """
-    fold_prior_step(pe::CrossSectionalFactorPrior{<:Any, …, <:Option{<:CrossSectionalCarryState}},
-                    rd::ReturnsResult, gaps::Option{<:AbstractVector{Bool}})
+    fold_prior_step(pe::CrossSectionalFactorPrior, rd::ReturnsResult,
+                    gaps::Option{<:AbstractVector{Bool}})
 
-Folds the observations of a [`ReturnsResult`](@ref) into a Cross-Sectional Factor Prior on its carry route.
+Folds the observations of a [`ReturnsResult`](@ref) into a Cross-Sectional Factor Prior, by the type of its `cache`.
 
-This is the carry form of [`fold_prior_step`](@ref), the fold of every prior that [`partial_fit!`](@ref) over a `ReturnsResult` takes.
+This is the method of [`fold_prior_step`](@ref) for a Cross-Sectional Factor Prior, the fold of every prior that [`partial_fit!`](@ref) over a `ReturnsResult` takes. It dispatches on the type of the prior alone. Its method with the state `cache` selects the fold by the type of `pe.cache`. A field added to the prior thus leaves the fold of each state unchanged.
 
 An unwrapped prior follows the rule of the carry fold: it folds what folds and refits the rest. Its first step seeds a [`CrossSectionalCarryState`](@ref), as the carry of [`EmpiricalPrior`](@ref) seeds its own state. Each step computes the Factor Exposures and the observed factors of the new observations from the carried panel rows, runs the regression on the new observations alone, and folds the idiosyncratic variance and the factor prior. A prior whose tree reads the Exogenous Series, as [`reads_exogenous_series`](@ref) answers, records it, so each step must bring it. [`cross_sectional_carry_fold`](@ref) states the step. The call with no data `prior(pe)` equals the batch fit over the folded observations up to rounding, until a [`SeedWindow`](@ref) or a [`PinnedChoice`](@ref) keeps a value of the first fit. A pinned choice is recorded in the state, and `families` stays as the caller wrote it.
 
-[`Online`](@ref) seeds the `cache` with a [`SampleBufferState`](@ref) instead, and the prior refits through the refit method of [`fold_prior_step`](@ref). The method narrows `cache` to the state of the carry fold, so a buffer reaches that route. The matrix form refuses through the generic method, because a matrix carries no Asset Panel, and the prior reads its Factor Exposures off one.
+[`Online`](@ref) seeds the `cache` with a [`SampleBufferState`](@ref) instead, and the prior then refits: the fold of [`refit_prior_fold`](@ref), then its Choice Rule with [`cross_sectional_pin_choice`](@ref). The matrix form refuses through the generic method, because a matrix carries no Asset Panel, and the prior reads its Factor Exposures off one.
 
 # Algorithm
 
- 1. Seed an empty [`CrossSectionalCarryState`](@ref) when `pe.cache` is `nothing`, after the refusal of a member that holds a state, with [`assert_cold_carry_entry`](@ref). Copy a state that is not the newest one of its lineage with [`cross_sectional_carry_own`](@ref), because the step appends to its histories in place.
- 2. Fold `rd` and `gaps` with [`cross_sectional_carry_fold`](@ref). The step succeeded, so record the state it returns as the newest one of its lineage in `tip`. A step that throws leaves the counter, and the next step of the same state writes the same spare rows.
- 3. Rebuild the prior with the state.
+ 1. Pass `pe.cache` to the method of `fold_prior_step` that takes the state. It takes the carry fold for `nothing` or a [`CrossSectionalCarryState`](@ref), and the refit for any other state.
 
 # Arguments
 
-  - `pe`: Cross-Sectional Factor Prior estimator with no state, or with the state of its carry fold.
+  - `pe`: Cross-Sectional Factor Prior estimator with no state, with the state of its carry fold, or with a sample buffer.
   - $(arg_dict[:rd]) Its `pnl` is a time-varying Asset Panel.
   - `gaps`: One mark for each observation of `rd`, `true` at an observation with a Shared Series gap, or `nothing`.
 
 # Validation
 
-  - With `pe.cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref).
-  - The rules of [`cross_sectional_carry_fold`](@ref).
+  - The rules of the method of `fold_prior_step` that takes the state.
 
 # Returns
 
@@ -1414,19 +1416,65 @@ An unwrapped prior follows the rule of the carry fold: it folds what folds and r
   - [`prior`](@ref)
   - [`AbstractChoiceRule`](@ref)
 """
-function fold_prior_step(pe::CrossSectionalFactorPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                                       <:Any, <:Any, <:Any, <:Any, <:Any,
-                                                       <:Any, <:Any, <:Any, <:Any, <:Any,
-                                                       <:Any, <:Any, <:Any, <:Any, <:Any,
-                                                       <:Any, <:Any, <:Any, <:Any, <:Any,
-                                                       <:Any, <:Any, <:Any, <:Any, <:Any,
-                                                       <:Option{<:CrossSectionalCarryState}},
-                         rd::ReturnsResult, gaps::Option{<:AbstractVector{Bool}})
-    assert_cold_carry_entry(pe, pe.cache, "CrossSectionalFactorPrior")
-    st = if isnothing(pe.cache)
+function fold_prior_step(pe::CrossSectionalFactorPrior, rd::ReturnsResult,
+                         gaps::Option{<:AbstractVector{Bool}})
+    return fold_prior_step(pe, pe.cache, rd, gaps)
+end
+"""
+    fold_prior_step(pe::CrossSectionalFactorPrior,
+                    cache::Option{<:CrossSectionalCarryState}, rd::ReturnsResult,
+                    gaps::Option{<:AbstractVector{Bool}})
+    fold_prior_step(pe::CrossSectionalFactorPrior, cache::AbstractPartialFitState,
+                    rd::ReturnsResult, gaps::Option{<:AbstractVector{Bool}})
+
+Takes the step of a Cross-Sectional Factor Prior by the type of its state.
+
+The method of [`fold_prior_step`](@ref) with no state passes `pe.cache` as `cache`. The step thus reads the type of the state and no type parameter of the prior. With no state or the state of the carry fold, the step takes the carry fold. With any other state, such as the [`SampleBufferState`](@ref) that [`Online`](@ref) seeds, it refits.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. The carry fold, `cache` at `nothing` or a [`CrossSectionalCarryState`](@ref):
+
+     1. Seed an empty [`CrossSectionalCarryState`](@ref) when `cache` is `nothing`, after the refusal of a member that holds a state, with [`assert_cold_carry_entry`](@ref). Copy a state that is not the newest one of its lineage with [`cross_sectional_carry_own`](@ref), because the step appends to its histories in place.
+     2. Fold `rd` and `gaps` with [`cross_sectional_carry_fold`](@ref). The step succeeded, so record the state it returns as the newest one of its lineage in `tip`. A step that throws leaves the counter, and the next step of the same state writes the same spare rows.
+     3. Rebuild the prior with the state.
+
+ 2. The refit, any other state: fold `rd` and `gaps` with [`refit_prior_fold`](@ref), and pin the dropped members under a [`PinnedChoice`](@ref) with [`cross_sectional_pin_choice`](@ref).
+
+# Arguments
+
+  - `pe`: Cross-Sectional Factor Prior estimator.
+  - `cache`: The state of `pe`, `pe.cache`.
+  - $(arg_dict[:rd]) Its `pnl` is a time-varying Asset Panel.
+  - `gaps`: One mark for each observation of `rd`, `true` at an observation with a Shared Series gap, or `nothing`.
+
+# Validation
+
+  - With `cache` at `nothing`, no member of `pe` holds a partial-fit state. The carry reads every member as configuration, and keeps each state that it folds in its own state, so a state that the caller folded into a member would enter the first step, and the prior would no longer equal the batch fit. An `ArgumentError` is thrown otherwise, and it names the path of the state, see [`assert_cold_carry_entry`](@ref).
+  - For the carry fold, the rules of [`cross_sectional_carry_fold`](@ref). For the refit, the rules of [`refit_prior_fold`](@ref) and of [`cross_sectional_pinned_families`](@ref).
+
+# Returns
+
+  - `pe::CrossSectionalFactorPrior`: The prior, with its `cache` field set to the state after the last observation.
+
+# Related
+
+  - [`fold_prior_step`](@ref)
+  - [`CrossSectionalCarryState`](@ref)
+  - [`cross_sectional_carry_fold`](@ref)
+  - [`refit_prior_fold`](@ref)
+  - [`cross_sectional_pin_choice`](@ref)
+"""
+function fold_prior_step(pe::CrossSectionalFactorPrior,
+                         cache::Option{<:CrossSectionalCarryState}, rd::ReturnsResult,
+                         gaps::Option{<:AbstractVector{Bool}})
+    assert_cold_carry_entry(pe, cache, "CrossSectionalFactorPrior")
+    st = if isnothing(cache)
         CrossSectionalCarryState()
     else
-        cross_sectional_carry_own(pe.cache)
+        cross_sectional_carry_own(cache)
     end
     st = cross_sectional_carry_fold(pe, st, rd, gaps)
     st.tip[] = st.buf.n

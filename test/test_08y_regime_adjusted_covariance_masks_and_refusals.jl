@@ -487,3 +487,47 @@ end
     end
     @test worst_cov > -1e-14
 end
+
+@testset "the update keeps every state exactly symmetric, so no read symmetrises (#2529)" begin
+    # A panel with every gap that the update meets: a late listing, a delisting, an inactive
+    # spell with a return after it, holidays of one and of two assets on one row, and a zero
+    # return. Entries `(i, j)` and `(j, i)` are one number after each row, under every centring,
+    # on both paths, with and without HAC, with its floor and with each timing of its volatility.
+    # So the reads are exactly symmetric, and none of them symmetrises a block.
+    T, N = 80, 6
+    X = 0.01 .* randn(StableRNG(2529), T, N) .+ 0.002
+    A = trues(T, N)
+    A[1:12, 4] .= false
+    A[50:end, 5] .= false
+    A[30:41, 6] .= false
+    X[.!A] .= NaN
+    X[20, 2] = NaN
+    X[33, 1] = NaN
+    X[60, 2:3] .= NaN
+    X[44, 1] = 0.0
+    symmetric(m) = !isa(m, AbstractMatrix) || isequal(m, permutedims(m))
+    hacs = ((; hac_lags = nothing), (; hac_lags = 2, hac_floor = PerTermHacFloor()),
+            (; hac_lags = 3, hac_vol_before = VolatilityAfterUpdate()))
+    for centring in (PreCentred(), ZeroStartCentring(), EstimatedCentring()),
+        cor_decay in (nothing, 0.95), hac in hacs
+
+        ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = cor_decay,
+                                                 min_obs = 3, regime_min_obs = 2,
+                                                 centring = centring, hac...)
+        exact = true
+        for t in axes(X, 1)
+            ce = partial_fit!(ce, view(X, t, :); active_mask = view(A, t, :))
+            c = ce.cache
+            exact &= all(symmetric(getfield(c, f)) for f in fieldnames(typeof(c)))
+            idx = findall(c.active)
+            reads = Any[PO.regime_adjusted_covariance(c, ce; repair = false),
+                        PO.regime_adjusted_covariance(c, ce),
+                        PO.regime_covariance_block(c, ce, idx)]
+            if PO.has_separate_cor_decay(ce) && !isempty(idx)
+                push!(reads, PO.pair_weighted_correlation(c, idx, ce.min_val))
+            end
+            exact &= all(symmetric, reads)
+        end
+        @test exact
+    end
+end

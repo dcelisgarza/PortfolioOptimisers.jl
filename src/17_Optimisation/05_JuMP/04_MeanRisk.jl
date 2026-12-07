@@ -27,7 +27,7 @@ Keywords correspond to the struct's fields.
     """
     The [`JuMPOptimisationResult`](@ref) that holds the resolved bundle of the optimiser, the return code, the solution and the model.
     """
-    jr
+    jr <: JuMPOptimisationResult
     """
     $(field_dict[:r_res])
     """

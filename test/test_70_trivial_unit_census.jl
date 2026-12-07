@@ -266,6 +266,7 @@ end
                                                         (:effective_observation_count, :observation_count) => "(interface) `observation_count` walks the composites by their fields, so its composites call it: it is a function of its own, not a worker of `effective_observation_count` (#2116, #2092)",
                                                         (:partial_fit!, :fold_rows) => "(interface) the block arms of `SimpleExpectedReturns`, `SimpleVariance`, `GeneralCovariance` and `Covariance` share the loop over the rows of a Welford update. No one method can hold it: the fallback method of `Covariance`, which refuses a moment algorithm, is ambiguous with a method on their union (rule 3, #2285)",
                                                         (:partial_fit, :partial_fit!) => "(b) a measured loss (rule 4): the overrides of `Coskewness` and `Cokurtosis` fold one row in 0.11 ms and 0.46 MiB, and 6.27 ms and 13.2 MiB, where the driver `partial_fit!(copy_states(est), x)` takes 0.13 ms and 0.67 MiB, and 6.86 ms and 19.6 MiB, at 30 assets (#2092, remeasured by #2228)",
+                                                        (:fit_rows_message, :fields_rows_message) => "public: (a) the keyword form of a public verb passes `active_mask` as a slot of the walk of the fields of an estimator, which `leaf_rows_message` shares (rule 3, #2604, #2613, #2627)",
                                                         # src/09_ConstraintGeneration (#2096).
                                                         (:rebase_linear_constraints, :project_linear_constraint) => "(interface) `project_linear_constraint` walks a `LinearConstraint` by its fields `ineq` and `eq`, so its composite method calls it: it is a function of its own, and its body does not move into `rebase_linear_constraints` (#2116, #2096)",
                                                         # src/11_UncertaintySets (#2098).
@@ -290,6 +291,7 @@ end
                                                         (:variance_risk_bounds_val, :Frontier) => "(interface) a public interface verb with one method for each form of a bound: the frontier method rebuilds the sweep in the units of the formulation through the constructor `Frontier`, whose keyword constructor takes no `factor`, as the other methods convert a number or a vector (rule 3, #2101, the review of #2072)",
                                                         (:variance_risk_bounds_val, :TrackedRiskBound) => "(interface) the twin of the frontier methods of this interface verb: it rebuilds the request of a tracking builder with the conversion of the formulation (rule 3, #2283)",
                                                         (:set_allocation_set_constraints!, :set_allocation_set_constraints!) => "public: (a) the direct call on a `BoundedAllocationSet`, `(model, set, w, X, pr = nothing)`, converts to the canonical form `(model, set, nothing)`, as the direct call on a programme set resolves its step to `(model, set, cbr)` (rule 5, #2102)",
+                                                        (:expert_weighting_step, :ProjectionStep) => "(b) a constructor owns no default, so the `Nothing` arm stays in front of `ProjectionStep`: outside a fold the weighting of an `ExpertMixture` has no step (#2109, #2485)",
                                                         # src/18_ExpectedReturns (#2104).
                                                         (:expected_risk, :expected_return) => "(interface) the method of `ExpectedReturn` calls `expected_return`, a shared public verb (rule 3, #2104). The pair, not the name, is kept, because another pair of `expected_risk` is still pending",
                                                         (:expected_risk, :expected_ratio) => "(interface) the method of `ExpectedReturnRiskRatio` calls `expected_ratio`, a shared public verb (rule 3, #2104). The pair, not the name, is kept, because another pair of `expected_risk` is still pending",
@@ -378,6 +380,7 @@ end
                                                :coskewness => "its Coverage Universe method of a panel shares the callee `coverage_panel_moment` with 7 other functions (rule 3, #2092)",
                                                :coverage_inner_corrected => "3 functions share its callee `partial_fit_corrected` (rule 3, #2092)",
                                                :supports_partial_fit => "its callee `folds` is a shared public verb, and a driver of the hook must call it (rule 3, #2089, #2092)",
+                                               :mcd_reweight_message => "3 functions share its callee `mcd_correction_message` (rule 3, #2612)",
                                                # src/09_ConstraintGeneration (#2297).
                                                :position_constraints => "one method for each form of a resolved constraint: the `LinearConstraint` form calls the constructor of `PositionConstraint`, and the `nothing` and vector forms give another answer (rule 3, #2297)",
                                                # src/11_UncertaintySets (#2098).
@@ -393,10 +396,12 @@ end
                                                :range_tails => "an interface verb: each method builds `RangeTails`, the public type of its contract, and the method of `GenericValueatRiskRange` passes the two tails that the caller stated (rule 3, #2113, #2100)",
                                                # src/10_Prior (#2097).
                                                :dup_elim_sum_view => "4 functions share its callee `dup_elim_sum_matrices` (rule 3, #2097)",
+                                               :cross_sectional_least_count => "one method for each form of a floor of rows or assets: its method on a fraction calls `fraction_ceil`, which 4 functions share (rule 3, #2661)",
                                                :scenario_factory => "its callee `factory` is a shared public verb (rule 3, #2097)",
                                                :prior_probability_factory => "its callee `factory` is a shared public verb, and its other methods walk the composites of the prior tree (rule 3, #2116, #2097)",
                                                :regression_factor_names => "its callee `cs_diagnostic_factor_names` is a shared public verb (rule 3, #2097)",
                                                :leverage_one_residuals => "4 functions share its callee `leverage_one_nan` (rule 3, #2097)",
+                                               :cross_sectional_no_asset_prior => "3 functions share its callee `warned_no_asset_prior` (rule 3, #2602)",
                                                :forget_row_positions => "3 functions share its callee `set_row_key` (rule 3, #2097)",
                                                :systematic_processing! => "a public contract verb: its `::Nothing` arm on the empty slot has a body of its own, and its `SystematicRepair` method calls `sample_matrix_processing!`, which other functions share (rule 3, #2108, #2111, #2097)",
                                                # src/17_Optimisation/05_JuMP (#2101).
@@ -430,6 +435,9 @@ end
                                                :fold_context_names => "one method for each state of a row owner: a `Blend` forwards to its state, a returns buffer holds the names, and the buffer of `Online(blend)` reads the names of its data through `input_universe`, which 4 functions share (rule 3, #2624)",
                                                :reprojection => "its callee `project` is a shared public verb (rule 3, #2102)",
                                                :blend_projection => "its callee `project` is a shared public verb (rule 3, #2102)",
+                                               :loss_mask => "one method for each objective: the `LogWealth` method calls `relative_mask`, a shared public verb, because log wealth prices every active asset (rule 3, #2405)",
+                                               :beside_iterate! => "one method for each form of the forecaster state: a state of the type that the iterate state holds is written in place, a state of another type goes to the constructor of `AllocationIterateState`, and `nothing` keeps nothing. The write in place and the `nothing` are other answers than a new state, so the function dispatches over the forms and stays (rule 3, #2491)",
+                                               :optimiser_coverage_flags => "one method for each kind of optimiser: an optimiser with no prior, or a result, calls `window_coverage_flags`, which 3 functions share, on the raw rows, and the other methods read the frame of the prior of the fit (rule 3, #2503)",
                                                # src/18_ExpectedReturns (#2104).
                                                :difference_risk => "its method of `ExpectedReturn` calls `resolved_expected_return`, which 5 functions share (rule 3, #2104)",
                                                # src/17_Optimisation outside the JuMP and the online optimisers (#2103).
@@ -437,6 +445,7 @@ end
                                                :with_position_id => "its callee is the constructor of a type, `MultiPeriodPredictionResult` (rule 3, #2103)",
                                                :herc_unitary_risks => "2 functions share its callee `unitary_expected_risks` (rule 3, #2103)",
                                                :fold_evaluation => "one method for each scheme: each builds the record `FoldEvaluation`, the constructor of a type (rule 3, #2103)",
+                                               :reader_coverage_flags => "one method for each form of a reader of a split: any reader calls `coverage_flags`, which 7 functions share, an optimiser calls `optimiser_coverage_flags`, which 4 functions share, and a vector of candidates intersects their flags (rule 3, #2503)",
                                                :scorer_ranking => "one method for each form of the return of a member under `s_sca = EachValue()`: a value vector is checked and scaled, an index keeps one candidate whatever `n_best` is, and any other form meets the refusal. Its callee `finite_candidate_order` is the verb of the order, which 2 functions share (rule 3, #2001)",
                                                # src/19_FactorAttribution (#2105).
                                                :attribution_idiosyncratic_covariance => "4 functions share its callee `assert_attribution_field`, the check of a field of the block (rule 3, #2105)",
@@ -459,6 +468,7 @@ end
                                                :assert_online_owner => "3 functions share its callee `assert_online_entry` (rule 3, #2106)",
                                                :window_bigger_is_better => "its callee `bigger_is_better` is a shared public verb (rule 3, #2106)",
                                                :window_values => "its callee `asset_scores` is a shared public verb (rule 3, #2106)",
+                                               :owner_coverage_flags => "one method for each owner of the rows of a pipeline: a prior reads its own frame, an optimiser calls `optimiser_coverage_flags`, which 4 functions share, and any other owner calls `coverage_flags`, which 7 functions share (rule 3, #2503)",
                                                :weight_mass_grid => "2 functions share its callee `pipeline_lens_val_grid` (rule 3, #2106)")
     # The debt that #2072 removes. Do not add a pair: fix the wrapper. #2107 removed the last
     # pair.

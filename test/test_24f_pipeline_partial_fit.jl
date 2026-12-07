@@ -5,7 +5,7 @@ A Pipeline is a host: `partial_fit!(pipe, data)` walks the steps in order and fo
 block into the row owner — the prior step, else the optimiser step — and `fit(pipe)` with no
 data reads the fitted `PipelineResult` out. The steps before the owner fall into three
 classes. A row-local step (`PricesToReturns`, `PriceGapFill` with a carried price,
-`MissingDataFilter` at `row_thr = 1`) folds and emits the transformed rows; a universe-only
+`MissingDataFilter` at `row_t = 1`) folds and emits the transformed rows; a universe-only
 step (a selector, the column filter) folds nothing and is refitted at the read-out over the
 owner's rows, its universe applied as a view of the owner's state; a window-valued step is
 refused at warm-up by name, and `Online(pipe)` is the declared refit that admits it.
@@ -67,7 +67,7 @@ what keeps the JuMP families cheap.
 
     @testset "Stepped 1:t then fit(pipe) equals fit(pipe, data[1:t]), step for step" begin
         prices_pipe = Pipeline(;
-                               steps = (PriceGapFill(), MissingDataFilter(; col_thr = 0.05),
+                               steps = (PriceGapFill(), MissingDataFilter(; col_t = 0.05),
                                         PricesToReturns(), EmpiricalPrior(), mr))
         returns_pipe = Pipeline(;
                                 steps = (ScoreSelector(; score = MeanReturn(),
@@ -173,11 +173,11 @@ what keeps the JuMP families cheap.
         @test isequal(values(blk.X),
                       values(apply_preprocessing(fit_preprocessing(est_s),
                                                  rows(pr, 95:120)).X))
-        for col_thr in (0.0, 0.05, 0.5)
-            est, online = online_rows(MissingDataFilter(; col_thr = col_thr), pr, uneven)
+        for col_t in (0.0, 0.05, 0.5)
+            est, online = online_rows(MissingDataFilter(; col_t = col_t), pr, uneven)
             @test isequal(values(online.X), values(pr.X))
             @test fit_preprocessing(est).nx ==
-                  fit_preprocessing(MissingDataFilter(; col_thr = col_thr), pr).nx
+                  fit_preprocessing(MissingDataFilter(; col_t = col_t), pr).nx
         end
         # A state merges by block: two halves fold to the whole.
         a = po.partial_fit!(PricesToReturns(; gap_return_alg = CatchUpGapReturn()),
@@ -258,7 +258,7 @@ what keeps the JuMP families cheap.
         Pj[100:end, 1] .*= 10
         prp = price_ingestion(PriceIngestion(), TimeArray(ts, Pj, nx))
         jpipe = Pipeline(;
-                         steps = (PriceGapFill(), MissingDataFilter(; col_thr = 0.05),
+                         steps = (PriceGapFill(), MissingDataFilter(; col_t = 0.05),
                                   PriceJumpFilter(), PricesToReturns(), EmpiricalPrior(),
                                   InverseVolatility()))
         spipe = stepped(jpipe, prp, [1:60, 61:99, 100:100, 101:130])
@@ -271,13 +271,13 @@ what keeps the JuMP families cheap.
         Pe = [NaN 1.0; 10.0 1.0; 10.0 9.0; 10.0 9.0]
         pre = price_ingestion(PriceIngestion(), TimeArray(ts[1:4], Pe, ["A", "B"]))
         epipe = Pipeline(;
-                         steps = (MissingDataFilter(; col_thr = 0.0), PriceJumpFilter(),
+                         steps = (MissingDataFilter(; col_t = 0.0), PriceJumpFilter(),
                                   PricesToReturns(), EmpiricalPrior(), InverseVolatility()))
         @test_throws po.IsEmptyError fit(epipe, pre)
         @test_throws po.IsEmptyError fit(stepped(epipe, pre, [1:2, 3:4]))
         # The two window-valued configurations and a caller's algorithm answer `false`.
         @test !po.supports_partial_fit(PriceGapFill(; fill = MeanValue()))
-        @test !po.supports_partial_fit(MissingDataFilter(; row_thr = 0.5))
+        @test !po.supports_partial_fit(MissingDataFilter(; row_t = 0.5))
         @test po.supports_partial_fit(PriceGapFill()) &&
               po.supports_partial_fit(MissingDataFilter()) &&
               po.supports_partial_fit(PricesToReturns())
@@ -286,7 +286,7 @@ what keeps the JuMP families cheap.
                                                        gap_return_alg = SpreadGapReturn()))
         @test_throws ArgumentError po.partial_fit!(PriceGapFill(; fill = MeanValue()),
                                                    rows(pr, 1:10))
-        @test_throws ArgumentError po.partial_fit!(MissingDataFilter(; row_thr = 0.5),
+        @test_throws ArgumentError po.partial_fit!(MissingDataFilter(; row_t = 0.5),
                                                    rows(pr, 1:10))
         # A block that changes the universe is refused by name.
         @test_throws ArgumentError po.partial_fit!(po.partial_fit!(PriceGapFill(),
@@ -360,7 +360,7 @@ what keeps the JuMP families cheap.
         pr4 = price_ingestion(PriceIngestion(), TimeArray(ts4, P4, ["A", "B", "C", "D"]))
         sel = ScoreSelector(; score = MeanReturn(), rule = RankRule(; best = 2))
         pipe4 = Pipeline(;
-                         steps = (PriceGapFill(), MissingDataFilter(; col_thr = 0.09),
+                         steps = (PriceGapFill(), MissingDataFilter(; col_t = 0.09),
                                   PricesToReturns(), sel, EmpiricalPrior(),
                                   InverseVolatility()))
         spipe = stepped(pipe4, pr4, [1:40])
@@ -670,7 +670,7 @@ what keeps the JuMP families cheap.
         P2[5:40, 2] .= NaN
         pr2 = price_ingestion(PriceIngestion(), TimeArray(ts, P2, nx))
         gpipe = Pipeline(;
-                         steps = (PriceGapFill(), MissingDataFilter(; col_thr = 0.1),
+                         steps = (PriceGapFill(), MissingDataFilter(; col_t = 0.1),
                                   PricesToReturns(), EmpiricalPrior(), hrp))
         b = cross_val_predict(gpipe, pr2, rolling)
         o = cross_val_predict(po.Online(gpipe; max_history = w), pr2, capped)
@@ -741,8 +741,7 @@ what keeps the JuMP families cheap.
                                               online_cv))
         @test occursin("partial_fit_transform", msg) && occursin("Online(pipe)", msg)
         # The two window-valued configurations.
-        for step in
-            (PriceGapFill(; fill = MeanValue()), MissingDataFilter(; row_thr = 0.5))
+        for step in (PriceGapFill(; fill = MeanValue()), MissingDataFilter(; row_t = 0.5))
             msg = refusal(() -> cross_val_predict(Pipeline(;
                                                            steps = (step, PricesToReturns(),
                                                                     EmpiricalPrior(), hrp)),

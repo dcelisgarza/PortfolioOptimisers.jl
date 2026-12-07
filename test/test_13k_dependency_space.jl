@@ -378,7 +378,7 @@ PO.pipe_reads(::DSEveryRowSpace) = (:returns, :prior)
     @test_throws ArgumentError PO.allocation_set_prior(new, nothing)
     # The start projects only on a set that reads no row.
     w0 = fill(0.25, 4)
-    @test PO.project_start(EntropicProjection(), new, w0) === w0
+    @test PO.project_start(EntropicProjection(), new, w0, nothing) === w0
     # A node that only an earlier snapshot holds drops its row, as it did.
     Wb, _, _ = walk(set(DSEveryRowSpace(DependencySpace()); val = "B <= 0.1"), DS_SERIES)
     Wc, _, _ = walk(set(DependencySpace(); val = "B <= 0.1"),
@@ -393,5 +393,8 @@ PO.pipe_reads(::DSEveryRowSpace) = (:returns, :prior)
     late = ReturnsResult(; nx = DS_NX, X = Xp, ts = DS_TS, ng = ["g"], G = DS_SERIES.G,
                          pnl = AssetPanel(; amsk = am, emsk = copy(am)))
     @test count(walk(old, late)[3]) == 34
-    @test !any(walk(new, late)[3])
+    # While D is inactive, the head leaves it out of the step (#2346), and the cap on S has
+    # no solution without it, so the set holds those 20 steps. From its listing on, the set
+    # keeps it, where the earlier rule held until the graph G2 came in force.
+    @test findall(walk(new, late)[3]) == 1:20
 end

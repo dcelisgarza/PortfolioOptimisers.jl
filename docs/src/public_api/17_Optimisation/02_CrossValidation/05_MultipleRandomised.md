@@ -10,7 +10,7 @@ PortfolioOptimisers.NumberSubsetsEstimator
 PortfolioOptimisers.WindowSizeEstimator
 MultipleRandomised
 MultipleRandomisedResult
-Base.split(mrcv::MultipleRandomised, rd::Prices_RR)
+Base.split(mrcv::MultipleRandomised, rd::Prices_RR, reader = nothing)
 ```
 
 ## References

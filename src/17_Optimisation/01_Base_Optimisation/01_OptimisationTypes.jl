@@ -549,7 +549,14 @@ end
 
 Return the frames that the fields of `x` add to the group of a head, for the frame walk.
 
-A head and the configuration that it holds walk every field of their type with [`reader_frames`](@ref), at the path that [`join_path`](@ref) gives. A field that holds no reader adds nothing through the default method of `reader_frames`. An inner optimiser and a fallback have no method either, so the walk stops at them, because each one is a head with its own group. A new slot that holds a reader therefore joins the group with no edit here. An owner that never reads one of its fields passes the other `names`, as a [`ProgrammeAllocationSet`](@ref) that fits no prior does for its `pe`.
+A head and the configuration that it holds walk every field of their type with [`slot_frames`](@ref). A field whose type holds no reader, such as `nothing`, adds no path and no frames. Any other field that holds no reader adds nothing through the default method of [`reader_frames`](@ref). An inner optimiser and a fallback have no method either, so the walk stops at them, because each one is a head with its own group. A new slot that holds a reader therefore joins the group with no edit here. An owner that never reads one of its fields passes the other `names`, as a [`ProgrammeAllocationSet`](@ref) that fits no prior does for its `pe`.
+
+The raw readers of every field go into one vector, so the walk joins no frames for a field that adds nothing. The walk reads each field by its name, and it selects the method for the field when it runs. A new type of head thus compiles no walk of its own. A walk that unrolls the fields at compile time ran faster, but it compiled for up to 60 ms for each new head configuration.
+
+# Algorithm
+
+ 1. For each field of `x` in `names`, in order, append the raw readers of [`slot_frames`](@ref) to one vector with [`append_frames!`](@ref).
+ 2. The fields state the Excess Frame when one field states it.
 
 # Arguments
 
@@ -560,25 +567,30 @@ A head and the configuration that it holds walk every field of their type with [
 
 # Returns
 
-  - `fr::ReturnsFrames`: The frames of the fields of `x`, joined with [`merge_frames`](@ref).
+  - `fr::ReturnsFrames`: The frames of the fields of `x`, in the order of the fields.
 
 # Related
 
   - [`group_frames`](@ref)
   - [`reader_frames`](@ref)
+  - [`slot_frames`](@ref)
   - [`warn_raw_readers`](@ref)
 """
 function field_frames(x, path::AbstractString, refit::Bool,
                       names::Tuple = fieldnames(typeof(x)))
-    return merge_frames(map(f -> reader_frames(getfield(x, f), join_path(path, f),
-                                               refit)::ReturnsFrames, names)...)
+    raw = String[]
+    excess = false
+    for f in names
+        excess |= append_frames!(raw, slot_frames(getfield(x, f), path, f, refit))
+    end
+    return ReturnsFrames(excess, raw)
 end
 """
     composite_frames(x, path::AbstractString, refit::Bool) -> ReturnsFrames
 
 Return the frames that the fields of a composite risk measure add to the group of a head, and build no path when no field holds a reader.
 
-A composite, such as a ratio measure or an [`ExpectedReturn`](@ref), holds other measures, and one of them can hold a reader, such as an [`UncertaintySetVariance`](@ref) with a prior of its own. Most composites hold none. [`field_frames`](@ref) builds a path for each field, so the function asks [`holds_reader`](@ref) first, and a composite with no reader pays nothing for the walk. A head keeps [`field_frames`](@ref), because a head holds a reader in most cases. A new field that holds a reader joins the walk with no edit here.
+A composite, such as a ratio measure or an [`ExpectedReturn`](@ref), holds other measures, and one of them can hold a reader, such as an [`UncertaintySetVariance`](@ref) with a prior of its own. Most composites hold none. [`field_frames`](@ref) builds a path for each field whose type can hold a reader. The function therefore asks [`holds_reader`](@ref) first, and a composite with no reader pays nothing for the walk. A head keeps [`field_frames`](@ref), because a head holds a reader in most cases. A new field that holds a reader joins the walk with no edit here.
 
 # Algorithm
 

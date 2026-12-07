@@ -623,7 +623,7 @@ Compute the entropy pooling prior moments of the asset returns, with moment view
 
 # Returns
 
-  - `pr::LowOrderPrior`: Prior result that holds the asset returns, the posterior mean and covariance, the posterior probability weights, the effective number of scenarios, the Kullback-Leibler divergence and the factor block of the last refit.
+  - `pr::LowOrderPrior`: Prior result that holds the asset returns, the posterior mean and covariance, the posterior probability weights, the effective number of scenarios, the Kullback-Leibler divergence and the factor block of the last refit. When the wrapped prior prices no asset, the result is the `NaN` estimate of the wrapped prior, and its posterior probabilities are the prior probabilities.
 
 # Related
 
@@ -693,7 +693,7 @@ Compute the entropy pooling prior moments of the asset returns, with the views a
 
 # Algorithm
 
- 1. Fit the wrapped prior estimator with [`ep_wrapped_prior`](@ref). The result is `pr` and the prior probabilities `w0` on its rows. The fit sets the observation axis. `T` is `size(pr.X, 1)`, which is smaller than `size(X, 1)` when a nested prior drops rows. The probabilities are `pe.w` when the caller gives one, `pr.w` when the fit returns one, and the uniform `1/T` otherwise. [`prior_probability_factory`](@ref) puts the `pe.w` of the caller on the rows that each weighted field of the wrapped estimator reads, and the fit of `pr` uses it. Before that fit, [`scenario_count`](@ref) reads `T` with only the steps that drop rows, so most wrapped priors need no fit for it. When the fit under `pe.w` returns its own `pr.w`, a nested prior solved its views from `pe.w`. Then `w0` is `pr.w`, the posterior of the nested prior.
+ 1. Fit the wrapped prior estimator with [`ep_wrapped_prior`](@ref). The result is `pr` and the prior probabilities `w0` on its rows. The fit sets the observation axis. `T` is `size(pr.X, 1)`, which is smaller than `size(X, 1)` when a nested prior drops rows. The probabilities are `pe.w` when the caller gives one, `pr.w` when the fit returns one, and the uniform `1/T` otherwise. [`prior_probability_factory`](@ref) puts the `pe.w` of the caller on the rows that each weighted field of the wrapped estimator reads, and the fit of `pr` uses it. Before that fit, [`scenario_count`](@ref) reads `T` with only the steps that drop rows, so most wrapped priors need no fit for it. When the fit under `pe.w` returns its own `pr.w`, a nested prior solved its views from `pe.w`. Then `w0` is `pr.w`, the posterior of the nested prior. When `pr` prices no asset, see [`prices_no_asset`](@ref), no view applies, so return [`ep_posterior_result`](@ref) of `pr` under `w0`, the `NaN` estimate of the wrapped prior.
  2. Pin each choice of `pe.pe` under a [`PinnedChoice`](@ref) at this fit with [`pin_prior_choice`](@ref), so every refit reads the choice that the views read. Every refit goes through [`scenario_prior`](@ref), which holds the model of this fit, with its regression and its residual block. So the refit reads the scenarios that the views read.
  3. Get the Investable Mask of the fit and the universe of the views with [`investable_views`](@ref). Every view row uses only the investable columns, and the mask is the same at each stage. Make the prior that the views read with [`ep_view_prior`](@ref), at this fit and at each refit that a later stage reads.
  4. Make the empty constraint dictionary `epc`, the empty tail view vector `tvs`, the matrix `fixed` of the pinned moments, and the Departure Ledger.
@@ -728,7 +728,7 @@ Under `strict = false`, every row of every family can drop, and a stage then sta
 
 # Returns
 
-  - `pr::LowOrderPrior`: Prior result that holds the asset returns, the posterior mean and covariance, the posterior probability weights, the effective number of scenarios, the Kullback-Leibler divergence and the factor block of the last refit.
+  - `pr::LowOrderPrior`: Prior result that holds the asset returns, the posterior mean and covariance, the posterior probability weights, the effective number of scenarios, the Kullback-Leibler divergence and the factor block of the last refit. When the wrapped prior prices no asset, the result is the `NaN` estimate of the wrapped prior, and its posterior probabilities are the prior probabilities.
 
 # Related
 
@@ -743,6 +743,11 @@ function ep_prior(alg::StagedEP, pe::EntropyPoolingPrior, X::MatNum, F::Option{<
     # it answered. A uniform vector states no tilt, and the nested result's own `w` is
     # already carried by the fit that answered it, so neither is pushed. ADR 0116.
     pe, pr, w0 = ep_wrapped_prior(pe, X, F, pnl; strict = strict, kwargs...)
+    # A wrapped prior that prices no asset gives the `NaN` estimate, and no view applies to
+    # it, so the posterior probabilities are the prior probabilities (#2587).
+    if prices_no_asset(pr)
+        return ep_posterior_result(pr, w0, w0)
+    end
     # Every refit reads the cache of the fit that the views read (#1751).
     pr0 = pr
     w1 = w0
@@ -859,7 +864,7 @@ Compute the entropy pooling prior moments of the asset returns, with every view 
 
 # Algorithm
 
- 1. Fit the wrapped prior estimator with [`ep_wrapped_prior`](@ref). The result is `pr` and the prior probabilities `w0` on its rows. The fit sets the observation axis. `T` is `size(pr.X, 1)`, which is smaller than `size(X, 1)` when a nested prior drops rows. The probabilities are `pe.w` when the caller gives one, `pr.w` when the fit returns one, and the uniform `1/T` otherwise. [`prior_probability_factory`](@ref) puts the `pe.w` of the caller on the rows that each weighted field of the wrapped estimator reads, and the fit of `pr` uses it. Before that fit, [`scenario_count`](@ref) reads `T` with only the steps that drop rows, so most wrapped priors need no fit for it. When the fit under `pe.w` returns its own `pr.w`, a nested prior solved its views from `pe.w`. Then `w0` is `pr.w`, the posterior of the nested prior.
+ 1. Fit the wrapped prior estimator with [`ep_wrapped_prior`](@ref). The result is `pr` and the prior probabilities `w0` on its rows. The fit sets the observation axis. `T` is `size(pr.X, 1)`, which is smaller than `size(X, 1)` when a nested prior drops rows. The probabilities are `pe.w` when the caller gives one, `pr.w` when the fit returns one, and the uniform `1/T` otherwise. [`prior_probability_factory`](@ref) puts the `pe.w` of the caller on the rows that each weighted field of the wrapped estimator reads, and the fit of `pr` uses it. Before that fit, [`scenario_count`](@ref) reads `T` with only the steps that drop rows, so most wrapped priors need no fit for it. When the fit under `pe.w` returns its own `pr.w`, a nested prior solved its views from `pe.w`. Then `w0` is `pr.w`, the posterior of the nested prior. When `pr` prices no asset, see [`prices_no_asset`](@ref), no view applies, so return [`ep_posterior_result`](@ref) of `pr` under `w0`, the `NaN` estimate of the wrapped prior.
  2. Pin each choice of `pe.pe` under a [`PinnedChoice`](@ref) at this fit with [`pin_prior_choice`](@ref), so every refit reads the choice that the views read. Every refit goes through [`scenario_prior`](@ref), which holds the model of this fit, with its regression and its residual block. So the refit reads the scenarios that the views read.
  3. Get the Investable Mask of the fit and the universe of the views with [`investable_views`](@ref). Every view row uses only the investable columns. Make the prior that the views read with [`ep_view_prior`](@ref).
  4. Make the empty constraint dictionary `epc`, the empty tail view vector `tvs` and the Departure Ledger.
@@ -882,7 +887,7 @@ Compute the entropy pooling prior moments of the asset returns, with every view 
 
 # Returns
 
-  - `pr::LowOrderPrior`: Prior result that holds the asset returns, the posterior mean and covariance, the posterior probability weights, the effective number of scenarios, the Kullback-Leibler divergence and the factor block of the refit.
+  - `pr::LowOrderPrior`: Prior result that holds the asset returns, the posterior mean and covariance, the posterior probability weights, the effective number of scenarios, the Kullback-Leibler divergence and the factor block of the refit. When the wrapped prior prices no asset, the result is the `NaN` estimate of the wrapped prior, and its posterior probabilities are the prior probabilities.
 
 # Related
 
@@ -896,6 +901,11 @@ function ep_prior(alg::H0_EntropyPooling, pe::EntropyPoolingPrior, X::MatNum,
     # See the note at the same step in the staged method: the nested prior is fitted
     # first, and the prior probabilities are read on the rows it answered. ADR 0116.
     pe, pr, w0 = ep_wrapped_prior(pe, X, F, pnl; strict = strict, kwargs...)
+    # A wrapped prior that prices no asset gives the `NaN` estimate, and no view applies to
+    # it, so the posterior probabilities are the prior probabilities (#2587).
+    if prices_no_asset(pr)
+        return ep_posterior_result(pr, w0, w0)
+    end
     # Every refit reads the cache of the fit that the views read (#1751).
     pr0 = pr
     # The views read the regressions of this fit. A choice under `PinnedChoice` is pinned
@@ -1033,6 +1043,41 @@ function ep_wrapped_prior(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPri
     # probabilities, and its posterior is the prior of this estimator, as it is when the
     # caller states none. A nested prior that answers no `w` keeps the caller's (ADR 0116).
     return pe, pr, scenario_probabilities(something(pr.w, w0))
+end
+"""
+    ep_posterior_result(pr::AbstractPriorResult, w1::VecNum, w0::VecNum) -> LowOrderPrior
+
+Assemble the result of an entropy pooling prior from the moments of `pr` and the posterior probabilities `w1`.
+
+Each `ep_prior` method of [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) returns through this function when the wrapped prior prices no asset, see [`prices_no_asset`](@ref). No view then applies, and the method passes `w0` as `w1`. The result holds the `NaN` estimate of the wrapped prior. Its `kld` is zero, and its `ens` is the effective number of scenarios of `w0`. The factor block of `pr` is forwarded whole.
+
+A method that solves its views builds the same result in its own body. The method does not infer the type of the wrapped prior. A call of this function there is a dynamic call, and it boxes the weights. That cost 80 bytes for each fit, and the body costs nothing.
+
+# Arguments
+
+  - `pr`: The result of the wrapped prior, whose moments the result holds.
+  - `w1`: The posterior probabilities of the scenarios.
+  - `w0`: The prior probabilities of the scenarios.
+
+# Returns
+
+  - `pr::LowOrderPrior`: The fields `X`, `o_X`, `mu`, `sigma`, `chol`, `eoc`, `rr`, `fpr` and `ss_gaps` of `pr`. The new fields are the probabilities `w1` under `w`, and the exponential of the entropy of `w1` under `ens`. The Kullback-Leibler divergence of `w1` from `w0` goes under `kld`, and the cache of an opinion pool of `pr` under `pc`.
+
+# Related
+
+  - [`ep_wrapped_prior`](@ref)
+  - [`prices_no_asset`](@ref)
+  - [`opinion_pooling_cache`](@ref)
+  - [`EntropyPoolingPrior`](@ref)
+  - [`MeucciEntropyPoolingPrior`](@ref)
+"""
+function ep_posterior_result(pr::AbstractPriorResult, w1::VecNum, w0::VecNum)
+    (; X, o_X, mu, sigma, chol, eoc, rr, fpr, ss_gaps) = pr
+    ens = exp(StatsBase.entropy(w1))
+    kld = StatsBase.kldivergence(w1, w0)
+    return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
+                         ens = ens, eoc = eoc, kld = kld, rr = rr, fpr = fpr,
+                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
 end
 """
     embedded_pin_weights(pe::AbstractPriorEstimator, w)
@@ -1353,7 +1398,7 @@ The method that Julia selects is the algorithm.
  3. A [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref): take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the rows of `F`, which the regression and the residual block read. Replace its `pe` with this function of `pe.pe` under `w` on the number of rows of `F`.
  4. A [`BlackLittermanPrior`](@ref), a [`BayesianBlackLittermanPrior`](@ref) or a nested entropy pooling prior: take [`factory`](@ref) of `pe` under `w`, and replace its `pe` with this function of `pe.pe` under `w` on `X`, `F` and `pnl`, or on the `n` rows.
  5. An [`AugmentedBlackLittermanPrior`](@ref): take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the rows of `X`. Replace `a_pe` with this function of it on `X` and `pnl`, and `f_pe` with this function of it on the number of rows of `F`.
- 6. A [`CrossSectionalFactorPrior`](@ref): take the rows `rw` after the Descriptor warm-up with [`cross_sectional_exposure_stage`](@ref), and check them against the exposure lag with [`assert_cross_sectional_lag_rows`](@ref). The regression answers `n = length(rw) - pe.lag` factor returns. Take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the `n` rows, which the regression, the residual block and every other weighted field read. Replace its `pe` with this function of `pe.pe` under `w` on the `n` rows.
+ 6. A [`CrossSectionalFactorPrior`](@ref): take the rows `rw` after the Descriptor warm-up with [`cross_sectional_exposure_stage`](@ref), and check them against the exposure lag with [`cross_sectional_lag_rows_message`](@ref). When the rows are too few for the lag, return `pe`, because the prior gives the `NaN` estimate, which reads no weight. The regression answers `n = length(rw) - pe.lag` factor returns. Take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the `n` rows, which the regression, the residual block and every other weighted field read. Replace its `pe` with this function of `pe.pe` under `w` on the `n` rows.
  7. An [`OpinionPoolingPrior`](@ref): take [`factory`](@ref) of `pe` under `w`, which gives `w` to the opinions and to `pe2` on the scenarios of the pool. When `pe1` is set, replace it with this function of `pe1` under `w` on `X`, `F` and `pnl`, or on the `n` rows, because a Scenario Cap in `pe1` keeps fewer rows than it reads.
 
 # Arguments

@@ -814,7 +814,7 @@ The theorem prints the upper bound ``2 \\mathrm{tr}(\\mathbf{\\Sigma}) / \\lambd
 # Algorithm
 
  1. Compute the sample expected returns `mu` with `me.me`.
- 2. Compute the covariance matrix `sigma` with `me.ce`.
+ 2. Compute the covariance matrix `sigma` with `me.ce`. When it holds a non-finite entry, return `NaN` at every asset. The intensity reads every entry of `sigma`, and the covariance of one row is `NaN`.
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
  4. Compute the shrinkage target `b` with [`target_mean`](@ref). Transpose it into a row when `dims` is `1`.
  5. Compute the eigenvalues `evals` of `sigma`.
@@ -866,6 +866,11 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:JamesStein}, 
                          dims::Int = 1, kwargs...)
     mu = Statistics.mean(me.me, X; dims = dims, kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
+    # The covariance of one row, or of a window in the warm-up of `me.ce`, is `NaN` (#2551).
+    # The intensity reads every entry, so the shrunk mean is `NaN` at every asset (#2607).
+    if !all(isfinite, sigma)
+        return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
+    end
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
     # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
     Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
@@ -924,7 +929,7 @@ Equation 17 of [jorion1986](@cite) is this intensity. Equation 14 of that work g
 # Algorithm
 
  1. Compute the sample expected returns `mu` with `me.me`.
- 2. Compute the covariance matrix `sigma` with `me.ce`.
+ 2. Compute the covariance matrix `sigma` with `me.ce`. When it holds a non-finite entry, return `NaN` at every asset, as the James-Stein form does.
  3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
  5. Compute the shrinkage target `b`. Transpose it into a row when `dims` is `1`.
@@ -948,6 +953,10 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BayesStein}, 
                          dims::Int = 1, kwargs...)
     mu = Statistics.mean(me.me, X; dims = dims, kwargs...)
     sigma = Statistics.cov(library_covariance_estimator(me.ce), X; dims = dims, kwargs...)
+    # As in the James-Stein form, a non-finite covariance gives the `NaN` mean (#2607).
+    if !all(isfinite, sigma)
+        return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
+    end
     # The mean of `me.me` is worth its own count, which is `size(X, 1)` when it is unweighted.
     # The count reads the keywords of the fit, with the mask turned as `X` is (#1915).
     Xo, amsk = dims_oriented(dims, X, get(kwargs, :active_mask, nothing))
@@ -1022,7 +1031,7 @@ This method differs from Section 3 of [bodnar2019](@cite) in three ways.
 
  1. Compute the sample expected returns `mu` with `me.me`.
  2. Compute the covariance matrix `sigma` with `me.ce`.
- 3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`.
+ 3. Read `T` and `N` off `size(X)`. Swap them when `dims` is `2`. After the check of `T > N`, a non-finite `sigma` gives `NaN` at every asset.
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
  5. Compute the shrinkage target `b`. Transpose it into a row when `dims` is `1`.
  6. When `dims` is `1`, flatten `mu` and `b` with `vec` as `vm` and `vb`. When `dims` is `2`, use `mu` and `b` as they are.
@@ -1057,9 +1066,14 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     kw = isnothing(amsk) ? values(kwargs) : merge(values(kwargs), (; active_mask = amsk))
     T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
     flag = isone(dims)
-    @argcheck(T > N,
-              DomainError((T, N),
-                          "the Bodnar-Okhrin-Parolya coefficients contain `N / (T - N)`, so they need more observations than assets. The term is undefined at T == N and negative below it, got T = $T, N = $N"))
+    msg = bop_rows_message(T, N)
+    if !isnothing(msg)
+        throw(DomainError((T, N), msg))
+    end
+    # As in the James-Stein form, a non-finite covariance gives the `NaN` mean (#2607).
+    if !all(isfinite, sigma)
+        return fill(convert(promote_type(eltype(mu), eltype(sigma)), NaN), size(mu))
+    end
     isigma = sigma \ LinearAlgebra.I
     b = target_mean(me.alg.tgt, mu, sigma, isigma; T = T)
     if flag
@@ -1086,6 +1100,42 @@ end
 # count of that estimator.
 function effective_observation_count(me::ShrunkExpectedReturns, X::MatNum; kwargs...)
     return effective_observation_count(me.me, X; kwargs...)
+end
+"""
+    bop_rows_message(T::Real, N::Integer) -> Option{String}
+
+Return the cause when a sample has too few observations for the [`BodnarOkhrinParolya`](@ref) form of [`ShrunkExpectedReturns`](@ref), and `nothing` otherwise.
+
+The coefficients contain ``N/(T-N)``, which is undefined at ``T = N`` and negative below it, so the estimator needs ``T > N``. `T` is the effective number of observations of the mean of `me.me`. The mean method raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+
+# Arguments
+
+  - `T`: The effective number of observations.
+  - `N`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`BodnarOkhrinParolya`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function bop_rows_message(T::Real, N::Integer)
+    return if T > N
+        nothing
+    else
+        "the Bodnar-Okhrin-Parolya coefficients contain `N / (T - N)`, so they need more observations than assets. The term is undefined at T == N and negative below it, got T = $T, N = $N"
+    end
+end
+# A plain fit reads the assets of the Coverage Universe, and the mean of `me.me` is worth its
+# own count (#2604). `fit_rows_message` documents every method.
+function fit_rows_message(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinParolya},
+                          X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    T = effective_observation_count(me.me, X)
+    return leaf_rows_message(p -> bop_rows_message(T, p), me, X, pnl, active_mask)
 end
 
 export GrandMean, VolatilityWeighted, MeanSquaredError, UnitIntervalIntensity,

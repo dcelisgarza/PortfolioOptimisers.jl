@@ -328,7 +328,7 @@ function spanned_shrinkage_moments(pr::AbstractPriorResult, cs::NamedTuple,
     Ke = size(cs.csfm.csr.f, 2)
     # A factor the factor prior states no mean or no variance for has no sampling error to
     # measure, so the rule reads the other estimated factors alone (#1510).
-    rk = findall(@views cross_sectional_ready_factors(pr.mu[1:Ke], pr.sigma[1:Ke, 1:Ke]))
+    rk = findall(@views ready_factor_mask(pr.mu[1:Ke], pr.sigma[1:Ke, 1:Ke]))
     E = LinearAlgebra.eigen(LinearAlgebra.Symmetric(pr.sigma[rk, rk]))
     lmax = maximum(E.values)
     keep = E.values .> sqrt(eps(eltype(E.values))) * lmax
@@ -593,9 +593,10 @@ end
 function stein_spanned_shrinkage(::BodnarOkhrinParolya, mu::VecNum, g::VecNum, W::MatNum,
                                  ::VecNum, T::Number)
     K = size(W, 2)
-    @argcheck(T > K,
-              DomainError((T, K),
-                          "the Bodnar-Okhrin-Parolya weight contains `K / (T - K)`, so it needs an effective sample size above the rank of the factor covariance. The term is undefined at T == K and negative below it, got T = $T, K = $K"))
+    msg = stein_rows_message(T, K)
+    if !isnothing(msg)
+        throw(DomainError((T, K), msg))
+    end
     zm = transpose(W) * mu
     zg = transpose(W) * g
     u = LinearAlgebra.dot(zm, zm)
@@ -648,6 +649,106 @@ function (alg::SteinShrinkage)(::Symbol, pr::AbstractPriorResult, w, ::Any, ctx)
                                   spanned_forecast_sample(CurrentForecastError(), cs))
     return stein_spanned_shrinkage(alg.alg, m.mu, view(m.G, :, 1), m.W, m.ev,
                                    effective_sample_size(pr, w))
+end
+"""
+    stein_rows_message(T::Number, K::Integer) -> Option{String}
+
+Return the cause when the effective sample size `T` is too small for the [`BodnarOkhrinParolya`](@ref) weight of a [`SteinShrinkage`](@ref), and `nothing` otherwise.
+
+The weight contains ``K/(T-K)``, where ``K`` is the rank of the factor covariance of the estimated factors. The term is undefined at ``T = K`` and negative below it, so the weight needs ``T > K``. [`stein_spanned_shrinkage`](@ref) raises the cause, and [`calibration_rows_message`](@ref) gives it to the prior, which returns the `NaN` estimate in place of the raise.
+
+# Arguments
+
+  - `T`: The effective sample size.
+  - `K`: The rank of the factor covariance.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`stein_spanned_shrinkage`](@ref)
+  - [`calibration_rows_message`](@ref)
+"""
+function stein_rows_message(T::Number, K::Integer)
+    return if T > K
+        nothing
+    else
+        "the Bodnar-Okhrin-Parolya weight contains `K / (T - K)`, so it needs an effective sample size above the rank of the factor covariance. The term is undefined at T == K and negative below it, got T = $T, K = $K. Give more observations or flatter observation weights, or take BayesStein or JamesStein in `alg`"
+    end
+end
+"""
+    calibration_rows_message(lambda, pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
+                             csfm::CrossSectionalFactorModel, sp::SplitReturnForecast)
+        -> Option{String}
+
+Return the cause when the Spanned Shrinkage `lambda` of a [`CrossSectionalFactorPrior`](@ref) cannot be resolved over the observations of the fit, and `nothing` otherwise.
+
+The method of a number or of a rule with no such limit returns `nothing`, and reads nothing. The method of a [`SteinShrinkage`](@ref) of the [`BodnarOkhrinParolya`](@ref) form reads the inputs of [`cross_sectional_calibration_inputs`](@ref). It reads the rank of the factor covariance through [`spanned_shrinkage_moments`](@ref), as the rule does. It returns the cause of [`stein_rows_message`](@ref). [`cross_sectional_moment_prior`](@ref) reads it before the calibration, and returns the `NaN` estimate with the cause in place of the raise of the rule.
+
+# Arguments
+
+  - `lambda`: The Spanned Shrinkage of `pe`, `pe.lambda`.
+  - `pe`, `f_pr`, `csfm`, `sp`: As in [`cross_sectional_calibration`](@ref).
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`stein_rows_message`](@ref)
+  - [`cross_sectional_calibration`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function calibration_rows_message(::Any, ::CrossSectionalFactorPrior, ::FactorPriorMoments,
+                                  ::CrossSectionalFactorModel, ::SplitReturnForecast)
+    return nothing
+end
+function calibration_rows_message(alg::SteinShrinkage{<:BodnarOkhrinParolya},
+                                  pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
+                                  csfm::CrossSectionalFactorModel, sp::SplitReturnForecast)
+    pr, ctx = cross_sectional_calibration_inputs(pe, f_pr, csfm, sp)
+    cs = cross_sectional_context(ctx)
+    m = spanned_shrinkage_moments(pr, cs,
+                                  spanned_forecast_sample(CurrentForecastError(), cs))
+    return stein_rows_message(effective_sample_size(pr, pr.w), size(m.W, 2))
+end
+"""
+    cross_sectional_calibration_inputs(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
+                                       csfm::CrossSectionalFactorModel,
+                                       sp::SplitReturnForecast)
+        -> Tuple{LowOrderPrior, CalibrationContext}
+
+Return the factor moments and the context that a Calibration Slot of a [`CrossSectionalFactorPrior`](@ref) reads.
+
+[`cross_sectional_calibration`](@ref) resolves the slots over them, and [`calibration_rows_message`](@ref) reads the same inputs, so the two agree.
+
+# Arguments
+
+  - `pe`, `f_pr`, `csfm`, `sp`: As in [`cross_sectional_calibration`](@ref).
+
+# Returns
+
+  - `pr::LowOrderPrior`: The factor moments of `f_pr`, with its scenario weights and diagnostics.
+  - `ctx::CalibrationContext`: The context, whose field `cs` holds the Return Forecast, the fit and `pe.cre`.
+
+# Related
+
+  - [`cross_sectional_calibration`](@ref)
+  - [`calibration_rows_message`](@ref)
+"""
+function cross_sectional_calibration_inputs(pe::CrossSectionalFactorPrior,
+                                            f_pr::FactorPriorMoments,
+                                            csfm::CrossSectionalFactorModel,
+                                            sp::SplitReturnForecast)
+    pr = LowOrderPrior(; X = f_pr.X, mu = f_pr.mu, sigma = f_pr.sigma, w = f_pr.w,
+                       ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld, ow = f_pr.ow)
+    ctx = CalibrationContext(;
+                             cs = (; g = sp.g, ap = sp.ap, csfm = csfm, hist = sp.hist,
+                                   cre = pe.cre))
+    return pr, ctx
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1283,7 +1384,7 @@ The rule accepts every configuration. The carry fold fits a part that does not f
   - A `ve` that does not fold fits every idiosyncratic return again at each step.
   - A factor prior `pe` that does not fold fits every factor return again at each call with no data.
   - A [`BatchChoice`](@ref) with an automatic dropped member folds the factor prior again over every carried factor return at each step that moves the member.
-  - Under `th > 0`, a `ce` that does not fold estimates the idiosyncratic correlation again over every standardised idiosyncratic return at each call with no data. A `ce` that folds, as the default `ExpWeightedCovariance` does, folds the rows of each step.
+  - Under `t > 0`, a `ce` that does not fold estimates the idiosyncratic correlation again over every standardised idiosyncratic return at each call with no data. A `ce` that folds, as the default `ExpWeightedCovariance` does, folds the rows of each step.
 
 [`FoldOnly`](@ref) refuses such a prior in its constructor instead.
 
@@ -1346,12 +1447,12 @@ Each entry names the part and the method that it lacks. The test reads the confi
  2. List `rfe` when [`cross_sectional_forecast_reads_panel`](@ref) answers `true`, because the forecast fits again over every row. Otherwise list it when its [`carry_lookback`](@ref) is `nothing`, because the carry keeps every row under it.
  3. List `ve` when [`supports_partial_fit`](@ref) answers `false`.
  4. List `pe` when [`carry_folds`](@ref) answers `false`.
- 5. List `th` when it is positive and [`supports_partial_fit`](@ref) answers `false` for `ce`, because the idiosyncratic correlation then has no fold.
+ 5. List `t` when it is positive and [`supports_partial_fit`](@ref) answers `false` for `ce`, because the idiosyncratic correlation then has no fold.
  6. List `choice` with [`carry_choice_parts`](@ref) when it is a [`BatchChoice`](@ref) with an automatic dropped member, because a step that moves the member folds the factor prior again over every carried factor return.
 
 # Arguments
 
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `th`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `t`, `ce`, `choice` and `families`.
 
 # Returns
 
@@ -1373,8 +1474,8 @@ function carry_growing_parts(cfg::Union{CrossSectionalFactorPrior, NamedTuple}):
                                    "`ve` ($(nameof(typeof(cfg.ve)))) does not fold, so each step fits every idiosyncratic return again. It needs a method of `partial_fit!` and of `supports_partial_fit`"),
                 carry_growing_part(!carry_folds(cfg.pe),
                                    "the factor prior `pe` ($(nameof(typeof(cfg.pe)))) does not fold, so it fits every factor return again. It needs a method of `carry_folds`, beside `partial_fit!` and `prior` with no data. An `EmpiricalPrior` folds when its `me` and `ce` answer `supports_partial_fit`"),
-                carry_growing_part(cfg.th > 0 && !supports_partial_fit(cfg.ce),
-                                   "`th = $(cfg.th)` estimates the idiosyncratic correlation again over every row, because `ce` ($(nameof(typeof(cfg.ce)))) does not fold. Set `th = 0`, or give a `ce` that answers `supports_partial_fit`"),
+                carry_growing_part(cfg.t > 0 && !supports_partial_fit(cfg.ce),
+                                   "`t = $(cfg.t)` estimates the idiosyncratic correlation again over every row, because `ce` ($(nameof(typeof(cfg.ce)))) does not fold. Set `t = 0`, or give a `ce` that answers `supports_partial_fit`"),
                 carry_choice_parts(cfg.choice, cfg.families))
 end
 """
@@ -1491,7 +1592,7 @@ The method that Julia selects is the algorithm.
 # Arguments
 
   - `carry`: The Carry Rule of the prior.
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `th`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `t`, `ce`, `choice` and `families`.
 
 # Validation
 

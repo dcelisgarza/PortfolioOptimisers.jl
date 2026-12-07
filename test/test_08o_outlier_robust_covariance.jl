@@ -576,6 +576,20 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test POR.factory(RobustExpectedReturns(; ce = TylerCovariance()), w).ce.w === w
         v = POR.port_opt_view(TylerCovariance(; me = MedianExpectedReturns()), 1:2)
         @test v isa TylerCovariance
+        # A robust fit needs data in general position, and an estimator that holds one
+        # answers for it through its fields (#2655). A plain or a gap-aware estimator does
+        # not.
+        for ce in (MCDCovariance(), TylerCovariance(), SCovariance(), MMCovariance(),
+                   PortfolioOptimisersCovariance(; ce = MCDCovariance()),
+                   POR.CorrelationCovariance(; ce = SCovariance()),
+                   Covariance(; me = RobustExpectedReturns()), RobustExpectedReturns())
+            @test POR.needs_general_position(ce)
+        end
+        for ce in (Covariance(), ExpWeightedCovariance(), SpearmanCovariance(),
+                   PortfolioOptimisersCovariance(), StatsBase.SimpleCovariance(),
+                   SimpleExpectedReturns(), nothing)
+            @test !POR.needs_general_position(ce)
+        end
     end
     @testset "Refusals" begin
         rng = StableRNG(3)

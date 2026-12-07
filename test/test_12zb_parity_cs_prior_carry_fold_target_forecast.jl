@@ -189,6 +189,13 @@ end
                     @test typeof(x.pr) == typeof(b)
                     continue
                 end
+                # A window that the prior cannot price gives the `NaN` estimate on both sides
+                # (#2587, #2601).
+                if po.prices_no_asset(b)
+                    @test po.prices_no_asset(x.pr)
+                    @test isequal(x.pr.mu, b.mu) && isequal(x.pr.sigma, b.sigma)
+                    continue
+                end
                 rf, rb = x.pr.rr.rf, b.rr.rf
                 @test relerr(x.pr.mu, b.mu) < 1e-13 && relerr(x.pr.sigma, b.sigma) < 1e-13
                 @test relerr(rf.mu, rb.mu) < 1e-13 && isequal(isnan.(rf.mu), isnan.(rb.mu))

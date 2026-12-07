@@ -77,12 +77,12 @@ rdk = ReturnsResult(; nx = nx[keep], X = X[:, keep], nf = nf, F = F)
                                                             sigma = sigma)) ==
           BitVector([1, 1, 1, 0, 1])
     # An empty investable set has no optimisation to state, so it throws where it is derived
-    # rather than passing a zero-asset problem downstream.
-    @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.investable_mask(LowOrderPrior(;
-                                                                                                    X = pr.X,
-                                                                                                    mu = fill(NaN,
-                                                                                                              N),
-                                                                                                    sigma = pr.sigma))
+    # rather than passing a zero-asset problem downstream, with an error that names the cause.
+    @test_throws PortfolioOptimisers.NoInvestableAssetError PortfolioOptimisers.investable_mask(LowOrderPrior(;
+                                                                                                              X = pr.X,
+                                                                                                              mu = fill(NaN,
+                                                                                                                        N),
+                                                                                                              sigma = pr.sigma))
 end
 
 @testset "The reduction and the expansion reproduce the hand-reduced problem" begin
@@ -273,10 +273,13 @@ end
     plain = optimise(InverseVolatility(; pe = pr), rd)
     @test isnothing(plain.imsk)
     @test length(plain.w) == N
-    # No investable asset throws where the mask is derived.
+    # No investable asset is refused where the mask is derived. The solve states no
+    # universe, so it fails and its fallback runs (#2559).
     prz = LowOrderPrior(; X = pr.X, mu = fill(NaN, N), sigma = pr.sigma)
-    @test_throws PortfolioOptimisers.IsEmptyError optimise(InverseVolatility(; pe = prz),
-                                                           rd)
+    @test_throws PortfolioOptimisers.NoInvestableAssetError PortfolioOptimisers.investable_mask(prz)
+    resz = optimise(InverseVolatility(; pe = prz), rd)
+    @test isa(resz.retcode, OptimisationFailure)
+    @test all(isnan, resz.w)
 end
 
 # The two prior-free naive heads, issue #859, under ADR 0120. `EqualWeighted` and
@@ -335,17 +338,19 @@ rds = ReturnsResult(; nx = nx, X = X, nf = nf, F = F, pnl = naive_panel(stale_am
     @test iszero(res.w[k])
     @test isapprox(res.w[5], 0.1)
     @test isapprox(sum(res.w), 1)
-    # An all-dead window has no universe to weight, and the refusal is the one the mask is
-    # derived with.
+    # An all-dead window has no universe to weight. The solve fails with the reason of the
+    # refusal that the mask is derived with, and the derivation still refuses.
     Xdead = copy(X)
     Xdead[1, :] .= NaN
-    @test_throws PortfolioOptimisers.IsEmptyError optimise(EqualWeighted(),
-                                                           ReturnsResult(; nx = nx,
-                                                                         X = Xdead))
-    @test_throws PortfolioOptimisers.IsEmptyError optimise(EqualWeighted(),
-                                                           ReturnsResult(; nx = nx, X = X,
-                                                                         pnl = naive_panel(falses(T,
-                                                                                                  N))))
+    for rdead in (ReturnsResult(; nx = nx, X = Xdead),
+                  ReturnsResult(; nx = nx, X = X, pnl = naive_panel(falses(T, N))))
+        resd = optimise(EqualWeighted(), rdead)
+        @test isa(resd.retcode, OptimisationFailure)
+        @test occursin("Coverage Universe", resd.retcode.res)
+        @test all(isnan, resd.w)
+        @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.coverage_reduction(EqualWeighted(),
+                                                                                             rdead)
+    end
 end
 
 @testset "RandomWeighted draws over the Coverage Universe" begin
@@ -1942,4 +1947,1120 @@ end
     # A result has no estimator to refit, so both meta-optimiser checks pass it.
     @test isnothing(PortfolioOptimisers.assert_internal_optimiser(pre))
     @test isnothing(PortfolioOptimisers.assert_external_optimiser(pre))
+end
+
+@testset "A solve whose prior prices no asset of a covered window fails, and its fallback runs (#2559)" begin
+    # One row covers every asset, and its covariance has no finite entry, so the prior
+    # prices no asset (#2551). The solve states no universe, as over a window that covers no
+    # asset. Before #2559 each solve below raised the IsEmptyError of `investable_mask`.
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :])
+    @test all(PortfolioOptimisers.optimiser_coverage_flags(rd1,
+                                                           MeanRisk(;
+                                                                    opt = JuMPOptimiser(;
+                                                                                        slv = slv))))
+    @testset "$(nameof(typeof(opt)))" for opt in
+                                          (MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
+                                           InverseVolatility(), HierarchicalRiskParity())
+        res = optimise(opt, rd1)
+        @test isa(res.retcode, OptimisationFailure)
+        @test occursin("prices no asset", res.retcode.res)
+        @test all(isnan, res.w)
+        @test length(res.w) == N
+    end
+    # The fallback answers.
+    res = with_logger(NullLogger()) do
+        optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted()), rd1)
+    end
+    @test isa(res.retcode, OptimisationSuccess)
+    @test res.w ≈ fill(inv(N), N)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    # The solve over the carry reads the same estimate, and fails as the batch solve does.
+    mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
+    resc = optimise(PortfolioOptimisers.partial_fit!(PortfolioOptimisers.update_online_estimator(mr),
+                                                     rd1))
+    @test isa(resc.retcode, OptimisationFailure)
+    # A direct call keeps the refusal.
+    @test_throws PortfolioOptimisers.NoInvestableAssetError PortfolioOptimisers.investable_mask(prior(EmpiricalPrior(),
+                                                                                                      rd1))
+end
+
+@testset "A composite prior over an inner prior in its warm-up prices no asset, and a solve falls back (#2587)" begin
+    PO = PortfolioOptimisers
+    # Ten rows cover every asset, and the exponentially weighted moments of the inner prior are
+    # in their warm-up, so the inner prior prices no asset, as an `EmpiricalPrior` in its
+    # warm-up does (#2551). Before #2587 every composite below raised
+    # `ArgumentError: matrix contains Infs or NaNs` from the repair of the lifted covariance or
+    # from the master equations of a Black-Litterman prior, so `optimise` raised and no
+    # fallback ran. Since the ruling of option B, every composite gives the `NaN` estimate,
+    # and only the consumer refuses it.
+    rdw = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
+    @test all(PO.optimiser_coverage_flags(rdw,
+                                          MeanRisk(; opt = JuMPOptimiser(; slv = slv))))
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    wpe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
+                         ce = RegimeAdjustedExpWeightedCovariance(;
+                                                                  centring = PreCentred()))
+    fpw = FactorPrior(; pe = wpe)
+    fv = LinearConstraintEstimator(; val = "f1 == 0.001")
+    av = LinearConstraintEstimator(; val = "a == 0.001")
+    fbl = FactorBlackLittermanPrior(; pe = wpe, views = fv, sets = sw)
+    hofp = HighOrderFactorPriorEstimator(; pe = fpw)
+    bbl = BayesianBlackLittermanPrior(; pe = fpw, views = fv, sets = sw)
+    epv = LinearConstraintEstimator(; val = "a >= 0.001")
+    # Two views give the master equations a 2 x 2 system, which LAPACK refuses when it holds
+    # `NaN`. A single view is a 1 x 1 system, which the solve divides without LAPACK.
+    fv2 = LinearConstraintEstimator(; val = ["f1 == 0.001", "f2 == 0.002"])
+    fbl2 = FactorBlackLittermanPrior(; pe = wpe, views = fv2, sets = sw)
+    # The asset prior prices every asset, and the factor prior alone is in its warm-up.
+    abl = AugmentedBlackLittermanPrior(; a_pe = EmpiricalPrior(), f_pe = wpe, a_views = av,
+                                       f_views = fv, sets = sw)
+    # Each batch estimator beside its online form. A prior that reads factor returns folds
+    # through the sample buffer of `Online`, and a forwarding host folds its wrapped prior.
+    lifts = (fpw => PO.Online(fpw), fbl => PO.Online(fbl), fbl2 => PO.Online(fbl2),
+             HighOrderPriorEstimator(; pe = fpw) =>
+                 HighOrderPriorEstimator(; pe = PO.Online(fpw)))
+    # The asset prior is in its warm-up, and the factor prior prices every factor.
+    abla = AugmentedBlackLittermanPrior(; a_pe = wpe, f_pe = EmpiricalPrior(), a_views = av,
+                                        f_views = fv, sets = sw)
+    reductions = (hofp => PO.Online(hofp), bbl => PO.Online(bbl), abl => PO.Online(abl),
+                  abla => PO.Online(abla),
+                  BlackLittermanPrior(; pe = fpw, views = av, sets = sw) =>
+                      BlackLittermanPrior(; pe = PO.Online(fpw), views = av, sets = sw),
+                  BlackLittermanPrior(; pe = wpe, views = av, sets = sw) =>
+                      BlackLittermanPrior(; pe = PO.Online(wpe), views = av, sets = sw),
+                  EntropyPoolingPrior(; pe = fpw, sets = sw, mu_views = epv) =>
+                      PO.Online(EntropyPoolingPrior(; pe = fpw, sets = sw, mu_views = epv)),
+                  MeucciEntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv) =>
+                      PO.Online(MeucciEntropyPoolingPrior(; pe = wpe, sets = sw,
+                                                          mu_views = epv)),
+                  # The single-stage solve of each entropy pooling prior has its own guard.
+                  EntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv,
+                                      alg = H0_EntropyPooling()) =>
+                      PO.Online(EntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv,
+                                                    alg = H0_EntropyPooling())),
+                  MeucciEntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv,
+                                            alg = H0_EntropyPooling()) =>
+                      PO.Online(MeucciEntropyPoolingPrior(; pe = wpe, sets = sw,
+                                                          mu_views = epv,
+                                                          alg = H0_EntropyPooling())),
+                  # A prior that reads the regression of a wrapped prior meets a `NaN`
+                  # estimate with no regression, so it checks the estimate first.
+                  HighOrderFactorPriorEstimator(; pe = abl) =>
+                      PO.Online(HighOrderFactorPriorEstimator(; pe = abl)),
+                  BayesianBlackLittermanPrior(; pe = abla, views = fv, sets = sw) =>
+                      PO.Online(BayesianBlackLittermanPrior(; pe = abla, views = fv,
+                                                            sets = sw)))
+    online_prior(oe) = prior(PO.partial_fit!(PO.update_online_estimator(oe), rdw))
+    # A prior that lifts the factor moments carries their `NaN`: the estimate is `NaN` at
+    # every entry of the covariance, in batch and online.
+    @testset "$(nameof(typeof(pe)))" for (pe, oe) in lifts
+        pr = with_logger(NullLogger()) do
+            return prior(pe, rdw)
+        end
+        @test all(isnan, pr.sigma)
+        @test all(isnan, pr.mu)
+        pro = with_logger(NullLogger()) do
+            return online_prior(oe)
+        end
+        @test isequal(pro.mu, pr.mu)
+        @test isequal(pro.sigma, pr.sigma)
+    end
+    # A prior that reduces to the Investable Mask of its inner prior gives the `NaN`
+    # estimate, in batch and online, and the two agree.
+    @testset "$(nameof(typeof(pe)))" for (pe, oe) in reductions
+        pr = with_logger(NullLogger()) do
+            return prior(pe, rdw)
+        end
+        @test PO.prices_no_asset(pr)
+        @test_throws PO.NoInvestableAssetError PO.investable_mask(pr)
+        pro = with_logger(NullLogger()) do
+            return online_prior(oe)
+        end
+        @test isequal(pro.mu, pr.mu)
+        @test isequal(pro.sigma, pr.sigma)
+    end
+    # Over each, the solve fails, and the fallback answers. The solve over the fold fails as
+    # the batch solve does.
+    @testset "The solve over $(nameof(typeof(pe)))" for (pe, oe) in
+                                                        (lifts..., reductions...)
+        res = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv)), rdw)
+        end
+        @test isa(res.retcode, OptimisationFailure)
+        @test occursin("no asset of the prior result is investable", res.retcode.res)
+        @test all(isnan, res.w)
+        resf = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                     fb = EqualWeighted()), rdw)
+        end
+        @test isa(resf.retcode, OptimisationSuccess)
+        @test resf.w ≈ fill(inv(N), N)
+        mro = MeanRisk(; opt = JuMPOptimiser(; pe = oe, slv = slv))
+        reso = with_logger(NullLogger()) do
+            return optimise(PO.partial_fit!(PO.update_online_estimator(mro), rdw))
+        end
+        @test isa(reso.retcode, OptimisationFailure)
+        @test all(isnan, reso.w)
+    end
+end
+
+# A prior that refuses a window whose assets it cannot price, as a prior that a user writes can.
+struct RefusingPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+function PortfolioOptimisers.prior(::RefusingPrior)
+    return throw(PortfolioOptimisers.NoInvestableAssetError("no asset"))
+end
+@testset "Every prior gives the `NaN` estimate over a window that it covers, so a consumer falls back or answers (#2587)" begin
+    PO = PortfolioOptimisers
+    # The cells where a raise of a prior and the `NaN` estimate differ. A prior that raised
+    # stopped a `Pipeline`, whose prior step runs outside a solve, and a whole opinion pool,
+    # whose other opinion prices every asset.
+    rdw = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    wpe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
+                         ce = RegimeAdjustedExpWeightedCovariance(;
+                                                                  centring = PreCentred()))
+    av = LinearConstraintEstimator(; val = "a == 0.001")
+    epv = LinearConstraintEstimator(; val = "a >= 0.001")
+    bl = BlackLittermanPrior(; pe = wpe, views = av, sets = sw)
+    mrf = MeanRisk(; opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted())
+    @testset "A Pipeline whose prior step reduces falls back" begin
+        pl = Pipeline(; steps = (bl, mrf))
+        res = with_logger(NullLogger()) do
+            return fit(pl, rdw)
+        end
+        @test res.w ≈ fill(inv(N), N)
+        # The first fold of the walk-forward is in the warm-up, and the last fold prices
+        # every asset.
+        cv = IndexWalkForward(10, 20; expand_train = true)
+        p = with_logger(NullLogger()) do
+            return cross_val_predict(pl, rd, cv)
+        end
+        @test length(p.pred) == 9
+        @test isa(p.pred[1].res.retcode, OptimisationSuccess)
+        @test p.pred[1].res.w ≈ fill(inv(N), N)
+        @test isa(p.pred[1].res.fb[1][2].retcode, OptimisationFailure)
+        @test isnothing(p.pred[end].res.fb)
+        @test all(isfinite, p.pred[end].res.w)
+        # The fold equals the solve over the same rows with no Pipeline.
+        pm = with_logger(NullLogger()) do
+            return cross_val_predict(MeanRisk(; opt = JuMPOptimiser(; pe = bl, slv = slv),
+                                              fb = EqualWeighted()), rd, cv)
+        end
+        @test all(i -> isapprox(p.pred[i].res.w, pm.pred[i].res.w; rtol = 1e-6),
+                  eachindex(p.pred))
+    end
+    @testset "An opinion pool with one opinion in its warm-up answers" begin
+        opp = OpinionPoolingPrior(;
+                                  pes = [EntropyPoolingPrior(; pe = wpe, sets = sw,
+                                                             mu_views = epv),
+                                         EntropyPoolingPrior(; sets = sw, mu_views = epv)],
+                                  pe2 = EmpiricalPrior())
+        pr = with_logger(NullLogger()) do
+            return prior(opp, rdw)
+        end
+        @test isnothing(PO.investable_mask(pr))
+        res = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = opp, slv = slv)), rdw)
+        end
+        @test isa(res.retcode, OptimisationSuccess)
+        @test all(isfinite, res.w)
+        # With every opinion in its warm-up, the pool prices no asset, and the solve falls
+        # back.
+        opn = OpinionPoolingPrior(;
+                                  pes = [EntropyPoolingPrior(; pe = wpe, sets = sw,
+                                                             mu_views = epv)], pe2 = wpe)
+        prn = with_logger(NullLogger()) do
+            return prior(opn, rdw)
+        end
+        @test PO.prices_no_asset(prn)
+        resn = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = opn, slv = slv),
+                                     fb = EqualWeighted()), rdw)
+        end
+        @test resn.w ≈ fill(inv(N), N)
+        @test isa(resn.fb[1][2].retcode, OptimisationFailure)
+    end
+    @testset "A user prior that refuses its window still falls back in the read of a fold" begin
+        # A prior of the library gives the `NaN` estimate, and a prior that a user writes
+        # can still refuse such a window. The read of the fold then states the prior that
+        # prices no asset, so the solve fails as the batch solve does.
+        pz = PO.read_folded_prior(RefusingPrior(), rdw)
+        @test isa(pz, LowOrderPrior)
+        @test PO.prices_no_asset(pz)
+        @test size(pz.sigma) == (N, N)
+        @test pz.X === rdw.X
+    end
+end
+@testset "A factor family over a window of one row gives the `NaN` estimate, so a solve falls back (#2597)" begin
+    PO = PortfolioOptimisers
+    # A regression with an intercept has no fit over one row, and a covariance over one row
+    # is `NaN`. So the factor prior prices no factor, and the factor family gives the `NaN`
+    # estimate before it fits a regression. The previous release raised the `ArgumentError`
+    # of the regression from `optimise`, and no fallback ran.
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :], nf = nf, F = F[1:1, :])
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    fv = LinearConstraintEstimator(; val = ["f1 == 0.001", "f2 == 0.002"])
+    epv = LinearConstraintEstimator(; val = "a >= 0.001")
+    fp = FactorPrior()
+    priors = (fp, FactorBlackLittermanPrior(; views = fv, sets = sw),
+              BayesianBlackLittermanPrior(; pe = fp, views = fv, sets = sw),
+              EntropyPoolingPrior(; pe = fp, sets = sw, mu_views = epv),
+              HighOrderFactorPriorEstimator(; pe = fp))
+    @testset "$(nameof(typeof(pe)))" for pe in priors
+        pr = prior(pe, rd1)
+        @test PO.prices_no_asset(pr)
+        @test_throws PO.NoInvestableAssetError PO.investable_mask(pr)
+    end
+    # The `NaN` estimate holds the returns and no factor block.
+    pr1 = prior(fp, rd1)
+    @test pr1.X == rd1.X
+    @test isnothing(pr1.rr)
+    @test isnothing(pr1.fpr)
+    # The covariance of the `NaN` estimate is about its own `mu`, because it holds no factor
+    # block to lift a location from. The location read raised a `MethodError` before.
+    @test isequal(PO.forecast_location(fp, rd1), pr1.mu)
+    # A consumer that reads the factor block refuses the `NaN` estimate with the error of
+    # `investable_mask`, and a message that names the window. It gave the `IsNothingError`
+    # that tells the caller to use a factor prior, which the caller does (#2603).
+    err = try
+        PO.assert_prior_regression(pr1, :pr)
+    catch e
+        e
+    end
+    @test isa(err, PO.NoInvestableAssetError)
+    @test occursin("`pr` is the `NaN` estimate", err.msg)
+    @test_throws PO.NoInvestableAssetError PO.attribution_prior_block(pr1)
+    @test_throws PO.NoInvestableAssetError PO.asset_panel(RegressionPanel(), pr1, rd1,
+                                                          nothing)
+    # A prior that prices an asset and fits no regression keeps the `IsNothingError`.
+    @test_throws PO.IsNothingError PO.assert_prior_regression(prior(EmpiricalPrior(), rd))
+    # The fit from a state over the same row gives the batch answer.
+    pro = prior(PO.partial_fit!(PO.update_online_estimator(PO.Online(fp)), rd1))
+    @test isequal(pro.mu, pr1.mu)
+    @test isequal(pro.sigma, pr1.sigma)
+    # A direct call of the regression still refuses one row by name.
+    @test_throws ArgumentError regression(StepwiseRegression(), rd1)
+    opts = (MeanRisk(; opt = JuMPOptimiser(; pe = fp, slv = slv), fb = EqualWeighted()),
+            InverseVolatility(; pe = fp, fb = EqualWeighted()),
+            SubsetResampling(; subset_size = 0.8, rng = StableRNG(100), seed = 42, pe = fp,
+                             opt = MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
+                             fb = EqualWeighted()))
+    @testset "The solve of $(nameof(typeof(opt)))" for opt in opts
+        res = optimise(opt, rd1)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test !isnothing(res.fb)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+end
+# A factor prior that a user writes, which states no moment for the factors in `k`.
+struct PartialFactorPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+    k::Vector{Int}
+end
+function PortfolioOptimisers.prior(pe::PartialFactorPrior, X::PortfolioOptimisers.MatNum,
+                                   ::Union{Nothing, PortfolioOptimisers.MatNum} = nothing,
+                                   pnl = nothing; dims::Int = 1, kwargs...)
+    pr = prior(EmpiricalPrior(), X; dims = dims)
+    mu = copy(pr.mu)
+    sigma = copy(pr.sigma)
+    mu[pe.k] .= NaN
+    sigma[pe.k, :] .= NaN
+    sigma[:, pe.k] .= NaN
+    return LowOrderPrior(; X = pr.X, mu = mu, sigma = sigma)
+end
+@testset "A factor prior with no moment for some factors determines the assets that load on the others alone (#2598)" begin
+    PO = PortfolioOptimisers
+    # Assets a and b load on f1, c on f2, and d and e on f3. The stepwise regression also
+    # gives b a small loading on f2, so a factor prior with no moment for f2 determines the
+    # moments of a, d and e alone. Before #2598 every factor family raised the LAPACK
+    # `ArgumentError: matrix contains Infs or NaNs`, from `prior` and from `optimise` with
+    # a fallback, because `0 * NaN` made the lift `NaN` at every asset.
+    Bl = [1.0 0 0; 0.8 0 0; 0 1.0 0; 0 0 1.0; 0 0 0.7]
+    Xl = F * transpose(Bl) .+ randn(StableRNG(42), T, N) ./ 400 .+ 0.0005
+    rdl = ReturnsResult(; nx = nx, X = Xl, nf = nf, F = F)
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    d = [1, 4, 5]
+    nfp = PartialFactorPrior([2])
+    fp = FactorPrior(; pe = nfp)
+    fv = LinearConstraintEstimator(; val = ["f1 == 0.001", "f3 == 0.002"])
+    av = LinearConstraintEstimator(; val = ["a == 0.001", "b == 0.002"])
+    quiet(f) = with_logger(f, NullLogger())
+    # Each family beside the same family over the factor prior that states every moment.
+    # The determined assets load on f2 with a zero loading, and a view on f1 and f3
+    # updates the block of f1 and f3 alone, so the two agree on the determined block.
+    pairs = (fp => FactorPrior(),
+             FactorPrior(; pe = nfp, rsd = false) => FactorPrior(; rsd = false),
+             FactorBlackLittermanPrior(; pe = nfp, views = fv, sets = sw) =>
+                 FactorBlackLittermanPrior(; views = fv, sets = sw),
+             BayesianBlackLittermanPrior(; pe = fp, views = fv, sets = sw) =>
+                 BayesianBlackLittermanPrior(; pe = FactorPrior(), views = fv, sets = sw))
+    @testset "$(nameof(typeof(pe)))" for (pe, pf) in pairs
+        pr = quiet(() -> prior(pe, rdl))
+        pfr = quiet(() -> prior(pf, rdl))
+        @test findall(isnan, pr.mu) == [2, 3]
+        @test findall(isnan, diag(pr.sigma)) == [2, 3]
+        @test pr.mu[d] ≈ pfr.mu[d] atol = 1e-15
+        @test pr.sigma[d, d] ≈ pfr.sigma[d, d] atol = 1e-15
+        # The factor block states no moment for f2, and the moments of the others.
+        @test findall(isnan, pr.fpr.mu) == [2]
+        @test pr.fpr.mu[[1, 3]] ≈ pfr.fpr.mu[[1, 3]] atol = 1e-15
+    end
+    # The joint system of the augmented prior holds the determined assets and the ready
+    # factors, so it equals the same prior over those assets and factors alone. The view on
+    # b, which the factor moments do not determine, is dropped.
+    abl = AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = fv, sets = sw)
+    rdd = ReturnsResult(; nx = nx[d], X = Xl[:, d], nf = nf[[1, 3]], F = F[:, [1, 3]])
+    abld = AugmentedBlackLittermanPrior(;
+                                        a_views = LinearConstraintEstimator(;
+                                                                            val = "a == 0.001"),
+                                        f_views = fv,
+                                        sets = UniverseSets(;
+                                                            dict = Dict("nx" => nx[d],
+                                                                        "nf" => nf[[1, 3]])))
+    pra = quiet(() -> prior(abl, rdl))
+    prd = quiet(() -> prior(abld, rdd))
+    @test findall(isnan, pra.mu) == [2, 3]
+    @test pra.mu[d] ≈ prd.mu atol = 1e-15
+    @test pra.sigma[d, d] ≈ prd.sigma atol = 1e-15
+    @test isequal(pra.fpr.mu[[1, 3]], prd.fpr.mu)
+    @test isnan(pra.fpr.mu[2])
+    # A view on a factor with no moment has no prior to update, so the fit drops it with a
+    # warning, and the result is the one without that view.
+    bl_factor_logs(f) = begin
+        res = nothing
+        logs, _ = Test.collect_test_logs() do
+            return res = f()
+        end
+        return res,
+               filter(l -> occursin("for factors with no moment", string(l.message)), logs)
+    end
+    fv2 = LinearConstraintEstimator(; val = ["f2 == 0.001", "f3 == 0.002"])
+    f3v = LinearConstraintEstimator(; val = "f3 == 0.002")
+    for (pe2, pe3) in ((FactorBlackLittermanPrior(; pe = nfp, views = fv2, sets = sw),
+                        FactorBlackLittermanPrior(; pe = nfp, views = f3v, sets = sw)),
+                       (BayesianBlackLittermanPrior(; pe = fp, views = fv2, sets = sw),
+                        BayesianBlackLittermanPrior(; pe = fp, views = f3v, sets = sw)),
+                       (AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = fv2, sets = sw),
+                        AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = f3v, sets = sw)))
+        # One report for the fit, at `@info`, because a view is left. It names the factor
+        # by its name on the factor axis, and not by its position (#2620).
+        pr2, logs = bl_factor_logs(() -> prior(pe2, rdl))
+        @test length(logs) == 1
+        @test logs[1].level == Logging.Info
+        @test occursin("`f2`", string(logs[1].message))
+        @test !occursin("[2]", string(logs[1].message))
+        @test !occursin("`f3`", string(logs[1].message))
+        pr3 = quiet(() -> prior(pe3, rdl))
+        @test isequal(pr2.mu, pr3.mu)
+        @test isequal(pr2.sigma, pr3.sigma)
+    end
+    # The last view goes: the fit reports once, at `@warn`, and the result is the one that no
+    # view gives. A view row that reads two factors with no moment names both.
+    f2v = LinearConstraintEstimator(; val = "f2 == 0.001")
+    for pe2 in (FactorBlackLittermanPrior(; pe = nfp, views = f2v, sets = sw),
+                BayesianBlackLittermanPrior(; pe = fp, views = f2v, sets = sw),
+                AugmentedBlackLittermanPrior(; f_pe = nfp,
+                                             a_views = LinearConstraintEstimator(; val = "zz == 0.1"),
+                                             f_views = f2v, sets = sw))
+        pr2, logs = bl_factor_logs(() -> prior(pe2, rdl))
+        @test length(logs) == 1
+        @test logs[1].level == Logging.Warn
+        @test occursin("`f2`", string(logs[1].message))
+        @test occursin("no view at all", string(logs[1].message))
+    end
+    # No asset departs when no asset loads on f2, so the report is the one of the factor drop
+    # alone, at the level of the asset rule, in the batch fold and in the online fold.
+    Bn = [1.0 0 0; 0.8 0 0; 0 0 1.0; 0 0 1.0; 0 0 0.7]
+    rdn = ReturnsResult(; nx = nx,
+                        X = F * transpose(Bn) .+ randn(StableRNG(7), T, N) ./ 400, nf = nf,
+                        F = F)
+    for (vs, lvl) in ((fv2, Logging.Info), (f2v, Logging.Warn))
+        for pe2 in (FactorBlackLittermanPrior(; pe = nfp, views = vs, sets = sw),
+                    BayesianBlackLittermanPrior(; pe = fp, views = vs, sets = sw))
+            _, logs = bl_factor_logs(() -> prior(pe2, rdn))
+            if length(logs) == 1 # the regression must leave f2 unread by every asset
+                @test logs[1].level == lvl
+                @test occursin("`f2`", string(logs[1].message))
+                @test !occursin("left the investable universe", string(logs[1].message))
+                _, logs = bl_factor_logs(() -> prior(PO.partial_fit!(PO.update_online_estimator(PO.Online(pe2)),
+                                                                     rdn)))
+                @test length(logs) == 1
+                @test logs[1].level == lvl
+            else
+                @test_broken false
+            end
+        end
+    end
+    # The report gives each cause a sentence of its own. A departed asset did not drop the
+    # row of a factor with no moment, so that row does not stand under "Dropped over them".
+    # Assets b and c depart in each fit over `rdl`.
+    bv = LinearConstraintEstimator(; val = "b == 0.002")
+    dep = "2 asset(s) left the investable universe and are excluded from this Black-Litterman fit: [\"b\", \"c\"]."
+    asen = "Dropped over them: the view row `b == 0.002`."
+    fsen = "Dropped for factors with no moment: the view row 1, which reads the factor(s) `f2`."
+    cases = (
+             # An asset departs and a factor drops a row, with a view left and with none.
+             (AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = fv2,
+                                           sets = sw), Logging.Info, "$asen $fsen"),
+             (AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = bv, f_views = f2v,
+                                           sets = sw), Logging.Warn, "$asen $fsen"),
+             # The views are on the factor axis, so only the factor drops a row.
+             (FactorBlackLittermanPrior(; pe = nfp, views = fv2, sets = sw), Logging.Info,
+              fsen),
+             (FactorBlackLittermanPrior(; pe = nfp, views = f2v, sets = sw), Logging.Warn,
+              fsen),
+             (BayesianBlackLittermanPrior(; pe = fp, views = fv2, sets = sw), Logging.Info,
+              fsen),
+             (BayesianBlackLittermanPrior(; pe = fp, views = f2v, sets = sw), Logging.Warn,
+              fsen),
+             # Only the departure drops a row: the report is the one before the factor list.
+             (AugmentedBlackLittermanPrior(; f_pe = nfp, a_views = av, f_views = fv,
+                                           sets = sw), Logging.Info, asen),
+             (BlackLittermanPrior(; pe = fp, views = bv, sets = sw), Logging.Warn, asen))
+    @testset "$(nameof(typeof(pe2))), $(lvl)" for (pe2, lvl, tail) in cases
+        logs, _ = Test.collect_test_logs() do
+            return prior(pe2, rdl)
+        end
+        @test length(logs) == 1
+        @test logs[1].level == lvl
+        msg = string(logs[1].message)
+        @test startswith(msg, dep)
+        @test endswith(msg, tail)
+        @test count("Dropped over them", msg) == count("Dropped over them", tail)
+        @test count("`f2`", msg) == count("`f2`", tail)
+    end
+    # The announce, on its own: no asset departed and the list holds a factor drop.
+    for (viewless, lvl) in ((false, Logging.Info), (true, Logging.Warn))
+        logs, _ = Test.collect_test_logs() do
+            return PO.announce_bl_departures(String[], String[],
+                                             ["the view row 1, which reads the factor(s) `f2`"],
+                                             viewless)
+        end
+        @test length(logs) == 1
+        @test logs[1].level == lvl
+        @test occursin("for factors with no moment: the view row 1, which reads the factor(s) `f2`.",
+                       string(logs[1].message))
+        # A fit with no view left runs no update, so its report does not state one.
+        @test occursin("The update runs over the other factors alone.",
+                       string(logs[1].message)) == !viewless
+    end
+    logs, _ = Test.collect_test_logs() do
+        return PO.announce_bl_departures(String[], String[], String[], false)
+    end
+    @test isempty(logs)
+    # No drop emptied a fit with no view, so the report of the departure stays at `@info`,
+    # and a warning of its own states the fit with no view.
+    logs, _ = Test.collect_test_logs() do
+        return PO.announce_bl_departures(["b"], String[], String[], true)
+    end
+    @test [l.level for l in logs] == [Logging.Info, Logging.Warn]
+    @test occursin("No Black-Litterman view resolved", string(logs[2].message))
+    # The list takes the drop at the site, and a fit with no factor to drop writes nothing.
+    fdrops = String[]
+    rdy = BitVector([true, false, true])
+    blp = PO.bl_ready_preroll(fv2, sw, 0.5, Matrix(1.0I, 3, 3), nothing, 100, Float64,
+                              false, rdy; fdrops = fdrops)
+    @test size(blp.P) == (1, 2)
+    @test fdrops == ["the view row 1, which reads the factor(s) `f2`"]
+    empty!(fdrops)
+    PO.bl_ready_preroll(fv, sw, 0.5, Matrix(1.0I, 3, 3), nothing, 100, Float64, false,
+                        trues(3); fdrops = fdrops)
+    @test isempty(fdrops)
+    # A precomputed view with no `sets` numbers the factors.
+    fdrops = String[]
+    PO.bl_ready_preroll(BlackLittermanViews(; P = [0.0 1.0 0.0], Q = [0.001]), nothing, 0.5,
+                        Matrix(1.0I, 3, 3), nothing, 100, Float64, false, rdy;
+                        fdrops = fdrops)
+    @test occursin("factor(s) `2`", fdrops[1])
+    # A dense regression loads every asset on f2, so no asset is determined, and the prior
+    # gives the `NaN` estimate.
+    pdr = quiet(() -> prior(FactorPrior(; pe = nfp, re = DimensionReductionRegression()),
+                            rdl))
+    @test PO.prices_no_asset(pdr)
+    # A prior over a factor family reads the determined assets as the investable ones.
+    others = (HighOrderPriorEstimator(; pe = fp), HighOrderFactorPriorEstimator(; pe = fp),
+              BlackLittermanPrior(; pe = fp, views = av, sets = sw),
+              EntropyPoolingPrior(; pe = fp, sets = sw,
+                                  mu_views = LinearConstraintEstimator(;
+                                                                       val = "a >= 0.001")))
+    @testset "$(nameof(typeof(pe)))" for pe in others
+        pr = quiet(() -> prior(pe, rdl))
+        @test findall(isnan, pr.mu) == [2, 3]
+        @test all(isfinite, pr.sigma[d, d])
+    end
+    # A solve over each reads the determined assets, and over the dense regression it falls
+    # back.
+    @testset "The solve over $(nameof(typeof(pe)))" for pe in
+                                                        (first.(pairs)..., abl, others...)
+        res = quiet(() -> optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                            fb = EqualWeighted()), rdl))
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isnothing(res.fb)
+        @test iszero(res.w[[2, 3]])
+        @test sum(res.w) ≈ 1
+    end
+    resd = quiet(() -> optimise(MeanRisk(;
+                                         opt = JuMPOptimiser(;
+                                                             pe = FactorPrior(; pe = nfp,
+                                                                              re = DimensionReductionRegression()),
+                                                             slv = slv),
+                                         fb = EqualWeighted()), rdl))
+    @test resd.w ≈ fill(inv(N), N)
+    @test isa(resd.fb[1][2].retcode, OptimisationFailure)
+    # Over the assets that load on the ready factors alone, every asset is determined, and
+    # the prior is the one over the factor prior that states every moment.
+    rda = ReturnsResult(; nx = nx[d], X = Xl[:, d], nf = nf, F = F)
+    pa = quiet(() -> prior(fp, rda))
+    pfa = quiet(() -> prior(FactorPrior(), rda))
+    @test pa.mu ≈ pfa.mu atol = 1e-15
+    @test pa.sigma ≈ pfa.sigma atol = 1e-15
+    # A gap in the returns of d takes it out of the Coverage Universe, and the determined
+    # assets of the rest keep the moments of the window with no gap.
+    Xg = copy(Xl)
+    Xg[5, 4] = NaN
+    pg = quiet(() -> prior(fp, ReturnsResult(; nx = nx, X = Xg, nf = nf, F = F)))
+    @test findall(isnan, pg.mu) == [2, 3, 4]
+    pgr = quiet(() -> prior(FactorPrior(),
+                            ReturnsResult(; nx = nx[[1, 5]], X = Xl[:, [1, 5]], nf = nf,
+                                          F = F)))
+    @test pg.mu[[1, 5]] ≈ pgr.mu atol = 1e-15
+    @test pg.sigma[[1, 5], [1, 5]] ≈ pgr.sigma atol = 1e-15
+    # A view set whose every row reads f2, or names no factor, leaves no view, so the
+    # factor Black-Litterman prior is the factor prior.
+    pfp = quiet(() -> prior(fp, rdl))
+    for v in ("f2 == 0.001", "f9 == 0.001")
+        pv = quiet(() -> prior(FactorBlackLittermanPrior(; pe = nfp,
+                                                         views = LinearConstraintEstimator(;
+                                                                                           val = v),
+                                                         sets = sw), rdl))
+        @test isequal(pv.mu, pfp.mu)
+        @test isequal(pv.sigma, pfp.sigma)
+    end
+    # A dense regression determines no asset in the factor and the augmented Black-Litterman
+    # priors too.
+    for pe in (FactorBlackLittermanPrior(; pe = nfp, re = DimensionReductionRegression(),
+                                         views = fv, sets = sw),
+               AugmentedBlackLittermanPrior(; f_pe = nfp, re = DimensionReductionRegression(),
+                                            a_views = av, f_views = fv, sets = sw))
+        @test PO.prices_no_asset(quiet(() -> prior(pe, rdl)))
+    end
+    # The fit from a state over the same rows gives the batch answer.
+    @testset "Online $(nameof(typeof(pe)))" for pe in (fp, first(pairs[3]), abl)
+        pr = quiet(() -> prior(pe, rdl))
+        pro = quiet(() -> prior(PO.partial_fit!(PO.update_online_estimator(PO.Online(pe)),
+                                                rdl)))
+        @test isequal(isnan.(pro.mu), isnan.(pr.mu))
+        @test pro.mu[d] ≈ pr.mu[d]
+        @test pro.sigma[d, d] ≈ pr.sigma[d, d]
+    end
+end
+@testset "A moment estimator that needs more observations than the window holds gives the `NaN` estimate, so a solve falls back (#2604)" begin
+    PO = PortfolioOptimisers
+    # Each estimator raises a named error over a window shorter than its limit. The prior reads
+    # the limit before its fit and gives the `NaN` estimate with a warning that names the
+    # cause, so `optimise` falls back. The previous release raised the error from `optimise`.
+    rd4 = ReturnsResult(; nx = nx, X = X[1:4, :])
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :])
+    ivc = ImpliedVolatility(; alg = ImpliedVolatilityRegression(; ws = 5), ppy = 252)
+    rdi = ReturnsResult(; nx = nx, X = X[1:20, :], iv = abs.(X[1:20, :]) .+ 0.2)
+    bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    # A limit that reads the shape of the window and the configuration alone (#2612): the
+    # small-sample factors of the default MCD have no positive value for 8 rows of 5 assets
+    # (the reweighted one) and 6 rows (the raw one), a fixed Tyler intensity of 0.1 needs more
+    # than 4 rows of 5 assets, and the Rocke rho at `arp = 0.45` has no width for 5 assets.
+    rd8 = ReturnsResult(; nx = nx, X = X[1:8, :])
+    rd6 = ReturnsResult(; nx = nx, X = X[1:6, :])
+    tpen = TylerCovariance(;
+                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                intensity = 0.1))
+    tnone = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
+    # A fit with no fixed centre solves the location too, so a fixed intensity meets the
+    # higher bound of the joint fit (#2631). Over 4 rows of 5 assets, the bound of a fixed
+    # centre is 1 - 4/5 and the bound of the joint fit is 1 - 3/5. An intensity of 0.2 is
+    # above the first by one ulp, and 0.3 is between the two.
+    tlow = TylerCovariance(;
+                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                intensity = 0.2))
+    tmid = TylerCovariance(;
+                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                intensity = 0.3))
+    srk = SCovariance(; rho = RockeRho(; arp = 0.45))
+    srs = SCovariance(; alg = RobustStartS())
+    cases = (("MCDCovariance", EmpiricalPrior(; ce = MCDCovariance()), rd4,
+              r"robust scatter of p assets"),
+             ("shrunk MCDCovariance",
+              EmpiricalPrior(; ce = MCDCovariance(; shr = MCDShrinkage())), rd1,
+              r"shrunk MCD needs"),
+             ("TylerCovariance", EmpiricalPrior(; ce = TylerCovariance()), rd4,
+              r"observations of positive weight"),
+             ("shrunk TylerCovariance",
+              EmpiricalPrior(; ce = TylerCovariance(; shr = TylerShrinkage())), rd1,
+              r"shrunk Tyler shape"),
+             ("SCovariance", EmpiricalPrior(; ce = SCovariance()), rd4, r"start subset"),
+             ("MMCovariance", EmpiricalPrior(; ce = MMCovariance()), rd4, r"start subset"),
+             ("RobustExpectedReturns", EmpiricalPrior(; me = RobustExpectedReturns()), rd4,
+              r"robust scatter of p assets"),
+             ("PortfolioOptimisersCovariance",
+              EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = MCDCovariance())),
+              rd4, r"robust scatter of p assets"),
+             ("BodnarOkhrinParolya", EmpiricalPrior(; me = bop), rd4,
+              r"Bodnar-Okhrin-Parolya coefficients"),
+             ("RankOneCovariance", EmpiricalPrior(; ce = RankOneCovariance()), rd1,
+              r"rank-one covariance needs"),
+             ("DistanceCovariance", EmpiricalPrior(; ce = DistanceCovariance()), rd1,
+              r"length\(v1\)"),
+             ("ImpliedVolatility", EmpiricalPrior(; ce = ivc), rdi,
+              r"ImpliedVolatilityRegression.ws"),
+             ("a horizon", EmpiricalPrior(; ce = TylerCovariance(), horizon = 5), rd4,
+              r"observations of positive weight"),
+             ("the reweighted MCD factor", EmpiricalPrior(; ce = MCDCovariance()), rd8,
+              r"small-sample correction of the MCD has no positive factor for 8 observations of 5 assets"),
+             ("the raw MCD factor", EmpiricalPrior(; ce = MCDCovariance(; rw = nothing)),
+              rd6,
+              r"small-sample correction of the MCD has no positive factor for 6 observations"),
+             ("the MCD factor of RobustExpectedReturns",
+              EmpiricalPrior(; me = RobustExpectedReturns()), rd8,
+              r"small-sample correction of the MCD"),
+             ("a fixed penalised Tyler intensity", EmpiricalPrior(; ce = tpen), rd4,
+              r"`PenalisedShrinkage` needs an intensity above"),
+             ("a Tyler intensity of zero", EmpiricalPrior(; ce = tnone), rd4,
+              r"Tyler shape does not exist"),
+             ("a penalised Tyler intensity one ulp above the bound of a fixed centre",
+              EmpiricalPrior(; ce = tlow), rd4,
+              r"`PenalisedShrinkage` needs an intensity above 0\.4"),
+             ("a penalised Tyler intensity below the bound of the joint fit",
+              EmpiricalPrior(; ce = tmid), rd4,
+              r"`PenalisedShrinkage` needs an intensity above 0\.4"),
+             ("the Rocke rho", EmpiricalPrior(; ce = srk), rd, r"width of the Rocke rho"),
+             ("the Rocke rho of an MMCovariance",
+              EmpiricalPrior(; ce = MMCovariance(; s = srk)), rd,
+              r"width of the Rocke rho"),
+             # The start estimator of `RobustStartS` fits the window, so its limit is a limit
+             # of the S estimate (#2627).
+             ("the start estimator of an SCovariance", EmpiricalPrior(; ce = srs), rd8,
+              r"small-sample correction of the MCD has no positive factor for 8 observations"),
+             ("the start estimator of an MMCovariance",
+              EmpiricalPrior(; ce = MMCovariance(; s = srs)), rd8,
+              r"small-sample correction of the MCD"))
+    @testset "$(name)" for (name, pe, r, msg) in cases
+        pr = @test_logs((:warn,
+                         Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: .*" *
+                               msg.pattern)), match_mode = :any, prior(pe, r))
+        @test PO.prices_no_asset(pr)
+        @test pr.X == r.X
+        @test_throws PO.NoInvestableAssetError PO.investable_mask(pr)
+        # The fit from a state over the same rows gives the batch answer (#2503).
+        pro = prior(PO.partial_fit!(pe, r))
+        @test PO.prices_no_asset(pro)
+        @test pro.X == pr.X
+        res = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                fb = EqualWeighted()), r)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+    # A direct call of each estimator keeps its named error.
+    @test_throws DomainError cov(MCDCovariance(), rd4.X)
+    @test_throws DomainError cov(MCDCovariance(; shr = MCDShrinkage()), rd1.X)
+    @test_throws DomainError cov(TylerCovariance(), rd4.X)
+    @test_throws DomainError cov(TylerCovariance(; shr = TylerShrinkage()), rd1.X)
+    @test_throws DomainError cov(SCovariance(), rd4.X)
+    @test_throws DomainError mean(bop, rd4.X)
+    @test_throws ArgumentError cov(RankOneCovariance(), rd1.X)
+    @test_throws DimensionMismatch cov(DistanceCovariance(), rd1.X)
+    @test_throws DimensionMismatch cor(DistanceCovariance(), rd1.X)
+    @test_throws DomainError cov(ivc, rdi.X; iv = rdi.iv)
+    # The raise and the read state one cause.
+    err = try
+        cov(TylerCovariance(), rd4.X)
+    catch e
+        e
+    end
+    @test err.msg == PO.fit_rows_message(TylerCovariance(), rd4.X)
+    # The factors, the fixed intensity and the width raise from the cause that the prior
+    # reads (#2612).
+    for (ce, Y) in
+        ((MCDCovariance(), rd8.X), (MCDCovariance(; rw = nothing), rd6.X), (tpen, rd4.X),
+         (tnone, rd4.X), (srk, X), (srs, rd8.X))
+        err = try
+            cov(ce, Y)
+        catch e
+            e
+        end
+        @test isa(err, DomainError)
+        @test err.msg == PO.fit_rows_message(ce, Y)
+    end
+    # The cause of the joint fit names its bound, 0.4. With a fixed centre the bound is the
+    # lower one, so the estimator and a prior over it fit (#2631).
+    tfix = TylerCovariance(; me = MedianExpectedReturns(), shr = tmid.shr)
+    err = try
+        cov(tmid, rd4.X)
+    catch e
+        e
+    end
+    @test isa(err, DomainError)
+    @test err.msg == PO.fit_rows_message(tmid, rd4.X)
+    @test occursin("above 0.4", err.msg)
+    @test isnothing(PO.fit_rows_message(tfix, rd4.X))
+    @test all(isfinite, cov(tfix, rd4.X))
+    prfix = prior(EmpiricalPrior(; ce = tfix), rd4)
+    @test !PO.prices_no_asset(prfix)
+    @test all(isfinite, prfix.sigma)
+    @test_throws DomainError PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :rew)
+    @test PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :raw) > 1
+    # A window above each limit, or a configuration with no such limit, gives no cause.
+    @test isnothing(PO.fit_rows_message(MCDCovariance(; rw = nothing), rd8.X))
+    @test isnothing(PO.fit_rows_message(MCDCovariance(; rw = BisquareReweighting()), rd8.X))
+    @test isnothing(PO.fit_rows_message(MCDCovariance(; shr = MCDShrinkage()), rd8.X))
+    @test isnothing(PO.fit_rows_message(TylerCovariance(; shr = TylerShrinkage()), rd4.X))
+    @test isnothing(PO.fit_rows_message(tpen, rd6.X))
+    @test isnothing(PO.fit_rows_message(SCovariance(), X))
+    @test isnothing(PO.fit_rows_message(srk, hcat(X, X, X, X)))
+    @test isnothing(PO.fit_rows_message(srs, X))
+    @test isnothing(PO.fit_rows_message(SCovariance(;
+                                                    alg = RobustStartS(;
+                                                                       ce = MCDCovariance(;
+                                                                                          ssc = nothing))),
+                                        rd8.X))
+    # A window above each limit fits, and the limit counts the assets of the Coverage
+    # Universe: 12 rows cover 5 of 13 assets, so a robust scatter fits the 5.
+    @test isnothing(PO.fit_rows_message(EmpiricalPrior(; ce = MCDCovariance()), X))
+    Xg = hcat(X[1:12, :], fill(NaN, 12, 8))
+    @test isnothing(PO.fit_rows_message(TylerCovariance(), Xg))
+    # The small-sample factor of the MCD reads the 5 covered assets too: 12 rows have no
+    # reweighted factor, and 16 rows do (#2612).
+    @test occursin("12 observations of 5 assets", PO.fit_rows_message(MCDCovariance(), Xg))
+    @test isnothing(PO.fit_rows_message(MCDCovariance(),
+                                        hcat(X[1:16, :], fill(NaN, 16, 8))))
+    pg = prior(EmpiricalPrior(; ce = TylerCovariance()), Xg)
+    @test count(isfinite, pg.mu) == N
+    @test isnothing(PO.fit_rows_message(TylerCovariance(), fill(NaN, 2, 3)))
+    # A value with no limit gives no cause, and a plain estimator answers for its fields.
+    @test isnothing(PO.fit_rows_message(1.0, X))
+    @test isnothing(PO.fit_rows_message(EmpiricalPrior(), X[1:1, :]))
+end
+@testset "A graph reader that needs more observations than the window holds fails the solve, so it falls back (#2648)" begin
+    PO = PortfolioOptimisers
+    # A clustering, a network or another graph reader is outside the prior, so the guard of
+    # the prior (#2604) does not read it. The entry of the fit reads its limit, and the solve
+    # fails, so the fallback answers. The small-sample factor of the default MCD has no
+    # positive value for 8 rows of 5 assets, and a robust scatter of 5 assets needs more than
+    # 4 rows. The previous release raised the error of the MCD from `optimise`.
+    nr = string.(1:5)
+    Xr = randn(StableRNG(1), 8, 5) ./ 100
+    rr8 = ReturnsResult(; nx = nr, X = Xr)
+    rr4 = ReturnsResult(; nx = nr, X = Xr[1:4, :])
+    mcdc = ClustersEstimator(; ce = MCDCovariance())
+    mcdn = SemiDefinitePhylogenyEstimator(; pl = NetworkEstimator(; ce = MCDCovariance()))
+    opts = (("HierarchicalRiskParity, a seriation",
+             HierarchicalRiskParity(; ser = HierarchicalSeriation(; cle = mcdc),
+                                    fb = EqualWeighted())),
+            ("HierarchicalEqualRiskContribution, a clustering",
+             HierarchicalEqualRiskContribution(; cle = mcdc, fb = EqualWeighted())),
+            ("MeanRisk, a network of a phylogeny",
+             MeanRisk(; opt = JuMPOptimiser(; slv = slv, ple = mcdn), fb = EqualWeighted())))
+    @testset "$(name), $(size(r.X, 1)) rows" for (name, opt) in opts, r in (rr8, rr4)
+        res = optimise(opt, r)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test occursin("a graph reader of this optimiser cannot fit the rows of the window",
+                       res.fb[1][2].retcode.res)
+        @test res.w ≈ fill(0.2, 5)
+    end
+    # The estimator of an uncertainty set fits a prior of its own, whose guard reads the limit,
+    # so that solve fails and falls back too.
+    ucs = NormalUncertaintySet(; pe = EmpiricalPrior(; ce = MCDCovariance()))
+    res = with_logger(NullLogger()) do
+        return optimise(MeanRisk(; r = UncertaintySetVariance(; ucs = ucs),
+                                 opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted()),
+                        rr4)
+    end
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test res.w ≈ fill(0.2, 5)
+    # The readers of an Allocation Set read the limit at the entry of the set.
+    pr4 = prior(EmpiricalPrior(), rr4)
+    set = ProgrammeAllocationSet(; slv = slv, ple = mcdn)
+    err = try
+        PO.allocation_set_entry_mask(nothing, (set, rr4, pr4))
+    catch e
+        e
+    end
+    @test isa(err, PO.NoInvestableAssetError)
+    @test occursin("a graph reader of the Allocation Set cannot fit the rows", err.msg)
+    # A step of an Online Update holds its book on such rows, as it does when the prior of
+    # the set cannot fit them, and the fold trades from the first step whose rows allow the
+    # fit. A robust scatter of 5 assets with no small-sample factor needs 6 rows.
+    Xo = randn(StableRNG(1), 30, 5) ./ 100
+    rro = ReturnsResult(; nx = nr, X = Xo)
+    seto = ProgrammeAllocationSet(; slv = slv,
+                                  ple = SemiDefinitePhylogenyEstimator(;
+                                                                       pl = NetworkEstimator(;
+                                                                                             ce = MCDCovariance(;
+                                                                                                                ssc = nothing))))
+    reso = @test_logs((:warn,
+                       r"Held Step at 5: a graph reader of the Allocation Set cannot fit the rows of the window"),
+                      match_mode = :any,
+                      optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+                                                        set = seto), rro))
+    @test isa(reso.retcode, OptimisationSuccess)
+    @test all(isfinite, reso.w) && sum(reso.w) ≈ 1
+    @test isnothing(PO.allocation_set_entry_mask(nothing,
+                                                 (ProgrammeAllocationSet(; slv = slv,
+                                                                         ple = SemiDefinitePhylogenyEstimator(;
+                                                                                                              pl = NetworkEstimator())),
+                                                  rr4, pr4)))
+    # The limit reads the assets that the fit keeps. Over 6 rows of 6 assets a robust scatter
+    # needs more than 6 rows. With one asset out of the Investable Mask it needs more than 5.
+    Y = randn(StableRNG(3), 6, 6) ./ 100
+    ry = ReturnsResult(; nx = string.(1:6), X = Y)
+    pry = prior(EmpiricalPrior(), ry)
+    ser = HierarchicalSeriation(;
+                                cle = ClustersEstimator(;
+                                                        ce = MCDCovariance(; ssc = nothing)))
+    @test occursin("p = 6", PO.graph_reader_rows_message(ser, nothing, pry, ry))
+    msk = trues(6)
+    msk[6] = false
+    @test isnothing(PO.graph_reader_rows_message(ser, msk, pry, ry))
+    # A reader at `PriorSource()` reads the rows of the prior. A vector of readers reads each.
+    serp = HierarchicalSeriation(;
+                                 cle = ClustersEstimator(; ce = MCDCovariance(),
+                                                         x_src = PriorSource()))
+    @test occursin("p = 5", PO.graph_reader_rows_message(serp, nothing, pr4, rr4))
+    @test occursin("p = 5",
+                   PO.graph_reader_rows_message([nothing, mcdn], nothing, pr4, rr4))
+    @test isnothing(PO.graph_reader_rows_message([nothing], nothing, pr4, rr4))
+    # A plain reader, a result and `nothing` give no cause, and a direct call of a graph verb
+    # keeps the named error of the estimator.
+    @test isnothing(PO.graph_reader_rows_message((HierarchicalSeriation(), nothing),
+                                                 nothing, pr4, rr4))
+    @test isnothing(PO.graph_reader_rows_message(HierarchicalSeriation(), msk, pry, ry))
+    @test_throws DomainError clusterise(mcdc, rr4.X)
+end
+@testset "A shrunk mean over a covariance that is not finite is `NaN`, so a solve falls back (#2607)" begin
+    PO = PortfolioOptimisers
+    # The covariance of one row is `NaN` (#2551), and so is the covariance of a window in the
+    # warm-up of an exponentially weighted estimator. The James-Stein and the Bayes-Stein
+    # intensities read every entry of the covariance, and the eigenvalue and the inverse that
+    # they take raised the LAPACK `ArgumentError` from `prior` and from `optimise`. The shrunk
+    # mean is now `NaN` at every asset, so the prior prices no asset and a solve falls back.
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :])
+    rdw = ReturnsResult(; nx = nx, X = X[1:10, :])
+    wce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred())
+    cases = (("James-Stein over one row", ShrunkExpectedReturns(), rd1),
+             ("Bayes-Stein over one row", ShrunkExpectedReturns(; alg = BayesStein()), rd1),
+             ("James-Stein in a warm-up", ShrunkExpectedReturns(; ce = wce), rdw),
+             ("Bayes-Stein in a warm-up",
+              ShrunkExpectedReturns(; ce = wce, alg = BayesStein()), rdw),
+             ("Bodnar-Okhrin-Parolya in a warm-up",
+              ShrunkExpectedReturns(; ce = wce, alg = BodnarOkhrinParolya()), rdw))
+    @testset "$(name)" for (name, me, r) in cases
+        mu = mean(me, r.X)
+        @test size(mu) == (1, N)
+        @test all(isnan, mu)
+        @test all(isnan, mean(me, permutedims(r.X); dims = 2))
+        pe = EmpiricalPrior(; me = me)
+        pr = prior(pe, r)
+        @test PO.prices_no_asset(pr)
+        @test all(isnan, pr.mu)
+        # The fit from a state over the same rows gives the batch answer (#2503).
+        pro = prior(PO.partial_fit!(pe, r))
+        @test PO.prices_no_asset(pro)
+        @test isequal(pro.mu, pr.mu)
+        res = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                fb = EqualWeighted()), r)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+    # A finite covariance keeps the shrunk mean finite.
+    @test all(isfinite, mean(ShrunkExpectedReturns(), X))
+    @test all(isfinite, mean(ShrunkExpectedReturns(; alg = BayesStein()), X))
+end
+@testset "The deterministic S start fits two observations of one asset, so a prior over them prices the asset (#2618)" begin
+    PO = PortfolioOptimisers
+    # The fifth start of `DetS` is the covariance of the ceil(n/2) observations nearest to the
+    # centre. Over two observations that is one row, whose covariance is `NaN`, and the
+    # eigenvalues of the start raised the LAPACK `ArgumentError` from `cov`, from `prior` and
+    # from `optimise`. The start now reads both rows, so the deterministic search agrees with
+    # the random one, and every start of three or more observations is the one it was.
+    Y = X[1:2, 1:1]
+    S = cov(SCovariance(; alg = FastS()), Y)
+    @test all(isfinite, PO.detmcd_directions(Y)[5])
+    @test size(PO.detmcd_directions(X[1:2, 1:3])[5], 1) == 3
+    @test cov(SCovariance(), Y) ≈ S
+    @test cov(MMCovariance(), Y)[1] > 0
+    @test cov(SCovariance(), Y; mean = [0.0])[1] > 0
+    @test mean(RobustExpectedReturns(; ce = SCovariance()), Y) ≈ mean(Y; dims = 1)
+    # A window of two rows that covers one asset of the panel: the prior prices that asset,
+    # the fold agrees with the batch, and the solve holds it.
+    r2 = ReturnsResult(; nx = nx, X = hcat(X[1:2, 1:1], fill(NaN, 2, N - 1)))
+    @testset "$(nameof(typeof(ce)))" for ce in (SCovariance(), MMCovariance())
+        pe = EmpiricalPrior(; ce = ce)
+        pr = prior(pe, r2)
+        @test !PO.prices_no_asset(pr)
+        @test pr.sigma[1, 1] ≈ cov(ce, Y)[1]
+        @test count(isfinite, pr.mu) == 1
+        pro = prior(PO.partial_fit!(pe, r2))
+        @test isequal(pro.sigma, pr.sigma)
+        @test isequal(pro.mu, pr.mu)
+        res = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                fb = EqualWeighted()), r2)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test res.w ≈ [1.0, 0.0, 0.0, 0.0, 0.0]
+    end
+end
+@testset "A co-moment whose mean estimator needs more observations than the window holds gives the `NaN` estimate, so a solve falls back (#2613)" begin
+    PO = PortfolioOptimisers
+    # A coskewness or a cokurtosis fits its mean estimator `me` over the window, and a high
+    # order prior read no limit of that estimator, so the prior raised its named error from
+    # `prior`, from the fold and from `optimise`. A windowed estimator fits its inner
+    # estimator over the rows of its window, and the limit read the whole returns. Each prior
+    # now reads the limit over the rows that the fit reads, and gives the `NaN` estimate.
+    bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    rme = RobustExpectedReturns()
+    rd4 = ReturnsResult(; nx = nx, X = X[1:4, :], nf = nf, F = F[1:4, :])
+    rd8 = ReturnsResult(; nx = nx, X = X[1:8, :], nf = nf, F = F[1:8, :])
+    rd10 = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
+    hop(; kwargs...) = HighOrderPriorEstimator(; pe = EmpiricalPrior(), kwargs...)
+    cases = (("a cokurtosis over a Bodnar-Okhrin-Parolya mean",
+              hop(; kte = Cokurtosis(; me = bop)), rd4, "HighOrderPriorEstimator",
+              r"Bodnar-Okhrin-Parolya coefficients"),
+             ("a coskewness over a robust mean", hop(; ske = Coskewness(; me = rme)), rd8,
+              "HighOrderPriorEstimator", r"small-sample correction of the MCD"),
+             ("a coskewness over a robust mean with no small-sample factor",
+              hop(;
+                  ske = Coskewness(;
+                                   me = RobustExpectedReturns(;
+                                                              ce = MCDCovariance(;
+                                                                                 ssc = nothing)))),
+              rd4, "HighOrderPriorEstimator", r"robust scatter of p assets"),
+             ("a windowed cokurtosis",
+              hop(; kte = WindowedCokurtosis(; kte = Cokurtosis(; me = bop), window = 4)),
+              rd, "HighOrderPriorEstimator", r"Bodnar-Okhrin-Parolya coefficients"),
+             ("a windowed coskewness",
+              hop(; ske = WindowedCoskewness(; ske = Coskewness(; me = rme), window = 8)),
+              rd, "HighOrderPriorEstimator", r"small-sample correction of the MCD"),
+             ("a windowed covariance",
+              EmpiricalPrior(;
+                             ce = WindowedCovariance(; ce = TylerCovariance(), window = 4)),
+              rd, "EmpiricalPrior", r"observations of positive weight"),
+             ("a windowed mean",
+              EmpiricalPrior(; me = WindowedExpectedReturns(; me = bop, window = 4)), rd,
+              "EmpiricalPrior", r"Bodnar-Okhrin-Parolya coefficients"),
+             ("a factor cokurtosis over a Bodnar-Okhrin-Parolya mean",
+              HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = bop)),
+              ReturnsResult(; nx = nx, X = X[1:3, :], nf = nf, F = F[1:3, :]),
+              "HighOrderFactorPriorEstimator", r"Bodnar-Okhrin-Parolya coefficients"),
+             # 10 rows give the robust mean of the 3 factors and not that of the 5 assets.
+             ("a robust mean of the residuals",
+              HighOrderFactorPriorEstimator(; ske = Coskewness(; me = rme)), rd10,
+              "HighOrderFactorPriorEstimator",
+              r"small-sample correction of the MCD has no positive factor for 10 observations of 5 assets"))
+    @testset "$(name)" for (name, pe, r, who, msg) in cases
+        pr = @test_logs((:warn,
+                         Regex("$(who) prices no asset of the window, and returns the `NaN` estimate: .*" *
+                               msg.pattern)), match_mode = :any, prior(pe, r))
+        @test PO.prices_no_asset(pr)
+        @test size(pr.X) == size(r.X)
+        res = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                fb = EqualWeighted()), r)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+    # A co-moment over a mean other than the sample mean has no fold, and the fold of a windowed
+    # estimator reads the limit over the rows of its window, as the batch fit does (#2503).
+    pro = with_logger(NullLogger()) do
+        return prior(PO.partial_fit!(cases[6][2], rd))
+    end
+    @test PO.prices_no_asset(pro)
+    @test pro.X == rd.X
+    # The mean of the residuals reads the limit only under the residual correction, and a
+    # window above each limit gives the co-moments.
+    pf = prior(HighOrderFactorPriorEstimator(; ske = Coskewness(; me = rme), rsd = false),
+               rd10)
+    @test !PO.prices_no_asset(pf)
+    @test all(isfinite, pf.sk)
+    ph = prior(hop(; kte = Cokurtosis(; me = bop), ske = Coskewness(; me = rme)), rd)
+    @test all(isfinite, ph.kt)
+    @test all(isfinite, ph.sk)
+    # The limit of a windowed estimator reads the rows of its window and the mask over them.
+    wtc = WindowedCovariance(; ce = TylerCovariance(), window = 4)
+    @test occursin("4", PO.fit_rows_message(wtc, X))
+    @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance(),
+                                                           window = 20), X[1:30, :]))
+    @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance()), X))
+    @test isnothing(PO.fit_rows_message(wtc, X; active_mask = trues(size(X)))) ==
+          isnothing(PO.fit_rows_message(TylerCovariance(), X[(end - 3):end, :]))
+    @test isnothing(PO.high_order_rows_message(nothing, nothing, X[1:2, :], nothing))
+    # A direct call keeps its named error.
+    @test_throws DomainError cokurtosis(Cokurtosis(; me = bop), rd4.X)
+    @test_throws DomainError cov(wtc, X)
+end
+@testset "A co-moment whose mean gives no finite value gives the `NaN` estimate, so a solve falls back (#2646)" begin
+    PO = PortfolioOptimisers
+    # A shrunk mean over a covariance that is not finite is `NaN` at every asset (#2607), so a
+    # co-moment over it has no finite entry. The cokurtosis repaired that tensor and the
+    # coskewness took its eigenvalues, and both raised a LAPACK `ArgumentError` from `prior`
+    # and from `optimise`. The window is not short, so no row limit states it (#2613). A
+    # tensor with no finite diagonal now stays `NaN` (#2551), and each high order prior gives
+    # the `NaN` estimate of its low order block with no co-moment.
+    wce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred())
+    wme = ShrunkExpectedReturns(; ce = wce)
+    js = ShrunkExpectedReturns()
+    rd1 = ReturnsResult(; nx = nx, X = X[1:1, :], nf = nf, F = F[1:1, :])
+    rd10 = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
+    cases = (("a high order prior in the warm-up of the mean of its co-moments",
+              HighOrderPriorEstimator(; kte = Cokurtosis(; me = wme),
+                                      ske = Coskewness(; me = wme)), rd10,
+              "HighOrderPriorEstimator"),
+             ("a high order prior over one row",
+              HighOrderPriorEstimator(; kte = Cokurtosis(; me = js),
+                                      ske = Coskewness(; me = js)), rd1,
+              "HighOrderPriorEstimator"),
+             ("a coskewness alone",
+              HighOrderPriorEstimator(; kte = nothing, ske = Coskewness(; me = wme)), rd10,
+              "HighOrderPriorEstimator"),
+             ("a high order factor prior in the warm-up of the mean of its co-moments",
+              HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = wme),
+                                            ske = Coskewness(; me = wme)), rd10,
+              "HighOrderFactorPriorEstimator"),
+             ("a factor cokurtosis alone",
+              HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = wme), ske = nothing),
+              rd10, "HighOrderFactorPriorEstimator"))
+    @testset "$(name)" for (name, pe, r, who) in cases
+        pr = @test_logs((:warn,
+                         Regex("$(who) prices no asset of the window, and returns the `NaN` estimate: .*no finite co-moment")),
+                        match_mode = :any, prior(pe, r))
+        @test PO.prices_no_asset(pr)
+        @test isnothing(pr.kt)
+        @test isnothing(pr.sk)
+        @test size(pr.X) == size(r.X)
+        res = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                     fb = EqualWeighted()), r)
+        end
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / N, N)
+    end
+    # A direct call gives the tensor with no finite entry, as a covariance of one row is.
+    kt = cokurtosis(Cokurtosis(; me = wme), rd10.X)
+    @test size(kt) == (N^2, N^2)
+    @test all(isnan, kt)
+    sk, V = coskewness(Coskewness(; me = wme), rd10.X)
+    @test size(sk) == (N, N^2)
+    @test all(isnan, sk)
+    @test size(V) == (N, N)
+    @test all(isnan, V)
+    # A finite co-moment keeps the prior, and a mean past the warm-up gives the co-moments.
+    pr = prior(HighOrderPriorEstimator(; kte = Cokurtosis(; me = wme),
+                                       ske = Coskewness(; me = wme)), rd)
+    @test !PO.prices_no_asset(pr)
+    @test all(isfinite, pr.kt)
+    @test all(isfinite, pr.V)
+    @test isnothing(PO.comoment_no_asset_message(nothing, nothing, N))
+    @test isnothing(PO.comoment_no_asset_message(pr.sk, pr.kt, N))
+    @test !isnothing(PO.comoment_no_asset_message(sk, nothing, N))
+    @test !isnothing(PO.comoment_no_asset_message(nothing, kt, N))
 end

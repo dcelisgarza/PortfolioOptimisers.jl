@@ -681,135 +681,6 @@ function assert_cross_sectional_coverage(msk::AbstractMatrix{Bool}, minra::Integ
     return nothing
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Return the factors whose moments the factor prior of a Cross-Sectional Factor Prior states.
-
-A factor is ready when its mean and its variance are finite, which is the rule of the Investable Mask of a [`LowOrderPrior`](@ref) read over the factors. A factor prior with a warm-up can state `NaN` for one factor and finite moments for the others, so the prior reads the moments of the ready factors alone. The covariance of two ready factors must then be finite, or the block of the ready factors states no covariance matrix. A factor prior that is a [`LowOrderPrior`](@ref) already keeps that rule, so the check fails only on moments that a processing step or a direct call gives.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-\\mathcal{R} &= \\left\\{k : \\hat{\\mu}_{f,k} \\in \\mathbb{R},\\ \\hat{\\Sigma}_{f,kk} \\in \\mathbb{R}\\right\\}\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``\\mathcal{R}``: The ready factors.
-  - ``\\hat{\\mu}_{f,k}``: Entry ``k`` of the factor mean that the factor prior states.
-  - ``\\hat{\\Sigma}_{f,kl}``: Entry ``(k, l)`` of the factor covariance that the factor prior states.
-
-# Arguments
-
-  - `mu`: The factor means the factor prior stated.
-  - `sigma`: The factor covariance the factor prior stated.
-
-# Validation
-
-  - `mu` and `sigma` agree on the factor axis. Raises a `DimensionMismatch`.
-  - Every entry of `sigma` between two ready factors is finite. Raises an [`IsNonFiniteError`](@ref) that names the first such pair.
-
-# Returns
-
-  - `rdy::BitVector`: `true` at each ready factor.
-
-# Related
-
-  - [`cross_sectional_determined`](@ref)
-  - [`cross_sectional_factor_moments`](@ref)
-  - [`cross_sectional_lift`](@ref)
-"""
-function cross_sectional_ready_factors(mu::VecNum, sigma::MatNum)::BitVector
-    @argcheck(length(mu) == size(sigma, 1) == size(sigma, 2),
-              DimensionMismatch("mu ($(length(mu))) and sigma ($(size(sigma))) must agree on the factor axis"))
-    rdy = BitVector(map(k -> isfinite(mu[k]) && isfinite(sigma[k, k]), eachindex(mu)))
-    c = findfirst(.!isfinite.(sigma) .& rdy .& transpose(rdy))
-    @argcheck(isnothing(c),
-              IsNonFiniteError("the factor prior states a finite mean and a finite variance for factors $(c[1]) and $(c[2]), and a covariance between them of $(sigma[c]), so the block of the factors whose moments it states is not a covariance matrix. Give pe a factor prior whose covariance is finite wherever both factors have a finite mean and a finite variance."))
-    return rdy
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Return the assets whose factor moments a Cross-Sectional Factor Prior determines.
-
-The mean of an asset reads the factor means only on the support of its loadings, the factors where its loading is not zero. Its covariance with another asset reads the factor covariance only on the two supports. So an asset is determined when its loadings are finite and its support holds only ready factors. A factor that is not ready changes no moment of an asset with a zero loading on it.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-\\mathcal{D} &= \\left\\{i : B_{Tik} \\in \\mathbb{R} \\ \\forall k,\\ k \\in \\mathcal{R} \\ \\forall k : B_{Tik} \\neq 0\\right\\}\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``\\mathcal{D}``: The determined assets.
-  - ``\\mathcal{R}``: The ready factors, from [`cross_sectional_ready_factors`](@ref).
-  - $(math_dict[:B_T_cs])
-
-# Arguments
-
-  - `L`: The reduced loadings of the latest observation, `assets × factors`.
-  - `rdy`: `true` at each ready factor.
-
-# Validation
-
-  - `L` and `rdy` agree on the factor axis. Raises a `DimensionMismatch`.
-
-# Returns
-
-  - `det::BitVector`: `true` at each determined asset.
-
-# Related
-
-  - [`cross_sectional_ready_factors`](@ref)
-  - [`cross_sectional_investable`](@ref)
-  - [`assert_cross_sectional_factor_moments`](@ref)
-"""
-function cross_sectional_determined(L::MatNum, rdy::AbstractVector{Bool})::BitVector
-    @argcheck(size(L, 2) == length(rdy),
-              DimensionMismatch("L ($(size(L, 2)) columns) and rdy ($(length(rdy))) must agree on the factor axis"))
-    return vec(all(isfinite.(L) .& (transpose(rdy) .| iszero.(L)); dims = 2))
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Refuse a fit whose factor prior determines the moments of no asset.
-
-The warm-up of the Descriptors and the warm-up of the factor prior add up. The Descriptors fix the first observation of the factor-return history, and the factor prior then warms up over that history. A window that covers the first warm-up can be too short for the second, and a factor prior then gives `NaN` and does not raise. An asset whose loadings read only finite factor moments keeps its moments, and every other asset is `NaN` and leaves through the Investable Mask. When no asset is determined, the prior states no moment at all, so the fit refuses with a message that names the cause.
-
-# Arguments
-
-  - `mu`: The factor means the factor prior stated.
-  - `sigma`: The factor covariance the factor prior stated.
-  - `n`: The count of fitted observations the factor prior read.
-  - `det`: `true` at each determined asset, from [`cross_sectional_determined`](@ref).
-
-# Validation
-
-  - At least one asset is determined. Raises an [`IsNonFiniteError`](@ref) that counts the non-finite factor means and covariance entries.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`cross_sectional_determined`](@ref)
-  - [`cross_sectional_warmup`](@ref)
-  - [`CrossSectionalFactorPrior`](@ref)
-"""
-function assert_cross_sectional_factor_moments(mu::VecNum, sigma::MatNum, n::Integer,
-                                               det::AbstractVector{Bool})::Nothing
-    @argcheck(any(det),
-              IsNonFiniteError("the factor prior read the $n observation(s) left after the Descriptor warm-up and the exposure lag, and stated $(count(!isfinite, mu)) non-finite factor mean(s) and $(count(!isfinite, sigma)) non-finite factor covariance entr(ies), so the moments of no asset are determined. A Descriptor's warm-up and the factor prior's own warm-up are cumulative, so a window must cover both. Give more observations, shorten the warm-up of the Descriptors, or give pe a factor prior that estimates from fewer observations."))
-    return nothing
-end
-"""
 $(DocStringExtensions.TYPEDEF)
 
 The factor moments of a Cross-Sectional Factor Prior on the whole factor axis, with the scenario weights and the diagnostics of its factor prior.
@@ -873,6 +744,52 @@ function FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc)::FactorPri
     return FactorPriorMoments(X, mu, sigma, w, ens, eoc, kld, ow, pc)
 end
 """
+    cross_sectional_no_asset_prior(msg::AbstractString, id, X::MatNum; kwargs...) -> LowOrderPrior
+    cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
+                                   Xs::MatNum, oX::Option{<:MatNum}) -> LowOrderPrior
+
+Warn that a Cross-Sectional Factor Prior prices no asset of its window, and return the `NaN` estimate, through [`warned_no_asset_prior`](@ref).
+
+[`cross_sectional_moment_prior`](@ref) calls the second method when its factor prior determines the moments of no asset, and when no asset is investable at the latest observation. The returns-matrix method of [`prior`](@ref) calls the first method over a window too short for the exposure lag, see [`cross_sectional_lag_rows_message`](@ref). The call with no data of the carry fold calls it too. That window has no factor prior, and the estimate holds the returns of the window and no scenario weight.
+
+The result prices no asset, so a solve of [`optimise`](@ref) over it fails with the [`NoInvestableAssetError`](@ref) of [`investable_mask`](@ref), and its fallback chain runs. That error states no cause, so the warning names it. The warm-up of the Descriptors and the warm-up of the factor prior add up. A window that covers the first warm-up can be too short for the second.
+
+The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it a raise. Every prior gives the `NaN` estimate over a window whose assets it cannot price. A raise stops a fit that a fallback can answer.
+
+# Arguments
+
+  - `msg`: The cause, a sentence that names what the fit lacks and how to give it.
+  - `id`: The `_id` of the warning, which [`@log_id`](@ref) makes in the caller.
+  - `X`: The asset returns of the estimate.
+  - `kwargs...`: More fields of the result, passed to [`no_asset_prior`](@ref).
+  - `f_pr`: The factor moments of the fit, which give the scenario weights and the diagnostics of the result.
+  - `Xs`: The asset return scenarios.
+  - `oX`: The base-currency returns of the scenario rows, or `nothing`.
+
+# Returns
+
+  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over `X` with the fields of `kwargs`. The second method gives it over `oX`, or over `Xs` when `oX` is `nothing`, with the `w`, `ens`, `eoc`, `kld` and `ow` of `f_pr`. Its `o_X` is `nothing`. A prior result whose `X` is not the matrix of the caller records the regression that made it. The `NaN` estimate holds no factor block, as the `NaN` estimate of [`factor_no_asset_prior`](@ref) holds none. Its `X` is the matrix of the caller.
+
+# Related
+
+  - [`cross_sectional_moment_prior`](@ref)
+  - [`determined_asset_mask`](@ref)
+  - [`cross_sectional_investable`](@ref)
+  - [`cross_sectional_warmup`](@ref)
+  - [`no_asset_prior`](@ref)
+  - [`factor_no_asset_prior`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+"""
+function cross_sectional_no_asset_prior(msg::AbstractString, id, X::MatNum; kwargs...)
+    return warned_no_asset_prior("CrossSectionalFactorPrior", msg, id, X; kwargs...)
+end
+function cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
+                                        Xs::MatNum, oX::Option{<:MatNum})
+    return cross_sectional_no_asset_prior(msg, id, something(oX, Xs); w = f_pr.w,
+                                          ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld,
+                                          ow = f_pr.ow)
+end
+"""
     cross_sectional_variance_counts(cnt::Nothing, csr::CrossSectionalRegression)
         -> ResidualVarianceCounts
     cross_sectional_variance_counts(cnt::VarianceCount, csr::CrossSectionalRegression)
@@ -916,89 +833,107 @@ function cross_sectional_variance_counts(cnt::VarianceCount, csr::CrossSectional
                                   cnt.m)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+$(DocStringExtensions.TYPEDEF)
 
-Return the idiosyncratic covariance of the latest observation.
+Abstract supertype for the Scatter Completion rules of a Cross-Sectional Factor Prior.
 
-The variances come from the latest idiosyncratic variances alone, and `ce` gives only the correlations. So the diagonal of the answer does not depend on `ce`, and a positive threshold changes only the entries off the diagonal.
+A covariance estimator that answers `true` to [`needs_general_position`](@ref) reads only the assets of [`cross_sectional_scatter_assets`](@ref), the core of its joint fit. A rule of this family states the correlation of each pair that has an asset outside the core. The rule does not change the core block, and it does nothing when the scatter reads every asset.
 
-# Mathematical definition
+# Interfaces
 
-```math
-\\begin{align}
-\\rho_{ij} &= \\frac{C_{ij}}{\\sqrt{C_{ii} \\, C_{jj}}}\\,, \\\\
-\\tilde{\\rho}_{ij} &= \\begin{cases}
-    1 & i = j\\,, \\\\
-    \\rho_{ij} \\, \\mathbb{1}\\left[\\lvert \\rho_{ij} \\rvert > \\tau\\right] & i \\neq j\\,,
-\\end{cases} \\\\
-D_{ij} &= \\sqrt{v_{Ti} \\, v_{Tj}} \\, \\tilde{\\rho}_{ij}\\,.
-\\end{align}
-```
+The prior holds a rule in its `scomp` field. To implement a new rule, subtype `AbstractScatterCompletion` and implement the following method:
 
-Where:
+## `cross_sectional_complete_scatter`
 
-  - ``C_{ij}``: Entry of the covariance that `ce` estimates from the standardised idiosyncratic returns ``z_{ti}``, with no fill. A cell with no finite value stays a gap for `ce`, because a value written into it is not an observation of the pair: the mean of the other assets of its observation, which the scenarios take, would correlate the asset with each of them.
-  - ``\\rho_{ij}``, ``\\tilde{\\rho}_{ij}``: Correlation of assets ``i`` and ``j``, before and after the threshold. The indicator is ``0`` when ``\\rho_{ij}`` is not finite.
-  - ``\\tau``: The correlation threshold. At ``\\tau = 0`` the answer is the vector of the latest variances ``v_{Ti}``, which is the diagonal of ``\\mathbf{D}``.
-  - ``D_{ij}``: Entry of ``\\mathbf{D}``.
-  - $(math_dict[:D_orth])
-  - $(math_dict[:z_ti_idio])
-  - $(math_dict[:v_ti_idio])
-  - $(math_dict[:T])
+  - `cross_sectional_complete_scatter(scomp::MyScatterCompletion, ce::StatsBase.CovarianceEstimator, C::MatNum, S::MatNum, cmsk::BitVector) -> MatNum`: The matrix that the threshold reads. The batch fit and the carry fold both call it.
 
-# Algorithm
+### Arguments
 
- 1. If `th` is zero, return `ev`, the latest idiosyncratic variances. The block then carries a vector, and the asset covariance takes a diagonal.
- 2. If `S` is `nothing`, the carry fold folded `ce` over the rows, so read `C` from the state of `ce` with the call of `Statistics.cov` with no data.
- 3. Otherwise, take the rows and the keyword arguments of `ce` with [`cross_sectional_correlation_rows`](@ref), and estimate the covariance `C` of the rows with `ce`.
- 4. Threshold, rescale and repair `C` with [`cross_sectional_thresholded_covariance`](@ref).
+  - `scomp`: The concrete subtype instance.
+  - `ce`: Covariance estimator of the standardised idiosyncratic returns.
+  - `C`: The covariance of the core, expanded onto every asset with `NaN` outside the core.
+  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`.
+  - `cmsk`: `true` at each asset of the core.
 
-# Arguments
+### Returns
 
-  - `th`: The correlation threshold.
-  - `ce`: Covariance estimator of the standardised idiosyncratic returns. When `S` is `nothing`, it is the estimator that the carry fold folded over them.
-  - `pdm`: Positive definite matrix estimator, or `nothing`.
-  - `S`: Standardised idiosyncratic returns with no fill, `observations × assets`, from [`cross_sectional_standardised_residuals`](@ref) with `filled = false`, or `nothing` when `ce` carries their fold.
-  - `ev`: The latest idiosyncratic variances, one per asset.
-  - `amsk`: The active mask, `observations × assets`. Only a `ce` with a non-finite [`gap_fill_value`](@ref) reads it.
-
-# Returns
-
-  - `esigma::VecNum`: The latest idiosyncratic variances, when `th` is zero.
-  - `esigma::MatNum`: The idiosyncratic covariance, when `th` is positive.
+  - `C::MatNum`: A covariance or a correlation, with `NaN` at each pair that has no answer.
 
 # Related
 
-  - [`cross_sectional_standardised_residuals`](@ref)
-  - [`cross_sectional_correlation_rows`](@ref)
-  - [`cross_sectional_thresholded_covariance`](@ref)
-  - [`gap_fill_value`](@ref)
+  - [`DiagonalCompletion`](@ref)
+  - [`PairwiseCompletion`](@ref)
+  - [`cross_sectional_complete_scatter`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
-  - [`CrossSectionalFactorModel`](@ref)
-  - [`posdef!`](@ref)
+  - [`AbstractAlgorithm`](@ref)
 """
-function cross_sectional_idiosyncratic_covariance(th::Real,
-                                                  ce::StatsBase.CovarianceEstimator,
-                                                  pdm::Option{<:AbstractPosdefEstimator},
-                                                  S::MatNum, ev::VecNum,
-                                                  amsk::AbstractMatrix{<:Bool})
-    if iszero(th)
-        return ev
+abstract type AbstractScatterCompletion <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Give each asset outside the core of a robust idiosyncratic scatter no correlation.
+
+This is the default Scatter Completion of a [`CrossSectionalFactorPrior`](@ref). An asset that the scatter does not read takes the diagonal, so it correlates with no asset. The rule costs nothing.
+
+# Related
+
+  - [`AbstractScatterCompletion`](@ref)
+  - [`PairwiseCompletion`](@ref)
+"""
+struct DiagonalCompletion <: AbstractScatterCompletion end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Fit each pair that has an asset outside the core of a robust idiosyncratic scatter on the rows that the pair shares.
+
+For each such pair, the rule fits the covariance estimator of the prior on the two columns. It reads the rows at which both assets are finite, with no fill. The correlation of that fit is the correlation of the pair. A late listing then correlates with the assets that it trades beside. The core block keeps the joint fit.
+
+A pair with fewer shared rows than `minobs` asks for keeps no correlation, as under [`DiagonalCompletion`](@ref). A [`FractionOf`](@ref) in `minobs` is a part of the rows that the joint fit of the core keeps, and rounds up with [`cross_sectional_least_count`](@ref).
+
+A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. The `pdm` of the prior repairs it after the threshold, and the repair moves the core block only when it acts.
+
+# Fields
+
+$(DocStringExtensions.TYPEDFIELDS)
+
+# Constructors
+
+    PairwiseCompletion(; minobs::Real_CountFraction = CountOf(30))
+
+A plain number in `minobs` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
+
+## Validation
+
+  - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `minobs`.
+
+# Examples
+
+```jldoctest
+julia> PairwiseCompletion(; minobs = 0.25).minobs
+FractionOf
+  val ┴ Float64: 0.25
+```
+
+# Related
+
+  - [`AbstractScatterCompletion`](@ref)
+  - [`DiagonalCompletion`](@ref)
+  - [`cross_sectional_complete_scatter`](@ref)
+  - [`CountOf`](@ref)
+  - [`FractionOf`](@ref)
+"""
+@concrete struct PairwiseCompletion <: AbstractScatterCompletion
+    """
+    The fewest rows at which both assets of a pair are finite for the pair to take a fit. It is a [`CountOf`](@ref) of rows or a [`FractionOf`](@ref) of the rows that the joint fit keeps. The default is `CountOf(30)`.
+    """
+    minobs
+    function PairwiseCompletion(minobs::Real_CountFraction)
+        minobs = count_or_fraction(minobs)
+        return new{typeof(minobs)}(minobs)
     end
-    X, kw = cross_sectional_correlation_rows(ce, S, amsk)
-    return cross_sectional_thresholded_covariance(th, pdm,
-                                                  Statistics.cov(ce, X; dims = 1, kw...),
-                                                  ev)
 end
-function cross_sectional_idiosyncratic_covariance(th::Real,
-                                                  ce::StatsBase.CovarianceEstimator,
-                                                  pdm::Option{<:AbstractPosdefEstimator},
-                                                  ::Nothing, ev::VecNum, ::Any)
-    return if iszero(th)
-        ev
-    else
-        cross_sectional_thresholded_covariance(th, pdm, Statistics.cov(ce), ev)
-    end
+function PairwiseCompletion(; minobs::Real_CountFraction = CountOf(30))
+    return PairwiseCompletion(minobs)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1372,7 +1307,7 @@ Where:
   - $(math_dict[:I_inv])
   - $(math_dict[:a_ti_pnl])
   - $(math_dict[:v_ti_idio])
-  - ``\\mathcal{D}``: The determined assets, from [`cross_sectional_determined`](@ref).
+  - ``\\mathcal{D}``: The determined assets, from [`determined_asset_mask`](@ref).
   - $(math_dict[:T])
 
 # Arguments
@@ -1388,7 +1323,7 @@ Where:
 # Related
 
   - [`investable_mask`](@ref)
-  - [`cross_sectional_determined`](@ref)
+  - [`determined_asset_mask`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
 function cross_sectional_investable(amsk::AbstractVector{Bool}, ev::VecNum,
@@ -1831,7 +1766,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the Carry Rule of a [`CrossSectionalFactorPrior`](@ref), the rule that says whether the carry fold accepts a part whose step cost grows with the stream.
 
-The carry fold folds each part that has a fold of its own. It fits every other part again at each step, over every row that the part reads. That refit is exact, but its cost grows with the number of folded observations. Five kinds of part do that, as [`carry_growing_parts`](@ref) states: a factor with no finite look-back, a Return Forecast with no bounded fold, a `ve` that does not fold, a factor prior `pe` that does not fold, and the idiosyncratic correlation under `th > 0` with a `ce` that does not fold. Every test reads the configuration alone, so the constructor of the prior applies the rule. A batch fit and the refit under [`Online`](@ref) ignore it.
+The carry fold folds each part that has a fold of its own. It fits every other part again at each step, over every row that the part reads. That refit is exact, but its cost grows with the number of folded observations. Five kinds of part do that, as [`carry_growing_parts`](@ref) states: a factor with no finite look-back, a Return Forecast with no bounded fold, a `ve` that does not fold, a factor prior `pe` that does not fold, and the idiosyncratic correlation under `t > 0` with a `ce` that does not fold. Every test reads the configuration alone, so the constructor of the prior applies the rule. A batch fit and the refit under [`Online`](@ref) ignore it.
 
 # Interfaces
 
@@ -1844,7 +1779,7 @@ A rule is a marker for dispatch, and it holds no data. In order to implement a n
 ### Arguments
 
   - `carry`: The concrete subtype instance.
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `th`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `t`, `ce`, `choice` and `families`.
 
 ### Returns
 
@@ -1919,7 +1854,7 @@ Where:
   - ``\\mathbf{B}_{T,\\,\\mathcal{S}}``, ``\\mathbf{B}_{T,\\,\\mathcal{I}}``: The rows of ``\\mathbf{B}_{T}`` at the assets of ``\\mathcal{S}`` and of ``\\mathcal{I}``.
   - ``\\odot``: The product over the support of each row of loadings, from [`support_product`](@ref). It reads a factor moment only where the loading is not zero, so a factor moment that is `NaN` reaches only the entries of the assets that load on it.
   - ``\\operatorname{chol}``: The square root that [`matrix_square_root`](@ref) takes under `mtx_sqrt`. By default it is the lower Cholesky factor of a positive definite matrix, and the eigen square root of a singular one. Of a factor covariance with a zero row and column, which an Empty Factor carries, it is the square root of the block of the other factors, with a zero row and column at the Empty Factor. It is written on the factor axis, with a zero row and column at each factor outside ``\\mathcal{R}``.
-  - ``\\mathcal{R}``: The ready factors, from [`cross_sectional_ready_factors`](@ref).
+  - ``\\mathcal{R}``: The ready factors, from [`ready_factor_mask`](@ref).
   - $(math_dict[:B_T_cs])
   - $(math_dict[:mu_f_patt])
   - $(math_dict[:F_patt])
@@ -1937,7 +1872,7 @@ The answer states an entry exactly when the model determines it. An asset of ``\
  2. Project the factor mean through `Li`, giving `mui`, and the factor covariance, giving `si`, each with [`support_product`](@ref).
  3. Process `si` under `srep` with [`systematic_processing!`](@ref), at the count `T` of the factor covariance. [`SystematicRepair`](@ref) runs every step of `mp`, as [`factor_lift`](@ref) does, and `nothing` runs every step except the `:pdm` step.
  4. Add `D` to `si`, and make the sum positive definite under the estimator that [`matrix_processing_posdef`](@ref) gives for `mp`.
- 5. Take the ready factors of `f_mu` and `f_sigma` with [`cross_sectional_ready_factors`](@ref), and `lf`, the ready factors whose column of `f_sigma` over the ready factors is not zero. Take the square root `Lf` of the block of `f_sigma` at `lf` under `mtx_sqrt`, and write it into the block at `lf` of a zero matrix `Cf`.
+ 5. Take the ready factors of `f_mu` and `f_sigma` with [`ready_factor_mask`](@ref), and `lf`, the ready factors whose column of `f_sigma` over the ready factors is not zero. Take the square root `Lf` of the block of `f_sigma` at `lf` under `mtx_sqrt`, and write it into the block at `lf` of a zero matrix `Cf`.
  6. Build `ci`, the low-rank square root `[Li * Cf  R]`.
  7. Take `sdx`, the assets whose row of `L` is finite, and `Ls`, their rows. Project the factor covariance through `Ls` with [`support_product`](@ref), and add the block of `esigma` at `sdx`, giving `ss`. A `NaN` variance in `esigma` makes `NaN` the entries that read it. Take `cdx`, the assets of `sdx` whose loadings are zero at every factor that is not ready.
  8. Write the product of `Ls` and `f_mu` with [`support_product`](@ref) and `ss` at `sdx`, and the systematic root `L * Cf` at `cdx`, into the full asset universe, over `NaN`. Then write `mui`, `si` and `ci` at `idx` over them, giving `mu`, `sigma` and `chol`. Write `NaN` on the diagonal of `sigma` at every asset of `sdx` outside `idx`, so the Investable Mask of the answer is never wider than `idx`.
@@ -1958,9 +1893,9 @@ The answer states an entry exactly when the model determines it. An asset of ``\
 # Validation
 
   - `L`, `f_mu` and `f_sigma` agree on the factor axis. Raises a `DimensionMismatch`.
-  - The rules of [`cross_sectional_ready_factors`](@ref) on `f_mu` and `f_sigma`.
+  - The rules of [`ready_factor_mask`](@ref) on `f_mu` and `f_sigma`.
   - The block of `f_sigma` at `lf` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`.
-  - Each asset of `idx` reads finite factor moments alone, as [`cross_sectional_determined`](@ref) states. The function does not check it.
+  - Each asset of `idx` reads finite factor moments alone, as [`determined_asset_mask`](@ref) states. The function does not check it.
 
 # Returns
 
@@ -1975,7 +1910,7 @@ The answer states an entry exactly when the model determines it. An asset of ``\
   - [`LiftedMoments`](@ref)
   - [`factor_lift`](@ref)
   - [`cross_sectional_residual_block`](@ref)
-  - [`cross_sectional_ready_factors`](@ref)
+  - [`ready_factor_mask`](@ref)
   - [`support_product`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
   - [`AbstractSystematicRepair`](@ref)
@@ -1999,7 +1934,7 @@ function cross_sectional_lift(srep::Option{<:AbstractSystematicRepair},
     systematic_processing!(srep, mp, si, view(Xs, :, idx), T; kwargs...)
     si .+= D
     posdef!(matrix_processing_posdef(mp), si)
-    rdy = cross_sectional_ready_factors(f_mu, f_sigma)
+    rdy = ready_factor_mask(f_mu, f_sigma)
     lf = findall(k -> rdy[k] && !all(iszero, view(f_sigma, rdy, k)), axes(f_sigma, 2))
     Lf = matrix_square_root(mtx_sqrt, f_sigma[lf, lf])
     Cf = zeros(eltype(Lf), size(f_sigma))
@@ -2054,6 +1989,7 @@ function cross_sectional_lift(srep::Option{<:AbstractSystematicRepair},
     return LiftedMoments(mu, sigma, chol)
 end
 
-export MaskedLeverageOne, UnmaskedLeverageOne, MaskedUnfittedReturn, UnmaskedUnfittedReturn
+export MaskedLeverageOne, UnmaskedLeverageOne, MaskedUnfittedReturn, UnmaskedUnfittedReturn,
+       DiagonalCompletion, PairwiseCompletion
 public AbstractLeverageOneMask, leverage_one_residuals, AbstractUnfittedReturnMask,
-       unfitted_factor_returns
+       unfitted_factor_returns, AbstractScatterCompletion

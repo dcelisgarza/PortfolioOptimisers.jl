@@ -815,7 +815,12 @@ end
         # SPOLC and OLDEM give their prior to the `MeanRisk` they build, so each equals the
         # walk-forward of its own leader over the window of its selector, fold for fold. The
         # turnover fee of OLDEM measures from the head's book, and that of a walk-forward
-        # from its own last weights, so the parity takes `xi = 0`.
+        # from its own last weights, so the parity takes `xi = 0`. The prior of OLDEM draws
+        # its subsystems at random, and a `seed` draws the same ones at every fit, so the
+        # walk-forward and the rule read one prior. Without it each fit draws its own, and
+        # the leader of the first fold moves between the first and the third asset from one
+        # draw to the next (#2524). Under this seed the benchmark moves the book of OLDEM from
+        # the fourth asset to the third.
         Bm = 0.01 .* randn(StableRNG(1663), T, N)
         rdm = ReturnsResult(; nx = nx, X = R, ts = ts, nb = nx .* "_b", B = Bm)
         sp(xs) = ShortTermLossControlPortfolio(; slv = slv,
@@ -824,7 +829,8 @@ end
                                                                    x_src = xs))
         ld(xs; xi = 0.002) = LowDimensionEnsemblePortfolio(; N = N, slv = slv,
                                                            pe = LowDimensionEnsemblePrior(;
-                                                                                          x_src = xs),
+                                                                                          x_src = xs,
+                                                                                          seed = 2),
                                                            xi = xi)
         @test po.returns_source(sp(ExcessSource()).opt.opt.pe) === ExcessSource()
         @test isnothing(po.returns_source(sp(nothing).opt.opt.pe))
@@ -896,16 +902,17 @@ end
         book = wt .* xt ./ dot(wt, xt)
         @test book ≈ [0.75, 0.25, 0]
         rowsT = ReturnsResult(; nx = ["C", "A", "B"], X = R3[:, [3, 1, 2]])
+        # The update of the leader at a row, with the rows of the row and its log of holds.
+        function at_row(alg, w, set)
+            st = po.ProjectionStep(; rows = rowsT, ts = 1)
+            return po.online_update!(alg, nothing, w, xt, rowsT, set, st), st.held
+        end
         alg0 = FollowTheLeader(; opt = logopt())
-        (_, w0), held0 = po.with_projection_step(() -> po.online_update!(alg0, nothing, wt,
-                                                                         xt, rowsT, tset),
-                                                 rowsT, 1)
+        (_, w0), held0 = at_row(alg0, wt, tset)
         @test isempty(held0)
         @test isapprox(w0, [0.55, 0.45, 0]; atol = 1e-6)
         alg5 = FollowTheLeader(; opt = logopt(), gamma = 0.5)
-        (_, w5), held5 = po.with_projection_step(() -> po.online_update!(alg5, nothing, wt,
-                                                                         xt, rowsT, tset),
-                                                 rowsT, 1)
+        (_, w5), held5 = at_row(alg5, wt, tset)
         @test isempty(held5)
         mix = 0.5 .* w0 .+ 0.5 .* wt
         @test maximum(abs.(mix .- book)) > 0.2
@@ -914,34 +921,24 @@ end
         @test sum(w5) ≈ 1
         # On the bounded set the mix is not projected, and at γ = 0 nothing is.
         bset = resolve(BoundedAllocationSet(), 3)
-        (_, wb5), _ = po.with_projection_step(() -> po.online_update!(alg5, nothing, wt, xt,
-                                                                      rowsT, bset), rowsT,
-                                              1)
-        (_, wb0), _ = po.with_projection_step(() -> po.online_update!(alg0, nothing, wt, xt,
-                                                                      rowsT, bset), rowsT,
-                                              1)
+        (_, wb5), _ = at_row(alg5, wt, bset)
+        (_, wb0), _ = at_row(alg0, wt, bset)
         @test isapprox(wb5, 0.5 .* wb0 .+ 0.5 .* wt; atol = 1e-10)
         # 4. Under card = 2 the leader holds two names and the mix of it with a
         #    two-name book is projected back to two. A MIP kind on the set needs a
         #    MIP-capable solver on the held optimiser, whose model it enters.
         mset = resolve(ProgrammeAllocationSet(; slv = mip, card = 2), 3)
         algm = FollowTheLeader(; opt = logopt(; slv = mip))
-        (_, wm0), heldm = po.with_projection_step(() -> po.online_update!(algm, nothing, wt,
-                                                                          xt, rowsT, mset),
-                                                  rowsT, 1)
+        (_, wm0), heldm = at_row(algm, wt, mset)
         @test isempty(heldm)
         @test count(x -> x > 1e-6, wm0) <= 2
         wq = [0.0, 0.5, 0.5]
         algq = FollowTheLeader(; opt = logopt(; slv = mip), gamma = 0.5)
-        (_, wm5), _ = po.with_projection_step(() -> po.online_update!(algq, nothing, wq, xt,
-                                                                      rowsT, mset), rowsT,
-                                              1)
+        (_, wm5), _ = at_row(algq, wq, mset)
         @test count(x -> x > 1e-6, wm5) <= 2
         @test sum(wm5) ≈ 1 atol = 1e-6
         # ... and on the conic solver alone the MIP kind is a Held Step.
-        (_, wmh), heldh = po.with_projection_step(() -> po.online_update!(alg0, nothing, wt,
-                                                                          xt, rowsT, mset),
-                                                  rowsT, 1)
+        (_, wmh), heldh = at_row(alg0, wt, mset)
         @test length(heldh) == 1 && wmh == book
         # The set's other kinds reach the leader's model through the adapter: a linear
         # constraint, a variance ceiling read on the head's rows, a tracking error in
@@ -1181,13 +1178,9 @@ end
         flh = FollowTheLeadingHistory(; alg = eg, prune = false)
         u = fill(0.25, 4)
         x1 = X[1, :]
-        (_, h1), _ = po.with_projection_step(() -> po.online_update!(eg,
-                                                                     po.rule_state_seed(eg,
-                                                                                        u),
-                                                                     u, x1, nothing,
-                                                                     resolve(BoundedAllocationSet(),
-                                                                             4)), nothing,
-                                             1)
+        _, h1 = po.online_update!(eg, po.rule_state_seed(eg, u), u, x1, nothing,
+                                  resolve(BoundedAllocationSet(), 4),
+                                  po.ProjectionStep(; ts = 1))
         r1 = optimise(OPS(; alg = flh), rows(rd, 1:1))
         @test isapprox(r1.w, 0.5 .* h1 .+ 0.5 .* u; atol = 1e-14)
         st1 = po.partial_fit!(OPS(; alg = flh), rows(rd, 1:1)).cache.st

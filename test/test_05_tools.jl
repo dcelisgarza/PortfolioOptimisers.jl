@@ -1760,6 +1760,11 @@ end
     pr = PO.PriceGapFillResult(; nx = [:a], v = [1.0], te = nothing, fill = CarriedPrice(),
                                strict = false)
     @test_throws DimensionMismatch Accessors.@set pr.v = [1.0, 2.0]
+    # A carry refuses a buffer with a cap by every route (#2550).
+    capbuf = PO.SampleBufferState(; max_history = 20)
+    pcs = PO.PriorCarryState()
+    @test_throws ArgumentError Accessors.@set pcs.buf = capbuf
+    @test_throws ArgumentError PO.PriorCarryState(capbuf, Set{Int}(), BitVector())
     ops = PO.OnlinePortfolioSelectionState(; w = [0.5, 0.5])
     @test_throws DomainError Accessors.@set ops.n = -1
     @test_throws DimensionMismatch Accessors.@set ops.nx = ["A"]

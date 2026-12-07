@@ -522,6 +522,10 @@ holds `1 - λ^K` times the variance. A product divided by the raw state carries 
     @test isapprox(cov(csep(BiasCorrectedVolatility()), Xm), centred_replica(Xm, true);
                    rtol = 1e-12)
     @test isapprox(cov(csep(nothing), Xm), centred_replica(Xm, false); rtol = 1e-12)
+    # The state scales the product of the two volatilities of a pair by its correlation, so
+    # the entries `(i, j)` and `(j, i)` are one number (#2523).
+    @test issymmetric(foldl(partial_fit!, eachrow(Xm);
+                            init = csep(BiasCorrectedVolatility())).cache.covariance)
 end
 
 #=

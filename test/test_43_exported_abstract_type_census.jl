@@ -100,7 +100,9 @@
     Cross-Sectional Factor Prior, joined with its `# Interfaces` section and its two members the
     same day (issue #1720). `AbstractUnfittedReturnMask`, the family of the Unfitted Return Mask
     of the same prior, joined with its `# Interfaces` section and its two members on 2026-11-30
-    (issue #2439). `AbstractShrunkExpectedReturnsIntensity`, the family of the rule
+    (issue #2439). `AbstractScatterCompletion`, the family of the scatter completion rule of the
+    same prior, joined with its `# Interfaces` section and its two members on 2026-12-06 (issue
+    #2661). `AbstractShrunkExpectedReturnsIntensity`, the family of the rule
     that clamps the intensity of `JamesStein` and `BayesStein`, joined with its `# Interfaces`
     section and its three members on 2026-10-21 (issue #1784, the maintainer's ruling).
     `AbstractHighOrderPriorEstimator`, the fifth family that `AbstractPriorEstimator`'s own
@@ -127,6 +129,9 @@
     a `ConcentrationLimit` subtype them. `HeldSideFormulation` joined with its `# Interfaces`
     section on 2026-12-03 (issue #2512): `WeightBoundsHeldSide` and `LinearRelaxationHeldSide`
     subtype it, and the field `alg` of a `MixedIntegerRiskBudgeting` holds one of them.
+    `AbstractRelistingAlgorithm` and `AbstractBookRestart` joined with their `# Interfaces`
+    sections on 2026-12-01 (issue #2346, the ruling after the re-audit of #2358): the `relist`
+    and the `restart` rules of an `OnlinePortfolioSelection` subtype them.
     `AbstractDeficitSource` joined with its `# Interfaces` section on 2026-12-05 (issue
     #2566, the ruling J4-a.2): `NoDeficitSource` and `CashDeficitSource` subtype it, and the
     field `d_src` of a `ThresholdWeightFinaliser` holds one of them.
@@ -157,6 +162,7 @@
         :AbstractAssetScorer,
         :AbstractAssetSelector,
         :AbstractBins,
+        :AbstractBookRestart,
         :AbstractBootstrapDraws,
         :AbstractBranchOrder,
         :AbstractCalibrationWarmup,
@@ -282,6 +288,7 @@
         :AbstractRedundancyAlgorithm,
         :AbstractRegimeDebias,
         :AbstractRegressionTarget,
+        :AbstractRelistingAlgorithm,
         :AbstractReportBlock,
         :AbstractRetryRule,
         :AbstractReturnForecastEstimator,
@@ -297,6 +304,7 @@
         :AbstractSAlgorithm,
         :AbstractSRho,
         :AbstractSampleSelector,
+        :AbstractScatterCompletion,
         :AbstractSearchCrossValidationResult,
         :AbstractSearchReduction,
         :AbstractSelectionRule,

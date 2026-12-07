@@ -766,7 +766,9 @@ Where:
   - ``w^{(c, k)}_{i}``: The weight of asset ``i`` in the portfolio that configuration ``c`` fits on the training window of split ``k``.
   - ``\\tau``: The tolerance `tol`.
 
-A split offers the assets of the Coverage Universe of its training window, and also every asset that the fold made investable. A [`MultipleRandomised`](@ref) split offers only the assets of the subset that it drew. An asset that a selector inside `opt` drops was offered, so it counts with weight zero. An asset outside the drawn subset was not offered, so it does not count. Without this rule, an asset that a random draw seldom picks gets a low score by chance.
+A split offers the assets of the Coverage Universe of its training window, and also every asset that the fold made investable. The candidates share one split, so a split offers an asset that every candidate can price, see [`reader_coverage_flags`](@ref). A gap of a matrix benchmark in the Excess Frame then does not count as a weight of zero.
+
+A [`MultipleRandomised`](@ref) split offers only the assets of the subset that it drew. An asset that a selector inside `opt` drops was offered, so it counts with weight zero. An asset outside the drawn subset was not offered, so it does not count. Without this rule, an asset that a random draw seldom picks gets a low score by chance.
 
 The scorer reads the result of each split once. Under [`CombinatorialCrossValidation`](@ref), [`cross_val_predict`](@ref) gives a population of paths, and one split is in many paths. A failed split counts in neither the sum nor the count. The mean weight is signed, so a short position lowers it, and the frequency reads the absolute weight. A bigger score is better for both.
 
@@ -780,8 +782,8 @@ The scorer reads the result of each split once. Under [`CombinatorialCrossValida
 
 # Algorithm
 
- 1. Split `rd` by `cv` once, giving `cvr`, and find the assets that each split offers with [`split_offered`](@ref).
- 2. Build the candidates of the grid with [`weight_mass_candidates`](@ref).
+ 1. Build the candidates of the grid with [`weight_mass_candidates`](@ref).
+ 2. Split `rd` by `cv` once with [`reader_split`](@ref), giving `cvr`, and find the assets that each split offers to every candidate with [`split_offered`](@ref).
  3. Run [`cross_val_predict`](@ref) on each candidate over the folds of `cvr`, and find the prediction of each split with [`split_prediction`](@ref). The offered assets and the predictions then read the same splits, and a scheme that draws at random draws once.
  4. Keep each prediction whose optimisation succeeded, and turn it into the record of the split with [`split_weight_record`](@ref).
  5. Count the records that offered each asset.
@@ -983,7 +985,7 @@ Return the mask of the assets that split `k` offers its optimiser.
 # Algorithm
 
  1. Read the asset positions `cols` of the split with [`split_assets`](@ref).
- 2. Find the positions of `cols` in the Coverage Universe of the training window with [`cv_live_assets`](@ref).
+ 2. Find the positions of `cols` in the Coverage Universe of the training window in the frame of `readers` with [`cv_live_assets`](@ref).
  3. Return the mask that is `true` at those positions.
 
 # Arguments
@@ -991,6 +993,7 @@ Return the mask of the assets that split `k` offers its optimiser.
   - $(arg_dict[:rd])
   - `cvr`: The split result.
   - `k`: The index of the split.
+  - `readers`: The candidates that share the split, or `nothing` for the raw window.
 
 # Returns
 
@@ -1001,10 +1004,11 @@ Return the mask of the assets that split `k` offers its optimiser.
   - [`WeightMassScorer`](@ref)
   - [`split_weight_record`](@ref)
 """
-function split_offered(rd::AbstractReturnsResult, cvr::CrossValidationResult, k::Integer)
+function split_offered(rd::AbstractReturnsResult, cvr::CrossValidationResult, k::Integer,
+                       readers = nothing)
     N = size(rd.X, 2)
     cols = split_assets(cvr, k, N)
-    live = cv_live_assets(port_opt_view(rd, cvr.train_idx[k], cols))
+    live = cv_live_assets(port_opt_view(rd, cvr.train_idx[k], cols), readers)
     offered = falses(N)
     offered[cols[live]] .= true
     return offered
@@ -1170,12 +1174,12 @@ function weight_mass_value(tol::Real, v::VecNum)
     return [ifelse(abs(x) > tol, one(x), zero(x)) for x in v]
 end
 function asset_scores(s::WeightMassScorer, rd::AbstractReturnsResult)
-    cvr = split(s.cv, rd)
+    cands = weight_mass_candidates(s.opt, s.p)
+    cvr = reader_split(s.cv, rd, cands)
     ks = eachindex(cvr.train_idx)
-    offered = [split_offered(rd, cvr, k) for k in ks]
+    offered = [split_offered(rd, cvr, k, cands) for k in ks]
     idx = Dict(n => i for (i, n) in enumerate(rd.nx))
-    preds = [cross_val_predict(opt, rd, s.cv, cvr; ex = s.ex)
-             for opt in weight_mass_candidates(s.opt, s.p)]
+    preds = [cross_val_predict(opt, rd, s.cv, cvr; ex = s.ex) for opt in cands]
     splits = [(split_prediction(pred, cvr, k), k) for pred in preds for k in ks]
     recs = [split_weight_record(p, offered[k], idx, s.tol)
             for (p, k) in splits if fold_solved(p.res.retcode)]

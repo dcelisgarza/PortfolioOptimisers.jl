@@ -133,8 +133,12 @@
         rw = optimise(RandomWeighted(; seed = 3), rdn)
         @test rw.imsk == ew.imsk && rw.w[2] == 0 && sum(rw.w) ≈ 1
         rdd = ReturnsResult(; nx = nx, X = fill(NaN, T, N), ts = ts)
+        # A window with no covered asset states no universe: the solve fails, and its
+        # weights are `NaN`, so a fold holds its book.
         for opt in (EqualWeighted(), RandomWeighted(), BestConstantRebalancedPortfolio())
-            @test_throws po.IsEmptyError optimise(opt, rdd)
+            resd = optimise(opt, rdd)
+            @test isa(resd.retcode, OptimisationFailure)
+            @test all(isnan, resd.w)
         end
 
         # RandomWeighted: the Dirichlet mean, the slice of a vector alpha, its length check,

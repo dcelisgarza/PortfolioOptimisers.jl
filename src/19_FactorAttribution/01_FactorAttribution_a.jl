@@ -990,7 +990,7 @@ A prior result carries the loadings in `rr` and the factor distribution in `fpr`
 
 # Validation
 
-  - `pr.rr` is not `nothing`, else the `IsNothingError` of [`assert_prior_regression`](@ref) is raised.
+  - `pr.rr` is not `nothing`, else the `IsNothingError` of [`assert_prior_regression`](@ref) is raised. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
 
 # Returns
 
@@ -1439,7 +1439,7 @@ The method on a net series `ret` is the canonical form of the realised side. It 
 
 # Validation
 
-  - `pr` carries a factor model block, else the `IsNothingError` of [`assert_prior_regression`](@ref) is raised.
+  - `pr` carries a factor model block, else the `IsNothingError` of [`assert_prior_regression`](@ref) is raised. On the `NaN` estimate it raises a [`NoInvestableAssetError`](@ref).
   - The factor covariance and the expected factor returns are finite, else an `IsNonFiniteError` is raised.
   - `f` and `eps` carry the same observations, an exposure history carries them too, `ret` carries at least as many, and `0 <= lag` is below their number, else a `DimensionMismatch` or a `DomainError` is raised. A `pred` whose folds share a row key with the block needs no length: at least one test row is a row the block decomposes, and no test row between two of them is missing from the block, else a `DimensionMismatch` or an `ArgumentError` is raised.
   - `ppy > 0`, else a `DomainError` is raised.

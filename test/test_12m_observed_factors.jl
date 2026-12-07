@@ -273,7 +273,9 @@ end
             @test occursin("[\"EUR\"]", err.msg) && occursin("observation 6", err.msg)
         end
         # Issue #2135: an observed member whose Descriptor warms up over the whole history is
-        # named in the refusal by its name, after the names of the estimated factors.
+        # named by its name, after the names of the estimated factors. The window lies wholly
+        # inside the warm-up, so the prior gives the `NaN` estimate and the warning names the
+        # member (#2602). A direct call of the warm-up kernel keeps the named refusal.
         rdm = ReturnsResult(; nx = fx.rd.nx, X = fx.rd.X, ne = ["EUR", "USD", "SPX"],
                             E = hcat(fx.R, 0.004 .* randn(StableRNG(7), 80)),
                             pnl = fx.rd.pnl)
@@ -283,7 +285,13 @@ end
                        factors = ["beta" => obs_pass("beta", "style"),
                                   "currency" => CurrencyExposure(),
                                   "mom" => ObservedExposure(; xe = mom, series = "SPX")])
-        res = @test_throws ArgumentError prior(pm, rdm)
+        prm = @test_logs((:warn, r"factor\(s\) \"mom\" have no finite"), match_mode = :any,
+                         prior(pm, rdm))
+        @test PO.prices_no_asset(prm) && isequal(prm.X, rdm.X)
+        stm = PO.cross_sectional_exposure_stage(pm, rdm.X, nothing, rdm.pnl; ne = rdm.ne,
+                                                E = rdm.E)
+        @test isempty(stm.rw)
+        res = @test_throws ArgumentError PO.assert_cross_sectional_rows(stm, pm.lag)
         @test occursin("factor(s) \"mom\" have no finite", res.value.msg)
         # A family holds estimated factors or observed ones.
         @test_throws ArgumentError CrossSectionalFactorPrior(; lambda = 1,

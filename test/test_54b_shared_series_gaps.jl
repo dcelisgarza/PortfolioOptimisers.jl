@@ -400,6 +400,389 @@ end
     @test PO.benchmark_cells(rdv) === rdv.B
 end
 
+# An estimator whose solve refuses for a reason that is not the window, for the testset below.
+struct EmptyRefusal2503 <: PO.OptimisationEstimator end
+function PO._optimise(::EmptyRefusal2503, ::ReturnsResult; kwargs...)
+    return throw(PO.IsEmptyError("a refusal that is not the window"))
+end
+PO._optimise(::EmptyRefusal2503, x::Symbol; kwargs...) = x
+
+@testset "A batch solve over a window with no covered asset fails, and the fold holds (#2503)" begin
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    epx = EmpiricalPrior(; x_src = ExcessSource())
+    mrx = MeanRisk(; opt = JuMPOptimiser(; pe = epx, slv = slv))
+    mrr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
+    # A gap of the matrix benchmark at every asset, each at its own observation, so every
+    # window that holds rows 31 to 33 covers no asset in the Excess Frame.
+    Bg = copy(Bm0)
+    for k in 1:N
+        Bg[30 + k, k] = NaN
+    end
+    rdg = ReturnsResult(; nx = nx, X = X0, nb = nx, B = Bg, ts = ts0)
+    # A direct call of the prior keeps the refusal, and its message names the benchmark.
+    err = try
+        prior(epx, rdg)
+    catch e
+        e
+    end
+    @test isa(err, PO.IsEmptyError)
+    @test occursin("matrix benchmark", err.msg)
+    # The solve fails, with `NaN` weights and the reason of the refusal. The raw frame
+    # covers every asset and solves.
+    res = optimise(mrx, rdg)
+    @test isa(res.retcode, OptimisationFailure)
+    @test all(isnan, res.w)
+    @test occursin("matrix benchmark", res.retcode.res)
+    @test isa(optimise(mrr, rdg).retcode, OptimisationSuccess)
+    # The fallback chain runs.
+    resf = optimise(MeanRisk(; opt = mrx.opt, fb = EqualWeighted()), rdg)
+    @test resf.w == fill(1 / N, N)
+    @test isa(resf.fb[1][2].retcode, OptimisationFailure)
+    # A walk-forward runs to the end. Each fold whose training rows hold the gaps fails, and
+    # the hold-only fallback holds the weights of the fold before it.
+    cv = IndexWalkForward(20, 5)
+    ex = PO.FLoops.SequentialEx()
+    pred = cross_val_predict(mrx, rdg, cv; ex = ex)
+    fails = [isa(p.res.retcode, OptimisationFailure) for p in pred.pred]
+    trains = split(cv, rdg).train_idx
+    @test fails == [any(in(t), 31:33) for t in trains]
+    @test any(fails) && !all(fails)
+    predh = cross_val_predict(MeanRisk(; opt = mrx.opt, fb = PreviousWeights()), rdg, cv;
+                              ex = ex)
+    @test all(p -> isa(p.res.retcode, OptimisationSuccess), predh.pred)
+    i = findfirst(fails)
+    @test predh.pred[i].res.w ≈ predh.pred[i - 1].res.w
+    # The flags of an optimiser read the frame of its prior, for an outer estimator and for
+    # its configuration. The forms with the defaults read the implied volatilities and take
+    # the optimiser as its own group.
+    for o in (mrx, mrx.opt)
+        @test !any(PO.optimiser_coverage_flags(rdg, o))
+        @test PO.optimiser_coverage_flags(rdg, o) ==
+              PO.optimiser_coverage_flags(rdg, o, true, o)
+        @test PO.optimiser_coverage_flags(rdg, o, false) ==
+              PO.optimiser_coverage_flags(rdg, o, false, o)
+    end
+    @test all(PO.optimiser_coverage_flags(rdg, mrr))
+    @test all(PO.optimiser_coverage_flags(rdg, mrr.opt, false))
+    # A matrix benchmark reads no group, so the default group shows only under a vector
+    # benchmark. A raw prior beside a reader of the Excess Frame drops each row of a gap of
+    # the benchmark, because the group of the optimiser holds that reader. The first asset,
+    # whose one gap falls on such a row, then stays in the Coverage Universe. With no group
+    # it leaves.
+    Xv = copy(X0)
+    Xv[gap, 1] = NaN
+    Bv = copy(Bv0)
+    Bv[gap] = NaN
+    rdv = ReturnsResult(; nx = nx, X = Xv, nb = ["BM"], B = Bv, ts = ts0)
+    ucs = NormalUncertaintySet(; pe = epx)
+    mrv = MeanRisk(;
+                   opt = JuMPOptimiser(; slv = slv,
+                                       pe = EmpiricalPrior(; x_src = DataSource()),
+                                       ret = ArithmeticReturn(; ucs = ucs)))
+    for o in (mrv, mrv.opt)
+        @test all(PO.optimiser_coverage_flags(rdv, o))
+        @test all(PO.optimiser_coverage_flags(rdv, o, false))
+        @test PO.optimiser_coverage_flags(rdv, o, true, nothing) == [false, true, true]
+    end
+    # A refusal of a solve whose window covers an asset is not a window with no asset, so
+    # it passes through.
+    @test_throws PO.IsEmptyError PO.covered_solve(EmptyRefusal2503(), rdg)
+    @test isa(PO.covered_solve(EmptyRefusal2503(),
+                               ReturnsResult(; nx = nx, X = fill(NaN, T, N))).retcode,
+              OptimisationFailure)
+    @test_throws PO.IsEmptyError PO.covered_solve(EmptyRefusal2503(), ReturnsResult())
+    # Data that is not a `ReturnsResult` reaches the solve unchanged.
+    @test PO.covered_solve(EmptyRefusal2503(), :data) === :data
+    # The random subsets of a path are drawn in the frame of the optimiser. A gap of the
+    # matrix benchmark at assets 1 and 2 in every window leaves asset 3 alone in the Excess
+    # Frame, where the raw draw takes any asset.
+    Bs = copy(Bm0)
+    Bs[5:10:end, 1] .= NaN
+    Bs[7:10:end, 2] .= NaN
+    rds = ReturnsResult(; nx = nx, X = X0, nb = nx, B = Bs, ts = ts0)
+    @test PO.cv_live_assets(rds, mrx) == [3]
+    @test PO.cv_live_assets(rds, mrr) == 1:N
+    @test PO.cv_live_assets(rds, nothing) == 1:N
+    # Price data reads the raw window, whatever the reader.
+    dp = Date(2020, 1, 1):Day(1):Date(2020, 1, 4)
+    prl = PricesResult(; X = TimeArray(dp, [100.0 50; 101 NaN; 102 52; 103 53], ["A", "B"]))
+    @test PO.cv_live_assets(prl, mrx) == PO.cv_live_assets(prl) == [1]
+    mrcv = MultipleRandomised(IndexWalkForward(15, 5); subset_size = CountOf(1),
+                              n_subsets = 4, window_size = 40, rng = StableRNG(1), seed = 7)
+    @test all(==([3]), split(mrcv, rds, mrx).asset_idx)
+    @test any(!=([3]), split(mrcv, rds).asset_idx)
+    predm = cross_val_predict(mrx, rds, mrcv; ex = ex)
+    @test all(p -> isa(p.res.retcode, OptimisationSuccess), predm.pred[1].pred)
+    # A Pipeline draws in the frame of the step that owns its rows: a prior step, or the
+    # optimiser when it has no prior step. An asset selector before the owner keeps the
+    # frame. Any other step before it changes the data, so the draw reads the raw window,
+    # and so does a pipeline with no owner or a schedule as its owner.
+    px = Pipeline(; steps = (epx, mrr))
+    @test PO.cv_live_assets(rds, px) == [3]
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (EmpiricalPrior(), mrr))) == 1:N
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (mrx,))) == [3]
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (CompleteAssetSelector(), epx, mrr))) ==
+          [3]
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (MissingDataFilter(), epx, mrr))) == 1:N
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (MissingDataFilter(),))) == 1:N
+    @test PO.cv_live_assets(rds, Pipeline(; steps = (TimeDependent([mrx, mrx]),))) == 1:N
+    @test all(==([3]), split(mrcv, rds, px).asset_idx)
+    predp = cross_val_predict(px, rds, mrcv; ex = ex)
+    @test all(p -> p.rd.nx == ["c"], predp.pred[1].pred)
+    # The candidates of a search share one split, so a draw holds only the assets that
+    # every candidate can price. The raw candidate then scores the asset of the Excess
+    # candidate, and neither candidate fails on a draw that the other can price.
+    cands = [mrx, mrr]
+    @test PO.cv_live_assets(rds, cands) == [3]
+    @test PO.cv_live_assets(rds, [mrr, mrr]) == 1:N
+    @test all(==([3]), PO.reader_split(mrcv, rds, cands).asset_idx)
+    wfr = PO.reader_split(IndexWalkForward(15, 5), rds, cands)
+    @test wfr.train_idx == split(IndexWalkForward(15, 5), rds).train_idx
+    gs = search_cross_validation(mrr,
+                                 GridSearchCrossValidation(["opt.pe" =>
+                                                                [epx, EmpiricalPrior()]];
+                                                           cv = mrcv, ex = ex), rds)
+    @test all(isfinite, gs.test_scores)
+    gsp = search_cross_validation(px,
+                                  GridSearchCrossValidation(["steps[1]" =>
+                                                                 [epx, EmpiricalPrior()]];
+                                                            cv = mrcv, ex = ex), rds)
+    @test all(isfinite, gsp.test_scores)
+    # A split offers the assets that every candidate can price, so an asset with a gap of
+    # the benchmark in the Excess Frame is not scored as a weight of zero.
+    wms = PO.asset_scores(WeightMassScorer(; opt = mrx, cv = KFold(; n = 3), ex = ex), rds)
+    @test isnan(wms[1]) && isnan(wms[2]) && wms[3] ≈ 1
+    @test PO.asset_scores(WeightMassScorer(; opt = mrr, cv = KFold(; n = 3), ex = ex), rds)[1] >=
+          0
+end
+
+@testset "An online walk-forward with a prior carry reads a gap as the batch walk-forward (#2513)" begin
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    ex = PO.FLoops.SequentialEx()
+    mr(pe; fb = nothing) = MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv), fb = fb)
+    epx = EmpiricalPrior(; x_src = ExcessSource())
+    online = OnlineIndexWalkForward(20, 5)
+    # The online walk-forward reaches the batch expanding walk-forward, fold for fold.
+    expanding = IndexWalkForward(20, 5; expand_train = true)
+    trains = split(expanding, ReturnsResult(; nx = nx, X = X0)).train_idx
+    function same_folds(opt, rd)
+        a = [p.res for p in cross_val_predict(opt, rd, online).pred]
+        b = [p.res for p in cross_val_predict(opt, rd, expanding; ex = ex).pred]
+        @test length(a) == length(b) == length(trains)
+        for (x, y) in zip(a, b)
+            @test typeof(x.retcode) == typeof(y.retcode)
+            @test isequal(isnan.(x.w), isnan.(y.w))
+            fin = isfinite.(x.w)
+            @test isapprox(x.w[fin], y.w[fin]; atol = 1e-8)
+        end
+        return [isa(x.retcode, OptimisationFailure) for x in a], a
+    end
+    # A listing gap of one asset, in the raw returns and under an Asset Panel, and a gap of a
+    # matrix benchmark at one asset in the Excess Frame. The fold of the carry reads the
+    # asset as `NaN` from the row of the gap on, as the expanding batch fit leaves it out.
+    Xl = copy(X0)
+    Xl[25, 2] = NaN
+    am = trues(T, N)
+    am[21:35, 3] .= false
+    Xp = copy(X0)
+    Xp[.!am] .= NaN
+    Bs = copy(Bm0)
+    Bs[25, 1] = NaN
+    for (opt, rd, k) in
+        ((mr(EmpiricalPrior()), ReturnsResult(; nx = nx, X = Xl, ts = ts0), 2),
+         (mr(EmpiricalPrior()),
+          ReturnsResult(; nx = nx, X = Xp, ts = ts0,
+                        pnl = AssetPanel(; amsk = am, emsk = copy(am))), 3),
+         (mr(epx), ReturnsResult(; nx = nx, X = X0, nb = nx, B = Bs, ts = ts0), 1))
+        fails, res = same_folds(opt, rd)
+        @test !any(fails)
+        @test all(r -> r.w[k] == 0, res[last.(trains) .>= 25])
+    end
+    # A gap at every asset, each at its own row, so a training window that holds rows 31 to
+    # 33 covers no asset: in the raw returns, and in the Excess Frame of a matrix benchmark.
+    Xa = copy(X0)
+    Bg = copy(Bm0)
+    for k in 1:N
+        Xa[30 + k, k] = NaN
+        Bg[30 + k, k] = NaN
+    end
+    rda = ReturnsResult(; nx = nx, X = Xa, ts = ts0)
+    rdg = ReturnsResult(; nx = nx, X = X0, nb = nx, B = Bg, ts = ts0)
+    uncovered = last.(trains) .>= 33
+    @test any(uncovered) && !all(uncovered)
+    for (pe, rd) in
+        ((EmpiricalPrior(), rda), (EmpiricalPrior(; horizon = 1), rda), (epx, rdg),
+         (HighOrderPriorEstimator(), rda))
+        # The walk runs to the end, and each such fold fails as the batch fold fails.
+        fails, res = same_folds(mr(pe), rd)
+        @test fails == uncovered
+        @test all(r -> all(isnan, r.w), res[uncovered])
+        # A hold-only fallback holds the weights of the fold before it, in both walks.
+        fails, res = same_folds(mr(pe; fb = PreviousWeights()), rd)
+        @test !any(fails)
+        i = findfirst(uncovered)
+        @test res[i].w ≈ res[i - 1].w
+        # A direct read of the carry keeps the refusal of the batch prior.
+        pf = PO.partial_fit!(pe, rd)
+        @test_throws PO.IsEmptyError prior(pf)
+        @test_throws PO.IsEmptyError prior(pe, rd)
+        # The solve over the carry refits the prior, and fails as the batch solve does.
+        @test PO.read_folded_prior(pf, rd) === pf
+        @test isa(optimise(PO.partial_fit!(PO.update_online_estimator(mr(pe)), rd)).retcode,
+                  OptimisationFailure)
+    end
+    # A folded covariance with matrix processing reads `NaN` at every asset of such a window,
+    # as a plain folded covariance does, and repairs nothing.
+    ce = PO.partial_fit!(PortfolioOptimisersCovariance(), Xa)
+    @test all(isnan, cov(ce))
+    @test all(isnan, cov(PO.partial_fit!(Covariance(), Xa)))
+    sig = fill(NaN, N, N)
+    @test PO.matrix_processing_block!(MatrixProcessing(), sig, nothing, N) === sig
+    # The read refuses a mean or a covariance with no finite entry when the folded rows
+    # cover no asset, and passes one that prices an asset.
+    @test isnothing(PO.assert_carry_covers_an_asset([NaN, 1.0], [NaN 0; 0 1.0], falses(2)))
+    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([NaN, NaN], [1.0 0; 0 1],
+                                                                 falses(2))
+    # A member in its own warm-up gives `NaN` at every asset of a covered window, and the
+    # batch prior returns that estimate, so the read passes it on.
+    @test isnothing(PO.assert_carry_covers_an_asset([NaN, NaN], fill(NaN, 2, 2),
+                                                    BitVector([false, true])))
+    # A read that raises any other error passes it on.
+    @test_throws ArgumentError PO.read_folded_prior(EmpiricalPrior(), rda)
+end
+
+@testset "The carry check reads the coverage of every folded row (#2547)" begin
+    # A carry keeps every row that its members fold, so it refuses a buffer with a cap
+    # (#2550). A capped buffer read fewer rows than the members folded: a member that refits
+    # and the refit of `read_folded_prior` read the buffer rows alone.
+    capbuf = PO.SampleBufferState(; max_history = 20)
+    @test_throws ArgumentError PO.PriorCarryState(; buf = capbuf)
+    @test_throws ArgumentError EmpiricalPrior(; cache = PO.PriorCarryState(; buf = capbuf))
+    function stream(pe, X)
+        for t in axes(X, 1)
+            pe = PO.partial_fit!(pe, X[t, :])
+        end
+        return pe
+    end
+    # Every asset has a gap at an early row. The batch fit over the folded rows covers no
+    # asset, and the record of the carry covers none either.
+    Xe = copy(X0)
+    for k in 1:N
+        Xe[1 + k, k] = NaN
+    end
+    # Under a horizon, a return of -1 has no finite log, so it is a gap of the log rows.
+    Xr = copy(X0)
+    for k in 1:N
+        Xr[1 + k, k] = -1.0
+    end
+    for (X, kw) in ((Xe, (;)), (Xe, (; horizon = 1)), (Xr, (; horizon = 1)))
+        pf = PO.partial_fit!(EmpiricalPrior(; kw...), X)
+        @test !any(pf.cache.cmsk)
+        @test_throws PO.IsEmptyError prior(EmpiricalPrior(; kw...), X)
+        @test_throws PO.IsEmptyError prior(pf)
+        @test_throws PO.IsEmptyError prior(stream(EmpiricalPrior(; kw...), X))
+    end
+    # The arithmetic rows of the same returns cover every asset, in batch and in the stream.
+    @test all(isfinite, prior(EmpiricalPrior(), Xr).mu)
+    @test all(isfinite, prior(PO.partial_fit!(EmpiricalPrior(), Xr)).mu)
+    # The record holds the rule of `coverage_flags` over every row that the members fold:
+    # with no panel, with a mask, with an Asset Panel, and with implied volatilities.
+    cm(pe) = pe.cache.cmsk
+    Xg = copy(X0)
+    Xg[5, 1] = NaN
+    @test cm(PO.partial_fit!(EmpiricalPrior(), Xg)) ==
+          PO.coverage_flags(Xg, nothing) ==
+          [false, true, true]
+    @test cm(PO.partial_fit!(EmpiricalPrior(), permutedims(Xg); dims = 2)) ==
+          PO.coverage_flags(Xg, nothing)
+    @test cm(stream(EmpiricalPrior(), Xg)) == PO.coverage_flags(Xg, nothing)
+    am = trues(T, N)
+    am[7, 2] = false
+    @test cm(PO.partial_fit!(EmpiricalPrior(), X0; active_mask = am)) ==
+          PO.coverage_flags(X0, am) ==
+          [true, false, true]
+    pv = EmpiricalPrior()
+    for t in 1:T
+        pv = PO.partial_fit!(pv, X0[t, :]; active_mask = am[t, :])
+    end
+    @test cm(pv) == PO.coverage_flags(X0, am)
+    pnl = AssetPanel(; amsk = am, emsk = copy(am))
+    rdp = ReturnsResult(; nx = nx, X = X0, ts = ts0, pnl = pnl)
+    @test cm(PO.partial_fit!(EmpiricalPrior(), rdp)) == PO.coverage_flags(X0, pnl)
+    # No member that folds reads the implied volatilities, so a gap of them leaves the
+    # record as the form with no surface gives it.
+    ivg = copy(iv0)
+    ivg[3, 3] = NaN
+    rdv = ReturnsResult(; nx = nx, X = X0, ts = ts0, iv = ivg)
+    @test cm(PO.partial_fit!(EmpiricalPrior(), rdv)) ==
+          PO.coverage_flags(X0, nothing, nothing) ==
+          trues(N)
+    @test PO.coverage_flags(X0, ivg, nothing) == [true, true, false]
+    # The members drop an observation with a Shared Series gap, and the record drops it too.
+    sg = falses(T)
+    sg[5] = true
+    @test cm(PO.partial_fit!(EmpiricalPrior(), Xg; gaps = sg)) == trues(N)
+    @test cm(PO.partial_fit!(EmpiricalPrior(; horizon = 1), Xg; gaps = sg)) == trues(N)
+    # A state built from a buffer records the coverage of the rows that the buffer keeps.
+    buf = PO.partial_fit!(PO.SampleBufferState(), Xg; active_mask = am)
+    @test PO.PriorCarryState(; buf = buf).cmsk ==
+          PO.coverage_flags(Xg, am) ==
+          [false, false, true]
+    bufg = PO.partial_fit!(PO.SampleBufferState(), Xg; gaps = sg)
+    @test PO.PriorCarryState(; buf = bufg).cmsk == trues(N)
+    @test isempty(PO.PriorCarryState().cmsk)
+    # A merge joins two records, a copy shares none, and a view slices the record.
+    a = PO.partial_fit!(PO.PriorCarryState(), Xg[1:30, :])
+    b = PO.partial_fit!(PO.PriorCarryState(), X0[31:end, :]; active_mask = am[31:end, :])
+    @test a.cmsk == [false, true, true]
+    @test b.cmsk == trues(N)
+    b = PO.partial_fit!(b, X0[1:2, :];
+                        active_mask = BitMatrix([true true false; true true true]))
+    @test b.cmsk == [true, true, false]
+    m = PO.merge_states(a, b)
+    @test m.cmsk == [false, true, false]
+    @test PO.partial_fit!(PO.PriorCarryState(), permutedims(X0); dims = 2,
+                          active_mask = permutedims(am)).cmsk == PO.coverage_flags(X0, am)
+    @test PO.merge_states(PO.PriorCarryState(), a).cmsk == a.cmsk
+    @test PO.merge_states(PO.PriorCarryState(), a).cmsk !== a.cmsk
+    @test PO.merge_states(a, PO.PriorCarryState()).cmsk == a.cmsk
+    @test PO.merge_states(a, PO.PriorCarryState()).cmsk !== a.cmsk
+    c = copy(a)
+    @test c.cmsk == a.cmsk && c.cmsk !== a.cmsk
+    @test PO.port_opt_view(b, [1, 3]).cmsk == [true, false]
+    @test PO.port_opt_view(b, [false, true, true]).cmsk == [true, false]
+    # The check reads the record alone, and only for an estimate with no finite entry.
+    @test_throws PO.IsEmptyError PO.assert_carry_covers_an_asset([1.0, NaN],
+                                                                 fill(NaN, 2, 2), falses(2))
+    @test isnothing(PO.assert_carry_covers_an_asset([1.0, NaN], [1.0 0; 0 NaN], falses(2)))
+end
+
+@testset "A covered window with no finite covariance gives the NaN estimate in batch and online (#2551)" begin
+    # One row covers every asset, and its covariance is `NaN` at every entry. The batch fit
+    # returns that estimate, as the fit from a state does, and no LAPACK error reaches the
+    # caller. Before #2551 each batch call below raised `ArgumentError` from LAPACK.
+    X1 = X0[1:1, :]
+    @testset "$(nameof(typeof(mk())))" for mk in (EmpiricalPrior, HighOrderPriorEstimator)
+        pb = prior(mk(), X1)
+        pf = prior(PO.partial_fit!(mk(), X1))
+        @test all(isnan, pb.sigma)
+        @test all(isfinite, pb.mu)
+        @test isequal(pb.mu, pf.mu)
+        @test isequal(pb.sigma, pf.sigma)
+    end
+    ce = PortfolioOptimisersCovariance()
+    @testset "$f" for f in (cov, cor)
+        sb = f(ce, X1)
+        @test all(isnan, sb)
+        @test isequal(f(ce, X1, nothing), sb)
+        @test isequal(f(PO.partial_fit!(ce, X1)), sb)
+    end
+end
+
 @testset "A wrapped ImpliedVolatility on a gapped panel" begin
     # `CorrelationCovariance` has no panel method of its own, so it reaches the generic root.
     ce = CorrelationCovariance(;
@@ -481,19 +864,19 @@ end
     pr = PricesResult(; X = Xp, B = Bp, F = Fp, iv = ivp)
     # A gap in a one-column benchmark or a factor misses every asset of its observation.
     @test PO.shared_gap_rows(pr) == [false, false, true, false, true, false]
-    res = fit_preprocessing(MissingDataFilter(; row_thr = 0.5), pr)
+    res = fit_preprocessing(MissingDataFilter(; row_t = 0.5), pr)
     out = apply_preprocessing(res, pr)
     @test timestamp(out.X) == d[[1, 2, 4, 6]]
     # The default threshold drops no observation, so the default output does not change.
     @test timestamp(apply_preprocessing(fit_preprocessing(MissingDataFilter(), pr), pr).X) ==
           collect(d)
     # A gap in the implied volatility of an asset is a missing observation of that asset.
-    @test fit_preprocessing(MissingDataFilter(; col_thr = 0.1), pr).nx == [:A]
-    @test fit_preprocessing(MissingDataFilter(; col_thr = 0.1), PricesResult(; X = Xp)).nx ==
+    @test fit_preprocessing(MissingDataFilter(; col_t = 0.1), pr).nx == [:A]
+    @test fit_preprocessing(MissingDataFilter(; col_t = 0.1), PricesResult(; X = Xp)).nx ==
           [:A, :B]
     # So does a gap in the own column of a per-asset benchmark.
     Bm = TimeArray(d, [10.0 20; 11 21; 12 22; 13 23; 14 NaN; 15 25], ["BA", "BB"])
-    @test fit_preprocessing(MissingDataFilter(; col_thr = 0.1),
+    @test fit_preprocessing(MissingDataFilter(; col_t = 0.1),
                             PricesResult(; X = Xp, B = Bm)).nx == [:A]
     @test !any(PO.shared_gap_rows(PricesResult(; X = Xp, B = Bm)))
     # A series that holds no entry at a timestamp of X has a gap there.
@@ -501,7 +884,7 @@ end
     @test PO.shared_gap_rows(PricesResult(; X = Xp, F = Fs)) ==
           [false, false, false, true, false, false]
     # The stepped filter counts the same cells.
-    mdf, _ = PO.partial_fit_transform(MissingDataFilter(; col_thr = 0.1), pr)
+    mdf, _ = PO.partial_fit_transform(MissingDataFilter(; col_t = 0.1), pr)
     @test fit_preprocessing(mdf).nx == [:A]
 end
 

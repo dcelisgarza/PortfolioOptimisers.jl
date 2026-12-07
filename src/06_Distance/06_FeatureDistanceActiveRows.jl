@@ -836,7 +836,7 @@ A panel whose every cell is readable takes step 3, and it gives a mask equal to 
 
 # Validation
 
-  - At least one asset stays. Raises an [`IsEmptyError`](@ref).
+  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
 
 # Returns
 
@@ -893,7 +893,7 @@ Compose the Investable Mask `imsk` with the assets that the collapse `alg` can r
 
 # Validation
 
-  - At least one asset stays. Raises an [`IsEmptyError`](@ref).
+  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
 
 # Returns
 
@@ -917,7 +917,7 @@ function compose_readable_mask(alg::AbstractFeatureCollapseAlgorithm,
     end
     drop_empty_pairs!(keep, empty_pair_rule(alg), A)
     @argcheck(any(keep),
-              IsEmptyError("FeatureDistance reads each asset at its readable rows, where it is active and every value column of `sel` holds data, and no asset of the investable universe has a value to read in the window of the Asset Panel, so the fit has no asset left."))
+              NoInvestableAssetError("FeatureDistance reads each asset at its readable rows, where it is active and every value column of `sel` holds data, and no asset of the investable universe has a value to read in the window of the Asset Panel, so the fit has no asset left."))
     return isnothing(imsk) && all(keep) ? nothing : keep
 end
 """

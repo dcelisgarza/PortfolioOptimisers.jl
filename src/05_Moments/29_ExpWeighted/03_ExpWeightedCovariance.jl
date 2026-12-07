@@ -189,7 +189,7 @@ An asset is valid when its return is finite and the active mask admits it. An ac
  3. Copy the mask into `cache.active`, or set every entry to `true` when the mask is `nothing`.
  4. Return `cache` when no asset is valid.
  5. Take the factor of each pair from the overlap and the counts before the observation with [`centring_pair_factor`](@ref). Take the deviations and the mask `dvalid` of the assets that give a deviation with [`centring_location!`](@ref), which also moves the location of each valid asset.
- 6. Take `e` as the deviations of the assets of `dvalid`. On their block, move `cache.covariance` to `ce.decay * block + (1 - ce.decay) * (e * e') ./ F`, with `F` the block of the factors, and `cache.weight` to `ce.decay * block + (1 - ce.decay)`. Every other entry holds.
+ 6. Take `e` as the deviations of the assets of `dvalid`. On their block, move `cache.covariance` to `ce.decay * block + (1 - ce.decay) * (e * e') ./ F`, with `F` the block of the factors, and `cache.weight` to `ce.decay * block + (1 - ce.decay)`. Every other entry holds. An entry of `e * e'` is one product, and the block of the factors is symmetric, so the entries ``(i, j)`` and ``(j, i)`` of each state are one number, and each state stays exactly symmetric.
  7. Fold the valid assets into the overlap with [`centring_overlap!`](@ref), and add one to the count of each valid asset in `cache.obs_count`.
 
 # Arguments
@@ -425,7 +425,7 @@ The method reads the state and does not write it, so a forward pass can call it 
 # Algorithm
 
  1. Fill `sigma` with `NaN`, and take `ready` as the assets that `cache.active` admits and that [`centring_ready`](@ref) finds ready at `est.min_obs`.
- 2. On the block of the ready assets, divide each entry of `cache.covariance` by its entry of `cache.weight` with [`pair_weighted_block`](@ref), and replace the block with the mean of the block and its transpose, which removes the round-off asymmetry.
+ 2. On the block of the ready assets, divide each entry of `cache.covariance` by its entry of `cache.weight` with [`pair_weighted_block`](@ref). The update keeps both states exactly symmetric, see [`process_observation!`](@ref), so the block is exactly symmetric and the read does not symmetrise it.
  3. Where `repair` is `true`, restore a positive semidefinite block with [`restore_psd!`](@ref). The repair keeps the diagonal.
  4. Write the block into `sigma`.
 
@@ -454,7 +454,6 @@ function exp_weighted_moment(cache::ExpWeightedCovarianceState, est::ExpWeighted
     if any(ready)
         idx = findall(ready)
         block = pair_weighted_block(cache.covariance, cache.weight, idx)
-        block .= (block .+ transpose(block)) ./ 2
         if repair
             restore_psd!(block)
         end

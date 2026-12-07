@@ -353,6 +353,48 @@ function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothin
     raw = mcd_fit(ce, smp, idx, c * mcd_correction(ce.ssc, p, n, ce.alpha, :raw), rho)
     return mcd_reweight(ce.rw, ce, smp, raw)
 end
+# The subset and the small-sample factors read the observations of the window and the assets
+# of its Coverage Universe, as the fit does (#2604, #2612). `fit_rows_message` documents every
+# method.
+function fit_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p), ce, X, pnl,
+                             active_mask)
+end
+"""
+    mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer) -> Option{String}
+
+Return the first cause that stops the fit of an [`MCDCovariance`](@ref) over `n` observations of `p` assets, else `nothing`.
+
+The fit reads three limits that depend on `n` and `p` alone. The function reads them in the order in which the fit raises them:
+
+ 1. The size of the subset, see [`mcd_rows_message`](@ref).
+ 2. The raw small-sample factor, see [`mcd_correction_message`](@ref).
+ 3. The reweighted small-sample factor, see [`mcd_reweight_message`](@ref).
+
+# Arguments
+
+  - `ce`: The estimator.
+  - `n`: The number of observations.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`fit_rows_message`](@ref)
+  - [`mcd_rows_message`](@ref)
+  - [`mcd_correction_message`](@ref)
+"""
+function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer)
+    msg = mcd_rows_message(ce.shr, n, p)
+    if isnothing(msg)
+        msg = mcd_correction_message(ce.ssc, p, n, ce.alpha, :raw)
+    end
+    return isnothing(msg) ? mcd_reweight_message(ce.rw, ce, n, p) : msg
+end
 """
     mcd_sample(shr::Nothing, X::MatNum, centre::Option{<:VecNum}) -> MCDSample
     mcd_sample(shr::MCDShrinkage, X::MatNum, centre::Option{<:VecNum}) -> MCDSample
@@ -731,6 +773,37 @@ function mcd_reweight(rw::MCDReweighting, ce::MCDCovariance, smp::MCDSample,
     rho = mcd_intensity(smp.intensity, smp.Z, idx, c, !isnothing(smp.centre))
     # The kept observations can be an exact fit. A rule then keeps the raw fit.
     return mcd_fit(ce, smp, idx, c, rho, ce.exact_fit, raw)
+end
+"""
+    mcd_reweight_message(rw, ce::MCDCovariance, n::Integer, p::Integer) -> Option{String}
+    mcd_reweight_message(rw::MCDReweighting, ce::MCDCovariance, n::Integer, p::Integer)
+        -> Option{String}
+
+Return the cause when the reweighting step `rw` of an [`MCDCovariance`](@ref) cannot fit a sample of `n` observations of `p` assets, and `nothing` otherwise.
+
+The [`MCDReweighting`](@ref) method gives the cause of the reweighted small-sample factor, see [`mcd_correction_message`](@ref), which [`mcd_reweight`](@ref) raises whether or not every observation is kept. Each other step, `nothing` included, reads no such factor and gives `nothing`.
+
+# Arguments
+
+  - `rw`: The reweighting step, or `nothing`.
+  - `ce`: The estimator, for its subset fraction and its small-sample correction.
+  - `n`: The number of observations.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`mcd_fit_message`](@ref)
+  - [`mcd_reweight`](@ref)
+"""
+function mcd_reweight_message(::Any, ::MCDCovariance, ::Integer, ::Integer)
+    return nothing
+end
+function mcd_reweight_message(::MCDReweighting, ce::MCDCovariance, n::Integer, p::Integer)
+    return mcd_correction_message(ce.ssc, p, n, ce.alpha, :rew)
 end
 
 export MCDReweighting, MCDCovariance

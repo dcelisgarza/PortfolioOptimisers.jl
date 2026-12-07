@@ -90,7 +90,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Averages two Gaussian-weighted estimates of the next price level, which is the forecast of the Gaussian weighting reversion, GWR.
 
-It is the forecast of [caiye2019](@citet). The first estimate weights the last ``l`` levels with the left half of a Gaussian. The second estimate is the same weighted mean, with the current level replaced by the first estimate of the previous period. The weights fall with age, and the window ``l`` is the number of levels whose weight is at least the cutoff. At `tau = 2.8` and `cutoff = 0.005`, the values of [caiye2019](@cite) and the defaults, ``l = 9``. The previous estimate is a function of the levels ``\\boldsymbol{p}_{t-l}, \\ldots, \\boldsymbol{p}_{t-1}``, so the statistic carries no state and reads ``l`` returns. Over fewer levels, each estimate reads the levels it has.
+It is the forecast of [caiye2019](@citet). The first estimate weights the last ``l`` levels with the left half of a Gaussian. The second estimate is the same weighted mean, with the current level replaced by the first estimate of the previous period. The weights fall with age, and the window ``l`` is the number of levels whose weight is at least the threshold `t`. At `tau = 2.8` and `t = 0.005`, the values of [caiye2019](@cite) and the defaults, ``l = 9``. The previous estimate is a function of the levels ``\\boldsymbol{p}_{t-l}, \\ldots, \\boldsymbol{p}_{t-1}``, so the statistic carries no state and reads ``l`` returns. Over fewer levels, each estimate reads the levels it has.
 
 # Mathematical definition
 
@@ -119,23 +119,23 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    GaussianWeightedDoubleEstimate(; tau::Real = 2.8, cutoff::Real = 0.005) -> GaussianWeightedDoubleEstimate
+    GaussianWeightedDoubleEstimate(; tau::Real = 2.8, t::Real = 0.005) -> GaussianWeightedDoubleEstimate
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
   - `tau > 0`. A `DomainError` is thrown otherwise.
-  - `0 < cutoff < 1`. A `DomainError` is thrown otherwise.
-  - `-2 tau^2 log(cutoff) >= 1`, so that the window holds at least one level. A `DomainError` is thrown otherwise.
+  - `0 < t < 1`. A `DomainError` is thrown otherwise.
+  - `-2 tau^2 log(t) >= 1`, so that the window holds at least one level. A `DomainError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
 julia> GaussianWeightedDoubleEstimate()
 GaussianWeightedDoubleEstimate
-     tau ┼ Float64: 2.8
-  cutoff ┴ Float64: 0.005
+  tau ┼ Float64: 2.8
+    t ┴ Float64: 0.005
 ```
 
 # Related
@@ -155,23 +155,22 @@ GaussianWeightedDoubleEstimate
     """
     The weight below which a level leaves the window.
     """
-    cutoff
-    function GaussianWeightedDoubleEstimate(tau::Real, cutoff::Real)
+    t
+    function GaussianWeightedDoubleEstimate(tau::Real, t::Real)
         @argcheck(tau > zero(tau), DomainError(tau, "tau must be positive"))
-        @argcheck(zero(cutoff) < cutoff < one(cutoff),
-                  DomainError(cutoff, "cutoff must be in (0, 1)"))
-        @argcheck(-2 * tau^2 * log(cutoff) >= 1,
-                  DomainError(cutoff,
-                              "the Gaussian window is empty: -2 tau^2 log(cutoff) must be at least 1"))
-        return new{typeof(tau), typeof(cutoff)}(tau, cutoff)
+        @argcheck(zero(t) < t < one(t), DomainError(t, "t must be in (0, 1)"))
+        @argcheck(-2 * tau^2 * log(t) >= 1,
+                  DomainError(t,
+                              "the Gaussian window is empty: -2 tau^2 log(t) must be at least 1"))
+        return new{typeof(tau), typeof(t)}(tau, t)
     end
 end
 function GaussianWeightedDoubleEstimate(; tau::Real = 2.8,
-                                        cutoff::Real = 0.005)::GaussianWeightedDoubleEstimate
-    return GaussianWeightedDoubleEstimate(tau, cutoff)
+                                        t::Real = 0.005)::GaussianWeightedDoubleEstimate
+    return GaussianWeightedDoubleEstimate(tau, t)
 end
 function window_rows(alg::GaussianWeightedDoubleEstimate)
-    return floor(Int, sqrt(-2 * alg.tau^2 * log(alg.cutoff)))
+    return floor(Int, sqrt(-2 * alg.tau^2 * log(alg.t)))
 end
 function price_level_statistic(alg::GaussianWeightedDoubleEstimate, P::AbstractMatrix)
     l = window_rows(alg)
@@ -326,7 +325,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Compares the ridge-regularised slope of a straight line through the last `window` levels with a threshold, per asset, which is the trend test of the local adaptive learning, LOAD.
 
-It is the trend test of [guanan2019](@citet). The line has a free intercept, and the ridge weight penalises the slope alone, as in Equation (4) of [guanan2019](@cite). [guanan2019](@citet) state no ridge weight, and `lambda = 0` is plain least squares. The experiments of [guanan2019](@cite) use `window = 5` and `threshold = 0.1`, the defaults. An asset is rising when its slope is above the threshold, flat when the slope equals it, and falling when the slope is below it. So an asset with a small positive slope is falling. Local adaptive learning reads the same statistic on the flat and the falling branch, so this does not change the rule of [guanan2019](@cite).
+It is the trend test of [guanan2019](@citet). The line has a free intercept, and the ridge weight penalises the slope alone, as in Equation (4) of [guanan2019](@cite). [guanan2019](@citet) state no ridge weight, and `lambda = 0` is plain least squares. The experiments of [guanan2019](@cite) use `window = 5` and `t = 0.1`, the defaults. An asset is rising when its slope is above the threshold, flat when the slope equals it, and falling when the slope is below it. So an asset with a small positive slope is falling. Local adaptive learning reads the same statistic on the flat and the falling branch, so this does not change the rule of [guanan2019](@cite).
 
 The test takes the slope on the reconstructed path, whose last level is one. The threshold is therefore in units of the current price per period, and the value `0.1` of [guanan2019](@cite) means the same for every asset. [guanan2019](@citet) regress on their own price series and state no normalisation, so there the threshold scales with the level of each asset.
 
@@ -358,7 +357,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    RegressionSlope(; window::Integer = 5, threshold::Real = 0.1, lambda::Real = 0) -> RegressionSlope
+    RegressionSlope(; window::Integer = 5, t::Real = 0.1, lambda::Real = 0) -> RegressionSlope
 
 Keywords correspond to the struct's fields.
 
@@ -372,9 +371,9 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> RegressionSlope()
 RegressionSlope
-     window ┼ Int64: 5
-  threshold ┼ Float64: 0.1
-     lambda ┴ Int64: 0
+  window ┼ Int64: 5
+       t ┼ Float64: 0.1
+  lambda ┴ Int64: 0
 ```
 
 # Related
@@ -395,22 +394,21 @@ RegressionSlope
     """
     The slope above which an asset is rising.
     """
-    threshold
+    t
     """
     The ridge weight on the slope, `0` for plain least squares.
     """
     lambda
-    function RegressionSlope(window::Integer, threshold::Real, lambda::Real)
+    function RegressionSlope(window::Integer, t::Real, lambda::Real)
         assert_price_window(window)
         @argcheck(lambda >= zero(lambda),
                   DomainError(lambda, "lambda must be non-negative"))
-        return new{typeof(window), typeof(threshold), typeof(lambda)}(window, threshold,
-                                                                      lambda)
+        return new{typeof(window), typeof(t), typeof(lambda)}(window, t, lambda)
     end
 end
-function RegressionSlope(; window::Integer = 5, threshold::Real = 0.1,
+function RegressionSlope(; window::Integer = 5, t::Real = 0.1,
                          lambda::Real = 0)::RegressionSlope
-    return RegressionSlope(window, threshold, lambda)
+    return RegressionSlope(window, t, lambda)
 end
 function trend_sign(test::RegressionSlope, P::AbstractMatrix)
     K = size(P, 1)
@@ -425,7 +423,7 @@ function trend_sign(test::RegressionSlope, P::AbstractMatrix)
     for t in 1:K
         @views num .+= (t - tbar) .* (P[t, :] .- pbar)
     end
-    return sign.(num ./ den .- test.threshold)
+    return sign.(num ./ den .- test.t)
 end
 """
 $(DocStringExtensions.TYPEDEF)

@@ -9,7 +9,7 @@ The head is a naive optimiser. It fits no moment and solves no programme of its 
 
 **The online verbs run the same recursion.** `partial_fit!(opt, rd)` folds each row into the state as the Block Step. A fold of `k` rows is `k` single-row updates, so a walk-forward with `test_size = k` holds the Next-Period Allocation of the end of the block for `k` periods. `optimise(opt)` with no data is the **Recursion Result**. It wraps the allocation of the state in a Result and runs no batch path. So `optimise(opt)` after a fold of rows `1:t` equals `optimise(opt, rd[1:t])` exactly, at every `test_size`. The held path of a walk-forward differs from the batch pass in two ways. The target set at the start of a block drifts over the block, and the Block Step sets the cadence of the trades.
 
-**The Start Allocation** is `w0`, `nothing` by default. When it is absent, the recursion starts at `1/N` over the whole pinned universe, and the unlisted names are included. If `k` of `N` assets are unlisted at the first row, the recursion puts `k/N` of its weight on legs that see `x = 1`, as cash does, until the rule moves that weight. `optimise(opt)` with no data renormalises over the listed legs, so the fund holds the listed legs alone. But the fund is not always the recursion that starts over the listed names alone, because the parked legs enter the gross return `⟨w, x⟩` that a rule reads. Buy-and-hold scales each leg by its own price relative, so its fund is the same. The exponentiated-gradient step divides by the gross return, so its fund is different. A [`ProgrammeAllocationSet`](@ref) does not remove the difference. Its projection gives a zero weight to a parked leg that the prior of the set cannot price, as to every asset outside the Investable Mask of the step. But the gradient of that step already read the parked leg in the gross return, so the weights of the listed legs keep the difference, also for an asset that never lists. A caller who wants the recursion to be the fund from row one gives `w0` over the listed assets, with zeros elsewhere. The rule's step then decides what a zero does. The exponentiated-gradient step keeps a zero at zero, so that asset never gets weight. A Euclidean step that moves no weight onto the asset keeps the zero exact too, because [`project_simplex`](@ref) only renormalises a raw step that is on the simplex up to rounding. Buy-and-hold is such a step. A Euclidean step that moves weight onto the asset, as the passive-aggressive step does, gives it weight, and a gap at that asset is then a Held Gap.
+**The Start Allocation** is `w0`, `nothing` by default. When it is absent, the recursion starts at `1/N` over the whole pinned universe, and the unlisted names are included. The fund holds the listed legs alone, and an update reads the start on the assets active at the row, renormalised. So the fund is the recursion that starts over the listed names alone, under every rule. Under the default `relist`, a rule keeps the weight of an unlisted leg on its iterate, and gives the leg that weight when it lists. A caller gives a weight of zero to such a leg through `w0`. The rule's step then decides what a zero does. The exponentiated-gradient step keeps a zero at zero, so that asset never gets weight. A Euclidean step that moves no weight onto the asset keeps the zero exact too, because [`project_simplex`](@ref) on the simplex, and [`bounded_quadratic_projection`](@ref) under other bounds, only renormalise a raw step that is in the set up to rounding. Buy-and-hold is such a step. A Euclidean step that moves weight onto the asset, as the passive-aggressive step does, gives it weight, and a gap at that asset is then a Held Gap.
 
 A given `w0` is over the pinned names, and the head pins and views it with them. The first step projects it once onto the Allocation Set in the rule's geometry, as it projects the uniform start, so a start outside the set becomes feasible and is never refused. A set that reads the head's rows has no constraints before the first row, so it holds the start as given until the first update. The start reaches the first Online Update as `w`. A rule that steps from `w` continues from it. A rule whose next allocation is not a step from `w` replaces it at that update. The constant rebalanced portfolio returns its own `w`, an expert mixture returns the mix of its experts, and the Newton step solves its Gram. Such a rule can still carry `w0` forward. The gradient of the Newton step reads `w`, and an expert that steps from `w` starts at `w0`. Under every rule, the fund holds `w0` for exactly one period.
 
@@ -17,9 +17,13 @@ A given `w0` is over the pinned names, and the head pins and views it with them.
 
 **Under `x_src = ExcessSource()` the head selects in the Excess Frame.** The rule's step reads the price relative of the return in excess of the benchmark, `x = 1 + r - b`. Here `b` is the benchmark return of the row, one value that every asset shares for a vector benchmark, and one value per asset for a matrix benchmark. Every reader of the rows inside a rule reads the same frame through [`head_frame_returns`](@ref): the refit and the fold of a forecaster, the scale of a [`ForecastReversion`](@ref), the window of an [`AntiCorrelation`](@ref) and the row selector of a [`FollowTheLeader`](@ref). The rows buffer keeps the raw returns and the benchmark, so the prior of a Risk Loss, the prior and each graph or exposure slot of a programme set, and a leader read the raw rows and state their own source. The source of the step, the readers of a Risk Loss and the readers of a programme set form one group. When one of them states `ExcessSource()` and another states no source and reads the raw rows, the head warns once, see [`warn_raw_readers`](@ref). A leader and the fallback are heads with their own groups. A gap in the benchmark is a gap in the frame, which the step reads as one and the head reports as a Held Gap. `predict(res, rd)` reports the raw wealth of the fund, because the fund holds the assets. Returns data with no benchmark is refused with an `ArgumentError`.
 
-**A non-finite return is kept, and read in two ways.** The rule's step reads `x = 1` there, as if the leg held cash. At an asset that the panel marks inactive, or at one to which the recursion gives no weight, this is silent. At an active asset with a non-zero weight it is a Held Gap, which warns by default and refuses under `strict`. The rows buffer keeps the cell as `NaN`, with the row's active mask beside it. Every statistic over the rows reads them as the batch verb reads a Returns Result, and reduces to its own Coverage Universe. Such a statistic is the mean of a forecaster, the prior of a Risk Loss or of a programme set, or the re-solve of a leader. A plain estimator drops an asset with a gap anywhere in its window. A mask-aware estimator answers the asset from the rows it has. A kernel over price relatives reads the gap as one.
+**An inactive asset leaves the step, and a Held Gap reads as cash.** At an asset that the panel marks inactive at a row, the step of every rule leaves the asset out, and the new allocation holds a zero there, as a batch head does with an asset outside its Coverage Universe. The return of an inactive asset is not read, also when it is finite. A non-finite return at an active asset with a non-zero weight is a Held Gap, which warns by default and refuses under `strict`. The step reads `x = 1` there, as if the leg held cash. At an asset to which the recursion gives no weight, the gap is silent. The rows buffer keeps the cell as `NaN`, with the row's active mask beside it. Every statistic over the rows reads them as the batch verb reads a Returns Result, and reduces to its own Coverage Universe. Such a statistic is the mean of a forecaster, the prior of a Risk Loss or of a programme set, or the re-solve of a leader. A plain estimator drops an asset with a gap anywhere in its window. A mask-aware estimator answers the asset from the rows it has. A kernel over the rows reads the active assets of the last row, and reads a gap in an earlier row as one. A row at which no asset is active states no universe. The step then reads `x = 1` at every asset, and `optimise(opt)` with no data gives an [`OptimisationFailure`](@ref), which the fallback answers.
 
-A reader of a statistic that cannot price a leg removes it from the step, and the new allocation holds a zero there, as a batch head does with an asset that its prior cannot price. The readers are the loss of a first-order rule, the forecaster of a rule, the held estimator of a leader and the prior of a programme set. Each admits the leg again when it can price it. The iterate of a [`MirrorDescent`](@ref) keeps the weight of a leg that its loss cannot price, so the leg comes back at that weight. A kernel over price relatives prices a gap as cash, so it forces no zero, and under it a relisted asset comes back at the recursion's own weight. Under a time-varying panel, the Investable Mask of the Recursion Result is the active mask of the last folded row. `optimise(opt)` with no data slices the full allocation to that mask and renormalises it, and the Result expands it back with a zero at every non-investable asset.
+A reader of a statistic that cannot price an active leg removes it from the step too, and the new allocation holds a zero there. The readers are the loss of a first-order rule, the forecaster of a rule, the held estimator of a leader and the prior of a programme set. Each admits the leg again when it can price it.
+
+**The `relist` rule decides what a leg gets when it comes back into the step.** Under [`ResumeRelisting`](@ref), the default, every rule keeps the state of the leg as the state of a sleeping expert: an iterate keeps the weight of the leg, see [`parked_iterate`](@ref), a log wealth earns the return of the fund, and a gradient sum adds the gradient of the learner. So the leg comes back at the weight that the state kept. Under [`ResetRelisting`](@ref) the state of the leg goes back to its seed while the leg is out, so the leg comes back at its share of the Start Allocation. [`ConstantRebalancedPortfolio`](@ref) gives the leg its target, and a leader its re-solve, under both rules. **The `restart` rule decides where a step starts when the book holds no mass on an active asset**, as when every asset of the book departs: [`UniformRestart`](@ref), the default, starts at the uniform allocation over the active assets, and [`StartAllocationRestart`](@ref) at the Start Allocation over them. The iterate keeps the weights of the departed assets in proportion, and the active assets take the mass of a whole book.`restart = nothing` holds the book, so the Recursion Result fails until an asset of the book lists again.
+
+Under a time-varying panel, the Investable Mask of the Recursion Result is the active mask of the last folded row. `optimise(opt)` with no data slices the full allocation to that mask and renormalises it, and the Result expands it back with a zero at every non-investable asset.
 
 **The Allocation Set on `set` is the one the Constrained Update projects onto.** [`project`](@ref) projects the raw step of every rule onto it, in the rule's own Projection Geometry. The default [`BoundedAllocationSet`](@ref) is the simplex, and every projection onto it is closed form, so the default configuration solves nothing. A [`ProgrammeAllocationSet`](@ref) admits the full constraint vocabulary, and its projection is a programme. When a programme fails, the step is a **Held Step**. The projection returns the Price-Adjusted Allocation it was given, so the fund trades nothing that period, and the state of the rule still absorbs the row. The head warns once, with the row's timestamp. The retcode of the Recursion Result is an [`OptimisationSuccess`](@ref) that carries the [`HeldStep`](@ref) record of the last folded row, so a fallback chain never runs on a hold. The constructor refuses a negative lower bound under an entropic, Tsallis or log-barrier rule.
 
@@ -52,7 +56,7 @@ Where:
   - $(math_dict[:T])
   - $(math_dict[:N])
 
-The wealth ``S_T`` is the wealth of Equation 1.1 of [cover1991](@cite), earned in the protocol of Section 2 of [lihoi2014](@cite). The Next-Period Allocation after ``T`` rows is ``\\boldsymbol{w}_{T+1}``. Both projections are one call of [`project`](@ref), so a [`ProgrammeAllocationSet`](@ref) adds its Objective Penalty to both objectives.
+The wealth ``S_T`` is the wealth of Equation 1.1 of [cover1991](@cite), earned in the protocol of Section 2 of [lihoi2014](@cite). At an asset that is inactive in period ``t``, the step reads no ``x_{tj}``, and ``w_{t+1, j} = 0``. The Next-Period Allocation after ``T`` rows is ``\\boldsymbol{w}_{T+1}``. Both projections are one call of [`project`](@ref), so a [`ProgrammeAllocationSet`](@ref) adds its Objective Penalty to both objectives.
 
 Under `x_src = ExcessSource()`, ``r_{tj}`` is the return of asset ``j`` in excess of the benchmark, ``r_{tj} - b_{tj}``, where ``b_{tj}`` is the benchmark return of period ``t`` for asset ``j``. A vector benchmark gives every asset the same ``b_{tj}``.
 
@@ -66,6 +70,8 @@ $(DocStringExtensions.FIELDS)
         alg::AbstractOnlinePortfolioSelectionAlgorithm = ExponentiatedGradient(),
         set::TD{<:AbstractAllocationSet} = BoundedAllocationSet(),
         w0::Option{<:AbstractVector} = nothing,
+        relist::AbstractRelistingAlgorithm = ResumeRelisting(),
+        restart::Option{<:AbstractBookRestart} = UniformRestart(),
         fees::TD_Option{<:FeesE_Fees} = nothing,
         fb::TDO_Option{<:OptE_Opt} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing,
@@ -73,11 +79,12 @@ $(DocStringExtensions.FIELDS)
         cache::Option{<:OnlinePortfolioSelectionState} = nothing
     ) -> OnlinePortfolioSelection
 
-Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`TimeDependent`](@ref) per-fold schedule. `alg`, `w0`, `x_src` and `strict` are static. A field of an optimiser that the rule tree on `alg` holds, such as the leader of a [`FollowTheLeader`](@ref), can hold a schedule too. The fold loop resolves it at each fold, before the step of the fold reads the leader, see [`online_step_fold`](@ref).
+Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`TimeDependent`](@ref) per-fold schedule. `alg`, `w0`, `relist`, `restart`, `x_src` and `strict` are static. A field of an optimiser that the rule tree on `alg` holds, such as the leader of a [`FollowTheLeader`](@ref), can hold a schedule too. The fold loop resolves it at each fold, before the step of the fold reads the leader, see [`online_step_fold`](@ref).
 
 ## Validation
 
   - `w0`: non-empty and finite, when given. It need not lie in the set, because the first step projects it onto the set.
+  - `relist` is not [`ZeroRelisting`](@ref), which only [`BuyAndHold`](@ref) takes. An `ArgumentError` is thrown otherwise.
   - If `fees` is a [`FeesEstimator`](@ref): `!isnothing(set.sets)`. A schedule on `set` is held to it per entry.
   - Everything [`assert_geometry_admits_set`](@ref) refuses: a negative lower bound under an entropic, Tsallis or log-barrier rule. A schedule on `set` is held to it per entry.
   - Everything [`assert_rule_admits_set`](@ref) refuses: a solver-free leader under a programme set, and a leader under a programme set whose fallback chain holds a [`NearOptimalCentering`](@ref) under [`UnconstrainedNearOptimalCentering`](@ref), or a [`FactorRiskContribution`](@ref) beside a semidefinite phylogeny of the set, see [`assert_leader_keeps_programme_set`](@ref). A schedule on `set` is held to it per entry.
@@ -94,30 +101,32 @@ Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`
 
 ## View parameters
 
-[`port_opt_view`](@ref) takes the view of the fields with a per-asset axis at the selected indices: `alg` and `set` recursively, `w0` sliced and renormalised, `fees` viewed at the indices, and `cache` through the state's own view.
+[`port_opt_view`](@ref) takes the view of the fields with a per-asset axis at the selected indices: `alg` and `set` recursively, `w0` sliced and renormalised, `fees` viewed at the indices, and `cache` through the state's own view. `relist`, `restart`, `x_src` and `strict` carry over unchanged.
 
 # Examples
 
 ```jldoctest
 julia> OnlinePortfolioSelection()
 OnlinePortfolioSelection
-     alg ┼ MirrorDescent
-         │         eta ┼ Float64: 0.05
-         │        proj ┼ EntropicProjection()
-         │       alpha ┼ Int64: 0
-         │         obj ┼ LogWealth()
-         │        grad ┼ nothing
-         │   predictor ┴ nothing
-     set ┼ BoundedAllocationSet
-         │     wb ┼ WeightBounds
-         │        │   lb ┼ Float64: 0.0
-         │        │   ub ┴ Float64: 1.0
-         │   sets ┴ nothing
-      w0 ┼ nothing
-    fees ┼ nothing
-      fb ┼ nothing
-   x_src ┼ nothing
-  strict ┴ Bool: false
+      alg ┼ MirrorDescent
+          │         eta ┼ Float64: 0.05
+          │        proj ┼ EntropicProjection()
+          │       alpha ┼ Int64: 0
+          │         obj ┼ LogWealth()
+          │        grad ┼ nothing
+          │   predictor ┴ nothing
+      set ┼ BoundedAllocationSet
+          │     wb ┼ WeightBounds
+          │        │   lb ┼ Float64: 0.0
+          │        │   ub ┴ Float64: 1.0
+          │   sets ┴ nothing
+       w0 ┼ nothing
+   relist ┼ ResumeRelisting()
+  restart ┼ UniformRestart()
+     fees ┼ nothing
+       fb ┼ nothing
+    x_src ┼ nothing
+   strict ┴ Bool: false
 ```
 
 # Related
@@ -151,6 +160,14 @@ OnlinePortfolioSelection
     """
     w0
     """
+    The relisting rule, which decides what the state of the rule holds for an asset outside the step, and so what the asset gets when it lists again. [`ResumeRelisting`](@ref), the default, keeps what the rule learned, and [`ResetRelisting`](@ref) puts the asset back at its seed.
+    """
+    relist
+    """
+    The restart rule, which decides where a step starts when the book holds no mass on an asset in the step: [`UniformRestart`](@ref), the default, or [`StartAllocationRestart`](@ref). `nothing` takes no restart: the head holds the book of departed assets, and the Recursion Result fails, so the fallback answers.
+    """
+    restart
+    """
     $(field_dict[:fees])
     """
     fees
@@ -173,6 +190,8 @@ OnlinePortfolioSelection
     function OnlinePortfolioSelection(alg::AbstractOnlinePortfolioSelectionAlgorithm,
                                       set::TD{<:AbstractAllocationSet},
                                       w0::Option{<:AbstractVector},
+                                      relist::AbstractRelistingAlgorithm,
+                                      restart::Option{<:AbstractBookRestart},
                                       fees::TD_Option{<:FeesE_Fees},
                                       fb::TDO_Option{<:OptE_Opt},
                                       x_src::Option{<:AbstractReturnsSource}, strict::Bool,
@@ -193,12 +212,22 @@ OnlinePortfolioSelection
             assert_nonempty(w0, :w0)
             assert_finite(w0, :w0)
         end
+        @argcheck(!isa(relist, ZeroRelisting),
+                  ArgumentError("`OnlinePortfolioSelection` refuses `relist = ZeroRelisting()`: a zero is absorbing for a rule that multiplies its own allocation, and it has no meaning for a state that is not an allocation, such as the gradient sums of a `NewtonStep`. It is the literal buy-and-hold of `BuyAndHold(; relist = ZeroRelisting())` alone."))
         assert_time_dependent_substitution(OnlinePortfolioSelection,
                                            (; alg, set, w0, fees, fb, x_src, strict),
                                            online_portfolio_selection_td_defaults())
-        opt = new{typeof(alg), typeof(set), typeof(w0), typeof(fees), typeof(fb),
-                  typeof(x_src), typeof(strict), typeof(cache)}(alg, set, w0, fees, fb,
-                                                                x_src, strict, cache)
+        opt = new{typeof(alg), typeof(set), typeof(w0), typeof(relist), typeof(restart),
+                  typeof(fees), typeof(fb), typeof(x_src), typeof(strict), typeof(cache)}(alg,
+                                                                                          set,
+                                                                                          w0,
+                                                                                          relist,
+                                                                                          restart,
+                                                                                          fees,
+                                                                                          fb,
+                                                                                          x_src,
+                                                                                          strict,
+                                                                                          cache)
         warn_raw_readers(opt)
         return opt
     end
@@ -207,36 +236,43 @@ function OnlinePortfolioSelection(;
                                   alg::AbstractOnlinePortfolioSelectionAlgorithm = ExponentiatedGradient(),
                                   set::TD{<:AbstractAllocationSet} = BoundedAllocationSet(),
                                   w0::Option{<:AbstractVector} = nothing,
+                                  relist::AbstractRelistingAlgorithm = ResumeRelisting(),
+                                  restart::Option{<:AbstractBookRestart} = UniformRestart(),
                                   fees::TD_Option{<:FeesE_Fees} = nothing,
                                   fb::TDO_Option{<:OptE_Opt} = nothing,
                                   x_src::Option{<:AbstractReturnsSource} = nothing,
                                   strict::Bool = false,
                                   cache::Option{<:OnlinePortfolioSelectionState} = nothing)::OnlinePortfolioSelection
-    return OnlinePortfolioSelection(alg, set, w0, fees, fb, x_src, strict, cache)
+    return OnlinePortfolioSelection(alg, set, w0, relist, restart, fees, fb, x_src, strict,
+                                    cache)
 end
 """
     group_frames(opt::OnlinePortfolioSelection) -> ReturnsFrames
     reader_frames(alg::AbstractOnlinePortfolioSelectionAlgorithm, path::AbstractString,
                   refit::Bool) -> ReturnsFrames
+    slot_frames(x::Union{AbstractRelistingAlgorithm, AbstractBookRestart},
+                path::AbstractString, name::Union{Symbol, Int}, refit::Bool) -> Nothing
 
 Walk the group of an [`OnlinePortfolioSelection`](@ref) head, for the warning of a forgotten raw reader and the benchmark names that the state pins.
 
-The group is the source of the step, the readers of each [`RiskLoss`](@ref) in the rule tree, and the readers of a [`ProgrammeAllocationSet`](@ref) on `set`. The step is the outermost reader of the rows, so at `x_src = nothing` it reads the raw returns data, and the walk names it by the type of the head. [`field_frames`](@ref) walks every field of the head and of each rule. A rule over rules walks its sub-rules, and a vector of rules walks each one. The walk stops at a leader and at the fallback, because each is a head with its own group. It stops at a forecaster and at a sample selector too: these read the frame of the step through [`head_frame_returns`](@ref), so they are inner readers and state no source. A Risk Loss and a programme set walk their own fields under the refit rule of their own prior, see [`refits_regression`](@ref).
+The group is the source of the step, the readers of each [`RiskLoss`](@ref) in the rule tree, and the readers of a [`ProgrammeAllocationSet`](@ref) on `set`. The step is the outermost reader of the rows, so at `x_src = nothing` it reads the raw returns data, and the walk names it by the type of the head. [`field_frames`](@ref) walks every field of the head and of each rule. A rule over rules walks its sub-rules, and a vector of rules walks each one. The walk stops at a leader and at the fallback, because each is a head with its own group. It stops at a forecaster and at a sample selector too: these read the frame of the step through [`head_frame_returns`](@ref), so they are inner readers and state no source. A Risk Loss and a programme set walk their own fields under the refit rule of their own prior, see [`refits_regression`](@ref). A relisting rule and a restart rule decide what a step does with the book, and they hold no reader. The step into their field, [`slot_frames`](@ref), thus builds no path for them.
 
 # Arguments
 
   - `opt`: The head.
   - `alg`: An Online Selection Rule.
+  - `x`: A relisting rule or a restart rule, in the field `name` of the value at `path`.
   - $(arg_dict[:frame_path])
   - $(arg_dict[:frame_refit])
 
 # Returns
 
-  - `fr::ReturnsFrames`: The frames of the group of `opt`, or the frames that `alg` adds.
+  - `fr::Option{ReturnsFrames}`: The frames of the group of `opt`, the frames that `alg` adds, or `nothing` for `x`.
 
 # Related
 
   - [`field_frames`](@ref)
+  - [`slot_frames`](@ref)
   - [`source_frames`](@ref)
   - [`warn_raw_readers`](@ref)
   - [`group_source`](@ref)
@@ -248,6 +284,10 @@ end
 function reader_frames(alg::AbstractOnlinePortfolioSelectionAlgorithm, path::AbstractString,
                        refit::Bool)
     return field_frames(alg, path, refit)
+end
+function slot_frames(::Union{AbstractRelistingAlgorithm, AbstractBookRestart},
+                     ::AbstractString, ::Union{Symbol, Int}, ::Bool)
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -355,7 +395,7 @@ end
 
 Thread the previous fold's weights into the head's fee and fallback, and nowhere else.
 
-The recursion never reads them, so the method carries `alg`, `set`, `w0`, `x_src`, `strict` and `cache` unchanged.
+The recursion never reads them, so the method carries `alg`, `set`, `w0`, `relist`, `restart`, `x_src`, `strict` and `cache` unchanged.
 
 # Related
 
@@ -370,7 +410,7 @@ end
 
 Slices the head to the selected assets.
 
-The rule, the set and the fee take their own views. The Start Allocation is sliced and renormalised, and the state takes the view of [`port_opt_view`](@ref) on [`OnlinePortfolioSelectionState`](@ref).
+The rule, the set and the fee take their own views. The Start Allocation is sliced and renormalised, and the state takes the view of [`port_opt_view`](@ref) on [`OnlinePortfolioSelectionState`](@ref). The relisting and the restart rules carry over unchanged.
 
 # Related
 
@@ -380,7 +420,8 @@ The rule, the set and the fee take their own views. The Start Allocation is slic
 function port_opt_view(opt::OnlinePortfolioSelection, i, args...)
     return OnlinePortfolioSelection(; alg = port_opt_view(opt.alg, i, args...),
                                     set = port_opt_view(opt.set, i, args...),
-                                    w0 = renormalised_view(opt.w0, i),
+                                    w0 = renormalised_view(opt.w0, i), relist = opt.relist,
+                                    restart = opt.restart,
                                     fees = port_opt_view(opt.fees, i, args...),
                                     fb = view_child(opt.fb, i, args...), x_src = opt.x_src,
                                     strict = opt.strict,
@@ -461,7 +502,7 @@ The uniform start and a given `w0` meet the set in the same way. So the allocati
 
  1. Form `start`, which is `1/N` at each of the `N` pinned assets when `w0` is `nothing`, and `w0` otherwise.
  2. Project `start` once onto `set` in the rule's geometry through [`project_start`](@ref), giving `w0`. A set that reads rows returns `start` unchanged.
- 3. Seed the state of the rule on `w0` and `set` through [`rule_state_seed`](@ref), giving `st`. `st` is the state of the rule: what the rule keeps from one update to the next, such as a Gram matrix or a belief covariance, or `nothing` for a rule that keeps nothing. Steps 2 and 3 run inside one [`with_projection_step`](@ref) under the head's `strict`, which collects the holds in `held`.
+ 3. Seed the state of the rule on `w0` and `set` through [`rule_state_seed`](@ref), giving `st`. `st` is the state of the rule: what the rule keeps from one update to the next, such as a Gram matrix or a belief covariance, or `nothing` for a rule that keeps nothing. Steps 2 and 3 take one [`ProjectionStep`](@ref) of the head with no rows, which collects the holds in its `held`.
  4. Warn on a hold through [`report_held_steps`](@ref).
  5. Size the rows buffer `X`, a [`ReturnsBufferState`](@ref) that keeps the rows with every other field of the Returns Result, from [`rows_needed`](@ref). A count of `nothing` gives an uncapped buffer, a count of zero gives no buffer, and any other count caps the buffer at that count.
  6. Keep the panel of `rd` as `pnl` when it is static, and `nothing` otherwise. Keep the benchmark names of `rd` as `nb` when a reader of the head's group states [`ExcessSource`](@ref), and `nothing` otherwise, through [`pinned_benchmark_names`](@ref).
@@ -500,11 +541,10 @@ function online_selection_seed(opt::OnlinePortfolioSelection, rd::ReturnsResult,
     # the start is held as given and the first Online Update projects it; every other set
     # meets the start once, uniform or given. The rule's seed projects its experts' starts
     # in the same step, and a hold at the start is warned as a row's is.
-    (w0, st), held = with_projection_step(nothing, nothing; strict = opt.strict) do
-        w = project_start(projection_geometry(opt.alg), set, start)
-        return w, rule_state_seed(opt.alg, w, set)
-    end
-    report_held_steps(held, "the start")
+    step = ProjectionStep(opt, nothing, nothing)
+    w0 = project_start(projection_geometry(opt.alg), set, start, step)
+    st = rule_state_seed(opt.alg, w0, set, step)
+    report_held_steps(step.held, "the start")
     need = rows_needed(opt)
     X = if isnothing(need)
         ReturnsBufferState()
@@ -529,10 +569,10 @@ This is the Block Step, and a fold of the whole Returns Result from no state is 
 # Algorithm
 
  1. Check that every [`UniverseSets`](@ref) in the tree of the head and in `set` names the columns of `rd`, in order, through [`assert_universe_axis_order`](@ref). A rule that holds an optimiser checks that optimiser when it runs on the rows.
- 2. Read the returns of the block in the head's frame through [`benchmark_relative_returns`](@ref), giving `R`. `R` is `rd.X - rd.B` when the head's `x_src` is [`ExcessSource`](@ref), and `rd.X` otherwise.
- 3. Read the active mask of `rd` through [`step_active_mask`](@ref), giving `amsk`.
- 4. Resolve the Allocation Set over the pinned universe through [`resolve_allocation_set`](@ref), giving `set`.
- 5. Seed the state on the first block, or pin and check the carried state, through [`online_selection_pin`](@ref), giving `state`.
+ 2. Resolve the Allocation Set over the pinned universe through [`resolve_allocation_set`](@ref), giving `set`.
+ 3. Seed the state on the first block, or pin and check the carried state, through [`online_selection_pin`](@ref), giving `state`. Pass the rest to [`fold_online_rows`](@ref).
+ 4. Read the returns of the block in the head's frame through [`benchmark_relative_returns`](@ref), giving `R`. `R` is `rd.X - rd.B` when the head's `x_src` is [`ExcessSource`](@ref), and `rd.X` otherwise.
+ 5. Read the active mask of `rd` through [`step_active_mask`](@ref), giving `amsk`.
  6. Fold each row in order through [`online_selection_row!`](@ref), under the timestamp that [`row_timestamp`](@ref) gives it. The row's returns are its row of `R`, and the row of the raw returns data is viewed as a Returns Result of one observation through [`port_opt_view`](@ref). Each row updates the state `st` of the rule, the allocation `w`, the buffer `X` and the hold record `hold`, and adds one to the row count `n`. `st` is the state of the rule: what the rule keeps from one update to the next, such as a Gram matrix or a belief covariance, or `nothing` for a rule that keeps nothing.
  7. Return the state with the new `n`, `w`, `st`, `X` and `hold`, the active mask of the last row, and the timestamps folded so far.
 
@@ -559,6 +599,7 @@ This is the Block Step, and a fold of the whole Returns Result from no state is 
 
   - [`OnlinePortfolioSelection`](@ref)
   - [`online_selection_pin`](@ref)
+  - [`fold_online_rows`](@ref)
   - [`online_selection_row!`](@ref)
   - [`online_update!`](@ref)
 """
@@ -569,10 +610,26 @@ function fold_online_selection(opt::OnlinePortfolioSelection,
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     assert_universe_axis_order(opt, rd)
     assert_universe_axis_order(set, rd)
+    set = resolve_allocation_set(set, size(rd.X, 2), opt.strict, eltype(rd.X))
+    return fold_online_rows(opt, online_selection_pin(opt, cache, rd, set), rd, set)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Folds every row of `rd` into the state `state` of the head, and returns the new state.
+
+The resolved set and the state that [`online_selection_pin`](@ref) gives have no type that Julia infers from the arguments of [`fold_online_selection`](@ref). The call of this function is the barrier at which Julia dispatches once for each fold, so the loop over the rows compiles with the concrete types of the state and the set.
+
+# Related
+
+  - [`fold_online_selection`](@ref)
+  - [`online_selection_row!`](@ref)
+"""
+function fold_online_rows(opt::OnlinePortfolioSelection,
+                          state::OnlinePortfolioSelectionState, rd::ReturnsResult,
+                          set::AbstractAllocationSet)
     R = benchmark_relative_returns(rd, opt.x_src)
     amsk = step_active_mask(rd)
-    set = resolve_allocation_set(set, size(rd.X, 2), opt.strict, eltype(rd.X))
-    state = online_selection_pin(opt, cache, rd, set)
     w, st, X, n = state.w, state.st, state.X, state.n
     last_amsk = state.amsk
     hold = state.hold
@@ -644,9 +701,9 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Takes one row of the recursion, inside a [`ProjectionStep`](@ref) that gives every projection of the row the rows it reads and a log for its holds.
+Takes one row of the recursion, with a [`ProjectionStep`](@ref) that gives every projection of the row the rows it reads and a log for its holds.
 
-The row's returns `r` are in the head's frame, in excess of the benchmark under `x_src = ExcessSource()`. The row's Returns Result `rd` is raw. The row reads a gap in two ways, and each reader gets the reading that the rest of the library gives it. The Online Update and every kernel over the price relatives read one at a gap, as if the leg held cash, which is the reading of a Held Gap. So the recursion stays over the full pinned universe and never carries a forced zero. Every statistic over the rows reads them as a batch verb reads a Returns Result, with `NaN` where there was no return and the active mask beside it. Such a statistic is the mean of a forecaster, the prior of a Risk Loss or of a programme set, or the re-solve of a leader. It reduces to its own Coverage Universe. So a window over an unlisted span never meets a constant column, and returns that never happened never dilute the statistic of a relisted asset.
+The row's returns `r` are in the head's frame, in excess of the benchmark under `x_src = ExcessSource()`. The row's Returns Result `rd` is raw. The Online Update leaves out an asset that the row's active mask turns off, through the mark of [`row_relatives`](@ref). At a gap of an active asset it reads one, as if the leg held cash, which is the reading of a Held Gap. So the recursion stays over the full pinned universe, with a zero at an inactive asset. Every statistic over the rows reads them as a batch verb reads a Returns Result, with `NaN` where there was no return and the active mask beside it. Such a statistic is the mean of a forecaster, the prior of a Risk Loss or of a programme set, or the re-solve of a leader. It reduces to its own Coverage Universe. So a window over an unlisted span never meets a constant column, and returns that never happened never dilute the statistic of a relisted asset.
 
 A row with a held projection warns once, with the row's timestamp and each hold, and returns the first [`HeldStep`](@ref) record. A row whose projections all solved returns `nothing`.
 
@@ -654,9 +711,9 @@ A row with a held projection warns once, with the row's timestamp and each hold,
 
  1. Name the Held Gaps of the returns `r` at the row's index `i` through [`report_row_gaps`](@ref).
  2. Fold the row's Returns Result `rd` into the rows buffer `X` through [`partial_fit!`](@ref), when the tree keeps one. The buffer keeps the raw returns of `rd` verbatim with its active mask, and every other field of `rd` beside it.
- 3. Form the price relative `x` through [`price_relative`](@ref), which is one at a gap.
- 4. Read the buffer out as `rows`, a [`ReturnsResult`](@ref) of the rows that the head holds, through [`buffer_returns_result`](@ref).
- 5. Take the Online Update through [`online_update!`](@ref), inside a projection step over `rows`, the timestamp `ts`, the head's `strict` and the source `x_src` of its step, which [`with_projection_step`](@ref) opens. This gives the new state `st` of the rule, the allocation `w` and the log of holds `held`.
+ 3. Read the buffer out as `rows`, a [`ReturnsResult`](@ref) of the rows that the head holds, through [`buffer_returns_result`](@ref).
+ 4. Form the price relative `x` through [`row_relatives`](@ref), which is one at a gap of an active asset, and a [`MarkedRelatives`](@ref) with `NaN` at an inactive asset.
+ 5. Take the Online Update through [`online_update!`](@ref) with [`online_selection_step`](@ref), with a [`ProjectionStep`](@ref) over `rows`, the timestamp `ts` and the fields of the head. This gives the new state `st` of the rule, the allocation `w` and the log of holds `held`.
  6. Warn on a hold through [`report_held_steps`](@ref), which gives the row's hold record.
 
 # Arguments
@@ -678,9 +735,9 @@ A row with a held projection warns once, with the row's timestamp and each hold,
   - [`fold_online_selection`](@ref)
   - [`report_row_gaps`](@ref)
   - [`buffer_returns_result`](@ref)
-  - [`price_relative`](@ref)
+  - [`row_relatives`](@ref)
   - [`online_update!`](@ref)
-  - [`with_projection_step`](@ref)
+  - [`ProjectionStep`](@ref)
   - [`HeldStep`](@ref)
 """
 function online_selection_row!(opt::OnlinePortfolioSelection, st, w::AbstractVector,
@@ -691,11 +748,191 @@ function online_selection_row!(opt::OnlinePortfolioSelection, st, w::AbstractVec
     if !isnothing(X)
         X = partial_fit!(X, row.rd; own_returns = true)
     end
-    x = price_relative.(r)
     rows = buffer_returns_result(X)
-    (st, w), held = with_projection_step(() -> online_update!(opt.alg, st, w, x, rows, set),
-                                         rows, ts; strict = opt.strict, x_src = opt.x_src)
+    (st, w), held = online_selection_step(opt, st, w, row_relatives(r, amsk), rows, set, ts)
     return st, w, X, report_held_steps(held, ts)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Takes the Online Update of one row with the [`ProjectionStep`](@ref) of the row, and returns the state and the allocation with the Held Steps of the row.
+
+[`row_relatives`](@ref) gives a plain vector or a [`MarkedRelatives`](@ref). The call of this function is the barrier at which Julia splits that union, so each branch compiles with the concrete type of `x`. A closure that captured the union would carry it at every row of a panel that varies in time.
+
+The step carries the rows, the timestamp, the source `x_src`, the `relist` and `restart` rules of the head and its `w0`, which the rules read. Under `restart = nothing`, a book with no mass on an active asset of the row is held: the update does not run, and the state and the book stay as they are, see [`holds_book`](@ref).
+
+# Related
+
+  - [`online_selection_row!`](@ref)
+  - [`online_update!`](@ref)
+  - [`holds_book`](@ref)
+"""
+function online_selection_step(opt::OnlinePortfolioSelection, st, w::AbstractVector,
+                               x::AbstractVector, rows::Option{<:ReturnsResult},
+                               set::AbstractAllocationSet, ts)
+    if holds_book(opt.restart, w, x)
+        return (st, w), HeldStep[]
+    end
+    step = ProjectionStep(opt, rows, ts)
+    return online_update!(opt.alg, st, w, x, rows, set, step), step.held
+end
+"""
+    ProjectionStep(opt::OnlinePortfolioSelection, rows::Option{<:ReturnsResult}, ts)
+
+Builds the [`ProjectionStep`](@ref) of one row of the head `opt`, with the rows `rows` and the timestamp `ts`, and with no Held Step. The step takes the source `x_src`, the `relist` and `restart` rules and the Start Allocation `w0` of the head. The seed of the head builds one with no rows and no timestamp.
+
+# Related
+
+  - [`online_selection_step`](@ref)
+  - [`online_selection_seed`](@ref)
+"""
+function ProjectionStep(opt::OnlinePortfolioSelection, rows::Option{<:ReturnsResult}, ts)
+    return ProjectionStep(rows, ts, opt.x_src, opt.relist, opt.restart, opt.w0, HeldStep[])
+end
+"""
+    row_relatives(r::AbstractVector, amsk::Nothing)
+    row_relatives(r::AbstractVector, amsk::AbstractVector{<:Bool})
+
+Returns the price relatives of a row, which the Online Update reads, as a [`MarkedRelatives`](@ref) with `NaN` at every asset that the active mask of the row turns off.
+
+The mark is the mask of the active assets, and [`relative_mask`](@ref) reads it from the type. So a step leaves an inactive asset out, as a batch optimiser does with an asset outside its Coverage Universe. A gap at an active asset is a Held Gap, and [`price_relative`](@ref) reads it as one. A row with no inactive asset gives a plain vector, as a static panel does, so its step pays nothing for the mark. A row with no active asset states no universe, so it gives a plain vector too.
+
+# Related
+
+  - [`online_selection_row!`](@ref)
+  - [`price_relative`](@ref)
+  - [`MarkedRelatives`](@ref)
+  - [`cash_relative`](@ref)
+"""
+function row_relatives(r::AbstractVector, ::Nothing)
+    return price_relative.(r)
+end
+function row_relatives(r::AbstractVector, amsk::AbstractVector{<:Bool})
+    x = price_relative.(r)
+    if all(amsk) || !any(amsk)
+        return x
+    end
+    return MarkedRelatives(ifelse.(amsk, x, oftype.(x, NaN)), BitVector(amsk))
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Carries the price relatives of a row at which the panel marks an asset inactive, and the mask of the active assets.
+
+[`row_relatives`](@ref) gives this type at such a row, and a plain vector at a row with no inactive asset. So the mark is in the type of `x`, as a static panel is in the type of an [`AssetPanel`](@ref). [`relative_mask`](@ref) returns the mask of this type and `nothing` for a plain vector, and it reads no entry. So a run on rows with no inactive asset compiles and runs the path of a plain vector alone, and pays nothing for the mark. An entry is the price relative at an active asset and `NaN` at an inactive asset. A broadcast over the type gives a plain vector, which holds no mark.
+
+It is unexported. It owns the Base methods `size`, `getindex` and `IndexStyle`. [`relative_mask`](@ref), [`cash_relative`](@ref) and [`mixed_relatives`](@ref) dispatch on it.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    MarkedRelatives(x::AbstractVector, imsk::BitVector) -> MarkedRelatives
+
+## Validation
+
+  - `length(x) == length(imsk)`. Raises a `DimensionMismatch`.
+  - `imsk` keeps at least one asset and leaves out at least one. Raises a `DomainError`.
+
+# Related
+
+  - [`row_relatives`](@ref)
+  - [`relative_mask`](@ref)
+  - [`cash_relative`](@ref)
+  - [`online_update!`](@ref)
+"""
+struct MarkedRelatives{T, V} <: AbstractVector{T}
+    """
+    The price relatives, with `NaN` at every asset outside `imsk`.
+    """
+    x::V
+    """
+    The mask of the assets that are active at the row.
+    """
+    imsk::BitVector
+    function MarkedRelatives(x::AbstractVector{T}, imsk::BitVector) where {T}
+        @argcheck(length(x) == length(imsk),
+                  DimensionMismatch("the mask holds $(length(imsk)) assets, but the price relative holds $(length(x))"))
+        @argcheck(any(imsk) && !all(imsk),
+                  DomainError(imsk,
+                              "the mask of a marked price relative must keep at least one asset and leave out at least one: a row with no inactive asset is a plain vector"))
+        return new{T, typeof(x)}(x, imsk)
+    end
+end
+function Base.size(x::MarkedRelatives)
+    return size(x.x)
+end
+Base.@propagate_inbounds function Base.getindex(x::MarkedRelatives, i::Int)
+    return x.x[i]
+end
+function Base.IndexStyle(::Type{<:MarkedRelatives})
+    return IndexLinear()
+end
+"""
+    relative_mask(x::AbstractVector)
+    relative_mask(x::MarkedRelatives)
+
+Returns the mask of the assets that are active at the row of the price relative `x`, or `nothing` when every asset is active.
+
+The head marks a row with an inactive asset in the type of `x`, see [`MarkedRelatives`](@ref). So the function reads the type alone and no entry, and on a plain vector it returns `nothing` at compile time. Every rule of the library reads the mask of `x` through it. [`investable_mask`](@ref) gives the same answer for a price relative that the head gives, and it scans a plain vector for `NaN`, so it is the mask of a gradient and of a forecast.
+
+# Related
+
+  - [`MarkedRelatives`](@ref)
+  - [`row_relatives`](@ref)
+  - [`investable_mask`](@ref)
+  - [`online_update!`](@ref)
+"""
+function relative_mask(::AbstractVector)
+    return nothing
+end
+function relative_mask(x::MarkedRelatives)
+    return x.imsk
+end
+"""
+    cash_relative(x::AbstractVector)
+    cash_relative(x::MarkedRelatives)
+
+Reads the mark of an inactive asset in a price relative as one, the price relative of cash.
+
+A leg that departs earns nothing in the period of its departure, so the book that the fund holds at the end of the period values it at one. A price relative with no mark is a plain vector, see [`MarkedRelatives`](@ref), and it passes unchanged.
+
+# Related
+
+  - [`price_adjusted_allocation`](@ref)
+  - [`row_relatives`](@ref)
+  - [`MarkedRelatives`](@ref)
+"""
+function cash_relative(x::AbstractVector)
+    return x
+end
+function cash_relative(x::MarkedRelatives)
+    return ifelse.(x.imsk, x.x, one(eltype(x)))
+end
+"""
+    holds_book(restart::AbstractBookRestart, w::AbstractVector, x::AbstractVector)
+    holds_book(restart::Nothing, w::AbstractVector, x::AbstractVector)
+    holds_book(restart::Nothing, w::AbstractVector, x::MarkedRelatives)
+
+Returns `true` when the head holds the book `w` at a row, and takes no step.
+
+Only `restart = nothing` holds, and only at a row with an inactive asset at which the book has no mass on an active asset, or a mass that is a rounding by [`below_rounding`](@ref). Such a book is of departed assets alone, and the head takes no restart for it, so the Recursion Result fails and the fallback answers. A restart rule never holds, and the check compiles away.
+
+# Related
+
+  - [`online_selection_step`](@ref)
+  - [`AbstractBookRestart`](@ref)
+"""
+function holds_book(::AbstractBookRestart, ::AbstractVector, ::AbstractVector)
+    return false
+end
+function holds_book(::Nothing, ::AbstractVector, ::AbstractVector)
+    return false
+end
+function holds_book(::Nothing, w::AbstractVector, x::MarkedRelatives)
+    return below_rounding(masked_sum(w, x.imsk), w)
 end
 """
     buffer_returns_result(X::Nothing)
@@ -819,7 +1056,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Names the Held Gaps of one row of returns, and writes nothing.
 
-The function passes over a non-finite cell that the row's active mask marks inactive, because an inactive asset has no return by definition. It also passes over a non-finite cell at which the recursion's weight is zero. Every other non-finite cell is a Held Gap, and [`strict_diagnostic`](@ref) reports them all in one [`held_gap_msg`](@ref). The report is a warning by default and a refusal under `strict`. The function does not fill the row. The buffer keeps the cell as it is, and the Online Update reads it as one through [`price_relative`](@ref).
+The function passes over a non-finite cell that the row's active mask marks inactive, because an inactive asset has no return by definition. It also passes over a non-finite cell at which the recursion's weight is zero. Every other non-finite cell is a Held Gap, and [`strict_diagnostic`](@ref) reports them all in one [`held_gap_msg`](@ref). The report is a warning by default and a refusal under `strict`. The function does not fill the row. The buffer keeps the cell as it is, and the Online Update reads it as one through [`row_relatives`](@ref).
 
 # Arguments
 
@@ -888,7 +1125,7 @@ Each row of `rd` is one Online Update, in order, and the state never learns the 
   - [`optimise`](@ref)
 """
 function partial_fit!(opt::OnlinePortfolioSelection{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                                    <:Any, <:Any,
+                                                    <:Any, <:Any, <:Any, <:Any,
                                                     <:Option{<:OnlinePortfolioSelectionState}},
                       rd::ReturnsResult)
     return rebuild_struct(opt,
@@ -920,7 +1157,7 @@ The head is the one family whose online step is the optimisation. The Constraine
   - [`thread_online_folds!`](@ref)
 """
 function online_step_fold(opt::OnlinePortfolioSelection{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                                        <:Any, <:Any,
+                                                        <:Any, <:Any, <:Any, <:Any,
                                                         <:Option{<:OnlinePortfolioSelectionState}},
                           ctx::TimeDependentContext, rd::ReturnsResult)
     set = opt.set
@@ -936,7 +1173,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the Recursion Result, the allocation of the state as a [`NaiveOptimisationResult`](@ref) over the assets active at the last folded row.
 
-This function reads the state and writes nothing, so every call on one state returns the same Result. Its retcode is an [`OptimisationSuccess`](@ref). Its `res` is the [`HeldStep`](@ref) record of the last folded row when that row was held, and `nothing` otherwise. A reduced allocation with no mass is the one failure from which a rule cannot recover. It happens when every held asset is inactive at the last row. This function then returns an [`OptimisationFailure`](@ref) with `NaN` weights, so that a fallback chain continues.
+This function reads the state and writes nothing, so every call on one state returns the same Result. Its retcode is an [`OptimisationSuccess`](@ref). Its `res` is the [`HeldStep`](@ref) record of the last folded row when that row was held, and `nothing` otherwise. Two cases have no allocation to read out, and a rule cannot recover from either. The first is a reduced allocation with no mass, or with a mass that is a rounding by [`below_rounding`](@ref). It happens when every held asset is inactive at the last row. The second is a set whose bounds at the active assets admit no allocation on the budget, by [`feasible_bounds`](@ref). A step at such a row is held, so the book keeps the departed assets, and no renormalisation of it lies in the set. In both cases this function returns an [`OptimisationFailure`](@ref) with `NaN` weights, so that a fallback chain continues.
 
 # Mathematical definition
 
@@ -953,16 +1190,17 @@ Where:
   - ``\\mathcal{I}``: Investable Mask of the Result, the assets active at the last folded row, or every asset under a static panel.
   - $(math_dict[:T])
 
-The Result expands ``\\bar{\\boldsymbol{w}}`` back over the pinned universe with a zero at every asset outside ``\\mathcal{I}``. The weights are defined when the denominator is positive and every ``w_{T+1,i}`` is finite.
+The Result expands ``\\bar{\\boldsymbol{w}}`` back over the pinned universe with a zero at every asset outside ``\\mathcal{I}``. The weights are defined when the denominator is positive and above the rounding of the budget, and every ``w_{T+1,i}`` is finite.
 
 # Algorithm
 
  1. Read the active mask `imsk` of the last folded row, and form `idx`, the indices of the active assets, or every index when `imsk` is `nothing`.
  2. View the head's set at `idx`, giving `set`, and slice the allocation to `w`.
  3. Resolve the head's fee against the full set, and view it at the Investable Mask through [`investable_fees_view`](@ref), giving `fees`.
- 4. Sum `w` to `s`. When no asset is active, `s` is not positive, or an entry of `w` is not finite, return an [`OptimisationFailure`](@ref) with `NaN` weights and no bounds.
+ 4. Sum `w` to `s`. When no asset is active, `s` is not positive or is a rounding of the allocation of the state by [`below_rounding`](@ref), or an entry of `w` is not finite, return an [`OptimisationFailure`](@ref) with `NaN` weights and no bounds, through [`online_selection_failure`](@ref).
  5. Resolve the weight bounds of `set` over the active assets, giving `wb`. The resolution reads the rows that the head holds, viewed at the active assets, so a bound that reads the returns, such as a [`ScoreWeightBounds`](@ref), scores the rows of the last step.
- 6. Return `w ./ s` with `wb`, `fees` and an [`OptimisationSuccess`](@ref) whose `res` is the hold record of the state.
+ 6. When `wb` admits no allocation on the budget, by [`feasible_bounds`](@ref), return an [`OptimisationFailure`](@ref) in the same way.
+ 7. Return `w ./ s` with `wb`, `fees` and an [`OptimisationSuccess`](@ref) whose `res` is the hold record of the state.
 
 # Arguments
 
@@ -991,21 +1229,49 @@ function online_selection_result(opt::OnlinePortfolioSelection,
                                                  strict = opt.strict, datatype = eltype(w)),
                                 imsk, N)
     s = sum(w)
-    if iszero(Nr) || !(s > zero(s)) || !all(isfinite, w)
+    if iszero(Nr) || !(s > zero(s)) || below_rounding(s, state.w) || !all(isfinite, w)
         # No asset is active at the last row, or the recursion's mass sits on none of
         # them: there is no allocation to read out, and no universe to bound.
-        return NaiveOptimisationResult(; pr = nothing, wb = nothing,
-                                       retcode = OptimisationFailure(;
-                                                                     res = "the recursion's allocation has no mass on the assets active at the last folded row, so no Next-Period Allocation can be read out."),
-                                       w = fill(convert(eltype(w), NaN), Nr), imsk = imsk,
-                                       fb = nothing, fees = fees)
+        return online_selection_failure("the recursion's allocation has no mass on the assets active at the last folded row, so no Next-Period Allocation can be read out.",
+                                        w, imsk, fees)
     end
     # A head that keeps no rows has `nothing` here, and its view is `nothing`.
     rows = port_opt_view(buffer_returns_result(state.X), idx)
     wb = weight_bounds_constraints(set.wb, set.sets; rd = rows, N = Nr, strict = opt.strict,
                                    datatype = eltype(w))
+    if !feasible_bounds(wb)
+        # The step at such a row is held, and no renormalisation of its book lies in the set.
+        return online_selection_failure("no allocation summing to one lies between the bounds of the assets active at the last folded row, so no Next-Period Allocation can be read out.",
+                                        w, imsk, fees)
+    end
     retcode, w = OptimisationSuccess(; res = state.hold), w ./ s
     return NaiveOptimisationResult(; pr = nothing, wb = wb, retcode = retcode, w = w,
+                                   imsk = imsk, fb = nothing, fees = fees)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the Recursion Result that has no allocation to read out: an [`OptimisationFailure`](@ref) with the reason `msg`, `NaN` weights over the active assets and no bounds, so that a fallback chain continues.
+
+# Arguments
+
+  - `msg`: The reason of the failure.
+  - `w`: The allocation of the state, sliced to the active assets.
+  - `imsk`: The active mask of the last folded row, or `nothing`.
+  - `fees`: The fees, viewed at the active assets.
+
+# Returns
+
+  - `res::NaiveOptimisationResult`: The failed Recursion Result, `pr = nothing`.
+
+# Related
+
+  - [`online_selection_result`](@ref)
+"""
+function online_selection_failure(msg::AbstractString, w::AbstractVector, imsk, fees)
+    return NaiveOptimisationResult(; pr = nothing, wb = nothing,
+                                   retcode = OptimisationFailure(; res = msg),
+                                   w = fill(convert(eltype(w), NaN), length(w)),
                                    imsk = imsk, fb = nothing, fees = fees)
 end
 """
@@ -1129,7 +1395,7 @@ function update_online_estimator(opt::Union{OnlinePortfolioSelection, PreviousWe
     return opt
 end
 function update_online_estimator(opt::Union{OnlinePortfolioSelection{<:Any, <:Any, <:Any,
-                                                                     <:Any,
+                                                                     <:Any, <:Any, <:Any,
                                                                      <:OptimisationEstimator},
                                             PreviousWeights{<:Any, <:Any,
                                                             <:OptimisationEstimator}})
@@ -1209,3 +1475,4 @@ function assert_online_fee_source(opt::OnlinePortfolioSelection, pws)::Nothing
     return nothing
 end
 export OnlinePortfolioSelection
+public relative_mask

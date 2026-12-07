@@ -169,8 +169,10 @@ end
         @test !isnothing(o.pred[5].res.imsk) && !o.pred[5].res.imsk[4]
     end
     # The plain prior reaches the batch weights too, on the Coverage Universe both routes
-    # reduce to.
-    for (opt, tol) in ((MeanRisk(; opt = onl_jump(EmpiricalPrior())), 1e-5),
+    # reduce to. A bare `Covariance` takes no posdef step, so its folded accumulator must be
+    # exactly symmetric, or the Cholesky factor of `Variance` refuses it (#2523).
+    bare = MeanRisk(; r = Variance(), opt = onl_jump(EmpiricalPrior(; ce = Covariance())))
+    for (opt, tol) in ((MeanRisk(; opt = onl_jump(EmpiricalPrior())), 1e-5), (bare, 1e-5),
                        (HierarchicalRiskParity(; opt = onl_hier(EmpiricalPrior())), 1e-15))
         b = cross_val_predict(opt, ONL_RD, ONL_BATCH)
         o = cross_val_predict(opt, ONL_RD, ONL_ONLINE)
