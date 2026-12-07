@@ -13,8 +13,8 @@ with one minimal call each. For the others, see the
 [constraints and costs examples](@ref example-budget-constraints).
 
 We compute one empirical prior. Every call but the factor call uses it, and every `MeanRisk`
-call but the two of the fee section minimises the risk. You can then compare the portfolio under each constraint with the
-same base portfolio.
+call but the two of the fee section minimises the risk. You can then compare the portfolio under
+each constraint with the same base portfolio.
 =#
 
 using PortfolioOptimisers, CSV, TimeSeries, DataFrames, PrettyTables, Clarabel, StatsPlots

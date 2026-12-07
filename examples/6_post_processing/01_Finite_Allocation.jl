@@ -152,9 +152,9 @@ the fees.
 ## 6. A selection before the allocation
 
 You often allocate only some of the assets, for example the assets that hold a weight of at least
-1%. [`port_opt_view`](@ref PortfolioOptimisers.port_opt_view) cuts an allocator and its input to
-the same assets. The view of the allocator keeps the lot unit of each asset that remains, and the
-view of the input keeps its weight, its price and its fees. The weight of an asset that the view leaves out stays in the cash
+1%. [`port_opt_view`](@ref) cuts an allocator and its input to the same assets. The view of the
+allocator keeps the lot unit of each asset that remains, and the view of the input keeps its
+weight, its price and its fees. The weight of an asset that the view leaves out stays in the cash
 of the account.
 
 We name the lots of three assets by their names, with a [`LotUnitEstimator`](@ref) over the
@@ -199,8 +199,8 @@ that date. Its price is `NaN`, and no allocator buys it. The `wr` keyword of
     result.
   - [`ProportionalRedistribution`](@ref) moves the weight to the other assets of its side, in
     proportion to their target weights.
-  - [`EvenRedistribution`](@ref) moves it in equal parts to each other asset of its side with a
-    target weight that is not zero.
+  - [`EvenRedistribution`](@ref) moves it in equal parts to each other asset of its side that
+    the portfolio holds.
   - [`AssetRedistribution`](@ref) moves it to the assets that you name by position, for example a
     fund that stands in for the asset.
 

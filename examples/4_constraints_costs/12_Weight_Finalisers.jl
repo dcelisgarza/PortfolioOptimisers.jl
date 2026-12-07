@@ -277,8 +277,7 @@ println("Sum of the weights with wr = nothing: ", round(sum(res_cash.w); digits 
 #=
 Two more fields decide what the finaliser does when a side of a long-short book loses its last
 holding, or must lift a short weight to its threshold. We call
-[`opt_weight_bounds`](@ref PortfolioOptimisers.opt_weight_bounds) on two small books, so the
-weights are easy to read.
+[`opt_weight_bounds`](@ref) on two small books, so the weights are easy to read.
 
 The field `retry` states what the finaliser does when the last held weight of a side is under
 its threshold. That weight goes to the nearer of zero and its threshold. Under the default

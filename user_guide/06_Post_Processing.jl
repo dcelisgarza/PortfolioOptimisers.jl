@@ -63,9 +63,9 @@ needs a [`Solver`](@ref) that handles integer variables. See the
 [finite allocation example](@ref example-finite-allocation).
 
 To allocate only some of the assets, cut the allocator and its input to the same assets with
-[`port_opt_view`](@ref PortfolioOptimisers.port_opt_view). The view of the allocator keeps the
-lot unit of each asset that remains, and the view of the input keeps its weight, its price and
-its fees. The weight of an asset that the view leaves out stays in the cash. We allocate the assets that hold at least 1%.
+[`port_opt_view`](@ref). The view of the allocator keeps the lot unit of each asset that remains,
+and the view of the input keeps its weight, its price and its fees. The weight of an asset that
+the view leaves out stays in the cash. We allocate the assets that hold at least 1%.
 =#
 
 idx = findall(>=(0.01), res.w)
@@ -78,8 +78,8 @@ sel = optimise(PortfolioOptimisers.port_opt_view(GreedyAllocation(), idx),
 An asset with no price on the date of the allocation has the price `NaN`, and no allocator buys
 it. The `wr` keyword of [`FiniteAllocationInput`](@ref) states what its target weight becomes.
 `nothing`, the default, leaves its money in the cash. A rule of
-[`AbstractWeightRedistributionAlgorithm`](@ref PortfolioOptimisers.AbstractWeightRedistributionAlgorithm),
-such as [`ProportionalRedistribution`](@ref), moves it to the other assets of its side. We remove the price of JNJ and move its weight in
+[`AbstractWeightRedistributionAlgorithm`](@ref), such as [`ProportionalRedistribution`](@ref),
+moves it to the other assets of its side. We remove the price of JNJ and move its weight in
 proportion, so almost no cash is left.
 =#
 
