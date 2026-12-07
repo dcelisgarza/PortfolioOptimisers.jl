@@ -646,7 +646,7 @@ end
 
 Answer `true` when a prior at `x_src` fits on the Excess Frame, `rd.X - rd.B`.
 
-A data benchmark of a measure that reads such a prior subtracts `B` a second time, so a `Pipeline` refuses it, see [`assert_pipeline_data_benchmark`](@ref). Whether the Fold Context keeps the raw returns is another question, which [`folds_raw_returns`](@ref) answers, because a source that a caller writes can fill the buffer of the prior with another matrix and still subtract no `B`.
+A data benchmark of a measure that reads such a prior subtracts `B` a second time, so a `Pipeline` refuses it, see [`assert_pipeline_data_benchmark`](@ref). [`folds_raw_returns`](@ref) answers whether the Fold Context keeps the raw returns. That is another question: a source that a caller writes can fill the buffer of the prior with another matrix and subtract no `B`.
 
 # Algorithm
 
@@ -796,7 +796,7 @@ end
 
 Answer `true` when a prior at `x_src` folds the raw returns `rd.X` into its buffer.
 
-The online step of a prior folds the matrix that its source picks, see [`prior_step_returns`](@ref). Only `nothing` and [`DataSource`](@ref) pick `rd.X` itself. Any other source fills the buffer with another matrix, `rd.X - rd.B` under [`ExcessSource`](@ref), so the Fold Context keeps the raw returns beside it, and the call with no returns rebuilds the returns data that the caller gave, see [`fold_returns`](@ref) and [`fold_pipeline_owner`](@ref).
+The online step of a prior folds the matrix that its source picks, see [`prior_step_returns`](@ref). Only `nothing` and [`DataSource`](@ref) pick `rd.X` itself. Any other source fills the buffer with another matrix, such as `rd.X - rd.B` under [`ExcessSource`](@ref). The Fold Context then keeps the raw returns beside it, see [`fold_returns`](@ref) and [`fold_pipeline_owner`](@ref). The call with no returns then rebuilds the returns data that the caller gave.
 
 # Algorithm
 
