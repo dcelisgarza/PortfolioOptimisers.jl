@@ -533,7 +533,7 @@ end
 
 Return the correlation of a fit of a covariance estimator on two columns, or `NaN` when the fit fails.
 
-[`PairwiseCompletion`](@ref) fits each pair on few rows, and a robust fit can fail there. A fit fails when it refuses the rows with a `DomainError`, as a robust scatter does with rows on a line. It also fails when it warns, as a fixed point that does not converge does. Such a fit returns its last iterate, which need not be a fit of the rows. The function reads the warning and does not pass it on, so the caller names the pair once.
+[`PairwiseCompletion`](@ref) fits each pair on few rows, and a robust fit can fail there. A fit fails when it refuses the rows. A robust scatter refuses too few rows with a `DomainError`, and rows on a line with a [`SingularFitError`](@ref). It also fails when it warns, as a fixed point that does not converge does. Such a fit returns its last iterate, which need not be a fit of the rows. The function reads the warning and does not pass it on, so the caller names the pair once.
 
 # Arguments
 
@@ -554,7 +554,7 @@ function cross_sectional_pair_correlation(ce::StatsBase.CovarianceEstimator, X::
     C = try
         Base.CoreLogging.with_logger(() -> Statistics.cov(ce, X; dims = 1), lg)
     catch err
-        if !(err isa DomainError)
+        if !(err isa DomainError || err isa SingularFitError)
             rethrow()
         end
         nothing

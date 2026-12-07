@@ -436,6 +436,8 @@ Computes an asset covariance matrix and its correlation matrix. The core wrapper
   - **Shrinkage intensity** (`intensity`): the weight of the target, a number in `[0, 1]` or a rule of `AbstractRobustShrinkageIntensity`. `ConditionNumberIntensity` bounds the condition number, `SphericityIntensity` and `OracleIntensity` minimise the mean squared error, and `AsymptoticIntensity` does so as the numbers of observations and of assets grow together. A number for `TylerShrinkage` reads the scale of its form: `TraceNormalisedShrinkage` or `PenalisedShrinkage`.
   - **Joint Fit Rule** (`joint_fit`): the rule of a `ConditionNumberIntensity` for a `TylerShrinkage` with no fixed centre, when the fit with the joint location does not exist or does not converge at the intensity that the rule finds at the pilot centre. With `PenalisedShrinkage` and no more observations than assets, the intensity can be at or below the bound of the joint fit. With more observations than assets, the location can approach an observation. `ClimbJointFit`, the default and a member of `AbstractJointFitRule`, searches upward for an intensity at which the joint fit converges and meets `max_cond`. `FixPilotCentre` keeps the intensity and fits the shape at the pilot centre. `BisectJointFit` reads the joint fit at each step of its search. `nothing` skips the rule, and the fit raises a named error. A fixed centre and `MCDShrinkage` do not read it. #2634.
   *Avoid*: two fields, one for each count of the observations, because both cases ask the same question, and two rules could conflict.
+  - **Singular Fit** (`SingularFitError`): a fit of a robust scatter that does not exist on the values of its data. The observations lie on a hyperplane, a column is constant, the location approaches an observation, or each start of a search reaches a singular scatter. Ties, discrete returns and a window that is short against the number of assets give one. The cause depends on the values and not on the number of observations, so `fit_rows_message` cannot read it before the fit, and the fit raises a `SingularFitError` that names the cause and the configuration that avoids it. A prior catches it and returns the `NaN` estimate with a warning, and a solve of `optimise` catches it from a reader outside the prior, so the fallback chain runs. A direct call of the estimator gets the error. #2647.
+  *Avoid*: a `DomainError`, which a library check raises for a value out of its range, such as a window with too few rows, and which no prior catches.
   *Avoid*: "robust covariance" for a shrunk or a denoised covariance. Those reduce the estimation error of a clean sample. A robust estimator resists bad observations.
 
 ### 3.3 Higher-Order Moments
@@ -1509,7 +1511,7 @@ The per-factor table of a fitted cross-sectional factor model. For every raw fac
 ## 7. Errors & Status
 
 **PortfolioOptimisersError**
-The base type of the library exceptions that argument validation raises.
+The base type of the library exceptions that argument validation raises. `SingularFitError` is one: a **Singular Fit** (§3.2) of a robust scatter.
 
 **OptimisationReturnCode**
 The status of an optimisation: `OptimisationSuccess` or `OptimisationFailure`.

@@ -249,7 +249,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # Data on a hyperplane have no robust scatter.
         H = randn(StableRNG(4), 60, 3)
         H[:, 3] .= H[:, 1] .+ H[:, 2]
-        @test_throws DomainError cov(MCDCovariance(), H)
+        @test_throws SingularFitError cov(MCDCovariance(), H)
         # A random start can end at a subset whose covariance is singular in the arithmetic. Its
         # determinant is then zero, and the fit refuses it.
         for s in 1:40
@@ -480,7 +480,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                 res = StatsAPI.fit(TylerCovariance(), X)
                 (res.mu, res.sigma)
             catch err
-                err isa DomainError || rethrow()
+                err isa SingularFitError || rethrow()
                 nothing
             end
         end
@@ -528,7 +528,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             catch e
                 e
             end
-            @test out isa DomainError || isposdef(out)
+            @test out isa SingularFitError || isposdef(out)
         end
         # The step equals the step that solves with the shape.
         X = randn(StableRNG(1), 20, 3)

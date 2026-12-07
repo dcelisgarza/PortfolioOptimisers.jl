@@ -432,9 +432,9 @@ end
                    SCovariance(; rho = RockeRho(), degenerate = nothing, alg = FastS(; seed = 1)))
             @test_throws "Use `degenerate = DropDegenerateStart()`" cov(ce, X10)
         end
-        @test_throws DomainError POS.s_isteps(RockeRho(), X10,
-                                              starts[findfirst(isinf, scales)]..., false, k,
-                                              b, POS.S_MAX_ITER, nothing)
+        @test_throws SingularFitError POS.s_isteps(RockeRho(), X10,
+                                                   starts[findfirst(isinf, scales)]...,
+                                                   false, k, b, POS.S_MAX_ITER, nothing)
         # The refinement of `FastS` reads the rule too: 12 of its 20 starts are degenerate
         # within `n_refine` I-steps, so `nothing` raises there, and the default drops them.
         fs = FastS(; seed = 1)
@@ -481,8 +481,8 @@ end
         @test_throws DomainError StatsAPI.fit(MMCovariance(), randn(StableRNG(1), 3, 3))
         Z = randn(StableRNG(2), 40, 3)
         Z[:, 2] .= 1
-        @test_throws DomainError StatsAPI.fit(SCovariance(), Z)
-        @test_throws DomainError POS.unit_determinant!(zeros(2, 2))
+        @test_throws SingularFitError StatsAPI.fit(SCovariance(), Z)
+        @test_throws SingularFitError POS.unit_determinant!(zeros(2, 2))
         Y = copy(X)
         Y[1, 1] = NaN
         @test_throws POS.IsNonFiniteError StatsAPI.fit(SCovariance(), Y)

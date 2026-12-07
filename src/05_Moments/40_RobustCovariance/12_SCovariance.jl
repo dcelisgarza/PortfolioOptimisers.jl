@@ -226,7 +226,7 @@ Abstract supertype for the rules that state what the search of an S estimate doe
 
 The I-steps from a start can reach weights of the rho function that keep no more than `p` observations. With a fixed centre, the limit is `p - 1`. Their weighted scatter is then singular, so the next I-step does not exist, and the start has no M-scale. Such a start is degenerate. [`RockeRho`](@ref) gives degenerate starts on a window that is short against the number `p` of assets.
 
-The field `degenerate` of [`SCovariance`](@ref) holds the rule, and [`MMCovariance`](@ref) reads it through its S estimate. `degenerate = nothing` skips the rule: the search raises a `DomainError` at the first degenerate start.
+The field `degenerate` of [`SCovariance`](@ref) holds the rule, and [`MMCovariance`](@ref) reads it through its S estimate. `degenerate = nothing` skips the rule: the search raises a [`SingularFitError`](@ref) at the first degenerate start.
 
 # Interfaces
 
@@ -246,7 +246,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Drops a degenerate start of the S search.
 
-A degenerate start has the M-scale `Inf`, see [`degenerate_start_scale`](@ref), so the search keeps another start. The S estimate is then the estimate of the least M-scale over the starts that are not degenerate. When the search drops every start, [`s_search`](@ref) raises a `DomainError`. This is the default of [`SCovariance`](@ref).
+A degenerate start has the M-scale `Inf`, see [`degenerate_start_scale`](@ref), so the search keeps another start. The S estimate is then the estimate of the least M-scale over the starts that are not degenerate. When the search drops every start, [`s_search`](@ref) raises a [`SingularFitError`](@ref). This is the default of [`SCovariance`](@ref).
 
 # Examples
 
@@ -277,7 +277,7 @@ Returns the M-scale that the search of an S estimate gives to a degenerate start
 
 # Validation
 
-  - `rule` is not `nothing`. Otherwise, the function raises a `DomainError`.
+  - `rule` is not `nothing`. Otherwise, the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -292,8 +292,7 @@ function degenerate_start_scale(::DropDegenerateStart, s::Number)
     return typemax(s)
 end
 function degenerate_start_scale(::Nothing, s::Number)
-    return throw(DomainError(s,
-                             "a start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `degenerate = DropDegenerateStart()`, which drops such a start, `BisquareRho` or a longer window"))
+    return throw(SingularFitError("a start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `degenerate = DropDegenerateStart()`, which drops such a start, `BisquareRho` or a longer window"))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -509,8 +508,8 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
   - `all(isfinite, X)`.
   - `h > p`. Otherwise, the method raises a `DomainError` that names `h`, `p` and the limit.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
-  - The scatter of each step is positive definite. Otherwise, the method raises the `DomainError` of [`squared_distances`](@ref) or of [`unit_determinant!`](@ref).
-  - One start of the search or more is not degenerate, see [`AbstractDegenerateStartRule`](@ref). Otherwise, the method raises the `DomainError` of [`s_search`](@ref). With `degenerate = nothing`, no start is degenerate. Otherwise, the method raises the `DomainError` of [`degenerate_start_scale`](@ref).
+  - The scatter of each step is positive definite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) or of [`unit_determinant!`](@ref).
+  - One start of the search or more is not degenerate, see [`AbstractDegenerateStartRule`](@ref). Otherwise, the method raises the [`SingularFitError`](@ref) of [`s_search`](@ref). With `degenerate = nothing`, no start is degenerate. Otherwise, the method raises the [`SingularFitError`](@ref) of [`degenerate_start_scale`](@ref).
 
 # Returns
 
@@ -639,7 +638,7 @@ Returns the location, the shape of determinant one and the M-scale of the best e
 
 # Validation
 
-  - The best estimate has a finite M-scale. Otherwise, every start is degenerate, and the function raises a `DomainError`. With `degenerate = nothing`, [`s_isteps`](@ref) raises at the first degenerate start.
+  - The best estimate has a finite M-scale. Otherwise, every start is degenerate, and the function raises a [`SingularFitError`](@ref). With `degenerate = nothing`, [`s_isteps`](@ref) raises at the first degenerate start.
 
 # Returns
 
@@ -659,8 +658,7 @@ function s_search(alg::AbstractSAlgorithm, rho::AbstractSRho, X::MatNum,
             for (mu, S) in starts]
     mu, V, s, done = fits[argmin(map(f -> f[3], fits))]
     @argcheck(isfinite(s),
-              DomainError(size(X),
-                          "every start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `BisquareRho` or a longer window"))
+              SingularFitError("every start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `BisquareRho` or a longer window"))
     if !done
         @warn("The I-steps of the S estimate did not converge in $(maxsteps) steps. The last iterate is returned.",
               maxlog = log_limit(:warn), _id = @log_id())
@@ -820,7 +818,7 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
 
 # Validation
 
-  - With `degenerate = nothing`, the start is not degenerate. Otherwise, the function raises the `DomainError` of [`degenerate_start_scale`](@ref).
+  - With `degenerate = nothing`, the start is not degenerate. Otherwise, the function raises the [`SingularFitError`](@ref) of [`degenerate_start_scale`](@ref).
 
 # Returns
 
@@ -959,7 +957,7 @@ The function reads the determinant from the Cholesky factorisation `C` of `S`, f
 
 # Validation
 
-  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a `DomainError` that states that the weighted observations lie on a hyperplane.
+  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a [`SingularFitError`](@ref) that states that the weighted observations lie on a hyperplane.
 
 # Returns
 
@@ -972,8 +970,7 @@ The function reads the determinant from the Cholesky factorisation `C` of `S`, f
 function unit_determinant!(S::MatNum,
                            C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S))
     @argcheck(!isnothing(C),
-              DomainError(size(S),
-                          "the weighted scatter matrix is singular, so the observations of positive weight lie on a hyperplane. A robust covariance needs data in general position"))
+              SingularFitError("the weighted scatter matrix is singular, so the observations of positive weight lie on a hyperplane. A robust covariance needs data in general position"))
     S ./= exp(LinearAlgebra.logdet(C) / size(S, 1))
     return S
 end

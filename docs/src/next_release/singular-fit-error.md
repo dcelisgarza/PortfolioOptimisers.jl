@@ -1,0 +1,17 @@
+```@meta
+Description = "Migration notes: a robust scatter that cannot fit the values of its data raises a SingularFitError, and a prior or a solve over it falls back"
+```
+
+# [A robust scatter that cannot fit the values of its data raises a `SingularFitError`](@id migration-next-singular-fit-error)
+
+A robust scatter needs data in general position. Over some windows it cannot fit the values: the observations lie on a hyperplane, a column is constant, the location approaches an observation, or each start of a search reaches a singular scatter. The default `TylerCovariance()` gives such a fit over a quarter to three quarters of short Gaussian windows, such as 5 observations of 3 assets. The fit now raises a `SingularFitError`, a subtype of `PortfolioOptimisersError`, that names the cause. Before, it raised a `DomainError`, and no prior or solve caught it.
+
+- **A direct call of `cov`, `cor`, `mean` or `fit`** on `TylerCovariance`, `MCDCovariance`, `SCovariance`, `MMCovariance` or a `RobustExpectedReturns` over one of them raises a `SingularFitError` over such a window. Before, it raised a `DomainError` with the same text. Code that catches the error from such a call catches the new type: `err isa SingularFitError`. These fits raise it:
+  - `TylerCovariance` whose shape becomes singular in its fixed point, and a `ConditionNumberIntensity` that finds no intensity at which the fit with the joint location converges, under each `joint_fit` rule and with `joint_fit = nothing`.
+  - `MCDCovariance` over a constant column, over a scatter that is singular, when each start of its search is an exact fit, and at the first exact fit under `exact_fit = nothing`.
+  - `SCovariance` and `MMCovariance` whose weighted scatter is singular, when every start of the S search is degenerate, and at the first degenerate start under `degenerate = nothing`.
+  - An `MCDShrinkage` or a `TylerShrinkage` whose target rule builds a target that is not positive definite from the robust pilot.
+- **A limit on the rows still raises a `DomainError`.** A robust scatter over no more observations than assets, a small-sample correction with no positive factor, and a fixed intensity at which the shape of the window does not exist are such limits. A prior reads them before its fit, as before.
+- **`prior` of an `EmpiricalPrior`, a `HighOrderPriorEstimator`, a `HighOrderFactorPriorEstimator` or a `CrossSectionalFactorPrior`** whose robust estimator cannot fit the values of the window returns the estimate with `NaN` at every entry of `mu` and `sigma`, and a warning names the cause. This holds for the batch fit and for `prior(pe)` with no data after `partial_fit!` steps. Before, the `DomainError` reached the caller of `prior`, of `optimise` and of a `Pipeline`, and no fallback ran. `optimise` over such a window now fails, and the fallback answers.
+- **`optimise` whose clustering, network, seriation, centrality or phylogeny estimator holds a robust scatter that cannot fit the values of the window** returns a failed solve, and the fallback answers. `retcode.res` names the cause. Before, `optimise` raised the `DomainError`. An online head whose `ProgrammeAllocationSet` holds such a reader trades nothing at that step, and a forecast rule whose mean estimator cannot fit the rows reads a flat forecast, as over a window that covers no asset.
+- **The pairwise fit of a `PairwiseCompletion`** gives no correlation to a pair whose fit raises a `SingularFitError`, as it did for the `DomainError`.

@@ -163,7 +163,7 @@ Abstract supertype for the rules that state what the fit of an `MCDCovariance` d
 
 An exact fit is a subset of `h` observations that lie on a hyperplane. Its covariance matrix is singular, so its determinant is zero, the least that a subset can have. Ties or discrete returns can give one. For example, an asset whose return is zero on `h` days or more gives such a subset. The distances in the metric of a singular matrix do not exist, so the concentration steps of [`mcd_csteps`](@ref) cannot go on from it.
 
-The field `exact_fit` of [`MCDCovariance`](@ref) holds the rule, [`DropExactFit`](@ref) by default. `exact_fit = nothing` skips the rule: the fit raises a `DomainError` at the first exact fit that it reaches.
+The field `exact_fit` of [`MCDCovariance`](@ref) holds the rule, [`DropExactFit`](@ref) by default. `exact_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) at the first exact fit that it reaches.
 
 The rule acts at four places of the fit:
 
@@ -217,7 +217,7 @@ Drops each exact fit of the search of an `MCDCovariance`, and keeps the best sub
 
 It is the default rule of [`MCDCovariance`](@ref). Where `exact_fit = nothing` returns a fit, this rule returns the same fit.
 
-A start whose concentration steps reach an exact fit keeps its last regular subset, which is not an exact fit. Its objective is the one of that subset, see [`exact_fit_objective`](@ref). A start whose first subset is an exact fit has the objective `Inf`, so the search keeps another start. The search then returns the subset of the least determinant over the subsets that are not exact fits. When every start is an exact fit, [`best_mcd_subset`](@ref) raises a `DomainError`.
+A start whose concentration steps reach an exact fit keeps its last regular subset, which is not an exact fit. Its objective is the one of that subset, see [`exact_fit_objective`](@ref). A start whose first subset is an exact fit has the objective `Inf`, so the search keeps another start. The search then returns the subset of the least determinant over the subsets that are not exact fits. When every start is an exact fit, [`best_mcd_subset`](@ref) raises a [`SingularFitError`](@ref).
 
 With one variable, the search takes the run of the least variance over the runs that are not constant, see [`mcd_univariate_search`](@ref). When the observations that [`MCDReweighting`](@ref) keeps lie on a hyperplane, the fit returns the raw fit. When the observations of positive weight in a step of [`BisquareReweighting`](@ref) lie on a hyperplane, the M-step keeps its last iterate.
 
@@ -252,7 +252,7 @@ Returns the objective that the search of an [`MCDCovariance`](@ref) gives to a s
 
 # Validation
 
-  - `rule` is not `nothing`. Otherwise, the function raises a `DomainError`.
+  - `rule` is not `nothing`. Otherwise, the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -267,8 +267,7 @@ function exact_fit_objective(::DropExactFit, prev::Number)
     return prev
 end
 function exact_fit_objective(::Nothing, prev::Number)
-    return throw(DomainError(prev,
-                             "the search of the MCD reaches h observations that lie on a hyperplane, an exact fit, so the covariance matrix of the subset is singular. Ties or discrete returns give this, such as an asset whose return is zero on h days or more. Use `exact_fit = DropExactFit()`, which keeps the best subset that is not an exact fit, or data in general position"))
+    return throw(SingularFitError("the search of the MCD reaches h observations that lie on a hyperplane, an exact fit, so the covariance matrix of the subset is singular. Ties or discrete returns give this, such as an asset whose return is zero on h days or more. Use `exact_fit = DropExactFit()`, which keeps the best subset that is not an exact fit, or data in general position"))
 end
 """
     exact_fit_stop(exact::Nothing, C::Option{<:LinearAlgebra.Cholesky}) -> Bool
@@ -276,7 +275,7 @@ end
 
 Returns whether a reweighting step of an [`MCDCovariance`](@ref) keeps its last fit, because its next fit is an exact fit.
 
-`C` is the factorisation of the scatter of the next fit, from [`scatter_cholesky`](@ref). It is `nothing` at an exact fit. The `nothing` rule returns `false`, so the step goes on and raises the `DomainError` of its scatter. The method of a rule returns `true` at an exact fit.
+`C` is the factorisation of the scatter of the next fit, from [`scatter_cholesky`](@ref). It is `nothing` at an exact fit. The `nothing` rule returns `false`, so the step goes on and raises the [`SingularFitError`](@ref) of its scatter. The method of a rule returns `true` at an exact fit.
 
 # Arguments
 
@@ -371,7 +370,7 @@ A value that is further than `eps^(-1/4)` scales from the median of its column, 
 
 # Validation
 
-  - No column of `X` is constant. Otherwise, the function raises a `DomainError`, because the covariance matrix of each subset is singular.
+  - No column of `X` is constant. Otherwise, the function raises a [`SingularFitError`](@ref), because the covariance matrix of each subset is singular.
 
 # Returns
 
@@ -385,8 +384,7 @@ A value that is further than `eps^(-1/4)` scales from the median of its column, 
 function mcd_standardise(X::MatNum, centre::Option{<:VecNum})
     flat = findfirst(allequal, eachcol(X))
     @argcheck(isnothing(flat),
-              DomainError(flat,
-                          "column $flat of the data is constant, so its robust covariance is singular. A robust covariance needs data in general position"))
+              SingularFitError("column $flat of the data is constant, so its robust covariance is singular. A robust covariance needs data in general position"))
     m = Statistics.median(X; dims = 1)
     c = isnothing(centre) ? m : transpose(centre)
     s = mapslices(robust_column_scale, X .- c; dims = 1)
@@ -548,7 +546,7 @@ d_t^2 &= (\\boldsymbol{z}_t - \\boldsymbol{m})^\\intercal \\mathbf{S}^{-1} (\\bo
 
 # Validation
 
-  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a `DomainError` that states that the observations lie on a hyperplane.
+  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a [`SingularFitError`](@ref) that states that the observations lie on a hyperplane.
 
 # Returns
 
@@ -562,8 +560,7 @@ d_t^2 &= (\\boldsymbol{z}_t - \\boldsymbol{m})^\\intercal \\mathbf{S}^{-1} (\\bo
 function squared_distances(Z::MatNum, m::VecNum, S::MatNum,
                            C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S))
     @argcheck(!isnothing(C),
-              DomainError(size(Z),
-                          "the scatter matrix is singular, so the observations that it reads lie on a hyperplane. A robust covariance needs data in general position"))
+              SingularFitError("the scatter matrix is singular, so the observations that it reads lie on a hyperplane. A robust covariance needs data in general position"))
     return squared_distances(Z, m, C)
 end
 function squared_distances(Z::MatNum, m::VecNum, C::LinearAlgebra.Cholesky)
@@ -623,7 +620,7 @@ A subset whose covariance matrix is singular, see [`scatter_cholesky`](@ref), is
 
 # Validation
 
-  - With `exact = nothing`, no subset of the steps is an exact fit. Otherwise, the function raises the `DomainError` of [`exact_fit_objective`](@ref).
+  - With `exact = nothing`, no subset of the steps is an exact fit. Otherwise, the function raises the [`SingularFitError`](@ref) of [`exact_fit_objective`](@ref).
 
 # Returns
 
@@ -756,7 +753,7 @@ The subset of [`mcd_univariate_subset`](@ref) is an exact fit when its scatter, 
 
 # Validation
 
-  - With `exact = nothing`, the subset is not an exact fit. Otherwise, the function raises the `DomainError` of [`exact_fit_objective`](@ref).
+  - With `exact = nothing`, the subset is not an exact fit. Otherwise, the function raises the [`SingularFitError`](@ref) of [`exact_fit_objective`](@ref).
 
 # Returns
 
@@ -860,7 +857,7 @@ The objective of a start that reaches an exact fit comes from the rule `exact`, 
 
 # Validation
 
-  - One start or more has an objective less than `Inf`. Otherwise, each start is an exact fit, and the function raises a `DomainError`.
+  - One start or more has an objective less than `Inf`. Otherwise, each start is an exact fit, and the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -883,8 +880,7 @@ function best_mcd_subset(Z::MatNum, starts, h::Integer, fixed::Bool,
         end
     end
     @argcheck(!isempty(best),
-              DomainError(size(Z),
-                          "each start of the search of the MCD is an exact fit: h observations that lie on a hyperplane, so the covariance matrix of the subset is singular. Ties or discrete returns give this, such as an asset whose return is zero on h days or more. A robust covariance needs data in general position"))
+              SingularFitError("each start of the search of the MCD is an exact fit: h observations that lie on a hyperplane, so the covariance matrix of the subset is singular. Ties or discrete returns give this, such as an asset whose return is zero on h days or more. A robust covariance needs data in general position"))
     return best
 end
 """
@@ -1001,7 +997,7 @@ With a shrinkage, the scatter of the drawn observations is not necessary, becaus
 
 # Validation
 
-  - With no shrinkage, the covariance matrix of the data is not singular. Otherwise, the method raises the `DomainError` of [`squared_distances`](@ref).
+  - With no shrinkage, the covariance matrix of the data is not singular. Otherwise, the method raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref).
 
 # Returns
 

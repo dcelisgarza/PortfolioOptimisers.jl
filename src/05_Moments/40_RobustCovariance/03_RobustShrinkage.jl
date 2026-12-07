@@ -52,7 +52,7 @@ A [`TylerShrinkage`](@ref) with no fixed centre solves the location with the sha
 
 At that intensity the fit with the joint location can fail in two ways. With no more observations than assets and [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of that fit. The shape then does not exist, see [`tyler_intensity_bound`](@ref). With more observations than assets, the location can approach an observation, and the fit becomes singular or does not converge.
 
-The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for both cases. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which the joint fit converges. [`FixPilotCentre`](@ref) keeps the intensity and fits the shape at the pilot centre. [`BisectJointFit`](@ref) reads the joint fit at each step of its search. `joint_fit = nothing` skips the rule: the fit raises a `DomainError` when the joint fit fails at the intensity. A fixed centre, and [`MCDShrinkage`](@ref), do not read the rule.
+The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for both cases. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which the joint fit converges. [`FixPilotCentre`](@ref) keeps the intensity and fits the shape at the pilot centre. [`BisectJointFit`](@ref) reads the joint fit at each step of its search. `joint_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) when the joint fit fails at the intensity. A fixed centre, and [`MCDShrinkage`](@ref), do not read the rule.
 
 # Interfaces
 
@@ -75,7 +75,7 @@ Searches upward for an intensity at which the Tyler fit with the joint location 
 
 With [`PenalisedShrinkage`](@ref), the intensity at the pilot centre can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit.
 
-The rule then checks the joint fit at the intensity. When that fit does not converge, it takes the smallest larger intensity at which the fit converges and its shape meets `max_cond`, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the fit raises a `DomainError`. A joint fit that converges at the intensity of the pilot centre keeps that intensity. This is the default of [`ConditionNumberIntensity`](@ref).
+The rule then checks the joint fit at the intensity. When that fit does not converge, it takes the smallest larger intensity at which the fit converges and its shape meets `max_cond`, see [`joint_fit_intensity`](@ref). When no intensity below one passes, the fit raises a [`SingularFitError`](@ref). A joint fit that converges at the intensity of the pilot centre keeps that intensity. This is the default of [`ConditionNumberIntensity`](@ref).
 
 # Examples
 
@@ -115,7 +115,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Reads the Tyler fit with the joint location at each step of the search of the intensity.
 
-The rule bisects the interval above the bound of the joint fit, see [`tyler_intensity_bound`](@ref). It keeps the intensities at which the joint fit converges and its shape meets `max_cond`, see [`bounded_joint_fit`](@ref). With [`TraceNormalisedShrinkage`](@ref), which reads only the sign of that bound, the interval starts at zero. It reads no shape at the pilot centre, and each step solves a joint fit. Its intensity differs from that of [`ClimbJointFit`](@ref) also where the joint fit converges at the intensity of the pilot centre. When no intensity below one passes, the fit raises a `DomainError`.
+The rule bisects the interval above the bound of the joint fit, see [`tyler_intensity_bound`](@ref). It keeps the intensities at which the joint fit converges and its shape meets `max_cond`, see [`bounded_joint_fit`](@ref). With [`TraceNormalisedShrinkage`](@ref), which reads only the sign of that bound, the interval starts at zero. It reads no shape at the pilot centre, and each step solves a joint fit. Its intensity differs from that of [`ClimbJointFit`](@ref) also where the joint fit converges at the intensity of the pilot centre. When no intensity below one passes, the fit raises a [`SingularFitError`](@ref).
 
 # Examples
 
@@ -645,7 +645,7 @@ Builds the target of a shrunk robust scatter from the robust pilot, and refuses 
 
 # Validation
 
-  - The target is positive definite. Otherwise, the function raises a `DomainError`.
+  - The target is positive definite. Otherwise, the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -660,8 +660,7 @@ Builds the target of a shrunk robust scatter from the robust pilot, and refuses 
 function robust_target(tgt::CovarianceShrinkageTarget, pilot::MatNum)
     T = shrinkage_target(tgt, pilot)
     @argcheck(all(isfinite, T) && LinearAlgebra.isposdef(LinearAlgebra.Symmetric(T)),
-              DomainError(tgt,
-                          "the shrinkage target that the rule builds from the robust pilot is not positive definite. Use `DiagonalTarget` or `ScaledIdentityTarget`. An asset whose values are almost all equal has no robust variance. With such an asset, use `ScaledIdentityTarget` or a fixed matrix"))
+              SingularFitError("the shrinkage target that the rule builds from the robust pilot is not positive definite. Use `DiagonalTarget` or `ScaledIdentityTarget`. An asset whose values are almost all equal has no robust variance. With such an asset, use `ScaledIdentityTarget` or a fixed matrix"))
     return T
 end
 """

@@ -127,7 +127,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 
 # Validation
 
-  - `sigma` is positive definite, and so is the weighted scatter of each step. Otherwise, the method raises the `DomainError` of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that is singular stops the steps instead.
+  - `sigma` is positive definite, and so is the weighted scatter of each step. Otherwise, the method raises the [`SingularFitError`](@ref) of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that is singular stops the steps instead.
 
 # Returns
 
@@ -363,7 +363,7 @@ Fits the MM estimate of [`MMCovariance`](@ref) to the data.
 # Validation
 
   - The validation of `StatsAPI.fit` of [`SCovariance`](@ref).
-  - The weighted scatter of each M-step is positive definite. Otherwise, the method raises the `DomainError` of [`unit_determinant!`](@ref).
+  - The weighted scatter of each M-step is positive definite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`unit_determinant!`](@ref).
 
 # Returns
 

@@ -2310,12 +2310,18 @@ end
         end
     end
     # The Core Bound reaches the batch fit and the carry fold. With no bound the scatter
-    # reads the assets that are active at every row, and MCD raises again on the first panel.
-    # `FractionOf(1)` asks for every kept row, as a count above the kept rows does, and the
-    # fold reads the rows of the batch fit.
+    # reads the assets that are active at every row, and MCD cannot fit them on the first
+    # panel. The prior catches its `SingularFitError` and gives the `NaN` estimate, in the
+    # batch fit and in the fold. `FractionOf(1)` asks for every kept row, as a count above the
+    # kept rows does, and the fold reads the rows of the batch fit.
     pb(b) = CrossSectionalFactorPrior(; lambda = 1, factors = mom, t = 0.5,
                                       ce = MCDCovariance(), minra = 5, mincore = b)
-    @test_throws DomainError with_logger(() -> prior(pb(nothing), rd1), NullLogger())
+    for pn in (() -> prior(pb(nothing), rd1), () -> prior(partial_fit!(pb(nothing), rd1)))
+        pr0 = @test_logs((:warn,
+                          r"CrossSectionalFactorPrior prices no asset of the window, and returns the `NaN` estimate: column \d+ of the data is constant"),
+                         match_mode = :any, pn())
+        @test PO.prices_no_asset(pr0)
+    end
     pv, pvo = with_logger(NullLogger()) do
         return prior(pb(FractionOf(1)), rd1), prior(partial_fit!(pb(FractionOf(1)), rd1))
     end
@@ -2501,7 +2507,8 @@ end
     # pair. A message below the level of a warning reaches the logger of the caller, and an
     # error of another kind passes through.
     for ce in (CsfpLoggingScatter(Base.CoreLogging.Warn, nothing),
-               CsfpLoggingScatter(Base.CoreLogging.Info, DomainError(0.0, "a line")))
+               CsfpLoggingScatter(Base.CoreLogging.Info, DomainError(0.0, "a line")),
+               CsfpLoggingScatter(Base.CoreLogging.Info, SingularFitError("a line")))
         R = @test_logs (:warn, r"\(1, 3\), \(2, 3\)") PO.cross_sectional_complete_scatter(pc,
                                                                                           ce,
                                                                                           C,
@@ -2518,6 +2525,16 @@ end
     @test_throws ArgumentError PO.cross_sectional_pair_correlation(CsfpLoggingScatter(Base.CoreLogging.Info,
                                                                                       ArgumentError("no")),
                                                                    S[1:6, [1, 3]])
+    # The prior catches a `SingularFitError` of its idiosyncratic scatter alone, and an error
+    # of another kind passes through it too.
+    rdp = csfp_panel(; n_assets = 40, n_observations = 150, seed = 1).rd
+    @test_throws ArgumentError with_logger(NullLogger()) do
+        return prior(CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(),
+                                               t = 0.5,
+                                               ce = CsfpLoggingScatter(Base.CoreLogging.Info,
+                                                                       ArgumentError("no")),
+                                               minra = 5), rdp)
+    end
     # The logger of the fit takes its exception rule from the logger of the caller.
     for c in (true, false)
         parent = Test.TestLogger(; catch_exceptions = c)

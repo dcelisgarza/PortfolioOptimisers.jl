@@ -408,7 +408,7 @@ Returns the intensity of [`ConditionNumberIntensity`](@ref) with no fixed centre
   - [`ClimbJointFit`](@ref) and [`BisectJointFit`](@ref): the joint fit converges and meets `max_cond` at an intensity below one.
   - `nothing`: the joint fit converges at the intensity of the pilot centre. With [`PenalisedShrinkage`](@ref), it does not when that intensity is at or below the bound of the joint fit.
 
-Otherwise, the function raises a `DomainError`.
+Otherwise, the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -456,7 +456,7 @@ function joint_rule_fit(::BisectJointFit, cn::ConditionNumberIntensity,
     step(rho) = bounded_joint_fit(cn, alg, W, w, rho)
     lo = tyler_intensity_bound(observation_weight_vector(W, w), size(W, 2), false)
     rho, fit = condition_search(step, search_start(alg, lo))
-    @argcheck(!isnothing(fit), DomainError(size(W), JOINT_SEARCH_FAILURE))
+    @argcheck(!isnothing(fit), SingularFitError(JOINT_SEARCH_FAILURE))
     return rho, fit
 end
 function joint_rule_fit(::Nothing, cn::ConditionNumberIntensity,
@@ -465,8 +465,7 @@ function joint_rule_fit(::Nothing, cn::ConditionNumberIntensity,
     rho = tyler_intensity(cn, alg, W, w, nothing)
     fit = converged_joint_fit(alg, W, w, rho)
     @argcheck(!isnothing(fit),
-              DomainError(rho,
-                          "the Tyler fit with the joint location does not exist or does not converge at the intensity $rho that `ConditionNumberIntensity` finds at the pilot centre. The location approaches an observation, or the window has no more observations than assets. Use `joint_fit = ClimbJointFit()`, `FixPilotCentre()` or `BisectJointFit()`, or fix the centre with `me`"))
+              SingularFitError("the Tyler fit with the joint location does not exist or does not converge at the intensity $rho that `ConditionNumberIntensity` finds at the pilot centre. The location approaches an observation, or the window has no more observations than assets. Use `joint_fit = ClimbJointFit()`, `FixPilotCentre()` or `BisectJointFit()`, or fix the centre with `me`"))
     return rho, fit
 end
 """
@@ -628,7 +627,7 @@ Otherwise, it bisects the interval above `rho` with [`smallest_intensity`](@ref)
 
 # Validation
 
-  - For [`ConditionNumberIntensity`](@ref), the fit converges and meets `max_cond` at an intensity below one. Otherwise, the function raises a `DomainError`.
+  - For [`ConditionNumberIntensity`](@ref), the fit converges and meets `max_cond` at an intensity below one. Otherwise, the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -653,14 +652,13 @@ function joint_fit_intensity(rule::AbstractRobustShrinkageIntensity,
     if !isnothing(fit)
         return r, fit
     end
-    @argcheck(!isa(rule, ConditionNumberIntensity),
-              DomainError(size(W), JOINT_SEARCH_FAILURE))
+    @argcheck(!isa(rule, ConditionNumberIntensity), SingularFitError(JOINT_SEARCH_FAILURE))
     return rho, nothing
 end
 """
     JOINT_SEARCH_FAILURE
 
-The text of the `DomainError` of a search of [`ConditionNumberIntensity`](@ref) over the Tyler fits with the joint location.
+The text of the [`SingularFitError`](@ref) of a search of [`ConditionNumberIntensity`](@ref) over the Tyler fits with the joint location.
 
 The search raises it when the fit converges and meets `max_cond` at no intensity below one.
 

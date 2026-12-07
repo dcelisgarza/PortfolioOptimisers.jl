@@ -1014,8 +1014,17 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
     if !isnothing(msg)
         return cross_sectional_no_asset_prior(msg, @log_id(), f_pr, Xs, Xo[rs, :])
     end
-    esigma = cross_sectional_idiosyncratic_covariance(pe.t, ce, pe.pdm, pe.scomp,
-                                                      pe.mincore, Sc, vs[end, :], amr)
+    # A robust scatter that cannot fit the values of the residuals gives the `NaN` estimate
+    # too. No row limit states that cause, so the fit raises it (#2647).
+    esigma = try
+        cross_sectional_idiosyncratic_covariance(pe.t, ce, pe.pdm, pe.scomp, pe.mincore, Sc,
+                                                 vs[end, :], amr)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return cross_sectional_no_asset_prior(err.msg, @log_id(), f_pr, Xs, Xo[rs, :])
+    end
     fnow = factor_basis_slice(ca.fcb, r)
     # The block's `fcb` covers its own rows alone, and the factor return of row `t` is stated
     # in the basis of row `t - lag`, so the raw-axis history is expanded here, where the basis

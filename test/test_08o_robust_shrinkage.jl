@@ -1121,7 +1121,7 @@ end
         catch e
             e
         end
-        @test err isa DomainError
+        @test err isa SingularFitError
         @test occursin("centred at the fixed centre", err.msg)
         @test !occursin("`me`", err.msg)
         @test isposdef(cov(pen(0.7; me = MedianExpectedReturns()), X))
@@ -1222,9 +1222,10 @@ end
                                                    ssc = MCDSmallSampleCorrection())
         @test isnothing(MCDCovariance(; shr = MCDShrinkage()).ssc)
         @test_throws DomainError cov(MCDCovariance(; shr = MCDShrinkage()), X[1:1, :])
-        # No shrinkage on fewer observations than assets.
+        # No shrinkage on fewer observations than assets. Each subset lies on a hyperplane
+        # (issue 2672 asks for a row limit).
         zero_mcd = MCDCovariance(; shr = MCDShrinkage(; intensity = 0))
-        @test_throws DomainError cov(zero_mcd, X)
+        @test_throws SingularFitError cov(zero_mcd, X)
         for alg in (TraceNormalisedShrinkage(), PenalisedShrinkage())
             ce = TylerCovariance(; shr = TylerShrinkage(; alg, intensity = 0))
             @test_throws DomainError cov(ce, X)

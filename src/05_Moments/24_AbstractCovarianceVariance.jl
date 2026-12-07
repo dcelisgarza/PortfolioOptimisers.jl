@@ -349,6 +349,8 @@ A prior that holds the estimator reads this function before its fit. Over such a
 
 An optimiser reads it over its graph readers at the entry of its fit, see [`graph_reader_rows_message`](@ref). A reader with a cause fails the solve, and its fallback chain runs.
 
+A robust scatter can also fail on the values of a window that holds enough observations, as when they lie on a hyperplane. No row limit states that cause, so this function does not read it. The fit raises a [`SingularFitError`](@ref), and the prior and the solve catch it with the same outcome.
+
 The limit reads the assets that the fit reads. A plain estimator fits the Coverage Universe of the window, so a method counts the assets of that universe with [`covered_asset_count`](@ref).
 
 # Algorithm
@@ -381,6 +383,7 @@ An estimator of your own that needs a number of observations adds a method that 
   - [`leaf_rows_message`](@ref)
   - [`fields_rows_message`](@ref)
   - [`no_asset_prior`](@ref)
+  - [`SingularFitError`](@ref)
 """
 function fit_rows_message(est::Union{AbstractCovarianceEstimator,
                                      AbstractExpectedReturnsEstimator, CoskewnessEstimator,

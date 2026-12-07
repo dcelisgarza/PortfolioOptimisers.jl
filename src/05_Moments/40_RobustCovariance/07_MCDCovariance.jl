@@ -329,7 +329,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
   - With `shr = nothing`, the number of observations is more than `p`. Otherwise, the method raises a `DomainError` that names the two numbers and the limit.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The factor of `ce.ssc` is positive, see [`mcd_correction`](@ref).
-  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the `DomainError` of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), the default, it raises the `DomainError` of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the `DomainError` of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.
+  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the [`SingularFitError`](@ref) of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), the default, it raises the [`SingularFitError`](@ref) of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.
 
 # Returns
 
@@ -618,7 +618,7 @@ The observations can lie on a hyperplane, an exact fit. The raw subset of the se
 
 # Validation
 
-  - With `exact = nothing`, the scatter is positive definite. Otherwise, the function raises the `DomainError` of [`squared_distances`](@ref).
+  - With `exact = nothing`, the scatter is positive definite. Otherwise, the function raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref).
 
 # Returns
 
