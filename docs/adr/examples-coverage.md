@@ -81,6 +81,7 @@ Mark a topic covered (✅) only when all of the following hold:
 | ✅ | Nested clustered optimisation with layered constraints and fees | `examples/4_constraints_costs/08_Nested_Clustered_Constraints.jl` |
 | ✅ | Custom objectives and constraints (`cobj`/`ccnt`): `CustomJuMPObjective`/`CustomJuMPConstraint`, `add_custom_objective_term!`/`add_custom_constraint!`, the `get_w`/`get_k`/`get_constraint_scale` idiom, objective-sense sign, and vector composition | `examples/4_constraints_costs/09_Custom_Objectives_and_Constraints.jl` |
 | ✅ | Benchmark tracker: `MinimumRisk` of a `TrackingRiskMeasure` with a `ReturnsTracking` index, a `card` sweep through a mixed-integer solver, and the check that each capped tracker beats the equal-weighted portfolio (#2152) | `examples/4_constraints_costs/11_Benchmark_Tracker.jl` |
+| ✅ | Weight finalisers: `JuMPWeightFinaliser` with a group floor, a turnover limit and a `card` on clustering and naive optimisers, its `alg` (`ErrorWeightFinaliser`, `EuclideanProjection`, `EntropicProjection`), a failed solve as an `OptimisationFailure` and the fallback, `ThresholdWeightFinaliser` with its rules `wr`, `retry` and `net` against the mixed-integer threshold of a finaliser and of a `JuMPOptimiser` through a `Blend` (#2679) | `examples/4_constraints_costs/12_Weight_Finalisers.jl` |
 
 ## 5. Validation and tuning
 
@@ -99,10 +100,10 @@ Mark a topic covered (✅) only when all of the following hold:
 
 | Status | Topic | File |
 | ------ | ----- | ---- |
-| ✅ | Finite allocation: rounding fractional weights to integer lots | `examples/6_post_processing/01_Finite_Allocation.jl` |
+| ✅ | Finite allocation: rounding fractional weights to integer lots, `port_opt_view` of an allocator and of its `FiniteAllocationInput` after a selection, and the rule `wr` of an asset with no price (#2676) | `examples/6_post_processing/01_Finite_Allocation.jl` |
 | ✅ | Plotting and reporting | `examples/6_post_processing/02_Plotting_and_Reporting.jl` |
 | ✅ | Performance attribution: `cumulative_returns`, `drawdowns`, realised-performance scorecard, `calc_net_returns`/`calc_fees` cost drag, `risk_contribution` attribution (post-optimisation diagnostics) | `examples/6_post_processing/03_Performance_Attribution.jl` |
-| ✅ | Portfolio Report (ADR 0228): `portfolio_report` over the three prediction types (the `ranked` candidates of a search with `n_best`, a `CombinatorialCrossValidation` population, one `predict` fold with a `DiscreteAllocation`), `groups`, `measures` and `rf`, `default_report_figures` with one figure of the caller, `write_report` as HTML and Markdown with PNG figures, and the HTML file shown on the docs page in a frame and as a link (#1951) | `examples/6_post_processing/04_Portfolio_Report.jl` |
+| ✅ | Portfolio Report (ADR 0228): `portfolio_report` over the three prediction types (the `ranked` candidates of a search with `n_best`, a `CombinatorialCrossValidation` population, one `predict` fold with a `DiscreteAllocation`), the `price` column of its Allocation table, `groups`, `measures` and `rf`, `default_report_figures` with one figure of the caller, `write_report` as HTML and Markdown with PNG figures, and the HTML file shown on the docs page in a frame and as a link (#1951) | `examples/6_post_processing/04_Portfolio_Report.jl` |
 
 ## 7. Putting it together (end-to-end profiles)
 

@@ -112,9 +112,7 @@ more cash unspent. The table compares single shares with lots of ten.
 A lot unit can differ between assets. A vector `LotUnit` gives one lot unit to each asset, and
 a `LotUnitEstimator` names them by asset or group, and resolves against the `sets` of the
 allocator. A lot unit below one buys fractional shares. `DiscreteAllocation` takes the same
-`unit`. When you cut the assets after a selection, give the same index to the allocator and to
-its input: `PortfolioOptimisers.port_opt_view(allocator, idx)` keeps the lots of the assets that
-remain, and `PortfolioOptimisers.port_opt_view(input, idx)` keeps their weights, prices and fees.
+`unit`. Section 6 cuts the assets of the allocator and of its input after a selection.
 =#
 
 greedy_lots = optimise(GreedyAllocation(; unit = LotUnit(10)),
@@ -151,7 +149,101 @@ pretty_table(DataFrame("Budget" => budgets,
 the cash. [Fees and net returns](@ref example-fees-and-net-returns) covers
 the fees.
 
-## 6. Target and allocated weights
+## 6. A selection before the allocation
+
+You often allocate only some of the assets, for example the assets that hold a weight of at least
+1%. [`port_opt_view`](@ref PortfolioOptimisers.port_opt_view) cuts an allocator and its input to
+the same assets. The view of the allocator keeps the lot unit of each asset that remains, and the
+view of the input keeps its weight, its price and its fees. The weight of an asset that the view leaves out stays in the cash
+of the account.
+
+We name the lots of three assets by their names, with a [`LotUnitEstimator`](@ref) over the
+[`UniverseSets`](@ref) of the whole universe, and cut both to the assets that hold at least 1%. A
+lot unit that names assets resolves against the sets of the view, so the view of the allocator
+cuts the sets too.
+=#
+
+lot_sets = UniverseSets(; dict = Dict("nx" => rd.nx))
+lot_alloc = GreedyAllocation(;
+                             unit = LotUnitEstimator(;
+                                                     val = Dict("JNJ" => 10, "MRK" => 10,
+                                                                "PEP" => 10)),
+                             sets = lot_sets)
+fai = FiniteAllocationInput(; w = res.w, prices = prices, cash = cash)
+
+idx = findall(>=(0.01), res.w)
+sel = optimise(PortfolioOptimisers.port_opt_view(lot_alloc, idx),
+               PortfolioOptimisers.port_opt_view(fai, idx))
+
+pretty_table(DataFrame("Asset" => rd.nx[idx], "Target" => res.w[idx],
+                       "Shares" => round.(Int, sel.shares), "Realised" => sel.w);
+             formatters = [resfmt],
+             title = "Greedy allocation of the assets with at least 1%: leftover cash \$$(round(sel.cash, digits = 2))")
+
+lot_of = Dict("JNJ" => 10, "MRK" => 10, "PEP" => 10)
+@assert all(i -> iszero(rem(sel.shares[i], get(lot_of, rd.nx[idx][i], 1))), eachindex(idx))
+println("Money of the target weights that the view leaves out: \$",
+        round(cash * sum(res.w[setdiff(eachindex(res.w), idx)]); digits = 2))
+
+#=
+JNJ, MRK and PEP hold a whole number of lots of ten. The leftover cash holds the money of the
+target weights that the view left out, which the cell prints, and the rounding of the shares.
+
+## 7. An asset with no price
+
+An asset can have no price on the date of the allocation, for example when it has no trade on
+that date. Its price is `NaN`, and no allocator buys it. The `wr` keyword of
+[`FiniteAllocationInput`](@ref) states what its target weight becomes:
+
+  - `nothing`, the default, does not spend the weight, and its money stays in the cash of the
+    result.
+  - [`ProportionalRedistribution`](@ref) moves the weight to the other assets of its side, in
+    proportion to their target weights.
+  - [`EvenRedistribution`](@ref) moves it in equal parts to each other asset of its side with a
+    target weight that is not zero.
+  - [`AssetRedistribution`](@ref) moves it to the assets that you name by position, for example a
+    fund that stands in for the asset.
+
+[`SideRedistribution`](@ref) takes one rule for the long side and one for the short side, and a
+plain function with the signature of the rules also works. We remove the price of JNJ, the largest
+holding, and allocate with each rule. The table prints the cash left over, the realised weight of
+JNJ and of KO, and the number of assets that the allocation buys.
+=#
+
+jnj = findfirst(==("JNJ"), rd.nx)
+ko = findfirst(==("KO"), rd.nx)
+prices_nan = copy(prices)
+prices_nan[jnj] = NaN
+
+rules = [nothing, ProportionalRedistribution(), EvenRedistribution(),
+         AssetRedistribution(; idx = ko)]
+rule_labels = ["nothing", "Proportional", "Even", "To KO"]
+nan_allocs = [optimise(GreedyAllocation(),
+                       FiniteAllocationInput(; w = res.w, prices = prices_nan, cash = cash,
+                                             wr = wr)) for wr in rules]
+
+pretty_table(DataFrame("Rule" => rule_labels,
+                       "Leftover cash" => [a.cash for a in nan_allocs],
+                       "JNJ" => [a.w[jnj] for a in nan_allocs],
+                       "KO" => [a.w[ko] for a in nan_allocs],
+                       "Assets bought" => [count(>(0), a.shares) for a in nan_allocs]);
+             formatters = [cashfmt], title = "Greedy allocation with no price for JNJ")
+
+@assert all(a -> iszero(a.shares[jnj]), nan_allocs)
+@assert nan_allocs[1].cash > cash * res.w[jnj] - 1
+
+#=
+Under `nothing` the money of JNJ stays in cash. Each rule spends it on other assets. The even rule
+buys more assets than the others. The minimum-risk portfolio holds every asset that it does not
+want at a weight under `1e-5`, which is not zero, so the even rule gives each of them an equal
+part.
+
+!!! tip "Give the even rule exact zeros"
+    A solver leaves a weight near zero, not at zero. Set the weights that you do not hold to zero
+    before you give them to [`EvenRedistribution`](@ref), or use
+    [`ProportionalRedistribution`](@ref), whose part for a weight near zero is near zero too.
+
+## 8. Target and allocated weights
 
 The plot puts the target weights and the weights of the two allocations side by side.
 =#
