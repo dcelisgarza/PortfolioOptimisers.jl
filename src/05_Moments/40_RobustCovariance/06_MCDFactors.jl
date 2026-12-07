@@ -8,6 +8,8 @@ At `alpha = 1/2`, ``h = \\lfloor (n + p + 1)/2 \\rfloor``, the size of the large
 
 With a shrinkage, the scatter of a subset exists for every size, so the size does not depend on the number of assets. It is ``\\lceil \\alpha n \\rceil``, as [boudt2020](@cite) has it, with the exact ceiling of [`fraction_ceil`](@ref), and at least the smallest number above ``n/2``, which Theorem 1 of that work needs.
 
+The scatter of the subset needs ``h > p`` with a free centre, and ``h \\ge p`` with a fixed one. A shrinkage with an intensity above zero lifts the limit, see [`mcd_rows_message`](@ref). With no shrinkage, ``h = n`` at ``n = p`` and at ``n = p + 1``. The two limits then read ``n > p`` and ``n \\ge p``.
+
 # Mathematical definition
 
 ```math
@@ -46,15 +48,18 @@ function mcd_subset_size(::MCDShrinkage, alpha::Number, n::Integer, ::Integer)
     return max(fraction_ceil(alpha, n), div(n, 2) + 1)
 end
 """
-    mcd_rows_message(shr::Nothing, alpha::Number, n::Integer, p::Integer) -> Option{String}
-    mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer)
+    mcd_rows_message(shr::Nothing, alpha::Number, n::Integer, p::Integer, fixed::Bool)
+        -> Option{String}
+    mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer, fixed::Bool)
         -> Option{String}
 
 Return the cause when a sample has too few observations for the subset of an [`MCDCovariance`](@ref), and `nothing` otherwise.
 
-With no shrinkage, the subset holds more than `p` observations exactly when the sample does, and the cause is that of [`robust_rows_message`](@ref). With a shrinkage, the subset of [`mcd_subset_size`](@ref) holds at least two observations exactly when the sample does, because ``\\lfloor n/2 \\rfloor + 1 \\ge 2`` for ``n \\ge 2``.
+The scatter of a subset of `h` observations has rank ``h - 1`` about the mean of the subset, and rank ``h`` about a fixed centre. With no shrinkage, it is singular whatever the values when ``h \\le p`` with a free centre, or ``h < p`` with a fixed one. See [`robust_rows_message`](@ref).
 
-A fixed intensity of zero leaves the scatter of each subset unshrunk. That scatter is then singular whatever the values, unless the subset of size `h` holds more than `p` observations, as with no shrinkage. The method gives the cause of [`robust_rows_message`](@ref) on `h`. A rule of the intensity reads the data, so the method reads no such limit for a rule.
+With no shrinkage, the size `h` of [`mcd_subset_size`](@ref) is `n` at ``n = p`` and at ``n = p + 1``. For ``n \\ge p`` it is at least `p`, and it is more than `p` exactly when ``n > p``. Below ``n = p`` it is not a subset of the sample at `alpha = 1/2`. The method thus reads the limit on `n`: ``n > p`` with a free centre, and ``n \\ge p`` with a fixed one.
+
+With a shrinkage, the subset holds at least two observations exactly when the sample does, because ``\\lfloor n/2 \\rfloor + 1 \\ge 2`` for ``n \\ge 2``. A fixed intensity of zero leaves the scatter of each subset unshrunk. The method then reads the limit of no shrinkage on `h`: ``h > p`` with a free centre, and ``h \\ge p`` with a fixed one. A rule of the intensity reads the data, so the method reads no such limit for a rule.
 
 The fit of the estimator raises the cause as a `DomainError`, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
 
@@ -64,6 +69,7 @@ The fit of the estimator raises the cause as a `DomainError`, and the method of 
   - `alpha`: The subset fraction, `1/2 <= alpha <= 1`.
   - `n`: The number of observations.
   - `p`: The number of assets.
+  - `fixed`: Whether the centre of the fit is fixed, by the `mean` keyword or by the field `me`, see [`robust_centre`](@ref).
 
 # Returns
 
@@ -75,16 +81,18 @@ The fit of the estimator raises the cause as a `DomainError`, and the method of 
   - [`robust_rows_message`](@ref)
   - [`fit_rows_message`](@ref)
 """
-function mcd_rows_message(::Nothing, ::Number, n::Integer, p::Integer)
-    return robust_rows_message(n, p, "the number of observations")
+function mcd_rows_message(::Nothing, ::Number, n::Integer, p::Integer, fixed::Bool)
+    return robust_rows_message(n, p, "the number of observations", fixed)
 end
-function mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer)
+function mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer,
+                          fixed::Bool)
     if n <= 1
         return "a shrunk MCD needs a subset of two observations or more, got $n observations of $p assets"
     end
     return if isa(shr.intensity, Number) && iszero(shr.intensity)
         robust_rows_message(mcd_subset_size(shr, alpha, n, p), p,
-                            "the size h of the subset of an MCD with the shrinkage intensity zero")
+                            "the size h of the subset of an MCD with the shrinkage intensity zero",
+                            fixed)
     else
         nothing
     end

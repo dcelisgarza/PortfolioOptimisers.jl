@@ -111,7 +111,7 @@ The minimum covariance determinant of [rousseeuw1999](@cite) reads only the `h` 
 
 `StatsAPI.fit` returns the location, the scatter, and the squared distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref). `cov` returns the scatter of that fit.
 
-`me = nothing` gives the joint location of the MCD. A given `me`, or a `mean` keyword, fixes the centre, and the search then reads the scatter of each subset about that centre with the divisor ``h``.
+`me = nothing` gives the joint location of the MCD. A given `me`, or a `mean` keyword, fixes the centre, and the search then reads the scatter of each subset about that centre with the divisor ``h``. That scatter has rank ``h``, not ``h - 1``. The subset then needs ``h \\ge p`` observations, not ``h > p``. With no shrinkage, the fit needs ``n \\ge p`` observations, not ``n > p``, see [`mcd_rows_message`](@ref).
 
 !!! warning
 
@@ -308,7 +308,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 # Algorithm
 
  1. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
- 2. Refuse a sample that is too small with the cause of [`mcd_rows_message`](@ref). Compute the subset size `h` with [`mcd_subset_size`](@ref).
+ 2. Refuse a sample that is too small with the cause of [`mcd_rows_message`](@ref). The centre is fixed when the `mean` keyword or `ce.me` is not `nothing`. Compute the subset size `h` with [`mcd_subset_size`](@ref).
  3. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
  4. Standardise the data with [`mcd_sample`](@ref), and find the subset and the shrinkage intensity with [`mcd_search`](@ref).
  5. Fit the raw location and scatter of the subset in the units of the data with [`mcd_fit`](@ref), with the product of [`mcd_consistency`](@ref) at `h / n` and of the raw factor of [`mcd_correction`](@ref).
@@ -326,7 +326,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 
   - $(val_dict[:dims])
   - `all(isfinite, X)`.
-  - With `shr = nothing`, the number of observations is more than `p`. With a shrinkage, it is more than one, and at a fixed intensity of zero the size `h` of the subset is more than `p`. Otherwise, the method raises a `DomainError` with the cause of [`mcd_rows_message`](@ref).
+  - With `shr = nothing`, the number of observations is more than `p`, or at least `p` with a fixed centre. With a shrinkage, it is more than one. At a fixed intensity of zero, the subset size `h` is more than `p`, or at least `p` with a fixed centre. Otherwise, the method raises a `DomainError` with the cause of [`mcd_rows_message`](@ref).
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The factor of `ce.ssc` is positive, see [`mcd_correction`](@ref).
   - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the [`SingularFitError`](@ref) of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), the default, it raises the [`SingularFitError`](@ref) of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.
@@ -346,7 +346,7 @@ function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothin
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     n, p = size(X)
-    msg = mcd_rows_message(ce.shr, ce.alpha, n, p)
+    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, !(isnothing(mean) && isnothing(ce.me)))
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
     end
@@ -372,7 +372,7 @@ Return the first cause that stops the fit of an [`MCDCovariance`](@ref) over `n`
 
 The fit reads three limits that depend on `n` and `p` alone. The function reads them in the order in which the fit raises them:
 
- 1. The size of the subset, see [`mcd_rows_message`](@ref).
+ 1. The size of the subset, see [`mcd_rows_message`](@ref). A prior passes no `mean` keyword, so the centre is fixed when `ce.me` is not `nothing`.
  2. The raw small-sample factor, see [`mcd_correction_message`](@ref).
  3. The reweighted small-sample factor, see [`mcd_reweight_message`](@ref).
 
@@ -393,7 +393,7 @@ The fit reads three limits that depend on `n` and `p` alone. The function reads 
   - [`mcd_correction_message`](@ref)
 """
 function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer)
-    msg = mcd_rows_message(ce.shr, ce.alpha, n, p)
+    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, !isnothing(ce.me))
     if isnothing(msg)
         msg = mcd_correction_message(ce.ssc, p, n, ce.alpha, :raw)
     end

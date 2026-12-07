@@ -488,7 +488,7 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
 # Algorithm
 
  1. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
- 2. Refuse a sample whose start subsets of ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations are too small, with the cause of [`s_rows_message`](@ref).
+ 2. Refuse a sample whose start subsets of ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations are too small, with the cause of [`s_rows_message`](@ref). The centre is fixed when the `mean` keyword or `ce.me` is not `nothing`.
  3. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
  4. Take the tuning constant and the right side of the M-scale with [`s_tuning`](@ref).
  5. Find the location, the shape and the scale with [`s_search`](@ref).
@@ -506,7 +506,8 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
 
   - $(val_dict[:dims])
   - `all(isfinite, X)`.
-  - `h > p`. Otherwise, the method raises a `DomainError` that names `h`, `p` and the limit.
+  - `h > p` with a free centre, and `n >= p` with a fixed one, see [`s_rows_message`](@ref). Otherwise, the method raises a `DomainError` that names the limit.
+  - With [`FiniteSampleRightSide`](@ref), the default, and with [`RockeRho`](@ref), `n > p` also with a fixed centre. Otherwise, the method raises the `DomainError` of [`s_right_side`](@ref).
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The scatter of each step is positive definite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) or of [`unit_determinant!`](@ref).
   - One start of the search or more is not degenerate, see [`AbstractDegenerateStartRule`](@ref). Otherwise, the method raises the [`SingularFitError`](@ref) of [`s_search`](@ref). With `degenerate = nothing`, no start is degenerate. Otherwise, the method raises the [`SingularFitError`](@ref) of [`degenerate_start_scale`](@ref).
@@ -526,9 +527,9 @@ function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing,
     assert_finite_sample(X)
     n, p = size(X)
     h = div(n + p + 1, 2)
-    msg = s_rows_message(n, p)
+    msg = s_rows_message(n, p, !(isnothing(mean) && isnothing(ce.me)))
     if !isnothing(msg)
-        throw(DomainError((h, p), msg))
+        throw(DomainError((n, p), msg))
     end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
     k, b = s_tuning(ce.rho, ce.bdp, n, p)
@@ -536,16 +537,19 @@ function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing,
     return srho_fit(ce.rho, X, mu, s * V, k, ce.q)
 end
 """
-    s_rows_message(n::Integer, p::Integer) -> Option{String}
+    s_rows_message(n::Integer, p::Integer, fixed::Bool) -> Option{String}
 
 Return the cause when the start subsets of an [`SCovariance`](@ref) are too small for a sample of `n` observations of `p` assets, and `nothing` otherwise.
 
-A start subset holds ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations, and its scatter needs ``h > p``, see [`robust_rows_message`](@ref). The fit of the estimator raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior. [`MMCovariance`](@ref) starts from an S estimate, so it reads the same cause through its field.
+A start subset holds ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations. With a free centre its scatter has rank ``h - 1`` and needs ``h > p``, which holds exactly when ``n > p``, see [`robust_rows_message`](@ref). With a fixed centre its scatter has rank ``h`` and needs ``h \\ge p``, and the subset needs ``h \\le n``. Both hold exactly when ``n \\ge p``: at ``n = p - 1``, ``h = p > n``. The method thus reads the limit of a fixed centre on `n`.
+
+The fit of the estimator raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior. [`MMCovariance`](@ref) starts from an S estimate, so it reads the same cause through its field.
 
 # Arguments
 
   - `n`: The number of observations.
   - `p`: The number of assets.
+  - `fixed`: Whether the centre of the fit is fixed, by the `mean` keyword or by the field `me`, see [`robust_centre`](@ref).
 
 # Returns
 
@@ -554,19 +558,29 @@ A start subset holds ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations, and i
 # Related
 
   - [`robust_rows_message`](@ref)
+  - [`s_right_side_message`](@ref)
   - [`fit_rows_message`](@ref)
 """
-function s_rows_message(n::Integer, p::Integer)
-    return robust_rows_message(div(n + p + 1, 2), p, "the size h of a start subset")
+function s_rows_message(n::Integer, p::Integer, fixed::Bool)
+    return if fixed
+        robust_rows_message(n, p, "the number of observations", true)
+    else
+        robust_rows_message(div(n + p + 1, 2), p, "the size h of a start subset")
+    end
 end
 # The start subsets and the tuning constant read the observations of the window and the assets
-# of its Coverage Universe, as the fit does, in the order of its raises (#2604, #2612).
+# of its Coverage Universe, as the fit does, in the order of its raises (#2604, #2612). A
+# prior passes no `mean` keyword, so the centre is fixed when `ce.me` is not `nothing`.
 # `fit_rows_message` documents every method.
 function fit_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     return leaf_rows_message(ce, X, pnl, active_mask) do p
-        msg = s_rows_message(size(X, 1), p)
-        return isnothing(msg) ? s_rho_message(ce.rho, p) : msg
+        n = size(X, 1)
+        msg = s_rows_message(n, p, !isnothing(ce.me))
+        if isnothing(msg)
+            msg = s_rho_message(ce.rho, p)
+        end
+        return isnothing(msg) ? s_right_side_message(ce.rho, n, p) : msg
     end
 end
 # The start estimator fits the window, so the start answers for its limit as a wrapper does

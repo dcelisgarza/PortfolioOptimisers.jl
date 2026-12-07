@@ -1235,7 +1235,7 @@ end
         end
         @test err isa DomainError
         @test occursin("$(h_cause) = 11 and p = 30", err.msg)
-        # A fixed centre reads the same limit.
+        # A fixed centre needs h >= p, so it refuses 11 observations of 30 assets too.
         @test_throws DomainError cov(MCDCovariance(; me = MedianExpectedReturns(),
                                                    shr = MCDShrinkage(; intensity = 0.0)),
                                      X)
@@ -1245,6 +1245,33 @@ end
                        PortfolioOptimisers.fit_rows_message(zero_mcd, X[:, 1:11]))
         @test isnothing(PortfolioOptimisers.fit_rows_message(zero_mcd, X[:, 1:10]))
         @test isposdef(cov(zero_mcd, X[:, 1:10]))
+        # About a fixed centre the scatter of h rows has rank h, so the limit is h >= p: 11
+        # observations of 11 assets fit, of 12 assets are refused.
+        zero_fixed = MCDCovariance(; me = MedianExpectedReturns(),
+                                   shr = MCDShrinkage(; intensity = 0))
+        @test isnothing(PortfolioOptimisers.mcd_rows_message(zero_fixed.shr, 0.5, 20, 11,
+                                                             true))
+        @test isnothing(PortfolioOptimisers.fit_rows_message(zero_fixed, X[:, 1:11]))
+        zres = StatsAPI.fit(zero_fixed, X[:, 1:11])
+        @test all(isfinite, zres.sigma)
+        @test isposdef(zres.sigma)
+        @test isposdef(cov(zero_mcd, X[:, 1:11]; mean = vec(median(X[:, 1:11]; dims = 1))))
+        @test occursin("about a fixed centre needs $(h_cause) to be at least p, got $(h_cause) = 11 and p = 12",
+                       PortfolioOptimisers.fit_rows_message(zero_fixed, X[:, 1:12]))
+        @test_throws "$(h_cause) = 11 and p = 12" cov(zero_fixed, X[:, 1:12])
+        # A prior reads the same limit, and gives the `NaN` estimate only when it refuses.
+        for (ce, p, refused) in
+            ((zero_mcd, 11, true), (zero_mcd, 10, false), (zero_fixed, 11, false),
+             (zero_fixed, 12, true))
+            zp = if refused
+                @test_logs((:warn,
+                            Regex("prices no asset of the window.*$(h_cause) = 11 and p = $p")),
+                           match_mode = :any, prior(EmpiricalPrior(; ce = ce), X[:, 1:p]))
+            else
+                prior(EmpiricalPrior(; ce = ce), X[:, 1:p])
+            end
+            @test PortfolioOptimisers.prices_no_asset(zp) == refused
+        end
         @test isnothing(PortfolioOptimisers.fit_rows_message(MCDCovariance(;
                                                                            shr = MCDShrinkage(;
                                                                                               intensity = SphericityIntensity())),

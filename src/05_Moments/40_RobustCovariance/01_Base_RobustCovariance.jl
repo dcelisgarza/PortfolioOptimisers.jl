@@ -200,11 +200,14 @@ function robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum
     end
 end
 """
-    robust_rows_message(n::Integer, p::Integer, what::AbstractString) -> Option{String}
+    robust_rows_message(n::Integer, p::Integer, what::AbstractString, fixed::Bool = false)
+        -> Option{String}
 
 Return the cause when a sample has too few observations for a robust scatter, and `nothing` otherwise.
 
-A robust scatter of `p` assets needs more than `p` observations in the set that defines it. Otherwise the matrix is singular. [`MCDCovariance`](@ref) passes the number of observations, because its subset holds more than `p` observations exactly when the sample does, see [`mcd_rows_message`](@ref). [`TylerCovariance`](@ref) reads the same cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. [`SCovariance`](@ref) passes the size `h` of its start subsets.
+The scatter of `n` observations about their own mean has rank at most ``n - 1``, so with a free centre it needs ``n > p``. About a fixed centre it has rank at most ``n``, so with `fixed = true` it needs ``n \\ge p``. Otherwise the matrix is singular whatever the values.
+
+[`MCDCovariance`](@ref) and [`SCovariance`](@ref) pass whether the centre is fixed, see [`mcd_rows_message`](@ref) and [`s_rows_message`](@ref). [`TylerCovariance`](@ref) reads the cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. It passes `fixed = false` with either centre: the shape of Tyler does not exist at ``n = p``, see [`tyler_intensity_bound`](@ref).
 
 The fit of each robust scatter raises the cause as a `DomainError` that names `n`, `p` and the limit. The methods of [`fit_rows_message`](@ref) of the robust scatters give it to a prior, which returns the `NaN` estimate in place of the raise.
 
@@ -213,23 +216,31 @@ The fit of each robust scatter raises the cause as a `DomainError` that names `n
   - `n`: The number of observations that define the scatter.
   - `p`: The number of assets.
   - `what`: The name of `n` in the message.
+  - `fixed`: Whether the centre of the scatter is fixed.
 
 # Returns
 
-  - `msg::Option{String}`: The cause, or `nothing` when `n > p`.
+  - `msg::Option{String}`: The cause, or `nothing` when `n > p`, or when `n == p` with a fixed centre.
 
 # Related
 
   - [`fit_rows_message`](@ref)
   - [`mcd_rows_message`](@ref)
+  - [`s_rows_message`](@ref)
   - [`tyler_rows_message`](@ref)
 """
-function robust_rows_message(n::Integer, p::Integer, what::AbstractString)
-    return if n > p
-        nothing
-    else
-        "a robust scatter of p assets needs $(what) to be larger than p, got $(what) = $n and p = $p. Use a longer window or fewer assets, or shrink the scatter: `MCDCovariance(; shr = MCDShrinkage())` or `TylerCovariance(; shr = TylerShrinkage())`"
+function robust_rows_message(n::Integer, p::Integer, what::AbstractString,
+                             fixed::Bool = false)
+    # A free centre needs one observation more than a fixed one.
+    if n >= p + !fixed
+        return nothing
     end
+    need = if fixed
+        "about a fixed centre needs $(what) to be at least p"
+    else
+        "needs $(what) to be larger than p"
+    end
+    return "a robust scatter of p assets $(need), got $(what) = $n and p = $p. Use a longer window or fewer assets, or shrink the scatter: `MCDCovariance(; shr = MCDShrinkage())` or `TylerCovariance(; shr = TylerShrinkage())`"
 end
 
 """

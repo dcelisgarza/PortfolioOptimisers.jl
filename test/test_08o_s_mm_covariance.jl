@@ -479,6 +479,53 @@ end
         # The start subsets of h = (n + p + 1) ÷ 2 rows need h > p.
         @test_throws DomainError StatsAPI.fit(SCovariance(), randn(StableRNG(1), 3, 3))
         @test_throws DomainError StatsAPI.fit(MMCovariance(), randn(StableRNG(1), 3, 3))
+        # About a fixed centre they need h >= p and h <= n, so n >= p (#2672). At n = p the
+        # right side of `FiniteSampleRightSide` binds, and a prior reads it too.
+        med = MedianExpectedReturns()
+        asy_rho = BisquareRho(; rhs = AsymptoticRightSide())
+        W = randn(StableRNG(3), 7, 6)
+        @test occursin("the size h of a start subset = 6 and p = 6",
+                       POS.s_rows_message(6, 6, false))
+        @test isnothing(POS.s_rows_message(7, 6, false))
+        @test isnothing(POS.s_rows_message(6, 6, true))
+        @test occursin("about a fixed centre needs the number of observations to be at least p, got the number of observations = 5 and p = 6",
+                       POS.s_rows_message(5, 6, true))
+        @test_throws "start subset = 6 and p = 6" cov(SCovariance(; rho = asy_rho),
+                                                      W[1:6, :])
+        @test isposdef(cov(SCovariance(; rho = asy_rho), W))
+        @test isposdef(cov(SCovariance(; rho = asy_rho, me = med), W[1:6, :]))
+        @test isposdef(cov(SCovariance(; rho = asy_rho), W[1:6, :];
+                           mean = vec(median(W[1:6, :]; dims = 1))))
+        @test isposdef(cov(MMCovariance(; s = SCovariance(; rho = asy_rho, me = med)),
+                           W[1:6, :]))
+        @test_throws "observations = 5 and p = 6" cov(SCovariance(; rho = asy_rho,
+                                                                  me = med), W[1:5, :])
+        rhs_cause = "the right side bdp * (1 - p/n) of the M-scale is positive only"
+        @test_throws rhs_cause cov(SCovariance(; me = med), W[1:6, :])
+        @test isnothing(POS.s_right_side_message(asy_rho, 6, 6))
+        # A rho of a user states no rule, and keeps the refusal at n = p of the previous release.
+        @test startswith(POS.s_right_side_message(UserBisquareRho(), 6, 6), rhs_cause)
+        @test startswith(POS.fit_rows_message(SCovariance(; rho = UserBisquareRho(),
+                                                          me = med), W[1:6, :]), rhs_cause)
+        @test isnothing(POS.s_right_side_message(FiniteSampleRightSide(), 7, 6))
+        for ce in (SCovariance(; me = med), SCovariance(; rho = RockeRho(), me = med),
+                   MMCovariance(; s = SCovariance(; me = med)))
+            @test startswith(POS.fit_rows_message(ce, W[1:6, :]), rhs_cause)
+        end
+        for (ce, n, refused) in ((SCovariance(; rho = asy_rho), 6, true),
+                                 (SCovariance(; rho = asy_rho), 7, false),
+                                 (SCovariance(; rho = asy_rho, me = med), 6, false),
+                                 (SCovariance(; rho = asy_rho, me = med), 5, true),
+                                 (SCovariance(; me = med), 6, true))
+            @test isnothing(POS.fit_rows_message(ce, W[1:n, :])) == !refused
+            pr = if refused
+                @test_logs((:warn, r"prices no asset of the window"), match_mode = :any,
+                           prior(EmpiricalPrior(; ce = ce), W[1:n, :]))
+            else
+                prior(EmpiricalPrior(; ce = ce), W[1:n, :])
+            end
+            @test POS.prices_no_asset(pr) == refused
+        end
         Z = randn(StableRNG(2), 40, 3)
         Z[:, 2] .= 1
         @test_throws SingularFitError StatsAPI.fit(SCovariance(), Z)

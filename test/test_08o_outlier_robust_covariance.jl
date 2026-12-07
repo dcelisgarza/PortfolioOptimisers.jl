@@ -151,6 +151,50 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         trial_bytes(a, b, y, L, R)
         @test iszero(trial_bytes(a, b, y, L, R))
     end
+    @testset "The row limit of an MCD subset reads whether the centre is fixed" begin
+        # The scatter of h observations has rank h - 1 about their own mean, and rank h about
+        # a fixed centre (#2672). With no shrinkage, h = n at n = p and at n = p + 1, so the
+        # free centre needs n > p, and the fixed one n >= p.
+        @test POR.mcd_subset_size(nothing, 0.5, 8, 8) == 8
+        @test POR.mcd_subset_size(nothing, 0.5, 9, 8) == 9
+        @test occursin("the number of observations = 8 and p = 8",
+                       POR.mcd_rows_message(nothing, 0.5, 8, 8, false))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 9, 8, false))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 8, 8, true))
+        @test occursin("about a fixed centre needs the number of observations to be at least p, got the number of observations = 7 and p = 8",
+                       POR.mcd_rows_message(nothing, 0.5, 7, 8, true))
+        X = randn(StableRNG(4), 9, 8)
+        med = MedianExpectedReturns()
+        free = MCDCovariance(; ssc = nothing)
+        fixed = MCDCovariance(; me = med, ssc = nothing)
+        @test_throws "the number of observations = 8 and p = 8" cov(free, X[1:8, :])
+        @test isposdef(cov(free, X))
+        # About a fixed centre the subset of h = n = p rows is the sample, and each row lies
+        # at the squared distance p from its scatter.
+        res = StatsAPI.fit(MCDCovariance(; me = med, ssc = nothing, rw = nothing),
+                           X[1:8, :])
+        @test all(isfinite, res.sigma)
+        @test isposdef(res.sigma)
+        @test res.d2 ≈ fill(8, 8)
+        @test isposdef(cov(fixed, X[1:8, :]))
+        # The `mean` keyword fixes the centre too.
+        @test isposdef(cov(free, X[1:8, :]; mean = vec(median(X[1:8, :]; dims = 1))))
+        @test_throws "the number of observations = 7 and p = 8" cov(fixed, X[1:7, :])
+        # A prior reads the same limit, and gives the `NaN` estimate only when it refuses.
+        for (ce, n, refused) in
+            ((free, 8, true), (free, 9, false), (fixed, 8, false), (fixed, 7, true))
+            msg = POR.fit_rows_message(ce, X[1:n, :])
+            @test isnothing(msg) == !refused
+            pr = if refused
+                @test_logs((:warn,
+                            Regex("prices no asset of the window.*observations = $n and p = 8")),
+                           match_mode = :any, prior(EmpiricalPrior(; ce = ce), X[1:n, :]))
+            else
+                prior(EmpiricalPrior(; ce = ce), X[1:n, :])
+            end
+            @test POR.prices_no_asset(pr) == refused
+        end
+    end
     @testset "Factors" begin
         # Croux-Haesbroeck at p = 2, a = 1/2 has a closed form: q = 2 log 2 and
         # F_{chi2_4}(q) = 1 - e^{-q/2} (1 + q/2).
@@ -163,8 +207,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # sample, in each numeric type of the fraction.
         @test POR.mcd_subset_size(nothing, 3 // 4, 6, 5) == 6
         @test occursin("the number of observations = 6 and p = 8",
-                       POR.mcd_rows_message(nothing, 0.75, 6, 8))
-        @test isnothing(POR.mcd_rows_message(nothing, 0.75, 6, 5))
+                       POR.mcd_rows_message(nothing, 0.75, 6, 8, false))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.75, 6, 5, false))
         @test_throws "the number of observations = 6 and p = 8" cov(MCDCovariance(;
                                                                                   alpha = 0.75),
                                                                     randn(StableRNG(1), 6,
