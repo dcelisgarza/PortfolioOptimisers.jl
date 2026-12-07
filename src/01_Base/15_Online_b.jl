@@ -1298,13 +1298,15 @@ The constructor of an optimiser calls this function, so a type error or an error
  1. Collect the names `tdfs` of the arguments that hold a [`TimeDependent`](@ref). Return when there is none.
  2. Find a static value for each of them with [`time_dependent_stand_in`](@ref). Return with no check when one of them has none. That is a function schedule in a required field, whose value exists only at a fold.
  3. Replace each schedule in `args` with its static value, giving `base`.
- 4. For each name in `tdfs`, call `T` with `base` as keywords, once for each entry of the schedule and once for its explicit `default`, see [`substitute_time_dependent_entries`](@ref).
+ 4. When two or more of the schedules hold vectors of one length, they run in lockstep: fold `i` reads entry `i` of each. Call `T` once for each `i`, with entry `i` of each of them in `base`. Then two coupled fields, such as `shr` and `ssc` of [`MCDCovariance`](@ref), can change together. No check pairs an entry with an entry of another fold.
+ 5. For each name in `tdfs`, call `T` with `base` as keywords. Call it once for each entry of the schedule that step 4 did not check, and once for its explicit `default`, see [`substitute_time_dependent_entries`](@ref).
 
 # Related
 
   - [`TimeDependent`](@ref)
   - [`time_dependent_fields`](@ref)
   - [`time_dependent_stand_in`](@ref)
+  - [`schedule_entries`](@ref)
 """
 function assert_time_dependent_substitution(T::F, args::NamedTuple,
                                             defaults::NamedTuple)::Nothing where {F <:
@@ -1318,16 +1320,30 @@ function assert_time_dependent_substitution(T::F, args::NamedTuple,
         return nothing
     end
     base = merge(args, NamedTuple{tdfs}(map(something, stand_ins)))
+    vfs = filter(f -> !isempty(schedule_entries(args[f])), tdfs)
+    if length(vfs) < 2 || !allequal(map(f -> length(schedule_entries(args[f])), vfs))
+        vfs = ()
+    end
+    if !isempty(vfs)
+        for i in eachindex(schedule_entries(args[first(vfs)]))
+            T(;
+              merge(base, NamedTuple{vfs}(map(f -> schedule_entries(args[f])[i], vfs)))...)
+        end
+    end
     for f in tdfs
-        substitute_time_dependent_entries(T, base, f, args[f])
+        substitute_time_dependent_entries(T, base, f, args[f], !(f in vfs))
     end
     return nothing
 end
 """
-    substitute_time_dependent_entries(T::Base.Callable, base::NamedTuple, f::Symbol, td::TimeDependent)
-    substitute_time_dependent_entries(::Base.Callable, ::NamedTuple, ::Symbol, ::Any)
+    substitute_time_dependent_entries(T::Base.Callable, base::NamedTuple, f::Symbol, td::TimeDependent,
+                                      entries::Bool = true)
+    substitute_time_dependent_entries(::Base.Callable, ::NamedTuple, ::Symbol, ::Any,
+                                      ::Bool = true)
 
-Calls the keyword constructor of `T`, or the keyword function `T`, with each vector entry of the schedule `td`, and with its explicit `default`, in the field `f` of `base`.
+Calls the keyword constructor of `T`, or the keyword function `T`, with each vector entry of the schedule `td` and with its explicit `default`, in the field `f` of `base`.
+
+With `entries = false`, the function checks the `default` alone. [`assert_time_dependent_substitution`](@ref) passes `false` for a schedule whose entries it checked in lockstep with another schedule.
 
 The second method takes a value that is not a schedule, and calls nothing. [`assert_time_dependent_substitution`](@ref) passes only schedules. The second method states this fact to a static analyser, which cannot read the filter at a call whose arguments hold no schedule.
 
@@ -1337,10 +1353,11 @@ The second method takes a value that is not a schedule, and calls nothing. [`ass
   - [`TimeDependent`](@ref)
 """
 function substitute_time_dependent_entries(T::F, base::NamedTuple, f::Symbol,
-                                           td::TimeDependent)::Nothing where {F <:
-                                                                              Base.Callable}
+                                           td::TimeDependent,
+                                           entries::Bool = true)::Nothing where {F <:
+                                                                                 Base.Callable}
     v = td.val
-    if isa(v, AbstractVector)
+    if entries && isa(v, AbstractVector)
         for x in v
             T(; merge(base, NamedTuple{(f,)}((x,)))...)
         end
@@ -1351,8 +1368,8 @@ function substitute_time_dependent_entries(T::F, base::NamedTuple, f::Symbol,
     end
     return nothing
 end
-function substitute_time_dependent_entries(::Base.Callable, ::NamedTuple, ::Symbol,
-                                           ::Any)::Nothing
+function substitute_time_dependent_entries(::Base.Callable, ::NamedTuple, ::Symbol, ::Any,
+                                           ::Bool = true)::Nothing
     return nothing
 end
 """
@@ -1386,6 +1403,26 @@ function time_dependent_stand_in(td::TimeDependent, defaults::NamedTuple, field:
     end
     v = td.val
     return isa(v, AbstractVector) ? Some(v[1]) : nothing
+end
+"""
+    schedule_entries(td::TimeDependent) -> Union{AbstractVector, Tuple{}}
+    schedule_entries(::Any) -> Tuple{}
+
+Returns the entries of a vector schedule, one for each fold.
+
+A function schedule holds no entries, and neither does a value that is not a schedule. Each gives an empty tuple. [`assert_time_dependent_substitution`](@ref) reads the entries of the schedules that run in lockstep with this function. The second method is for a static analyser, which cannot tell that the argument is always a schedule.
+
+# Related
+
+  - [`assert_time_dependent_substitution`](@ref)
+  - [`TimeDependent`](@ref)
+"""
+function schedule_entries(td::TimeDependent)
+    v = td.val
+    return isa(v, AbstractVector) ? v : ()
+end
+function schedule_entries(::Any)
+    return ()
 end
 export Online, RollingWindow, SeedWindow, BatchChoice, PinnedChoice
 public AbstractWindowRule, AbstractChoiceRule

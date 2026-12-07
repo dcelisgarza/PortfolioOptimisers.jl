@@ -297,12 +297,27 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                                                  rw = BisquareReweighting(), ssc = nothing)
         @test_throws ArgumentError MCDCovariance(; shr = MCDShrinkage(), ssc = nothing,
                                                  rw = TimeDependent([BisquareReweighting()]))
+        # The entries of a vector schedule; a function schedule and a plain value hold none.
+        @test RSP.schedule_entries(TimeDependent([1, 2])) == [1, 2]
+        @test RSP.schedule_entries(TimeDependent(c -> 1)) === ()
+        @test RSP.schedule_entries(1) === ()
+        # Two coupled schedules of one length run in lockstep, in either order of the folds.
+        @test MCDCovariance(; shr = TimeDependent([MCDShrinkage(), nothing]),
+                            ssc = TimeDependent([nothing, MCDSmallSampleCorrection()])) isa
+              MCDCovariance
+        @test MCDCovariance(; shr = TimeDependent([nothing, MCDShrinkage()]),
+                            ssc = TimeDependent([MCDSmallSampleCorrection(), nothing])) isa
+              MCDCovariance
         # Lockstep pairs entry `i` with entry `i`, so a fold that breaks the rule still fails.
         @test_throws ArgumentError MCDCovariance(;
                                                  shr = TimeDependent([nothing,
                                                                       MCDShrinkage()]),
                                                  ssc = TimeDependent([nothing,
                                                                       MCDSmallSampleCorrection()]))
+        # The default of `ssc` that the check reads follows the `shr` of no fold.
+        @test MCDCovariance(; shr = TimeDependent([nothing]; default = MCDShrinkage()),
+                            ssc = TimeDependent([MCDSmallSampleCorrection()])) isa
+              MCDCovariance
         @test MMCovariance(;
                            s = TimeDependent([SCovariance(; q = 0.9)];
                                              default = SCovariance(; q = 0.95))).q == 0.95
