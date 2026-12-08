@@ -315,6 +315,10 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 The `Nothing` method of [`coverage_mean`](@ref) is the Coverage Universe arm. It returns the sample mean of a window that every asset covers. This is the result that [`mean(me::SimpleExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref) gave before the `cvg` field existed. It refuses a gapped sample with [`assert_finite_sample`](@ref). A cell is a gap when its return is not finite or when `active_mask` is `false` at that cell, so the arm refuses an inactive cell too. An estimator with no policy reads the universe through [`coverage_reduction`](@ref), which gives it a block with no gap.
 
+# Validation
+
+  - $(val_dict[:ofw])
+
 # Related
 
   - [`coverage_mean`](@ref)
@@ -325,7 +329,7 @@ function coverage_mean(me::SimpleExpectedReturns, ::Nothing, X::MatNum; dims::In
                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     assert_finite_sample(X, active_mask)
-    w = get_observation_weights(me.w, X; dims = dims, kwargs...)
+    w = fit_observation_weights(me.w, X; dims = dims, kwargs...)
     return if isnothing(w)
         Statistics.mean(X; dims = dims)
     else

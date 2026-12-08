@@ -134,7 +134,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
 
 # Validation
 
-  - `sigma` is positive definite, and so is the weighted scatter of each step. Otherwise, the method raises the `DomainError` of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that is singular stops the steps instead.
+  - `sigma` is positive definite, and so is the weighted scatter of each step. Otherwise, the method raises the [`SingularFitError`](@ref) of [`unit_determinant!`](@ref). With a rule `exact`, a weighted scatter that is singular stops the steps instead.
 
 # Returns
 
@@ -410,7 +410,7 @@ Fits the MM estimate of [`MMCovariance`](@ref) to the data.
 # Validation
 
   - The validation of `StatsAPI.fit` of [`SCovariance`](@ref).
-  - The weighted scatter of each M-step is positive definite. Otherwise, the method raises the `DomainError` of [`unit_determinant!`](@ref).
+  - The weighted scatter of each M-step is positive definite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`unit_determinant!`](@ref).
 
 # Returns
 
@@ -435,6 +435,22 @@ end
 function fit_rows_message(ce::MMCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     return fields_rows_message(reset_time_dependent_fit(ce), X, pnl, active_mask)
+end
+
+# The M-step starts at the location of the S estimate, and each step is a mean of the
+# observations with the bisquare weights, or keeps a fixed centre (#2672).
+# `centre_in_affine_hull` documents every method.
+function centre_in_affine_hull(me::RobustExpectedReturns{<:MMCovariance{<:SCovariance}})
+    return centre_in_affine_hull(RobustExpectedReturns(me.ce.s))
+end
+# The fit passes its `mean` keyword to the S estimate, and its other fields state no limit
+# (#2672). A schedule takes its value outside every fold loop first, as in the fit.
+# `fixed_centre_rows_message` documents every method.
+function fixed_centre_rows_message(ce::MMCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    ce = reset_time_dependent_fit(ce)
+    return fixed_centre_rows_message(ce.s, X, pnl, active_mask, off_hull)
 end
 
 export BisquareReweighting, MMCovariance

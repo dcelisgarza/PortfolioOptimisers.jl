@@ -259,12 +259,16 @@ Where:
 # Algorithm
 
  1. Return zero when `x` holds fewer than two values.
- 2. Sort `x`, and select the `k`-th pairwise difference with [`kth_pairwise_difference`](@ref).
+ 2. Sort `x`, and refuse a value that is not finite. Select the `k`-th pairwise difference with [`kth_pairwise_difference`](@ref).
  3. Multiply the result by the constant and by the factor of [`qn_finite_factor`](@ref).
 
 # Arguments
 
   - `x`: The data.
+
+# Validation
+
+  - Every value of `x` is finite. Otherwise the method raises a `DomainError`. A pairwise difference with `NaN` is `NaN`, and so is the difference of two infinities of one sign. The selection of [`kth_pairwise_difference`](@ref) cannot narrow its range at a `NaN` trial value. The data of a robust fit are finite, and [`robust_centre`](@ref) refuses a centre that is not. A fit thus never reaches this raise.
 
 # Returns
 
@@ -285,8 +289,13 @@ function qn_scale(x::VecNum)
     if n < 2
         return zero(eltype(x))
     end
+    y = sort(x)
+    # A sort puts `-Inf` first, and `Inf` and `NaN` last (#2704).
+    @argcheck(isfinite(first(y)) && isfinite(last(y)),
+              DomainError(count(!isfinite, x),
+                          "the Qn scale needs finite values, so that each pairwise difference is a number. Got this many entries that are `NaN` or infinite"))
     h = div(n, 2) + 1
-    q = kth_pairwise_difference(sort(x), div(h * (h - 1), 2))
+    q = kth_pairwise_difference(y, div(h * (h - 1), 2))
     return q * convert(typeof(q), 2.21914 * qn_finite_factor(n))
 end
 """

@@ -152,7 +152,7 @@ Returns the right side of the equation of the M-scale, see [`AbstractRightSideRu
 
 # Validation
 
-  - For [`FiniteSampleRightSide`](@ref), `n > p`. Otherwise, the method raises a `DomainError`, because the right side is not positive.
+  - For [`FiniteSampleRightSide`](@ref), `n > p`. Otherwise, the method raises a `DomainError` with the cause of [`s_right_side_message`](@ref), because the right side is not positive.
 
 # Returns
 
@@ -163,10 +163,11 @@ Returns the right side of the equation of the M-scale, see [`AbstractRightSideRu
   - [`AbstractRightSideRule`](@ref)
   - [`s_tuning`](@ref)
 """
-function s_right_side(::FiniteSampleRightSide, bdp::Number, n::Integer, p::Integer)
-    @argcheck(n > p,
-              DomainError(n,
-                          "the right side bdp * (1 - p/n) of the M-scale is positive only when the number of observations n is above the number of assets p = $p"))
+function s_right_side(rule::FiniteSampleRightSide, bdp::Number, n::Integer, p::Integer)
+    msg = s_right_side_message(rule, n, p)
+    if !isnothing(msg)
+        throw(DomainError(n, msg))
+    end
     return bdp * (1 - p / n)
 end
 function s_right_side(::AsymptoticRightSide, bdp::Number, ::Integer, ::Integer)
@@ -255,7 +256,7 @@ The R package `rrcov`, version 1.7-7, with `method = "rocke"`, gives the same es
 
     The rho gives the weight zero to each observation outside ``1 - \\gamma \\le t \\le 1 + \\gamma``. On a window that is short against the number ``p`` of assets, the I-steps from a start can keep only ``p`` observations of positive weight or fewer. Their weighted scatter is then singular.
 
-    Such a start is degenerate. Under the default rule `degenerate = DropDegenerateStart()` of [`SCovariance`](@ref), the search drops it, see [`AbstractDegenerateStartRule`](@ref). When it drops every start, [`SCovariance`](@ref) and [`MMCovariance`](@ref) raise a `DomainError`. With the default `arp` and `bdp`, the search dropped every start on 4 of 9 probed windows of 5 assets and 7 to 15 observations. It did so on 14 of 17 windows of 8 assets and 10 to 26 observations. [`BisquareRho`](@ref) or a longer window avoids the raise.
+    Such a start is degenerate. Under the default rule `degenerate = DropDegenerateStart()` of [`SCovariance`](@ref), the search drops it, see [`AbstractDegenerateStartRule`](@ref). When it drops every start, [`SCovariance`](@ref) and [`MMCovariance`](@ref) raise a [`SingularFitError`](@ref). With the default `arp` and `bdp`, the search dropped every start on 4 of 9 probed windows of 5 assets and 7 to 15 observations. It did so on 14 of 17 windows of 8 assets and 10 to 26 observations. [`BisquareRho`](@ref) or a longer window avoids the raise.
 
 # Mathematical definition
 
@@ -327,6 +328,52 @@ function time_dependent_field_defaults(::Type{<:RockeRho})::NamedTuple
     return (; arp = 0.1)
 end
 """
+    s_right_side_message(rule::AbstractRightSideRule, n::Integer, p::Integer) -> Nothing
+    s_right_side_message(rule::FiniteSampleRightSide, n::Integer, p::Integer)
+        -> Option{String}
+    s_right_side_message(rho::AbstractSRho, n::Integer, p::Integer) -> Option{String}
+    s_right_side_message(rho::BisquareRho, n::Integer, p::Integer) -> Option{String}
+
+Return the cause when the right side of the M-scale is not positive for `n` observations of `p` assets, and `nothing` otherwise.
+
+The right side ``\\mathrm{bdp} \\, (1 - p/n)`` of [`FiniteSampleRightSide`](@ref) is positive only when ``n > p``, and [`s_right_side`](@ref) raises the cause. Another rule reads no limit. The bisquare rho reads the rule of its field `rhs`. Another rho function reads [`FiniteSampleRightSide`](@ref). That is the rule of the Rocke rho, see [`s_tuning`](@ref). A rho of a user states no rule, and the limit keeps it on the refusal of the previous release.
+
+With a free centre, the start subsets of an [`SCovariance`](@ref) already need ``n > p``, see [`s_rows_message`](@ref). With a fixed centre off the affine hull of the observations they need ``n \\ge p``, see [`centre_off_hull`](@ref). At ``n = p`` this limit then binds, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+
+# Arguments
+
+  - `rule`: The rule for the right side.
+  - `rho`: The rho function.
+  - `n`: The number of observations.
+  - `p`: The number of assets.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`s_right_side`](@ref)
+  - [`s_tuning`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function s_right_side_message(::AbstractRightSideRule, ::Integer, ::Integer)
+    return nothing
+end
+function s_right_side_message(::FiniteSampleRightSide, n::Integer, p::Integer)
+    return if n > p
+        nothing
+    else
+        "the right side bdp * (1 - p/n) of the M-scale is positive only when the number of observations n is above the number of assets p = $p"
+    end
+end
+function s_right_side_message(::AbstractSRho, n::Integer, p::Integer)
+    return s_right_side_message(FiniteSampleRightSide(), n, p)
+end
+function s_right_side_message(rho::BisquareRho, n::Integer, p::Integer)
+    return s_right_side_message(rho.rhs, n, p)
+end
+"""
     s_tuning(rho::BisquareRho, bdp::Number, n::Integer, p::Integer) -> Tuple{Number, Number}
     s_tuning(rho::RockeRho, bdp::Number, n::Integer, p::Integer) -> Tuple{Number, Number}
 
@@ -336,7 +383,7 @@ The bisquare rho takes the right side ``b`` of its rule `rhs`, see [`s_right_sid
 
 The width ``\\gamma`` is positive only when `arp` is below ``1 - F_{\\chi^2_p}(p)``, which is about 0.32 at ``p = 1`` and rises towards one half as ``p`` grows. Otherwise, the method raises a `DomainError`, because every observation would get the weight zero. [`s_rho_message`](@ref) gives the cause.
 
-The right side of [`FiniteSampleRightSide`](@ref) needs `n > p`. Otherwise, [`s_right_side`](@ref) raises a `DomainError`, for both rho functions.
+The right side of [`FiniteSampleRightSide`](@ref) needs `n > p`. Otherwise, [`s_right_side`](@ref) raises a `DomainError`, for both rho functions. [`s_right_side_message`](@ref) gives the cause.
 
 # Arguments
 
