@@ -231,7 +231,7 @@ Return the cause when the shape of a [`TylerShrinkage`](@ref) does not exist at 
 
 The bound `lo` of [`tyler_intensity_bound`](@ref) reads the observation weights, the number of assets and whether the centre of the fit is fixed. A fixed intensity is known before the fit too, so a prior reads the cause of such an intensity before its fit. A rule reads its intensity from the data, so its method gives `nothing`, and [`assert_tyler_intensity`](@ref) refuses the intensity of the rule after it.
 
-A fixed centre off the affine hull of the observations lowers the bound of [`PenalisedShrinkage`](@ref) when the sample has no more observations than assets. The cause names such a centre only when the centre of the fit is not already one. The median of two observations is their midpoint, which lies in the hull, so the cause names [`MedianExpectedReturns`](@ref) as such a centre only on more than two observations.
+A fixed centre off the affine hull of the observations lowers the bound of [`PenalisedShrinkage`](@ref) when the sample has no more observations than assets. The cause names such a centre only when the centre of the fit is not already one. The median of two observations is their midpoint, which lies in the hull. The cause thus names [`MedianExpectedReturns`](@ref) as such a centre only on more than two observations.
 
 # Arguments
 
