@@ -458,3 +458,81 @@ end
                                                                                            "stub"))))
     @test_throws "stub" fit_preprocessing(stub, rd)
 end
+# A regression of the caller that raises the error it holds.
+struct RegressionErrorStub{E} <: PortfolioOptimisers.AbstractTimeSeriesRegressionEstimator
+    err::E
+end
+function PortfolioOptimisers.regression(re::RegressionErrorStub,
+                                        X::PortfolioOptimisers.MatNum,
+                                        F::PortfolioOptimisers.MatNum; kwargs...)
+    return throw(re.err)
+end
+# A variance estimator of another package that raises the error it holds.
+struct VarianceErrorStub{E} <: StatsBase.CovarianceEstimator
+    err::E
+end
+function StatsBase.cov(ve::VarianceErrorStub, X::AbstractMatrix; kwargs...)
+    return throw(ve.err)
+end
+@testset "A factor prior whose regression cannot fit the window gives the `NaN` estimate (#2709)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 for i in 1:40, j in 1:4]
+    F = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
+    rd = ReturnsResult(; nx = string.(1:4), X = X, nf = ["f1", "f2"], F = F)
+    cause = "the observation weights have no entry above zero over the window"
+    fv = BlackLittermanViews(; P = [1.0 0.0], Q = [0.001])
+    av = BlackLittermanViews(; P = [1.0 0.0 0.0 0.0], Q = [0.001])
+    priors(re) = (FactorPrior(; re = re), FactorBlackLittermanPrior(; re = re, views = fv),
+                  AugmentedBlackLittermanPrior(; re = re, a_views = av, f_views = fv))
+    lm = StepwiseRegression(;
+                            tgt = PO.LinearModel(; kwargs = (; weights = ZeroSumWeights())))
+    en = StepwiseRegression(; crit = Val(:aic), tgt = ElasticNet(; w = ZeroSumWeights()))
+    dr = DimensionReductionRegression(; ve = SimpleVariance(; w = ZeroSumWeights()))
+    zv = SimpleVariance(; w = ZeroSumWeights())
+    # The regression raises in each factor prior, and the residual variances under `rsd`
+    # raise in the two that lift the factor moments.
+    cases = (priors(lm)..., priors(en)..., priors(dr)..., FactorPrior(; ve = zv),
+             FactorBlackLittermanPrior(; ve = zv, views = fv))
+    for pe in cases
+        name = nameof(typeof(pe))
+        pr = @test_logs((:warn,
+                         Regex("$name prices no asset of the window, and returns the `NaN` estimate: $cause")),
+                        match_mode = :any, prior(pe, rd))
+        @test PO.prices_no_asset(pr)
+        @test all(isnan, pr.mu)
+        @test all(isnan, pr.sigma)
+        @test size(pr.X) == size(X)
+    end
+    # A prior over a factor prior forwards its `NaN` estimate.
+    hof = with_logger(NullLogger()) do
+        return prior(HighOrderFactorPriorEstimator(; pe = FactorPrior(; re = lm)), rd)
+    end
+    @test PO.prices_no_asset(hof.pr)
+    bbl = with_logger(NullLogger()) do
+        return prior(BayesianBlackLittermanPrior(; pe = FactorPrior(; re = lm), views = fv),
+                     rd)
+    end
+    @test PO.prices_no_asset(bbl)
+    # A solve over the prior falls back.
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    res = with_logger(NullLogger()) do
+        return optimise(MeanRisk(;
+                                 opt = JuMPOptimiser(; pe = FactorPrior(; re = lm),
+                                                     slv = slv), fb = EqualWeighted()), rd)
+    end
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test res.w ≈ fill(1 / 4, 4)
+    # Another error of the fit reaches the caller, at each catch site.
+    arg = ArgumentError("no")
+    for pe in
+        (priors(RegressionErrorStub(arg))..., FactorPrior(; ve = VarianceErrorStub(arg)),
+         FactorBlackLittermanPrior(; ve = VarianceErrorStub(arg), views = fv))
+        @test_throws ArgumentError with_logger(() -> prior(pe, rd), NullLogger())
+    end
+    for pe in (priors(RegressionErrorStub(SingularFitError("stub")))...,
+               FactorPrior(; ve = VarianceErrorStub(SingularFitError("stub"))))
+        @test PO.prices_no_asset(with_logger(() -> prior(pe, rd), NullLogger()))
+    end
+end
