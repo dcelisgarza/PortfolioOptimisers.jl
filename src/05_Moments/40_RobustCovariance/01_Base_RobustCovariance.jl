@@ -224,10 +224,10 @@ An expected returns estimator of your own answers `false` with no method. One wh
 
 The method that Julia selects is the algorithm.
 
- 1. On a [`SimpleExpectedReturns`](@ref) with no [`CoveragePolicy`](@ref) and no weights or a `StatsBase.AbstractWeights`, return `true`. A [`DynamicAbstractWeights`](@ref) gives its weights only at the fit, so its type does not state them. A policy centres each asset on its own observations. Either answers `false`.
+ 1. On a [`SimpleExpectedReturns`](@ref) with no [`CoveragePolicy`](@ref) and no weights, a `StatsBase.AbstractWeights` or a [`DynamicAbstractWeights`](@ref), return `true`. A dynamic weight gives its weights only at the fit. The fit accepts only weights with a positive sum, so the weighted mean is an affine combination of the observations. A policy centres each asset on its own observations and answers `false`.
  2. On a [`RobustExpectedReturns`](@ref) of an [`MCDCovariance`](@ref) or of an [`SCovariance`](@ref), return `true` when the estimator fits its own location. The MCD location is a mean of the observations that it keeps. The search of the S estimate keeps only a start that takes an I-step. Each I-step makes the location a mean with the weights of the rho function, see [`s_isteps`](@ref). Otherwise, return the answer of its field `me`, which fixes the location.
  3. On a [`RobustExpectedReturns`](@ref) of an [`MMCovariance`](@ref), return the answer for its S estimate. The M-step starts at the S location, and each step is a mean with the bisquare weights, or keeps a fixed centre.
- 4. On a [`RobustExpectedReturns`](@ref) of a [`TylerCovariance`](@ref) with no `me`, return `true` when the fit keeps its joint location and has no dynamic weights. See [`keeps_joint_location`](@ref) for the first part. The weights `w` are `nothing` or a `StatsBase.AbstractWeights`. Under [`FixPilotCentre`](@ref), the location can be the pilot centre, a coordinatewise median. With a `me`, return the answer of `me`.
+ 4. On a [`RobustExpectedReturns`](@ref) of a [`TylerCovariance`](@ref) with no `me`, return `true` when the fit keeps its joint location, see [`keeps_joint_location`](@ref). The weights `w` do not matter, because each fixed-point iteration is a weighted mean of the observations, whether the weights are static or dynamic. Under [`FixPilotCentre`](@ref), the location can be the pilot centre, a coordinatewise median. With a `me`, return the answer of `me`.
  5. On every other value, a vector included, return `false`.
 
 # Arguments
@@ -247,8 +247,7 @@ The method that Julia selects is the algorithm.
   - [`keeps_joint_location`](@ref)
   - [`needs_general_position`](@ref)
 """
-function centre_in_affine_hull(::SimpleExpectedReturns{<:Option{<:StatsBase.AbstractWeights},
-                                                       Nothing})
+function centre_in_affine_hull(::SimpleExpectedReturns{<:Option{<:ObsWeights}, Nothing})
     return true
 end
 function centre_in_affine_hull(::Any)
@@ -270,7 +269,7 @@ A fixed centre off the hull lowers the row limit of a robust scatter from ``n > 
 
 # Returns
 
-  - `flag::Option{Bool}`: `nothing` when no centre is given and the fit solves the location, `false` when the given centre lies in the hull, and `true` when it can lie off the hull.
+  - `flag::Option{Bool}`: `nothing` when no centre is given and the fit solves the location. `false` when the given centre lies in the hull. `true` when it can lie off the hull.
 
 # Related
 
@@ -304,7 +303,7 @@ The fit of each robust scatter raises the cause as a `DomainError` that names `n
   - `n`: The number of observations that define the scatter.
   - `p`: The number of assets.
   - `what`: The name of `n` in the message.
-  - `off_hull`: Where the centre of the scatter lies, as [`centre_off_hull`](@ref) answers. `nothing` means that no centre is given and the scatter fits its own, and `false` means that the given centre lies in the affine hull of the observations. Both need ``n > p``. `true` means that the given centre can lie off the hull.
+  - `off_hull`: Where the centre of the scatter lies, as [`centre_off_hull`](@ref) answers. `nothing` means that no centre is given and the scatter fits its own. `false` means that the given centre lies in the affine hull of the observations. Both need ``n > p``. `true` means that the given centre can lie off the hull.
 
 # Returns
 
@@ -436,7 +435,7 @@ end
 
 Answer whether the centre at which a [`Covariance`](@ref) fits its inner estimator can lie off the affine hull of the observations.
 
-[`coverage_covariance`](@ref) passes the inner estimator the centre of [`covariance_centre_and_estimator`](@ref) as the `mean` keyword. Under [`FullMoment`](@ref) that centre is the `mean` of the caller, or the mean of `me` with the weights `w`, which replace the weights of `me`. It lies in the hull when the caller gives no `mean`, `me` answers `true` to [`centre_in_affine_hull`](@ref), and `w` is `nothing` or a `StatsBase.AbstractWeights`. A mean with such weights is an affine combination of the observations, whatever the sign of a weight. Under [`SemiMoment`](@ref) the inner estimator fits the clipped returns at the centre zero, so the method of every other moment algorithm answers `true`.
+[`coverage_covariance`](@ref) passes the inner estimator the centre of [`covariance_centre_and_estimator`](@ref) as the `mean` keyword. Under [`FullMoment`](@ref) that centre is the `mean` of the caller, or the mean of `me` with the weights `w`, which replace the weights of `me`. It lies in the hull when the caller gives no `mean`, and `me` answers `true` to [`centre_in_affine_hull`](@ref). A mean with weights `w`, static or dynamic, is an affine combination of the observations, whatever the sign of a weight. The fit refuses weights that sum to zero. Under [`SemiMoment`](@ref) the inner estimator fits the clipped returns at the centre zero, so the method of every other moment algorithm answers `true`.
 
 The answer reads the types alone, so the compiler folds it.
 
@@ -456,9 +455,7 @@ The answer reads the types alone, so the compiler folds it.
   - [`assert_centre_rows`](@ref)
 """
 function covariance_centre_off_hull(ce::Covariance{<:Any, <:Any, <:FullMoment}, mean)
-    return !(isnothing(mean) &&
-             isa(ce.w, Option{<:StatsBase.AbstractWeights}) &&
-             centre_in_affine_hull(ce.me))
+    return !(isnothing(mean) && centre_in_affine_hull(ce.me))
 end
 function covariance_centre_off_hull(::Covariance, ::Any)
     return true

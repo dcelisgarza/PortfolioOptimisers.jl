@@ -31,6 +31,12 @@ function Statistics.mean(::HullUserMean, X::AbstractMatrix; dims::Int = 1, kwarg
     return Statistics.mean(X; dims = dims)
 end
 struct HullUserWeights <: POR.DynamicAbstractWeights end
+# Dynamic weights that resolve to equal weights, to compare with the static `Weights(ones(n))`.
+struct HullOnesWeights <: POR.DynamicAbstractWeights end
+function POR.get_observation_weights(::HullOnesWeights, X::POR.MatNum; dims::Int = 1,
+                                     kwargs...)
+    return StatsBase.Weights(ones(size(X, dims)))
+end
 # The samples that R read. The outliers are the first rows.
 function r_parity_sample(seed, n, p, nbad)
     rng = StableRNG(seed)
@@ -157,6 +163,29 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         trial_bytes(a, b, y, L, R)
         @test iszero(trial_bytes(a, b, y, L, R))
     end
+    @testset "Dynamic weights keep the centre in the affine hull (ruling J-R3 j4)" begin
+        # At n = p a fixed mean with dynamic weights lies in the hull as one with static weights
+        # of equal values does, so both raise the same row cause.
+        X = randn(StableRNG(12), 7, 6)
+        Xp = X[1:6, :]
+        cause = "the number of observations to be larger than p, got the number of observations = 6 and p = 6"
+        dyn = SimpleExpectedReturns(; w = HullOnesWeights())
+        sta = SimpleExpectedReturns(; w = StatsBase.Weights(ones(6)))
+        for (a, b) in ((dyn, sta),
+                       (RobustExpectedReturns(; ce = TylerCovariance(; w = HullOnesWeights())),
+                        RobustExpectedReturns(; ce = TylerCovariance(; w = StatsBase.Weights(ones(6))))))
+            @test POR.centre_in_affine_hull(a)
+            @test POR.centre_in_affine_hull(b)
+            for me in (a, b)
+                ce = MCDCovariance(; me = me, ssc = nothing)
+                @test_throws DomainError cov(ce, Xp)
+                @test_throws cause cov(ce, Xp)
+                @test occursin(cause, POR.fit_rows_message(ce, Xp))
+            end
+            # One more observation fits, with the dynamic weights.
+            @test isposdef(cov(MCDCovariance(; me = a, ssc = nothing), X))
+        end
+    end
     @testset "The row limit of an MCD subset reads whether the centre is fixed" begin
         # The scatter of h observations has rank h - 1 about their own mean, and rank h about
         # a fixed centre (#2672). With no shrinkage, h = n at n = p and at n = p + 1, so the
@@ -210,7 +239,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test POR.centre_in_affine_hull(ser)
         @test POR.centre_in_affine_hull(SimpleExpectedReturns(;
                                                               w = StatsBase.Weights(ones(8))))
-        @test !POR.centre_in_affine_hull(SimpleExpectedReturns(; w = HullUserWeights()))
+        # Dynamic weights give a weighted mean at the fit, as static weights do (ruling J-R3 j4).
+        @test POR.centre_in_affine_hull(SimpleExpectedReturns(; w = HullUserWeights()))
         @test !POR.centre_in_affine_hull(SimpleExpectedReturns(; cvg = CoveragePolicy()))
         @test POR.centre_in_affine_hull(RobustExpectedReturns(; ce = MCDCovariance()))
         @test POR.centre_in_affine_hull(RobustExpectedReturns(;
@@ -326,11 +356,11 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test POR.prices_no_asset(wpr)
         end
         @test isnothing(POR.fit_rows_message(Covariance(; w = wz, ce = mcd), W))
-        # A `mean` of the caller, dynamic weights and the clipped returns of `SemiMoment` are
-        # not decided by the types.
+        # A `mean` of the caller and the clipped returns of `SemiMoment` are not decided by the
+        # types. Dynamic weights give a weighted mean, which lies in the hull.
         @test !POR.covariance_centre_off_hull(Covariance(), nothing)
         @test POR.covariance_centre_off_hull(Covariance(), zeros(8))
-        @test POR.covariance_centre_off_hull(Covariance(; w = HullUserWeights()), nothing)
+        @test !POR.covariance_centre_off_hull(Covariance(; w = HullUserWeights()), nothing)
         @test POR.covariance_centre_off_hull(Covariance(; alg = SemiMoment()), nothing)
         @test isnothing(POR.fit_rows_message(Covariance(; alg = SemiMoment(), ce = mcd),
                                              X[1:8, :]))
@@ -354,14 +384,14 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
              TylerCovariance(; shr = TylerShrinkage()), TylerCovariance(; me = ser),
              TylerCovariance(; shr = TylerShrinkage(; intensity = 0.5)),
              TylerCovariance(; w = StatsBase.Weights(ones(8))),
+             TylerCovariance(; w = HullUserWeights()),
              TylerCovariance(; shr = cn(ClimbJointFit())),
              TylerCovariance(; shr = cn(BisectJointFit())),
              TylerCovariance(; shr = cn(nothing)))
             @test hull(ce)
         end
         for ce in (SCovariance(; me = med), MMCovariance(; s = SCovariance(; me = med)),
-                   TylerCovariance(; me = med), TylerCovariance(; w = HullUserWeights()),
-                   TylerCovariance(; shr = cn(FixPilotCentre())))
+                   TylerCovariance(; me = med), TylerCovariance(; shr = cn(FixPilotCentre())))
             @test !hull(ce)
         end
         # A value that no method names, such as a schedule of a later fold, is not known.
