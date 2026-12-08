@@ -687,7 +687,9 @@ The step is then a Held Step, as for a programme that does not solve. When the h
 
 A set that fits no prior asks the spaces of its exposure rows, and its prior is `nothing`. Each space states the assets that its basis cannot cover on the rows, see [`space_fit_gaps`](@ref). The set cannot be built while the spaces mark every asset, because no asset can carry the row yet. A [`FactorSpace`](@ref) that fits its loadings on the rows needs two cells of an asset, so it marks every asset of one row.
 
-A space that marks only some assets leaves them out of the step, see [`exposure_fit_mask`](@ref). A space that fits nothing on the rows marks no asset, so its set is built from the first row. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
+A space that marks only some assets leaves them out of the step, see [`exposure_fit_mask`](@ref). The function does not read the mask of the rule. That mask can keep only assets that the spaces mark, as at a row at which every other asset departs. The entry then has no asset left, and [`projection_entry`](@ref) holds the step under every Unpriced Asset Rule. The check here is an early exit of the same rule, with a reason of its own.
+
+A space that fits nothing on the rows marks no asset, so its set is built from the first row. A bounded set reads no rows, so [`project`](@ref) does not call the function for it.
 
 With no rows, `X === nothing` outside an Online Update, the function fits nothing, and [`resolve_projection_entry`](@ref) refuses a set that reads the rows.
 
@@ -761,7 +763,7 @@ A set fits its prior only when a slot reads it, see [`set_reads_prior`](@ref). A
 
 An exposure row that fits its loadings on the rows also leaves out an asset with fewer than two cells in the rows, see [`exposure_fit_mask`](@ref).
 
-A rule passes its own Investable Mask as `imsk` when it cannot price every asset: an asset is inactive, or the loss or the forecaster of the rule reads no price of it. The programme then solves on the intersection of that mask with the mask of the set, and gives a zero weight to every asset that either of them leaves out.
+A rule passes its own Investable Mask as `imsk` when it cannot price every asset: an asset is inactive, or the loss or the forecaster of the rule reads no price of it. The programme then solves on the intersection of that mask with the mask of the set, and gives a zero weight to every asset that either of them leaves out. Under [`HoldWholeStep`](@ref), a mask of the rule that leaves out an active asset holds the step first, see [`unpriced_step_hold!`](@ref).
 
 The programme is a bare head of the shared entry [`resolve_block_entry`](@ref): it holds no block of its own, and it passes the block of its set. So the mask of the step follows the rules of the entry of a JuMP head. An asset that a [`FeatureDistance`](@ref) of a reader of the set cannot read, an asset with a gap in the rows that a plain graph reader of the set reads, and an asset that a distance reader of the set refuses each take a zero weight at the step, with a warning. Under the `strict` flag of the step, the programme refuses them.
 
@@ -786,7 +788,7 @@ Where:
 
 # Algorithm
 
- 1. Read the rows `X` of `step`, with [`projection_step_rows`](@ref).
+ 1. With a mask, return a copy of `w` when [`unpriced_step_hold!`](@ref) holds the step on `imsk`. Read the rows `X` of `step`, with [`projection_step_rows`](@ref).
  2. Fit the set's prior on `X` with [`allocation_set_ready`](@ref). When it gives a reason, record the Held Step with it and return a copy of `w`. Stop. The reasons are a head with fewer than two rows, rows that cover no asset in the frame of the prior, and, for a set that fits no prior, rows on which its exposure rows cover no asset.
  3. Resolve the set for the step with [`resolve_projection_entry`](@ref), from that prior, under the `strict` flag of the set. A programme set resolves its block through the shared entry of a bare head, [`resolve_block_entry`](@ref). The entry composes the Investable Mask `imsk`, resolves the block at the mask, and fits again without an asset that a distance reader of the set refuses.
  4. Build and solve the programme at `imsk` with the method that takes the entry of the step and `step`, and return its value. It reduces the geometry and `q` to the mask, adds the set's constraints, the custom objective terms and the objective, and solves on [`projection_solver`](@ref) with [`solve_projection_programme!`](@ref), which solves a second stage only under a geometry whose divergence has many minimisers. A solve that gives an allocation returns it with a zero at every asset outside the mask. Otherwise the method records the Held Step with the solver trials, and returns a copy of `w`.
@@ -846,6 +848,9 @@ end
 function project(proj::AbstractProjectionGeometry, set::ProgrammeAllocationSet,
                  q::AbstractVector, w::AbstractVector, imsk::BitVector,
                  step::Option{<:ProjectionStep})
+    if unpriced_step_hold!(step, imsk, "a reader of the rule")
+        return copy(w)
+    end
     X = projection_step_rows(step)
     reason, pr = allocation_set_ready(set, X)
     if !isnothing(reason)
@@ -864,13 +869,18 @@ Resolves the entry of a projection step with [`resolve_projection_entry`](@ref),
 
 A graph reader of the set can need more observations than the rows of the step hold, see [`graph_reader_rows_message`](@ref). A reader can also refuse every asset that the prior of the set kept. The entry of the set then raises a [`NoInvestableAssetError`](@ref), see [`allocation_set_entry_mask`](@ref). A batch solve fails on that error, and its fallback answers.
 
-A step of an Online Update holds its book instead, as it does when the prior of the set cannot fit the rows, see [`allocation_set_ready`](@ref). A reader that needs more rows than the first steps hold thus holds those steps. The fold trades from the first step whose rows allow the fit.
+A step of an Online Update holds its book instead, as it does when the prior of the set cannot fit the rows, see [`allocation_set_ready`](@ref). A reader that needs more rows than the first steps hold thus holds those steps. The fold trades from the first step whose rows allow the fit. Every reader of the set that leaves no asset raises the same error. A mask with no asset left is thus a Held Step at every reader.
+
+The entry reads the Unpriced Asset Rule of the head from `step`, through [`projection_step_unpriced`](@ref). Under [`HoldWholeStep`](@ref), a reader of the set that cannot price an asset raises an [`UnpricedAssetHold`](@ref). A prior of the set can also leave out an active asset with no report, and [`unpriced_step_hold!`](@ref) reads the mask of the entry for it. Both hold the step.
 
 # Algorithm
 
- 1. Return the entry of [`resolve_projection_entry`](@ref) on `set`, `w`, `X`, `imsk` and `pr`.
- 2. When it raises a [`NoInvestableAssetError`](@ref), record the Held Step with the message of the error through [`record_held_step!`](@ref), and return `nothing`.
- 3. Rethrow every other error.
+ 1. Resolve the entry with [`resolve_projection_entry`](@ref) on `set`, `w`, `X`, `imsk`, `pr` and the Unpriced Asset Rule of `step`.
+ 2. When it raises an [`UnpricedAssetHold`](@ref), record the Held Step with the message of the signal through [`record_held_step!`](@ref), and return `nothing`.
+ 3. When it raises a [`NoInvestableAssetError`](@ref), record the Held Step with the message of the error, and return `nothing`.
+ 4. Rethrow every other error.
+ 5. When [`unpriced_step_hold!`](@ref) holds the step on the mask of the entry, it records the Held Step. Return `nothing`.
+ 6. Return the entry.
 
 # Arguments
 
@@ -894,17 +904,27 @@ A step of an Online Update holds its book instead, as it does when the prior of 
 function projection_entry(set::ProgrammeAllocationSet, w::AbstractVector,
                           X::Option{<:ReturnsResult}, imsk::Option{BitVector},
                           pr::Option{<:AbstractPriorResult}, step::Option{<:ProjectionStep})
-    return try
-        resolve_projection_entry(set, w, X, imsk, pr)
+    entry = try
+        resolve_projection_entry(set, w, X, imsk, pr, projection_step_unpriced(step))
     catch err
+        if isa(err, UnpricedAssetHold)
+            record_held_step!(step, err.msg, nothing)
+            return nothing
+        end
         if !(isa(err, NoInvestableAssetError))
             rethrow()
         end
         record_held_step!(step,
                           "$(err.msg). The step trades nothing until the rows leave the set an asset",
                           nothing)
-        nothing
+        return nothing
     end
+    # A prior of the set leaves out an asset with no report, so the rule of the head reads
+    # the mask of the entry too.
+    if unpriced_step_hold!(step, first(entry), "a reader of the Allocation Set")
+        return nothing
+    end
+    return entry
 end
 function project(proj::GramProjection, set::BoundedAllocationSet, q::AbstractVector,
                  w::AbstractVector, ::Nothing = nothing,
@@ -996,8 +1016,8 @@ function project(proj::AbstractProjectionGeometry, e::Tuple, q::AbstractVector,
 end
 """
     resolve_projection_entry(set::BoundedAllocationSet, w::AbstractVector, X)
-    resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::ReturnsResult, imsk::Option{BitVector} = nothing, pr::Option{<:AbstractPriorResult} = allocation_set_prior(set, X))
-    resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::Nothing, imsk::Option{BitVector} = nothing, pr::Nothing = nothing)
+    resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::ReturnsResult, imsk::Option{BitVector} = nothing, pr::Option{<:AbstractPriorResult} = allocation_set_prior(set, X), unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
+    resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, X::Nothing, imsk::Option{BitVector} = nothing, pr::Nothing = nothing, unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
 
 Resolves the Allocation Set of a projection programme for one step, through the shared entry of a bare head.
 
@@ -1009,7 +1029,7 @@ The projection programme holds no block of its own, so it is a bare head of [`re
  2. Give the set the Price-Adjusted Allocation `w` with `factory(set, w)`, so a turnover ceiling, a tracking error, a risk ceiling, a custom constraint and a custom objective term that read the previous weights read the book of the step.
  3. With no rows, view the set at `imsk` with [`programme_investable_reduction`](@ref), resolve the block with [`resolve_constraint_block`](@ref) on no prior and the number of assets of the viewed set, `count(imsk)` under a mask and the length of `w` with no mask, check the bounds with [`assert_feasible_bounds`](@ref), and return `imsk`, the set and the block Result. Stop.
  4. Take the prior `pr` of the set on `X`. [`project`](@ref) passes the prior that [`allocation_set_ready`](@ref) fitted, and a direct call fits it with [`allocation_set_prior`](@ref). Form the block with [`fit_allocation_set_block`](@ref).
- 5. Resolve the block through [`resolve_block_entry`](@ref), from the intersection of `imsk` with the mask of the prior, [`investable_mask`](@ref), under the `strict` flag of the set.
+ 5. Resolve the block through [`resolve_block_entry`](@ref), from the intersection of `imsk` with the mask of the prior, [`investable_mask`](@ref). The entry reads the `strict` flag of the set and the Unpriced Asset Rule `unpriced`.
  6. Check the bounds of the step against the budget of one with [`assert_feasible_bounds`](@ref). A bound that reads the rows resolves only at stage 2 ([`bounds_read_rows`](@ref)).
  7. View the set at the mask with [`programme_investable_reduction`](@ref), for the builders. Return the mask, the viewed set and the block Result.
 
@@ -1020,12 +1040,13 @@ The projection programme holds no block of its own, so it is a bare head of [`re
   - `X`: The rows the head holds through the period, a [`ReturnsResult`](@ref), or `nothing`.
   - `imsk`: The Investable Mask of the rule, or `nothing` when the step prices every asset.
   - `pr`: The prior of the set on `X`, or `nothing` for a set that reads no rows.
+  - `unpriced`: The Unpriced Asset Rule of the head, which each reader of the set applies, see [`unpriced_asset_mask`](@ref). A set with no rows runs no reader, so it does not read the rule.
 
 # Validation
 
   - The rules of [`allocation_set_prior`](@ref), [`resolve_block_entry`](@ref) and [`assert_feasible_bounds`](@ref). A direct call on rows that cover no asset in the frame of the prior of the set raises the [`IsEmptyError`](@ref) of the fit. [`project`](@ref) does not reach this function on such rows: [`allocation_set_ready`](@ref) holds the step first.
   - The prior of the set prices at least one asset of `imsk`, through [`allocation_set_priced_mask`](@ref). Raises a [`NoInvestableAssetError`](@ref), or an [`IsNonFiniteError`](@ref) under the `strict` flag of the set. The mask of the rule and the prior of the set disagree, and the refusal names the remedy. [`projection_entry`](@ref) holds the step on the [`NoInvestableAssetError`](@ref).
-  - Under the `strict` flag of the set, no reader of the set drops an asset. Raises an [`IsNonFiniteError`](@ref).
+  - Under the `strict` flag of the set and [`DropUnpricedAsset`](@ref), no reader of the set drops an asset. Raises an [`IsNonFiniteError`](@ref). Under [`HoldWholeStep`](@ref), a reader that cannot price an asset raises an [`UnpricedAssetHold`](@ref).
 
 # Returns
 
@@ -1043,11 +1064,13 @@ end
 function resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector,
                                   X::ReturnsResult, imsk::Option{BitVector} = nothing,
                                   pr::Option{<:AbstractPriorResult} = allocation_set_prior(set,
-                                                                                           X))::Tuple
+                                                                                           X),
+                                  unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())::Tuple
     b = fit_allocation_set_block((factory(set, w), X, pr))
     imsk = investable_intersection(imsk, investable_mask(b[3]))
     # A bare head holds no block, so the flag of the head is the flag of its set.
-    imsk, _, cbrs = resolve_block_entry(no_head_block, (), imsk, (b,), X, set.strict)
+    imsk, _, cbrs = resolve_block_entry(no_head_block, (), imsk, (b,), X, set.strict;
+                                        unpriced = unpriced)
     # The entry returns after its last fit again, so the one block is resolved.
     cbr = only(cbrs)::ResolvedConstraintBlock
     assert_feasible_bounds(cbr.wb)
@@ -1055,8 +1078,8 @@ function resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector
     return imsk, setr, cbr
 end
 function resolve_projection_entry(set::ProgrammeAllocationSet, w::AbstractVector, ::Nothing,
-                                  imsk::Option{BitVector} = nothing,
-                                  ::Nothing = nothing)::Tuple
+                                  imsk::Option{BitVector} = nothing, ::Nothing = nothing,
+                                  ::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())::Tuple
     # With no rows the set fits no prior and runs no reader, so the mask is the one of the
     # rule, and stage 2 alone resolves the block. `allocation_set_prior` refuses a set that
     # reads the rows.
@@ -1084,7 +1107,7 @@ With no mask, project with the leaf of the geometry and the set. When the answer
 
 With a mask:
 
- 1. Reduce the geometry and `q` to the mask with [`investable_geometry_view`](@ref), and view the set at it.
+ 1. Return a copy of `w` when [`unpriced_step_hold!`](@ref) holds the step under [`HoldWholeStep`](@ref). Reduce the geometry and `q` to the mask with [`investable_geometry_view`](@ref), and view the set at it.
  2. When the bounds of the set at the mask do not reach the budget, by [`feasible_bounds`](@ref), record a Held Step on `step` with [`record_held_step!`](@ref), and return a copy of `w`. Stop.
  3. Project onto the reduced set with the entry with no mask, from `w` cut to the mask and not renormalised. When the answer does not meet the budget, that entry recorded the Held Step, and the method returns a copy of `w`.
  4. Return the answer with a zero at every asset outside the mask, with [`expand_investable_weights`](@ref).
@@ -1116,6 +1139,9 @@ end
 function project(proj::AbstractProjectionGeometry, set::AbstractAllocationSet,
                  q::AbstractVector, w::AbstractVector, imsk::BitVector,
                  step::Option{<:ProjectionStep})
+    if unpriced_step_hold!(step, imsk, "a reader of the rule")
+        return copy(w)
+    end
     projr, qr = investable_geometry_view(imsk, proj, q)
     setr = port_opt_view(set, findall(imsk))
     if !feasible_bounds(setr)

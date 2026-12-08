@@ -74,7 +74,7 @@ The steps of the Online Update:
  1. Compute `wh`, the Price-Adjusted Allocation of `w` over `x`.
  2. Select `idx`, the rows of the sample, with `select_rows` on `alg.sel` and the price relatives of the active assets of `rows` in the head's frame, which [`head_frame_returns`](@ref) gives. The leader in step 3 reads the raw rows, and its prior states its own source.
  3. When `idx` holds fewer rows than `leader_min_rows(alg.opt)`, set `wstar` to the uniform portfolio projected onto `set` with `alg.proj`, from `wh`, through [`leader_start`](@ref). When the bounds of the set at the active assets do not reach the budget, record a Held Step, with `wstar` as `nothing`. Otherwise set `wstar` and the mask of the leader to the result of `leader_allocation` on `alg.opt`, the sample that [`investable_sample`](@ref) gives, `wh`, `set` and `rows`. The call runs through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of the sample in the frame of the leader, the sample is too small for the leader. Then `wstar` is the result of [`leader_start`](@ref), and the leader has no mask. The mask of the step is then the intersection of the active mask of the row with the mask of the leader, so an asset that the leader cannot price leaves the step.
- 4. When `wstar` is `nothing`, the step is a Held Step, and the new allocation is a copy of `wh`.
+ 4. Under the Unpriced Asset Rule [`HoldWholeStep`](@ref), a mask of the step that leaves out an active asset holds the step. [`unpriced_step_hold!`](@ref) records the Held Step, and `wstar` is `nothing`. When `wstar` is `nothing`, the step is a Held Step, and the new allocation is a copy of `wh`.
  5. When `alg.gamma` is zero, the new allocation is `wstar`.
  6. Otherwise set `mix` to `(1 - alg.gamma) .* wstar .+ alg.gamma .* u`, where `u` is the iterate of `st`, which is `w` while every asset is active. The new allocation is the result of `blend_projection` of `mix` onto `set` with `alg.proj`, from `wh`.
  7. Write the new allocation into `st` with [`step_iterate!`](@ref), and return the state and the new allocation. `st` is the state of the rule: what the rule keeps from one update to the next, here an [`AllocationIterateState`](@ref).
@@ -641,6 +641,11 @@ function online_update!(alg::FollowTheLeader, st::Option{<:AllocationIterateStat
     # iterate parks it until the leader prices it again. A new name, because the closure
     # above captures `imsk`, and a captured binding that is assigned again is boxed.
     smsk = investable_intersection(imsk, lmsk)
+    # A leader with no damping plays its answer with no projection, so the Unpriced Asset
+    # Rule reads the mask of the leader here.
+    if !isnothing(wstar) && unpriced_step_hold!(step, smsk, "the leader")
+        wstar = nothing
+    end
     wn = if isnothing(wstar)
         copy(wh)
     elseif iszero(alg.gamma)

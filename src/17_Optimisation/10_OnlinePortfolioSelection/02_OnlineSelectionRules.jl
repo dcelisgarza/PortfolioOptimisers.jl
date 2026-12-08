@@ -204,6 +204,124 @@ struct StartAllocationRestart <: AbstractBookRestart end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype of the Unpriced Asset Rules of an online head.
+
+A rule of this family decides what a step does when a reader of the step cannot price an active asset. The readers of a step are the loss of a first-order rule, the forecaster of a rule and the held estimator of a leader. The prior, the graph readers and the exposure rows of a [`ProgrammeAllocationSet`](@ref) are readers too.
+
+Such a reader can leave out an asset that the panel marks active. Examples are a plain prior over a window with a gap, and a graph reader that meets a gap. A distance reader that refuses a row is one more. An exposure row with fewer than two cells of an asset that lists late is another. A member goes in the `unpriced` field of [`OnlinePortfolioSelection`](@ref), and every projection of the row reads it through [`projection_step_unpriced`](@ref).
+
+The family exists because a fund can take either view. [`DropUnpricedAsset`](@ref), the default, trades the step without the asset. [`HoldWholeStep`](@ref) refuses a partial book and holds the step. The family does not cover an asset that the panel marks inactive at the row. Such an asset always leaves the step, and the `relist` rule of the head decides what it gets when it lists again, see [`AbstractRelistingAlgorithm`](@ref).
+
+# Interfaces
+
+To add a member, subtype `AbstractUnpricedAssetAlgorithm` and implement the following methods:
+
+## unpriced_row_mask
+
+  - `unpriced_row_mask(unpriced::AbstractUnpricedAssetAlgorithm, amsk::Option{BitVector}) -> Option{BitVector}`: The active mask that the [`ProjectionStep`](@ref) of the row keeps for the rule. A rule that never reads it returns `nothing`.
+
+## unpriced_asset_mask
+
+  - `unpriced_asset_mask(unpriced::AbstractUnpricedAssetAlgorithm, keep::BitVector, strict::Bool, msg::AbstractString, remedy::AbstractString, empty::AbstractString; id, what::AbstractString = "them") -> BitVector`: The rule at a reader that reports the assets that it cannot price. It returns the mask that the step keeps. To hold the step, it throws an [`UnpricedAssetHold`](@ref).
+
+## unpriced_step_hold!
+
+  - `unpriced_step_hold!(unpriced::AbstractUnpricedAssetAlgorithm, step::ProjectionStep, imsk::BitVector, reader::AbstractString) -> Bool`: The rule at a mask that leaves out an asset with no report. It returns `true` when it holds the step, and then it records the Held Step on `step`.
+
+### Arguments
+
+  - `unpriced`: The concrete subtype instance.
+  - `amsk`: The active mask of the row, or `nothing` when every asset is active.
+  - `keep`: The mask of the reader without the assets that it cannot price.
+  - `strict`: The `strict` flag of the reader.
+  - `msg`, `remedy`, `empty`: The texts of the report: the finding, the remedy, and the text for an empty mask.
+  - `id`, `what`: The `_id` of the warning and the noun of the refusal.
+  - `step`: The [`ProjectionStep`](@ref) of the row.
+  - `imsk`: The Investable Mask of the reader.
+  - `reader`: The reader, as the reason of a Held Step names it.
+
+### Returns
+
+  - `amsk::Option{BitVector}`: The active mask that the step keeps.
+  - `keep::BitVector`: The mask that the step keeps.
+  - `held::Bool`: `true` when the step holds.
+
+### Examples
+
+```jldoctest
+julia> struct SilentDrop <: PortfolioOptimisers.AbstractUnpricedAssetAlgorithm end
+
+julia> PortfolioOptimisers.unpriced_row_mask(::SilentDrop, amsk) = nothing;
+
+julia> function PortfolioOptimisers.unpriced_asset_mask(::SilentDrop, keep::BitVector,
+                                                        strict::Bool, msg::AbstractString,
+                                                        remedy::AbstractString,
+                                                        empty::AbstractString; id,
+                                                        what::AbstractString = \"them\")
+           return keep
+       end;
+
+julia> function PortfolioOptimisers.unpriced_step_hold!(::SilentDrop,
+                                                        ::PortfolioOptimisers.ProjectionStep,
+                                                        ::BitVector, ::AbstractString)
+           return false
+       end;
+
+julia> PortfolioOptimisers.unpriced_asset_mask(SilentDrop(), BitVector([1, 0, 1]), false, \"\", \"\",
+                                               \"\"; id = :silent)
+3-element BitVector:
+ 1
+ 0
+ 1
+```
+
+# Related
+
+  - [`DropUnpricedAsset`](@ref)
+  - [`HoldWholeStep`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+  - [`unpriced_asset_mask`](@ref)
+  - [`AbstractRelistingAlgorithm`](@ref)
+"""
+abstract type AbstractUnpricedAssetAlgorithm <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Trades a step without an active asset that a reader of the step cannot price.
+
+This is the default rule. The asset takes a zero weight at the step. The `relist` rule of the head keeps its entry in the state of the rule. The asset comes back when the reader prices it again.
+
+Each reader keeps its own report and its own `strict` rule. A reader of a [`ProgrammeAllocationSet`](@ref) warns, and it refuses the asset under the `strict` flag of the head. A prior of a loss, of a forecaster or of a programme set leaves the asset out with no warning, as a batch optimiser does. A step whose readers leave no asset is a Held Step, see [`HeldStep`](@ref).
+
+A batch head takes this rule at every entry, so a batch fit and the online step agree.
+
+# Related
+
+  - [`AbstractUnpricedAssetAlgorithm`](@ref)
+  - [`HoldWholeStep`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+"""
+struct DropUnpricedAsset <: AbstractUnpricedAssetAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Holds the whole step when a reader of the step cannot price an asset that is active at the row.
+
+The step is a Held Step, as for a programme that does not solve, see [`HeldStep`](@ref). The projection answers the Price-Adjusted Allocation that it got, so the fund trades nothing, and the state of the rule still absorbs the row. The head warns once for the row, and the reason names the reader and the assets. A hold drops no asset, so the `strict` flag of the head does not refuse it, and a hold never throws. The step trades again at the first row at which every reader prices every active asset.
+
+Use it for a fund that refuses a partial book. The cost is a run of held steps while a reader cannot price an asset. A plain graph reader of a programme set over a window that keeps a gap holds the head until the window forgets the gap. A state that a window does not forget can hold the head for the rest of the run.
+
+# Related
+
+  - [`AbstractUnpricedAssetAlgorithm`](@ref)
+  - [`DropUnpricedAsset`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+  - [`HeldStep`](@ref)
+"""
+struct HoldWholeStep <: AbstractUnpricedAssetAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Carries the iterate of a rule, and the state that the rule keeps beside it.
 
 [`BuyAndHold`](@ref), [`AggregatingAlgorithm`](@ref) and [`SwitchingWeighting`](@ref) multiply their own allocation, and the iterate is all their state. [`PassiveAggressiveMeanReversion`](@ref), [`AntiCorrelation`](@ref), [`FollowTheLeader`](@ref) and the rules that read a Price Relative Forecast step from their book, and the iterate is the book with the weight of each asset outside the step. A rule that reads a forecast keeps the state of its forecaster beside the iterate. Each rule seeds it with the Start Allocation. While every asset is active, the iterate is the allocation that the rule returned last. At a row with an asset outside the step, the book holds a zero at that asset and the iterate keeps the entry that the `relist` rule of the head gives it, see [`parked_iterate`](@ref). So the asset comes back at that weight, where a multiplicative step from a zero would hold the zero for ever.
@@ -1661,7 +1779,7 @@ end
 
 Returns the [`ProjectionStep`](@ref) of the weighting of an [`ExpertMixture`](@ref), from the step `step` of the row, or `nothing` outside a fold.
 
-The weighting moves on the Expert Set, over the experts and not over the assets. Its step holds no rows and no Start Allocation, because both are stated over the assets. It shares the log of Held Steps with `step`, so a hold of the weighting is a hold of the row. Its relatives have no Investable Mask, so it reads no `relist` or `restart` rule.
+The weighting moves on the Expert Set, over the experts and not over the assets. Its step holds no rows and no Start Allocation, because both are stated over the assets. It shares the log of Held Steps with `step`, so a hold of the weighting is a hold of the row. Its relatives have no Investable Mask, so it reads no `relist`, `restart` or `unpriced` rule, and it holds no active mask.
 
 # Related
 
@@ -1672,8 +1790,8 @@ function expert_weighting_step(::Nothing)
     return nothing
 end
 function expert_weighting_step(step::ProjectionStep)
-    return ProjectionStep(nothing, step.ts, nothing, step.relist, step.restart, nothing,
-                          step.held)
+    return ProjectionStep(nothing, step.ts, nothing, step.relist, step.restart,
+                          step.unpriced, nothing, nothing, step.held)
 end
 """
     expert_start_allocation(alg::AbstractOnlinePortfolioSelectionAlgorithm, w::AbstractVector)
@@ -1883,8 +2001,9 @@ function UniversalPortfolio(; N::Integer, n_experts::Integer = 2000, alpha::Num_
     return ExpertMixture(; experts = experts, alg = alg, eset = eset)
 end
 export ResumeRelisting, ResetRelisting, ZeroRelisting, UniformRestart,
-       StartAllocationRestart, BuyAndHold, ConstantRebalancedPortfolio, NewtonStep,
-       LinearSlack, QuadraticSlack, PassiveAggressiveMeanReversion, OwnPoint, BlendPoint,
-       ExpertMixture, UniversalPortfolio
-public AbstractRelistingAlgorithm, AbstractBookRestart, AbstractPassiveAggressiveSlack,
-       passive_aggressive_step
+       StartAllocationRestart, DropUnpricedAsset, HoldWholeStep, BuyAndHold,
+       ConstantRebalancedPortfolio, NewtonStep, LinearSlack, QuadraticSlack,
+       PassiveAggressiveMeanReversion, OwnPoint, BlendPoint, ExpertMixture,
+       UniversalPortfolio
+public AbstractRelistingAlgorithm, AbstractBookRestart, AbstractUnpricedAssetAlgorithm,
+       AbstractPassiveAggressiveSlack, passive_aggressive_step

@@ -333,13 +333,14 @@ end
 """
     graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult,
                       rd::ReturnsResult, strict::Bool,
-                      owner::AbstractString = "this optimiser") -> Option{BitVector}
+                      owner::AbstractString = "this optimiser",
+                      unpriced = DropUnpricedAsset()) -> Option{BitVector}
 
 Compose the Investable Mask with the assets that the plain graph readers of a fit can read, at the entry of the fit.
 
 A graph reader that reads the returns data meets each gap that a mask-aware prior filled in its own returns only, see [`scenario_fill`](@ref). The `ce` of the reader decides what the gap is. A mask-aware `ce` reads the observed cells, so this function keeps the asset. A plain `ce` has no correct answer for a gapped sample. So this function drops each kept asset that holds a non-finite cell in the rows that the readers read, as a plain estimator over an Asset Panel leaves the asset out of its Coverage Universe. The asset then departs as a non-investable asset: [`investable_reduction`](@ref) announces it, the fit gives it a zero weight, and it is listed on the Non-Investable Axis.
 
-The fit warns once, and the warning names the owner of the readers, the assets and the two remedies of [`graph_gap_remedy`](@ref). Under `strict = true` the fit refuses the gap instead. A reader that states the prior as its source, `x_src = PriorSource()`, reads the returns of the prior, where a kept column is finite, so this function keeps every asset for it. Each reader states its own source, so [`graph_reader_gaps`](@ref) finds the gaps reader by reader.
+The fit warns once, and the warning names the owner of the readers, the assets and the two remedies of [`graph_gap_remedy`](@ref). Under `strict = true` the fit refuses the gap instead. The Unpriced Asset Rule `unpriced` applies the report through [`unpriced_asset_mask`](@ref). The entry of the projection programme of an online head passes the rule of the head, and every other fit passes [`DropUnpricedAsset`](@ref). A reader that states the prior as its source, `x_src = PriorSource()`, reads the returns of the prior, where a kept column is finite, so this function keeps every asset for it. Each reader states its own source, so [`graph_reader_gaps`](@ref) finds the gaps reader by reader.
 
 Every fit that calls [`feature_readable_mask`](@ref) calls this function on the mask that it gives. A direct call of a graph verb has no entry of a fit, so it refuses the gap with [`assert_graph_readable`](@ref).
 
@@ -347,7 +348,7 @@ Every fit that calls [`feature_readable_mask`](@ref) calls this function on the 
 
  1. Find the assets that hold a non-finite cell in the rows that the plain readers of `x` read, with [`graph_reader_gaps`](@ref). Return `imsk` when no plain reader reads the returns.
  2. Keep the assets that `imsk` keeps. Return `imsk` when none of them holds a gap.
- 3. Refuse under `strict`. Otherwise warn, and return `imsk` with those assets dropped.
+ 3. Apply `unpriced` with [`unpriced_asset_mask`](@ref) to `imsk` with those assets dropped, and return its mask.
 
 # Arguments
 
@@ -357,11 +358,12 @@ Every fit that calls [`feature_readable_mask`](@ref) calls this function on the 
   - $(arg_dict[:rd])
   - `strict`: The `strict` field of the optimiser. `true` refuses a gap in place of the warning.
   - `owner`: The owner of the readers, as the message names it. The mask of a block of a [`ProgrammeAllocationSet`](@ref), [`allocation_set_entry_mask`](@ref), gives `"the Allocation Set"`.
+  - `unpriced`: The Unpriced Asset Rule, an [`AbstractUnpricedAssetAlgorithm`](@ref).
 
 # Validation
 
-  - Under `strict = true`, no kept asset holds a non-finite cell in `X`. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
+  - The rules of [`unpriced_asset_mask`](@ref). Under [`DropUnpricedAsset`](@ref) and `strict = true`, no kept asset holds a non-finite cell in `X`. Raises an [`IsNonFiniteError`](@ref).
+  - Under [`DropUnpricedAsset`](@ref), at least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
 
 # Returns
 
@@ -377,7 +379,8 @@ Every fit that calls [`feature_readable_mask`](@ref) calls this function on the 
 """
 function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult,
                            rd::ReturnsResult, strict::Bool,
-                           owner::AbstractString = "this optimiser")
+                           owner::AbstractString = "this optimiser",
+                           unpriced = DropUnpricedAsset())
     gap = graph_reader_gaps(x, pr, rd)
     if isnothing(gap)
         return imsk
@@ -390,14 +393,12 @@ function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult
     end
     assets = isnothing(rd.nx) ? findall(gap) : rd.nx[gap]
     msg = "a graph reader of $(owner) reads the returns data with a plain moment estimator, and the rows that it reads hold a gap for $(count(gap)) asset(s) that the prior kept: $(assets). A plain moment estimator has no correct answer for a gapped sample"
-    @argcheck(!strict,
-              IsNonFiniteError("$(msg), and `strict = true` refuses the gap. $(graph_gap_remedy)"))
-    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(graph_gap_remedy) Pass `strict = true` to refuse the gap.",
-          maxlog = log_limit(:warn), _id = @log_id())
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
-    @argcheck(any(keep),
-              NoInvestableAssetError("every asset that the prior kept holds a gap in the rows that a plain graph reader of $(owner) reads, so the fit has no asset left. $(graph_gap_remedy)"))
-    return keep
+    # The Unpriced Asset Rule is defined with the online head, after this file, so the
+    # argument holds no bound. A fit outside an online head passes the default.
+    return unpriced_asset_mask(unpriced, keep, strict, msg, graph_gap_remedy,
+                               "every asset that the prior kept holds a gap in the rows that a plain graph reader of $(owner) reads, so the fit has no asset left.";
+                               id = @log_id(), what = "the gap")
 end
 # A graph reader answers for the moment estimators that it holds, as a wrapper does (#2648).
 # `fit_rows_message` documents every method.
@@ -500,19 +501,20 @@ end
 """
     distance_reader_refusal_mask(err::DistanceReaderRefusalError, imsk::Option{<:BitVector},
                                  rd::ReturnsResult, strict::Bool,
-                                 owner::AbstractString = "this optimiser") -> BitVector
+                                 owner::AbstractString = "this optimiser",
+                                 unpriced = DropUnpricedAsset()) -> BitVector
 
 Compose the Investable Mask with the assets that a distance reader of a fit refused, after the fit caught the refusal.
 
 A distance reader can refuse an asset that the prior keeps, see [`DistanceReaderRefusalError`](@ref). The fit learns of the refusal only when the reader has estimated its distance matrix, after [`investable_reduction`](@ref). So the fit catches the error around the call of its own reader, takes the mask from this function, and fits again from the same prior result with that mask. A fit with no refusal does no extra work. The asset then departs as a non-investable asset: the reduction announces it, the fit gives it a zero weight, and it is listed on the Non-Investable Axis. This is the rule of [`graph_reader_mask`](@ref) for a plain reader that meets a gap.
 
-The fit warns once, and the warning names the owner of the reader, the assets, the two causes and a remedy for each cause. Under `strict = true` the fit refuses the assets instead.
+The fit warns once, and the warning names the owner of the reader, the assets, the two causes and a remedy for each cause. Under `strict = true` the fit refuses the assets instead. The Unpriced Asset Rule `unpriced` applies the report through [`unpriced_asset_mask`](@ref), as in [`graph_reader_mask`](@ref).
 
 # Algorithm
 
  1. Take the indices `cols` of the full universe that the columns `err.idx` of the reduced universe name. The reduced universe is `findall(imsk)`, or every asset when `imsk` is `nothing`.
- 2. Refuse under `strict`. Otherwise warn.
- 3. Return `imsk` with `cols` set to `false`.
+ 2. Set `cols` to `false` in `imsk`.
+ 3. Apply `unpriced` with [`unpriced_asset_mask`](@ref) to the mask, and return its mask.
 
 # Arguments
 
@@ -521,11 +523,12 @@ The fit warns once, and the warning names the owner of the reader, the assets, t
   - $(arg_dict[:rd]) It is the returns data on the full universe, read for the asset names.
   - `strict`: The `strict` field of the optimiser. `true` refuses the assets in place of the warning.
   - `owner`: The owner of the reader, as the message names it. The shared entry of a JuMP head, [`resolve_block_entry`](@ref), gives `"the Allocation Set"` for a reader of a block of a [`ProgrammeAllocationSet`](@ref), so the user can find the `ple` or the `cte` to change.
+  - `unpriced`: The Unpriced Asset Rule, an [`AbstractUnpricedAssetAlgorithm`](@ref).
 
 # Validation
 
-  - Under `strict = true`, the reader refuses no asset. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
+  - The rules of [`unpriced_asset_mask`](@ref). Under [`DropUnpricedAsset`](@ref) and `strict = true`, the reader refuses no asset. Raises an [`IsNonFiniteError`](@ref).
+  - Under [`DropUnpricedAsset`](@ref), at least one asset stays. Raises a [`NoInvestableAssetError`](@ref), which a solve of [`optimise`](@ref) catches, so its fallback chain runs.
 
 # Returns
 
@@ -542,20 +545,17 @@ The fit warns once, and the warning names the owner of the reader, the assets, t
 function distance_reader_refusal_mask(err::DistanceReaderRefusalError,
                                       imsk::Option{<:BitVector}, rd::ReturnsResult,
                                       strict::Bool,
-                                      owner::AbstractString = "this optimiser")
+                                      owner::AbstractString = "this optimiser",
+                                      unpriced = DropUnpricedAsset())
     keep = isnothing(imsk) ? trues(size(rd.X, 2)) : copy(imsk)
     cols = findall(keep)[err.idx]
     keep[cols] .= false
     assets = isnothing(rd.nx) ? cols : rd.nx[cols]
     msg = "a distance reader of $(owner) cannot estimate the correlation of $(length(cols)) asset(s) that the prior kept: $(assets). An asset with zero variance gives such a row, so does an asset that the `CoveragePolicy` of the `ce` of the reader refuses, and so does an asset whose diagonal entry of a `PrecomputedDistance` is `NaN`"
     remedy = "To keep an asset that the `CoveragePolicy` refuses, give the reader the `CoveragePolicy` of the prior, or state the prior as its source, `x_src = PriorSource()`. To keep an asset with zero variance, give the reader an estimator that defines the dependence of a constant, such as `GerberCovariance`."
-    @argcheck(!strict,
-              IsNonFiniteError("$(msg), and `strict = true` refuses them. $(remedy)"))
-    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
-          maxlog = log_limit(:warn), _id = @log_id())
-    @argcheck(any(keep),
-              NoInvestableAssetError("a distance reader of $(owner) refuses every asset that the prior kept, so the fit has no asset left. $(remedy)"))
-    return keep
+    return unpriced_asset_mask(unpriced, keep, strict, msg, remedy,
+                               "a distance reader of $(owner) refuses every asset that the prior kept, so the fit has no asset left.";
+                               id = @log_id())
 end
 """
     distance_reader_call(f, args...; kwargs...)

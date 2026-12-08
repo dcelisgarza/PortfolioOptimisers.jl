@@ -255,19 +255,18 @@ function fit_allocation_set_block(b::Tuple{ProgrammeAllocationSet, ReturnsResult
     return b
 end
 """
-    allocation_set_priced_mask(imsk::Option{BitVector}, pmsk::Nothing, X::ReturnsResult, strict::Bool)
-    allocation_set_priced_mask(imsk::Option{BitVector}, pmsk::BitVector, X::ReturnsResult, strict::Bool)
+    allocation_set_priced_mask(imsk::Option{BitVector}, pmsk::Nothing, X::ReturnsResult, strict::Bool, unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
+    allocation_set_priced_mask(imsk::Option{BitVector}, pmsk::BitVector, X::ReturnsResult, strict::Bool, unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
 
 Intersects the Investable Mask of a JuMP head with the assets that the prior of a block of a set prices.
 
-The prior of a set reads the rows of the online head, and the prior of the head reads its own rows. A young asset that the head keeps can then have no price in the prior of the set, when the `pe` of the set is plain and the prior of the head is mask-aware. A ceiling, a floor or a tracking error of the set would read `NaN` at that asset. So the asset departs from every block, as an asset that a distance reader refuses departs, see [`distance_reader_refusal_mask`](@ref). The function warns once, and it names the assets and the remedies. Under `strict` it refuses them. An asset that the head already left out raises no warning.
+The prior of a set reads the rows of the online head, and the prior of the head reads its own rows. A young asset that the head keeps can then have no price in the prior of the set, when the `pe` of the set is plain and the prior of the head is mask-aware. A ceiling, a floor or a tracking error of the set would read `NaN` at that asset. So the asset departs from every block, as an asset that a distance reader refuses departs, see [`distance_reader_refusal_mask`](@ref). The function warns once, and it names the assets and the remedies. Under `strict` it refuses them. An asset that the head already left out raises no warning. The Unpriced Asset Rule `unpriced` applies the report through [`unpriced_asset_mask`](@ref).
 
 # Algorithm
 
  1. When `pmsk` is `nothing`, the prior of the set prices every asset. Return `imsk`.
  2. Find the assets that `imsk` keeps and `pmsk` leaves out. A `nothing` mask keeps every asset. When there is none, return the intersection of the two masks.
- 3. Refuse the assets under `strict`. Otherwise warn, and name them from `X.nx`, or by their indices when `X` has no names.
- 4. Return the intersection of the two masks.
+ 3. Name the assets from `X.nx`, or by their indices when `X` has no names. Apply `unpriced` with [`unpriced_asset_mask`](@ref) to the intersection of the two masks, and return its mask.
 
 # Arguments
 
@@ -275,11 +274,12 @@ The prior of a set reads the rows of the online head, and the prior of the head 
   - `pmsk`: The Investable Mask of the prior of the set, [`investable_mask`](@ref).
   - `X`: The rows of the set, read for the asset names.
   - `strict`: The `strict` flag of the set, which holds the flag of the online head.
+  - `unpriced`: The Unpriced Asset Rule of the head.
 
 # Validation
 
-  - Under `strict = true`, the prior of the set prices every asset that `imsk` keeps. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), on which a batch solve fails and the entry of a projection programme holds the step.
+  - The rules of [`unpriced_asset_mask`](@ref). Under [`DropUnpricedAsset`](@ref) and `strict = true`, the prior of the set prices every asset that `imsk` keeps. Raises an [`IsNonFiniteError`](@ref).
+  - Under [`DropUnpricedAsset`](@ref), at least one asset stays. Raises a [`NoInvestableAssetError`](@ref), on which a batch solve fails and the entry of a projection programme holds the step.
 
 # Returns
 
@@ -292,11 +292,13 @@ The prior of a set reads the rows of the online head, and the prior of the head 
   - [`investable_mask`](@ref)
 """
 function allocation_set_priced_mask(imsk::Option{BitVector}, ::Nothing, ::ReturnsResult,
-                                    ::Bool)
+                                    ::Bool,
+                                    ::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     return imsk
 end
 function allocation_set_priced_mask(imsk::Option{BitVector}, pmsk::BitVector,
-                                    X::ReturnsResult, strict::Bool)
+                                    X::ReturnsResult, strict::Bool,
+                                    unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     held = something(imsk, trues(length(pmsk)))
     keep = held .& pmsk
     gap = held .& .!pmsk
@@ -306,30 +308,25 @@ function allocation_set_priced_mask(imsk::Option{BitVector}, pmsk::BitVector,
     assets = something(X.nx, eachindex(gap))[gap]
     msg = "the prior of the Allocation Set cannot price $(count(gap)) asset(s) that the programme keeps: $(assets). An asset outside the Coverage Universe of the set prior over the rows that it reads has no mean, no covariance and no loadings for a ceiling, a floor or a tracking error to read"
     remedy = "To keep them, give the set a `pe` whose universe covers the programme's, a mask-aware one under a `CoveragePolicy` or the prior of the held estimator, or shorten the window that the set reads."
-    @argcheck(!strict,
-              IsNonFiniteError("$(msg), and `strict = true` refuses them. $(remedy)"))
-    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
-          maxlog = log_limit(:warn), _id = @log_id())
-    @argcheck(any(keep),
-              NoInvestableAssetError("the prior of the Allocation Set prices no asset that the programme keeps, so the fit has no asset left. $(remedy)"))
-    return keep
+    return unpriced_asset_mask(unpriced, keep, strict, msg, remedy,
+                               "the prior of the Allocation Set prices no asset that the programme keeps, so the fit has no asset left.";
+                               id = @log_id())
 end
 """
-    exposure_fit_mask(imsk::Option{BitVector}, gap::Nothing, X::ReturnsResult, strict::Bool)
-    exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsResult, strict::Bool)
+    exposure_fit_mask(imsk::Option{BitVector}, gap::Nothing, X::ReturnsResult, strict::Bool, unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
+    exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsResult, strict::Bool, unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
 
 Composes the Investable Mask of a head with the assets that the exposure rows of a set can cover on the rows of the step.
 
 A set that fits no prior has no mask from a prior, see [`allocation_set_prior`](@ref). An exposure row over a [`FactorSpace`](@ref) that fits its loadings on the rows needs two cells of each asset, see [`regression_fit_gaps`](@ref). An asset that lists late has fewer cells while the window holds its first rows.
 
-The asset then departs from the step, as an asset that the prior of a set cannot price departs, see [`allocation_set_priced_mask`](@ref). It comes back at the first step at which the rows hold two cells of it. The function warns once, and names the assets. Under `strict` it refuses them. An asset that the head already left out raises no warning.
+The asset then departs from the step, as an asset that the prior of a set cannot price departs, see [`allocation_set_priced_mask`](@ref). It comes back at the first step at which the rows hold two cells of it. The function warns once, and names the assets. Under `strict` it refuses them. An asset that the head already left out raises no warning. The Unpriced Asset Rule `unpriced` applies the report through [`unpriced_asset_mask`](@ref).
 
 # Algorithm
 
  1. When `gap` is `nothing`, the rows cover every asset. Return `imsk`.
  2. Keep the marks of the assets that `imsk` keeps. When none is left, return `imsk`.
- 3. Refuse the assets under `strict`. Otherwise warn, and name them from `X.nx`, or by their indices when `X` has no names.
- 4. Return `imsk` with the marked assets dropped.
+ 3. Name the assets from `X.nx`, or by their indices when `X` has no names. Apply `unpriced` with [`unpriced_asset_mask`](@ref) to `imsk` with the marked assets dropped, and return its mask.
 
 # Arguments
 
@@ -337,11 +334,12 @@ The asset then departs from the step, as an asset that the prior of a set cannot
   - `gap`: The assets that the exposure rows cannot cover, [`exposure_fit_gaps`](@ref), or `nothing`.
   - `X`: The rows of the set, read for the asset names.
   - `strict`: The `strict` flag of the set, which holds the flag of the online head ([`resolve_allocation_set`](@ref)).
+  - `unpriced`: The Unpriced Asset Rule of the head.
 
 # Validation
 
-  - Under `strict = true`, the rows cover every asset that `imsk` keeps. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), on which a batch solve fails and the entry of a projection programme holds the step.
+  - The rules of [`unpriced_asset_mask`](@ref). Under [`DropUnpricedAsset`](@ref) and `strict = true`, the rows cover every asset that `imsk` keeps. Raises an [`IsNonFiniteError`](@ref).
+  - Under [`DropUnpricedAsset`](@ref), at least one asset stays. Raises a [`NoInvestableAssetError`](@ref), on which a batch solve fails and the entry of a projection programme holds the step.
 
 # Returns
 
@@ -353,11 +351,13 @@ The asset then departs from the step, as an asset that the prior of a set cannot
   - [`exposure_fit_gaps`](@ref)
   - [`allocation_set_priced_mask`](@ref)
 """
-function exposure_fit_mask(imsk::Option{BitVector}, ::Nothing, ::ReturnsResult, ::Bool)
+function exposure_fit_mask(imsk::Option{BitVector}, ::Nothing, ::ReturnsResult, ::Bool,
+                           ::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     return imsk
 end
 function exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsResult,
-                           strict::Bool)
+                           strict::Bool,
+                           unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     # A user space states the gaps through `space_fit_gaps`, and its vector can be a field of
     # the space, so the composition copies it and writes nothing into it.
     gap = isnothing(imsk) ? gap : gap .& imsk
@@ -367,18 +367,14 @@ function exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsRe
     assets = something(X.nx, eachindex(gap))[gap]
     msg = "an exposure row of the Allocation Set fits its loadings on the rows of the step, and the rows hold fewer than two cells of $(count(gap)) asset(s) that the programme keeps: $(assets). A regression with an intercept needs two cells of each asset"
     remedy = "The asset comes back at the first step at which the rows hold two of its cells. To keep it now, state the loadings on the space, `FactorSpace(; re = Regression(; M = M))`."
-    @argcheck(!strict,
-              IsNonFiniteError("$(msg), and `strict = true` refuses them. $(remedy)"))
-    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
-          maxlog = log_limit(:warn), _id = @log_id())
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
-    @argcheck(any(keep),
-              NoInvestableAssetError("the rows of the step hold two cells of no asset that the programme keeps, so the exposure rows of the Allocation Set cover no asset. $(remedy)"))
-    return keep
+    return unpriced_asset_mask(unpriced, keep, strict, msg, remedy,
+                               "the rows of the step hold two cells of no asset that the programme keeps, so the exposure rows of the Allocation Set cover no asset.";
+                               id = @log_id())
 end
 """
-    allocation_set_entry_mask(imsk::Option{BitVector}, b::Tuple{ProgrammeAllocationSet, ReturnsResult, Nothing})
-    allocation_set_entry_mask(imsk::Option{BitVector}, b::Tuple{ProgrammeAllocationSet, ReturnsResult, AbstractPriorResult})
+    allocation_set_entry_mask(imsk::Option{BitVector}, b::Tuple{ProgrammeAllocationSet, ReturnsResult, Nothing}, unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
+    allocation_set_entry_mask(imsk::Option{BitVector}, b::Tuple{ProgrammeAllocationSet, ReturnsResult, AbstractPriorResult}, unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
 
 Intersects the Investable Mask of a JuMP head with the mask of a block of a set, at the entry of the head.
 
@@ -386,9 +382,11 @@ The shared entry [`resolve_block_entry`](@ref) folds the function over the entri
 
 A set that fits no prior has no distance reader. Its exposure rows can still fit their basis on the rows, and an asset that such a fit cannot cover departs, see [`exposure_fit_mask`](@ref).
 
+Each reader that reports an asset that it cannot price applies the Unpriced Asset Rule `unpriced`, see [`unpriced_asset_mask`](@ref). A JuMP head passes [`DropUnpricedAsset`](@ref), and the bare head of the projection programme passes the rule of the online head.
+
 # Algorithm
 
- 1. When the prior `pr` of the entry is `nothing`, compose `imsk` with the assets that the exposure rows cover on `X`, [`exposure_fit_mask`](@ref), under the `strict` flag of the set. Return it.
+ 1. When the prior `pr` of the entry is `nothing`, compose `imsk` with the assets that the exposure rows cover on `X`, [`exposure_fit_mask`](@ref). The composition reads the `strict` flag of the set and `unpriced`. Return it.
  2. Read the `strict` flag of the set, which holds the flag of the online head ([`resolve_allocation_set`](@ref)).
  3. Intersect `imsk` with the assets that `pr` prices, with [`allocation_set_priced_mask`](@ref).
  4. Compose the result with the assets that a [`FeatureDistance`](@ref) of the readers `ple` and `cte` of the set can read, [`feature_readable_mask`](@ref), on `X`.
@@ -399,10 +397,11 @@ A set that fits no prior has no distance reader. Its exposure rows can still fit
 
   - `imsk`: The Investable Mask of the head and of the blocks before this one, or `nothing` when every asset is investable.
   - `b`: The fitted entry `(set, X, pr)`, from [`fit_allocation_set_block`](@ref).
+  - `unpriced`: The Unpriced Asset Rule of the head.
 
 # Validation
 
-  - The rules of [`allocation_set_priced_mask`](@ref), [`feature_readable_mask`](@ref), [`graph_reader_mask`](@ref) and [`exposure_fit_mask`](@ref), under the `strict` flag of the set.
+  - The rules of [`allocation_set_priced_mask`](@ref), [`feature_readable_mask`](@ref), [`graph_reader_mask`](@ref) and [`exposure_fit_mask`](@ref), under the `strict` flag of the set and `unpriced`.
   - Each reader of the set can fit the rows of the set over the assets of the result. Raises a [`NoInvestableAssetError`](@ref) that names the cause otherwise.
 
 # Returns
@@ -417,19 +416,22 @@ A set that fits no prior has no distance reader. Its exposure rows can still fit
   - [`resolve_allocation_set_block`](@ref)
 """
 function allocation_set_entry_mask(imsk::Option{BitVector},
-                                   b::Tuple{ProgrammeAllocationSet, ReturnsResult, Nothing})
+                                   b::Tuple{ProgrammeAllocationSet, ReturnsResult, Nothing},
+                                   unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     set, X, _ = b
-    return exposure_fit_mask(imsk, exposure_fit_gaps(set.cbe.lcse, X), X, set.strict)
+    return exposure_fit_mask(imsk, exposure_fit_gaps(set.cbe.lcse, X), X, set.strict,
+                             unpriced)
 end
 function allocation_set_entry_mask(imsk::Option{BitVector},
                                    b::Tuple{ProgrammeAllocationSet, ReturnsResult,
-                                            AbstractPriorResult})
+                                            AbstractPriorResult},
+                                   unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     set, X, pr = b
     strict = set.strict
     readers = (set.ple, set.cte)
-    pmsk = allocation_set_priced_mask(imsk, investable_mask(pr), X, strict)
+    pmsk = allocation_set_priced_mask(imsk, investable_mask(pr), X, strict, unpriced)
     msk = graph_reader_mask(readers, feature_readable_mask(readers, pmsk, X), pr, X, strict,
-                            "the Allocation Set")
+                            "the Allocation Set", unpriced)
     # A reader of the set with a row limit fails the solve, as one of the head does (#2648).
     msg = graph_reader_rows_message(readers, msk, pr, X)
     @argcheck(isnothing(msg),
@@ -480,7 +482,8 @@ end
 """
     resolve_block_entry(f, args::Tuple, imsk::Option{BitVector}, blocks::Tuple,
                         rd::ReturnsResult, strict::Bool;
-                        rmsk::Option{BitVector} = nothing) -> Tuple
+                        rmsk::Option{BitVector} = nothing,
+                        unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset()) -> Tuple
 
 Resolves every block of a head at its entry, with one refusal branch for the readers of every block. This is the shared entry for a list of blocks.
 
@@ -504,10 +507,11 @@ A distance reader of a block, its `cte` or its `ple`, can refuse an asset that i
   - `rd`: The rows of the head on its full universe, read for the asset names of a refusal.
   - `strict`: The `strict` flag of the readers of the block of the head.
   - `rmsk`: The mask of a fit again after a refusal, or `nothing` on the first fit.
+  - `unpriced`: The Unpriced Asset Rule that every reader of the entry applies, see [`unpriced_asset_mask`](@ref). A JuMP head passes the default, [`DropUnpricedAsset`](@ref), and the bare head of the projection programme passes the rule of the online head.
 
 # Validation
 
-  - The rules of [`allocation_set_entry_mask`](@ref) and [`distance_reader_refusal_mask`](@ref).
+  - The rules of [`allocation_set_entry_mask`](@ref) and [`distance_reader_refusal_mask`](@ref), under `unpriced`.
 
 # Returns
 
@@ -522,8 +526,13 @@ A distance reader of a block, its `cte` or its `ple`, can refuse an asset that i
 """
 function resolve_block_entry(f::F, args::Tuple, imsk::Option{BitVector}, blocks::Tuple,
                              rd::ReturnsResult, strict::Bool;
-                             rmsk::Option{BitVector} = nothing) where {F}
-    imsk = isnothing(rmsk) ? foldl(allocation_set_entry_mask, blocks; init = imsk) : rmsk
+                             rmsk::Option{BitVector} = nothing,
+                             unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset()) where {F}
+    imsk = if isnothing(rmsk)
+        foldl((m, b) -> allocation_set_entry_mask(m, b, unpriced), blocks; init = imsk)
+    else
+        rmsk
+    end
     head, hcbrs = f(imsk, args...)
     cbrs = (hcbrs..., map(b -> resolve_allocation_set_block(b, imsk), blocks)...)
     i = findfirst(x -> x isa DistanceReaderRefusalError, cbrs)
@@ -541,7 +550,8 @@ function resolve_block_entry(f::F, args::Tuple, imsk::Option{BitVector}, blocks:
     end
     return resolve_block_entry(f, args, imsk, blocks, rd, strict;
                                rmsk = distance_reader_refusal_mask(cbrs[i], imsk, rd, s,
-                                                                   owner))
+                                                                   owner, unpriced),
+                               unpriced = unpriced)
 end
 """
     no_head_block(imsk::Option{BitVector}) -> Tuple

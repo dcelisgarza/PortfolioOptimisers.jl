@@ -635,3 +635,71 @@ Rejected alternatives:
    such an asset then had no rule.
 4. **The literal zero of buy-and-hold as the default of `BuyAndHold`.** An asset that lists after the start
    would never be bought, which ADR 0162 rules out for the default.
+
+## Amendment (2026-12-08): an Unpriced Asset Rule on the head
+
+Issue #2599, the ruling of the maintainer of 2026-12-05. The amendment *a reader that cannot price a
+leg removes it from the step* gave one answer to an asset that the panel marks active and that a
+reader of the step cannot price: the step trades without it. That answer is one valid rule. A user
+who reads a missing price as a missing fact can want the step to wait instead. So the choice is a
+field of the head, as `relist` and `restart` are.
+
+**`unpriced`, an `AbstractUnpricedAssetAlgorithm`.** `DropUnpricedAsset()`, the default, is the rule
+of the amendment above: each reader keeps its report, and each reader keeps its `strict` rule.
+`HoldWholeStep()` holds the whole step: the step is a Held Step of ADR 0159 and ADR 0160, the book
+drifts with the prices, and the state of the rule moves as at any Held Step. The field takes no
+schedule. A batch head passes `DropUnpricedAsset()`, so a batch fit and the fold of the same head
+over the same rows agree (#2503). An asset that the panel marks inactive leaves the step under both
+members, so the rule reads only the active assets of the row.
+
+**The step carries the rule.** `ProjectionStep` holds `unpriced` beside `relist` and `restart`, and
+`projection_step_unpriced` reads it. It also holds `amsk`, the active mask of the row, which
+`unpriced_row_mask` keeps only under `HoldWholeStep`. Under the default it is `nothing`, so the step
+holds no new data.
+
+**The rule acts at two kinds of reader.**
+
+- The readers that warn and drop: the graph readers and the distance readers of a programme set, the
+  prior of the set and its exposure rows. Each passes the mask without the asset, and the text of its
+  report, to one function, `unpriced_asset_mask`. Under the default it warns, refuses under `strict`,
+  and returns the mask. Under `HoldWholeStep` it raises the internal signal `UnpricedAssetHold`,
+  which `projection_entry` turns into the Held Step.
+- The readers that drop with no report: the loss of a first-order rule, a forecaster, the prior of a
+  loss or of a programme set. Their mask reaches `project`, or the entry of the programme, or the
+  leader of a `FollowTheLeader`. There `unpriced_step_hold!` compares it with the active mask of the
+  row, and under `HoldWholeStep` it holds the step when the mask leaves out an active asset. A leader
+  with `gamma = 0` plays its answer with no projection, so it calls the function itself.
+
+**A mask with no asset left is a Held Step under every member.** Before this amendment, the exposure
+rows of a set that covered no asset of the mask raised an `IsEmptyError` out of the fold, at a row at
+which every other asset departs and one asset lists. A prior of the set that priced no asset of the
+mask of the rule raised the same error out of `project`. The graph readers raised a
+`NoInvestableAssetError` there, which `projection_entry` already took as a Held Step. Now every
+reader raises `NoInvestableAssetError`, so the step holds at every reader, and a batch head gives an
+`OptimisationFailure` that its fallback answers.
+
+**The default path costs nothing per row.** The least time of `optimise` over 300 rows of 40
+assets, two processes for each tree, alternated, on one thread, at `5bc8ec3ab36` (*before*) and with
+the change (*after*). *static* is a panel with no mark, and *tv* is a time-varying panel with a late
+listing and a departure. The programme set runs over 60 rows of eight assets of *tv*. The bytes are
+those of one run.
+
+| Head | Runs | Before µs | After µs | After / before | Before B | After B | Δ B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ExponentiatedGradient`, static | 400 | 696 | 695 | -0.1 % | 1535352 | 1535480 | +128 |
+| `ExponentiatedGradient`, tv | 400 | 1389 | 1179 | -15.1 % | 2545976 | 2546104 | +128 |
+| `GradientProjection`, `RiskLoss`, tv | 60 | 102981 | 98097 | -4.7 % | 61838440 | 61838728 | +288 |
+| `ExponentiatedGradient`, `ProgrammeAllocationSet`, tv | 20 | 396960 | 388780 | -2.1 % | 29880848 | 29881264 | +416 |
+
+The times are within the noise between runs. The bytes rise by 128 to 416 bytes per run, not per
+row: each construction of a head walks its fields for the frames of its readers, and the new field
+adds to it, as the two fields of the amendment above did.
+
+Rejected alternatives:
+
+1. **Reuse `NoInvestableAssetError` as the signal of a hold.** One error would then mean two things,
+   and a reader with no asset left could not be told from a reader that holds by rule.
+2. **A third member that parks the unpriced asset at its weight.** The ruling leaves room for
+   `ParkUnpricedAsset()`, and the family takes it with no change to the field.
+3. **A schedule on the field.** The rule is a property of the user's reading of a missing price, not
+   of time.

@@ -19,7 +19,7 @@ A given `w0` is over the pinned names, and the head pins and views it with them.
 
 **An inactive asset leaves the step, and a Held Gap reads as cash.** At an asset that the panel marks inactive at a row, the step of every rule leaves the asset out, and the new allocation holds a zero there, as a batch head does with an asset outside its Coverage Universe. The return of an inactive asset is not read, also when it is finite. A non-finite return at an active asset with a non-zero weight is a Held Gap, which warns by default and refuses under `strict`. The step reads `x = 1` there, as if the leg held cash. At an asset to which the recursion gives no weight, the gap is silent. The rows buffer keeps the cell as `NaN`, with the row's active mask beside it. Every statistic over the rows reads them as the batch verb reads a Returns Result, and reduces to its own Coverage Universe. Such a statistic is the mean of a forecaster, the prior of a Risk Loss or of a programme set, or the re-solve of a leader. A plain estimator drops an asset with a gap anywhere in its window. A mask-aware estimator answers the asset from the rows it has. A kernel over the rows reads the active assets of the last row, and reads a gap in an earlier row as one. A row at which no asset is active states no universe. The step then reads `x = 1` at every asset, and `optimise(opt)` with no data gives an [`OptimisationFailure`](@ref), which the fallback answers.
 
-A reader of a statistic that cannot price an active leg removes it from the step too, and the new allocation holds a zero there. The readers are the loss of a first-order rule, the forecaster of a rule, the held estimator of a leader and the prior of a programme set. Each admits the leg again when it can price it.
+A reader of a statistic that cannot price an active leg removes it from the step too, and the new allocation holds a zero there. The readers are the loss of a first-order rule, the forecaster of a rule, the held estimator of a leader and the prior of a programme set. Each admits the leg again when it can price it. **The `unpriced` rule decides this case.** [`DropUnpricedAsset`](@ref), the default, trades the step without the leg. [`HoldWholeStep`](@ref) holds the whole step instead, so the fund trades nothing until every reader prices every active leg.
 
 **The `relist` rule decides what a leg gets when it comes back into the step.** Under [`ResumeRelisting`](@ref), the default, every rule keeps the state of the leg as the state of a sleeping expert: an iterate keeps the weight of the leg, see [`parked_iterate`](@ref), a log wealth earns the return of the fund, and a gradient sum adds the gradient of the learner. So the leg comes back at the weight that the state kept. Under [`ResetRelisting`](@ref) the state of the leg goes back to its seed while the leg is out, so the leg comes back at its share of the Start Allocation. [`ConstantRebalancedPortfolio`](@ref) gives the leg its target, and a leader its re-solve, under both rules. **The `restart` rule decides where a step starts when the book holds no mass on an active asset**, as when every asset of the book departs: [`UniformRestart`](@ref), the default, starts at the uniform allocation over the active assets, and [`StartAllocationRestart`](@ref) at the Start Allocation over them. The iterate keeps the weights of the departed assets in proportion, and the active assets take the mass of a whole book.`restart = nothing` holds the book, so the Recursion Result fails until an asset of the book lists again.
 
@@ -72,6 +72,7 @@ $(DocStringExtensions.FIELDS)
         w0::Option{<:AbstractVector} = nothing,
         relist::AbstractRelistingAlgorithm = ResumeRelisting(),
         restart::Option{<:AbstractBookRestart} = UniformRestart(),
+        unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset(),
         fees::TD_Option{<:FeesE_Fees} = nothing,
         fb::TDO_Option{<:OptE_Opt} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing,
@@ -79,7 +80,7 @@ $(DocStringExtensions.FIELDS)
         cache::Option{<:OnlinePortfolioSelectionState} = nothing
     ) -> OnlinePortfolioSelection
 
-Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`TimeDependent`](@ref) per-fold schedule. `alg`, `w0`, `relist`, `restart`, `x_src` and `strict` are static. A field of an optimiser that the rule tree on `alg` holds, such as the leader of a [`FollowTheLeader`](@ref), can hold a schedule too. The fold loop resolves it at each fold, before the step of the fold reads the leader, see [`online_step_fold`](@ref).
+Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`TimeDependent`](@ref) per-fold schedule. `alg`, `w0`, `relist`, `restart`, `unpriced`, `x_src` and `strict` are static. A field of an optimiser that the rule tree on `alg` holds, such as the leader of a [`FollowTheLeader`](@ref), can hold a schedule too. The fold loop resolves it at each fold, before the step of the fold reads the leader, see [`online_step_fold`](@ref).
 
 ## Validation
 
@@ -101,32 +102,33 @@ Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`
 
 ## View parameters
 
-[`port_opt_view`](@ref) takes the view of the fields with a per-asset axis at the selected indices: `alg` and `set` recursively, `w0` sliced and renormalised, `fees` viewed at the indices, and `cache` through the state's own view. `relist`, `restart`, `x_src` and `strict` carry over unchanged.
+[`port_opt_view`](@ref) takes the view of the fields with a per-asset axis at the selected indices: `alg` and `set` recursively, `w0` sliced and renormalised, `fees` viewed at the indices, and `cache` through the state's own view. `relist`, `restart`, `unpriced`, `x_src` and `strict` carry over unchanged.
 
 # Examples
 
 ```jldoctest
 julia> OnlinePortfolioSelection()
 OnlinePortfolioSelection
-      alg ┼ MirrorDescent
-          │         eta ┼ Float64: 0.05
-          │        proj ┼ EntropicProjection()
-          │       alpha ┼ Int64: 0
-          │         obj ┼ LogWealth()
-          │        grad ┼ nothing
-          │   predictor ┴ nothing
-      set ┼ BoundedAllocationSet
-          │     wb ┼ WeightBounds
-          │        │   lb ┼ Float64: 0.0
-          │        │   ub ┴ Float64: 1.0
-          │   sets ┴ nothing
-       w0 ┼ nothing
-   relist ┼ ResumeRelisting()
-  restart ┼ UniformRestart()
-     fees ┼ nothing
-       fb ┼ nothing
-    x_src ┼ nothing
-   strict ┴ Bool: false
+       alg ┼ MirrorDescent
+           │         eta ┼ Float64: 0.05
+           │        proj ┼ EntropicProjection()
+           │       alpha ┼ Int64: 0
+           │         obj ┼ LogWealth()
+           │        grad ┼ nothing
+           │   predictor ┴ nothing
+       set ┼ BoundedAllocationSet
+           │     wb ┼ WeightBounds
+           │        │   lb ┼ Float64: 0.0
+           │        │   ub ┴ Float64: 1.0
+           │   sets ┴ nothing
+        w0 ┼ nothing
+    relist ┼ ResumeRelisting()
+   restart ┼ UniformRestart()
+  unpriced ┼ DropUnpricedAsset()
+      fees ┼ nothing
+        fb ┼ nothing
+     x_src ┼ nothing
+    strict ┴ Bool: false
 ```
 
 # Related
@@ -168,6 +170,10 @@ OnlinePortfolioSelection
     """
     restart
     """
+    The Unpriced Asset Rule, which decides what a step does when a reader of the step cannot price an active asset. [`DropUnpricedAsset`](@ref), the default, trades the step without the asset, and [`HoldWholeStep`](@ref) holds the whole step.
+    """
+    unpriced
+    """
     $(field_dict[:fees])
     """
     fees
@@ -192,6 +198,7 @@ OnlinePortfolioSelection
                                       w0::Option{<:AbstractVector},
                                       relist::AbstractRelistingAlgorithm,
                                       restart::Option{<:AbstractBookRestart},
+                                      unpriced::AbstractUnpricedAssetAlgorithm,
                                       fees::TD_Option{<:FeesE_Fees},
                                       fb::TDO_Option{<:OptE_Opt},
                                       x_src::Option{<:AbstractReturnsSource}, strict::Bool,
@@ -218,16 +225,9 @@ OnlinePortfolioSelection
                                            (; alg, set, w0, fees, fb, x_src, strict),
                                            online_portfolio_selection_td_defaults())
         opt = new{typeof(alg), typeof(set), typeof(w0), typeof(relist), typeof(restart),
-                  typeof(fees), typeof(fb), typeof(x_src), typeof(strict), typeof(cache)}(alg,
-                                                                                          set,
-                                                                                          w0,
-                                                                                          relist,
-                                                                                          restart,
-                                                                                          fees,
-                                                                                          fb,
-                                                                                          x_src,
-                                                                                          strict,
-                                                                                          cache)
+                  typeof(unpriced), typeof(fees), typeof(fb), typeof(x_src), typeof(strict),
+                  typeof(cache)}(alg, set, w0, relist, restart, unpriced, fees, fb, x_src,
+                                 strict, cache)
         warn_raw_readers(opt)
         return opt
     end
@@ -238,30 +238,32 @@ function OnlinePortfolioSelection(;
                                   w0::Option{<:AbstractVector} = nothing,
                                   relist::AbstractRelistingAlgorithm = ResumeRelisting(),
                                   restart::Option{<:AbstractBookRestart} = UniformRestart(),
+                                  unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset(),
                                   fees::TD_Option{<:FeesE_Fees} = nothing,
                                   fb::TDO_Option{<:OptE_Opt} = nothing,
                                   x_src::Option{<:AbstractReturnsSource} = nothing,
                                   strict::Bool = false,
                                   cache::Option{<:OnlinePortfolioSelectionState} = nothing)::OnlinePortfolioSelection
-    return OnlinePortfolioSelection(alg, set, w0, relist, restart, fees, fb, x_src, strict,
-                                    cache)
+    return OnlinePortfolioSelection(alg, set, w0, relist, restart, unpriced, fees, fb,
+                                    x_src, strict, cache)
 end
 """
     group_frames(opt::OnlinePortfolioSelection) -> ReturnsFrames
     reader_frames(alg::AbstractOnlinePortfolioSelectionAlgorithm, path::AbstractString,
                   refit::Bool) -> ReturnsFrames
-    slot_frames(x::Union{AbstractRelistingAlgorithm, AbstractBookRestart},
+    slot_frames(x::Union{AbstractRelistingAlgorithm, AbstractBookRestart,
+                         AbstractUnpricedAssetAlgorithm},
                 path::AbstractString, name::Union{Symbol, Int}, refit::Bool) -> Nothing
 
 Walk the group of an [`OnlinePortfolioSelection`](@ref) head, for the warning of a forgotten raw reader and the benchmark names that the state pins.
 
-The group is the source of the step, the readers of each [`RiskLoss`](@ref) in the rule tree, and the readers of a [`ProgrammeAllocationSet`](@ref) on `set`. The step is the outermost reader of the rows, so at `x_src = nothing` it reads the raw returns data, and the walk names it by the type of the head. [`field_frames`](@ref) walks every field of the head and of each rule. A rule over rules walks its sub-rules, and a vector of rules walks each one. The walk stops at a leader and at the fallback, because each is a head with its own group. It stops at a forecaster and at a sample selector too: these read the frame of the step through [`head_frame_returns`](@ref), so they are inner readers and state no source. A Risk Loss and a programme set walk their own fields under the refit rule of their own prior, see [`refits_regression`](@ref). A relisting rule and a restart rule decide what a step does with the book, and they hold no reader. The step into their field, [`slot_frames`](@ref), thus builds no path for them.
+The group is the source of the step, the readers of each [`RiskLoss`](@ref) in the rule tree, and the readers of a [`ProgrammeAllocationSet`](@ref) on `set`. The step is the outermost reader of the rows, so at `x_src = nothing` it reads the raw returns data, and the walk names it by the type of the head. [`field_frames`](@ref) walks every field of the head and of each rule. A rule over rules walks its sub-rules, and a vector of rules walks each one. The walk stops at a leader and at the fallback, because each is a head with its own group. It stops at a forecaster and at a sample selector too: these read the frame of the step through [`head_frame_returns`](@ref), so they are inner readers and state no source. A Risk Loss and a programme set walk their own fields under the refit rule of their own prior, see [`refits_regression`](@ref). A relisting rule, a restart rule and an Unpriced Asset Rule decide what a step does with the book, and they hold no reader. The step into their field, [`slot_frames`](@ref), thus builds no path for them.
 
 # Arguments
 
   - `opt`: The head.
   - `alg`: An Online Selection Rule.
-  - `x`: A relisting rule or a restart rule, in the field `name` of the value at `path`.
+  - `x`: A relisting rule, a restart rule or an Unpriced Asset Rule, in the field `name` of the value at `path`.
   - $(arg_dict[:frame_path])
   - $(arg_dict[:frame_refit])
 
@@ -285,8 +287,9 @@ function reader_frames(alg::AbstractOnlinePortfolioSelectionAlgorithm, path::Abs
                        refit::Bool)
     return field_frames(alg, path, refit)
 end
-function slot_frames(::Union{AbstractRelistingAlgorithm, AbstractBookRestart},
-                     ::AbstractString, ::Union{Symbol, Int}, ::Bool)
+function slot_frames(::Union{AbstractRelistingAlgorithm, AbstractBookRestart,
+                             AbstractUnpricedAssetAlgorithm}, ::AbstractString,
+                     ::Union{Symbol, Int}, ::Bool)
     return nothing
 end
 """
@@ -410,7 +413,7 @@ end
 
 Slices the head to the selected assets.
 
-The rule, the set and the fee take their own views. The Start Allocation is sliced and renormalised, and the state takes the view of [`port_opt_view`](@ref) on [`OnlinePortfolioSelectionState`](@ref). The relisting and the restart rules carry over unchanged.
+The rule, the set and the fee take their own views. The Start Allocation is sliced and renormalised, and the state takes the view of [`port_opt_view`](@ref) on [`OnlinePortfolioSelectionState`](@ref). The relisting, the restart and the Unpriced Asset Rules carry over unchanged.
 
 # Related
 
@@ -421,7 +424,7 @@ function port_opt_view(opt::OnlinePortfolioSelection, i, args...)
     return OnlinePortfolioSelection(; alg = port_opt_view(opt.alg, i, args...),
                                     set = port_opt_view(opt.set, i, args...),
                                     w0 = renormalised_view(opt.w0, i), relist = opt.relist,
-                                    restart = opt.restart,
+                                    restart = opt.restart, unpriced = opt.unpriced,
                                     fees = port_opt_view(opt.fees, i, args...),
                                     fb = view_child(opt.fb, i, args...), x_src = opt.x_src,
                                     strict = opt.strict,
@@ -759,7 +762,7 @@ Takes the Online Update of one row with the [`ProjectionStep`](@ref) of the row,
 
 [`row_relatives`](@ref) gives a plain vector or a [`MarkedRelatives`](@ref). The call of this function is the barrier at which Julia splits that union, so each branch compiles with the concrete type of `x`. A closure that captured the union would carry it at every row of a panel that varies in time.
 
-The step carries the rows, the timestamp, the source `x_src`, the `relist` and `restart` rules of the head and its `w0`, which the rules read. Under `restart = nothing`, a book with no mass on an active asset of the row is held: the update does not run, and the state and the book stay as they are, see [`holds_book`](@ref).
+The step carries the rows, the timestamp, the source `x_src` and the `w0` of the head, which the rules read. It also carries the `relist`, `restart` and `unpriced` rules of the head, and the active mask of the row. Under `restart = nothing`, a book with no mass on an active asset of the row is held: the update does not run, and the state and the book stay as they are, see [`holds_book`](@ref).
 
 # Related
 
@@ -773,21 +776,24 @@ function online_selection_step(opt::OnlinePortfolioSelection, st, w::AbstractVec
     if holds_book(opt.restart, w, x)
         return (st, w), HeldStep[]
     end
-    step = ProjectionStep(opt, rows, ts)
+    step = ProjectionStep(opt, rows, ts, relative_mask(x))
     return online_update!(opt.alg, st, w, x, rows, set, step), step.held
 end
 """
-    ProjectionStep(opt::OnlinePortfolioSelection, rows::Option{<:ReturnsResult}, ts)
+    ProjectionStep(opt::OnlinePortfolioSelection, rows::Option{<:ReturnsResult}, ts,
+                   amsk::Option{BitVector} = nothing)
 
-Builds the [`ProjectionStep`](@ref) of one row of the head `opt`, with the rows `rows` and the timestamp `ts`, and with no Held Step. The step takes the source `x_src`, the `relist` and `restart` rules and the Start Allocation `w0` of the head. The seed of the head builds one with no rows and no timestamp.
+Builds the [`ProjectionStep`](@ref) of one row of the head `opt`, with no Held Step. It holds the rows `rows`, the timestamp `ts` and the active mask `amsk` of the row. The step takes the source `x_src`, the `relist`, `restart` and `unpriced` rules and the Start Allocation `w0` of the head. It keeps the active mask only when the `unpriced` rule reads it, see [`unpriced_row_mask`](@ref). The seed of the head builds one with no rows, no timestamp and no mask.
 
 # Related
 
   - [`online_selection_step`](@ref)
   - [`online_selection_seed`](@ref)
 """
-function ProjectionStep(opt::OnlinePortfolioSelection, rows::Option{<:ReturnsResult}, ts)
-    return ProjectionStep(rows, ts, opt.x_src, opt.relist, opt.restart, opt.w0, HeldStep[])
+function ProjectionStep(opt::OnlinePortfolioSelection, rows::Option{<:ReturnsResult}, ts,
+                        amsk::Option{BitVector} = nothing)
+    return ProjectionStep(rows, ts, opt.x_src, opt.relist, opt.restart, opt.unpriced,
+                          unpriced_row_mask(opt.unpriced, amsk), opt.w0, HeldStep[])
 end
 """
     row_relatives(r::AbstractVector, amsk::Nothing)
@@ -1125,7 +1131,7 @@ Each row of `rd` is one Online Update, in order, and the state never learns the 
   - [`optimise`](@ref)
 """
 function partial_fit!(opt::OnlinePortfolioSelection{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                                    <:Any, <:Any, <:Any, <:Any,
+                                                    <:Any, <:Any, <:Any, <:Any, <:Any,
                                                     <:Option{<:OnlinePortfolioSelectionState}},
                       rd::ReturnsResult)
     return rebuild_struct(opt,
@@ -1157,7 +1163,7 @@ The head is the one family whose online step is the optimisation. The Constraine
   - [`thread_online_folds!`](@ref)
 """
 function online_step_fold(opt::OnlinePortfolioSelection{<:Any, <:Any, <:Any, <:Any, <:Any,
-                                                        <:Any, <:Any, <:Any, <:Any,
+                                                        <:Any, <:Any, <:Any, <:Any, <:Any,
                                                         <:Option{<:OnlinePortfolioSelectionState}},
                           ctx::TimeDependentContext, rd::ReturnsResult)
     set = opt.set
@@ -1396,6 +1402,7 @@ function update_online_estimator(opt::Union{OnlinePortfolioSelection, PreviousWe
 end
 function update_online_estimator(opt::Union{OnlinePortfolioSelection{<:Any, <:Any, <:Any,
                                                                      <:Any, <:Any, <:Any,
+                                                                     <:Any,
                                                                      <:OptimisationEstimator},
                                             PreviousWeights{<:Any, <:Any,
                                                             <:OptimisationEstimator}})
