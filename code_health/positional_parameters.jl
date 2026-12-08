@@ -16,6 +16,7 @@
 # read by position when the bound is not the one of the struct: a type in place of a type variable,
 # a type variable with a narrower bound, or a type variable that the signature or the body of the
 # method uses again. It then maps each read parameter to the fields whose declared type uses it.
+# The keyword body and each closure that Julia writes for a method are read as methods too.
 # A bound inside the body of a method, such as an `isa` test, is no signature, and the census does
 # not read it.
 #
@@ -265,17 +266,36 @@ end
 """
     library_methods(mods) -> Vector{Method}
 
-Every method that one of the modules `mods` defines, without the keyword sorter and the keyword
-body that Julia writes beside a method with keywords: they repeat its signature.
+Every method that one of the modules `mods` defines, without the keyword sorter that Julia writes
+beside a method with keywords: it repeats the positional signature. The methods that Julia writes
+under a name that starts with `#` are read. The keyword body holds the body of a method with
+keywords and the declared type of each keyword, and a closure has a signature and a body of its
+own.
 """
 function library_methods(mods)
     out = Method[]
     Base.visit(Core.methodtable) do m
-        if m.module in mods && !startswith(string(m.name), '#') && !keyword_sorter(m)
+        if m.module in mods && !keyword_sorter(m)
             push!(out, m)
         end
     end
     return out
+end
+
+"""
+    shown_before(m::Method, old::Method) -> Bool
+
+Whether the census names a definition by `m` in place of `old`, two methods at one line. A method
+whose name has no `#` comes first, so a keyword body is named by the method that a caller calls,
+and then the method with more arguments, so a definition with default arguments is named by its
+longest method.
+"""
+function shown_before(m::Method, old::Method)
+    hidden(x) = startswith(string(x.name), '#')
+    if hidden(m) != hidden(old)
+        return hidden(old)
+    end
+    return m.nargs > old.nargs
 end
 
 function keyword_sorter(m::Method)
@@ -303,33 +323,32 @@ are its loaded extensions.
 """
 function census(mods)
     fields = Dict{String, Dict{Int, Vector{String}}}()
-    # A definition with default arguments writes one method per arity at one line, and the
-    # census names the definition once, by its longest method.
-    defs = Dict{String, Dict{Tuple{Symbol, Int32}, Pair{Method, Vector{Int}}}}()
+    # A definition with default arguments writes one method per arity at one line, and a
+    # definition with keywords writes its keyword body there too. The census names the
+    # definition once, by the method that `shown_before` picks.
+    defs = Dict{String, Dict{Tuple{Symbol, Int32}, Vector{Int}}}()
+    shown = Dict{Tuple{Symbol, Int32}, Method}()
     for m in library_methods(mods)
-        reads = positions_read(m, mods)
-        if isempty(reads)
-            continue
+        at = (m.file, m.line)
+        old = get(shown, at, nothing)
+        if old === nothing || shown_before(m, old)
+            shown[at] = m
         end
-        for (D, i) in reads
+        for (D, i) in positions_read(m, mods)
             key = struct_key(D, mods)
             map = get!(() -> Dict{Int, Vector{String}}(), fields, key)
             map[i] = parameter_fields(D)[i]
-            byline = get!(() -> Dict{Tuple{Symbol, Int32}, Pair{Method, Vector{Int}}}(),
-                          defs, key)
-            at = (m.file, m.line)
-            old = get(byline, at, nothing)
-            if old === nothing
-                byline[at] = m => [i]
-            else
-                keep = m.nargs > old.first.nargs ? m : old.first
-                byline[at] = keep => sort!(union(old.second, i))
+            byline = get!(() -> Dict{Tuple{Symbol, Int32}, Vector{Int}}(), defs, key)
+            ps = get!(() -> Int[], byline, at)
+            if !(i in ps)
+                push!(ps, i)
+                sort!(ps)
             end
         end
     end
     readers = Dict{String, Vector{Pair{Method, Vector{Int}}}}()
     for (key, byline) in defs
-        readers[key] = collect(values(byline))
+        readers[key] = [shown[at] => ps for (at, ps) in byline]
     end
     return Census(fields, readers)
 end

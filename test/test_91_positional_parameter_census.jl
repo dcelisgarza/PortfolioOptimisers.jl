@@ -44,6 +44,11 @@ reads_body(x::S{<:Any, B}) where {B} = B
 reads_twice(x::S{A}, y::A) where {A} = y
 reads_nested(x::Vector{<:S{<:Any, Int}}) = x
 (s::S{Int})(y) = s.a + y
+# Julia writes the body of a method with keywords, and the declared type of each keyword, into a
+# keyword body whose name starts with `#`, and a closure has a signature of its own.
+reads_kw_body(x::S{<:Any, B}; k = 1) where {B} = B(k)
+reads_kw_type(; s::S{Nothing} = S(nothing, [1])) = s
+reads_closure(xs) = map((x::S{<:Any, Int}) -> x.a, xs)
 end
 
 # The same struct with a field added before `b`, and the same methods.
@@ -67,13 +72,16 @@ end
         @testset "the reader tells a bound by position from a free parameter" begin
             F = PositionalFixtureBefore
             c = P.census([F])
-            # `Free` has no reader, `S` has seven. The constructor that the struct definition
-            # writes is not a reader.
+            # `Free` has no reader, and `loose` reads no parameter of `S`. The constructor that
+            # the struct definition writes is not a reader. A keyword body and a closure are
+            # named by the definition that holds them.
             @test collect(keys(c.fields)) == ["S"]
             readers = Dict(string(m.name) => ps for (m, ps) in c.readers["S"])
             @test readers ==
                   Dict("reads_type" => [1], "reads_bound" => [2], "reads_body" => [2],
-                       "reads_twice" => [1], "reads_nested" => [2], "S" => [1])
+                       "reads_twice" => [1], "reads_nested" => [2], "S" => [1],
+                       "reads_kw_body" => [2], "reads_kw_type" => [1],
+                       "reads_closure" => [2])
             @test c.fields["S"] == Dict(1 => ["a"], 2 => ["b"])
             @test P.row_text("S", c.fields["S"]) == "S = { 1 = [\"a\"], 2 = [\"b\"] }"
             @test isempty(P.problems(c, c.fields))
