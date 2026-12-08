@@ -95,7 +95,7 @@ NormBallUncertaintySet = { 2 = ["L"], 4 = ["class"] }
 NormBallUncertaintySetAlgorithm = { 1 = ["method"] }
 NormalUncertaintySet = { 1 = ["pe"], 2 = ["alg"] }
 OWAJuMP = { 5 = ["alg"] }
-Online = { 1 = ["est"] }
+Online = { 1 = ["est"], 2 = ["max_history"] }
 OnlinePortfolioSelection = { 7 = ["fb"], 10 = ["cache"] }
 OpinionPoolingPrior = { 2 = ["pe1"] }
 OptimEntropyPooling = { 5 = ["alg"] }

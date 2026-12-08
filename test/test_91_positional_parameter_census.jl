@@ -49,6 +49,8 @@ reads_nested(x::Vector{<:S{<:Any, Int}}) = x
 reads_kw_body(x::S{<:Any, B}; k = 1) where {B} = B(k)
 reads_kw_type(; s::S{Nothing} = S(nothing, [1])) = s
 reads_closure(xs) = map((x::S{<:Any, Int}) -> x.a, xs)
+# A constructor for some of the parameters reads them in its first slot.
+S{Nothing}(b::Vector{B}) where {B} = S(nothing, b)
 end
 
 # The same struct with a field added before `b`, and the same methods.
@@ -76,12 +78,16 @@ end
             # the struct definition writes is not a reader. A keyword body and a closure are
             # named by the definition that holds them.
             @test collect(keys(c.fields)) == ["S"]
-            readers = Dict(string(m.name) => ps for (m, ps) in c.readers["S"])
+            constructor(m) = m.sig <: Tuple{Type, Vararg}
+            readers = Dict(string(m.name) => ps
+                           for (m, ps) in c.readers["S"] if !(constructor(m)))
             @test readers ==
                   Dict("reads_type" => [1], "reads_bound" => [2], "reads_body" => [2],
                        "reads_twice" => [1], "reads_nested" => [2], "S" => [1],
                        "reads_kw_body" => [2], "reads_kw_type" => [1],
                        "reads_closure" => [2])
+            # `S{Nothing}(b)` is the one constructor that reads.
+            @test [ps for (m, ps) in c.readers["S"] if constructor(m)] == [[1]]
             @test c.fields["S"] == Dict(1 => ["a"], 2 => ["b"])
             @test P.row_text("S", c.fields["S"]) == "S = { 1 = [\"a\"], 2 = [\"b\"] }"
             @test isempty(P.problems(c, c.fields))

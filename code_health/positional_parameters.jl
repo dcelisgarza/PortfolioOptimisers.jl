@@ -203,8 +203,10 @@ end
 
 Each struct of `mods` that an argument of `m` bounds by position, with the position of each
 parameter that the bound reads. The first slot of a signature is the function. It counts when it is
-a struct that the method makes callable, and it does not count when it is `Type{...}`, the
-constructor that the struct definition writes.
+a struct that the method makes callable. When it is `Type{...}`, a constructor, a type variable in
+it that only the body uses is no read: the constructor `S{A, B}(a, b)` that the struct definition
+writes hands its type variables to `new`. A type or a narrower bound there reads, as in the
+constructor `S{Nothing}(b)`, and so does a type variable that the signature uses again.
 """
 function positions_read(m::Method, mods)
     sig = m.sig
@@ -232,7 +234,7 @@ function positions_read(m::Method, mods)
         return k in body_uses
     end
     out = Pair{DataType, Int}[]
-    function visit(D::DataType)
+    function visit(D::DataType, body::Bool)
         if !(library_struct(D, mods))
             return nothing
         end
@@ -246,7 +248,7 @@ function positions_read(m::Method, mods)
                 false
             elseif p isa TypeVar
                 narrows(d, p) ||
-                    (is_sparam(p) && (get(counts, p, 0) >= 2 || used_in_body(p)))
+                    (is_sparam(p) && (get(counts, p, 0) >= 2 || (body && used_in_body(p))))
             else
                 true
             end
@@ -256,10 +258,11 @@ function positions_read(m::Method, mods)
     end
     args = collect(sig.parameters)
     if !isempty(args) && args[1] isa DataType && args[1] <: Type
-        popfirst!(args)
+        walk_type(D -> visit(D, false), popfirst!(args))
     end
-    foreach(a -> walk_type(visit, a), args)
-    foreach(v -> (walk_type(visit, v.lb); walk_type(visit, v.ub)), vars)
+    foreach(a -> walk_type(D -> visit(D, true), a), args)
+    foreach(v -> (walk_type(D -> visit(D, true), v.lb);
+                  walk_type(D -> visit(D, true), v.ub)), vars)
     return unique!(out)
 end
 
