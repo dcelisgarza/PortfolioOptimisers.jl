@@ -391,16 +391,21 @@ A finaliser with a prior `pe` fits it on the returns data of the head when a slo
 """
 function finaliser_prior(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPriorResult},
                          rd::Option{<:ReturnsResult})
-    if isnothing(wf.pe)
-        if isnothing(pr)
-            assert_prior_free_finaliser(wf.cbe, :finalise_weight_bounds)
-        end
-        return pr
+    return finaliser_prior(wf, wf.pe, pr, rd)
+end
+function finaliser_prior(wf::JuMPWeightFinaliser, ::Nothing,
+                         pr::Option{<:AbstractPriorResult}, ::Option{<:ReturnsResult})
+    if isnothing(pr)
+        assert_prior_free_finaliser(wf.cbe, :finalise_weight_bounds)
     end
+    return pr
+end
+function finaliser_prior(wf::JuMPWeightFinaliser, pe::Onl{<:TD{<:PrE_Pr}},
+                         pr::Option{<:AbstractPriorResult}, rd::Option{<:ReturnsResult})
     # The assertion keeps `nothing` out of the inferred prior, so a head that gives a prior
     # infers no branch of the block that reads none.
     return if block_reads_prior(wf.cbe)
-        fit_finaliser_prior(wf.pe, rd)::AbstractPriorResult
+        fit_finaliser_prior(pe, rd)::AbstractPriorResult
     else
         pr
     end
