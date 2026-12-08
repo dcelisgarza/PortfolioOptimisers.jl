@@ -175,6 +175,35 @@ score of the strategy changes from fold to fold.
 
 plot_cv_scores(LowOrderMoment(; alg = SecondMoment()), pred)
 
+#=
+## 5. Pipelines: a window of rows and share counts
+
+A [`Pipeline`](@ref) fits the preparation of the data, the prior and the optimiser as one
+estimator, so a cross-validation refits all of them in each fold. See
+[Pipelines](@ref example-pipelines). Two steps belong at the ends of a pipeline.
+
+[`ObservationWindow`](@ref) is a first step that keeps a window of the rows, such as the last 100
+rows. A pipeline with the step fits on the rows of its window, and each fold of a
+cross-validation fits on the window of its training rows. `length` takes a [`CountOf`](@ref), a
+[`FractionOf`](@ref) or a `Dates.Period`. [`WeightsToShares`](@ref) is a last step that turns the
+target weights into share counts at the last price. A pipeline that starts from prices goes from
+the price data to the share counts in one `fit`.
+=#
+
+prices = PricesResult(; X = X)
+pipe = Pipeline(;
+                steps = (ObservationWindow(; length = CountOf(100)), PricesToReturns(),
+                         InverseVolatility(), WeightsToShares(; cash = 10_000)))
+res_pipe = fit(pipe, prices)
+
+#=
+The window kept the last 100 of the 253 price rows. The share counts are whole numbers, and they
+cost no more than the cash.
+=#
+
+(res_pipe["window"].rows, res_pipe.ctx.allocation.shares[1:5],
+ sum(res_pipe.ctx.allocation.cost))
+
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Shallow guide page split from the validation/tuning examples. KFold(3) cross_val_predict
 #src   + GridSearchCrossValidation over a tiny l1 grid; small folds/grid to keep the page fast.

@@ -687,7 +687,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return `true`, because a windowed estimator under a [`SeedWindow`](@ref) folds.
 
-In a Carry Fold, a prior such as [`EmpiricalPrior`](@ref) folds each member that folds. It fits each other member again over the rows that it carries. A fit again over those rows cuts the window again, which is the rule of a [`RollingWindow`](@ref). So a seed window must fold, and the answer is `true` for each inner estimator. If the inner estimator does not fold, [`partial_fit!`](@ref) throws an error that names it, and the prior does not fit the estimator again.
+In a Carry Fold, a prior such as [`EmpiricalPrior`](@ref) folds each member that folds. It fits each other member again over the rows that it carries. A fit again over those rows cuts the window again, which is the rule of a [`RollingWindow`](@ref). So a seed window must fold, and the answer is `true` for each inner estimator and for each value of `w`. If the inner estimator does not fold, or `w` holds observation weights, [`partial_fit!`](@ref) throws an error that names the cause. The prior does not fit the estimator again.
 
 # Arguments
 

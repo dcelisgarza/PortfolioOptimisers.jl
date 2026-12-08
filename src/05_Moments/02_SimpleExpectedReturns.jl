@@ -878,9 +878,11 @@ end
 function Statistics.mean(me::SimpleExpectedReturns)
     return Statistics.mean(me, partial_fit_cache(me))
 end
-# Every configuration of this family folds: the recursion is Welford's and reads the
-# running mean alone (see [`supports_partial_fit`](@ref)).
-function supports_partial_fit(::SimpleExpectedReturns)
-    return true
+# The recursion is Welford's and reads the running mean alone, so every configuration folds
+# but one with observation weights, which [`assert_partial_fittable`](@ref) refuses. A sample
+# buffer that a wrapper seeded takes the buffer route, which refits with the weights (see
+# [`supports_partial_fit`](@ref)).
+function supports_partial_fit(me::SimpleExpectedReturns)
+    return isa(me.cache, SampleBufferState) || partial_fit_admits(me, me.w)
 end
 export SimpleExpectedReturns, mean

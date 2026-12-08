@@ -117,6 +117,15 @@ end
         @test PortfolioOptimisers.time_dependent_candidate_fields(static) == ()
         @test isempty(PortfolioOptimisers.time_dependent_fields(static))
     end
+    @testset "The fallback slot reads the field of its name" begin
+        # A host that owns no Constraint Block reads a scheduled name as its own field. The
+        # call is direct, so the fallback runs as its own method and not only inlined into a
+        # walk of the schedules.
+        r = TimeDependent([Variance(), StandardDeviation()])
+        mr = MeanRisk(; r = r, opt = JuMPOptimiser(; slv = slv))
+        @test PortfolioOptimisers.time_dependent_slot(mr, :r) === r
+        @test PortfolioOptimisers.time_dependent_slot(mr, :opt) === mr.opt
+    end
     @testset "Fold-less defaults" begin
         # No default: the field resets to its host's static default (`wb → WeightBounds()`).
         td = TimeDependent([WeightBounds(; lb = 0.0, ub = 0.3),
