@@ -367,12 +367,13 @@ function fit_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel
     return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, off_hull), ce, X, pnl,
                              active_mask)
 end
-# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
+# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
+# fit does not read `me` (#2706).
 function fixed_centre_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel},
                                    active_mask::Option{<:AbstractMatrix{<:Bool}},
                                    off_hull::Bool)
     return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, off_hull), ce, X, pnl,
-                             active_mask)
+                             active_mask, (:me,))
 end
 """
     mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, off_hull::Option{Bool})

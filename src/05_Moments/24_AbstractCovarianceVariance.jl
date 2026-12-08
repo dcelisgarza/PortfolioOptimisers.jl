@@ -398,16 +398,18 @@ function fit_rows_message(::Any, ::MatNum, ::Option{<:AssetPanel} = nothing;
 end
 """
     fields_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                        active_mask::Option{<:AbstractMatrix{<:Bool}}) -> Option{String}
+                        active_mask::Option{<:AbstractMatrix{<:Bool}},
+                        skip::Tuple{Vararg{Symbol}} = ()) -> Option{String}
 
 Return the first cause that [`fit_rows_message`](@ref) gives for a field of `est`, or `nothing`.
 
-A tuple of the fields, unrolled at a constant count, reads each field at its own type. The walk then allocates nothing when no field has a limit.
+A tuple of the fields, unrolled at a constant count, reads each field at its own type. The walk then allocates nothing when no field has a limit. A field that `skip` names reads as `nothing`.
 
 # Arguments
 
   - `est`: The estimator.
   - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `skip`: The names of the fields that the fit does not read. A fit at the `mean` keyword of its caller does not fit its `me`, so [`fixed_centre_rows_message`](@ref) skips `:me`.
 
 # Returns
 
@@ -419,14 +421,18 @@ A tuple of the fields, unrolled at a constant count, reads each field at its own
   - [`leaf_rows_message`](@ref)
 """
 function fields_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                             active_mask::Option{<:AbstractMatrix{<:Bool}})
-    fields = ntuple(i -> getfield(est, i), Val(fieldcount(typeof(est))))
+                             active_mask::Option{<:AbstractMatrix{<:Bool}},
+                             skip::Tuple{Vararg{Symbol}} = ())
+    T = typeof(est)
+    fields = ntuple(i -> fieldname(T, i) in skip ? nothing : getfield(est, i),
+                    Val(fieldcount(T)))
     msgs = map(f -> fit_rows_message(f, X, pnl; active_mask = active_mask), fields)
     return foldl((a, b) -> isnothing(a) ? b : a, msgs; init = nothing)
 end
 """
     leaf_rows_message(f, est, X::MatNum, pnl::Option{<:AssetPanel},
-                      active_mask::Option{<:AbstractMatrix{<:Bool}}) -> Option{String}
+                      active_mask::Option{<:AbstractMatrix{<:Bool}},
+                      skip::Tuple{Vararg{Symbol}} = ()) -> Option{String}
 
 Return the cause of an estimator with a limit of its own, or the first cause of its fields.
 
@@ -437,6 +443,7 @@ The method of [`fit_rows_message`](@ref) of such an estimator calls this functio
   - `f`: The function of the covered asset count `p` that gives the cause of `est`, or `nothing`.
   - `est`: The estimator.
   - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `skip`: The names of the fields that the fit does not read, see [`fields_rows_message`](@ref).
 
 # Returns
 
@@ -448,10 +455,11 @@ The method of [`fit_rows_message`](@ref) of such an estimator calls this functio
   - [`covered_asset_count`](@ref)
 """
 function leaf_rows_message(f, est, X::MatNum, pnl::Option{<:AssetPanel},
-                           active_mask::Option{<:AbstractMatrix{<:Bool}})
+                           active_mask::Option{<:AbstractMatrix{<:Bool}},
+                           skip::Tuple{Vararg{Symbol}} = ())
     p = covered_asset_count(X, pnl, active_mask)
     msg = iszero(p) ? nothing : f(p)
-    return isnothing(msg) ? fields_rows_message(est, X, pnl, active_mask) : msg
+    return isnothing(msg) ? fields_rows_message(est, X, pnl, active_mask, skip) : msg
 end
 """
     covered_asset_count(X::MatNum, pnl::Option{<:AssetPanel},

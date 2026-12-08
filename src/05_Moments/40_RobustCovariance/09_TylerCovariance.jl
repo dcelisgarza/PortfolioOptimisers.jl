@@ -260,14 +260,15 @@ function fit_rows_message(ce::TylerCovariance, X::MatNum,
     return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
                              active_mask)
 end
-# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
+# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
+# fit does not read `me` (#2706).
 function fixed_centre_rows_message(ce::TylerCovariance, X::MatNum,
                                    pnl::Option{<:AssetPanel},
                                    active_mask::Option{<:AbstractMatrix{<:Bool}},
                                    off_hull::Bool)
     wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
     return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
-                             active_mask)
+                             active_mask, (:me,))
 end
 """
     tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, off_hull::Option{Bool})

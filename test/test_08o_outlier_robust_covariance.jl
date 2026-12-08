@@ -908,6 +908,30 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test !POR.needs_general_position(ce)
         end
     end
+    @testset "A fit at the mean keyword reads no limit of its me (#2706)" begin
+        # The `mean` keyword wins over `me`, so the row message of a fit at a centre of the
+        # caller skips `me`. The limit of `me` here is the small-sample correction of its MCD.
+        X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:4, j in 1:3]
+        rmcd = RobustExpectedReturns(; ce = MCDCovariance())
+        asy = BisquareRho(; rhs = AsymptoticRightSide())
+        inner = MCDCovariance(; me = rmcd, ssc = nothing)
+        for ce in
+            (inner, TylerCovariance(; me = rmcd), SCovariance(; me = rmcd, rho = asy),
+             MMCovariance(; s = SCovariance(; me = rmcd, rho = asy)))
+            @test occursin("small-sample correction", POR.fit_rows_message(ce, X))
+            @test isnothing(POR.fixed_centre_rows_message(ce, X, nothing, nothing, true))
+            @test isposdef(cov(ce, X; mean = zeros(3)))
+        end
+        # A `Covariance` and the start of an S estimate with a fixed centre fit their estimator
+        # at that centre.
+        for ce in (Covariance(; me = MedianExpectedReturns(), ce = inner),
+                   SCovariance(; me = SimpleExpectedReturns(), rho = asy,
+                               alg = RobustStartS(; ce = inner)))
+            @test isnothing(POR.fit_rows_message(ce, X))
+            @test isposdef(cov(ce, X))
+            @test all(isfinite, prior(EmpiricalPrior(; ce = ce), X).sigma)
+        end
+    end
     @testset "Refusals" begin
         rng = StableRNG(3)
         @test_throws DomainError cov(MCDCovariance(), randn(rng, 6, 8))

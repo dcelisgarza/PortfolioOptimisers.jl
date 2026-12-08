@@ -586,16 +586,17 @@ end
 function centre_in_affine_hull(me::RobustExpectedReturns{<:SCovariance})
     return isnothing(me.ce.me) || centre_in_affine_hull(me.ce.me)
 end
-# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672).
+# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
+# fit does not read `me` (#2706).
 function fixed_centre_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
                                    active_mask::Option{<:AbstractMatrix{<:Bool}},
                                    off_hull::Bool)
-    return s_fit_message(ce, X, pnl, active_mask, off_hull)
+    return s_fit_message(ce, X, pnl, active_mask, off_hull, (:me,))
 end
 """
     s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
-                  active_mask::Option{<:AbstractMatrix{<:Bool}},
-                  off_hull::Option{Bool}) -> Option{String}
+                  active_mask::Option{<:AbstractMatrix{<:Bool}}, off_hull::Option{Bool},
+                  skip::Tuple{Vararg{Symbol}} = ()) -> Option{String}
 
 Return the first cause that stops the fit of an [`SCovariance`](@ref) over a window, and `nothing` when no limit does.
 
@@ -606,13 +607,14 @@ The function reads the limits in the order in which the fit raises them:
  3. The right side of the M-scale, see [`s_right_side_message`](@ref).
  4. The start estimator, see [`s_start_rows_message`](@ref). It reads whether a centre is given, because the fit passes its centre to the start.
 
-It then reads the fields of `ce` with [`leaf_rows_message`](@ref).
+It then reads the fields of `ce` but those that `skip` names with [`leaf_rows_message`](@ref).
 
 # Arguments
 
   - `ce`: The estimator.
   - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
   - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). [`fit_rows_message`](@ref) reads [`centre_off_hull`](@ref) of `ce.me`, which is `nothing` when `ce.me` is not set. [`fixed_centre_rows_message`](@ref) passes the answer for the centre of its caller, which is never `nothing`.
+  - `skip`: The names of the fields that the fit does not read. [`fixed_centre_rows_message`](@ref) skips `:me`, because the `mean` keyword of its caller wins over `me`.
 
 # Returns
 
@@ -626,8 +628,8 @@ It then reads the fields of `ce` with [`leaf_rows_message`](@ref).
 """
 function s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
                        active_mask::Option{<:AbstractMatrix{<:Bool}},
-                       off_hull::Option{Bool})
-    return leaf_rows_message(ce, X, pnl, active_mask) do p
+                       off_hull::Option{Bool}, skip::Tuple{Vararg{Symbol}} = ())
+    return leaf_rows_message(ce, X, pnl, active_mask, skip) do p
         n = size(X, 1)
         msg = s_rows_message(n, p, off_hull)
         if isnothing(msg)
