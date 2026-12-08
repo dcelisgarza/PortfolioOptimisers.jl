@@ -440,6 +440,57 @@ through a solver. You evaluate a run with [`log_wealth_regret`](@ref), with the
 [`BudgetedHindsightPath`](@ref), the best comparator sequence under a budget on the path length,
 and with [`performance_summary`](@ref) and a benchmark.
 
+## 9. Assets that list and delist
+
+A panel can take an asset out of the universe and list it again. At a row where the asset is
+inactive, the step of every rule leaves it out, and the book holds a zero there. What the asset
+gets when it comes back is the `relist` rule of [`OnlinePortfolioSelection`](@ref).
+[`ResumeRelisting`](@ref), the default, keeps what the rule learned, so the asset returns at the
+weight that its state kept. [`ResetRelisting`](@ref) puts the state back at its seed, so the asset
+returns at its share of the Start Allocation. [`ZeroRelisting`](@ref) is the literal buy-and-hold
+and only [`BuyAndHold`](@ref) takes it, in its own `relist` field. The zero is absorbing, so the
+asset is never bought again. We take the reverting market of section 1, and delist the first asset
+from row 200 to row 300.
+=#
+
+am = trues(size(rd_rev.X))
+am[200:300, 1] .= false
+X_pit = copy(rd_rev.X)
+X_pit[.!am] .= NaN
+rd_pit = ReturnsResult(; nx = rd_rev.nx, X = X_pit, ts = rd_rev.ts,
+                       pnl = AssetPanel(; amsk = am, emsk = copy(am)))
+
+pit_runs = ["Resume" => BuyAndHold(), "Reset" => BuyAndHold(; relist = ResetRelisting()),
+            "Zero" => BuyAndHold(; relist = ZeroRelisting())]
+asset1 = Dict(name => [p.res.w[1]
+                       for p in
+                           cross_val_predict(OnlinePortfolioSelection(; alg = alg), rd_pit, cv).pred]
+              for (name, alg) in pit_runs)
+back = findlast(iszero, asset1["Resume"]) + 1
+
+pretty_table(DataFrame("Relisting rule" => first.(pit_runs),
+                       "First fold after the relisting" =>
+                           [asset1[n][back] for n in first.(pit_runs)],
+                       "Last fold" => [asset1[n][end] for n in first.(pit_runs)]);
+             formatters = [resfmt],
+             title = "Weight of the relisted asset under a buy and hold")
+
+@assert all(n -> all(iszero, asset1[n][(findfirst(iszero, asset1["Resume"])):(back - 1)]),
+            first.(pit_runs))
+@assert asset1["Resume"][back] > 0 && all(iszero, asset1["Zero"][back:end])
+
+#=
+The `restart` rule covers the other case, a book whose every asset departs. The step then has no
+mass to move, and [`UniformRestart`](@ref), the default, starts it at the uniform allocation over
+the active assets. [`StartAllocationRestart`](@ref) starts it at the Start Allocation `w0` over
+them, and `restart = nothing` holds the book and lets the fallback `fb` answer. The
+[example](@ref example-online-portfolio-selection) runs the three on twenty S&P 500 stocks.
+
+The `strict` flag of the head and of a [`ProgrammeAllocationSet`](@ref) governs what the step does
+with a name that the universe lacks, and with a gap at an asset that the book holds. With `false`,
+the default, the step warns and goes on. With `true`, it throws. The set is strict when either
+flag is `true`.
+
 ## Where to go next
 
   - [The online portfolio selection example](@ref example-online-portfolio-selection)

@@ -7,7 +7,7 @@ Description = "Online portfolio selection on real prices in PortfolioOptimisers.
 
 The [user-guide chapter](@ref user-guide-online-portfolio-selection) compares the
 follow-the-winner and the follow-the-loser rules on two synthetic markets. This page runs the
-same family on real prices, over four years of twenty S&P 500 names. Sections 3 to 10 each add
+same family on real prices, over four years of twenty S&P 500 names. Sections 3 to 13 each add
 one piece.
 
  3. The benchmark, follow-the-winner and follow-the-loser rules, through a walk-forward that
@@ -19,6 +19,9 @@ one piece.
  8. A weighted average of the whole roster.
  9. A step that follows a risk measure, and a risk ceiling on the set.
 10. The weight path and the share count, which every optimiser's result takes.
+11. An asset that delists and lists again, and what its weight is when it returns.
+12. A book whose every asset departs, and where the step restarts.
+13. An asset that the rule cannot price, and a constraint that names an asset the universe lacks.
 
 !!! tip "When to reach for this"
     Reach for the family when you want a portfolio that reacts to every price and, under most
@@ -489,6 +492,199 @@ pretty_table(DataFrame("Asset" => rd.nx, "Target weight" => capped_pred.pred[end
                                v
                            end],
              title = "Discrete allocation of the last fold's target, cash left \$$(round(alloc.cash; digits = 2))")
+
+#=
+## 11. An asset that delists and lists again
+
+A rule keeps a state for each asset, and a panel can take an asset out of the universe for a
+while. Here we delist Bank of America over the prices at rows 400 to 600 of the thousand, and list
+it again. We state the listing with a calendar, as the
+[point-in-time user guide](@ref user-guide-the-point-in-time-universe) does. The prices stay
+finite, and the calendar alone marks the asset inactive. While an asset is inactive, the step of
+every rule leaves it out and the book holds a zero there.
+
+What the asset gets when it lists again is the `relist` rule of the head.
+[`ResumeRelisting`](@ref), the default, keeps what the rule learned: the weight of the asset
+stays where it was while the asset is out, so it comes back at that weight, as a sleeping expert
+does. [`ResetRelisting`](@ref) puts the state back at its seed, for a ticker that lists again as
+a different company, so the asset comes back at its share of the Start Allocation. The third rule,
+[`ZeroRelisting`](@ref), is the literal buy-and-hold. Only [`BuyAndHold`](@ref) takes it, in its
+own field `relist`. The zero is absorbing, so the asset is never bought again.
+=#
+
+bac = findfirst(==("BAC"), rd.nx)
+calendar = trues(size(values(X), 1), N)
+calendar[400:600, bac] .= false
+rdp = prices_to_returns(price_ingestion(PriceIngestion(; span = calendar), X))
+
+cvp = OnlineIndexWalkForward(60, 1)
+relist_runs = ["Exponentiated gradient, resume" =>
+                   OnlinePortfolioSelection(; alg = ExponentiatedGradient()),
+               "Exponentiated gradient, reset" =>
+                   OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+                                            relist = ResetRelisting()),
+               "Buy and hold, resume" => OnlinePortfolioSelection(; alg = BuyAndHold()),
+               "Buy and hold, reset" => OnlinePortfolioSelection(; alg = BuyAndHold(),
+                                                                 relist = ResetRelisting()),
+               "Buy and hold, zero" =>
+                   OnlinePortfolioSelection(; alg = BuyAndHold(; relist = ZeroRelisting()))]
+bac_weight = Dict(name => [p.res.w[bac] for p in cross_val_predict(o, rdp, cvp).pred]
+                  for (name, o) in relist_runs)
+
+#=
+Each run gives one weight of the asset per fold. The asset holds a zero for as long as the panel
+marks it inactive, under every rule. The table reads the weight at the last fold before the
+delisting, at the first fold after the relisting and at the last fold.
+=#
+
+w_ref = bac_weight["Exponentiated gradient, resume"]
+last_in = findfirst(iszero, w_ref) - 1
+first_back = findlast(iszero, w_ref) + 1
+pretty_table(DataFrame("Rule" => first.(relist_runs),
+                       "Before the delisting" =>
+                           [bac_weight[n][last_in] for n in first.(relist_runs)],
+                       "First fold after the relisting" =>
+                           [bac_weight[n][first_back] for n in first.(relist_runs)],
+                       "Last fold" => [bac_weight[n][end] for n in first.(relist_runs)]);
+             formatters = [(v, i, j) -> if isa(v, AbstractFloat)
+                               "$(round(v * 100; digits = 2)) %"
+                           else
+                               v
+                           end], title = "The weight of the relisted asset")
+
+@assert all(n -> all(iszero, bac_weight[n][(last_in + 1):(first_back - 1)]),
+            first.(relist_runs))
+@assert abs(w_ref[first_back] - w_ref[last_in]) < 1e-3
+@assert abs(bac_weight["Exponentiated gradient, reset"][first_back] - 1 / N) < 1e-3
+@assert abs(bac_weight["Buy and hold, reset"][first_back] - 1 / N) < 1e-3
+@assert all(iszero, bac_weight["Buy and hold, zero"][first_back:end])
+@assert bac_weight["Buy and hold, resume"][first_back] > 0
+
+#=
+Under the default rule, the exponentiated gradient returns the asset to the weight that it held
+before the delisting, give or take one update, and a reset returns it to one share in twenty. The
+buy-and-hold shows the three rules most plainly, because it learns nothing: the default holds the
+weight that the book kept, the reset buys back one share in twenty, and the zero rule never
+buys the asset again.
+
+## 12. A book whose every asset departs
+
+The relisting rule keeps the weight of an absent asset on the book, so the book usually holds
+mass on an asset that is in the step. When every asset that the book holds departs, the book has
+no mass on an active asset, and the step meets `0 / 0`. The `restart` rule decides where the step
+starts then. [`UniformRestart`](@ref), the default, starts at the uniform allocation over the
+active assets. [`StartAllocationRestart`](@ref) starts at the Start Allocation `w0` over them,
+renormalised. `restart = nothing` takes no restart. The head holds the book, the step fails, and
+the fallback `fb` answers.
+
+A constant-rebalanced portfolio whose target is one asset makes such a book. We aim it at Bank of
+America, give the head a Start Allocation that rises across the alphabet, and delist the asset at
+row 400. At the first fold after the delisting the book has no mass on the other nineteen assets.
+=#
+
+target = zeros(N)
+target[bac] = 1
+w0 = collect(range(1, 2; length = N))
+w0 ./= sum(w0)
+restart_runs = ["Uniform" => UniformRestart(),
+                "Start allocation" => StartAllocationRestart()]
+restart_pred = Dict(name => cross_val_predict(OnlinePortfolioSelection(;
+                                                                       alg = ConstantRebalancedPortfolio(;
+                                                                                                         w = target),
+                                                                       w0 = w0, restart = rule),
+                                              rdp, cvp) for (name, rule) in restart_runs)
+first_out = findfirst(iszero, w_ref)
+others = setdiff(1:N, bac)
+wu = restart_pred["Uniform"].pred[first_out].res.w
+ws = restart_pred["Start allocation"].pred[first_out].res.w
+@assert wu[bac] == 0 && wu[others] ≈ fill(1 / (N - 1), N - 1)
+@assert ws[bac] == 0 && ws[others] ≈ w0[others] ./ sum(w0[others])
+
+pretty_table(DataFrame("Asset" => rd.nx[others], "Uniform" => wu[others],
+                       "Start allocation" => ws[others]); formatters = [resfmt],
+             title = "The first fold after the delisting")
+
+#=
+The uniform restart gives each of the nineteen assets one share in nineteen. The Start Allocation
+restart gives them their shares of `w0`. The target of the rule returns when the asset lists
+again, whichever restart the head holds.
+=#
+
+@assert all(p -> p.res.w[bac] ≈ 1, restart_pred["Uniform"].pred[first_back:end])
+
+#=
+With `restart = nothing`, the head holds a book of departed assets and the step fails. We cut the
+sample at row 360, delist the asset from row 300, and give the head an equal-weighted fallback. The
+head warns that the fallback answered, and the fallback holds the other nineteen assets
+with an equal weight.
+=#
+
+calendar_cut = trues(360, N)
+calendar_cut[300:360, bac] .= false
+rd_cut = prices_to_returns(price_ingestion(PriceIngestion(; span = calendar_cut), X[1:360]))
+held = optimise(OnlinePortfolioSelection(; alg = ConstantRebalancedPortfolio(; w = target),
+                                         w0 = w0, restart = nothing, fb = EqualWeighted()),
+                rd_cut)
+@assert held.w[bac] == 0 && held.w[others] ≈ fill(1 / (N - 1), N - 1)
+
+#=
+## 13. An asset that the rule cannot price, and a strict set
+
+The panel is not the only way for an asset to leave the step. A loss or a forecaster that reads
+a window can have no price for an asset. The step then gives the asset a zero, as a batch
+optimiser does for an asset outside its coverage universe, and the rest of the book takes the
+mass. A rule with a large step once failed here. A [`GradientProjection`](@ref) on a
+[`RiskLoss`](@ref) with a large rate moved the whole book onto the asset with no price, and gave
+`NaN`. The check below runs that rule at a rate of `1e5` on the panel of section 11. Every weight is
+finite and sums to one, and the asset holds a zero at some folds.
+=#
+
+loss = OnlinePortfolioSelection(;
+                                alg = GradientProjection(; eta = 1e5,
+                                                         obj = RiskLoss(;
+                                                                        r = StandardDeviation(),
+                                                                        window = 5)))
+loss_pred = cross_val_predict(loss, rdp, OnlineIndexWalkForward(380, 1))
+loss_w = [p.res.w for p in loss_pred.pred]
+@assert all(w -> all(isfinite, w) && sum(w) ≈ 1, loss_w)
+@assert any(w -> iszero(w[bac]), loss_w)
+
+#=
+A [`ProgrammeAllocationSet`](@ref) names assets and groups in its constraints, and a name that its
+`sets` do not hold is an error of the user. The flag `strict` decides what the set does with
+it. With `false`, the default, the set warns, drops the term and goes on. With `true`, it throws an
+`ArgumentError`. The head has a `strict` flag too, and the set is strict when either flag is
+`true`. We bound the staples at ten percent, and add a second bound on a group that the sets do
+not hold.
+=#
+
+sets = UniverseSets(; dict = Dict("nx" => rd.nx, "staples" => ["KO", "PEP", "PG", "WMT"]))
+bounds = WeightBoundsEstimator(; ub = ["staples" => 0.1, "utilities" => 0.1])
+function head(; set_strict = false, head_strict = false)
+    return OnlinePortfolioSelection(; alg = ExponentiatedGradient(), strict = head_strict,
+                                    set = ProgrammeAllocationSet(; slv = slv, sets = sets,
+                                                                 wb = bounds,
+                                                                 strict = set_strict))
+end
+rd_short = prices_to_returns(X[1:200])
+
+lenient = optimise(head(), rd_short)
+@assert lenient.retcode isa OptimisationSuccess
+
+for (set_strict, head_strict) in ((true, false), (false, true))
+    err = try
+        optimise(head(; set_strict = set_strict, head_strict = head_strict), rd_short)
+    catch e
+        e
+    end
+    @assert err isa ArgumentError
+    println("set strict = $set_strict, head strict = $head_strict: ", err.msg)
+end
+
+#=
+The lenient run warned once, above, and dropped the bound on the group that does not exist. Both
+strict runs refused it with the same message.
+=#
 
 #=
 ## Where to go next
