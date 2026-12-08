@@ -1108,9 +1108,7 @@ end
 @testset "the wrapper standard of src/16_RiskMeasures (#2100)" begin
     # A value check closes on the set that reaches it (#2108): an Unresolved Value or
     # `nothing` passes, and any other type is a `MethodError`.
-    @test isnothing(PO.assert_observation_weights(nothing))
     @test isnothing(PO.assert_half_open_unit_interval(nothing, :alpha))
-    @test_throws MethodError PO.assert_observation_weights(:w)
     @test_throws MethodError PO.assert_half_open_unit_interval("0.5")
     @test isnothing(PO.degree_difference(nothing, 2))
     @test isnothing(PO.degree_difference(1, nothing))
@@ -3151,7 +3149,7 @@ end
 end
 
 # The observation weights of the risk measures (#1621): the constructor and evaluation checks of
-# `assert_observation_weights` and `checked_observation_weights`, the weighted Ulcer Index, and
+# the constructors and `checked_observation_weights`, the weighted Ulcer Index, and
 # the significance level zero of the four tail measures, which is the largest loss among the
 # observations with positive weight. The models are checked against the functors.
 using Clarabel, JuMP
@@ -3170,6 +3168,13 @@ function PortfolioOptimisers.get_observation_weights(::NegativeObsWeights09p,
                                                      kwargs...)
     return pweights([-1.0; ones(size(X, 1) - 1)])
 end
+# A `DynamicAbstractWeights` that resolves to zeros on every window (#2708).
+struct ZeroObsWeights09p <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::ZeroObsWeights09p,
+                                                     X::PortfolioOptimisers.VecNum_MatNum;
+                                                     kwargs...)
+    return pweights(zeros(size(X, 1)))
+end
 
 @testset "Risk measure observation weights" begin
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
@@ -3187,14 +3192,16 @@ end
     ddz = PortfolioOptimisers.absolute_drawdown_vec(xz)
 
     @testset "Constructors refuse invalid weights" begin
-        @test_throws DomainError UlcerIndex(; w = pweights(zeros(40)))
+        # Weights that sum to zero are a value of the window, which a view can make, so the
+        # constructor takes them and the evaluation raises (#2708).
+        @test UlcerIndex(; w = pweights(zeros(40))) isa UlcerIndex
         @test_throws DomainError RelativeUlcerIndex(; w = pweights([1.0, -1.0]))
-        @test_throws DomainError ConditionalValueatRisk(; w = pweights(zeros(3)))
+        @test ConditionalValueatRisk(; w = pweights(zeros(3))) isa ConditionalValueatRisk
         @test_throws IsEmptyError AverageDrawdown(; w = pweights(Float64[]))
         @test_throws DomainError MeanReturn(; w = pweights([1.0, -2.0]))
         # `LowOrderMoment` checked only emptiness before.
         @test_throws DomainError LowOrderMoment(; w = pweights([1.0, -1.0]))
-        @test_throws DomainError LowOrderMoment(; w = pweights(zeros(2)))
+        @test LowOrderMoment(; w = pweights(zeros(2))) isa LowOrderMoment
         @test_nowarn LowOrderMoment(; w = pweights([0.0, 1.0]))
         # A dynamic weight has no values yet, so the constructor passes it.
         @test_nowarn UlcerIndex(; w = NegativeObsWeights09p())
@@ -3221,7 +3228,6 @@ end
         @test_throws DimensionMismatch LowOrderMoment(; w = LongObsWeights09p())(x)
         @test isnothing(PortfolioOptimisers.checked_observation_weights(nothing, x))
         @test PortfolioOptimisers.checked_observation_weights(w, x) === w
-        @test isnothing(PortfolioOptimisers.assert_observation_weights(nothing, :w))
     end
 
     @testset "Every weighted measure refuses weights of the wrong length" begin
@@ -3252,6 +3258,59 @@ end
                 @test_throws DimensionMismatch ctor(; slv = slv, w = wv)(x)
             end
         end
+    end
+
+    @testset "A window with no positive weight raises a SingularFitError (#2708)" begin
+        # A view cut the weights of a measure to the observations of zero weight, and the
+        # constructor of the cut refused them with a `DomainError` inside the solve. The
+        # constructor now takes them, and the evaluation raises a `SingularFitError`, which a
+        # solve catches. The lists of the testset above reach each weighted measure.
+        ctors = (ValueatRisk, ValueatRiskRange, DrawdownatRisk, RelativeDrawdownatRisk,
+                 ConditionalValueatRisk, DistributionallyRobustConditionalValueatRisk,
+                 ConditionalValueatRiskRange,
+                 DistributionallyRobustConditionalValueatRiskRange,
+                 ConditionalDrawdownatRisk, DistributionallyRobustConditionalDrawdownatRisk,
+                 RelativeConditionalDrawdownatRisk, AverageDrawdown,
+                 RelativeAverageDrawdown, UlcerIndex, RelativeUlcerIndex, LowOrderMoment,
+                 HighOrderMoment, MeanReturn, ThirdCentralMoment)
+        slv_ctors = (EntropicValueatRisk, EntropicValueatRiskRange, EntropicDrawdownatRisk,
+                     RelativeEntropicDrawdownatRisk, RelativisticValueatRisk,
+                     RelativisticValueatRiskRange, RelativisticDrawdownatRisk,
+                     RelativeRelativisticDrawdownatRisk, PowerNormValueatRisk,
+                     PowerNormValueatRiskRange, PowerNormDrawdownatRisk,
+                     RelativePowerNormDrawdownatRisk)
+        # Valid weights, zero on the first half, and the view that keeps that half.
+        wh = pweights([zeros(20); ones(20)])
+        keep = [trues(20); falses(20)]
+        xh = x[1:20]
+        zw = pweights(zeros(40))
+        measures = vcat([(c(; w = wh), c(; w = zw)) for c in ctors],
+                        [(c(; slv = slv, w = wh), c(; slv = slv, w = zw))
+                         for c in slv_ctors])
+        for (rh, rz) in measures
+            rv = PO.obs_weights_view(rh, keep)
+            @test rv.w == zeros(20)
+            @test_throws SingularFitError rv(xh)
+            # Weights that the user states sum to zero raise at the evaluation too.
+            @test_throws SingularFitError rz(x)
+            # Weights with an entry above zero keep their value.
+            @test isfinite(rh(x))
+        end
+        # A dynamic weight that resolves to zeros raises the same error.
+        @test_throws SingularFitError UlcerIndex(; w = ZeroObsWeights09p())(x)
+        @test_throws SingularFitError LowOrderMoment(; w = ZeroObsWeights09p())(x)
+        @test_throws SingularFitError PO.checked_observation_weights(pweights(zeros(40)), x)
+        # The message names the cause, and the empty and negative rules still come first.
+        err = try
+            PO.checked_observation_weights(pweights(zeros(40)), x)
+        catch e
+            e
+        end
+        @test occursin("no entry above zero", err.msg)
+        @test_throws DomainError PO.checked_observation_weights(pweights([-1.0; ones(39)]),
+                                                                x)
+        @test_throws DimensionMismatch PO.checked_observation_weights(pweights(zeros(41)),
+                                                                      x)
     end
 
     @testset "Weighted Ulcer Index" begin

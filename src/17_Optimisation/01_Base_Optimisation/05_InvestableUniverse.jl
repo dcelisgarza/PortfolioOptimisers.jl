@@ -525,6 +525,8 @@ A window can cover every asset, and the prior of the solve can still price none.
 
 A reader of the fit outside its prior can be a robust scatter, such as the covariance of a clustering. When it cannot fit the values of the window, it raises a [`SingularFitError`](@ref), which no row limit states before the fit. The function fails on it too, as a prior over such a window gives the `NaN` estimate.
 
+A risk measure of the solve has no value over a window where none of its observation weights is above zero, see [`checked_observation_weights`](@ref). A Shared Series gap cuts fixed weights to the kept observations before the solve, so a valid weight vector can give such weights. The measure raises a [`SingularFitError`](@ref), and the function fails on it too.
+
 # Algorithm
 
 The method that Julia selects is the algorithm.
@@ -556,9 +558,9 @@ function covered_solve(opt, rd::ReturnsResult, args...; kwargs...)
         shared_series_solve(opt, rd, args...; kwargs...)
     catch err
         # A prior that prices no asset of a covered window states no universe too (#2559),
-        # and so does a reader that cannot fit the values of the window (#2647).
-        if !isnothing(rd.X) && (isa(err, NoInvestableAssetError) ||
-                                isa(err, SingularFitError) ||
+        # and so does a reader that cannot fit the values of the window (#2647), or a risk
+        # measure whose weights give no observation weight there (#2708).
+        if !isnothing(rd.X) && (isa(err, Union{NoInvestableAssetError, SingularFitError}) ||
                                 isa(err, IsEmptyError) && !any(optimiser_coverage_flags(rd, opt)))
             uncovered_window_failure(rd, err)
         else
@@ -576,14 +578,14 @@ end
 
 Return the result of a solve that states no universe over its window: an [`OptimisationFailure`](@ref) with `NaN` weights.
 
-The window has no asset in the Coverage Universe of the solve, or the prior of the solve prices no asset of it, see [`covered_solve`](@ref). A reader of the solve can also refuse every asset, see [`distance_reader_entry_mask`](@ref), or fail to fit the values of the window.
+The window has no asset in the Coverage Universe of the solve, or the prior of the solve prices no asset of it, see [`covered_solve`](@ref). A reader of the solve can also refuse every asset, see [`distance_reader_entry_mask`](@ref), or fail to fit the values of the window. A risk measure of the solve can have no weight above zero over the window, see [`checked_observation_weights`](@ref).
 
 The result has the form of the failed Recursion Result of an online head. Its weights are `NaN` at every asset, so a fold reads it as a failed fold, and the fold holds its book. It carries no weight bounds, no fees and no Investable Mask, because the solve stated no universe. The reason of the failure restates the refusal of the fit, which names the cause.
 
 # Arguments
 
   - $(arg_dict[:rd])
-  - `err`: The refusal of the fit, an `IsEmptyError` of a window that covers no asset, a [`NoInvestableAssetError`](@ref), or the [`SingularFitError`](@ref) of a reader.
+  - `err`: The refusal of the fit: an `IsEmptyError` of a window that covers no asset, a [`NoInvestableAssetError`](@ref), or a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -597,7 +599,7 @@ The result has the form of the failed Recursion Result of an online head. Its we
 function uncovered_window_failure(rd::ReturnsResult,
                                   err::Union{IsEmptyError, NoInvestableAssetError,
                                              SingularFitError})
-    msg = "the window has no asset in the Coverage Universe of this optimiser, its prior prices no asset of the window, or a reader of the fit refuses every asset or cannot fit the values of the window, so the optimiser states no universe, and its fallback answers when it holds one. The fit refused the window: $(err.msg)"
+    msg = "the window has no asset in the Coverage Universe of this optimiser, its prior prices no asset of the window, a reader of the fit refuses every asset or cannot fit the values of the window, or a risk measure of the fit has no value over the window, so the optimiser states no universe, and its fallback answers when it holds one. The fit refused the window: $(err.msg)"
     return NaiveOptimisationResult(; pr = rd, wb = nothing,
                                    retcode = OptimisationFailure(; res = msg),
                                    w = failed_hold_weights(rd.X), fb = nothing)

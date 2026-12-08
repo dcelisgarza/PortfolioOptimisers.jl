@@ -726,7 +726,7 @@ ValueatRisk
     function ValueatRisk(settings::RiskMeasureSettings, alpha::Num_SigCal,
                          w::Option{<:ObsWeights}, alg::ValueatRiskFormulation)
         assert_unit_interval(alpha, :alpha)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w), typeof(alg)}(settings, alpha,
                                                                             w, alg)
     end
@@ -943,7 +943,7 @@ ValueatRiskRange
                               alg::ValueatRiskFormulation)
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(beta, :beta)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(beta), typeof(w), typeof(alg)}(settings,
                                                                                           alpha,
                                                                                           beta,
@@ -1173,7 +1173,7 @@ DrawdownatRisk
                             w::Option{<:ObsWeights}, b::Option{<:Number},
                             s::Option{<:Number})
         assert_unit_interval(alpha, :alpha)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         bflag = !isnothing(b)
         sflag = !isnothing(s)
         if bflag
@@ -1456,7 +1456,7 @@ RelativeDrawdownatRisk
     function RelativeDrawdownatRisk(settings::HierarchicalRiskMeasureSettings,
                                     alpha::Num_SigCal, w::Option{<:ObsWeights})
         assert_unit_interval(alpha, :alpha)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(alpha), typeof(w)}(settings, alpha, w)
     end
 end

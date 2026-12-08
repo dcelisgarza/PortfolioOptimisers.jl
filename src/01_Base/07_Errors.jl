@@ -463,13 +463,17 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Exception type thrown when a robust covariance estimator cannot fit the values of its data.
+Exception type thrown when a fit or the evaluation of a risk measure has no value over the values of its window.
 
-A robust scatter needs data in general position, see [`needs_general_position`](@ref). Its fit fails on some values, and the fit then does not exist. The observations can lie on a hyperplane, or a column can be constant. The location of the fit can approach an observation, or each start of a search can reach a singular scatter. A fixed centre can be `NaN`, see [`robust_centre`](@ref). A weighted fit has no value over a window where no observation weight is above zero, see [`fit_observation_weights`](@ref).
+A robust scatter needs data in general position, see [`needs_general_position`](@ref). Its fit fails on some values, and the fit then does not exist. The observations can lie on a hyperplane, or a column can be constant. The location of the fit can approach an observation, or each start of a search can reach a singular scatter. A fixed centre can be `NaN`, see [`robust_centre`](@ref).
 
 Ties, discrete returns and a window that is short against the number of assets give such values. The cause depends on the values, not on the number of observations, so [`fit_rows_message`](@ref) cannot read it before the fit. The message names the cause and the configuration that avoids it.
 
-A prior catches this error from the fit of its moments. It returns the `NaN` estimate with a warning that names the cause, see [`warned_no_asset_prior`](@ref). A solve over that prior fails, and its fallback chain runs. A solve of [`optimise`](@ref) catches the error from a reader of the fit too, such as the covariance of a clustering, see [`covered_solve`](@ref). A direct call of `cov`, `mean` or `fit` on the estimator gets the error.
+A weighted fit and a weighted risk measure divide by the sum of their observation weights. They have no value over a window where no observation weight is above zero, see [`fit_observation_weights`](@ref) and [`checked_observation_weights`](@ref). A view that cuts fixed weights to the observations of a window can give such weights, see [`shared_series_estimator`](@ref). A [`DynamicAbstractWeights`](@ref) that resolves to zeros on the window gives them too. The cause is a value of the window, not of the configuration. An estimator and a risk measure thus accept such weights at construction, and the fit or the evaluation raises.
+
+A prior catches this error from the fit of its moments. It returns the `NaN` estimate with a warning that names the cause, see [`warned_no_asset_prior`](@ref). A solve over that prior fails, and its fallback chain runs.
+
+A solve of [`optimise`](@ref) catches the error from a reader of the fit too, such as the covariance of a clustering, see [`covered_solve`](@ref). It catches the error from a risk measure of the solve as well. It then returns an [`OptimisationFailure`](@ref), and its fallback chain runs. A direct call of `cov`, `mean` or `fit` on the estimator, or of the risk measure or of [`expected_risk`](@ref), gets the error.
 
 # Fields
 
@@ -496,7 +500,10 @@ Stacktrace:
   - [`PortfolioOptimisersError`](@ref)
   - [`needs_general_position`](@ref)
   - [`warned_no_asset_prior`](@ref)
+  - [`fit_observation_weights`](@ref)
+  - [`checked_observation_weights`](@ref)
   - [`covered_solve`](@ref)
+  - [`OptimisationFailure`](@ref)
   - [`TylerCovariance`](@ref)
   - [`MCDCovariance`](@ref)
   - [`SCovariance`](@ref)
