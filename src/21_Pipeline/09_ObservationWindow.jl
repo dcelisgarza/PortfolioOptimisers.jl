@@ -16,7 +16,9 @@ The window is a range of rows, as `Base.range` gives one, with a unit step. `sta
 | The first half of the rows     | `ObservationWindow(; start = 1, length = FractionOf(0.5))`                 |
 | Rows 101 to 600                | `ObservationWindow(; start = 101, stop = 600)`                             |
 
-The step slices the prices or the returns, the slot that the input of the pipeline fills. [`port_opt_view`](@ref) cuts every series with rows, such as the factors, the benchmark and the asset panel. A `CountOf(n)` on prices gives `n - 1` returns after a [`PricesToReturns`](@ref) step. A timestamp or a period keeps the rows whose timestamps it holds, at each level. `Day(10)` on daily prices keeps 10 price rows, which give 9 returns, and on daily returns it keeps 10 returns.
+The step slices the prices or the returns, the slot that the input of the pipeline fills. [`port_opt_view`](@ref) cuts every series with rows, such as the factors, the benchmark and the asset panel. A `CountOf(n)` on prices gives `n - 1` returns after a [`PricesToReturns`](@ref) step.
+
+A timestamp or a period keeps the rows whose timestamps it holds, at each level. `Day(10)` on prices with a row for each calendar day keeps 10 price rows, which give 9 returns. On such returns it keeps 10 returns. On prices with a row for each trading day it keeps fewer rows, because a weekend holds no row.
 
 An integer `start` or `stop` is a position in the data that the step gets. In a fold of a cross-validation, the position counts in the training rows of the fold.
 
