@@ -1115,14 +1115,15 @@ end
                                       ser = HierarchicalSeriation(; cle = cle))
     end
     cvg_ce = PortfolioOptimisersCovariance(; ce = Covariance(; cvg = CoveragePolicy()))
-    left_c = (:info, r"left the investable universe.*\[\"c\"\]")
+    # The announcement of the reduction names `c` alone: the warning of the graph reader names
+    # `d` with its own cause, and the prior prices `d` (#2710).
+    left_c = (:info, r"left the investable universe.*: \[\"c\"\]\.")
 
     # A plain clustering leaves `d` out of the Investable Mask at the entry of the head, and
-    # names it with the two remedies.
+    # names it with the two remedies and with its cost.
     plain = (:warn,
-             r"plain moment estimator, and the rows that it reads hold a gap for 1 asset\(s\) that the prior kept: \[\"d\"\].*`CoveragePolicy`.*`x_src = PriorSource\(\)`")
-    res = @test_logs plain (:info, r"left the investable universe.*\[\"c\", \"d\"\]") optimise(hrp(),
-                                                                                               rd)
+             r"plain moment estimator, and the rows that it reads hold a gap for 1 asset\(s\) that the prior kept: \[\"d\"\].*liquidation charge.*`CoveragePolicy`.*`x_src = PriorSource\(\)`")
+    res = @test_logs left_c plain optimise(hrp(), rd)
     @test res.imsk == BitVector([1, 1, 0, 0])
     @test iszero(res.w[4])
     @test isapprox(sum(res.w), 1)
@@ -1145,8 +1146,7 @@ end
     mr = MeanRisk(;
                   opt = JuMPOptimiser(; pe = pe, slv = slv,
                                       ple = SemiDefinitePhylogenyEstimator()))
-    resj = @test_logs plain (:info, r"left the investable universe") match_mode = :any optimise(mr,
-                                                                                                rd)
+    resj = @test_logs left_c plain match_mode = :any optimise(mr, rd)
     @test resj.imsk == BitVector([1, 1, 0, 0])
     @test iszero(resj.w[4])
 
@@ -1234,6 +1234,15 @@ end
                r"distance reader of this optimiser cannot estimate the correlation of 1 asset\(s\) that the prior kept: \[\"d\"\].*`x_src = PriorSource\(\)`")
     for h in heads
         res = @test_logs refused match_mode = :any optimise(h(false), rd)
+        # The fit again after the refusal names no asset a second time: the prior left `c`
+        # out, and the warning alone names `d`, which the prior prices (#2710).
+        logs, _ = Test.collect_test_logs() do
+            return optimise(h(false), rd)
+        end
+        departed = filter(m -> occursin("left the investable universe", m),
+                          [string(l.message) for l in logs])
+        @test length(departed) == 1
+        @test occursin(r": \[\"c\"\]\.", only(departed))
         @test res.imsk == BitVector([1, 1, 0, 0])
         w = res.w isa AbstractVector{<:Number} ? res.w : res.w[1]
         @test iszero(w[3]) && iszero(w[4])

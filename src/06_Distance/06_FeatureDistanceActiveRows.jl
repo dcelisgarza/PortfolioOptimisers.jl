@@ -810,7 +810,7 @@ end
 
 Compose the Investable Mask of a prior with the assets that each [`FeatureDistance`](@ref) inside `x` can read, at the entry of a fit.
 
-A fit reduces its prior, its optimiser and its returns data to the Investable Mask once, at its entry, with [`investable_reduction`](@ref). An asset that the prior admits can still have no value that a [`FeatureDistance`](@ref) of the fit can read in the window of its Asset Panel. A cell is readable where the asset is active and every value column of the Feature Selector holds data, observed or filled. [`LastRow`](@ref) reads nothing for an asset whose last cell is not readable, and every collapse reads nothing for an asset with no readable row. A static panel has one row, so an asset with a placeholder has none. This function drops such an asset from the mask before the reduction. The asset then departs as a non-investable asset. The reduction announces it, the fit gives it a zero weight, and the Non-Investable Axis lists it. Under [`DropFewerRows`](@ref), the function also drops the asset with fewer active rows from each pair with no shared active row, until no pair is empty.
+A fit reduces its prior, its optimiser and its returns data to the Investable Mask once, at its entry, with [`investable_reduction`](@ref). An asset that the prior admits can still have no value that a [`FeatureDistance`](@ref) of the fit can read in the window of its Asset Panel. A cell is readable where the asset is active and every value column of the Feature Selector holds data, observed or filled. [`LastRow`](@ref) reads nothing for an asset whose last cell is not readable, and every collapse reads nothing for an asset with no readable row. A static panel has one row, so an asset with a placeholder has none. This function drops such an asset from the mask before the reduction, and names it with its cause through [`announce_unreadable_assets`](@ref). The prior prices the asset, so [`announce_non_investable`](@ref) does not name it again as an asset that left the investable universe. The fit gives it a zero weight, and the Non-Investable Axis lists it. Under [`DropFewerRows`](@ref), the function also drops the asset with fewer active rows from each pair with no shared active row, until no pair is empty.
 
 A default prior keeps only the Coverage Universe, the assets that are active at every row of its window. So under a default prior, this function drops only an asset with a placeholder.
 
@@ -822,8 +822,8 @@ The method that Julia selects is the algorithm.
 
  1. For a `Tuple` or a vector, compose the mask of each entry in turn.
  2. For an estimator that holds a distance estimator, such as a [`ClustersEstimator`](@ref), forward to the estimator it holds. A [`BlendDistance`](@ref) composes the mask of each of its parts with a positive weight in turn, so an asset that one part cannot read leaves the fit. A part with weight zero drops no asset. `07_BlendDistance.jl` declares that method.
- 3. For a [`FeatureDistance`](@ref) with no producer, on returns data that holds a panel, take the mask of readable cells in the rows that the collapse reads, with [`entry_activity`](@ref). Compose it with `imsk` through [`compose_readable_mask`](@ref).
- 4. For a [`FeatureDistance`](@ref) with a producer, ask the producer for its readable assets in the fields that `de.sel` keeps, with [`readable_assets`](@ref). A producer that answers `nothing` keeps `imsk`. Otherwise take the answer as the one-row window of a static panel with [`window_activity`](@ref), and compose it with `imsk` through [`compose_readable_mask`](@ref).
+ 3. For a [`FeatureDistance`](@ref) with no producer, on returns data that holds a panel, take the mask of readable cells in the rows that the collapse reads, with [`entry_activity`](@ref). Compose it with `imsk` through [`compose_readable_mask`](@ref). Name the dropped assets with [`announce_unreadable_assets`](@ref).
+ 4. For a [`FeatureDistance`](@ref) with a producer, ask the producer for its readable assets in the fields that `de.sel` keeps, with [`readable_assets`](@ref). A producer that answers `nothing` keeps `imsk`. Otherwise take the answer as the one-row window of a static panel with [`window_activity`](@ref), and compose it with `imsk` through [`compose_readable_mask`](@ref). Name the dropped assets with [`announce_unreadable_assets`](@ref).
  5. In every other case, returns data with no panel included, return `imsk` unchanged.
 
 A panel whose every cell is readable takes step 3, and it gives a mask equal to `imsk`.
@@ -849,6 +849,7 @@ A panel whose every cell is readable takes step 3, and it gives a mask equal to 
   - [`feature_readable`](@ref)
   - [`drop_empty_pairs!`](@ref)
   - [`readable_assets`](@ref)
+  - [`announce_unreadable_assets`](@ref)
   - [`FeatureDistance`](@ref)
 """
 function feature_readable_mask(::Any, imsk::Option{<:BitVector}, ::Any)
@@ -863,14 +864,103 @@ function feature_readable_mask(xs::Union{Tuple, AbstractVector}, imsk::Option{<:
 end
 function feature_readable_mask(de::FeatureDistance{<:Any, <:Any, <:Any, Nothing},
                                imsk::Option{<:BitVector}, rd::ReturnsResult)
-    return compose_readable_mask(de.alg, entry_activity(de, rd.pnl), imsk)
+    return announce_unreadable_assets(de, imsk,
+                                      compose_readable_mask(de.alg,
+                                                            entry_activity(de, rd.pnl),
+                                                            imsk), rd)
 end
 function feature_readable_mask(de::FeatureDistance{<:Any, <:Any, <:Any,
                                                    <:AbstractAssetPanelEstimator},
                                imsk::Option{<:BitVector}, rd::ReturnsResult)
-    return compose_readable_mask(de.alg,
-                                 window_activity(readable_assets(de.ape, rd, de.sel), :),
-                                 imsk)
+    A = window_activity(readable_assets(de.ape, rd, de.sel), :)
+    return announce_unreadable_assets(de, imsk, compose_readable_mask(de.alg, A, imsk), rd)
+end
+"""
+    announce_unreadable_assets(de::FeatureDistance, imsk::Option{<:BitVector},
+                               keep::Nothing, rd::ReturnsResult) -> Nothing
+    announce_unreadable_assets(de::FeatureDistance, imsk::Option{<:BitVector},
+                               keep::BitVector, rd::ReturnsResult) -> BitVector
+
+Name the assets that the prior kept and that `de` cannot read, with the cause, at the entry of a fit, and return `keep`.
+
+[`feature_readable_mask`](@ref) leaves such an asset out of the mask of the fit. The prior prices it, so it did not leave the investable universe, and [`announce_non_investable`](@ref) does not name it, see [`distance_reader_entry_mask`](@ref). This function names it once, with the cause that [`unreadable_cause`](@ref) gives for the producer of `de`, and with the cost of [`departure_consequence`](@ref). The fit gives it a zero weight, and the Non-Investable Axis lists it. A constraint stated for it is dropped, and a liquidation charge is priced over it.
+
+The message is an `@info`, as the message of [`announce_non_investable`](@ref) is. The distance runs correctly over the assets that it can read. It passes `maxlog = log_limit(:info)` and an `_id` from [`@log_id`](@ref). A fit that drops no asset counts the two masks, and builds no message.
+
+# Algorithm
+
+ 1. Return `keep` when it is `nothing` or equal to `imsk`. These are the two masks of a fit at which `de` drops nothing.
+ 2. Otherwise mark the assets that `imsk` keeps and `keep` drops. Name them from `rd.nx`, or by their indices when `rd` holds no names.
+ 3. Log the message, and return `keep`.
+
+# Arguments
+
+  - `de`: The feature distance whose mask `keep` is.
+  - `imsk`: The mask before `de`, or `nothing` when every asset is in it.
+  - `keep`: The mask after `de`, from [`compose_readable_mask`](@ref).
+  - $(arg_dict[:rd])
+
+# Returns
+
+  - `keep::Option{BitVector}`: The mask after `de`, unchanged.
+
+# Related
+
+  - [`feature_readable_mask`](@ref)
+  - [`unreadable_cause`](@ref)
+  - [`departure_consequence`](@ref)
+  - [`announce_non_investable`](@ref)
+"""
+function announce_unreadable_assets(::FeatureDistance, ::Option{<:BitVector}, ::Nothing,
+                                    ::ReturnsResult)
+    return nothing
+end
+function announce_unreadable_assets(de::FeatureDistance, imsk::Option{<:BitVector},
+                                    keep::BitVector, rd::ReturnsResult)
+    # `compose_readable_mask` gives `nothing` for a full mask that loses nothing, so a
+    # `BitVector` equal to `imsk` is the one other mask with no drop.
+    if keep == imsk
+        return keep
+    end
+    gone = isnothing(imsk) ? .!keep : imsk .& .!keep
+    assets = isnothing(rd.nx) ? findall(gone) : rd.nx[gone]
+    @info("$(count(gone)) asset(s) that the prior kept are left out of this fit, because a `FeatureDistance` cannot read them: $(assets). $(unreadable_cause(de.ape, rd)) The fit gives each a zero weight. $(departure_consequence)",
+          maxlog = log_limit(:info), _id = @log_id())
+    return keep
+end
+"""
+    unreadable_cause(ape::Nothing, rd::ReturnsResult) -> String
+    unreadable_cause(ape::AbstractAssetPanelEstimator, rd::ReturnsResult) -> String
+    unreadable_cause(ape::WalkProfilePanel, rd::ReturnsResult) -> String
+
+State why a [`FeatureDistance`](@ref) cannot read an asset that the prior kept, for the message of [`announce_unreadable_assets`](@ref).
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. No producer, `ape = nothing`: the distance reads the Asset Panel of the returns data. The asset has no readable cell in the rows that the collapse reads. Or the rule of [`empty_pair_rule`](@ref) dropped it from a pair with no shared readable row.
+ 2. A producer: its panel holds a placeholder for the asset in each field that the distance reads. A [`WalkProfilePanel`](@ref) names the Exogenous Graphs that it walks, in a method of its own beside [`readable_assets`](@ref).
+
+# Arguments
+
+  - `ape`: The producer of the distance, `de.ape`.
+  - $(arg_dict[:rd])
+
+# Returns
+
+  - `s::String`: The cause, one or more sentences.
+
+# Related
+
+  - [`announce_unreadable_assets`](@ref)
+  - [`readable_assets`](@ref)
+"""
+function unreadable_cause(::Nothing, ::ReturnsResult)
+    return "In the rows of the Asset Panel that its collapse reads, each has no cell at which it is active and every value column of `sel` holds data. Or it shares no such row with another asset, and the empty-pair rule of the collapse drops it."
+end
+function unreadable_cause(ape::AbstractAssetPanelEstimator, ::ReturnsResult)
+    return "Its producer, $(nameof(typeof(ape))), gives each a placeholder in every field that the distance reads."
 end
 """
     compose_readable_mask(alg::AbstractFeatureCollapseAlgorithm, A, imsk::Option{<:BitVector})

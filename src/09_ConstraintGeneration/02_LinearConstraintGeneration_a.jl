@@ -1003,14 +1003,16 @@ end
 """
     announce_non_investable(ni::VecStr, drops::VecStr = String[],
                             process::AbstractString = "optimisation",
-                            consequence::AbstractString = "…";
+                            consequence::AbstractString = departure_consequence;
                             warn::Bool = false) -> Nothing
 
 Announce, once per entry of a fit, the assets that left the investable universe and what their leaving cost.
 
 Only the entry of the fit knows that a departure happened. After the entry of the fit, a departed asset is absent. A bound stated for it resolves on the Non-Investable Axis and is skipped, and a view row that names it is dropped whole. A report at each of those sites repeats once per row and once per window of a walk-forward, so each site writes its drop into a ledger with [`record_non_investable_drop!`](@ref), and the entry of the fit reports everything once, here.
 
-`process` names the work that excludes the departed assets, because more than one kind of entry of a fit writes the axis. An optimisation reduces at its entry, and a wrapping prior reduces at its own entry before it builds a view. `consequence` states what a departure means to this entry of a fit. Only an optimisation prices a liquidation charge, so the defaults of the two arguments give the message of the entry of an optimisation.
+`process` names the work that excludes the departed assets, because more than one kind of entry of a fit writes the axis. An optimisation reduces at its entry, and a wrapping prior reduces at its own entry before it builds a view. `consequence` states what a departure means to this entry of a fit. Only an optimisation prices a liquidation charge, so the defaults of the two arguments give the message of the entry of an optimisation. The default is [`departure_consequence`](@ref), the text that each reader of a fit that drops an asset the prior kept also appends.
+
+The function names the assets that left the investable universe, the assets that the prior cannot price. A reader of a fit can also leave a priced asset out of the mask of the fit. The reader names that asset with its own cause. The entry of an optimisation, [`distance_reader_entry_mask`](@ref), passes only the names that the prior left out, and each asset is named once.
 
 The message is an `@info` by default, not a warning and not a [`strict_diagnostic`](@ref). Nothing is wrong. The data changed, and the work runs correctly over the assets that are left. A raise under `strict` refuses the departure, and the reduction to the Investable Mask exists to remove that refusal. `warn = true` gives a `@warn` for the one case that is not routine, a departure that removed the last of something the caller asked for, such as the last view of a view set. The result is then the unconditioned answer, and the caller has no other way to learn it.
 
@@ -1039,7 +1041,7 @@ An empty `ni` logs nothing. This is the path when every asset is investable and 
 """
 function announce_non_investable(ni::VecStr, drops::VecStr = String[],
                                  process::AbstractString = "optimisation",
-                                 consequence::AbstractString = "A constraint, bound or rate stated for one of them is dropped, and a liquidation charge is priced over them.";
+                                 consequence::AbstractString = departure_consequence;
                                  warn::Bool = false)::Nothing
     if isempty(ni)
         return nothing

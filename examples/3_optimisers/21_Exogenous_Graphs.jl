@@ -223,8 +223,10 @@ out-edges with the weight ``2^{-h}``, on the shares of the weights.
 
 The distance goes in the `de` field of a [`ClustersEstimator`](@ref), as any distance does. An
 asset that the walk cannot read is an asset that is not a node of the graph, or that has no edge
-along the walk. The banks are not nodes of the supply graph, so the fit drops them with a log
-message, and they get a zero weight.
+along the walk. The banks are not nodes of the supply graph, so the fit drops them, and they get a
+zero weight. The log message names them with this cause, and the graph and the direction of the
+walk. The prior prices the banks, so the message does not say that they left the investable
+universe.
 =#
 
 hrp_supply = HierarchicalRiskParity(;
