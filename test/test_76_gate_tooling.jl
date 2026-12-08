@@ -356,6 +356,55 @@ end
         end
     end
 
+    #=
+    `run_script` is the one flow of every gate, and it names the falls of a `check`. The note
+    passes a green check and leaves the verdict of a red one as it is. A check whose provenance does
+    not match names no fall, because the numbers came from the wrong tools. The stubs stand in for
+    a gate, and a ref that does not exist keeps the gate stamp of the run out of the worktree.
+    =#
+    @testset "a check of run_script names its falls and keeps its verdict" begin
+        mktempdir() do dir
+            name = joinpath(dir, "fake_baseline.toml")
+            write(name, "[file]\n\"src/a.jl\" = { cyc = 6 }\n")
+            fall = [CH.Move("", "src/a.jl", "cyc", 6, 5)]
+            function check_with(failures, provenance_ok)
+                code = Ref(-1)
+                out = mktemp() do path, io
+                    withenv("GITHUB_ACTIONS" => nothing, "GITHUB_STEP_SUMMARY" => nothing,
+                            "GATE_STAMP_REF" => "refs/heads/no-such-ref-2714") do
+                        redirect_stdout(io) do
+                            return code[] = CH.run_script(["check"]; name,
+                                                          measure = () -> nothing,
+                                                          verify = (_, _) -> (failures,
+                                                                              provenance_ok),
+                                                          render = (_, _, _) -> "",
+                                                          publish = _ -> nothing,
+                                                          falls = (_, _) -> fall)
+                        end
+                    end
+                    close(io)
+                    return read(path, String)
+                end
+                return code[], out
+            end
+            code, out = check_with(String[], true)
+            @test code == 0
+            @test occursin("  src/a.jl: cyc fell from 6 to 5, and the baseline still records 6.",
+                           out)
+            @test occursin("NOTE: the baseline records 1 number(s) above the tree.", out)
+            @test occursin("julia --project=code_health code_health/fake.jl refresh\n", out)
+            code, out = check_with(["The ratchet tripped."], true)
+            @test code == 1
+            @test occursin("NOTE: the baseline records 1 number(s) above the tree.", out)
+            @test occursin("The ratchet tripped.", out)
+            code, out = check_with(["The provenance differs."], false)
+            @test code == 1
+            @test !occursin("NOTE", out)
+            @test !occursin("fell", out)
+        end
+        CH.set_scope!(nothing)
+    end
+
     @testset "a scoped refresh keeps every foreign row" begin
         old = """
         [run.main.file]
