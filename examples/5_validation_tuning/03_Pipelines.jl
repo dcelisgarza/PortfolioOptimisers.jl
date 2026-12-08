@@ -440,10 +440,21 @@ res_hand = fit(Pipeline(; steps = steps_rest),
 #=
 Prices give one return fewer than they have rows, so the 300 price rows give 299 returns.
 
-A window that you give with a period keeps the rows whose timestamps it holds. `Day(10)` on daily
-prices keeps 10 price rows, which give 9 returns. Data with irregular or intraday timestamps
-needs no step size.
+A window that you give with a period keeps the rows whose timestamps it holds, so a period counts
+calendar time and not rows. These prices have a row for each trading day, and a weekend holds no
+row, so `Day(10)` keeps fewer than 10 rows. Data with irregular or intraday timestamps needs no
+step size.
+=#
 
+using Dates
+
+rows_d = PortfolioOptimisers.observation_window_rows(ObservationWindow(; length = Day(10)),
+                                                     pr)
+@assert length(rows_d) < 10
+@assert timestamp(X)[last(rows_d)] - timestamp(X)[first(rows_d)] < Day(10)
+timestamp(X)[rows_d]
+
+#=
 ### 6.1 A window in each fold
 
 Under a walk-forward, each fold fits on the window of its training rows. An integer `start` or
