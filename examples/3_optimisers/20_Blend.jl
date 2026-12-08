@@ -189,9 +189,9 @@ w_hand = sum(k -> (5 - k) * optimise(res_gs.ranked[k], rd).w, 1:4) / 10
 @assert res_lin.w ≈ w_hand
 
 #=
-`ranks` keeps a part of the ranking, such as `ranks = 1:2` for the two best candidates, and `v`
-names the ranking of a search that keeps one for each value of a scoring rule. The members of
-the blend are the candidates of those ranks.
+`ranks` keeps a part of the ranking, such as `ranks = 1:2` for the two best candidates. A search
+under [`EachValue`](@ref) keeps one ranking for each risk measure or each scorer, and `v` names
+one of them. The members of the blend are the candidates of those ranks.
 =#
 
 bl_top2 = Blend(res_gs; ranks = 1:2)
