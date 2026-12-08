@@ -610,7 +610,8 @@ restart gives them their shares of `w0`. The target of the rule returns when the
 again, whichever restart the head holds.
 =#
 
-@assert all(p -> p.res.w[bac] ≈ 1, restart_pred["Uniform"].pred[first_back:end])
+@assert all(n -> all(p -> p.res.w[bac] ≈ 1, restart_pred[n].pred[first_back:end]),
+            first.(restart_runs))
 
 #=
 With `restart = nothing`, the head holds a book of departed assets and the step fails. We cut the
@@ -635,27 +636,42 @@ a window can have no price for an asset. The step then gives the asset a zero, a
 optimiser does for an asset outside its coverage universe, and the rest of the book takes the
 mass. A rule with a large step once failed here. A [`GradientProjection`](@ref) on a
 [`RiskLoss`](@ref) with a large rate moved the whole book onto the asset with no price, and gave
-`NaN`. The check below runs that rule at a rate of `1e5` on the panel of section 11. Every weight is
-finite and sums to one, and the asset holds a zero at some folds.
+`NaN`. We run that rule on the panel of section 11, with a risk loss that reads a window of five
+rows. A fold whose window reaches back into the delisting has no price for Bank of America, also
+when the asset is active again at the last row. At the default rate, the asset holds a zero at
+each of those folds, and it holds weight again at the first fold whose window is whole. At a rate
+of `1e5`, every weight is finite and sums to one.
 =#
 
-loss = OnlinePortfolioSelection(;
-                                alg = GradientProjection(; eta = 1e5,
-                                                         obj = RiskLoss(;
-                                                                        r = StandardDeviation(),
-                                                                        window = 5)))
-loss_pred = cross_val_predict(loss, rdp, OnlineIndexWalkForward(380, 1))
-loss_w = [p.res.w for p in loss_pred.pred]
+function loss_run(eta)
+    o = OnlinePortfolioSelection(;
+                                 alg = GradientProjection(; eta = eta,
+                                                          obj = RiskLoss(;
+                                                                         r = StandardDeviation(),
+                                                                         window = 5)))
+    return cross_val_predict(o, rdp, OnlineIndexWalkForward(380, 1)).pred
+end
+loss_pred = loss_run(GradientProjection().eta)
+## The last row that the step of a fold reads, and whether the window of that step holds a gap.
+last_row = [first(p.idx) - 1 for p in loss_pred]
+active = rdp.pnl.amsk[last_row, bac]
+unpriced = [!all(rdp.pnl.amsk[(r - 4):r, bac]) for r in last_row]
+gap_folds = findall(active .& unpriced)
+@assert !isempty(gap_folds) && all(i -> iszero(loss_pred[i].res.w[bac]), gap_folds)
+@assert loss_pred[last(gap_folds) + 1].res.w[bac] > 0
+loss_w = [p.res.w for p in loss_run(1e5)]
 @assert all(w -> all(isfinite, w) && sum(w) ≈ 1, loss_w)
-@assert any(w -> iszero(w[bac]), loss_w)
+
+(folds_with_no_price = length(gap_folds),
+ weight_after = loss_pred[last(gap_folds) + 1].res.w[bac])
 
 #=
 A [`ProgrammeAllocationSet`](@ref) names assets and groups in its constraints, and a name that its
 `sets` do not hold is an error of the user. The flag `strict` decides what the set does with
 it. With `false`, the default, the set warns, drops the term and goes on. With `true`, it throws an
 `ArgumentError`. The head has a `strict` flag too, and the set is strict when either flag is
-`true`. We bound the staples at ten percent, and add a second bound on a group that the sets do
-not hold.
+`true`. We bound each consumer staple at ten percent, and add a second bound on a group that the
+sets do not hold.
 =#
 
 sets = UniverseSets(; dict = Dict("nx" => rd.nx, "staples" => ["KO", "PEP", "PG", "WMT"]))
@@ -669,9 +685,10 @@ end
 rd_short = prices_to_returns(X[1:200])
 
 lenient = optimise(head(), rd_short)
-@assert lenient.retcode isa OptimisationSuccess
+staples = [findfirst(==(a), rd.nx) for a in ("KO", "PEP", "PG", "WMT")]
+@assert lenient.retcode isa OptimisationSuccess && all(<=(0.1 + 1e-6), lenient.w[staples])
 
-for (set_strict, head_strict) in ((true, false), (false, true))
+errs = map(((true, false), (false, true))) do (set_strict, head_strict)
     err = try
         optimise(head(; set_strict = set_strict, head_strict = head_strict), rd_short)
     catch e
@@ -679,11 +696,13 @@ for (set_strict, head_strict) in ((true, false), (false, true))
     end
     @assert err isa ArgumentError
     println("set strict = $set_strict, head strict = $head_strict: ", err.msg)
+    return err
 end
+@assert errs[1].msg == errs[2].msg
 
 #=
-The lenient run warned once, above, and dropped the bound on the group that does not exist. Both
-strict runs refused it with the same message.
+The lenient run warned, above, dropped the bound on the group that does not exist, and kept the
+bound on the staples. Both strict runs refused it with the same message.
 =#
 
 #=
