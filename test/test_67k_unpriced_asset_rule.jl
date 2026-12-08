@@ -144,6 +144,14 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
         # `strict` refuses no hold.
         ws, hs, _ = fold(OPS(; alg = alg, unpriced = HoldWholeStep(), strict = true), rd, 3)
         @test all(hs) && ws == wh[1:3]
+        # In a mixture the expert whose loss cannot price the asset holds its own book, and
+        # the mixture blends it with the other expert. So the fund keeps the asset, and it
+        # still trades at the held row.
+        mix = ExpertMixture(; experts = [alg, ExponentiatedGradient()])
+        wm, hm, _ = fold(OPS(; alg = mix, unpriced = HoldWholeStep()), rd, 4)
+        wmd, hmd, _ = fold(OPS(; alg = mix), rd, 4)
+        @test all(hm) && !any(hmd)
+        @test all(w -> w[2] > 0, wm) && !isapprox(wm, wb[1:4])
         # A loss that prices every active asset trades under both rules, and an inactive
         # asset leaves the step as before.
         am = trues(T, N)

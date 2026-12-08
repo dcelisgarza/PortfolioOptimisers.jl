@@ -226,6 +226,8 @@ Holds the whole step when a reader of the step cannot price an asset that is act
 
 The step is a Held Step, as for a programme that does not solve, see [`HeldStep`](@ref). The projection answers the Price-Adjusted Allocation that it got, so the fund trades nothing, and the state of the rule still absorbs the row. The head warns once for the row, and the reason names the reader and the assets. A hold drops no asset, so the `strict` flag of the head does not refuse it, and a hold never throws. The step trades again at the first row at which every reader prices every active asset.
 
+In an [`ExpertMixture`](@ref), the projection of an expert holds when a reader of that expert cannot price the asset. The expert keeps its book, and the mixture blends it with the books of the other experts. So the fund keeps the asset, and it can still trade at the row. The hint of a [`MirrorDescent`](@ref) rule with a `predictor` is not a reader of this kind. It takes a zero at an asset that it cannot price, and it leaves no asset out of the step.
+
 Use it for a fund that refuses a partial book. The cost is a run of held steps while a reader cannot price an asset. A plain graph reader of a programme set over a window that keeps a gap holds the head until the window forgets the gap. A state that a window does not forget can hold the head for the rest of the run.
 
 # Related

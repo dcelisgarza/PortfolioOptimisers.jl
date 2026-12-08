@@ -647,8 +647,10 @@ field of the head, as `relist` and `restart` are.
 **`unpriced`, an `AbstractUnpricedAssetAlgorithm`.** `DropUnpricedAsset()`, the default, is the rule
 of the amendment above: each reader keeps its report, and each reader keeps its `strict` rule.
 `HoldWholeStep()` holds the whole step: the step is a Held Step of ADR 0159 and ADR 0160, the book
-drifts with the prices, and the state of the rule moves as at any Held Step. The field takes no
-schedule. A batch head passes `DropUnpricedAsset()`, so a batch fit and the fold of the same head
+drifts with the prices, and the state of the rule moves as at any Held Step. In an `ExpertMixture`
+the hold is that of the projection of one expert, as for a programme of that expert that does not
+solve (ADR 0163): the expert keeps its book, the mixture blends it with the other books, and the
+fund can still trade at the row. The field takes no schedule. A batch head passes `DropUnpricedAsset()`, so a batch fit and the fold of the same head
 over the same rows agree (#2503). An asset that the panel marks inactive leaves the step under both
 members, so the rule reads only the active assets of the row.
 
