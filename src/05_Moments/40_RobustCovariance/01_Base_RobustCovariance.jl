@@ -173,7 +173,7 @@ Returns the fixed centre of a robust fit, or `nothing` for a joint location.
 
 The `mean` keyword wins over `me`, as for [`Covariance`](@ref). With neither, the fit estimates its own location. A number as `mean` is the centre of each asset, as `StatsBase` reads it. The [`SemiMoment`](@ref) arm of a [`Covariance`](@ref) passes its inner estimator the centre zero in that form.
 
-Weights that sum to zero over the window give a `NaN` weighted mean. Static weights can do so, and a [`DynamicAbstractWeights`](@ref) can resolve to zeros. Such weights are a value of the window, so the method raises a [`SingularFitError`](@ref), and a prior falls back on them.
+A centre that is not finite has no fit. A `mean` keyword can hold a `NaN` entry, and so can the answer of an expected returns estimator. Such a centre is a value of the window, so the method raises a [`SingularFitError`](@ref), and a prior falls back on it. Observation weights with no entry above zero over the window raise the [`SingularFitError`](@ref) of [`fit_observation_weights`](@ref) before the centre.
 
 # Arguments
 
@@ -208,7 +208,7 @@ function robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum
     end
     # A centre that is not finite has no fit, and the scale of its column loops (#2704).
     @argcheck(isnothing(centre) || all(isfinite, centre),
-              SingularFitError("the centre of the robust fit is not finite, got $(count(!isfinite, centre)) of its $(length(centre)) entries that are `NaN` or infinite. Observation weights that sum to zero over the window, in the expected returns estimator or in a `Covariance` that holds the robust estimator, give a `NaN` weighted mean. Give weights with a positive sum over each window, or a finite `mean`."))
+              SingularFitError("the centre of the robust fit is not finite, got $(count(!isfinite, centre)) of its $(length(centre)) entries that are `NaN` or infinite. Give a finite `mean`, or an expected returns estimator with a finite answer over the window."))
     return centre
 end
 """

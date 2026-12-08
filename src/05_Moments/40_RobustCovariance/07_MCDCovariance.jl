@@ -327,7 +327,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
   - $(val_dict[:dims])
   - `all(isfinite, X)`.
   - With `shr = nothing`, the number of observations is more than `p`. With a fixed centre off the affine hull of the observations, it is at least `p`, see [`centre_in_affine_hull`](@ref). With a shrinkage, it is more than one. At a fixed intensity of zero, the subset size `h` is more than `p`. With a fixed centre it is at least `p`, unless the centre lies in the hull and `h = n`. Otherwise, the method raises a `DomainError` with the cause of [`mcd_rows_message`](@ref).
-  - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for weights that sum to zero over the window.
+  - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for a `mean` keyword with a `NaN` entry.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The factor of `ce.ssc` is positive, see [`mcd_correction`](@ref).
   - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the [`SingularFitError`](@ref) of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), the default, it raises the [`SingularFitError`](@ref) of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.

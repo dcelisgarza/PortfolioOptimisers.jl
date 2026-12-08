@@ -487,6 +487,10 @@ The method calls [`robust_cov`](@ref) with or without observation weights, as `c
   - $(arg_dict[:omean])
   - `kwargs...`: More keyword arguments for [`robust_cov`](@ref) and for the observation weights.
 
+# Validation
+
+  - $(val_dict[:ofw])
+
 # Returns
 
   - $(ret_dict[:sigma])
@@ -512,7 +516,7 @@ julia> cov(GeneralCovariance(), X)
 function Statistics.cov(ce::GeneralCovariance, X::MatNum; dims::Int = 1, mean = nothing,
                         kwargs...)
     assert_finite_sample(X)
-    w = get_observation_weights(ce.w, X; dims = dims, kwargs...)
+    w = fit_observation_weights(ce.w, X; dims = dims, kwargs...)
     return if isnothing(w)
         robust_cov(ce.ce, X; dims = dims, mean = mean, kwargs...)
     else
@@ -548,6 +552,10 @@ The method calls [`robust_cor`](@ref) with or without observation weights, as `c
   - $(arg_dict[:omean])
   - `kwargs...`: More keyword arguments for [`robust_cor`](@ref) and for the observation weights.
 
+# Validation
+
+  - $(val_dict[:ofw])
+
 # Returns
 
   - $(ret_dict[:rho])
@@ -573,7 +581,7 @@ julia> cor(GeneralCovariance(), X)
 function Statistics.cor(ce::GeneralCovariance, X::MatNum; dims::Int = 1, mean = nothing,
                         kwargs...)
     assert_finite_sample(X)
-    w = get_observation_weights(ce.w, X; dims = dims, kwargs...)
+    w = fit_observation_weights(ce.w, X; dims = dims, kwargs...)
     rho = if isnothing(w)
         robust_cor(ce.ce, X; dims = dims, mean = mean, kwargs...)
     else

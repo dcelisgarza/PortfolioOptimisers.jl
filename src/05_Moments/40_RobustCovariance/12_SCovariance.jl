@@ -508,7 +508,7 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
   - `all(isfinite, X)`.
   - `h > p` with a free centre, and `n > p` with a fixed centre in the affine hull of the observations, see [`centre_in_affine_hull`](@ref). With a fixed centre off it, `n >= p`, see [`s_rows_message`](@ref). Otherwise, the method raises a `DomainError` that names the limit.
   - With [`FiniteSampleRightSide`](@ref), the default, and with [`RockeRho`](@ref), `n > p` also with a fixed centre. Otherwise, the method raises the `DomainError` of [`s_right_side`](@ref).
-  - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for weights that sum to zero over the window.
+  - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for a `mean` keyword with a `NaN` entry.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The scatter of each step is positive definite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) or of [`unit_determinant!`](@ref).
   - One start of the search or more is not degenerate, see [`AbstractDegenerateStartRule`](@ref). Otherwise, the method raises the [`SingularFitError`](@ref) of [`s_search`](@ref). With `degenerate = nothing`, no start is degenerate. Otherwise, the method raises the [`SingularFitError`](@ref) of [`degenerate_start_scale`](@ref).

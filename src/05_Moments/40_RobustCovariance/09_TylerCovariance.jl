@@ -218,7 +218,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
   - $(val_dict[:dims])
   - `all(isfinite, X)`.
   - The observation weights have one entry for each observation.
-  - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for weights that sum to zero over the window.
+  - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for a `mean` keyword with a `NaN` entry.
   - With `shr = nothing`, more than `p` observations of positive weight. Otherwise, the method raises a `DomainError` that names `n`, `p` and the limit.
   - With a `shr`, two observations of positive weight or more, and an intensity above the one at which the shape exists, see [`assert_tyler_intensity`](@ref).
 

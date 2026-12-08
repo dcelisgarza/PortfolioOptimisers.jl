@@ -268,20 +268,26 @@ function PortfolioOptimisers.get_observation_weights(::ZeroSumWeights,
                                                      dims::Int = 1, kwargs...)
     return StatsBase.Weights(zeros(size(X, dims)))
 end
+function PortfolioOptimisers.get_observation_weights(::ZeroSumWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return StatsBase.Weights(zeros(length(X)))
+end
 @testset "A robust fit about a centre that is not finite raises a SingularFitError (#2704)" begin
     X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:7, j in 1:6]
     wz = StatsBase.Weights(zeros(7))
     # The two guards fail fast without their fix. The fits below then do not return, so they
     # run only when both guards pass. One infinity gives a finite scale without the refusal.
     qn = @test_throws DomainError PO.qn_scale([1.0, 2.0, Inf])
-    centre = @test_throws SingularFitError PO.robust_centre(SimpleExpectedReturns(; w = wz),
-                                                            X)
+    centre = @test_throws SingularFitError PO.robust_centre(nothing, X; mean = fill(NaN, 6))
     if qn isa Test.Pass && centre isa Test.Pass
         @test_throws "the Qn scale needs finite values" PO.qn_scale(fill(NaN, 7))
         @test_throws DomainError PO.qn_scale([-Inf, 1.0, 2.0, 3.0])
         cause = "the centre of the robust fit is not finite, got 6 of its 6 entries"
-        @test_throws cause PO.robust_centre(SimpleExpectedReturns(; w = ZeroSumWeights()),
-                                            X)
+        # Weights with no entry above zero raise in the fit of the mean (#2707).
+        wcause = "the observation weights of the fit have no entry above zero over the window"
+        @test_throws wcause PO.robust_centre(SimpleExpectedReturns(; w = ZeroSumWeights()),
+                                             X)
         @test_throws SingularFitError PO.robust_centre(nothing, X; mean = fill(NaN, 1, 6))
         @test_throws SingularFitError PO.robust_centre(nothing, X; mean = Inf)
         @test isnothing(PO.robust_centre(nothing, X))
@@ -296,12 +302,12 @@ end
             for ce in (MCDCovariance(; me = me, ssc = nothing), TylerCovariance(; me = me),
                        SCovariance(; me = me),
                        Covariance(; w = w, ce = MCDCovariance(; ssc = nothing)))
-                @test_throws cause cov(ce, X)
+                @test_throws wcause cov(ce, X)
                 # No row limit states the cause, so a prior reads it from the fit.
                 @test isnothing(PO.fit_rows_message(ce, X))
                 pe = EmpiricalPrior(; ce = ce)
                 pr = @test_logs((:warn,
-                                 Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: the centre of the robust fit is not finite")),
+                                 Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: $wcause")),
                                 match_mode = :any, prior(pe, rd))
                 @test PO.prices_no_asset(pr)
                 @test all(isnan, pr.sigma)
@@ -318,5 +324,81 @@ end
         @test_throws SingularFitError cov(TylerCovariance(), X; mean = -Inf)
         @test isposdef(cov(MCDCovariance(; ssc = nothing), X;
                            mean = vec(mean(X; dims = 1))))
+    end
+end
+@testset "A weighted fit over a window with no positive weight raises a SingularFitError (#2707)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:40, j in 1:4]
+    x = X[:, 1]
+    cause = "the observation weights of the fit have no entry above zero over the window"
+    # The helper fails fast without its fix, so the cases below run only when it passes.
+    guard = @test_throws cause PO.fit_observation_weights(ZeroSumWeights(), X; dims = 1)
+    if guard isa Test.Pass
+        @test isnothing(PO.fit_observation_weights(nothing, X))
+        @test PO.fit_observation_weights(aweights([0.0, 1.0]), [1.0, 2.0]) ==
+              aweights([0.0, 1.0])
+        F = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
+        Xd = [ones(40) F]
+        for w in (aweights(zeros(40)), ZeroSumWeights())
+            @test_throws cause mean(SimpleExpectedReturns(; w = w), X)
+            @test_throws cause mean(MedianExpectedReturns(; w = w), X)
+            @test_throws cause cov(Covariance(; w = w), X)
+            @test_throws cause cor(Covariance(; w = w), X)
+            @test_throws cause var(SimpleVariance(; w = w), X)
+            @test_throws cause var(SimpleVariance(; w = w), x)
+            @test_throws cause cov(DistanceCovariance(; w = w), X)
+            @test_throws cause cor(DistanceCovariance(; w = w), X)
+            # A `mean` keyword skips the weighted centre, which raises the cause first.
+            mu = zeros(1, 4)
+            @test_throws cause cov(Covariance(; w = w), X; mean = mu)
+            @test_throws cause cor(Covariance(; w = w), X; mean = mu)
+            @test_throws cause var(SimpleVariance(; w = w), X; mean = mu)
+            for alg in (FullMoment(), SemiMoment())
+                @test_throws cause PO.coskewness(Coskewness(; w = w, alg = alg), X;
+                                                 mean = mu)
+                @test_throws cause PO.cokurtosis(Cokurtosis(; w = w, alg = alg), X;
+                                                 mean = mu)
+            end
+            @test_throws cause cov(WindowedCovariance(; w = w), X)
+            @test_throws cause var(WindowedVariance(; w = w), x)
+            for alg in (FullMoment(), SemiMoment())
+                @test_throws cause PO.coskewness(Coskewness(; w = w, alg = alg), X)
+                @test_throws cause PO.cokurtosis(Cokurtosis(; w = w, alg = alg), X)
+            end
+            @test_throws cause StatsAPI.fit(PO.LinearModel(; kwargs = (; weights = w)), Xd,
+                                            x)
+            @test_throws cause PO.elastic_net_design(ElasticNet(; w = w), Xd)
+        end
+        # A window can cut valid fixed weights to zeros, and a view can too. Neither raises
+        # before the fit.
+        wl = aweights([ones(30); zeros(10)])
+        @test_throws cause cov(WindowedCovariance(; w = wl, window = 10), X)
+        @test_throws cause var(WindowedVariance(; w = wl, window = 10), x)
+        cut = PO.obs_weights_view(Covariance(; w = wl), [falses(30); trues(10)])
+        @test_throws cause cov(cut, X[31:40, :])
+        @test isnan(PO.finite_vec_to_real_measure(MeanValue(;
+                                                            w = aweights([0.0, 1.0, 0.0])),
+                                                  [1.0, NaN, 3.0]))
+        # A prior gives the `NaN` estimate with the cause, and a solve over it falls back.
+        rd = ReturnsResult(; nx = string.(1:4), X = X)
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     check_sol = (; allow_local = true, allow_almost = true),
+                     settings = Dict("verbose" => false))
+        for pe in (EmpiricalPrior(; me = SimpleExpectedReturns(; w = ZeroSumWeights())),
+                   EmpiricalPrior(; ce = Covariance(; w = ZeroSumWeights())),
+                   HighOrderPriorEstimator(; kte = Cokurtosis(; w = ZeroSumWeights())))
+            name = nameof(typeof(pe))
+            pr = @test_logs((:warn,
+                             Regex("$name prices no asset of the window, and returns the `NaN` estimate: $cause")),
+                            match_mode = :any, prior(pe, rd))
+            @test PO.prices_no_asset(pr)
+            @test all(isnan, pr.mu)
+        end
+        pe = EmpiricalPrior(; me = SimpleExpectedReturns(; w = ZeroSumWeights()))
+        res = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                     fb = EqualWeighted()), rd)
+        end
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / 4, 4)
     end
 end

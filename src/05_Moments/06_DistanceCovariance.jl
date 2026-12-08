@@ -391,7 +391,7 @@ Compute the distance correlation matrix of the columns of a data matrix with a [
 
  1. Orient `X` with [`dims_oriented`](@ref), which transposes it when `dims` is `2` and refuses any other value.
  2. Refuse a gapped sample with [`assert_finite_sample`](@ref).
- 3. Get the observation weights from `ce.w` and the oriented matrix with [`get_observation_weights`](@ref). An unweighted estimator gets `nothing`.
+ 3. Get the observation weights from `ce.w` and the oriented matrix with [`fit_observation_weights`](@ref). An unweighted estimator gets `nothing`.
  4. Return [`cor_distance(ce::DistanceCovariance, X::MatNum)`](@ref) of the oriented matrix and those weights.
 
 # Arguments
@@ -404,6 +404,7 @@ Compute the distance correlation matrix of the columns of a data matrix with a [
 # Validation
 
   - `dims` is either `1` or `2`.
+  - $(val_dict[:ofw])
 
 # Returns
 
@@ -437,7 +438,7 @@ julia> cor(ce, X)
 function Statistics.cor(ce::DistanceCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
-    w = get_observation_weights(ce.w, X)
+    w = fit_observation_weights(ce.w, X)
     return cor_distance(ce, X, w)
 end
 """
@@ -564,7 +565,7 @@ This method replaces the generic covariance fallback. [`DistanceCovariance`](@re
 
  1. Orient `X` with [`dims_oriented`](@ref), which transposes it when `dims` is `2` and refuses any other value.
  2. Refuse a gapped sample with [`assert_finite_sample`](@ref).
- 3. Get the observation weights from `ce.w` and the oriented matrix with [`get_observation_weights`](@ref). An unweighted estimator gets `nothing`.
+ 3. Get the observation weights from `ce.w` and the oriented matrix with [`fit_observation_weights`](@ref). An unweighted estimator gets `nothing`.
  4. Return [`cov_distance(ce::DistanceCovariance, X::MatNum)`](@ref) of the oriented matrix and those weights.
 
 # Arguments
@@ -577,6 +578,7 @@ This method replaces the generic covariance fallback. [`DistanceCovariance`](@re
 # Validation
 
   - `dims` is either `1` or `2`.
+  - $(val_dict[:ofw])
 
 # Returns
 
@@ -610,7 +612,7 @@ julia> cov(ce, X)
 function Statistics.cov(ce::DistanceCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
-    w = get_observation_weights(ce.w, X)
+    w = fit_observation_weights(ce.w, X)
     return cov_distance(ce, X, w)
 end
 function effective_observation_count(ce::DistanceCovariance, X::MatNum; kwargs...)
