@@ -584,7 +584,7 @@ Holds the context of one row for every projection of that row: the rows that the
 
 The head builds one step for each row, and passes it as an argument to [`online_update!`](@ref), [`rule_state_seed`](@ref) and [`project`](@ref). A rule passes it on to each projection and to each reader of the head's fields. Every projection of the row reads one set of rows and writes one log, also those of the experts of a mixture and that of its blend. The covariance cone and the tracking error of a programme set read the rows of the step. A projection that fails records its Held Step on the step. The rows are the ones that the update gets, a [`ReturnsResult`](@ref) of the rows as they arrived, under the pinned names and the Asset Panel of the buffer. So a programme set fits its prior through [`buffer_returns_result`](@ref), as a batch head does. The source `x_src` of the head's step goes on the step too. A reader of the rows inside a rule reads them in the frame of the head through [`head_frame_returns`](@ref), for example the refit of a forecaster or the row selector of a leader.
 
-A call with a `nothing` step is a call outside a fold. Its projection reads no rows, reports a hold as a warning, and reads the defaults of [`OnlinePortfolioSelection`](@ref) for `relist`, `restart` and `w0`. The `strict` flag of the head is not on the step. The head writes it into a [`ProgrammeAllocationSet`](@ref) when it resolves the set for a fold, and each reader of the set reads it from the set.
+A call with a `nothing` step is a call outside a fold. Its projection reads no rows, reports a hold as a warning, and reads the defaults of [`OnlinePortfolioSelection`](@ref) for `relist`, `restart`, `unpriced` and `w0`. The `strict` flag of the head is not on the step. The head writes it into a [`ProgrammeAllocationSet`](@ref) when it resolves the set for a fold, and each reader of the set reads it from the set.
 
 The step is an argument and not a value that a scope holds. Each reader then compiles for the concrete type of the step, and a read costs nothing.
 
@@ -597,7 +597,8 @@ $(DocStringExtensions.FIELDS)
 ```julia
 ProjectionStep(; rows::Option{<:ReturnsResult} = nothing, ts = nothing,
                x_src::Option{<:AbstractReturnsSource} = nothing, relist = ResumeRelisting(),
-               restart = UniformRestart(), w0::Option{<:AbstractVector} = nothing,
+               restart = UniformRestart(), unpriced = DropUnpricedAsset(),
+               amsk::Option{BitVector} = nothing, w0::Option{<:AbstractVector} = nothing,
                held::Vector{HeldStep} = HeldStep[])
 ```
 
@@ -645,6 +646,14 @@ julia> only(step.held).reason
     """
     restart
     """
+    The head's `unpriced` rule, an [`AbstractUnpricedAssetAlgorithm`](@ref). Every projection reads it through [`projection_step_unpriced`](@ref).
+    """
+    unpriced
+    """
+    The active mask of the row, which [`HoldWholeStep`](@ref) reads, from [`unpriced_row_mask`](@ref). It is `nothing` under [`DropUnpricedAsset`](@ref), and at a row with no inactive asset.
+    """
+    amsk
+    """
     The head's Start Allocation `w0`, or `nothing` for the uniform start. A restart and a reset read it through [`projection_step_start`](@ref).
     """
     w0
@@ -656,9 +665,10 @@ end
 function ProjectionStep(; rows::Option{<:ReturnsResult} = nothing, ts = nothing,
                         x_src::Option{<:AbstractReturnsSource} = nothing,
                         relist = ResumeRelisting(), restart = UniformRestart(),
+                        unpriced = DropUnpricedAsset(), amsk::Option{BitVector} = nothing,
                         w0::Option{<:AbstractVector} = nothing,
                         held::Vector{HeldStep} = HeldStep[])
-    return ProjectionStep(rows, ts, x_src, relist, restart, w0, held)
+    return ProjectionStep(rows, ts, x_src, relist, restart, unpriced, amsk, w0, held)
 end
 """
     record_held_step!(step::Nothing, reason::AbstractString, trials)

@@ -2910,7 +2910,7 @@ PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
         end == BitVector([true, false, false, true, true, true])
         @test g == g0
         @test_throws po.IsNonFiniteError po.exposure_fit_mask(nothing, copy(gap), X10, true)
-        @test_throws po.IsEmptyError with_logger(NullLogger()) do
+        @test_throws po.NoInvestableAssetError with_logger(NullLogger()) do
             return po.exposure_fit_mask(nothing, trues(6), X10, false)
         end
         # One row holds one cell of each asset.
