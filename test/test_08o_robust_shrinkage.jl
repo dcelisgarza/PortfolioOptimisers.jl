@@ -1431,3 +1431,44 @@ end
                                                                 -0.9 -0.9 1.0])
     end
 end
+@testset "The guards of a direct fit of the Tyler shape (#2731)" begin
+    # `cov` reads the limits of the rows and the bound of the weights before the centre
+    # (#2705), so its refusals never reach these guards. A direct call of the fit, and a rule
+    # of the intensity that returns no fit, still read them.
+    X = randn(StableRNG(1), 5, 3) ./ 100
+    err = try
+        POR.tyler_fit(nothing, nothing, X, nothing, [1.0, 1, 1, 0, 0], nothing, nothing)
+    catch e
+        e
+    end
+    @test err isa DomainError && err.val == (3, 3)
+    @test occursin("observations of positive weight = 3 and p = 3", err.msg)
+    shr = TylerShrinkage(; alg = PenalisedShrinkage(), intensity = 0.5)
+    err = try
+        POR.tyler_fit(shr, nothing, X, nothing, [1.0, 0, 0, 0, 0], nothing, nothing)
+    catch e
+        e
+    end
+    @test err isa DomainError && err.val == (5, 3)
+    @test occursin("two observations of positive weight or more, got 1", err.msg)
+    # The bound of the weights, 1 - 14 / (3 * 10), comes before the bound of the span.
+    err = try
+        POR.assert_tyler_intensity(PenalisedShrinkage(), 0.3, X, [10.0, 1, 1, 1, 1], true)
+    catch e
+        e
+    end
+    @test err isa DomainError && err.val == 0.3
+    @test occursin("needs an intensity above 0.5333333333333333", err.msg)
+    @test isnothing(POR.assert_tyler_intensity(PenalisedShrinkage(), 0.6, X,
+                                               [10.0, 1, 1, 1, 1], true))
+    # A shape that becomes singular does not meet the bound of the condition number: two
+    # opposite observations about a fixed centre span one dimension of six.
+    u = normalize(randn(StableRNG(2), 6))
+    W = [u'; -u']
+    @test isnothing(POR.tyler_steps(W, nothing, zeros(6),
+                                    POR.ShapeShrinkage(PenalisedShrinkage(), 0.5)))
+    @test !POR.condition_reached(ConditionNumberIntensity(), PenalisedShrinkage(), W,
+                                 nothing, zeros(6), 0.5)
+    @test POR.condition_reached(ConditionNumberIntensity(; max_cond = 1e6),
+                                PenalisedShrinkage(), W, nothing, zeros(6), 0.9)
+end
