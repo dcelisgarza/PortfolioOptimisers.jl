@@ -97,7 +97,7 @@ This one method fits every asset selector, and it applies the Coverage Universe.
 # Algorithm
 
  1. Reduce the training window to its Coverage Universe with [`coverage_reduction(rd::AbstractReturnsResult)`](@ref).
- 2. Call [`select_assets`](@ref) on the reduced window, giving the keep-mask `keep`.
+ 2. Call [`select_assets`](@ref) on the reduced window, giving the keep-mask `keep`. A fit of the selector that raises a [`SingularFitError`](@ref), such as a correlation over observation weights with no entry above zero, removes no asset: `keep` keeps every asset, with a warning that names the cause. A prior over such a window gives its `NaN` estimate in the same way, so a pipeline does not stop on it.
  3. Check that `keep` holds one entry per asset column of the reduced window.
  4. Check that `keep` keeps at least one asset.
  5. Return an [`AssetSelectorResult`](@ref) holding the names of the kept assets, in the column order of the window.
@@ -127,7 +127,18 @@ This one method fits every asset selector, and it applies the Coverage Universe.
 function fit_preprocessing(sel::AbstractAssetSelector,
                            rd::AbstractReturnsResult)::AssetSelectorResult
     _, rdc = coverage_reduction(rd)
-    keep = select_assets(sel, rdc)
+    # A selector that cannot fit the values of the window removes no asset, so a pipeline does
+    # not stop on the window, as a prior gives its `NaN` estimate (#2647, #2707).
+    keep = try
+        select_assets(sel, rdc)
+    catch err
+        if !isa(err, SingularFitError)
+            rethrow()
+        end
+        @warn("$(nameof(typeof(sel))) cannot fit the training window, so it keeps every asset of the Coverage Universe: $(rstrip(err.msg, '.')).",
+              maxlog = log_limit(:warn), _id = @log_id())
+        trues(size(rdc.X, 2))
+    end
     @argcheck(length(keep) == size(rdc.X, 2),
               DimensionMismatch("select_assets for a $(typeof(sel)) returned a mask of length $(length(keep)) for the $(size(rdc.X, 2)) asset columns of the Coverage Universe of the training window"))
     @argcheck(any(keep),

@@ -402,3 +402,59 @@ end
         @test res.w ≈ fill(1 / 4, 4)
     end
 end
+@testset "A consumer of a fit over no positive weight does not stop (review of #2673)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:40, j in 1:4]
+    rd = ReturnsResult(; nx = string.(1:4), X = X)
+    cause = "the observation weights of the fit have no entry above zero over the window"
+    # The location of the `NaN` estimate of a prior is its `mu`, also in the horizon arm. The
+    # location of the fit raised the cause that the prior had caught.
+    for horizon in (nothing, 5)
+        pe = EmpiricalPrior(; ce = Covariance(; w = ZeroSumWeights()), horizon = horizon)
+        c = with_logger(NullLogger()) do
+            return PO.forecast_location(pe, rd)
+        end
+        @test length(c) == 4
+        @test all(isnan, c)
+    end
+    # The data form of a bare estimator reads the weights that its fit reads.
+    @test_throws cause PO.forecast_location(GeneralCovariance(; w = ZeroSumWeights()), X)
+    @test_throws cause PO.forecast_location(Covariance(; w = ZeroSumWeights()), X)
+    # An evaluation leaves each step unscored, over a prior, a bare estimator and the buffer
+    # of an online estimator. It raised the cause, or the eoc `DomainError` of the prior.
+    cv, ocv = IndexWalkForward(20, 5), OnlineIndexWalkForward(20, 5)
+    for (est, f) in ((EmpiricalPrior(; ce = Covariance(; w = ZeroSumWeights())), cv),
+                     (Covariance(; w = ZeroSumWeights()), cv),
+                     (PO.Online(Covariance(; w = ZeroSumWeights()); max_history = 20), ocv))
+        res = @test_logs((:warn, Regex(cause)), match_mode = :any,
+                         covariance_forecast_evaluation(est, rd, f))
+        @test length(res.n_valid) == 4
+        @test all(iszero, res.n_valid)
+        @test all(isnan, res.qlike)
+    end
+    @test_logs((:warn,
+                Regex("^Covariance cannot fit the window of the fold, so the step is unscored: $cause")),
+               match_mode = :any,
+               covariance_forecast_evaluation(Covariance(; w = ZeroSumWeights()), rd, cv))
+    # Another error still reaches the caller.
+    @test_throws "stub" covariance_forecast_evaluation(SingularFitStub(DomainError(1,
+                                                                                   "stub")),
+                                                       rd, cv)
+    @test_throws DomainError covariance_forecast_evaluation(PO.Online(MCDCovariance();
+                                                                      max_history = 4), rd,
+                                                            ocv)
+    # A selector that cannot fit the window keeps every asset of the Coverage Universe, as
+    # with the `NaN` correlation of the previous release.
+    for alg in (CorrelationComponents(; ce = Covariance(; w = ZeroSumWeights())),
+                PairwiseCorrelation(; ce = Covariance(; w = ZeroSumWeights())))
+        sel = RedundancySelector(; alg = alg, score = SCM())
+        res = @test_logs((:warn,
+                          Regex("^RedundancySelector cannot fit the training window, so it keeps every asset of the Coverage Universe: $cause")),
+                         match_mode = :any, fit_preprocessing(sel, rd))
+        @test res.nx == rd.nx
+    end
+    stub = RedundancySelector(;
+                              alg = CorrelationComponents(;
+                                                          ce = SingularFitStub(DomainError(1,
+                                                                                           "stub"))))
+    @test_throws "stub" fit_preprocessing(stub, rd)
+end
