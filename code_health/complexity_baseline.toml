@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "c530b5f02a8"
+commit = "59b3a87faf6"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -353,7 +353,7 @@ commit = "c530b5f02a8"
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { cyc = 4, cog = 7, arg = 3, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { cyc = 5, cog = 6, arg = 7, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { cyc = 2, cog = 2, arg = 8, macros = [] }
-"src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { cyc = 7, cog = 7, arg = 5, macros = [] }
+"src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { cyc = 6, cog = 7, arg = 5, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/06_PanelCollapse.jl" = { cyc = 4, cog = 6, arg = 6, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/07_ResultInvestableView.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/08_UniverseAxisOrder.jl" = { cyc = 5, cog = 6, arg = 7, macros = [] }

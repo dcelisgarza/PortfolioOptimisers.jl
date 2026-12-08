@@ -943,6 +943,11 @@ end
     @test !pe.has_positive_weight(nothing, 0)
     @test pe.has_positive_weight(uweights(2), 2)
     @test !pe.has_positive_weight(aweights([0.0, 0.0]), 2)
+    # A weight vector of StatsBase reads its stored sum first, and its entries when the sum
+    # is not above zero, because an entry below zero can offset an entry above zero.
+    @test pe.has_positive_weight(pweights([zeros(5); 1.0]), 6)
+    @test pe.has_positive_weight(aweights([-1.0, 2.0, -1.0]), 3)
+    @test !pe.has_positive_weight(aweights([-1.0, 0.0]), 2)
     @test !pe.has_positive_weight(pe.observed_sample(x, fweights([0, 1, 0, 0, 0]), obs)[2],
                                   4)
 end

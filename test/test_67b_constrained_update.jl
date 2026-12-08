@@ -3023,3 +3023,28 @@ end
     Wr = with_logger(() -> walk(pset(fitted, EmpiricalPrior())), NullLogger())
     @test Wx == Wr
 end
+
+@testset "A bound with no lower side is feasible, not an error (#2682)" begin
+    po = PortfolioOptimisers
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 settings = Dict("verbose" => false),
+                 check_sol = (; allow_local = true, allow_almost = true))
+    @test po.feasible_bounds(WeightBounds(; lb = nothing, ub = [0.5, 0.5, 0.5]))
+    @test !po.feasible_bounds(WeightBounds(; lb = nothing, ub = [0.2, 0.2, 0.2]))
+    @test po.feasible_bounds(WeightBounds(; lb = [0.0, 0.0, 0.0], ub = nothing))
+    @test !po.feasible_bounds(WeightBounds(; lb = [0.5, 0.5, 0.5], ub = nothing))
+    @test_throws ArgumentError po.assert_feasible_bounds(WeightBounds(; lb = nothing,
+                                                                      ub = [0.2, 0.2, 0.2]))
+    sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "g" => ["A", "B"]))
+    rb = ReturnsResult(; nx = ["A", "B", "C"], X = 0.01 .* randn(StableRNG(2), 20, 3),
+                       ts = Date(2020, 1, 1) .+ Day.(0:19))
+    o = OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+                                 set = ProgrammeAllocationSet(; slv = slv, sets = sets,
+                                                              wb = WeightBoundsEstimator(;
+                                                                                         lb = nothing,
+                                                                                         ub = ["g" =>
+                                                                                                   0.3])))
+    r = optimise(o, rb)
+    @test isa(r.retcode, OptimisationSuccess) && sum(r.w) ≈ 1
+    @test all(r.w[1:2] .<= 0.3 + 1e-6) && r.w[3] >= 0.4 - 1e-6
+end

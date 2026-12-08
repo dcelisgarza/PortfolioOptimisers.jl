@@ -132,7 +132,7 @@ julia> AverageDrawdown(; w = pweights([1.0, 1.0, 1.0, 1.0, 4.0]))(x)
     """
     @pprop @wprop w
     function AverageDrawdown(settings::RiskMeasureSettings, w::Option{<:ObsWeights})
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(w)}(settings, w)
     end
 end
@@ -310,7 +310,7 @@ julia> RelativeAverageDrawdown()(x)
     @pprop @wprop w
     function RelativeAverageDrawdown(settings::HierarchicalRiskMeasureSettings,
                                      w::Option{<:ObsWeights})
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(w)}(settings, w)
     end
 end

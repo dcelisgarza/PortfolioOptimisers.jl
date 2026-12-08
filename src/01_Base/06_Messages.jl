@@ -284,7 +284,8 @@ The warning passes `maxlog = log_limit(:warn)` and `_id = id`. The caller gives 
 # Algorithm
 
  1. Throw an `exception` that holds `msg` when `strict` is `true`. The call ends there.
- 2. Otherwise log `msg`, followed by `"; "` and `consequence` when `consequence` is not `nothing`, as a warning, under the cap of [`log_limit`](@ref) and the `_id` of the caller, and return.
+ 2. Otherwise append `"; "` and `consequence` to `msg` when `consequence` is not `nothing`.
+ 3. Log the result as a warning under the cap of [`log_limit`](@ref) and the `_id` of the caller, and return.
 
 # Arguments
 

@@ -251,6 +251,40 @@ back in every fold, and the third fold now reduces nothing. The late lister is s
 two windows that straddle its listing, and the third fold still zeroes the delisted asset in its
 test window. Both cases follow from the listing span, which a fill does not change.
 
+## 8. An online rule over the same universe
+
+An online rule reads one row at a time, so it meets the universe as it changes. The step of every
+rule leaves an asset out while the panel marks it inactive, and the head gives it a zero there. The
+online step takes an active mask and no estimation mask, so a panel whose estimation mask is narrower
+than its active mask, as the suspension of section 1 makes it, is refused. We gap the late listing
+and the delisting alone, and run the exponentiated gradient over those prices in an online
+walk-forward. The late lister holds nothing until its listing, and the delisted asset holds nothing
+after its last return.
+=#
+
+P_online = Matrix{Float64}(values(X))
+P_online[1:60, late] .= NaN
+P_online[(T - 39):T, dead] .= NaN
+rd_online = prices_to_returns(TimeArray(timestamp(X), P_online, colnames(X)))
+cv_online = OnlineIndexWalkForward(20, 1)
+pred_online = cross_val_predict(OnlinePortfolioSelection(; alg = ExponentiatedGradient()),
+                                rd_online, cv_online)
+w_online = reduce(hcat, [p.res.w for p in pred_online.pred])
+
+(late_before = maximum(w_online[late, 1:(findfirst(>(0), w_online[late, :]) - 1)]),
+ dead_after = maximum(w_online[dead, (end - 20):end]),
+ sums = extrema(sum(w_online; dims = 1)))
+
+@assert all(iszero, w_online[late, 1:(findfirst(>(0), w_online[late, :]) - 1)])
+@assert all(iszero, w_online[dead, (end - 20):end])
+
+#=
+What an asset gets when it lists again is the `relist` rule of the head, and where a step starts when
+the book holds no active asset is its `restart` rule. See
+[Online portfolio selection](@ref user-guide-online-portfolio-selection) for the rules, and the
+[example](@ref example-online-portfolio-selection) for a delisting, a relisting and a restart on
+real prices.
+
 ## Where to go next
 
   - [Data preprocessing and the ingestion layer](@ref example-data-preprocessing-and-the-ingestion-layer)
