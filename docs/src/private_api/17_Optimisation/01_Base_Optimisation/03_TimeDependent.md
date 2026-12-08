@@ -1,12 +1,10 @@
 ```@meta
-Description = "Time-dependent, private API of PortfolioOptimisers.jl: TD_Option, TD, TD_OptE_Opt, TDO_Option, OptE_TD, OptE_Opt_TD, VecOptE_Opt_TD, TD_VecOptE_Opt, …"
+Description = "Time-dependent, private API of PortfolioOptimisers.jl: TD_OptE_Opt, TDO_Option, OptE_TD, OptE_Opt_TD, VecOptE_Opt_TD, TD_VecOptE_Opt, TDO_OptE_Opt, …"
 ```
 
 # Time-dependent: private API
 
 ```@docs
-TD_Option
-TD
 TD_OptE_Opt
 TDO_Option
 OptE_TD
@@ -23,12 +21,13 @@ typed_time_dependent_fields
 time_dependent_candidate_fields
 time_dependent_slot
 time_dependent_fields
+schedule_slot_resolves
+resolve_schedule_slot
+reset_schedule_slot
+assert_schedule_slot_fold_count
 time_dependent_entries
 schedule_reads_previous_weights
 schedule_tree_fields
-assert_time_dependent_substitution
-substitute_time_dependent_entries
-time_dependent_stand_in
 time_dependent_reset_value
 assert_time_dependent_optimiser
 assert_time_dependent_fold_count(::OptE_Opt, ::Integer, ::Bool = true)

@@ -219,6 +219,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :shares => "`shares`: Number of shares allocated per asset.",#
                  :cost_alloc => "`cost`: Cost of the allocation.",#
                  :cash_alloc => "`cash`: Remaining uninvested cash after allocation, from the third method of the collateral algorithm of the input. It includes the cash that no side received, and it is negative when the book borrows.",#
+                 :rtol_wr => "`rtol`: Relative tolerance of a held weight, in `[0, 1)`. An asset that can take the weight is held when its absolute weight is larger than `rtol` times the largest absolute weight of those assets. A solver leaves an asset that it does not hold at a weight near zero, not at zero. The rule gives such an asset no part. `0` reads each nonzero weight as held.",#
                  :fees_alloc => "`fees`: Fee the allocation paid over the whole horizon. It is the sum of the two sides' charges, and it is never signed.",#
                  :unit => "`unit`: Lot unit of each asset, the number of shares that one purchase buys. A [`LotUnit`](@ref) states it, and a [`LotUnitEstimator`](@ref) resolves it against `sets`. A share count is a non-negative integer multiple of the lot unit of its asset. The default `LotUnit(1)` buys whole shares.",#
                  :sets_alloc => "`sets`: Universe sets that a [`LotUnitEstimator`](@ref) in `unit` resolves against, or `nothing`. The universe must name the assets of the input in the order of `w`.",#

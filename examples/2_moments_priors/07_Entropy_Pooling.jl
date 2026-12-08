@@ -230,6 +230,10 @@ A target below the prior needs the other formulation.
 takes [`GridTailView`](@ref) instead. The grid picks one of its points with
 a binary vector, so it needs a solver for mixed-integer conic programs. Pajarito is one such
 solver, and here it uses HiGHS for the outer approximation and Clarabel for the cones.
+Pajarito stops this solve when its absolute gap falls under its default of `1e-4`, and it leaves
+a gap of about 2% of the divergence. A smaller tolerance does not help here. The outer
+approximation then keeps returning the same grid point, its bound stops moving, and the solve
+does not end in 30 minutes.
 [`SequentialTailView`](@ref) is the other way to state a `<=` view. It
 bounds the RLVaR from above with a constraint that is linear in the posterior probabilities.
 It computes that constraint again at each new posterior and solves again until the bound is

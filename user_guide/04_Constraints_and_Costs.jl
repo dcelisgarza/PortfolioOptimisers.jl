@@ -12,9 +12,9 @@ optimiser that takes it, such as `MeanRisk`, holds the objective. This page show
 with one minimal call each. For the others, see the
 [constraints and costs examples](@ref example-budget-constraints).
 
-We compute one empirical prior. Every call but the factor call uses it, and every call but the
-last two minimises the risk. You can then compare the portfolio under each constraint with the
-same base portfolio.
+We compute one empirical prior. Every call but the factor call uses it, and every `MeanRisk`
+call but the two of the fee section minimises the risk. You can then compare the portfolio under
+each constraint with the same base portfolio.
 =#
 
 using PortfolioOptimisers, CSV, TimeSeries, DataFrames, PrettyTables, Clarabel, StatsPlots
@@ -233,6 +233,48 @@ pretty_table(DataFrame(["Asset" => rd.nx,
              formatters = [resfmt], title = "Weights of the six portfolios")
 
 plot_stacked_bar_composition(results, rd; xticks = (1:length(labels), labels))
+
+#=
+## 8. Constraints on a clustering or a naive optimiser
+
+A clustering optimiser, such as [`HierarchicalRiskParity`](@ref), and a naive optimiser, such as
+[`InverseVolatility`](@ref), solve no programme, so they take no constraint keyword. Their `wf`
+keyword takes a weight finaliser, which moves the weights of the formula after the fit.
+[`JuMPWeightFinaliser`](@ref) takes every constraint keyword of a [`JuMPOptimiser`](@ref), and
+solves for the weights nearest to the weights of the formula that meet them. Its `alg` keyword
+states the distance, such as [`EntropicProjection`](@ref). The optimiser keeps the weight bounds
+`wb` and the `sets`. We give the hierarchical risk parity portfolio the tech floor of section 2.
+=#
+
+res_hrp = optimise(HierarchicalRiskParity(;
+                                          opt = HierarchicalOptimiser(; pe = pr,
+                                                                      sets = sets,
+                                                                      wf = JuMPWeightFinaliser(;
+                                                                                               slv = slv,
+                                                                                               lcse = LinearConstraintEstimator(;
+                                                                                                                                val = ["tech >= 0.15"])))),
+                   rd)
+sum(res_hrp.w[findall(in(["AAPL", "AMD", "MSFT"]), rd.nx)])
+
+#=
+[`ThresholdWeightFinaliser`](@ref) removes each held weight under a least weight, `lt` for a long
+position and `st` for a short one, and moves its mass to the other holdings by the rule `wr`. It
+needs no solver and no binary variable. We remove each weight under 4% of the inverse volatility
+portfolio, and print the smallest weight that it keeps.
+=#
+
+res_thr = optimise(InverseVolatility(; pe = pr,
+                                     wf = ThresholdWeightFinaliser(; lt = Threshold(0.04))),
+                   rd)
+minimum(filter(>(0), res_thr.w))
+
+#=
+The finaliser of a constraint with a binary variable, such as a cardinality, needs a
+mixed-integer solver, and a failed solve gives an [`OptimisationFailure`](@ref) that lets the
+fallback of the optimiser run. The
+[weight finalisers example](@ref example-weight-finalisers) covers the distances, the failure,
+and the rules of the threshold finaliser.
+=#
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Shallow guide page: constraints & costs are JuMPOptimiser keywords (wb/bgt/lcse/tn/fees),

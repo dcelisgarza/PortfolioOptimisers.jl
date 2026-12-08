@@ -20,7 +20,7 @@ TraceNormalisedShrinkage
 PenalisedShrinkage
 MCDShrinkage
 TylerShrinkage
-port_opt_view(shr::Union{MCDShrinkage{<:MatNum}, TylerShrinkage{<:Any, <:MatNum}}, i, args...)
+port_opt_view(shr::Union{MCDShrinkage{<:Union{MatNum, TimeDependent}}, TylerShrinkage{<:Any, <:Union{MatNum, TimeDependent}}}, i, args...)
 ```
 
 ## References

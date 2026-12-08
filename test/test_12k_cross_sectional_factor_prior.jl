@@ -3551,3 +3551,63 @@ end
     @test got.pc === pf.pc
     @test got.X === none.X && got.sigma === none.sigma
 end
+
+@testset "A ce whose centre or weights partial_fit! refuses does not fold in the carry (#2658)" begin
+    PO = PortfolioOptimisers
+    rd = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0,
+                    delisting_proba = 0, missing_ratio = 0, seed = 1).rd
+    for ce in (Covariance(; me = RobustExpectedReturns()),
+               Covariance(; me = MedianExpectedReturns()))
+        @test !PO.supports_partial_fit(ce)
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = csfp_factors(), t = 0.5,
+                                       ce = ce, minra = 5)
+        batch = prior(pe, rd)
+        folded = prior(partial_fit!(pe, rd))
+        @test isapprox(folded.sigma, batch.sigma; rtol = 1e-9)
+    end
+    @test PO.supports_partial_fit(Covariance())
+end
+
+@testset "A ce with a fixed w keeps its rows on the carry fold, which equals the batch fit (#2669)" begin
+    PO = PortfolioOptimisers
+    rd = csfp_panel(; n_assets = 40, n_observations = 200, late_listing_proba = 0,
+                    delisting_proba = 0, missing_ratio = 0, seed = 1).rd
+    kw = (; lambda = 1, factors = csfp_factors(), t = 0.5, minra = 5)
+    pr0 = with_logger(NullLogger()) do
+        return prior(CrossSectionalFactorPrior(; kw..., ce = Covariance()), rd)
+    end
+    # One weight for each fitted row, unequal, so the weights move the correlation.
+    w = aweights(collect(range(0.5, 1.5; length = size(pr0.X, 1))))
+    ce = Covariance(; ce = GeneralCovariance(; w = w))
+    @test !PO.supports_partial_fit(ce)
+    pe = CrossSectionalFactorPrior(; kw..., ce = ce)
+    batch, one, two = with_logger(NullLogger()) do
+        st = partial_fit!(pe, PO.port_opt_view(rd, 1:120, :))
+        st = partial_fit!(st, PO.port_opt_view(rd, 121:200, :))
+        return prior(pe, rd), prior(partial_fit!(pe, rd)), prior(st)
+    end
+    @test !isapprox(batch.sigma, pr0.sigma; rtol = 1e-9)
+    @test isequal(one.sigma, batch.sigma) && isequal(one.mu, batch.mu)
+    @test isequal(two.sigma, batch.sigma)
+    # The Carry Rule `FoldOnly` names the `ce` that does not fold at the constructor.
+    err = try
+        CrossSectionalFactorPrior(; kw..., ce = ce, carry = FoldOnly())
+        nothing
+    catch e
+        e
+    end
+    @test isa(err, ArgumentError) && occursin("`t = 0.5`", err.msg)
+    @test isa(CrossSectionalFactorPrior(; kw..., ce = Covariance(), carry = FoldOnly()),
+              CrossSectionalFactorPrior)
+    # A variance estimator `ve` with a fixed `w` does not fold either, so each step fits it over
+    # every idiosyncratic return, as the batch fit does, and `FoldOnly` names it.
+    ve = SimpleVariance(; w = w)
+    @test !PO.supports_partial_fit(ve)
+    pv = CrossSectionalFactorPrior(; kw..., ve = ve)
+    vb, vf = with_logger(NullLogger()) do
+        return prior(pv, rd), prior(partial_fit!(pv, rd))
+    end
+    @test isequal(vf.sigma, vb.sigma)
+    @test_throws "`ve` (SimpleVariance)" CrossSectionalFactorPrior(; kw..., ve = ve,
+                                                                   carry = FoldOnly())
+end

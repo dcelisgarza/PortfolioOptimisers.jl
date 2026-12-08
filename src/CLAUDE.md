@@ -35,6 +35,10 @@ routes every subject that this list does not name.
   doubt is filed with the evidence.** No method or trait routes around the step.
   [`julia-source-code.instructions.md`][sc] § *A raise from a step that the caller configured is
   judged before it is fixed*.
+- **A method that bounds a type parameter of a struct by its position stays, and a field or a
+  parameter that moves is checked against each method that reads it.**
+  [`julia-source-code.instructions.md`][sc] § *A bound on a type parameter by its position is
+  guarded by a census*. `test/test_91_positional_parameter_census.jl` gates it.
 - **The simple form wins, and a method for each type wins over a new dependency.**
   [`julia-source-code.instructions.md`][sc] § *The simple form wins*.
 - **The text of a field or an argument comes from the docstring dictionaries.**

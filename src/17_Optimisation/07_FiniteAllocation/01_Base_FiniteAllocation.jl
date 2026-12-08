@@ -498,7 +498,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Moves the target weight of each masked asset to the unmasked assets of its side, in proportion to their target weights.
 
-The rule keeps the ratios of the target weights of the unmasked assets of each side. An unmasked asset with a zero target weight gets no weight. A side that has no unmasked asset with a nonzero target weight keeps the weight of its masked assets as a zero weight, as `nothing` does.
+The rule keeps the ratios of the target weights of the held unmasked assets of each side. An unmasked asset is held when its absolute weight is larger than `rtol` times the largest absolute weight of the unmasked assets of its side. An asset that is not held gets no weight. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does.
 
 # Mathematical definition
 
@@ -506,7 +506,7 @@ The rule keeps the ratios of the target weights of the unmasked assets of each s
 \\tilde{w}_i = \\begin{cases} 0 & i \\in \\mathcal{M}\\,,\\\\ w_i \\left(1 + \\dfrac{d_\\sigma}{s_\\sigma}\\right) & i \\in \\mathcal{R}_\\sigma\\,,\\\\ w_i & \\text{otherwise}\\,, \\end{cases} \\qquad s_\\sigma = \\sum_{j \\in \\mathcal{R}_\\sigma} w_j\\,.
 ```
 
-``\\mathcal{R}_\\sigma`` is the set of the unmasked assets of the side ``\\sigma`` with a nonzero target weight. ``s_\\sigma`` and ``d_\\sigma`` have the sign of the side, so the factor is larger than one on both sides, and the sum of the weights of each side does not change.
+``\\mathcal{R}_\\sigma`` is the set of the held unmasked assets of the side ``\\sigma``, from [`held_receivers`](@ref). ``s_\\sigma`` and ``d_\\sigma`` have the sign of the side, so the factor is larger than one on both sides, and the sum of the weights of each side does not change.
 
 Where:
 
@@ -514,7 +514,23 @@ Where:
   - $(math_dict[:w_port])
   - ``\\mathcal{M}``: Set of the masked assets.
   - ``d_\\sigma``: Target weight of the masked assets of the side, from [`redistribution_side_weight`](@ref).
-  - ``s_\\sigma``: Target weight of the unmasked assets of the side.
+  - ``s_\\sigma``: Target weight of the held unmasked assets of the side.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ProportionalRedistribution(;
+        rtol::Real = 1e-4
+    ) -> ProportionalRedistribution
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `0 <= rtol < 1`, else a `DomainError`.
 
 # Functor
 
@@ -539,7 +555,20 @@ julia> ProportionalRedistribution()([0.5, 0.3, 0.2], [false, false, true])
   - [`AssetRedistribution`](@ref)
   - [`FiniteAllocationInput`](@ref)
 """
-struct ProportionalRedistribution <: AbstractWeightRedistributionAlgorithm end
+@concrete struct ProportionalRedistribution <: AbstractWeightRedistributionAlgorithm
+    """
+    $(field_dict[:rtol_wr])
+    """
+    rtol
+    function ProportionalRedistribution(rtol::Real)
+        @argcheck(zero(rtol) <= rtol < one(rtol),
+                  DomainError(rtol, "rtol must be in [0, 1). At 1 no asset is held."))
+        return new{typeof(rtol)}(rtol)
+    end
+end
+function ProportionalRedistribution(; rtol::Real = 1e-4)::ProportionalRedistribution
+    return ProportionalRedistribution(rtol)
+end
 function (wr::ProportionalRedistribution)(w::VecNum, msk::AbstractVector{Bool})
     wt = redistribute_weights(nothing, w, msk)
     for long in (true, false)
@@ -553,7 +582,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Moves the target weight of each masked asset to the unmasked assets of its side, in equal parts.
 
-Each unmasked asset of the side with a nonzero target weight gets the same part. An unmasked asset with a zero target weight gets no part, because a zero weight marks an asset that the optimisation did not hold, such as an asset that left its universe. A side that has no unmasked asset with a nonzero target weight keeps the weight of its masked assets as a zero weight, as `nothing` does.
+Each held unmasked asset of the side gets the same part. An unmasked asset that is not held gets no part, because the optimisation did not hold it. A solver leaves such an asset at a weight near zero, not at zero. An unmasked asset is held when its absolute weight is larger than `rtol` times the largest absolute weight of the unmasked assets of its side. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does.
+
+On a long-only book, Clarabel at its default tolerances leaves such a weight mostly under `1e-4` times the largest weight, the default `rtol`. A long-short book with a ratio objective can leave up to `5e-3` times the largest weight. A larger `rtol` reads that weight as not held. An optimum can also hold an asset at `1e-3` times the largest weight, and that `rtol` then gives the asset no part.
 
 # Mathematical definition
 
@@ -561,7 +592,7 @@ Each unmasked asset of the side with a nonzero target weight gets the same part.
 \\tilde{w}_i = \\begin{cases} 0 & i \\in \\mathcal{M}\\,,\\\\ w_i + \\dfrac{d_\\sigma}{\\lvert \\mathcal{R}_\\sigma \\rvert} & i \\in \\mathcal{R}_\\sigma\\,,\\\\ w_i & \\text{otherwise}\\,. \\end{cases}
 ```
 
-``\\mathcal{R}_\\sigma`` is the set of the unmasked assets of the side ``\\sigma`` with a nonzero target weight, and ``\\lvert \\mathcal{R}_\\sigma \\rvert`` is its size.
+``\\mathcal{R}_\\sigma`` is the set of the held unmasked assets of the side ``\\sigma``, from [`held_receivers`](@ref), and ``\\lvert \\mathcal{R}_\\sigma \\rvert`` is its size.
 
 Where:
 
@@ -569,6 +600,22 @@ Where:
   - $(math_dict[:w_port])
   - ``\\mathcal{M}``: Set of the masked assets.
   - ``d_\\sigma``: Target weight of the masked assets of the side, from [`redistribution_side_weight`](@ref).
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    EvenRedistribution(;
+        rtol::Real = 1e-4
+    ) -> EvenRedistribution
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `0 <= rtol < 1`, else a `DomainError`.
 
 # Functor
 
@@ -578,13 +625,22 @@ Returns ``\\tilde{\\boldsymbol{w}}``, with `msk` as the mask of ``\\mathcal{M}``
 
 # Examples
 
+The fourth asset holds a weight that a solver left near zero, so it is not held and gets no part. With `rtol = 0` it is held.
+
 ```jldoctest
-julia> EvenRedistribution()([0.5, 0.3, 0.2, 0.0], [false, false, true, false])
+julia> EvenRedistribution()([0.5, 0.3, 0.2, 1e-7], [false, false, true, false])
 4-element Vector{Float64}:
  0.6
  0.4
  0.0
+ 1.0e-7
+
+julia> EvenRedistribution(; rtol = 0)([0.5, 0.3, 0.2, 1e-7], [false, false, true, false])
+4-element Vector{Float64}:
+ 0.5666666666666667
+ 0.36666666666666664
  0.0
+ 0.06666676666666667
 ```
 
 # Related
@@ -594,7 +650,20 @@ julia> EvenRedistribution()([0.5, 0.3, 0.2, 0.0], [false, false, true, false])
   - [`AssetRedistribution`](@ref)
   - [`FiniteAllocationInput`](@ref)
 """
-struct EvenRedistribution <: AbstractWeightRedistributionAlgorithm end
+@concrete struct EvenRedistribution <: AbstractWeightRedistributionAlgorithm
+    """
+    $(field_dict[:rtol_wr])
+    """
+    rtol
+    function EvenRedistribution(rtol::Real)
+        @argcheck(zero(rtol) <= rtol < one(rtol),
+                  DomainError(rtol, "rtol must be in [0, 1). At 1 no asset is held."))
+        return new{typeof(rtol)}(rtol)
+    end
+end
+function EvenRedistribution(; rtol::Real = 1e-4)::EvenRedistribution
+    return EvenRedistribution(rtol)
+end
 function (wr::EvenRedistribution)(w::VecNum, msk::AbstractVector{Bool})
     wt = redistribute_weights(nothing, w, msk)
     for long in (true, false)
@@ -828,6 +897,46 @@ function redistribute_weights(wr::RedistributionAlg_Func, w::VecNum,
     return wt
 end
 """
+    held_receivers(r::AbstractVector{Bool}, w::VecNum, rtol::Real) -> BitVector
+
+Mask of the assets of `r` that hold a weight, for [`ProportionalRedistribution`](@ref) and [`EvenRedistribution`](@ref).
+
+A solver leaves an asset that it does not hold at a weight near zero, not at zero. An asset of `r` is held when its absolute weight is larger than `rtol` times the largest absolute weight of `r`. The tolerance is relative, so it does not depend on the budget or on the side. The mask is empty only when each weight of `r` is zero, because the largest asset of `r` is then held. `rtol = 0` keeps each asset of `r` with a nonzero weight.
+
+# Mathematical definition
+
+```math
+\\mathcal{R} = \\left\\{ i \\in r : \\lvert w_i \\rvert > \\tau \\max_{j \\in r} \\lvert w_j \\rvert \\right\\}\\,.
+```
+
+Where:
+
+  - ``\\mathcal{R}``: Set of the held assets of `r`.
+  - $(math_dict[:w_port])
+  - ``\\tau``: The relative tolerance `rtol`.
+
+# Arguments
+
+  - `r::AbstractVector{Bool}`: Mask of the assets that can take a weight, in the order of `w`.
+  - `w::VecNum`: Weights over the full universe.
+  - `rtol::Real`: The relative tolerance of a held weight.
+
+# Returns
+
+  - `msk::BitVector`: Mask of the held assets of `r`.
+
+# Related
+
+  - [`ProportionalRedistribution`](@ref)
+  - [`EvenRedistribution`](@ref)
+  - [`redistribute_side_mass!`](@ref)
+"""
+function held_receivers(r::AbstractVector{Bool}, w::VecNum, rtol::Real)
+    m = maximum(i -> ifelse(r[i], abs(w[i]), zero(eltype(w))), eachindex(r, w);
+                init = zero(eltype(w)))
+    return r .& (abs.(w) .> rtol * m)
+end
+"""
     redistribute_side_mass!(wr::ProportionalRedistribution, w::VecNum,
                             r::AbstractVector{Bool}, d::Number, long::Bool)
     redistribute_side_mass!(wr::EvenRedistribution, w::VecNum, r::AbstractVector{Bool},
@@ -855,7 +964,7 @@ Where:
 
   - $(math_dict[:w_port])
   - ``d``: The mass of the side. It is negative on the short side for a surplus.
-  - ``\\mathcal{R}``: Set of the receivers that the rule keeps. [`ProportionalRedistribution`](@ref) and [`EvenRedistribution`](@ref) keep the assets of `r` with a nonzero weight. [`AssetRedistribution`](@ref) keeps the assets of `r` that its `idx` names.
+  - ``\\mathcal{R}``: Set of the receivers that the rule keeps. [`ProportionalRedistribution`](@ref) and [`EvenRedistribution`](@ref) keep the held assets of `r`, from [`held_receivers`](@ref) with the `rtol` of the rule. [`AssetRedistribution`](@ref) keeps the assets of `r` that its `idx` names.
   - ``s``: Weight of the receivers.
 
 # Algorithm
@@ -887,12 +996,12 @@ The method that Julia selects runs these steps.
   - [`redistribution_side_weight`](@ref)
   - [`ThresholdWeightFinaliser`](@ref)
 """
-function redistribute_side_mass!(::ProportionalRedistribution, w::VecNum,
+function redistribute_side_mass!(wr::ProportionalRedistribution, w::VecNum,
                                  r::AbstractVector{Bool}, d::Number, ::Bool)
     if iszero(d)
         return true
     end
-    r = r .& .!iszero.(w)
+    r = held_receivers(r, w, wr.rtol)
     s = sum(view(w, r); init = zero(eltype(w)))
     if iszero(s)
         return false
@@ -904,12 +1013,12 @@ function redistribute_side_mass!(::ProportionalRedistribution, w::VecNum,
     view(w, r) .*= f
     return true
 end
-function redistribute_side_mass!(::EvenRedistribution, w::VecNum, r::AbstractVector{Bool},
+function redistribute_side_mass!(wr::EvenRedistribution, w::VecNum, r::AbstractVector{Bool},
                                  d::Number, ::Bool)
     if iszero(d)
         return true
     end
-    r = r .& .!iszero.(w)
+    r = held_receivers(r, w, wr.rtol)
     n = count(r)
     if iszero(n)
         return false

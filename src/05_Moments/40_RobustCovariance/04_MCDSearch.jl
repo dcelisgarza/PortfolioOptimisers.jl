@@ -69,19 +69,21 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     FastMCD(;
-        n_starts::Integer = 500,
-        n_csteps::Integer = 2,
-        n_best::Integer = 10,
+        n_starts::TD{<:Integer} = 500,
+        n_csteps::TD{<:Integer} = 2,
+        n_best::TD{<:Integer} = 10,
         rng::Random.AbstractRNG = Random.default_rng(),
         seed::Option{<:Integer} = nothing
     ) -> FastMCD
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `rng` and `seed` control the execution, so they take no schedule.
 
 ## Validation
 
   - `n_starts`, `n_csteps` and `n_best` are positive.
   - `n_best <= n_starts`.
+
+Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
 # Examples
 
@@ -127,22 +129,31 @@ FastMCD
     $(field_dict[:seed])
     """
     seed
-    function FastMCD(n_starts::Integer, n_csteps::Integer, n_best::Integer,
-                     rng::Random.AbstractRNG, seed::Option{<:Integer})
-        @argcheck(n_starts > 0 && n_csteps > 0 && n_best > 0,
-                  DomainError((n_starts, n_csteps, n_best),
-                              "n_starts, n_csteps and n_best must be positive"))
-        @argcheck(n_best <= n_starts,
-                  DomainError((n_best, n_starts),
-                              "n_best must not be larger than n_starts, got n_best = $n_best and n_starts = $n_starts"))
+    function FastMCD(n_starts::TD{<:Integer}, n_csteps::TD{<:Integer},
+                     n_best::TD{<:Integer}, rng::Random.AbstractRNG,
+                     seed::Option{<:Integer})
+        if !any(x -> isa(x, TimeDependent), (n_starts, n_csteps, n_best))
+            @argcheck(n_starts > 0 && n_csteps > 0 && n_best > 0,
+                      DomainError((n_starts, n_csteps, n_best),
+                                  "n_starts, n_csteps and n_best must be positive"))
+            @argcheck(n_best <= n_starts,
+                      DomainError((n_best, n_starts),
+                                  "n_best must not be larger than n_starts, got n_best = $n_best and n_starts = $n_starts"))
+        end
+        assert_time_dependent_substitution(FastMCD,
+                                           (; n_starts, n_csteps, n_best, rng, seed),
+                                           time_dependent_field_defaults(FastMCD))
         return new{typeof(n_starts), typeof(n_csteps), typeof(n_best), typeof(rng),
                    typeof(seed)}(n_starts, n_csteps, n_best, rng, seed)
     end
 end
-function FastMCD(; n_starts::Integer = 500, n_csteps::Integer = 2, n_best::Integer = 10,
-                 rng::Random.AbstractRNG = Random.default_rng(),
+function FastMCD(; n_starts::TD{<:Integer} = 500, n_csteps::TD{<:Integer} = 2,
+                 n_best::TD{<:Integer} = 10, rng::Random.AbstractRNG = Random.default_rng(),
                  seed::Option{<:Integer} = nothing)::FastMCD
     return FastMCD(n_starts, n_csteps, n_best, rng, seed)
+end
+function time_dependent_field_defaults(::Type{<:FastMCD})::NamedTuple
+    return (; n_starts = 500, n_csteps = 2, n_best = 10)
 end
 """
     MCD_MAX_CSTEPS

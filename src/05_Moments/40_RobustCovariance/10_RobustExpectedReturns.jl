@@ -12,10 +12,14 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RobustExpectedReturns(;
-        ce::AbstractRobustCovarianceEstimator = MCDCovariance()
+        ce::TD{<:AbstractRobustCovarianceEstimator} = MCDCovariance()
     ) -> RobustExpectedReturns
 
-Keywords correspond to the struct's fields.
+Keywords correspond to the struct's fields. `ce` can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the adapter resolves the schedule at each fold. A fit with no fold sets it to its `default`, or to `MCDCovariance()`, see [`reset_time_dependent_fields`](@ref).
+
+## Validation
+
+  - Each entry of a schedule in `ce` is a robust covariance estimator, see [`assert_time_dependent_substitution`](@ref).
 
 ## Propagated parameters
 
@@ -55,13 +59,18 @@ RobustExpectedReturns
     $(field_dict[:rob_ce])
     """
     @fprop @vprop ce
-    function RobustExpectedReturns(ce::AbstractRobustCovarianceEstimator)
+    function RobustExpectedReturns(ce::TD{<:AbstractRobustCovarianceEstimator})
+        assert_time_dependent_substitution(RobustExpectedReturns, (; ce),
+                                           time_dependent_field_defaults(RobustExpectedReturns))
         return new{typeof(ce)}(ce)
     end
 end
 function RobustExpectedReturns(;
-                               ce::AbstractRobustCovarianceEstimator = MCDCovariance())::RobustExpectedReturns
+                               ce::TD{<:AbstractRobustCovarianceEstimator} = MCDCovariance())::RobustExpectedReturns
     return RobustExpectedReturns(ce)
+end
+function time_dependent_field_defaults(::Type{<:RobustExpectedReturns})::NamedTuple
+    return (; ce = MCDCovariance())
 end
 """
     Statistics.mean(me::RobustExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
@@ -71,8 +80,9 @@ Fits the robust covariance estimator of the adapter on `X`, and returns the robu
 # Algorithm
 
  1. Check `dims`.
- 2. Fit `me.ce` on `X` with `StatsAPI.fit`.
- 3. Reshape the `mu` of the fit to `(1, N)` when `dims == 1`, and to `(N, 1)` when `dims == 2`.
+ 2. Set a [`TimeDependent`](@ref) schedule in `me.ce` that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule.
+ 3. Fit `me.ce` on `X` with `StatsAPI.fit`.
+ 4. Reshape the `mu` of the fit to `(1, N)` when `dims == 1`, and to `(N, 1)` when `dims == 2`.
 
 # Arguments
 
@@ -97,6 +107,7 @@ Fits the robust covariance estimator of the adapter on `X`, and returns the robu
 """
 function Statistics.mean(me::RobustExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
     assert_dims(dims)
+    me = reset_time_dependent_fit(me)
     mu = StatsAPI.fit(me.ce, X; dims = dims, kwargs...).mu
     return isone(dims) ? reshape(mu, 1, :) : reshape(mu, :, 1)
 end
@@ -125,6 +136,27 @@ function centre_in_affine_hull(me::RobustExpectedReturns{<:TylerCovariance{Nothi
 end
 function centre_in_affine_hull(me::RobustExpectedReturns{<:TylerCovariance{<:AbstractExpectedReturnsEstimator}})
     return centre_in_affine_hull(me.ce.me)
+end
+# A schedule that no fold loop resolved takes its value outside every fold loop first, so the
+# count reads the estimator that the fit reads. Inside a fold, the reset refuses it as the fit does.
+function effective_observation_count(me::RobustExpectedReturns{<:Union{TimeDependent,
+                                                                       MCDCovariance{<:TimeDependent},
+                                                                       TylerCovariance{<:TimeDependent}}},
+                                     X::MatNum; kwargs...)
+    return effective_observation_count(reset_time_dependent_fit(me), X; kwargs...)
+end
+# The adapter fits a robust scatter, also when `ce` is a schedule whose entries the field walk of
+# `needs_general_position` does not read. `needs_general_position` documents every method.
+function needs_general_position(::RobustExpectedReturns)
+    return true
+end
+# The limit of the fit reads the estimator that the fit reads, so a schedule takes its value
+# outside every fold loop first, and a fit inside a fold refuses it. `fit_rows_message`
+# documents every method.
+function fit_rows_message(me::RobustExpectedReturns, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
+                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fields_rows_message(reset_time_dependent_fit(me), X, pnl, active_mask)
 end
 
 export RobustExpectedReturns

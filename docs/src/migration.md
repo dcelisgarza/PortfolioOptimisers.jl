@@ -2032,7 +2032,7 @@ A fit prices only the assets that hold a finite return and an active listing at 
 - **A grid search and a `WeightMassScorer` under `MultipleRandomised`** draw each subset from the assets that every candidate can price, because the candidates share one split. A `WeightMassScorer` offers a candidate only the assets that every candidate can price, under any scheme. An asset with a gap of the benchmark for a prior that reads the returns less a matrix benchmark then gets no score, where the previous release scored it as a weight of zero.
 - **The message of the refusal of a window in which no asset can be priced** names a gap of a matrix benchmark as a gap of the asset, for a prior that reads the returns less the benchmark. The error type is the same.
 
-## From v0.52.1 to v0.53.0
+## From v0.52.4 to v0.53.0
 
 ### [A robust scatter that cannot fit the values of its data raises a `SingularFitError`](@id migration-next-singular-fit-error)
 
