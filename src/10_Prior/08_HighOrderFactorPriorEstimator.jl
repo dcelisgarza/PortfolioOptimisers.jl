@@ -830,8 +830,18 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
     T_sk = high_order_observation_count(pe.ske, w, Fw; kwargs...)
     T_kt = high_order_observation_count(pe.kte, w, Fw; kwargs...)
     eoc = map(c -> moment_count_entry(c, size(pr.X, 1)), (T_sk, T_kt))
-    f_kt = cokurtosis(factory(pe.kte, w), Fw; kwargs...)
-    f_sk, f_V = coskewness(factory(pe.ske, w), Fw; kwargs...)
+    # A robust mean of a factor co-moment that cannot fit the values of the factor returns
+    # gives the `NaN` estimate too (#2647).
+    f_kt, (f_sk, f_V) = try
+        cokurtosis(factory(pe.kte, w), Fw; kwargs...),
+        coskewness(factory(pe.ske, w), Fw; kwargs...)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return high_order_no_asset_prior("HighOrderFactorPriorEstimator", err.msg,
+                                         @log_id(), pr)
+    end
     # A factor co-moment whose mean gives no finite value has no finite entry, and its lift
     # has none either, so the prior gives the `NaN` estimate with its cause (#2646).
     msg = comoment_no_asset_message(f_sk, f_kt, size(Fw, 2))
@@ -865,55 +875,67 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
         L2, S2 = dup_elim_sum_matrices(length(pr.mu))[2:3]
         f_L2, f_S2 = dup_elim_sum_matrices(size(F, 2))[2:3]
     end
-    if pe.rsd
-        # The residual co-moments stay with the model, as the residual block of `sigma` does,
-        # so they read every row of the regression. Under a Scenario Cap `posterior_X` holds
-        # the last rows alone, and the model rebuilds the rest (ADR 0206).
-        Xm = if size(posterior_X, 1) == size(Xr, 1)
-            posterior_X
-        else
-            F * transpose(M) .+ transpose(rpr.rr.b)
-        end
-        err = Xr - Xm
-        if !isnothing(f_sk)
-            posterior_sk .+= coskewness_residuals(err, coskewness_expected_returns(pe.ske))
-        end
-        if !isnothing(f_kt)
-            # `cokurtosis_residuals` is defined on the *systematic* covariance, so a residual
-            # block the wrapped estimator added has to come back off. Whether an estimator added
-            # one, and under which `pdm`, is a declaration rather than a field read: the `pe`
-            # slot is bounded `AbstractLowOrderPriorEstimator_F_AF`, and only `FactorPrior` and
-            # `FactorBlackLittermanPrior` carry `rsd` and `mp` — a wrapper over either
-            # forwards the declaration, everything else declares `nothing` (see
-            # [`factor_residual_config`](@ref)). The shape is checked before the property
-            # access, so a wrong declaration names itself here instead of surfacing as a
-            # `FieldError` below.
-            rsd_cfg = factor_residual_config(pe.pe)
-            assert_factor_residual_config(pe.pe, rsd_cfg)
-            sigma = if isnothing(rsd_cfg) || !rsd_cfg.rsd
-                rpr.sigma
+    # A robust mean of a residual co-moment that cannot fit the values of the residuals gives
+    # the `NaN` estimate too (#2647).
+    try
+        if pe.rsd
+            # The residual co-moments stay with the model, as the residual block of `sigma` does,
+            # so they read every row of the regression. Under a Scenario Cap `posterior_X` holds
+            # the last rows alone, and the model rebuilds the rest (ADR 0206).
+            Xm = if size(posterior_X, 1) == size(Xr, 1)
+                posterior_X
             else
-                # The block comes off as the prior added it, from the loadings result. A
-                # variance of `err` under `rsd_cfg.ve` read the weights of the configuration,
-                # not the weights of the fit: a caller's `w` on an entropy pooling prior, or
-                # the pooled weights of an opinion pool, moved it 7.5 % and 1.3 %.
-                err_sigma = idiosyncratic_variances(rpr.rr)
-                sigma = if any(map((x, y) -> x > y, err_sigma,
-                                   LinearAlgebra.diag(rpr.sigma)))
-                    @warn("Some residual variances are larger than prior variances; using the prior variances to error correct the posterior kurtosis.",
-                          maxlog = log_limit(:warn), _id = @log_id())
+                F * transpose(M) .+ transpose(rpr.rr.b)
+            end
+            err = Xr - Xm
+            if !isnothing(f_sk)
+                posterior_sk .+= coskewness_residuals(err,
+                                                      coskewness_expected_returns(pe.ske))
+            end
+            if !isnothing(f_kt)
+                # `cokurtosis_residuals` is defined on the *systematic* covariance, so a residual
+                # block the wrapped estimator added has to come back off. Whether an estimator added
+                # one, and under which `pdm`, is a declaration rather than a field read: the `pe`
+                # slot is bounded `AbstractLowOrderPriorEstimator_F_AF`, and only `FactorPrior` and
+                # `FactorBlackLittermanPrior` carry `rsd` and `mp` — a wrapper over either
+                # forwards the declaration, everything else declares `nothing` (see
+                # [`factor_residual_config`](@ref)). The shape is checked before the property
+                # access, so a wrong declaration names itself here instead of surfacing as a
+                # `FieldError` below.
+                rsd_cfg = factor_residual_config(pe.pe)
+                assert_factor_residual_config(pe.pe, rsd_cfg)
+                sigma = if isnothing(rsd_cfg) || !rsd_cfg.rsd
                     rpr.sigma
                 else
-                    rpr.sigma - LinearAlgebra.diagm(err_sigma)
+                    # The block comes off as the prior added it, from the loadings result. A
+                    # variance of `err` under `rsd_cfg.ve` read the weights of the configuration,
+                    # not the weights of the fit: a caller's `w` on an entropy pooling prior, or
+                    # the pooled weights of an opinion pool, moved it 7.5 % and 1.3 %.
+                    err_sigma = idiosyncratic_variances(rpr.rr)
+                    sigma = if any(map((x, y) -> x > y, err_sigma,
+                                       LinearAlgebra.diag(rpr.sigma)))
+                        @warn("Some residual variances are larger than prior variances; using the prior variances to error correct the posterior kurtosis.",
+                              maxlog = log_limit(:warn), _id = @log_id())
+                        rpr.sigma
+                    else
+                        rpr.sigma - LinearAlgebra.diagm(err_sigma)
+                    end
+                    posdef!(rsd_cfg.pdm, sigma)
+                    sigma
                 end
-                posdef!(rsd_cfg.pdm, sigma)
-                sigma
+                err_kt = cokurtosis_residuals(sigma, err,
+                                              cokurtosis_expected_returns(pe.kte), pe.ex)
+                posterior_kt .+= err_kt
+                posdef!(matrix_processing_posdef(cokurtosis_processor(pe.kte)),
+                        posterior_kt)
             end
-            err_kt = cokurtosis_residuals(sigma, err, cokurtosis_expected_returns(pe.kte),
-                                          pe.ex)
-            posterior_kt .+= err_kt
-            posdef!(matrix_processing_posdef(cokurtosis_processor(pe.kte)), posterior_kt)
         end
+    catch e
+        if !(isa(e, SingularFitError))
+            rethrow()
+        end
+        return high_order_no_asset_prior("HighOrderFactorPriorEstimator", e.msg, @log_id(),
+                                         pr)
     end
     if !isnothing(f_sk)
         posterior_V = negative_spectral_coskewness(posterior_sk, posterior_X,

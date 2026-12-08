@@ -1,0 +1,460 @@
+#=
+A robust scatter that cannot fit the values of its data raises a `SingularFitError` (#2647). The
+default `TylerCovariance()` raised a `DomainError` over a quarter to three quarters of short
+Gaussian windows, such as 5 observations of 3 assets, and no prior caught it, so `optimise` with
+a fallback raised too. Each fit of the robust family that fails on the values of its data now
+raises the one typed error, a limit on the rows keeps its `DomainError`, and every reader that
+gives the `NaN` estimate or a failed solve over a window that it cannot price catches the typed
+error alone.
+=#
+using Test, PortfolioOptimisers, Statistics, StatsBase, LinearAlgebra, StableRNGs, Logging,
+      Clarabel
+
+const PO = PortfolioOptimisers
+const StatsAPI = PortfolioOptimisers.StatsAPI
+
+function singular_fit_raise(f)
+    try
+        f()
+    catch err
+        return err
+    end
+    return nothing
+end
+# A covariance estimator of the caller that raises the error it holds.
+struct SingularFitStub{E} <: PortfolioOptimisers.AbstractCovarianceEstimator
+    err::E
+end
+function Statistics.cov(ce::SingularFitStub, X::PortfolioOptimisers.MatNum; kwargs...)
+    return throw(ce.err)
+end
+
+# A mean estimator of the caller that raises `err` on a sample of `p` columns, and fits any
+# other.
+struct WidthErrorMean{E} <: PortfolioOptimisers.AbstractExpectedReturnsEstimator
+    p::Int
+    err::E
+end
+function Statistics.mean(me::WidthErrorMean, X::PortfolioOptimisers.MatNum; dims::Int = 1,
+                         kwargs...)
+    if size(X, 2) == me.p
+        throw(me.err)
+    end
+    return mean(X; dims = dims)
+end
+
+@testset "A robust fit that cannot fit the values of its data raises a SingularFitError (#2647)" begin
+    X = randn(StableRNG(1), 5, 3) ./ 100
+    pn = PenalisedShrinkage()
+    tight(jf) = ConditionNumberIntensity(; max_cond = 1 + 1e-9, joint_fit = jf)
+    W = X .- median(X; dims = 1)
+    r0 = PO.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing, zeros(3))
+    H = randn(StableRNG(1), 60, 4)
+    H[:, 4] .= H[:, 1] .+ 0.3 .* H[:, 2] .- 1.7 .* H[:, 3]
+    C = randn(StableRNG(4), 60, 3)
+    C[:, 2] .= 0.7
+    rng = StableRNG(1)
+    X8 = randn(rng, 100, 4)
+    X8[rand(rng, 100) .< 0.8, 4] .= 0
+    Y = randn(StableRNG(1), 400, 3)
+    Y[2:400, 3] .= 0
+    joint_nothing = TylerCovariance(;
+                                    shr = TylerShrinkage(; alg = pn,
+                                                         intensity = ConditionNumberIntensity(;
+                                                                                              joint_fit = nothing)))
+    # One call for each fit that raises, with a phrase of its cause.
+    sites = (("the Tyler fixed point", () -> cov(TylerCovariance(), X),
+              "the Tyler shape became singular in its fixed point"),
+             ("the joint fit of `ClimbJointFit`",
+              () -> PO.joint_fit_intensity(tight(ClimbJointFit()), pn, W, nothing, r0),
+              "finds no intensity below one"),
+             ("the joint fit of `BisectJointFit`",
+              () -> cov(TylerCovariance(;
+                                        shr = TylerShrinkage(; alg = pn,
+                                                             intensity = tight(BisectJointFit()))),
+                        X), "finds no intensity below one"),
+             ("the joint fit of `joint_fit = nothing`",
+              () -> cov(joint_nothing, randn(StableRNG(2), 5, 3) ./ 100),
+              "does not exist or does not converge"),
+             ("a singular MCD scatter",
+              () -> cov(MCDCovariance(; alg = FastMCD(; seed = 1, n_starts = 10)), H),
+              "the scatter matrix is singular"),
+             ("every MCD start an exact fit",
+              () -> cov(MCDCovariance(; exact_fit = DropExactFit()), X8),
+              "each start of the search of the MCD is an exact fit"),
+             ("an exact fit under `exact_fit = nothing`",
+              () -> cov(MCDCovariance(; rw = nothing, exact_fit = nothing), X8[:, 4:4]),
+              "the search of the MCD reaches h observations"),
+             ("a constant column", () -> cov(MCDCovariance(), C),
+              "column 2 of the data is constant"),
+             ("a degenerate S start under `degenerate = nothing`",
+              () -> cov(SCovariance(; rho = RockeRho(), degenerate = nothing),
+                        randn(StableRNG(510), 10, 5) ./ 100),
+              "a start of the S search reaches weights"),
+             ("every S start degenerate",
+              () -> cov(SCovariance(; rho = RockeRho()), randn(StableRNG(1), 7, 5)),
+              "every start of the S search reaches weights"),
+             ("a singular weighted scatter of an MM fit", () -> cov(MMCovariance(), H),
+              "the weighted scatter matrix is singular"),
+             ("a shrinkage target that is not positive definite",
+              () -> cov(MCDCovariance(; shr = MCDShrinkage()), Y), "no robust variance"))
+    @testset "$(name)" for (name, f, phrase) in sites
+        err = singular_fit_raise(() -> with_logger(f, NullLogger()))
+        @test err isa SingularFitError
+        @test err isa PO.PortfolioOptimisersError
+        @test occursin(phrase, err.msg)
+        @test occursin("SingularFitError: ", sprint(showerror, err))
+    end
+    # The robust mean reads the robust scatter, so it raises the same error.
+    @test_throws SingularFitError mean(RobustExpectedReturns(; ce = TylerCovariance()), X)
+    @test_throws SingularFitError PO.unit_determinant!(zeros(2, 2))
+    # A limit on the rows, which a prior reads before its fit, keeps its `DomainError`. So
+    # does a fixed intensity at which the shape of the window does not exist.
+    @test_throws DomainError cov(TylerCovariance(), randn(StableRNG(1), 3, 3))
+    @test_throws DomainError cov(MCDCovariance(), randn(StableRNG(1), 3, 3))
+    @test_throws DomainError cov(TylerCovariance(;
+                                                 shr = TylerShrinkage(; alg = pn,
+                                                                      intensity = 0.2)),
+                                 randn(StableRNG(1), 4, 5))
+end
+@testset "A prior over a window whose values its robust estimator cannot fit gives the `NaN` estimate (#2647)" begin
+    X = randn(StableRNG(1), 5, 3) ./ 100
+    rd = ReturnsResult(; nx = ["a", "b", "c"], X = X)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    tyl = TylerCovariance()
+    rob = RobustExpectedReturns(; ce = tyl)
+    cause = r"the Tyler shape became singular in its fixed point"
+    cases = (("the covariance", EmpiricalPrior(; ce = tyl)),
+             ("the covariance at a horizon", EmpiricalPrior(; ce = tyl, horizon = 1)),
+             ("the mean", EmpiricalPrior(; me = rob)))
+    @testset "$(name)" for (name, pe) in cases
+        msg = Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: " *
+                    cause.pattern)
+        pr = @test_logs (:warn, msg) match_mode = :any prior(pe, rd)
+        @test PO.prices_no_asset(pr)
+        @test pr.X == X
+        # The fit from a state over the same rows gives the batch answer.
+        pro = @test_logs (:warn, msg) match_mode = :any prior(PO.partial_fit!(pe, rd))
+        @test PO.prices_no_asset(pro)
+        @test pro.X == X
+        res = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                     fb = EqualWeighted()), rd)
+        end
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / 3, 3)
+    end
+    # A co-moment over a robust mean that cannot fit the window gives the `NaN` estimate.
+    hop = @test_logs((:warn,
+                      Regex("HighOrderPriorEstimator prices no asset of the window, and returns the `NaN` estimate: " *
+                            cause.pattern)), match_mode = :any,
+                     prior(HighOrderPriorEstimator(; kte = Cokurtosis(; me = rob),
+                                                   ske = nothing), X))
+    @test PO.prices_no_asset(hop.pr)
+    @test isnothing(hop.kt)
+    F = randn(StableRNG(1), 5, 3) ./ 100
+    X4 = randn(StableRNG(2), 5, 4) ./ 100
+    hof = @test_logs((:warn,
+                      Regex("HighOrderFactorPriorEstimator prices no asset of the window, and returns the `NaN` estimate: " *
+                            cause.pattern)), match_mode = :any,
+                     prior(HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = rob),
+                                                         ske = nothing), X4, F))
+    @test PO.prices_no_asset(hof.pr)
+    hos = @test_logs((:warn, r"HighOrderPriorEstimator prices no asset of the window"),
+                     match_mode = :any,
+                     prior(HighOrderPriorEstimator(; kte = nothing,
+                                                   ske = Coskewness(; me = rob)), X))
+    @test PO.prices_no_asset(hos.pr)
+    # The residual co-moments of a factor prior read the mean of the residuals of the
+    # assets, after the factor co-moments.
+    Fl = randn(StableRNG(3), 64, 2) ./ 100
+    Xl = Fl * [1.0 0.3 0.1; 0.5 -0.2 0.9] .+ randn(StableRNG(4), 64, 3) ./ 200
+    for (kte, ske) in ((Cokurtosis(;
+                                   me = WidthErrorMean(3,
+                                                       SingularFitError("the mean of the residuals is singular"))),
+                        nothing),
+                       (nothing,
+                        Coskewness(;
+                                   me = WidthErrorMean(3,
+                                                       SingularFitError("the mean of the residuals is singular")))))
+        hor = @test_logs((:warn,
+                          r"HighOrderFactorPriorEstimator prices no asset of the window, and returns the `NaN` estimate: the mean of the residuals is singular"),
+                         match_mode = :any,
+                         prior(HighOrderFactorPriorEstimator(; kte = kte, ske = ske,
+                                                             rsd = true), Xl, Fl))
+        @test PO.prices_no_asset(hor.pr)
+    end
+    # Another error of the fit reaches the caller, at each catch site.
+    arg = ArgumentError("no")
+    for pe in (EmpiricalPrior(; ce = SingularFitStub(arg)),
+               EmpiricalPrior(; ce = SingularFitStub(arg), horizon = 1))
+        @test_throws ArgumentError prior(pe, X)
+        @test_throws ArgumentError prior(PO.partial_fit!(pe, rd))
+    end
+    @test_throws ArgumentError prior(HighOrderPriorEstimator(;
+                                                             kte = Cokurtosis(;
+                                                                              me = WidthErrorMean(3,
+                                                                                                  arg)),
+                                                             ske = nothing), X)
+    # The factor co-moments read 2 columns, and the residual co-moments 3.
+    for p in (2, 3)
+        @test_throws ArgumentError prior(HighOrderFactorPriorEstimator(;
+                                                                       kte = Cokurtosis(;
+                                                                                        me = WidthErrorMean(p,
+                                                                                                            arg)),
+                                                                       ske = nothing,
+                                                                       rsd = true), Xl, Fl)
+    end
+    @test PO.prices_no_asset(with_logger(NullLogger()) do
+                                 return prior(EmpiricalPrior(;
+                                                             ce = SingularFitStub(SingularFitError("stub"))),
+                                              X)
+                             end)
+end
+@testset "A reader outside the prior that cannot fit the values of the window fails the solve (#2647)" begin
+    X = randn(StableRNG(1), 5, 3) ./ 100
+    rd = ReturnsResult(; nx = ["a", "b", "c"], X = X)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    cle = ClustersEstimator(; ce = TylerCovariance())
+    # A direct call of the graph verb keeps the error.
+    @test_throws SingularFitError clusterise(cle, X)
+    res = with_logger(NullLogger()) do
+        return optimise(HierarchicalEqualRiskContribution(; cle = cle,
+                                                          fb = EqualWeighted()), rd)
+    end
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test occursin("the Tyler shape became singular", res.fb[1][2].retcode.res)
+    @test res.w ≈ fill(1 / 3, 3)
+    # Another error of a reader reaches the caller of the solve.
+    @test_throws ArgumentError optimise(HierarchicalEqualRiskContribution(;
+                                                                          cle = ClustersEstimator(;
+                                                                                                  ce = SingularFitStub(ArgumentError("no"))),
+                                                                          fb = EqualWeighted()),
+                                        rd)
+    # A step of an Online Update whose Allocation Set holds such a reader holds its book.
+    pr = prior(EmpiricalPrior(), rd)
+    set = ProgrammeAllocationSet(; slv = slv,
+                                 ple = SemiDefinitePhylogenyEstimator(;
+                                                                      pl = NetworkEstimator(;
+                                                                                            ce = TylerCovariance())))
+    entry = @test_logs((:warn,
+                        r"Held Step outside an Online Update: the Tyler shape became singular"),
+                       PO.projection_entry(set, fill(1 / 3, 3), rd, nothing, pr, nothing))
+    @test isnothing(entry)
+    # A forecast rule whose mean cannot fit the rows reads a flat forecast.
+    rob = RobustExpectedReturns(; ce = TylerCovariance())
+    @test_throws SingularFitError mean(rob, X)
+    st, q = PO.forecast_relative(rob, nothing, [1.01, 0.99, 1.0], rd, nothing)
+    @test isnothing(st)
+    @test q == ones(3)
+    # Each method of the reader fit answers the error with its fallback, and passes another
+    # error on.
+    sing = () -> throw(SingularFitError("stub"))
+    @test PO.covered_window_fit(sing, () -> :held, rd, EmpiricalPrior()) === :held
+    @test PO.covered_window_fit(sing, () -> :held, X) === :held
+    @test_throws ArgumentError PO.covered_window_fit(() -> throw(ArgumentError("no")),
+                                                     () -> :held, X)
+end
+# Dynamic weights that resolve to zeros over every window.
+struct ZeroSumWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::ZeroSumWeights,
+                                                     X::PortfolioOptimisers.MatNum;
+                                                     dims::Int = 1, kwargs...)
+    return StatsBase.Weights(zeros(size(X, dims)))
+end
+function PortfolioOptimisers.get_observation_weights(::ZeroSumWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return StatsBase.Weights(zeros(length(X)))
+end
+@testset "A robust fit about a centre that is not finite raises a SingularFitError (#2704)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:7, j in 1:6]
+    wz = StatsBase.Weights(zeros(7))
+    # The two guards fail fast without their fix. The fits below then do not return, so they
+    # run only when both guards pass. One infinity gives a finite scale without the refusal.
+    qn = @test_throws DomainError PO.qn_scale([1.0, 2.0, Inf])
+    centre = @test_throws SingularFitError PO.robust_centre(nothing, X; mean = fill(NaN, 6))
+    if qn isa Test.Pass && centre isa Test.Pass
+        @test_throws "the Qn scale needs finite values" PO.qn_scale(fill(NaN, 7))
+        @test_throws DomainError PO.qn_scale([-Inf, 1.0, 2.0, 3.0])
+        cause = "the centre of the robust fit is not finite, got 6 of its 6 entries"
+        # Weights with no entry above zero raise in the fit of the mean (#2707).
+        wcause = "the observation weights of the fit have no entry above zero over the window"
+        @test_throws wcause PO.robust_centre(SimpleExpectedReturns(; w = ZeroSumWeights()),
+                                             X)
+        @test_throws SingularFitError PO.robust_centre(nothing, X; mean = fill(NaN, 1, 6))
+        @test_throws SingularFitError PO.robust_centre(nothing, X; mean = Inf)
+        @test isnothing(PO.robust_centre(nothing, X))
+        rd = ReturnsResult(; nx = string.(1:6), X = X)
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     check_sol = (; allow_local = true, allow_almost = true),
+                     settings = Dict("verbose" => false))
+        for w in (wz, ZeroSumWeights())
+            me = SimpleExpectedReturns(; w = w)
+            # A `Covariance` gives its weights to an inner Tyler fit too, whose row limit then
+            # counts no observation of positive weight, so it is not a case here.
+            for ce in (MCDCovariance(; me = me, ssc = nothing), TylerCovariance(; me = me),
+                       SCovariance(; me = me),
+                       Covariance(; w = w, ce = MCDCovariance(; ssc = nothing)))
+                @test_throws wcause cov(ce, X)
+                # No row limit states the cause, so a prior reads it from the fit.
+                @test isnothing(PO.fit_rows_message(ce, X))
+                pe = EmpiricalPrior(; ce = ce)
+                pr = @test_logs((:warn,
+                                 Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: $wcause")),
+                                match_mode = :any, prior(pe, rd))
+                @test PO.prices_no_asset(pr)
+                @test all(isnan, pr.sigma)
+                res = with_logger(NullLogger()) do
+                    return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                             fb = EqualWeighted()), rd)
+                end
+                @test isa(res.fb[1][2].retcode, OptimisationFailure)
+                @test res.w ≈ fill(1 / 6, 6)
+            end
+        end
+        # A `mean` keyword that is not finite gives the same cause, and a finite one fits.
+        @test_throws cause cov(MCDCovariance(; ssc = nothing), X; mean = fill(NaN, 6))
+        @test_throws SingularFitError cov(TylerCovariance(), X; mean = -Inf)
+        @test isposdef(cov(MCDCovariance(; ssc = nothing), X;
+                           mean = vec(mean(X; dims = 1))))
+    end
+end
+@testset "A weighted fit over a window with no positive weight raises a SingularFitError (#2707)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:40, j in 1:4]
+    x = X[:, 1]
+    cause = "the observation weights of the fit have no entry above zero over the window"
+    # The helper fails fast without its fix, so the cases below run only when it passes.
+    guard = @test_throws cause PO.fit_observation_weights(ZeroSumWeights(), X; dims = 1)
+    if guard isa Test.Pass
+        @test isnothing(PO.fit_observation_weights(nothing, X))
+        @test PO.fit_observation_weights(aweights([0.0, 1.0]), [1.0, 2.0]) ==
+              aweights([0.0, 1.0])
+        F = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
+        Xd = [ones(40) F]
+        for w in (aweights(zeros(40)), ZeroSumWeights())
+            @test_throws cause mean(SimpleExpectedReturns(; w = w), X)
+            @test_throws cause mean(MedianExpectedReturns(; w = w), X)
+            @test_throws cause cov(Covariance(; w = w), X)
+            @test_throws cause cor(Covariance(; w = w), X)
+            @test_throws cause var(SimpleVariance(; w = w), X)
+            @test_throws cause var(SimpleVariance(; w = w), x)
+            @test_throws cause cov(DistanceCovariance(; w = w), X)
+            @test_throws cause cor(DistanceCovariance(; w = w), X)
+            # A `mean` keyword skips the weighted centre, which raises the cause first.
+            mu = zeros(1, 4)
+            @test_throws cause cov(Covariance(; w = w), X; mean = mu)
+            @test_throws cause cor(Covariance(; w = w), X; mean = mu)
+            @test_throws cause var(SimpleVariance(; w = w), X; mean = mu)
+            for alg in (FullMoment(), SemiMoment())
+                @test_throws cause PO.coskewness(Coskewness(; w = w, alg = alg), X;
+                                                 mean = mu)
+                @test_throws cause PO.cokurtosis(Cokurtosis(; w = w, alg = alg), X;
+                                                 mean = mu)
+            end
+            @test_throws cause cov(WindowedCovariance(; w = w), X)
+            @test_throws cause var(WindowedVariance(; w = w), x)
+            for alg in (FullMoment(), SemiMoment())
+                @test_throws cause PO.coskewness(Coskewness(; w = w, alg = alg), X)
+                @test_throws cause PO.cokurtosis(Cokurtosis(; w = w, alg = alg), X)
+            end
+            @test_throws cause StatsAPI.fit(PO.LinearModel(; kwargs = (; weights = w)), Xd,
+                                            x)
+            @test_throws cause PO.elastic_net_design(ElasticNet(; w = w), Xd)
+        end
+        # A window can cut valid fixed weights to zeros, and a view can too. Neither raises
+        # before the fit.
+        wl = aweights([ones(30); zeros(10)])
+        @test_throws cause cov(WindowedCovariance(; w = wl, window = 10), X)
+        @test_throws cause var(WindowedVariance(; w = wl, window = 10), x)
+        cut = PO.obs_weights_view(Covariance(; w = wl), [falses(30); trues(10)])
+        @test_throws cause cov(cut, X[31:40, :])
+        @test isnan(PO.finite_vec_to_real_measure(MeanValue(;
+                                                            w = aweights([0.0, 1.0, 0.0])),
+                                                  [1.0, NaN, 3.0]))
+        # A prior gives the `NaN` estimate with the cause, and a solve over it falls back.
+        rd = ReturnsResult(; nx = string.(1:4), X = X)
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     check_sol = (; allow_local = true, allow_almost = true),
+                     settings = Dict("verbose" => false))
+        for pe in (EmpiricalPrior(; me = SimpleExpectedReturns(; w = ZeroSumWeights())),
+                   EmpiricalPrior(; ce = Covariance(; w = ZeroSumWeights())),
+                   HighOrderPriorEstimator(; kte = Cokurtosis(; w = ZeroSumWeights())))
+            name = nameof(typeof(pe))
+            pr = @test_logs((:warn,
+                             Regex("$name prices no asset of the window, and returns the `NaN` estimate: $cause")),
+                            match_mode = :any, prior(pe, rd))
+            @test PO.prices_no_asset(pr)
+            @test all(isnan, pr.mu)
+        end
+        pe = EmpiricalPrior(; me = SimpleExpectedReturns(; w = ZeroSumWeights()))
+        res = with_logger(NullLogger()) do
+            return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                     fb = EqualWeighted()), rd)
+        end
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test res.w ≈ fill(1 / 4, 4)
+    end
+end
+@testset "A consumer of a fit over no positive weight does not stop (review of #2673)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:40, j in 1:4]
+    rd = ReturnsResult(; nx = string.(1:4), X = X)
+    cause = "the observation weights of the fit have no entry above zero over the window"
+    # The location of the `NaN` estimate of a prior is its `mu`, also in the horizon arm. The
+    # location of the fit raised the cause that the prior had caught.
+    for horizon in (nothing, 5)
+        pe = EmpiricalPrior(; ce = Covariance(; w = ZeroSumWeights()), horizon = horizon)
+        c = with_logger(NullLogger()) do
+            return PO.forecast_location(pe, rd)
+        end
+        @test length(c) == 4
+        @test all(isnan, c)
+    end
+    # The data form of a bare estimator reads the weights that its fit reads.
+    @test_throws cause PO.forecast_location(GeneralCovariance(; w = ZeroSumWeights()), X)
+    @test_throws cause PO.forecast_location(Covariance(; w = ZeroSumWeights()), X)
+    # An evaluation leaves each step unscored, over a prior, a bare estimator and the buffer
+    # of an online estimator. It raised the cause, or the eoc `DomainError` of the prior.
+    cv, ocv = IndexWalkForward(20, 5), OnlineIndexWalkForward(20, 5)
+    for (est, f) in ((EmpiricalPrior(; ce = Covariance(; w = ZeroSumWeights())), cv),
+                     (Covariance(; w = ZeroSumWeights()), cv),
+                     (PO.Online(Covariance(; w = ZeroSumWeights()); max_history = 20), ocv))
+        res = @test_logs((:warn, Regex(cause)), match_mode = :any,
+                         covariance_forecast_evaluation(est, rd, f))
+        @test length(res.n_valid) == 4
+        @test all(iszero, res.n_valid)
+        @test all(isnan, res.qlike)
+    end
+    @test_logs((:warn,
+                Regex("^Covariance cannot fit the window of the fold, so the step is unscored: $cause")),
+               match_mode = :any,
+               covariance_forecast_evaluation(Covariance(; w = ZeroSumWeights()), rd, cv))
+    # Another error still reaches the caller.
+    @test_throws "stub" covariance_forecast_evaluation(SingularFitStub(DomainError(1,
+                                                                                   "stub")),
+                                                       rd, cv)
+    @test_throws DomainError covariance_forecast_evaluation(PO.Online(MCDCovariance();
+                                                                      max_history = 4), rd,
+                                                            ocv)
+    # A selector that cannot fit the window keeps every asset of the Coverage Universe, as
+    # with the `NaN` correlation of the previous release.
+    for alg in (CorrelationComponents(; ce = Covariance(; w = ZeroSumWeights())),
+                PairwiseCorrelation(; ce = Covariance(; w = ZeroSumWeights())))
+        sel = RedundancySelector(; alg = alg, score = SCM())
+        res = @test_logs((:warn,
+                          Regex("^RedundancySelector cannot fit the training window, so it keeps every asset of the Coverage Universe: $cause")),
+                         match_mode = :any, fit_preprocessing(sel, rd))
+        @test res.nx == rd.nx
+    end
+    stub = RedundancySelector(;
+                              alg = CorrelationComponents(;
+                                                          ce = SingularFitStub(DomainError(1,
+                                                                                           "stub"))))
+    @test_throws "stub" fit_preprocessing(stub, rd)
+end

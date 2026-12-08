@@ -87,13 +87,25 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                                    x_src = pe.x_src)
         return shared_series_record(pr, state.buf)
     end
-    mu, T_mu = read_member(mean_with_count, pb.me, X, pnl; vols..., kwargs...)
     # A raw `StatsBase` estimator has no Coverage Policy, so it peels nothing and takes no
     # `strict`.
     shared = isa(pb.ce, AbstractCovarianceEstimator) ? (; strict = strict) : (;)
-    sigma = read_member(Statistics.cov, pb.ce, X, pnl;
-                        batch = library_covariance_estimator(pb.ce), shared = shared,
-                        vols..., kwargs...)
+    # A robust member that cannot fit the values of the rows gives the `NaN` estimate, as the
+    # batch fit does (#2647).
+    (mu, T_mu), sigma = try
+        read_member(mean_with_count, pb.me, X, pnl; vols..., kwargs...),
+        read_member(Statistics.cov, pb.ce, X, pnl;
+                    batch = library_covariance_estimator(pb.ce), shared = shared, vols...,
+                    kwargs...)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        pr = warned_no_asset_prior("EmpiricalPrior", err.msg, @log_id(),
+                                   Matrix(scenario_window(pe.max_scenarios, X));
+                                   x_src = pe.x_src)
+        return shared_series_record(pr, state.buf)
+    end
     assert_carry_covers_an_asset(mu, sigma, state.cmsk)
     # Materialised, not viewed: the buffer's backing matrix is written and reallocated by the
     # next fold, and a Result holding a view of it would change under its holder.
@@ -125,13 +137,25 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                                    x_src = pe.x_src)
         return shared_series_record(pr, state.buf)
     end
-    mu, T_mu = read_member(mean_with_count, pb.me, Xl, pnl; vols..., kwargs...)
     # A raw `StatsBase` estimator has no Coverage Policy, so it peels nothing and takes no
     # `strict`.
     shared = isa(pb.ce, AbstractCovarianceEstimator) ? (; strict = strict) : (;)
-    sigma = read_member(Statistics.cov, pb.ce, Xl, pnl;
-                        batch = library_covariance_estimator(pb.ce), shared = shared,
-                        vols..., kwargs...)
+    # A robust member that cannot fit the values of the rows gives the `NaN` estimate, as the
+    # batch fit does (#2647).
+    (mu, T_mu), sigma = try
+        read_member(mean_with_count, pb.me, Xl, pnl; vols..., kwargs...),
+        read_member(Statistics.cov, pb.ce, Xl, pnl;
+                    batch = library_covariance_estimator(pb.ce), shared = shared, vols...,
+                    kwargs...)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        pr = warned_no_asset_prior("EmpiricalPrior", err.msg, @log_id(),
+                                   Matrix(scenario_window(pe.max_scenarios, X));
+                                   x_src = pe.x_src)
+        return shared_series_record(pr, state.buf)
+    end
     assert_carry_covers_an_asset(mu, sigma, state.cmsk)
     mu, sigma = horizon_moments(mu, sigma, pe.horizon)
     Xs = Matrix(scenario_window(pe.max_scenarios, X))

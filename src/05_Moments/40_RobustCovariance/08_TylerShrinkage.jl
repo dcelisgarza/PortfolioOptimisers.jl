@@ -112,19 +112,19 @@ function tyler_shape(reg::Option{<:ShapeShrinkage}, W::MatNum,
     return last(tyler_fixed_point(W, w, zeros(eltype(W), size(W, 2)), reg))
 end
 """
-    tyler_intensity_bound(wt::VecNum, p::Integer, fixed::Bool = true) -> Number
+    tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool} = true) -> Number
 
 Returns the intensity above which the shape of [`PenalisedShrinkage`](@ref) exists.
 
 In general position a subspace of dimension ``r`` holds at most ``r`` observations. Theorem 3 of [ollila2014](@cite) then needs ``(1 - \\rho) p`` times the largest share of the weight of one observation below one. With equal weights the bound is ``1 - n/p``. A negative bound means that the shape exists with no shrinkage. With `n == p` the bound is zero, and the shape does not exist with no shrinkage.
 
-With `fixed = false`, the fit solves the location too. With ``n \\le p`` observations of positive weight, the location then lies in the affine subspace of dimension ``n - 1`` that the observations span. That subspace holds all the weight, so the bound is at least ``1 - (n - 1)/p``. [`TraceNormalisedShrinkage`](@ref) reads only the sign of the bound, which the location does not change.
+With `off_hull = false` or `nothing`, the centre lies in the affine hull of the observations. The fit solves the location too, or the fixed centre lies in the hull, see [`centre_in_affine_hull`](@ref). With ``n \\le p`` observations of positive weight, the centre then lies in the affine subspace of dimension ``n - 1`` that the observations span. That subspace holds all the weight, so the bound is at least ``1 - (n - 1)/p``. [`TraceNormalisedShrinkage`](@ref) reads only the sign of the bound, which the location does not change.
 
 # Arguments
 
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
-  - `fixed`: Whether the centre of the fit is fixed.
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). Only `true` raises the limit. `nothing` and `false` give the same bound.
 
 # Returns
 
@@ -139,10 +139,10 @@ With `fixed = false`, the fit solves the location too. With ``n \\le p`` observa
 
   - $(ref_dict[:ollila2014]) Section V, Theorem 3.
 """
-function tyler_intensity_bound(wt::VecNum, p::Integer, fixed::Bool = true)
+function tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool} = true)
     n = count(!iszero, wt)
     lo = one(eltype(wt)) - sum(wt) / (p * maximum(wt))
-    return fixed || n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
+    return isequal(off_hull, true) || n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
 end
 """
     assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number, lo::Number)
@@ -214,7 +214,7 @@ function tyler_intensity_message(::PenalisedShrinkage, rho::Number, lo::Number)
     return if rho > lo
         nothing
     else
-        "`PenalisedShrinkage` needs an intensity above $lo on this sample, got $rho. Use `TraceNormalisedShrinkage`, a larger intensity, or a fixed centre, which lowers the bound when the sample has no more observations than assets"
+        "`PenalisedShrinkage` needs an intensity above $lo on this sample, got $rho. Use `TraceNormalisedShrinkage`, a larger intensity, or a fixed centre off the affine hull of the observations, such as `me = MedianExpectedReturns()`, which lowers the bound when the sample has no more observations than assets"
     end
 end
 function tyler_intensity_message(::AbstractTylerShrinkageAlgorithm,
@@ -408,7 +408,7 @@ Returns the intensity of [`ConditionNumberIntensity`](@ref) with no fixed centre
   - [`ClimbJointFit`](@ref) and [`BisectJointFit`](@ref): the joint fit converges and meets `max_cond` at an intensity below one.
   - `nothing`: the joint fit converges at the intensity of the pilot centre. With [`PenalisedShrinkage`](@ref), it does not when that intensity is at or below the bound of the joint fit.
 
-Otherwise, the function raises a `DomainError`.
+Otherwise, the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -456,7 +456,7 @@ function joint_rule_fit(::BisectJointFit, cn::ConditionNumberIntensity,
     step(rho) = bounded_joint_fit(cn, alg, W, w, rho)
     lo = tyler_intensity_bound(observation_weight_vector(W, w), size(W, 2), false)
     rho, fit = condition_search(step, search_start(alg, lo))
-    @argcheck(!isnothing(fit), DomainError(size(W), JOINT_SEARCH_FAILURE))
+    @argcheck(!isnothing(fit), SingularFitError(JOINT_SEARCH_FAILURE))
     return rho, fit
 end
 function joint_rule_fit(::Nothing, cn::ConditionNumberIntensity,
@@ -465,9 +465,62 @@ function joint_rule_fit(::Nothing, cn::ConditionNumberIntensity,
     rho = tyler_intensity(cn, alg, W, w, nothing)
     fit = converged_joint_fit(alg, W, w, rho)
     @argcheck(!isnothing(fit),
-              DomainError(rho,
-                          "the Tyler fit with the joint location does not exist or does not converge at the intensity $rho that `ConditionNumberIntensity` finds at the pilot centre. The location approaches an observation, or the window has no more observations than assets. Use `joint_fit = ClimbJointFit()`, `FixPilotCentre()` or `BisectJointFit()`, or fix the centre with `me`"))
+              SingularFitError("the Tyler fit with the joint location does not exist or does not converge at the intensity $rho that `ConditionNumberIntensity` finds at the pilot centre. The location approaches an observation, or the window has no more observations than assets. Use `joint_fit = ClimbJointFit()`, `FixPilotCentre()` or `BisectJointFit()`, or fix the centre with `me`"))
     return rho, fit
+end
+"""
+    keeps_joint_location(shr::Nothing) -> Bool
+    keeps_joint_location(shr::TylerShrinkage) -> Bool
+    keeps_joint_location(intensity::Union{Number, AbstractRobustShrinkageIntensity}) -> Bool
+    keeps_joint_location(intensity::ConditionNumberIntensity) -> Bool
+    keeps_joint_location(shr) -> Bool
+
+Answer whether a [`TylerCovariance`](@ref) with no fixed centre returns the location of its joint fit, whatever the values of the window.
+
+The joint location solves the fixed point of [`tyler_steps`](@ref). Each step of [`spatial_median_step`](@ref) is a weighted mean of the observations. When an observation sits at the last iterate, the step is an affine combination of that mean and the iterate, which is then the observation. A shrinkage solves the fixed point in affine coordinates of the data, which keep the hull. The joint location thus lies in the affine hull of the observations, see [`centre_in_affine_hull`](@ref).
+
+Under [`FixPilotCentre`](@ref), a joint fit that does not converge gives the fit at the pilot centre. That centre is the coordinatewise median, which lies off the hull in general.
+
+The answer reads the types alone, so the compiler folds it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. On `nothing`, return `true`. [`tyler_fit`](@ref) solves the joint location.
+ 2. On a [`TylerShrinkage`](@ref), return the answer for its intensity.
+ 3. On a number or a rule of the intensity, return `true`. [`joint_fit_floor`](@ref) returns a joint fit, or no fit, and [`tyler_fit`](@ref) then solves the joint fit.
+ 4. On a [`ConditionNumberIntensity`](@ref), return `true` when its field `joint_fit` is [`ClimbJointFit`](@ref), [`BisectJointFit`](@ref) or `nothing`. Each of these returns a joint fit or raises, see [`joint_rule_fit`](@ref). [`FixPilotCentre`](@ref) and a rule of your own answer `false`.
+ 5. On every other value, return `false`.
+
+# Arguments
+
+  - `shr`: The shrinkage of the Tyler estimator, its intensity, or `nothing`.
+
+# Returns
+
+  - `flag::Bool`: `true` when the location of the fit is its joint location.
+
+# Related
+
+  - [`centre_in_affine_hull`](@ref)
+  - [`joint_rule_fit`](@ref)
+  - [`tyler_fit`](@ref)
+"""
+function keeps_joint_location(::Nothing)
+    return true
+end
+function keeps_joint_location(shr::TylerShrinkage)
+    return keeps_joint_location(shr.intensity)
+end
+function keeps_joint_location(::Union{Number, AbstractRobustShrinkageIntensity})
+    return true
+end
+function keeps_joint_location(intensity::ConditionNumberIntensity)
+    return isa(intensity.joint_fit, Union{Nothing, ClimbJointFit, BisectJointFit})
+end
+function keeps_joint_location(::Any)
+    return false
 end
 """
     condition_search(step, lo::Number) -> Tuple{Number, Any}
@@ -628,7 +681,7 @@ Otherwise, it bisects the interval above `rho` with [`smallest_intensity`](@ref)
 
 # Validation
 
-  - For [`ConditionNumberIntensity`](@ref), the fit converges and meets `max_cond` at an intensity below one. Otherwise, the function raises a `DomainError`.
+  - For [`ConditionNumberIntensity`](@ref), the fit converges and meets `max_cond` at an intensity below one. Otherwise, the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -653,14 +706,13 @@ function joint_fit_intensity(rule::AbstractRobustShrinkageIntensity,
     if !isnothing(fit)
         return r, fit
     end
-    @argcheck(!isa(rule, ConditionNumberIntensity),
-              DomainError(size(W), JOINT_SEARCH_FAILURE))
+    @argcheck(!isa(rule, ConditionNumberIntensity), SingularFitError(JOINT_SEARCH_FAILURE))
     return rho, nothing
 end
 """
     JOINT_SEARCH_FAILURE
 
-The text of the `DomainError` of a search of [`ConditionNumberIntensity`](@ref) over the Tyler fits with the joint location.
+The text of the [`SingularFitError`](@ref) of a search of [`ConditionNumberIntensity`](@ref) over the Tyler fits with the joint location.
 
 The search raises it when the fit converges and meets `max_cond` at no intensity below one.
 
@@ -965,9 +1017,11 @@ function tyler_rows_message(::TylerShrinkage, n::Integer, ::Integer)
 end
 """
     tyler_fit(shr::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-              w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}; kwargs...)
+              w::Option{<:StatsBase.AbstractWeights}, wt::VecNum, centre::Option{<:VecNum},
+              off_hull::Option{Bool}; kwargs...)
     tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-              w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}; kwargs...)
+              w::Option{<:StatsBase.AbstractWeights}, wt::VecNum, centre::Option{<:VecNum},
+              off_hull::Option{Bool}; kwargs...)
 
 Returns the location, the covariance and the shrinkage intensity of a [`TylerCovariance`](@ref).
 
@@ -981,7 +1035,7 @@ The [`TylerShrinkage`](@ref) method does these steps:
  2. Build the pilot covariance from these variances and from the correlations of the [`spatial_sign_scatter`](@ref) of the scaled data. Build the target with [`robust_target`](@ref).
  3. Multiply the centred data by the inverse of the symmetric root of the target, so that the target is the identity matrix.
  4. Find the intensity with [`joint_fit_floor`](@ref), which reads [`tyler_intensity`](@ref). With no fixed centre, it raises the intensity to the smallest one at which the fit with the joint location converges. For [`ConditionNumberIntensity`](@ref), the rule of its field `joint_fit` gives the intensity, see [`joint_rule_fit`](@ref). That step can also return the fit at the intensity.
- 5. When step 4 returned no fit, refuse an intensity at which the shape does not exist, with [`assert_tyler_intensity`](@ref). It reads the bound of [`tyler_intensity_bound`](@ref) at the centre of the fit. Then solve the shape and the location in these coordinates with [`tyler_fixed_point`](@ref). Map both back.
+ 5. When step 4 returned no fit, refuse an intensity at which the shape does not exist, with [`assert_tyler_intensity`](@ref). It reads the bound of [`tyler_intensity_bound`](@ref) at the centre of the fit, with `off_hull`. Then solve the shape and the location in these coordinates with [`tyler_fixed_point`](@ref). Map both back.
  6. Scale the shape with [`tyler_scale`](@ref) and the robust variances. Under [`FixPilotCentre`](@ref), a fit at the pilot centre has that centre as its location.
 
 # Arguments
@@ -990,7 +1044,9 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - `ve`: The variance estimator of the scale, or `nothing`.
   - `X`: The data matrix, `observations × assets`.
   - `w`: The observation weights, or `nothing`.
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `centre`: The fixed centre, or `nothing`.
+  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). The `nothing` method does not read it.
   - `kwargs...`: More keyword arguments for `ve`.
 
 # Returns
@@ -1003,9 +1059,9 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - [`TylerShrinkage`](@ref)
 """
 function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-                   w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum};
-                   kwargs...)
-    n, p = count(!iszero, observation_weight_vector(X, w)), size(X, 2)
+                   w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
+                   centre::Option{<:VecNum}, ::Option{Bool}; kwargs...)
+    n, p = count(!iszero, wt), size(X, 2)
     msg = tyler_rows_message(nothing, n, p)
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
@@ -1014,9 +1070,8 @@ function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::Ma
     return mu, tyler_scale(ve, X, mu, V, w, nothing; kwargs...), nothing
 end
 function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator},
-                   X::MatNum, w::Option{<:StatsBase.AbstractWeights},
-                   centre::Option{<:VecNum}; kwargs...)
-    wt = observation_weight_vector(X, w)
+                   X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
+                   centre::Option{<:VecNum}, off_hull::Option{Bool}; kwargs...)
     msg = tyler_rows_message(shr, count(!iszero, wt), size(X, 2))
     if !isnothing(msg)
         throw(DomainError(size(X), msg))
@@ -1037,7 +1092,7 @@ function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimat
     rho, fit = joint_fit_floor(shr.intensity, shr.alg, W, w, z)
     mw, V = if isnothing(fit)
         assert_tyler_intensity(shr.alg, rho,
-                               tyler_intensity_bound(wt, size(W, 2), !isnothing(z)))
+                               tyler_intensity_bound(wt, size(W, 2), off_hull))
         tyler_fixed_point(W, w, z, ShapeShrinkage(shr.alg, rho))
     else
         fit

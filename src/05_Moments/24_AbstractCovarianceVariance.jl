@@ -343,11 +343,13 @@ end
 
 Return the cause when a moment estimator cannot fit the observations of a window, and `nothing` when it can.
 
-Some estimators need more observations than the window holds. A robust scatter of `p` assets needs more than `p` observations, see [`assert_robust_rows`](@ref), and the Bodnar-Okhrin-Parolya shrunk mean needs more observations than assets. A direct call of such an estimator raises a named error.
+Some estimators need more observations than the window holds. A robust scatter of `p` assets needs more than `p` observations, see [`robust_rows_message`](@ref), and the Bodnar-Okhrin-Parolya shrunk mean needs more observations than assets. A direct call of such an estimator raises a named error.
 
 A prior that holds the estimator reads this function before its fit. Over such a window, it returns the `NaN` estimate with a warning that states the cause, through [`warned_no_asset_prior`](@ref). A solve over the prior then fails, and its fallback chain runs. An [`EmpiricalPrior`](@ref) reads it over its members, in the batch fit and in the read of its fold, so the two agree. A [`HighOrderPriorEstimator`](@ref) and a [`HighOrderFactorPriorEstimator`](@ref) read it over their coskewness and cokurtosis estimators, see [`high_order_rows_message`](@ref).
 
 An optimiser reads it over its graph readers at the entry of its fit, see [`graph_reader_rows_message`](@ref). A reader with a cause fails the solve, and its fallback chain runs.
+
+A robust scatter can also fail on the values of a window that holds enough observations, as when they lie on a hyperplane. No row limit states that cause, so this function does not read it. The fit raises a [`SingularFitError`](@ref), and the prior and the solve catch it with the same outcome.
 
 The limit reads the assets that the fit reads. A plain estimator fits the Coverage Universe of the window, so a method counts the assets of that universe with [`covered_asset_count`](@ref).
 
@@ -356,7 +358,7 @@ The limit reads the assets that the fit reads. A plain estimator fits the Covera
 Each step is one method, and Julia selects the method from the type of `est`.
 
  1. An estimator with a limit of its own returns its cause, through [`leaf_rows_message`](@ref). The robust scatters [`MCDCovariance`](@ref), [`TylerCovariance`](@ref) and [`SCovariance`](@ref), the [`BodnarOkhrinParolya`](@ref) form of [`ShrunkExpectedReturns`](@ref), [`RankOneCovariance`](@ref), [`DistanceCovariance`](@ref) and the algorithm [`ImpliedVolatilityRegression`](@ref) take such a method.
- 2. Each other covariance, expected returns, coskewness or cokurtosis estimator returns the first cause of its fields, through [`fields_rows_message`](@ref). A [`Coskewness`](@ref) and a [`Cokurtosis`](@ref) answer for their mean estimator `me`. A windowed estimator answers for its inner estimator over the rows of its window. A wrapper, such as [`PortfolioOptimisersCovariance`](@ref) or [`MMCovariance`](@ref), answers for the estimator that it holds, and an [`ImpliedVolatility`](@ref) answers for its algorithm. The start [`RobustStartS`](@ref) of an [`SCovariance`](@ref) answers for its estimator the same way. An [`EmpiricalPrior`](@ref) and a clustering, network, seriation, centrality or phylogeny estimator answer for their fields the same way.
+ 2. Each other covariance, expected returns, coskewness or cokurtosis estimator returns the first cause of its fields, through [`fields_rows_message`](@ref). A [`Coskewness`](@ref) and a [`Cokurtosis`](@ref) answer for their mean estimator `me`. A windowed estimator answers for its inner estimator over the rows of its window. A wrapper, such as [`PortfolioOptimisersCovariance`](@ref) or [`MMCovariance`](@ref), answers for the estimator that it holds, and an [`ImpliedVolatility`](@ref) answers for its algorithm. An [`SCovariance`](@ref) answers for the estimator of its start [`RobustStartS`](@ref), which it fits at its own centre, see [`s_start_rows_message`](@ref). A [`Covariance`](@ref) answers for its `me`, and then for its inner estimator `ce`, which it fits at the centre of `me`, see [`fixed_centre_rows_message`](@ref). An [`EmpiricalPrior`](@ref) and a clustering, network, seriation, centrality or phylogeny estimator answer for their fields the same way.
  3. Each other value returns `nothing`.
 
 # Interfaces
@@ -381,6 +383,7 @@ An estimator of your own that needs a number of observations adds a method that 
   - [`leaf_rows_message`](@ref)
   - [`fields_rows_message`](@ref)
   - [`no_asset_prior`](@ref)
+  - [`SingularFitError`](@ref)
 """
 function fit_rows_message(est::Union{AbstractCovarianceEstimator,
                                      AbstractExpectedReturnsEstimator, CoskewnessEstimator,
@@ -395,16 +398,18 @@ function fit_rows_message(::Any, ::MatNum, ::Option{<:AssetPanel} = nothing;
 end
 """
     fields_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                        active_mask::Option{<:AbstractMatrix{<:Bool}}) -> Option{String}
+                        active_mask::Option{<:AbstractMatrix{<:Bool}},
+                        skip::Tuple{Vararg{Symbol}} = ()) -> Option{String}
 
 Return the first cause that [`fit_rows_message`](@ref) gives for a field of `est`, or `nothing`.
 
-A tuple of the fields, unrolled at a constant count, reads each field at its own type. The walk then allocates nothing when no field has a limit.
+A tuple of the fields, unrolled at a constant count, reads each field at its own type. The walk then allocates nothing when no field has a limit. A field that `skip` names reads as `nothing`.
 
 # Arguments
 
   - `est`: The estimator.
   - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `skip`: The names of the fields that the fit does not read. A fit at the `mean` keyword of its caller does not fit its `me`, so [`fixed_centre_rows_message`](@ref) skips `:me`.
 
 # Returns
 
@@ -416,14 +421,18 @@ A tuple of the fields, unrolled at a constant count, reads each field at its own
   - [`leaf_rows_message`](@ref)
 """
 function fields_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                             active_mask::Option{<:AbstractMatrix{<:Bool}})
-    fields = ntuple(i -> getfield(est, i), Val(fieldcount(typeof(est))))
+                             active_mask::Option{<:AbstractMatrix{<:Bool}},
+                             skip::Tuple{Vararg{Symbol}} = ())
+    T = typeof(est)
+    fields = ntuple(i -> fieldname(T, i) in skip ? nothing : getfield(est, i),
+                    Val(fieldcount(T)))
     msgs = map(f -> fit_rows_message(f, X, pnl; active_mask = active_mask), fields)
     return foldl((a, b) -> isnothing(a) ? b : a, msgs; init = nothing)
 end
 """
     leaf_rows_message(f, est, X::MatNum, pnl::Option{<:AssetPanel},
-                      active_mask::Option{<:AbstractMatrix{<:Bool}}) -> Option{String}
+                      active_mask::Option{<:AbstractMatrix{<:Bool}},
+                      skip::Tuple{Vararg{Symbol}} = ()) -> Option{String}
 
 Return the cause of an estimator with a limit of its own, or the first cause of its fields.
 
@@ -434,6 +443,7 @@ The method of [`fit_rows_message`](@ref) of such an estimator calls this functio
   - `f`: The function of the covered asset count `p` that gives the cause of `est`, or `nothing`.
   - `est`: The estimator.
   - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `skip`: The names of the fields that the fit does not read, see [`fields_rows_message`](@ref).
 
 # Returns
 
@@ -445,10 +455,11 @@ The method of [`fit_rows_message`](@ref) of such an estimator calls this functio
   - [`covered_asset_count`](@ref)
 """
 function leaf_rows_message(f, est, X::MatNum, pnl::Option{<:AssetPanel},
-                           active_mask::Option{<:AbstractMatrix{<:Bool}})
+                           active_mask::Option{<:AbstractMatrix{<:Bool}},
+                           skip::Tuple{Vararg{Symbol}} = ())
     p = covered_asset_count(X, pnl, active_mask)
     msg = iszero(p) ? nothing : f(p)
-    return isnothing(msg) ? fields_rows_message(est, X, pnl, active_mask) : msg
+    return isnothing(msg) ? fields_rows_message(est, X, pnl, active_mask, skip) : msg
 end
 """
     covered_asset_count(X::MatNum, pnl::Option{<:AssetPanel},

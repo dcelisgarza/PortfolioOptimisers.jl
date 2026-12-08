@@ -155,7 +155,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Searches the S estimate from the fit of another robust estimator.
 
-The search takes one start, the location and the covariance of the fit of `ce`, and does I-steps from it until the estimate does not change. An MCD fit with [`DetMCD`](@ref), the default, is deterministic, so two calls give the same estimate. The S estimate is then the nearest minimum of the M-scale to the MCD fit, and it has the efficiency of an S estimate, which the MCD has not. A fixed centre of the S fit is the `mean` keyword of the fit of `ce`, so it wins over the `me` of `ce`.
+The search takes one start, the location and the covariance of the fit of `ce`, and does I-steps from it until the estimate does not change. An MCD fit with [`DetMCD`](@ref), the default, is deterministic, so two calls give the same estimate. The S estimate is then the nearest minimum of the M-scale to the MCD fit, and it has the efficiency of an S estimate, which the MCD has not. A fixed centre of the S fit is the `mean` keyword of the fit of `ce`, so it wins over the `me` of `ce`. A prior reads the limit of `ce` with that centre, see [`s_start_rows_message`](@ref).
 
 # Fields
 
@@ -244,7 +244,7 @@ Abstract supertype for the rules that state what the search of an S estimate doe
 
 The I-steps from a start can reach weights of the rho function that keep no more than `p` observations. With a fixed centre, the limit is `p - 1`. Their weighted scatter is then singular, so the next I-step does not exist, and the start has no M-scale. Such a start is degenerate. [`RockeRho`](@ref) gives degenerate starts on a window that is short against the number `p` of assets.
 
-The field `degenerate` of [`SCovariance`](@ref) holds the rule, and [`MMCovariance`](@ref) reads it through its S estimate. `degenerate = nothing` skips the rule: the search raises a `DomainError` at the first degenerate start.
+The field `degenerate` of [`SCovariance`](@ref) holds the rule, and [`MMCovariance`](@ref) reads it through its S estimate. `degenerate = nothing` skips the rule: the search raises a [`SingularFitError`](@ref) at the first degenerate start.
 
 # Interfaces
 
@@ -264,7 +264,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Drops a degenerate start of the S search.
 
-A degenerate start has the M-scale `Inf`, see [`degenerate_start_scale`](@ref), so the search keeps another start. The S estimate is then the estimate of the least M-scale over the starts that are not degenerate. When the search drops every start, [`s_search`](@ref) raises a `DomainError`. This is the default of [`SCovariance`](@ref).
+A degenerate start has the M-scale `Inf`, see [`degenerate_start_scale`](@ref), so the search keeps another start. The S estimate is then the estimate of the least M-scale over the starts that are not degenerate. When the search drops every start, [`s_search`](@ref) raises a [`SingularFitError`](@ref). This is the default of [`SCovariance`](@ref).
 
 # Examples
 
@@ -295,7 +295,7 @@ Returns the M-scale that the search of an S estimate gives to a degenerate start
 
 # Validation
 
-  - `rule` is not `nothing`. Otherwise, the function raises a `DomainError`.
+  - `rule` is not `nothing`. Otherwise, the function raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -310,8 +310,7 @@ function degenerate_start_scale(::DropDegenerateStart, s::Number)
     return typemax(s)
 end
 function degenerate_start_scale(::Nothing, s::Number)
-    return throw(DomainError(s,
-                             "a start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `degenerate = DropDegenerateStart()`, which drops such a start, `BisquareRho` or a longer window"))
+    return throw(SingularFitError("a start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `degenerate = DropDegenerateStart()`, which drops such a start, `BisquareRho` or a longer window"))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -520,9 +519,9 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
 
  1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
  2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
- 3. Refuse a sample whose start subsets of ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations are too small, with the cause of [`s_rows_message`](@ref).
- 4. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
- 5. Take the tuning constant and the right side of the M-scale with [`s_tuning`](@ref).
+ 3. Refuse a sample whose start subsets of ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations are too small, with the cause of [`s_rows_message`](@ref). The centre is fixed when the `mean` keyword or `ce.me` is not `nothing`.
+ 4. Take the tuning constant and the right side of the M-scale with [`s_tuning`](@ref). Refuse a start estimator that cannot fit the sample, with the cause of [`s_start_rows_message`](@ref). The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref).
+ 5. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
  6. Find the location, the shape and the scale with [`s_search`](@ref).
  7. Build the fit with [`srho_fit`](@ref).
 
@@ -538,10 +537,12 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
 
   - $(val_dict[:dims])
   - `all(isfinite, X)`.
-  - `h > p`. Otherwise, the method raises a `DomainError` that names `h`, `p` and the limit.
+  - `h > p` with a free centre, and `n > p` with a fixed centre in the affine hull of the observations, see [`centre_in_affine_hull`](@ref). With a fixed centre off it, `n >= p`, see [`s_rows_message`](@ref). Otherwise, the method raises a `DomainError` that names the limit.
+  - With [`FiniteSampleRightSide`](@ref), the default, and with [`RockeRho`](@ref), `n > p` also with a fixed centre. Otherwise, the method raises the `DomainError` of [`s_right_side`](@ref).
+  - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for a `mean` keyword with a `NaN` entry.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
-  - The scatter of each step is positive definite. Otherwise, the method raises the `DomainError` of [`squared_distances`](@ref) or of [`unit_determinant!`](@ref).
-  - One start of the search or more is not degenerate, see [`AbstractDegenerateStartRule`](@ref). Otherwise, the method raises the `DomainError` of [`s_search`](@ref). With `degenerate = nothing`, no start is degenerate. Otherwise, the method raises the `DomainError` of [`degenerate_start_scale`](@ref).
+  - The scatter of each step is positive definite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) or of [`unit_determinant!`](@ref).
+  - One start of the search or more is not degenerate, see [`AbstractDegenerateStartRule`](@ref). Otherwise, the method raises the [`SingularFitError`](@ref) of [`s_search`](@ref). With `degenerate = nothing`, no start is degenerate. Otherwise, the method raises the [`SingularFitError`](@ref) of [`degenerate_start_scale`](@ref).
 
 # Returns
 
@@ -559,26 +560,37 @@ function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing,
     assert_finite_sample(X)
     n, p = size(X)
     h = div(n + p + 1, 2)
-    msg = s_rows_message(n, p)
+    off_hull = centre_off_hull(ce.me, mean)
+    msg = s_rows_message(n, p, off_hull)
     if !isnothing(msg)
-        throw(DomainError((h, p), msg))
+        throw(DomainError((n, p), msg))
+    end
+    # The limits of the rows come before the centre, in the order of `fit_rows_message` (#2705).
+    k, b = s_tuning(ce.rho, ce.bdp, n, p)
+    msg = s_start_rows_message(ce.alg, X, nothing, nothing, off_hull)
+    if !isnothing(msg)
+        throw(DomainError((n, p), msg))
     end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
-    k, b = s_tuning(ce.rho, ce.bdp, n, p)
     mu, V, s = s_search(ce.alg, ce.rho, X, centre, h, k, b, S_MAX_ITER, ce.degenerate)
     return srho_fit(ce.rho, X, mu, s * V, k, ce.q)
 end
 """
-    s_rows_message(n::Integer, p::Integer) -> Option{String}
+    s_rows_message(n::Integer, p::Integer, off_hull::Option{Bool}) -> Option{String}
 
 Return the cause when the start subsets of an [`SCovariance`](@ref) are too small for a sample of `n` observations of `p` assets, and `nothing` otherwise.
 
-A start subset holds ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations, and its scatter needs ``h > p``, see [`robust_rows_message`](@ref). The fit of the estimator raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior. [`MMCovariance`](@ref) starts from an S estimate, so it reads the same cause through its field.
+A start subset holds ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations. With a free centre its scatter has rank ``h - 1`` and needs ``h > p``, which holds exactly when ``n > p``, see [`robust_rows_message`](@ref). With a fixed centre off the affine hull of the sample its scatter has rank ``h`` and needs ``h \\ge p``, and the subset needs ``h \\le n``. Both hold exactly when ``n \\ge p``: at ``n = p - 1``, ``h = p > n``. The method thus reads the limit of a fixed centre on `n`.
+
+A fixed centre in the hull lies in the hull of the subset of all `n` observations, see [`centre_in_affine_hull`](@ref). That subset is the start subset at ``n = p``. The scatter of the estimate about such a centre has rank ``n - 1``, so it then needs ``n > p``.
+
+The fit of the estimator raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior. [`MMCovariance`](@ref) starts from an S estimate, so it reads the same cause through its field.
 
 # Arguments
 
   - `n`: The number of observations.
   - `p`: The number of assets.
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). `nothing` means that no centre is given, by the `mean` keyword or by the field `me`, see [`robust_centre`](@ref). `false` means that the given centre lies in the affine hull of the sample, and `true` that it can lie off it.
 
 # Returns
 
@@ -587,28 +599,136 @@ A start subset holds ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations, and i
 # Related
 
   - [`robust_rows_message`](@ref)
+  - [`s_right_side_message`](@ref)
   - [`fit_rows_message`](@ref)
 """
-function s_rows_message(n::Integer, p::Integer)
-    return robust_rows_message(div(n + p + 1, 2), p, "the size h of a start subset")
+function s_rows_message(n::Integer, p::Integer, off_hull::Option{Bool})
+    return if isnothing(off_hull)
+        robust_rows_message(div(n + p + 1, 2), p, "the size h of a start subset")
+    else
+        robust_rows_message(n, p, "the number of observations", off_hull)
+    end
 end
-# The start subsets and the tuning constant read the observations of the window and the assets
-# of its Coverage Universe, as the fit does, in the order of its raises (#2604, #2612). A
-# schedule takes its value outside every fold loop first, as in the fit. `fit_rows_message`
-# documents every method.
+# The start subsets, the tuning constant and the start estimator read the observations of the
+# window and the assets of its Coverage Universe, as the fit does, in the order of its raises
+# (#2604, #2612, #2627). A prior passes no `mean` keyword, so the centre is fixed when `ce.me`
+# is not `nothing`. A schedule takes its value outside every fold loop first, as in the fit.
+# `fit_rows_message` documents every method.
 function fit_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     ce = reset_time_dependent_fit(ce)
-    return leaf_rows_message(ce, X, pnl, active_mask) do p
-        msg = s_rows_message(size(X, 1), p)
-        return isnothing(msg) ? s_rho_message(ce.rho, p) : msg
+    return s_fit_message(ce, X, pnl, active_mask, centre_off_hull(ce.me, nothing))
+end
+# The search keeps only a start that takes an I-step, and each I-step makes the location a mean
+# of the observations with the rho weights, which are not negative: whatever the start, the
+# location lies in the hull. A given `me` fixes it (#2672). `centre_in_affine_hull` documents
+# every method.
+function centre_in_affine_hull(me::RobustExpectedReturns{<:SCovariance})
+    return isnothing(me.ce.me) || centre_in_affine_hull(me.ce.me)
+end
+# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
+# fit does not read `me` (#2706). A schedule takes its value outside every fold loop first, as
+# in the fit.
+function fixed_centre_rows_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    ce = reset_time_dependent_fit(ce)
+    return s_fit_message(ce, X, pnl, active_mask, off_hull, (:me,))
+end
+"""
+    s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                  active_mask::Option{<:AbstractMatrix{<:Bool}}, off_hull::Option{Bool},
+                  skip::Tuple{Vararg{Symbol}} = ()) -> Option{String}
+
+Return the first cause that stops the fit of an [`SCovariance`](@ref) over a window, and `nothing` when no limit does.
+
+The function reads the limits in the order in which the fit raises them:
+
+ 1. The start subsets, see [`s_rows_message`](@ref).
+ 2. The width of the rho function, see [`s_rho_message`](@ref).
+ 3. The right side of the M-scale, see [`s_right_side_message`](@ref).
+ 4. The start estimator, see [`s_start_rows_message`](@ref). It reads whether a centre is given, because the fit passes its centre to the start.
+
+It then reads the fields of `ce` but those that `skip` names with [`leaf_rows_message`](@ref).
+
+# Arguments
+
+  - `ce`: The estimator.
+  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). [`fit_rows_message`](@ref) reads [`centre_off_hull`](@ref) of `ce.me`, which is `nothing` when `ce.me` is not set. [`fixed_centre_rows_message`](@ref) passes the answer for the centre of its caller, which is never `nothing`.
+  - `skip`: The names of the fields that the fit does not read. [`fixed_centre_rows_message`](@ref) skips `:me`, because the `mean` keyword of its caller wins over `me`.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`fit_rows_message`](@ref)
+  - [`fixed_centre_rows_message`](@ref)
+  - [`s_start_rows_message`](@ref)
+"""
+function s_fit_message(ce::SCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                       active_mask::Option{<:AbstractMatrix{<:Bool}},
+                       off_hull::Option{Bool}, skip::Tuple{Vararg{Symbol}} = ())
+    return leaf_rows_message(ce, X, pnl, active_mask, skip) do p
+        n = size(X, 1)
+        msg = s_rows_message(n, p, off_hull)
+        if isnothing(msg)
+            msg = s_rho_message(ce.rho, p)
+        end
+        if isnothing(msg)
+            msg = s_right_side_message(ce.rho, n, p)
+        end
+        return if isnothing(msg)
+            s_start_rows_message(ce.alg, X, pnl, active_mask, off_hull)
+        else
+            msg
+        end
     end
 end
-# The start estimator fits the window, so the start answers for its limit as a wrapper does
-# (#2627). `fit_rows_message` documents every method.
-function fit_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fields_rows_message(alg, X, pnl, active_mask)
+"""
+    s_start_rows_message(alg::AbstractSAlgorithm, X::MatNum, pnl::Option{<:AssetPanel},
+                         active_mask::Option{<:AbstractMatrix{<:Bool}},
+                         off_hull::Option{Bool}) -> Nothing
+    s_start_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetPanel},
+                         active_mask::Option{<:AbstractMatrix{<:Bool}},
+                         off_hull::Option{Bool}) -> Option{String}
+
+Return the cause that stops the fit of the start estimator of an [`SCovariance`](@ref), and `nothing` when no limit does.
+
+[`DetS`](@ref) and [`FastS`](@ref) fit no estimator. [`RobustStartS`](@ref) fits its estimator over the window, with the `mean` keyword at the centre of the S estimate. With a fixed centre, the start reads the limit of [`fixed_centre_rows_message`](@ref), with whether that centre can lie off the affine hull of the observations. With a joint location, the `mean` keyword is `nothing`, and the start reads the limit of [`fit_rows_message`](@ref), which reads the field `me` of its estimator.
+
+The S estimate reads its start, so [`fit_rows_message`](@ref) has no method of its own for a start.
+
+# Arguments
+
+  - `alg`: The search of the S estimate.
+  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `off_hull`: Where the centre of the S estimate lies, see [`centre_off_hull`](@ref). `nothing` means that the S estimate has no given centre.
+
+# Returns
+
+  - `msg::Option{String}`: The cause, or `nothing`.
+
+# Related
+
+  - [`s_fit_message`](@ref)
+  - [`fixed_centre_rows_message`](@ref)
+  - [`RobustStartS`](@ref)
+"""
+function s_start_rows_message(::AbstractSAlgorithm, ::MatNum, ::Option{<:AssetPanel},
+                              ::Option{<:AbstractMatrix{<:Bool}}, ::Option{Bool})
+    return nothing
+end
+function s_start_rows_message(alg::RobustStartS, X::MatNum, pnl::Option{<:AssetPanel},
+                              active_mask::Option{<:AbstractMatrix{<:Bool}},
+                              off_hull::Option{Bool})
+    return if isnothing(off_hull)
+        fit_rows_message(alg.ce, X, pnl; active_mask = active_mask)
+    else
+        fixed_centre_rows_message(alg.ce, X, pnl, active_mask, off_hull)
+    end
 end
 """
     srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Number, q::Number)
@@ -673,7 +793,7 @@ Returns the location, the shape of determinant one and the M-scale of the best e
 
 # Validation
 
-  - The best estimate has a finite M-scale. Otherwise, every start is degenerate, and the function raises a `DomainError`. With `degenerate = nothing`, [`s_isteps`](@ref) raises at the first degenerate start.
+  - The best estimate has a finite M-scale. Otherwise, every start is degenerate, and the function raises a [`SingularFitError`](@ref). With `degenerate = nothing`, [`s_isteps`](@ref) raises at the first degenerate start.
 
 # Returns
 
@@ -693,8 +813,7 @@ function s_search(alg::AbstractSAlgorithm, rho::AbstractSRho, X::MatNum,
             for (mu, S) in starts]
     mu, V, s, done = fits[argmin(map(f -> f[3], fits))]
     @argcheck(isfinite(s),
-              DomainError(size(X),
-                          "every start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `BisquareRho` or a longer window"))
+              SingularFitError("every start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `BisquareRho` or a longer window"))
     if !done
         @warn("The I-steps of the S estimate did not converge in $(maxsteps) steps. The last iterate is returned.",
               maxlog = log_limit(:warn), _id = @log_id())
@@ -854,7 +973,7 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
 
 # Validation
 
-  - With `degenerate = nothing`, the start is not degenerate. Otherwise, the function raises the `DomainError` of [`degenerate_start_scale`](@ref).
+  - With `degenerate = nothing`, the start is not degenerate. Otherwise, the function raises the [`SingularFitError`](@ref) of [`degenerate_start_scale`](@ref).
 
 # Returns
 
@@ -993,7 +1112,7 @@ The function reads the determinant from the Cholesky factorisation `C` of `S`, f
 
 # Validation
 
-  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a `DomainError` that states that the weighted observations lie on a hyperplane.
+  - `S` is positive definite, as [`scatter_cholesky`](@ref) reads it, and `C` is not `nothing`. Otherwise, the function raises a [`SingularFitError`](@ref) that states that the weighted observations lie on a hyperplane.
 
 # Returns
 
@@ -1006,8 +1125,7 @@ The function reads the determinant from the Cholesky factorisation `C` of `S`, f
 function unit_determinant!(S::MatNum,
                            C::Option{<:LinearAlgebra.Cholesky} = scatter_cholesky(S))
     @argcheck(!isnothing(C),
-              DomainError(size(S),
-                          "the weighted scatter matrix is singular, so the observations of positive weight lie on a hyperplane. A robust covariance needs data in general position"))
+              SingularFitError("the weighted scatter matrix is singular, so the observations of positive weight lie on a hyperplane. A robust covariance needs data in general position"))
     S ./= exp(LinearAlgebra.logdet(C) / size(S, 1))
     return S
 end
