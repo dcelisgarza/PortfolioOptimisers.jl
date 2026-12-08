@@ -369,3 +369,17 @@ quietly(f) = withenv(f, "GITHUB_ACTIONS" => nothing, "GITHUB_STEP_SUMMARY" => no
         end
     end
 end
+
+#=
+A row of `code_health/complexity_baseline.toml` records the maximum of each binding metric and the
+macros it calls, and nothing else (#2552). The `*_sum` columns that it carried before were read by
+no gate, so they drifted from the tree while `check` stayed green. The tool itself loads
+`CodeComplexity`, which this environment lacks, so the census reads the file.
+=#
+@testset "A complexity baseline row holds the binding maxima and the macros alone" begin
+    baseline = TOML.parsefile(joinpath(@__DIR__, "..", "code_health",
+                                       "complexity_baseline.toml"))
+    rows = baseline["file"]
+    @test !isempty(rows)
+    @test all(r -> sort!(collect(keys(r))) == ["arg", "cog", "cyc", "macros"], values(rows))
+end

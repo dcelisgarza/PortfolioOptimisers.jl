@@ -21,6 +21,8 @@ active_feature_distance
 accumulate_active_pairs!
 shared_stack_distance
 feature_readable_mask
+announce_unreadable_assets
+unreadable_cause
 compose_readable_mask
 entry_activity
 feature_window_mask

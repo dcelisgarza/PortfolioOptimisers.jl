@@ -335,7 +335,8 @@ end
         cle = ClustersEstimator(; de = b)
         hrp = HierarchicalRiskParity(; opt = HierarchicalOptimiser(; pe = pe),
                                      ser = HierarchicalSeriation(; cle = cle))
-        msg = (:info, r"1 asset\(s\) left the investable universe .*\[\"d\"\]")
+        msg = (:info,
+               r"1 asset\(s\) that the prior kept are left out of this fit, because a `FeatureDistance` cannot read them: \[\"d\"\]")
         res = @test_logs msg match_mode = :any optimise(hrp, rdd)
         @test iszero(res.w[4])
         @test sum(res.w) ≈ 1 rtol = 1e-6

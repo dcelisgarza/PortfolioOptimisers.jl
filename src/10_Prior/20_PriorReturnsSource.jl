@@ -337,7 +337,9 @@ end
 
 Compose the Investable Mask with the assets that the plain graph readers of a fit can read, at the entry of the fit.
 
-A graph reader that reads the returns data meets each gap that a mask-aware prior filled in its own returns only, see [`scenario_fill`](@ref). The `ce` of the reader decides what the gap is. A mask-aware `ce` reads the observed cells, so this function keeps the asset. A plain `ce` has no correct answer for a gapped sample. So this function drops each kept asset that holds a non-finite cell in the rows that the readers read, as a plain estimator over an Asset Panel leaves the asset out of its Coverage Universe. The asset then departs as a non-investable asset: [`investable_reduction`](@ref) announces it, the fit gives it a zero weight, and it is listed on the Non-Investable Axis.
+A graph reader that reads the returns data meets each gap that a mask-aware prior filled in its own returns only, see [`scenario_fill`](@ref). The `ce` of the reader decides what the gap is. A mask-aware `ce` reads the observed cells, so this function keeps the asset. A plain `ce` has no correct answer for a gapped sample. So this function drops each kept asset that holds a non-finite cell in the rows that the readers read, as a plain estimator over an Asset Panel leaves the asset out of its Coverage Universe.
+
+The asset then departs as a non-investable asset. The warning of this function names it, the fit gives it a zero weight, and the Non-Investable Axis lists it. The prior prices it, and [`announce_non_investable`](@ref) does not name it again, see [`distance_reader_entry_mask`](@ref).
 
 The fit warns once, and the warning names the owner of the readers, the assets and the two remedies of [`graph_gap_remedy`](@ref). Under `strict = true` the fit refuses the gap instead. A reader that states the prior as its source, `x_src = PriorSource()`, reads the returns of the prior, where a kept column is finite, so this function keeps every asset for it. Each reader states its own source, so [`graph_reader_gaps`](@ref) finds the gaps reader by reader.
 
@@ -392,7 +394,7 @@ function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult
     msg = "a graph reader of $(owner) reads the returns data with a plain moment estimator, and the rows that it reads hold a gap for $(count(gap)) asset(s) that the prior kept: $(assets). A plain moment estimator has no correct answer for a gapped sample"
     @argcheck(!strict,
               IsNonFiniteError("$(msg), and `strict = true` refuses the gap. $(graph_gap_remedy)"))
-    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(graph_gap_remedy) Pass `strict = true` to refuse the gap.",
+    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(departure_consequence) $(graph_gap_remedy) Pass `strict = true` to refuse the gap.",
           maxlog = log_limit(:warn), _id = @log_id())
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
     @argcheck(any(keep),
@@ -504,7 +506,9 @@ end
 
 Compose the Investable Mask with the assets that a distance reader of a fit refused, after the fit caught the refusal.
 
-A distance reader can refuse an asset that the prior keeps, see [`DistanceReaderRefusalError`](@ref). The fit learns of the refusal only when the reader has estimated its distance matrix, after [`investable_reduction`](@ref). So the fit catches the error around the call of its own reader, takes the mask from this function, and fits again from the same prior result with that mask. A fit with no refusal does no extra work. The asset then departs as a non-investable asset: the reduction announces it, the fit gives it a zero weight, and it is listed on the Non-Investable Axis. This is the rule of [`graph_reader_mask`](@ref) for a plain reader that meets a gap.
+A distance reader can refuse an asset that the prior keeps, see [`DistanceReaderRefusalError`](@ref). The fit learns of the refusal only when the reader has estimated its distance matrix, after [`investable_reduction`](@ref). So the fit catches the error around the call of its own reader, takes the mask from this function, and fits again from the same prior result with that mask. A fit with no refusal does no extra work.
+
+The asset then departs as a non-investable asset. The warning of this function names it, the fit gives it a zero weight, and the Non-Investable Axis lists it. The prior prices it, and [`announce_non_investable`](@ref) does not name it again, see [`distance_reader_entry_mask`](@ref). This is the rule of [`graph_reader_mask`](@ref) for a plain reader that meets a gap.
 
 The fit warns once, and the warning names the owner of the reader, the assets, the two causes and a remedy for each cause. Under `strict = true` the fit refuses the assets instead.
 
@@ -551,7 +555,7 @@ function distance_reader_refusal_mask(err::DistanceReaderRefusalError,
     remedy = "To keep an asset that the `CoveragePolicy` refuses, give the reader the `CoveragePolicy` of the prior, or state the prior as its source, `x_src = PriorSource()`. To keep an asset with zero variance, give the reader an estimator that defines the dependence of a constant, such as `GerberCovariance`."
     @argcheck(!strict,
               IsNonFiniteError("$(msg), and `strict = true` refuses them. $(remedy)"))
-    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
+    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(departure_consequence) $(remedy) Pass `strict = true` to refuse them.",
           maxlog = log_limit(:warn), _id = @log_id())
     @argcheck(any(keep),
               NoInvestableAssetError("a distance reader of $(owner) refuses every asset that the prior kept, so the fit has no asset left. $(remedy)"))

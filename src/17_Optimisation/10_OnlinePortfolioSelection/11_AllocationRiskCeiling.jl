@@ -308,7 +308,7 @@ function allocation_set_priced_mask(imsk::Option{BitVector}, pmsk::BitVector,
     remedy = "To keep them, give the set a `pe` whose universe covers the programme's, a mask-aware one under a `CoveragePolicy` or the prior of the held estimator, or shorten the window that the set reads."
     @argcheck(!strict,
               IsNonFiniteError("$(msg), and `strict = true` refuses them. $(remedy)"))
-    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
+    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(departure_consequence) $(remedy) Pass `strict = true` to refuse them.",
           maxlog = log_limit(:warn), _id = @log_id())
     @argcheck(any(keep),
               IsEmptyError("the prior of the Allocation Set prices no asset that the programme keeps, so the fit has no asset left. $(remedy)"))
@@ -369,7 +369,7 @@ function exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsRe
     remedy = "The asset comes back at the first step at which the rows hold two of its cells. To keep it now, state the loadings on the space, `FactorSpace(; re = Regression(; M = M))`."
     @argcheck(!strict,
               IsNonFiniteError("$(msg), and `strict = true` refuses them. $(remedy)"))
-    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
+    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(departure_consequence) $(remedy) Pass `strict = true` to refuse them.",
           maxlog = log_limit(:warn), _id = @log_id())
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
     @argcheck(any(keep),
