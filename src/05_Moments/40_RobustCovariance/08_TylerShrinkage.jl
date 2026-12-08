@@ -112,19 +112,19 @@ function tyler_shape(reg::Option{<:ShapeShrinkage}, W::MatNum,
     return last(tyler_fixed_point(W, w, zeros(eltype(W), size(W, 2)), reg))
 end
 """
-    tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Bool = true) -> Number
+    tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool} = true) -> Number
 
 Returns the intensity above which the shape of [`PenalisedShrinkage`](@ref) exists.
 
 In general position a subspace of dimension ``r`` holds at most ``r`` observations. Theorem 3 of [ollila2014](@cite) then needs ``(1 - \\rho) p`` times the largest share of the weight of one observation below one. With equal weights the bound is ``1 - n/p``. A negative bound means that the shape exists with no shrinkage. With `n == p` the bound is zero, and the shape does not exist with no shrinkage.
 
-With `off_hull = false`, the centre lies in the affine hull of the observations. The fit solves the location too, or the fixed centre lies in the hull, see [`centre_in_affine_hull`](@ref). With ``n \\le p`` observations of positive weight, the centre then lies in the affine subspace of dimension ``n - 1`` that the observations span. That subspace holds all the weight, so the bound is at least ``1 - (n - 1)/p``. [`TraceNormalisedShrinkage`](@ref) reads only the sign of the bound, which the location does not change.
+With `off_hull = false` or `nothing`, the centre lies in the affine hull of the observations. The fit solves the location too, or the fixed centre lies in the hull, see [`centre_in_affine_hull`](@ref). With ``n \\le p`` observations of positive weight, the centre then lies in the affine subspace of dimension ``n - 1`` that the observations span. That subspace holds all the weight, so the bound is at least ``1 - (n - 1)/p``. [`TraceNormalisedShrinkage`](@ref) reads only the sign of the bound, which the location does not change.
 
 # Arguments
 
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
-  - `off_hull`: Whether the centre of the fit is fixed and can lie off the affine hull of the observations, see [`centre_off_hull`](@ref).
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). Only `true` raises the limit. `nothing` and `false` give the same bound.
 
 # Returns
 
@@ -139,10 +139,10 @@ With `off_hull = false`, the centre lies in the affine hull of the observations.
 
   - $(ref_dict[:ollila2014]) Section V, Theorem 3.
 """
-function tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Bool = true)
+function tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool} = true)
     n = count(!iszero, wt)
     lo = one(eltype(wt)) - sum(wt) / (p * maximum(wt))
-    return off_hull || n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
+    return isequal(off_hull, true) || n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
 end
 """
     assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number, lo::Number)
@@ -1018,10 +1018,10 @@ end
 """
     tyler_fit(shr::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
               w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
-              off_hull::Bool; kwargs...)
+              off_hull::Option{Bool}; kwargs...)
     tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
               w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
-              off_hull::Bool; kwargs...)
+              off_hull::Option{Bool}; kwargs...)
 
 Returns the location, the covariance and the shrinkage intensity of a [`TylerCovariance`](@ref).
 
@@ -1045,7 +1045,7 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - `X`: The data matrix, `observations × assets`.
   - `w`: The observation weights, or `nothing`.
   - `centre`: The fixed centre, or `nothing`.
-  - `off_hull`: Whether the fixed centre can lie off the affine hull of the observations, see [`centre_off_hull`](@ref). The `nothing` method does not read it.
+  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). The `nothing` method does not read it.
   - `kwargs...`: More keyword arguments for `ve`.
 
 # Returns
@@ -1058,8 +1058,8 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - [`TylerShrinkage`](@ref)
 """
 function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-                   w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}, ::Bool;
-                   kwargs...)
+                   w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
+                   ::Option{Bool}; kwargs...)
     n, p = count(!iszero, observation_weight_vector(X, w)), size(X, 2)
     msg = tyler_rows_message(nothing, n, p)
     if !isnothing(msg)
@@ -1070,7 +1070,7 @@ function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::Ma
 end
 function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator},
                    X::MatNum, w::Option{<:StatsBase.AbstractWeights},
-                   centre::Option{<:VecNum}, off_hull::Bool; kwargs...)
+                   centre::Option{<:VecNum}, off_hull::Option{Bool}; kwargs...)
     wt = observation_weight_vector(X, w)
     msg = tyler_rows_message(shr, count(!iszero, wt), size(X, 2))
     if !isnothing(msg)

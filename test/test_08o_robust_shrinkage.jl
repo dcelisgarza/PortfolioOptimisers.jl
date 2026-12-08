@@ -1263,7 +1263,7 @@ end
         zero_fixed = MCDCovariance(; me = MedianExpectedReturns(),
                                    shr = MCDShrinkage(; intensity = 0))
         @test isnothing(PortfolioOptimisers.mcd_rows_message(zero_fixed.shr, 0.5, 20, 11,
-                                                             true, true))
+                                                             true))
         @test isnothing(PortfolioOptimisers.fit_rows_message(zero_fixed, X[:, 1:11]))
         zres = StatsAPI.fit(zero_fixed, X[:, 1:11])
         @test all(isfinite, zres.sigma)

@@ -269,10 +269,10 @@ function fixed_centre_rows_message(ce::TylerCovariance, X::MatNum,
                              active_mask)
 end
 """
-    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, off_hull::Bool)
+    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, off_hull::Option{Bool})
         -> Option{String}
-    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, off_hull::Bool)
-        -> Option{String}
+    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
+                      off_hull::Option{Bool}) -> Option{String}
 
 Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over observations of weights `wt` and `p` assets, and `nothing` when no limit does.
 
@@ -283,7 +283,7 @@ The fit reads the number of observations of positive weight, see [`tyler_rows_me
   - `shr`: The shrinkage, or `nothing`.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
-  - `off_hull`: Whether the centre of the fit is fixed and can lie off the affine hull of the observations, see [`centre_off_hull`](@ref). The `me` field or the `mean` keyword of a caller fixes it, see [`fixed_centre_rows_message`](@ref).
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). The `me` field or the `mean` keyword of a caller fixes it, see [`fixed_centre_rows_message`](@ref).
 
 # Returns
 
@@ -295,10 +295,11 @@ The fit reads the number of observations of positive weight, see [`tyler_rows_me
   - [`tyler_rows_message`](@ref)
   - [`tyler_intensity_message`](@ref)
 """
-function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, ::Bool)
+function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, ::Option{Bool})
     return tyler_rows_message(nothing, count(!iszero, wt), p)
 end
-function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, off_hull::Bool)
+function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
+                           off_hull::Option{Bool})
     msg = tyler_rows_message(shr, count(!iszero, wt), p)
     return if isnothing(msg)
         tyler_intensity_message(shr.alg, shr.intensity,

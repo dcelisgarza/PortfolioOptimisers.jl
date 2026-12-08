@@ -255,11 +255,11 @@ function centre_in_affine_hull(::Any)
     return false
 end
 """
-    centre_off_hull(me::Option{<:AbstractExpectedReturnsEstimator}, mean) -> Bool
+    centre_off_hull(me::Option{<:AbstractExpectedReturnsEstimator}, mean) -> Option{Bool}
 
-Answer whether the fixed centre of a robust fit can lie off the affine hull of its observations.
+Answer where the centre of a robust fit lies with respect to the affine hull of its observations.
 
-The `mean` keyword wins over `me`, as in [`robust_centre`](@ref). A given `mean` is a value, whose place the types cannot decide, so the answer is `true`. With no `mean`, a fixed centre from `me` answers the negation of [`centre_in_affine_hull`](@ref). A free centre, `me = nothing`, is the location of the fit, which lies in the hull, so the answer is `false`.
+The `mean` keyword wins over `me`, as in [`robust_centre`](@ref). A given `mean` is a value, whose place the types cannot decide, so the answer is `true`. With no `mean`, a fixed centre from `me` answers the negation of [`centre_in_affine_hull`](@ref). A free centre, `me = nothing`, is the location of the fit, which lies in the hull. No centre is given, so the answer is `nothing`.
 
 A fixed centre off the hull lowers the row limit of a robust scatter from ``n > p`` to ``n \\ge p``, see [`robust_rows_message`](@ref).
 
@@ -270,7 +270,7 @@ A fixed centre off the hull lowers the row limit of a robust scatter from ``n > 
 
 # Returns
 
-  - `flag::Bool`: `true` when the centre is fixed and can lie off the hull.
+  - `flag::Option{Bool}`: `nothing` when no centre is given and the fit solves the location, `false` when the given centre lies in the hull, and `true` when it can lie off the hull.
 
 # Related
 
@@ -279,11 +279,17 @@ A fixed centre off the hull lowers the row limit of a robust scatter from ``n > 
   - [`robust_rows_message`](@ref)
 """
 function centre_off_hull(me::Option{<:AbstractExpectedReturnsEstimator}, mean)
-    return !isnothing(mean) || !(isnothing(me) || centre_in_affine_hull(me))
+    return if !isnothing(mean)
+        true
+    elseif isnothing(me)
+        nothing
+    else
+        !centre_in_affine_hull(me)
+    end
 end
 """
-    robust_rows_message(n::Integer, p::Integer, what::AbstractString, off_hull::Bool = false)
-        -> Option{String}
+    robust_rows_message(n::Integer, p::Integer, what::AbstractString,
+                        off_hull::Option{Bool} = nothing) -> Option{String}
 
 Return the cause when a sample has too few observations for a robust scatter, and `nothing` otherwise.
 
@@ -298,7 +304,7 @@ The fit of each robust scatter raises the cause as a `DomainError` that names `n
   - `n`: The number of observations that define the scatter.
   - `p`: The number of assets.
   - `what`: The name of `n` in the message.
-  - `off_hull`: Whether the centre of the scatter is fixed and can lie off the affine hull of the observations.
+  - `off_hull`: Where the centre of the scatter lies, as [`centre_off_hull`](@ref) answers. `nothing` means that no centre is given and the scatter fits its own, and `false` means that the given centre lies in the affine hull of the observations. Both need ``n > p``. `true` means that the given centre can lie off the hull.
 
 # Returns
 
@@ -312,12 +318,13 @@ The fit of each robust scatter raises the cause as a `DomainError` that names `n
   - [`tyler_rows_message`](@ref)
 """
 function robust_rows_message(n::Integer, p::Integer, what::AbstractString,
-                             off_hull::Bool = false)
+                             off_hull::Option{Bool} = nothing)
     # A centre in the affine hull needs one observation more than a centre off it.
-    if n >= p + !off_hull
+    off = isequal(off_hull, true)
+    if n >= p + !off
         return nothing
     end
-    need = if off_hull
+    need = if off
         "about a fixed centre off the affine hull of the observations needs $(what) to be at least p"
     else
         "needs $(what) to be larger than p"

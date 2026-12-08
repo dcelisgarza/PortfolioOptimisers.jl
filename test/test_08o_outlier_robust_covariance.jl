@@ -164,11 +164,11 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test POR.mcd_subset_size(nothing, 0.5, 8, 8) == 8
         @test POR.mcd_subset_size(nothing, 0.5, 9, 8) == 9
         @test occursin("the number of observations = 8 and p = 8",
-                       POR.mcd_rows_message(nothing, 0.5, 8, 8, false, false))
-        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 9, 8, false, false))
-        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 8, 8, true, true))
+                       POR.mcd_rows_message(nothing, 0.5, 8, 8, nothing))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 9, 8, nothing))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 8, 8, true))
         @test occursin("needs the number of observations to be at least p, got the number of observations = 7 and p = 8",
-                       POR.mcd_rows_message(nothing, 0.5, 7, 8, true, true))
+                       POR.mcd_rows_message(nothing, 0.5, 7, 8, true))
         X = randn(StableRNG(4), 9, 8)
         med = MedianExpectedReturns()
         free = MCDCovariance(; ssc = nothing)
@@ -223,11 +223,11 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         for me in (med, ShrunkExpectedReturns(), HullUserMean(), zeros(8))
             @test !POR.centre_in_affine_hull(me)
         end
-        @test !POR.centre_off_hull(nothing, nothing)
-        @test !POR.centre_off_hull(ser, nothing)
-        @test POR.centre_off_hull(med, nothing)
-        @test POR.centre_off_hull(ser, zeros(8))
-        @test POR.centre_off_hull(nothing, zeros(8))
+        @test isnothing(POR.centre_off_hull(nothing, nothing))
+        @test POR.centre_off_hull(ser, nothing) === false
+        @test POR.centre_off_hull(med, nothing) === true
+        @test POR.centre_off_hull(ser, zeros(8)) === true
+        @test POR.centre_off_hull(nothing, zeros(8)) === true
         @test @inferred(POR.centre_off_hull(ser, nothing)) === false
         X = randn(StableRNG(4), 9, 8)
         cause = "the number of observations to be larger than p, got the number of observations = 8 and p = 8"
@@ -257,13 +257,13 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         zshr = MCDShrinkage(; intensity = 0)
         Y = randn(StableRNG(5), 14, 8)
         @test POR.mcd_subset_size(zshr, 0.5, 14, 8) == 8
-        @test isnothing(POR.mcd_rows_message(zshr, 0.5, 14, 8, true, false))
+        @test isnothing(POR.mcd_rows_message(zshr, 0.5, 14, 8, false))
         @test isnothing(POR.fit_rows_message(MCDCovariance(; me = ser, shr = zshr), Y))
         @test isposdef(cov(MCDCovariance(; me = ser, shr = zshr), Y))
         @test !isnothing(POR.fit_rows_message(MCDCovariance(; shr = zshr), Y))
         @test occursin("intensity zero = 8 and p = 8",
-                       POR.mcd_rows_message(zshr, 1, 8, 8, true, false))
-        @test isnothing(POR.mcd_rows_message(zshr, 1, 8, 8, true, true))
+                       POR.mcd_rows_message(zshr, 1, 8, 8, false))
+        @test isnothing(POR.mcd_rows_message(zshr, 1, 8, 8, true))
         @test occursin("intensity zero = 8 and p = 8",
                        POR.fit_rows_message(MCDCovariance(; me = ser, alpha = 1,
                                                           shr = zshr), X[1:8, :]))
@@ -446,8 +446,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # sample, in each numeric type of the fraction.
         @test POR.mcd_subset_size(nothing, 3 // 4, 6, 5) == 6
         @test occursin("the number of observations = 6 and p = 8",
-                       POR.mcd_rows_message(nothing, 0.75, 6, 8, false, false))
-        @test isnothing(POR.mcd_rows_message(nothing, 0.75, 6, 5, false, false))
+                       POR.mcd_rows_message(nothing, 0.75, 6, 8, nothing))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.75, 6, 5, nothing))
         @test_throws "the number of observations = 6 and p = 8" cov(MCDCovariance(;
                                                                                   alpha = 0.75),
                                                                     randn(StableRNG(1), 6,

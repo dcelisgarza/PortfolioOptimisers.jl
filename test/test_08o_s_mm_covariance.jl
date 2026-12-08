@@ -485,11 +485,11 @@ end
         asy_rho = BisquareRho(; rhs = AsymptoticRightSide())
         W = randn(StableRNG(3), 7, 6)
         @test occursin("the size h of a start subset = 6 and p = 6",
-                       POS.s_rows_message(6, 6, false, false))
-        @test isnothing(POS.s_rows_message(7, 6, false, false))
-        @test isnothing(POS.s_rows_message(6, 6, true, true))
+                       POS.s_rows_message(6, 6, nothing))
+        @test isnothing(POS.s_rows_message(7, 6, nothing))
+        @test isnothing(POS.s_rows_message(6, 6, true))
         @test occursin("needs the number of observations to be at least p, got the number of observations = 5 and p = 6",
-                       POS.s_rows_message(5, 6, true, true))
+                       POS.s_rows_message(5, 6, true))
         @test_throws "start subset = 6 and p = 6" cov(SCovariance(; rho = asy_rho),
                                                       W[1:6, :])
         @test isposdef(cov(SCovariance(; rho = asy_rho), W))
@@ -548,20 +548,42 @@ end
             @test isnothing(POS.fit_rows_message(MMCovariance(; s = sfix), W[1:6, :]))
         end
         @test isnothing(POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
-                                                 true, true))
+                                                 true))
         # A joint location passes no centre, so the start reads its own limit.
         @test occursin("observations = 6 and p = 6",
                        POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
-                                                false, false))
-        @test isnothing(POS.s_start_rows_message(DetS(), W[1:6, :], nothing, nothing, true,
-                                                 true))
+                                                nothing))
+        @test isnothing(POS.s_start_rows_message(DetS(), W[1:6, :], nothing, nothing, true))
         # A fixed centre in the affine hull of the window, such as the sample mean, gives a
         # scatter of rank n - 1, so the S estimate, its start and the MM estimate read n > p
         # about it, as about a free centre (#2672).
         ser = SimpleExpectedReturns()
         sser = SCovariance(; rho = asy_rho, me = ser)
         hull_cause = "the number of observations to be larger than p, got the number of observations = 6 and p = 6"
-        @test occursin(hull_cause, POS.s_rows_message(6, 6, true, false))
+        @test occursin(hull_cause, POS.s_rows_message(6, 6, false))
+        # `off_hull` has three states: `nothing` is no given centre, `false` a given centre in
+        # the hull, and `true` a given centre off it (ruling J-R3 j1 of #2673). Each state
+        # gives its own message at n = p.
+        @testset "off_hull is a tri-state" begin
+            free = POS.s_rows_message(6, 6, nothing)
+            inhull = POS.s_rows_message(6, 6, false)
+            offhull = POS.s_rows_message(6, 6, true)
+            @test occursin("the size h of a start subset = 6 and p = 6", free)
+            @test occursin(hull_cause, inhull)
+            @test isnothing(offhull)
+            @test free != inhull
+            # The shrunk MCD with intensity zero reads `nothing` and `false` apart: a given
+            # centre lies off the hull of a proper subset.
+            zshr = MCDShrinkage(; intensity = 0)
+            @test !isnothing(POS.mcd_rows_message(zshr, 0.5, 14, 8, nothing))
+            @test isnothing(POS.mcd_rows_message(zshr, 0.5, 14, 8, false))
+            @test isnothing(POS.mcd_rows_message(zshr, 0.5, 14, 8, true))
+            # The centre of the estimator gives the state.
+            @test isnothing(POS.centre_off_hull(nothing, nothing))
+            @test POS.centre_off_hull(SimpleExpectedReturns(), nothing) === false
+            @test POS.centre_off_hull(MedianExpectedReturns(), nothing) === true
+            @test POS.centre_off_hull(nothing, zeros(6)) === true
+        end
         for ce in (sser, MMCovariance(; s = sser),
                    SCovariance(; rho = asy_rho, me = ser, alg = mcd_start))
             @test_throws DomainError cov(ce, W[1:6, :])
@@ -571,7 +593,7 @@ end
         end
         @test occursin(hull_cause,
                        POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
-                                                true, false))
+                                                false))
         @test occursin(hull_cause,
                        POS.fixed_centre_rows_message(MMCovariance(;
                                                                   s = SCovariance(;

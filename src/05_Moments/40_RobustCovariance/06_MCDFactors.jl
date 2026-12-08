@@ -48,10 +48,10 @@ function mcd_subset_size(::MCDShrinkage, alpha::Number, n::Integer, ::Integer)
     return max(fraction_ceil(alpha, n), div(n, 2) + 1)
 end
 """
-    mcd_rows_message(shr::Nothing, alpha::Number, n::Integer, p::Integer, fixed::Bool,
-                     off_hull::Bool) -> Option{String}
-    mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer, fixed::Bool,
-                     off_hull::Bool) -> Option{String}
+    mcd_rows_message(shr::Nothing, alpha::Number, n::Integer, p::Integer,
+                     off_hull::Option{Bool}) -> Option{String}
+    mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer,
+                     off_hull::Option{Bool}) -> Option{String}
 
 Return the cause when a sample has too few observations for the subset of an [`MCDCovariance`](@ref), and `nothing` otherwise.
 
@@ -69,8 +69,7 @@ The fit of the estimator raises the cause as a `DomainError`, and the method of 
   - `alpha`: The subset fraction, `1/2 <= alpha <= 1`.
   - `n`: The number of observations.
   - `p`: The number of assets.
-  - `fixed`: Whether the centre of the fit is fixed, by the `mean` keyword or by the field `me`, see [`robust_centre`](@ref).
-  - `off_hull`: Whether the fixed centre can lie off the affine hull of the sample, see [`centre_off_hull`](@ref).
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). `nothing` means that no centre is given, by the `mean` keyword or by the field `me`, see [`robust_centre`](@ref). `false` means that the given centre lies in the affine hull of the sample, and `true` that it can lie off it.
 
 # Returns
 
@@ -82,24 +81,23 @@ The fit of the estimator raises the cause as a `DomainError`, and the method of 
   - [`robust_rows_message`](@ref)
   - [`fit_rows_message`](@ref)
 """
-function mcd_rows_message(::Nothing, ::Number, n::Integer, p::Integer, ::Bool,
-                          off_hull::Bool)
+function mcd_rows_message(::Nothing, ::Number, n::Integer, p::Integer,
+                          off_hull::Option{Bool})
     return robust_rows_message(n, p, "the number of observations", off_hull)
 end
 function mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer,
-                          fixed::Bool, off_hull::Bool)
+                          off_hull::Option{Bool})
     if n <= 1
         return "a shrunk MCD needs a subset of two observations or more, got $n observations of $p assets"
     end
-    return if isa(shr.intensity, Number) && iszero(shr.intensity)
-        h = mcd_subset_size(shr, alpha, n, p)
-        # A fixed centre lies off the hull of a proper subset.
-        robust_rows_message(h, p,
-                            "the size h of the subset of an MCD with the shrinkage intensity zero",
-                            off_hull || (fixed && h < n))
-    else
-        nothing
+    if !(isa(shr.intensity, Number) && iszero(shr.intensity))
+        return nothing
     end
+    h = mcd_subset_size(shr, alpha, n, p)
+    # A given centre lies off the hull of a proper subset.
+    return robust_rows_message(h, p,
+                               "the size h of the subset of an MCD with the shrinkage intensity zero",
+                               isnothing(off_hull) ? nothing : off_hull || h < n)
 end
 """
     mcd_consistency(p::Integer, a::Number) -> Number
