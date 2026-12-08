@@ -986,6 +986,9 @@ ffheads = (wf -> EqualWeighted(; sets = ffsets, wf),
     tdw = JuMPWeightFinaliser(; slv = cslv, pe = TimeDependent(pes[2:3]),
                               l2 = L2Regularisation(; val = ConcentrationRadius()))
     iv = InverseVolatility()
+    ctx = TimeDependentContext(; i = 2, n = 2, rd = ffd, train_idx = [1:60, 1:80],
+                               test_idx = [61:80, 81:100])
+    wfpe(o) = isa(o, HierarchicalRiskParity) ? o.opt.wf.pe : o.wf.pe
     for opt in (EqualWeighted(; wf = tdw), RandomWeighted(; wf = tdw),
                 BestConstantRebalancedPortfolio(; wf = tdw), InverseVolatility(; wf = tdw),
                 hrp(; wf = tdw), NestedClustered(; opti = iv, opto = iv, wf = tdw),
@@ -994,12 +997,34 @@ ffheads = (wf -> EqualWeighted(; sets = ffsets, wf),
         @test PO.is_time_dependent(opt)
         @test_throws DimensionMismatch PO.assert_time_dependent_fold_count(opt, 3)
         @test isnothing(PO.assert_time_dependent_fold_count(opt, 2))
+        # The head owns the schedule of its finaliser (#2703): the generic walk of its
+        # fields leaves the schedule to the head, so the schedule has one walk, and a wrong
+        # fold count raises one error, at the head.
+        @test wfpe(PO.update_time_dependent_estimator(opt, ctx)) === pes[3]
+        @test wfpe(PO.update_time_dependent_fields(opt, ctx)) === tdw.pe
+        @test isnothing(PO.assert_time_dependent_fields_fold_count(opt, 3))
+        @test wfpe(PO.reset_time_dependent_fields(opt)) === tdw.pe
     end
+    @test !PO.schedule_slot_resolves(tdw, true)
+    @test PO.resolve_schedule_slot(tdw, ctx, true) === tdw
+    @test isnothing(PO.assert_schedule_slot_fold_count(tdw, 3, :wf, true))
+    # A schedule of whole finalisers resolves in the generic walk, and the schedule in the
+    # finaliser of the entry stays for the head, which resolves it after the walk.
+    otd = EqualWeighted(; wf = TimeDependent([JuMPWeightFinaliser(; slv = cslv), tdw]))
+    @test PO.update_time_dependent_fields(otd, ctx).wf === tdw
+    @test PO.update_time_dependent_estimator(otd, ctx).wf.pe === pes[3]
+    @test_throws "entries for wf (2)" PO.assert_time_dependent_fold_count(otd, 3)
+    # The generic walk checks the length of a schedule of whole finalisers, and the head
+    # checks the schedule in the finaliser of each entry.
+    otd = EqualWeighted(;
+                        wf = TimeDependent([JuMPWeightFinaliser(; slv = cslv),
+                                            JuMPWeightFinaliser(; slv = cslv,
+                                                                pe = TimeDependent(pes))]))
+    @test isnothing(PO.assert_time_dependent_fields_fold_count(otd, 2))
+    @test_throws "entries for pe (3)" PO.assert_time_dependent_fold_count(otd, 2)
     @test !PO.is_time_dependent(fwf(pes[1]))
     # A `PreviousWeights` holds no finaliser, and it walks its fallback alone. A head with no
     # schedule passes the walk unchanged.
-    ctx = TimeDependentContext(; i = 2, n = 2, rd = ffd, train_idx = [1:60, 1:80],
-                               test_idx = [61:80, 81:100])
     pw = PreviousWeights(; fb = TimeDependent([EqualWeighted(), InverseVolatility()]))
     @test PO.is_time_dependent(pw)
     @test PO.update_time_dependent_estimator(pw, ctx).fb isa InverseVolatility

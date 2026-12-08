@@ -199,10 +199,15 @@ end
     reset_time_dependent_estimator(wf::JuMPWeightFinaliser)
     assert_finaliser_fold_count(wf::JuMPWeightFinaliser, n::Integer, all_binds::Bool = true)
     reset_schedule_slot(wf::JuMPWeightFinaliser, defaults::NamedTuple, field::Symbol, opt)
+    schedule_slot_resolves(wf::JuMPWeightFinaliser, entitled::Bool)
+    resolve_schedule_slot(wf::JuMPWeightFinaliser, ctx::TimeDependentContext, all_binds::Bool)
+    assert_schedule_slot_fold_count(wf::JuMPWeightFinaliser, n::Integer, field::Symbol, all_binds::Bool)
 
 Walk the [`TimeDependent`](@ref) schedule in the prior `pe` of a [`JuMPWeightFinaliser`](@ref), the one field of the finaliser that admits a schedule.
 
 The head that holds the finaliser calls these methods, as it calls them on its fallback. The schedule then resolves at each fold as the `pe` of a head does. [`programme_finalised_weights`](@ref) resets a schedule that reaches it outside every fold loop. Its value there is its `default`, or `nothing`, the default of `pe`.
+
+The head owns the schedule of its finaliser, as it owns its fallback and as an optimiser owns an inner optimiser. The generic walk of the fields of the head skips the finaliser through the last four methods, as it skips an inner optimiser. Without them the generic walk reaches the schedule too, through [`resolve_schedule_slot`](@ref), and the schedule has two walks. The generic walk still resolves a schedule of whole finalisers in the field `wf`. It leaves the schedule in the `pe` of the entry for the head.
 
 The reset of the head leaves the finaliser as it is, see [`reset_schedule_slot`](@ref). A schedule with no `default` gives `nothing`, and a head that fits no prior refuses a finaliser whose block then reads no prior. [`programme_finalised_weights`](@ref) refuses that schedule by its name and its fix before it resets it.
 
@@ -215,6 +220,9 @@ The method that Julia selects is the algorithm.
  3. `reset_time_dependent_estimator`: put the value outside every fold loop into the field, with [`reset_time_dependent_fields`](@ref).
  4. `assert_finaliser_fold_count`: check the fold count of the schedule, with [`assert_time_dependent_fields_fold_count`](@ref).
  5. `reset_schedule_slot`: return `wf` unchanged.
+ 6. `schedule_slot_resolves`: answer `false`, so the generic walk of the head leaves the field `wf` to the head.
+ 7. `resolve_schedule_slot`: return `wf` unchanged, as the method of an optimiser does. The generic walk calls it only on a value that step 6 accepts, so no walk calls it on a finaliser.
+ 8. `assert_schedule_slot_fold_count`: check nothing. The generic walk calls it on each entry of a schedule of whole finalisers. The head checks the schedule in the entry with `assert_finaliser_fold_count`.
 
 # Arguments
 
@@ -223,6 +231,7 @@ The method that Julia selects is the algorithm.
   - `n`: The number of folds.
   - `all_binds`: When `false`, a schedule with `bind === :nearest` stays in place for the nearest fold loop.
   - `defaults`, `field`, `opt`: The static defaults, the field and the head of the reset, which the method does not read.
+  - `entitled`: The answer of [`entitled`](@ref) for the field, which the method does not read.
 
 # Validation
 
@@ -237,6 +246,8 @@ The method that Julia selects is the algorithm.
   - [`finaliser_prior`](@ref)
   - [`update_time_dependent_estimator`](@ref)
   - [`reset_schedule_slot`](@ref)
+  - [`schedule_slot_resolves`](@ref)
+  - [`assert_schedule_slot_fold_count`](@ref)
   - [`TimeDependent`](@ref)
 """
 function is_time_dependent(wf::JuMPWeightFinaliser)
@@ -251,6 +262,16 @@ function reset_time_dependent_estimator(wf::JuMPWeightFinaliser)
 end
 function reset_schedule_slot(wf::JuMPWeightFinaliser, ::NamedTuple, ::Symbol, ::Any)
     return wf
+end
+function schedule_slot_resolves(::JuMPWeightFinaliser, ::Bool)::Bool
+    return false
+end
+function resolve_schedule_slot(wf::JuMPWeightFinaliser, ::TimeDependentContext, ::Bool)
+    return wf
+end
+function assert_schedule_slot_fold_count(::JuMPWeightFinaliser, ::Integer, ::Symbol,
+                                         ::Bool)::Nothing
+    return nothing
 end
 function assert_finaliser_fold_count(wf::JuMPWeightFinaliser, n::Integer,
                                      all_binds::Bool = true)::Nothing
