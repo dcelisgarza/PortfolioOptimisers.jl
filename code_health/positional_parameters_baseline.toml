@@ -79,6 +79,7 @@ LogRiskBudgeting = { 1 = ["z"] }
 LowOrderMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["alg"] }
 MCDCovariance = { 1 = ["me"] }
 MCDShrinkage = { 1 = ["tgt"] }
+MMCovariance = { 1 = ["s"] }
 MahalanobisBiasNodes = { 1 = ["sigma"], 2 = ["bw"], 3 = ["ratio"], 4 = ["exact"], 5 = ["start"] }
 MaximumEntropy = { 1 = ["alg"] }
 MeanRisk = { 3 = ["obj"] }
@@ -137,7 +138,7 @@ SchurComplementParams = { 4 = ["alg"] }
 ScopedConfig = { 1 = ["default", "scoped"] }
 SecondMoment = { 2 = ["alg1"], 3 = ["alg2"] }
 ShrunkExpectedReturns = { 3 = ["alg"] }
-SimpleExpectedReturns = { 1 = ["w"], 3 = ["cache"] }
+SimpleExpectedReturns = { 1 = ["w"], 2 = ["cvg"], 3 = ["cache"] }
 SimpleVariance = { 1 = ["me"], 2 = ["w"], 4 = ["cvg"], 5 = ["cache"] }
 Skewness = { 2 = ["sk"] }
 SpectralSeriation = { 5 = ["cache"] }
