@@ -42,6 +42,7 @@ Mark a topic covered (✅) only when all of the following hold:
 | ✅ | Opinion pooling | `examples/2_moments_priors/08_Opinion_Pooling.jl` |
 | ✅ | Uncertainty sets (`NormalUncertaintySet` box/ellipsoidal, `q` sweep, mean and covariance forms, `DeltaUncertaintySet`, and a description of the `ARCHUncertaintySet` block bootstrap) | `examples/2_moments_priors/09_Uncertainty_Sets.jl` |
 | ✅ | Windowed moment estimators: `WindowedCovariance`, `WindowedExpectedReturns` (trailing `window`, index-vector window for a named episode, `eweights` observation weights, prior wiring, caller-driven rolling demo) | `examples/2_moments_priors/10_Windowed_Estimators.jl` |
+| ✅ | Robust covariance: `MCDCovariance` (`DetMCD`, `FastMCD`, `MCDReweighting`, `MCDSmallSampleCorrection`), `SCovariance`, `MMCovariance`, `TylerCovariance` with `shr`, `RobustExpectedReturns`, `RobustCovarianceResult`, a `TimeDependent` setting, the rules of a defeated fit, `SingularFitError` and the optimiser fallback | `examples/2_moments_priors/12_Robust_Covariance.jl` |
 | ⬜ | Regime-adjusted estimators: `RegimeAdjustedExpWeightedCovariance` and `RegimeAdjustedExpWeightedVariance`, the covariance conditioned on a regime model | none |
 | 🔶 | Implied volatility estimator: `ImpliedVolatility`. It needs a live Python/PythonCall environment. A stub that shows how to plug it into `EmpiricalPrior` would help. | none |
 
