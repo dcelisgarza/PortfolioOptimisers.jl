@@ -18,6 +18,7 @@ All error types of `PortfolioOptimisers.jl` must subtype `PortfolioOptimisersErr
   - [`PosdefRepairError`](@ref)
   - [`DistanceReaderRefusalError`](@ref)
   - [`NoInvestableAssetError`](@ref)
+  - [`SingularFitError`](@ref)
 """
 abstract type PortfolioOptimisersError <: Exception end
 """
@@ -460,6 +461,48 @@ Stacktrace:
     msg
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Exception type thrown when a fit or an evaluation has no value over the values of its window.
+
+A risk measure divides by the sum of its observation weights. It has no value over a window where no weight is above zero, see [`checked_observation_weights`](@ref). A view that cuts fixed weights to the observations of a window can give such weights, see [`shared_series_estimator`](@ref). A [`DynamicAbstractWeights`](@ref) that resolves to zeros on the window gives them too. The cause is a value of the window, not of the configuration, so the measure accepts such weights at construction, and the evaluation raises.
+
+A solve of [`optimise`](@ref) catches this error and returns an [`OptimisationFailure`](@ref), so the fallback chain runs, see [`covered_solve`](@ref). A direct call of the risk measure or of [`expected_risk`](@ref) gets the error.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    SingularFitError(msg) -> SingularFitError
+
+Arguments correspond to the fields above.
+
+# Examples
+
+```jldoctest
+julia> throw(SingularFitError(\"the observation weights of the risk measure have no entry above zero over the window\"))
+ERROR: SingularFitError: the observation weights of the risk measure have no entry above zero over the window
+Stacktrace:
+ [1] top-level scope
+   @ none:1
+```
+
+# Related
+
+  - [`PortfolioOptimisersError`](@ref)
+  - [`checked_observation_weights`](@ref)
+  - [`covered_solve`](@ref)
+  - [`OptimisationFailure`](@ref)
+"""
+@concrete struct SingularFitError <: PortfolioOptimisersError
+    """
+    $(field_dict[:msg])
+    """
+    msg
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Print a subtype of `PortfolioOptimisersError` to `io` as its type name and its message, with no type parameters.
@@ -493,4 +536,4 @@ end
 export IsEmptyError, IsNothingError, IsNonFiniteError, IsZeroError,
        ConflictingArgumentError, PropertyPathError, ObservationWeightsError,
        NonPositiveWealthError, PosdefRepairError, DistanceReaderRefusalError,
-       NoInvestableAssetError
+       NoInvestableAssetError, SingularFitError

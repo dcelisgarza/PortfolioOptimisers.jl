@@ -133,7 +133,7 @@ julia> UlcerIndex(; w = pweights([1.0, 1.0, 1.0, 1.0, 4.0]))(x)
     """
     @pprop @wprop w
     function UlcerIndex(settings::RiskMeasureSettings, w::Option{<:ObsWeights})
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(w)}(settings, w)
     end
 end
@@ -314,7 +314,7 @@ true
     @pprop @wprop w
     function RelativeUlcerIndex(settings::HierarchicalRiskMeasureSettings,
                                 w::Option{<:ObsWeights})
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(w)}(settings, w)
     end
 end

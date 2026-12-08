@@ -111,7 +111,7 @@ MeanReturn
     flag
     function MeanReturn(settings::HierarchicalRiskMeasureSettings, w::Option{<:ObsWeights},
                         flag::Bool)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(w), typeof(flag)}(settings, w, flag)
     end
 end
@@ -483,7 +483,7 @@ The second value is the first divided by the cube of the standard deviation of `
     function ThirdCentralMoment(settings::HierarchicalRiskMeasureSettings,
                                 w::Option{<:ObsWeights}, mu::Option{<:MuSlot},
                                 ve::Option{<:AbstractVarianceEstimator})
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         if isa(mu, VecNum)
             @argcheck(!isempty(mu), IsEmptyError("mu cannot be empty"))
             @argcheck(all(isfinite, mu),

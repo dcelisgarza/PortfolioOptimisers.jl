@@ -84,3 +84,33 @@ and drawdown forms.
 
 - [ADR 0043](0043-nothing-observation-weights-means-unweighted-not-unavailable.md)
 - [ADR 0059](0059-a-drawdown-tail-measure-is-its-returns-twin-on-another-series.md)
+
+## Amendment (2026-12-08) — from [#2708](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/2708)
+
+The rule that the weights sum to more than zero moves from the constructor to the evaluation.
+Each view of the library rebuilds a risk measure through its constructor: `obs_weights_view`
+cuts the weights at the kept observations, and a Shared Series gap cuts them before the solve.
+A valid weight vector cut to the observations of zero weight sums to zero, so the constructor
+raised a `DomainError` inside the solve, and no fallback ran. Weights that sum to zero over a
+window are a value of the window, as ADR 0229 states for a sample with no positive weight, and a
+view can make them, so the constructor cannot refuse them.
+
+The constructor of each risk measure now calls `assert_nonempty_nonneg_finite_val`, as the moment
+estimators and `MeanValue` do, and `assert_observation_weights` is gone: a view cannot make an
+empty, negative or non-finite weight vector. `checked_observation_weights` keeps the length rule
+and adds the sum rule for every form of the weights, fixed or dynamic. It raises a
+`SingularFitError` when no weight is above zero. `covered_solve` catches that error, so a solve
+over such a window returns an `OptimisationFailure` with `NaN` weights, and its fallback chain
+runs, as a solve over a window that covers no asset does. A direct call of the measure or of
+`expected_risk` gets the error.
+
+A user who states weights that sum to zero now meets the error at the first evaluation, and not
+at construction. Two options that keep the refusal of the constructor were rejected:
+
+- **A view builds the measure through a second path that skips the check.** Every risk measure
+  and the `@propagatable` macro would need that path, and a `rebuild_struct` or a lens write
+  would no longer run every check of the positional constructor.
+- **The constructor raises the `SingularFitError`, and the solve catches it.** A view outside
+  the catch of the solve, such as the cut of the step of a `Pipeline` group, would still raise,
+  and a dynamic weight would still need the rule at evaluation, so the rule would sit in two
+  places.

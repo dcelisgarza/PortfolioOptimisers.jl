@@ -395,7 +395,7 @@ EntropicValueatRisk
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
         assert_half_open_unit_interval(alpha, :alpha)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(w)}(settings, slv,
                                                                             alpha, w)
     end
@@ -543,7 +543,7 @@ EntropicValueatRiskRange
         end
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(beta, :beta)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(beta), typeof(w)}(settings,
                                                                                           slv,
                                                                                           alpha,
@@ -723,7 +723,7 @@ EntropicDrawdownatRisk
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
         assert_half_open_unit_interval(alpha, :alpha)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(w)}(settings, slv,
                                                                             alpha, w)
     end
@@ -876,7 +876,7 @@ RelativeEntropicDrawdownatRisk
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
         assert_half_open_unit_interval(alpha, :alpha)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(w)}(settings, slv,
                                                                             alpha, w)
     end

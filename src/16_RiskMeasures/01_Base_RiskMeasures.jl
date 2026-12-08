@@ -233,57 +233,20 @@ function (r::AbstractBaseRiskMeasure)(::VecNum)
     return throw(ArgumentError("`$(typeof(r))` has no precomputed-return-series form `r(x::VecNum)`: its risk depends on portfolio weights and/or per-asset data (e.g. a variance-carrying composite such as `VarianceSkewKurtosis`). Evaluate it through `expected_risk(r, w, X, fees)` with explicit weights instead."))
 end
 """
-    assert_observation_weights(w::VecNum, w_sym::Sym_Str = :w)
-    assert_observation_weights(::Option{<:UnresolvedValue}, ::Sym_Str = :w)
-
-Validate the observation weights of a risk measure.
-
-A risk measure divides by the sum of its observation weights, so a weight vector that sums to zero has no value to give. This assertion refuses it with the rules of [`assert_nonempty_nonneg_finite_val`](@ref) and one rule more. A [`DynamicAbstractWeights`](@ref) is an [`UnresolvedValue`](@ref): it has no values until it resolves against the data, so it selects the second method, and [`checked_observation_weights`](@ref) validates its values after it resolves. `nothing` selects the second method too. Each other type is a `MethodError`, so a form that a slot admits with no rule fails at construction.
-
-# Arguments
-
-  - `w`: Observation weights.
-  - `w_sym`: Symbolic name used in the error messages.
-
-# Validation
-
-  - `w` is not empty, finite and nonnegative, through [`assert_nonempty_nonneg_finite_val`](@ref).
-  - `sum(w) > 0`, so at least one observation carries weight. Otherwise a `DomainError` is raised.
-  - `::Option{<:UnresolvedValue}`: No rule, so the call always passes.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`checked_observation_weights`](@ref)
-  - [`assert_nonempty_nonneg_finite_val`](@ref)
-  - [`ObsWeights`](@ref)
-"""
-function assert_observation_weights(w::VecNum, w_sym::Sym_Str = :w)::Nothing
-    assert_nonempty_nonneg_finite_val(w, w_sym)
-    sw = sum(w)
-    @argcheck(zero(sw) < sw,
-              DomainError(sw,
-                          "0 < sum($w_sym) must hold, so that at least one observation carries weight. Got\nsum($w_sym) => $sw"))
-    return nothing
-end
-function assert_observation_weights(::Option{<:UnresolvedValue}, ::Sym_Str = :w)::Nothing
-    return nothing
-end
-"""
     checked_observation_weights(w::Option{<:ObsWeights}, X::VecNum_MatNum) -> Option{<:VecNum}
 
 Resolve the observation weights of a risk measure against its data, and check that they fit the data.
 
 The rows of `X`, or the entries of a return series `X`, are the observations. A risk measure reads one weight for each of them, and a weighted quantile reads the weights through the sort permutation of the returns. A weight vector with the wrong length therefore gives a wrong value in silence, or an error that does not name the weights. This function names them.
 
+A risk measure divides by the sum of its observation weights, so it has no value over a window where no weight is above zero. Such weights are a value of the window. A view that cuts fixed weights to the observations that it keeps can give them, see [`obs_weights_view`](@ref). A [`DynamicAbstractWeights`](@ref) that resolves to zeros gives them too. The constructor of the measure therefore accepts them, and this function raises a [`SingularFitError`](@ref). A solve of [`optimise`](@ref) catches it and runs its fallback chain, see [`covered_solve`](@ref).
+
 # Algorithm
 
  1. Resolve `w` with [`get_observation_weights`](@ref). `nothing` stays `nothing`.
- 2. Validate the values of the resolved weights with [`assert_observation_weights`](@ref). A `StatsBase.AbstractWeights` was validated by the constructor of its measure, but a [`DynamicAbstractWeights`](@ref) and the weights of a prior result were not.
+ 2. Validate the values of the resolved weights with [`assert_nonempty_nonneg_finite_val`](@ref). A `StatsBase.AbstractWeights` was validated by the constructor of its measure, but a [`DynamicAbstractWeights`](@ref) and the weights of a prior result were not.
  3. Check that the length of the weights equals `size(X, 1)`.
+ 4. Check that the weights sum to more than zero.
 
 # Arguments
 
@@ -292,8 +255,9 @@ The rows of `X`, or the entries of a return series `X`, are the observations. A 
 
 # Validation
 
-  - The resolved weights pass [`assert_observation_weights`](@ref).
+  - The resolved weights are not empty, finite and nonnegative, through [`assert_nonempty_nonneg_finite_val`](@ref).
   - `length(w) == size(X, 1)`. Otherwise a `DimensionMismatch` is raised.
+  - `sum(w) > 0`, so at least one observation carries weight. Otherwise a [`SingularFitError`](@ref) is raised.
 
 # Returns
 
@@ -302,7 +266,8 @@ The rows of `X`, or the entries of a return series `X`, are the observations. A 
 # Related
 
   - [`get_observation_weights`](@ref)
-  - [`assert_observation_weights`](@ref)
+  - [`assert_nonempty_nonneg_finite_val`](@ref)
+  - [`SingularFitError`](@ref)
   - [`ObsWeights`](@ref)
 """
 function checked_observation_weights(w::Option{<:Union{ObsWeights, VecNum}},
@@ -311,10 +276,13 @@ function checked_observation_weights(w::Option{<:Union{ObsWeights, VecNum}},
     if isnothing(w)
         return w
     end
-    assert_observation_weights(w, :w)
+    assert_nonempty_nonneg_finite_val(w, :w)
     T = size(X, 1)
     @argcheck(length(w) == T,
               DimensionMismatch("length(w) == size(X, 1) must hold: a risk measure reads one observation weight for each observation. Got\nlength(w) => $(length(w))\nsize(X, 1) => $T"))
+    sw = sum(w)
+    @argcheck(zero(sw) < sw,
+              SingularFitError("the observation weights of the risk measure have no entry above zero over the window, so no observation carries weight, and the measure has no value. A view that cuts fixed weights to the observations of the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
     return w
 end
 """
