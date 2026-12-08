@@ -137,6 +137,59 @@ rows through `lcse`. To track a factor, you need no factor form. [`ReturnsTracki
 the return series of a benchmark, and the return series of a factor is a column of the factor
 matrix.
 
+### 3.1 Dependency exposure constraints
+
+A mandate can also name a dependency, as in "at most 20 % of the portfolio may depend on crude
+oil". An [`ExogenousGraph`](@ref) states such dependencies: an edge from `A` to `B` states that
+`A` depends on `B`, and a node can be an entity that is not an asset, such as an industry. The
+returns data holds the graph by name. The dependency exposure of the portfolio to a node is the
+weight of the node itself, when it is an asset, plus the weight of each held asset that a path of
+edges takes to the node.
+
+[`DependencySpace`](@ref) in the `space` keyword of the [`ExposureConstraintEstimator`](@ref)
+reads a constraint written in node names as a constraint on the asset weights, as
+[`FactorSpace`](@ref) does for factor names. [`dependency_exposure`](@ref) measures the exposure
+of a Result with the same graph, and the keyword `dependency` of [`portfolio_report`](@ref) adds
+it to a report. We build a small graph of the inputs of the consumer firms, and cap their
+exposure to crude oil. The list of nodes holds every asset, so an asset with no edge is a node
+with no dependency.
+=#
+
+edges_d = [("WMT", "Logistics", 0.3), ("HD", "Logistics", 0.4), ("BBY", "Logistics", 0.3),
+           ("KO", "Packaging", 0.4), ("PEP", "Packaging", 0.3), ("PG", "Packaging", 0.3),
+           ("Logistics", "CrudeOil", 0.6), ("Packaging", "CrudeOil", 0.3)]
+rd_d = ReturnsResult(; nx = rd.nx, X = rd.X, ts = rd.ts, ng = ["inputs"],
+                     G = [ExogenousGraph(;
+                                         nodes = vcat(rd.nx,
+                                                      ["Logistics", "Packaging",
+                                                       "CrudeOil"]), edges = edges_d)])
+sets_d = UniverseSets(; dict = Dict("nx" => rd.nx))
+res_dep = optimise(MeanRisk(; obj = MinimumRisk(),
+                            opt = JuMPOptimiser(; slv = slv, sets = sets_d,
+                                                lcse = ExposureConstraintEstimator(;
+                                                                                   lce = LinearConstraintEstimator(;
+                                                                                                                   val = "CrudeOil <= 0.2"),
+                                                                                   space = DependencySpace(;
+                                                                                                           ng = "inputs")))),
+                   rd_d)
+
+#=
+The base portfolio holds `KO`, `PEP`, `PG` and `WMT`, and close to a third of it depends on crude
+oil through packaging and logistics. The capped portfolio holds at most 20 %. The space reads the
+graph in force at the last row of the returns, so each fold of a walk-forward caps the exposure
+on its own graph. See [Exogenous graphs](@ref example-exogenous-graphs) for the reach, the
+direction of the edges, a graph that changes over time and the section of the report.
+=#
+
+dex = DependencyExposure(; ng = "inputs")
+function oil_exposure(res)
+    df = DataFrame(dependency_exposure(res, rd_d, dex))
+    return only(df.total[df.node .== "CrudeOil"])
+end
+@assert oil_exposure(res_dep) <= 0.2 + 1e-6
+(oil_exposure(res_base), oil_exposure(res_dep))
+
+#=
 ## 4. Turnover
 
 Trading limits and costs are keywords too. [`Turnover`](@ref) (`tn`) bounds how far the weight of
