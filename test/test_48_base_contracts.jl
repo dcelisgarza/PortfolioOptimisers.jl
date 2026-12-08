@@ -1425,12 +1425,27 @@ struct PlainCokurtosis1893 <: PortfolioOptimisers.CokurtosisEstimator end
         @test pe.port_opt_view(pr, 1:3).eoc == pr.eoc
         @test_throws DomainError LowOrderPrior(; X = X, mu = pr.mu, sigma = pr.sigma,
                                                eoc = (0.0, nothing))
-        # `eoc` is not a type parameter. A stated and an unstated count give one type, so the
-        # batch prior infers a result with no free type parameter (#2186).
+        # The type of `eoc` does not depend on which count is `nothing`. A stated and an
+        # unstated count give one type, so the batch prior infers a result with no free type
+        # parameter (#2186). The counts take the element type of the moments (#2697).
         p1 = LowOrderPrior(; X = X, mu = pr.mu, sigma = pr.sigma, eoc = (Tm, nothing))
         p2 = LowOrderPrior(; X = X, mu = pr.mu, sigma = pr.sigma)
         @test typeof(p1) === typeof(p2)
         @test p1.eoc == (Tm, nothing)
+        p3 = LowOrderPrior(; X = X, mu = pr.mu, sigma = pr.sigma, eoc = (40, nothing))
+        @test typeof(p3) === typeof(p2)
+        @test p3.eoc[1] === 40.0
+        # The marks of a Shared Series gap do not decide the type either, and a vector of
+        # `Bool` is stored as a `BitVector`.
+        g = vcat([true], fill(false, size(X, 1)))
+        p4 = LowOrderPrior(; X = X, mu = pr.mu, sigma = pr.sigma, ss_gaps = g)
+        @test typeof(p4) === typeof(p2)
+        @test p4.ss_gaps isa BitVector
+        @test p4.ss_gaps == g
+        # A prior over `Float32` moments states its counts as `Float32`.
+        p5 = LowOrderPrior(; X = Float32.(X), mu = Float32.(pr.mu),
+                           sigma = Float32.(pr.sigma), eoc = (Tm, 40))
+        @test p5.eoc isa Tuple{Float32, Float32}
         rt = only(Base.return_types(prior, (typeof(EmpiricalPrior()), typeof(X))))
         @test all(isconcretetype, Base.uniontypes(rt))
         # A high order prior states the counts of its two co-moments, and reads the four.

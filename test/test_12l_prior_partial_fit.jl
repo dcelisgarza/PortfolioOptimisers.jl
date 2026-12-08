@@ -595,7 +595,9 @@ end
         # concrete. Every rebuild then inferred the abstract `LowOrderPrior`, so the stamp of
         # the call with no data ran by run-time dispatch and boxed its result.
         pr = prior(EmpiricalPrior(), X)
-        g = vcat(true, falses(size(X, 1)))
+        # A `BitVector`, the type of the field, so the rebuild stores this vector itself.
+        g = falses(size(X, 1) + 1)
+        g[1] = true
         @test @inferred(pe.reconstruct_prior(pr, (; ss_gaps = g))).ss_gaps === g
         @test @inferred(pe.forward_prior(pr; mu = pr.mu)).mu === pr.mu
         @test @inferred(pe.shared_series_record(pr, collect(2:(size(X, 1) + 1)),
@@ -615,6 +617,12 @@ end
             o = fold(pe.update_online_estimator(pe.Online(est)), X)
             outer(o), inner(o)
             @test @allocated(outer(o)) == @allocated(inner(o))
+            # The refit infers a union of concrete prior types: the marks of a gap and the
+            # counts of the moments have declared types, so their values decide no type
+            # parameter of the result.
+            st = PortfolioOptimisers.partial_fit_cache(o)
+            rt = only(Base.return_types(prior, (typeof(o), typeof(st))))
+            @test all(isconcretetype, Base.uniontypes(rt))
         end
     end
 

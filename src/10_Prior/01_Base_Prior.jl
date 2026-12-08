@@ -985,7 +985,7 @@ LowOrderPrior
   - [`port_opt_view`](@ref)
   - [`FeatureDistance`](@ref)
 """
-@concrete struct LowOrderPrior <: AbstractPriorResult
+@concrete struct LowOrderPrior{TE} <: AbstractPriorResult
     """
     $(field_dict[:X])
     """
@@ -1017,7 +1017,7 @@ LowOrderPrior
     """
     $(field_dict[:eoc_prior])
     """
-    eoc::Tuple{Option{<:Real}, Option{<:Real}}
+    eoc::Tuple{Union{Nothing, TE}, Union{Nothing, TE}}
     """
     $(field_dict[:kld])
     """
@@ -1041,7 +1041,7 @@ LowOrderPrior
     """
     $(field_dict[:ss_gaps])
     """
-    ss_gaps
+    ss_gaps::Union{Nothing, BitVector}
     """
     $(field_dict[:pc])
     """
@@ -1073,9 +1073,7 @@ LowOrderPrior
         if isa(kld, VecNum)
             @argcheck(!isempty(kld), IsEmptyError("kld cannot be empty"))
         end
-        if !isnothing(ow)
-            @argcheck(!isempty(ow), IsEmptyError("ow cannot be empty"))
-        end
+        @argcheck(isnothing(ow) || !isempty(ow), IsEmptyError("ow cannot be empty"))
         # `rr` and `fpr` are the factor block. The block is validated as a whole here and
         # only against this asset axis: everything internal to it — its own `mu`/`sigma`
         # shapes, and its own `w` against its own `X` — is its own constructor's job.
@@ -1114,11 +1112,14 @@ LowOrderPrior
         assert_moment_counts(eoc)
         assert_shared_series_gaps(ss_gaps, size(X, 1))
         assert_pool_cache(pc, size(X, 1))
-        # `eoc` is not a type parameter: whether an entry is `nothing` depends on a value, so
-        # a type parameter would make the result type a guess for inference (issue #2186).
-        ps = (X, o_X, mu, sigma, chol, w, ens, kld, ow, rr, fpr, x_src, ss_gaps, pc)
-        return new{map(typeof, ps)...}(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow, rr,
-                                       fpr, x_src, ss_gaps, pc)
+        # A type parameter whose `nothing` a value decides would make the type of the result
+        # a guess for inference (#2186). So `eoc` and `ss_gaps` have declared types, as the
+        # children of a `ClusterNode` have: `new` converts each count to the element type of
+        # the moments, and a vector of marks to a `BitVector`.
+        TE = promote_type(eltype(mu), eltype(sigma))
+        ps = (X, o_X, mu, sigma, chol, w, ens, kld, ow, rr, fpr, x_src, pc)
+        return new{TE, map(typeof, ps)...}(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow,
+                                           rr, fpr, x_src, ss_gaps, pc)
     end
 end
 """
@@ -1761,7 +1762,7 @@ HighOrderPrior
   - [`reconstruct_prior`](@ref)
   - [`port_opt_view`](@ref)
 """
-@concrete struct HighOrderPrior <: AbstractPriorResult
+@concrete struct HighOrderPrior{TE} <: AbstractPriorResult
     """
     $(field_dict[:pr])
     """
@@ -1797,7 +1798,7 @@ HighOrderPrior
     """
     $(field_dict[:eoc_hop])
     """
-    eoc::Tuple{Option{<:Real}, Option{<:Real}}
+    eoc::Tuple{Union{Nothing, TE}, Union{Nothing, TE}}
     """
     $(field_dict[:fpr])
     """
@@ -1868,10 +1869,11 @@ HighOrderPrior
                       ConflictingArgumentError("the factor low order prior is reachable two ways, as `fpr.pr` and as `pr.fpr`, and they must be the same object, but they differ. `fpr.pr` is the distribution the factor co-moments were computed against, so a mismatch would make `hop.fpr.mu` and `hop.f_mu` disagree with no way to tell which is right. Build the nested block from the wrapped prior's own factor block: `HighOrderPrior(; pr = pr.fpr, kt = ...)`."))
         end
         assert_moment_counts(eoc)
-        # `eoc` is not a type parameter: whether an entry is `nothing` depends on a value, so
-        # a type parameter would make the result type a guess for inference (issue #2186).
+        # `new` converts each count to the element type of the moments of `pr`, so the type
+        # of the result does not depend on which count is `nothing`, as in `LowOrderPrior`.
+        TE = promote_type(eltype(pr.mu), eltype(pr.sigma))
         ps = (pr, kt, D2, L2, S2, sk, V, skmp, fpr)
-        return new{map(typeof, ps)...}(pr, kt, D2, L2, S2, sk, V, skmp, eoc, fpr)
+        return new{TE, map(typeof, ps)...}(pr, kt, D2, L2, S2, sk, V, skmp, eoc, fpr)
     end
 end
 function HighOrderPrior(; pr::AbstractPriorResult, kt::Option{<:MatNum} = nothing,

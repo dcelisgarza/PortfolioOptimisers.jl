@@ -3970,7 +3970,10 @@ end
                        ss_gaps = ss_gaps,
                        pc = (; X = nothing, w = fill(0.25, 4), pe2 = nothing))
     v = PO.port_opt_view(lo, [1, 3])
-    @test v.ss_gaps === ss_gaps
+    # The constructor stores the marks as a `BitVector`, and the view forwards that vector.
+    @test lo.ss_gaps isa BitVector
+    @test lo.ss_gaps == ss_gaps
+    @test v.ss_gaps === lo.ss_gaps
     @test isnothing(v.pc)
     @test isnothing(v.o_X)
     @test v.mu == [0.02, 0.04]
