@@ -400,7 +400,7 @@ function finaliser_prior(wf::JuMPWeightFinaliser, ::Nothing,
     end
     return pr
 end
-function finaliser_prior(wf::JuMPWeightFinaliser, pe::Onl{<:TD{<:PrE_Pr}},
+function finaliser_prior(wf::JuMPWeightFinaliser, pe::Onl{<:PrE_Pr},
                          pr::Option{<:AbstractPriorResult}, rd::Option{<:ReturnsResult})
     # The assertion keeps `nothing` out of the inferred prior, so a head that gives a prior
     # infers no branch of the block that reads none.
