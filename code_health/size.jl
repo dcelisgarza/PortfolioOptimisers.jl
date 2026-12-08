@@ -319,15 +319,20 @@ function render(m, recorded, accept_rise::Bool)
     limit = code_limit(rulings)
     measured = rows(m)
     rec = recorded_rows(recorded)
+    # A pair carries the row of the dead path to the new one, so a renamed file over the threshold
+    # keeps its ceiling. Without the row, the new path takes the threshold, and the rename of a
+    # held file reads as a rise.
+    carried = Dict{String, Any}(rec)
     if !isempty(rec)
         missing_rows, dead_rows = CodeHealth.set_differences(m.files, collect(keys(rec)))
         equal(a, b) = all(k -> get(a, k, 0) == get(b, k, 0), ROW_NUMBERS)
         pairs, _, _ = CodeHealth.pair_renames(dead_rows, missing_rows, rec, measured, equal)
         for (dead, new) in pairs
             println("Paired the row of ", dead, " with ", new, ", which measures the same.")
+            carried[new] = rec[dead]
         end
     end
-    rs = size_rises(rec, measured, limit)
+    rs = size_rises(carried, measured, limit)
     if !isempty(rs) && !accept_rise
         CodeHealth.refuse_rise(NAME, rs)
     end

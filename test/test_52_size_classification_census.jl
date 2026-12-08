@@ -276,6 +276,30 @@ end
         @test isempty(rises(Dict{String, Any}(), Dict("a.jl" => row(500))))
     end
 
+    @testset "a rename of a file over the threshold keeps its ceiling" begin
+        #=
+        ADR 0074 pairs a dead row with an unnamed file of equal measurement and carries the row to
+        the new path. The refresh printed the pair and then measured the new path against no row,
+        so a pure rename of a file over the threshold took the threshold as its ceiling and was
+        refused as a rise (#2714). The threshold of the committed rulings is 500.
+        =#
+        counts(n) = Dict("code" => n, "doc" => 3, "comment" => 1, "blank" => 2,
+                         "include" => 0, "total" => n + 6)
+        row(n) = Dict(k => v for (k, v) in counts(n) if k != "include")
+        m(files) = (; files = collect(keys(files)), counts = files,
+                    provenance = ["julia" => "1", "julia_syntax" => "1", "commit" => "x"])
+        recorded = Dict("file" => Dict("src/old.jl" => row(800)))
+        text = redirect_stdout(devnull) do
+            return S.render(m(Dict("src/new.jl" => counts(800))), recorded, false)
+        end
+        @test occursin("\"src/new.jl\" = { code = 800,", text)
+        @test !occursin("src/old.jl", text)
+        # A file that pairs with no row is an added file, and over the threshold it is refused.
+        @test_throws S.CodeHealth.RefreshRefused redirect_stdout(devnull) do
+            return S.render(m(Dict("src/new.jl" => counts(801))), recorded, false)
+        end
+    end
+
     # ---------------------------------------------------------------- the `measure` verb
 
     @testset "measure names one file's count and its ceiling" begin
