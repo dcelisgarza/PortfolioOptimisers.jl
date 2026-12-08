@@ -301,6 +301,9 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
         @test quiet(() -> po.project(EntropicProjection(), resolve(fset, 6), w, w, only6,
                                      st)) == w
         @test occursin("two cells of no asset", only(st.held).reason)
+        # The remedy of the error ends with a full stop, and the reason writes one stop.
+        @test occursin("`FactorSpace(; re = Regression(; M = M))`. The step trades nothing",
+                       only(st.held).reason)
         # The rule mask and the mask of the set prior share no asset.
         af = trues(T, N)
         af[1:3, 2] .= false

@@ -914,8 +914,9 @@ function projection_entry(set::ProgrammeAllocationSet, w::AbstractVector,
         if !(isa(err, NoInvestableAssetError) || isa(err, SingularFitError))
             rethrow()
         end
+        # A message that ends with a remedy ends with a full stop already.
         record_held_step!(step,
-                          "$(err.msg). The step trades nothing until the rows leave the set an asset",
+                          "$(chopsuffix(err.msg, ".")). The step trades nothing until the rows leave the set an asset",
                           nothing)
         return nothing
     end
