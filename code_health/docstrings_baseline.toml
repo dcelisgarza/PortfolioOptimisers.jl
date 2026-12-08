@@ -193,7 +193,7 @@ commit = "b0bd54d7d67"
 "src/06_Distance/03_DistanceDistance.jl" = { so_opener = 2, private_word = 2, words = 846 }
 "src/06_Distance/04_Similarity.jl" = { long_sentence = 6, so_opener = 1, private_word = 2, unknown_section = 9, words = 3396 }
 "src/06_Distance/05_FeatureDistance.jl" = { long_sentence = 21, long_paragraph = 8, modal = 2, so_opener = 4, rationale = 6, private_word = 3, summary_long = 1, words = 8964 }
-"src/06_Distance/06_FeatureDistanceActiveRows.jl" = { long_sentence = 9, long_paragraph = 2, modal = 1, so_opener = 3, words = 4236 }
+"src/06_Distance/06_FeatureDistanceActiveRows.jl" = { long_sentence = 9, long_paragraph = 2, modal = 1, so_opener = 3, words = 4626 }
 "src/06_Distance/07_BlendDistance.jl" = { long_sentence = 16, so_opener = 8, private_word = 1, summary_link = 2, summary_long = 1, unknown_section = 1, words = 2954 }
 "src/07_JuMPModelOptimisation.jl" = { long_sentence = 1, so_opener = 2, words = 1236 }
 "src/08_Phylogeny/01_Base_Phylogeny.jl" = { long_sentence = 9, modal = 1, so_opener = 15, rationale = 3, private_word = 1, unknown_section = 21, words = 5649 }
@@ -212,7 +212,7 @@ commit = "b0bd54d7d67"
 "src/08_Phylogeny/08_Network/03_NetworkGraph.jl" = { long_sentence = 2, modal = 2, rationale = 2, private_word = 1, unknown_section = 4, words = 2043 }
 "src/08_Phylogeny/08_Network/04_Separation.jl" = { long_sentence = 6, long_paragraph = 1, so_opener = 1, rationale = 1, private_word = 1, unknown_section = 14, words = 2853 }
 "src/08_Phylogeny/08_Network/05_ExogenousNetwork.jl" = { long_sentence = 4, so_opener = 1, unknown_section = 5, words = 1714 }
-"src/08_Phylogeny/09_Centrality/01_Centrality.jl" = { long_sentence = 5, rationale = 1, private_word = 5, bold_label = 3, unknown_section = 6, words = 4375 }
+"src/08_Phylogeny/09_Centrality/01_Centrality.jl" = { long_sentence = 5, rationale = 1, private_word = 5, bold_label = 3, unknown_section = 6, words = 4411 }
 "src/08_Phylogeny/09_Centrality/02_CentralityPolarity.jl" = { long_paragraph = 1, rationale = 1, private_word = 3, unknown_section = 4, words = 648 }
 "src/08_Phylogeny/09_Centrality/03_CentralityEstimator.jl" = { long_sentence = 1, private_word = 1, words = 596 }
 "src/08_Phylogeny/09_Centrality/04_CentralityQueries.jl" = { long_sentence = 1, so_opener = 1, private_word = 9, unknown_section = 4, words = 1124 }
@@ -222,7 +222,7 @@ commit = "b0bd54d7d67"
 "src/08_Phylogeny/13_Seriation.jl" = { long_sentence = 8, modal = 1, summary_link = 1, words = 1325 }
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { long_sentence = 10, modal = 2, so_opener = 3, private_word = 1, summary_link = 2, summary_long = 1, words = 2267 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { long_paragraph = 2, so_opener = 3, words = 1465 }
-"src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { long_sentence = 50, modal = 3, so_opener = 1, rationale = 2, private_word = 7, notjust = 1, words = 8433 }
+"src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { long_sentence = 50, modal = 3, so_opener = 1, rationale = 2, private_word = 7, notjust = 1, words = 8519 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { long_sentence = 20, long_paragraph = 1, modal = 2, semicolon = 1, rationale = 4, words = 4816 }
 "src/09_ConstraintGeneration/03_RiskBudgetConstraintGeneration.jl" = { long_sentence = 1, so_opener = 2, rationale = 1, words = 1896 }
 "src/09_ConstraintGeneration/04_PhylogenyConstraintGeneration.jl" = { long_sentence = 4, modal = 1, so_opener = 5, summary_long = 1, words = 3294 }
@@ -320,7 +320,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { so_opener = 5, rationale = 1, words = 1049 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { long_sentence = 13, long_paragraph = 1, so_opener = 18, section_order = 1, words = 5636 }
 "src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { long_sentence = 4, so_opener = 3, private_word = 1, summary_long = 1, words = 2354 }
-"src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { long_sentence = 22, modal = 5, so_opener = 5, rationale = 1, private_word = 3, words = 4084 }
+"src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { long_sentence = 22, modal = 5, so_opener = 5, rationale = 1, private_word = 3, words = 4445 }
 "src/17_Optimisation/01_Base_Optimisation/06_PanelCollapse.jl" = { long_sentence = 35, long_paragraph = 2, modal = 1, so_opener = 17, rationale = 1, summary_long = 2, words = 4981 }
 "src/17_Optimisation/01_Base_Optimisation/07_ResultInvestableView.jl" = { long_sentence = 11, so_opener = 7, words = 1694 }
 "src/17_Optimisation/01_Base_Optimisation/08_UniverseAxisOrder.jl" = { long_sentence = 2, so_opener = 1, rationale = 1, summary_link = 1, summary_long = 1, words = 1234 }
@@ -413,7 +413,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_b.jl" = { long_sentence = 42, long_paragraph = 9, modal = 4, so_opener = 21, bold_label = 3, words = 6531 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { long_sentence = 18, long_paragraph = 1, modal = 1, so_opener = 3, summary_link = 1, summary_long = 1, words = 2828 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { long_sentence = 3, long_paragraph = 2, so_opener = 4, words = 1536 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { long_sentence = 22, long_paragraph = 3, modal = 5, so_opener = 7, words = 4042 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { long_sentence = 22, long_paragraph = 3, modal = 5, so_opener = 7, words = 4091 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { long_sentence = 64, long_paragraph = 5, modal = 3, semicolon = 2, so_opener = 8, history = 1, endash = 1, words = 7525 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { long_sentence = 4, summary_long = 1, words = 1279 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { long_sentence = 19, modal = 2, so_opener = 5, words = 3615 }
