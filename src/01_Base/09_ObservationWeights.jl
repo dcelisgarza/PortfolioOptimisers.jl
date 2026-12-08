@@ -671,6 +671,7 @@ end
 """
     has_positive_weight(w::Nothing, T::Integer) -> Bool
     has_positive_weight(w::AbstractVector, T::Integer) -> Bool
+    has_positive_weight(w::StatsBase.AbstractWeights, T::Integer) -> Bool
 
 Answer whether a sample of `T` observations under the weights `w` holds an observation of positive weight.
 
@@ -682,6 +683,7 @@ The method that Julia selects on the type of `w` is the algorithm.
 
  1. `nothing`: every observation weighs one, so answer `T > 0`.
  2. A weight vector: answer whether an entry of `w` is above zero.
+ 3. A `StatsBase.AbstractWeights`: read the sum that it stores. A sum above zero needs an entry above zero, so answer `true`. Otherwise read the entries as step 2 does, because an entry below zero can offset an entry above zero.
 
 # Arguments
 
@@ -703,6 +705,11 @@ function has_positive_weight(::Nothing, T::Integer)
 end
 function has_positive_weight(w::AbstractVector, ::Integer)
     return any(x -> x > zero(x), w)
+end
+function has_positive_weight(w::StatsBase.AbstractWeights, ::Integer)
+    # The stored sum answers the common case with no pass over the entries.
+    sw = sum(w)
+    return sw > zero(sw) || any(x -> x > zero(x), w)
 end
 """
     fit_observation_weights(w::Option{<:Union{ObsWeights, VecNum}}, X::VecNum_MatNum;

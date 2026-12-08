@@ -28,7 +28,7 @@ commit = "b0bd54d7d67"
 "src/01_Base/06_Messages.jl" = { long_sentence = 10, long_paragraph = 5, so_opener = 1, rationale = 1, private_word = 2, notjust = 1, words = 3375 }
 "src/01_Base/07_Errors.jl" = { long_sentence = 5, long_paragraph = 1, summary_link = 2, summary_long = 4, words = 1431 }
 "src/01_Base/08_TypeAliases.jl" = { long_sentence = 5, so_opener = 1, words = 1621 }
-"src/01_Base/09_ObservationWeights.jl" = { long_sentence = 4, so_opener = 1, private_word = 1, bold_label = 4, no_typedef = 1, unknown_section = 3, words = 3108 }
+"src/01_Base/09_ObservationWeights.jl" = { long_sentence = 4, so_opener = 1, private_word = 1, bold_label = 4, no_typedef = 1, unknown_section = 3, words = 3148 }
 "src/01_Base/10_Assertions.jl" = { long_sentence = 5, so_opener = 2, section_order = 1, words = 2363 }
 "src/01_Base/13_KappaLog.jl" = { long_sentence = 1, words = 167 }
 "src/01_Base/14_PartialFit.jl" = { long_sentence = 4, so_opener = 9, rationale = 1, private_word = 1, words = 2791 }
