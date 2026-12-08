@@ -103,9 +103,9 @@ i_fdry = findfirst(==("Foundry"), supply1.nodes)
 #=
 The credit graph is a block: two banks in the rows, the firms they lend to in the columns, and
 the share of the loan book of the bank in each cell. A bank depends on its borrowers, so an edge
-goes from the bank to the firm. The nodes of a block are the sources, then the targets. The block
-form builds the same graph as the edge list of its cells that are not zero over those nodes, and
-it stores a sparse adjacency.
+goes from the bank to the firm. The nodes of a block are the sources, then each target that is not
+a source. The block form builds the same graph as the edge list of its cells that are not zero
+over those nodes, and it stores a sparse adjacency.
 =#
 
 lenders = ["JPM", "BAC"]
@@ -173,9 +173,10 @@ can change relation on its way: `JPM => HD => Logistics => CrudeOil`. A consumer
 graph apart cannot follow that path. A union joins the relations before the consumer reads them.
 
 [`graph_union`](@ref) builds the union of the graphs you hold. Its adjacency is the weighted sum of
-the adjacencies of the parts, over the union of their nodes. With `nrm = WeightShare()`, each part
-is first divided by the total weight along the direction of the consumer, so a relation with large
-numbers does not outweigh one with small numbers. A union with a series is a series.
+the adjacencies of the parts, over the union of their nodes. With `nrm = WeightShare()`, each edge
+of a part is first divided by the total weight of its node along the direction `dir`, the
+out-edges by default, so a relation with large numbers does not outweigh one with small numbers. A
+union with a series is a series.
 =#
 
 u = graph_union(supply, credit; nrm = WeightShare())
@@ -221,8 +222,9 @@ is the [`FeatureDistance`](@ref) that measures them. The defaults walk two hops 
 out-edges with the weight ``2^{-h}``, on the shares of the weights.
 
 The distance goes in the `de` field of a [`ClustersEstimator`](@ref), as any distance does. An
-asset that the walk cannot read is an asset with no edge along the walk. The banks have no edge in
-the supply graph, so the fit drops them with a log message, and they get a zero weight.
+asset that the walk cannot read is an asset that is not a node of the graph, or that has no edge
+along the walk. The banks are not nodes of the supply graph, so the fit drops them with a log
+message, and they get a zero weight.
 =#
 
 hrp_supply = HierarchicalRiskParity(;
@@ -288,7 +290,7 @@ pred_on = cross_val_predict(hrp_on, rd, OnlineIndexWalkForward(84, 42))
 
 The walk distance reads the graph alone, and the canonical [`Distance`](@ref) reads the
 correlation of the returns alone. [`BlendDistance`](@ref) joins the two. Each part computes its
-own distance matrix, and the default [`QuadraticBlend`](@ref) takes the root of the weighted sum
+own distance matrix, and the default [`QuadraticBlend`](@ref) takes the root of the weighted mean
 of their squares. The check rebuilds the blend from its parts.
 =#
 
@@ -354,8 +356,8 @@ P = phylogeny_matrix(xn, rd).X
 
 #=
 A centrality reads the direction of the edges. Along the out-edges, the in-degree of an asset,
-`DegreeCentrality(; kind = 1)`, counts the nodes that depend on it directly. An oil producer has
-three: `CrudeOil`, `NaturalGas` and a bank. A [`CentralityConstraint`](@ref) bounds the weighted
+`DegreeCentrality(; kind = 1)`, counts the nodes that depend on it directly, divided by the number
+of nodes less one. An oil producer has three: `CrudeOil`, `NaturalGas` and a bank. A [`CentralityConstraint`](@ref) bounds the weighted
 average centrality of the portfolio. We halve the centrality of the minimum-variance portfolio,
 so the portfolio holds less of the assets that many nodes depend on. The check reads the bound
 on the weights.
@@ -466,11 +468,16 @@ k_oil = findfirst(==("CrudeOil"), ex_path.nodes)
 #=
 The figure compares the exposure of the two portfolios to the eight nodes with the largest
 exposure of the minimum-variance portfolio. The cap lowers the exposure to `CrudeOil` and to the
-nodes on the paths to it, and it raises the exposure to the oil producers.
+nodes on the paths to it. It also lowers the exposure to the oil producers, although it holds more
+of them: the consumer firms that it sells reach `XOM` and `CVX` through crude oil, and that part is
+larger than the weight that it adds. The exposure to `Steel` stays at 100 %, because every held
+asset, the oil producers included, reaches it.
 =#
 
 top_nodes = df_mv.node[1:8]
 node_total(df, n) = only(df.total[df.node .== n])
+@assert all(n -> node_total(df_cap, n) < node_total(df_mv, n), ["XOM", "CVX"])
+@assert node_total(df_cap, "Steel") ≈ node_total(df_mv, "Steel") ≈ 1
 groupedbar(top_nodes,
            hcat([node_total(df_mv, n) for n in top_nodes],
                 [node_total(df_cap, n) for n in top_nodes]);
