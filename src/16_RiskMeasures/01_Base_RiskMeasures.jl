@@ -246,7 +246,7 @@ A risk measure divides by the sum of its observation weights, so it has no value
  1. Resolve `w` with [`get_observation_weights`](@ref). `nothing` stays `nothing`.
  2. Validate the values of the resolved weights with [`assert_nonempty_nonneg_finite_val`](@ref). A `StatsBase.AbstractWeights` was validated by the constructor of its measure, but a [`DynamicAbstractWeights`](@ref) and the weights of a prior result were not.
  3. Check that the length of the weights equals `size(X, 1)`.
- 4. Check that the weights sum to more than zero.
+ 4. Return the weights through [`fit_observation_weights`](@ref), which checks that an entry is above zero. A weighted fit of a moment reads the same rule.
 
 # Arguments
 
@@ -257,7 +257,7 @@ A risk measure divides by the sum of its observation weights, so it has no value
 
   - The resolved weights are not empty, finite and nonnegative, through [`assert_nonempty_nonneg_finite_val`](@ref).
   - `length(w) == size(X, 1)`. Otherwise a `DimensionMismatch` is raised.
-  - `sum(w) > 0`, so at least one observation carries weight. Otherwise a [`SingularFitError`](@ref) is raised.
+  - An entry of `w` is above zero, so at least one observation carries weight, see [`has_positive_weight`](@ref). Otherwise [`fit_observation_weights`](@ref) raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -267,23 +267,21 @@ A risk measure divides by the sum of its observation weights, so it has no value
 
   - [`get_observation_weights`](@ref)
   - [`assert_nonempty_nonneg_finite_val`](@ref)
+  - [`fit_observation_weights`](@ref)
   - [`SingularFitError`](@ref)
   - [`ObsWeights`](@ref)
 """
 function checked_observation_weights(w::Option{<:Union{ObsWeights, VecNum}},
                                      X::VecNum_MatNum)
     w = get_observation_weights(w, X)
-    if isnothing(w)
-        return w
+    if !isnothing(w)
+        assert_nonempty_nonneg_finite_val(w, :w)
+        T = size(X, 1)
+        @argcheck(length(w) == T,
+                  DimensionMismatch("length(w) == size(X, 1) must hold: a risk measure reads one observation weight for each observation. Got\nlength(w) => $(length(w))\nsize(X, 1) => $T"))
     end
-    assert_nonempty_nonneg_finite_val(w, :w)
-    T = size(X, 1)
-    @argcheck(length(w) == T,
-              DimensionMismatch("length(w) == size(X, 1) must hold: a risk measure reads one observation weight for each observation. Got\nlength(w) => $(length(w))\nsize(X, 1) => $T"))
-    sw = sum(w)
-    @argcheck(zero(sw) < sw,
-              SingularFitError("the observation weights of the risk measure have no entry above zero over the window, so no observation carries weight, and the measure has no value. A view that cuts fixed weights to the observations of the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
-    return w
+    # The rule of a sample with no positive weight is the rule of every weighted fit (#2707).
+    return fit_observation_weights(w, X)
 end
 """
     assert_half_open_unit_interval(val::Number, sym::Sym_Str = :val)

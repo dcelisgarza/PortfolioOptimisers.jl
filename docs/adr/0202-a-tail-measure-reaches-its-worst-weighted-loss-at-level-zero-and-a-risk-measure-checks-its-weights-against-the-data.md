@@ -98,8 +98,10 @@ view can make them, so the constructor cannot refuse them.
 The constructor of each risk measure now calls `assert_nonempty_nonneg_finite_val`, as the moment
 estimators and `MeanValue` do, and `assert_observation_weights` is gone: a view cannot make an
 empty, negative or non-finite weight vector. `checked_observation_weights` keeps the length rule
-and adds the sum rule for every form of the weights, fixed or dynamic. It raises a
-`SingularFitError` when no weight is above zero. `covered_solve` catches that error, so a solve
+and adds the sum rule for every form of the weights, fixed or dynamic. It reads that rule
+through `fit_observation_weights`, the function of the weighted fits of the moments (#2707), so
+one function holds the rule for a fit and for a risk measure. It raises a `SingularFitError` when
+no weight is above zero. `covered_solve` catches that error, so a solve
 over such a window returns an `OptimisationFailure` with `NaN` weights, and its fallback chain
 runs, as a solve over a window that covers no asset does. A direct call of the measure or of
 `expected_risk` gets the error.

@@ -705,16 +705,16 @@ function has_positive_weight(w::AbstractVector, ::Integer)
     return any(x -> x > zero(x), w)
 end
 """
-    fit_observation_weights(w::Option{<:ObsWeights}, X::VecNum_MatNum; kwargs...)
-        -> Option{<:VecNum}
+    fit_observation_weights(w::Option{<:Union{ObsWeights, VecNum}}, X::VecNum_MatNum;
+                            kwargs...) -> Option{<:VecNum}
 
 Return the observation weights that a fit over the sample `X` reads, or `nothing`.
 
-A weighted fit divides by the sum of its observation weights. Weights with no entry above zero have no such sum, so the fit has no value. A view can cut a fixed weight vector to such a window, and a [`DynamicAbstractWeights`](@ref) can resolve to such weights. The weights are thus a value of the window, as the centre of [`robust_centre`](@ref) is, and the function raises a [`SingularFitError`](@ref). A prior catches it and gives the `NaN` estimate, and a solve over that prior falls back.
+A weighted fit, and a weighted risk measure, divide by the sum of their observation weights. Weights with no entry above zero have no such sum, so the fit has no value. A view can cut a fixed weight vector to such a window, and a [`DynamicAbstractWeights`](@ref) can resolve to such weights. The weights are thus a value of the window, as the centre of [`robust_centre`](@ref) is, and the function raises a [`SingularFitError`](@ref). A prior catches it and gives the `NaN` estimate, and a solve over that prior falls back. A risk measure reads the rule through [`checked_observation_weights`](@ref), and a solve catches its error too, see [`covered_solve`](@ref).
 
 # Arguments
 
-  - $(arg_dict[:oow])
+  - $(arg_dict[:oow]) A resolved weight vector passes unchanged.
   - `X`: The sample of the fit.
   - `kwargs...`: More keyword arguments for [`get_observation_weights`](@ref). A matrix sample passes `dims` here.
 
@@ -731,12 +731,14 @@ A weighted fit divides by the sum of its observation weights. Weights with no en
 
   - [`get_observation_weights`](@ref)
   - [`has_positive_weight`](@ref)
+  - [`checked_observation_weights`](@ref)
   - [`SingularFitError`](@ref)
 """
-function fit_observation_weights(w::Option{<:ObsWeights}, X::VecNum_MatNum; kwargs...)
+function fit_observation_weights(w::Option{<:Union{ObsWeights, VecNum}}, X::VecNum_MatNum;
+                                 kwargs...)
     wv = get_observation_weights(w, X; kwargs...)
     @argcheck(isnothing(wv) || has_positive_weight(wv, length(wv)),
-              SingularFitError("the observation weights of the fit have no entry above zero over the window, so no observation carries weight. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
+              SingularFitError("the observation weights have no entry above zero over the window, so no observation carries weight, and the fit or the risk measure that reads them has no value. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
     return wv
 end
 export KishObservationCount
