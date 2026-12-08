@@ -68,8 +68,9 @@ PortfolioOptimisers.retry_cost(::ShortCashRetry, cash::NTuple{2, Number}) = abs(
             u = rand(rng) * 0.6 + 0.02
             count(>(0), w) * u < 1 && continue
             wb = WeightBounds(; lb = 0.0, ub = u)
-            wp = owb(tf(), wb, w)
-            we = owb(tf(; wr = EvenRedistribution()), wb, w)
+            # The projections hold at `rtol = 0`, where each nonzero weight is held.
+            wp = owb(tf(; wr = ProportionalRedistribution(; rtol = 0)), wb, w)
+            we = owb(tf(; wr = EvenRedistribution(; rtol = 0)), wb, w)
             h = w .> 0
             euc = zero(w)
             euc[h] = PO.euclidean_weight_projection(w[h], wb)
@@ -83,7 +84,7 @@ PortfolioOptimisers.retry_cost(::ShortCashRetry, cash::NTuple{2, Number}) = abs(
         # A short side is the mirror: the projection of its absolute weights.
         w = [0.5, 0.3, 0.2, -0.45, -0.3, -0.05, -0.2]
         wb = WeightBounds(; lb = -0.35, ub = 1.0)
-        ws = owb(tf(), wb, w)
+        ws = owb(tf(; wr = ProportionalRedistribution(; rtol = 0)), wb, w)
         @test ws[1:3] == w[1:3]
         @test -ws[4:7] ≈
               PO.entropic_weight_projection(-w[4:7], WeightBounds(; lb = 0.0, ub = 0.35))
@@ -887,5 +888,36 @@ PortfolioOptimisers.retry_cost(::ShortCashRetry, cash::NTuple{2, Number}) = abs(
         @test rc isa OptimisationSuccess
         @test wo ≈ [0.3, 0.15, 0.25]
         @test meets(wf, wb, wo, 0.7)
+    end
+    @testset "A weight that a solver left near zero takes no part of a mass (#2691)" begin
+        # The cap of asset 1 frees 0.1. Assets 3 and 4 hold weights that a conic solver
+        # leaves at an asset it does not hold, so the mass goes to asset 2 alone.
+        w = [0.6, 0.4 - 4e-7, 1e-7, 3e-7]
+        wb = WeightBounds(; lb = 0.0, ub = 0.5)
+        for wr in (EvenRedistribution(), ProportionalRedistribution())
+            wo = owb(tf(; wr = wr), wb, w)
+            @test wo[1] == 0.5
+            @test wo[2] ≈ 0.5 - 4e-7
+            @test wo[3:4] == w[3:4]
+        end
+        # At `rtol = 0` each nonzero weight is held, so the even rule gives a third of the
+        # mass to each of the assets 2, 3 and 4.
+        we = owb(tf(; wr = EvenRedistribution(; rtol = 0)), wb, w)
+        @test we ≈ [0.5, 0.4 - 4e-7 + 0.1 / 3, 1e-7 + 0.1 / 3, 3e-7 + 0.1 / 3]
+        # Under a threshold the asset near zero goes, and its mass goes to the held assets.
+        wf = tf(; lt = Threshold(0.01), wr = EvenRedistribution())
+        wb = WeightBounds(; lb = 0.0, ub = 0.55)
+        wo = owb(wf, wb, w)
+        @test wo ≈ [0.55, 0.45, 0.0, 0.0]
+        @test meets(wf, wb, wo, 1.0)
+        # The largest receiver is held, so a side whose receivers are all near zero still
+        # takes the mass, and no book that the rule placed before fails now.
+        w = [0.5, 0.5, 1e-7]
+        wb = WeightBounds(; lb = 0.0, ub = 0.45)
+        for wr in (EvenRedistribution(), ProportionalRedistribution())
+            rc, wo = PO.finalise_weight_bounds(tf(; wr = wr), wb, w)
+            @test rc isa OptimisationSuccess
+            @test wo ≈ [0.45, 0.45, 0.1 + 1e-7]
+        end
     end
 end

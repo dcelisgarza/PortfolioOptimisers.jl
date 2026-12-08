@@ -729,7 +729,7 @@ w_{i} = 0 \\quad &\\textrm{or} \\quad t_{i} \\leq \\sigma w_{i} \\leq c_{i}\\,, 
 \\end{align}
 ```
 
-A forced asset holds ``f_{i} \\leq \\sigma w_{i} \\leq c_{i}`` with no zero. When only the caps bind on a side, the result of [`ProportionalRedistribution`](@ref) is the entropic projection of the side, ``\\sigma w_{i} = \\min(Z \\sigma w_{0,i},\\, c_{i})``. The result of [`EvenRedistribution`](@ref) is then the Euclidean projection of the held weights of the side, ``\\sigma w_{i} = \\min(\\sigma w_{0,i} + \\theta,\\, c_{i})``. ``Z`` and ``\\theta`` restore ``X_{\\sigma}``.
+A forced asset holds ``f_{i} \\leq \\sigma w_{i} \\leq c_{i}`` with no zero. When only the caps bind on a side, and the rule has `rtol = 0`, the result of [`ProportionalRedistribution`](@ref) is the entropic projection of the side, ``\\sigma w_{i} = \\min(Z \\sigma w_{0,i},\\, c_{i})``. The result of [`EvenRedistribution`](@ref) is then the Euclidean projection of the held weights of the side, ``\\sigma w_{i} = \\min(\\sigma w_{0,i} + \\theta,\\, c_{i})``. ``Z`` and ``\\theta`` restore ``X_{\\sigma}``. Under a positive `rtol`, a weight that the rule does not read as held keeps its value and takes no part of the mass.
 
 Where:
 
@@ -798,7 +798,8 @@ ThresholdWeightFinaliser
      lt ┼ Threshold
         │   val ┴ Float64: 0.05
      st ┼ nothing
-     wr ┼ ProportionalRedistribution()
+     wr ┼ ProportionalRedistribution
+        │   rtol ┴ Float64: 0.0001
   d_src ┼ NoDeficitSource()
   retry ┼ FailureRetry()
     net ┴ Bool: true

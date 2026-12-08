@@ -11,7 +11,7 @@ EuclideanWeightFinaliser
 EntropicWeightFinaliser
 ```
 
-The threshold finaliser below removes each held weight under a least absolute weight, holds the bounds, and moves the mass inside each side by a rule of [`AbstractWeightRedistributionAlgorithm`](@ref). It needs no solver. When only the caps bind on a side, the result of [`ProportionalRedistribution`](@ref) is the entropic projection of that side. Each optimiser with a `wf` field resolves its thresholds against the universe of the fit with [`weight_finaliser_constraints`](@ref).
+The threshold finaliser below removes each held weight under a least absolute weight, holds the bounds, and moves the mass inside each side by a rule of [`AbstractWeightRedistributionAlgorithm`](@ref). It needs no solver. When only the caps bind on a side, the result of [`ProportionalRedistribution`](@ref) with `rtol = 0` is the entropic projection of that side. Each optimiser with a `wf` field resolves its thresholds against the universe of the fit with [`weight_finaliser_constraints`](@ref).
 
 ```@docs
 ThresholdWeightFinaliser

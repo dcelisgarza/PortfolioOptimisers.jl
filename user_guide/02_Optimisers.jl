@@ -226,6 +226,35 @@ res_nco = optimise(NestedClustered(; pe = pr, cle = clr,
                                                    opt = JuMPOptimiser(; slv = slv))), rd)
 
 #=
+### 4.1 Blend
+
+[`Blend`](@ref) is the meta-optimiser with no outer problem. It fits its members, reads their
+weights, and takes their weighted mean under member weights, `scale`, that you fix. It
+costs one fit for each member. [`Stacking`](@ref) lets the data choose the weights of its
+members, and a `Blend` keeps the weights that you set. With no `scale`, the mean is the equal
+mean. A member is an optimiser, a fitted result, or a [`Pipeline`](@ref).
+
+The same constructor blends the best few candidates of a hyperparameter search. `Blend(res)`
+takes the candidates that a search kept, and `scale = InverseRankWeight()` weighs each one by the
+inverse of its rank. See [Blend](@ref example-blend) for the candidates, the rules that weigh
+them, and the online step.
+=#
+
+res_bl = optimise(Blend(;
+                        members = [InverseVolatility(),
+                                   MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slv))],
+                        scale = [1, 3]), rd)
+res_bl.w ≈ (res_iv.w + 3 * res_mr.w) / 4
+
+#=
+A meta-optimiser fails when one of its sub-portfolios fails, unless you say how many must solve. `min_solved` of [`NestedClustered`](@ref), [`Stacking`](@ref) and
+[`SubsetResampling`](@ref) takes a [`CountOf`](@ref) or a [`FractionOf`](@ref) of the
+sub-portfolios. The meta-optimiser drops the ones that failed, logs a warning that names them, and
+answers with the rest. A dropped sub-portfolio gets a zero weight. See
+[Meta Optimisers](@ref example-meta-optimisers) for a stack that drops a failed member.
+=#
+
+#=
 ## 5. Comparing the families
 
 We print the weights of the six optimisers in one table and plot them. The naive rules, risk

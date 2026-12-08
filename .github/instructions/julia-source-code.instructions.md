@@ -540,7 +540,8 @@ Prefer the third form, a method that forwards the field as an argument, to a met
 type parameter of the struct by its position, such as `Variance{<:Any, <:DeferredQuantity}`. The
 position of a parameter moves when a field is added, and two such bounds can intersect at
 `Union{}`, which JET reports (#1759). Run the JET gate, `code_health/jet.jl`, scoped to the branch
-after a split.
+after a split. A method that already bounds a parameter by its position stays, and § *A bound on a
+type parameter by its position is guarded by a census* states how the census checks it.
 
 When the type that the condition tests is an extension point, the method for the general case
 takes the abstract type, and the method for the known case takes the concrete type. A user's
@@ -572,6 +573,44 @@ to settle their ambiguities, which is harder to read than the branch.
 `test/test_79_type_decided_early_return_census.jl` gates the rule over `src/` and `ext/`. Its
 `RUN_TIME` list names each site of a field that declares a `Union`, with its reason, and every
 other early exit on a type fails it.
+
+### A bound on a type parameter by its position is guarded by a census
+
+A method such as `prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing}, X)` selects on the third type
+parameter of `EmpiricalPrior`, which is the type of its field `horizon`. The library keeps this
+dispatch: it is correct and fast, and the ruling of 2026-12-07 (#2695) keeps each such method.
+The research ticket #2696 asks whether a method that forwards the field is worth a rewrite. Do not
+rewrite one until it rules.
+
+The dispatch breaks when a field moves. A field added before `horizon`, or a parameter moved or
+removed, makes the method read another field. Julia gives no error at the definition, and the call
+takes another method or none (#2662). `test/test_91_positional_parameter_census.jl` gates it:
+
+- `code_health/positional_parameters_baseline.toml` holds one row for each struct that a method of
+  the package or of a loaded extension reads by position. The row maps each parameter that a
+  method reads to the fields whose declared type uses that parameter.
+- A parameter is read by position when its bound is narrower than the bound that the struct
+  declares, or when the signature or the body of the method uses its type variable again. The
+  census reads the bound of an argument, of a typed keyword, of a closure and of a constructor such
+  as `S{Nothing}(b)`. It also reads each bound that the body of a method makes, such as
+  `isa(ucs, EllipsoidalUncertaintySet{<:Any, <:Any, <:MuUncertaintySetClass})`, a type assertion
+  or an alias of `S{Nothing}`. A type, a `where` variable or a value of the run time in a position
+  reads it there. The constructor that a struct definition writes, and the `new{...}` of a
+  constructor, are not readers.
+- The census fails when the map of a row changes, when a method reads a struct or a parameter that
+  no row records, and when a row records one that no method reads. Each failure names every method
+  that reads the struct, with its file and line. A closure that a macro writes with no line is
+  named by the method that makes it.
+
+When a change of a struct fails the census, make each method that it names read the field that it
+means, then refresh the baseline:
+
+```bash
+julia -t 1 --project=test code_health/positional_parameters.jl refresh
+```
+
+The command with no argument prints the report of the test. A new method that reads a parameter
+that a row already records changes no row.
 
 ## A unit that offers nothing but indirection is inlined
 
