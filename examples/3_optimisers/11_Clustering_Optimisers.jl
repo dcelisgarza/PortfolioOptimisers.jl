@@ -307,7 +307,7 @@ pretty_table(DataFrame("Linkage" => first.(linkages),
 `Clustering.cutree` replays the merges in the order of the raw heights, so it needs a parent after
 its children and throws a `BoundsError` on an inversion. [`cut_dendrogram`](@ref) cuts in the order of
 [`cophenetic_heights`](@ref), which are the raw heights made monotone, so it gives exactly `k`
-clusters on any tree. On a tree with no inversion the two agree.
+clusters on any tree. On a tree with no inversion the two give the same labels.
 =#
 
 hc = clrs["Centroid"].res
