@@ -17,7 +17,7 @@ using TOML
 # doctest driver hold for their run.
 include("julia_slot.jl")
 
-export Definition, Reviewed, Finding, Rise, RefreshRefused, run_script
+export Definition, Reviewed, Finding, Move, RefreshRefused, run_script
 
 # --- what one measurement says about one definition -------------------------
 #
@@ -31,7 +31,7 @@ export Definition, Reviewed, Finding, Rise, RefreshRefused, run_script
 One definition, as `code_health/complexity.jl` measures it and the scheduled job reports it. ADR
 0078 asks the issue body for the worst definitions **by name and line**, so the line is carried
 through the measurement rather than measured a second time. Nothing here reaches a baseline file: a
-row records the maximum and the sum alone.
+row records the maximum alone.
 """
 struct Definition
     name::String
@@ -1681,12 +1681,13 @@ end
 # --- the ratchet -----------------------------------------------------------
 
 """
-    Rise
+    Move
 
-One number that stands above the number the baseline records for it. `group` names the JET run, or
-is empty where the generated file has no runs.
+One number of the tree that differs from the number the baseline records for it. [`rises`](@ref)
+returns the numbers that stand above their row, and [`falls`](@ref) the numbers that stand below
+it. `group` names the JET run, or is empty where the generated file has no runs.
 """
-struct Rise
+struct Move
     group::String
     key::String
     metric::String
@@ -1695,7 +1696,7 @@ struct Rise
 end
 
 """
-    rises(recorded, measured, metrics; group = "") -> Vector{Rise}
+    rises(recorded, measured, metrics; group = "") -> Vector{Move}
 
 ADR 0076's pass rule, applied per key and per metric. The comparison is never per total, so a fall
 in one file cannot pay for a rise in another. Keys absent from either side are the business of
@@ -1703,19 +1704,45 @@ ADR 0074's set equality and are skipped here. A rise outside the [`GateScope`](@
 run is counted as foreign and dropped.
 """
 function rises(recorded, measured, metrics; group::AbstractString = "")
-    out = Rise[]
+    out = moves(>, recorded, measured, metrics, group)
+    filter!(r -> scoped(r.key), out)
+    return out
+end
+
+"""
+    falls(recorded, measured, metrics; group = "") -> Vector{Move}
+
+Every number that the baseline records above the tree, per key and per metric. ADR 0073 records a
+fall only when someone runs `refresh`, so a row stands above the tree from the commit that lowered
+the number until the next refresh, and `check` passes it. A fall never fails a run: the gate names
+it, and the refresh records it (#2714). A fall outside the [`GateScope`](@ref) of a scoped run is
+dropped and is not counted as foreign, because it fails nothing.
+"""
+function falls(recorded, measured, metrics; group::AbstractString = "")
+    out = moves(<, recorded, measured, metrics, group)
+    filter!(r -> answers_for(r.key), out)
+    return out
+end
+
+"""
+    moves(cmp, recorded, measured, metrics, group) -> Vector{Move}
+
+Every number of `measured` for which `cmp(new, old)` holds against its row in `recorded`, sorted.
+Keys absent from either side are the business of ADR 0074's set equality and are skipped.
+"""
+function moves(cmp, recorded, measured, metrics, group::AbstractString)
+    out = Move[]
     for (key, new) in measured
         old = get(recorded, key, nothing)
         if old === nothing
             continue
         end
         for m in metrics
-            if new[m] > old[m]
-                push!(out, Rise(group, key, m, old[m], new[m]))
+            if cmp(new[m], old[m])
+                push!(out, Move(group, key, m, old[m], new[m]))
             end
         end
     end
-    filter!(r -> scoped(r.key), out)
     return sort!(out; by = r -> (r.group, r.key, r.metric))
 end
 
@@ -1813,7 +1840,7 @@ Base.showerror(io::IO, e::RefreshRefused) = print(io, e.message)
 ADR 0073's refresh contract. A bare refresh lowers a number, so its diff is always an improvement
 and it is safe to run without thought. Recording a rise is a second, named act.
 """
-function refuse_rise(kind::AbstractString, rs::Vector{Rise})
+function refuse_rise(kind::AbstractString, rs::Vector{Move})
     io = IOBuffer()
     for r in rs
         g = isempty(r.group) ? "" : "[$(r.group)] "
@@ -1826,16 +1853,18 @@ end
 # --- reporting -------------------------------------------------------------
 
 """
-    annotate(path, message)
+    annotate(path, message; level = "error")
 
-One `::error` annotation per offending file, per ADR 0077. Outside CI the annotation syntax is
+One `::error` annotation per offending file, per ADR 0077, or one of another `level`, such as the
+`notice` of [`note_falls`](@ref). Outside CI the annotation syntax is
 dropped and the same text is printed plainly. The message repeats the path: GitHub moves `file=`
 into the metadata of the annotation, so the log of a failed run (`gh run view --log-failed`)
 would show the message with no file.
 """
-function annotate(path::AbstractString, message::AbstractString)
+function annotate(path::AbstractString, message::AbstractString;
+                  level::AbstractString = "error")
     if is_ci()
-        println("::error file=", path, "::", path, ": ", message)
+        println("::", level, " file=", path, "::", path, ": ", message)
     else
         println("  ", path, ": ", message)
     end
@@ -1851,13 +1880,14 @@ function step_summary(text::AbstractString)
 end
 
 """
-    rise_table(rises) -> String
+    move_table(moves) -> String
 
 The markdown table ADR 0077 writes to the step summary. It names every offending file, including
 one whose number rose because a Declaration Macro in another file changed, since such a file is
-absent from the diff and gets no annotation.
+absent from the diff and gets no annotation. [`note_falls`](@ref) writes the same table for the
+numbers that fell.
 """
-function rise_table(rs::Vector{Rise})
+function move_table(rs::Vector{Move})
     io = IOBuffer()
     grouped = any(r -> !isempty(r.group), rs)
     println(io, if grouped
@@ -1921,6 +1951,37 @@ function routes(; dismissal::Bool)
     return String(take!(io))
 end
 
+"""
+    note_falls(fs, command)
+
+Name each number that the baseline records above the tree, and the `command` that records the
+falls. The note never fails a run. A fall is the work of the branch that lowered the number, so
+the note reaches its author on that branch: in the output of a local `check`, and on CI as a
+`notice` annotation on the file and a table in the step summary (#2714). A key that names no file,
+such as a macro of the Expansion Bound, prints without an annotation.
+"""
+function note_falls(fs::Vector{Move}, command::AbstractString)
+    if isempty(fs)
+        return nothing
+    end
+    for f in fs
+        run = isempty(f.group) ? "" : " in run $(f.group)"
+        message = "$(f.metric) fell from $(f.old) to $(f.new)$run, and the baseline still " *
+                  "records $(f.old)."
+        if in_scope(f.key)
+            annotate(f.key, message; level = "notice")
+        else
+            println("  ", f.key, ": ", message)
+        end
+    end
+    println("NOTE: the baseline records ", length(fs),
+            " number(s) above the tree. A refresh records each fall, and commit it with the change:")
+    println("  ", command)
+    step_summary("### Recorded above the tree\n\nA refresh records each fall: `$command`.\n\n" *
+                 move_table(fs))
+    return nothing
+end
+
 # --- the branch scope ------------------------------------------------------
 
 """
@@ -1958,11 +2019,22 @@ Whether a row keyed by `key` is in the [`GateScope`](@ref). A row outside it is 
 `SCOPE.foreign`.
 """
 function scoped(key::AbstractString)
-    if SCOPE.files === nothing || !(in_scope(key)) || key in SCOPE.files
+    if answers_for(key)
         return true
     end
     push!(SCOPE.foreign, key)
     return false
+end
+
+"""
+    answers_for(key) -> Bool
+
+Whether the run answers for a row keyed by `key`: every row of a run over the whole tree, a key
+that names no file, and a file of the [`GateScope`](@ref). It records nothing, where
+[`scoped`](@ref) records a foreign row.
+"""
+function answers_for(key::AbstractString)
+    return SCOPE.files === nothing || !(in_scope(key)) || key in SCOPE.files
 end
 
 """
@@ -2030,8 +2102,7 @@ function keep_foreign_rows(new_text::AbstractString, old_text::AbstractString)
     for line in split(new_text, '\n')
         if startswith(line, "[")
             section = line
-        elseif (m = match(ROW_RE, line)) !== nothing &&
-               !(SCOPE.files === nothing || !(in_scope(m[1])) || m[1] in SCOPE.files)
+        elseif (m = match(ROW_RE, line)) !== nothing && !(answers_for(m[1]))
             line = get(old, (section, m[1]), line)
         end
         push!(out, line)
@@ -2071,13 +2142,24 @@ The stamp is a convenience of a local worktree. A failure to write it, on CI or 
 must never turn a gate red, so it is ignored.
 """
 function record_gate(name::AbstractString; root = REPO_ROOT)
-    gate = replace(first(splitext(basename(name))), r"_(baseline|bound)$" => "")
+    gate = gate_name(name)
     try
         cmd = Cmd(`bash $(joinpath(DIR, "gate_stamp.sh")) record $gate`; dir = root)
         run(pipeline(cmd; stdout = devnull, stderr = devnull))
     catch
     end
     return nothing
+end
+
+"""
+    gate_name(name) -> String
+
+The gate of the baseline file `name`, which is also the name of its entry script:
+`complexity_baseline.toml` is the gate `complexity` of `code_health/complexity.jl`, and
+`expansion_bound.toml` the gate `expansion`.
+"""
+function gate_name(name::AbstractString)
+    return replace(first(splitext(basename(name))), r"_(baseline|bound)$" => "")
 end
 
 # --- the command line ------------------------------------------------------
@@ -2096,6 +2178,23 @@ struct Command
 end
 
 Command(verb::Symbol, accept_rise::Bool) = Command(verb, accept_rise, nothing, nothing)
+
+"""
+    refresh_command(name, cmd) -> String
+
+The refresh that records the falls a `check` named, in the scope of that `check`, so a scoped run
+names a refresh that keeps every foreign row as the baseline has it.
+"""
+function refresh_command(name::AbstractString, cmd::Command)
+    scope = if cmd.against !== nothing
+        " --against " * cmd.against
+    elseif cmd.files !== nothing
+        " --files " * join(cmd.files, ' ')
+    else
+        ""
+    end
+    return "julia --project=code_health code_health/$(gate_name(name)).jl refresh" * scope
+end
 
 const USAGE = """
 usage: <tool>.jl check | refresh | refresh --accept-rise
@@ -2168,19 +2267,22 @@ function write_artifact(name::AbstractString, text::AbstractString)
 end
 
 """
-    run_script(; name, measure, render, verify, refresh)
+    run_script(; name, measure, render, verify, publish, falls)
 
-The one flow the three entry scripts share.
+The one flow the entry scripts share.
 
 `measure` returns the measurement. `render(measurement, recorded, accept_rise)` returns the text
 the refresh would write, or throws `RefreshRefused`. `verify(measurement, recorded)` returns the
 failure text of a check, empty when the check is green, and a flag saying whether provenance
 matched. A provenance mismatch publishes nothing, because the numbers came from the wrong tools.
+`falls(measurement, recorded)` returns each binding number that the baseline records above the
+tree, and a `check` whose provenance matched names them with [`note_falls`](@ref) and passes.
 
 `--against <ref>` and `--files <path>...` set the [`GateScope`](@ref) before the measurement, and
 every run records a gate stamp with [`record_gate`](@ref) after it.
 """
-function run_script(args; name::AbstractString, measure, verify, render, publish)
+function run_script(args; name::AbstractString, measure, verify, render, publish,
+                    falls = (_, _) -> Move[])
     cmd = parse_command(args)
     set_scope!(command_scope(cmd))
     path = joinpath(DIR, name)
@@ -2214,6 +2316,9 @@ function run_script(args; name::AbstractString, measure, verify, render, publish
         return 0
     end
     failures, provenance_ok = verify(measurement, recorded)
+    if provenance_ok
+        note_falls(falls(measurement, recorded), refresh_command(name, cmd))
+    end
     print_foreign()
     if isempty(failures)
         publish(measurement)

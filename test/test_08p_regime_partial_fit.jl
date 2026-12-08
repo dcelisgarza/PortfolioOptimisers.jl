@@ -270,6 +270,19 @@ state its estimator no longer matches.
         @test_throws ArgumentError partial_fit!(SimpleVariance(;
                                                                me = MedianExpectedReturns()),
                                                 X[1, :])
+        # The two refusals of `assert_partial_fittable` keep their own message.
+        @test_throws "cannot be fitted incrementally while `w` is set" pe.assert_partial_fittable(SimpleExpectedReturns(),
+                                                                                                  w,
+                                                                                                  "Probe")
+        @test_throws "cannot be fitted incrementally with `me = PortfolioOptimisers.MedianExpectedReturns" pe.assert_partial_fittable(MedianExpectedReturns(),
+                                                                                                                                      nothing,
+                                                                                                                                      "Probe")
+        @test_throws "Set `me = SimpleExpectedReturns()`" pe.assert_partial_fittable(MedianExpectedReturns(),
+                                                                                     nothing,
+                                                                                     "Probe")
+        @test isnothing(pe.assert_partial_fittable(SimpleExpectedReturns(), nothing,
+                                                   "Probe"))
+        @test isnothing(pe.assert_partial_fittable(nothing, nothing, "Probe"))
         # SemiMoment clamps before the covariance, and the clamp reads a whole-sample centre.
         @test_throws ArgumentError partial_fit!(Covariance(; alg = SemiMoment()), X[1, :])
         # Every covariance estimator but `StatsBase.SimpleCovariance`, read through the

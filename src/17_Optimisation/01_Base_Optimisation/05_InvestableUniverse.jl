@@ -89,7 +89,9 @@ end
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
                          rd::ReturnsResult, imsk::Nothing)
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                         rd::ReturnsResult, imsk::BitVector = investable_mask(pr))
+                         rd::ReturnsResult, imsk::BitVector)
+    investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
+                         rd::ReturnsResult)
 
 Derive the Investable Mask of a fitted prior, and reduce the prior, the optimiser and the returns data to the assets it keeps.
 
@@ -97,7 +99,9 @@ A Prior Estimator fits on the Coverage Universe and returns a result on the full
 
 Every optimisation family reduces through this one verb. That is why it is bound to [`AbstractOptimisationEstimator`](@ref) and lives here rather than beside the JuMP prelude: the hierarchical, naive and meta files load before that prelude and reach this verb without a back reference. A meta-optimiser composes two masks, its own at its entry and the mask of each inner head inside the solve of that head, and both expand.
 
-The branch is dispatch rather than a condition, over two methods. A call without the mask derives it with the default of the last slot, and dispatches to one of them. The `nothing` method is the all-investable path and returns its arguments unchanged. The `BitVector` method takes the three views. A universe with nothing to exclude therefore costs the derivation of the mask and nothing more: no view, no copy of the data and no expansion.
+The branch is dispatch rather than a condition, over two methods. A call without the mask derives it with [`investable_mask`](@ref), announces the assets that it leaves out with [`announce_non_investable`](@ref), and dispatches to one of them.
+
+A call with the mask announces nothing. The entry of a fit composes its mask in [`distance_reader_entry_mask`](@ref), which names each asset that it leaves out once, with its cause. A fit again after a refusal passes a mask a second time. The `nothing` method is the all-investable path and returns its arguments unchanged. The `BitVector` method takes the three views. A universe with nothing to exclude therefore costs the derivation of the mask and nothing more: no view, no copy of the data and no expansion.
 
 The optimiser is viewed with `pr.X`, the *unreduced* returns matrix, because [`port_opt_view`](@ref) slices a tracking estimator against it by the same asset index. The view of the prior is a new object and does not change `pr`, so the view of the optimiser reads the full matrix.
 
@@ -105,10 +109,10 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
 
 # Algorithm
 
- 1. Take the Investable Mask `imsk`. By default, [`investable_mask`](@ref) derives it from the fitted prior.
+ 1. Take the Investable Mask `imsk`. A call without it derives it from the fitted prior with [`investable_mask`](@ref). It announces the names that the mask leaves out with [`announce_non_investable`](@ref).
  2. Check that every [`UniverseSets`](@ref) in the tree of the optimiser names the columns of the *unreduced* `rd`, in order, with [`assert_universe_axis_order`](@ref). Both methods that take a mask do it, because a caller can pass a mask that it composed itself.
  3. Return the mask, the prior, the optimiser and the returns data unchanged when the mask is `nothing`.
- 4. Otherwise read the departed names `ni` off the *unreduced* `rd.nx` with [`non_investable_names`](@ref), and announce them once with [`announce_non_investable`](@ref).
+ 4. Otherwise read the departed names `ni` off the *unreduced* `rd.nx` with [`non_investable_names`](@ref).
  5. Take a [`port_opt_view`](@ref) of the optimiser at `InvestableIndex(imsk)`, and of the prior and the returns data at its positions `findall(imsk)`.
  6. Declare the Non-Investable Axis on the viewed optimiser with [`non_investable_universe`](@ref), and return it beside the mask and the other two views. The axis is declared after the view because the view drops it, so a name-keyed constraint stated for a departed asset resolves here and nowhere deeper.
 
@@ -117,7 +121,7 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
   - $(arg_dict[:pr])
   - `opt::AbstractOptimisationEstimator`: The optimisation estimator, holding every constraint estimator the caller stated over the full universe.
   - $(arg_dict[:rd])
-  - `imsk`: The Investable Mask of `pr`, or `nothing` when every asset is investable. A meta-optimiser passes the mask that it composed itself.
+  - `imsk`: The Investable Mask of the fit, or `nothing` when every asset is investable. The entry of a fit passes the mask that it composed with [`distance_reader_entry_mask`](@ref), and a call without it derives the mask of `pr`.
 
 # Validation
 
@@ -143,17 +147,24 @@ function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisation
     return nothing, pr, opt, rd
 end
 function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
-                              rd::ReturnsResult, imsk::BitVector = investable_mask(pr))
+                              rd::ReturnsResult, imsk::BitVector)
     assert_universe_axis_order(opt, rd)
     idx = InvestableIndex(imsk)
     # Read the departed names before the view, declare them after it: the view drops the
     # Non-Investable Axis, so this function is the one place a name-keyed constraint stated
     # for an asset that left can still be resolved.
     ni = non_investable_names(rd.nx, imsk)
-    announce_non_investable(ni)
     return imsk, port_opt_view(pr, idx.idx),
            non_investable_universe(port_opt_view(opt, idx, pr.X), ni),
            port_opt_view(rd, idx.idx)
+end
+function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
+                              rd::ReturnsResult)
+    imsk = investable_mask(pr)
+    if !isnothing(imsk)
+        announce_non_investable(non_investable_names(rd.nx, imsk))
+    end
+    return investable_reduction(pr, opt, rd, imsk)
 end
 # The estimators that hold a distance estimator, each forwarded to the estimator it holds, so
 # that `feature_readable_mask` finds each `FeatureDistance` of a fit. They load after the
@@ -185,14 +196,16 @@ end
 
 Compose the Investable Mask of a fit that reads distances, at its entry.
 
-Every fit that clusters or builds a phylogeny composes the mask of its prior with two rules before [`investable_reduction`](@ref): the assets that a [`FeatureDistance`](@ref) can read, [`feature_readable_mask`](@ref), and the assets that a plain graph reader can read, [`graph_reader_mask`](@ref). A distance reader can still refuse an asset after the reduction. The fit then fits again from the same prior result, and passes the mask of [`distance_reader_refusal_mask`](@ref) as `rmsk`. That mask already holds the two rules, so this function takes it as it is, and the two rules do not warn a second time.
+Every fit that clusters or builds a phylogeny composes the mask of its prior with two rules before [`investable_reduction`](@ref): the assets that a [`FeatureDistance`](@ref) can read, [`feature_readable_mask`](@ref), and the assets that a plain graph reader can read, [`graph_reader_mask`](@ref). The function names the assets that the prior left out with [`announce_non_investable`](@ref). Each rule names the assets that it drops, with its own cause. The prior prices an asset that a rule drops, and that asset did not leave the investable universe. The reduction names nothing, and a log names each asset once.
+
+A distance reader can still refuse an asset after the reduction. The fit then fits again from the same prior result, and passes the mask of [`distance_reader_refusal_mask`](@ref) as `rmsk`. That mask already holds the two rules, so this function takes it as it is. Neither the announcement nor the two rules name an asset a second time.
 
 A graph reader can also need more observations than the window holds, as a robust scatter in its `ce` does. The prior reads the limits of its own estimators, but a reader is outside the prior. The function reads the limit of each reader on the mask, with [`graph_reader_rows_message`](@ref). A reader that cannot fit the window refuses every asset, and the function raises its cause as a [`NoInvestableAssetError`](@ref). A solve of [`optimise`](@ref) catches it, and the fallback chain runs, see [`covered_solve`](@ref).
 
 # Algorithm
 
  1. Take `rmsk` when it is a `BitVector`.
- 2. Otherwise compose `investable_mask(pr)` with [`feature_readable_mask`](@ref), then with [`graph_reader_mask`](@ref).
+ 2. Otherwise announce the assets that `investable_mask(pr)` leaves out with [`announce_non_investable`](@ref), and compose the mask with [`feature_readable_mask`](@ref), then with [`graph_reader_mask`](@ref). Each of the two names the assets that it drops.
  3. Read the row limit of the readers on the mask with [`graph_reader_rows_message`](@ref), and return the mask when no reader has a cause.
 
 # Arguments
@@ -222,8 +235,13 @@ A graph reader can also need more observations than the window holds, as a robus
 function distance_reader_entry_mask(x, pr::AbstractPriorResult, rd::ReturnsResult,
                                     strict::Bool; rmsk::Option{BitVector} = nothing)
     imsk = if isnothing(rmsk)
-        graph_reader_mask(x, feature_readable_mask(x, investable_mask(pr), rd), pr, rd,
-                          strict)
+        pmsk = investable_mask(pr)
+        # The entry names the assets that the prior left out, and each rule below names the
+        # assets that it drops with its own cause. A fit again names nothing again (#2710).
+        if !isnothing(pmsk)
+            announce_non_investable(non_investable_names(rd.nx, pmsk))
+        end
+        graph_reader_mask(x, feature_readable_mask(x, pmsk, rd), pr, rd, strict)
     else
         rmsk
     end
@@ -505,11 +523,13 @@ A window can cover every asset, and the prior of the solve can still price none.
 
 [`investable_mask`](@ref) raises a [`NoInvestableAssetError`](@ref) over the `NaN` estimate. A fit also raises it when its reader refuses every asset that the prior kept, see [`distance_reader_refusal_mask`](@ref). A distance reader refuses an asset with zero variance. The function fails on it, as on the refusal of a window that covers no asset.
 
+A reader of the fit outside its prior can be a robust scatter, such as the covariance of a clustering. When it cannot fit the values of the window, it raises a [`SingularFitError`](@ref), which no row limit states before the fit. The function fails on it too, as a prior over such a window gives the `NaN` estimate.
+
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. A [`ReturnsResult`](@ref): return `shared_series_solve(opt, rd, args...)`. When it throws and `rd.X` holds returns, return [`uncovered_window_failure`](@ref) on a [`NoInvestableAssetError`](@ref). Do the same on an `IsEmptyError` when no asset of `rd` is in the Coverage Universe of the solve. Otherwise rethrow the error.
+ 1. A [`ReturnsResult`](@ref): return `shared_series_solve(opt, rd, args...)`. When it throws and `rd.X` holds returns, return [`uncovered_window_failure`](@ref) on a [`NoInvestableAssetError`](@ref) or a [`SingularFitError`](@ref). Do the same on an `IsEmptyError` when no asset of `rd` is in the Coverage Universe of the solve. Otherwise rethrow the error.
  2. Any other data: return `shared_series_solve(opt, args...)`.
 
 # Arguments
@@ -529,13 +549,16 @@ The method that Julia selects is the algorithm.
   - [`optimiser_coverage_flags`](@ref)
   - [`uncovered_window_failure`](@ref)
   - [`NoInvestableAssetError`](@ref)
+  - [`SingularFitError`](@ref)
 """
 function covered_solve(opt, rd::ReturnsResult, args...; kwargs...)
     return try
         shared_series_solve(opt, rd, args...; kwargs...)
     catch err
-        # A prior that prices no asset of a covered window states no universe too (#2559).
+        # A prior that prices no asset of a covered window states no universe too (#2559),
+        # and so does a reader that cannot fit the values of the window (#2647).
         if !isnothing(rd.X) && (isa(err, NoInvestableAssetError) ||
+                                isa(err, SingularFitError) ||
                                 isa(err, IsEmptyError) && !any(optimiser_coverage_flags(rd, opt)))
             uncovered_window_failure(rd, err)
         else
@@ -548,18 +571,19 @@ function covered_solve(opt, args...; kwargs...)
 end
 """
     uncovered_window_failure(rd::ReturnsResult,
-                             err::Union{IsEmptyError, NoInvestableAssetError}) -> NaiveOptimisationResult
+                             err::Union{IsEmptyError, NoInvestableAssetError,
+                                        SingularFitError}) -> NaiveOptimisationResult
 
 Return the result of a solve that states no universe over its window: an [`OptimisationFailure`](@ref) with `NaN` weights.
 
-The window has no asset in the Coverage Universe of the solve, or the prior of the solve prices no asset of it, see [`covered_solve`](@ref). A reader of the solve can also refuse every asset, see [`distance_reader_entry_mask`](@ref).
+The window has no asset in the Coverage Universe of the solve, or the prior of the solve prices no asset of it, see [`covered_solve`](@ref). A reader of the solve can also refuse every asset, see [`distance_reader_entry_mask`](@ref), or fail to fit the values of the window.
 
 The result has the form of the failed Recursion Result of an online head. Its weights are `NaN` at every asset, so a fold reads it as a failed fold, and the fold holds its book. It carries no weight bounds, no fees and no Investable Mask, because the solve stated no universe. The reason of the failure restates the refusal of the fit, which names the cause.
 
 # Arguments
 
   - $(arg_dict[:rd])
-  - `err`: The refusal of the fit, an `IsEmptyError` of a window that covers no asset or a [`NoInvestableAssetError`](@ref).
+  - `err`: The refusal of the fit, an `IsEmptyError` of a window that covers no asset, a [`NoInvestableAssetError`](@ref), or the [`SingularFitError`](@ref) of a reader.
 
 # Returns
 
@@ -571,8 +595,9 @@ The result has the form of the failed Recursion Result of an online head. Its we
   - [`failed_hold_weights`](@ref)
 """
 function uncovered_window_failure(rd::ReturnsResult,
-                                  err::Union{IsEmptyError, NoInvestableAssetError})
-    msg = "the window has no asset in the Coverage Universe of this optimiser, its prior prices no asset of the window, or a reader of the fit refuses every asset, so the optimiser states no universe, and its fallback answers when it holds one. The fit refused the window: $(err.msg)"
+                                  err::Union{IsEmptyError, NoInvestableAssetError,
+                                             SingularFitError})
+    msg = "the window has no asset in the Coverage Universe of this optimiser, its prior prices no asset of the window, or a reader of the fit refuses every asset or cannot fit the values of the window, so the optimiser states no universe, and its fallback answers when it holds one. The fit refused the window: $(err.msg)"
     return NaiveOptimisationResult(; pr = rd, wb = nothing,
                                    retcode = OptimisationFailure(; res = msg),
                                    w = failed_hold_weights(rd.X), fb = nothing)

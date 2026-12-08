@@ -926,12 +926,16 @@ Return the standardised design of an [`ElasticNet`](@ref), the design with each 
 
  1. When `tgt.ve` is `nothing`, set the scale `s` to `nothing`. Otherwise take the standard deviation of each column of `X` under `tgt.ve`, through [`library_covariance_estimator`](@ref), and put one in place of a zero and in place of the intercept column `tgt.ic`. That is `s`.
  2. Divide each column of `X` by its entry of `s`, which gives `P`. When `s` is `nothing`, `P` is `X`.
- 3. Resolve `tgt.w` against `X` with [`get_observation_weights`](@ref), and scale it with [`glm_weights`](@ref), which gives `v`. When `v` is `nothing`, `Q` is `P`. Otherwise multiply each row of `P` by its entry of `v`, which gives `Q`.
+ 3. Resolve `tgt.w` against `X` with [`fit_observation_weights`](@ref), and scale it with [`glm_weights`](@ref), which gives `v`. When `v` is `nothing`, `Q` is `P`. Otherwise multiply each row of `P` by its entry of `v`, which gives `Q`.
 
 # Arguments
 
   - `tgt`: The regression target.
   - `X`: The design matrix `observations × regressors`.
+
+# Validation
+
+  - $(val_dict[:ofw])
 
 # Returns
 
@@ -954,7 +958,7 @@ function elastic_net_design(tgt::ElasticNet, X::MatNum)
         sd
     end
     P = isnothing(s) ? X : X ./ transpose(s)
-    v = glm_weights(get_observation_weights(tgt.w, X))
+    v = glm_weights(fit_observation_weights(tgt.w, X))
     Q = isnothing(v) ? P : v .* P
     return P, Q, s, v
 end

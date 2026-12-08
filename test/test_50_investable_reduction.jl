@@ -2829,6 +2829,16 @@ end
     @test occursin("p = 5",
                    PO.graph_reader_rows_message([nothing, mcdn], nothing, pr4, rr4))
     @test isnothing(PO.graph_reader_rows_message([nothing], nothing, pr4, rr4))
+    # The source picks the rows. Over a prior of 6 rows and returns data of 12 rows, a reader
+    # at `PriorSource()` reads the 6 rows of the prior, and a reader at `nothing` the 12 rows.
+    rz = ReturnsResult(; nx = string.(1:6), X = randn(StableRNG(4), 12, 6) ./ 100)
+    serz = HierarchicalSeriation(;
+                                 cle = ClustersEstimator(;
+                                                         ce = MCDCovariance(;
+                                                                            ssc = nothing),
+                                                         x_src = PriorSource()))
+    @test occursin("p = 6", PO.graph_reader_rows_message(serz, nothing, pry, rz))
+    @test isnothing(PO.graph_reader_rows_message(ser, nothing, pry, rz))
     # A plain reader, a result and `nothing` give no cause, and a direct call of a graph verb
     # keeps the named error of the estimator.
     @test isnothing(PO.graph_reader_rows_message((HierarchicalSeriation(), nothing),

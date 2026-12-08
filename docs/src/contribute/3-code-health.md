@@ -213,6 +213,12 @@ deliberate act.
 julia --project=code_health code_health/complexity.jl refresh --accept-rise
 ```
 
+A `check` does not fail when a number falls. It names each number that the baseline records above
+the tree in a `NOTE`, and on CI as a notice on the file, with the refresh that records it. Run that
+refresh, and commit the baseline with the change that lowered the number. Until a refresh records
+the fall, the old number leaves room for a rise back to it, and a rename of the file does not pair
+with its row (#2714).
+
 ## [Scope a check to a branch](@id code_health_scope)
 
 A baseline can lag `dev`. When another commit raised a number and did not record it, a plain

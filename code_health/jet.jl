@@ -277,7 +277,7 @@ function render(m, recorded, accept_rise::Bool; rulings = CodeHealth.read_ruling
     equal(a, b) = a["raw"] == b["raw"]
     entries = CodeHealth.entries_by_run(m.files, recs, rows_of, equal)
     out = Pair{String, Any}[]
-    rs = CodeHealth.Rise[]
+    rs = CodeHealth.Move[]
     refusals = String[]
     for (run, counts) in m.runs
         rec, measured = recs[run], rows_of[run]
@@ -348,7 +348,7 @@ function verify(m, recorded)
     for line in CodeHealth.check_rationale_citations(rulings)
         push!(failures, "ERROR: " * line)
     end
-    all_rises = CodeHealth.Rise[]
+    all_rises = CodeHealth.Move[]
     for (run, counts) in m.runs
         rec = recorded_rows(recorded, run)
         recorded_set = get(get(recorded_runs(recorded), run, Dict()), "load_set", nothing)
@@ -380,12 +380,29 @@ function verify(m, recorded)
     end
     if !isempty(all_rises)
         push!(failures, "The JET ratchet tripped on $(length(all_rises)) number(s).")
-        CodeHealth.step_summary("### JET ratchet\n\n" * CodeHealth.rise_table(all_rises))
+        CodeHealth.step_summary("### JET ratchet\n\n" * CodeHealth.move_table(all_rises))
     end
     if !(isempty(failures))
         push!(failures, CodeHealth.routes(; dismissal = true))
     end
     return failures, true
+end
+
+"""
+    recorded_falls(m, recorded) -> Vector{Move}
+
+Each reviewed count that the baseline records above the tree, in every run. A `check` names each
+one as a note and passes, and a refresh records it (#2714).
+"""
+function recorded_falls(m, recorded)
+    out = CodeHealth.Move[]
+    for (run, counts) in m.runs
+        measured = Dict(f => Dict(row(counts, f)) for f in m.files)
+        append!(out,
+                CodeHealth.falls(recorded_rows(recorded, run), measured, BINDING;
+                                 group = run))
+    end
+    return out
 end
 
 function publish(m)
@@ -415,6 +432,6 @@ if abspath(PROGRAM_FILE) == @__FILE__
     exit(CodeHealth.JuliaSlot.with_slot("jet.jl $(join(ARGS, ' '))") do
              return CodeHealth.run_script(ARGS; name = NAME, measure = measure,
                                           verify = verify, render = render,
-                                          publish = publish)
+                                          publish = publish, falls = recorded_falls)
          end)
 end

@@ -54,6 +54,10 @@
 #     `dev` red when a session changed prose and did not run it (`test_74` on `read-out`).
 #     `test/run_files.jl` records the stamp of a test file only when the file is green, so a red
 #     census does not let the push through. `waive test/<file> <reason>` records a known red.
+#   - A push whose change under src/ or ext/ has the class `code` needs a stamp of
+#     `test/test_91_positional_parameter_census.jl` too. Such a change can move a field or a type
+#     parameter of a struct, or add a method that reads one by position (#2695). The census runs
+#     in seconds after the package load, so it joins the targeted run of the change.
 #   - `coverage` is required of a `code` change alone. `test/run_files.jl --coverage=<dir>` records
 #     it when the targeted files ran green and no line that the branch adds is a line that CI
 #     reads as a miss (#1912, ADR 0082). A line that no test can reach carries a Coverage
@@ -206,6 +210,12 @@ readers() {
     code_health/docstrings_baseline.toml)
         echo "test/test_90_docstring_census.jl"
         ;;
+    code_health/positional_parameters_baseline.toml)
+        echo "test/test_91_positional_parameter_census.jl"
+        ;;
+    code_health/complexity_baseline.toml)
+        echo "complexity test/test_51_code_health_root.jl"
+        ;;
     code_health/*_baseline.toml)
         local name
         name=$(basename "$1")
@@ -263,6 +273,7 @@ censuses() {
     local t72=test/test_72_prose_census.jl
     local t74=test/test_74_source_citation_census.jl
     local t90=test/test_90_docstring_census.jl
+    local t91=test/test_91_positional_parameter_census.jl
     # The docstrings, the strings and the names of the library: `test_71`, `test_74` and
     # `test_90` read them, and `test_64` reads every published text for a link to another
     # repository.
@@ -300,6 +311,24 @@ censuses() {
     code_health/docstrings.jl | .github/instructions/julia-docstrings.instructions.md)
         printf '%s\n' "$t90"
         ;;
+    esac
+    # The census of positional parameters reads its own script and baseline. A change of the
+    # code under src/ or ext/ reaches it too, and `class_censuses` names it for that class.
+    case "$1" in
+    code_health/positional_parameters.jl | code_health/positional_parameters_baseline.toml)
+        printf '%s\n' "$t91"
+        ;;
+    esac
+}
+
+# The censuses that a change of the class "$1", as `code_health/gate_reach.jl` names it, needs. A
+# change of the code can move a field or a type parameter of a struct, or add a method that reads
+# a struct by the position of a parameter, and `test_91` reads both (#2695). It prints nothing
+# when GATE_STAMP_CENSUS is empty.
+class_censuses() {
+    [ -n "$census" ] || return 0
+    case "$1" in
+    code) echo test/test_91_positional_parameter_census.jl ;;
     esac
 }
 
@@ -366,16 +395,20 @@ reach() {
     base=$(git merge-base "$ref" HEAD)
     out=$(julia --startup-file=no "$here/gate_reach.jl" "$base" WORKTREE)
     printf '%s\n' "$out"
+    class=""
     if [ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ]; then
         echo "gates none: no .jl file under src/ or ext/ changes"
     else
         class=$(printf '%s\n' "$out" | awk '$1 == "reach" { print $2 }')
         echo "gates" $(reached "$required" "$class")
     fi
-    need=$(needed_censuses "$({
-        git diff --name-only --no-renames "$base"
-        git ls-files --others --exclude-standard
-    } | sort -u)")
+    need=$({
+        needed_censuses "$({
+            git diff --name-only --no-renames "$base"
+            git ls-files --others --exclude-standard
+        } | sort -u)"
+        class_censuses "$class"
+    } | sort -u)
     if [ -n "$need" ]; then
         echo "censuses" $need
     fi
@@ -484,14 +517,17 @@ check() {
     fi
 
     local absent="" class=""
-    if [ -n "$dirs" ] && [ -n "$required" ]; then
+    if [ -n "$dirs" ] && { [ -n "$required" ] || [ -n "$census" ]; }; then
         class=$(reach_class "$(git merge-base "$from" "$to")" "$to")
         for gate in $(reached "$required" "$class"); do
             covered "$gate" || absent+=" $gate"
         done
     fi
     local unread="" runs=""
-    for gate in $(needed_censuses "$own"); do
+    for gate in $({
+        needed_censuses "$own"
+        class_censuses "$class"
+    } | sort -u); do
         if ! covered "$gate"; then
             unread+=" $gate"
             runs+=" $(basename "$gate")"
@@ -514,7 +550,7 @@ check() {
         status=1
     fi
     if [ -n "$unread" ]; then
-        echo "This push changes a text that these prose censuses read, and no green run records"
+        echo "This push changes what these censuses read, and no green run records"
         echo "them:$unread"
         echo "Run them, in seconds after the package load:"
         echo "  julia -t 1 --project=test test/run_files.jl --done=<path>$runs"

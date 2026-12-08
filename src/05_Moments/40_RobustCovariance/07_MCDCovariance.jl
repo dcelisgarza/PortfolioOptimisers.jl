@@ -122,7 +122,7 @@ The minimum covariance determinant of [rousseeuw1999](@cite) reads only the `h` 
 
 `StatsAPI.fit` returns the location, the scatter, and the squared distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref). `cov` returns the scatter of that fit.
 
-`me = nothing` gives the joint location of the MCD. A given `me`, or a `mean` keyword, fixes the centre, and the search then reads the scatter of each subset about that centre with the divisor ``h``.
+`me = nothing` gives the joint location of the MCD. A given `me`, or a `mean` keyword, fixes the centre, and the search then reads the scatter of each subset about that centre with the divisor ``h``. That scatter has rank ``h``, not ``h - 1``. The subset then needs ``h \\ge p`` observations, not ``h > p``. With no shrinkage, the fit needs ``n \\ge p`` observations, not ``n > p``, see [`mcd_rows_message`](@ref).
 
 !!! warning
 
@@ -362,7 +362,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 
  1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
  2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
- 3. Compute the subset size `h` with [`mcd_subset_size`](@ref), which refuses a sample that is too small.
+ 3. Refuse a sample that is too small with the cause of [`mcd_fit_message`](@ref): the subset, then the small-sample factors. The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref). The centre is fixed when the `mean` keyword or `ce.me` is not `nothing`. Compute the subset size `h` with [`mcd_subset_size`](@ref).
  4. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
  5. Standardise the data with [`mcd_sample`](@ref), and find the subset and the shrinkage intensity with [`mcd_search`](@ref).
  6. Fit the raw location and scatter of the subset in the units of the data with [`mcd_fit`](@ref), with the product of [`mcd_consistency`](@ref) at `h / n` and of the raw factor of [`mcd_correction`](@ref).
@@ -380,10 +380,11 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 
   - $(val_dict[:dims])
   - `all(isfinite, X)`.
-  - With `shr = nothing`, the number of observations is more than `p`. Otherwise, the method raises a `DomainError` that names the two numbers and the limit.
+  - With `shr = nothing`, the number of observations is more than `p`. With a fixed centre off the affine hull of the observations, it is at least `p`, see [`centre_in_affine_hull`](@ref). With a shrinkage, it is more than one. At a fixed intensity of zero, the subset size `h` is more than `p`. With a fixed centre it is at least `p`, unless the centre lies in the hull and `h = n`. Otherwise, the method raises a `DomainError` with the cause of [`mcd_rows_message`](@ref).
+  - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for a `mean` keyword with a `NaN` entry.
   - No column of `X` is constant, see [`mcd_standardise`](@ref).
   - The factor of `ce.ssc` is positive, see [`mcd_correction`](@ref).
-  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the `DomainError` of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), the default, it raises the `DomainError` of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the `DomainError` of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.
+  - The scatter of each subset is positive definite. With `shr = nothing` this means that no subset of `h` observations lies on a hyperplane. Otherwise, with `exact_fit = nothing`, the method raises the [`SingularFitError`](@ref) of [`exact_fit_objective`](@ref) or of [`squared_distances`](@ref). With [`DropExactFit`](@ref), the default, it raises the [`SingularFitError`](@ref) of [`best_mcd_subset`](@ref) when each start is an exact fit. It raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref) when the data of `h = n` lie on a hyperplane.
 
 # Returns
 
@@ -401,6 +402,11 @@ function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothin
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     n, p = size(X)
+    # The limits of the rows come before the centre, in the order of `fit_rows_message` (#2705).
+    msg = mcd_fit_message(ce, n, p, centre_off_hull(ce.me, mean))
+    if !isnothing(msg)
+        throw(DomainError((n, p), msg))
+    end
     h = mcd_subset_size(ce.shr, ce.alpha, n, p)
     smp = mcd_sample(ce.shr, X, robust_centre(ce.me, X; mean = mean, kwargs...))
     c = mcd_consistency(p, h / n)
@@ -414,11 +420,23 @@ end
 function fit_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     ce = reset_time_dependent_fit(ce)
-    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p), ce, X, pnl,
+    off_hull = centre_off_hull(ce.me, nothing)
+    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, off_hull), ce, X, pnl,
                              active_mask)
 end
+# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
+# fit does not read `me` (#2706). A schedule takes its value outside every fold loop first, as
+# in the fit.
+function fixed_centre_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    ce = reset_time_dependent_fit(ce)
+    return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, off_hull), ce, X, pnl,
+                             active_mask, (:me,))
+end
 """
-    mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer) -> Option{String}
+    mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, off_hull::Option{Bool})
+        -> Option{String}
 
 Return the first cause that stops the fit of an [`MCDCovariance`](@ref) over `n` observations of `p` assets, else `nothing`.
 
@@ -433,6 +451,7 @@ The fit reads three limits that depend on `n` and `p` alone. The function reads 
   - `ce`: The estimator.
   - `n`: The number of observations.
   - `p`: The number of assets.
+  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). A prior passes no `mean` keyword, so [`fit_rows_message`](@ref) reads [`centre_off_hull`](@ref) of `ce.me`, which is `nothing` when `ce.me` is not set. A start fits the estimator with the `mean` keyword, so [`fixed_centre_rows_message`](@ref) passes the answer for the centre of its caller, which is never `nothing`.
 
 # Returns
 
@@ -441,11 +460,12 @@ The fit reads three limits that depend on `n` and `p` alone. The function reads 
 # Related
 
   - [`fit_rows_message`](@ref)
+  - [`fixed_centre_rows_message`](@ref)
   - [`mcd_rows_message`](@ref)
   - [`mcd_correction_message`](@ref)
 """
-function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer)
-    msg = mcd_rows_message(ce.shr, n, p)
+function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, off_hull::Option{Bool})
+    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, off_hull)
     if isnothing(msg)
         msg = mcd_correction_message(ce.ssc, p, n, ce.alpha, :raw)
     end
@@ -674,7 +694,7 @@ The observations can lie on a hyperplane, an exact fit. The raw subset of the se
 
 # Validation
 
-  - With `exact = nothing`, the scatter is positive definite. Otherwise, the function raises the `DomainError` of [`squared_distances`](@ref).
+  - With `exact = nothing`, the scatter is positive definite. Otherwise, the function raises the [`SingularFitError`](@ref) of [`squared_distances`](@ref).
 
 # Returns
 

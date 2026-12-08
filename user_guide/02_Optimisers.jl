@@ -206,6 +206,45 @@ See
 [Feature Matrices as a Distance Source](@ref example-feature-matrices-as-a-distance-source)
 for the panel estimators, the features that change with time, and a comparison over a walk-forward.
 
+### 3.2 Clustering on a graph of relations
+
+A relation between firms, such as a supplier and its customer, is a graph and not a label. An
+[`ExogenousGraph`](@ref) holds a directed, weighted graph over named nodes, and a node can be an
+asset or an entity that is not an asset, such as an industry. An edge from `A` to `B` states that
+`A` depends on `B`. The returns data holds the graphs by name, in its fields `ng` and `G`, and
+each consumer reads the graph in force at the last row of its window. An
+[`ExogenousGraphSeries`](@ref) holds a graph that changes over time.
+
+[`WalkDistance`](@ref) measures how much two assets share their direct and indirect dependencies,
+from the walks of one and two hops in the graph. It goes in the `de` field of the clustering, as
+the feature distance does. An asset with no edge along the walk has no profile, and the fit gives
+it a zero weight, so we link each asset to its sector and add a few links of supply.
+=#
+
+edges_g = vcat([(a, sector[a], 1.0) for a in rd.nx],
+               [("BBY", "AAPL", 0.5), ("MSFT", "AMD", 0.3), ("WMT", "PG", 0.3),
+                ("WMT", "KO", 0.2), ("UNH", "PFE", 0.2)])
+rd_g = ReturnsResult(; nx = rd.nx, X = rd.X, ts = rd.ts, ng = ["supply"],
+                     G = [ExogenousGraph(; edges = edges_g)])
+
+res_hrp_g = optimise(HierarchicalRiskParity(; opt = HierarchicalOptimiser(; pe = pr),
+                                            ser = HierarchicalSeriation(;
+                                                                        cle = ClustersEstimator(;
+                                                                                                de = WalkDistance(;
+                                                                                                                  ng = "supply"))),
+                                            r = Variance()), rd_g)
+@assert sum(res_hrp_g.w) ≈ 1 && all(>(0), res_hrp_g.w)
+
+#=
+The same distance works in [`HierarchicalEqualRiskContribution`](@ref),
+[`SchurComplementHierarchicalRiskParity`](@ref) and [`NestedClustered`](@ref).
+[`graph_union`](@ref) and [`GraphUnion`](@ref) join several graphs, such as a supply graph and a
+credit graph, so that a path can change relation on its way. [`BlendDistance`](@ref) joins the
+walk distance with the distance of the returns, and [`PrecomputedDistance`](@ref) gives the
+clustering a distance matrix that you measured elsewhere. [`ExogenousNetwork`](@ref) reads a graph
+as the network of the phylogeny and centrality constraints. See
+[Exogenous graphs](@ref example-exogenous-graphs) for each of these.
+
 ## 4. Meta-optimisers
 
 A meta-optimiser combines other optimisers. [`NestedClustered`](@ref) (NCO) runs an inner
@@ -224,6 +263,35 @@ res_nco = optimise(NestedClustered(; pe = pr, cle = clr,
                                                                        slv = slv)),
                                    opto = MeanRisk(; obj = MinimumRisk(),
                                                    opt = JuMPOptimiser(; slv = slv))), rd)
+
+#=
+### 4.1 Blend
+
+[`Blend`](@ref) is the meta-optimiser with no outer problem. It fits its members, reads their
+weights, and takes their weighted mean under member weights, `scale`, that you fix. It
+costs one fit for each member. [`Stacking`](@ref) lets the data choose the weights of its
+members, and a `Blend` keeps the weights that you set. With no `scale`, the mean is the equal
+mean. A member is an optimiser, a fitted result, or a [`Pipeline`](@ref).
+
+The same constructor blends the best few candidates of a hyperparameter search. `Blend(res)`
+takes the candidates that a search kept, and `scale = InverseRankWeight()` weighs each one by the
+inverse of its rank. See [Blend](@ref example-blend) for the candidates, the rules that weigh
+them, and the online step.
+=#
+
+res_bl = optimise(Blend(;
+                        members = [InverseVolatility(),
+                                   MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slv))],
+                        scale = [1, 3]), rd)
+res_bl.w ≈ (res_iv.w + 3 * res_mr.w) / 4
+
+#=
+A meta-optimiser fails when one of its sub-portfolios fails, unless you say how many must solve. `min_solved` of [`NestedClustered`](@ref), [`Stacking`](@ref) and
+[`SubsetResampling`](@ref) takes a [`CountOf`](@ref) or a [`FractionOf`](@ref) of the
+sub-portfolios. The meta-optimiser drops the ones that failed, logs a warning that names them, and
+answers with the rest. A dropped sub-portfolio gets a zero weight. See
+[Meta Optimisers](@ref example-meta-optimisers) for a stack that drops a failed member.
+=#
 
 #=
 ## 5. Comparing the families

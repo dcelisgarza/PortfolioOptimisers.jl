@@ -140,6 +140,20 @@ next cell lists the sections of each entry. Only the single fold has an Allocati
 [e.name => [s.title for s in e.sections] for e in r.entries]
 
 #=
+The table of the Allocation section holds the shares, the price, the cost and the realised weight
+of each asset. The `price` column is the cost of each asset divided by its shares, so it is the
+price that the allocation paid for one share. An asset that holds no share has no price, and the
+writers show a dash. The cell prints the rows of the assets that the allocation buys, and checks
+the prices against the prices of the input.
+=#
+
+alloc_sec = only(s for s in last(r.entries).sections if s.title == "Allocation")
+alloc_df = only(alloc_sec.blocks).df
+bought = alloc_df.shares .> 0
+@assert alloc_df.price[bought] ≈ round.(vec(values(X)[end, :])[bought]; digits = 2)
+alloc_df[bought, :]
+
+#=
 The overview table of the report is the table of `performance_summary` with the same keywords,
 so the numbers of the report are the numbers that you compute yourself.
 =#

@@ -12,9 +12,9 @@ optimiser that takes it, such as `MeanRisk`, holds the objective. This page show
 with one minimal call each. For the others, see the
 [constraints and costs examples](@ref example-budget-constraints).
 
-We compute one empirical prior. Every call but the factor call uses it, and every call but the
-last two minimises the risk. You can then compare the portfolio under each constraint with the
-same base portfolio.
+We compute one empirical prior. Every call but the factor call uses it, and every `MeanRisk`
+call but the two of the fee section minimises the risk. You can then compare the portfolio under
+each constraint with the same base portfolio.
 =#
 
 using PortfolioOptimisers, CSV, TimeSeries, DataFrames, PrettyTables, Clarabel, StatsPlots
@@ -137,6 +137,60 @@ rows through `lcse`. To track a factor, you need no factor form. [`ReturnsTracki
 the return series of a benchmark, and the return series of a factor is a column of the factor
 matrix.
 
+### 3.1 Dependency exposure constraints
+
+A mandate can also name a dependency, as in "at most 20 % of the portfolio may depend on crude
+oil". An [`ExogenousGraph`](@ref) states such dependencies: an edge from `A` to `B` states that
+`A` depends on `B`, and a node can be an entity that is not an asset, such as an industry. The
+returns data holds the graph by name. The dependency exposure of the portfolio to a node is the
+weight of the node itself, when it is an asset, plus the weight of each held asset that a path of
+edges takes to the node.
+
+[`DependencySpace`](@ref) in the `space` keyword of the [`ExposureConstraintEstimator`](@ref)
+reads a constraint written in node names as a constraint on the asset weights, as
+[`FactorSpace`](@ref) does for factor names. [`dependency_exposure`](@ref) measures the exposure
+of a Result with the same graph, and the keyword `dependency` of [`portfolio_report`](@ref) adds
+it to a report. We build a small graph of the inputs of the consumer firms, and cap their
+exposure to crude oil. The list of nodes holds every asset, so an asset with no edge is a node
+with no dependency. A held asset that is not a node of the graph would make
+[`dependency_exposure`](@ref) warn, and put its weight in a row `(none)` that reaches no node.
+=#
+
+edges_d = [("WMT", "Logistics", 0.3), ("HD", "Logistics", 0.4), ("BBY", "Logistics", 0.3),
+           ("KO", "Packaging", 0.4), ("PEP", "Packaging", 0.3), ("PG", "Packaging", 0.3),
+           ("Logistics", "CrudeOil", 0.6), ("Packaging", "CrudeOil", 0.3)]
+rd_d = ReturnsResult(; nx = rd.nx, X = rd.X, ts = rd.ts, ng = ["inputs"],
+                     G = [ExogenousGraph(;
+                                         nodes = vcat(rd.nx,
+                                                      ["Logistics", "Packaging",
+                                                       "CrudeOil"]), edges = edges_d)])
+sets_d = UniverseSets(; dict = Dict("nx" => rd.nx))
+res_dep = optimise(MeanRisk(; obj = MinimumRisk(),
+                            opt = JuMPOptimiser(; slv = slv, sets = sets_d,
+                                                lcse = ExposureConstraintEstimator(;
+                                                                                   lce = LinearConstraintEstimator(;
+                                                                                                                   val = "CrudeOil <= 0.2"),
+                                                                                   space = DependencySpace(;
+                                                                                                           ng = "inputs")))),
+                   rd_d)
+
+#=
+Of the consumer firms in the graph, the base portfolio holds `KO`, `PEP`, `PG` and `WMT`, and
+close to a third of it depends on crude oil through packaging and logistics. The capped portfolio holds at most 20 %. The space reads the
+graph in force at the last row of the returns, so each fold of a walk-forward caps the exposure
+on its own graph. See [Exogenous graphs](@ref example-exogenous-graphs) for the reach, the
+direction of the edges, a graph that changes over time and the section of the report.
+=#
+
+dex = DependencyExposure(; ng = "inputs")
+function oil_exposure(res)
+    df = DataFrame(dependency_exposure(res, rd_d, dex))
+    return only(df.total[df.node .== "CrudeOil"])
+end
+@assert oil_exposure(res_dep) <= 0.2 + 1e-6
+(oil_exposure(res_base), oil_exposure(res_dep))
+
+#=
 ## 4. Turnover
 
 Trading limits and costs are keywords too. [`Turnover`](@ref) (`tn`) bounds how far the weight of
@@ -233,6 +287,48 @@ pretty_table(DataFrame(["Asset" => rd.nx,
              formatters = [resfmt], title = "Weights of the six portfolios")
 
 plot_stacked_bar_composition(results, rd; xticks = (1:length(labels), labels))
+
+#=
+## 8. Constraints on a clustering or a naive optimiser
+
+A clustering optimiser, such as [`HierarchicalRiskParity`](@ref), and a naive optimiser, such as
+[`InverseVolatility`](@ref), solve no programme, so they take no constraint keyword. Their `wf`
+keyword takes a weight finaliser, which moves the weights of the formula after the fit.
+[`JuMPWeightFinaliser`](@ref) takes every constraint keyword of a [`JuMPOptimiser`](@ref), and
+solves for the weights nearest to the weights of the formula that meet them. Its `alg` keyword
+states the distance, such as [`EntropicProjection`](@ref). The optimiser keeps the weight bounds
+`wb` and the `sets`. We give the hierarchical risk parity portfolio the tech floor of section 2.
+=#
+
+res_hrp = optimise(HierarchicalRiskParity(;
+                                          opt = HierarchicalOptimiser(; pe = pr,
+                                                                      sets = sets,
+                                                                      wf = JuMPWeightFinaliser(;
+                                                                                               slv = slv,
+                                                                                               lcse = LinearConstraintEstimator(;
+                                                                                                                                val = ["tech >= 0.15"])))),
+                   rd)
+sum(res_hrp.w[findall(in(["AAPL", "AMD", "MSFT"]), rd.nx)])
+
+#=
+[`ThresholdWeightFinaliser`](@ref) removes each held weight under a least weight, `lt` for a long
+position and `st` for a short one, and moves its mass to the other holdings by the rule `wr`. It
+needs no solver and no binary variable. We remove each weight under 4% of the inverse volatility
+portfolio, and print the smallest weight that it keeps.
+=#
+
+res_thr = optimise(InverseVolatility(; pe = pr,
+                                     wf = ThresholdWeightFinaliser(; lt = Threshold(0.04))),
+                   rd)
+minimum(filter(>(0), res_thr.w))
+
+#=
+The finaliser of a constraint with a binary variable, such as a cardinality, needs a
+mixed-integer solver, and a failed solve gives an [`OptimisationFailure`](@ref) that lets the
+fallback of the optimiser run. The
+[weight finalisers example](@ref example-weight-finalisers) covers the distances, the failure,
+and the rules of the threshold finaliser.
+=#
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Shallow guide page: constraints & costs are JuMPOptimiser keywords (wb/bgt/lcse/tn/fees),

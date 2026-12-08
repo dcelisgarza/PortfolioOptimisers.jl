@@ -20,7 +20,9 @@ No copy of [tyler1987](@cite) or of [hettmansperger2002](@cite) was found, so th
 
 !!! warning
 
-    With `me = nothing`, the fit solves the location with the shape. On a window that is short against the number of assets, the location can approach an observation. The shape then becomes singular. The fit raises a `DomainError` that names this cause. Examples are 12 observations of 10 assets with no shrinkage, and 5 observations of 3 assets with [`PenalisedShrinkage`](@ref) at a small intensity. A fixed centre, such as `me = MedianExpectedReturns()`, a larger shrinkage intensity or a longer window avoids the raise.
+    With `me = nothing`, the fit solves the location with the shape. On a window that is short against the number of assets, the location can approach an observation. The shape then becomes singular. The fit raises a [`SingularFitError`](@ref) that names this cause. Examples are 12 observations of 10 assets with no shrinkage, and 5 observations of 3 assets with [`PenalisedShrinkage`](@ref) at a small intensity. A fixed centre, such as `me = MedianExpectedReturns()`, a larger shrinkage intensity or a longer window avoids the raise.
+
+    A prior over such a window catches the error and returns the `NaN` estimate with a warning, so a solve over the prior falls back.
 
     [`ConditionNumberIntensity`](@ref) takes the smallest larger intensity at which the fit converges and meets its `max_cond`, under its default `joint_fit = ClimbJointFit()`. Its field `joint_fit` holds the other rules, see [`AbstractJointFitRule`](@ref). Every other rule of the intensity takes the smallest larger intensity at which the fit converges. An intensity that is a number stays as it is.
 
@@ -206,7 +208,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
  1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. An estimator with no schedule passes unchanged.
  2. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
  3. Resolve the observation weights with [`get_observation_weights`](@ref), and refuse a vector of another length.
- 4. Take the fixed centre with [`robust_centre`](@ref), or `nothing` for the joint location.
+ 4. Refuse a sample with too few observations of positive weight, or a fixed intensity below its bound, with the cause of [`tyler_fit_message`](@ref). The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref). Take the fixed centre with [`robust_centre`](@ref), or `nothing` for the joint location.
  5. Find the location and the covariance with [`tyler_fit`](@ref).
  6. Compute the squared distance of each observation in the metric of the covariance with [`squared_distances`](@ref). The weight of an observation is `p / d2`, and zero for an observation that [`away_from_centre`](@ref) excludes.
  7. Flag the outliers with [`robust_outliers`](@ref).
@@ -224,6 +226,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
   - $(val_dict[:dims])
   - `all(isfinite, X)`.
   - The observation weights have one entry for each observation.
+  - A fixed centre is finite. Otherwise, the method raises the [`SingularFitError`](@ref) of [`robust_centre`](@ref), as for a `mean` keyword with a `NaN` entry.
   - With `shr = nothing`, more than `p` observations of positive weight. Otherwise, the method raises a `DomainError` that names `n`, `p` and the limit.
   - With a `shr`, two observations of positive weight or more, and an intensity above the one at which the shape exists, see [`assert_tyler_intensity`](@ref).
 
@@ -245,8 +248,15 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
     w = get_observation_weights(ce.w, X)
     @argcheck(isnothing(w) || length(w) == n,
               DimensionMismatch("the observation weights must have one entry for each of the $n observations. Got $(length(w))"))
+    # The limits of the rows come before the centre, in the order of `fit_rows_message` (#2705).
+    off_hull = centre_off_hull(ce.me, mean)
+    wt = observation_weight_vector(X, w)
+    msg = tyler_fit_message(ce.shr, wt, p, off_hull)
+    if !isnothing(msg)
+        throw(DomainError((n, p), msg))
+    end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
-    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, centre; kwargs...)
+    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, wt, centre, off_hull; kwargs...)
     d2 = squared_distances(X, mu, sigma)
     return RobustCovarianceResult(mu, sigma, d2,
                                   ifelse.(away_from_centre(d2), p ./ d2, zero(eltype(d2))),
@@ -262,25 +272,38 @@ function fit_rows_message(ce::TylerCovariance, X::MatNum,
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     ce = reset_time_dependent_fit(ce)
     wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
-    fixed = !isnothing(ce.me)
-    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, fixed), ce, X, pnl,
+    off_hull = centre_off_hull(ce.me, nothing)
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
                              active_mask)
 end
+# A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
+# fit does not read `me` (#2706). A schedule takes its value outside every fold loop first, as
+# in the fit.
+function fixed_centre_rows_message(ce::TylerCovariance, X::MatNum,
+                                   pnl::Option{<:AssetPanel},
+                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                   off_hull::Bool)
+    ce = reset_time_dependent_fit(ce)
+    wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
+                             active_mask, (:me,))
+end
 """
-    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, fixed::Bool) -> Option{String}
-    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, fixed::Bool)
+    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, off_hull::Option{Bool})
         -> Option{String}
+    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
+                      off_hull::Option{Bool}) -> Option{String}
 
 Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over observations of weights `wt` and `p` assets, and `nothing` when no limit does.
 
-The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights, on `p` and on whether the centre is fixed. A fit with no fixed centre solves the location too, and with no more observations than assets its bound is higher.
+The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights, on `p` and on whether the centre can lie off the affine hull of the observations. A fit with no fixed centre solves the location too, which lies in the hull. A fixed centre such as the sample mean lies in the hull too, see [`centre_in_affine_hull`](@ref). With no more observations than assets its bound is then higher.
 
 # Arguments
 
   - `shr`: The shrinkage, or `nothing`.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
-  - `fixed`: Whether the fit has a fixed centre, which it has when `me` is not `nothing`.
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). The `me` field or the `mean` keyword of a caller fixes it, see [`fixed_centre_rows_message`](@ref).
 
 # Returns
 
@@ -292,13 +315,15 @@ The fit reads the number of observations of positive weight, see [`tyler_rows_me
   - [`tyler_rows_message`](@ref)
   - [`tyler_intensity_message`](@ref)
 """
-function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, ::Bool)
+function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, ::Option{Bool})
     return tyler_rows_message(nothing, count(!iszero, wt), p)
 end
-function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer, fixed::Bool)
+function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
+                           off_hull::Option{Bool})
     msg = tyler_rows_message(shr, count(!iszero, wt), p)
     return if isnothing(msg)
-        tyler_intensity_message(shr.alg, shr.intensity, tyler_intensity_bound(wt, p, fixed))
+        tyler_intensity_message(shr.alg, shr.intensity,
+                                tyler_intensity_bound(wt, p, off_hull))
     else
         msg
     end
@@ -421,7 +446,7 @@ The function iterates with [`tyler_steps`](@ref), and warns when the iterations 
 
 # Validation
 
-  - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a `DomainError`. With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular. The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
+  - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a [`SingularFitError`](@ref). With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular. The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
 
 # Returns
 
@@ -436,12 +461,11 @@ function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
                            centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
     fit = tyler_steps(X, w, centre, reg)
     @argcheck(!isnothing(fit),
-              DomainError(size(X),
-                          if isnothing(centre)
-                              "the Tyler shape became singular in its fixed point. The observations lie on a hyperplane, or the location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"
-                          else
-                              "the Tyler shape became singular in its fixed point. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give. Use a larger shrinkage intensity or a longer window"
-                          end))
+              SingularFitError(if isnothing(centre)
+                                   "the Tyler shape became singular in its fixed point. The observations lie on a hyperplane, or the location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"
+                               else
+                                   "the Tyler shape became singular in its fixed point. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give. Use a larger shrinkage intensity or a longer window"
+                               end))
     mu, V, done = fit
     if !done
         @warn("The fixed point of Tyler's M-estimator did not converge in $(TYLER_MAX_ITER) iterations. The last iterate is returned.",

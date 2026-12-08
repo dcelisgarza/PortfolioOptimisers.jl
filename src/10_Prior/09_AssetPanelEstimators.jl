@@ -1540,7 +1540,7 @@ end
 
 Mark the assets that the panel of a producer can read, from the returns data alone, or return `nothing` when the producer cannot tell before it fits.
 
-A fit composes this mask with its Investable Mask before [`investable_reduction`](@ref), through [`feature_readable_mask`](@ref). So an unreadable asset departs as a non-investable asset, the reduction announces it, and the fit gives it a zero weight. A direct call of the distance has no entry of a fit, so it refuses the asset through [`assert_feature_readable`](@ref).
+A fit composes this mask with its Investable Mask before [`investable_reduction`](@ref), through [`feature_readable_mask`](@ref). An unreadable asset then departs as a non-investable asset, and the fit gives it a zero weight. [`announce_unreadable_assets`](@ref) names it with the cause of [`unreadable_cause`](@ref). A direct call of the distance has no entry of a fit, so it refuses the asset through [`assert_feature_readable`](@ref).
 
 The fallback returns `nothing`, for a producer whose unreadable assets the data does not show before the fit, such as [`RegressionPanel`](@ref) and [`PhylogenyPanel`](@ref). A [`WalkProfilePanel`](@ref) knows its unreadable assets from the graphs in force and the asset names, in one column sum of each adjacency.
 
@@ -1588,6 +1588,13 @@ function readable_assets(ape::WalkProfilePanel, rd::ReturnsResult,
         end
     end
     return keep
+end
+# The cause of a drop names the graphs and the directions that the walk reads, so the user can
+# find the graph that has no edge for the asset. `unreadable_cause` documents every method.
+function unreadable_cause(ape::WalkProfilePanel, rd::ReturnsResult)
+    walks = unique(["$(repr(gname)) along its $(edge_direction_label(d))-edges"
+                    for (gname, d, _, _, _) in walk_parts_of(ape, rd)])
+    return "Its WalkProfilePanel walks the Exogenous Graph $(join(walks, ", ", " and ")). Each of these assets is no node of a graph that it walks, or has no edge that the walk follows. Its Walk Profile holds a placeholder in every field that the distance reads."
 end
 function asset_panel(ape::WalkProfilePanel, pr, rd, X::MatNum)
     r = consumer_returns(ape, pr, rd)

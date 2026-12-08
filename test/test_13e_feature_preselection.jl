@@ -753,7 +753,9 @@ end
                  settings = Dict("verbose" => false))
     jo = JuMPOptimiser(; pe = pe, slv = slv,
                        ple = SemiDefinitePhylogenyEstimator(; pl = cle))
-    msg = (:info, r"1 asset\(s\) left the investable universe .*\[\"d\"\]")
+    # The fit names `d` with its cause, and not as an asset that left the investable universe:
+    # the prior prices it (#2710).
+    unread = r"1 asset\(s\) that the prior kept are left out of this fit, because a `FeatureDistance` cannot read them: \[\"d\"\]\. In the rows of the Asset Panel"
     for (name, opt) in
         ("HierarchicalRiskParity" => HierarchicalRiskParity(; opt = ho, ser = sr),
          "HierarchicalEqualRiskContribution" =>
@@ -778,7 +780,12 @@ end
              SubsetResampling(; pe = pe, opt = HierarchicalRiskParity(; opt = ho, ser = sr),
                               subset_size = 4, n_subsets = 3))
         @testset "$(name)" begin
-            res = @test_logs msg match_mode = :any optimise(opt, rd)
+            logs, res = Test.collect_test_logs() do
+                return optimise(opt, rd)
+            end
+            msgs = [string(l.message) for l in logs]
+            @test any(m -> occursin(unread, m), msgs)
+            @test !any(m -> occursin("left the investable universe", m), msgs)
             @test iszero(res.w[4])
             @test sum(res.w) ≈ 1 rtol = 1e-6
         end

@@ -27,7 +27,8 @@ const NAME = "coverage_baseline.toml"
 
 """
 The metric the ratchet compares. A file's **miss count** binds and its relevant-line count is
-context, on the same split `complexity.jl` draws between a maximum and a sum.
+context that never binds, because ordinary work moves it: the noise of a binding sum that issue
+#336 measured, and the reason `complexity.jl` binds a maximum.
 
 The miss count is the number the map drives to zero, and it moves in the right direction on its own.
 Adding a covered function raises `lines` and leaves `misses` where it was, so ordinary work is
@@ -400,7 +401,7 @@ function verify(m, recorded; rulings = CodeHealth.read_rulings())
     end
     if !(isempty(rs))
         push!(failures, "The coverage ratchet tripped on $(length(rs)) file(s).")
-        CodeHealth.step_summary("### Coverage ratchet\n\n" * CodeHealth.rise_table(rs))
+        CodeHealth.step_summary("### Coverage ratchet\n\n" * CodeHealth.move_table(rs))
     end
     if !(isempty(failures))
         push!(failures, CodeHealth.routes(; dismissal = false))
@@ -409,6 +410,14 @@ function verify(m, recorded; rulings = CodeHealth.read_rulings())
     # Refresh Artifact.
     return failures, true
 end
+
+"""
+    recorded_falls(m, recorded) -> Vector{Move}
+
+Each binding number that the baseline records above the tree. A `check` names each one as a note
+and passes, and a refresh records it (#2714).
+"""
+recorded_falls(m, recorded) = CodeHealth.falls(recorded_rows(recorded), rows(m), BINDING)
 
 function publish(m)
     rulings = CodeHealth.read_rulings()
@@ -478,5 +487,5 @@ if abspath(PROGRAM_FILE) == @__FILE__
         exit(report_terminal(ARGS[2:end]))
     end
     exit(CodeHealth.run_script(ARGS; name = NAME, measure = measure, verify = verify,
-                               render = render, publish = publish))
+                               render = render, publish = publish, falls = recorded_falls))
 end

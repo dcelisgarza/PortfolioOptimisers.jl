@@ -1509,7 +1509,7 @@ function assert_pipeline_data_benchmark(steps)::Nothing
     end
     n = length(ests)
     k = findlast(i -> !isnothing(step_prior(ests[i])), 1:(n - 1))
-    if isnothing(k) || !isa(returns_source(step_prior(ests[k])), ExcessSource)
+    if isnothing(k) || !reads_excess_frame(returns_source(step_prior(ests[k])))
         return nothing
     end
     path = pipe_data_benchmark_path(opt)

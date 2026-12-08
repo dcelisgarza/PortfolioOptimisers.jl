@@ -321,3 +321,56 @@ it to the library's domain, and a baseline file is repository process.
 "policy" carries none of this map's vocabulary. "judgements" has a spelling that splits between
 British and American English. "code_health" repeats the directory name and does not distinguish
 itself from the three generated files beside it.
+
+## Amendment (2026-12-08): a complexity row records the three maxima and the macros alone
+
+A row of `code_health/complexity_baseline.toml` reads
+`"src/…/File.jl" = { cyc = 5, cog = 9, arg = 9, macros = [] }`. The example above shows a `sum`
+column, which later became `cyc_sum`, `cog_sum` and `arg_sum`. Issue #2552 removed the three. No
+gate and no script read them, because a sum cannot bind (#336), so they drifted from the tree while
+`check` stayed green: a `refresh` rewrote 165 rows on 26c3e5a7dc5.
+
+The rename pairing of [ADR 0074](0074-the-baseline-row-set-is-total-and-a-rename-pairs-by-measurement.md)
+now compares the three maxima and the macros. Two files with equal maxima can pair where the sums
+told them apart. The pairing stays safe by the arithmetic of ADR 0074, because a pair carries no
+number: the refresh writes the measured row under the new path. A pair only spares the new path the
+entry test, and its maxima equal those of the row that the ratchet already held.
+
+## Amendment (2026-12-08): a fall stays unrecorded until a refresh, and `check` names it
+
+A refresh records a fall, and a `check` fails only on a rise. So between the commit that lowers a
+number and the next refresh, the row stands above the tree and `check` passes it. Issue #2714
+measured the window on the 90 first-parent commits of `main` from 2026-09-15 to 2026-12-08. 14
+commits lowered a complexity maximum, and 9 of them left a lower number unrecorded. From the
+release v0.34.0 on 2026-11-20 to the refresh in the map #2162 on 2026-12-06, 17 to 26 rows of
+`code_health/complexity_baseline.toml` stood above the tree. A row above the tree costs two
+things. It leaves room for a rise back to the old number that no gate sees. And a rename of its
+file does not pair with it under
+[ADR 0074](0074-the-baseline-row-set-is-total-and-a-rename-pairs-by-measurement.md), so the new
+path meets the entry test as an added file.
+
+**The window stays, and `check` names each fall.** Every entry script that runs through
+`CodeHealth.run_script` passes it a `falls` function. A `check` whose provenance matches prints
+each binding number that the baseline records above the tree, with the refresh that records it,
+and it passes. On CI each fall is a `notice` annotation on its file and a table in the step
+summary. So the author of the branch that lowered the number reads the note on that branch.
+
+An exact check, which fails when a recorded number differs from the tree in either direction, was
+rejected for three reasons.
+
+1. **A merge can lower a number that no branch lowered.** When two definitions of a file share its
+   maximum, one branch can lower the first and another the second. Each branch is green and
+   records no fall, and the merge lowers the maximum. An exact check would then fail every later
+   branch on a number it did not cause, which
+   [ADR 0076](0076-the-code-health-pass-rule-is-a-ratchet.md) rules out.
+2. **Some falls do not come from the branch that the check runs on.** A test added anywhere lowers
+   the misses of the coverage baseline, and its refresh needs the full suite.
+3. **It would fail one commit of `main` in ten.** 9 of the 90 commits above would have failed on
+   the complexity numbers alone, each until its author ran the refresh that the note now names.
+
+A census in `test/` was rejected for the same first reason, and because the test environment does
+not hold `CodeComplexity`.
+
+The size gate names a fall only where the recorded `code` holds a ceiling over the threshold. A row
+at or under the threshold binds nothing, and its `code` moves with ordinary work
+([ADR 0101](0101-the-size-gate-counts-code-lines-and-binds-over-a-threshold.md)).

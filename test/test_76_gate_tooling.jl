@@ -275,6 +275,136 @@ end
         @test isempty(CH.SCOPE.foreign)
     end
 
+    #=
+    Issue #2714. A refresh records a fall, and a `check` does not fail on one (ADR 0073), so a row
+    stood above the tree until someone ran `refresh`, and nothing said so. `falls` finds each such
+    number, and `note_falls` names it with the refresh that records it, and fails nothing.
+    =#
+    @testset "a check names each number the baseline records above the tree" begin
+        recorded = Dict("src/a.jl" => Dict("cyc" => 6, "cog" => 8),
+                        "src/b.jl" => Dict("cyc" => 3, "cog" => 3),
+                        "@macro" => Dict("cyc" => 4, "cog" => 4))
+        measured = Dict("src/a.jl" => Dict("cyc" => 5, "cog" => 9),
+                        "src/b.jl" => Dict("cyc" => 3, "cog" => 3),
+                        "@macro" => Dict("cyc" => 2, "cog" => 4),
+                        "src/new.jl" => Dict("cyc" => 1, "cog" => 1))
+        CH.set_scope!(nothing)
+        fs = CH.falls(recorded, measured, ["cyc", "cog"]; group = "main")
+        @test [(f.key, f.metric, f.old, f.new) for f in fs] ==
+              [("@macro", "cyc", 4, 2), ("src/a.jl", "cyc", 6, 5)]
+        @test all(f -> f.group == "main", fs)
+        # A rise is the business of `rises`, and a fall is not one.
+        @test [(r.key, r.metric) for r in CH.rises(recorded, measured, ["cyc", "cog"])] ==
+              [("src/a.jl", "cog")]
+        # A scoped run answers for its own files and for a key that names no file. A fall fails
+        # nothing, so the rows it drops are not foreign rows.
+        CH.set_scope!(["src/b.jl"])
+        @test [f.key for f in CH.falls(recorded, measured, ["cyc", "cog"])] == ["@macro"]
+        @test isempty(CH.SCOPE.foreign)
+        CH.set_scope!(nothing)
+
+        # The note names each number and the refresh in the scope of the run.
+        captured(f) = mktemp() do path, io
+            redirect_stdout(f, io)
+            close(io)
+            return read(path, String)
+        end
+        out = withenv("GITHUB_ACTIONS" => nothing, "GITHUB_STEP_SUMMARY" => nothing) do
+            return captured(() -> CH.note_falls(fs, "the refresh"))
+        end
+        @test occursin("  src/a.jl: cyc fell from 6 to 5 in run main, and the baseline still records 6.",
+                       out)
+        @test occursin("  @macro: cyc fell from 4 to 2 in run main", out)
+        @test occursin("NOTE: the baseline records 2 number(s) above the tree.", out)
+        @test occursin("\n  the refresh\n", out)
+        # On CI a fall in a file is a notice on that file, never an error.
+        ci = withenv("GITHUB_ACTIONS" => "true", "GITHUB_STEP_SUMMARY" => nothing) do
+            return captured(() -> CH.note_falls(fs, "the refresh"))
+        end
+        @test occursin("::notice file=src/a.jl::src/a.jl: cyc fell from 6 to 5", ci)
+        @test !occursin("::error", ci)
+        @test !occursin("file=@macro", ci)
+        @test captured(() -> CH.note_falls(CH.Move[], "x")) == ""
+
+        base = "julia --project=code_health code_health/"
+        @test CH.refresh_command("complexity_baseline.toml", CH.parse_command(["check"])) ==
+              base * "complexity.jl refresh"
+        @test CH.refresh_command("expansion_bound.toml",
+                                 CH.parse_command(["check", "--against", "origin/main"])) ==
+              base * "expansion.jl refresh --against origin/main"
+        @test CH.refresh_command("size_baseline.toml",
+                                 CH.parse_command(["check", "--files", "src/a.jl",
+                                                   "src/b.jl"])) ==
+              base * "size.jl refresh --files src/a.jl src/b.jl"
+    end
+
+    #=
+    Every gate that runs through `CodeHealth.run_script` names its falls, so a gate added later
+    cannot leave its baseline above the tree in silence (#2714).
+    =#
+    @testset "every entry script of a ratchet names its falls" begin
+        dir = joinpath(@__DIR__, "..", "code_health")
+        scripts = [f
+                   for f in readdir(dir)
+                   if endswith(f, ".jl") &&
+            occursin("CodeHealth.run_script(ARGS", read(joinpath(dir, f), String))]
+        @test sort(scripts) ==
+              ["complexity.jl", "coverage.jl", "expansion.jl", "jet.jl", "perf.jl",
+               "size.jl"]
+        for f in scripts
+            @test occursin("falls = recorded_falls", read(joinpath(dir, f), String))
+        end
+    end
+
+    #=
+    `run_script` is the one flow of every gate, and it names the falls of a `check`. The note
+    passes a green check and leaves the verdict of a red one as it is. A check whose provenance does
+    not match names no fall, because the numbers came from the wrong tools. The stubs stand in for
+    a gate, and a ref that does not exist keeps the gate stamp of the run out of the worktree.
+    =#
+    @testset "a check of run_script names its falls and keeps its verdict" begin
+        mktempdir() do dir
+            name = joinpath(dir, "fake_baseline.toml")
+            write(name, "[file]\n\"src/a.jl\" = { cyc = 6 }\n")
+            fall = [CH.Move("", "src/a.jl", "cyc", 6, 5)]
+            function check_with(failures, provenance_ok)
+                code = Ref(-1)
+                out = mktemp() do path, io
+                    withenv("GITHUB_ACTIONS" => nothing, "GITHUB_STEP_SUMMARY" => nothing,
+                            "GATE_STAMP_REF" => "refs/heads/no-such-ref-2714") do
+                        redirect_stdout(io) do
+                            return code[] = CH.run_script(["check"]; name,
+                                                          measure = () -> nothing,
+                                                          verify = (_, _) -> (failures,
+                                                                              provenance_ok),
+                                                          render = (_, _, _) -> "",
+                                                          publish = _ -> nothing,
+                                                          falls = (_, _) -> fall)
+                        end
+                    end
+                    close(io)
+                    return read(path, String)
+                end
+                return code[], out
+            end
+            code, out = check_with(String[], true)
+            @test code == 0
+            @test occursin("  src/a.jl: cyc fell from 6 to 5, and the baseline still records 6.",
+                           out)
+            @test occursin("NOTE: the baseline records 1 number(s) above the tree.", out)
+            @test occursin("julia --project=code_health code_health/fake.jl refresh\n", out)
+            code, out = check_with(["The ratchet tripped."], true)
+            @test code == 1
+            @test occursin("NOTE: the baseline records 1 number(s) above the tree.", out)
+            @test occursin("The ratchet tripped.", out)
+            code, out = check_with(["The provenance differs."], false)
+            @test code == 1
+            @test !occursin("NOTE", out)
+            @test !occursin("fell", out)
+        end
+        CH.set_scope!(nothing)
+    end
+
     @testset "a scoped refresh keeps every foreign row" begin
         old = """
         [run.main.file]
@@ -672,6 +802,41 @@ end
         @test occursin("censuses $c46 $c64 $c71 $c72 $c74 $c90\n", out)
     end
 
+    @testset "a push that changes the code needs the census of positional parameters (#2695)" begin
+        t(n) = "test/test_$(n).jl"
+        c64, c71 = t("64_docs_page_metadata_census"), t("71_process_citation_census")
+        c74, c90 = t("74_source_citation_census"), t("90_docstring_census")
+        c91 = t("91_positional_parameter_census")
+        any_repo = first(fixture_repo())
+        read_by(path) = Set(split(last(stamp(any_repo, "censuses", path))))
+        @test read_by("code_health/positional_parameters.jl") == Set([c91])
+        @test read_by("code_health/positional_parameters_baseline.toml") == Set([c91])
+        @test strip(last(stamp(any_repo, "readers",
+                               "code_health/positional_parameters_baseline.toml"))) == c91
+        guard(dir, from, to) = stamp(dir, "check"; GATE_STAMP_REF = from,
+                                     PRE_COMMIT_TO_REF = to,
+                                     PRE_COMMIT_REMOTE_BRANCH = "refs/heads/dev-work",
+                                     GATE_STAMP_CENSUS = "on")
+        # A change of the code can move a field or add a reader, so it needs the census.
+        dir, c0, c1 = reach_repo(reach_text(; body = "x + 2"))
+        code, out = guard(dir, c0, c1)
+        @test code == 1
+        @test occursin("no green run records\nthem: $c64 $c71 $c74 $c90 $c91\n", out)
+        @test first(stamp(dir, "record", c64, c71, c74, c90, c91)) == 0
+        @test guard(dir, c0, c1) == (0, "")
+        # A changed literal and docstring prose move no field and no signature.
+        for text in (reach_text(; msg = "other"), reach_text(; doc = "Other prose."))
+            code, out = guard(reach_repo(text)...)
+            @test code == 1
+            @test !occursin(c91, out)
+        end
+        # `reach` names it for a change of the code in the working tree.
+        put(dir, "src/a/one.jl", reach_text(; body = "x + 3"))
+        code, out = stamp(dir, "reach"; GATE_STAMP_REF = c1, GATE_STAMP_CENSUS = "on")
+        @test code == 0
+        @test occursin("censuses $c64 $c71 $c74 $c90 $c91\n", out)
+    end
+
     @testset "a stamp goes stale only on a change that can alter what the gate measured" begin
         # The branch changes the code of `src/a/one.jl` and a manual page, and records a stamp
         # of each kind of gate.
@@ -762,6 +927,8 @@ end
                    "code_health/size_baseline.toml" => ["size_baseline"],
                    "code_health/prose_baseline.toml" => ["prose_baseline"],
                    "code_health/docstrings_baseline.toml" => ["docstrings_baseline"],
+                   "code_health/positional_parameters_baseline.toml" =>
+                       ["positional_parameters"],
                    "code_health/jet_baseline.toml" => ["jet_baseline"],
                    "code_health/complexity_baseline.toml" => ["complexity_baseline"],
                    "code_health/perf_baseline.toml" => ["perf_baseline"]]
