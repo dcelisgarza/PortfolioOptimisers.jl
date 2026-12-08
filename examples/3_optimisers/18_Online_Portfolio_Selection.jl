@@ -640,7 +640,8 @@ mass. A rule with a large step once failed here. A [`GradientProjection`](@ref) 
 rows. A fold whose window reaches back into the delisting has no price for Bank of America, also
 when the asset is active again at the last row. At the default rate, the asset holds a zero at
 each of those folds, and it holds weight again at the first fold whose window is whole. At a rate
-of `1e5`, every weight is finite and sums to one.
+of `1e5`, every weight is finite and sums to one. The step of a fold reads the rows before its
+test row, `p.idx`, so the last of them is `first(p.idx) - 1`.
 =#
 
 function loss_run(eta)
@@ -652,7 +653,6 @@ function loss_run(eta)
     return cross_val_predict(o, rdp, OnlineIndexWalkForward(380, 1)).pred
 end
 loss_pred = loss_run(GradientProjection().eta)
-## The last row that the step of a fold reads, and whether the window of that step holds a gap.
 last_row = [first(p.idx) - 1 for p in loss_pred]
 active = rdp.pnl.amsk[last_row, bac]
 unpriced = [!all(rdp.pnl.amsk[(r - 4):r, bac]) for r in last_row]

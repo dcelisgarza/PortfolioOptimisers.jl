@@ -482,8 +482,13 @@ pretty_table(DataFrame("Relisting rule" => first.(pit_runs),
 @assert all(n -> all(iszero, asset1[n][(last_in + 1):(back - 1)]), first.(pit_runs))
 @assert asset1["Resume"][back] > 0 && all(iszero, asset1["Zero"][back:end])
 
-## The book at the relisting row holds the seed at the first asset, and the other assets keep
-## their shares of the rest. The buy-and-hold then moves the book by the returns of that row.
+#=
+The check below rebuilds the weight of the first fold after the relisting. The book at the
+relisting row holds the seed of the rule at the first asset: its weight at the last fold before
+the delisting under `Resume`, and `1 / N` under `Reset`. The other assets keep their shares of the
+rest, and the buy-and-hold moves the book by the returns of that row.
+=#
+
 function relisted_weight(pred, seed)
     w_prev = pred[back - 1].res.w
     book = [seed; w_prev[2:end] .* (1 - seed) ./ sum(w_prev[2:end])]
