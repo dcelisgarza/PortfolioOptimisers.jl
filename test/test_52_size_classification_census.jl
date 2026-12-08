@@ -276,6 +276,50 @@ end
         @test isempty(rises(Dict{String, Any}(), Dict("a.jl" => row(500))))
     end
 
+    @testset "a check names a held ceiling that stands above the tree" begin
+        #=
+        Issue #2714. A refresh records a fall, so a held ceiling stands above the tree until
+        someone runs it. `check` names it and passes. A row at or under the threshold binds
+        nothing, so its fall is context and goes unnamed.
+        =#
+        row(n) = Dict("code" => n)
+        limit = 500
+        recorded = Dict("a.jl" => row(800), "b.jl" => row(800), "c.jl" => row(400),
+                        "d.jl" => row(500))
+        measured = Dict("a.jl" => row(700), "b.jl" => row(800), "c.jl" => row(300),
+                        "d.jl" => row(200), "e.jl" => row(100))
+        fs = S.size_falls(recorded, measured, limit)
+        @test [(f.key, f.metric, f.old, f.new) for f in fs] == [("a.jl", "code", 800, 700)]
+        # Under the threshold, the fall of a held file is named down to the threshold and below.
+        @test only(S.size_falls(recorded, Dict("a.jl" => row(100)), limit)).new == 100
+        @test isempty(S.size_rises(recorded, measured, limit))
+    end
+
+    @testset "a rename of a file over the threshold keeps its ceiling" begin
+        #=
+        ADR 0074 pairs a dead row with an unnamed file of equal measurement and carries the row to
+        the new path. The refresh printed the pair and then measured the new path against no row,
+        so a pure rename of a file over the threshold took the threshold as its ceiling and was
+        refused as a rise (#2714). The threshold of the committed rulings is 500. A row records
+        `code` alone, so the pair reads no other count.
+        =#
+        counts(n) = Dict("code" => n, "doc" => 3, "comment" => 1, "blank" => 2,
+                         "include" => 0, "total" => n + 6)
+        row(n) = Dict("code" => n)
+        m(files) = (; files = collect(keys(files)), counts = files,
+                    provenance = ["julia" => "1", "julia_syntax" => "1", "commit" => "x"])
+        recorded = Dict("file" => Dict("src/old.jl" => row(800)))
+        text = redirect_stdout(devnull) do
+            return S.render(m(Dict("src/new.jl" => counts(800))), recorded, false)
+        end
+        @test occursin("\"src/new.jl\" = { code = 800 }", text)
+        @test !occursin("src/old.jl", text)
+        # A file that pairs with no row is an added file, and over the threshold it is refused.
+        @test_throws S.CodeHealth.RefreshRefused redirect_stdout(devnull) do
+            return S.render(m(Dict("src/new.jl" => counts(801))), recorded, false)
+        end
+    end
+
     # ---------------------------------------------------------------- the `measure` verb
 
     @testset "measure names one file's count and its ceiling" begin
@@ -343,13 +387,13 @@ end
         @test haskey(baseline["provenance"], "julia_syntax")
         rows = baseline["file"]
         @test !isempty(rows)
+        # A row records `code` alone. The other counts drifted from the tree with no reader, and
+        # a drifted row stopped a rename from pairing (#2714).
         bad_keys = [f
                     for (f, r) in rows
-                    if !all(k -> (haskey(r, k) || k == "include") && get(r, k, 0) isa Int,
-                            S.ROW_NUMBERS)]
+                    if sort!(collect(keys(r))) != collect(S.ROW_NUMBERS) ||
+            !(r["code"] isa Int)]
         @test isempty(bad_keys)
-        bad_sum = [f for (f, r) in rows if sum(get(r, k, 0) for k in S.KINDS) != r["total"]]
-        @test isempty(bad_sum)
         @test all(f -> S.CodeHealth.in_scope(f), keys(rows))
     end
 end
