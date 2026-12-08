@@ -1171,6 +1171,17 @@ end
         @test !occursin("`me", msg)
         @test occursin("`me = MedianExpectedReturns()`",
                        POR.tyler_fit_message(pen(0.2).shr, ones(2), 3, nothing))
+        # The median of two observations is their midpoint, in the hull, so it does not lower
+        # the bound of a free centre: the cause names it only on more than two observations.
+        free_msg = try
+            cov(pen(0.5), X)
+            ""
+        catch e
+            e isa DomainError ? e.msg : ""
+        end
+        @test occursin("With more than two observations in general position, `me = MedianExpectedReturns()`",
+                       free_msg)
+        @test occursin("The median of two observations is their midpoint", free_msg)
         # Each rule of the intensity searches above the bound of the span, so no fit at an
         # intensity where the shape does not exist warns.
         for rule in (ConditionNumberIntensity(), SphericityIntensity(), OracleIntensity(),
