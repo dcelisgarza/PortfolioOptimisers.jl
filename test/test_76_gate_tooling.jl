@@ -672,6 +672,41 @@ end
         @test occursin("censuses $c46 $c64 $c71 $c72 $c74 $c90\n", out)
     end
 
+    @testset "a push that changes the code needs the census of positional parameters (#2695)" begin
+        t(n) = "test/test_$(n).jl"
+        c64, c71 = t("64_docs_page_metadata_census"), t("71_process_citation_census")
+        c74, c90 = t("74_source_citation_census"), t("90_docstring_census")
+        c91 = t("91_positional_parameter_census")
+        any_repo = first(fixture_repo())
+        read_by(path) = Set(split(last(stamp(any_repo, "censuses", path))))
+        @test read_by("code_health/positional_parameters.jl") == Set([c91])
+        @test read_by("code_health/positional_parameters_baseline.toml") == Set([c91])
+        @test strip(last(stamp(any_repo, "readers",
+                               "code_health/positional_parameters_baseline.toml"))) == c91
+        guard(dir, from, to) = stamp(dir, "check"; GATE_STAMP_REF = from,
+                                     PRE_COMMIT_TO_REF = to,
+                                     PRE_COMMIT_REMOTE_BRANCH = "refs/heads/dev-work",
+                                     GATE_STAMP_CENSUS = "on")
+        # A change of the code can move a field or add a reader, so it needs the census.
+        dir, c0, c1 = reach_repo(reach_text(; body = "x + 2"))
+        code, out = guard(dir, c0, c1)
+        @test code == 1
+        @test occursin("no green run records\nthem: $c64 $c71 $c74 $c90 $c91\n", out)
+        @test first(stamp(dir, "record", c64, c71, c74, c90, c91)) == 0
+        @test guard(dir, c0, c1) == (0, "")
+        # A changed literal and docstring prose move no field and no signature.
+        for text in (reach_text(; msg = "other"), reach_text(; doc = "Other prose."))
+            code, out = guard(reach_repo(text)...)
+            @test code == 1
+            @test !occursin(c91, out)
+        end
+        # `reach` names it for a change of the code in the working tree.
+        put(dir, "src/a/one.jl", reach_text(; body = "x + 3"))
+        code, out = stamp(dir, "reach"; GATE_STAMP_REF = c1, GATE_STAMP_CENSUS = "on")
+        @test code == 0
+        @test occursin("censuses $c64 $c71 $c74 $c90 $c91\n", out)
+    end
+
     @testset "a stamp goes stale only on a change that can alter what the gate measured" begin
         # The branch changes the code of `src/a/one.jl` and a manual page, and records a stamp
         # of each kind of gate.
@@ -762,6 +797,8 @@ end
                    "code_health/size_baseline.toml" => ["size_baseline"],
                    "code_health/prose_baseline.toml" => ["prose_baseline"],
                    "code_health/docstrings_baseline.toml" => ["docstrings_baseline"],
+                   "code_health/positional_parameters_baseline.toml" =>
+                       ["positional_parameters"],
                    "code_health/jet_baseline.toml" => ["jet_baseline"],
                    "code_health/complexity_baseline.toml" => ["complexity_baseline"],
                    "code_health/perf_baseline.toml" => ["perf_baseline"]]

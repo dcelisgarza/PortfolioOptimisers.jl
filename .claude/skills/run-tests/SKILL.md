@@ -27,7 +27,11 @@ in a fresh bare process, not in a kaimon REPL. The `run-doctests` skill owns the
 - **A targeted test is one whose result the change can alter.** Trace from the changed code to the
   test files that assert a value passing through it, add the file of the new test, and add the
   censuses that read what the commit touched. `bash code_health/gate_stamp.sh reach` names the
-  prose censuses that read the changed texts, docstrings and `.md` pages included. The push guard
+  prose censuses that read the changed texts, docstrings and `.md` pages included. A change of the
+  code under `src/` or `ext/` also needs `test_91_positional_parameter_census.jl`, which checks
+  each method that reads a struct by the position of a type parameter. When it fails after a field
+  or a parameter moved, follow `.github/instructions/julia-source-code.instructions.md`
+  § *A bound on a type parameter by its position is guarded by a census*. The push guard
   refuses the push until a green run of each one records its stamp. A file that only names a changed type is not
   targeted. After a rebase, run `bash code_health/gate_stamp.sh check`. Rerun the files it names
   that your change reaches, and paste the `drop` line it prints for the rest.
