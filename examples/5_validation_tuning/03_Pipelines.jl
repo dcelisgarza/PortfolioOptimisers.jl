@@ -405,7 +405,160 @@ pretty_table(DataFrame(; path = [p.id for p in pm.pred],
                        assets = [length(p.pred[1].res.w) for p in pm.pred]))
 
 #=
-## 6. What a pipeline does not do
+## 6. A window of the rows
+
+A pipeline fits on every row that it gets. To fit on the last three years, you slice the data
+by hand before the call, and a cross-validation fold does not slice for you. An
+[`ObservationWindow`](@ref) is a first step that keeps a window of the rows, so each pipeline
+fits on its own window of one data set, and each fold fits on the window of its training rows.
+
+The window is a range of rows. `start` and `stop` take a timestamp or a position, and `length`
+takes a [`CountOf`](@ref), a [`FractionOf`](@ref) or a `Dates.Period`. You give two of the three,
+as for `range`. With `length` alone, the window ends at the last row. We keep the last 300 price
+rows. The step writes an [`ObservationWindowResult`](@ref), which holds the kept rows and the
+timestamps of the first and the last of them.
+=#
+
+win = ObservationWindow(; length = CountOf(300))
+steps_rest = (PricesToReturns(), EmpiricalPrior(), InverseVolatility())
+pipe_win = Pipeline(; steps = (win, steps_rest...))
+res_win = fit(pipe_win, pr)
+res_win["window"]
+
+#=
+The first property is that the step acts as a slice by hand. The fit of the pipeline with the
+window equals the fit of the rest of the pipeline on the rows that the window keeps.
+[`observation_window_rows`](@ref PortfolioOptimisers.observation_window_rows) gives those rows.
+=#
+
+rows = PortfolioOptimisers.observation_window_rows(win, pr)
+res_hand = fit(Pipeline(; steps = steps_rest),
+               PricesResult(; X = X[rows], span = span[rows, :]))
+@assert rows == res_win["window"].rows
+@assert res_win.w ≈ res_hand.w
+
+#=
+Prices give one return fewer than they have rows, so the 300 price rows give 299 returns.
+
+A window that you give with a period keeps the rows whose timestamps it holds. `Day(10)` on daily
+prices keeps 10 price rows, which give 9 returns. Data with irregular or intraday timestamps
+needs no step size.
+
+### 6.1 A window in each fold
+
+Under a walk-forward, each fold fits on the window of its training rows. An integer `start` or
+`stop` counts in the training rows of the fold. The first fold below trains on rows 1 to 500,
+and the window keeps the last 300 of them, rows 201 to 500. A [`predict`](@ref) reads every row
+of the data that it gets, because a hand slice does not cut the test data either.
+
+The check compares the weights of the first fold with a fit of the rest of the pipeline on rows
+201 to 500, and with a fit of the rest on all 500 rows. The window changes the weights, and the
+hand slice reproduces them.
+=#
+
+wf = IndexWalkForward(500, 250)
+pred_win = cross_val_predict(pipe_win, pr, wf)
+pred_all = cross_val_predict(Pipeline(; steps = steps_rest), pr, wf)
+
+rows_1 = PortfolioOptimisers.observation_window_rows(win,
+                                                     PricesResult(; X = X[1:500],
+                                                                  span = span[1:500, :]))
+res_1 = fit(Pipeline(; steps = steps_rest),
+            PricesResult(; X = X[rows_1], span = span[rows_1, :]))
+@assert rows_1 == 201:500
+@assert pred_win.pred[1].res.w ≈ res_1.w
+@assert !(pred_win.pred[1].res.w ≈ pred_all.pred[1].res.w)
+
+#=
+The window is a search parameter as well. The key `"window.length"` of a grid tunes it, as
+section 4 tuned the other steps. The docstring of [`ObservationWindow`](@ref) lists the
+compositions that the step accepts. A window that keeps no row fails the fit. An online fold
+refuses the step, and `Online(pipe; max_history = n)` gives a rolling window there instead.
+
+## 7. From prices to share counts
+
+An optimiser gives target weights. To trade them you need whole shares. A finite allocator, such
+as [`GreedyAllocation`](@ref) or [`DiscreteAllocation`](@ref), turns weights into share counts at
+the last prices. [`WeightsToShares`](@ref) is that allocator as the last step of a pipeline, so one
+`fit` goes from price data to share counts. It reads the target weights of the `opt` slot and the
+last price of the `prices` slot, and writes the finite allocation Result to the `allocation` slot.
+`alg` is the allocator, `GreedyAllocation()` by default, and `cash` is the money to invest.
+
+We invest 10 000 in the inverse-volatility portfolio.
+=#
+
+pipe_sh = Pipeline(;
+                   steps = (PricesToReturns(), InverseVolatility(),
+                            WeightsToShares(; cash = 10_000)))
+res_sh = fit(pipe_sh, pr)
+alloc = res_sh.ctx.allocation
+last_prices = vec(values(X)[end, :])
+
+pretty_table(DataFrame(; asset = res_sh.ctx.returns.nx, target = res_sh.w,
+                       shares = alloc.shares, price = last_prices, realised = alloc.w);
+             formatters = [resfmt])
+
+#=
+The share counts are whole numbers, so the realised weights differ from the target weights. The
+checks state the three properties of the step. The shares cost the prices times the counts, the
+cost stays within the cash, and the realised weights sum to the budget of the target weights.
+The `w` of the pipeline result is still the target weight.
+=#
+
+@assert alloc.shares .* last_prices ≈ alloc.cost
+@assert sum(alloc.cost) <= 10_000
+@assert sum(alloc.w) ≈ sum(res_sh.w)
+@assert res_sh.w ≈ res_sh.ctx.opt.w
+
+#=
+### 7.1 Which weights a prediction scores
+
+The `mws` field picks the source of the weights that [`predict`](@ref) scores.
+[`RealisedWeights`](@ref) is the default, so a backtest scores the portfolio that you could
+trade, with its rounding. [`TargetWeights`](@ref) scores the target weights, as if the allocation
+did not round. Each fold allocates at the last training price, and `in_folds = false` makes the folds skip
+the step. A plain `fit` always allocates.
+
+We run the walk-forward of section 6.1 with the two sources, and with no allocation step. The
+target weights match the pipeline with no allocation step, and the realised weights differ from
+them by the rounding.
+=#
+
+pipe_tw = Pipeline(;
+                   steps = (PricesToReturns(), InverseVolatility(),
+                            WeightsToShares(; cash = 10_000, mws = TargetWeights())))
+pred_re = cross_val_predict(pipe_sh, pr, wf)
+pred_ta = cross_val_predict(pipe_tw, pr, wf)
+pred_no = cross_val_predict(Pipeline(; steps = (PricesToReturns(), InverseVolatility())),
+                            pr, wf)
+
+@assert pred_ta.pred[1].res.w ≈ pred_no.pred[1].res.w
+@assert !(pred_re.pred[1].res.w ≈ pred_no.pred[1].res.w)
+
+pretty_table(DataFrame(; source = ["no allocation", "TargetWeights", "RealisedWeights"],
+                       cvar = [expected_risk(cvar, pred_no), expected_risk(cvar, pred_ta),
+                               expected_risk(cvar, pred_re)]); formatters = [resfmt])
+
+#=
+A small account feels the rounding most. With 10 000 and share prices of 100 or more, each asset
+has few shares, and the realised weights move away from the target.
+
+[`RealisedWeights`](@ref) also reads the weights of a pipeline that ends in an allocation as a
+member of a [`Blend`](@ref). The default [`TargetWeights`](@ref) reads the weights of its
+optimisation step. The two sources differ by the rounding.
+=#
+
+res_sh2 = fit(Pipeline(;
+                       steps = (PricesToReturns(), EqualWeighted(),
+                                WeightsToShares(; cash = 10_000))), pr)
+rdx = prices_to_returns(X)
+bl_tw = optimise(Blend(; members = [res_sh, res_sh2]), rdx)
+bl_rw = optimise(Blend(; members = [res_sh, res_sh2], mws = RealisedWeights()), rdx)
+@assert bl_tw.w ≈ (res_sh.ctx.opt.w + res_sh2.ctx.opt.w) / 2
+@assert bl_rw.w ≈ (res_sh.ctx.allocation.w + res_sh2.ctx.allocation.w) / 2
+
+#=
+## 8. What a pipeline does not do
 
   - A pipeline is not an optimisation estimator. `optimise` throws an error for a pipeline, so
     fit it with `fit`.
@@ -437,7 +590,7 @@ catch e
 end
 
 #=
-## 7. Summary
+## 9. Summary
 
 A [`Pipeline`](@ref) makes the data preparation part of the fitted model, so you can tune it.
 
@@ -450,4 +603,8 @@ A [`Pipeline`](@ref) makes the data preparation part of the fitted model, so you
     every fold, and no test window enters an asset filter or a fill constant.
   - One grid can hold the parameters of the preprocessing and of the optimiser, and a grid
     value can replace a whole step.
+  - [`ObservationWindow`](@ref) as the first step keeps a window of the rows, and each fold
+    fits on the window of its training rows.
+  - [`WeightsToShares`](@ref) as the last step turns the target weights into share counts at
+    the last price, and `mws` picks the weights that a prediction scores.
 =#
