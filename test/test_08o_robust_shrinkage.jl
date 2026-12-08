@@ -1110,17 +1110,26 @@ end
         # With `max_cond` at the condition number of the pilot shape there, that search stops
         # at the bound. Two observations no longer give the case: their median is their
         # midpoint, so the bound of the pilot is the bound of the joint fit (#2633).
-        W48 = target_coordinates(randn(StableRNG(2), 4, 8) ./ 100)
-        lo48 = tib(W48, nothing, false)
-        V48 = POR.tyler_steps(W48, nothing, zeros(8), POR.ShapeShrinkage(pn, lo48))[2]
+        w48 = CountingWeights(ones(4))
+        W48 = target_coordinates(randn(StableRNG(2), 4, 8) ./ 100, w48)
+        lo48 = tib(W48, w48, false)
+        V48 = POR.tyler_steps(W48, w48, zeros(8), POR.ShapeShrinkage(pn, lo48))[2]
         ev = eigvals(Symmetric(V48))
         at = ConditionNumberIntensity(; max_cond = last(ev) / first(ev))
-        @test POR.tyler_intensity(at, pn, W48, nothing, nothing) == lo48 == 0.625
-        r48 = first(POR.smallest_intensity(r -> POR.bounded_fit(at, pn, W48, nothing,
-                                                                nothing, r), lo48))
-        rho, fit = POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, nothing)
-        @test (rho, fit) == POR.joint_fit_intensity(at, pn, W48, nothing, r48)
+        @test POR.tyler_intensity(at, pn, W48, w48, nothing) == lo48 == 0.625
+        step48(r) = POR.bounded_fit(at, pn, W48, w48, nothing, r)
+        r48 = first(POR.smallest_intensity(step48, lo48))
+        rho, fit = POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48)
+        @test (rho, fit) == POR.joint_fit_intensity(at, pn, W48, w48, r48)
         @test rho > lo48
+        # Here the climb from the bound gives the same intensity and fit, so the count of the
+        # fits shows that the method takes the second search and not that climb.
+        pilot48 = calls(w48, () -> POR.tyler_intensity(at, pn, W48, w48, nothing))
+        second48 = calls(w48, () -> POR.smallest_intensity(step48, lo48))
+        climb48 = calls(w48, () -> POR.joint_fit_intensity(at, pn, W48, w48, lo48))
+        @test calls(w48, () -> POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48)) ==
+              pilot48 + 1 + second48 !=
+              pilot48 + 1 + climb48
         W24 = target_coordinates(randn(StableRNG(1), 2, 4) ./ 100)
         @test POR.tyler_intensity_bound(W24, ones(2)) == tib(W24, nothing, false) == 0.75
         @test POR.tyler_intensity(at, pn, W24, nothing, nothing) > 0.75
