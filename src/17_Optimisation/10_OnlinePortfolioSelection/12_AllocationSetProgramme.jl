@@ -867,7 +867,7 @@ end
 
 Resolves the entry of a projection step with [`resolve_projection_entry`](@ref), or records a Held Step when the rows of the step leave the set no asset.
 
-A graph reader of the set can need more observations than the rows of the step hold, see [`graph_reader_rows_message`](@ref). A reader can also refuse every asset that the prior of the set kept. The entry of the set then raises a [`NoInvestableAssetError`](@ref), see [`allocation_set_entry_mask`](@ref). A batch solve fails on that error, and its fallback answers.
+A graph reader of the set can need more observations than the rows of the step hold, see [`graph_reader_rows_message`](@ref). A reader can also refuse every asset that the prior of the set kept. The entry of the set then raises a [`NoInvestableAssetError`](@ref), see [`allocation_set_entry_mask`](@ref). A robust scatter of a reader that cannot fit the values of the rows raises a [`SingularFitError`](@ref). A batch solve fails on either error, and its fallback answers.
 
 A step of an Online Update holds its book instead, as it does when the prior of the set cannot fit the rows, see [`allocation_set_ready`](@ref). A reader that needs more rows than the first steps hold thus holds those steps. The fold trades from the first step whose rows allow the fit. Every reader of the set that leaves no asset raises the same error. A mask with no asset left is thus a Held Step at every reader.
 
@@ -877,7 +877,7 @@ The entry reads the Unpriced Asset Rule of the head from `step`, through [`proje
 
  1. Resolve the entry with [`resolve_projection_entry`](@ref) on `set`, `w`, `X`, `imsk`, `pr` and the Unpriced Asset Rule of `step`.
  2. When it raises an [`UnpricedAssetHold`](@ref), record the Held Step with the message of the signal through [`record_held_step!`](@ref), and return `nothing`.
- 3. When it raises a [`NoInvestableAssetError`](@ref), record the Held Step with the message of the error, and return `nothing`.
+ 3. When it raises a [`NoInvestableAssetError`](@ref) or a [`SingularFitError`](@ref), record the Held Step with the message of the error, and return `nothing`.
  4. Rethrow every other error.
  5. When [`unpriced_step_hold!`](@ref) holds the step on the mask of the entry, it records the Held Step. Return `nothing`.
  6. Return the entry.
@@ -911,7 +911,7 @@ function projection_entry(set::ProgrammeAllocationSet, w::AbstractVector,
             record_held_step!(step, err.msg, nothing)
             return nothing
         end
-        if !(isa(err, NoInvestableAssetError))
+        if !(isa(err, NoInvestableAssetError) || isa(err, SingularFitError))
             rethrow()
         end
         record_held_step!(step,

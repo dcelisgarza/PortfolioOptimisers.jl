@@ -1,5 +1,5 @@
 ```@meta
-Description = "S covariance, private API of PortfolioOptimisers.jl: S_MAX_ITER, show_fields, s_rows_message, srho_fit, s_search, fasts_random_start, shape_converged, …"
+Description = "S covariance, private API of PortfolioOptimisers.jl: S_MAX_ITER, show_fields, s_rows_message, s_fit_message, s_start_rows_message, srho_fit, s_search, …"
 ```
 
 # S covariance: private API
@@ -8,6 +8,8 @@ Description = "S covariance, private API of PortfolioOptimisers.jl: S_MAX_ITER, 
 PortfolioOptimisers.S_MAX_ITER
 PortfolioOptimisers.show_fields(::SCovariance)
 PortfolioOptimisers.s_rows_message
+PortfolioOptimisers.s_fit_message
+PortfolioOptimisers.s_start_rows_message
 PortfolioOptimisers.srho_fit
 PortfolioOptimisers.s_search
 PortfolioOptimisers.fasts_random_start

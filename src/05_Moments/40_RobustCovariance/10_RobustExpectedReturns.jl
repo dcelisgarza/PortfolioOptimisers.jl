@@ -121,6 +121,22 @@ function effective_observation_count(me::RobustExpectedReturns{<:Union{MCDCovari
                                      X::MatNum; kwargs...)
     return effective_observation_count(me.ce.me, X; kwargs...)
 end
+# The location of an MCD is a mean of the observations that it keeps, or a weighted mean with
+# the bisquare weights, which are not negative; a given `me` fixes it (#2672).
+# `centre_in_affine_hull` documents every method.
+function centre_in_affine_hull(me::RobustExpectedReturns{<:MCDCovariance})
+    return isnothing(me.ce.me) || centre_in_affine_hull(me.ce.me)
+end
+# The joint location of a Tyler fit is a weighted mean of the observations at its fixed point,
+# unless the pilot centre stands for it. The weights `w`, static or a `DynamicAbstractWeights`,
+# make it a weighted mean whose weights sum to a nonzero value, as for `SimpleExpectedReturns`; a
+# given `me` fixes the location (#2672, ruling J-R3 j4).
+function centre_in_affine_hull(me::RobustExpectedReturns{<:TylerCovariance{Nothing}})
+    return keeps_joint_location(me.ce.shr)
+end
+function centre_in_affine_hull(me::RobustExpectedReturns{<:TylerCovariance{<:AbstractExpectedReturnsEstimator}})
+    return centre_in_affine_hull(me.ce.me)
+end
 # A schedule that no fold loop resolved takes its value outside every fold loop first, so the
 # count reads the estimator that the fit reads. Inside a fold, the reset refuses it as the fit does.
 function effective_observation_count(me::RobustExpectedReturns{<:Union{TimeDependent,

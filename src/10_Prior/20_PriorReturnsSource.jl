@@ -338,7 +338,9 @@ end
 
 Compose the Investable Mask with the assets that the plain graph readers of a fit can read, at the entry of the fit.
 
-A graph reader that reads the returns data meets each gap that a mask-aware prior filled in its own returns only, see [`scenario_fill`](@ref). The `ce` of the reader decides what the gap is. A mask-aware `ce` reads the observed cells, so this function keeps the asset. A plain `ce` has no correct answer for a gapped sample. So this function drops each kept asset that holds a non-finite cell in the rows that the readers read, as a plain estimator over an Asset Panel leaves the asset out of its Coverage Universe. The asset then departs as a non-investable asset: [`investable_reduction`](@ref) announces it, the fit gives it a zero weight, and it is listed on the Non-Investable Axis.
+A graph reader that reads the returns data meets each gap that a mask-aware prior filled in its own returns only, see [`scenario_fill`](@ref). The `ce` of the reader decides what the gap is. A mask-aware `ce` reads the observed cells, so this function keeps the asset. A plain `ce` has no correct answer for a gapped sample. So this function drops each kept asset that holds a non-finite cell in the rows that the readers read, as a plain estimator over an Asset Panel leaves the asset out of its Coverage Universe.
+
+The asset then departs as a non-investable asset. The warning of this function names it, the fit gives it a zero weight, and the Non-Investable Axis lists it. The prior prices it, and [`announce_non_investable`](@ref) does not name it again, see [`distance_reader_entry_mask`](@ref).
 
 The fit warns once, and the warning names the owner of the readers, the assets and the two remedies of [`graph_gap_remedy`](@ref). Under `strict = true` the fit refuses the gap instead. The Unpriced Asset Rule `unpriced` applies the report through [`unpriced_asset_mask`](@ref). The entry of the projection programme of an online head passes the rule of the head, and every other fit passes [`DropUnpricedAsset`](@ref). A reader that states the prior as its source, `x_src = PriorSource()`, reads the returns of the prior, where a kept column is finite, so this function keeps every asset for it. Each reader states its own source, so [`graph_reader_gaps`](@ref) finds the gaps reader by reader.
 
@@ -506,7 +508,9 @@ end
 
 Compose the Investable Mask with the assets that a distance reader of a fit refused, after the fit caught the refusal.
 
-A distance reader can refuse an asset that the prior keeps, see [`DistanceReaderRefusalError`](@ref). The fit learns of the refusal only when the reader has estimated its distance matrix, after [`investable_reduction`](@ref). So the fit catches the error around the call of its own reader, takes the mask from this function, and fits again from the same prior result with that mask. A fit with no refusal does no extra work. The asset then departs as a non-investable asset: the reduction announces it, the fit gives it a zero weight, and it is listed on the Non-Investable Axis. This is the rule of [`graph_reader_mask`](@ref) for a plain reader that meets a gap.
+A distance reader can refuse an asset that the prior keeps, see [`DistanceReaderRefusalError`](@ref). The fit learns of the refusal only when the reader has estimated its distance matrix, after [`investable_reduction`](@ref). So the fit catches the error around the call of its own reader, takes the mask from this function, and fits again from the same prior result with that mask. A fit with no refusal does no extra work.
+
+The asset then departs as a non-investable asset. The warning of this function names it, the fit gives it a zero weight, and the Non-Investable Axis lists it. The prior prices it, and [`announce_non_investable`](@ref) does not name it again, see [`distance_reader_entry_mask`](@ref). This is the rule of [`graph_reader_mask`](@ref) for a plain reader that meets a gap.
 
 The fit warns once, and the warning names the owner of the reader, the assets, the two causes and a remedy for each cause. Under `strict = true` the fit refuses the assets instead. The Unpriced Asset Rule `unpriced` applies the report through [`unpriced_asset_mask`](@ref), as in [`graph_reader_mask`](@ref).
 

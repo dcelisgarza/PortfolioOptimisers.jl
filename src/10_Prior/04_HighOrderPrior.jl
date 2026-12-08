@@ -846,8 +846,17 @@ function prior(pe::HighOrderPriorEstimator, X::MatNum, F::Option{<:MatNum} = not
     if !isnothing(msg)
         return high_order_no_asset_prior("HighOrderPriorEstimator", msg, @log_id(), pr)
     end
-    kt = cokurtosis(factory(pe.kte, w), X, pnl; kwargs...)
-    sk, V = coskewness(factory(pe.ske, w), X, pnl; kwargs...)
+    # A robust mean of a co-moment that cannot fit the values of the window gives the `NaN`
+    # estimate too (#2647).
+    kt, (sk, V) = try
+        cokurtosis(factory(pe.kte, w), X, pnl; kwargs...),
+        coskewness(factory(pe.ske, w), X, pnl; kwargs...)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return high_order_no_asset_prior("HighOrderPriorEstimator", err.msg, @log_id(), pr)
+    end
     # A co-moment whose mean gives no finite value has no finite entry, and the prior gives
     # the `NaN` estimate with its cause, as for a mean below its row limit (#2646).
     msg = comoment_no_asset_message(sk, kt, size(X, 2))

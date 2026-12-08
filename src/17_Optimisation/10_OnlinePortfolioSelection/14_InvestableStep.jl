@@ -391,7 +391,7 @@ Runs the fit `f` of an online reader on a window, or `g` when the window covers 
 
 A plain moment estimator reduces its window to the Coverage Universe. [`coverage_sentinel`](@ref) refuses a window with no asset that is listed and quoted through it. A reader of an Online Update reads a window of the rows that the head holds, and such a window can cover no asset. An asset that lists late has a gap at the first rows of the window, and an asset that departs has an inactive row. The reader then prices no asset, so it states no universe, as a forecast with no finite entry does. `g` answers such a window with a flat forecast, an identity scale, a zero gradient, the uniform start of a leader, or a Held Step.
 
-The function catches that refusal. It also catches a [`NoInvestableAssetError`](@ref), the refusal of a prior that prices no asset of a covered window. A batch solve catches it too, see [`covered_solve`](@ref).
+The function catches that refusal. It also catches a [`NoInvestableAssetError`](@ref), the refusal of a prior that prices no asset of a covered window. A [`SingularFitError`](@ref) is the refusal of a robust estimator that cannot fit the values of the window, and the function catches it too. A batch solve catches both, see [`covered_solve`](@ref).
 
 The function rethrows every other error, and an `IsEmptyError` on a window that covers an asset. The function reads the Coverage Universe only after an error, so a window that covers an asset pays nothing for the check. `f` also holds the work of the reader after the fit. Then `f` and `g` return the same type, and the caller reads no `Union` with a sentinel.
 
@@ -402,7 +402,7 @@ The matrix method reads a window that is in the frame of the reader already, suc
 # Algorithm
 
  1. Return the value of `f()`.
- 2. When `f()` throws a [`NoInvestableAssetError`](@ref), return the value of `g()`. Do the same when it throws an `IsEmptyError`, and the window covers no asset. The matrix method reads [`coverage_flags`](@ref) of `X`, `iv` and `pnl`. The method on `rows` reads [`window_covers_an_asset`](@ref) of `rows` and `reader`.
+ 2. When `f()` throws a [`NoInvestableAssetError`](@ref) or a [`SingularFitError`](@ref), return the value of `g()`. Do the same when it throws an `IsEmptyError`, and the window covers no asset. The matrix method reads [`coverage_flags`](@ref) of `X`, `iv` and `pnl`. The method on `rows` reads [`window_covers_an_asset`](@ref) of `rows` and `reader`.
  3. Otherwise, rethrow the error.
 
 # Arguments
@@ -435,6 +435,7 @@ The matrix method reads a window that is in the frame of the reader already, suc
         f()
     catch err
         if isa(err, NoInvestableAssetError) ||
+           isa(err, SingularFitError) ||
            isa(err, IsEmptyError) && !window_covers_an_asset(rows, reader)
             g()
         else
@@ -448,6 +449,7 @@ end
         f()
     catch err
         if isa(err, NoInvestableAssetError) ||
+           isa(err, SingularFitError) ||
            isa(err, IsEmptyError) && !any(coverage_flags(X, iv, pnl; dims = 1))
             g()
         else
@@ -905,7 +907,7 @@ function unpriced_asset_mask(::DropUnpricedAsset, keep::BitVector, strict::Bool,
                              empty::AbstractString; id, what::AbstractString = "them")
     @argcheck(!strict,
               IsNonFiniteError("$(msg), and `strict = true` refuses $(what). $(remedy)"))
-    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse $(what).",
+    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(departure_consequence) $(remedy) Pass `strict = true` to refuse $(what).",
           maxlog = log_limit(:warn), _id = id)
     @argcheck(any(keep), NoInvestableAssetError("$(empty) $(remedy)"))
     return keep

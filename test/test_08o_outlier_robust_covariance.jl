@@ -25,6 +25,18 @@ function robust_test_sample(rng, n, p; nbad = 0, shift = 8)
     return X, clean, bad
 end
 relerr(A, B) = norm(A - B) / norm(B)
+# A mean of the user with no method of `centre_in_affine_hull`, and dynamic weights of the user.
+struct HullUserMean <: POR.AbstractExpectedReturnsEstimator end
+function Statistics.mean(::HullUserMean, X::AbstractMatrix; dims::Int = 1, kwargs...)
+    return Statistics.mean(X; dims = dims)
+end
+struct HullUserWeights <: POR.DynamicAbstractWeights end
+# Dynamic weights that resolve to equal weights, to compare with the static `Weights(ones(n))`.
+struct HullOnesWeights <: POR.DynamicAbstractWeights end
+function POR.get_observation_weights(::HullOnesWeights, X::POR.MatNum; dims::Int = 1,
+                                     kwargs...)
+    return StatsBase.Weights(ones(size(X, dims)))
+end
 # The samples that R read. The outliers are the first rows.
 function r_parity_sample(seed, n, p, nbad)
     rng = StableRNG(seed)
@@ -151,6 +163,307 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         trial_bytes(a, b, y, L, R)
         @test iszero(trial_bytes(a, b, y, L, R))
     end
+    @testset "Dynamic weights keep the centre in the affine hull (ruling J-R3 j4)" begin
+        # At n = p a fixed mean with dynamic weights lies in the hull as one with static weights
+        # of equal values does, so both raise the same row cause.
+        X = randn(StableRNG(12), 7, 6)
+        Xp = X[1:6, :]
+        cause = "the number of observations to be larger than p, got the number of observations = 6 and p = 6"
+        dyn = SimpleExpectedReturns(; w = HullOnesWeights())
+        sta = SimpleExpectedReturns(; w = StatsBase.Weights(ones(6)))
+        for (a, b) in ((dyn, sta),
+                       (RobustExpectedReturns(; ce = TylerCovariance(; w = HullOnesWeights())),
+                        RobustExpectedReturns(; ce = TylerCovariance(; w = StatsBase.Weights(ones(6))))))
+            @test POR.centre_in_affine_hull(a)
+            @test POR.centre_in_affine_hull(b)
+            for me in (a, b)
+                ce = MCDCovariance(; me = me, ssc = nothing)
+                @test_throws DomainError cov(ce, Xp)
+                @test_throws cause cov(ce, Xp)
+                @test occursin(cause, POR.fit_rows_message(ce, Xp))
+            end
+            # One more observation fits, with the dynamic weights.
+            @test isposdef(cov(MCDCovariance(; me = a, ssc = nothing), X))
+        end
+    end
+    @testset "The row limit of an MCD subset reads whether the centre is fixed" begin
+        # The scatter of h observations has rank h - 1 about their own mean, and rank h about
+        # a fixed centre (#2672). With no shrinkage, h = n at n = p and at n = p + 1, so the
+        # free centre needs n > p, and the fixed one n >= p.
+        @test POR.mcd_subset_size(nothing, 0.5, 8, 8) == 8
+        @test POR.mcd_subset_size(nothing, 0.5, 9, 8) == 9
+        @test occursin("the number of observations = 8 and p = 8",
+                       POR.mcd_rows_message(nothing, 0.5, 8, 8, nothing))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 9, 8, nothing))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.5, 8, 8, true))
+        @test occursin("needs the number of observations to be at least p, got the number of observations = 7 and p = 8",
+                       POR.mcd_rows_message(nothing, 0.5, 7, 8, true))
+        X = randn(StableRNG(4), 9, 8)
+        med = MedianExpectedReturns()
+        free = MCDCovariance(; ssc = nothing)
+        fixed = MCDCovariance(; me = med, ssc = nothing)
+        @test_throws "the number of observations = 8 and p = 8" cov(free, X[1:8, :])
+        @test isposdef(cov(free, X))
+        # About a fixed centre the subset of h = n = p rows is the sample, and each row lies
+        # at the squared distance p from its scatter.
+        res = StatsAPI.fit(MCDCovariance(; me = med, ssc = nothing, rw = nothing),
+                           X[1:8, :])
+        @test all(isfinite, res.sigma)
+        @test isposdef(res.sigma)
+        @test res.d2 ≈ fill(8, 8)
+        @test isposdef(cov(fixed, X[1:8, :]))
+        # The `mean` keyword fixes the centre too.
+        @test isposdef(cov(free, X[1:8, :]; mean = vec(median(X[1:8, :]; dims = 1))))
+        @test_throws "the number of observations = 7 and p = 8" cov(fixed, X[1:7, :])
+        # A prior reads the same limit, and gives the `NaN` estimate only when it refuses.
+        for (ce, n, refused) in
+            ((free, 8, true), (free, 9, false), (fixed, 8, false), (fixed, 7, true))
+            msg = POR.fit_rows_message(ce, X[1:n, :])
+            @test isnothing(msg) == !refused
+            pr = if refused
+                @test_logs((:warn,
+                            Regex("prices no asset of the window.*observations = $n and p = 8")),
+                           match_mode = :any, prior(EmpiricalPrior(; ce = ce), X[1:n, :]))
+            else
+                prior(EmpiricalPrior(; ce = ce), X[1:n, :])
+            end
+            @test POR.prices_no_asset(pr) == refused
+        end
+    end
+    @testset "A fixed centre in the affine hull reads the limit of a free centre" begin
+        # The scatter of n observations about a centre in their affine hull has rank n - 1, so
+        # a fixed sample mean or MCD location needs n > p, as a free centre does, and a centre
+        # off the hull, such as a median, needs n >= p (#2672). The type decides the answer.
+        ser = SimpleExpectedReturns()
+        med = MedianExpectedReturns()
+        @test POR.centre_in_affine_hull(ser)
+        @test POR.centre_in_affine_hull(SimpleExpectedReturns(;
+                                                              w = StatsBase.Weights(ones(8))))
+        # Dynamic weights give a weighted mean at the fit, as static weights do (ruling J-R3 j4).
+        @test POR.centre_in_affine_hull(SimpleExpectedReturns(; w = HullUserWeights()))
+        @test !POR.centre_in_affine_hull(SimpleExpectedReturns(; cvg = CoveragePolicy()))
+        @test POR.centre_in_affine_hull(RobustExpectedReturns(; ce = MCDCovariance()))
+        @test POR.centre_in_affine_hull(RobustExpectedReturns(;
+                                                              ce = MCDCovariance(;
+                                                                                 me = ser)))
+        @test !POR.centre_in_affine_hull(RobustExpectedReturns(;
+                                                               ce = MCDCovariance(;
+                                                                                  me = med)))
+        @test POR.centre_in_affine_hull(RobustExpectedReturns(; ce = TylerCovariance()))
+        for me in (med, ShrunkExpectedReturns(), HullUserMean(), zeros(8))
+            @test !POR.centre_in_affine_hull(me)
+        end
+        @test isnothing(POR.centre_off_hull(nothing, nothing))
+        @test POR.centre_off_hull(ser, nothing) === false
+        @test POR.centre_off_hull(med, nothing) === true
+        @test POR.centre_off_hull(ser, zeros(8)) === true
+        @test POR.centre_off_hull(nothing, zeros(8)) === true
+        @test @inferred(POR.centre_off_hull(ser, nothing)) === false
+        X = randn(StableRNG(4), 9, 8)
+        cause = "the number of observations to be larger than p, got the number of observations = 8 and p = 8"
+        rob = RobustExpectedReturns(; ce = MCDCovariance(; shr = MCDShrinkage()))
+        for me in (ser, rob)
+            ce = MCDCovariance(; me = me, ssc = nothing)
+            @test_throws DomainError cov(ce, X[1:8, :])
+            @test_throws cause cov(ce, X[1:8, :])
+            @test occursin(cause, POR.fit_rows_message(ce, X[1:8, :]))
+            pr = @test_logs((:warn,
+                             Regex("prices no asset of the window.*observations = 8 and p = 8")),
+                            match_mode = :any, prior(EmpiricalPrior(; ce = ce), X[1:8, :]))
+            @test POR.prices_no_asset(pr)
+            @test isposdef(cov(ce, X))
+        end
+        # A centre whose place the types do not decide keeps the limit of a centre off the
+        # hull: a mean of the user with no method, and a `mean` vector. The scatter about the
+        # sample mean at n = p is then singular on the values.
+        user = MCDCovariance(; me = HullUserMean(), ssc = nothing)
+        @test isnothing(POR.fit_rows_message(user, X[1:8, :]))
+        @test_throws SingularFitError cov(user, X[1:8, :])
+        @test_throws SingularFitError cov(MCDCovariance(; ssc = nothing), X[1:8, :];
+                                          mean = vec(mean(X[1:8, :]; dims = 1)))
+        # At the intensity zero the subset of h rows reads the hull only when it is the sample:
+        # 14 observations of 8 assets have h = p = 8 < n, which a fixed sample mean fits and a
+        # free centre refuses.
+        zshr = MCDShrinkage(; intensity = 0)
+        Y = randn(StableRNG(5), 14, 8)
+        @test POR.mcd_subset_size(zshr, 0.5, 14, 8) == 8
+        @test isnothing(POR.mcd_rows_message(zshr, 0.5, 14, 8, false))
+        @test isnothing(POR.fit_rows_message(MCDCovariance(; me = ser, shr = zshr), Y))
+        @test isposdef(cov(MCDCovariance(; me = ser, shr = zshr), Y))
+        @test !isnothing(POR.fit_rows_message(MCDCovariance(; shr = zshr), Y))
+        @test occursin("intensity zero = 8 and p = 8",
+                       POR.mcd_rows_message(zshr, 1, 8, 8, false))
+        @test isnothing(POR.mcd_rows_message(zshr, 1, 8, 8, true))
+        @test occursin("intensity zero = 8 and p = 8",
+                       POR.fit_rows_message(MCDCovariance(; me = ser, alpha = 1,
+                                                          shr = zshr), X[1:8, :]))
+        # A `Covariance` fits its inner estimator at the centre of its own `me`, so the inner
+        # limit reads that centre, through a `GeneralCovariance` or a
+        # `PortfolioOptimisersCovariance` too, in the direct fit and in a prior.
+        mcd = MCDCovariance(; ssc = nothing)
+        for ce in
+            (Covariance(; ce = mcd), Covariance(; ce = GeneralCovariance(; ce = mcd)),
+             Covariance(; ce = PortfolioOptimisersCovariance(; ce = mcd)),
+             Covariance(; ce = MCDCovariance(; me = med, ssc = nothing)))
+            @test_throws cause cov(ce, X[1:8, :])
+            @test_throws cause cor(ce, X[1:8, :])
+            @test occursin(cause, POR.fit_rows_message(ce, X[1:8, :]))
+            @test isposdef(cov(ce, X))
+        end
+        @test_throws cause cov(Covariance(; ce = mcd), permutedims(X[1:8, :]); dims = 2)
+        # The limit of `me` comes first, as the fit reads the centre first.
+        bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        @test startswith(POR.fit_rows_message(Covariance(; me = bop, ce = mcd), X[1:8, :]),
+                         "the Bodnar-Okhrin-Parolya coefficients")
+        # A median centre off the hull reads the limit of a fixed centre off it, also
+        # through a wrapper whose inner estimator fits its own location.
+        for ice in
+            (mcd, GeneralCovariance(; ce = mcd), PortfolioOptimisersCovariance(; ce = mcd))
+            cmed = Covariance(; me = med, ce = ice)
+            @test isnothing(POR.fit_rows_message(cmed, X[1:8, :]))
+            @test isposdef(cov(cmed, X[1:8, :]))
+            mpr = prior(EmpiricalPrior(; ce = cmed), X[1:8, :])
+            @test !POR.prices_no_asset(mpr)
+            @test all(isfinite, mpr.sigma)
+        end
+        # A `Covariance` inside a `Covariance` fits its inner estimator at the outer centre,
+        # which wins over its own `me`: under `FullMoment` the outer centre decides the limit,
+        # and under `SemiMoment` the centre zero of the clipped returns lies off their hull.
+        for (ce, refused) in ((Covariance(; ce = Covariance(; ce = mcd)), true),
+                              (Covariance(; ce = Covariance(; me = med, ce = mcd)), true),
+                              (Covariance(; ce = PortfolioOptimisersCovariance(; ce = Covariance(; ce = mcd))),
+                               true), (Covariance(; me = med, ce = Covariance(; ce = mcd)), false),
+                              (Covariance(; ce = Covariance(; alg = SemiMoment(), ce = mcd)), false))
+            @test isnothing(POR.fit_rows_message(ce, X[1:8, :])) == !refused
+            if refused
+                @test_throws cause cov(ce, X[1:8, :])
+            else
+                @test isposdef(cov(ce, X[1:8, :]))
+            end
+        end
+        # The weights `w` of a `Covariance` replace those of `me` and `ce` in the fit, so the
+        # limit reads them too: a weight of zero leaves 7 observations of 8 assets to Tyler.
+        W = randn(StableRNG(4), 10, 8)
+        wz = StatsBase.Weights([zeros(3); ones(7)])
+        tyler_cause = "observations of positive weight = 7 and p = 8"
+        for ce in (Covariance(; w = wz, ce = TylerCovariance()),
+                   Covariance(; me = RobustExpectedReturns(; ce = TylerCovariance()), w = wz))
+            @test occursin(tyler_cause, POR.fit_rows_message(ce, W))
+            @test_throws tyler_cause cov(ce, W)
+            wpr = @test_logs((:warn,
+                              Regex("prices no asset of the window.*$(tyler_cause)")),
+                             match_mode = :any, prior(EmpiricalPrior(; ce = ce), W))
+            @test POR.prices_no_asset(wpr)
+        end
+        @test isnothing(POR.fit_rows_message(Covariance(; w = wz, ce = mcd), W))
+        # A `mean` of the caller and the clipped returns of `SemiMoment` are not decided by the
+        # types. Dynamic weights give a weighted mean, which lies in the hull.
+        @test !POR.covariance_centre_off_hull(Covariance(), nothing)
+        @test POR.covariance_centre_off_hull(Covariance(), zeros(8))
+        @test !POR.covariance_centre_off_hull(Covariance(; w = HullUserWeights()), nothing)
+        @test POR.covariance_centre_off_hull(Covariance(; alg = SemiMoment()), nothing)
+        @test isnothing(POR.fit_rows_message(Covariance(; alg = SemiMoment(), ce = mcd),
+                                             X[1:8, :]))
+        @test_throws SingularFitError cov(Covariance(; ce = mcd), X[1:8, :];
+                                          mean = vec(mean(X[1:8, :]; dims = 1)))
+        # The check reads a robust estimator alone, and a centre off the hull reads nothing.
+        @test isnothing(POR.assert_centre_rows(GeneralCovariance(), X[1:8, :], 1, false))
+        @test isnothing(POR.assert_centre_rows(mcd, X[1:8, :], 1, true))
+    end
+    @testset "The S, MM and Tyler locations lie in the affine hull" begin
+        # Each solves M-estimating equations, so it is a weighted mean of the observations,
+        # unless the Joint Fit Rule `FixPilotCentre` keeps the coordinatewise median (#2672).
+        hull(ce) = POR.centre_in_affine_hull(RobustExpectedReturns(; ce = ce))
+        ser = SimpleExpectedReturns()
+        med = MedianExpectedReturns()
+        cn(rule) = TylerShrinkage(;
+                                  intensity = ConditionNumberIntensity(; joint_fit = rule))
+        for ce in
+            (SCovariance(), SCovariance(; alg = RobustStartS()), SCovariance(; me = ser),
+             MMCovariance(), MMCovariance(; s = SCovariance(; me = ser)),
+             TylerCovariance(; shr = TylerShrinkage()), TylerCovariance(; me = ser),
+             TylerCovariance(; shr = TylerShrinkage(; intensity = 0.5)),
+             TylerCovariance(; w = StatsBase.Weights(ones(8))),
+             TylerCovariance(; w = HullUserWeights()),
+             TylerCovariance(; shr = cn(ClimbJointFit())),
+             TylerCovariance(; shr = cn(BisectJointFit())),
+             TylerCovariance(; shr = cn(nothing)))
+            @test hull(ce)
+        end
+        for ce in (SCovariance(; me = med), MMCovariance(; s = SCovariance(; me = med)),
+                   TylerCovariance(; me = med), TylerCovariance(; shr = cn(FixPilotCentre())))
+            @test !hull(ce)
+        end
+        # A value that no method names, such as a schedule of a later fold, is not known.
+        @test !POR.keeps_joint_location(:schedule)
+        @test @inferred(hull(MMCovariance())) === true
+        # At n = p the scatter about a joint Tyler location has rank p - 1, so a robust fit
+        # about it refuses the window with the cause of the rows, where it raised a
+        # `SingularFitError` of a singular scatter before, and a prior gives the `NaN`
+        # estimate with that cause. One more observation fits.
+        X = randn(StableRNG(11), 7, 6)
+        cause = "the number of observations to be larger than p, got the number of observations = 6 and p = 6"
+        for shr in (TylerShrinkage(), cn(ClimbJointFit()))
+            rob = RobustExpectedReturns(; ce = TylerCovariance(; shr = shr))
+            D = X[1:6, :] .- mean(rob, X[1:6, :])
+            @test rank(transpose(D) * D; rtol = 1e-10) == 5
+            for ce in (MCDCovariance(; me = rob, ssc = nothing),
+                       Covariance(; me = rob, ce = MCDCovariance(; ssc = nothing)))
+                @test_throws DomainError cov(ce, X[1:6, :])
+                @test_throws cause cov(ce, X[1:6, :])
+                @test occursin(cause, POR.fit_rows_message(ce, X[1:6, :]))
+                pr = @test_logs((:warn, Regex("prices no asset of the window.*$(cause)")),
+                                match_mode = :any,
+                                prior(EmpiricalPrior(; ce = ce), X[1:6, :]))
+                @test POR.prices_no_asset(pr)
+                @test isposdef(cov(ce, X))
+            end
+            # The bound of a Tyler intensity about such a centre is the one of the joint fit.
+            tce = TylerCovariance(; me = rob,
+                                  shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                       intensity = 0.1))
+            @test_throws "needs an intensity above 0.1666" cov(tce, X[1:6, :])
+            tpr = @test_logs((:warn, r"prices no asset of the window.*intensity above"),
+                             match_mode = :any,
+                             prior(EmpiricalPrior(; ce = tce), X[1:6, :]))
+            @test POR.prices_no_asset(tpr)
+        end
+        # Under `FixPilotCentre` a joint fit that does not converge leaves the pilot centre,
+        # the coordinatewise median, off the hull: the scatter about it has full rank n.
+        fix = RobustExpectedReturns(;
+                                    ce = TylerCovariance(;
+                                                         shr = TylerShrinkage(;
+                                                                              alg = PenalisedShrinkage(),
+                                                                              intensity = ConditionNumberIntensity(;
+                                                                                                                   joint_fit = FixPilotCentre()))))
+        F = randn(StableRNG(11), 40, 6)[1:6, :]
+        Dfix = F .- mean(fix, F)
+        @test vec(mean(fix, F)) ≈ vec(median(F; dims = 1))
+        @test rank(transpose(Dfix) * Dfix; rtol = 1e-10) == 6
+        # The S and MM locations need n > p themselves, so at n = p a fit about them refuses
+        # the window with the cause of the rows, as before.
+        for rob in (RobustExpectedReturns(; ce = SCovariance()),
+                    RobustExpectedReturns(; ce = MMCovariance()))
+            ce = MCDCovariance(; me = rob, ssc = nothing)
+            @test_throws DomainError cov(ce, X[1:6, :])
+            pr = @test_logs((:warn, r"prices no asset of the window.*p = 6"),
+                            match_mode = :any, prior(EmpiricalPrior(; ce = ce), X[1:6, :]))
+            @test POR.prices_no_asset(pr)
+        end
+    end
+    @testset "A number as the centre of a robust fit" begin
+        # The `SemiMoment` arm of a `Covariance` fits its inner estimator over the clipped
+        # returns at the centre zero, a number, as `StatsBase` reads it (#2692).
+        Z = randn(StableRNG(4), 60, 4)
+        D = min.(Z .- mean(Z; dims = 1), 0)
+        for ce in (MCDCovariance(), TylerCovariance(), SCovariance(), MMCovariance())
+            semi = cov(Covariance(; alg = SemiMoment(), ce = ce), Z)
+            @test isposdef(semi)
+            @test semi ≈ cov(ce, D; mean = zeros(4))
+            @test cov(ce, Z; mean = 0) ≈ cov(ce, Z; mean = zeros(4))
+        end
+        @test POR.robust_centre(nothing, Z; mean = 0.5) == fill(0.5, 4)
+    end
     @testset "Factors" begin
         # Croux-Haesbroeck at p = 2, a = 1/2 has a closed form: q = 2 log 2 and
         # F_{chi2_4}(q) = 1 - e^{-q/2} (1 + q/2).
@@ -162,9 +475,13 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # One observation more than the assets is the smallest sample. Its subset is the whole
         # sample, in each numeric type of the fraction.
         @test POR.mcd_subset_size(nothing, 3 // 4, 6, 5) == 6
-        @test_throws "the number of observations = 6 and p = 8" POR.mcd_subset_size(nothing,
-                                                                                    0.75, 6,
-                                                                                    8)
+        @test occursin("the number of observations = 6 and p = 8",
+                       POR.mcd_rows_message(nothing, 0.75, 6, 8, nothing))
+        @test isnothing(POR.mcd_rows_message(nothing, 0.75, 6, 5, nothing))
+        @test_throws "the number of observations = 6 and p = 8" cov(MCDCovariance(;
+                                                                                  alpha = 0.75),
+                                                                    randn(StableRNG(1), 6,
+                                                                          8))
         # The floor is exact in the fraction that the decimal states. With 101 observations
         # of one asset, the floating-point product is one too small at 0.57 and at 0.58.
         @test all(50:100) do k
@@ -249,7 +566,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # Data on a hyperplane have no robust scatter.
         H = randn(StableRNG(4), 60, 3)
         H[:, 3] .= H[:, 1] .+ H[:, 2]
-        @test_throws DomainError cov(MCDCovariance(), H)
+        @test_throws SingularFitError cov(MCDCovariance(), H)
         # A random start can end at a subset whose covariance is singular in the arithmetic. Its
         # determinant is then zero, and the fit refuses it.
         for s in 1:40
@@ -480,7 +797,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                 res = StatsAPI.fit(TylerCovariance(), X)
                 (res.mu, res.sigma)
             catch err
-                err isa DomainError || rethrow()
+                err isa SingularFitError || rethrow()
                 nothing
             end
         end
@@ -528,7 +845,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             catch e
                 e
             end
-            @test out isa DomainError || isposdef(out)
+            @test out isa SingularFitError || isposdef(out)
         end
         # The step equals the step that solves with the shape.
         X = randn(StableRNG(1), 20, 3)
@@ -589,6 +906,73 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
                    PortfolioOptimisersCovariance(), StatsBase.SimpleCovariance(),
                    SimpleExpectedReturns(), nothing)
             @test !POR.needs_general_position(ce)
+        end
+    end
+    @testset "A fit at the mean keyword reads no limit of its me (#2706)" begin
+        # The `mean` keyword wins over `me`, so the row message of a fit at a centre of the
+        # caller skips `me`. The limit of `me` here is the small-sample correction of its MCD.
+        X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:4, j in 1:3]
+        rmcd = RobustExpectedReturns(; ce = MCDCovariance())
+        asy = BisquareRho(; rhs = AsymptoticRightSide())
+        inner = MCDCovariance(; me = rmcd, ssc = nothing)
+        for ce in
+            (inner, TylerCovariance(; me = rmcd), SCovariance(; me = rmcd, rho = asy),
+             MMCovariance(; s = SCovariance(; me = rmcd, rho = asy)))
+            @test occursin("small-sample correction", POR.fit_rows_message(ce, X))
+            @test isnothing(POR.fixed_centre_rows_message(ce, X, nothing, nothing, true))
+            @test isposdef(cov(ce, X; mean = zeros(3)))
+        end
+        # A `Covariance` and the start of an S estimate with a fixed centre fit their estimator
+        # at that centre.
+        for ce in (Covariance(; me = MedianExpectedReturns(), ce = inner),
+                   SCovariance(; me = SimpleExpectedReturns(), rho = asy,
+                               alg = RobustStartS(; ce = inner)))
+            @test isnothing(POR.fit_rows_message(ce, X))
+            @test isposdef(cov(ce, X))
+            @test all(isfinite, prior(EmpiricalPrior(; ce = ce), X).sigma)
+        end
+    end
+    @testset "A fit raises the row cause that a prior names (#2705)" begin
+        # A fit reads the limits of its rows before it takes the centre of `me`, in the order
+        # of `fit_rows_message`. The Tyler fit raised the limit of `me` first.
+        robust_grid_sample(n, p) = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1)
+                                    for i in 1:n, j in 1:p]
+        X = robust_grid_sample(3, 3)
+        pen = TylerShrinkage(; alg = PenalisedShrinkage(), intensity = 0.3)
+        ce = TylerCovariance(; me = RobustExpectedReturns(; ce = MCDCovariance()),
+                             shr = pen)
+        msg = POR.fit_rows_message(ce, X)
+        @test startswith(msg, "`PenalisedShrinkage` needs an intensity above")
+        @test_throws msg cov(ce, X)
+        # Over a grid, the fit raises the row cause of the prior, or no `DomainError`. A
+        # `SingularFitError` of `me` came before the small-sample limit of an MCD, alone or as
+        # the start of an S estimate, at 8 observations of 6 assets.
+        asy = BisquareRho(; rhs = AsymptoticRightSide())
+        for p in (3, 6), n in (p - 1):(p + 2)
+            Y = robust_grid_sample(n, p)
+            for me in (nothing, SimpleExpectedReturns(), MedianExpectedReturns(),
+                       RobustExpectedReturns(; ce = MCDCovariance()),
+                       RobustExpectedReturns(; ce = SCovariance()),
+                       RobustExpectedReturns(; ce = TylerCovariance()))
+                for ce in (MCDCovariance(; me = me), TylerCovariance(; me = me),
+                           TylerCovariance(; me = me, shr = pen),
+                           SCovariance(; me = me, rho = asy),
+                           SCovariance(; me = me, rho = asy,
+                                       alg = RobustStartS(; ce = MCDCovariance())))
+                    msg = POR.fit_rows_message(ce, Y)
+                    err = try
+                        cov(ce, Y)
+                        nothing
+                    catch e
+                        e
+                    end
+                    if isnothing(msg)
+                        @test !isa(err, DomainError)
+                    else
+                        @test isa(err, DomainError) && err.msg == msg
+                    end
+                end
+            end
         end
     end
     @testset "Refusals" begin
