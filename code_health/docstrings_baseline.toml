@@ -270,7 +270,7 @@ commit = "b0bd54d7d67"
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { long_sentence = 44, long_paragraph = 3, modal = 2, semicolon = 3, so_opener = 11, words = 4021 }
 "src/10_Prior/19_PriorScenarios_a.jl" = { long_sentence = 52, modal = 11, semicolon = 6, so_opener = 9, private_word = 2, emdash = 5, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 6948 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { long_sentence = 10, modal = 3, semicolon = 1, emdash = 6, notjust = 1, bold_label = 2, unknown_section = 1, words = 802 }
-"src/10_Prior/20_PriorReturnsSource.jl" = { long_sentence = 32, long_paragraph = 2, modal = 2, so_opener = 8, history = 1, words = 5222 }
+"src/10_Prior/20_PriorReturnsSource.jl" = { long_sentence = 30, long_paragraph = 2, modal = 2, so_opener = 8, history = 1, words = 5333 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { long_sentence = 10, long_paragraph = 2, so_opener = 45, private_word = 7, bold_label = 7, summary_long = 8, section_order = 1, words = 10482 }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { long_sentence = 2, so_opener = 2, private_word = 18, words = 2344 }
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 50, rationale = 1, private_word = 29, words = 9184 }
@@ -414,8 +414,8 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_b.jl" = { long_sentence = 42, long_paragraph = 9, modal = 4, so_opener = 21, bold_label = 3, words = 6531 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { long_sentence = 18, long_paragraph = 1, modal = 1, so_opener = 3, summary_link = 1, summary_long = 1, words = 2828 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { long_sentence = 3, long_paragraph = 2, so_opener = 4, words = 1536 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { long_sentence = 21, long_paragraph = 3, modal = 5, so_opener = 7, words = 4132 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { long_sentence = 64, long_paragraph = 5, modal = 3, semicolon = 2, so_opener = 8, history = 1, endash = 1, words = 8000 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { long_sentence = 21, long_paragraph = 3, modal = 5, so_opener = 7, words = 4309 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { long_sentence = 64, long_paragraph = 5, modal = 3, semicolon = 2, so_opener = 8, history = 1, endash = 1, words = 7525 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { long_sentence = 4, summary_long = 1, words = 1279 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { long_sentence = 19, modal = 2, so_opener = 5, words = 3615 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { long_sentence = 5, summary_long = 1, words = 7147 }

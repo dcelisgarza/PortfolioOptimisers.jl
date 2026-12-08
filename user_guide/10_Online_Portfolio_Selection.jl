@@ -509,7 +509,9 @@ them, and `restart = nothing` holds the book and lets the fallback `fb` answer. 
 An asset can also leave a step while the panel marks it active. A loss or a forecaster that reads
 a window has no price for an asset whose window holds a gap. The step then gives the asset a zero,
 as a batch optimiser does for an asset outside its coverage universe, and the other assets take
-the mass. The example shows it on an asset that lists again.
+the mass. The example shows it on an asset that lists again. This is the default `unpriced` rule
+of the head, [`DropUnpricedAsset`](@ref). With [`HoldWholeStep`](@ref), the step trades nothing
+instead, and the book drifts with the prices of the row.
 
 The `strict` flag of the head governs what the step does with a name that the universe lacks, and
 with a gap at an asset that the book holds. With `false`, the default, the step warns and goes on.

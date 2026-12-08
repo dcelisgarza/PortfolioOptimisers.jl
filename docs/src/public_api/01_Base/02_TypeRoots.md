@@ -17,6 +17,7 @@ AbstractHacVolatilityTiming
 AbstractCorrelationVolatility
 AbstractIndefiniteBlockRule
 AbstractLevelRecursion
+AbstractUnpricedAssetAlgorithm
 Base.iterate(obj::Union{AbstractEstimator, AbstractAlgorithm, AbstractResult}, state)
 Base.getindex(obj::Union{AbstractEstimator, AbstractAlgorithm, AbstractResult}, i::Int)
 ```

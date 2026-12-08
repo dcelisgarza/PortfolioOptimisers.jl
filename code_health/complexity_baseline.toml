@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "59b3a87faf6"
+commit = "545f507447e"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -303,7 +303,7 @@ commit = "59b3a87faf6"
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
 "src/10_Prior/19_PriorScenarios_a.jl" = { cyc = 10, cog = 7, arg = 10, macros = [] }
 "src/10_Prior/19_PriorScenarios_b.jl" = { cyc = 10, cog = 11, arg = 6, macros = [] }
-"src/10_Prior/20_PriorReturnsSource.jl" = { cyc = 6, cog = 7, arg = 6, macros = [] }
+"src/10_Prior/20_PriorReturnsSource.jl" = { cyc = 6, cog = 7, arg = 7, macros = [] }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { cyc = 1, cog = 1, arg = 5, macros = [] }
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { cyc = 2, cog = 2, arg = 10, macros = [] }
@@ -439,24 +439,23 @@ commit = "59b3a87faf6"
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { cyc = 6, cog = 9, arg = 11, macros = ["@propagatable"] }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { cyc = 9, cog = 14, arg = 7, macros = ["@propagatable"] }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { cyc = 2, cog = 2, arg = 2, macros = [] }
-"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { cyc = 5, cog = 4, arg = 6, macros = [] }
-"src/17_Optimisation/09_OnlineOptimisation_b.jl" = { cyc = 4, cog = 5, arg = 3, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { cyc = 7, cog = 7, arg = 7, macros = ["@propagatable"] }
+"src/17_Optimisation/09_OnlineOptimisation.jl" = { cyc = 5, cog = 5, arg = 6, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { cyc = 7, cog = 7, arg = 9, macros = ["@propagatable"] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { cyc = 4, cog = 4, arg = 10, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { cyc = 4, cog = 3, arg = 8, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { cyc = 8, cog = 8, arg = 10, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { cyc = 8, cog = 8, arg = 11, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { cyc = 4, cog = 4, arg = 8, macros = ["@forward_properties"] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { cyc = 5, cog = 10, arg = 8, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { cyc = 3, cog = 3, arg = 8, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_a.jl" = { cyc = 3, cog = 2, arg = 4, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_b.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_b.jl" = { cyc = 9, cog = 13, arg = 8, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { cyc = 5, cog = 4, arg = 10, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { cyc = 2, cog = 2, arg = 8, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { cyc = 5, cog = 4, arg = 6, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { cyc = 4, cog = 6, arg = 8, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { cyc = 6, cog = 7, arg = 6, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { cyc = 3, cog = 3, arg = 5, macros = [] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { cyc = 6, cog = 6, arg = 7, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { cyc = 6, cog = 7, arg = 8, macros = [] }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { cyc = 10, cog = 14, arg = 8, macros = ["@propagatable"] }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { cyc = 8, cog = 9, arg = 8, macros = ["@forward_properties", "@propagatable"] }
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { cyc = 5, cog = 5, arg = 13, macros = ["@propagatable"] }

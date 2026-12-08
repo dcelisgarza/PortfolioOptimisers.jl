@@ -1770,10 +1770,10 @@ end
     rd2 = PO.port_opt_view(rd9, :, 1:2)
     ma = BitVector([1, 0])
     mb = BitVector([0, 1])
-    @test_logs (:warn, r"\[\"a\"\]") @test_throws IsEmptyError PO.allocation_set_priced_mask(ma,
-                                                                                             mb,
-                                                                                             rd2,
-                                                                                             false)
+    @test_logs (:warn, r"\[\"a\"\]") @test_throws NoInvestableAssetError PO.allocation_set_priced_mask(ma,
+                                                                                                       mb,
+                                                                                                       rd2,
+                                                                                                       false)
     @test (@test_logs (:warn, r"\[\"b\"\]") PO.allocation_set_priced_mask(nothing, ma, rd2,
                                                                           false)) == ma
     # A prior of the set that prices every asset that the head keeps adds no warning.

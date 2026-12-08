@@ -402,7 +402,8 @@ end
         set4 = resolve(fitted, 4)
         wh = fill(0.25, 4)
         only2 = BitVector([0, 1, 0, 0])
-        @test_throws IsEmptyError po.resolve_projection_entry(set4, wh, rf, only2)
+        # The entry has no asset left. The projection holds the step on the error (#2599).
+        @test_throws NoInvestableAssetError po.resolve_projection_entry(set4, wh, rf, only2)
         # One row fits no prior, so the projection holds.
         ostep = po.ProjectionStep(; rows = rows(rf, 4:4), ts = 1)
         out = po.project(EuclideanProjection(), set4, wh, wh, BitVector([1, 1, 0, 0]),
