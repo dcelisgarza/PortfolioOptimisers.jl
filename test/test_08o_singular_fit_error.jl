@@ -261,3 +261,62 @@ end
     @test_throws ArgumentError PO.covered_window_fit(() -> throw(ArgumentError("no")),
                                                      () -> :held, X)
 end
+# Dynamic weights that resolve to zeros over every window.
+struct ZeroSumWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::ZeroSumWeights,
+                                                     X::PortfolioOptimisers.MatNum;
+                                                     dims::Int = 1, kwargs...)
+    return StatsBase.Weights(zeros(size(X, dims)))
+end
+@testset "A robust fit about a centre that is not finite raises a SingularFitError (#2704)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:7, j in 1:6]
+    wz = StatsBase.Weights(zeros(7))
+    # The two guards fail fast without their fix. The fits below then do not return, so they
+    # run only when both guards pass. One infinity gives a finite scale without the refusal.
+    qn = @test_throws DomainError PO.qn_scale([1.0, 2.0, Inf])
+    centre = @test_throws SingularFitError PO.robust_centre(SimpleExpectedReturns(; w = wz),
+                                                            X)
+    if qn isa Test.Pass && centre isa Test.Pass
+        @test_throws "the Qn scale needs finite values" PO.qn_scale(fill(NaN, 7))
+        @test_throws DomainError PO.qn_scale([-Inf, 1.0, 2.0, 3.0])
+        cause = "the centre of the robust fit is not finite, got 6 of its 6 entries"
+        @test_throws cause PO.robust_centre(SimpleExpectedReturns(; w = ZeroSumWeights()),
+                                            X)
+        @test_throws SingularFitError PO.robust_centre(nothing, X; mean = fill(NaN, 1, 6))
+        @test_throws SingularFitError PO.robust_centre(nothing, X; mean = Inf)
+        @test isnothing(PO.robust_centre(nothing, X))
+        rd = ReturnsResult(; nx = string.(1:6), X = X)
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     check_sol = (; allow_local = true, allow_almost = true),
+                     settings = Dict("verbose" => false))
+        for w in (wz, ZeroSumWeights())
+            me = SimpleExpectedReturns(; w = w)
+            # A `Covariance` gives its weights to an inner Tyler fit too, whose row limit then
+            # counts no observation of positive weight, so it is not a case here.
+            for ce in (MCDCovariance(; me = me, ssc = nothing), TylerCovariance(; me = me),
+                       SCovariance(; me = me),
+                       Covariance(; w = w, ce = MCDCovariance(; ssc = nothing)))
+                @test_throws cause cov(ce, X)
+                # No row limit states the cause, so a prior reads it from the fit.
+                @test isnothing(PO.fit_rows_message(ce, X))
+                pe = EmpiricalPrior(; ce = ce)
+                pr = @test_logs((:warn,
+                                 Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: the centre of the robust fit is not finite")),
+                                match_mode = :any, prior(pe, rd))
+                @test PO.prices_no_asset(pr)
+                @test all(isnan, pr.sigma)
+                res = with_logger(NullLogger()) do
+                    return optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                             fb = EqualWeighted()), rd)
+                end
+                @test isa(res.fb[1][2].retcode, OptimisationFailure)
+                @test res.w ≈ fill(1 / 6, 6)
+            end
+        end
+        # A `mean` keyword that is not finite gives the same cause, and a finite one fits.
+        @test_throws cause cov(MCDCovariance(; ssc = nothing), X; mean = fill(NaN, 6))
+        @test_throws SingularFitError cov(TylerCovariance(), X; mean = -Inf)
+        @test isposdef(cov(MCDCovariance(; ssc = nothing), X;
+                           mean = vec(mean(X; dims = 1))))
+    end
+end

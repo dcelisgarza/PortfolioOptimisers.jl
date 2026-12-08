@@ -173,12 +173,18 @@ Returns the fixed centre of a robust fit, or `nothing` for a joint location.
 
 The `mean` keyword wins over `me`, as for [`Covariance`](@ref). With neither, the fit estimates its own location. A number as `mean` is the centre of each asset, as `StatsBase` reads it. The [`SemiMoment`](@ref) arm of a [`Covariance`](@ref) passes its inner estimator the centre zero in that form.
 
+Weights that sum to zero over the window give a `NaN` weighted mean. Static weights can do so, and a [`DynamicAbstractWeights`](@ref) can resolve to zeros. Such weights are a value of the window, so the method raises a [`SingularFitError`](@ref), and a prior falls back on them.
+
 # Arguments
 
   - `me`: The expected returns estimator of the robust estimator, or `nothing`.
   - `X`: The data matrix, `observations × assets`.
   - $(arg_dict[:omean])
   - `kwargs...`: More keyword arguments for the expected returns estimator.
+
+# Validation
+
+  - Every entry of the centre is finite. Otherwise the method raises a [`SingularFitError`](@ref). The robust scale of a column about a `NaN` centre has no value, see [`qn_scale`](@ref).
 
 # Returns
 
@@ -191,7 +197,7 @@ The `mean` keyword wins over `me`, as for [`Covariance`](@ref). With neither, th
 """
 function robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum;
                        mean = nothing, kwargs...)
-    return if isa(mean, Number)
+    centre = if isa(mean, Number)
         fill(mean, size(X, 2))
     elseif !isnothing(mean)
         vec(mean)
@@ -200,6 +206,10 @@ function robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum
     else
         vec(Statistics.mean(me, X; dims = 1, kwargs...))
     end
+    # A centre that is not finite has no fit, and the scale of its column loops (#2704).
+    @argcheck(isnothing(centre) || all(isfinite, centre),
+              SingularFitError("the centre of the robust fit is not finite, got $(count(!isfinite, centre)) of its $(length(centre)) entries that are `NaN` or infinite. Observation weights that sum to zero over the window, in the expected returns estimator or in a `Covariance` that holds the robust estimator, give a `NaN` weighted mean. Give weights with a positive sum over each window, or a finite `mean`."))
+    return centre
 end
 """
     centre_in_affine_hull(me::SimpleExpectedReturns) -> Bool

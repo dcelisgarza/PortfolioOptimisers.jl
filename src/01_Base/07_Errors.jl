@@ -465,7 +465,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Exception type thrown when a robust covariance estimator cannot fit the values of its data.
 
-A robust scatter needs data in general position, see [`needs_general_position`](@ref). Its fit fails on some values, and the fit then does not exist. The observations can lie on a hyperplane, or a column can be constant. The location of the fit can approach an observation, or each start of a search can reach a singular scatter.
+A robust scatter needs data in general position, see [`needs_general_position`](@ref). Its fit fails on some values, and the fit then does not exist. The observations can lie on a hyperplane, or a column can be constant. The location of the fit can approach an observation, or each start of a search can reach a singular scatter. A fixed centre can be `NaN`, as the weighted mean of weights that sum to zero over the window is, see [`robust_centre`](@ref).
 
 Ties, discrete returns and a window that is short against the number of assets give such values. The cause depends on the values, not on the number of observations, so [`fit_rows_message`](@ref) cannot read it before the fit. The message names the cause and the configuration that avoids it.
 
