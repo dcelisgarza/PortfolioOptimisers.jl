@@ -505,6 +505,8 @@ end
 
 Checks whether an allocation on the budget lies between the resolved bounds, `sum(wb.lb) <= 1 <= sum(wb.ub)`.
 
+A side that is `nothing` states no bound, and its sum is `-Inf` for the lower side and `Inf` for the upper side. A [`ProgrammeAllocationSet`](@ref) keeps such a side as the caller gave it.
+
 A [`BoundedAllocationSet`](@ref) answers for its own bounds. Any other set answers `true`, because its projection settles what it does on an infeasible set.
 
 # Related
@@ -513,7 +515,7 @@ A [`BoundedAllocationSet`](@ref) answers for its own bounds. Any other set answe
   - [`assert_feasible_bounds`](@ref)
 """
 function feasible_bounds(wb::WeightBounds)::Bool
-    return sum(wb.lb) <= one(eltype(wb.lb)) <= sum(wb.ub)
+    return sum(something(wb.lb, -Inf)) <= 1 <= sum(something(wb.ub, Inf))
 end
 function feasible_bounds(set::BoundedAllocationSet)::Bool
     return feasible_bounds(set.wb)
@@ -537,7 +539,7 @@ Refuses a resolved bound that no allocation on the budget satisfies.
 """
 function assert_feasible_bounds(wb::WeightBounds)::Nothing
     @argcheck(feasible_bounds(wb),
-              ArgumentError("no allocation summing to one lies between the resolved bounds: `Σ lb = $(sum(wb.lb))` and `Σ ub = $(sum(wb.ub))`, and the budget is one."))
+              ArgumentError("no allocation summing to one lies between the resolved bounds: `Σ lb = $(sum(something(wb.lb, -Inf)))` and `Σ ub = $(sum(something(wb.ub, Inf)))`, and the budget is one."))
     return nothing
 end
 """

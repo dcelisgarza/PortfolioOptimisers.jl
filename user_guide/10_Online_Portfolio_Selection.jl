@@ -440,6 +440,98 @@ through a solver. You evaluate a run with [`log_wealth_regret`](@ref), with the
 [`BudgetedHindsightPath`](@ref), the best comparator sequence under a budget on the path length,
 and with [`performance_summary`](@ref) and a benchmark.
 
+## 9. Assets that list and delist
+
+A panel can take an asset out of the universe and list it again. At a row where the asset is
+inactive, the step of every rule leaves it out, and the book holds a zero there. What the asset
+gets when it comes back is the `relist` rule of [`OnlinePortfolioSelection`](@ref).
+[`ResumeRelisting`](@ref), the default, keeps what the rule learned, so the asset returns at the
+weight that its state kept. [`ResetRelisting`](@ref) puts the state back at its seed, so the asset
+returns at its share of the start allocation. In both cases the other assets keep their shares of
+the rest, and the step then moves the book by the returns of the row at which the asset lists
+again. [`ZeroRelisting`](@ref) is the literal buy-and-hold
+and only [`BuyAndHold`](@ref) takes it, in its own `relist` field. The zero is absorbing, so the
+asset is never bought again. We take the reverting market of section 1, and delist the first asset
+from row 200 to row 300. Each run warns once. The fold before the delisting holds the asset, and
+its test row has no return there, so the prediction reads that leg as cash.
+=#
+
+am = trues(size(rd_rev.X))
+am[200:300, 1] .= false
+X_pit = copy(rd_rev.X)
+X_pit[.!am] .= NaN
+rd_pit = ReturnsResult(; nx = rd_rev.nx, X = X_pit, ts = rd_rev.ts,
+                       pnl = AssetPanel(; amsk = am, emsk = copy(am)))
+
+pit_runs = ["Resume" => BuyAndHold(), "Reset" => BuyAndHold(; relist = ResetRelisting()),
+            "Zero" => BuyAndHold(; relist = ZeroRelisting())]
+pit_pred = Dict(name =>
+                    cross_val_predict(OnlinePortfolioSelection(; alg = alg), rd_pit, cv).pred
+                for (name, alg) in pit_runs)
+asset1 = Dict(name => [p.res.w[1] for p in pit_pred[name]] for name in first.(pit_runs))
+last_in = findfirst(iszero, asset1["Resume"]) - 1
+back = findlast(iszero, asset1["Resume"]) + 1
+
+pretty_table(DataFrame("Relisting rule" => first.(pit_runs),
+                       "First fold after the relisting" =>
+                           [asset1[n][back] for n in first.(pit_runs)],
+                       "Last fold" => [asset1[n][end] for n in first.(pit_runs)]);
+             formatters = [resfmt],
+             title = "Weight of the relisted asset under a buy and hold")
+
+@assert all(n -> all(iszero, asset1[n][(last_in + 1):(back - 1)]), first.(pit_runs))
+@assert asset1["Resume"][back] > 0 && all(iszero, asset1["Zero"][back:end])
+
+#=
+The check below rebuilds the weight of the first fold after the relisting. The book at the
+relisting row holds the seed of the rule at the first asset: its weight at the last fold before
+the delisting under `Resume`, and `1 / N` under `Reset`. The other assets keep their shares of the
+rest, and the buy-and-hold moves the book by the returns of that row.
+=#
+
+function relisted_weight(pred, seed)
+    w_prev = pred[back - 1].res.w
+    book = [seed; w_prev[2:end] .* (1 - seed) ./ sum(w_prev[2:end])]
+    book .*= 1 .+ rd_pit.X[first(pred[back].idx) - 1, :]
+    return book[1] / sum(book)
+end
+@assert asset1["Resume"][back] ≈
+        relisted_weight(pit_pred["Resume"], asset1["Resume"][last_in])
+@assert asset1["Reset"][back] ≈ relisted_weight(pit_pred["Reset"], 1 / N)
+
+#=
+The `restart` rule covers the other case, a book whose every asset departs. The step then has no
+mass to move, and [`UniformRestart`](@ref), the default, starts it at the uniform allocation over
+the active assets. [`StartAllocationRestart`](@ref) starts it at the start allocation `w0` over
+them, and `restart = nothing` holds the book and lets the fallback `fb` answer. The
+[example](@ref example-online-portfolio-selection) runs the three on twenty S&P 500 stocks.
+
+An asset can also leave a step while the panel marks it active. A loss or a forecaster that reads
+a window has no price for an asset whose window holds a gap. The step then gives the asset a zero,
+as a batch optimiser does for an asset outside its coverage universe, and the other assets take
+the mass. The example shows it on an asset that lists again.
+
+The `strict` flag of the head governs what the step does with a name that the universe lacks, and
+with a gap at an asset that the book holds. With `false`, the default, the step warns and goes on.
+With `true`, it throws. A [`ProgrammeAllocationSet`](@ref) has a `strict` flag of its own for the
+names in its constraints, and it is strict there when either flag is `true`. A gap answers to the
+flag of the head alone. Below, a `NaN` return at a held asset warns under the default and throws
+under `strict = true`.
+=#
+
+X_gap = copy(rd_rev.X)
+X_gap[50, 1] = NaN
+rd_gap = ReturnsResult(; nx = rd_rev.nx, X = X_gap, ts = rd_rev.ts)
+gap_warned = optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient()), rd_gap)
+gap_err = try
+    optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(), strict = true),
+             rd_gap)
+catch e
+    e
+end
+@assert all(isfinite, gap_warned.w) && gap_err isa ArgumentError
+
+#=
 ## Where to go next
 
   - [The online portfolio selection example](@ref example-online-portfolio-selection)
