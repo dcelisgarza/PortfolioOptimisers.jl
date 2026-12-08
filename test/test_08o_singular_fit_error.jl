@@ -65,6 +65,10 @@ end
     # One call for each fit that raises, with a phrase of its cause.
     sites = (("the Tyler fixed point", () -> cov(TylerCovariance(), X),
               "the Tyler shape became singular in its fixed point"),
+             ("an intensity below the bound of the span of the data (#2633)",
+              () -> cov(TylerCovariance(; me = MedianExpectedReturns(),
+                                        shr = TylerShrinkage(; alg = pn, intensity = 0.5)),
+                        X[1:2, :]), "span fewer dimensions than in general position"),
              ("the joint fit of `ClimbJointFit`",
               () -> PO.joint_fit_intensity(tight(ClimbJointFit()), pn, W, nothing, r0),
               "finds no intensity below one"),
