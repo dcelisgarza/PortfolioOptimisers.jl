@@ -156,7 +156,7 @@ The weighted-median method of [`mean(me::MedianExpectedReturns, X::MatNum; dims:
 
  1. Orient `X` with [`dims_oriented`](@ref), so that the observations run down the columns. This step also checks `dims`.
  2. Refuse a gapped sample with [`assert_finite_sample`](@ref).
- 3. Resolve `me.w` against the oriented `X` with [`get_observation_weights`](@ref). The result is `w`.
+ 3. Resolve `me.w` against the oriented `X` with [`fit_observation_weights`](@ref). The result is `w`.
  4. Allocate the result vector `Y`, of length `size(X, 2)`.
  5. For each column `i` of `X`, put the weighted median of that column under `w` in `Y[i]`.
  6. Insert the reduced dimension back into `Y` with `insertdims`. The result is a `(1, N)` matrix when `dims == 1` and an `(N, 1)` matrix when `dims == 2`.
@@ -165,12 +165,13 @@ The weighted-median method of [`mean(me::MedianExpectedReturns, X::MatNum; dims:
 
   - $(val_dict[:dims]) This method does not check `dims` itself. [`dims_oriented`](@ref) raises the `DomainError`.
   - `all(isfinite, X)`, which [`assert_finite_sample`](@ref) checks.
+  - $(val_dict[:ofw])
 """
 function Statistics.mean(me::MedianExpectedReturns{<:ObsWeights}, X::MatNum; dims::Int = 1,
                          kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
-    w = get_observation_weights(me.w, X)
+    w = fit_observation_weights(me.w, X)
     Y = Vector{eltype(X)}(undef, size(X, 2))
     for i in axes(X, 2)
         Y[i] = Statistics.median(view(X, :, i), w)

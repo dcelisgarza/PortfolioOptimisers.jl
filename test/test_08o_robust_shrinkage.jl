@@ -539,6 +539,19 @@ end
         @test isposdef(cov(pen(0.45), X4))
         # A fixed centre keeps the bound 1 - n/p.
         @test isposdef(@test_logs cov(pen(0.25; me = MedianExpectedReturns()), X4))
+        # A fixed centre in the affine hull, such as the sample mean, keeps the bound of the
+        # joint location, 1 - (n - 1)/p, in the fit, in a prior and as the start of an S
+        # estimate (#2672).
+        ser_pen = pen(0.25; me = SimpleExpectedReturns())
+        @test_throws DomainError cov(ser_pen, X4)
+        @test_throws "needs an intensity above 0.4" cov(ser_pen, X4)
+        @test occursin("needs an intensity above 0.4", POR.fit_rows_message(ser_pen, X4))
+        @test occursin("needs an intensity above 0.4",
+                       POR.fixed_centre_rows_message(pen(0.25), X4, nothing, nothing,
+                                                     false))
+        @test isnothing(POR.fixed_centre_rows_message(pen(0.25), X4, nothing, nothing,
+                                                      true))
+        @test isposdef(cov(pen(0.45; me = SimpleExpectedReturns()), X4))
         # The rule of the condition number returns an intensity above the bound of the fit,
         # at which the joint fit converges.
         for (n, p) in ((4, 5), (7, 10), (9, 20))
@@ -1121,7 +1134,7 @@ end
         catch e
             e
         end
-        @test err isa DomainError
+        @test err isa SingularFitError
         @test occursin("centred at the fixed centre", err.msg)
         @test !occursin("`me`", err.msg)
         @test isposdef(cov(pen(0.7; me = MedianExpectedReturns()), X))
@@ -1222,9 +1235,65 @@ end
                                                    ssc = MCDSmallSampleCorrection())
         @test isnothing(MCDCovariance(; shr = MCDShrinkage()).ssc)
         @test_throws DomainError cov(MCDCovariance(; shr = MCDShrinkage()), X[1:1, :])
-        # No shrinkage on fewer observations than assets.
+        # No shrinkage on a subset of no more observations than assets. The scatter of each
+        # subset is singular whatever the values, so it is a limit on the rows, which a
+        # prior reads before its fit (#2672).
         zero_mcd = MCDCovariance(; shr = MCDShrinkage(; intensity = 0))
-        @test_throws DomainError cov(zero_mcd, X)
+        h_cause = "the size h of the subset of an MCD with the shrinkage intensity zero"
+        @test occursin(h_cause, PortfolioOptimisers.fit_rows_message(zero_mcd, X))
+        err = try
+            cov(zero_mcd, X)
+        catch e
+            e
+        end
+        @test err isa DomainError
+        @test occursin("$(h_cause) = 11 and p = 30", err.msg)
+        # A fixed centre needs h >= p, so it refuses 11 observations of 30 assets too.
+        @test_throws DomainError cov(MCDCovariance(; me = MedianExpectedReturns(),
+                                                   shr = MCDShrinkage(; intensity = 0.0)),
+                                     X)
+        # The limit reads the size of the subset: 11 observations of 11 assets are refused, of
+        # 10 assets fitted. A rule of the intensity reads no such limit.
+        @test occursin("= 11 and p = 11",
+                       PortfolioOptimisers.fit_rows_message(zero_mcd, X[:, 1:11]))
+        @test isnothing(PortfolioOptimisers.fit_rows_message(zero_mcd, X[:, 1:10]))
+        @test isposdef(cov(zero_mcd, X[:, 1:10]))
+        # About a fixed centre the scatter of h rows has rank h, so the limit is h >= p: 11
+        # observations of 11 assets fit, of 12 assets are refused.
+        zero_fixed = MCDCovariance(; me = MedianExpectedReturns(),
+                                   shr = MCDShrinkage(; intensity = 0))
+        @test isnothing(PortfolioOptimisers.mcd_rows_message(zero_fixed.shr, 0.5, 20, 11,
+                                                             true))
+        @test isnothing(PortfolioOptimisers.fit_rows_message(zero_fixed, X[:, 1:11]))
+        zres = StatsAPI.fit(zero_fixed, X[:, 1:11])
+        @test all(isfinite, zres.sigma)
+        @test isposdef(zres.sigma)
+        @test isposdef(cov(zero_mcd, X[:, 1:11]; mean = vec(median(X[:, 1:11]; dims = 1))))
+        @test occursin("about a fixed centre off the affine hull of the observations needs $(h_cause) to be at least p, got $(h_cause) = 11 and p = 12",
+                       PortfolioOptimisers.fit_rows_message(zero_fixed, X[:, 1:12]))
+        @test_throws "$(h_cause) = 11 and p = 12" cov(zero_fixed, X[:, 1:12])
+        # A prior reads the same limit, and gives the `NaN` estimate only when it refuses.
+        for (ce, p, refused) in
+            ((zero_mcd, 11, true), (zero_mcd, 10, false), (zero_fixed, 11, false),
+             (zero_fixed, 12, true))
+            zp = if refused
+                @test_logs((:warn,
+                            Regex("prices no asset of the window.*$(h_cause) = 11 and p = $p")),
+                           match_mode = :any, prior(EmpiricalPrior(; ce = ce), X[:, 1:p]))
+            else
+                prior(EmpiricalPrior(; ce = ce), X[:, 1:p])
+            end
+            @test PortfolioOptimisers.prices_no_asset(zp) == refused
+        end
+        @test isnothing(PortfolioOptimisers.fit_rows_message(MCDCovariance(;
+                                                                           shr = MCDShrinkage(;
+                                                                                              intensity = SphericityIntensity())),
+                                                             X))
+        @test isposdef(cov(MCDCovariance(; shr = MCDShrinkage(; intensity = 1e-3)), X))
+        # A prior gives the `NaN` estimate with the cause of the limit.
+        zpr = @test_logs((:warn, Regex("prices no asset of the window.*$(h_cause)")),
+                         match_mode = :any, prior(EmpiricalPrior(; ce = zero_mcd), X))
+        @test PortfolioOptimisers.prices_no_asset(zpr)
         for alg in (TraceNormalisedShrinkage(), PenalisedShrinkage())
             ce = TylerCovariance(; shr = TylerShrinkage(; alg, intensity = 0))
             @test_throws DomainError cov(ce, X)

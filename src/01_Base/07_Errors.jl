@@ -18,6 +18,7 @@ All error types of `PortfolioOptimisers.jl` must subtype `PortfolioOptimisersErr
   - [`PosdefRepairError`](@ref)
   - [`DistanceReaderRefusalError`](@ref)
   - [`NoInvestableAssetError`](@ref)
+  - [`SingularFitError`](@ref)
 """
 abstract type PortfolioOptimisersError <: Exception end
 """
@@ -460,6 +461,54 @@ Stacktrace:
     msg
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Exception type thrown when a robust covariance estimator cannot fit the values of its data.
+
+A robust scatter needs data in general position, see [`needs_general_position`](@ref). Its fit fails on some values, and the fit then does not exist. The observations can lie on a hyperplane, or a column can be constant. The location of the fit can approach an observation, or each start of a search can reach a singular scatter. A fixed centre can be `NaN`, see [`robust_centre`](@ref). A weighted fit has no value over a window where no observation weight is above zero, see [`fit_observation_weights`](@ref).
+
+Ties, discrete returns and a window that is short against the number of assets give such values. The cause depends on the values, not on the number of observations, so [`fit_rows_message`](@ref) cannot read it before the fit. The message names the cause and the configuration that avoids it.
+
+A prior catches this error from the fit of its moments. It returns the `NaN` estimate with a warning that names the cause, see [`warned_no_asset_prior`](@ref). A solve over that prior fails, and its fallback chain runs. A solve of [`optimise`](@ref) catches the error from a reader of the fit too, such as the covariance of a clustering, see [`covered_solve`](@ref). A direct call of `cov`, `mean` or `fit` on the estimator gets the error.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    SingularFitError(msg) -> SingularFitError
+
+Arguments correspond to the fields above.
+
+# Examples
+
+```jldoctest
+julia> throw(SingularFitError(\"the scatter matrix is singular, so the observations that it reads lie on a hyperplane\"))
+ERROR: SingularFitError: the scatter matrix is singular, so the observations that it reads lie on a hyperplane
+Stacktrace:
+ [1] top-level scope
+   @ none:1
+```
+
+# Related
+
+  - [`PortfolioOptimisersError`](@ref)
+  - [`needs_general_position`](@ref)
+  - [`warned_no_asset_prior`](@ref)
+  - [`covered_solve`](@ref)
+  - [`TylerCovariance`](@ref)
+  - [`MCDCovariance`](@ref)
+  - [`SCovariance`](@ref)
+  - [`MMCovariance`](@ref)
+"""
+@concrete struct SingularFitError <: PortfolioOptimisersError
+    """
+    $(field_dict[:msg])
+    """
+    msg
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Print a subtype of `PortfolioOptimisersError` to `io` as its type name and its message, with no type parameters.
@@ -493,4 +542,4 @@ end
 export IsEmptyError, IsNothingError, IsNonFiniteError, IsZeroError,
        ConflictingArgumentError, PropertyPathError, ObservationWeightsError,
        NonPositiveWealthError, PosdefRepairError, DistanceReaderRefusalError,
-       NoInvestableAssetError
+       NoInvestableAssetError, SingularFitError

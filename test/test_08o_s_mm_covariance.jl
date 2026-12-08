@@ -432,9 +432,9 @@ end
                    SCovariance(; rho = RockeRho(), degenerate = nothing, alg = FastS(; seed = 1)))
             @test_throws "Use `degenerate = DropDegenerateStart()`" cov(ce, X10)
         end
-        @test_throws DomainError POS.s_isteps(RockeRho(), X10,
-                                              starts[findfirst(isinf, scales)]..., false, k,
-                                              b, POS.S_MAX_ITER, nothing)
+        @test_throws SingularFitError POS.s_isteps(RockeRho(), X10,
+                                                   starts[findfirst(isinf, scales)]...,
+                                                   false, k, b, POS.S_MAX_ITER, nothing)
         # The refinement of `FastS` reads the rule too: 12 of its 20 starts are degenerate
         # within `n_refine` I-steps, so `nothing` raises there, and the default drops them.
         fs = FastS(; seed = 1)
@@ -479,10 +479,156 @@ end
         # The start subsets of h = (n + p + 1) ÷ 2 rows need h > p.
         @test_throws DomainError StatsAPI.fit(SCovariance(), randn(StableRNG(1), 3, 3))
         @test_throws DomainError StatsAPI.fit(MMCovariance(), randn(StableRNG(1), 3, 3))
+        # About a fixed centre they need h >= p and h <= n, so n >= p (#2672). At n = p the
+        # right side of `FiniteSampleRightSide` binds, and a prior reads it too.
+        med = MedianExpectedReturns()
+        asy_rho = BisquareRho(; rhs = AsymptoticRightSide())
+        W = randn(StableRNG(3), 7, 6)
+        @test occursin("the size h of a start subset = 6 and p = 6",
+                       POS.s_rows_message(6, 6, nothing))
+        @test isnothing(POS.s_rows_message(7, 6, nothing))
+        @test isnothing(POS.s_rows_message(6, 6, true))
+        @test occursin("needs the number of observations to be at least p, got the number of observations = 5 and p = 6",
+                       POS.s_rows_message(5, 6, true))
+        @test_throws "start subset = 6 and p = 6" cov(SCovariance(; rho = asy_rho),
+                                                      W[1:6, :])
+        @test isposdef(cov(SCovariance(; rho = asy_rho), W))
+        @test isposdef(cov(SCovariance(; rho = asy_rho, me = med), W[1:6, :]))
+        @test isposdef(cov(SCovariance(; rho = asy_rho), W[1:6, :];
+                           mean = vec(median(W[1:6, :]; dims = 1))))
+        @test isposdef(cov(MMCovariance(; s = SCovariance(; rho = asy_rho, me = med)),
+                           W[1:6, :]))
+        @test_throws "observations = 5 and p = 6" cov(SCovariance(; rho = asy_rho,
+                                                                  me = med), W[1:5, :])
+        rhs_cause = "the right side bdp * (1 - p/n) of the M-scale is positive only"
+        @test_throws rhs_cause cov(SCovariance(; me = med), W[1:6, :])
+        @test isnothing(POS.s_right_side_message(asy_rho, 6, 6))
+        # A rho of a user states no rule, and keeps the refusal at n = p of the previous release.
+        @test startswith(POS.s_right_side_message(UserBisquareRho(), 6, 6), rhs_cause)
+        @test startswith(POS.fit_rows_message(SCovariance(; rho = UserBisquareRho(),
+                                                          me = med), W[1:6, :]), rhs_cause)
+        @test isnothing(POS.s_right_side_message(FiniteSampleRightSide(), 7, 6))
+        for ce in (SCovariance(; me = med), SCovariance(; rho = RockeRho(), me = med),
+                   MMCovariance(; s = SCovariance(; me = med)))
+            @test startswith(POS.fit_rows_message(ce, W[1:6, :]), rhs_cause)
+        end
+        for (ce, n, refused) in ((SCovariance(; rho = asy_rho), 6, true),
+                                 (SCovariance(; rho = asy_rho), 7, false),
+                                 (SCovariance(; rho = asy_rho, me = med), 6, false),
+                                 (SCovariance(; rho = asy_rho, me = med), 5, true),
+                                 (SCovariance(; me = med), 6, true))
+            @test isnothing(POS.fit_rows_message(ce, W[1:n, :])) == !refused
+            pr = if refused
+                @test_logs((:warn, r"prices no asset of the window"), match_mode = :any,
+                           prior(EmpiricalPrior(; ce = ce), W[1:n, :]))
+            else
+                prior(EmpiricalPrior(; ce = ce), W[1:n, :])
+            end
+            @test POS.prices_no_asset(pr) == refused
+        end
+        # The S estimate fits its start with the `mean` keyword at its centre, so a prior reads
+        # the limit of the start with that centre (#2672). An MCD start about a fixed centre
+        # fits n = p and refuses n = p - 1, an MM start reads the limit of its S estimate, and
+        # a Tyler start reads the intensity bound of a fixed centre.
+        mcd_start = RobustStartS(; ce = MCDCovariance(; ssc = nothing))
+        tyler_start = RobustStartS(;
+                                   ce = TylerCovariance(;
+                                                        shr = TylerShrinkage(;
+                                                                             alg = PenalisedShrinkage(),
+                                                                             intensity = 0.1)))
+        mm_start = RobustStartS(; ce = MMCovariance(; s = SCovariance(; rho = asy_rho)))
+        for alg in (mcd_start, mm_start)
+            sfix = SCovariance(; rho = asy_rho, me = med, alg = alg)
+            @test isnothing(POS.fit_rows_message(sfix, W[1:6, :]))
+            spr = prior(EmpiricalPrior(; ce = sfix), W[1:6, :])
+            @test !POS.prices_no_asset(spr)
+            @test all(isfinite, spr.sigma)
+            @test isposdef(cov(sfix, W[1:6, :]))
+            # The MM wrapper reads the same limit through its S estimate.
+            @test isnothing(POS.fit_rows_message(MMCovariance(; s = sfix), W[1:6, :]))
+        end
+        @test isnothing(POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
+                                                 true))
+        # A joint location passes no centre, so the start reads its own limit.
+        @test occursin("observations = 6 and p = 6",
+                       POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
+                                                nothing))
+        @test isnothing(POS.s_start_rows_message(DetS(), W[1:6, :], nothing, nothing, true))
+        # A fixed centre in the affine hull of the window, such as the sample mean, gives a
+        # scatter of rank n - 1, so the S estimate, its start and the MM estimate read n > p
+        # about it, as about a free centre (#2672).
+        ser = SimpleExpectedReturns()
+        sser = SCovariance(; rho = asy_rho, me = ser)
+        hull_cause = "the number of observations to be larger than p, got the number of observations = 6 and p = 6"
+        @test occursin(hull_cause, POS.s_rows_message(6, 6, false))
+        # `off_hull` has three states: `nothing` is no given centre, `false` a given centre in
+        # the hull, and `true` a given centre off it (ruling J-R3 j1 of #2673). Each state
+        # gives its own message at n = p.
+        @testset "off_hull is a tri-state" begin
+            free = POS.s_rows_message(6, 6, nothing)
+            inhull = POS.s_rows_message(6, 6, false)
+            offhull = POS.s_rows_message(6, 6, true)
+            @test occursin("the size h of a start subset = 6 and p = 6", free)
+            @test occursin(hull_cause, inhull)
+            @test isnothing(offhull)
+            @test free != inhull
+            # The shrunk MCD with intensity zero reads `nothing` and `false` apart: a given
+            # centre lies off the hull of a proper subset.
+            zshr = MCDShrinkage(; intensity = 0)
+            @test !isnothing(POS.mcd_rows_message(zshr, 0.5, 14, 8, nothing))
+            @test isnothing(POS.mcd_rows_message(zshr, 0.5, 14, 8, false))
+            @test isnothing(POS.mcd_rows_message(zshr, 0.5, 14, 8, true))
+            # The centre of the estimator gives the state.
+            @test isnothing(POS.centre_off_hull(nothing, nothing))
+            @test POS.centre_off_hull(SimpleExpectedReturns(), nothing) === false
+            @test POS.centre_off_hull(MedianExpectedReturns(), nothing) === true
+            @test POS.centre_off_hull(nothing, zeros(6)) === true
+        end
+        for ce in (sser, MMCovariance(; s = sser),
+                   SCovariance(; rho = asy_rho, me = ser, alg = mcd_start))
+            @test_throws DomainError cov(ce, W[1:6, :])
+            @test_throws hull_cause cov(ce, W[1:6, :])
+            @test occursin(hull_cause, POS.fit_rows_message(ce, W[1:6, :]))
+            @test isposdef(cov(ce, W))
+        end
+        @test occursin(hull_cause,
+                       POS.s_start_rows_message(mcd_start, W[1:6, :], nothing, nothing,
+                                                false))
+        @test occursin(hull_cause,
+                       POS.fixed_centre_rows_message(MMCovariance(;
+                                                                  s = SCovariance(;
+                                                                                  rho = asy_rho)),
+                                                     W[1:6, :], nothing, nothing, false))
+        # A `Covariance` fits an S estimate at its own centre.
+        @test_throws hull_cause cov(Covariance(; ce = SCovariance(; rho = asy_rho)),
+                                    W[1:6, :])
+        smed = Covariance(; me = med, ce = SCovariance(; rho = asy_rho))
+        @test isnothing(POS.fit_rows_message(smed, W[1:6, :]))
+        @test isposdef(cov(smed, W[1:6, :]))
+        # An estimator whose limit does not read the centre gives its cause of `fit_rows_message`.
+        @test isnothing(POS.fixed_centre_rows_message(Covariance(), W[1:6, :], nothing,
+                                                      nothing, true))
+        @test POS.fixed_centre_rows_message(TylerCovariance(), W[1:6, :], nothing, nothing,
+                                            true) ==
+              POS.fit_rows_message(TylerCovariance(), W[1:6, :])
+        # The Tyler start fits about the centre that the S estimate passes, at an intensity
+        # below the bound of its joint fit. The S search from it can still fail on the values.
+        @test occursin("`PenalisedShrinkage` needs an intensity above",
+                       POS.fit_rows_message(tyler_start.ce, W[1:6, :]))
+        @test isnothing(POS.fit_rows_message(SCovariance(; rho = asy_rho, me = med,
+                                                         alg = tyler_start), W[1:6, :]))
+        @test isposdef(cov(tyler_start.ce, W[1:6, :];
+                           mean = vec(median(W[1:6, :]; dims = 1))))
+        smcd = SCovariance(; rho = asy_rho, me = med, alg = mcd_start)
+        @test_throws "observations = 5 and p = 6" cov(smcd, W[1:5, :])
+        spr = @test_logs((:warn,
+                          r"prices no asset of the window.*observations = 5 and p = 6"),
+                         match_mode = :any, prior(EmpiricalPrior(; ce = smcd), W[1:5, :]))
+        @test POS.prices_no_asset(spr)
         Z = randn(StableRNG(2), 40, 3)
         Z[:, 2] .= 1
-        @test_throws DomainError StatsAPI.fit(SCovariance(), Z)
-        @test_throws DomainError POS.unit_determinant!(zeros(2, 2))
+        @test_throws SingularFitError StatsAPI.fit(SCovariance(), Z)
+        @test_throws SingularFitError POS.unit_determinant!(zeros(2, 2))
         Y = copy(X)
         Y[1, 1] = NaN
         @test_throws POS.IsNonFiniteError StatsAPI.fit(SCovariance(), Y)

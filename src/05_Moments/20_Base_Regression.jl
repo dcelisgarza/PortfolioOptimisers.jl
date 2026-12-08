@@ -863,13 +863,17 @@ Return the keyword arguments that a library regression target passes to `GLM`.
 # Algorithm
 
  1. Read the `weights` entry of `kwargs`. When it is not an [`ObsWeights`](@ref), return `kwargs` unchanged.
- 2. Resolve the entry against `X` with [`get_observation_weights`](@ref), and scale it with [`glm_weights`](@ref).
+ 2. Resolve the entry against `X` with [`fit_observation_weights`](@ref), and scale it with [`glm_weights`](@ref).
  3. Return `kwargs` with the scaled weights under the `weights` key.
 
 # Arguments
 
   - `kwargs`: The `kwargs` field of the regression target.
   - `X`: The design matrix `observations × factors`.
+
+# Validation
+
+  - $(val_dict[:ofw])
 
 # Returns
 
@@ -886,7 +890,7 @@ function glm_fit_kwargs(kwargs::NamedTuple, X::MatNum)
     if !isa(w, ObsWeights)
         return kwargs
     end
-    return (; kwargs..., weights = glm_weights(get_observation_weights(w, X)))
+    return (; kwargs..., weights = glm_weights(fit_observation_weights(w, X)))
 end
 """
     StatsAPI.fit(tgt::LinearModel, X::MatNum, y::VecNum)

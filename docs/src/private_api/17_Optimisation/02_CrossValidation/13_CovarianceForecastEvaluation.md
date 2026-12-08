@@ -16,4 +16,5 @@ PortfolioOptimisers.step_implied_volatility_kwargs
 PortfolioOptimisers.online_entry_state(o::Online)
 PortfolioOptimisers.advance_previous_fold(::Any, prev, ::Tuple{CovarianceForecastStepResult, PortfolioOptimisers.Option{<:PortfolioOptimisers.MatNum}, PortfolioOptimisers.Option{<:PortfolioOptimisers.VecNum}})
 PortfolioOptimisers.forecast_moments
+PortfolioOptimisers.singular_fit_forecast
 ```

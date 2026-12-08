@@ -704,6 +704,41 @@ end
 function has_positive_weight(w::AbstractVector, ::Integer)
     return any(x -> x > zero(x), w)
 end
+"""
+    fit_observation_weights(w::Option{<:ObsWeights}, X::VecNum_MatNum; kwargs...)
+        -> Option{<:VecNum}
+
+Return the observation weights that a fit over the sample `X` reads, or `nothing`.
+
+A weighted fit divides by the sum of its observation weights. Weights with no entry above zero have no such sum, so the fit has no value. A view can cut a fixed weight vector to such a window, and a [`DynamicAbstractWeights`](@ref) can resolve to such weights. The weights are thus a value of the window, as the centre of [`robust_centre`](@ref) is, and the function raises a [`SingularFitError`](@ref). A prior catches it and gives the `NaN` estimate, and a solve over that prior falls back.
+
+# Arguments
+
+  - $(arg_dict[:oow])
+  - `X`: The sample of the fit.
+  - `kwargs...`: More keyword arguments for [`get_observation_weights`](@ref). A matrix sample passes `dims` here.
+
+# Validation
+
+  - The rules of [`get_observation_weights`](@ref).
+  - The resolved weights hold an entry above zero, see [`has_positive_weight`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref).
+
+# Returns
+
+  - `w::Option{<:VecNum}`: The resolved observation weights, or `nothing` when `w` is `nothing`.
+
+# Related
+
+  - [`get_observation_weights`](@ref)
+  - [`has_positive_weight`](@ref)
+  - [`SingularFitError`](@ref)
+"""
+function fit_observation_weights(w::Option{<:ObsWeights}, X::VecNum_MatNum; kwargs...)
+    wv = get_observation_weights(w, X; kwargs...)
+    @argcheck(isnothing(wv) || has_positive_weight(wv, length(wv)),
+              SingularFitError("the observation weights of the fit have no entry above zero over the window, so no observation carries weight. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
+    return wv
+end
 export KishObservationCount
 public AbstractObservationCountAlgorithm, weight_observation_count
 public get_observation_weights
