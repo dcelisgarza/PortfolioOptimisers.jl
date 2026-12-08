@@ -224,7 +224,7 @@ An expected returns estimator of your own answers `false` with no method. One wh
 
 The method that Julia selects is the algorithm.
 
- 1. On a [`SimpleExpectedReturns`](@ref) with no [`CoveragePolicy`](@ref) and no weights, a `StatsBase.AbstractWeights` or a [`DynamicAbstractWeights`](@ref), return `true`. A dynamic weight gives its weights only at the fit. The fit accepts only weights with a positive sum, so the weighted mean is an affine combination of the observations. A policy centres each asset on its own observations and answers `false`.
+ 1. On a [`SimpleExpectedReturns`](@ref) with no [`CoveragePolicy`](@ref) and no weights, a `StatsBase.AbstractWeights` or a [`DynamicAbstractWeights`](@ref), return `true`. A dynamic weight gives its weights only at the fit. A weighted mean divides by the sum of its weights. It is thus an affine combination of the observations when it is finite. A policy centres each asset on its own observations and answers `false`.
  2. On a [`RobustExpectedReturns`](@ref) of an [`MCDCovariance`](@ref) or of an [`SCovariance`](@ref), return `true` when the estimator fits its own location. The MCD location is a mean of the observations that it keeps. The search of the S estimate keeps only a start that takes an I-step. Each I-step makes the location a mean with the weights of the rho function, see [`s_isteps`](@ref). Otherwise, return the answer of its field `me`, which fixes the location.
  3. On a [`RobustExpectedReturns`](@ref) of an [`MMCovariance`](@ref), return the answer for its S estimate. The M-step starts at the S location, and each step is a mean with the bisquare weights, or keeps a fixed centre.
  4. On a [`RobustExpectedReturns`](@ref) of a [`TylerCovariance`](@ref) with no `me`, return `true` when the fit keeps its joint location, see [`keeps_joint_location`](@ref). The weights `w` do not matter, because each fixed-point iteration is a weighted mean of the observations, whether the weights are static or dynamic. Under [`FixPilotCentre`](@ref), the location can be the pilot centre, a coordinatewise median. With a `me`, return the answer of `me`.
@@ -294,7 +294,7 @@ Return the cause when a sample has too few observations for a robust scatter, an
 
 The scatter of `n` observations about a centre in their affine hull, such as their own mean, has rank at most ``n - 1``, so it needs ``n > p``. About a fixed centre off the hull it has rank at most ``n``, so with `off_hull = true` it needs ``n \\ge p``. Otherwise the matrix is singular whatever the values.
 
-[`MCDCovariance`](@ref) and [`SCovariance`](@ref) pass whether the centre can lie off the hull, see [`centre_off_hull`](@ref), [`mcd_rows_message`](@ref) and [`s_rows_message`](@ref). [`TylerCovariance`](@ref) reads the cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. It passes `off_hull = false` with either centre: the shape of Tyler does not exist at ``n = p``, see [`tyler_intensity_bound`](@ref).
+[`MCDCovariance`](@ref) and [`SCovariance`](@ref) pass whether the centre can lie off the hull, see [`centre_off_hull`](@ref), [`mcd_rows_message`](@ref) and [`s_rows_message`](@ref). [`TylerCovariance`](@ref) reads the cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. It passes no `off_hull`, so it reads ``n > p`` with either centre. The shape of Tyler does not exist at ``n = p``, see [`tyler_intensity_bound`](@ref).
 
 The fit of each robust scatter raises the cause as a `DomainError` that names `n`, `p` and the limit. The methods of [`fit_rows_message`](@ref) of the robust scatters give it to a prior, which returns the `NaN` estimate in place of the raise.
 
@@ -435,7 +435,7 @@ end
 
 Answer whether the centre at which a [`Covariance`](@ref) fits its inner estimator can lie off the affine hull of the observations.
 
-[`coverage_covariance`](@ref) passes the inner estimator the centre of [`covariance_centre_and_estimator`](@ref) as the `mean` keyword. Under [`FullMoment`](@ref) that centre is the `mean` of the caller, or the mean of `me` with the weights `w`, which replace the weights of `me`. It lies in the hull when the caller gives no `mean`, and `me` answers `true` to [`centre_in_affine_hull`](@ref). A mean with weights `w`, static or dynamic, is an affine combination of the observations, whatever the sign of a weight. The fit refuses weights that sum to zero. Under [`SemiMoment`](@ref) the inner estimator fits the clipped returns at the centre zero, so the method of every other moment algorithm answers `true`.
+[`coverage_covariance`](@ref) passes the inner estimator the centre of [`covariance_centre_and_estimator`](@ref) as the `mean` keyword. Under [`FullMoment`](@ref) that centre is the `mean` of the caller, or the mean of `me` with the weights `w`, which replace the weights of `me`. It lies in the hull when the caller gives no `mean`, and `me` answers `true` to [`centre_in_affine_hull`](@ref). A mean with weights `w`, static or dynamic, divides by their sum. It is thus an affine combination of the observations when it is finite. Under [`SemiMoment`](@ref) the inner estimator fits the clipped returns at the centre zero, so the method of every other moment algorithm answers `true`.
 
 The answer reads the types alone, so the compiler folds it.
 
