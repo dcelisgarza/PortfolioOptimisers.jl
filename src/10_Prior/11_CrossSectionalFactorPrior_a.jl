@@ -496,7 +496,7 @@ julia> CrossSectionalFactorPrior(; factors = [\"mkt\" => ConstantExposure()], la
 
     The default `FractionOf(0.5)` is safe for an estimator whose breakdown point is at most one half. Each robust scatter of the library has such a breakdown point at its default. The column of an asset holds one value at each kept observation at which it is not finite.
 
-    An estimator of breakdown point `b` fits a part `1 - b` of the observations. It can fit them on a hyperplane when the block of one value holds them. The block holds them when the asset is finite at no more than the part `b`. A bound below the breakdown point of `ce`, or `nothing`, can thus bring back the raise of a fit out of general position. An estimator of a lower breakdown point, such as [`MCDCovariance`](@ref) at a larger `alpha`, tolerates a lower bound.
+    An estimator of breakdown point `b` fits a part `1 - b` of the observations. It can fit them on a hyperplane when the block of one value holds them. The block holds them when the asset is finite at no more than the part `b`. A bound below the breakdown point of `ce`, or `nothing`, can thus give a fit out of general position. The prior then gives the `NaN` estimate with a warning. An estimator of a lower breakdown point, such as [`MCDCovariance`](@ref) at a larger `alpha`, tolerates a lower bound.
     """
     mincore
     """
@@ -1014,8 +1014,17 @@ function cross_sectional_assemble(pe::CrossSectionalFactorPrior, f_pr::FactorPri
     if !isnothing(msg)
         return cross_sectional_no_asset_prior(msg, @log_id(), f_pr, Xs, Xo[rs, :])
     end
-    esigma = cross_sectional_idiosyncratic_covariance(pe.t, ce, pe.pdm, pe.scomp,
-                                                      pe.mincore, Sc, vs[end, :], amr)
+    # A robust scatter that cannot fit the values of the residuals gives the `NaN` estimate
+    # too. No row limit states that cause, so the fit raises it (#2647).
+    esigma = try
+        cross_sectional_idiosyncratic_covariance(pe.t, ce, pe.pdm, pe.scomp, pe.mincore, Sc,
+                                                 vs[end, :], amr)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return cross_sectional_no_asset_prior(err.msg, @log_id(), f_pr, Xs, Xo[rs, :])
+    end
     fnow = factor_basis_slice(ca.fcb, r)
     # The block's `fcb` covers its own rows alone, and the factor return of row `t` is stated
     # in the basis of row `t - lag`, so the raw-axis history is expanded here, where the basis

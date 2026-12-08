@@ -397,7 +397,7 @@ When `kte.cvg` is `nothing`, the method takes the Coverage Universe arm. It cent
 
  1. Orient `X` to observations × assets with [`dims_oriented`](@ref), which validates `dims`.
  2. Refuse an inactive cell of `active_mask` with [`assert_finite_sample`](@ref), because a plain estimator reads that cell as a non-finite return.
- 3. Resolve the observation weights `w` from `kte.w` with [`get_observation_weights`](@ref).
+ 3. Resolve the observation weights `w` from `kte.w` with [`fit_observation_weights`](@ref).
  4. Resolve the centre `mu` from `kte.me` and `kte.w` with [`weighted_centre`](@ref), which reads `mean` when the caller gave one.
  5. Replace `X` with the deviation matrix. [`FullMoment`](@ref) takes `X .- mu`, and [`SemiMoment`](@ref) takes `min.(X .- mu, 0)`.
  6. Delegate to [`_cokurtosis`](@ref) with the deviation matrix, `kte.mp` and `w`, and return the matrix it returns.
@@ -435,12 +435,13 @@ When `kte.w` holds observation weights as well, the available-case arm makes one
 
   - `active_mask`: The active mask of the Asset Panel over the window, or `nothing`. The Coverage Universe arm refuses an inactive cell, as it refuses a non-finite return. The available-case arm leaves the cell out of each comoment of its asset.
 
-  - `kwargs...`: More keyword arguments. When `kte.cvg` is `nothing`, the method passes them to [`get_observation_weights`](@ref) and to [`weighted_centre`](@ref). The available-case arm ignores them.
+  - `kwargs...`: More keyword arguments. When `kte.cvg` is `nothing`, the method passes them to [`fit_observation_weights`](@ref) and to [`weighted_centre`](@ref). The available-case arm ignores them.
 
 # Validation
 
   - `dims` is either `1` or `2`.
   - The available-case arm with no observation weights: `kte.me` is a `SimpleExpectedReturns` with no weights, and `mean` is `nothing`. Otherwise, it raises an `ArgumentError`.
+  - $(val_dict[:ofw])
 
 # Returns
 
@@ -478,7 +479,7 @@ function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:FullMoment, <:Any, Nothing},
                     active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X, dims_oriented(dims, active_mask))
-    w = get_observation_weights(kte.w, X; dims = 1, kwargs...)
+    w = fit_observation_weights(kte.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, kte.me, kte.w; dims = 1, mean = mean, kwargs...)
     X = X .- mu
     return _cokurtosis(X, kte.mp, w)
@@ -488,7 +489,7 @@ function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:SemiMoment, <:Any, Nothing},
                     active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X, dims_oriented(dims, active_mask))
-    w = get_observation_weights(kte.w, X; dims = 1, kwargs...)
+    w = fit_observation_weights(kte.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, kte.me, kte.w; dims = 1, mean = mean, kwargs...)
     X = min.(X .- mu, zero(eltype(X)))
     return _cokurtosis(X, kte.mp, w)

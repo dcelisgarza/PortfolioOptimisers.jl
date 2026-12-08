@@ -97,7 +97,7 @@ This one method fits every asset selector, and it applies the Coverage Universe.
 # Algorithm
 
  1. Reduce the training window to its Coverage Universe with [`coverage_reduction(rd::AbstractReturnsResult)`](@ref).
- 2. Call [`select_assets`](@ref) on the reduced window, giving the keep-mask `keep`.
+ 2. Call [`select_assets`](@ref) on the reduced window, giving the keep-mask `keep`. A fit of the selector that raises a [`SingularFitError`](@ref), such as a correlation over observation weights with no entry above zero, removes no asset: `keep` keeps every asset, with a warning that names the cause. A prior over such a window gives its `NaN` estimate in the same way, so a pipeline does not stop on it.
  3. Check that `keep` holds one entry per asset column of the reduced window.
  4. Check that `keep` keeps at least one asset.
  5. Return an [`AssetSelectorResult`](@ref) holding the names of the kept assets, in the column order of the window.
@@ -127,12 +127,50 @@ This one method fits every asset selector, and it applies the Coverage Universe.
 function fit_preprocessing(sel::AbstractAssetSelector,
                            rd::AbstractReturnsResult)::AssetSelectorResult
     _, rdc = coverage_reduction(rd)
-    keep = select_assets(sel, rdc)
+    # A selector that cannot fit the values of the window removes no asset, so a pipeline does
+    # not stop on the window, as a prior gives its `NaN` estimate (#2647, #2707).
+    keep = try
+        select_assets(sel, rdc)
+    catch err
+        if !isa(err, SingularFitError)
+            rethrow()
+        end
+        singular_fit_selection(sel, err.msg, size(rdc.X, 2))
+    end
     @argcheck(length(keep) == size(rdc.X, 2),
               DimensionMismatch("select_assets for a $(typeof(sel)) returned a mask of length $(length(keep)) for the $(size(rdc.X, 2)) asset columns of the Coverage Universe of the training window"))
     @argcheck(any(keep),
               IsEmptyError("a $(typeof(sel)) selects no assets from the Coverage Universe of the training window; loosen its configuration"))
     return AssetSelectorResult(collect(rdc.nx[keep]))
+end
+"""
+    singular_fit_selection(sel::AbstractAssetSelector, msg::AbstractString, N::Integer)
+        -> BitVector
+
+Warn that an asset selector cannot fit the training window, and return the mask that keeps every asset.
+
+A selector raises a [`SingularFitError`](@ref) when one of its estimators cannot fit the values of the window. Observation weights with no entry above zero are one cause. A prior over the same window gives its `NaN` estimate, and [`fit_preprocessing`](@ref) does not stop the pipeline either: the selector removes no asset. The warning names the selector and the cause. It logs at most `log_limit(:warn)` times.
+
+# Arguments
+
+  - `sel`: The asset selector.
+  - `msg`: The cause, the message of the [`SingularFitError`](@ref) of the fit. It ends the warning, with its own full stop.
+  - `N`: The number of asset columns of the Coverage Universe of the training window.
+
+# Returns
+
+  - `keep::BitVector`: The mask of length `N` that keeps every asset.
+
+# Related
+
+  - [`fit_preprocessing`](@ref)
+  - [`select_assets`](@ref)
+  - [`SingularFitError`](@ref)
+"""
+function singular_fit_selection(sel::AbstractAssetSelector, msg::AbstractString, N::Integer)
+    @warn("$(nameof(typeof(sel))) cannot fit the training window, so it keeps every asset of the Coverage Universe: $(msg)",
+          maxlog = log_limit(:warn), _id = @log_id())
+    return trues(N)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
