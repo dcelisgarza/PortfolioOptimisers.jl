@@ -8,6 +8,8 @@ At `alpha = 1/2`, ``h = \\lfloor (n + p + 1)/2 \\rfloor``, the size of the large
 
 With a shrinkage, the scatter of a subset exists for every size, so the size does not depend on the number of assets. It is ``\\lceil \\alpha n \\rceil``, as [boudt2020](@cite) has it, with the exact ceiling of [`fraction_ceil`](@ref), and at least the smallest number above ``n/2``, which Theorem 1 of that work needs.
 
+The scatter of the subset needs ``h > p`` with a free centre, and ``h \\ge p`` with a fixed one. A shrinkage with an intensity above zero lifts the limit, see [`mcd_rows_message`](@ref). With no shrinkage, ``h = n`` at ``n = p`` and at ``n = p + 1``. The two limits then read ``n > p`` and ``n \\ge p``.
+
 # Mathematical definition
 
 ```math
@@ -24,10 +26,6 @@ h &= \\lfloor 2 h_2 - n + 2 (n - h_2) \\alpha \\rfloor\\,.
   - `n`: The number of observations.
   - `p`: The number of assets.
 
-# Validation
-
-  - With no shrinkage, `n > p`, which is the same condition as `h > p`. With a shrinkage, `n > 1`, which is the same condition as `h > 1`. Otherwise, the function raises a `DomainError` with the cause of [`mcd_rows_message`](@ref).
-
 # Returns
 
   - `h::Int`: The size of the subset.
@@ -35,6 +33,7 @@ h &= \\lfloor 2 h_2 - n + 2 (n - h_2) \\alpha \\rfloor\\,.
 # Related
 
   - [`MCDCovariance`](@ref)
+  - [`mcd_rows_message`](@ref)
 
 # References
 
@@ -42,30 +41,35 @@ h &= \\lfloor 2 h_2 - n + 2 (n - h_2) \\alpha \\rfloor\\,.
   - $(ref_dict[:boudt2020]) Section 2.1 and Section 3, Theorem 1.
 """
 function mcd_subset_size(::Nothing, alpha::Number, n::Integer, p::Integer)
-    assert_robust_rows(n, p, "the number of observations")
     h2 = div(n + p + 1, 2)
     return 2 * h2 - n + fraction_floor(alpha, 2 * (n - h2))
 end
-function mcd_subset_size(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer)
-    msg = mcd_rows_message(shr, n, p)
-    if !isnothing(msg)
-        throw(DomainError((n, p), msg))
-    end
+function mcd_subset_size(::MCDShrinkage, alpha::Number, n::Integer, ::Integer)
     return max(fraction_ceil(alpha, n), div(n, 2) + 1)
 end
 """
-    mcd_rows_message(shr::Nothing, n::Integer, p::Integer) -> Option{String}
-    mcd_rows_message(shr::MCDShrinkage, n::Integer, p::Integer) -> Option{String}
+    mcd_rows_message(shr::Nothing, alpha::Number, n::Integer, p::Integer,
+                     off_hull::Option{Bool}) -> Option{String}
+    mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer,
+                     off_hull::Option{Bool}) -> Option{String}
 
 Return the cause when a sample has too few observations for the subset of an [`MCDCovariance`](@ref), and `nothing` otherwise.
 
-With no shrinkage, the subset holds more than `p` observations exactly when the sample does, and the cause is that of [`robust_rows_message`](@ref), which [`assert_robust_rows`](@ref) raises. With a shrinkage, the subset of [`mcd_subset_size`](@ref) holds at least two observations exactly when the sample does, because ``\\lfloor n/2 \\rfloor + 1 \\ge 2`` for ``n \\ge 2``. `mcd_subset_size` raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+The scatter of a subset of `h` observations has rank ``h - 1`` about a centre in the affine hull of the subset, such as its own mean. About a fixed centre off that hull it has rank ``h``. With no shrinkage, it is singular whatever the values when ``h \\le p`` about a centre in the hull, or ``h < p`` about one off it. See [`robust_rows_message`](@ref). A fixed centre in the hull of the sample lies in the hull of a subset of `h < n` observations only for special values, see [`centre_in_affine_hull`](@ref). Only the subset of all `n` observations reads it in the hull.
+
+With no shrinkage, the size `h` of [`mcd_subset_size`](@ref) is `n` at ``n = p`` and at ``n = p + 1``. For ``n \\ge p`` it is at least `p`, and it is more than `p` exactly when ``n > p``. Below ``n = p`` it is not a subset of the sample at `alpha = 1/2`. The method thus reads the limit on `n`. The limit is ``n > p`` with a free centre or a fixed centre in the hull. It is ``n \\ge p`` with a fixed centre off the hull.
+
+With a shrinkage, the subset holds at least two observations exactly when the sample does, because ``\\lfloor n/2 \\rfloor + 1 \\ge 2`` for ``n \\ge 2``. A fixed intensity of zero leaves the scatter of each subset unshrunk. The method then reads the limit of no shrinkage on `h`. The limit is ``h > p`` with a free centre, or with a fixed centre in the hull when ``h = n``. Otherwise it is ``h \\ge p``. A rule of the intensity reads the data, so the method reads no such limit for a rule.
+
+The fit of the estimator raises the cause as a `DomainError`, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
 
 # Arguments
 
   - `shr`: The shrinkage, or `nothing`.
+  - `alpha`: The subset fraction, `1/2 <= alpha <= 1`.
   - `n`: The number of observations.
   - `p`: The number of assets.
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). `nothing` means that no centre is given, by the `mean` keyword or by the field `me`, see [`robust_centre`](@ref). `false` means that the given centre lies in the affine hull of the sample, and `true` that it can lie off it.
 
 # Returns
 
@@ -77,15 +81,23 @@ With no shrinkage, the subset holds more than `p` observations exactly when the 
   - [`robust_rows_message`](@ref)
   - [`fit_rows_message`](@ref)
 """
-function mcd_rows_message(::Nothing, n::Integer, p::Integer)
-    return robust_rows_message(n, p, "the number of observations")
+function mcd_rows_message(::Nothing, ::Number, n::Integer, p::Integer,
+                          off_hull::Option{Bool})
+    return robust_rows_message(n, p, "the number of observations", off_hull)
 end
-function mcd_rows_message(::MCDShrinkage, n::Integer, p::Integer)
-    return if n > 1
-        nothing
-    else
-        "a shrunk MCD needs a subset of two observations or more, got $n observations of $p assets"
+function mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer,
+                          off_hull::Option{Bool})
+    if n <= 1
+        return "a shrunk MCD needs a subset of two observations or more, got $n observations of $p assets"
     end
+    if !(isa(shr.intensity, Number) && iszero(shr.intensity))
+        return nothing
+    end
+    h = mcd_subset_size(shr, alpha, n, p)
+    # A given centre lies off the hull of a proper subset.
+    return robust_rows_message(h, p,
+                               "the size h of the subset of an MCD with the shrinkage intensity zero",
+                               isnothing(off_hull) ? nothing : off_hull || h < n)
 end
 """
     mcd_consistency(p::Integer, a::Number) -> Number

@@ -27,7 +27,8 @@ const NAME = "coverage_baseline.toml"
 
 """
 The metric the ratchet compares. A file's **miss count** binds and its relevant-line count is
-context, on the same split `complexity.jl` draws between a maximum and a sum.
+context that never binds, because ordinary work moves it: the noise of a binding sum that issue
+#336 measured, and the reason `complexity.jl` binds a maximum.
 
 The miss count is the number the map drives to zero, and it moves in the right direction on its own.
 Adding a covered function raises `lines` and leaves `misses` where it was, so ordinary work is

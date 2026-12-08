@@ -322,6 +322,20 @@ it to the library's domain, and a baseline file is repository process.
 British and American English. "code_health" repeats the directory name and does not distinguish
 itself from the three generated files beside it.
 
+## Amendment (2026-12-08): a complexity row records the three maxima and the macros alone
+
+A row of `code_health/complexity_baseline.toml` reads
+`"src/…/File.jl" = { cyc = 5, cog = 9, arg = 9, macros = [] }`. The example above shows a `sum`
+column, which later became `cyc_sum`, `cog_sum` and `arg_sum`. Issue #2552 removed the three. No
+gate and no script read them, because a sum cannot bind (#336), so they drifted from the tree while
+`check` stayed green: a `refresh` rewrote 165 rows on 26c3e5a7dc5.
+
+The rename pairing of [ADR 0074](0074-the-baseline-row-set-is-total-and-a-rename-pairs-by-measurement.md)
+now compares the three maxima and the macros. Two files with equal maxima can pair where the sums
+told them apart. The pairing stays safe by the arithmetic of ADR 0074, because a pair carries no
+number: the refresh writes the measured row under the new path. A pair only spares the new path the
+entry test, and its maxima equal those of the row that the ratchet already held.
+
 ## Amendment (2026-12-08): a fall stays unrecorded until a refresh, and `check` names it
 
 A refresh records a fall, and a `check` fails only on a rise. So between the commit that lowers a

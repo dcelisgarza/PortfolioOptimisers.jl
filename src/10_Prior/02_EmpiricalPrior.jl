@@ -383,9 +383,19 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
         return warned_no_asset_prior("EmpiricalPrior", msg, @log_id(),
                                      scenario_window(pe.max_scenarios, X))
     end
-    mu, T_mu = mean_with_count(pe.me, X, pnl; dims = 1, kwargs...)
-    sigma = Statistics.cov(library_covariance_estimator(pe.ce), X, pnl; dims = 1,
-                           strict = strict, kwargs...)
+    # A robust member that cannot fit the values of the window gives the `NaN` estimate too.
+    # No row limit states that cause, so the fit raises it (#2647).
+    (mu, T_mu), sigma = try
+        mean_with_count(pe.me, X, pnl; dims = 1, kwargs...),
+        Statistics.cov(library_covariance_estimator(pe.ce), X, pnl; dims = 1,
+                       strict = strict, kwargs...)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return warned_no_asset_prior("EmpiricalPrior", err.msg, @log_id(),
+                                     scenario_window(pe.max_scenarios, X))
+    end
     # The Scenario Cap cuts the rows the result carries and leaves the moments above it
     # alone, so the fill runs over the matrix a consumer actually reads and its share is
     # measured against that window (see [`scenario_window`](@ref)).
@@ -501,9 +511,17 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
         return warned_no_asset_prior("EmpiricalPrior", msg, @log_id(),
                                      scenario_window(pe.max_scenarios, X))
     end
-    mu, T_mu = mean_with_count(pe.me, X_log, pnl; dims = 1, kwargs...)
-    sigma = Statistics.cov(library_covariance_estimator(pe.ce), X_log, pnl; dims = 1,
-                           strict = strict, kwargs...)
+    (mu, T_mu), sigma = try
+        mean_with_count(pe.me, X_log, pnl; dims = 1, kwargs...),
+        Statistics.cov(library_covariance_estimator(pe.ce), X_log, pnl; dims = 1,
+                       strict = strict, kwargs...)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return warned_no_asset_prior("EmpiricalPrior", err.msg, @log_id(),
+                                     scenario_window(pe.max_scenarios, X))
+    end
     mu, sigma = horizon_moments(mu, sigma, pe.horizon)
     Xs = scenario_window(pe.max_scenarios, X)
     # The fill is on the arithmetic `X` the caller handed in, and it is taken after step 7,
@@ -520,7 +538,7 @@ end
 
 Warn that a prior prices no asset of the window and why, and return the `NaN` estimate of [`no_asset_prior`](@ref).
 
-A prior that covers a window but cannot fit it returns this result in place of a raise. A solve over it then fails, and its fallback chain runs. The warning names the prior, the cause and that outcome. It logs at most `log_limit(:warn)` times for each caller, which `id` names.
+A prior that covers a window but cannot fit it returns this result in place of a raise. The cause is a limit on the rows that the prior reads before its fit, see [`fit_rows_message`](@ref). It can also be the [`SingularFitError`](@ref) of a robust member that cannot fit the values of the window. A solve over it then fails, and its fallback chain runs. The warning names the prior, the cause and that outcome. It logs at most `log_limit(:warn)` times for each caller, which `id` names.
 
 # Arguments
 
@@ -538,6 +556,7 @@ A prior that covers a window but cannot fit it returns this result in place of a
   - [`no_asset_prior`](@ref)
   - [`fit_rows_message`](@ref)
   - [`cross_sectional_no_asset_prior`](@ref)
+  - [`SingularFitError`](@ref)
 """
 function warned_no_asset_prior(name::AbstractString, msg::AbstractString, id, X::MatNum;
                                kwargs...)

@@ -318,6 +318,21 @@ function strict_diagnostic(msg::AbstractString, strict::Bool; id,
     return nothing
 end
 """
+    departure_consequence
+
+State what an asset that leaves the Investable Mask of a fit costs: the constraints stated for it, and the liquidation charge priced over it.
+
+An asset leaves the mask of a fit for one of several causes. The prior cannot price it, a [`FeatureDistance`](@ref) cannot read it, or a graph reader, a distance reader or an Allocation Set refuses it. Each cause names its assets once, in its own message. The cost is the same for every cause. The fit puts each such asset on the Non-Investable Axis, and its fee prices the liquidation charge over the complement of the mask. Each of those messages appends this one text, and the messages agree on the cost.
+
+# Related
+
+  - [`announce_non_investable`](@ref)
+  - [`announce_unreadable_assets`](@ref)
+  - [`graph_reader_mask`](@ref)
+  - [`distance_reader_refusal_mask`](@ref)
+"""
+const departure_consequence = "A constraint, bound or rate stated for one of them is dropped, and a liquidation charge that the fee of the fit states is priced over them."
+"""
     missing_group_assets_msg(group, missing_assets, nx, key) -> String
 
 Build the warning or error text for a `group` that resolves in the asset sets, but whose members

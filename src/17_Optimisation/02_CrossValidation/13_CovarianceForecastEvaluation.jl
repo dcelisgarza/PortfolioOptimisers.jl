@@ -282,6 +282,7 @@ The Asset Panel form follows the Asset Panel method of the estimator's own `cov`
 
   - The data-less form requires a state. An `ArgumentError` is thrown otherwise.
   - The data-less form requires a state of a shape that a state method reads: a [`CovarianceState`](@ref), an exponentially weighted state or a [`SampleBufferState`](@ref). An `ArgumentError` is thrown otherwise.
+  - The data form of a [`Covariance`](@ref) or a [`GeneralCovariance`](@ref) reads the observation weights that its fit reads. $(val_dict[:ofw])
 
 # Returns
 
@@ -316,7 +317,7 @@ function forecast_location(ce::Covariance, cvg::CoveragePolicy, X::MatNum; dims:
 end
 function forecast_location(ce::GeneralCovariance, X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
-    w = get_observation_weights(ce.w, X; dims = 1, kwargs...)
+    w = fit_observation_weights(ce.w, X; dims = 1, kwargs...)
     return if isnothing(w)
         vec(Statistics.mean(X; dims = 1))
     else
@@ -395,7 +396,7 @@ Read the location that the `sigma` of a prior is about, from the estimator and t
 
 The rule is the same for every family. The location is the `mu` that the prior would publish if its mean estimator were the centring estimator of its covariance estimator. Only a family that takes its two moments from two independent estimators, or that lifts the moments of such a prior, answers something other than `pr.mu`:
 
-  - [`EmpiricalPrior`](@ref) answers [`forecast_location`](@ref) of its `ce` over the rows that `ce` saw. The horizon arm fits `ce` on the log-returns, so it maps that log location through the map that `mu` takes, ``c_i = \\exp(h c_{\\log, i} + \\tfrac{1}{2} h \\sigma_{\\log, ii}) - 1``. It reads ``h \\sigma_{\\log, ii} = \\log(1 + \\sigma_{ii} / (\\mu_i + 1)^2)`` back off the published pair.
+  - [`EmpiricalPrior`](@ref) answers [`forecast_location`](@ref) of its `ce` over the rows that `ce` saw. The horizon arm fits `ce` on the log-returns, so it maps that log location through the map that `mu` takes, ``c_i = \\exp(h c_{\\log, i} + \\tfrac{1}{2} h \\sigma_{\\log, ii}) - 1``. It reads ``h \\sigma_{\\log, ii} = \\log(1 + \\sigma_{ii} / (\\mu_i + 1)^2)`` back off the published pair. Its `NaN` estimate, see [`prices_no_asset`](@ref), answers `pr.mu`, because the fit of `ce` that it stands for can raise over those rows, as over observation weights with no entry above zero.
   - [`FactorPrior`](@ref) answers the lift of the location of its factor prior, ``\\mathbf{M} \\boldsymbol{c}_f + \\boldsymbol{b}``, which it writes as ``\\boldsymbol{\\mu} + \\mathbf{M} (\\boldsymbol{c}_f - \\boldsymbol{\\mu}_f)``. Its `NaN` estimate, see [`factor_no_asset_prior`](@ref), holds no factor block, and answers `pr.mu`.
   - [`HighOrderPriorEstimator`](@ref) and [`HighOrderFactorPriorEstimator`](@ref) answer the location of the prior that they wrap, because they publish its `mu` and `sigma` unchanged.
   - Every other family answers `pr.mu`. The Black–Litterman and entropy pooling families and [`OpinionPoolingPrior`](@ref) form `sigma` about their posterior or pooled `mu`. [`CrossSectionalFactorPrior`](@ref) and [`LowDimensionEnsemblePrior`](@ref) publish a forecast of the next return as `mu`.
@@ -435,14 +436,22 @@ function prior_forecast_location(::AbstractPriorEstimator, pr::AbstractPriorResu
     return pr.mu
 end
 function prior_forecast_location(pe::EmpiricalPrior{<:Any, <:Any, Nothing},
-                                 ::AbstractPriorResult, X::MatNum, ::Option{<:MatNum},
+                                 pr::AbstractPriorResult, X::MatNum, ::Option{<:MatNum},
                                  pnl::Option{<:AssetPanel}; kwargs...)
+    # The `NaN` estimate is about its own `mu`: the fit of `ce` that it stands for can raise
+    # over these rows, as over observation weights with no entry above zero (#2707).
+    if prices_no_asset(pr)
+        return pr.mu
+    end
     return forecast_location(library_covariance_estimator(pe.ce), X, pnl; dims = 1,
                              kwargs...)
 end
 function prior_forecast_location(pe::EmpiricalPrior{<:Any, <:Any, <:Number},
                                  pr::AbstractPriorResult, X::MatNum, ::Option{<:MatNum},
                                  pnl::Option{<:AssetPanel}; kwargs...)
+    if prices_no_asset(pr)
+        return pr.mu
+    end
     c = forecast_location(library_covariance_estimator(pe.ce), log1p.(X), pnl; dims = 1,
                           kwargs...)
     return horizon_location(c, pr, pe.horizon)
@@ -1084,11 +1093,60 @@ These are the two arms of the callback of [`covariance_forecast_evaluation`](@re
 function forecast_moments(ce::AbstractCovarianceEstimator, rd::ReturnsResult,
                           train_idx::VecInt)
     rdt = port_opt_view(rd, train_idx, :)
-    return Statistics.cov(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa),
-           forecast_location(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa)
+    # A fit that cannot fit the values of the window forecasts nothing, so the step is
+    # unscored, as over the `NaN` estimate of a prior (#2647, #2707).
+    return try
+        Statistics.cov(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa),
+        forecast_location(ce, rdt.X, rdt.pnl; dims = 1, iv = rdt.iv, ivpa = rdt.ivpa)
+    catch err
+        if !isa(err, SingularFitError)
+            rethrow()
+        end
+        singular_fit_forecast(ce, err, rd.X)
+    end
 end
-function forecast_moments(ce::AbstractCovarianceEstimator, ::ReturnsResult, ::Nothing)
-    return Statistics.cov(ce), forecast_location(ce)
+function forecast_moments(ce::AbstractCovarianceEstimator, rd::ReturnsResult, ::Nothing)
+    return try
+        Statistics.cov(ce), forecast_location(ce)
+    catch err
+        if !isa(err, SingularFitError)
+            rethrow()
+        end
+        singular_fit_forecast(ce, err, rd.X)
+    end
+end
+"""
+    singular_fit_forecast(ce::AbstractCovarianceEstimator, err::SingularFitError, X::MatNum)
+        -> Tuple{Matrix, Vector}
+
+Warn that a covariance estimator cannot fit the window of a fold, and return the forecast of no asset.
+
+A covariance estimator raises a [`SingularFitError`](@ref) when it cannot fit the values of its window, such as a robust scatter over a hyperplane or observation weights with no entry above zero. A prior over the same window gives its `NaN` estimate, and [`covariance_forecast_step`](@ref) leaves a step with no active asset unscored. So [`forecast_moments`](@ref) gives a bare estimator the same outcome: the step keeps its place, and the summary reads the scored steps alone. The warning names the estimator and the cause. It logs at most `log_limit(:warn)` times.
+
+# Arguments
+
+  - $(arg_dict[:ce])
+  - `err`: The error of the fit.
+  - `X`: The returns of the evaluation, `observations × assets`. Its columns give the size of the forecast, and its element type the type of `NaN`.
+
+# Returns
+
+  - `sigma::Matrix`: The forecast, `assets × assets`, all `NaN`.
+  - `c::Vector`: The location, `assets × 1`, all `NaN`.
+
+# Related
+
+  - [`forecast_moments`](@ref)
+  - [`covariance_forecast_step`](@ref)
+  - [`SingularFitError`](@ref)
+"""
+function singular_fit_forecast(ce::AbstractCovarianceEstimator, err::SingularFitError,
+                               X::MatNum)
+    @warn("$(nameof(typeof(ce))) cannot fit the window of the fold, so the step is unscored: $(rstrip(err.msg, '.')).",
+          maxlog = log_limit(:warn), _id = @log_id())
+    N = size(X, 2)
+    nan = convert(float(eltype(X)), NaN)
+    return fill(nan, N, N), fill(nan, N)
 end
 function forecast_moments(pe::AbstractPriorEstimator, rd::ReturnsResult, train_idx::VecInt)
     rdt = port_opt_view(rd, train_idx, :)

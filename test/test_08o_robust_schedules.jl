@@ -465,6 +465,43 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
             @test msg == RSP.fit_rows_message(RSP.reset_time_dependent_fields(ce), Xs)
             @test_throws ArgumentError infold(() -> RSP.fit_rows_message(ce, Xs))
         end
+        # The limit about a fixed centre reads the resolved estimator too: the `mean` keyword
+        # of a `Covariance` and the start of an S estimate take this path (#2672, #2706). Three
+        # rows of four assets trip the limit of each centre. The fit reads the limits of the
+        # rows before its centre (#2705), so a centre that is not finite raises the limit.
+        X3 = RS_X[1:3, :]
+        nan_centre = fill(NaN, 4)
+        for ce in (MCDCovariance(; alpha = TimeDependent([0.75, 0.6])),
+                   TylerCovariance(; q = TimeDependent([0.9])),
+                   SCovariance(; rho = TimeDependent([RockeRho()])),
+                   MMCovariance(; s = TimeDependent([SCovariance()])))
+            static = RSP.reset_time_dependent_fields(ce)
+            for off_hull in (false, true)
+                msg = RSP.fixed_centre_rows_message(ce, X3, nothing, nothing, off_hull)
+                @test !isnothing(msg)
+                @test msg ==
+                      RSP.fixed_centre_rows_message(static, X3, nothing, nothing, off_hull)
+                @test_throws ArgumentError infold(() -> RSP.fixed_centre_rows_message(ce,
+                                                                                      X3,
+                                                                                      nothing,
+                                                                                      nothing,
+                                                                                      off_hull))
+            end
+            @test_throws DomainError RSFit(ce, X3; mean = nan_centre)
+            @test_throws DomainError cov(Covariance(; ce = ce), X3)
+        end
+        # A schedule in the field that fixes the centre answers that the hull is not known.
+        sme = TimeDependent([SimpleExpectedReturns()])
+        @test !RSP.centre_in_affine_hull(RobustExpectedReturns(;
+                                                               ce = MCDCovariance(;
+                                                                                  me = sme)))
+        @test !RSP.centre_in_affine_hull(RobustExpectedReturns(;
+                                                               ce = TylerCovariance(;
+                                                                                    me = sme)))
+        @test !RSP.centre_in_affine_hull(RobustExpectedReturns(;
+                                                               ce = MMCovariance(;
+                                                                                 s = TimeDependent([SCovariance()]))))
+        @test RSP.centre_off_hull(SimpleExpectedReturns(), nothing) === false
         # A prior reads the limit before its fit.
         for ce in (MCDCovariance(; alpha = TimeDependent([0.75, 0.6])),
                    TylerCovariance(; shr = TimeDependent([TylerShrinkage()])),

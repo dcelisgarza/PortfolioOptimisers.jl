@@ -196,7 +196,7 @@ The matrix method, this one:
 
  1. Check that `dims` is `1` or `2`. Refuse a gapped sample with [`assert_finite_sample`](@ref).
  2. Get the centring vector `mu` from `me` and `ve.w` with [`weighted_centre`](@ref). It uses `mean` if the caller gave one.
- 3. Get the observation weights `w` from `ve.w` and `X` with [`get_observation_weights`](@ref).
+ 3. Get the observation weights `w` from `ve.w` and `X` with [`fit_observation_weights`](@ref).
  4. When `w` is `nothing`, call `f(X; dims = dims, corrected = ve.corrected, mean = mu)`.
  5. Otherwise compute `Statistics.var(X, w, dims; mean = mu)` with the divisor of [`weighted_moment`](@ref). It writes `NaN` in each entry when the divisor of `w` is not positive. Then change the variance to the result of `f` with [`coverage_moment_map`](@ref).
 
@@ -214,12 +214,16 @@ One `SimpleVariance` gives the same number for a one-column matrix and for the m
 
 [`weighted_centre`](@ref) calls [`factory`](@ref) only when `ve.w` is not `nothing`. That test is for performance and is not a second contract. `ve.w` is a field, so its type decides the branch. The test stops a windowed loop from a rebuild of the estimator tree of `me` in each window.
 
+# Validation
+
+  - $(val_dict[:ofw])
+
 # Related
 
   - [`coverage_variance`](@ref)
   - [`SimpleVariance`](@ref)
   - [`weighted_centre`](@ref)
-  - [`get_observation_weights`](@ref)
+  - [`fit_observation_weights`](@ref)
 """
 function coverage_variance(f::F, ve::SimpleVariance, ::Nothing,
                            me::AbstractExpectedReturnsEstimator, X::MatNum; dims::Int = 1,
@@ -229,7 +233,7 @@ function coverage_variance(f::F, ve::SimpleVariance, ::Nothing,
     assert_dims(dims)
     assert_finite_sample(X, active_mask)
     mu = weighted_centre(X, me, ve.w; dims = dims, mean = mean, kwargs...)
-    w = get_observation_weights(ve.w, X; dims = dims, kwargs...)
+    w = fit_observation_weights(ve.w, X; dims = dims, kwargs...)
     return if isnothing(w)
         f(X; dims = dims, corrected = ve.corrected, mean = mu)
     else
@@ -305,6 +309,10 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 The `Nothing` method of the vector arm of [`coverage_variance`](@ref) is the Coverage Universe arm over the series of one asset. It refuses a gapped series with [`assert_finite_sample`](@ref). The matrix method of this arm states the algorithm of both.
 
+# Validation
+
+  - $(val_dict[:ofw])
+
 # Related
 
   - [`coverage_variance`](@ref)
@@ -312,7 +320,7 @@ The `Nothing` method of the vector arm of [`coverage_variance`](@ref) is the Cov
 function coverage_variance(f::F, ve::SimpleVariance, ::Nothing, X::VecNum;
                            mean = nothing) where {F}
     assert_finite_sample(X)
-    w = get_observation_weights(ve.w, X)
+    w = fit_observation_weights(ve.w, X)
     return if isnothing(w)
         f(X; corrected = ve.corrected, mean = mean)
     else
