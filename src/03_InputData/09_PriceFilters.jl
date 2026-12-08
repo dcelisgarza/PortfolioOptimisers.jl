@@ -1028,8 +1028,8 @@ function fitted_columns(nx::AbstractVector{Symbol}, pr::PricesResult)::Vector{In
     for (k, name) in pairs(nx)
         j = findfirst(==(name), names)
         @argcheck(!isnothing(j),
-                  ArgumentError(unknown_variable_msg(name, string.(names), :nx;
-                                                     consequence = "the window must contain the whole fitted universe")))
+                  ArgumentError(unknown_variable_msg(name, string.(names), :nx) *
+                                "; the window must contain the whole fitted universe"))
         cols[k] = j
     end
     return cols

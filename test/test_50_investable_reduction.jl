@@ -1076,12 +1076,27 @@ end
                                                                                    sred))
     @test_throws ArgumentError PortfolioOptimisers.get_linear_constraints(zz, sred;
                                                                           strict = true)
-    # The message says what the failure cost, and the unit differs by shape.
-    @test occursin("row dropped",
-                   PortfolioOptimisers.unknown_variable_msg("zz", nx[keep], "nx";
-                                                            consequence = "row dropped"))
-    @test occursin("term dropped",
-                   PortfolioOptimisers.unknown_variable_msg("zz", nx[keep], "nx"))
+    # The message states the failure alone. The warning adds what the library did, and the
+    # unit differs by shape (#2719).
+    @test !occursin("dropped",
+                    PortfolioOptimisers.unknown_variable_msg("zz", nx[keep], "nx"))
+    # A term: the warning says `term dropped`, and the strict error ends at the name (#2719).
+    tarr = zeros(length(nx[keep]))
+    tlog, = Test.collect_test_logs() do
+        return PortfolioOptimisers.name_to_val!(nx[keep], Dict{String, Vector{String}}(),
+                                                "zz", 0.1, tarr, false, "nx")
+    end
+    @test occursin("not in asset universe", only(tlog).message)
+    @test endswith(only(tlog).message, "; term dropped")
+    terr = try
+        PortfolioOptimisers.name_to_val!(nx[keep], Dict{String, Vector{String}}(), "zz",
+                                         0.1, tarr, true, "nx")
+    catch e
+        e
+    end
+    @test terr isa ArgumentError
+    @test occursin("not in asset universe", terr.msg)
+    @test !occursin("dropped", terr.msg)
 end
 
 @testset "The departure ledger records what a drop cost, and nothing when nobody collects" begin
@@ -1812,7 +1827,8 @@ end
     @test occursin("view `", msg)
     @test occursin("resolved every name against the universe (3 assets under key `nx`)",
                    msg)
-    @test occursin("still summed to zero, so it constrains nothing; row dropped", msg)
+    @test occursin("still summed to zero, so it constrains nothing", msg)
+    @test !occursin("dropped", msg)
     @test !occursin("matched no", msg)
 end
 

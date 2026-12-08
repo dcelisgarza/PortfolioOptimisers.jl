@@ -501,6 +501,17 @@ end
         return pe.strict_diagnostic("term dropped", false; id = id)
     end
     @test only(logs).id == id
+    # `consequence` goes on the warning alone: a strict error dropped nothing (#2719).
+    err = try
+        pe.strict_diagnostic("name `x` missing", true; id = id, consequence = "row dropped")
+        nothing
+    catch e
+        e
+    end
+    @test err.msg == "name `x` missing"
+    @test_logs (:warn, "name `x` missing; row dropped") pe.strict_diagnostic("name `x` missing",
+                                                                             false; id = id,
+                                                                             consequence = "row dropped")
 end
 @testset "Every log site of the library passes maxlog and _id (#1690)" begin
     #=

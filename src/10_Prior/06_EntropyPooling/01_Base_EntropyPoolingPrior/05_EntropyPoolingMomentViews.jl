@@ -489,11 +489,13 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
                 k = findfirst(x -> x == asset2, nx)
                 if isnothing(j)
                     msg = unknown_variable_msg(asset1, nx, sets.xkey)
-                    strict_diagnostic(msg, strict; id = @log_id(asset1, sets.xkey))
+                    strict_diagnostic(msg, strict; id = @log_id(asset1, sets.xkey),
+                                      consequence = "term dropped")
                 end
                 if isnothing(k)
                     msg = unknown_variable_msg(asset2, nx, sets.xkey)
-                    strict_diagnostic(msg, strict; id = @log_id(asset2, sets.xkey))
+                    strict_diagnostic(msg, strict; id = @log_id(asset2, sets.xkey),
+                                      consequence = "term dropped")
                 end
                 if isnothing(j) || isnothing(k)
                     push!(idx_rm, i)
@@ -534,11 +536,13 @@ function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
             end
             if isnothing(j)
                 msg = unknown_variable_msg(asset1, nx, sets.xkey)
-                strict_diagnostic(msg, strict; id = @log_id(asset1, sets.xkey))
+                strict_diagnostic(msg, strict; id = @log_id(asset1, sets.xkey),
+                                  consequence = "term dropped")
             end
             if isnothing(k)
                 msg = unknown_variable_msg(asset2, nx, sets.xkey)
-                strict_diagnostic(msg, strict; id = @log_id(asset2, sets.xkey))
+                strict_diagnostic(msg, strict; id = @log_id(asset2, sets.xkey),
+                                  consequence = "term dropped")
             end
             if isnothing(j) || isnothing(k)
                 push!(idx_rm, i)
@@ -783,7 +787,7 @@ function ep_cov_views!(cov_views::LinearConstraintEstimator, epc::AbstractDict,
                                             noun = "view",
                                             axis = universe_axis(sets, sets.xkey)), strict;
                               id = @log_id(cov_view.eqn, sets.xkey),
-                              exception = IsZeroError)
+                              exception = IsZeroError, consequence = "row dropped")
             continue
         end
         d, flag = comparison_sign_ineq_flag(cov_view.op)
@@ -924,7 +928,7 @@ function ep_rho_views!(rho_views::LinearConstraintEstimator, epc::AbstractDict,
                                             noun = "view",
                                             axis = universe_axis(sets, sets.xkey)), strict;
                               id = @log_id(rho_view.eqn, sets.xkey),
-                              exception = IsZeroError)
+                              exception = IsZeroError, consequence = "row dropped")
             continue
         end
         # The view states `c * rho <= b`, so its target correlation is `b / c`.
