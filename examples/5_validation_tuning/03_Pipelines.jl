@@ -551,8 +551,8 @@ pretty_table(DataFrame(; source = ["no allocation", "TargetWeights", "RealisedWe
                                expected_risk(cvar, pred_re)]); formatters = [resfmt])
 
 #=
-A small account feels the rounding most. With 10 000 and share prices of 100 or more, each asset
-has few shares, and the realised weights move away from the target.
+A small account feels the rounding most. With 10 000 and share prices from about 60 to about 230,
+each asset has a few shares, and the realised weights move away from the target.
 
 [`RealisedWeights`](@ref) also reads the weights of a pipeline that ends in an allocation as a
 member of a [`Blend`](@ref). The default [`TargetWeights`](@ref) reads the weights of its
