@@ -462,7 +462,11 @@ function graph_reader_rows_message(x::Union{AbstractPhylogenyEstimator,
                                    rd::ReturnsResult)
     # The benchmark of an `ExcessSource` moves values only: a solve drops its gaps first
     # (`shared_series_solve`). So the rows of the source need no subtraction here.
-    X = isa(returns_source(x), PriorSource) ? pr.X : returns_matrix_picker(pr, rd, nothing)
+    X = if reads_prior_returns(returns_source(x))
+        pr.X
+    else
+        returns_matrix_picker(pr, rd, nothing)
+    end
     # A view at a mask collects the indices of the mask. A walk that infers `Nothing` holds
     # no limit, so it needs no view. The type decides the cost alone: a wider type takes the
     # view and the same answer.

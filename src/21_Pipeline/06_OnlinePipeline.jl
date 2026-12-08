@@ -772,7 +772,7 @@ Folds a block into the row owner of a [`Pipeline`](@ref), and records the own co
 
 An optimisation owner takes the online step itself. It folds through [`fold_optimiser`](@ref), the step of [`partial_fit!`](@ref) under the source of the group of the Pipeline, and the Pipeline records nothing beside it. The method refuses an [`OnlinePortfolioSelection`](@ref) head. This is the check of a hand-driven run, as [`assert_online_owner`](@ref) is the check of the fold loop, and that docstring states the reason.
 
-A prior owner folds from the source that its own `x_src` states, as the batch step fits from it ([`run_step`](@ref)). The marks of a gap of a vector benchmark follow the group of the optimiser that receives the prior, `gsrc`, as the batch step drops the gaps of that group ([`run_group_step`](@ref)). A prior that no optimiser receives marks by its own source alone. Under `ExcessSource()` the buffer of the prior holds the excess returns `X - B`, so the context of the Pipeline keeps the raw rows, and `fit(pipe)` with no data rebuilds the raw `ReturnsResult`, as an optimiser does ([`fold_returns`](@ref)).
+A prior owner folds from the source that its own `x_src` states, as the batch step fits from it ([`run_step`](@ref)). The marks of a gap of a vector benchmark follow the group of the optimiser that receives the prior, `gsrc`, as the batch step drops the gaps of that group ([`run_group_step`](@ref)). A prior that no optimiser receives marks by its own source alone. Under a source other than `nothing` and `DataSource()` the buffer of the prior holds another matrix than the raw returns, the excess returns `X - B` under `ExcessSource()`, so the context of the Pipeline keeps the raw rows, and `fit(pipe)` with no data rebuilds the raw `ReturnsResult`, as an optimiser does ([`fold_returns`](@ref)).
 
 # Algorithm
 
@@ -781,7 +781,7 @@ For a prior owner:
  1. Fold `rd` into the prior through [`fold_prior`](@ref), which reads the source of the prior, giving `pe`. The marks of a gap of a vector benchmark read `gsrc` when it is `ExcessSource()`, and the source of the prior otherwise, see [`gap_source`](@ref). This goes first, because the context takes its cap from the buffer that the prior seeds, as the context of an optimiser does ([`fold_returns`](@ref)).
  2. Read the buffer of the prior through [`prior_returns_buffer`](@ref), giving `rows`.
  3. Set `own_factors` when [`needs_factor_returns`](@ref) answers `false` for `pe`. The context keeps the factor columns only then, so the rebuilt `ReturnsResult` holds each factor column once. Set `own_exogenous` when [`reads_exogenous_series`](@ref) answers `false` for `pe`, on the same terms for the Exogenous Series.
- 4. Fold `rd` into the context of the Pipeline through [`fold_context`](@ref) under the cap `rows.max_history`, giving `cache`. The context keeps the raw returns when the prior states `x_src = ExcessSource()`.
+ 4. Fold `rd` into the context of the Pipeline through [`fold_context`](@ref) under the cap `rows.max_history`, giving `cache`. The context keeps the raw returns when [`folds_raw_returns`](@ref) answers `false` for the source of the prior.
  5. Return `pe` and `cache`.
 
 # Arguments
@@ -805,10 +805,13 @@ For a prior owner:
 function fold_pipeline_owner(pe::AbstractPriorEstimator,
                              cache::Option{<:ReturnsBufferState}, rd::ReturnsResult,
                              gsrc::Option{<:ExcessSource})
-    pe = fold_prior(pe, rd, gap_source(gsrc, returns_source(pe)))
+    # The fold keeps the source, and the type of the folded prior is not inferred, so the
+    # source is read once, from the prior before the fold.
+    x_src = returns_source(pe)
+    pe = fold_prior(pe, rd, gap_source(gsrc, x_src))
     rows = prior_returns_buffer(pe)
     own_factors = needs_factor_returns(pe) === false
-    own_returns = isa(returns_source(pe), ExcessSource)
+    own_returns = !folds_raw_returns(x_src)
     return pe,
            fold_context(cache, rd, rows.max_history, own_returns, own_factors,
                         !reads_exogenous_series(pe))

@@ -13,7 +13,7 @@ authors:
 affiliations:
   - name: Independent researcher, Oxford, UK
     index: 1
-date: 22 November 2026
+date: 7 December 2026
 bibliography: paper.bib
 ---
 
@@ -23,40 +23,38 @@ one, so MD025 cannot hold in this file. -->
 
 # Summary
 
-Portfolio optimisation is the science of either minimising risk whilst keeping returns to
-acceptable levels, or maximising returns whilst keeping risk to acceptable levels, to some
-definition of acceptable, and with any number of additional constraints. There exist myriad
-statistical, pre- and post-processing algorithms, optimisations, and constraints that allow one to
-explore an extensive landscape of "optimal" portfolios. PortfolioOptimisers.jl aims to provide as
-many of these as possible under a single banner, and to make them accessible to all.
+Portfolio optimisation is the science of either minimising risk whilst keeping returns at
+acceptable levels, or maximising returns whilst keeping risk at acceptable levels, for some
+definition of acceptable and under any number of additional constraints. Myriad statistical, pre-
+and post-processing algorithms, optimisations, and constraints let one explore an extensive
+landscape of "optimal" portfolios. PortfolioOptimisers.jl aims to provide as many of these as
+possible under a single banner, and to make them accessible to all.
 
-The library is highly composable, so the many different components can be mixed and matched in
-arbitrary ways as long as they are compatible, providing users with the ability to create complex
-portfolio optimisation workflows in accordance with their needs and creativity. It makes extensive
-use of Julia's type system, module extensions, and multiple dispatch [@Julia-2017] to achieve
-performance, robustness, correctness and testability, without sacrificing maintainability or
-usability.
+The library is highly composable: its components can be mixed and matched in arbitrary ways, as
+long as they are compatible, so users can build complex workflows to suit their needs and
+creativity. It makes extensive use of Julia's type system, package extensions, and multiple
+dispatch [@Julia-2017] to achieve performance, robustness, correctness, and testability without
+sacrificing maintainability or usability.
 
 # Statement of need
 
-The field of portfolio optimisation was introduced by Markowitz [@markowitz1952]. The field has
-grown enormously since then, and so has the catalogue of that model's failure modes. The model
-summarises the entire distribution of returns in its first two moments, the mean and the
-covariance, both of which can be sensitive to outliers and atypical conditions of the lookback
-period. The optimiser then behaves as an error maximiser rather than a diversifier [@michaud1989],
-is acutely sensitive to the expected returns it is given [@best1991], and suffers roughly an order
-of magnitude more from errors in the means than from errors in the covariance [@chopra1993]. In
-contrast, the completely naïve, equal weighted portfolio remains a stubborn out of sample benchmark
-[@demiguel2009naive] when the universe is sufficiently curated to remove obvious underperformers.
-Seven decades of responses, from constraints [@jagannathan2003] and shrinkage [@ledoit2004] to norm
-regularisation [@demiguel2009norm], robust formulations and hierarchical ones, are by now a
-literature of their own [@kolm2014; @cajasbook; @lopezdepradoml; @dppalomarbook].
+Portfolio optimisation began with Markowitz [@markowitz1952]. The field has grown enormously since,
+and so has the catalogue of that model's failure modes. The model summarises the entire
+distribution of returns by its mean and covariance, both of which can be sensitive to outliers and
+to atypical conditions in the lookback period. The optimiser then behaves as an error maximiser
+rather than a diversifier [@michaud1989], is acutely sensitive to the expected returns it is given
+[@best1991], and suffers roughly an order of magnitude more from errors in the means than from
+errors in the covariance [@chopra1993]. In contrast, the naïve equally weighted portfolio remains a
+stubborn out-of-sample benchmark [@demiguel2009naive] when the universe is curated to remove
+obvious underperformers. Seven decades of responses, from constraints [@jagannathan2003] and
+shrinkage [@ledoit2004] to norm regularisation [@demiguel2009norm], robust formulations and
+hierarchical ones, are by now a literature of their own
+[@kolm2014; @cajasbook; @lopezdepradoml; @dppalomarbook].
 
-Unfortunately, most implementations live in disparate, unconnected, often proprietary, and/or
-bespoke research codebases, which limits their applicability. Yet the optimisation methods,
-pre-filtering, distribution and moment estimators, machine learning techniques, validation, and
-parameter tuning methods can all be used together to improve the out of sample performance of a
-portfolio.
+Unfortunately, most implementations live in disparate, often proprietary or bespoke research
+codebases, which limits their applicability. Yet the optimisation methods, pre-filtering,
+distribution and moment estimators, machine learning techniques, validation, and parameter tuning
+can all be combined to improve the out-of-sample performance of a portfolio.
 
 PortfolioOptimisers.jl serves researchers and practitioners who need these methods in one framework,
 where any estimator feeds any optimiser that asks for it, and where a whole workflow can be
@@ -65,27 +63,26 @@ maintainers extend it, and its modularity lets them swap components in and out.
 
 # State of the field
 
-Various advanced and very usable libraries have been published only relatively recently
+Several advanced and usable libraries have appeared only recently
 [@riskfolio; @skfolio; @cvxportfolio1; @cvxportfolio2], each with its own strengths, weaknesses,
 scope, and idiosyncrasies. Earlier general-purpose libraries include PyPortfolioOpt
 [@pyportfolioopt] in Python, and PortfolioAnalytics [@portfolioanalytics] and fPortfolio
 [@fportfolio] in R. To the author's knowledge, only skfolio [@skfolio] provides a unified framework
 for the estimators, optimisers, validation and tuning of a portfolio. PortfolioOptimisers.jl
 provides an alternative that is not tied to the scikit-learn [@scikit-learn] or cvxpy
-[@cvxpy1; @cvxpy2] APIs and ecosystems, as well as providing different functionality and a
-different architectural philosophy.
+[@cvxpy1; @cvxpy2] APIs and ecosystems, with different functionality and a different architectural
+philosophy.
 
-A contribution to an existing package would not have satisfied the author's goals in
-providing such a flexible and powerful library. Among the most relevant reasons are the following:
+Contributing to an existing package would not have met the author's goals, for three main reasons:
 
-- The solver-agnostic declarative modelling of JuMP [@JuMP], alongside its rich and vibrant
-  ecosystem, is extremely powerful. With open-source solvers such as Clarabel [@clarabel], HiGHS
-  [@highs], and Pajarito [@pajarito] it solves problems that have traditionally required commercial
-  solvers, or that were out of reach for lack of suitable implementations.
-- Multiple dispatch lets users expand any and all functionality as long as they follow and/or
-  implement the necessary public interfaces, which are documented and tested.
-- The complete freedom to create and implement generalisations, extensions, improvements, and novel
-  methods without approval or being forced to maintain a fork.
+- The solver-agnostic declarative modelling of JuMP [@JuMP], with its rich ecosystem, is extremely
+  powerful. With open-source solvers such as Clarabel [@clarabel], HiGHS [@highs], and Pajarito
+  [@pajarito], it solves problems that traditionally required commercial solvers, or that were out
+  of reach for lack of suitable implementations.
+- Multiple dispatch lets users extend any functionality, provided that they implement the public
+  interfaces, which are documented and tested.
+- The author keeps the freedom to create generalisations, extensions, improvements, and novel
+  methods, without seeking approval or maintaining a fork.
 
 # Software design
 
@@ -93,22 +90,22 @@ The design rests on well-defined type hierarchies, strongly typed immutable stru
 their data at construction, compositional design, and defensive programming that catches errors as
 early as possible.
 
-When it comes to typing, most public types in the library are subtypes of one of three types:
+Most public types subtype one of three abstract types:
 
-- `AbstractEstimator` contains all the parameters needed to estimate a particular quantity. These
-  types are the user-level vocabulary. They often nest within each other, but have meaningful
-  standalone use.
+- `AbstractEstimator` holds all the parameters needed to estimate a quantity. Estimators are the
+  user-level vocabulary: they often nest within each other, but each has a meaningful standalone
+  use.
 - `AbstractResult` holds the quantities that an estimation returns: estimators are configuration,
   results are data.
-- `AbstractAlgorithm` modifies the behaviour of an estimator via multiple dispatch. These types are
-  not used standalone, but as part of an estimator.
+- `AbstractAlgorithm` modifies the behaviour of an estimator through multiple dispatch. Algorithms
+  are not used on their own, but as part of an estimator.
 
 The exceptions are the covariance estimators, which subtype the abstract covariance estimator of
 StatsBase.jl; a distance metric, which subtypes a metric of Distances.jl; and the error types, which
 follow Julia's error interfaces.
 
-The library's functionality is grouped into three stages. The first two can be bundled into a
-pipeline, and some estimators of each of them can use the functionality of the other.
+The functionality falls into three stages. The first two can be bundled into a pipeline, and some
+estimators of each stage can use the functionality of the other.
 
 1. Preprocessing ingests prices, treats gaps, preselects assets and computes returns.
 2. Processing estimates the prior statistics, uncovers the relational structure of the asset
@@ -116,54 +113,51 @@ pipeline, and some estimators of each of them can use the functionality of the o
    sets, optimises, cross-validates, predicts, and tunes.
 3. Postprocessing scores the result: performance, attribution, forecast evaluation and regret.
 
-One of the central novelties of PortfolioOptimisers.jl is the concept that risk and return measures
-are fully fledged objects with their own scales, bounds, prior statistics, and parameters. Each
-measure therefore carries its own parameters, rather than placing them in the configuration of an
-optimiser or the arguments of a function. Many estimators accept vectors of measures, which they
-scalarise with one of several algorithms that use the scale of each measure, so users can compose
-risk and return expressions from different constituents. Some measures can also be pre- or
-dynamically configured, or take their configuration from the prior statistics. For example, a
-variance can use a preconfigured covariance matrix, take the prior covariance matrix from the
-optimisation estimator, or compute its own covariance matrix from input data given to the
-optimisation.
+A central novelty of PortfolioOptimisers.jl is that risk and return measures are fully fledged
+objects, each carrying its own scale, bounds, prior statistics, and parameters, rather than leaving
+them to the configuration of an optimiser or the arguments of a function. Many estimators accept
+vectors of measures, which they scalarise with one of several algorithms that use the scale of each
+measure, so users can compose risk and return expressions from different constituents. A measure
+can also be preconfigured, configured dynamically, or configured from the prior statistics. For
+example, a variance can use a given covariance matrix, take the prior covariance matrix of the
+optimisation, or estimate its own from the data given to the optimisation.
 
-Constraints and views are constructed by estimators using near natural language, for instance
-`"AAPL <= 0.1"`, rather than written as matrices, though explicit linear algebra constructs are
-also accepted. A constraint is therefore stated once and rebuilt against whatever data each fold of
-a cross-validation, or subset of the universe an optimisation meets.
+Estimators build constraints and views from near-natural language, for instance `"AAPL <= 0.1"`,
+rather than from matrices, though explicit matrices are also accepted. A constraint is therefore
+stated once, and rebuilt against the data of each cross-validation fold, or of each subset of the
+universe, that an optimisation meets.
 
-At the time of writing, the library counts 57 risk measures including robust ones [@drcvar], 22
-covariance and correlation estimators, 13 priors, including Black-Litterman variants
-[@blacklitterman1992] and entropy pooling [@meucci2008], 20 optimisers, from mean risk with
+At the time of writing, the library counts 58 risk measures, including robust ones [@drcvar]; 26
+covariance and correlation estimators; 13 priors, including Black-Litterman variants
+[@blacklitterman1992] and entropy pooling [@meucci2008]; 21 optimisers, from mean risk with
 conditional value at risk [@rockafellar2000] and distributionally robust measures to hierarchical
-risk parity [@hrp2016], 21 online portfolio selection rules [@lihoi2014], and eight
+risk parity [@hrp2016]; 21 online portfolio selection rules [@lihoi2014]; and eight
 cross-validation and tuning schemes, including combinatorial splits [@lopezdepradoml]. It also
-offers 20 types of constraints, costs and penalties, among them static and score-scaled bounds,
-budgets, joint, exclusion and set constraints, buy-in thresholds, lot units, fees including
-delisting and borrowing costs, graph, network and centrality constraints, tracking, turnover, and
-regularisation.
+offers 22 types of constraints, costs and penalties, among them static and score-scaled bounds,
+budgets, joint, exclusion and set constraints, buy-in thresholds, lot units, concentration limits,
+fees including delisting and borrowing costs, graph, network and centrality constraints, tracking,
+turnover, and regularisation.
 
-Furthermore, the library is built with real use cases in mind, which often means dealing with messy
-data due to late listings, delistings, mismatched holidays, suspensions, etc. PortfolioOptimisers.jl
-never deletes a gap, though it can fill it during preprocessing: the returns carry an asset panel
-whose masks say which assets are listed at each observation, and which of those have a finite
-return. Every optimiser fits on the assets it can trade and gives every other asset a weight of
-exactly zero, so each fold of a walk-forward runs on the universe of that fold, without
-survivorship or look-ahead bias.
+The library is built for real use cases, which often means messy data from late listings,
+delistings, mismatched holidays, and suspensions. PortfolioOptimisers.jl never deletes a gap,
+though it can fill one during preprocessing: the returns carry an asset panel whose masks say which
+assets are listed at each observation, and which of those have a finite return. Every optimiser
+fits on the assets it can trade and gives every other asset a weight of exactly zero, so each fold
+of a walk-forward runs on the universe of that fold, without survivorship or look-ahead bias.
 
 # Research impact statement
 
 PortfolioOptimisers.jl is registered in the Julia General registry under the EUPL-1.2 licence.
 Where a method has a reference implementation, the library measures its results against it. Its
-test suite covers 99% of the lines. Its public and private API are documented, and its examples
+test suite covers 99% of the lines. Its public and private APIs are documented, and its examples
 cover the foundations, the moments and priors, the optimisers, the constraints and costs, the
 validation and tuning, and the post-processing, each executed by the documentation build. A
 toolchain of deterministic checks finds regressions, type instabilities, missing documentation and
-references, and other defects on every commit, and every week. The library is the engine of a
+references, and other defects on every commit and every week. The library is the engine of a
 separate data and strategy pipeline by the same author.
 
 At the time of writing, the package receives about 136 downloads a month, mostly from the USA and
-Central Europe, and some from South Korea, Japan, India and Australia. With 31 stars on GitHub, it
+Central Europe, and some from South Korea, Japan, India and Australia. With 32 stars on GitHub, it
 is, to the author's knowledge, the most starred and most downloaded portfolio optimisation package
 in the Julia ecosystem.
 
@@ -183,8 +177,8 @@ issue tracker records the design, development, and testing of each change. Skill
 deterministic checks, refined since the start, gate every change whatever its origin. They check
 code and prose quality, type stability, and docstring structure. They require full coverage and
 tests against the sources of each method, and they doctest the docstrings, which explain the API,
-algorithms and mathematics with references. Pull requests are extensively reviewed, and all issues
-found during review are fixed before they are merged.
+algorithms and mathematics with references. Each pull request is reviewed extensively, and every
+issue that the review finds is fixed before the pull request merges.
 
 # Acknowledgements
 

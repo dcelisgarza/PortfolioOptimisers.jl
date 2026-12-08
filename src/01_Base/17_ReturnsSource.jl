@@ -640,6 +640,205 @@ function gap_source(::Nothing, x_src::Option{<:AbstractReturnsSource})
     return x_src
 end
 """
+    reads_excess_frame(x_src::Nothing) -> Bool
+    reads_excess_frame(x_src::AbstractReturnsSource) -> Bool
+    reads_excess_frame(x_src::ExcessSource) -> Bool
+
+Answer `true` when a prior at `x_src` fits on the Excess Frame, `rd.X - rd.B`.
+
+A data benchmark of a measure that reads such a prior subtracts `B` a second time, so a `Pipeline` refuses it, see [`assert_pipeline_data_benchmark`](@ref). [`folds_raw_returns`](@ref) answers whether the Fold Context keeps the raw returns. That is another question: a source that a caller writes can fill the buffer of the prior with another matrix and subtract no `B`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `ExcessSource()`: return `true`.
+ 2. `nothing` or any other source: return `false`. A source that a caller writes gets this default, as it drops no gap of a benchmark, see [`AbstractReturnsSource`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:x_src_pe])
+
+# Returns
+
+  - `flag::Bool`: `true` when the prior fits on the Excess Frame.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.reads_excess_frame(ExcessSource())
+true
+
+julia> PortfolioOptimisers.reads_excess_frame(DataSource())
+false
+```
+
+# Related
+
+  - [`ExcessSource`](@ref)
+  - [`folds_raw_returns`](@ref)
+  - [`reads_prior_returns`](@ref)
+  - [`takes_prior_loadings`](@ref)
+"""
+function reads_excess_frame(::Nothing)
+    return false
+end
+function reads_excess_frame(::AbstractReturnsSource)
+    return false
+end
+function reads_excess_frame(::ExcessSource)
+    return true
+end
+"""
+    reads_prior_returns(x_src::Nothing) -> Bool
+    reads_prior_returns(x_src::AbstractReturnsSource) -> Bool
+    reads_prior_returns(x_src::PriorSource) -> Bool
+
+Answer `true` when a graph reader at `x_src` reads the `X` of the Prior Result, and not the returns data that the call gives.
+
+A graph reader is a clustering, phylogeny or centrality estimator. [`graph_reader_rows_message`](@ref) reads the rows of that matrix.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `PriorSource()`: return `true`.
+ 2. `nothing` or any other source: return `false`. The reader reads the returns data that the call gives.
+
+# Arguments
+
+  - $(arg_dict[:x_src_graph])
+
+# Returns
+
+  - `flag::Bool`: `true` when the reader reads the `X` of the Prior Result.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.reads_prior_returns(PriorSource())
+true
+
+julia> PortfolioOptimisers.reads_prior_returns(nothing)
+false
+```
+
+# Related
+
+  - [`PriorSource`](@ref)
+  - [`returns_matrix_picker`](@ref)
+  - [`reads_excess_frame`](@ref)
+  - [`takes_prior_loadings`](@ref)
+"""
+function reads_prior_returns(::Nothing)
+    return false
+end
+function reads_prior_returns(::AbstractReturnsSource)
+    return false
+end
+function reads_prior_returns(::PriorSource)
+    return true
+end
+"""
+    takes_prior_loadings(x_src::Nothing) -> Bool
+    takes_prior_loadings(x_src::AbstractReturnsSource) -> Bool
+    takes_prior_loadings(x_src::PriorSource) -> Bool
+
+Answer `true` when a factor regression at `x_src` takes the loadings of the Prior Result when the prior holds them.
+
+The answer follows [`source_loadings`](@ref). A `Pipeline` step that holds such a regression reads the prior of the Pipeline, see [`pipe_reads`](@ref).
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing`: return `true`. The regression takes the loadings of the prior when the prior holds them.
+ 2. `PriorSource()`: return `true`. The regression takes the loadings of the prior only.
+ 3. Any other source: return `false`. The regression fits its loadings on the returns data.
+
+# Arguments
+
+  - $(arg_dict[:x_src_re])
+
+# Returns
+
+  - `flag::Bool`: `true` when the regression takes the loadings of the Prior Result.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.takes_prior_loadings(nothing)
+true
+
+julia> PortfolioOptimisers.takes_prior_loadings(ExcessSource())
+false
+```
+
+# Related
+
+  - [`source_loadings`](@ref)
+  - [`reads_excess_frame`](@ref)
+  - [`reads_prior_returns`](@ref)
+"""
+function takes_prior_loadings(::Nothing)
+    return true
+end
+function takes_prior_loadings(::AbstractReturnsSource)
+    return false
+end
+function takes_prior_loadings(::PriorSource)
+    return true
+end
+"""
+    folds_raw_returns(x_src::Nothing) -> Bool
+    folds_raw_returns(x_src::DataSource) -> Bool
+    folds_raw_returns(x_src::AbstractReturnsSource) -> Bool
+
+Answer `true` when a prior at `x_src` folds the raw returns `rd.X` into its buffer.
+
+The online step of a prior folds the matrix that its source picks, see [`prior_step_returns`](@ref). Only `nothing` and [`DataSource`](@ref) pick `rd.X` itself. Any other source fills the buffer with another matrix, such as `rd.X - rd.B` under [`ExcessSource`](@ref). The Fold Context then keeps the raw returns beside it, see [`fold_returns`](@ref) and [`fold_pipeline_owner`](@ref). The call with no returns then rebuilds the returns data that the caller gave.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `nothing` or `DataSource()`: return `true`.
+ 2. Any other source: return `false`. A source that a caller writes gets this default, because the step folds the matrix of its [`benchmark_relative_returns`](@ref) method.
+
+# Arguments
+
+  - $(arg_dict[:x_src_pe])
+
+# Returns
+
+  - `flag::Bool`: `true` when the buffer of the prior holds the raw returns.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.folds_raw_returns(DataSource())
+true
+
+julia> PortfolioOptimisers.folds_raw_returns(ExcessSource())
+false
+```
+
+# Related
+
+  - [`prior_step_returns`](@ref)
+  - [`reads_excess_frame`](@ref)
+  - [`ReturnsBufferState`](@ref)
+"""
+function folds_raw_returns(::Nothing)
+    return true
+end
+function folds_raw_returns(::DataSource)
+    return true
+end
+function folds_raw_returns(::AbstractReturnsSource)
+    return false
+end
+"""
     warn_raw_readers(head, fr::ReturnsFrames = group_frames(head)) -> Nothing
 
 Warn when the group of `head` holds a reader of the Excess Frame and a reader that states no source and reads the raw returns data.
