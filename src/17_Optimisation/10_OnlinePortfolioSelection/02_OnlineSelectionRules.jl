@@ -204,89 +204,6 @@ struct StartAllocationRestart <: AbstractBookRestart end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype of the Unpriced Asset Rules of an online head.
-
-A rule of this family decides what a step does when a reader of the step cannot price an active asset. The readers of a step are the loss of a first-order rule, the forecaster of a rule and the held estimator of a leader. The prior, the graph readers and the exposure rows of a [`ProgrammeAllocationSet`](@ref) are readers too.
-
-Such a reader can leave out an asset that the panel marks active. Examples are a plain prior over a window with a gap, and a graph reader that meets a gap. A distance reader that refuses a row is one more. An exposure row with fewer than two cells of an asset that lists late is another. A member goes in the `unpriced` field of [`OnlinePortfolioSelection`](@ref), and every projection of the row reads it through [`projection_step_unpriced`](@ref).
-
-The family exists because a fund can take either view. [`DropUnpricedAsset`](@ref), the default, trades the step without the asset. [`HoldWholeStep`](@ref) refuses a partial book and holds the step. The family does not cover an asset that the panel marks inactive at the row. Such an asset always leaves the step, and the `relist` rule of the head decides what it gets when it lists again, see [`AbstractRelistingAlgorithm`](@ref).
-
-# Interfaces
-
-To add a member, subtype `AbstractUnpricedAssetAlgorithm` and implement the following methods:
-
-## unpriced_row_mask
-
-  - `unpriced_row_mask(unpriced::AbstractUnpricedAssetAlgorithm, amsk::Option{BitVector}) -> Option{BitVector}`: The active mask that the [`ProjectionStep`](@ref) of the row keeps for the rule. A rule that never reads it returns `nothing`.
-
-## unpriced_asset_mask
-
-  - `unpriced_asset_mask(unpriced::AbstractUnpricedAssetAlgorithm, keep::BitVector, strict::Bool, msg::AbstractString, remedy::AbstractString, empty::AbstractString; id, what::AbstractString = "them") -> BitVector`: The rule at a reader that reports the assets that it cannot price. It returns the mask that the step keeps. To hold the step, it throws an [`UnpricedAssetHold`](@ref).
-
-## unpriced_step_hold!
-
-  - `unpriced_step_hold!(unpriced::AbstractUnpricedAssetAlgorithm, step::ProjectionStep, imsk::BitVector, reader::AbstractString) -> Bool`: The rule at a mask that leaves out an asset with no report. It returns `true` when it holds the step, and then it records the Held Step on `step`.
-
-### Arguments
-
-  - `unpriced`: The concrete subtype instance.
-  - `amsk`: The active mask of the row, or `nothing` when every asset is active.
-  - `keep`: The mask of the reader without the assets that it cannot price.
-  - `strict`: The `strict` flag of the reader.
-  - `msg`, `remedy`, `empty`: The texts of the report: the finding, the remedy, and the text for an empty mask.
-  - `id`, `what`: The `_id` of the warning and the noun of the refusal.
-  - `step`: The [`ProjectionStep`](@ref) of the row.
-  - `imsk`: The Investable Mask of the reader.
-  - `reader`: The reader, as the reason of a Held Step names it.
-
-### Returns
-
-  - `amsk::Option{BitVector}`: The active mask that the step keeps.
-  - `keep::BitVector`: The mask that the step keeps.
-  - `held::Bool`: `true` when the step holds.
-
-### Examples
-
-```jldoctest
-julia> struct SilentDrop <: PortfolioOptimisers.AbstractUnpricedAssetAlgorithm end
-
-julia> PortfolioOptimisers.unpriced_row_mask(::SilentDrop, amsk) = nothing;
-
-julia> function PortfolioOptimisers.unpriced_asset_mask(::SilentDrop, keep::BitVector,
-                                                        strict::Bool, msg::AbstractString,
-                                                        remedy::AbstractString,
-                                                        empty::AbstractString; id,
-                                                        what::AbstractString = \"them\")
-           return keep
-       end;
-
-julia> function PortfolioOptimisers.unpriced_step_hold!(::SilentDrop,
-                                                        ::PortfolioOptimisers.ProjectionStep,
-                                                        ::BitVector, ::AbstractString)
-           return false
-       end;
-
-julia> PortfolioOptimisers.unpriced_asset_mask(SilentDrop(), BitVector([1, 0, 1]), false, \"\", \"\",
-                                               \"\"; id = :silent)
-3-element BitVector:
- 1
- 0
- 1
-```
-
-# Related
-
-  - [`DropUnpricedAsset`](@ref)
-  - [`HoldWholeStep`](@ref)
-  - [`OnlinePortfolioSelection`](@ref)
-  - [`unpriced_asset_mask`](@ref)
-  - [`AbstractRelistingAlgorithm`](@ref)
-"""
-abstract type AbstractUnpricedAssetAlgorithm <: AbstractAlgorithm end
-"""
-$(DocStringExtensions.TYPEDEF)
-
 Trades a step without an active asset that a reader of the step cannot price.
 
 This is the default rule. The asset takes a zero weight at the step. The `relist` rule of the head keeps its entry in the state of the rule. The asset comes back when the reader prices it again.
@@ -2005,5 +1922,5 @@ export ResumeRelisting, ResetRelisting, ZeroRelisting, UniformRestart,
        ConstantRebalancedPortfolio, NewtonStep, LinearSlack, QuadraticSlack,
        PassiveAggressiveMeanReversion, OwnPoint, BlendPoint, ExpertMixture,
        UniversalPortfolio
-public AbstractRelistingAlgorithm, AbstractBookRestart, AbstractUnpricedAssetAlgorithm,
-       AbstractPassiveAggressiveSlack, passive_aggressive_step
+public AbstractRelistingAlgorithm, AbstractBookRestart, AbstractPassiveAggressiveSlack,
+       passive_aggressive_step

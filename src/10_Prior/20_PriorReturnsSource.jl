@@ -334,7 +334,7 @@ end
     graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult,
                       rd::ReturnsResult, strict::Bool,
                       owner::AbstractString = "this optimiser",
-                      unpriced = DropUnpricedAsset()) -> Option{BitVector}
+                      unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset()) -> Option{BitVector}
 
 Compose the Investable Mask with the assets that the plain graph readers of a fit can read, at the entry of the fit.
 
@@ -382,7 +382,7 @@ Every fit that calls [`feature_readable_mask`](@ref) calls this function on the 
 function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult,
                            rd::ReturnsResult, strict::Bool,
                            owner::AbstractString = "this optimiser",
-                           unpriced = DropUnpricedAsset())
+                           unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     gap = graph_reader_gaps(x, pr, rd)
     if isnothing(gap)
         return imsk
@@ -396,8 +396,6 @@ function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult
     assets = isnothing(rd.nx) ? findall(gap) : rd.nx[gap]
     msg = "a graph reader of $(owner) reads the returns data with a plain moment estimator, and the rows that it reads hold a gap for $(count(gap)) asset(s) that the prior kept: $(assets). A plain moment estimator has no correct answer for a gapped sample"
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
-    # The Unpriced Asset Rule is defined with the online head, after this file, so the
-    # argument holds no bound. A fit outside an online head passes the default.
     return unpriced_asset_mask(unpriced, keep, strict, msg, graph_gap_remedy,
                                "every asset that the prior kept holds a gap in the rows that a plain graph reader of $(owner) reads, so the fit has no asset left.";
                                id = @log_id(), what = "the gap")
@@ -504,7 +502,7 @@ end
     distance_reader_refusal_mask(err::DistanceReaderRefusalError, imsk::Option{<:BitVector},
                                  rd::ReturnsResult, strict::Bool,
                                  owner::AbstractString = "this optimiser",
-                                 unpriced = DropUnpricedAsset()) -> BitVector
+                                 unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset()) -> BitVector
 
 Compose the Investable Mask with the assets that a distance reader of a fit refused, after the fit caught the refusal.
 
@@ -550,7 +548,7 @@ function distance_reader_refusal_mask(err::DistanceReaderRefusalError,
                                       imsk::Option{<:BitVector}, rd::ReturnsResult,
                                       strict::Bool,
                                       owner::AbstractString = "this optimiser",
-                                      unpriced = DropUnpricedAsset())
+                                      unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     keep = isnothing(imsk) ? trues(size(rd.X, 2)) : copy(imsk)
     cols = findall(keep)[err.idx]
     keep[cols] .= false

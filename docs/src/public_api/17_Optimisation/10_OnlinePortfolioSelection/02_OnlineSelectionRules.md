@@ -15,7 +15,6 @@ ZeroRelisting
 PortfolioOptimisers.AbstractBookRestart
 UniformRestart
 StartAllocationRestart
-PortfolioOptimisers.AbstractUnpricedAssetAlgorithm
 DropUnpricedAsset
 HoldWholeStep
 BuyAndHold
