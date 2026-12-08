@@ -541,3 +541,67 @@ end
         @test PO.prices_no_asset(with_logger(() -> prior(pe, rd), NullLogger()))
     end
 end
+# Dynamic weights that resolve to zeros over a window of fewer than 30 rows, and to ones over
+# a longer window.
+struct ShortZeroWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::ShortZeroWeights,
+                                                     X::PortfolioOptimisers.MatNum;
+                                                     dims::Int = 1, kwargs...)
+    return aweights(fill(size(X, dims) < 30 ? 0.0 : 1.0, size(X, dims)))
+end
+function PortfolioOptimisers.get_observation_weights(::ShortZeroWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return aweights(fill(length(X) < 30 ? 0.0 : 1.0, length(X)))
+end
+# Dynamic weights that raise another error when they resolve.
+struct RaisingWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::RaisingWeights,
+                                                     X::PortfolioOptimisers.VecNum_MatNum;
+                                                     kwargs...)
+    return throw(ArgumentError("no"))
+end
+@testset "The online step of a factor prior whose regression cannot fit the buffer pins no choice (#2709)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 for i in 1:40, j in 1:4]
+    F = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
+    rows(r) = ReturnsResult(; nx = string.(1:4), X = X[r, :], nf = ["f1", "f2"],
+                            F = F[r, :])
+    fv = BlackLittermanViews(; P = [1.0 0.0], Q = [0.001])
+    av = BlackLittermanViews(; P = [1.0 0.0 0.0 0.0], Q = [0.001])
+    priors(re) = (FactorPrior(; re = re), FactorBlackLittermanPrior(; re = re, views = fv),
+                  AugmentedBlackLittermanPrior(; re = re, a_views = av, f_views = fv))
+    lm = StepwiseRegression(; choice = PinnedChoice(),
+                            tgt = PO.LinearModel(;
+                                                 kwargs = (; weights = ShortZeroWeights())))
+    dr = DimensionReductionRegression(; choice = PinnedChoice(),
+                                      ve = SimpleVariance(; w = ShortZeroWeights()))
+    quiet(f) = with_logger(f, NullLogger())
+    for re in (lm, dr), pe0 in priors(re)
+        # The step over 20 rows raised the `SingularFitError` of the pin. It now leaves the
+        # choice to pin, and the prior gives the `NaN` estimate of the batch fit.
+        pe = PO.update_online_estimator(Online(pe0))
+        pe = quiet(() -> partial_fit!(pe, rows(1:20)))
+        @test PO.pending_choice(pe)
+        @test PO.prices_no_asset(quiet(() -> prior(pe)))
+        # The next step fits the rows, pins the choice, and gives the batch fit.
+        pe = quiet(() -> partial_fit!(pe, rows(21:40)))
+        @test !PO.pending_choice(pe)
+        @test quiet(() -> prior(pe)).mu ≈ quiet(() -> prior(pe0, rows(1:40))).mu
+    end
+    # The pin of the regression over rows it cannot fit writes no choice, and another error
+    # of the fit reaches the caller.
+    Xs, Fs = X[1:20, :], F[1:20, :]
+    @test PO.pin_regression_choice(lm, Xs, Fs).included == fill(nothing, 4)
+    @test PO.pin_regression_choice(dr, Xs, Fs) === dr
+    @test_throws ArgumentError PO.pin_regression_choice(StepwiseRegression(;
+                                                                           choice = PinnedChoice(),
+                                                                           tgt = PO.LinearModel(;
+                                                                                                kwargs = (;
+                                                                                                          weights = RaisingWeights()))),
+                                                        Xs, Fs)
+    @test_throws ArgumentError PO.pin_regression_choice(DimensionReductionRegression(;
+                                                                                     choice = PinnedChoice(),
+                                                                                     ve = SimpleVariance(;
+                                                                                                         w = RaisingWeights())),
+                                                        Xs, Fs)
+end

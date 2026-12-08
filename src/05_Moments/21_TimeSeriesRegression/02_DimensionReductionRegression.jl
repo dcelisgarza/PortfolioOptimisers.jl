@@ -759,7 +759,7 @@ The method writes the components in the units of the original factors. That is t
 # Algorithm
 
  1. Return `re` when `F` holds fewer than two rows. The regression refuses one row, so no fit happens yet.
- 2. Reduce `F` with [`prep_dim_red_reg`](@ref), and keep `Vp` and `sigma`. When `w` is not `nothing`, the reduction is the reduction of `factory(re, w)`.
+ 2. Reduce `F` with [`prep_dim_red_reg`](@ref), and keep `Vp` and `sigma`. When `w` is not `nothing`, the reduction is the reduction of `factory(re, w)`. When the reduction raises a [`SingularFitError`](@ref), return `re`. The rows have no fit, so a later step writes the components. Rethrow every other error.
  3. Return `re` rebuilt with `proj = Vp ./ sigma`.
 
 # Arguments
@@ -772,6 +772,7 @@ The method writes the components in the units of the original factors. That is t
 # Validation
 
   - The rules of [`prep_dim_red_reg`](@ref).
+  - A reduction that cannot fit the rows is not refused. It raises a [`SingularFitError`](@ref), see [`fit_observation_weights`](@ref), and the method writes no components.
 
 # Returns
 
@@ -789,7 +790,17 @@ function pin_regression_choice(re::DimensionReductionRegression{<:Any, <:Any, <:
     if size(F, 1) < 2
         return re
     end
-    _, Vp, _, sigma = prep_dim_red_reg(isnothing(w) ? re : factory(re, w), F)
+    # A reduction that cannot fit the rows, such as one whose observation weights hold no
+    # entry above zero, writes no components. The batch fit over the same rows gives the
+    # `NaN` estimate, and a later step writes them at the first fit (#2709).
+    _, Vp, _, sigma = try
+        prep_dim_red_reg(isnothing(w) ? re : factory(re, w), F)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return re
+    end
     return rebuild_struct(re, (; proj = Vp ./ sigma))
 end
 # A method of `pending_choice`, which `src/10_Prior/12_PriorPartialFit_a.jl` documents. It lives
