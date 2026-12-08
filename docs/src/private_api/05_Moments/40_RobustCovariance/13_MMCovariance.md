@@ -1,5 +1,5 @@
 ```@meta
-Description = "MM covariance, private API of PortfolioOptimisers.jl: mm_constant, bisquare_mstep, show_fields."
+Description = "MM covariance, private API of PortfolioOptimisers.jl: mm_constant, bisquare_mstep, mm_default_q, show_fields."
 ```
 
 # MM covariance: private API
@@ -7,6 +7,7 @@ Description = "MM covariance, private API of PortfolioOptimisers.jl: mm_constant
 ```@docs
 PortfolioOptimisers.mm_constant
 PortfolioOptimisers.bisquare_mstep
+PortfolioOptimisers.mm_default_q
 PortfolioOptimisers.show_fields(::MMCovariance)
 ```
 

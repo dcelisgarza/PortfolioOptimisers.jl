@@ -478,7 +478,9 @@ end
             linfc, l1, l2, lp, linf, xbgt; settable)
 end
 function time_dependent_candidate_fields(opt::JuMPOptimiser)::Tuple
-    return (typed_time_dependent_fields(opt)..., typed_time_dependent_fields(opt.cbe)...)
+    return (typed_time_dependent_fields(opt)...,
+            filter(!=(:cbe), nested_schedule_fields(opt))...,
+            time_dependent_candidate_fields(opt.cbe)...)
 end
 function time_dependent_slot(opt::JuMPOptimiser, f::Symbol)
     return getproperty(opt, f)
