@@ -49,6 +49,9 @@ reads_nested(x::Vector{<:S{<:Any, Int}}) = x
 reads_kw_body(x::S{<:Any, B}; k = 1) where {B} = B(k)
 reads_kw_type(; s::S{Nothing} = S(nothing, [1])) = s
 reads_closure(xs) = map((x::S{<:Any, Int}) -> x.a, xs)
+reads_inner(x::Vector{S{T, T} where {T <: Real}}) = x
+# The members of a `Union` are alternatives, so `T` relates no two positions here.
+reads_union(x::Union{S{T, Int}, S{T, Float64}}) where {T} = x
 # A constructor for some of the parameters reads them in its first slot.
 S{Nothing}(b::Vector{B}) where {B} = S(nothing, b)
 end
@@ -85,7 +88,8 @@ end
                   Dict("reads_type" => [1], "reads_bound" => [2], "reads_body" => [2],
                        "reads_twice" => [1], "reads_nested" => [2], "S" => [1],
                        "reads_kw_body" => [2], "reads_kw_type" => [1],
-                       "reads_closure" => [2])
+                       "reads_closure" => [2], "reads_inner" => [1, 2],
+                       "reads_union" => [2])
             # `S{Nothing}(b)` is the one constructor that reads.
             @test [ps for (m, ps) in c.readers["S"] if constructor(m)] == [[1]]
             @test c.fields["S"] == Dict(1 => ["a"], 2 => ["b"])

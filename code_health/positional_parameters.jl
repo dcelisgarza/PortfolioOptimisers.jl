@@ -67,7 +67,10 @@ end
     count_vars!(counts, x)
 
 Add to `counts` one use of each type variable that the type `x` names as a parameter, a `Union`
-member, a bound or a `Vararg` element.
+member, a bound or a `Vararg` element. The members of a `Union` are alternatives, and a value
+matches one of them, so a variable counts as many uses as the member that uses it most. In
+`LoHiOrderMoment{<:Any, Nothing}`, which is
+`Union{LowOrderMoment{T, Nothing}, HighOrderMoment{T, Nothing}} where T`, `T` is used once.
 """
 function count_vars!(counts::IdDict{TypeVar, Int}, x)
     if x isa TypeVar
@@ -75,8 +78,11 @@ function count_vars!(counts::IdDict{TypeVar, Int}, x)
     elseif x isa DataType
         foreach(p -> count_vars!(counts, p), x.parameters)
     elseif x isa Union
-        count_vars!(counts, x.a)
-        count_vars!(counts, x.b)
+        a = count_vars!(IdDict{TypeVar, Int}(), x.a)
+        b = count_vars!(IdDict{TypeVar, Int}(), x.b)
+        for v in union(keys(a), keys(b))
+            counts[v] = get(counts, v, 0) + max(get(a, v, 0), get(b, v, 0))
+        end
     elseif x isa UnionAll
         count_vars!(counts, x.var.lb)
         count_vars!(counts, x.var.ub)
@@ -221,7 +227,6 @@ function positions_read(m::Method, mods)
         count_vars!(counts, v.lb)
         count_vars!(counts, v.ub)
     end
-    is_sparam(p::TypeVar) = any(v -> v === p, vars)
     body_uses = nothing
     function used_in_body(p::TypeVar)
         k = findfirst(v -> v === p, vars)
@@ -247,8 +252,9 @@ function positions_read(m::Method, mods)
                 # name, so they are not counted.
                 false
             elseif p isa TypeVar
-                narrows(d, p) ||
-                    (is_sparam(p) && (get(counts, p, 0) >= 2 || (body && used_in_body(p))))
+                # A type variable of a `where` inside an argument, as in
+                # `Vector{S{T, T} where T}`, relates two positions too.
+                narrows(d, p) || get(counts, p, 0) >= 2 || (body && used_in_body(p))
             else
                 true
             end
