@@ -487,11 +487,16 @@ end
                             tgt = PO.LinearModel(; kwargs = (; weights = ZeroSumWeights())))
     en = StepwiseRegression(; crit = Val(:aic), tgt = ElasticNet(; w = ZeroSumWeights()))
     dr = DimensionReductionRegression(; ve = SimpleVariance(; w = ZeroSumWeights()))
+    # The mean of the response of a dimension reduction reads the weights of its target too.
+    dt = DimensionReductionRegression(;
+                                      retgt = PO.LinearModel(;
+                                                             kwargs = (;
+                                                                       weights = ZeroSumWeights())))
     zv = SimpleVariance(; w = ZeroSumWeights())
     # The regression raises in each factor prior, and the residual variances under `rsd`
     # raise in the two that lift the factor moments.
-    cases = (priors(lm)..., priors(en)..., priors(dr)..., FactorPrior(; ve = zv),
-             FactorBlackLittermanPrior(; ve = zv, views = fv))
+    cases = (priors(lm)..., priors(en)..., priors(dr)..., priors(dt)...,
+             FactorPrior(; ve = zv), FactorBlackLittermanPrior(; ve = zv, views = fv))
     for pe in cases
         name = nameof(typeof(pe))
         pr = @test_logs((:warn,
