@@ -235,7 +235,9 @@ that fold.
 An online run folds the rows that arrive, one batch at a time, instead of refitting on the whole
 history. [`partial_fit!`](@ref) of a [`Blend`](@ref) steps each member by its own rule, and
 `optimise(blend)` with no returns reads out the blend of the members as they stand. The blend
-keeps the rows that it folds. Its result equals the batch blend of the same members over every
+keeps the rows that it folds. Its result is the batch blend of the results of the members. When
+the step of each member gives the batch fit of that member over the rows it folded, as the steps
+of the two members below do, the result equals the batch blend of the same members over every
 row folded so far.
 
 We fold the first 150 rows, then 50 more, and compare with the batch blend over the 200 rows.
@@ -287,5 +289,6 @@ it as well, with each member updating by its own rule.
     [`InverseRankWeight`](@ref), [`LinearRankWeight`](@ref), [`ExponentialScoreWeight`](@ref)
     or [`ProportionalScoreWeight`](@ref).
   - `partial_fit!` steps the members, and `Online(blend; max_history)` refits the whole blend on
-    a rolling buffer. Both give the batch blend of the rows they hold.
+    a rolling buffer. The refit gives the batch blend of the rows in the buffer, and the step
+    gives it when each member steps to its own batch fit.
 =#
