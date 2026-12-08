@@ -198,10 +198,13 @@ end
                                     all_binds::Bool = true)
     reset_time_dependent_estimator(wf::JuMPWeightFinaliser)
     assert_finaliser_fold_count(wf::JuMPWeightFinaliser, n::Integer, all_binds::Bool = true)
+    reset_schedule_slot(wf::JuMPWeightFinaliser, defaults::NamedTuple, field::Symbol, opt)
 
 Walk the [`TimeDependent`](@ref) schedule in the prior `pe` of a [`JuMPWeightFinaliser`](@ref), the one field of the finaliser that admits a schedule.
 
 The head that holds the finaliser calls these methods, as it calls them on its fallback. The schedule then resolves at each fold as the `pe` of a head does. [`programme_finalised_weights`](@ref) resets a schedule that reaches it outside every fold loop. Its value there is its `default`, or `nothing`, the default of `pe`.
+
+The reset of the head leaves the finaliser as it is, see [`reset_schedule_slot`](@ref). A schedule with no `default` gives `nothing`, and a head that fits no prior refuses a finaliser whose block then reads no prior. [`programme_finalised_weights`](@ref) refuses that schedule by its name and its fix before it resets it.
 
 # Algorithm
 
@@ -211,6 +214,7 @@ The method that Julia selects is the algorithm.
  2. `update_time_dependent_estimator`: put the value of the fold into the field, with [`update_time_dependent_fields`](@ref).
  3. `reset_time_dependent_estimator`: put the value outside every fold loop into the field, with [`reset_time_dependent_fields`](@ref).
  4. `assert_finaliser_fold_count`: check the fold count of the schedule, with [`assert_time_dependent_fields_fold_count`](@ref).
+ 5. `reset_schedule_slot`: return `wf` unchanged.
 
 # Arguments
 
@@ -218,6 +222,7 @@ The method that Julia selects is the algorithm.
   - `ctx`: The context of the fold.
   - `n`: The number of folds.
   - `all_binds`: When `false`, a schedule with `bind === :nearest` stays in place for the nearest fold loop.
+  - `defaults`, `field`, `opt`: The static defaults, the field and the head of the reset, which the method does not read.
 
 # Validation
 
@@ -231,6 +236,7 @@ The method that Julia selects is the algorithm.
 
   - [`finaliser_prior`](@ref)
   - [`update_time_dependent_estimator`](@ref)
+  - [`reset_schedule_slot`](@ref)
   - [`TimeDependent`](@ref)
 """
 function is_time_dependent(wf::JuMPWeightFinaliser)
@@ -242,6 +248,9 @@ function update_time_dependent_estimator(wf::JuMPWeightFinaliser, ctx::TimeDepen
 end
 function reset_time_dependent_estimator(wf::JuMPWeightFinaliser)
     return reset_time_dependent_fields(wf)
+end
+function reset_schedule_slot(wf::JuMPWeightFinaliser, ::NamedTuple, ::Symbol, ::Any)
+    return wf
 end
 function assert_finaliser_fold_count(wf::JuMPWeightFinaliser, n::Integer,
                                      all_binds::Bool = true)::Nothing
