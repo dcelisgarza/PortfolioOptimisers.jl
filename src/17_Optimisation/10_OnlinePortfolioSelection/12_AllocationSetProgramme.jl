@@ -1024,7 +1024,7 @@ The projection programme holds no block of its own, so it is a bare head of [`re
 # Validation
 
   - The rules of [`allocation_set_prior`](@ref), [`resolve_block_entry`](@ref) and [`assert_feasible_bounds`](@ref). A direct call on rows that cover no asset in the frame of the prior of the set raises the [`IsEmptyError`](@ref) of the fit. [`project`](@ref) does not reach this function on such rows: [`allocation_set_ready`](@ref) holds the step first.
-  - The prior of the set prices at least one asset of `imsk`, through [`allocation_set_priced_mask`](@ref). Raises an [`IsEmptyError`](@ref), or an [`IsNonFiniteError`](@ref) under the `strict` flag of the set. Such a prior prices assets of the rows, so the refusal is not a Held Step. The mask of the rule and the prior of the set disagree, and the refusal names the remedy.
+  - The prior of the set prices at least one asset of `imsk`, through [`allocation_set_priced_mask`](@ref). Raises a [`NoInvestableAssetError`](@ref), or an [`IsNonFiniteError`](@ref) under the `strict` flag of the set. The mask of the rule and the prior of the set disagree, and the refusal names the remedy. [`projection_entry`](@ref) holds the step on the [`NoInvestableAssetError`](@ref).
   - Under the `strict` flag of the set, no reader of the set drops an asset. Raises an [`IsNonFiniteError`](@ref).
 
 # Returns

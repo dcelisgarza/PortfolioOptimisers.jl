@@ -279,7 +279,7 @@ The prior of a set reads the rows of the online head, and the prior of the head 
 # Validation
 
   - Under `strict = true`, the prior of the set prices every asset that `imsk` keeps. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises an [`IsEmptyError`](@ref).
+  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), on which a batch solve fails and the entry of a projection programme holds the step.
 
 # Returns
 
@@ -311,7 +311,7 @@ function allocation_set_priced_mask(imsk::Option{BitVector}, pmsk::BitVector,
     @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(remedy) Pass `strict = true` to refuse them.",
           maxlog = log_limit(:warn), _id = @log_id())
     @argcheck(any(keep),
-              IsEmptyError("the prior of the Allocation Set prices no asset that the programme keeps, so the fit has no asset left. $(remedy)"))
+              NoInvestableAssetError("the prior of the Allocation Set prices no asset that the programme keeps, so the fit has no asset left. $(remedy)"))
     return keep
 end
 """
@@ -341,7 +341,7 @@ The asset then departs from the step, as an asset that the prior of a set cannot
 # Validation
 
   - Under `strict = true`, the rows cover every asset that `imsk` keeps. Raises an [`IsNonFiniteError`](@ref).
-  - At least one asset stays. Raises an [`IsEmptyError`](@ref).
+  - At least one asset stays. Raises a [`NoInvestableAssetError`](@ref), on which a batch solve fails and the entry of a projection programme holds the step.
 
 # Returns
 
@@ -373,7 +373,7 @@ function exposure_fit_mask(imsk::Option{BitVector}, gap::BitVector, X::ReturnsRe
           maxlog = log_limit(:warn), _id = @log_id())
     keep = isnothing(imsk) ? .!gap : imsk .& .!gap
     @argcheck(any(keep),
-              IsEmptyError("the rows of the step hold two cells of no asset that the programme keeps, so the exposure rows of the Allocation Set cover no asset. $(remedy)"))
+              NoInvestableAssetError("the rows of the step hold two cells of no asset that the programme keeps, so the exposure rows of the Allocation Set cover no asset. $(remedy)"))
     return keep
 end
 """
