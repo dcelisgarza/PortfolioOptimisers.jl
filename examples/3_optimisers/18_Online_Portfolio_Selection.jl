@@ -507,7 +507,7 @@ What the asset gets when it lists again is the `relist` rule of the head.
 [`ResumeRelisting`](@ref), the default, keeps what the rule learned: the weight of the asset
 stays where it was while the asset is out, so it comes back at that weight, as a sleeping expert
 does. [`ResetRelisting`](@ref) puts the state back at its seed, for a ticker that lists again as
-a different company, so the asset comes back at its share of the Start Allocation. The third rule,
+a different company, so the asset comes back at its share of the start allocation. The third rule,
 [`ZeroRelisting`](@ref), is the literal buy-and-hold. Only [`BuyAndHold`](@ref) takes it, in its
 own field `relist`. The zero is absorbing, so the asset is never bought again.
 =#
@@ -573,12 +573,12 @@ The relisting rule keeps the weight of an absent asset on the book, so the book 
 mass on an asset that is in the step. When every asset that the book holds departs, the book has
 no mass on an active asset, and the step meets `0 / 0`. The `restart` rule decides where the step
 starts then. [`UniformRestart`](@ref), the default, starts at the uniform allocation over the
-active assets. [`StartAllocationRestart`](@ref) starts at the Start Allocation `w0` over them,
+active assets. [`StartAllocationRestart`](@ref) starts at the start allocation `w0` over them,
 renormalised. `restart = nothing` takes no restart. The head holds the book, the step fails, and
 the fallback `fb` answers.
 
 A constant-rebalanced portfolio whose target is one asset makes such a book. We aim it at Bank of
-America, give the head a Start Allocation that rises across the alphabet, and delist the asset at
+America, give the head a start allocation that rises across the alphabet, and delist the asset at
 row 400. At the first fold after the delisting the book has no mass on the other nineteen assets.
 =#
 
@@ -605,7 +605,7 @@ pretty_table(DataFrame("Asset" => rd.nx[others], "Uniform" => wu[others],
              title = "The first fold after the delisting")
 
 #=
-The uniform restart gives each of the nineteen assets one share in nineteen. The Start Allocation
+The uniform restart gives each of the nineteen assets one share in nineteen. The start allocation
 restart gives them their shares of `w0`. The target of the rule returns when the asset lists
 again, whichever restart the head holds.
 =#

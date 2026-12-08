@@ -447,7 +447,7 @@ inactive, the step of every rule leaves it out, and the book holds a zero there.
 gets when it comes back is the `relist` rule of [`OnlinePortfolioSelection`](@ref).
 [`ResumeRelisting`](@ref), the default, keeps what the rule learned, so the asset returns at the
 weight that its state kept. [`ResetRelisting`](@ref) puts the state back at its seed, so the asset
-returns at its share of the Start Allocation. [`ZeroRelisting`](@ref) is the literal buy-and-hold
+returns at its share of the start allocation. [`ZeroRelisting`](@ref) is the literal buy-and-hold
 and only [`BuyAndHold`](@ref) takes it, in its own `relist` field. The zero is absorbing, so the
 asset is never bought again. We take the reverting market of section 1, and delist the first asset
 from row 200 to row 300.
@@ -482,7 +482,7 @@ pretty_table(DataFrame("Relisting rule" => first.(pit_runs),
 #=
 The `restart` rule covers the other case, a book whose every asset departs. The step then has no
 mass to move, and [`UniformRestart`](@ref), the default, starts it at the uniform allocation over
-the active assets. [`StartAllocationRestart`](@ref) starts it at the Start Allocation `w0` over
+the active assets. [`StartAllocationRestart`](@ref) starts it at the start allocation `w0` over
 them, and `restart = nothing` holds the book and lets the fallback `fb` answer. The
 [example](@ref example-online-portfolio-selection) runs the three on twenty S&P 500 stocks.
 
