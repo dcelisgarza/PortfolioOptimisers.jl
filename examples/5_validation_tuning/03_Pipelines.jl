@@ -413,8 +413,8 @@ by hand before the call, and a cross-validation fold does not slice for you. An
 fits on its own window of one data set, and each fold fits on the window of its training rows.
 
 The window is a range of rows. `start` and `stop` take a timestamp or a position, and `length`
-takes a [`CountOf`](@ref), a [`FractionOf`](@ref) or a `Dates.Period`. You give two of the three,
-as for `range`. With `length` alone, the window ends at the last row. We keep the last 300 price
+takes a [`CountOf`](@ref), a [`FractionOf`](@ref) or a `Dates.Period`. You give one or two of
+the three, as for `range`. With `length` alone, the window ends at the last row. We keep the last 300 price
 rows. The step writes an [`ObservationWindowResult`](@ref), which holds the kept rows and the
 timestamps of the first and the last of them.
 =#
