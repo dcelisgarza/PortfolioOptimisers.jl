@@ -413,7 +413,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_b.jl" = { long_sentence = 42, long_paragraph = 9, modal = 4, so_opener = 21, bold_label = 3, words = 6531 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/09_AdaptiveOptimistic.jl" = { long_sentence = 18, long_paragraph = 1, modal = 1, so_opener = 3, summary_link = 1, summary_long = 1, words = 2828 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/10_MetaLearning.jl" = { long_sentence = 3, long_paragraph = 2, so_opener = 4, words = 1536 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { long_sentence = 22, long_paragraph = 3, modal = 5, so_opener = 7, words = 4091 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/11_AllocationRiskCeiling.jl" = { long_sentence = 21, long_paragraph = 3, modal = 5, so_opener = 7, words = 4265 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { long_sentence = 64, long_paragraph = 5, modal = 3, semicolon = 2, so_opener = 8, history = 1, endash = 1, words = 7525 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { long_sentence = 4, summary_long = 1, words = 1279 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { long_sentence = 19, modal = 2, so_opener = 5, words = 3615 }

@@ -22,4 +22,5 @@ PortfolioOptimisers.relisted_zero!
 PortfolioOptimisers.projection_step_relist
 PortfolioOptimisers.projection_step_restart
 PortfolioOptimisers.projection_step_start
+PortfolioOptimisers.projection_step_unpriced
 ```

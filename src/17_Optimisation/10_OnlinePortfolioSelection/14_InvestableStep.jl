@@ -786,4 +786,200 @@ end
 function projection_step_start(step::ProjectionStep)
     return step.w0
 end
-public mask_reads_returns, parked_entries!, resets_parked, book_restart!, parked_iterate
+"""
+    projection_step_unpriced(step::Nothing)
+    projection_step_unpriced(step::ProjectionStep)
+
+Returns the Unpriced Asset Rule of the head that the [`ProjectionStep`](@ref) `step` carries, or [`DropUnpricedAsset`](@ref) outside a fold.
+
+# Related
+
+  - [`ProjectionStep`](@ref)
+  - [`AbstractUnpricedAssetAlgorithm`](@ref)
+  - [`unpriced_asset_mask`](@ref)
+"""
+function projection_step_unpriced(::Nothing)
+    return DropUnpricedAsset()
+end
+function projection_step_unpriced(step::ProjectionStep)
+    return step.unpriced
+end
+"""
+    unpriced_row_mask(unpriced::DropUnpricedAsset, amsk::Option{BitVector})
+    unpriced_row_mask(unpriced::HoldWholeStep, amsk::Option{BitVector})
+
+Returns the active mask of a row that the [`ProjectionStep`](@ref) of the row keeps for the Unpriced Asset Rule `unpriced`.
+
+[`HoldWholeStep`](@ref) compares the mask of a reader with the active mask, so it keeps `amsk`. [`DropUnpricedAsset`](@ref) reads no mask, so it keeps `nothing`, and its step pays nothing for the mask.
+
+# Related
+
+  - [`ProjectionStep`](@ref)
+  - [`unpriced_step_hold!`](@ref)
+  - [`relative_mask`](@ref)
+"""
+function unpriced_row_mask(::DropUnpricedAsset, ::Option{BitVector})
+    return nothing
+end
+function unpriced_row_mask(::HoldWholeStep, amsk::Option{BitVector})
+    return amsk
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Exception type of a reader of a projection programme that holds the step.
+
+A reader raises it when it cannot price an asset under [`HoldWholeStep`](@ref).
+
+The entry of the programme, [`projection_entry`](@ref), catches it and records the Held Step with its message, so it never reaches a caller of the head. It is a signal and not a failure: the step holds, and the fund trades nothing.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`unpriced_asset_mask`](@ref)
+  - [`projection_entry`](@ref)
+  - [`HoldWholeStep`](@ref)
+"""
+@concrete struct UnpricedAssetHold <: PortfolioOptimisersError
+    """
+    $(field_dict[:msg])
+    """
+    msg
+end
+"""
+    unpriced_asset_mask(unpriced::DropUnpricedAsset, keep::BitVector, strict::Bool,
+                        msg::AbstractString, remedy::AbstractString, empty::AbstractString;
+                        id, what::AbstractString = "them")
+    unpriced_asset_mask(unpriced::HoldWholeStep, keep::BitVector, strict::Bool,
+                        msg::AbstractString, remedy::AbstractString, empty::AbstractString;
+                        id, what::AbstractString = "them")
+
+Applies the Unpriced Asset Rule `unpriced` at a reader that cannot price some assets that the fit keeps.
+
+The reader found the assets, and it passes the mask `keep` without them and the text of its report. Four readers call the function: [`graph_reader_mask`](@ref), [`distance_reader_refusal_mask`](@ref), [`allocation_set_priced_mask`](@ref) and [`exposure_fit_mask`](@ref). One function thus holds the rule for all of them. A batch fit passes [`DropUnpricedAsset`](@ref), and so does every fit outside the entry of a projection programme of an online head.
+
+Under [`DropUnpricedAsset`](@ref) the fit goes on without the assets. It refuses them under `strict`, and it warns once otherwise. When no asset stays, the function raises a [`NoInvestableAssetError`](@ref). A batch solve fails on it, so its fallback answers, and the entry of a projection programme holds the step, see [`projection_entry`](@ref). Under [`HoldWholeStep`](@ref) the function raises an [`UnpricedAssetHold`](@ref) with the message of the reader, and the entry of the programme holds the step. A hold drops no asset, so `strict` does not refuse it.
+
+# Algorithm
+
+Under [`DropUnpricedAsset`](@ref):
+
+ 1. Under `strict`, raise an [`IsNonFiniteError`](@ref) with `msg` and `remedy`.
+ 2. Warn with `msg` and `remedy`, with the `_id` `id` of the caller.
+ 3. When `keep` holds no asset, raise a [`NoInvestableAssetError`](@ref) with `empty` and `remedy`.
+ 4. Return `keep`.
+
+Under [`HoldWholeStep`](@ref), raise an [`UnpricedAssetHold`](@ref) with `msg`.
+
+# Arguments
+
+  - `unpriced`: The Unpriced Asset Rule of the fit.
+  - `keep`: The mask of the fit without the assets that the reader cannot price.
+  - `strict`: The `strict` flag of the owner of the reader.
+  - `msg`: The report of the reader, which names the reader and the assets.
+  - `remedy`: The remedies of the report.
+  - `empty`: The report when no asset stays, with no remedy.
+  - `id`: The `_id` of the warning, which [`@log_id`](@ref) makes in the reader.
+  - `what`: The object of the refusal in the text, `"them"` for the assets, or `"the gap"`.
+
+# Validation
+
+  - Under [`DropUnpricedAsset`](@ref) and `strict = true`: raises an [`IsNonFiniteError`](@ref).
+  - Under [`DropUnpricedAsset`](@ref): at least one asset stays. Raises a [`NoInvestableAssetError`](@ref) otherwise.
+  - Under [`HoldWholeStep`](@ref): always raises an [`UnpricedAssetHold`](@ref).
+
+# Returns
+
+  - `keep::BitVector`: The mask of the fit, under [`DropUnpricedAsset`](@ref).
+
+# Related
+
+  - [`AbstractUnpricedAssetAlgorithm`](@ref)
+  - [`projection_step_unpriced`](@ref)
+  - [`projection_entry`](@ref)
+  - [`strict_diagnostic`](@ref)
+"""
+function unpriced_asset_mask(::DropUnpricedAsset, keep::BitVector, strict::Bool,
+                             msg::AbstractString, remedy::AbstractString,
+                             empty::AbstractString; id, what::AbstractString = "them")
+    @argcheck(!strict,
+              IsNonFiniteError("$(msg), and `strict = true` refuses $(what). $(remedy)"))
+    @warn("$(msg), so the fit leaves these assets out of the Investable Mask and gives each a zero weight. $(departure_consequence) $(remedy) Pass `strict = true` to refuse $(what).",
+          maxlog = log_limit(:warn), _id = id)
+    @argcheck(any(keep), NoInvestableAssetError("$(empty) $(remedy)"))
+    return keep
+end
+function unpriced_asset_mask(::HoldWholeStep, ::BitVector, ::Bool, msg::AbstractString,
+                             ::AbstractString, ::AbstractString; id,
+                             what::AbstractString = "them")
+    return throw(UnpricedAssetHold("$(msg), and the head holds the whole step under `unpriced = HoldWholeStep()`"))
+end
+"""
+    unpriced_step_hold!(step::Nothing, imsk::BitVector, reader::AbstractString)
+    unpriced_step_hold!(step::Option{<:ProjectionStep}, imsk::Nothing, reader::AbstractString)
+    unpriced_step_hold!(step::ProjectionStep, imsk::BitVector, reader::AbstractString)
+    unpriced_step_hold!(unpriced::DropUnpricedAsset, step::ProjectionStep, imsk::BitVector,
+                        reader::AbstractString)
+    unpriced_step_hold!(unpriced::HoldWholeStep, step::ProjectionStep, imsk::BitVector,
+                        reader::AbstractString)
+
+Tells whether the step holds because the mask `imsk` of a reader leaves out an active asset, and records the Held Step when it does.
+
+Only [`HoldWholeStep`](@ref) holds. The active mask of the row is the field `amsk` of `step`, and a `nothing` mask means that every asset is active. The function holds when `imsk` leaves out an asset that the active mask keeps. An asset that the panel marks inactive leaves the step under every rule, so it does not hold the step. Under [`DropUnpricedAsset`](@ref), and outside a fold, the function returns `false` at compile time and reads no mask.
+
+The projection of a rule, [`project`](@ref), calls it on the mask of the rule. The entry of a programme, [`projection_entry`](@ref), calls it on the mask of the entry. A prior of a loss, of a forecaster or of a programme set can leave out an active asset with no report. The step then holds too. [`FollowTheLeader`](@ref) calls it on the mask of its leader, because a leader with no damping plays its answer without a projection.
+
+# Algorithm
+
+ 1. Under [`DropUnpricedAsset`](@ref), with no step, or with no mask `imsk`, return `false`.
+ 2. Find the assets that the active mask keeps and `imsk` leaves out. When there is none, return `false`.
+ 3. Record the Held Step on `step` with [`record_held_step!`](@ref). The reason names `reader` and the assets, from the names of the rows of the step or by their indices. Return `true`.
+
+# Arguments
+
+  - `unpriced`: The Unpriced Asset Rule of `step`, on which the method with four arguments dispatches.
+  - `step`: The [`ProjectionStep`](@ref) of the row, or `nothing` outside a fold.
+  - `imsk`: The Investable Mask of the reader, or `nothing` when the reader keeps every asset.
+  - `reader`: The reader, as the reason names it.
+
+# Returns
+
+  - `held::Bool`: `true` when the step holds.
+
+# Related
+
+  - [`HoldWholeStep`](@ref)
+  - [`unpriced_row_mask`](@ref)
+  - [`record_held_step!`](@ref)
+"""
+function unpriced_step_hold!(::Option{<:ProjectionStep}, ::Nothing, ::AbstractString)
+    return false
+end
+function unpriced_step_hold!(::Nothing, ::BitVector, ::AbstractString)
+    return false
+end
+function unpriced_step_hold!(step::ProjectionStep, imsk::BitVector, reader::AbstractString)
+    return unpriced_step_hold!(step.unpriced, step, imsk, reader)
+end
+function unpriced_step_hold!(::DropUnpricedAsset, ::ProjectionStep, ::BitVector,
+                             ::AbstractString)
+    return false
+end
+function unpriced_step_hold!(::HoldWholeStep, step::ProjectionStep, imsk::BitVector,
+                             reader::AbstractString)
+    gap = isnothing(step.amsk) ? .!imsk : step.amsk .& .!imsk
+    if !any(gap)
+        return false
+    end
+    nx = isnothing(step.rows) ? nothing : step.rows.nx
+    assets = isnothing(nx) ? findall(gap) : nx[gap]
+    record_held_step!(step,
+                      "$(reader) cannot price $(count(gap)) asset(s) that are active at the row: $(assets), and the head holds the whole step under `unpriced = HoldWholeStep()`",
+                      nothing)
+    return true
+end
+public mask_reads_returns, parked_entries!, resets_parked, book_restart!, parked_iterate,
+       unpriced_row_mask, unpriced_asset_mask, unpriced_step_hold!, UnpricedAssetHold
