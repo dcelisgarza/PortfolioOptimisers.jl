@@ -589,14 +589,18 @@ takes another method or none (#2662). `test/test_91_positional_parameter_census.
 - `code_health/positional_parameters_baseline.toml` holds one row for each struct that a method of
   the package or of a loaded extension reads by position. The row maps each parameter that a
   method reads to the fields whose declared type uses that parameter.
-- A parameter is read by position when its bound in the signature is narrower than the bound that
-  the struct declares, or when the signature or the body of the method uses its type variable
-  again. The constructor that a struct definition writes is not a reader. A bound inside the body
-  of a method, such as `isa(ucs, EllipsoidalUncertaintySet{<:Any, <:Any, <:MuUncertaintySetClass})`,
-  is no signature, and the census does not read it. The review checks it.
+- A parameter is read by position when its bound is narrower than the bound that the struct
+  declares, or when the signature or the body of the method uses its type variable again. The
+  census reads the bound of an argument, of a typed keyword, of a closure and of a constructor such
+  as `S{Nothing}(b)`. It also reads each bound that the body of a method makes, such as
+  `isa(ucs, EllipsoidalUncertaintySet{<:Any, <:Any, <:MuUncertaintySetClass})`, a type assertion
+  or an alias of `S{Nothing}`. A type, a `where` variable or a value of the run time in a position
+  reads it there. The constructor that a struct definition writes, and the `new{...}` of a
+  constructor, are not readers.
 - The census fails when the map of a row changes, when a method reads a struct or a parameter that
   no row records, and when a row records one that no method reads. Each failure names every method
-  that reads the struct, with its file and line.
+  that reads the struct, with its file and line. A closure that a macro writes with no line is
+  named by the method that makes it.
 
 When a change of a struct fails the census, make each method that it names read the field that it
 means, then refresh the baseline:

@@ -11,14 +11,13 @@
 # definition, and the call takes another method or none (#2662). The library keeps this dispatch
 # (the ruling of 2026-12-07, #2695), and this census guards it.
 #
-# The census walks every method that the package and its loaded extensions define, and every
-# struct of theirs that an argument of a method names with a bound on a parameter. A parameter is
-# read by position when the bound is not the one of the struct: a type in place of a type variable,
-# a type variable with a narrower bound, or a type variable that the signature or the body of the
-# method uses again. It then maps each read parameter to the fields whose declared type uses it.
-# The keyword body and each closure that Julia writes for a method are read as methods too.
-# A bound inside the body of a method, such as an `isa` test, is no signature, and the census does
-# not read it.
+# The census walks every method that the package and its loaded extensions define, the keyword
+# bodies and the closures included, and every struct of theirs that an argument of a method names
+# with a bound on a parameter. A parameter is read by position when the bound is not the one of the
+# struct: a type in place of a type variable, a type variable with a narrower bound, or a type
+# variable that the signature or the body of the method uses again. The census reads each bound
+# that the lowered body of a method makes in the same way, such as the one of an `isa` test or a
+# type assertion. It then maps each read parameter to the fields whose declared type uses it.
 #
 # `code_health/positional_parameters_baseline.toml` holds that map, one row per struct, for the
 # parameters that some method reads. `test/test_91_positional_parameter_census.jl` is the gate: it
@@ -123,15 +122,26 @@ function mentions(x, v::TypeVar)
 end
 
 """
-    sparams_in_body(m::Method) -> Union{Nothing, Set{Int}}
+    lowered(m::Method) -> Union{Nothing, Core.CodeInfo}
 
-The indices of the static parameters that the lowered body of `m` reads, or `nothing` when the
+The lowered body of `m`, or `nothing` when it is not available, as for a generated function.
+"""
+function lowered(m::Method)
+    try
+        return Base.uncompressed_ast(m)
+    catch
+        return nothing
+    end
+end
+
+"""
+    sparams_in_body(ci) -> Union{Nothing, Set{Int}}
+
+The indices of the static parameters that the lowered body `ci` reads, or `nothing` when the
 body is not available, which the census reads as a use of each one.
 """
-function sparams_in_body(m::Method)
-    ci = try
-        Base.uncompressed_ast(m)
-    catch
+function sparams_in_body(ci::Union{Nothing, Core.CodeInfo})
+    if ci === nothing
         return nothing
     end
     used = Set{Int}()
@@ -205,6 +215,195 @@ function narrows(d::TypeVar, p::TypeVar)
 end
 
 """
+    Constant(x)
+
+A constant that a lowered body names, such as a global or a literal. Its one field holds `Any`,
+so a body that names a thousand functions compiles one method, where `Some(x)` would compile one
+for the type of each.
+"""
+struct Constant
+    x::Any
+end
+
+"""
+    BodyVar(lb, ub)
+
+A type variable that the lowered body makes, such as the one of `<:Integer` in
+`isa(x, S{<:Any, <:Integer})`. Each bound is a [`Constant`](@ref), or `nothing` when the census
+cannot read it.
+"""
+struct BodyVar
+    lb::Union{Nothing, Constant}
+    ub::Union{Nothing, Constant}
+end
+
+"""
+    StaticParameter()
+
+A static parameter of the method, a `where` variable, as the body reads it.
+"""
+struct StaticParameter end
+
+"""
+    body_value(x, ssa, slots)
+
+What the census knows of the argument `x` of a statement of a lowered body: a
+[`Constant`](@ref), a [`BodyVar`](@ref), a [`StaticParameter`](@ref), or `nothing` for a value that
+only the run time knows.
+"""
+function body_value(x, ssa::Vector{Any}, slots::Dict{Int, Any})
+    if x isa Core.SSAValue
+        return ssa[x.id]
+    elseif x isa Core.SlotNumber
+        return get(slots, x.id, nothing)
+    elseif x isa GlobalRef
+        return isconst(x.mod, x.name) ? Constant(getglobal(x.mod, x.name)) : nothing
+    elseif x isa QuoteNode
+        return Constant(x.value)
+    elseif x isa Expr
+        return x.head === :static_parameter ? StaticParameter() : nothing
+    end
+    return Constant(x)
+end
+
+"""
+    constant_type(v) -> Union{Nothing, Type}
+
+The type that the value `v` of [`body_value`](@ref) holds, or `nothing`.
+"""
+constant_type(v) = v isa Constant && v.x isa Type ? v.x : nothing
+
+"""
+    bound(v) -> Union{Nothing, Constant}
+
+The bound of a type variable that a body makes, from the value `v` of [`body_value`](@ref).
+"""
+bound(v) = v isa Constant ? v : nothing
+
+"""
+    narrows(d::TypeVar, v::BodyVar) -> Bool
+
+Whether the type variable `v` that a body makes bounds a parameter more narrowly than `d`, the
+parameter that the struct declares. A bound that the census cannot read counts as narrower.
+"""
+function narrows(d::TypeVar, v::BodyVar)
+    lb = constant_type(v.lb)
+    ub = constant_type(v.ub)
+    if !(all(b -> b isa Type, (d.lb, d.ub, lb, ub)))
+        return true
+    end
+    return !(d.ub <: ub) || !(lb <: d.lb)
+end
+
+"""
+    applied_positions(W::UnionAll) -> Tuple{DataType, Vector{Union{Nothing, Int}}}
+
+The struct that `W{...}` applies, and for each argument of the application, the position of the
+struct that it fills. `W` is the name of the struct, or an alias that fills some positions already.
+"""
+function applied_positions(W::UnionAll)
+    D = Base.unwrap_unionall(W)
+    pos = Union{Nothing, Int}[]
+    x = W
+    while x isa UnionAll
+        v = x.var
+        push!(pos, D isa DataType ? findfirst(p -> p === v, D.parameters) : nothing)
+        x = x.body
+    end
+    return D, pos
+end
+
+"""
+    body_bounds!(visit, read, ci::Core.CodeInfo, mods)
+
+Read each bound on a parameter of a struct of `mods` that the lowered body `ci` makes, such as
+`isa(ucs, EllipsoidalUncertaintySet{<:Any, <:Any, <:MuUncertaintySetClass})`. The lowering makes
+`S{...}` a call of `Core.apply_type`, and `<:T` a call of `Core.TypeVar`. A position of the
+application is read when its argument is a type, a static parameter, a type variable with a narrower
+bound than the struct declares, or a value that only the run time knows. `read(D, i)` records it.
+The application that a constructor hands to `new` is no read. `visit` walks each constant type that
+the body names, such as an alias of `S{Nothing}`.
+"""
+function body_bounds!(visit, read, ci::Core.CodeInfo, mods)
+    code = ci.code
+    news = Set{Int}()
+    for st in code
+        e = st isa Expr && st.head === :(=) ? st.args[2] : st
+        if e isa Expr && e.head in (:new, :splatnew) && e.args[1] isa Core.SSAValue
+            push!(news, e.args[1].id)
+        end
+    end
+    ssa = Any[nothing for _ in code]
+    slots = Dict{Int, Any}()
+    function constant(v)
+        T = constant_type(v)
+        if T !== nothing
+            walk_type(visit, T)
+        end
+        return nothing
+    end
+    for (j, st) in enumerate(code)
+        target, e = if st isa Expr && st.head === :(=)
+            (st.args[1], st.args[2])
+        else
+            (nothing, st)
+        end
+        v = nothing
+        if e isa Expr && e.head === :call
+            vals = Any[body_value(a, ssa, slots) for a in e.args]
+            foreach(constant, vals)
+            f = vals[1] isa Constant ? vals[1].x : nothing
+            if f === Core.TypeVar && length(vals) in (2, 3, 4)
+                v = if length(vals) == 2
+                    BodyVar(Constant(Union{}), Constant(Any))
+                elseif length(vals) == 3
+                    BodyVar(Constant(Union{}), bound(vals[3]))
+                else
+                    BodyVar(bound(vals[3]), bound(vals[4]))
+                end
+            elseif f === Core.apply_type && !(j in news) && length(vals) >= 3
+                apply_bounds!(read, vals[2], view(vals, 3:length(vals)), mods)
+            end
+        elseif !(e isa Expr)
+            v = body_value(e, ssa, slots)
+            constant(v)
+        end
+        ssa[j] = v
+        if target isa Core.SlotNumber
+            slots[target.id] = v
+        end
+    end
+    return nothing
+end
+
+"""
+    apply_bounds!(read, W, args, mods)
+
+Call `read(D, i)` for each position `i` of the struct `D` that `W{args...}` reads, as
+[`body_bounds!`](@ref) states.
+"""
+function apply_bounds!(read, W, args, mods)
+    if !(W isa Constant && W.x isa UnionAll)
+        return nothing
+    end
+    D, pos = applied_positions(W.x)
+    if !(D isa DataType && library_struct(D, mods))
+        return nothing
+    end
+    decl = Base.unwrap_unionall(D.name.wrapper).parameters
+    for (k, a) in enumerate(args)
+        i = get(pos, k, nothing)
+        if i === nothing
+            continue
+        end
+        if !(a isa BodyVar) || narrows(decl[i], a)
+            read(D, i)
+        end
+    end
+    return nothing
+end
+
+"""
     positions_read(m::Method, mods) -> Vector{Pair{DataType, Int}}
 
 Each struct of `mods` that an argument of `m` bounds by position, with the position of each
@@ -212,7 +411,8 @@ parameter that the bound reads. The first slot of a signature is the function. I
 a struct that the method makes callable. When it is `Type{...}`, a constructor, a type variable in
 it that only the body uses is no read: the constructor `S{A, B}(a, b)` that the struct definition
 writes hands its type variables to `new`. A type or a narrower bound there reads, as in the
-constructor `S{Nothing}(b)`, and so does a type variable that the signature uses again.
+constructor `S{Nothing}(b)`, and so does a type variable that the signature uses again. Each bound
+that the body makes is read too, as [`body_bounds!`](@ref) states.
 """
 function positions_read(m::Method, mods)
     sig = m.sig
@@ -227,6 +427,7 @@ function positions_read(m::Method, mods)
         count_vars!(counts, v.lb)
         count_vars!(counts, v.ub)
     end
+    ci = lowered(m)
     body_uses = nothing
     function used_in_body(p::TypeVar)
         k = findfirst(v -> v === p, vars)
@@ -234,7 +435,7 @@ function positions_read(m::Method, mods)
             return false
         end
         if body_uses === nothing
-            body_uses = something(sparams_in_body(m), Set(eachindex(vars)))
+            body_uses = something(sparams_in_body(ci), Set(eachindex(vars)))
         end
         return k in body_uses
     end
@@ -269,6 +470,9 @@ function positions_read(m::Method, mods)
     foreach(a -> walk_type(D -> visit(D, true), a), args)
     foreach(v -> (walk_type(D -> visit(D, true), v.lb);
                   walk_type(D -> visit(D, true), v.ub)), vars)
+    if ci !== nothing
+        body_bounds!(D -> visit(D, false), (D, i) -> push!(out, D => i), ci, mods)
+    end
     return unique!(out)
 end
 
@@ -325,19 +529,6 @@ struct Census
 end
 
 """
-    lowered(m::Method) -> Union{Nothing, Core.CodeInfo}
-
-The lowered body of `m`, or `nothing` when it is not available, as for a generated function.
-"""
-function lowered(m::Method)
-    try
-        return Base.uncompressed_ast(m)
-    catch
-        return nothing
-    end
-end
-
-"""
     closure_name(m::Method) -> Union{Nothing, Core.TypeName}
 
 The name of the closure type whose call `m` is, or `nothing` when `m` is no closure.
@@ -355,11 +546,15 @@ end
     closure_makers(ms, mods) -> Dict{Core.TypeName, Method}
 
 For each closure type of `mods`, the method of `ms` whose lowered body names it, that is the
-method that makes the closure.
+method that makes the closure, and the generated method whose body it is.
 """
 function closure_makers(ms, mods)
     out = Dict{Core.TypeName, Method}()
     for m in ms
+        # The body of a generated function is a closure that the method holds.
+        if isdefined(m, :generator) && m.generator isa Core.GeneratedFunctionStub
+            out[typeof(m.generator.gen).name] = m
+        end
         ci = lowered(m)
         if ci === nothing
             continue

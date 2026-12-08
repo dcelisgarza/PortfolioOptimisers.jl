@@ -16,6 +16,7 @@ BoxUncertaintySet = { 1 = ["lb"], 2 = ["ub"] }
 CalibrationContext = { 3 = ["p"] }
 CharacteristicUncertaintySet = { 1 = ["pe"], 2 = ["alg"] }
 ClosenessCentrality = { 3 = ["ov"] }
+ClusterNode = { 1 = ["id", "left", "right"], 2 = ["left", "right", "height"] }
 Clusters = { 1 = ["res"] }
 ClustersEstimator = { 3 = ["alg"] }
 Cokurtosis = { 3 = ["alg"], 4 = ["w"], 5 = ["cvg"], 6 = ["cache"] }
@@ -67,6 +68,7 @@ GridSearchCrossValidation = { 2 = ["cv"] }
 HeldWeightsResult = { 2 = ["U"], 3 = ["w0"] }
 HierarchicalRiskParity = { 2 = ["ser"], 3 = ["r"] }
 HierarchicalRiskParityResult = { 2 = ["ser"] }
+HierarchicalSeriation = { 1 = ["cle"] }
 HighOrderMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["alg"], 5 = ["ve"] }
 HopCount = { 1 = ["n"] }
 JuMPEntropyPooling = { 5 = ["alg"] }
@@ -77,6 +79,7 @@ LogRiskBudgeting = { 1 = ["z"] }
 LowOrderMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["alg"] }
 MCDCovariance = { 1 = ["me"] }
 MCDShrinkage = { 1 = ["tgt"] }
+MahalanobisBiasNodes = { 1 = ["sigma"], 2 = ["bw"], 3 = ["ratio"], 4 = ["exact"], 5 = ["start"] }
 MaximumEntropy = { 1 = ["alg"] }
 MeanRisk = { 3 = ["obj"] }
 MeanValue = { 1 = ["w"] }

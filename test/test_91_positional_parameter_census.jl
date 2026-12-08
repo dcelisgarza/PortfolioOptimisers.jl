@@ -64,9 +64,26 @@ end
 closure_in_macro(xs) = @noline map((x::S{<:Any, Int}) -> x.a, xs)
 # A constructor for some of the parameters reads them in its first slot.
 S{Nothing}(b::Vector{B}) where {B} = S(nothing, b)
+# A bound that the body makes reads as one in the signature does. An application that a
+# constructor hands to `new`, a free bound and a call of the bare name do not.
+const SNothing = S{Nothing}
+loose_in_body(x) = isa(x, S{<:Any, <:Real}) ? S(x.a, x.b) : x
+reads_in_isa(x) = isa(x, S{<:Any, <:Integer})
+reads_in_assert(x) = x::S{Nothing}
+reads_in_alias(x) = x isa SNothing
+reads_in_where(x::S{A}) where {A} = x isa S{A, Int}
+reads_at_run_time(x, y) = x isa S{typeof(y)}
+# The body of a generated function is a closure with no line, named by the generated method.
+@generated reads_in_generator(x) = :(x isa $(S{Nothing}))
+struct OnlyBody{A, B}
+    a::A
+    b::B
+    OnlyBody(a::A, b::B) where {A, B} = new{A, B}(a, b)
+end
+in_body(x) = isa(x, OnlyBody{<:Any, Nothing})
 end
 
-# The same struct with a field added before `b`, and the same methods.
+# The same structs with a field added before `b`, and the same methods.
 module PositionalFixtureAfter
 struct S{Z, A, B <: Real}
     z::Z
@@ -75,6 +92,12 @@ struct S{Z, A, B <: Real}
 end
 loose(x::S{<:Any, <:Any, <:Real}) = x.a
 reads_type(x::S{Nothing}) = x.b
+struct OnlyBody{Z, A, B}
+    z::Z
+    a::A
+    b::B
+end
+in_body(x) = isa(x, OnlyBody{<:Any, Nothing})
 end
 
 @testset "Positional parameter census: a moved field is checked against each method that reads it (#2695)" begin
@@ -87,10 +110,10 @@ end
         @testset "the reader tells a bound by position from a free parameter" begin
             F = PositionalFixtureBefore
             c = P.census([F])
-            # `Free` has no reader, and `loose` reads no parameter of `S`. The constructor that
-            # the struct definition writes is not a reader. A keyword body and a closure are
-            # named by the definition that holds them.
-            @test collect(keys(c.fields)) == ["S"]
+            # `Free` has no reader, and `loose` and `loose_in_body` read no parameter of `S`.
+            # The constructor that the struct definition writes is not a reader. A keyword body
+            # and a closure are named by the definition that holds them.
+            @test sort!(collect(keys(c.fields))) == ["OnlyBody", "S"]
             constructor(m) = m.sig <: Tuple{Type, Vararg}
             readers = Dict(string(m.name) => ps
                            for (m, ps) in c.readers["S"] if !(constructor(m)))
@@ -100,9 +123,16 @@ end
                        "reads_kw_body" => [2], "reads_kw_type" => [1],
                        "reads_closure" => [2], "reads_inner" => [1, 2],
                        "reads_union" => [2], "no_line_int" => [2], "no_line_float" => [2],
-                       "closure_in_macro" => [2])
+                       "closure_in_macro" => [2], "reads_in_isa" => [2],
+                       "reads_in_assert" => [1], "reads_in_alias" => [1],
+                       "reads_in_where" => [1, 2], "reads_at_run_time" => [1],
+                       "reads_in_generator" => [1])
             # `S{Nothing}(b)` is the one constructor that reads.
             @test [ps for (m, ps) in c.readers["S"] if constructor(m)] == [[1]]
+            # A struct that only a body reads has its row, and `new{A, B}` is no reader.
+            @test [string(m.name) => ps for (m, ps) in c.readers["OnlyBody"]] ==
+                  ["in_body" => [2]]
+            @test c.fields["OnlyBody"] == Dict(2 => ["b"])
             @test c.fields["S"] == Dict(1 => ["a"], 2 => ["b"])
             @test P.row_text("S", c.fields["S"]) == "S = { 1 = [\"a\"], 2 = [\"b\"] }"
             @test isempty(P.problems(c, c.fields))
@@ -112,16 +142,23 @@ end
             before = P.census([PositionalFixtureBefore]).fields
             after = P.census([PositionalFixtureAfter])
             ps = P.problems(after, before)
-            @test length(ps) == 1
+            @test length(ps) == 2
             @test occursin("S parameter 1 was the type of a, and it is now the type of z.",
-                           ps[1])
+                           ps[2])
             @test occursin(r"test_91_positional_parameter_census\.jl:\d+ reads 1: reads_type\(::",
+                           ps[2])
+            @test occursin("A field or a parameter moved.", ps[2])
+            # A struct that only an `isa` in a body reads fails the same way, and the failure
+            # names the method that holds the `isa`.
+            @test occursin("OnlyBody parameter 2 was the type of b, and it is now the type of a.",
                            ps[1])
-            @test occursin("A field or a parameter moved.", ps[1])
+            @test occursin(r"test_91_positional_parameter_census\.jl:\d+ reads 2: in_body\(::",
+                           ps[1])
             # A struct with no row, and a row with no reader, fail too.
-            @test occursin("has no row", only(P.problems(after, Dict())))
+            @test all(p -> occursin("has no row", p), P.problems(after, Dict()))
             stale = P.problems(P.Census(Dict(), Dict()), before)
-            @test occursin("no method reads it by position", only(stale))
+            @test length(stale) == 2
+            @test all(p -> occursin("no method reads it by position", p), stale)
         end
 
         @testset "every struct that a method reads by position has its row" begin
