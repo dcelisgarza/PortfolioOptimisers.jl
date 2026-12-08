@@ -31,7 +31,7 @@ export Definition, Reviewed, Finding, Rise, RefreshRefused, run_script
 One definition, as `code_health/complexity.jl` measures it and the scheduled job reports it. ADR
 0078 asks the issue body for the worst definitions **by name and line**, so the line is carried
 through the measurement rather than measured a second time. Nothing here reaches a baseline file: a
-row records the maximum and the sum alone.
+row records the maximum alone.
 """
 struct Definition
     name::String
