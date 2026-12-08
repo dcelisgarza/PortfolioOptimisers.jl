@@ -885,7 +885,7 @@ Name the assets that the prior kept and that `de` cannot read, with the cause, a
 
 [`feature_readable_mask`](@ref) leaves such an asset out of the mask of the fit. The prior prices it, so it did not leave the investable universe, and [`announce_non_investable`](@ref) does not name it, see [`distance_reader_entry_mask`](@ref). This function names it once, with the cause that [`unreadable_cause`](@ref) gives for the producer of `de`, and with the cost of [`departure_consequence`](@ref). The fit gives it a zero weight, and the Non-Investable Axis lists it. A constraint stated for it is dropped, and a liquidation charge is priced over it.
 
-The message is an `@info`, as the message of [`announce_non_investable`](@ref) is. The distance runs correctly over the assets that it can read. It passes `maxlog = log_limit(:info)` and an `_id` from [`@log_id`](@ref). A fit that drops no asset counts the two masks, and builds no message.
+The message is an `@info`, as the message of [`announce_non_investable`](@ref) is. The distance runs correctly over the assets that it can read. It passes `maxlog = log_limit(:info)` and an `_id` from [`@log_id`](@ref). A fit that drops no asset compares the two masks, and builds no message.
 
 # Algorithm
 

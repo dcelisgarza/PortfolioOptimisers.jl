@@ -87,3 +87,13 @@ stack that reads no feature keeps the asset that a clustering member drops.
   for example a precomputed prior result.
 - `LastObservation`, `AggregateDistances` and `StackObservations` print one more field.
 - The panel collapse of a meta-optimiser is its own decision, #1451.
+
+## Amendment (2026-12-08)
+
+An asset that a `FeatureDistance` cannot read inside a fit is no longer announced as an asset that
+left the investable universe (#2710). The prior prices it. `feature_readable_mask` names it with
+`announce_unreadable_assets`, with the cause that `unreadable_cause` gives for the producer of the
+distance, and with the cost of a departure. It is still dropped, it still takes a zero weight, and
+the Non-Investable Axis still lists it. Since the decision above, a producer can also tell its
+readable assets before the fit, through `readable_assets`. A `WalkProfilePanel` does, and its
+cause names the Exogenous Graphs that it walks.

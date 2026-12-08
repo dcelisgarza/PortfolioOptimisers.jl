@@ -11,6 +11,7 @@ first_duplicate
 unknown_variable_msg
 misaligned_axis_msg
 strict_diagnostic
+departure_consequence
 missing_group_assets_msg
 empty_row_msg
 empty_projected_row_msg
