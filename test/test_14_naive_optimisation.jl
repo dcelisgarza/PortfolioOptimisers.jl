@@ -226,6 +226,23 @@
         @test !po.needs_previous_weights(EqualWeighted())
         @test !po.is_time_dependent(EqualWeighted())
     end
+    @testset "A head with no finaliser reader pays nothing for the walk of readers (#2657)" begin
+        # The default constructor of a head that fits no prior builds with zero bytes, so
+        # the warning of a forgotten raw reader costs the path with no reader nothing.
+        # Each head is named in its own call, so no dynamic dispatch allocates.
+        ew() = EqualWeighted()
+        rw() = RandomWeighted()
+        bcrp() = BestConstantRebalancedPortfolio()
+        for ctor in (ew, rw, bcrp)
+            ctor()
+        end
+        @test (@allocated ew()) == 0
+        @test (@allocated rw()) == 0
+        @test (@allocated bcrp()) == 0
+        for opt in (ew(), rw(), bcrp())
+            @test isempty(PortfolioOptimisers.group_frames(opt).raw)
+        end
+    end
 end
 
 #=

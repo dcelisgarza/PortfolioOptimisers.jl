@@ -1338,7 +1338,9 @@ end
 
 Walk the readers of a naive head that fits no prior, for the warning of a forgotten raw reader.
 
-The head holds no prior. Its only readers are the slots of the block of its finaliser `wf`, such as a centrality estimator. The walk also gives the gap rule of the head. [`field_frames`](@ref) walks every field, and the walk stops at the fallback. With no prior, a regression reader at `x_src = nothing` reads no loadings of a prior of the head, so `refit` is `false`. A finaliser that fits its own prior walks its block under the rule of that prior, see [`reader_frames`](@ref).
+The head holds no prior. Its only readers are the slots of the block of its finaliser `wf`, such as a centrality estimator. The walk also gives the gap rule of the head. [`composite_frames`](@ref) builds no path when no field holds a reader, so a head with no reader pays nothing. The walk stops at the fallback.
+
+With no prior, a regression reader at `x_src = nothing` reads no loadings of a prior of the head, so `refit` is `false`. A finaliser that fits its own prior walks its block under the rule of that prior, see [`reader_frames`](@ref).
 
 # Arguments
 
@@ -1350,13 +1352,13 @@ The head holds no prior. Its only readers are the slots of the block of its fina
 
 # Related
 
-  - [`field_frames`](@ref)
+  - [`composite_frames`](@ref)
   - [`warn_raw_readers`](@ref)
   - [`group_source`](@ref)
 """
 function group_frames(opt::Union{EqualWeighted, RandomWeighted,
                                  BestConstantRebalancedPortfolio})
-    return field_frames(opt, "", false)
+    return composite_frames(opt, "", false)
 end
 """
 $(DocStringExtensions.TYPEDEF)
