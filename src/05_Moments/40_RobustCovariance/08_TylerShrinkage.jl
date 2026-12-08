@@ -129,9 +129,11 @@ The shape reads the direction of each centred observation alone. The rank thus r
 
 The map to the coordinates of the target can leave the two directions of a median of two observations opposite only to a rounding error. The default tolerance of a rank reads them as two dimensions. With ``n > p`` the method reads no rank.
 
-About a centre off the hull, the method also reads the lines through the centre. Rows of equal or opposite directions lie on one line. When two of four observations are the middle pair of each column, they are opposite about the median. Equal rows, such as days with no return, have one direction too. Let ``w_L`` be the largest weight of a line, and ``W'`` the weight of the observations away from the centre. The line holds ``w_L`` of ``W'``, so the bound is at least ``1 - W'/(p w_L)``. In general position the line holds one observation, and the bound is that of the weights.
+About a centre off the hull, the method also reads the lines through the centre. Rows of equal or opposite directions lie on one line. When two of four observations are the middle pair of each column, they are opposite about the median. Equal rows, such as days with no return, have one direction too.
 
-The method reads no other subspace. A plane that holds more than its share of the weight raises the bound further. So do equal rows with ``n > p`` or about a centre in the hull. The bound is then below the intensity at which the shape exists.
+Let ``w_L`` be the largest weight of a line, and ``W'`` the weight of the observations away from the centre. The line holds ``w_L`` of ``W'``, so the bound is at least ``1 - W'/(p w_L)``. In general position the line holds one observation, and the bound is that of the weights.
+
+The method reads no other subspace. A plane that holds more than its share of the weight raises the bound further. Equal rows with ``n > p`` or about a centre in the hull also raise it. The bound is then below the intensity at which the shape exists.
 
 # Arguments
 
