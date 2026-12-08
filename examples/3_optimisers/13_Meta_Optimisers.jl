@@ -147,9 +147,10 @@ failed and logs a warning that names them. Its return code then holds the return
 one, in `retcode.res`.
 
 !!! warning "State a count or a fraction with its wrapper"
-    A plain `1` is a count, and any other plain number is a fraction. A plain `1.0` is refused
-    as ambiguous, because a search grid promotes the count `1` to `1.0`. Write `CountOf(1)` or
-    `FractionOf(1.0)` when the value comes from a grid.
+    A plain integer is a count, and any other plain number is a fraction. A plain `1.0` is
+    refused as ambiguous, because a search grid promotes the count `1` to `1.0`. A grid that
+    holds a fraction promotes every count beside it in the same way, so state the values of a
+    grid in their wrappers, such as `[CountOf(3), FractionOf(0.75)]`.
 
 We make a sub-portfolio that always fails. It asks for an expected return of one, a hundred
 percent a day, and no long-only portfolio reaches it, so its solve is infeasible. The other
