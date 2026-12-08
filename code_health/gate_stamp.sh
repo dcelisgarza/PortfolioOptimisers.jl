@@ -213,6 +213,9 @@ readers() {
     code_health/positional_parameters_baseline.toml)
         echo "test/test_91_positional_parameter_census.jl"
         ;;
+    code_health/complexity_baseline.toml)
+        echo "complexity test/test_51_code_health_root.jl"
+        ;;
     code_health/*_baseline.toml)
         local name
         name=$(basename "$1")
