@@ -181,12 +181,12 @@ tree, by their coordinates in the leading eigenspace of a Laplacian of the dista
 that another implementation gave.
 
 We run HRP under the spectral order and under a sector order, and compare them with the
-dendrogram order of section 3. A spectral seriation reads the returns, so it takes the
-[`ReturnsResult`](@ref) as the second argument.
+dendrogram order of section 3. A seriation estimator reads the returns of the prior, and the
+prior result in `opt` holds them, so the call takes no [`ReturnsResult`](@ref), as in section 3.
 =#
 
 res_spec = optimise(HierarchicalRiskParity(; opt = opt, ser = SpectralSeriation(),
-                                           r = Variance()), rd)
+                                           r = Variance()))
 
 sector = Dict("AAPL" => "Tech", "AMD" => "Tech", "MSFT" => "Tech", "BAC" => "Financials",
               "JPM" => "Financials", "CVX" => "Energy", "XOM" => "Energy",
@@ -281,8 +281,8 @@ pred_pipe = cross_val_predict(pipe, rd, cv)
 ## 8. Linkages, and a tree with inversions
 
 [`HClustAlgorithm`](@ref) takes the linkage of the tree in the field `linkage`, [`WardLinkage`](@ref) by
-default. Three more are [`WeightedLinkage`](@ref), whose merged cluster sits at the mean of the two
-distances, and [`CentroidLinkage`](@ref) and [`MedianLinkage`](@ref), whose distance is the
+default. Three more are [`WeightedLinkage`](@ref), whose distance from a merged cluster to another
+cluster is the mean of the distances of its two parts, and [`CentroidLinkage`](@ref) and [`MedianLinkage`](@ref), whose distance is the
 distance between centres. The last two can give an inversion, a merge that sits lower than a merge
 below it. A plot of the raw heights shows each inversion. We cluster the assets under the four
 linkages and count the inversions.
@@ -305,7 +305,8 @@ pretty_table(DataFrame("Linkage" => first.(linkages),
 
 #=
 `Clustering.cutree` replays the merges in the order of the raw heights, so it needs a parent after
-its children and throws a `BoundsError` on an inversion. [`cut_dendrogram`](@ref) cuts in the order of
+its children. On a tree with an inversion it can throw a `BoundsError`, as it does below at
+`k = 4`. [`cut_dendrogram`](@ref) cuts in the order of
 [`cophenetic_heights`](@ref), which are the raw heights made monotone, so it gives exactly `k`
 clusters on any tree. On a tree with no inversion the two give the same labels.
 =#
@@ -368,6 +369,7 @@ pretty_table(ks)
 
 @assert all(<=(floor(Int, sqrt(N))), ks[1, 2:3])
 @assert all(<=(10), ks[2, 2:3]) && all(<=(N ÷ 2), ks[3, 2:3])
+@assert ks[!, "centre = false"] == [4, 4, 4] && ks[!, "centre = true"] == [2, 5, 5]
 
 #=
 A function of the number of assets keeps the ceiling in step with the universe, so it needs no

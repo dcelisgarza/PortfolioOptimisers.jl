@@ -252,11 +252,12 @@ Three settings of a clustering optimiser change its weights without changing its
 The `ser` field of HRP and SCHRP holds the seriation that orders the assets for the bisection.
 [`HierarchicalSeriation`](@ref) reads the leaf order of a dendrogram, [`SpectralSeriation`](@ref)
 orders the assets with no tree, and a [`FixedSeriationResult`](@ref) is an order that you state.
-A seriation estimator takes the returns, so the call passes `rd`.
+A seriation estimator reads the returns of the prior, which the prior result in `hopt` holds, so
+the call takes no returns.
 =#
 
 res_spec = optimise(HierarchicalRiskParity(; opt = hopt, ser = SpectralSeriation(),
-                                           r = Variance()), rd)
+                                           r = Variance()))
 res_fixed = optimise(HierarchicalRiskParity(; opt = hopt,
                                             ser = FixedSeriationResult(;
                                                                        order = res_spec.ser.order),
@@ -265,9 +266,10 @@ res_fixed = optimise(HierarchicalRiskParity(; opt = hopt,
 
 #=
 The `linkage` of an [`HClustAlgorithm`](@ref) names how the tree merges clusters.
+[`WeightedLinkage`](@ref) gives a tree with no inversion, as [`WardLinkage`](@ref) does.
 [`CentroidLinkage`](@ref) and [`MedianLinkage`](@ref) can give a tree with an inversion, a merge
 that sits lower than a merge below it. [`cut_dendrogram`](@ref) cuts such a tree into exactly `k`
-clusters, where `Clustering.cutree` throws a `BoundsError`.
+clusters, where `Clustering.cutree` can throw a `BoundsError`.
 
 The `max_k` field of [`OptimalNumberClusters`](@ref) is the largest number of clusters that the
 search considers. It takes an integer, or a function of the number of assets, so the ceiling follows
