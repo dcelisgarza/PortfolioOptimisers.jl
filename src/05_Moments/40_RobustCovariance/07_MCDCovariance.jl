@@ -308,7 +308,7 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 # Algorithm
 
  1. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
- 2. Refuse a sample that is too small with the cause of [`mcd_rows_message`](@ref). The centre is fixed when the `mean` keyword or `ce.me` is not `nothing`. Compute the subset size `h` with [`mcd_subset_size`](@ref).
+ 2. Refuse a sample that is too small with the cause of [`mcd_fit_message`](@ref): the subset, then the small-sample factors. The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref). The centre is fixed when the `mean` keyword or `ce.me` is not `nothing`. Compute the subset size `h` with [`mcd_subset_size`](@ref).
  3. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
  4. Standardise the data with [`mcd_sample`](@ref), and find the subset and the shrinkage intensity with [`mcd_search`](@ref).
  5. Fit the raw location and scatter of the subset in the units of the data with [`mcd_fit`](@ref), with the product of [`mcd_consistency`](@ref) at `h / n` and of the raw factor of [`mcd_correction`](@ref).
@@ -347,7 +347,8 @@ function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothin
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     n, p = size(X)
-    msg = mcd_rows_message(ce.shr, ce.alpha, n, p, centre_off_hull(ce.me, mean))
+    # The limits of the rows come before the centre, in the order of `fit_rows_message` (#2705).
+    msg = mcd_fit_message(ce, n, p, centre_off_hull(ce.me, mean))
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
     end

@@ -1017,10 +1017,10 @@ function tyler_rows_message(::TylerShrinkage, n::Integer, ::Integer)
 end
 """
     tyler_fit(shr::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-              w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
+              w::Option{<:StatsBase.AbstractWeights}, wt::VecNum, centre::Option{<:VecNum},
               off_hull::Option{Bool}; kwargs...)
     tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-              w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
+              w::Option{<:StatsBase.AbstractWeights}, wt::VecNum, centre::Option{<:VecNum},
               off_hull::Option{Bool}; kwargs...)
 
 Returns the location, the covariance and the shrinkage intensity of a [`TylerCovariance`](@ref).
@@ -1044,6 +1044,7 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - `ve`: The variance estimator of the scale, or `nothing`.
   - `X`: The data matrix, `observations × assets`.
   - `w`: The observation weights, or `nothing`.
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `centre`: The fixed centre, or `nothing`.
   - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). The `nothing` method does not read it.
   - `kwargs...`: More keyword arguments for `ve`.
@@ -1058,9 +1059,9 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - [`TylerShrinkage`](@ref)
 """
 function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-                   w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
-                   ::Option{Bool}; kwargs...)
-    n, p = count(!iszero, observation_weight_vector(X, w)), size(X, 2)
+                   w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
+                   centre::Option{<:VecNum}, ::Option{Bool}; kwargs...)
+    n, p = count(!iszero, wt), size(X, 2)
     msg = tyler_rows_message(nothing, n, p)
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
@@ -1069,9 +1070,8 @@ function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::Ma
     return mu, tyler_scale(ve, X, mu, V, w, nothing; kwargs...), nothing
 end
 function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator},
-                   X::MatNum, w::Option{<:StatsBase.AbstractWeights},
+                   X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
                    centre::Option{<:VecNum}, off_hull::Option{Bool}; kwargs...)
-    wt = observation_weight_vector(X, w)
     msg = tyler_rows_message(shr, count(!iszero, wt), size(X, 2))
     if !isnothing(msg)
         throw(DomainError(size(X), msg))

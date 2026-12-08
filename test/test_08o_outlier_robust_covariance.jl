@@ -932,6 +932,49 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             @test all(isfinite, prior(EmpiricalPrior(; ce = ce), X).sigma)
         end
     end
+    @testset "A fit raises the row cause that a prior names (#2705)" begin
+        # A fit reads the limits of its rows before it takes the centre of `me`, in the order
+        # of `fit_rows_message`. The Tyler fit raised the limit of `me` first.
+        robust_grid_sample(n, p) = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1)
+                                    for i in 1:n, j in 1:p]
+        X = robust_grid_sample(3, 3)
+        pen = TylerShrinkage(; alg = PenalisedShrinkage(), intensity = 0.3)
+        ce = TylerCovariance(; me = RobustExpectedReturns(; ce = MCDCovariance()),
+                             shr = pen)
+        msg = POR.fit_rows_message(ce, X)
+        @test startswith(msg, "`PenalisedShrinkage` needs an intensity above")
+        @test_throws msg cov(ce, X)
+        # Over a grid, the fit raises the row cause of the prior, or no `DomainError`. A
+        # `SingularFitError` of `me` came before the small-sample limit of an MCD, alone or as
+        # the start of an S estimate, at 8 observations of 6 assets.
+        asy = BisquareRho(; rhs = AsymptoticRightSide())
+        for p in (3, 6), n in (p - 1):(p + 2)
+            Y = robust_grid_sample(n, p)
+            for me in (nothing, SimpleExpectedReturns(), MedianExpectedReturns(),
+                       RobustExpectedReturns(; ce = MCDCovariance()),
+                       RobustExpectedReturns(; ce = SCovariance()),
+                       RobustExpectedReturns(; ce = TylerCovariance()))
+                for ce in (MCDCovariance(; me = me), TylerCovariance(; me = me),
+                           TylerCovariance(; me = me, shr = pen),
+                           SCovariance(; me = me, rho = asy),
+                           SCovariance(; me = me, rho = asy,
+                                       alg = RobustStartS(; ce = MCDCovariance())))
+                    msg = POR.fit_rows_message(ce, Y)
+                    err = try
+                        cov(ce, Y)
+                        nothing
+                    catch e
+                        e
+                    end
+                    if isnothing(msg)
+                        @test !isa(err, DomainError)
+                    else
+                        @test isa(err, DomainError) && err.msg == msg
+                    end
+                end
+            end
+        end
+    end
     @testset "Refusals" begin
         rng = StableRNG(3)
         @test_throws DomainError cov(MCDCovariance(), randn(rng, 6, 8))

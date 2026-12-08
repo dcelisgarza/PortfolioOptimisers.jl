@@ -200,7 +200,7 @@ Fits the location and the covariance of [`TylerCovariance`](@ref) to the data.
 
  1. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
  2. Resolve the observation weights with [`get_observation_weights`](@ref), and refuse a vector of another length.
- 3. Take the fixed centre with [`robust_centre`](@ref), or `nothing` for the joint location.
+ 3. Refuse a sample with too few observations of positive weight, or a fixed intensity below its bound, with the cause of [`tyler_fit_message`](@ref). The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref). Take the fixed centre with [`robust_centre`](@ref), or `nothing` for the joint location.
  4. Find the location and the covariance with [`tyler_fit`](@ref).
  5. Compute the squared distance of each observation in the metric of the covariance with [`squared_distances`](@ref). The weight of an observation is `p / d2`, and zero for an observation that [`away_from_centre`](@ref) excludes.
  6. Flag the outliers with [`robust_outliers`](@ref).
@@ -239,9 +239,15 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
     w = get_observation_weights(ce.w, X)
     @argcheck(isnothing(w) || length(w) == n,
               DimensionMismatch("the observation weights must have one entry for each of the $n observations. Got $(length(w))"))
+    # The limits of the rows come before the centre, in the order of `fit_rows_message` (#2705).
+    off_hull = centre_off_hull(ce.me, mean)
+    wt = observation_weight_vector(X, w)
+    msg = tyler_fit_message(ce.shr, wt, p, off_hull)
+    if !isnothing(msg)
+        throw(DomainError((n, p), msg))
+    end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
-    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, centre, centre_off_hull(ce.me, mean);
-                               kwargs...)
+    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, wt, centre, off_hull; kwargs...)
     d2 = squared_distances(X, mu, sigma)
     return RobustCovarianceResult(mu, sigma, d2,
                                   ifelse.(away_from_centre(d2), p ./ d2, zero(eltype(d2))),

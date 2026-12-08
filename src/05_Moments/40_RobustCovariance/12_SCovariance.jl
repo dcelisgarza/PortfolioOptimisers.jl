@@ -489,8 +489,8 @@ Fits the S estimate of [`SCovariance`](@ref) to the data.
 
  1. Orient `X` with [`dims_oriented`](@ref), and refuse a gapped sample with [`assert_finite_sample`](@ref).
  2. Refuse a sample whose start subsets of ``h = \\lfloor (n + p + 1)/2 \\rfloor`` observations are too small, with the cause of [`s_rows_message`](@ref). The centre is fixed when the `mean` keyword or `ce.me` is not `nothing`.
- 3. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
- 4. Take the tuning constant and the right side of the M-scale with [`s_tuning`](@ref).
+ 3. Take the tuning constant and the right side of the M-scale with [`s_tuning`](@ref). Refuse a start estimator that cannot fit the sample, with the cause of [`s_start_rows_message`](@ref). The fit reads each limit of the rows before the centre, in the order of [`fit_rows_message`](@ref).
+ 4. Take the fixed centre with [`robust_centre`](@ref): the `mean` keyword, the mean of `ce.me`, or `nothing` for a joint location.
  5. Find the location, the shape and the scale with [`s_search`](@ref).
  6. Build the fit with [`srho_fit`](@ref).
 
@@ -528,12 +528,18 @@ function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing,
     assert_finite_sample(X)
     n, p = size(X)
     h = div(n + p + 1, 2)
-    msg = s_rows_message(n, p, centre_off_hull(ce.me, mean))
+    off_hull = centre_off_hull(ce.me, mean)
+    msg = s_rows_message(n, p, off_hull)
+    if !isnothing(msg)
+        throw(DomainError((n, p), msg))
+    end
+    # The limits of the rows come before the centre, in the order of `fit_rows_message` (#2705).
+    k, b = s_tuning(ce.rho, ce.bdp, n, p)
+    msg = s_start_rows_message(ce.alg, X, nothing, nothing, off_hull)
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
     end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
-    k, b = s_tuning(ce.rho, ce.bdp, n, p)
     mu, V, s = s_search(ce.alg, ce.rho, X, centre, h, k, b, S_MAX_ITER, ce.degenerate)
     return srho_fit(ce.rho, X, mu, s * V, k, ce.q)
 end
