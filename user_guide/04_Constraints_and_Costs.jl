@@ -152,7 +152,8 @@ reads a constraint written in node names as a constraint on the asset weights, a
 of a Result with the same graph, and the keyword `dependency` of [`portfolio_report`](@ref) adds
 it to a report. We build a small graph of the inputs of the consumer firms, and cap their
 exposure to crude oil. The list of nodes holds every asset, so an asset with no edge is a node
-with no dependency.
+with no dependency. A held asset that is not a node of the graph would make
+[`dependency_exposure`](@ref) warn, and put its weight in a row `(none)` that reaches no node.
 =#
 
 edges_d = [("WMT", "Logistics", 0.3), ("HD", "Logistics", 0.4), ("BBY", "Logistics", 0.3),
@@ -174,8 +175,8 @@ res_dep = optimise(MeanRisk(; obj = MinimumRisk(),
                    rd_d)
 
 #=
-The base portfolio holds `KO`, `PEP`, `PG` and `WMT`, and close to a third of it depends on crude
-oil through packaging and logistics. The capped portfolio holds at most 20 %. The space reads the
+Of the consumer firms in the graph, the base portfolio holds `KO`, `PEP`, `PG` and `WMT`, and
+close to a third of it depends on crude oil through packaging and logistics. The capped portfolio holds at most 20 %. The space reads the
 graph in force at the last row of the returns, so each fold of a walk-forward caps the exposure
 on its own graph. See [Exogenous graphs](@ref example-exogenous-graphs) for the reach, the
 direction of the edges, a graph that changes over time and the section of the report.
