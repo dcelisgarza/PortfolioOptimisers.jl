@@ -275,6 +275,87 @@ end
         @test isempty(CH.SCOPE.foreign)
     end
 
+    #=
+    Issue #2714. A refresh records a fall, and a `check` does not fail on one (ADR 0073), so a row
+    stood above the tree until someone ran `refresh`, and nothing said so. `falls` finds each such
+    number, and `note_falls` names it with the refresh that records it, and fails nothing.
+    =#
+    @testset "a check names each number the baseline records above the tree" begin
+        recorded = Dict("src/a.jl" => Dict("cyc" => 6, "cog" => 8),
+                        "src/b.jl" => Dict("cyc" => 3, "cog" => 3),
+                        "@macro" => Dict("cyc" => 4, "cog" => 4))
+        measured = Dict("src/a.jl" => Dict("cyc" => 5, "cog" => 9),
+                        "src/b.jl" => Dict("cyc" => 3, "cog" => 3),
+                        "@macro" => Dict("cyc" => 2, "cog" => 4),
+                        "src/new.jl" => Dict("cyc" => 1, "cog" => 1))
+        CH.set_scope!(nothing)
+        fs = CH.falls(recorded, measured, ["cyc", "cog"]; group = "main")
+        @test [(f.key, f.metric, f.old, f.new) for f in fs] ==
+              [("@macro", "cyc", 4, 2), ("src/a.jl", "cyc", 6, 5)]
+        @test all(f -> f.group == "main", fs)
+        # A rise is the business of `rises`, and a fall is not one.
+        @test [(r.key, r.metric) for r in CH.rises(recorded, measured, ["cyc", "cog"])] ==
+              [("src/a.jl", "cog")]
+        # A scoped run answers for its own files and for a key that names no file. A fall fails
+        # nothing, so the rows it drops are not foreign rows.
+        CH.set_scope!(["src/b.jl"])
+        @test [f.key for f in CH.falls(recorded, measured, ["cyc", "cog"])] == ["@macro"]
+        @test isempty(CH.SCOPE.foreign)
+        CH.set_scope!(nothing)
+
+        # The note names each number and the refresh in the scope of the run.
+        captured(f) = mktemp() do path, io
+            redirect_stdout(f, io)
+            close(io)
+            return read(path, String)
+        end
+        out = withenv("GITHUB_ACTIONS" => nothing, "GITHUB_STEP_SUMMARY" => nothing) do
+            return captured(() -> CH.note_falls(fs, "the refresh"))
+        end
+        @test occursin("  src/a.jl: cyc fell from 6 to 5 in run main, and the baseline still records 6.",
+                       out)
+        @test occursin("  @macro: cyc fell from 4 to 2 in run main", out)
+        @test occursin("NOTE: the baseline records 2 number(s) above the tree.", out)
+        @test occursin("\n  the refresh\n", out)
+        # On CI a fall in a file is a notice on that file, never an error.
+        ci = withenv("GITHUB_ACTIONS" => "true", "GITHUB_STEP_SUMMARY" => nothing) do
+            return captured(() -> CH.note_falls(fs, "the refresh"))
+        end
+        @test occursin("::notice file=src/a.jl::src/a.jl: cyc fell from 6 to 5", ci)
+        @test !occursin("::error", ci)
+        @test !occursin("file=@macro", ci)
+        @test captured(() -> CH.note_falls(CH.Move[], "x")) == ""
+
+        base = "julia --project=code_health code_health/"
+        @test CH.refresh_command("complexity_baseline.toml", CH.parse_command(["check"])) ==
+              base * "complexity.jl refresh"
+        @test CH.refresh_command("expansion_bound.toml",
+                                 CH.parse_command(["check", "--against", "origin/main"])) ==
+              base * "expansion.jl refresh --against origin/main"
+        @test CH.refresh_command("size_baseline.toml",
+                                 CH.parse_command(["check", "--files", "src/a.jl",
+                                                   "src/b.jl"])) ==
+              base * "size.jl refresh --files src/a.jl src/b.jl"
+    end
+
+    #=
+    Every gate that runs through `CodeHealth.run_script` names its falls, so a gate added later
+    cannot leave its baseline above the tree in silence (#2714).
+    =#
+    @testset "every entry script of a ratchet names its falls" begin
+        dir = joinpath(@__DIR__, "..", "code_health")
+        scripts = [f
+                   for f in readdir(dir)
+                   if endswith(f, ".jl") &&
+            occursin("CodeHealth.run_script(ARGS", read(joinpath(dir, f), String))]
+        @test sort(scripts) ==
+              ["complexity.jl", "coverage.jl", "expansion.jl", "jet.jl", "perf.jl",
+               "size.jl"]
+        for f in scripts
+            @test occursin("falls = recorded_falls", read(joinpath(dir, f), String))
+        end
+    end
+
     @testset "a scoped refresh keeps every foreign row" begin
         old = """
         [run.main.file]

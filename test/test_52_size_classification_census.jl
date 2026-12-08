@@ -276,6 +276,25 @@ end
         @test isempty(rises(Dict{String, Any}(), Dict("a.jl" => row(500))))
     end
 
+    @testset "a check names a held ceiling that stands above the tree" begin
+        #=
+        Issue #2714. A refresh records a fall, so a held ceiling stands above the tree until
+        someone runs it. `check` names it and passes. A row at or under the threshold binds
+        nothing, so its fall is context and goes unnamed.
+        =#
+        row(n) = Dict("code" => n)
+        limit = 500
+        recorded = Dict("a.jl" => row(800), "b.jl" => row(800), "c.jl" => row(400),
+                        "d.jl" => row(500))
+        measured = Dict("a.jl" => row(700), "b.jl" => row(800), "c.jl" => row(300),
+                        "d.jl" => row(200), "e.jl" => row(100))
+        fs = S.size_falls(recorded, measured, limit)
+        @test [(f.key, f.metric, f.old, f.new) for f in fs] == [("a.jl", "code", 800, 700)]
+        # Under the threshold, the fall of a held file is named down to the threshold and below.
+        @test only(S.size_falls(recorded, Dict("a.jl" => row(100)), limit)).new == 100
+        @test isempty(S.size_rises(recorded, measured, limit))
+    end
+
     @testset "a rename of a file over the threshold keeps its ceiling" begin
         #=
         ADR 0074 pairs a dead row with an unnamed file of equal measurement and carries the row to

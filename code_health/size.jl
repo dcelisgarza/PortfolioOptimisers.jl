@@ -289,17 +289,17 @@ function ceiling(recorded_row, limit::Integer)
 end
 
 """
-    size_rises(recorded, measured, limit) -> Vector{Rise}
+    size_rises(recorded, measured, limit) -> Vector{Move}
 
 Every file whose `code` stands over its [`ceiling`](@ref). `old` is the ceiling rather than the
 recorded number, so a message reads as the rule reads.
 """
 function size_rises(recorded, measured, limit::Integer)
-    out = CodeHealth.Rise[]
+    out = CodeHealth.Move[]
     for (f, new) in measured
         cap = ceiling(get(recorded, f, nothing), limit)
         if new["code"] > cap
-            push!(out, CodeHealth.Rise("", f, "code", cap, new["code"]))
+            push!(out, CodeHealth.Move("", f, "code", cap, new["code"]))
         end
     end
     filter!(r -> CodeHealth.scoped(r.key), out)
@@ -390,12 +390,43 @@ function verify(m, recorded)
         push!(failures,
               "The size ratchet tripped on $(length(rs)) file(s). " *
               "A file over $limit code lines may fall and may not rise.")
-        CodeHealth.step_summary("### Size ratchet\n\n" * CodeHealth.rise_table(rs))
+        CodeHealth.step_summary("### Size ratchet\n\n" * CodeHealth.move_table(rs))
     end
     if !(isempty(failures))
         push!(failures, CodeHealth.routes(; dismissal = false))
     end
     return failures, true
+end
+
+"""
+    size_falls(recorded, measured, limit) -> Vector{Move}
+
+Every file whose recorded `code` holds a ceiling over the threshold and stands above the tree. A
+row at or under the threshold binds nothing, so its fall is context and goes unnamed. `old` is the
+recorded number and `new` the measured one.
+"""
+function size_falls(recorded, measured, limit::Integer)
+    out = CodeHealth.Move[]
+    for (f, new) in measured
+        row = get(recorded, f, nothing)
+        if row === nothing || row["code"] <= limit || new["code"] >= row["code"]
+            continue
+        end
+        push!(out, CodeHealth.Move("", f, "code", row["code"], new["code"]))
+    end
+    filter!(r -> CodeHealth.answers_for(r.key), out)
+    return sort!(out; by = r -> r.key)
+end
+
+"""
+    recorded_falls(m, recorded) -> Vector{Move}
+
+The [`size_falls`](@ref) of the tree. A `check` names each one as a note and passes, and a refresh
+records it (#2714).
+"""
+function recorded_falls(m, recorded)
+    return size_falls(recorded_rows(recorded), rows(m),
+                      code_limit(CodeHealth.read_rulings()))
 end
 
 function publish(m)
@@ -527,5 +558,5 @@ if abspath(PROGRAM_FILE) == @__FILE__
         exit(measure_command(ARGS[2:end]))
     end
     exit(CodeHealth.run_script(ARGS; name = NAME, measure = measure, verify = verify,
-                               render = render, publish = publish))
+                               render = render, publish = publish, falls = recorded_falls))
 end

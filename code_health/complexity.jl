@@ -254,13 +254,21 @@ function verify(m, recorded)
     end
     if !isempty(rs)
         push!(failures, "The complexity ratchet tripped on $(length(rs)) number(s).")
-        CodeHealth.step_summary("### Complexity ratchet\n\n" * CodeHealth.rise_table(rs))
+        CodeHealth.step_summary("### Complexity ratchet\n\n" * CodeHealth.move_table(rs))
     end
     if !(isempty(failures))
         push!(failures, CodeHealth.routes(; dismissal = false))
     end
     return failures, true
 end
+
+"""
+    recorded_falls(m, recorded) -> Vector{Move}
+
+Each binding number that the baseline records above the tree. A `check` names each one as a note
+and passes, and a refresh records it (#2714).
+"""
+recorded_falls(m, recorded) = CodeHealth.falls(recorded_rows(recorded), rows(m), BINDING)
 
 function publish(m)
     total(k) = sum(n -> n.max[k], values(m.numbers); init = 0)
@@ -286,5 +294,5 @@ end
 # includes it into a module of its own and calls `measure` directly.
 if abspath(PROGRAM_FILE) == @__FILE__
     exit(CodeHealth.run_script(ARGS; name = NAME, measure = measure, verify = verify,
-                               render = render, publish = publish))
+                               render = render, publish = publish, falls = recorded_falls))
 end

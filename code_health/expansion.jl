@@ -187,13 +187,21 @@ function verify(m, recorded)
               "The Expansion Bound tripped on $(length(rs)) number(s). " *
               "A Declaration Macro's expansion became worse, and the files that call it " *
               "are not in this diff.")
-        CodeHealth.step_summary("### Expansion Bound\n\n" * CodeHealth.rise_table(rs))
+        CodeHealth.step_summary("### Expansion Bound\n\n" * CodeHealth.move_table(rs))
     end
     if !(isempty(failures))
         push!(failures, CodeHealth.routes(; dismissal = false))
     end
     return failures, true
 end
+
+"""
+    recorded_falls(m, recorded) -> Vector{Move}
+
+Each binding number that the baseline records above the tree. A `check` names each one as a note
+and passes, and a refresh records it (#2714).
+"""
+recorded_falls(m, recorded) = CodeHealth.falls(recorded_rows(recorded), rows(m), BINDING)
 
 function publish(m)
     io = IOBuffer()
@@ -218,6 +226,6 @@ if abspath(PROGRAM_FILE) == @__FILE__
     exit(CodeHealth.JuliaSlot.with_slot("expansion.jl $(join(ARGS, ' '))") do
              return CodeHealth.run_script(ARGS; name = NAME, measure = measure,
                                           verify = verify, render = render,
-                                          publish = publish)
+                                          publish = publish, falls = recorded_falls)
          end)
 end
