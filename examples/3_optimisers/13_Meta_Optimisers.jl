@@ -204,9 +204,10 @@ fails gets a zero weight, and the outer optimiser allocates across the other clu
 [`SubsetResampling`](@ref) counts its subsets. It averages the weights of the subsets that
 solved, with a weight of one over their number, so the average keeps the budget.
 
-We ask each subset for a return that only the subsets with the best asset can reach. About three
-tenths of the subsets fail. The default fails the whole resampling, and `FractionOf(0.5)` averages
-the subsets that solved.
+We ask each subset for a return that only the subsets with the best asset can reach. A subset
+holds 14 of the 20 assets, so it leaves the best asset out, and fails, with a chance of three in
+ten. The default fails the whole resampling, and `FractionOf(0.5)` averages the subsets that
+solved. The last line counts them.
 =#
 
 using Statistics
