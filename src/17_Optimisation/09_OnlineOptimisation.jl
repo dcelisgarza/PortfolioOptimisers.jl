@@ -245,9 +245,9 @@ function fold_returns(opt, rd::ReturnsResult,
     pe = fold_prior(opt.pe, rd, gsrc)
     rows = prior_returns_buffer(pe)
     own_factors = needs_factor_returns(pe) === false
-    # In the Excess Frame the buffer of the prior holds `X - B`, so the context keeps the
-    # raw rows, and `optimise(opt)` with no returns rebuilds the returns data the caller gave.
-    own_returns = !isa(returns_source(opt.pe), Option{<:DataSource})
+    # A buffer of another matrix, such as `X - B` in the Excess Frame, makes the context keep
+    # the raw rows, and `optimise(opt)` with no returns rebuilds the returns data the caller gave.
+    own_returns = !folds_raw_returns(returns_source(opt.pe))
     cache = fold_context(opt.cache, rd, rows.max_history, own_returns, own_factors,
                          !reads_exogenous_series(pe))
     return rebuild_struct(opt, (; pe = pe, cache = cache))

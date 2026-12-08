@@ -598,7 +598,7 @@ pipe_reads(::FactorSpace{<:AbstractLoadingsRegressionResult}) = (:returns,)
 function pipe_reads(space::FactorSpace{<:AbstractTimeSeriesRegressionEstimator})
     # A source of the returns data fits the loadings on the returns and reads no prior, see
     # `source_loadings`. The source `nothing` reads the loadings of a prior that holds them.
-    return if isa(returns_source(space.re), Option{<:PriorSource})
+    return if takes_prior_loadings(returns_source(space.re))
         (:returns, :prior)
     else
         (:returns,)
