@@ -449,7 +449,7 @@ PowerNormValueatRisk
         end
         assert_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(p), typeof(w)}(settings,
                                                                                        slv,
                                                                                        alpha,
@@ -614,7 +614,7 @@ PowerNormValueatRiskRange
         assert_unit_interval(beta, :beta)
         @argcheck(pa > one(pa), DomainError(pa, "pa must be > 1"))
         @argcheck(pb > one(pb), DomainError(pb, "pb must be > 1"))
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(beta), typeof(pa),
                    typeof(pb), typeof(w)}(settings, slv, alpha, beta, pa, pb, w)
     end
@@ -805,7 +805,7 @@ PowerNormDrawdownatRisk
         end
         assert_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(p), typeof(w)}(settings,
                                                                                        slv,
                                                                                        alpha,
@@ -970,7 +970,7 @@ RelativePowerNormDrawdownatRisk
         end
         assert_unit_interval(alpha, :alpha)
         @argcheck(p > one(p), DomainError(p, "p must be > 1"))
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(p), typeof(w)}(settings,
                                                                                        slv,
                                                                                        alpha,

@@ -554,7 +554,7 @@ The mean of `x` is `0.002`. Against the mean, the mean absolute deviation is twi
         elseif isa(mu, Number)
             @argcheck(isfinite(mu), IsNonFiniteError("mu must be finite, got $mu"))
         end
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(w), typeof(mu), typeof(alg)}(settings, w, mu,
                                                                          alg)
     end
@@ -713,7 +713,7 @@ The two values differ in the divisor of the lower second moment alone, ``T - 1``
         elseif isa(mu, Number)
             @argcheck(isfinite(mu), IsNonFiniteError("mu must be finite, got $mu"))
         end
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(w), typeof(mu), typeof(alg), typeof(ve)}(settings,
                                                                                      w, mu,
                                                                                      alg,

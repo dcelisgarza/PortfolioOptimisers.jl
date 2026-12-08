@@ -369,7 +369,7 @@ A member that holds a `StatsBase.AbstractWeights` returns unchanged, after [`che
 
 # Validation
 
-  - [`checked_observation_weights`](@ref) raises a `DimensionMismatch` when the weights do not have one entry for each observation of `X`. It also refuses resolved weights that [`assert_observation_weights`](@ref) refuses.
+  - [`checked_observation_weights`](@ref) raises a `DimensionMismatch` when the weights do not have one entry for each observation of `X`. It also refuses resolved weights that are empty, negative or not finite, and raises a [`SingularFitError`](@ref) when the weights sum to zero.
 
 # Arguments
 

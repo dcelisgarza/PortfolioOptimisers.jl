@@ -443,7 +443,7 @@ RelativisticValueatRisk
         end
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(kappa), typeof(w)}(settings,
                                                                                            slv,
                                                                                            alpha,
@@ -645,7 +645,7 @@ RelativisticValueatRiskRange
         assert_unit_interval(kappa_a, :kappa_a)
         assert_unit_interval(beta, :beta)
         assert_unit_interval(kappa_b, :kappa_b)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(kappa_a),
                    typeof(beta), typeof(kappa_b), typeof(w)}(settings, slv, alpha, kappa_a,
                                                              beta, kappa_b, w)
@@ -877,7 +877,7 @@ RelativisticDrawdownatRisk
         end
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(kappa), typeof(w)}(settings,
                                                                                            slv,
                                                                                            alpha,
@@ -1080,7 +1080,7 @@ RelativeRelativisticDrawdownatRisk
         end
         assert_unit_interval(alpha, :alpha)
         assert_unit_interval(kappa, :kappa)
-        assert_observation_weights(w, :w)
+        assert_nonempty_nonneg_finite_val(w, :w)
         return new{typeof(settings), typeof(slv), typeof(alpha), typeof(kappa), typeof(w)}(settings,
                                                                                            slv,
                                                                                            alpha,
