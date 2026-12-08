@@ -589,6 +589,35 @@ end
         @test mean(me) != kept
     end
 
+    @testset "The stamp of the call with no data costs no bytes over the refit (#2697)" begin
+        # `reconstruct_prior` merged the patch over the fields with `merge`, which infers an
+        # abstract `NamedTuple` because the field `eoc` has a declared type that is not
+        # concrete. Every rebuild then inferred the abstract `LowOrderPrior`, so the stamp of
+        # the call with no data ran by run-time dispatch and boxed its result.
+        pr = prior(EmpiricalPrior(), X)
+        g = vcat(true, falses(size(X, 1)))
+        @test @inferred(pe.reconstruct_prior(pr, (; ss_gaps = g))).ss_gaps === g
+        @test @inferred(pe.forward_prior(pr; mu = pr.mu)).mu === pr.mu
+        @test @inferred(pe.shared_series_record(pr, collect(2:(size(X, 1) + 1)),
+                                                size(X, 1) + 1)).ss_gaps == g
+        hop = prior(HighOrderPriorEstimator(), X)
+        @test @inferred(pe.reconstruct_prior(hop, (; pr = pr))).pr === pr
+        @test_throws "cannot be forwarded onto a LowOrderPrior" pe.forward_prior(pr;
+                                                                                 nope = 1)
+        # The refit of an `EmpiricalPrior` now infers a narrow type, so its stamp dispatches at
+        # compile time, and the call with no data allocates the bytes of the refit alone. The
+        # refit of a prior whose batch fit infers a wide type still stamps at run time.
+        outer(o) = (prior(o); nothing)
+        # The module is named in full, because a closure over the local `pe` looks the
+        # function up at run time, and the lookup allocates.
+        inner(o) = (prior(o, PortfolioOptimisers.partial_fit_cache(o)); nothing)
+        for est in (EmpiricalPrior(), EmpiricalPrior(; horizon = 5))
+            o = fold(pe.update_online_estimator(pe.Online(est)), X)
+            outer(o), inner(o)
+            @test @allocated(outer(o)) == @allocated(inner(o))
+        end
+    end
+
     @testset "Rendering: `cache` never, `max_scenarios` only where it is set" begin
         # `x_src` names the returns that the prior reads since #1678.
         @test pe.show_fields(EmpiricalPrior()) == (:ce, :me, :horizon, :fill_limit, :x_src)

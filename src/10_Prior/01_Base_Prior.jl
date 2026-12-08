@@ -571,22 +571,25 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the fields of a prior result as a named tuple, keyed in declaration order.
+Return the fields of a prior result as a named tuple, keyed in declaration order, with the fields that `patch` names replaced.
 
 The function reads with `getfield`, so it reads only the values that `pr` stores. It does not read a name that a [`@forward_properties`](@ref) block adds. [`forward_prior`](@ref) needs this difference. `HighOrderPrior` forwards all of its `pr`, so `mu` and `sigma` are properties of it but not fields, and a patch can change only a field. The function reads the field list from the type, so a new field of a prior result type needs no change here.
+
+The patch is applied field by field, and not with `merge`. A field such as `eoc` of a [`LowOrderPrior`](@ref) has a declared type that is not concrete. Inference then cannot name the type of the named tuple of the fields. `merge` over that named tuple infers an abstract `NamedTuple`, and the constructor call after it infers an abstract result. Every caller of [`reconstruct_prior`](@ref) then dispatches its next call at run time. Field by field, the value of each name is a concrete field of `pr` or of `patch`, and the constructor call infers a concrete result.
 
 # Algorithm
 
  1. Read the field names of `typeof(pr)` into `fnames`, in declaration order.
- 2. Read each of those fields off `pr` with `getfield`, and return them as a `NamedTuple` keyed by `fnames`.
+ 2. For each name of `fnames`, read the value that `patch` gives, or else the field of `pr`. Return the values as a `NamedTuple` keyed by `fnames`.
 
 # Arguments
 
   - $(arg_dict[:pr])
+  - `patch`: Named tuple of field overrides. The default `(;)` replaces no field. The function reads only the names that are fields of `typeof(pr)`, so it does not read another name. [`forward_prior`](@ref), the entry of a caller, refuses such a name before the call.
 
 # Returns
 
-  - `vals::NamedTuple`: The fields of `pr`, keyed by name in declaration order.
+  - `vals::NamedTuple`: The fields of `pr`, with the fields that `patch` names replaced, keyed by name in declaration order.
 
 # Related
 
@@ -594,9 +597,9 @@ The function reads with `getfield`, so it reads only the values that `pr` stores
   - [`reconstruct_prior`](@ref)
   - [`AbstractPriorResult`](@ref)
 """
-function prior_field_values(pr::AbstractPriorResult)
+function prior_field_values(pr::AbstractPriorResult, patch::NamedTuple = (;))
     fnames = fieldnames(typeof(pr))
-    return NamedTuple{fnames}(getfield.((pr,), fnames))
+    return NamedTuple{fnames}(map(sym -> get(patch, sym, getfield(pr, sym)), fnames))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -632,7 +635,7 @@ The constructor checks the rest. `rr` and `fpr` must be given together or not at
  3. Enforce the binding of `chol` to `sigma`. When `patch` names `sigma` and not `chol`, and [`bound_field_is_stale`](@ref) says that `pr` holds a `chol`, raise a [`ConflictingArgumentError`](@ref).
  4. Enforce the binding of `o_X` to `rr` with the same three tests. A failure raises the second [`ConflictingArgumentError`](@ref).
  5. Enforce the binding of `ens`, `eoc`, `kld` and `ow` to `w`. When `patch` names `w`, collect into `stale` each of the four that `patch` does not name and that `pr` holds. Raise when `stale` is not empty.
- 6. Rebuild `pr` through [`reconstruct_prior`](@ref). It merges `patch` over [`prior_field_values`](@ref) and calls the keyword constructor, so every `@argcheck` of `typeof(pr)` runs on the result.
+ 6. Rebuild `pr` through [`reconstruct_prior`](@ref). It applies `patch` to the fields that [`prior_field_values`](@ref) reads and calls the keyword constructor, so every `@argcheck` of `typeof(pr)` runs on the result.
 
 # Arguments
 
@@ -1983,11 +1986,10 @@ This file defines these methods after both prior result types, because they disp
 
 # Algorithm
 
-Both methods do the same three steps. Only the constructor of step 3 is different.
+Both methods do the same two steps. Only the constructor of step 2 is different.
 
- 1. Read the fields of `pr` into a named tuple with [`prior_field_values`](@ref), keyed in declaration order.
- 2. Merge `patch` over that tuple. A field that `patch` names takes the value of the patch, and every other field keeps the value of `pr`.
- 3. Splat the merged tuple into the keyword constructor of the type, `LowOrderPrior` in the first method and `HighOrderPrior` in the second. Return the prior result that it builds. Every `@argcheck` of that constructor runs on the merged values.
+ 1. Read the fields of `pr` with `patch` applied, with [`prior_field_values`](@ref), keyed in declaration order. A field that `patch` names takes the value of the patch, and every other field keeps the value of `pr`. The patch is applied field by field, so the call infers a concrete result, see [`prior_field_values`](@ref).
+ 2. Splat the patched tuple into the keyword constructor of the type, `LowOrderPrior` in the first method and `HighOrderPrior` in the second. Return the prior result that it builds. Every `@argcheck` of that constructor runs on the patched values.
 
 # Arguments
 
@@ -2006,10 +2008,10 @@ Both methods do the same three steps. Only the constructor of step 3 is differen
   - [`HighOrderPrior`](@ref)
 """
 function reconstruct_prior(pr::LowOrderPrior, patch::NamedTuple)::LowOrderPrior
-    return LowOrderPrior(; merge(prior_field_values(pr), patch)...)
+    return LowOrderPrior(; prior_field_values(pr, patch)...)
 end
 function reconstruct_prior(pr::HighOrderPrior, patch::NamedTuple)::HighOrderPrior
-    return HighOrderPrior(; merge(prior_field_values(pr), patch)...)
+    return HighOrderPrior(; prior_field_values(pr, patch)...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
