@@ -511,9 +511,11 @@ Where:
 
 The factor is the only difference, and it does not change the ranking. [`average_centrality`](@ref) is linear in the score vector, so the average changes by the same factor.
 
-# The three `kind` values agree on these structures
+# The three `kind` values
 
-`kind = 0` counts the total degree, `kind = 1` the in-degree, and `kind = 2` the out-degree. Every graph that this library builds is undirected, and on an undirected graph the three are one number. On the same tree, `kind = 0`, `1` and `2` give the same vector. The field exists because `Graphs.jl` takes it, and it selects nothing here.
+`kind = 0` counts the total degree, `kind = 1` the in-degree, and `kind = 2` the out-degree. A network that a phylogeny estimator fits to the returns is undirected. On an undirected graph the three are one number.
+
+An [`ExogenousNetwork`](@ref) under [`OutEdges`](@ref) or [`InEdges`](@ref) gives a directed graph, and there the three differ. An edge from `A` to `B` states that `A` depends on `B`. Along the out-edges at the default `HopCount(; n = 1)`, the in-degree of an asset counts the nodes that depend on it directly. Its out-degree counts the nodes that it depends on directly.
 
 # Fields
 

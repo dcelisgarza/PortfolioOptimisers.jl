@@ -138,3 +138,20 @@ diagnostic, not a repair — the row genuinely cannot follow the door.
 - **Warn per dropped name**, or downgrade the refusal to a warning under `strict`. Refused because
   a delisting is routine and unactionable: a walk-forward would warn several times per window, for
   an event the door already announced once.
+
+## Amendment (2026-12-08)
+
+The departure is announced once, by the entry of the fit, and no longer by the door (#2710). The
+entry of a fit composes its Investable Mask from more than the prior. A `FeatureDistance` that
+cannot read an asset, a plain graph reader that meets a gap, a distance reader that refuses an
+asset and an Allocation Set whose prior does not price an asset each leave a priced asset out of
+the mask. The door saw only the composed mask, so it named each such asset as an asset that left
+the investable universe, and it named the assets of a reader that warns a second time.
+
+So `distance_reader_entry_mask`, which composes the mask, now names the assets that the prior left
+out with `announce_non_investable`, and each reader rule names the assets that it drops with its
+own cause. `investable_reduction` with a mask names nothing. Its method without a mask derives the
+mask of the prior and names its departures, as the door did. `coverage_reduction` is unchanged: a
+prior-free head has no reader rule, and its door still names its departures. The cost of a
+departure is one text, `departure_consequence`, which each of these messages appends. A fit again
+after a refusal of a distance reader passes its mask and names no asset a second time.

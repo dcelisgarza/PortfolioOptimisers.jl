@@ -153,10 +153,15 @@ end
     @test all(isnan, parity_load("Walk", "Herc1", "W"))
     rd1 = walk_rd([parity_load("Walk", "G1", "A")]; X = X)
     @test PortfolioOptimisers.readable_assets(cle.de.ape, rd1) == (1:8 .!= 4)
-    r1 = @test_logs (:info, r"\"a4\"") match_mode=:any optimise(HierarchicalEqualRiskContribution(;
-                                                                                                  cle = cle),
-                                                                rd1)
+    # The fit names a4 once, with the walk that cannot read it, and not as an asset that left
+    # the investable universe: the prior prices it (#2710).
+    unread = (:info,
+              r"1 asset\(s\) that the prior kept are left out of this fit, because a `FeatureDistance` cannot read them: \[\"a4\"\]\. Its WalkProfilePanel walks the Exogenous Graph \"g\" along its out-edges\..*liquidation charge")
+    r1 = @test_logs unread optimise(HierarchicalEqualRiskContribution(; cle = cle), rd1)
     @test r1.w[4] == 0
+    # A producer with no method of its own names itself as the cause.
+    @test occursin("Its producer, RegressionPanel, gives each a placeholder",
+                   PortfolioOptimisers.unreadable_cause(RegressionPanel(), rd1))
     rv = PortfolioOptimisers.port_opt_view(rd1, [1, 2, 3, 5, 6, 7, 8])
     @test r1.w[[1, 2, 3, 5, 6, 7, 8]] ==
           optimise(HierarchicalEqualRiskContribution(; cle = cle), rv).w
