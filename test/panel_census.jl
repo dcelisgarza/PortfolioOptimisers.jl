@@ -230,6 +230,11 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :leaf_rows_message => "a step of fit_rows_message: the count of covered_asset_count",
                                            :covered_asset_count => "counts the flags of coverage_flags: the active mask and the returns",
                                            :high_order_rows_message => "fit_rows_message over the co-moment estimators of a high order prior",
+                                           # The row limit of a robust fit about a given centre (#2672, #2706): the
+                                           # panel reaches fit_rows_message and leaf_rows_message alone.
+                                           :fixed_centre_rows_message => "the row limit of a fit at a given centre: passes the panel to fit_rows_message or leaf_rows_message",
+                                           :s_fit_message => "a step of the row limit of an SCovariance: passes the panel to leaf_rows_message and s_start_rows_message",
+                                           :s_start_rows_message => "the row limit of the start of an S estimate: passes the panel to fit_rows_message or fixed_centre_rows_message",
                                            # The fallback of an online reader (#2501): the caller fits the window in `f`.
                                            :covered_window_fit => "reads coverage_flags after a raise of the fit of the caller, whose consumer the caller is",
                                            # An export of every stored cell. FeatureDistance reads the stack of feature_matrix
