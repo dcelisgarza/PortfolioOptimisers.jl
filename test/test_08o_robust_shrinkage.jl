@@ -1221,6 +1221,32 @@ end
         @test tib(Wu, aweights(wu)) ≈ 1 / 3
         @test POR.tyler_intensity_bound(Wu, wu) ≈ 2 / 3
         @test POR.tyler_intensity_bound(Wu, ones(6)) ≈ tib(Wu, nothing)
+        # A line through the centre that holds two observations or more (#2722). Two of four
+        # observations that are the middle pair of each column lie opposite about the median.
+        # The span then has three dimensions, but the line holds half the weight, so the
+        # shape needs an intensity above 1 - 4/(2p), not 1 - 3/p.
+        rng = StableRNG(7)
+        a, b = 0.001 .* randn(rng, 6), 0.001 .* randn(rng, 6)
+        X4 = vcat(a', b', (0.03 .+ 0.01 .* rand(rng, 6))', (-0.03 .- 0.01 .* rand(rng, 6))')
+        W4 = target_coordinates(X4)
+        @test POR.tyler_intensity_bound(W4, ones(4)) ≈ 2 / 3
+        @test rank(W4; rtol = sqrt(eps())) == 3
+        # The joint location moves, so the line through the pilot centre does not bind it.
+        @test POR.tyler_intensity_bound(W4, ones(4), nothing) ≈ tib(W4, nothing, false)
+        @test_throws "needs an intensity above 0.66666" cov(pen(0.6; me = med), X4)
+        @test isposdef(cov(pen(0.7; me = med), X4))
+        for rule in (ConditionNumberIntensity(), SphericityIntensity(), OracleIntensity(),
+                     AsymptoticIntensity())
+            res = @test_nowarn StatsAPI.fit(pen(rule; me = med), X4)
+            @test res.intensity > 2 / 3
+        end
+        # Equal rows have one direction, and the line weighs the weights of its rows.
+        u = randn(StableRNG(8), 6)
+        We = vcat(u', u', 2 .* u', randn(StableRNG(9), 2, 6))
+        @test POR.tyler_intensity_bound(We, ones(5)) ≈ 1 - 5 / 18
+        @test POR.tyler_intensity_bound(We, [1.0, 2, 1, 1, 1]) ≈ 1 - 6 / 24
+        # An observation at the centre leaves the sums of the fit, so it adds no weight.
+        @test POR.tyler_intensity_bound(vcat(zeros(1, 6), We), ones(6)) ≈ 1 - 5 / 18
         # With more observations than assets the bound reads no span. Rows on a plane then
         # make the fixed point singular, whose error names no fixed centre.
         Wp = randn(StableRNG(4), 5, 2) * randn(StableRNG(5), 2, 3)

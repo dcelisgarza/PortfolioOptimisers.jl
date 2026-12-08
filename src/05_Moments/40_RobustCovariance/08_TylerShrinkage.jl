@@ -129,7 +129,9 @@ The shape reads the direction of each centred observation alone. The rank thus r
 
 The map to the coordinates of the target can leave the two directions of a median of two observations opposite only to a rounding error. The default tolerance of a rank reads them as two dimensions. With ``n > p`` the method reads no rank.
 
-The method reads two subspaces alone: a line that holds one observation, and the span of all of them. A subspace of a lower dimension that holds more than its share of the weight raises the bound above both. When two of four observations are the middle pair of each column, they are opposite about the median, on one line. Equal rows also lie on one line. The bound is then below the intensity at which the shape exists.
+About a centre off the hull, the method also reads the lines through the centre. Rows of equal or opposite directions lie on one line. When two of four observations are the middle pair of each column, they are opposite about the median. Equal rows, such as days with no return, have one direction too. Let ``w_L`` be the largest weight of a line, and ``W'`` the weight of the observations away from the centre. The line holds ``w_L`` of ``W'``, so the bound is at least ``1 - W'/(p w_L)``. In general position the line holds one observation, and the bound is that of the weights.
+
+The method reads no other subspace. A plane that holds more than its share of the weight raises the bound further. So do equal rows with ``n > p`` or about a centre in the hull. The bound is then below the intensity at which the shape exists.
 
 # Arguments
 
@@ -172,9 +174,27 @@ function tyler_intensity_bound(W::MatNum, wt::VecNum, off_hull::Option{Bool} = t
     nrm = sqrt.(sum(abs2, Y; dims = 2))
     Y ./= ifelse.(iszero.(nrm), one(eltype(nrm)), nrm)
     r = LinearAlgebra.rank(Y; rtol = sqrt(eps(real(eltype(Y)))))
-    # A subspace of a lower dimension can hold more than its share of the weight. The bound
-    # does not read it (#2722).
-    return max(lo, one(lo) - r * one(lo) / p)
+    lo = max(lo, one(lo) - r * one(lo) / p)
+    away = findall(!iszero, vec(nrm))
+    if !isequal(off_hull, true) || isempty(away)
+        return lo
+    end
+    # A line through the centre holds the rows of equal or opposite directions (#2722). The
+    # rank reads two such rows as one dimension when their angle is below `2 sqrt(eps)`. An
+    # observation at the centre leaves the sums of the fit, so it adds no weight.
+    Z = permutedims(view(Y, away, :))
+    v = wt[findall(!iszero, wt)][away]
+    tol2 = 4 * eps(real(eltype(Z)))
+    # The products of the directions keep the pairs at an angle below 60 degrees, or above
+    # 120, so the exact gap is read for few pairs. A product near one loses the small angle
+    # to rounding, which the gap keeps.
+    G = transpose(Z) * Z
+    gap(i, j) = min(sum(k -> abs2(Z[k, i] - Z[k, j]), axes(Z, 1)),
+                    sum(k -> abs2(Z[k, i] + Z[k, j]), axes(Z, 1)))
+    on_line(i, j) = 2 * abs(G[j, i]) >= one(eltype(G)) && gap(i, j) <= tol2
+    wl = maximum(i -> sum(j -> on_line(i, j) ? v[j] : zero(eltype(v)), axes(Z, 2)),
+                 axes(Z, 2))
+    return max(lo, one(lo) - sum(v) / (p * wl))
 end
 """
     assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number, W::MatNum,
