@@ -231,6 +231,33 @@ res_2 = cross_val_predict(Resume(res_1), rd, online)
 `Resume` works on a copy of every state. `res_1` does not change, and you can resume it any number
 of times.
 
+## 5. A blend of estimators
+
+A [`Blend`](@ref) takes the weighted mean of the weights of its members, and it runs online as
+well. [`partial_fit!`](@ref) of a `Blend` steps each member by its own rule, so the prior of
+each member updates, and `optimise(blend)` with no data reads out the mean of the members as they
+stand. A [`Blend`](@ref) of two optimisers over the walk-forward of section 1 gives the weights of
+the batch run, fold by fold.
+=#
+
+blend = Blend(; members = [hrp, InverseVolatility(; pe = pe)])
+b_blend = cross_val_predict(blend, rd, batch)
+o_blend = cross_val_predict(blend, rd, online)
+
+weights(o_blend) == weights(b_blend)
+
+#=
+`Online(blend; max_history)` declares the refit of the whole blend instead. It sits in a step of a
+[`Pipeline`](@ref), keeps one buffer of the rows capped at `max_history`, and fits no member
+until it reads out. The cap gives a rolling window, as in section 2. We compare it with the
+batch rolling window.
+=#
+
+blend_cap = Pipeline(; steps = [Online(blend; max_history = 100)])
+weights(cross_val_predict(blend_cap, rd, stepped)) ==
+weights(cross_val_predict(blend, rd, rolling))
+
+#=
 ## Where to go next
 
   - [The online walk-forward example](@ref example-the-online-walk-forward-one-estimator-updated-fold-by-fold)

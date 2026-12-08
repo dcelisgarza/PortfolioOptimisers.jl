@@ -135,7 +135,108 @@ res_ssr = optimise(SubsetResampling(; pe = pr,
                                     seed = 42), rd)
 
 #=
-## 5. Comparing the allocations
+## 5. A sub-portfolio that fails
+
+A meta-optimiser solves many sub-portfolios, and one of them can fail on its own. A solver can
+declare an inner problem infeasible, or return weights that are not finite. By default one failed
+sub-portfolio fails the meta-optimiser, and its fallback `fb` runs. The `min_solved` keyword of
+[`NestedClustered`](@ref), [`Stacking`](@ref) and [`SubsetResampling`](@ref) lets the
+meta-optimiser answer when enough sub-portfolios solved. It takes a [`CountOf`](@ref) or a
+[`FractionOf`](@ref) of the sub-portfolios. The meta-optimiser drops the sub-portfolios that
+failed and logs a warning that names them. Its return code then holds the return code of each
+one, in `retcode.res`.
+
+!!! warning "State a count or a fraction with its wrapper"
+    A plain `1` is a count, and any other plain number is a fraction. A plain `1.0` is refused
+    as ambiguous, because a search grid promotes the count `1` to `1.0`. Write `CountOf(1)` or
+    `FractionOf(1.0)` when the value comes from a grid.
+
+We make a sub-portfolio that always fails. It asks for an expected return of one, a hundred
+percent a day, and no long-only portfolio reaches it, so its solve is infeasible. The other
+three sub-portfolios are the minimum-variance fit, the [`HierarchicalRiskParity`](@ref) fit and
+the [`InverseVolatility`](@ref) fit.
+=#
+
+bad = MeanRisk(;
+               opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                   ret = ArithmeticReturn(;
+                                                          settings = JuMPReturnsSettings(;
+                                                                                         lb = 1.0))))
+hrp = HierarchicalRiskParity(; opt = HierarchicalOptimiser(; pe = pr))
+iv = InverseVolatility(; pe = pr)
+opto = MeanRisk(; obj = MinimumRisk(), opt = jopto)
+
+res_stk_fail = optimise(Stacking(; pe = pr, opti = [MeanRisk(; opt = jopti), hrp, bad, iv],
+                                 opto = opto), rd)
+res_stk_drop = optimise(Stacking(; pe = pr, opti = [MeanRisk(; opt = jopti), hrp, bad, iv],
+                                 opto = opto, min_solved = FractionOf(0.75)), rd)
+(typeof(res_stk_fail.retcode), typeof(res_stk_drop.retcode))
+
+#=
+With the default, the failed sub-portfolio fails the stack. With `min_solved = FractionOf(0.75)`,
+three of the four must solve, and they do. The meta-optimiser drops the third one.
+
+The first property is that a dropped sub-portfolio is as if it was never there. The outer
+problem has no return series for it, so the outer weight of the dropped sub-portfolio is zero,
+and the stack equals the stack of the other three. The check compares the two.
+=#
+
+res_stk_ref = optimise(Stacking(; pe = pr, opti = [MeanRisk(; opt = jopti), hrp, iv],
+                                opto = opto), rd)
+@assert res_stk_fail.retcode isa OptimisationFailure
+@assert res_stk_drop.retcode isa OptimisationSuccess
+@assert iszero(res_stk_drop.reso.w[3])
+@assert res_stk_drop.reso.w[[1, 2, 4]] ≈ res_stk_ref.reso.w
+@assert res_stk_drop.w ≈ res_stk_ref.w
+
+#=
+The zero is the column of the dropped sub-portfolio. The vector `reso.w` of the outer weights
+holds one entry for each sub-portfolio in the order of `opti`, and a dropped one has a zero. The
+list `retcode.res.opti` holds the return code of each sub-portfolio, and shows which one failed.
+=#
+
+[typeof(rc).name.name for rc in res_stk_drop.retcode.res.opti]
+
+#=
+[`NestedClustered`](@ref) works in the same way over its clusters. A cluster whose inner solve
+fails gets a zero weight, and the outer optimiser allocates across the other clusters.
+[`SubsetResampling`](@ref) counts its subsets. It averages the weights of the subsets that
+solved, with a weight of one over their number, so the average keeps the budget.
+
+We ask each subset for a return that only the subsets with the best asset can reach. About three
+tenths of the subsets fail. The default fails the whole resampling, and `FractionOf(0.5)` averages
+the subsets that solved.
+=#
+
+using Statistics
+
+mu = vec(mean(rd.X; dims = 1))
+level = (sort(mu)[end] + sort(mu)[end - 1]) / 2
+hard = MeanRisk(;
+                opt = JuMPOptimiser(; slv = slv,
+                                    ret = ArithmeticReturn(;
+                                                           settings = JuMPReturnsSettings(;
+                                                                                          lb = level))))
+function resample(min_solved)
+    return SubsetResampling(; pe = pr, opt = hard, subset_size = 0.7, n_subsets = 10,
+                            rng = StableRNG(123), seed = 42, min_solved = min_solved)
+end
+res_ssr_fail = optimise(resample(FractionOf(1)), rd)
+res_ssr_drop = optimise(resample(FractionOf(0.5)), rd)
+
+@assert res_ssr_fail.retcode isa OptimisationFailure
+@assert res_ssr_drop.retcode isa OptimisationSuccess
+@assert sum(res_ssr_drop.w) ≈ 1
+count(rc -> rc isa OptimisationSuccess, res_ssr_drop.retcode.res.opti)
+
+#=
+Fewer sub-portfolios than `min_solved` asks for fails the meta-optimiser as before, and its
+fallback `fb` runs. A fallback that replaces a failed sub-portfolio, set on the inner
+optimiser, runs before the meta-optimiser counts it as failed.
+=#
+
+#=
+## 6. Comparing the allocations
 
 The plain fit, NCO and subset resampling target minimum variance. The stacked portfolio
 combines three inner portfolios by minimum variance, and only one of them, the `MeanRisk` fit,
@@ -152,7 +253,7 @@ pretty_table(DataFrame(; :assets => rd.nx, :MinVar => res_bench.w, :NCO => res_n
              formatters = [resfmt])
 
 #=
-## 6. Visualising the compositions
+## 7. Visualising the compositions
 
 The plot stacks the same four allocations, with the plain minimum-variance fit first.
 =#
