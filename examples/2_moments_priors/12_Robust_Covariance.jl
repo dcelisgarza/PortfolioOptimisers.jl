@@ -130,6 +130,7 @@ println("Factor of the small-sample correction: ", round.(extrema(ssc_ratio); di
 @assert fit(MCDCovariance(), Xb).sigma == mcd.sigma
 @assert fit(MCDCovariance(; alg = FastMCD(; seed = 42)), Xb).sigma == fast.sigma
 @assert minimum(ssc_ratio) > 1 && maximum(ssc_ratio) - minimum(ssc_ratio) < 1e-10
+@assert all(all(r.outlier[bad]) for r in (fast, raw, raw_nossc, soft))
 @assert all(in((0, 1)), mcd.w)
 @assert any(w -> 0 < w < 1, soft.w)
 
@@ -472,13 +473,15 @@ A robust fit that cannot answer for the values of its data raises a [`SingularFi
 window with fewer rows than the estimator needs raises a `DomainError` instead, as section 4
 shows. The stale asset of section 8 also defeats [`MMCovariance`](@ref).
 
-A prior catches the first error. It returns `NaN` moments with a warning that names the cause. A
-solve over that prior fails, so [`optimise`](@ref) runs the fallback `fb` of the optimiser.
+A prior answers both cases in the same way. It checks the rows before the fit, and it catches the
+error of the fit. It then returns `NaN` moments with a warning that names the cause. A solve over
+that prior fails, so [`optimise`](@ref) runs the fallback `fb` of the optimiser.
 =#
 
 mm_error = raises(() -> cov(MMCovariance(), Xs))
 rds = ReturnsResult(; nx = rd.nx, X = Xs, ts = rd.ts)
 failed_prior = prior(EmpiricalPrior(; ce = MMCovariance()), rds)
+short_prior = prior(EmpiricalPrior(; ce = TylerCovariance()), short)
 
 function robust_mv(fb)
     return MeanRisk(; r = Variance(), obj = MinimumRisk(),
@@ -496,6 +499,7 @@ pretty_table(DataFrame("Fallback" => ["nothing", "InverseVolatility()"],
 
 @assert mm_error isa SingularFitError
 @assert all(isnan, failed_prior.sigma)
+@assert all(isnan, short_prior.sigma)
 @assert no_fallback.retcode isa OptimisationFailure
 @assert with_fallback.retcode isa OptimisationSuccess
 

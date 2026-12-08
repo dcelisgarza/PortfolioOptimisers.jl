@@ -152,11 +152,12 @@ plot_stacked_bar_composition([r for (_, r) in ress], rd;
 #=
 ## 5. An estimator from another package
 
-A slot that takes a variance estimator takes any `StatsBase.CovarianceEstimator`, so an estimator
-of another package works without a wrapper. [`KendallCovariance`](@ref) takes its correlations from
-Kendall's rank correlation and its volatilities from the estimator in `ve`. We give it the
-`SimpleCovariance` of `StatsBase`, with and without the correction of the divisor, next to the
-default of the library.
+Many estimators read the volatilities of the assets from a variance estimator in their field `ve`.
+When the docstring of that field says so, it takes any `StatsBase.CovarianceEstimator`, so an
+estimator of another package works without a wrapper. [`KendallCovariance`](@ref) takes its
+correlations from Kendall's rank correlation and its volatilities from the estimator in `ve`. We
+give it the `SimpleCovariance` of `StatsBase`, with and without the correction of the divisor,
+next to the default of the library.
 =#
 
 using StatsBase, Statistics

@@ -731,9 +731,9 @@ the factor returns here.
 `ce` estimates those correlations. A robust `ce`, such as [`MCDCovariance`](@ref), needs rows with
 no block of filled gaps. It therefore reads a core of the assets, and two settings handle the rest.
 
-  - `mincore` is the share or number of observations at which an asset must have a return to join the
-    core. The default is `FractionOf(0.5)`, more than half. A [`CountOf`](@ref) states a number of
-    observations, and `nothing` sets no bound. An asset that is not active on every date stays
+  - `mincore` is the share or number of observations at which an asset must have a return to join
+    the core. The default is `FractionOf(0.5)`, more than half. A [`CountOf`](@ref) states a number
+    of observations, and `nothing` sets no bound. An asset that is not active on every date stays
     outside the core.
   - `scomp` states the correlations of an asset outside the core. [`DiagonalCompletion`](@ref), the
     default, gives it none. [`PairwiseCompletion`](@ref) fits `ce` on each pair over the dates that
@@ -768,6 +768,7 @@ pretty_table(DataFrame("Setting" => first.(settings),
 
 @assert partners(robust[1], thin) == 0 && partners(robust[1], late) == 0
 @assert partners(robust[2], thin) > 0 && partners(robust[3], thin) > 0
+@assert partners(robust[2], late) == 0 && partners(robust[3], late) == 0
 @assert partners(robust[4], thin) > 0 && partners(robust[4], late) > 0
 
 #=

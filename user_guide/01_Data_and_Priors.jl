@@ -185,8 +185,9 @@ A distance for clustering and an uncertainty set read a robust estimator as they
 The page [Robust covariance estimation](@ref example-robust-covariance-estimation) runs each of
 these on returns with bad days.
 
-A variance slot, such as `ve` of [`KendallCovariance`](@ref), takes any
-`StatsBase.CovarianceEstimator`, one of another package included.
+The variance slot `ve` of many estimators, such as [`KendallCovariance`](@ref), takes any
+`StatsBase.CovarianceEstimator`, one of another package included. The docstring of the field
+says so where it does.
 [`covariance_forecast_evaluation`](@ref) scores such an estimator too, as the page
 [Covariance Estimation](@ref example-covariance-estimation) shows.
 
