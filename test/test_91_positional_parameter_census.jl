@@ -52,6 +52,16 @@ reads_closure(xs) = map((x::S{<:Any, Int}) -> x.a, xs)
 reads_inner(x::Vector{S{T, T} where {T <: Real}}) = x
 # The members of a `Union` are alternatives, so `T` relates no two positions here.
 reads_union(x::Union{S{T, Int}, S{T, Float64}}) where {T} = x
+# `@eval` of an expression with no line writes each method at `none:0`.
+for (f, T) in ((:no_line_int, Int), (:no_line_float, Float64))
+    @eval $(Expr(:(=), Expr(:call, f, Expr(:(::), :x, :(S{<:Any, $T}))), :x))
+end
+# A macro that drops the lines writes its closure at `none:0`, and the census names the method
+# that makes the closure.
+macro noline(ex)
+    return esc(Base.remove_linenums!(ex))
+end
+closure_in_macro(xs) = @noline map((x::S{<:Any, Int}) -> x.a, xs)
 # A constructor for some of the parameters reads them in its first slot.
 S{Nothing}(b::Vector{B}) where {B} = S(nothing, b)
 end
@@ -89,7 +99,8 @@ end
                        "reads_twice" => [1], "reads_nested" => [2], "S" => [1],
                        "reads_kw_body" => [2], "reads_kw_type" => [1],
                        "reads_closure" => [2], "reads_inner" => [1, 2],
-                       "reads_union" => [2])
+                       "reads_union" => [2], "no_line_int" => [2], "no_line_float" => [2],
+                       "closure_in_macro" => [2])
             # `S{Nothing}(b)` is the one constructor that reads.
             @test [ps for (m, ps) in c.readers["S"] if constructor(m)] == [[1]]
             @test c.fields["S"] == Dict(1 => ["a"], 2 => ["b"])

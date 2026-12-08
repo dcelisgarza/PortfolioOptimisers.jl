@@ -325,6 +325,85 @@ struct Census
 end
 
 """
+    lowered(m::Method) -> Union{Nothing, Core.CodeInfo}
+
+The lowered body of `m`, or `nothing` when it is not available, as for a generated function.
+"""
+function lowered(m::Method)
+    try
+        return Base.uncompressed_ast(m)
+    catch
+        return nothing
+    end
+end
+
+"""
+    closure_name(m::Method) -> Union{Nothing, Core.TypeName}
+
+The name of the closure type whose call `m` is, or `nothing` when `m` is no closure.
+"""
+function closure_name(m::Method)
+    sig = Base.unwrap_unionall(m.sig)
+    if isempty(sig.parameters)
+        return nothing
+    end
+    T = Base.unwrap_unionall(sig.parameters[1])
+    return T isa DataType && startswith(string(T.name.name), '#') ? T.name : nothing
+end
+
+"""
+    closure_makers(ms, mods) -> Dict{Core.TypeName, Method}
+
+For each closure type of `mods`, the method of `ms` whose lowered body names it, that is the
+method that makes the closure.
+"""
+function closure_makers(ms, mods)
+    out = Dict{Core.TypeName, Method}()
+    for m in ms
+        ci = lowered(m)
+        if ci === nothing
+            continue
+        end
+        function visit(x)
+            if x isa Expr
+                foreach(visit, x.args)
+            elseif x isa GlobalRef &&
+                   startswith(string(x.name), '#') &&
+                   isconst(x.mod, x.name)
+                T = Base.unwrap_unionall(getglobal(x.mod, x.name))
+                if T isa DataType && parentmodule(T) in mods
+                    out[T.name] = m
+                end
+            end
+            return nothing
+        end
+        foreach(visit, ci.code)
+    end
+    return out
+end
+
+"""
+    located(m::Method, makers) -> Method
+
+The method that names where `m` is: `m` itself, or for a closure with no line, the method that
+makes it, as `makers` maps them.
+"""
+function located(m::Method, makers::AbstractDict)
+    for _ in 1:8
+        if m.line > 0
+            return m
+        end
+        T = closure_name(m)
+        maker = T === nothing ? nothing : get(makers, T, nothing)
+        if maker === nothing
+            return m
+        end
+        m = maker
+    end
+    return m
+end
+
+"""
     census(mods) -> Census
 
 The census of the methods of the modules `mods`. The first module is the package, and the others
@@ -334,20 +413,36 @@ function census(mods)
     fields = Dict{String, Dict{Int, Vector{String}}}()
     # A definition with default arguments writes one method per arity at one line, and a
     # definition with keywords writes its keyword body there too. The census names the
-    # definition once, by the method that `shown_before` picks.
-    defs = Dict{String, Dict{Tuple{Symbol, Int32}, Vector{Int}}}()
-    shown = Dict{Tuple{Symbol, Int32}, Method}()
-    for m in library_methods(mods)
-        at = (m.file, m.line)
+    # definition once, by the method that `shown_before` picks. A method that `@eval` or a
+    # macro writes with no line sits at `none:0`. A closure there is named by the method that
+    # makes it, and any other such method by itself.
+    defs = Dict{String, Dict{Tuple{Symbol, Int32, UInt}, Vector{Int}}}()
+    shown = Dict{Tuple{Symbol, Int32, UInt}, Method}()
+    ms = library_methods(mods)
+    reads = filter!(r -> !isempty(r.second), [m => positions_read(m, mods) for m in ms])
+    # The makers cost a read of every body, so the census finds them only for a reader that
+    # needs one.
+    makers = if any(r -> r.first.line <= 0 && closure_name(r.first) !== nothing, reads)
+        closure_makers(ms, mods)
+    else
+        Dict{Core.TypeName, Method}()
+    end
+    location(m) = (m.file, m.line, m.line > 0 ? zero(UInt) : objectid(m))
+    for m in ms
+        src = located(m, makers)
+        at = location(src)
         old = get(shown, at, nothing)
-        if old === nothing || shown_before(m, old)
-            shown[at] = m
+        if old === nothing || shown_before(src, old)
+            shown[at] = src
         end
-        for (D, i) in positions_read(m, mods)
+    end
+    for (m, rs) in reads
+        at = location(located(m, makers))
+        for (D, i) in rs
             key = struct_key(D, mods)
             map = get!(() -> Dict{Int, Vector{String}}(), fields, key)
             map[i] = parameter_fields(D)[i]
-            byline = get!(() -> Dict{Tuple{Symbol, Int32}, Vector{Int}}(), defs, key)
+            byline = get!(() -> Dict{Tuple{Symbol, Int32, UInt}, Vector{Int}}(), defs, key)
             ps = get!(() -> Int[], byline, at)
             if !(i in ps)
                 push!(ps, i)
