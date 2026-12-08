@@ -419,7 +419,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { long_sentence = 4, summary_long = 1, words = 1279 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { long_sentence = 19, modal = 2, so_opener = 5, words = 3615 }
 "src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { long_sentence = 5, summary_long = 1, words = 7147 }
-"src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { long_sentence = 7, modal = 1, so_opener = 2, summary_link = 1, summary_long = 1, unknown_section = 3, words = 3942 }
+"src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { long_sentence = 7, modal = 1, so_opener = 2, summary_link = 1, summary_long = 1, unknown_section = 3, words = 4018 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { long_sentence = 9, long_paragraph = 1, modal = 1, so_opener = 11, private_word = 13, unknown_section = 6, words = 4447 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { long_sentence = 2, so_opener = 3, words = 925 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { long_sentence = 25, long_paragraph = 2, modal = 1, so_opener = 7, private_word = 1, bold_label = 1, summary_link = 3, summary_long = 1, unknown_section = 6, words = 6425 }
