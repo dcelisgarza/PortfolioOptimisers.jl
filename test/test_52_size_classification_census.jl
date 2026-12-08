@@ -281,18 +281,19 @@ end
         ADR 0074 pairs a dead row with an unnamed file of equal measurement and carries the row to
         the new path. The refresh printed the pair and then measured the new path against no row,
         so a pure rename of a file over the threshold took the threshold as its ceiling and was
-        refused as a rise (#2714). The threshold of the committed rulings is 500.
+        refused as a rise (#2714). The threshold of the committed rulings is 500. A row records
+        `code` alone, so the pair reads no other count.
         =#
         counts(n) = Dict("code" => n, "doc" => 3, "comment" => 1, "blank" => 2,
                          "include" => 0, "total" => n + 6)
-        row(n) = Dict(k => v for (k, v) in counts(n) if k != "include")
+        row(n) = Dict("code" => n)
         m(files) = (; files = collect(keys(files)), counts = files,
                     provenance = ["julia" => "1", "julia_syntax" => "1", "commit" => "x"])
         recorded = Dict("file" => Dict("src/old.jl" => row(800)))
         text = redirect_stdout(devnull) do
             return S.render(m(Dict("src/new.jl" => counts(800))), recorded, false)
         end
-        @test occursin("\"src/new.jl\" = { code = 800,", text)
+        @test occursin("\"src/new.jl\" = { code = 800 }", text)
         @test !occursin("src/old.jl", text)
         # A file that pairs with no row is an added file, and over the threshold it is refused.
         @test_throws S.CodeHealth.RefreshRefused redirect_stdout(devnull) do
@@ -367,13 +368,13 @@ end
         @test haskey(baseline["provenance"], "julia_syntax")
         rows = baseline["file"]
         @test !isempty(rows)
+        # A row records `code` alone. The other counts drifted from the tree with no reader, and
+        # a drifted row stopped a rename from pairing (#2714).
         bad_keys = [f
                     for (f, r) in rows
-                    if !all(k -> (haskey(r, k) || k == "include") && get(r, k, 0) isa Int,
-                            S.ROW_NUMBERS)]
+                    if sort!(collect(keys(r))) != collect(S.ROW_NUMBERS) ||
+            !(r["code"] isa Int)]
         @test isempty(bad_keys)
-        bad_sum = [f for (f, r) in rows if sum(get(r, k, 0) for k in S.KINDS) != r["total"]]
-        @test isempty(bad_sum)
         @test all(f -> S.CodeHealth.in_scope(f), keys(rows))
     end
 end

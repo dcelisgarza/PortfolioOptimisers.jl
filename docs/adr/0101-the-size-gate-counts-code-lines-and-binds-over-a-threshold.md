@@ -146,3 +146,22 @@ A workflow of its own would pay the checkout and the instantiate a second time f
   A file over the threshold is a candidate for a split, and a split is a person's judgement.
 - The classification depends on JuliaSyntax, so `julia_syntax` is a provenance field of the
   baseline. A ratchet against a moving tokeniser measures nothing.
+
+## Amendment (2026-12-08): a row records `code` alone, and a rename carries its ceiling
+
+A row of `code_health/size_baseline.toml` reads `"src/…/File.jl" = { code = 313 }`. The example
+above also shows `doc`, `comment`, `blank` and `total`, and issue #2621 later added `include`.
+Issue #2714 removed the five. No gate and no script read them from the baseline: the step summary
+and the `measure` verb print the counts of the tree, and
+`test/test_52_size_classification_census.jl` checks the partition on the tree too. Only the rename
+pairing of [ADR 0074](0074-the-baseline-row-set-is-total-and-a-rename-pairs-by-measurement.md)
+read them, and that made a rename fail to pair. A refresh records a fall only when someone runs it
+([ADR 0073](0073-the-code-health-baseline-is-four-toml-files.md)), so the five counts drifted from
+the tree while `check` stayed green: on 5bf2dbb872f a `refresh` rewrote 44 rows. A pure rename of
+a file with a drifted row did not pair.
+
+A rename now pairs on `code` alone. The pairing stays safe by the arithmetic of ADR 0074, because
+a pair carries a number equal to the measured one. The refresh also carries the paired row to the
+new path. Before #2714 it printed the pair and then measured the new path against no row, so the
+rename of a file over the threshold took the threshold as its ceiling and was refused as a rise.
+The measurement still counts the five kinds, because `code` is what the partition leaves.
