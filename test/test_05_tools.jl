@@ -501,6 +501,16 @@ end
     # A vector with no finite entry has no entry to skip to, and the measure reads it whole.
     @test isnan(PO.finite_vec_to_real_measure(MeanValue(), [NaN, NaN]))
     @test PO.finite_vec_to_real_measure(0.5, [NaN, NaN]) == 0.5
+    # A cut that keeps only entries of zero weight leaves no weighted sample, and each
+    # weighted measure answers `NaN` (ADR 0229). The median raised an `ArgumentError` (#2708).
+    wz = aweights([0.0, 1.0, 0.0])
+    for M in (MeanValue, MedianValue, StdValue, VarValue)
+        @test isnan(PO.finite_vec_to_real_measure(M(; w = wz), [1.0, NaN, 3.0]))
+    end
+    @test isnan(PO.vec_to_real_measure(MedianValue(; w = aweights(zeros(2))),
+                                       [1.0f0, 3.0f0]))
+    @test PO.vec_to_real_measure(MedianValue(; w = aweights(zeros(2))), [1.0f0, 3.0f0]) isa
+          Float32
 end
 @testset "The view and index seam selects the axis its verb names" begin
     using PortfolioOptimisers, Test, StatsBase, LinearAlgebra

@@ -285,7 +285,7 @@ end
         @test_throws DomainError PO.qn_scale([-Inf, 1.0, 2.0, 3.0])
         cause = "the centre of the robust fit is not finite, got 6 of its 6 entries"
         # Weights with no entry above zero raise in the fit of the mean (#2707).
-        wcause = "the observation weights of the fit have no entry above zero over the window"
+        wcause = "the observation weights have no entry above zero over the window"
         @test_throws wcause PO.robust_centre(SimpleExpectedReturns(; w = ZeroSumWeights()),
                                              X)
         @test_throws SingularFitError PO.robust_centre(nothing, X; mean = fill(NaN, 1, 6))
@@ -329,7 +329,7 @@ end
 @testset "A weighted fit over a window with no positive weight raises a SingularFitError (#2707)" begin
     X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:40, j in 1:4]
     x = X[:, 1]
-    cause = "the observation weights of the fit have no entry above zero over the window"
+    cause = "the observation weights have no entry above zero over the window"
     # The helper fails fast without its fix, so the cases below run only when it passes.
     guard = @test_throws cause PO.fit_observation_weights(ZeroSumWeights(), X; dims = 1)
     if guard isa Test.Pass
@@ -405,7 +405,7 @@ end
 @testset "A consumer of a fit over no positive weight does not stop (review of #2673)" begin
     X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001i * (j == 1) for i in 1:40, j in 1:4]
     rd = ReturnsResult(; nx = string.(1:4), X = X)
-    cause = "the observation weights of the fit have no entry above zero over the window"
+    cause = "the observation weights have no entry above zero over the window"
     # The location of the `NaN` estimate of a prior is its `mu`, also in the horizon arm. The
     # location of the fit raised the cause that the prior had caught.
     for horizon in (nothing, 5)

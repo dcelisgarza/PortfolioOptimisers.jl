@@ -558,6 +558,48 @@ PO._optimise(::EmptyRefusal2503, x::Symbol; kwargs...) = x
           0
 end
 
+@testset "A gap that cuts the weights of a risk measure to zeros fails the solve (#2708)" begin
+    # The solve cuts the fixed weights of its tree at the observations that a Shared Series
+    # gap keeps. Valid weights whose only positive entry sits on the gap sum to zero after the
+    # cut, and the constructor of the cut raised a `DomainError` inside the solve, so the
+    # fallback chain did not run. The evaluation now raises a `SingularFitError`, which the
+    # solve reads as the failure of the window.
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    Bg = copy(Bv0)
+    Bg[gap] = NaN
+    rdg = ReturnsResult(; nx = nx, X = X0, nb = ["BM"], B = Bg, ts = ts0)
+    epx = EmpiricalPrior(; x_src = ExcessSource())
+    cle = ClustersEstimator(; x_src = ExcessSource())
+    wg = zeros(T)
+    wg[gap] = 1.0
+    r = ConditionalValueatRisk(; w = aweights(wg))
+    rv = PO.shared_series_estimator(r, keep, T)
+    @test iszero(sum(rv.w))
+    @test_throws SingularFitError rv(X0[keep, 1])
+    heads = (fb -> MeanRisk(; r = r, opt = JuMPOptimiser(; pe = epx, slv = slv), fb = fb),
+             fb -> HierarchicalRiskParity(; r = r, opt = HierarchicalOptimiser(; pe = epx),
+                                          ser = HierarchicalSeriation(; cle = cle), fb = fb))
+    for mk in heads
+        res = optimise(mk(nothing), rdg)
+        @test isa(res.retcode, OptimisationFailure)
+        @test all(isnan, res.w)
+        @test occursin("no entry above zero", res.retcode.res)
+        # The fallback chain runs, in a solve and in the step of a Pipeline.
+        resf = optimise(mk(EqualWeighted()), rdg)
+        @test resf.w == fill(1 / N, N)
+        @test isa(resf.fb[1][2].retcode, OptimisationFailure)
+        @test fit(Pipeline(; steps = (mk(EqualWeighted()),)), rdg).w == fill(1 / N, N)
+    end
+    # A weight above zero on a kept observation keeps the solve.
+    wk = copy(wg)
+    wk[1] = 1.0
+    rk = ConditionalValueatRisk(; w = aweights(wk))
+    @test isa(optimise(MeanRisk(; r = rk, opt = JuMPOptimiser(; pe = epx, slv = slv)), rdg).retcode,
+              OptimisationSuccess)
+end
+
 @testset "An online walk-forward with a prior carry reads a gap as the batch walk-forward (#2513)" begin
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                  check_sol = (; allow_local = true, allow_almost = true),
