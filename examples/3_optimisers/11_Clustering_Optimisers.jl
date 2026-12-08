@@ -169,6 +169,212 @@ covariance, and [`factory`](@ref) gives it the covariance of the prior.
 rv = factory(Variance(), pr)
 plot_risk_contribution(rv, res_hrp, rd)
 
+#=
+## 7. The seriation slot
+
+HRP and SCHRP bisect an order of the assets, and the `ser` field holds what gives the order. It
+takes a seriation estimator, which [`seriate`](@ref) runs on the data, or a seriation result,
+which the optimiser uses as it is. Section 3 passed a [`HierarchicalSeriation`](@ref), whose
+order is the leaf order of the dendrogram. [`SpectralSeriation`](@ref) orders the assets with no
+tree, by their coordinates in the leading eigenspace of a Laplacian of the distances.
+[`FixedSeriationResult`](@ref) is an order that you state, such as an order by sector or an order
+that another implementation gave.
+
+We run HRP under the spectral order and under a sector order, and compare them with the
+dendrogram order of section 3. A spectral seriation reads the returns, so it takes the
+[`ReturnsResult`](@ref) as the second argument.
+=#
+
+res_spec = optimise(HierarchicalRiskParity(; opt = opt, ser = SpectralSeriation(),
+                                           r = Variance()), rd)
+
+sector = Dict("AAPL" => "Tech", "AMD" => "Tech", "MSFT" => "Tech", "BAC" => "Financials",
+              "JPM" => "Financials", "CVX" => "Energy", "XOM" => "Energy",
+              "RRC" => "Energy", "GE" => "Industrials", "BBY" => "Discretionary",
+              "HD" => "Discretionary", "KO" => "Staples", "PEP" => "Staples",
+              "PG" => "Staples", "WMT" => "Staples", "JNJ" => "Health", "LLY" => "Health",
+              "MRK" => "Health", "PFE" => "Health", "UNH" => "Health")
+sector_order = sortperm([sector[a] for a in rd.nx])
+res_sector = optimise(HierarchicalRiskParity(; opt = opt,
+                                             ser = FixedSeriationResult(;
+                                                                        order = sector_order),
+                                             r = Variance()))
+
+pretty_table(DataFrame(; :assets => rd.nx, :Dendrogram => res_hrp.w,
+                       :Spectral => res_spec.w, :Sector => res_sector.w);
+             formatters = [resfmt])
+
+#=
+The three orders put the assets in three sequences, so the halves of each split differ, and so do
+the weights. Each result keeps its seriation result in the property `ser`, and the order is the
+property `order`. The check below states what the slot reads. HRP reads the order and nothing
+else, so a [`FixedSeriationResult`](@ref) that holds the order of another result gives that
+result's weights exactly.
+=#
+
+res_fixed = optimise(HierarchicalRiskParity(; opt = opt,
+                                            ser = FixedSeriationResult(;
+                                                                       order = res_spec.ser.order),
+                                            r = Variance()))
+@assert isperm(res_spec.ser.order) && res_fixed.w == res_spec.w
+@assert res_hrp.w != res_spec.w
+
+#=
+A spectral result also reports how reliable its order is. `multiplicity` is the dimension of the
+eigenspace. At 1 the coordinates are fixed up to a sign, which the library fixes by a rule. Above
+1, or at a gap near zero between the two largest eigenvalues, a small change of the distances can
+change the order, and the fit gives no warning, so read the two numbers when the order matters.
+=#
+
+(multiplicity = res_spec.ser.multiplicity, gap = res_spec.ser.gap)
+
+#=
+### The memory of a spectral order in a walk-forward
+
+The sign of a coordinate is arbitrary, so two fits on nearly the same data can give an order and
+its reverse. The recursive bisection of a reversed order is not the bisection of the order, so a
+reversal moves the weights, by up to 2.3 percentage points at the first fold below.
+A [`SpectralSeriation`](@ref) keeps a memory of its last fit in the
+field `cache`, a [`SpectralSeriationState`](@ref). The next fit projects the coordinates of the
+memory onto its own eigenspace, which keeps the orientation, and it breaks a tie by the order of
+the memory. The online walk-forward writes the memory back after each fold. We seed the memory
+with the reverse of the order that a first fit gives, and run the walk-forward with and without
+the seed. Every fold of the seeded run then gives the reverse of the order of the unseeded run,
+so the memory carried the orientation through the whole walk.
+=#
+
+sr0 = seriate(SpectralSeriation(), pr)
+flipped = SpectralSeriationState(; coordinates = -sr0.coordinates,
+                                 order = reverse(sr0.order))
+cv = OnlineIndexWalkForward(120, 5)
+function spectral_hrp(cache)
+    return HierarchicalRiskParity(;
+                                  opt = HierarchicalOptimiser(;
+                                                              pe = Online(EmpiricalPrior())),
+                                  ser = SpectralSeriation(; cache = cache))
+end
+pred_a = cross_val_predict(spectral_hrp(nothing), rd, cv)
+pred_b = cross_val_predict(spectral_hrp(flipped), rd, cv)
+orders_a = [p.res.ser.order for p in pred_a.pred]
+orders_b = [p.res.ser.order for p in pred_b.pred]
+@assert seriate(SpectralSeriation(; cache = flipped), pr).order == reverse(sr0.order)
+@assert all(orders_b .== reverse.(orders_a))
+@assert pred_a.opt.ser.cache.order == orders_a[end]
+
+(folds = length(orders_a),
+ largest_weight_gap = maximum(abs, pred_b.pred[1].res.w - pred_a.pred[1].res.w))
+
+#=
+The walk-forward returns the estimator that it threaded in `opt`, and its `ser.cache` holds the
+order of the last fold. A [`Pipeline`](@ref) carries the memory to its optimisation step too, and
+gives the same orders as the bare walk.
+=#
+
+pipe = Pipeline(;
+                steps = ("prior" => Online(EmpiricalPrior()),
+                         "opt" => HierarchicalRiskParity(; ser = SpectralSeriation())))
+pred_pipe = cross_val_predict(pipe, rd, cv)
+@assert pred_pipe.opt.steps[end].ser.cache isa SpectralSeriationState
+@assert [p.res.ser.order for p in pred_pipe.pred] == orders_a
+
+#=
+## 8. Linkages, and a tree with inversions
+
+[`HClustAlgorithm`](@ref) takes the linkage of the tree in the field `linkage`, [`WardLinkage`](@ref) by
+default. Three more are [`WeightedLinkage`](@ref), whose merged cluster sits at the mean of the two
+distances, and [`CentroidLinkage`](@ref) and [`MedianLinkage`](@ref), whose distance is the
+distance between centres. The last two can give an inversion, a merge that sits lower than a merge
+below it. A plot of the raw heights shows each inversion. We cluster the assets under the four
+linkages and count the inversions.
+=#
+
+linkages = ["Ward" => WardLinkage(), "Weighted" => WeightedLinkage(),
+            "Centroid" => CentroidLinkage(), "Median" => MedianLinkage()]
+clrs = Dict(name =>
+                clusterise(ClustersEstimator(; alg = HClustAlgorithm(; linkage = l)), pr.X)
+            for (name, l) in linkages)
+function inversions(h)
+    return count(v -> any(c -> c > 0 && h.heights[c] > h.heights[v], h.merges[v, :]),
+                 eachindex(h.heights))
+end
+pretty_table(DataFrame("Linkage" => first.(linkages),
+                       "Inversions" => [inversions(clrs[n].res) for n in first.(linkages)],
+                       "Clusters selected" => [clrs[n].k for n in first.(linkages)]))
+@assert inversions(clrs["Ward"].res) == 0 && inversions(clrs["Weighted"].res) == 0
+@assert inversions(clrs["Centroid"].res) > 0 && inversions(clrs["Median"].res) > 0
+
+#=
+`Clustering.cutree` replays the merges in the order of the raw heights, so it needs a parent after
+its children and throws a `BoundsError` on an inversion. [`cut_dendrogram`](@ref) cuts in the order of
+[`cophenetic_heights`](@ref), which are the raw heights made monotone, so it gives exactly `k`
+clusters on any tree. On a tree with no inversion the two agree.
+=#
+
+hc = clrs["Centroid"].res
+using Clustering
+cutree_error = try
+    Clustering.cutree(hc; k = 4)
+catch err
+    typeof(err)
+end
+labels = cut_dendrogram(hc, 4)
+@assert cutree_error == BoundsError && length(unique(labels)) == 4
+@assert cut_dendrogram(clrs["Ward"].res, 4) == Clustering.cutree(clrs["Ward"].res; k = 4)
+(cutree = cutree_error, cluster_sizes = [count(==(c), labels) for c in 1:4])
+
+#=
+The clustering that HERC reads cuts its tree with the same function, so a centroid tree runs
+through HERC. The clustering estimator goes in the field `cle`.
+=#
+
+res_herc_centroid = optimise(HierarchicalEqualRiskContribution(; opt = opt,
+                                                               cle = ClustersEstimator(;
+                                                                                       alg = HClustAlgorithm(;
+                                                                                                             linkage = CentroidLinkage())),
+                                                               ri = Variance(),
+                                                               ro = Variance()))
+@assert sum(res_herc_centroid.w) ≈ 1 && res_herc_centroid.clr.k == clrs["Centroid"].k
+
+#=
+## 9. The number of clusters
+
+HERC, and any use of a [`ClustersEstimator`](@ref) on a hierarchical tree, picks the number of
+clusters with [`OptimalNumberClusters`](@ref). Its field `max_k` is the largest count that the
+search considers. It takes an integer, a function of the number of assets, or `nothing`, which
+means the square root of the number of assets rounded down. Its field `alg` holds the score.
+[`SecondOrderDifference`](@ref) takes `centre`. With `centre = false`, each second-order
+difference names the smallest of its three counts. With `centre = true`, it names the centre
+count. We select the count on the centroid tree over three ceilings and both settings of `centre`.
+On this tree, `centre = false` selects 4, the ceiling of the default search, under all three
+ceilings. `centre = true` selects 2 under the default ceiling and 5 under the other two, so a
+ceiling that you state can change the count.
+=#
+
+N = size(rd.X, 2)
+ceilings = ["square root" => nothing, "10" => 10, "half the assets" => (n -> n ÷ 2)]
+function select_k(max_k, centre)
+    return clusterise(ClustersEstimator(;
+                                        alg = HClustAlgorithm(;
+                                                              linkage = CentroidLinkage()),
+                                        onc = OptimalNumberClusters(; max_k = max_k,
+                                                                    alg = SecondOrderDifference(;
+                                                                                                centre = centre))),
+                      pr.X).k
+end
+ks = DataFrame("Ceiling" => first.(ceilings),
+               "centre = false" => [select_k(last(c), false) for c in ceilings],
+               "centre = true" => [select_k(last(c), true) for c in ceilings])
+pretty_table(ks)
+
+@assert all(<=(floor(Int, sqrt(N))), ks[1, 2:3])
+@assert all(<=(10), ks[2, 2:3]) && all(<=(N ÷ 2), ks[3, 2:3])
+
+#=
+A function of the number of assets keeps the ceiling in step with the universe, so it needs no
+edit when the universe changes size. The function must return an integer of at least 1, and the
+search lowers the result to the number of assets when it is larger.
+=#
+
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Page runs end-to-end once the risk-contribution measure is factory-populated. HRP,
 #src   HERC and the three-point SCHRP gamma sweep all solve; SCHRP γ=0 reproduces HRP and

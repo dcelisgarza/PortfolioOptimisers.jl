@@ -245,6 +245,52 @@ clustering a distance matrix that you measured elsewhere. [`ExogenousNetwork`](@
 as the network of the phylogeny and centrality constraints. See
 [Exogenous graphs](@ref example-exogenous-graphs) for each of these.
 
+### 3.3 The order, the linkage and the number of clusters
+
+Three settings of a clustering optimiser change its weights without changing its family.
+
+The `ser` field of HRP and SCHRP holds the seriation that orders the assets for the bisection.
+[`HierarchicalSeriation`](@ref) reads the leaf order of a dendrogram, [`SpectralSeriation`](@ref)
+orders the assets with no tree, and a [`FixedSeriationResult`](@ref) is an order that you state.
+A seriation estimator takes the returns, so the call passes `rd`.
+=#
+
+res_spec = optimise(HierarchicalRiskParity(; opt = hopt, ser = SpectralSeriation(),
+                                           r = Variance()), rd)
+res_fixed = optimise(HierarchicalRiskParity(; opt = hopt,
+                                            ser = FixedSeriationResult(;
+                                                                       order = res_spec.ser.order),
+                                            r = Variance()))
+@assert isperm(res_spec.ser.order) && res_fixed.w == res_spec.w
+
+#=
+The `linkage` of an [`HClustAlgorithm`](@ref) names how the tree merges clusters.
+[`CentroidLinkage`](@ref) and [`MedianLinkage`](@ref) can give a tree with an inversion, a merge
+that sits lower than a merge below it. [`cut_dendrogram`](@ref) cuts such a tree into exactly `k`
+clusters, where `Clustering.cutree` throws a `BoundsError`.
+
+The `max_k` field of [`OptimalNumberClusters`](@ref) is the largest number of clusters that the
+search considers. It takes an integer, or a function of the number of assets, so the ceiling follows
+the universe. [`SecondOrderDifference`](@ref) takes `centre`, which names the centre count of
+each second-order difference instead of the smallest.
+=#
+
+clr_centroid = clusterise(ClustersEstimator(;
+                                            alg = HClustAlgorithm(;
+                                                                  linkage = CentroidLinkage()),
+                                            onc = OptimalNumberClusters(;
+                                                                        max_k = n -> n ÷ 2,
+                                                                        alg = SecondOrderDifference(;
+                                                                                                    centre = true))),
+                          pr.X)
+@assert length(unique(cut_dendrogram(clr_centroid.res, clr_centroid.k))) == clr_centroid.k
+@assert clr_centroid.k <= size(pr.X, 2) ÷ 2
+
+#=
+See [Clustering Optimisers](@ref example-clustering-optimisers) for the weights under each order, a
+count of the inversions of each linkage, the memory of a spectral order in a walk-forward, and the
+number of clusters under each ceiling.
+
 ## 4. Meta-optimisers
 
 A meta-optimiser combines other optimisers. [`NestedClustered`](@ref) (NCO) runs an inner
