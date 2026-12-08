@@ -1360,6 +1360,7 @@ Observation weights for a cross-validation need a [`DynamicAbstractWeights`](@re
  1. Permute and reshape `Z` to `observations × (assets · features)`, so that the observation axis is the first axis of a matrix, as the returns hold it.
  2. Resolve `w` against that matrix with [`get_observation_weights`](@ref), along its first axis.
  3. Check the resolved length against the count of observations of `Z`, unless the resolution gave `nothing`.
+ 4. Check that the resolved weights have an entry above zero with [`fit_observation_weights`](@ref). Weights with none give the collapse no value: a weighted mean divides zero by zero, and a weighted median has no weight to split. A view can cut fixed weights to such a window, and a [`DynamicAbstractWeights`](@ref) can resolve to zeros. The weights are then a value of the window, and they raise a [`SingularFitError`](@ref). A solve over the distance falls back.
 
 # Arguments
 
@@ -1369,6 +1370,7 @@ Observation weights for a cross-validation need a [`DynamicAbstractWeights`](@re
 # Validation
 
   - `length(w) == size(Z, 3)` after the resolution. Raises a `DimensionMismatch` that names both lengths.
+  - The resolved weights have an entry above zero. Otherwise [`fit_observation_weights`](@ref) raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -1382,14 +1384,14 @@ Observation weights for a cross-validation need a [`DynamicAbstractWeights`](@re
   - [`DynamicAbstractWeights`](@ref)
 """
 function collapse_weights(w::Option{<:ObsWeights}, Z::Arr3Num)
-    w = get_observation_weights(w,
-                                reshape(permutedims(Z, (3, 1, 2)), size(Z, 3),
-                                        size(Z, 1) * size(Z, 2)); dims = 1)
+    Zm = reshape(permutedims(Z, (3, 1, 2)), size(Z, 3), size(Z, 1) * size(Z, 2))
+    w = get_observation_weights(w, Zm; dims = 1)
     if !isnothing(w)
         @argcheck(length(w) == size(Z, 3),
                   DimensionMismatch("length(w) == size(Z, 3) must hold. Got\nlength(w) => $(length(w))\nsize(Z, 3) => $(size(Z, 3)).\nCross-fold weighting requires a DynamicAbstractWeights, which resolves against the feature window it is given."))
     end
-    return w
+    # The length check names a wrong length before the check of the values (#2715).
+    return fit_observation_weights(w, Zm; dims = 1)
 end
 """
     feature_distance(de::FeatureDistance, Z::Arr3Num, dims::Integer)

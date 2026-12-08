@@ -478,3 +478,206 @@ end
                                                                                            "stub"))))
     @test_throws "stub" fit_preprocessing(stub, rd)
 end
+# Dynamic weights that resolve to ones, the control of a dynamic weight with a positive entry.
+struct OneSumWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::OneSumWeights,
+                                                     X::PortfolioOptimisers.MatNum;
+                                                     dims::Int = 1, kwargs...)
+    return StatsBase.aweights(ones(size(X, dims)))
+end
+function PortfolioOptimisers.get_observation_weights(::OneSumWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return StatsBase.aweights(ones(length(X)))
+end
+function zero_weight_fixture()
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001 * (j == 1) for i in 1:40, j in 1:4]
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    return X, ReturnsResult(; nx = string.(1:4), X = X), slv
+end
+# The solve over a fit with no value falls back, and the failure names the cause.
+function falls_back_with(est, rd, cause)
+    res = with_logger(NullLogger()) do
+        return optimise(est, rd)
+    end
+    return isa(res, NaiveOptimisationResult) &&
+           isa(res.fb[1][2].retcode, OptimisationFailure) &&
+           occursin(cause, string(res.fb[1][2].retcode.res))
+end
+@testset "An available-case fit with no positive weight on any asset raises (#2715)" begin
+    X, rd, slv = zero_weight_fixture()
+    Xn = copy(X)
+    Xn[1:5, 1] .= NaN
+    rdn = ReturnsResult(; nx = string.(1:4), X = Xn)
+    cvg = CoveragePolicy()
+    cause = "the observation weights have no entry above zero on the valid observations of any asset"
+    for w in (aweights(zeros(40)), fweights(zeros(Int, 40)), ZeroSumWeights())
+        @test_throws cause mean(SimpleExpectedReturns(; w = w, cvg = cvg), Xn)
+        @test_throws cause var(SimpleVariance(; w = w, cvg = cvg), Xn)
+        @test_throws cause var(SimpleVariance(; w = w, cvg = cvg), Xn[:, 1])
+        @test_throws cause std(SimpleVariance(; w = w, cvg = cvg), Xn)
+        for alg in (FullMoment(), SemiMoment())
+            @test_throws cause cov(Covariance(; alg = alg, w = w, cvg = cvg), Xn)
+            @test_throws cause cor(Covariance(; alg = alg, w = w, cvg = cvg), Xn)
+            @test_throws cause PO.coskewness(Coskewness(; alg = alg, w = w, cvg = cvg), Xn)
+            @test_throws cause PO.cokurtosis(Cokurtosis(; alg = alg, w = w, cvg = cvg), Xn)
+        end
+    end
+    # A block with no valid entry is a matter of coverage, so the weights pass it.
+    @test isnothing(PO.assert_weighted_assets(fill(NaN, 3, 2), falses(3, 2),
+                                              aweights(zeros(3))))
+    # Each arm of a prior gives the `NaN` estimate with the cause. The prior raised the
+    # `DomainError` of its count, and a solve and an online step stopped on it.
+    me = SimpleExpectedReturns(; w = ZeroSumWeights(), cvg = cvg)
+    ce = PortfolioOptimisersCovariance(; ce = Covariance(; w = ZeroSumWeights(), cvg = cvg))
+    for pe in (EmpiricalPrior(; me = me), EmpiricalPrior(; ce = ce),
+               EmpiricalPrior(; me = me, ce = ce))
+        pr = @test_logs((:warn,
+                         Regex("EmpiricalPrior prices no asset of the window, and returns the `NaN` estimate: $cause")),
+                        match_mode = :any, prior(pe, rdn))
+        @test PO.prices_no_asset(pr)
+        # The solve over the `NaN` estimate fails on the prior, and the warning names the cause.
+        @test falls_back_with(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                       fb = EqualWeighted()), rdn, "")
+    end
+    # An online step falls back too.
+    pe = EmpiricalPrior(; me = me, ce = ce)
+    step = with_logger(NullLogger()) do
+        est = PO.update_online_estimator(MeanRisk(;
+                                                  opt = JuMPOptimiser(; pe = PO.Online(pe),
+                                                                      slv = slv),
+                                                  fb = EqualWeighted()))
+        return optimise(PO.partial_fit!(est, rdn))
+    end
+    @test isa(step, NaiveOptimisationResult)
+    # A deferred sigma of a risk measure falls back too. It raised a `PosDefException`.
+    r = Variance(; sigma = Covariance(; w = ZeroSumWeights(), cvg = cvg))
+    @test falls_back_with(MeanRisk(; r = r, opt = JuMPOptimiser(; slv = slv),
+                                   fb = EqualWeighted()), rd, cause)
+end
+@testset "Entropy pooling over prior probabilities with no positive entry (#2715)" begin
+    X, rd, slv = zero_weight_fixture()
+    cause = "the observation weights have no entry above zero over the window"
+    sets = UniverseSets(; dict = Dict("nx" => string.(1:4)))
+    mv = LinearConstraintEstimator(; val = "1 >= 0.001")
+    for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+        # The constructor keeps such weights. It raised the `ArgumentError` of a `NaN` entry.
+        pe = EP(; w = aweights(zeros(40)), mu_views = mv, sets = sets)
+        @test pe.w == zeros(40)
+        @test sum(EP(; w = aweights(fill(2.0, 40))).w) ≈ 1
+        # A view that cuts the weights to zeros builds too.
+        cut = PO.obs_weights_view(EP(; w = aweights([ones(20); zeros(20)])), 21:40)
+        @test iszero(sum(cut.w))
+        name = string(nameof(EP))
+        pr = @test_logs((:warn,
+                         Regex("$name prices no asset of the window, and returns the `NaN` estimate: $cause")),
+                        match_mode = :any, prior(pe, rd))
+        @test PO.prices_no_asset(pr)
+        @test all(isnan, pr.mu)
+        @test falls_back_with(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                       fb = EqualWeighted()), rd, "")
+    end
+end
+@testset "A calibration rule over weights with no positive entry raises (#2715)" begin
+    X, rd, slv = zero_weight_fixture()
+    pr = prior(EmpiricalPrior(), rd)
+    cause = "the observation weights have no entry above zero over the window"
+    for w in (aweights(zeros(40)), ZeroSumWeights())
+        @test_throws cause PO.effective_sample_size(pr, w)
+        @test_throws cause PO.scenario_sample_size(pr, w)
+        # The rule named a mean-term scale of `NaN`, a wrong cause.
+        @test_throws cause PO.resolve_calibration_slot(PO.TailTermParity(), :l, pr, w, slv,
+                                                       PO.CalibrationContext(;
+                                                                             alpha = 0.05))
+        # Each measure raised a `DomainError` on a `NaN` slot, and the solve stopped.
+        for r in (ConditionalValueatRisk(; alpha = PO.RateSignificance(), w = w),
+                  ConditionalValueatRisk(; alpha = PO.CountOf(2), w = w),
+                  DistributionallyRobustConditionalValueatRisk(; r = PO.RateRadius(), w = w),
+                  DistributionallyRobustConditionalValueatRisk(; l = PO.TailTermParity(), w = w))
+            @test falls_back_with(MeanRisk(; r = r, opt = JuMPOptimiser(; slv = slv),
+                                           fb = EqualWeighted()), rd, cause)
+        end
+    end
+    @test PO.effective_sample_size(pr, aweights(ones(40))) ≈ 40
+end
+@testset "A logarithmic return over weights with no positive entry (#2715)" begin
+    X, rd, slv = zero_weight_fixture()
+    pr = prior(EmpiricalPrior(), rd)
+    w = fill(0.25, 4)
+    cause = "the return expression of the model holds `NaN`"
+    # Dynamic weights raised a `MethodError` in `expected_return`, also positive ones.
+    @test expected_return(LogarithmicReturn(; w = OneSumWeights()), w, pr) ≈
+          expected_return(LogarithmicReturn(), w, pr)
+    for wz in (aweights(zeros(40)), ZeroSumWeights())
+        # The value was `NaN` with no cause.
+        @test_throws "the observation weights have no entry above zero" expected_return(LogarithmicReturn(;
+                                                                                                          w = wz),
+                                                                                        w,
+                                                                                        pr)
+        # A solve that reads the return falls back. The constant of the objective or the
+        # bound was `NaN`, and JuMP stopped the solve.
+        ret = LogarithmicReturn(; w = wz)
+        for obj in
+            (MaximumReturn(), MaximumRatio(), MaximumUtility(), PO.MaximumElementReturn(1))
+            @test falls_back_with(MeanRisk(; obj = obj,
+                                           opt = JuMPOptimiser(; slv = slv, ret = ret),
+                                           fb = EqualWeighted()), rd, cause)
+        end
+        bound = LogarithmicReturn(; w = wz, settings = JuMPReturnsSettings(; lb = 0.0))
+        @test falls_back_with(MeanRisk(; opt = JuMPOptimiser(; slv = slv, ret = bound),
+                                       fb = EqualWeighted()), rd, cause)
+        # A solve that does not read the return keeps its weights.
+        res = optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv, ret = ret)), rd)
+        ref = optimise(MeanRisk(;
+                                opt = JuMPOptimiser(; slv = slv, ret = LogarithmicReturn())),
+                       rd)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test res.w ≈ ref.w
+    end
+    model = PO.JuMP.Model()
+    PO.JuMP.@variable(model, x[1:2])
+    nan_ret = PO.JuMP.@expression(model, Statistics.mean(x, aweights(zeros(2))))
+    @test_throws cause PO.assert_return_value(nan_ret)
+    @test_throws cause PO.set_return_bounds!(model, 1, nan_ret, [0.0, 0.1])
+    ok_ret = PO.JuMP.@expression(model, sum(x))
+    @test PO.assert_return_value(ok_ret) === ok_ret
+end
+@testset "A feature collapse over weights with no positive entry raises (#2715)" begin
+    X, _, slv = zero_weight_fixture()
+    cause = "the observation weights have no entry above zero over the window"
+    V = [cos(0.3i + 0.17t * i) + 2 for t in 1:40, i in 1:4]
+    mkrd(a) = ReturnsResult(; nx = string.(1:4), X = X,
+                            pnl = AssetPanel(;
+                                             pf = [NumericPanelField(; name = "a",
+                                                                     vals = V)], amsk = a,
+                                             emsk = a))
+    de(alg) = FeatureDistance(; alg = alg, metric = PO.Distances.Euclidean(), sel = ["a"])
+    herc(d; kw...) = HierarchicalEqualRiskContribution(; cle = ClustersEstimator(; de = d),
+                                                       fb = EqualWeighted(), kw...)
+    Z = randn(StableRNG(7), 4, 2, 40)
+    @test_throws cause PO.collapse_weights(ZeroSumWeights(), Z)
+    @test_throws DimensionMismatch PO.collapse_weights(aweights(zeros(5)), Z)
+    @test PO.collapse_weights(aweights(ones(40)), Z) == aweights(ones(40))
+    A = trues(40, 4)
+    A[1:5, 1] .= false
+    cvg = CoveragePolicy()
+    pec = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = cvg),
+                         ce = PortfolioOptimisersCovariance(;
+                                                            ce = Covariance(;
+                                                                            me = SimpleExpectedReturns(;
+                                                                                                       cvg = cvg),
+                                                                            cvg = cvg)))
+    for w in (aweights(zeros(40)), ZeroSumWeights())
+        # A mean collapse raised a `DomainError` on a `NaN` distance, a median collapse an
+        # `ArgumentError`, and the active rows an `ArgumentError`. Each stopped the solve.
+        for est in (herc(de(AggregateFeatures(; w = w))),
+                    herc(de(AggregateFeatures(; w = w, alg = MedianCollapse()))),
+                    herc(de(AggregateDistances(; w = w))))
+            @test falls_back_with(est, mkrd(trues(40, 4)), cause)
+        end
+        @test falls_back_with(herc(de(AggregateDistances(; w = w));
+                                   opt = HierarchicalOptimiser(; pe = pec)), mkrd(A), cause)
+    end
+end
