@@ -109,6 +109,20 @@ fits one, and
 [Cross-sectional factor model through a Pipeline](@ref example-cross-sectional-factor-model-through-a-pipeline)
 gets the same weights through a [`Pipeline`](@ref).
 
+Three settings of a [`CrossSectionalFactorPrior`](@ref) matter on a universe with gaps, and with a
+robust estimator of the residual correlations, which the prior reads when `t` is above zero.
+
+  - `ufmask`: a factor return that no asset supports on a date is a gap to the factor prior under
+    [`MaskedUnfittedReturn`](@ref), the default.
+  - `mincore`: a robust `ce` reads only the assets with enough observations, a [`CountOf`](@ref) of
+    rows or a [`FractionOf`](@ref) of them.
+  - `scomp`: the correlations of the other assets. [`DiagonalCompletion`](@ref), the default, sets
+    them to zero, and [`PairwiseCompletion`](@ref) fits each pair on the rows that it shares.
+
+Rows that arrive over time need no fit from the start. [`partial_fit!`](@ref) adds them to the
+fitted prior, with any `ve`. Of the two pages above, the first shows the three settings and the
+second the update.
+
 [`EmpiricalPrior`](@ref) holds a covariance estimator in its field `ce`, and you can change it for
 another, such as a denoised covariance or the Gerber covariance. The page
 [Covariance Estimation](@ref example-covariance-estimation) compares them. A
@@ -120,7 +134,63 @@ sample does, as the page
 multiply an exponentially weighted estimate by a factor that measures how far the recent
 standardised returns are from their usual size.
 
-## 4. A first look at the data
+## 4. A prior that resists bad days
+
+A few extreme rows can decide the sample mean and the sample covariance. Choose a robust estimator
+when those rows are data errors, or an episode that you do not want to price. Keep the sample
+moments when the extreme days are the risk that you want to measure. A robust covariance goes in
+the `ce` slot, and [`RobustExpectedReturns`](@ref) in the `me` slot, which takes the location of a
+robust fit.
+
+| Estimator | Choose it when |
+|:--------- |:-------------- |
+| [`MCDCovariance`](@ref) | Bad rows come in clusters, and you want a flag for each row. |
+| [`MMCovariance`](@ref), [`SCovariance`](@ref) | You want soft weights, and less loss on clean data with `MMCovariance`. |
+| [`TylerCovariance`](@ref) | The tails are heavy and the bad rows are scattered. |
+| `shr` of [`TylerCovariance`](@ref) or [`MCDCovariance`](@ref) | The window has no more observations than assets. |
+
+`fit(ce, rd.X)` gives a [`RobustCovarianceResult`](@ref), which holds the squared distance `d2`,
+the weight `w` and the flag `outlier` of each row. We fit a robust prior and count the rows that
+the MCD flags.
+=#
+
+robust = prior(EmpiricalPrior(; ce = MCDCovariance(), me = RobustExpectedReturns()), rd)
+mcd = fit(MCDCovariance(), rd.X)
+
+pretty_table(DataFrame("Rows" => size(rd.X, 1), "Flagged by the MCD" => count(mcd.outlier));
+             title = "Outlier flags of the one year sample")
+
+@assert robust.sigma ≈ mcd.sigma
+@assert robust.mu == mcd.mu
+
+#=
+The defaults answer most cases. These settings change them.
+
+  - The MCD takes its search from [`DetMCD`](@ref) or [`FastMCD`](@ref), its second step from
+    [`MCDReweighting`](@ref) or [`BisquareReweighting`](@ref), and its small-sample factor from
+    [`MCDSmallSampleCorrection`](@ref).
+  - The S estimate takes `rho` from [`BisquareRho`](@ref), or [`RockeRho`](@ref) for many assets,
+    and its search from [`DetS`](@ref), [`FastS`](@ref) or [`RobustStartS`](@ref). The MM estimate
+    tunes its second step to [`ShapeEfficiency`](@ref) or [`LocationEfficiency`](@ref).
+  - Ties and short windows can defeat a fit. [`DropExactFit`](@ref), [`DropDegenerateStart`](@ref),
+    [`FiniteSampleRightSide`](@ref) or [`AsymptoticRightSide`](@ref), and [`ClimbJointFit`](@ref),
+    [`FixPilotCentre`](@ref) or [`BisectJointFit`](@ref) state what the fit does then.
+  - Each setting can hold a [`TimeDependent`](@ref) schedule, which a cross-validation resolves at
+    each fold.
+  - A fit that cannot answer for the values of its data raises a [`SingularFitError`](@ref). A prior
+    turns it into `NaN` moments with a warning, and [`optimise`](@ref) then runs the fallback `fb`
+    of the optimiser.
+
+A distance for clustering and an uncertainty set read a robust estimator as they read any other.
+The page [Robust covariance estimation](@ref example-robust-covariance-estimation) runs each of
+these on returns with bad days.
+
+A variance slot, such as `ve` of [`KendallCovariance`](@ref), takes any
+`StatsBase.CovarianceEstimator`, one of another package included.
+[`covariance_forecast_evaluation`](@ref) scores such an estimator too, as the page
+[Covariance Estimation](@ref example-covariance-estimation) shows.
+
+## 5. A first look at the data
 
 [`plot_prior`](@ref) shows a prior in one figure: the expected returns, the volatility of each
 asset and the correlation matrix. Look at it before you optimise, to find an asset with an

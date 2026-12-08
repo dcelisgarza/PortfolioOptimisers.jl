@@ -28,6 +28,7 @@ every number below against an answer fixed before the estimator ran.
     the directions the factors do not span.
  5. Run the same optimiser through a [`WalkForward`](@ref) under a factor mandate.
  6. Compute a predicted and a realised factor attribution of the book.
+ 7. Set what the prior does with a factor that has no asset, and with an asset that has few returns.
 
 !!! tip "When to reach for this"
     Reach for a cross-sectional factor model when your view is about asset traits rather than
@@ -672,6 +673,108 @@ pretty_table(DataFrame("Family" => rr.fam, "Factor" => rr.nf,
              formatters = [numfmt], title = "By factor")
 
 #=
+## 7. Factors and assets with little data
+
+Three settings of the prior state what happens where the panel is thin. We build a variant of the
+estimator of section 2 that changes one setting at a time.
+
+### A factor with no asset
+
+Suppose that no energy company lists before observation 351. Until then, the regression of each date
+has no asset that loads on the energy factor, and the factor return it states for that date comes
+from no data. `ufmask` says how the factor prior `pe` reads such a value.
+[`MaskedUnfittedReturn`](@ref), the default, reads it as a gap, and
+[`UnmaskedUnfittedReturn`](@ref) reads it as an observation of the factor.
+=#
+
+function variant(; kwargs...)
+    return CrossSectionalFactorPrior(; factors = factors,
+                                     families = ["industry" => nothing],
+                                     neutralise = ["style" => "industry"],
+                                     wa = BlendedInverseVarianceWeights(; lambda = 0.5),
+                                     rfe = forecast, lambda = 1.0, c = 1.0, kwargs...)
+end
+
+energy = findall(isone, view(syn.B, :, findfirst(isequal("industry=Energy"), syn.nf)))
+amsk_energy = copy(rd.pnl.amsk)
+amsk_energy[1:350, energy] .= false
+rd_energy = ReturnsResult(; nx = rd.nx, ts = rd.ts, X = ifelse.(amsk_energy, rd.X, NaN),
+                          pnl = AssetPanel(; pf = rd.pnl.pf, amsk = amsk_energy,
+                                           emsk = amsk_energy))
+
+factor_prior = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
+                              ce = ExpWeightedCovariance())
+masked = prior(variant(; pe = factor_prior), rd_energy)
+unmasked = prior(variant(; pe = factor_prior, ufmask = UnmaskedUnfittedReturn()), rd_energy)
+
+energy_k = findfirst(isequal("industry=Energy"), masked.rr.nf)
+unfitted = count(any, eachrow(masked.rr.csr.uf))
+annual(p) = sqrt(252 * p.fpr.sigma[energy_k, energy_k])
+
+pretty_table(DataFrame("ufmask" => ["MaskedUnfittedReturn", "UnmaskedUnfittedReturn"],
+                       "Dates with no data for a factor" => [unfitted, unfitted],
+                       "Energy factor volatility" => [annual(masked), annual(unmasked)]);
+             formatters = [numfmt], title = "The energy factor, which starts late")
+
+@assert unfitted > 0
+@assert annual(masked) > annual(unmasked)
+
+#=
+The unmasked fit averages dates with no data into the volatility of the factor, and states less
+risk than the dates with data show. Under the default, the factor prior warns that it filled the
+gaps in its scenarios. It fits the factor returns, so what its message calls an asset is a column of
+the factor returns here.
+
+### An asset with few returns under a robust estimator
+
+`t` keeps each correlation between idiosyncratic returns whose size is above the threshold, and
+`ce` estimates those correlations. A robust `ce`, such as [`MCDCovariance`](@ref), needs rows with
+no block of filled gaps. It therefore reads a core of the assets, and two settings handle the rest.
+
+  - `mincore` is the share or number of observations at which an asset must have a return to join the
+    core. The default is `FractionOf(0.5)`, more than half. A [`CountOf`](@ref) states a number of
+    observations, and `nothing` sets no bound. An asset that is not active on every date stays
+    outside the core.
+  - `scomp` states the correlations of an asset outside the core. [`DiagonalCompletion`](@ref), the
+    default, gives it none. [`PairwiseCompletion`](@ref) fits `ce` on each pair over the dates that
+    the two share, when there are at least `minobs` of them.
+
+We remove three returns in five from one asset that is listed from the start, and take the last
+asset to list as the second case.
+=#
+
+thin = N ÷ 5 + 1
+late = argmax([findfirst(view(rd.pnl.amsk, :, i)) for i in 1:N])
+X_thin = copy(rd.X)
+X_thin[[t for t in 1:T if t % 5 < 3], thin] .= NaN
+rd_thin = ReturnsResult(; nx = rd.nx, ts = rd.ts, X = X_thin, pnl = rd.pnl)
+
+settings = ["mincore = FractionOf(0.5)" => (;),
+            "mincore = nothing" => (; mincore = nothing),
+            "mincore = CountOf(60)" => (; mincore = CountOf(60)),
+            "scomp = PairwiseCompletion()" => (; scomp = PairwiseCompletion())]
+robust = [prior(variant(; t = 0.05, ce = MCDCovariance(), kw...), rd_thin)
+          for (_, kw) in settings]
+
+function partners(p, i)
+    S = p.rr.esigma
+    return count(j -> j != i && abs(S[i, j]) > 0.05 * sqrt(S[i, i] * S[j, j]), 1:N)
+end
+
+pretty_table(DataFrame("Setting" => first.(settings),
+                       "Thin asset" => [partners(p, thin) for p in robust],
+                       "Late asset" => [partners(p, late) for p in robust]);
+             title = "Number of assets with an idiosyncratic correlation above 0.05")
+
+@assert partners(robust[1], thin) == 0 && partners(robust[1], late) == 0
+@assert partners(robust[2], thin) > 0 && partners(robust[3], thin) > 0
+@assert partners(robust[4], thin) > 0 && partners(robust[4], late) > 0
+
+#=
+Under the default both assets stand alone in the idiosyncratic block. Lowering the bound brings the
+thin asset into the core, but not the late one, which was not active on every date. Pairwise
+completion reaches both.
+
 ## Where to go next
 
   - [Cross-sectional factor model through a Pipeline](@ref example-cross-sectional-factor-model-through-a-pipeline)

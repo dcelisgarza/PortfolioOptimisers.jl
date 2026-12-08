@@ -149,6 +149,55 @@ We stack the same weights into one bar per covariance estimator.
 plot_stacked_bar_composition([r for (_, r) in ress], rd;
                              xticks = (1:length(ress), [k for (k, _) in ress]))
 
+#=
+## 5. An estimator from another package
+
+A slot that takes a variance estimator takes any `StatsBase.CovarianceEstimator`, so an estimator
+of another package works without a wrapper. [`KendallCovariance`](@ref) takes its correlations from
+Kendall's rank correlation and its volatilities from the estimator in `ve`. We give it the
+`SimpleCovariance` of `StatsBase`, with and without the correction of the divisor, next to the
+default of the library.
+=#
+
+using StatsBase, Statistics
+
+function kendall(corrected)
+    return KendallCovariance(; ve = StatsBase.SimpleCovariance(; corrected = corrected))
+end
+default_cov = cov(KendallCovariance(), rd.X)
+foreign = [cov(kendall(corrected), rd.X) for corrected in (true, false)]
+ratios = [extrema(S ./ default_cov) for S in foreign]
+
+pretty_table(DataFrame("ve" => ["SimpleCovariance(; corrected = true)",
+                                "SimpleCovariance(; corrected = false)"],
+                       "Smallest ratio" => first.(ratios),
+                       "Largest ratio" => last.(ratios)); formatters = [mmtfmt],
+             title = "Each entry divided by the entry with the default ve")
+
+@assert isapprox(foreign[1], default_cov)
+@assert isapprox(foreign[2], default_cov * (size(rd.X, 1) - 1) / size(rd.X, 1))
+
+#=
+The corrected estimator gives the matrix of the default. The other divides by the number of
+observations ``T`` in place of ``T - 1``, and every entry shrinks by the same factor.
+
+[`covariance_forecast_evaluation`](@ref) scores a covariance forecast against what happened next,
+and it takes an estimator of another package in the same way. We score `SimpleCovariance` and the
+library's [`Covariance`](@ref) over the same walk-forward.
+=#
+
+walk = IndexWalkForward(126, 21)
+scores = [covariance_forecast_evaluation(ce, rd, walk)
+          for ce in (StatsBase.SimpleCovariance(; corrected = true), Covariance())]
+
+pretty_table(DataFrame("Fold" => eachindex(scores[1].frobenius),
+                       "Frobenius error, SimpleCovariance" => scores[1].frobenius,
+                       "Frobenius error, Covariance" => scores[2].frobenius);
+             formatters = [(v, i, j) -> j == 1 ? v : round(v; sigdigits = 4)],
+             title = "Forecast error of the covariance in each fold")
+
+@assert isapprox(scores[1].frobenius, scores[2].frobenius)
+
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Rewritten as a focused covariance page (ADR 0014 ex08 split): expected-returns shrinkage
 #src   moved to 01_Expected_Returns_Estimation, higher moments to 03_Higher_Moment_Estimation.

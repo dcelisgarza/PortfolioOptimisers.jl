@@ -33,7 +33,7 @@ Mark a topic covered (✅) only when all of the following hold:
 | Status | Topic | File |
 | ------ | ----- | ---- |
 | ✅ | Expected returns estimation (`SimpleExpectedReturns`, `ShrunkExpectedReturns`, `EquilibriumExpectedReturns`, windowed variants) | `examples/2_moments_priors/01_Expected_Returns_Estimation.jl` |
-| ✅ | Covariance estimation (classical, Gerber, Smyth-Broby, mutual info, distance, denoising, detoning) | `examples/2_moments_priors/02_Covariance_Estimation.jl` |
+| ✅ | Covariance estimation (classical, Gerber, Smyth-Broby, mutual info, distance, denoising, detoning, an estimator of another package in a variance slot and in `covariance_forecast_evaluation`) | `examples/2_moments_priors/02_Covariance_Estimation.jl` |
 | ✅ | Higher-moment estimation (coskewness, cokurtosis, `HighOrderPriorEstimator`) | `examples/2_moments_priors/03_Higher_Moment_Estimation.jl` |
 | ✅ | Factor priors (`FactorPrior`, `HighOrderFactorPriorEstimator`, stepwise and dimension-reduction regression) | `examples/2_moments_priors/04_Factor_Priors.jl` |
 | ✅ | Black-Litterman prior (views, `views_conf`, equilibrium prior, posterior) | `examples/2_moments_priors/05_Black_Litterman.jl` |
