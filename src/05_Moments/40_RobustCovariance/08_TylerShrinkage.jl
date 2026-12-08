@@ -129,6 +129,8 @@ The shape reads the direction of each centred observation alone. The rank thus r
 
 The map to the coordinates of the target can leave the two directions of a median of two observations opposite only to a rounding error. The default tolerance of a rank reads them as two dimensions. With ``n > p`` the method reads no rank.
 
+The method reads two subspaces alone: a line that holds one observation, and the span of all of them. A subspace of a lower dimension that holds more than its share of the weight raises the bound above both. When two of four observations are the middle pair of each column, they are opposite about the median, on one line. Equal rows also lie on one line. The bound is then below the intensity at which the shape exists.
+
 # Arguments
 
   - `W`: The centred data, `observations × assets`, with the centre of the fit at zero.
@@ -170,6 +172,8 @@ function tyler_intensity_bound(W::MatNum, wt::VecNum, off_hull::Option{Bool} = t
     nrm = sqrt.(sum(abs2, Y; dims = 2))
     Y ./= ifelse.(iszero.(nrm), one(eltype(nrm)), nrm)
     r = LinearAlgebra.rank(Y; rtol = sqrt(eps(real(eltype(Y)))))
+    # A subspace of a lower dimension can hold more than its share of the weight. The bound
+    # does not read it (#2722).
     return max(lo, one(lo) - r * one(lo) / p)
 end
 """
