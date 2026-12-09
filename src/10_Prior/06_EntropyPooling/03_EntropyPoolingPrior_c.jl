@@ -757,9 +757,7 @@ function ep_prior(alg::StagedEP, pe::EntropyPoolingPrior, X::MatNum, F::Option{<
     pe, pr, w0 = ep_wrapped_prior(pe, X, F, pnl; strict = strict, kwargs...)
     # A wrapped prior that prices no asset gives the `NaN` estimate, and no view applies to
     # it, so the posterior probabilities are the prior probabilities (#2587).
-    if prices_no_asset(pr)
-        return ep_posterior_result(pr, w0, w0)
-    end
+    @return_no_asset_estimate(pr, ep_posterior_result(pr, w0, w0))
     # Every refit reads the cache of the fit that the views read (#1751).
     pr0 = pr
     w1 = w0
@@ -915,9 +913,7 @@ function ep_prior(alg::H0_EntropyPooling, pe::EntropyPoolingPrior, X::MatNum,
     pe, pr, w0 = ep_wrapped_prior(pe, X, F, pnl; strict = strict, kwargs...)
     # A wrapped prior that prices no asset gives the `NaN` estimate, and no view applies to
     # it, so the posterior probabilities are the prior probabilities (#2587).
-    if prices_no_asset(pr)
-        return ep_posterior_result(pr, w0, w0)
-    end
+    @return_no_asset_estimate(pr, ep_posterior_result(pr, w0, w0))
     # Every refit reads the cache of the fit that the views read (#1751).
     pr0 = pr
     # The views read the regressions of this fit. A choice under `PinnedChoice` is pinned

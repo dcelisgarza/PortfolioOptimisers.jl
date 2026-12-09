@@ -778,9 +778,7 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
     # comes before the check of the regression, because a `NaN` estimate can carry none, as
     # that of an `AugmentedBlackLittermanPrior` over an asset prior in its warm-up does
     # (#2587).
-    if prices_no_asset(pr)
-        return HighOrderPrior(; pr = pr)
-    end
+    @return_no_asset_estimate(pr, HighOrderPrior(; pr = pr))
     assert_prior_regression(pr, :pe)
     # The lift *squares* the reach of a non-investable asset. One `NaN` loading row makes a
     # whole `NaN` band of `kron(M, M)`, and `kM * f_kt * transpose(kM)` carries it across most

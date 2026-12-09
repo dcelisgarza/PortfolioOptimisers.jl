@@ -602,6 +602,57 @@ function warn_no_asset_prior(name::AbstractString, msg::AbstractString, id)::Not
           maxlog = log_limit(:warn), _id = id)
     return nothing
 end
+"""
+    @return_no_asset_estimate(inner, estimate = forward_prior(inner; chol = nothing))
+
+Return `estimate` from the enclosing function when the inner result `inner` of a composite prior prices no asset.
+
+A composite prior fits an inner prior, and computes its own result from the inner result. A view, a lift through a regression and a factorisation all read the moments of the inner result. An inner result that prices no asset, see [`prices_no_asset`](@ref), has no finite moment for these steps. A factorisation then raises a LAPACK error that names no cause. The composite prior gives the `NaN` estimate instead, as an [`EmpiricalPrior`](@ref) in its warm-up does. Only a consumer that needs an asset raises, through [`investable_mask`](@ref).
+
+Every composite prior writes this check with this macro, before the first step that reads the inner result. The check is written once, and each call expands to the same `if` and `return` in the body of the caller. A function call in its place costs each fit a few hundred bytes. The inner result and the asset returns are often a union of types, and such a call dispatches at run time.
+
+These priors call it:
+
+  - [`BlackLittermanPrior`](@ref) in [`bl_posterior`](@ref), and [`BayesianBlackLittermanPrior`](@ref) in [`bbl_posterior`](@ref), with the default `estimate`.
+  - [`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref), over the factor prior, with [`factor_no_asset_prior`](@ref).
+  - [`AugmentedBlackLittermanPrior`](@ref) twice: over the asset prior with the default `estimate`, and over the factor prior with the asset prior at `NaN`.
+  - [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) in each method of [`ep_prior`](@ref), with [`ep_posterior_result`](@ref) under the prior probabilities.
+  - [`HighOrderFactorPriorEstimator`](@ref), with a [`HighOrderPrior`](@ref) over `inner` and no co-moment.
+
+A [`CrossSectionalFactorPrior`](@ref) does not call it. It fits its factor prior inside its pipeline, on the factor returns of its own regression. A factor prior that prices some factors can still determine no asset through the loadings. Its one check is in [`cross_sectional_moment_prior`](@ref), which its batch fit, its carry fold and its refit share, and it warns with the cause.
+
+# Algorithm
+
+ 1. At run time, when [`prices_no_asset`](@ref) of `inner` is `true`, evaluate `estimate`, and return it from the enclosing function.
+ 2. Otherwise, do nothing. The enclosing function goes on.
+
+# Arguments
+
+  - `inner`: The result of the inner prior, a local of the caller. The macro reads it in the check and in the default `estimate`.
+  - `estimate`: The `NaN` estimate of the composite prior. The macro evaluates it in the scope of the call, and only when `inner` prices no asset. The default returns `inner` through [`forward_prior`](@ref) with `chol = nothing`.
+
+# Returns
+
+  - `nothing`: The call is a statement. When `inner` prices no asset, the enclosing function returns `estimate`.
+
+# Related
+
+  - [`prices_no_asset`](@ref)
+  - [`no_asset_prior`](@ref)
+  - [`forward_prior`](@ref)
+  - [`investable_mask`](@ref)
+"""
+macro return_no_asset_estimate(inner, estimate = nothing)
+    x = esc(inner)
+    est = if isnothing(estimate)
+        :($(GlobalRef(@__MODULE__, :forward_prior))($x; chol = nothing))
+    else
+        esc(estimate)
+    end
+    return :(if $(GlobalRef(@__MODULE__, :prices_no_asset))($x)
+                 return $est
+             end)
+end
 # An empirical prior fits its mean and its covariance over the window, so it answers for both
 # (#2604). `fit_rows_message` documents every method.
 function fit_rows_message(pe::EmpiricalPrior, X::MatNum,

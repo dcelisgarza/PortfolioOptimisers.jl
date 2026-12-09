@@ -528,9 +528,7 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
                     kwargs...)
     # An asset prior that prices no asset gives the `NaN` estimate, and no view applies to
     # it (#2587).
-    if prices_no_asset(a_prior)
-        return forward_prior(a_prior; chol = nothing)
-    end
+    @return_no_asset_estimate(a_prior)
     # Factor prior.
     # `cache_reg` reaches the factor prior too, so a refit under new scenario weights reads
     # its cache from `fpr` (#1751). The other keywords describe the asset axis, so they do
@@ -544,10 +542,9 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # factors determines the assets that load on them alone (#2598).
     nan = convert(eltype(a_prior.mu), NaN)
     Na = length(a_prior.mu)
-    if prices_no_asset(f_prior)
-        return forward_prior(a_prior; mu = fill(nan, Na), sigma = fill(nan, Na, Na),
-                             chol = nothing)
-    end
+    @return_no_asset_estimate(f_prior,
+                              forward_prior(a_prior; mu = fill(nan, Na),
+                                            sigma = fill(nan, Na, Na), chol = nothing))
     # The regression of the assets that the asset prior prices on the factors. Only the
     # reconstruction is shared with `FactorPrior`: the asset moments here come out of the
     # augmented system, not out of a lift.
