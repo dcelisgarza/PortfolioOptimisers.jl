@@ -429,7 +429,8 @@ function unbalanced_vertex(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, m::Num
     end
     # The shape of the fixed point at the vertex: about the location, with the observations at
     # it left out, as `tyler_shape_step` leaves them out of the sums and of the total weight.
-    fit = tyler_steps(X, StatsBase.weights(wk), mu, reg)
+    # The constructor, not the generic `weights` of StatsAPI, whose other methods return vectors.
+    fit = tyler_steps(X, StatsBase.Weights(wk), mu, reg)
     C = isnothing(fit) ? nothing : scatter_cholesky(fit[2])
     return isnothing(C) || !vardi_zhang_holds(D, wk, eta, C)
 end
