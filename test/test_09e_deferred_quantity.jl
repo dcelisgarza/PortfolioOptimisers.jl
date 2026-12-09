@@ -1711,8 +1711,8 @@ end
              ("Variance, a prior estimator", Variance(; sigma = tyler_prior), MinimumRisk(),
               ArithmeticReturn(), priced),
              ("VarianceSkewKurtosis, a fan-out prior estimator",
-              VarianceSkewKurtosis(; pe = tyler_prior), MinimumRisk(), ArithmeticReturn(),
-              priced))
+              VarianceSkewKurtosis(; pe = HighOrderPriorEstimator(; pe = tyler_prior)),
+              MinimumRisk(), ArithmeticReturn(), priced))
     @testset "$(name)" for (name, r, obj, ret, msg) in cases
         res = optimise(MeanRisk(; r = r, obj = obj,
                                 opt = JuMPOptimiser(; slv = slv, ret = ret),
