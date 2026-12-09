@@ -9,7 +9,7 @@ The call with no data builds the Prior Result with [`cross_sectional_assemble`](
 
  1. Take a state with no first fit. Its kept rows can lie wholly inside the Descriptor warm-up, see [`cross_sectional_warmup_message`](@ref). Or its rows after the warm-up can be too few for the lag, see [`cross_sectional_lag_rows_message`](@ref). Warn and return the `NaN` estimate over the rows of the buffer with [`cross_sectional_no_asset_prior`](@ref), as the batch fit over the same rows does. Refuse a state that holds no kept row.
  2. Append the observed factors of the fitted observations to the fitted factors with [`cross_sectional_carry_append`](@ref).
- 3. Read the factor prior with [`cross_sectional_factor_prior`](@ref) over the factor returns of the factors that are not empty and the observed returns, and process and expand its moments with [`cross_sectional_factor_moments`](@ref). An Observed Factor is never empty.
+ 3. Read the factor prior with [`cross_sectional_factor_prior`](@ref) over the factor returns of the factors that are not empty and the observed returns, with the [`FactorFillLabels`](@ref) of the factors. Process and expand its moments with [`cross_sectional_factor_moments`](@ref). An Observed Factor is never empty.
  4. Count the residuals of each asset with [`variance_count`](@ref) on the folded `ve`.
  5. Take the returns data of the Return Forecast with [`cross_sectional_carry_forecast_returns`](@ref).
  6. Build the result with [`cross_sectional_assemble`](@ref), with the Return Forecast history and the standardised idiosyncratic returns that the state carries. The block records the position of each fitted row among the kept observations, and no timestamp, because the buffer keeps none.
@@ -60,7 +60,9 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
     r, ca = cross_sectional_carry_append(pe, st)
     lv = vcat(st.lv, trues(size(ca.f, 2) - length(st.lv)))
     fi = unfitted_factor_returns(pe.ufmask, csr.uf, ca.f)
-    pr = cross_sectional_factor_prior(st.pe, all(lv) ? fi : fi[:, lv]; strict = strict)
+    fl = FactorFillLabels(csr.uf, lv, ca.nf, ca.fcb)
+    pr = cross_sectional_factor_prior(st.pe, all(lv) ? fi : fi[:, lv]; strict = strict,
+                                      fill_labels = fl)
     f_pr = cross_sectional_factor_moments(pr, pe.f_mp, fi, lv; kwargs...)
     # The histories hold every observation after the warm-up, the last `Tf` of the
     # observations with no Shared Series gap that the fold read, so the fitted rows sit at

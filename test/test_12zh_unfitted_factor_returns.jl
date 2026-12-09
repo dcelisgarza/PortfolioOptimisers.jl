@@ -230,6 +230,67 @@ end
               Bool[0 1 0; 0 1 1]
     end
 
+    @testset "The fill of the factor prior names the factor (#2726)" begin
+        # The only asset of Utilities delists after data row 225, so under the default `ufmask`
+        # the mask-aware factor prior reads a gap there, and fills it with zero in the scenarios.
+        # The notice names the factor, not an asset, and `strict = true` refuses the fill, as for
+        # an asset that lists late.
+        pe = CrossSectionalFactorPrior(; factors = dlf, minra = 5, pe = GRID_PE)
+        @test_logs (:warn,
+                    r"The factors \[\"industry=Utilities\"\] carry a non-finite return at 75") match_mode = :any fit(pe)
+        for phrase in ("The factors [\"industry=Utilities\"]", "At 75 of them",
+                       "ufmask = UnmaskedUnfittedReturn()")
+            @test_throws phrase prior(pe, rd; strict = true)
+        end
+        # The refit under new scenario weights, from the cache of a fit and with no cache, and
+        # the call with no data of the carry fold name it too.
+        cached = prior(pe, rd; cache_reg = true)
+        T = size(cached.X, 1)
+        w = StatsBase.pweights(fill(inv(T), T))
+        for pr in (cached, nothing)
+            @test_throws "The factors [\"industry=Utilities\"]" po.scenario_prior(pe, w, pr,
+                                                                                  rd.X,
+                                                                                  rd.F,
+                                                                                  rd.pnl;
+                                                                                  strict = true)
+        end
+        q = pe
+        for (a, b) in ((0, 150), (150, 226), (226, 300))
+            q = partial_fit!(q, rows(dl, (a + 1):b))
+        end
+        @test_throws "The factors [\"industry=Utilities\"]" prior(q; strict = true)
+        # The message of the assets does not change, and labels that do not cover the columns
+        # give it.
+        X = fill(NaN, 4, 3)
+        filled = [(1, 2), (2, 2)]
+        base = po.scenario_fill_msg(filled, 2, 0.5, 1 / 6, nothing)
+        @test po.scenario_fill_msg(nothing, X, filled, 2, 0.5, 1 / 6, nothing) == base
+        lb = po.FactorFillLabels(nothing, trues(2), ["a", "b"], nothing)
+        @test po.scenario_fill_msg(lb, X, filled, 2, 0.5, 1 / 6, nothing) == base
+        # A gap that the mask did not make is a gap of the factor returns, such as an observed
+        # factor that starts late.
+        lb = po.FactorFillLabels(BitMatrix([0 0; 0 1; 0 0; 0 0]), trues(3), ["a", "b", "c"],
+                                 nothing)
+        msg = po.scenario_fill_msg(lb, X, filled, 2, 0.5, 1 / 6, 0.25)
+        @test occursin("The factors [\"b\"]", msg)
+        @test occursin("At 1 of them", msg)
+        @test occursin("starts late, make 1 of them.", msg)
+        @test occursin("against a limit of 0.25", msg)
+        msg = po.scenario_fill_msg(po.FactorFillLabels(nothing, trues(3), ["a", "b", "c"],
+                                                       nothing), X, filled, 2, 0.5, 1 / 6,
+                                   nothing)
+        @test !occursin("At ", msg)
+        @test occursin("starts late, make 2 of them.", msg)
+        # The keyword is typed, so a value of another type raises at the call of each method of
+        # `EmpiricalPrior`, before the body runs: before the check of `dims` (a `DomainError`),
+        # and before the read of a carry state that holds no rows (an `ArgumentError`).
+        Xc = randn(StableRNG(2726), 60, 3) ./ 100
+        for ep in (EmpiricalPrior(), EmpiricalPrior(; horizon = 5))
+            @test_throws TypeError prior(ep, Xc; dims = 3, fill_labels = "x")
+            @test_throws TypeError prior(ep; fill_labels = "x")
+            @test_throws TypeError prior(partial_fit!(ep, Xc); fill_labels = "x")
+        end
+    end
     @testset "The rules and the mark validate their input" begin
         f = [1.0 2.0 3.0; 4.0 5.0 6.0]
         uf = BitMatrix([1 0; 0 1])

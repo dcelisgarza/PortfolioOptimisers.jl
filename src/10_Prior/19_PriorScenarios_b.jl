@@ -18,7 +18,7 @@ Two mask-aware families reach this verb. The exponentially weighted family carri
  1. Return `X` itself when every entry of `X` is finite, which is every fit over a complete window.
  2. Derive the Investable Mask from `mu` and the diagonal of `sigma`, as [`investable_mask`](@ref) does, and find the pairs to fill with [`scenario_fill_pairs`](@ref). Return `X` itself when there are none, which is a gap that belongs to a non-investable asset alone.
  3. Narrow the pairs to report with [`scenario_fill_report`](@ref), which drops the assets a carry state has already named and is the identity when nothing remembers. Under `strict` the narrowing is skipped, because `strict` refuses any fill and must not depend on how often the estimator has been read out.
- 4. Count the reported pairs per asset, take the worst column's share of its own observations, and report through [`strict_diagnostic`](@ref) when `strict` holds, when `fill_limit` is `nothing`, or when that share exceeds `fill_limit`. Record the assets just named with [`scenario_fill_remember!`](@ref).
+ 4. Count the reported pairs per asset, take the worst column's share of its own observations, and report through [`strict_diagnostic`](@ref) when `strict` holds, when `fill_limit` is `nothing`, or when that share exceeds `fill_limit`. The message of [`scenario_fill_msg`](@ref) reads `fill_labels`, so a fill of the factor prior of a [`CrossSectionalFactorPrior`](@ref) names factors. Record the assets just named with [`scenario_fill_remember!`](@ref).
  5. Return a copy of `X` with zero written at each of the filled pairs — every one of them, not just the reported ones — and the `NaN` of every non-investable asset left where it is.
 
 # The notice fires once per asset, not once per step
@@ -33,6 +33,7 @@ Two mask-aware families reach this verb. The exponentially weighted family carri
   - `strict`: If `true`, any fill raises an `ArgumentError`; if `false`, a fill above the share warns.
   - `fill_limit`: The share of an investable column the fitting estimator accepts in silence, after [`resolve_fill_limit`](@ref), or `nothing` when it accepts none.
   - `named`: The assets already named, written in place when a notice fires, or `nothing` when nothing remembers.
+  - `fill_labels`: The names of the factors when `X` holds the factor returns of a [`CrossSectionalFactorPrior`](@ref), see [`FactorFillLabels`](@ref), or `nothing` for assets. Only the message reads it.
 
 # Validation
 
@@ -57,7 +58,8 @@ Two mask-aware families reach this verb. The exponentially weighted family carri
 """
 function scenario_fill(X::MatNum, mu::VecNum, sigma::MatNum, strict::Bool,
                        fill_limit::Option{<:Real},
-                       named::Option{<:AbstractSet{<:Integer}} = nothing)
+                       named::Option{<:AbstractSet{<:Integer}} = nothing;
+                       fill_labels::Option{<:FactorFillLabels} = nothing)
     if all(isfinite, X)
         return X
     end
@@ -79,8 +81,8 @@ function scenario_fill(X::MatNum, mu::VecNum, sigma::MatNum, strict::Bool,
         worst = counts[wi] / size(X, 1)
         frac = length(filled) / length(X)
         if strict || isnothing(fill_limit) || worst > fill_limit
-            strict_diagnostic(scenario_fill_msg(report, wi, worst, frac, fill_limit),
-                              strict; id = @log_id())
+            strict_diagnostic(scenario_fill_msg(fill_labels, X, report, wi, worst, frac,
+                                                fill_limit), strict; id = @log_id())
             scenario_fill_remember!(named, report)
         end
     end
@@ -89,4 +91,42 @@ function scenario_fill(X::MatNum, mu::VecNum, sigma::MatNum, strict::Bool,
         Xf[t, i] = zero(eltype(Xf))
     end
     return Xf
+end
+function scenario_fill_msg(::Nothing, ::MatNum,
+                           filled::AbstractVector{<:Tuple{Integer, Integer}}, wi::Integer,
+                           worst::Real, frac::Real, fill_limit::Option{<:Real})
+    return scenario_fill_msg(filled, wi, worst, frac, fill_limit)
+end
+function scenario_fill_msg(labels::FactorFillLabels, X::MatNum,
+                           filled::AbstractVector{<:Tuple{Integer, Integer}}, wi::Integer,
+                           worst::Real, frac::Real, fill_limit::Option{<:Real})
+    cols = findall(labels.lv)
+    if length(cols) != size(X, 2)
+        return scenario_fill_msg(filled, wi, worst, frac, fill_limit)
+    end
+    nf = cs_diagnostic_factor_names(labels.fcb, labels.nf)[cols]
+    # The rows of `X` are the last rows of the mask, and the mask covers the estimated factors.
+    uf = labels.uf
+    off = isnothing(uf) ? 0 : size(uf, 1) - size(X, 1)
+    own = if isnothing(uf)
+        0
+    else
+        count(((t, i),) -> t + off >= 1 && cols[i] <= size(uf, 2) && uf[t + off, cols[i]],
+              filled)
+    end
+    cause = (if own > 0
+                 " At $(own) of them, the regression states the factor return with no data: no asset of positive weight loads on the factor at that observation, the factor is an Unseen Member, or `DependentColumnDrop` dropped its column, and the default `ufmask = MaskedUnfittedReturn()` reads such a return as a gap."
+             else
+                 ""
+             end) * (if own < length(filled)
+                         " Gaps of the factor returns themselves, such as an observed factor whose series starts late, make $(length(filled) - own) of them."
+                     else
+                         ""
+                     end)
+    against = if isnothing(fill_limit)
+        "against `fill_limit = nothing`, which asks that every factor cover every observation"
+    else
+        "against a limit of $(fill_limit)"
+    end
+    return "the factor prior of a CrossSectionalFactorPrior estimated a factor from the observations it had, and the factor returns still carry the gap. The factors $(repr(unique(nf[last.(filled)]))) carry a non-finite return at $(length(filled)) (observation, factor) pair(s), the first at observation $(first(filled)[1]).$(cause) The worst factor is $(repr(nf[wi])), $(worst) of whose own observations are invented, measured $(against); the whole matrix is $(frac) invented, which is context and trips nothing. Those entries are filled with zero, and the scenarios of every asset that loads on the factor at the latest observation read that zero, so a scenario-based measure reads no move of the factor over the filled rows. `mu` and `sigma` are untouched, because the factor prior computed them from the rows it saw. Pass `ufmask = UnmaskedUnfittedReturn()` to read the stated returns as observations of the factor, accept a share of a factor in silence with the `fill_limit` of the factor prior `pe`, pass `strict = true` to refuse any fill, or fit over a window on which every factor has data."
 end

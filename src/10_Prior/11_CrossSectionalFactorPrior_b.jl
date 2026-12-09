@@ -216,7 +216,7 @@ The method over `pr` takes the factor prior already fitted on the factors that a
 # Algorithm
 
  1. Take the columns of `f` at `lv`, giving `fl`. When every factor is in `lv`, `fl` is `f`.
- 2. Fit `pe` on `fl`, giving `pr`. The method over `pr` starts at step 1 and then goes to step 3.
+ 2. Fit `pe` on `fl` with `fill_labels`, giving `pr`. The method over `pr` starts at step 1 and then goes to step 3.
  3. Process the covariance of `pr` in place with `f_mp`, over `fl`, with [`matrix_processing_block!`](@ref). So `pe` and `f_mp` read one sample, and a step of `f_mp` that reads the values of `fl` reads a gap of it as a gap. The denoising step reads the count of the covariance of `pr` from [`moment_observation_count`](@ref), and not the number of rows of `fl`. A factor prior with a warm-up can state `NaN` for one factor and finite moments for the others, so the processing reads the block of the finite variances, and every entry outside it keeps its `NaN`. A covariance with no finite variance has no block, and is not processed.
  4. When every factor is in `lv`, return the scenarios, the mean and the covariance of `pr`. Otherwise, write them into the columns at `lv` of a zero scenario matrix `X`, the entries at `lv` of a zero mean `mu`, and the block at `lv` of a zero covariance `sigma`.
  5. Divide the scenario weights of `pr` by their sum with [`cross_sectional_scenario_weights`](@ref).
@@ -229,6 +229,7 @@ The method over `pr` takes the factor prior already fitted on the factors that a
   - `f`: The factor returns that `pe` and `f_mp` read, `observations × factors`. A caller passes the factor returns of the regression with the gaps of [`unfitted_factor_returns`](@ref).
   - `lv`: `true` at each factor that is not empty.
   - $(arg_dict[:strict]) It is forwarded to `pe`.
+  - `fill_labels`: The names of the factors, which a notice of the fill of `pe` names, see [`FactorFillLabels`](@ref), or `nothing`. It is forwarded to `pe`.
   - `kwargs...`: Additional keyword arguments passed to `matrix_processing!`.
 
 # Validation
@@ -251,11 +252,14 @@ The method over `pr` takes the factor prior already fitted on the factors that a
 function cross_sectional_factor_moments(pe::AbstractLowOrderPriorEstimator_A_AF,
                                         f_mp::AbstractMatrixProcessingEstimator, f::MatNum,
                                         lv::AbstractVector{Bool}; strict::Bool = false,
-                                        cache_reg::Bool = false, kwargs...)
+                                        cache_reg::Bool = false,
+                                        fill_labels::Option{<:FactorFillLabels} = nothing,
+                                        kwargs...)
     @argcheck(length(lv) == size(f, 2),
               DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
     return cross_sectional_factor_moments(prior(pe, all(lv) ? f : f[:, lv]; strict = strict,
-                                                cache_reg = cache_reg), f_mp, f, lv;
+                                                cache_reg = cache_reg,
+                                                fill_labels = fill_labels), f_mp, f, lv;
                                           kwargs...)
 end
 function cross_sectional_factor_moments(pr::LowOrderPrior,
