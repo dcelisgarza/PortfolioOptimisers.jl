@@ -1433,14 +1433,18 @@ end
         a = target_coordinates(randn(StableRNG(1), 2, 4))
         Wl = vcat(u', -0.5 .* u', 3 .* u', a, randn(StableRNG(12), 20, 4))
         vl = vcat(1.0, 2.0, 0.5, ones(22))
-        @test POR.line_weight(units(Wl), vl) == star_weight(units(Wl), vl) == 3.5
-        @test POR.line_weight(units(a), ones(2)) == 2
+        @test POR.line_weight(signs(Wl), vl) == star_weight(units(Wl), vl) == 3.5
+        @test POR.line_weight(signs(a), ones(2)) == 2
         for seed in 1:20
             Wr = randn(StableRNG(seed), 30, 5)
             Wr[1:4, :] .= Wr[30:30, :] .* [1.0, -2.0, 0.25, 7.0]
             vr = rand(StableRNG(seed), 30)
-            @test POR.line_weight(units(Wr), vr) ≈ star_weight(units(Wr), vr)
-            @test POR.line_weight(units(Wr), vr) ≈ sum(vr[[1, 2, 3, 4, 30]])
+            @test POR.line_weight(signs(Wr), vr) ≈ star_weight(units(Wr), vr)
+            @test POR.line_weight(signs(Wr), vr) ≈ sum(vr[[1, 2, 3, 4, 30]])
+            # With the lengths of the rows, the function divides where it reads, and reads the
+            # same directions bit for bit.
+            @test POR.line_weight(Wr, vr, vec(sqrt.(sum(abs2, Wr; dims = 2)))) ===
+                  POR.line_weight(signs(Wr), vr)
         end
         # The bound of the lines with `n > p`. An observation at the centre leaves the sums of
         # the fit, so it adds no weight.
@@ -1456,6 +1460,11 @@ end
         @test POR.tyler_intensity_bound(Wl, vl) == tib(Wl, aweights(vl))
         @test POR.line_intensity_bound(zeros(12, 3), ones(12)) ==
               POR.tyler_intensity_bound(zeros(12, 3), ones(12))
+        # The read of the lines copies no row: on 1000 x 30 it allocates a few vectors of the
+        # rows, and less than the data. A copy of the directions took 297 kB.
+        Wb, wb = randn(StableRNG(14), 1000, 30), ones(1000)
+        POR.line_intensity_bound(Wb, wb)
+        @test (@allocated POR.line_intensity_bound(Wb, wb)) < sizeof(Wb) / 2
         # The window of the issue: 250 x 10, with rows 1 to 30 equal to row 250. The 31 equal
         # rows hold a share of 0.124 > 1/p on one line through the median, so the Tyler shape
         # at the median does not exist. The pilot of `OracleIntensity` with

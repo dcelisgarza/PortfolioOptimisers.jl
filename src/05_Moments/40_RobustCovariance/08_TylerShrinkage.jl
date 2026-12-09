@@ -209,10 +209,10 @@ function tyler_intensity_bound(W::MatNum, wt::VecNum, off_hull::Option{Bool} = t
     # A line through the centre holds the rows of equal or opposite directions (#2722). An
     # observation at the centre leaves the sums of the fit, so it adds no weight.
     v = wt[findall(!iszero, wt)][away]
-    return max(lo, one(lo) - sum(v) / (p * line_weight(permutedims(view(Y, away, :)), v)))
+    return max(lo, one(lo) - sum(v) / (p * line_weight(view(Y, away, :), v)))
 end
 """
-    line_weight(Z::MatNum, v::VecNum) -> Number
+    line_weight(Y::MatNum, v::VecNum, s::Option{<:VecNum} = nothing) -> Number
 
 Returns the largest weight of a line through the centre, over the directions of the observations away from the centre.
 
@@ -222,10 +222,13 @@ Two unit directions lie on one line when the squared gap between them is at most
 
 The function sorts the directions by the absolute value of their projection on a fixed unit vector. Two directions on one line have projections within `2 sqrt(eps)`, plus a rounding error. The function thus reads the gap of each direction only to the directions whose projections lie within `4 sqrt(eps)` of its own. A sort costs ``O(k \\log k)`` for ``k`` directions, and in general position each direction then reads few others. A line of ``m`` directions costs ``O(m^2 p)``.
 
+The function divides each row by its length where it reads the row, so it builds no matrix of the directions.
+
 # Arguments
 
-  - `Z`: The unit directions of the centred observations away from the centre, `assets × observations`.
-  - `v`: The weight of each direction.
+  - `Y`: The centred observations away from the centre, `observations × assets`.
+  - `v`: The weight of each observation.
+  - `s`: The length of each row of `Y`, or `nothing` when the rows have the length one.
 
 # Returns
 
@@ -236,19 +239,21 @@ The function sorts the directions by the absolute value of their projection on a
   - [`tyler_intensity_bound`](@ref)
   - [`line_intensity_bound`](@ref)
 """
-function line_weight(Z::MatNum, v::VecNum)
-    T = real(eltype(Z))
+function line_weight(Y::MatNum, v::VecNum, s::Option{<:VecNum} = nothing)
+    T = real(eltype(Y))
     tol2 = 4 * eps(T)
     del = 2 * sqrt(tol2)
+    # The entry `k` of the direction of row `i`, with no copy of the rows.
+    z(k, i) = isnothing(s) ? Y[i, k] : Y[i, k] / s[i]
     # The vector has the entries `sqrt(j)`, which differ, so the directions of the axes have
     # distinct projections. Its squared norm is `p (p + 1)/2`.
-    p = size(Z, 1)
+    p = size(Y, 2)
     gn = sqrt(p * (p + 1) * one(T) / 2)
-    t = [abs(sum(j -> Z[j, i] * sqrt(j * one(T)), axes(Z, 1))) / gn for i in axes(Z, 2)]
+    t = [abs(sum(j -> z(j, i) * sqrt(j * one(T)), axes(Y, 2))) / gn for i in axes(Y, 1)]
     ord = sortperm(t)
     ts = view(t, ord)
-    gap(i, j) = min(sum(k -> abs2(Z[k, i] - Z[k, j]), axes(Z, 1)),
-                    sum(k -> abs2(Z[k, i] + Z[k, j]), axes(Z, 1)))
+    gap(i, j) = min(sum(k -> abs2(z(k, i) - z(k, j)), axes(Y, 2)),
+                    sum(k -> abs2(z(k, i) + z(k, j)), axes(Y, 2)))
     return maximum(eachindex(ord)) do a
         i = ord[a]
         near = searchsortedfirst(ts, ts[a] - del):searchsortedlast(ts, ts[a] + del)
@@ -291,14 +296,16 @@ function line_intensity_bound(W::MatNum, wt::VecNum)
     if count(!iszero, wt) <= p
         return lo
     end
-    nrm = sqrt.(vec(sum(abs2, W; dims = 2)))
+    nrm = vec(sum(abs2, W; dims = 2))
+    nrm .= sqrt.(nrm)
     away = findall(i -> !iszero(wt[i]) && !iszero(nrm[i]), eachindex(wt, nrm))
     if isempty(away)
         return lo
     end
     v = wt[away]
-    Z = transpose(view(W, away, :) ./ view(nrm, away))
-    return max(lo, one(lo) - sum(v) / (p * line_weight(Z, v)))
+    # The read of the lines takes views of the rows and their lengths, and copies no row.
+    wl = line_weight(view(W, away, :), v, view(nrm, away))
+    return max(lo, one(lo) - sum(v) / (p * wl))
 end
 """
     assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number, W::MatNum,
