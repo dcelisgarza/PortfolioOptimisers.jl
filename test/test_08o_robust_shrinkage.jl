@@ -739,11 +739,26 @@ end
         # A fixed intensity at which the joint location converges on one observation raises.
         X5 = randn(StableRNG(12), 5, 10) ./ 100
         w5 = eweights(1:5, 0.1)
+        ce5 = TylerCovariance(; w = w5, shr = TylerShrinkage(; alg = pn, intensity = 0.7))
+        @test_throws "converged on one observation" cov(ce5, X5)
+        # The test in the metric of the fit alone decides, also with no more observations than
+        # assets. On 4 x 10 the others hold the observation of the largest weight in balance in
+        # the metric of the shape without it, from 0.3 to 0.8. The fit keeps the location on it,
+        # and the rule of the condition number keeps its intensity. A test in the coordinates of
+        # the target refused it, and the rule climbed to 0.9497.
         X4 = randn(StableRNG(12), 4, 10) ./ 100
-        for (alg, X, w) in ((pn, X5, w5), (tn, X4, eweights(1:4, 0.3)))
-            ce = TylerCovariance(; w, shr = TylerShrinkage(; alg, intensity = 0.7))
-            @test_throws "converged on one observation" cov(ce, X)
+        w4 = eweights(1:4, 0.3)
+        for rho in (0.3, 0.5, 0.7, 0.8)
+            res = @test_logs StatsAPI.fit(TylerCovariance(; w = w4,
+                                                          shr = TylerShrinkage(; alg = tn,
+                                                                               intensity = rho)),
+                                          X4)
+            @test minimum(res.d2) < sqrt(eps()) * median(res.d2)
         end
+        res = StatsAPI.fit(TylerCovariance(; w = w4,
+                                           shr = TylerShrinkage(; alg = tn, intensity = cn)),
+                           X4)
+        @test res.intensity ≈ 0.394531 atol = 1e-6
         W5 = target_coordinates(X5, w5)
         @test isnothing(POR.tyler_steps(W5, w5, nothing, POR.ShapeShrinkage(pn, 0.7)))
         # The same intensity at a fixed centre fits.

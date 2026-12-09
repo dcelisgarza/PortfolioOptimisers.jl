@@ -396,9 +396,9 @@ The shape then depends on rounding, and the step of the location holds it on the
 
 A location on observations can also be the weighted spatial median of the data. The others then hold it in balance, the condition of Vardi and Zhang, see [`vardi_zhang_holds`](@ref). The condition reads the metric of the shape, and the joint fit at the location leaves the observations at it out of that shape. The function thus fits the shape about the location with these observations left out, and reads the condition in its metric. The answer is `true` when the condition fails there.
 
-Equal weights on a window of two assets give a location that meets it often, at every intensity. A run of equal rows, such as days with no return, is a point mass that gives one too.
+Equal weights on a window of two assets give a location that meets it often, at every intensity. A run of equal rows, such as days with no return, is a point mass that gives one too. An observation with a large share of the weight can give one on a short window.
 
-Take one observation at the location, on a window with no more observations than assets. As the intensity goes to one, the shape goes to the identity matrix in the coordinates of `X`, the coordinates of the target. When the condition fails in these coordinates, the joint fit lies on no observation at a large enough intensity. The answer is then `true` before any fit, so that a rule of the intensity climbs to that fit. Three observations of equal weight on three assets, with an angle above 120 degrees at one of them, meet the condition in these coordinates.
+The test is the same for every number of observations. The condition holds at the location, or the location is not a fixed point of the joint fit.
 
 The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`. With no such observation, it fits nothing and returns `false`.
 
@@ -432,14 +432,6 @@ function unbalanced_vertex(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, m::Num
     wk = ifelse.(near, zero(eltype(wt)), wt)
     D = X .- transpose(mu)
     eta = sum(wt[near])
-    # With no more observations than assets, a rule of the intensity climbs to a fit whose
-    # location lies on no observation, unless the observation stays the spatial median as the
-    # intensity goes to one, where the shape is the identity in the coordinates of the target.
-    if count(!iszero, wt) <= size(X, 2) &&
-       isone(count(near)) &&
-       !vardi_zhang_holds(D, wk, eta, nothing)
-        return true
-    end
     # The shape of the fixed point at the vertex: about the location, with the observations at
     # it left out, as `tyler_shape_step` leaves them out of the sums and of the total weight.
     # The constructor, not the generic `weights` of StatsAPI, whose other methods return vectors.
