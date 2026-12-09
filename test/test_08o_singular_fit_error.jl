@@ -588,22 +588,22 @@ end
         @test !PO.pending_choice(pe)
         @test quiet(() -> prior(pe)).mu ≈ quiet(() -> prior(pe0, rows(1:40))).mu
     end
-    # The pin of the regression over rows it cannot fit writes no choice, and another error
-    # of the fit reaches the caller.
+    # The bare pin of the regression raises over rows it cannot fit, as the regression does.
+    # The pin of the prior catches that error alone, and pins nothing from the rows.
     Xs, Fs = X[1:20, :], F[1:20, :]
-    @test PO.pin_regression_choice(lm, Xs, Fs).included == fill(nothing, 4)
-    @test PO.pin_regression_choice(dr, Xs, Fs) === dr
-    @test_throws ArgumentError PO.pin_regression_choice(StepwiseRegression(;
-                                                                           choice = PinnedChoice(),
-                                                                           tgt = PO.LinearModel(;
-                                                                                                kwargs = (;
-                                                                                                          weights = RaisingWeights()))),
-                                                        Xs, Fs)
-    @test_throws ArgumentError PO.pin_regression_choice(DimensionReductionRegression(;
-                                                                                     choice = PinnedChoice(),
-                                                                                     ve = SimpleVariance(;
-                                                                                                         w = RaisingWeights())),
-                                                        Xs, Fs)
+    for re in (lm, dr)
+        @test_throws SingularFitError PO.pin_regression_choice(re, Xs, Fs)
+        for pe0 in priors(re)
+            @test PO.pin_prior_choice(pe0, Xs, Fs) === pe0
+        end
+    end
+    lr = StepwiseRegression(; choice = PinnedChoice(),
+                            tgt = PO.LinearModel(; kwargs = (; weights = RaisingWeights())))
+    drr = DimensionReductionRegression(; choice = PinnedChoice(),
+                                       ve = SimpleVariance(; w = RaisingWeights()))
+    for re in (lr, drr)
+        @test_throws ArgumentError PO.pin_prior_choice(FactorPrior(; re = re), Xs, Fs)
+    end
 end
 @testset "The lift of a factor prior gives `nothing` when its residual variances cannot fit the window (#2709)" begin
     X = [sin(1.3i + 0.7j + 0.37i * j) / 100 for i in 1:40, j in 1:4]

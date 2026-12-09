@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "84523cbe706"
+commit = "0bf55060639"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -123,8 +123,8 @@ commit = "84523cbe706"
 "src/05_Moments/18_Coskewness.jl" = { cyc = 6, cog = 5, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/19_Cokurtosis.jl" = { cyc = 2, cog = 2, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/20_Base_Regression.jl" = { cyc = 4, cog = 6, arg = 8, macros = ["@forward_properties"] }
-"src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { cyc = 9, cog = 15, arg = 7, macros = ["@propagatable"] }
-"src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
+"src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { cyc = 8, cog = 12, arg = 7, macros = ["@propagatable"] }
+"src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/22_ImpliedVolatility.jl" = { cyc = 4, cog = 3, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/23_CorrelationCovariance.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/24_AbstractCovarianceVariance.jl" = { cyc = 3, cog = 6, arg = 6, macros = [] }

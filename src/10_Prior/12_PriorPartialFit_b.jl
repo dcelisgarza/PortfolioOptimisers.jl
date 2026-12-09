@@ -499,7 +499,7 @@ An [`EntropyPoolingPrior`](@ref) or a [`MeucciEntropyPoolingPrior`](@ref) fits `
 The method that Julia selects is the algorithm.
 
  1. Any other prior, `nothing`, or `F` that is `nothing`: return `pe`.
- 2. A prior that fits `pe.re` on the returns: apply [`pin_regression_choice`](@ref) to `pe.re` under [`scenario_weights`](@ref) of `w` on the rows of `F`, and rebuild `pe` with the answer when it differs. A Scenario Cap makes `w` shorter than `F`, and the rows that the cap removed take a zero weight, as in the batch fit.
+ 2. A prior that fits `pe.re` on the returns: apply [`pin_regression_choice`](@ref) to `pe.re` under [`scenario_weights`](@ref) of `w` on the rows of `F`, and rebuild `pe` with the answer when it differs. A Scenario Cap makes `w` shorter than `F`, and the rows that the cap removed take a zero weight, as in the batch fit. When the pin raises a [`SingularFitError`](@ref), return `pe`. Rethrow every other error.
  3. A prior that embeds a prior in `pe.pe`: apply this function to `pe.pe` under the weights of [`embedded_pin_weights`](@ref), and rebuild `pe` with the answer when it differs.
  4. An [`OpinionPoolingPrior`](@ref):
      1. Return `pe` when `F` holds fewer than two rows, or when [`pending_choice`](@ref) of `pe` is `false`.
@@ -522,6 +522,7 @@ When `w` is not `nothing`, the method reads `factory(pe.pe1, w)` and `factory(pe
 # Validation
 
   - The rules of [`pin_regression_choice`](@ref).
+  - A regression that cannot fit the rows is not refused. Observation weights with no entry above zero over the rows are one cause, see [`fit_observation_weights`](@ref). The pin raises a [`SingularFitError`](@ref), and the method returns `pe`. The batch fit over the same rows gives the `NaN` estimate, see [`factor_determined_fit`](@ref). The step pins no choice from them. A later step pins the choice at the first fit.
   - The rules of the batch verb of `pe.pe1` and of each prior of `pe.pes`, and of [`opinion_pooling_weights`](@ref), when the method runs them.
 
 # Returns
@@ -548,8 +549,17 @@ function pin_prior_choice(pe::Union{FactorPrior, FactorBlackLittermanPrior,
                           ::Option{<:AssetPanel} = nothing; kwargs...)
     # The regression reads every row of `F`. Under a Scenario Cap, `w` weighs the
     # scenarios alone, and the rows that the cap removed take a zero weight, as the batch
-    # fit gives them through `prior_probability_factory` (ADR 0209).
-    re = pin_regression_choice(pe.re, X, F, scenario_weights(w, size(F, 1)))
+    # fit gives them through `prior_probability_factory` (ADR 0209). A regression that
+    # cannot fit the rows pins nothing from them, as the batch fit over the same rows gives
+    # the `NaN` estimate through `factor_determined_fit` (#2709).
+    re = try
+        pin_regression_choice(pe.re, X, F, scenario_weights(w, size(F, 1)))
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return pe
+    end
     return re === pe.re ? pe : rebuild_struct(pe, (; re = re))
 end
 function pin_prior_choice(pe::Union{HighOrderPriorEstimator, HighOrderFactorPriorEstimator,

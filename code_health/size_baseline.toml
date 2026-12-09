@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.4"
 julia_syntax = "1.0.2"
-commit = "84523cbe706"
+commit = "0bf55060639"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
@@ -294,7 +294,7 @@ commit = "84523cbe706"
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 500 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 151 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { code = 409 }
-"src/10_Prior/12_PriorPartialFit_b.jl" = { code = 219 }
+"src/10_Prior/12_PriorPartialFit_b.jl" = { code = 226 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { code = 56 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { code = 97 }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { code = 488 }
