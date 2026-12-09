@@ -685,7 +685,15 @@ end
             @test POR.tyler_intensity_bound(fill(c, n), p, nothing) ===
                   POR.tyler_intensity_bound(fill(c, n), p, true) <
                   0
-            @test isnothing(POR.tyler_fit_message(nothing, fill(c, n), p, nothing))
+            @test isnothing(POR.tyler_fit_message(nothing, pweights(fill(c, n)), fill(c, n),
+                                                  p, nothing))
+        end
+        # With no observation weights, the message reads the rows alone (#2746): it refuses
+        # n <= p as the weighted method does with equal weights, and passes n = p + 1.
+        for o in (nothing, true, false)
+            @test isnothing(POR.tyler_fit_message(nothing, nothing, ones(11), 10, o))
+            @test POR.tyler_fit_message(nothing, nothing, ones(10), 10, o) ==
+                  POR.tyler_fit_message(nothing, pweights(ones(10)), ones(10), 10, o)
         end
         # A fixed centre in the hull keeps the bound of #2630.
         wt = collect(eweights(1:5, 0.1))
@@ -1322,10 +1330,10 @@ end
         # Below the bound of the weights, the cause names a fixed centre only when the
         # centre of the fit is free.
         @test_throws DomainError cov(pen(0.2; me = med), X)
-        msg = POR.tyler_fit_message(pen(0.2).shr, ones(2), 3, true)
+        msg = POR.tyler_fit_message(pen(0.2).shr, nothing, ones(2), 3, true)
         @test !occursin("`me", msg)
         @test occursin("`me = MedianExpectedReturns()`",
-                       POR.tyler_fit_message(pen(0.2).shr, ones(2), 3, nothing))
+                       POR.tyler_fit_message(pen(0.2).shr, nothing, ones(2), 3, nothing))
         # The median of two observations is their midpoint, in the hull, so it does not lower
         # the bound of a free centre: the cause names it only on more than two observations.
         free_msg = try

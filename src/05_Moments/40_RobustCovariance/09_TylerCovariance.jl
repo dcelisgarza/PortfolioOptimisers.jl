@@ -251,7 +251,7 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
     # The limits of the rows come before the centre, in the order of `fit_rows_message` (#2705).
     off_hull = centre_off_hull(ce.me, mean)
     wt = observation_weight_vector(X, w)
-    msg = tyler_fit_message(ce.shr, wt, p, off_hull)
+    msg = tyler_fit_message(ce.shr, w, wt, p, off_hull)
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
     end
@@ -271,9 +271,10 @@ function fit_rows_message(ce::TylerCovariance, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     ce = reset_time_dependent_fit(ce)
-    wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
+    w = get_observation_weights(ce.w, X)
+    wt = observation_weight_vector(X, w)
     off_hull = centre_off_hull(ce.me, nothing)
-    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, w, wt, p, off_hull), ce, X, pnl,
                              active_mask)
 end
 # A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
@@ -284,15 +285,18 @@ function fixed_centre_rows_message(ce::TylerCovariance, X::MatNum,
                                    active_mask::Option{<:AbstractMatrix{<:Bool}},
                                    off_hull::Bool)
     ce = reset_time_dependent_fit(ce)
-    wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
-    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
+    w = get_observation_weights(ce.w, X)
+    wt = observation_weight_vector(X, w)
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, w, wt, p, off_hull), ce, X, pnl,
                              active_mask, (:me,))
 end
 """
-    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, off_hull::Option{Bool})
-        -> Option{String}
-    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
+    tyler_fit_message(shr::Nothing, w::Nothing, wt::VecNum, p::Integer,
                       off_hull::Option{Bool}) -> Option{String}
+    tyler_fit_message(shr::Nothing, w::StatsBase.AbstractWeights, wt::VecNum, p::Integer,
+                      off_hull::Option{Bool}) -> Option{String}
+    tyler_fit_message(shr::TylerShrinkage, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
+                      p::Integer, off_hull::Option{Bool}) -> Option{String}
 
 Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over observations of weights `wt` and `p` assets, and `nothing` when no limit does.
 
@@ -300,11 +304,14 @@ The fit reads the number of observations of positive weight, see [`tyler_rows_me
 
 With no shrinkage, the shape exists only where that bound is negative. About a fixed centre, the total weight ``W`` must be above ``p`` times the largest weight ``w_{\\max}``. About the joint location, ``W - w_{\\max}`` must be at least ``p \\, w_{\\max}``. With equal weights both conditions are the limit of the rows. Only unequal weights thus give this cause.
 
+With no observation weights, the method reads the rows alone. A fit with no weights thus reads no sum of its weights.
+
 The bound of the weights assumes general position. Centred observations that span fewer dimensions need a higher intensity. That bound depends on the values of the data, so the fit reads it and raises a [`SingularFitError`](@ref), which a prior catches, see [`assert_tyler_intensity`](@ref).
 
 # Arguments
 
   - `shr`: The shrinkage, or `nothing`.
+  - `w`: The observation weights of the estimator, or `nothing` for equal weights.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
   - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). The `me` field or the `mean` keyword of a caller fixes it, see [`fixed_centre_rows_message`](@ref).
@@ -319,7 +326,13 @@ The bound of the weights assumes general position. Centred observations that spa
   - [`tyler_rows_message`](@ref)
   - [`tyler_intensity_message`](@ref)
 """
-function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, off_hull::Option{Bool})
+function tyler_fit_message(::Nothing, ::Nothing, wt::VecNum, p::Integer, ::Option{Bool})
+    # Equal weights: the share of the largest weight is the limit of the rows. The method reads
+    # no sum of `wt`, so the fit does not build the vector of its weights (32 bytes, #2746).
+    return tyler_rows_message(nothing, count(!iszero, wt), p)
+end
+function tyler_fit_message(::Nothing, ::StatsBase.AbstractWeights, wt::VecNum, p::Integer,
+                           off_hull::Option{Bool})
     msg = tyler_rows_message(nothing, count(!iszero, wt), p)
     if !isnothing(msg)
         return msg
@@ -337,8 +350,8 @@ function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, off_hull::Option{B
         "the Tyler shape with no shrinkage needs the total weight W of the observations to be larger than p w_max, where w_max is the largest weight, got W = $W and p w_max = $(p * wmax). The observation of the largest weight takes too large a share. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
     end
 end
-function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
-                           off_hull::Option{Bool})
+function tyler_fit_message(shr::TylerShrinkage, ::Option{<:StatsBase.AbstractWeights},
+                           wt::VecNum, p::Integer, off_hull::Option{Bool})
     msg = tyler_rows_message(shr, count(!iszero, wt), p)
     return if isnothing(msg)
         tyler_intensity_message(shr.alg, shr.intensity,
