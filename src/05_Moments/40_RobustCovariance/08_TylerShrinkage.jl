@@ -446,6 +446,8 @@ Returns the intensity of [`PenalisedShrinkage`](@ref) at which the target has a 
 
 The shape has no fixed trace, so the weight of the target in it is the intensity over the mean of its diagonal.
 
+The function bisects the intensities above the bound of [`line_intensity_bound`](@ref) with [`smallest_intensity`](@ref). Each step solves the shape at the centre zero with [`tyler_steps`](@ref). A step fails when that fit becomes singular or does not converge, as in [`joint_fit_intensity`](@ref). Near the bound, the fixed point converges slowly. The search then climbs to an intensity at which it converges.
+
 # Arguments
 
   - `weight`: The weight of the target.
@@ -471,9 +473,11 @@ function penalised_intensity(weight::Number, W::MatNum,
     if weight >= one(weight)
         return one(weight)
     end
+    z = zeros(eltype(W), p)
     function reaches(rho)
-        V = tyler_shape(ShapeShrinkage(PenalisedShrinkage(), rho), W, w)
-        return rho * p >= weight * LinearAlgebra.tr(V)
+        # A fit that does not converge fails the step, as in `joint_fit_intensity` (#2749).
+        fit = tyler_steps(W, w, z, ShapeShrinkage(PenalisedShrinkage(), rho))
+        return !isnothing(fit) && fit[3] && rho * p >= weight * LinearAlgebra.tr(fit[2])
     end
     # The search reads shapes that exist only above the bound of the lines (#2744).
     return first(smallest_intensity(t -> reaches(t) || nothing,

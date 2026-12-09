@@ -1509,6 +1509,13 @@ end
                                                                               ce = fixed60),
                                                                rd)
         @test POR.prices_no_asset(pr)
+        # Near the bound of the line, the fixed point converges slowly. The search of
+        # `SphericityIntensity` and `AsymptoticIntensity` fails a step whose fit does not
+        # converge, so it warns of no iterate that did not converge (#2749).
+        for rule in (SphericityIntensity(), AsymptoticIntensity()), me in (nothing, med)
+            res = @test_nowarn StatsAPI.fit(pen(rule; me), X60)
+            @test res.intensity > lo60
+        end
     end
     @testset "A rule of the user reads the centre of the fit (#2619)" begin
         X = randn(StableRNG(3), 30, 4)
