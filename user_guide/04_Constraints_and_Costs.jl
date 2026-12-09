@@ -13,7 +13,7 @@ with one minimal call each. For the others, see the
 [constraints and costs examples](@ref example-budget-constraints).
 
 We compute one empirical prior. Every call but the factor call uses it, and every `MeanRisk`
-call but the two of the fee section minimises the risk. You can then compare the portfolio under
+call but the one of section 2.1 and the two of the fee section minimises the risk. You can then compare the portfolio under
 each constraint with the same base portfolio.
 =#
 
@@ -75,6 +75,85 @@ The same `lcse` takes a bound on one asset, such as `"AAPL <= 0.1"`, and a bound
 assets, such as `"MSFT >= AMD"`. For constraints built from the hierarchy of the assets, see
 [Phylogeny and Centrality](@ref example-phylogeny-and-centrality-constraints).
 
+### 2.1 Caps on gross, long and short positions
+
+A row of `lcse` applies to the net weight of its group, so a long position and a short position
+cancel. [`PositionConstraintEstimator`](@ref) applies the same rows to another reading of the
+weights, which its field `pos` states. [`GrossPosition`](@ref), the default, counts both sides,
+[`LongPosition`](@ref) the long side, [`ShortPosition`](@ref) the short side and
+[`NetPosition`](@ref) the weight. We cap the gross position of the technology group of a long-short
+portfolio at 20 %.
+=#
+
+res_pos = optimise(MeanRisk(; obj = MaximumRatio(),
+                            opt = JuMPOptimiser(; pe = pr, slv = slv, sets = sets,
+                                                wb = WeightBounds(; lb = -0.3, ub = 0.3),
+                                                sbgt = 0.3,
+                                                lcse = PositionConstraintEstimator(;
+                                                                                   lce = LinearConstraintEstimator(;
+                                                                                                                   val = "tech <= 0.2")))))
+tech = findall(in(["AAPL", "AMD", "MSFT"]), rd.nx)
+@assert sum(abs, res_pos.w[tech]) <= 0.2 + 1e-5
+(; net = sum(res_pos.w[tech]), gross = sum(abs, res_pos.w[tech]))
+
+#=
+A cap with non-negative coefficients holds on the weights that the optimiser returns. For a floor,
+an equality or a row with a negative coefficient, set `xbgt = true`, as the docstring explains.
+
+### 2.2 Concentration limits
+
+A concentration rule caps each position at `c`, and limits the sum of the positions over the
+threshold `t` to `s`. The UCITS 5/10/40 rule is the default of
+[`ConcentrationLimitEstimator`](@ref): `t = 0.05`, `c = 0.1`, `s = 0.4`. The sum depends on which
+positions are over `t`, so no linear constraint states it. The rule goes in the `conc` keyword.
+
+  - `set` says what a position is. With `nothing`, each asset is a position.
+    [`AssetSetsMatrixEstimator`](@ref) groups the assets by a key of the sets, such as the issuer
+    of each asset, and its field `on` limits the rule to the assets or groups that it names.
+  - `pos` says how a short position counts: [`GrossPosition`](@ref), the default,
+    [`NetPosition`](@ref), [`LongPosition`](@ref) or [`ShortPosition`](@ref).
+  - `alg` says how the model states the rule. [`ExactConcentration`](@ref), the default, needs a
+    mixed-integer solver. [`SumLargestConcentration`](@ref) uses linear rows only, and it is
+    stricter than the rule.
+
+We use the linear form with looser numbers, so that a continuous solver can solve it: no stock over
+15 %, and the stocks over 8 % at most 40 % together.
+=#
+
+rule = ConcentrationLimitEstimator(; t = 0.08, c = 0.15, alg = SumLargestConcentration())
+res_conc = optimise(MeanRisk(; obj = MinimumRisk(),
+                             opt = JuMPOptimiser(; pe = pr, slv = slv, conc = rule)))
+
+#=
+[`concentration_margins`](@ref) checks any weight vector against a rule, so it also checks the
+portfolio of an optimiser that takes no such rule. A rule holds when every margin is at most zero.
+The inverse volatility portfolio of this universe holds many positions over 5 %, so it breaks the
+default rule, and the portfolio above meets its own rule.
+=#
+
+res_iv = optimise(InverseVolatility(; pe = pr), rd)
+margins_iv = concentration_margins(ConcentrationLimitEstimator(), res_iv.w)
+margins_conc = concentration_margins(rule, res_conc.w; tol = 1e-6)
+@assert margins_iv.total > 0
+@assert maximum(margins_conc.cap) <= 1e-6 && margins_conc.total <= 1e-6
+(; inverse_volatility = margins_iv.total, constrained = margins_conc.total)
+
+#=
+The field `on` gives one rule per class of issuer. Here the rule sees the technology names alone,
+so it has three positions. A clustering or a naive optimiser takes the rule through the block of a
+weight finaliser (section 8). The [EU fund mandate example](@ref example-eu-fund-mandate) builds a
+full mandate with an issuer cap, an exclusion list and caps on ESG scores and carbon intensity.
+=#
+
+sets_issuer = UniverseSets(;
+                           dict = Dict("nx" => rd.nx, "nx_issuer" => rd.nx,
+                                       "tech" => ["AAPL", "AMD", "MSFT"]))
+rule_tech = ConcentrationLimitEstimator(;
+                                        set = AssetSetsMatrixEstimator(; val = "nx_issuer",
+                                                                       on = "tech"))
+@assert length(concentration_margins(rule_tech, res_iv.w; sets = sets_issuer).x) == 3
+
+#=
 ## 3. Factor exposure constraints
 
 A mandate often names factors and not assets, as in "at most 10% momentum" or "no net exposure
