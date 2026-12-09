@@ -915,6 +915,10 @@ Where:
   - `slv`: Effective solver. This rule needs none.
   - `ctx`: The [`CalibrationContext`](@ref) of the site. This rule reads no field of it.
 
+# Validation
+
+  - ``\\alpha < 1``, so the window holds more than ``c^{2}`` scenarios. A [`NoInvestableAssetError`](@ref) is thrown otherwise, so a solve over a short window falls back.
+
 # Returns
 
   - `alpha::Number`: The significance level.
@@ -925,9 +929,15 @@ Where:
   - [`scenario_sample_size`](@ref)
   - [`resolve_calibration_slot`](@ref)
 """
-function (alg::RateSignificance)(::Symbol, pr::AbstractPriorResult, w, ::Any,
+function (alg::RateSignificance)(key::Symbol, pr::AbstractPriorResult, w, ::Any,
                                  ::CalibrationContext)
-    return alg.c / sqrt(scenario_sample_size(pr, w))
+    n = scenario_sample_size(pr, w)
+    alpha = alg.c / sqrt(n)
+    # A window of `c^2` scenarios or fewer gives no tail, and a longer one gives one, so the
+    # solve falls back (#2741).
+    @argcheck(alpha < one(alpha),
+              NoInvestableAssetError("`RateSignificance` gives `$key` the level $alpha = $(alg.c) / sqrt($n), which is not below one, because the window holds $n scenarios. The rule needs more than $(alg.c^2) of them. Lengthen the window, or lower `c`."))
+    return alpha
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1984,8 +1994,9 @@ The infinite branch is the limit of the finite branch. ``m^{1/p - 1} \\to m^{-1}
 
 # Validation
 
+  - `n < T_n` for a [`CountOf`](@ref) in a significance slot, because a count of the whole window or more is no tail. A [`NoInvestableAssetError`](@ref) is thrown otherwise, so a solve over a short window falls back.
   - `p >= 1` for a ceiling. A `DomainError` is thrown otherwise.
-  - `m <= N` for a ceiling of a [`CountOf`](@ref), because a floor above the universe names a portfolio that no constraint admits. A `DomainError` is thrown otherwise. A [`FractionOf`](@ref) is at most one, so its floor is at most `N`.
+  - `m <= N` for a ceiling of a [`CountOf`](@ref), because a floor above the universe names a portfolio that no constraint admits. A solve reduces the prior to the Investable Mask of its window, so the window can make `N` smaller than the floor. A [`NoInvestableAssetError`](@ref) is thrown otherwise, so the solve falls back. A [`FractionOf`](@ref) is at most one, so its floor is at most `N`.
 
 # Returns
 
@@ -2003,9 +2014,14 @@ The infinite branch is the limit of the finite branch. ``m^{1/p - 1} \\to m^{-1}
 
   - $(ref_dict[:kish1965]) Whole book, for the effective sample size of the weights. $(ref_dict[:no_original_source])
 """
-function resolve_calibration_slot(part::CountOf, ::Symbol, pr::AbstractPriorResult, w,
+function resolve_calibration_slot(part::CountOf, key::Symbol, pr::AbstractPriorResult, w,
                                   ::Any, ::CalibrationContext{<:Any, <:Any, Nothing})
-    return part.val / scenario_sample_size(pr, w)
+    n = scenario_sample_size(pr, w)
+    # A count of the whole window or more is no tail, and a longer window gives one, so the
+    # solve falls back (#2741).
+    @argcheck(part.val < n,
+              NoInvestableAssetError("`$key` counts $(part.val) scenarios of the tail, and the window holds $n, so the level $(part.val / n) is not below one and the slot has no value over the window. Lengthen the window, or state a smaller count."))
+    return part.val / n
 end
 function resolve_calibration_slot(part::FractionOf, ::Symbol, ::AbstractPriorResult, ::Any,
                                   ::Any, ::CalibrationContext{<:Any, <:Any, Nothing})
@@ -2020,9 +2036,10 @@ function resolve_calibration_slot(part::AbstractCountOrFraction, key::Symbol,
                           "`CalibrationContext.p` is $p, and a norm ceiling is read against an order of one or more. The three constraint sites state `2`, `Inf` and the order of their own term, so an order below one reaches `$key` only from a context a caller built by hand."))
     N = size(pr.X, 2)
     m = effective_asset_floor(part, N)
+    # A solve reduces the prior to the Investable Mask of its window, so the window can hold
+    # fewer assets than the floor, and the solve falls back (#2741).
     @argcheck(m <= N,
-              DomainError(m,
-                          "`$key` keeps a floor of $m effective assets, and the universe of the prior result holds $N. No portfolio has more effective assets than the universe, so the ceiling admits none. State a count of at most $N, or a `FractionOf` of the universe."))
+              NoInvestableAssetError("`$key` keeps a floor of $m effective assets, and the universe of the prior result holds $N. No portfolio has more effective assets than the universe, so the ceiling admits none. State a count of at most $N, or a `FractionOf` of the universe."))
     return isinf(p) ? inv(m) : m^(inv(p) - one(p))
 end
 """

@@ -1168,10 +1168,13 @@ end
                                       Solver(; name = :probe, solver = nothing),
                                       CalibrationContext()) == a60
 
-    # The rule carries no range check, so a count larger than the sample returns a value the
-    # slot owner refuses rather than one the rule refuses.
-    @test PO.resolve_calibration_slot(CountOf(90), :alpha, PR60, nothing, nothing,
-                                      CalibrationContext()) == 1.5
+    # A count of the whole sample or more is no tail. The owner of the slot refused the level
+    # with a `DomainError` that no solve catches. The rule refuses it with the error of a short
+    # window, so a solve falls back (#2741).
+    @test_throws PO.NoInvestableAssetError PO.resolve_calibration_slot(CountOf(90), :alpha,
+                                                                       PR60, nothing,
+                                                                       nothing,
+                                                                       CalibrationContext())
 end
 
 @testset "Calibration rules: `RateSignificance` falls with the square root of `T`" begin
@@ -4412,7 +4415,9 @@ end
                                       CalibrationContext(; p = 2)) ≈ 2^(-1 / 2)
     @test PO.resolve_calibration_slot(CountOf(4), :linfc, PR60_N, nothing, nothing,
                                       CalibrationContext(; p = Inf)) ≈ 1 / 4
-    # A floor above the universe names a portfolio that no constraint admits.
+    # A floor above the universe names a portfolio that no constraint admits. A window can
+    # make the universe of a solve smaller than the floor, so the error is the one a solve
+    # catches (#2741).
     err = try
         PO.resolve_calibration_slot(CountOf(5), :l2c, PR60_N, nothing, nothing,
                                     CalibrationContext(; p = 2))
@@ -4420,7 +4425,7 @@ end
     catch e
         e
     end
-    @test isa(err, DomainError)
+    @test isa(err, PO.NoInvestableAssetError)
     @test occursin("`l2c` keeps a floor of 5 effective assets", sprint(showerror, err))
     @test_throws DomainError PO.resolve_calibration_slot(CountOf(2), :l2c, PR60_N, nothing,
                                                          nothing,
@@ -5597,4 +5602,32 @@ end
     wide = PO.LowOrderPrior(; X = X, mu = vec(sum(X; dims = 1)) ./ 3, sigma = pr.sigma,
                             chol = ones(2, 4))
     @test_throws DimensionMismatch PO.whitening_factor(wide)
+
+    # The review of #2737 found three counts that a window can exceed. The previous release
+    # raised the `DomainError` of the slot owner, or of the ceiling, past the fallback.
+    X4 = randn(StableRNG(6), 4, 4) ./ 100
+    rd4 = ReturnsResult(; nx = string.(1:4), X = X4)
+    for r in (ConditionalValueatRisk(; alpha = CountOf(6)),
+              ConditionalValueatRisk(; alpha = CountOf(4)),
+              ConditionalValueatRisk(; alpha = RateSignificance(; c = 2)))
+        res = optimise(MeanRisk(; r = r, opt = JuMPOptimiser(; slv = slv),
+                                fb = EqualWeighted()), rd4)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test occursin("not below one", res.fb[1][2].retcode.res)
+    end
+    pr4 = prior(EmpiricalPrior(), rd4)
+    @test PO.resolve_calibration_slot(CountOf(3), :alpha, pr4, nothing, nothing,
+                                      PO.CalibrationContext()) == 3 / 4
+    @test RateSignificance(; c = 1.9)(:alpha, pr4, nothing, nothing,
+                                      PO.CalibrationContext()) == 1.9 / 2
+    # A solve reduces the prior to the assets of its window, so a floor of four effective
+    # assets over a window that prices three has no portfolio.
+    Xn = randn(StableRNG(5), 40, 4) ./ 100
+    Xn[:, 4] .= NaN
+    rdn = ReturnsResult(; nx = string.(1:4), X = Xn)
+    res = optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv, l2c = CountOf(4)),
+                            fb = EqualWeighted()), rdn)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test occursin("keeps a floor of 4 effective assets", res.fb[1][2].retcode.res)
+    @test res.w[1:3] ≈ fill(1 / 3, 3)
 end
