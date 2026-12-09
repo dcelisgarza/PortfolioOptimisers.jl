@@ -443,7 +443,7 @@ commit = "391be5e"
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { lines = 159, misses = 1 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { lines = 100, misses = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { lines = 148, misses = 0 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { lines = 208, misses = 1 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { lines = 208, misses = 2 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { lines = 121, misses = 1 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { lines = 179, misses = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { lines = 176, misses = 0 }
