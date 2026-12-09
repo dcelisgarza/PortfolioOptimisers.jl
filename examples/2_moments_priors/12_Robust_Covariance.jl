@@ -160,7 +160,7 @@ mm = fit(MMCovariance(), Xb)
 mm_loc = fit(MMCovariance(; rw = BisquareReweighting(; target = LocationEfficiency())), Xb)
 s_fast = fit(SCovariance(; alg = FastS(; seed = 42)), Xb)
 s_start = fit(SCovariance(; alg = RobustStartS()), Xb)
-rocke = fit(SCovariance(; rho = RockeRho(), alg = FastS(; seed = 42)), Xb)
+rocke = fit(SCovariance(; rho = RockeRho()), Xb)
 
 fits = ["S, DetS" => sfit, "S, FastS" => s_fast, "S, RobustStartS" => s_start,
         "S, RockeRho" => rocke, "MM, ShapeEfficiency" => mm,

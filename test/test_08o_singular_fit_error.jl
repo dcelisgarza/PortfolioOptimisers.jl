@@ -93,7 +93,7 @@ end
               "column 2 of the data is constant"),
              ("a degenerate S start under `degenerate = nothing`",
               () -> cov(SCovariance(; rho = RockeRho(), degenerate = nothing),
-                        randn(StableRNG(510), 10, 5) ./ 100),
+                        randn(StableRNG(5111), 11, 5) ./ 100),
               "a start of the S search reaches weights"),
              ("every S start degenerate",
               () -> cov(SCovariance(; rho = RockeRho()), randn(StableRNG(1), 7, 5)),

@@ -228,7 +228,7 @@ end
 
 The largest number of iterations of one fixed point of an S or MM fit, 1000.
 
-The I-steps of [`s_isteps`](@ref), the steps of the M-scale of [`m_scale`](@ref), and the steps of the M-step of [`bisquare_mstep`](@ref) each stop at this bound. A fit of real data converges in a few tens of steps.
+The I-steps of [`s_isteps`](@ref), the steps of the M-scale of [`m_scale`](@ref), and the steps of the M-step of [`bisquare_mstep`](@ref) each stop at this bound. Take a year of daily returns of 20 assets. From each start of [`DetS`](@ref), [`BisquareRho`](@ref) converges in about 15 I-steps, and [`RockeRho`](@ref) in 30 to 110. A window can hold only a few observations more than assets. The I-steps of [`RockeRho`](@ref) can then converge slowly and stop at the bound, with the warning of [`s_search`](@ref).
 
 # Related
 
@@ -947,7 +947,15 @@ end
 
 Does I-steps of an S estimate from the location `mu` and the scatter `S`.
 
-An I-step is a step of the fixed-point equations of [lopuhaa1989](@cite), which state that an S estimate is an M-estimate with the weights of its own rho function. For a rho function that is concave in ``t``, such as [`BisquareRho`](@ref), the step does not increase the M-scale. [`RockeRho`](@ref) is convex below ``t = 1``, so the step has no such bound, and the search keeps the start with the smallest M-scale. It stops when the relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`, or after `maxsteps` steps.
+An I-step is a step of the fixed-point equations of [lopuhaa1989](@cite). These equations state that an S estimate is an M-estimate with the weights of its own rho function.
+
+For a rho function that is concave in ``t``, such as [`BisquareRho`](@ref), the step does not increase the M-scale. [`RockeRho`](@ref) is convex below ``t = 1``. A whole step can raise its M-scale, and whole steps can settle on a cycle of period two. [`s_descent_step`](@ref) then halves the step until the M-scale falls. The M-scale of the iterates thus does not rise.
+
+The search keeps the start with the smallest M-scale. The steps stop in three cases:
+
+  - The relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`.
+  - No step lowers the M-scale.
+  - The function did `maxsteps` steps.
 
 A method of [`s_refine`](@ref) for a search of the user calls this function, and passes the `degenerate` that it gets.
 
@@ -957,7 +965,7 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
  2. Repeat at most `maxsteps` times:
      1. Take the weight of each observation, [`srho_weight`](@ref) at `t / s`. When no more than `p` observations have a weight that is not zero, `p - 1` with a fixed centre, their weighted scatter is singular. The start is then degenerate. Return the last iterate with the M-scale of [`degenerate_start_scale`](@ref).
      2. Take the weighted mean and the weighted scatter of determinant one with [`weighted_shape`](@ref).
-     3. Compute the new distances, and their M-scale from the start `s`.
+     3. Take the step with [`s_descent_step`](@ref), which gives the new distances and their M-scale from the start `s`. For [`RockeRho`](@ref), it halves a step that raises the M-scale. When no step lowers the M-scale, return the iterate as converged.
 
 # Arguments
 
@@ -984,6 +992,7 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
   - [`s_search`](@ref)
   - [`s_refine`](@ref)
   - [`weighted_shape`](@ref)
+  - [`s_descent_step`](@ref)
   - [`m_scale`](@ref)
 
 # References
@@ -1004,14 +1013,88 @@ function s_isteps(rho::AbstractSRho, X::MatNum, mu::VecNum, S::MatNum, fixed::Bo
         end
         mun, Vn = weighted_shape(X, w, mu, fixed)
         done = shape_converged(mu, V, mun, Vn, s, tol)
-        mu, V = mun, Vn
-        t = squared_distances(X, mu, V)
-        s = m_scale(rho, t, k, b, s)
+        step = s_descent_step(rho, X, (mu, V, s), (mun, Vn), k, b, done, tol)
+        # No step along the I-step lowers the M-scale by more than the tolerance of the test
+        # of convergence, so the estimate is a minimum of the M-scale.
+        if isnothing(step)
+            return mu, V, s, true
+        end
+        mu, V, t, s = step
         if done
             return mu, V, s, true
         end
     end
     return mu, V, s, false
+end
+"""
+    s_descent_step(rho::AbstractSRho, X::MatNum, cur::Tuple, new::Tuple, k::Number,
+                   b::Number, done::Bool, tol::Number) -> Tuple
+    s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Number, b::Number,
+                   done::Bool, tol::Number) -> Option{<:Tuple}
+
+Returns the iterate of [`s_isteps`](@ref) after one I-step, with its squared distances and its M-scale.
+
+The I-step of a rho function that is concave in ``t``, such as [`BisquareRho`](@ref), does not increase the M-scale. The method of the abstract type takes the whole step.
+
+[`RockeRho`](@ref) is convex below ``t = 1``, and a whole step can raise the M-scale. The I-steps then settle on a cycle of period two that is not a minimum of the M-scale. The direction of the I-step still lowers the M-scale near the iterate, because the weights are the derivative of the rho function. The method of [`RockeRho`](@ref) takes the whole step when the M-scale does not rise. Otherwise it halves the step until the M-scale falls.
+
+# Algorithm
+
+ 1. Compute the squared distances of the new location and shape with [`squared_distances`](@ref), and their M-scale with [`m_scale`](@ref) from the old scale. The method of the abstract type returns them with the new estimate.
+ 2. [`RockeRho`](@ref): return the new estimate when `done` is `true` or when its M-scale is not above the old one.
+ 3. Otherwise, for ``a = 1/2, 1/4, \\ldots``, take the location ``\\mu + a (\\mu_n - \\mu)`` and the shape ``(1 - a) \\mathbf{V} + a \\mathbf{V}_n``, scaled to the determinant one with [`unit_determinant!`](@ref). Return the first of them whose M-scale is below the old one.
+ 4. Return `nothing` when the halved step passes the test of convergence of [`shape_converged`](@ref) at the tolerance `tol` before its M-scale falls.
+
+# Arguments
+
+  - `rho`: The rho function.
+  - `X`: The data matrix, `observations × assets`.
+  - `cur`: The location, the shape of determinant one and the M-scale of the iterate.
+  - `new`: The location and the shape of determinant one of the I-step.
+  - `k`: The tuning constant of the rho function.
+  - `b`: The right side of the equation of the M-scale.
+  - `done`: Whether the I-step passed the test of convergence.
+  - `tol`: The tolerance of the test of convergence.
+
+# Returns
+
+  - `step::Option{<:Tuple}`: The location, the shape, the squared distances and the M-scale of the new iterate, or `nothing` when no step lowers the M-scale.
+
+# Related
+
+  - [`s_isteps`](@ref)
+  - [`RockeRho`](@ref)
+  - [`m_scale`](@ref)
+"""
+function s_descent_step(rho::AbstractSRho, X::MatNum, cur::Tuple, new::Tuple, k::Number,
+                        b::Number, ::Bool, ::Number)
+    mun, Vn = new
+    t = squared_distances(X, mun, Vn)
+    return mun, Vn, t, m_scale(rho, t, k, b, cur[3])
+end
+function s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Number,
+                        b::Number, done::Bool, tol::Number)
+    mu, V, s = cur
+    mun, Vn = new
+    t = squared_distances(X, mun, Vn)
+    sn = m_scale(rho, t, k, b, s)
+    if done || sn <= s
+        return mun, Vn, t, sn
+    end
+    a = one(s) / 2
+    while true
+        mua = mu + a * (mun - mu)
+        Va = unit_determinant!((1 - a) * V + a * Vn)
+        if shape_converged(mu, V, mua, Va, s, tol)
+            return nothing
+        end
+        ta = squared_distances(X, mua, Va)
+        sa = m_scale(rho, ta, k, b, s)
+        if sa < s
+            return mua, Va, ta, sa
+        end
+        a /= 2
+    end
 end
 """
     shape_converged(mu::VecNum, V::MatNum, mun::VecNum, Vn::MatNum, s::Number, tol::Number) -> Bool
