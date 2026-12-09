@@ -707,7 +707,7 @@ The identity ``\\mathtt{chol}^\\intercal \\mathtt{chol} = \\hat{\\mathbf{\\Sigma
   - The rules of [`ready_factor_mask`](@ref) on `f_mu` and `f_sigma`.
   - Each asset of `rr` loads on ready factors alone, as [`determined_asset_mask`](@ref) states, or its moments are `NaN`. [`factor_determined_view`](@ref) keeps these assets. The function does not check it.
   - Residual variances that cannot fit the values of the window are not refused. They raise a [`SingularFitError`](@ref), and the function returns `nothing` with a warning that names the cause.
-  - A factor covariance with no square root under `mtx_sqrt` is not refused either. It raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), and the function returns `nothing` with a warning that names the smallest eigenvalue.
+  - A factor covariance with no square root under `mtx_sqrt` is not refused either. [`matrix_square_root`](@ref) raises a [`SingularFitError`](@ref), and the function returns `nothing` with a warning that names the smallest eigenvalue.
 
 # Returns
 
@@ -803,7 +803,7 @@ This function is an implementation detail and is not intended for direct use. Wh
 
 # Validation
 
-  - The block of the ready factors has a square root under `mtx_sqrt`. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), which [`factor_lift`](@ref) catches.
+  - The block of the ready factors has a square root under `mtx_sqrt`. Raises a [`SingularFitError`](@ref) from [`matrix_square_root`](@ref), which [`factor_lift`](@ref) catches.
 
 # Returns
 
@@ -812,16 +812,15 @@ This function is an implementation detail and is not intended for direct use. Wh
 # Related
 
   - [`factor_lift`](@ref)
-  - [`covariance_square_root`](@ref)
+  - [`matrix_square_root`](@ref)
   - [`ready_factor_mask`](@ref)
 """
 function factor_covariance_root(mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
                                 f_sigma::MatNum, rdy::AbstractVector{Bool})
-    source = "the covariance matrix of the factors"
     if all(rdy)
-        return covariance_square_root(mtx_sqrt, f_sigma, source)
+        return matrix_square_root(mtx_sqrt, f_sigma)
     end
-    Lf = covariance_square_root(mtx_sqrt, f_sigma[rdy, rdy], source)
+    Lf = matrix_square_root(mtx_sqrt, f_sigma[rdy, rdy])
     Cf = zeros(eltype(Lf), size(f_sigma))
     Cf[rdy, rdy] = Lf
     return Cf

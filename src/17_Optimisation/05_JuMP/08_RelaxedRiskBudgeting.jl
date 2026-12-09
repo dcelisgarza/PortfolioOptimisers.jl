@@ -298,7 +298,7 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
     """
     @fprop fb
     """
-    Square-root algorithm of the covariance matrix that the cones read, when the prior carries no `chol`, or `nothing` for the plain Cholesky factor, which has none for a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm.
+    Square-root algorithm of the covariance matrix that the cones read, when the prior carries no `chol`, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm.
     """
     mtx_sqrt
     function RelaxedRiskBudgeting(opt::JuMPOptimiser, rba::TD{<:RiskBudgetingAlgorithm},
@@ -623,7 +623,6 @@ $(val_dict[:relax])
 # Validation
 
   - The budget has one entry for each entry of `x`. Otherwise a `DimensionMismatch` names both lengths.
-  - When `chol` is `nothing`, `sigma` has a square root under `rrb.mtx_sqrt`. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve falls back.
 
 # Returns
 
@@ -662,12 +661,7 @@ function _set_relaxed_risk_budgeting_constraints!(model::JuMP.Model,
                      [sc * (x[i] + zeta[i])
                       sc * (2 * gamma * sqrt(rb[i]))
                       sc * (x[i] - zeta[i])] in JuMP.SecondOrderCone())
-    G = if isnothing(chol)
-        transpose(covariance_square_root(rrb.mtx_sqrt, sigma,
-                                         "the covariance matrix of the risk budget"))
-    else
-        chol
-    end
+    G = isnothing(chol) ? transpose(matrix_square_root(rrb.mtx_sqrt, sigma)) : chol
     set_relaxed_risk_budgeting_alg_constraints!(rrb.alg, model, N, G * w, z, sigma_z)
     return rkb
 end

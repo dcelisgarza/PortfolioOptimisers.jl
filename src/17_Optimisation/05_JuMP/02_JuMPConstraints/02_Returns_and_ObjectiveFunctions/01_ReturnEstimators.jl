@@ -250,7 +250,7 @@ Keywords correspond to the struct's fields.
     """
     mu
     """
-    Square-root algorithm of the matrix of an [`EllipsoidalUncertaintySet`](@ref) in `ucs`, or `nothing` for the plain Cholesky factor, which has none for a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm. The other sets read no square root.
+    Square-root algorithm of the matrix of an [`EllipsoidalUncertaintySet`](@ref) in `ucs`, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm. The other sets read no square root.
     """
     mtx_sqrt
     function ArithmeticReturn(settings::JuMPReturnsSettings, ucs::Option{<:UcSE_UcS},
@@ -797,7 +797,7 @@ Where:
 
 # Validation
 
-  - Ellipsoid with no factor: `ucs.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states, through [`ellipsoid_chol`](@ref). Raises a [`SingularFitError`](@ref), so a solve falls back.
+  - Ellipsoid with no factor: `ucs.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states, through [`ellipsoid_chol`](@ref). Raises a [`SingularFitError`](@ref).
 
 # Returns
 

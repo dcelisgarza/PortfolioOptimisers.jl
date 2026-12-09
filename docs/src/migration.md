@@ -2100,14 +2100,3 @@ A risk measure can hold an estimator in a slot such as `sigma`, `mu`, `sk`, `kt`
 - **The same calls with a moment estimator in a slot** raise a `NoInvestableAssetError` over a window with too few rows, in place of the `DomainError` of the estimator. A direct call of `cov` or `mean` on the estimator keeps its `DomainError`.
 
 Code that reads the `NaN` risk, or catches the `DomainError` from `expected_risk` or `optimise`, catches `err isa NoInvestableAssetError` instead.
-
-### [A covariance matrix with no square root at a solve](@id migration-next-indefinite-covariance-square-root)
-
-A covariance estimator need not give a positive semidefinite matrix. A `DistanceCovariance` does not on a short window. The cone of a risk measure, the ellipsoid and the norm ball of an uncertainty set, a `RelaxedRiskBudgeting` and a factor prior read the square root of such a matrix, and the plain Cholesky factor (`mtx_sqrt = nothing`) has none for a singular matrix either. These readers now raise a `SingularFitError` that names the matrix, its smallest eigenvalue and the remedy: a `PortfolioOptimisersCovariance` wrapper, whose default matrix processing makes the matrix positive definite.
-
-- **`optimise`** returns its fallback over the window, and the failure in `res.fb` names the cause. A solve with no fallback returns an `OptimisationFailure`. Before, the solve raised a `PosDefException`, and no fallback ran. This holds for a prior estimator, an estimator or a prior estimator in the `sigma`, `kt` or `sk` slot of a risk measure, a matrix stated in such a slot, and an uncertainty set.
-- **`prior` of a `FactorPrior`, a `FactorBlackLittermanPrior` or a `CrossSectionalFactorPrior`** gives the `NaN` estimate with a warning that names the cause, when a factor or idiosyncratic covariance has no square root under `mtx_sqrt`. Before, it raised a `PosDefException`.
-- **A risk ceiling of a `ProgrammeAllocationSet` over such a matrix** holds the step of an online head, and the held step names the cause. Before, the step raised the `PosDefException`, and the run stopped.
-- **A direct call** of the risk measure, of `factory`, of `NormBallUncertaintySet(ucs, mtx_sqrt)` or of the fit of an uncertainty set raises a `SingularFitError` in place of the `PosDefException`. A direct call of `matrix_square_root` keeps the `PosDefException`.
-
-Code that catches the `PosDefException` from these calls catches `err isa SingularFitError` instead.

@@ -23,7 +23,7 @@ Where:
 
 # Validation
 
-  - When `pr.chol` is `nothing`, `pr.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve falls back.
+  - When `pr.chol` is `nothing`, `pr.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -32,7 +32,6 @@ Where:
 # Related
 
   - [`matrix_square_root`](@ref)
-  - [`covariance_square_root`](@ref)
   - [`chol_sigma_selector`](@ref)
 """
 function get_chol_or_sigma_pm(model::JuMP.Model, pr::AbstractPriorResult,
@@ -40,8 +39,7 @@ function get_chol_or_sigma_pm(model::JuMP.Model, pr::AbstractPriorResult,
     if !shared_has(model, :G)
         # The cone reads the upper factor, and the square root is the lower one.
         G = if isnothing(pr.chol)
-            copy(transpose(covariance_square_root(mtx_sqrt, pr.sigma,
-                                                  "the covariance matrix of the prior")))
+            copy(transpose(matrix_square_root(mtx_sqrt, pr.sigma)))
         else
             pr.chol
         end
@@ -66,10 +64,6 @@ The measure's own matrix wins over the prior's, and a stated factor wins over on
   - $(arg_dict[:pr])
   - `r::CholRM`: The measure, or the algorithm of a measure, that carries the optional `sigma` and `chol`, and the square-root algorithm `mtx_sqrt`.
 
-# Validation
-
-  - The matrix whose square root is taken has one under the algorithm. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve falls back. A Deferred Quantity in `sigma` gives such a matrix when its estimator gives an indefinite one over the window.
-
 # Returns
 
   - `G::AbstractMatrix`: The factor, with ``\\mathbf{G}^\\intercal \\mathbf{G} = \\mathbf{\\Sigma}``.
@@ -78,15 +72,13 @@ The measure's own matrix wins over the prior's, and a stated factor wins over on
 
   - [`get_chol_or_sigma_pm`](@ref)
   - [`matrix_square_root`](@ref)
-  - [`covariance_square_root`](@ref)
 """
 function chol_sigma_selector(model::JuMP.Model, pr::Option{<:AbstractPriorResult},
                              r::CholRM)
     return if isnothing(r.sigma) && isnothing(r.chol)
         get_chol_or_sigma_pm(model, pr, r.mtx_sqrt)
     elseif isnothing(r.chol)
-        copy(transpose(covariance_square_root(r.mtx_sqrt, r.sigma,
-                                              "the covariance matrix of the risk measure")))
+        copy(transpose(matrix_square_root(r.mtx_sqrt, r.sigma)))
     else
         r.chol
     end
@@ -1166,8 +1158,7 @@ function set_ucs_variance_risk!(model::JuMP.Model, i::Any,
     # The set is a neighbourhood of the covariance it was calibrated on, so it names the
     # centre. The risk measure's field and then the prior are the fallbacks (ADR 0050).
     sigma = something(ucs.val, sigma)
-    G = transpose(covariance_square_root(mtx_sqrt, sigma,
-                                         "the centre of the compact covariance uncertainty set"))
+    G = transpose(matrix_square_root(mtx_sqrt, sigma))
     dev_cucs = state_set!(model, prefix, :dev_cucs, i, JuMP.@variable(model))
     state_set!(model, prefix, :cdev_cucs_soc, i,
                JuMP.@constraint(model,

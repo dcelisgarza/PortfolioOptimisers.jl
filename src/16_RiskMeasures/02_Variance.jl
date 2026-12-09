@@ -485,7 +485,7 @@ julia> r(w)
     """
     alg
     """
-    Square-root algorithm of the covariance matrix that the cone of the variance reads when no `chol` is at hand, or `nothing` for the plain Cholesky factor, which has none for a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix, such as a rank-one estimate. [`matrix_square_root`](@ref) states each algorithm.
+    Square-root algorithm of the covariance matrix that the cone of the variance reads when no `chol` is at hand, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix, such as a rank-one estimate. [`matrix_square_root`](@ref) states each algorithm.
     """
     mtx_sqrt
     """
@@ -697,7 +697,7 @@ julia> r(w)
     """
     chol
     """
-    Square-root algorithm of the covariance matrix that the cone of the standard deviation reads when no `chol` is at hand, or `nothing` for the plain Cholesky factor, which has none for a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm.
+    Square-root algorithm of the covariance matrix that the cone of the standard deviation reads when no `chol` is at hand, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm.
     """
     mtx_sqrt
     function StandardDeviation(settings::RiskMeasureSettings, sigma::Option{<:SigmaSlot},
@@ -955,7 +955,7 @@ julia> r(w)
     """
     sigma
     """
-    Square-root algorithm of the matrix of an [`EllipsoidalUncertaintySet`](@ref) in `ucs`, and of the centre of a [`CompactCovarianceUncertaintySet`](@ref), or `nothing` for the plain Cholesky factor, which has none for a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm. [`factory`](@ref) and [`ucs_risk_measure`](@ref) take the square root of an ellipsoid with no factor one time, and store it in the `chol` of the set, so the value and the model read one root. A factor that the set states wins over the algorithm. The box and the norm ball read no square root.
+    Square-root algorithm of the matrix of an [`EllipsoidalUncertaintySet`](@ref) in `ucs`, and of the centre of a [`CompactCovarianceUncertaintySet`](@ref), or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm. [`factory`](@ref) and [`ucs_risk_measure`](@ref) take the square root of an ellipsoid with no factor one time, and store it in the `chol` of the set, so the value and the model read one root. A factor that the set states wins over the algorithm. The box and the norm ball read no square root.
     """
     mtx_sqrt
     """
@@ -1092,7 +1092,7 @@ The least-squares problem of the compact line projects onto the span of ``\\math
 
 # Validation
 
-  - Ellipsoid with no factor: `ucs.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) through [`ellipsoid_chol`](@ref), as the cone of the model does, so a solve falls back.
+  - Ellipsoid with no factor: `ucs.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref), as the cone of the model does.
 
 # Returns
 

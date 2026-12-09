@@ -1704,7 +1704,7 @@ Where:
 
 # Validation
 
-  - A full block restricted to `idx` has a square root under `mtx_sqrt`. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), which the prior catches.
+  - A full block restricted to `idx` has a square root under `mtx_sqrt`. Raises a [`SingularFitError`](@ref) from [`matrix_square_root`](@ref), which the prior catches.
 
 # Returns
 
@@ -1725,9 +1725,7 @@ end
 function cross_sectional_residual_block(esigma::MatNum, idx::AbstractVector{<:Integer},
                                         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())
     D = esigma[idx, idx]
-    return IdiosyncraticBlock(D,
-                              Matrix(covariance_square_root(mtx_sqrt, D,
-                                                            "the idiosyncratic covariance matrix")))
+    return IdiosyncraticBlock(D, Matrix(matrix_square_root(mtx_sqrt, D)))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1898,7 +1896,7 @@ The answer states an entry exactly when the model determines it. An asset of ``\
 
   - `L`, `f_mu` and `f_sigma` agree on the factor axis. Raises a `DimensionMismatch`.
   - The rules of [`ready_factor_mask`](@ref) on `f_mu` and `f_sigma`.
-  - The block of `f_sigma` at `lf` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), which the prior catches.
+  - The block of `f_sigma` at `lf` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref), which the prior catches.
   - Each asset of `idx` reads finite factor moments alone, as [`determined_asset_mask`](@ref) states. The function does not check it.
 
 # Returns
@@ -1940,8 +1938,7 @@ function cross_sectional_lift(srep::Option{<:AbstractSystematicRepair},
     posdef!(matrix_processing_posdef(mp), si)
     rdy = ready_factor_mask(f_mu, f_sigma)
     lf = findall(k -> rdy[k] && !all(iszero, view(f_sigma, rdy, k)), axes(f_sigma, 2))
-    Lf = covariance_square_root(mtx_sqrt, f_sigma[lf, lf],
-                                "the covariance matrix of the factors")
+    Lf = matrix_square_root(mtx_sqrt, f_sigma[lf, lf])
     Cf = zeros(eltype(Lf), size(f_sigma))
     Cf[lf, lf] = Lf
     # An asset with finite loadings and no idiosyncratic variance, one in the warm-up of its
