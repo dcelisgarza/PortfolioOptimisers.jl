@@ -379,33 +379,36 @@ An observation at the centre has the squared distance zero, so its term in the e
 # Related
 
   - [`tyler_fixed_point`](@ref)
-  - [`unbalanced_vertex`](@ref)
+  - [`vertex_shape`](@ref)
 """
 function away_from_centre(d2::VecNum, m::Number = Statistics.median(d2))
     return d2 .> eps(eltype(d2)) * m
 end
 """
-    unbalanced_vertex(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, m::Number,
-                      reg::Option{<:ShapeShrinkage}) -> Bool
+    vertex_shape(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, m::Number,
+                 reg::Option{<:ShapeShrinkage}) -> Option{MatNum}
 
-Answer whether the joint location of a fit of [`TylerCovariance`](@ref) lies on observations where the data do not put it.
+Returns the shape of a joint fit of [`TylerCovariance`](@ref) whose iterations converged, or `nothing` when its location lies on observations where the data do not put it.
 
-[`tyler_steps`](@ref) reads the answer through [`converged_steps`](@ref) when the iterations converge. A `true` answer is a failed fit. Below the intensity at which the joint fit exists, the iterations can go to the observation of the largest weight, see [`tyler_intensity_bound`](@ref). The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with the direction from which the location came.
+[`tyler_steps`](@ref) reads the shape through [`converged_steps`](@ref) when the iterations converge. A `nothing` is a failed fit. Below the intensity at which the joint fit exists, the iterations can go to the observation of the largest weight, see [`tyler_intensity_bound`](@ref). The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with the direction from which the location came.
 
 The shape then depends on rounding, and the step of the location holds it on the observation in that shape. Above that intensity the joint location lies on no observation. A rule of the intensity thus climbs to it, and a fixed intensity raises.
 
-A location on observations can also be the weighted spatial median of the data. The others then hold it in balance, the condition of Vardi and Zhang, see [`vardi_zhang_holds`](@ref). The condition reads the metric of the shape, and the joint fit at the location leaves the observations at it out of that shape. The function thus fits the shape about the location with these observations left out, and reads the condition in its metric. The answer is `true` when the condition fails there.
+A location on observations can also be the weighted spatial median of the data. The others then hold it in balance, the condition of Vardi and Zhang, see [`vardi_zhang_holds`](@ref). The condition reads the metric of the shape, and the joint fit at the location leaves the observations at it out of that shape. The function thus fits the shape about the location with these observations left out, and reads the condition in its metric. It returns `nothing` when the condition fails there.
+
+When the condition holds, the location and that shape are the fixed point of the joint fit, and the function returns that shape. The last iterate can hold the terms of the observations at the location, because the iterations stop with their distances above `eps` times the median. These terms keep the direction from which the location came, so the shape of the iterate depends on rounding.
 
 Equal weights on a window of two assets give a location that meets it often, at every intensity. A run of equal rows, such as days with no return, is a point mass that gives one too. An observation with a large share of the weight can give one on a short window.
 
 The test is the same for every number of observations. The condition holds at the location, or the location is not a fixed point of the joint fit.
 
-The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`. With no such observation, it fits nothing and returns `false`.
+The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`. With no such observation, it fits nothing and returns `V`.
 
 # Arguments
 
   - `X`: The data matrix of the iterations, `observations × assets`.
   - `mu`: The location of the last iterate.
+  - `V`: The shape of the last iterate.
   - `d2`: The squared distance of each observation at the last iterate.
   - `wt`: The weight of each observation.
   - `m`: The median of `d2`.
@@ -413,7 +416,7 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
 
 # Returns
 
-  - `flag::Bool`: `true` for a failed fit. The location lies on observations, and the condition of Vardi and Zhang does not hold there, or the shape without them is singular.
+  - `V::Option{MatNum}`: `V` when the location lies on no observation. The shape fitted with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit: the condition does not hold, or the shape without these observations is singular.
 
 # Related
 
@@ -421,12 +424,12 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
   - [`away_from_centre`](@ref)
   - [`vardi_zhang_holds`](@ref)
 """
-function unbalanced_vertex(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, m::Number,
-                           reg::Option{<:ShapeShrinkage})
+function vertex_shape(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, m::Number,
+                      reg::Option{<:ShapeShrinkage})
     tol = sqrt(eps(eltype(d2))) * m
     # The common path allocates nothing: a location on no observation.
     if !any(i -> !iszero(wt[i]) && d2[i] <= tol, eachindex(d2, wt))
-        return false
+        return V
     end
     near = .!iszero.(wt) .& (d2 .<= tol)
     wk = ifelse.(near, zero(eltype(wt)), wt)
@@ -436,8 +439,12 @@ function unbalanced_vertex(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, m::Num
     # it left out, as `tyler_shape_step` leaves them out of the sums and of the total weight.
     # The constructor, not the generic `weights` of StatsAPI, whose other methods return vectors.
     fit = tyler_steps(X, StatsBase.Weights(wk), mu, reg)
-    C = isnothing(fit) ? nothing : scatter_cholesky(fit[2])
-    return isnothing(C) || !vardi_zhang_holds(D, wk, eta, C)
+    if isnothing(fit)
+        return nothing
+    end
+    Vk = fit[2]
+    C = scatter_cholesky(Vk)
+    return (isnothing(C) || !vardi_zhang_holds(D, wk, eta, C)) ? nothing : Vk
 end
 """
     vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
@@ -460,7 +467,7 @@ Take the unit directions from the location to the other observations. The condit
 
 # Related
 
-  - [`unbalanced_vertex`](@ref)
+  - [`vertex_shape`](@ref)
   - [`spatial_median_step`](@ref)
 """
 function vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
@@ -477,7 +484,7 @@ end
 
 Returns the result of [`tyler_steps`](@ref) when its iterations converge.
 
-With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`unbalanced_vertex`](@ref). The function returns `nothing`, as for a singular shape. Otherwise, it returns the fit and the flag `true`.
+With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`vertex_shape`](@ref). The function returns `nothing`, as for a singular shape. Otherwise, it returns the fit and the flag `true`. A location on observations that the others hold in balance takes the shape fitted with these observations left out, the shape of the fixed point.
 
 # Arguments
 
@@ -497,16 +504,17 @@ With no fixed centre, a joint location on observations where the data do not put
 # Related
 
   - [`tyler_steps`](@ref)
-  - [`unbalanced_vertex`](@ref)
+  - [`vertex_shape`](@ref)
 """
 @inline function converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum},
                                  d2::VecNum, wt::VecNum, m::Number,
                                  reg::Option{<:ShapeShrinkage})
     # Inlined, as `tyler_steps` is, so that its result is not boxed.
-    if isnothing(centre) && unbalanced_vertex(X, mu, d2, wt, m, reg)
-        return nothing
+    if !isnothing(centre)
+        return mu, V, true
     end
-    return mu, V, true
+    Vf = vertex_shape(X, mu, V, d2, wt, m, reg)
+    return isnothing(Vf) ? nothing : (mu, Vf, true)
 end
 """
     tyler_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
@@ -607,7 +615,7 @@ The function iterates with [`tyler_steps`](@ref), and warns when the iterations 
 # Validation
 
   - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a [`SingularFitError`](@ref). With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular.
-  - With no fixed centre, the iterations do not converge on observations that the others do not hold in balance, see [`unbalanced_vertex`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too. An intensity below the one at which the joint fit exists gives such a location, see [`tyler_intensity_bound`](@ref). The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
+  - With no fixed centre, the iterations do not converge on observations that the others do not hold in balance, see [`vertex_shape`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too. An intensity below the one at which the joint fit exists gives such a location, see [`tyler_intensity_bound`](@ref). The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
 
 # Returns
 
