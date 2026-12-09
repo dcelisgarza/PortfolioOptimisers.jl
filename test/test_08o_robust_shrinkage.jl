@@ -755,13 +755,22 @@ end
             res = @test_logs StatsAPI.fit(TylerCovariance(; shr), X20)
             @test minimum(res.d2) < sqrt(eps()) * median(res.d2)
         end
-        # The answer of the test of one observation.
-        @test POR.on_one_observation([0.0, 1, 2, 3], ones(4), 1.5, 4)
-        @test !POR.on_one_observation([0.0, 1, 2, 3], ones(4), 1.5, 3)
-        @test POR.on_one_observation([0.0, 1, 2, 3], [1.0, 1, 1, 0], 1.5, 3)
-        @test !POR.on_one_observation([0.0, 0, 2, 3], ones(4), 1.5, 4)
-        @test POR.on_one_observation([0.0, 0, 2, 3], [1.0, 0, 1, 1], 1.5, 4)
-        @test !POR.on_one_observation([1e-6, 1, 2, 3], ones(4), 1.5, 4)
+        # The answer of the test of one observation. From the first row of `Xa`, the unit
+        # directions to the others sum to more than its weight, so the data do not put the
+        # location there.
+        Xa = [0.0 0 0 0; 1 0 0 0; 0 1 0 0; 0 0 1 0]
+        @test POR.on_one_observation(Xa, [0.0, 1, 2, 3], ones(4), 1.5)
+        @test !POR.on_one_observation(Xa[:, 1:3], [0.0, 1, 2, 3], ones(4), 1.5)
+        @test POR.on_one_observation(Xa[:, 1:3], [0.0, 1, 2, 3], [1.0, 1, 1, 0], 1.5)
+        @test !POR.on_one_observation(Xa, [0.0, 0, 2, 3], ones(4), 1.5)
+        @test POR.on_one_observation(Xa, [0.0, 0, 2, 3], [1.0, 0, 1, 1], 1.5)
+        @test !POR.on_one_observation(Xa, [1e-6, 1, 2, 3], ones(4), 1.5)
+        # An angle above 120 degrees at the first row: the other two hold it in balance, so it
+        # is the spatial median, and the fit keeps the location on it.
+        Xo = [0.0 0 0; 1 0 0; -1 0.1 0]
+        @test !POR.on_one_observation(Xo, [0.0, 1, 2], ones(3), 1.0)
+        # A light first row is not held in balance.
+        @test POR.on_one_observation(Xo, [0.0, 1, 2], [0.05, 1, 1], 1.0)
         # With no shrinkage, a joint fit needs W - w_max >= p w_max, and a fixed centre needs
         # W > p w_max. Weights that break either are refused before the fit, with the cause.
         X60 = randn(StableRNG(12), 60, 10) ./ 100

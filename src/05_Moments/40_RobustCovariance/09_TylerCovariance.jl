@@ -372,53 +372,66 @@ function away_from_centre(d2::VecNum, m::Number = Statistics.median(d2))
     return d2 .> eps(eltype(d2)) * m
 end
 """
-    on_one_observation(d2::VecNum, wt::VecNum, m::Number, p::Integer) -> Bool
+    on_one_observation(X::MatNum, d2::VecNum, wt::VecNum, m::Number) -> Bool
 
-Answer whether the joint location of a fit of [`TylerCovariance`](@ref) lies on one observation alone, with no more observations than assets.
+Answer whether the joint location of a fit of [`TylerCovariance`](@ref) lies on one observation alone, where the data do not put it.
 
 [`tyler_steps`](@ref) reads the answer through [`converged_steps`](@ref) when the iterations converge. A `true` answer is a failed fit. Take a window with no more observations than assets, and a shrinkage. Below the intensity at which the joint fit exists, the iterations go to such a location, see [`tyler_intensity_bound`](@ref). The observation of the largest weight takes the location. The shape then depends on rounding.
 
 The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with a direction of rounding error. Above that intensity the joint location lies on no observation. A rule of the intensity thus climbs to it, and a fixed intensity raises.
 
-With more observations than assets, a location on one observation can be the weighted spatial median. This is the case when that observation holds the others in balance, the condition of Vardi and Zhang. The step of [`spatial_median_step`](@ref) reads it. Equal weights on a window of two assets give it often, at every intensity, so the answer is `false`. With one asset, the joint location is the weighted median, and the shape is one at every location.
+A location on one observation can also be the weighted spatial median of the data. The other observations then hold it in balance, the condition of Vardi and Zhang. The step of [`spatial_median_step`](@ref) reads it in the metric of the shape. As the intensity goes to one, the shape goes to the identity matrix in the coordinates of `X`, the coordinates of the target. The function thus reads the condition in these coordinates, and the answer is `false` when it holds.
 
-A location on two or more observations of positive weight is the weighted spatial median of a point mass. A run of rows with no return is such a mass, and the answer is `false` too.
+Three observations of equal weight on three assets, with an angle above 120 degrees at one of them, are such a case.
+
+With more observations than assets, the answer is `false`. Equal weights on a window of two assets give a location on one observation often, at every intensity. With one asset, the joint location is the weighted median, and the shape is one at every location. A location on two or more observations of positive weight is the weighted spatial median of a point mass. A run of rows with no return is such a mass, and the answer is `false` too.
 
 The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`.
 
 # Arguments
 
+  - `X`: The data matrix of the iterations, `observations × assets`.
   - `d2`: The squared distance of each observation at the last iterate.
   - `wt`: The weight of each observation.
   - `m`: The median of `d2`.
-  - `p`: The number of assets.
 
 # Returns
 
-  - `flag::Bool`: `true` when the location lies on one observation of positive weight alone, and no more such observations than `p`.
+  - `flag::Bool`: `true` for a failed fit. The location lies on one observation alone, and the condition of Vardi and Zhang does not hold there.
 
 # Related
 
   - [`tyler_steps`](@ref)
   - [`away_from_centre`](@ref)
 """
-function on_one_observation(d2::VecNum, wt::VecNum, m::Number, p::Integer)
-    if count(!iszero, wt) > p
+function on_one_observation(X::MatNum, d2::VecNum, wt::VecNum, m::Number)
+    if count(!iszero, wt) > size(X, 2)
         return false
     end
     tol = sqrt(eps(eltype(d2))) * m
-    return isone(count(i -> !iszero(wt[i]) && d2[i] <= tol, eachindex(d2, wt)))
+    near = i -> !iszero(wt[i]) && d2[i] <= tol
+    if !isone(count(near, eachindex(d2, wt)))
+        return false
+    end
+    k = findfirst(near, eachindex(d2, wt))
+    # The condition of Vardi and Zhang in the coordinates of `X`: the others hold the
+    # observation in balance when the weighted sum of their unit directions is at most its weight.
+    D = X .- transpose(view(X, k, :))
+    u = vec(sqrt.(sum(abs2, D; dims = 2)))
+    a = ifelse.(iszero.(u), zero(eltype(u)), wt ./ u)
+    return LinearAlgebra.norm(transpose(D) * a) > wt[k]
 end
 """
-    converged_steps(mu::VecNum, V::MatNum, centre::Option{<:VecNum}, d2::VecNum, wt::VecNum,
-                    m::Number) -> Option{Tuple{VecNum, MatNum, Bool}}
+    converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum}, d2::VecNum,
+                    wt::VecNum, m::Number) -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the result of [`tyler_steps`](@ref) when its iterations converge.
 
-With no fixed centre, take a window with no more observations than assets. A joint location on one observation is then a failed fit, see [`on_one_observation`](@ref). The function returns `nothing`, as for a singular shape. Otherwise, it returns the fit and the flag `true`.
+With no fixed centre, take a window with no more observations than assets. A joint location on one observation, where the data do not put it, is then a failed fit, see [`on_one_observation`](@ref). The function returns `nothing`, as for a singular shape. Otherwise, it returns the fit and the flag `true`.
 
 # Arguments
 
+  - `X`: The data matrix of the iterations, `observations × assets`.
   - `mu`: The location of the last iterate.
   - `V`: The shape of the last iterate.
   - `centre`: The fixed centre, or `nothing`.
@@ -435,10 +448,10 @@ With no fixed centre, take a window with no more observations than assets. A joi
   - [`tyler_steps`](@ref)
   - [`on_one_observation`](@ref)
 """
-@inline function converged_steps(mu::VecNum, V::MatNum, centre::Option{<:VecNum},
+@inline function converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum},
                                  d2::VecNum, wt::VecNum, m::Number)
     # Inlined, as `tyler_steps` is, so that its result is not boxed.
-    if isnothing(centre) && on_one_observation(d2, wt, m, size(V, 1))
+    if isnothing(centre) && on_one_observation(X, d2, wt, m)
         return nothing
     end
     return mu, V, true
@@ -518,7 +531,7 @@ A search over the shrinkage intensity reads the result, so the function does not
         mu, V = mun, Vn
         D = X .- transpose(mu)
         if done
-            return converged_steps(mu, V, centre, d2, wt, m)
+            return converged_steps(X, mu, V, centre, d2, wt, m)
         end
     end
     return mu, V, false

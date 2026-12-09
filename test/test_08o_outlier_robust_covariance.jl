@@ -836,16 +836,19 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # vector in the metric of the shape. On these windows the shape has a condition number
         # near `1/eps`: `scatter_cholesky` accepts it, and an LU factorisation of it finds a
         # zero pivot. The step reads the accepted Cholesky factor, so the fit raises no
-        # `SingularException`: it fits, or it raises the named error.
+        # `SingularException`: it fits, or it raises the named error. These weights give the
+        # largest one too large a share for the joint fit with no shrinkage, so the estimator
+        # refuses them before the fit, and the fixed point is called directly.
         for seed in (12, 36)
             X = 0.01 .* randn(StableRNG(seed), 12, 10)
-            ce = TylerCovariance(; w = eweights(1:12, 0.1))
+            w = eweights(1:12, 0.1)
+            @test_throws DomainError cov(TylerCovariance(; w), X)
             out = try
-                cov(ce, X)
+                POR.tyler_fixed_point(X, w, nothing, nothing)
             catch e
                 e
             end
-            @test out isa SingularFitError || isposdef(out)
+            @test out isa SingularFitError || isposdef(Symmetric(out[2]))
         end
         # The step equals the step that solves with the shape.
         X = randn(StableRNG(1), 20, 3)
