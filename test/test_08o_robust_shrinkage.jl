@@ -831,6 +831,14 @@ end
         # A location on no observation fits nothing, and keeps the shape of the iterate.
         @test POR.vertex_shape(W33, zeros(3), I3, [1.0, 2.0, 3.0], ones(3), 2.0,
                                POR.ShapeShrinkage(pn, 0.5)) === I3
+        # With no shrinkage, the others on one line through the location give no shape about
+        # it, so the vertex is a failed fit.
+        Xl = [0.0 0 0; 1 0 0; 2 0 0; -1 0 0; 3 0 0]
+        dl = vec(sum(abs2, Xl; dims = 2))
+        @test isnothing(POR.tyler_steps(Xl, StatsBase.Weights([0.0, 1, 1, 1, 1]), zeros(3),
+                                        nothing))
+        @test isnothing(POR.vertex_shape(Xl, zeros(3), I3, dl, ones(5), median(dl),
+                                         nothing))
         # The test holds with more observations than assets too. With weights on 12 x 10, the
         # rule of the condition number climbs above the exact intensity of the joint fit,
         # 0.7889 by a root solve. Below it, the location converged on the observation of the
