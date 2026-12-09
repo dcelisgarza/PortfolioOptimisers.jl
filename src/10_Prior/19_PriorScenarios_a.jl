@@ -1300,10 +1300,7 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
                              something(f_pr.eoc[2], size(f_pr.X, 1));
                              mtx_sqrt = pe.mtx_sqrt, kwargs...)
     catch err
-        if !(isa(err, SingularFitError))
-            rethrow()
-        end
-        return cross_sectional_no_asset_prior(err.msg, @log_id(), f_pr, Xs, oX)
+        return cross_sectional_no_asset_prior(err, @log_id(), f_pr, Xs, oX)
     end
     fX = something(csfm.fr, cross_sectional_factor_returns(csfm))
     fpr = LowOrderPrior(; X = fX[rs, :], mu = ex.mu, sigma = ex.sigma, w = f_pr.w,

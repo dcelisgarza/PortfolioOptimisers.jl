@@ -5,7 +5,7 @@
 julia = "1.13.4"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "27c31a88d97"
+commit = "7ecf6ebecc9"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -99,7 +99,7 @@ commit = "27c31a88d97"
 "src/04_MatrixProcessing/02_Denoise.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
 "src/04_MatrixProcessing/03_Detone.jl" = { cyc = 6, cog = 6, arg = 2, macros = [] }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { cyc = 4, cog = 3, arg = 6, macros = [] }
-"src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { cyc = 6, cog = 10, arg = 3, macros = [] }
+"src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { cyc = 6, cog = 7, arg = 2, macros = [] }
 "src/05_Moments/01_Base_Moments.jl" = { cyc = 19, cog = 26, arg = 9, macros = ["@define_pretty_show"] }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { cyc = 5, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/03_Covariance.jl" = { cyc = 9, cog = 18, arg = 9, macros = ["@propagatable"] }
