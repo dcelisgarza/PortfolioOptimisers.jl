@@ -137,7 +137,7 @@ exact formulations of an [`OrderedWeightsArray`](@ref).
 [`ExactOrderedWeightsArray`](@ref) writes the assignment form, whose rows grow with `T²`. With
 [`NormOneConeBrownianDistanceVariance`](@ref) and [`IneqBrownianDistanceVariance`](@ref), the
 two pair formulations, there are four choices. All four state the same problem, so they reach the
-same risk. Their weights agree to about the tolerance of the solver, and their models differ in
+same risk. Their weights are equal to about the tolerance of the solver, and their models differ in
 size.
 =#
 

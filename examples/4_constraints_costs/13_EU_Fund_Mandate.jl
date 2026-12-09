@@ -5,11 +5,11 @@ Description = "An EU fund mandate in PortfolioOptimisers.jl: the UCITS 5/10/40 r
 
 # [An EU fund mandate: UCITS 5/10/40](@id example-eu-fund-mandate)
 
-A fund manager in the European Union asks for a portfolio that meets a mandate, and not only a
-risk target. This page builds the mandate of a UCITS equity fund, one rule at a time.
+A fund manager in the European Union asks for a portfolio that meets a mandate. A risk target is
+one part of it. This page builds the mandate of a UCITS equity fund, one rule at a time.
 
   - No issuer holds more than 10 % of the fund, and the issuers over 5 % sum to at most 40 %.
-    This is the "5/10/40 rule" of Article 52 of Directive 2009/65/EC.
+    This is the "5/10/40 rule" of the UCITS directive, 2009/65/EC.
   - The weighted ESG score of the fund has a floor.
   - The weighted carbon intensity of the fund has a cap.
   - Some names are on an exclusion list, so the fund holds none of them.
