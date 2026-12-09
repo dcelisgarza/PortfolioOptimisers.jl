@@ -114,6 +114,19 @@ We run risk budgeting with its default budget, which gives every asset the same 
 res_rb = optimise(RiskBudgeting(; opt = JuMPOptimiser(; pe = pr, slv = slv)))
 
 #=
+The default formulation, [`LogRiskBudgeting`](@ref), needs the sign of each weight before the
+solve, and by default it holds every asset long. [`MixedIntegerRiskBudgeting`](@ref), another
+formulation of [`AssetRiskBudgeting`](@ref), finds the signs with binary variables, so it needs a
+mixed-integer conic solver. Its field `alg` sets how the build finds the sides that a constraint closes. The
+default, [`WeightBoundsHeldSide`](@ref), reads the weight bounds alone, and
+[`LinearRelaxationHeldSide`](@ref) also solves linear programmes in the build. Both give the same
+optimum. The [risk budgeting example](@ref example-risk-budgeting) builds a long-short portfolio
+with each.
+=#
+
+@assert MixedIntegerRiskBudgeting().alg isa WeightBoundsHeldSide
+
+#=
 ### Which risk measures each optimiser family accepts
 
 The family of an optimiser sets the risk measures that it accepts. Every JuMP optimiser with an

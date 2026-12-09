@@ -23,7 +23,7 @@ meanings are written by hand, and the docs build fails if a measure has none.
 =#
 
 using PortfolioOptimisers, CSV, TimeSeries, DataFrames, PrettyTables, InteractiveUtils,
-      StatsPlots
+      StatsPlots, Clarabel, Statistics
 
 #=
 ## 1. How a measure is used
@@ -334,7 +334,66 @@ pretty_table(DataFrame("Alias" => [a[1] * "()" for a in alias_ctors],
     accepts it. [`MedianAbsoluteDeviation`](@ref) is a different type. By default it measures the
     deviation around the median, and only a clustering optimiser accepts it.
 
-## 5. Choosing a measure
+## 5. Options of some measures
+
+### 5.1 A bound on one tail of a range
+
+A range adds a measure of the losses to a measure of the gains. Each tail of a
+[`GenericValueatRiskRange`](@ref) has its own settings, so an upper bound `ub` or a
+[`Frontier`](@ref) there applies to that tail alone, and the range as a whole stays an objective.
+[`gain_tail_risk`](@ref PortfolioOptimisers.gain_tail_risk), a public function, gives the value of
+a measure on the gain side. We maximise the ratio of return to the range, and then cap its gain
+tail at 90 % of the value it takes without a cap.
+=#
+
+slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+             settings = Dict("verbose" => false),
+             check_sol = (; allow_local = true, allow_almost = true))
+opt = JuMPOptimiser(; pe = pr, slv = slv)
+
+function gain_tail(w)
+    return PortfolioOptimisers.gain_tail_risk(ConditionalValueatRisk(), w, pr.X, nothing)
+end
+
+res_range = optimise(MeanRisk(; r = GenericValueatRiskRange(), obj = MaximumRatio(),
+                              opt = opt))
+cap = 0.9 * gain_tail(res_range.w)
+res_capped = optimise(MeanRisk(;
+                               r = GenericValueatRiskRange(;
+                                                           gain = ConditionalValueatRisk(;
+                                                                                         settings = RiskMeasureSettings(;
+                                                                                                                        ub = cap))),
+                               obj = MaximumRatio(), opt = opt))
+@assert gain_tail(res_capped.w) <= cap * (1 + 1e-5)
+(; free = gain_tail(res_range.w), capped = gain_tail(res_capped.w))
+
+#=
+For a pair of measures that `GenericValueatRiskRange` does not take, write a range type of your own
+and give its two measures in a [`RangeTails`](@ref PortfolioOptimisers.RangeTails). The
+[tail risk example](@ref example-tail-risk-measures-that-weight-the-worst-losses-more-than-cvar)
+sweeps a gain tail with a `Frontier` and writes such a type.
+
+### 5.2 The formulations of the Brownian distance variance
+
+The value of [`BrownianDistanceVariance`](@ref) is ``2 \sigma^2 + \bar{D}^2``, where ``\sigma^2``
+is the variance with divisor `T` and ``\bar{D}`` the mean absolute difference between the returns
+of all pairs of days. We check it on the equal-weighted portfolio.
+=#
+
+x = pr.X * w
+@assert isapprox(2 * var(x; corrected = false) + mean(abs(a - b) for a in x, b in x)^2,
+                 expected_risk(BrownianDistanceVariance(), w, pr.X); rtol = 1e-10)
+
+#=
+In an optimiser, `alg2` picks how the model writes ``\bar{D}``, which is an ordered weighted
+average of the returns. [`SortingNetworkOrderedWeightsArray`](@ref) is the default,
+[`ExactOrderedWeightsArray`](@ref) is the assignment form, and
+[`IneqBrownianDistanceVariance`](@ref) and [`NormOneConeBrownianDistanceVariance`](@ref) write one
+variable for each pair of days. All four state the same problem. The
+[Brownian distance example](@ref example-browniandistancevariance-and-varianceskewkurtosis)
+compares them.
+
+## 6. Choosing a measure
 
 The choice depends on what you want to penalise:
 
@@ -360,7 +419,7 @@ optimiser combines several measures in one objective. These pages cover the meas
 [Drawdown Risk Measures](@ref example-drawdown-risk-measures), and
 [Exotic Tail Risk Measures](@ref example-tail-risk-measures-that-weight-the-worst-losses-more-than-cvar).
 
-## 6. The measures on the distribution of the returns
+## 7. The measures on the distribution of the returns
 
 [`plot_histogram`](@ref) draws the histogram of the returns of the equal-weighted portfolio, with
 a vertical line for each of several measures. One line marks the mean. Three lines mark the mean

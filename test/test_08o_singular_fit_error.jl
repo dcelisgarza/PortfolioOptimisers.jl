@@ -700,3 +700,165 @@ end
                                    opt = HierarchicalOptimiser(; pe = pec)), mkrd(A), cause)
     end
 end
+# A regression of the caller that raises the error it holds.
+struct RegressionErrorStub{E} <: PortfolioOptimisers.AbstractTimeSeriesRegressionEstimator
+    err::E
+end
+function PortfolioOptimisers.regression(re::RegressionErrorStub,
+                                        X::PortfolioOptimisers.MatNum,
+                                        F::PortfolioOptimisers.MatNum; kwargs...)
+    return throw(re.err)
+end
+# A variance estimator of another package that raises the error it holds.
+struct VarianceErrorStub{E} <: StatsBase.CovarianceEstimator
+    err::E
+end
+function StatsBase.cov(ve::VarianceErrorStub, X::AbstractMatrix; kwargs...)
+    return throw(ve.err)
+end
+@testset "A factor prior whose regression cannot fit the window gives the `NaN` estimate (#2709)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 for i in 1:40, j in 1:4]
+    F = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
+    rd = ReturnsResult(; nx = string.(1:4), X = X, nf = ["f1", "f2"], F = F)
+    cause = "the observation weights have no entry above zero over the window"
+    fv = BlackLittermanViews(; P = [1.0 0.0], Q = [0.001])
+    av = BlackLittermanViews(; P = [1.0 0.0 0.0 0.0], Q = [0.001])
+    priors(re) = (FactorPrior(; re = re), FactorBlackLittermanPrior(; re = re, views = fv),
+                  AugmentedBlackLittermanPrior(; re = re, a_views = av, f_views = fv))
+    lm = StepwiseRegression(;
+                            tgt = PO.LinearModel(; kwargs = (; weights = ZeroSumWeights())))
+    en = StepwiseRegression(; crit = Val(:aic), tgt = ElasticNet(; w = ZeroSumWeights()))
+    dr = DimensionReductionRegression(; ve = SimpleVariance(; w = ZeroSumWeights()))
+    # The mean of the response of a dimension reduction reads the weights of its target too.
+    dt = DimensionReductionRegression(;
+                                      retgt = PO.LinearModel(;
+                                                             kwargs = (;
+                                                                       weights = ZeroSumWeights())))
+    zv = SimpleVariance(; w = ZeroSumWeights())
+    # The regression raises in each factor prior, and the residual variances under `rsd`
+    # raise in the two that lift the factor moments.
+    cases = (priors(lm)..., priors(en)..., priors(dr)..., priors(dt)...,
+             FactorPrior(; ve = zv), FactorBlackLittermanPrior(; ve = zv, views = fv))
+    for pe in cases
+        name = nameof(typeof(pe))
+        pr = @test_logs((:warn,
+                         Regex("$name prices no asset of the window, and returns the `NaN` estimate: $cause")),
+                        match_mode = :any, prior(pe, rd))
+        @test PO.prices_no_asset(pr)
+        @test all(isnan, pr.mu)
+        @test all(isnan, pr.sigma)
+        @test size(pr.X) == size(X)
+    end
+    # A prior over a factor prior forwards its `NaN` estimate.
+    hof = with_logger(NullLogger()) do
+        return prior(HighOrderFactorPriorEstimator(; pe = FactorPrior(; re = lm)), rd)
+    end
+    @test PO.prices_no_asset(hof.pr)
+    bbl = with_logger(NullLogger()) do
+        return prior(BayesianBlackLittermanPrior(; pe = FactorPrior(; re = lm), views = fv),
+                     rd)
+    end
+    @test PO.prices_no_asset(bbl)
+    # A solve over the prior falls back.
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    res = with_logger(NullLogger()) do
+        return optimise(MeanRisk(;
+                                 opt = JuMPOptimiser(; pe = FactorPrior(; re = lm),
+                                                     slv = slv), fb = EqualWeighted()), rd)
+    end
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test res.w ≈ fill(1 / 4, 4)
+    # Another error of the fit reaches the caller, at each catch site.
+    arg = ArgumentError("no")
+    for pe in
+        (priors(RegressionErrorStub(arg))..., FactorPrior(; ve = VarianceErrorStub(arg)),
+         FactorBlackLittermanPrior(; ve = VarianceErrorStub(arg), views = fv))
+        @test_throws ArgumentError with_logger(() -> prior(pe, rd), NullLogger())
+    end
+    for pe in (priors(RegressionErrorStub(SingularFitError("stub")))...,
+               FactorPrior(; ve = VarianceErrorStub(SingularFitError("stub"))))
+        @test PO.prices_no_asset(with_logger(() -> prior(pe, rd), NullLogger()))
+    end
+end
+# Dynamic weights that resolve to zeros over a window of fewer than 30 rows, and to ones over
+# a longer window.
+struct ShortZeroWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::ShortZeroWeights,
+                                                     X::PortfolioOptimisers.MatNum;
+                                                     dims::Int = 1, kwargs...)
+    return aweights(fill(size(X, dims) < 30 ? 0.0 : 1.0, size(X, dims)))
+end
+function PortfolioOptimisers.get_observation_weights(::ShortZeroWeights,
+                                                     X::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return aweights(fill(length(X) < 30 ? 0.0 : 1.0, length(X)))
+end
+# Dynamic weights that raise another error when they resolve.
+struct RaisingWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+function PortfolioOptimisers.get_observation_weights(::RaisingWeights,
+                                                     X::PortfolioOptimisers.VecNum_MatNum;
+                                                     kwargs...)
+    return throw(ArgumentError("no"))
+end
+@testset "The online step of a factor prior whose regression cannot fit the buffer pins no choice (#2709)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 for i in 1:40, j in 1:4]
+    F = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
+    rows(r) = ReturnsResult(; nx = string.(1:4), X = X[r, :], nf = ["f1", "f2"],
+                            F = F[r, :])
+    fv = BlackLittermanViews(; P = [1.0 0.0], Q = [0.001])
+    av = BlackLittermanViews(; P = [1.0 0.0 0.0 0.0], Q = [0.001])
+    priors(re) = (FactorPrior(; re = re), FactorBlackLittermanPrior(; re = re, views = fv),
+                  AugmentedBlackLittermanPrior(; re = re, a_views = av, f_views = fv))
+    lm = StepwiseRegression(; choice = PinnedChoice(),
+                            tgt = PO.LinearModel(;
+                                                 kwargs = (; weights = ShortZeroWeights())))
+    dr = DimensionReductionRegression(; choice = PinnedChoice(),
+                                      ve = SimpleVariance(; w = ShortZeroWeights()))
+    quiet(f) = with_logger(f, NullLogger())
+    for re in (lm, dr), pe0 in priors(re)
+        # The step over 20 rows raised the `SingularFitError` of the pin. It now leaves the
+        # choice to pin, and the prior gives the `NaN` estimate of the batch fit.
+        pe = PO.update_online_estimator(Online(pe0))
+        pe = quiet(() -> partial_fit!(pe, rows(1:20)))
+        @test PO.pending_choice(pe)
+        @test PO.prices_no_asset(quiet(() -> prior(pe)))
+        # The next step fits the rows, pins the choice, and gives the batch fit.
+        pe = quiet(() -> partial_fit!(pe, rows(21:40)))
+        @test !PO.pending_choice(pe)
+        @test quiet(() -> prior(pe)).mu ≈ quiet(() -> prior(pe0, rows(1:40))).mu
+    end
+    # The bare pin of the regression raises over rows it cannot fit, as the regression does.
+    # The pin of the prior catches that error alone, and pins nothing from the rows.
+    Xs, Fs = X[1:20, :], F[1:20, :]
+    for re in (lm, dr)
+        @test_throws SingularFitError PO.pin_regression_choice(re, Xs, Fs)
+        for pe0 in priors(re)
+            @test PO.pin_prior_choice(pe0, Xs, Fs) === pe0
+        end
+    end
+    lr = StepwiseRegression(; choice = PinnedChoice(),
+                            tgt = PO.LinearModel(; kwargs = (; weights = RaisingWeights())))
+    drr = DimensionReductionRegression(; choice = PinnedChoice(),
+                                       ve = SimpleVariance(; w = RaisingWeights()))
+    for re in (lr, drr)
+        @test_throws ArgumentError PO.pin_prior_choice(FactorPrior(; re = re), Xs, Fs)
+    end
+end
+@testset "The lift of a factor prior gives `nothing` when its residual variances cannot fit the window (#2709)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 for i in 1:40, j in 1:4]
+    F = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
+    pe = FactorPrior()
+    fpr = prior(pe.pe, F)
+    rr, pX = PO.factor_reconstruction(pe.re, X, F)
+    lift(ve, rsd) = PO.factor_lift(pe.mp, ve, rsd, rr, fpr.mu, fpr.sigma, X, pX,
+                                   "FactorPrior", nothing)
+    zv = SimpleVariance(; w = ZeroSumWeights())
+    @test isnothing(@test_logs((:warn, r"FactorPrior prices no asset of the window"),
+                               lift(zv, true)))
+    # The residual variances run under `rsd` alone, and another error reaches the caller.
+    @test isa(lift(zv, false), PO.LiftedFactorMoments)
+    @test_throws ArgumentError lift(VarianceErrorStub(ArgumentError("no")), true)
+end
