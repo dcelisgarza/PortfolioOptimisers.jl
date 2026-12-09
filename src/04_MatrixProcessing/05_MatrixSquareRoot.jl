@@ -20,7 +20,7 @@ To add a square-root algorithm, subtype `AbstractMatrixSquareRootAlgorithm`, kee
 
 ### Validation
 
-  - Where `sigma` has no square root under the algorithm, raise the [`SingularFitError`](@ref) of [`square_root_error`](@ref). A solve then falls back, see [`covered_solve`](@ref).
+  - Where `sigma` has no square root under the algorithm, raise the [`SingularFitError`](@ref) that the private `square_root_error` builds. A solve of [`optimise`](@ref) then falls back.
 
 ### Returns
 
