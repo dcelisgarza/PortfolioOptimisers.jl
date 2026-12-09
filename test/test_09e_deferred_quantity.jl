@@ -1661,7 +1661,7 @@ end
     @test isnothing(factory(FanOutProbe(nothing, pe), lop).pe)
 end
 @testset "Deferred Quantity: an estimator that cannot fit the rows of the window fails the solve, so it falls back (#2724)" begin
-    using Clarabel, JuMP
+    using Clarabel, JuMP, Dates
     # A Deferred Quantity is a reader outside the prior, so the guard of the prior (#2604)
     # does not read it. A robust scatter of 4 assets needs more than 3 rows, and so does the
     # Bodnar-Okhrin-Parolya shrunk mean. The previous release raised the error of the
@@ -1735,6 +1735,31 @@ end
     reso = optimise(PO.partial_fit!(PO.update_online_estimator(oe), rd))
     @test isa(reso.retcode, OptimisationSuccess)
     @test reso.w ≈ fill(0.25, 4)
+    # A risk ceiling of a programme set fits its Deferred Quantity when the projection adds
+    # the ceiling. The step holds its book, as for a reader of the set that leaves no asset,
+    # and the run trades from the first step whose rows let the ceiling fit.
+    ceil_r = Variance(; sigma = TylerCovariance(),
+                      settings = RiskMeasureSettings(; ub = 1e-3))
+    cset = PO.resolve_allocation_set(ProgrammeAllocationSet(; slv = slv, r = ceil_r), 4,
+                                     false, Float64)
+    st = PO.ProjectionStep(; rows = rd, ts = 1)
+    @test PO.project(EuclideanProjection(), cset, [0.9, 0.05, 0.03, 0.02], fill(0.25, 4),
+                     nothing, st) == fill(0.25, 4)
+    @test length(st.held) == 1
+    @test occursin(rows, only(st.held).reason)
+    @test occursin("until the rows let the risk ceilings of the set fit",
+                   only(st.held).reason)
+    rdo = ReturnsResult(; nx = string.(1:4), X = 0.01 .* randn(StableRNG(2), 12, 4),
+                        ts = Date(2020, 1, 1) .+ Day.(0:11))
+    for r in (ceil_r,
+              Variance(; sigma = tyler_prior, settings = RiskMeasureSettings(; ub = 1e-3)))
+        reso = optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+                                                 set = ProgrammeAllocationSet(; slv = slv,
+                                                                              r = r)), rdo)
+        @test isa(reso.retcode, OptimisationSuccess)
+        @test all(isfinite, reso.w)
+        @test sum(reso.w) ≈ 1
+    end
     # The error names the cause of the estimator. A value-level call has no fallback, so it
     # gets the error, and a direct call of the moment verb keeps the named error of the
     # estimator.
