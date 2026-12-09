@@ -439,7 +439,8 @@ commit = "e5548c942d6"
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { cyc = 6, cog = 9, arg = 11, macros = ["@propagatable"] }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { cyc = 9, cog = 14, arg = 7, macros = ["@propagatable"] }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { cyc = 2, cog = 2, arg = 2, macros = [] }
-"src/17_Optimisation/09_OnlineOptimisation.jl" = { cyc = 5, cog = 5, arg = 6, macros = [] }
+"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { cyc = 5, cog = 4, arg = 6, macros = [] }
+"src/17_Optimisation/09_OnlineOptimisation_b.jl" = { cyc = 4, cog = 5, arg = 3, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { cyc = 7, cog = 7, arg = 9, macros = ["@propagatable"] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { cyc = 4, cog = 4, arg = 10, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { cyc = 4, cog = 3, arg = 8, macros = [] }
