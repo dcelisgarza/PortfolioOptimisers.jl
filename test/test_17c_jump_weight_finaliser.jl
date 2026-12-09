@@ -1013,6 +1013,13 @@ ffheads = (wf -> EqualWeighted(; sets = ffsets, wf),
     @test !PO.schedule_slot_resolves(tdw, true)
     @test PO.resolve_schedule_slot(tdw, ctx, true) === tdw
     @test isnothing(PO.assert_schedule_slot_fold_count(tdw, 3, :wf, true))
+    # The reset of a schedule slot leaves the finaliser as it is, with its own schedule in
+    # place, because the head resets that schedule (#2742). The generic method of a nested
+    # schedule holder would reset it. A vector slot resets each entry the same way.
+    @test PO.reset_schedule_slot(tdw, (;), :wf, nothing) === tdw
+    @test PO.reset_schedule_slot(tdw, (;), :wf, nothing).pe isa TimeDependent
+    rv = PO.reset_schedule_slot([TimeDependent(pes), tdw], (;), :wf, nothing)
+    @test rv[2] === tdw && rv[2].pe isa TimeDependent
     # A schedule of whole finalisers resolves in the generic walk, and the schedule in the
     # finaliser of the entry stays for the head, which resolves it after the walk.
     otd = EqualWeighted(; wf = TimeDependent([JuMPWeightFinaliser(; slv = cslv), tdw]))

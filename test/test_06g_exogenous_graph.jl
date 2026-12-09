@@ -555,6 +555,27 @@ end
     @test isnothing(PO.assert_graph_entry(GraphHolder(rand(2, 2), GraphReader("s")), rd))
 end
 
+@testset "The walk takes an array of numbers as it is (#2742)" begin
+    rd = ReturnsResult(; nx = ["A", "B"], X = rand(StableRNG(13), 10, 2), ng = ["supply"],
+                       G = [g1])
+    # `graph_walked` keeps the walk from these arrays, so only a direct call reaches the
+    # two methods. Each one answers `nothing` and reads neither the names nor the graphs.
+    for v in (rand(2, 2), [1.0, 2.0], [1, 2], view(rand(3), 1:2))
+        @test isnothing(PO.assert_graph_walk(v, rd.ng, rd.G, "v"))
+        @test isnothing(PO.assert_graph_walk(v, nothing, nothing, ""))
+    end
+    # The methods are the ones that stop the walk, not the walk of a vector of other values.
+    m = which(PO.assert_graph_walk, (Matrix{Float64}, Vector{String}, Vector{Any}, String))
+    @test m.sig.parameters[2] == AbstractArray{<:Number}
+    m = which(PO.assert_graph_walk, (Vector{Float64}, Vector{String}, Vector{Any}, String))
+    @test m.sig.parameters[2] == AbstractVector{<:Number}
+    # A vector that holds a consumer is still walked and still raises.
+    bad = ExogenousGraph(; edges = [("S", "A", -0.2)])
+    @test_throws ArgumentError PO.assert_graph_walk([GraphReader("supply")], ["supply"],
+                                                    [bad], "v")
+    @test isnothing(PO.assert_graph_walk([GraphReader("supply")], ["supply"], [g1], "v"))
+end
+
 @testset "The user verbs run on returns data with graphs" begin
     X = 0.01 .* randn(StableRNG(11), 60, 3)
     s = ExogenousGraphSeries(; ts = [1, 20, 40], graphs = [g1, g2, g3])
