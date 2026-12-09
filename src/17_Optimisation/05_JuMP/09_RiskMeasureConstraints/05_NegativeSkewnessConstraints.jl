@@ -15,6 +15,10 @@ factor.
   - `pr::HighOrderPrior`: High-order prior containing `V`.
   - `mtx_sqrt`: Square-root algorithm, or `nothing` for the plain Cholesky factor.
 
+# Validation
+
+  - `pr.V` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve falls back.
+
 # Returns
 
   - `GV::Matrix`: Square-root factor of the co-skewness matrix.
@@ -23,11 +27,13 @@ factor.
 
   - [`set_negative_skewness_risk!`](@ref)
   - [`set_risk_constraints!`](@ref)
+  - [`covariance_square_root`](@ref)
 """
 function get_chol_or_V_pm(model::JuMP.Model, pr::HighOrderPrior,
                           mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())
     if !shared_has(model, :GV)
-        G = transpose(matrix_square_root(mtx_sqrt, pr.V))
+        G = transpose(covariance_square_root(mtx_sqrt, pr.V,
+                                             "the negative skewness matrix of the prior"))
         JuMP.@expression(model, GV, G)
     end
     return shared_get(model, :GV)
@@ -135,6 +141,10 @@ where ``\\mathbf{V}`` is the co-skewness matrix projected onto the weight space.
   - $(arg_dict[:opt_rjumpe])
   - `pr::AbstractPriorResult`: Prior result. It supplies `V` when the measure states none.
 
+# Validation
+
+  - `V` has a square root under `r.mtx_sqrt`. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve falls back.
+
 # Returns
 
   - `nothing`.
@@ -156,7 +166,9 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::NegativeSkewness,
     V, G = if isnothing(r.V)
         (pr.V, get_chol_or_V_pm(model, pr, r.mtx_sqrt))
     else
-        (r.V, transpose(matrix_square_root(r.mtx_sqrt, r.V)))
+        (r.V,
+         transpose(covariance_square_root(r.mtx_sqrt, r.V,
+                                          "the negative skewness matrix of the risk measure")))
     end
     nskew_risk = state_set!(model, prefix, :nskew_risk_, i, JuMP.@variable(model))
     state_set!(model, prefix, :cnskew_soc_, i,

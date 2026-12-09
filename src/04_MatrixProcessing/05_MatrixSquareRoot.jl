@@ -297,6 +297,7 @@ true
   - [`RidgeCholeskySquareRoot`](@ref)
   - [`EigenFallbackSquareRoot`](@ref)
   - [`ridge_cholesky`](@ref)
+  - [`covariance_square_root`](@ref)
 """
 function matrix_square_root(::Nothing, sigma::MatNum)
     return LinearAlgebra.cholesky(sigma).L
@@ -320,6 +321,53 @@ function matrix_square_root(::EigenFallbackSquareRoot, sigma::MatNum)
     tol = -length(E.values) * eps(eltype(E.values)) * maximum(abs, E.values)
     @argcheck(minimum(E.values) >= tol, LinearAlgebra.PosDefException(1))
     return E.vectors * LinearAlgebra.Diagonal(sqrt.(max.(E.values, zero(eltype(E.values)))))
+end
+"""
+    covariance_square_root(alg::Option{<:AbstractMatrixSquareRootAlgorithm}, sigma::MatNum,
+                           source::AbstractString) -> MatNum
+
+Takes the square root of a matrix that an estimator fitted over a window, and raises a [`SingularFitError`](@ref) where none exists.
+
+A covariance estimator need not give a positive semidefinite matrix. A `DistanceCovariance` does not on a short window. [`matrix_square_root`](@ref) raises a `LinearAlgebra.PosDefException` on such a matrix. The cause is a value of the window, so this function raises a [`SingularFitError`](@ref) in its place. A solve of [`optimise`](@ref) catches it, see [`covered_solve`](@ref), and a prior catches it from the fit of its moments. A direct call of `matrix_square_root` keeps the `PosDefException`.
+
+# Arguments
+
+  - `alg`: The square-root algorithm, or `nothing` for the plain Cholesky factor.
+  - `sigma`: The matrix, `assets × assets`.
+  - `source`: The name of the matrix in the message, such as `"the covariance matrix of the prior"`.
+
+# Validation
+
+  - `sigma` has a square root under `alg`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) that names `source`, the smallest eigenvalue of `sigma`, and the remedy.
+
+# Returns
+
+  - `L::MatNum`: The square root that [`matrix_square_root`](@ref) takes.
+
+# Related
+
+  - [`matrix_square_root`](@ref)
+  - [`SingularFitError`](@ref)
+  - [`covered_solve`](@ref)
+"""
+function covariance_square_root(alg::Option{<:AbstractMatrixSquareRootAlgorithm},
+                                sigma::MatNum, source::AbstractString)
+    return try
+        matrix_square_root(alg, sigma)
+    catch err
+        if !isa(err, LinearAlgebra.PosDefException)
+            rethrow()
+        end
+        cause = if !all(isfinite, sigma)
+            "it has an entry that is not finite"
+        elseif !LinearAlgebra.ishermitian(sigma)
+            "it is not symmetric"
+        else
+            "its smallest eigenvalue is $(LinearAlgebra.eigmin(LinearAlgebra.Hermitian(sigma)))"
+        end
+        name = isnothing(alg) ? "the plain Cholesky factor" : "`$(nameof(typeof(alg)))`"
+        throw(SingularFitError("$(source) has no square root under $(name), because $(cause). A solve that reads the square root has no value over the window. An estimator whose matrix need not be positive semidefinite gives such a matrix, such as a `DistanceCovariance` on a short window. Give the estimator of the matrix a step that makes it positive definite, such as a `PortfolioOptimisersCovariance` wrapper with its default matrix processing. A positive semidefinite matrix has a square root under `EigenFallbackSquareRoot`."))
+    end
 end
 
 export RidgeCholeskySquareRoot, EigenFallbackSquareRoot, matrix_square_root

@@ -471,6 +471,8 @@ Ties, discrete returns and a window that is short against the number of assets g
 
 A weighted fit and a weighted risk measure divide by the sum of their observation weights. They have no value over a window where no observation weight is above zero, see [`fit_observation_weights`](@ref) and [`checked_observation_weights`](@ref). A view that cuts fixed weights to the observations of a window can give such weights, see [`shared_series_estimator`](@ref). A [`DynamicAbstractWeights`](@ref) that resolves to zeros on the window gives them too. The cause is a value of the window, not of the configuration. An estimator and a risk measure thus accept such weights at construction, and the fit or the evaluation raises.
 
+An estimator need not give a positive semidefinite covariance matrix, such as a `DistanceCovariance` on a short window. A reader of the square root of such a matrix raises this error, see [`covariance_square_root`](@ref).
+
 A prior catches this error from the fit of its moments. It returns the `NaN` estimate with a warning that names the cause, see [`warned_no_asset_prior`](@ref). A solve over that prior fails, and its fallback chain runs.
 
 A solve of [`optimise`](@ref) catches the error from a reader of the fit too, such as the covariance of a clustering, see [`covered_solve`](@ref). It catches the error from a risk measure of the solve as well. It then returns an [`OptimisationFailure`](@ref), and its fallback chain runs. A direct call of `cov`, `mean` or `fit` on the estimator, or of the risk measure or of [`expected_risk`](@ref), gets the error.
@@ -503,6 +505,7 @@ Stacktrace:
   - [`fit_observation_weights`](@ref)
   - [`checked_observation_weights`](@ref)
   - [`covered_solve`](@ref)
+  - [`covariance_square_root`](@ref)
   - [`OptimisationFailure`](@ref)
   - [`TylerCovariance`](@ref)
   - [`MCDCovariance`](@ref)

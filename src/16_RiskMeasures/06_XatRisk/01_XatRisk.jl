@@ -465,7 +465,7 @@ DistributionValueatRisk
     """
     dist
     """
-    Square-root algorithm of the covariance matrix that the cone of the parametric quantile reads when no `chol` is at hand, or `nothing` for the plain Cholesky factor, which raises a `LinearAlgebra.PosDefException` on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm.
+    Square-root algorithm of the covariance matrix that the cone of the parametric quantile reads when no `chol` is at hand, or `nothing` for the plain Cholesky factor, which has none for a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm.
     """
     mtx_sqrt
     function DistributionValueatRisk(mu::Option{<:MuSlot}, sigma::Option{<:SigmaSlot},

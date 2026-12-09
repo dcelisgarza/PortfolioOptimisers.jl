@@ -1783,3 +1783,78 @@ end
     @test PO.fit_deferred_quantity(TylerCovariance(), pr40) == cov(TylerCovariance(), X40)
     @test !PO.prices_no_asset(PO.fit_deferred_quantity(tyler_prior, pr40))
 end
+
+@testset "An estimator whose covariance matrix has no square root fails the solve, so it falls back (#2739)" begin
+    using Clarabel, JuMP, LinearAlgebra
+    # A distance covariance need not be positive semidefinite, and on these 3 rows of 4
+    # assets its smallest eigenvalue is -2.96e-5. The previous release raised the
+    # `PosDefException` of the square root from `optimise`, past the fallback.
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001 * (j == 1) for i in 1:3, j in 1:4]
+    rd = ReturnsResult(; nx = string.(1:4), X = X)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    dp = EmpiricalPrior(; ce = DistanceCovariance())
+    @test eigmin(Symmetric(prior(dp, rd).sigma)) < 0
+    jo = JuMPOptimiser(; pe = dp, slv = slv)
+    cases = (("a prior estimator",
+              MeanRisk(; r = Variance(), opt = jo, fb = EqualWeighted()),
+              "the covariance matrix of the prior"),
+             ("a StandardDeviation over the prior",
+              MeanRisk(; r = StandardDeviation(), opt = jo, fb = EqualWeighted()),
+              "the covariance matrix of the prior"),
+             ("a deferred sigma",
+              MeanRisk(; r = Variance(; sigma = DistanceCovariance()),
+                       opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted()),
+              "the covariance matrix of the risk measure"),
+             ("a deferred prior estimator",
+              MeanRisk(; r = Variance(; sigma = dp), opt = JuMPOptimiser(; slv = slv),
+                       fb = EqualWeighted()), "the covariance matrix of the risk measure"),
+             ("RelaxedRiskBudgeting",
+              RelaxedRiskBudgeting(; opt = jo, fb = EqualWeighted()),
+              "the covariance matrix of the risk budget"),
+             ("a factor prior",
+              MeanRisk(; opt = JuMPOptimiser(; pe = FactorPrior(; pe = dp), slv = slv),
+                       fb = EqualWeighted()), "prices no asset"))
+    Xa = randn(StableRNG(4), 3, 5) ./ 100
+    rdf = ReturnsResult(; nx = string.(1:5), X = Xa, nf = string.(1:4), F = X)
+    @testset "$(name)" for (name, opt, msg) in cases
+        res = optimise(opt, name == "a factor prior" ? rdf : rd)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test occursin(msg, res.fb[1][2].retcode.res)
+        @test res.w ≈ fill(1 / length(res.w), length(res.w))
+    end
+    # The error names the matrix, its smallest eigenvalue and the remedy, which solves.
+    err = try
+        PO.covariance_square_root(EigenFallbackSquareRoot(), prior(dp, rd).sigma,
+                                  "the covariance matrix of the prior")
+    catch e
+        e
+    end
+    @test isa(err, PO.SingularFitError)
+    @test occursin("its smallest eigenvalue is -2.96", err.msg)
+    @test occursin("`PortfolioOptimisersCovariance` wrapper", err.msg)
+    @test_throws PosDefException matrix_square_root(EigenFallbackSquareRoot(),
+                                                    prior(dp, rd).sigma)
+    err = try
+        PO.covariance_square_root(nothing, [1.0 NaN; NaN 1.0], "the matrix")
+    catch e
+        e
+    end
+    @test occursin("it has an entry that is not finite", err.msg)
+    @test_throws DimensionMismatch PO.covariance_square_root(nothing, zeros(2, 3),
+                                                             "the matrix")
+    wrapped = PortfolioOptimisersCovariance(; ce = DistanceCovariance())
+    for opt in
+        (MeanRisk(; opt = JuMPOptimiser(; pe = EmpiricalPrior(; ce = wrapped), slv = slv)),
+         MeanRisk(; r = Variance(; sigma = wrapped), opt = JuMPOptimiser(; slv = slv)))
+        res = optimise(opt, rd)
+        @test isa(res, MeanRiskResult)
+        @test isa(res.retcode, OptimisationSuccess)
+    end
+    # The factor prior gives the `NaN` estimate with the cause, as for its residual variances.
+    nsr = r"the factors has no square root"
+    pf = @test_logs (:warn, nsr) match_mode = :any prior(FactorPrior(; pe = dp), rdf)
+    @test PO.prices_no_asset(pf)
+end

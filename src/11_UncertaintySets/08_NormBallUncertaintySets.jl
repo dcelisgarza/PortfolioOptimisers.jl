@@ -49,7 +49,7 @@ $(DocStringExtensions.FIELDS)
                            mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())
         -> NormBallUncertaintySet
 
-Keywords correspond to the struct's fields. The second constructor converts a built [`EllipsoidalUncertaintySet`](@ref) with one square root at construction time: `L = matrix_square_root(mtx_sqrt, ucs.sigma)`, or the transpose of the factor `ucs.chol` when the set states one, `p = 2`, and `kappa`, `class` and `val` carried through from `k`, `class` and `val`. It is the route through which every estimator that emits an ellipsoid reaches this type. The default `mtx_sqrt = EigenFallbackSquareRoot()` takes the Cholesky factor where it exists, and the square root of the eigendecomposition of a singular positive semidefinite matrix otherwise. `mtx_sqrt = nothing` takes the plain Cholesky factor, which raises a `LinearAlgebra.PosDefException` on a matrix that is not positive definite. [`matrix_square_root`](@ref) states each algorithm. At `p = 2` the set reads `L` only through ``\\mathbf{L}\\mathbf{L}^{\\intercal}``, so the eigen square root of a singular shape gives the same set as the ellipsoid.
+Keywords correspond to the struct's fields. The second constructor converts a built [`EllipsoidalUncertaintySet`](@ref) with one square root at construction time: `L = matrix_square_root(mtx_sqrt, ucs.sigma)`, or the transpose of the factor `ucs.chol` when the set states one, `p = 2`, and `kappa`, `class` and `val` carried through from `k`, `class` and `val`. It is the route through which every estimator that emits an ellipsoid reaches this type. The default `mtx_sqrt = EigenFallbackSquareRoot()` takes the Cholesky factor where it exists, and the square root of the eigendecomposition of a singular positive semidefinite matrix otherwise. `mtx_sqrt = nothing` takes the plain Cholesky factor, which has none for a matrix that is not positive definite. [`matrix_square_root`](@ref) states each algorithm. A matrix with no square root under `mtx_sqrt` raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve that builds the set falls back. At `p = 2` the set reads `L` only through ``\\mathbf{L}\\mathbf{L}^{\\intercal}``, so the eigen square root of a singular shape gives the same set as the ellipsoid.
 
 ## Validation
 
@@ -145,7 +145,8 @@ function NormBallUncertaintySet(ucs::EllipsoidalUncertaintySet,
                                 mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::NormBallUncertaintySet
     # A stated factor `G` of the ellipsoid gives the map `L = G'`, with `L L' = sigma`.
     L = if isnothing(ucs.chol)
-        matrix_square_root(mtx_sqrt, ucs.sigma)
+        covariance_square_root(mtx_sqrt, ucs.sigma,
+                               "the shape matrix of the ellipsoidal uncertainty set")
     else
         copy(transpose(ucs.chol))
     end
@@ -421,7 +422,7 @@ The map is square. It is of full column rank when `cov` reaches this method repa
 
 # Validation
 
-  - When `diagonal` is `false`, `cov` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`. The asymptotic covariance of a covariance, ``T (\\mathbf{I} + \\mathbf{K}) (\\mathbf{\\Sigma}_{\\mu} \\otimes \\mathbf{\\Sigma}_{\\mu})``, has rank ``N(N+1)/2`` of ``N^{2}``, so with `pdm = nothing` the plain Cholesky factor refuses it, and the default eigen square root reads it.
+  - When `diagonal` is `false`, `cov` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve falls back. The asymptotic covariance of a covariance, ``T (\\mathbf{I} + \\mathbf{K}) (\\mathbf{\\Sigma}_{\\mu} \\otimes \\mathbf{\\Sigma}_{\\mu})``, has rank ``N(N+1)/2`` of ``N^{2}``, so with `pdm = nothing` the plain Cholesky factor refuses it, and the default eigen square root reads it.
 
 # Returns
 
@@ -439,7 +440,8 @@ function norm_ball_factor(diagonal::Bool, cov::MatNum,
     return if diagonal
         LinearAlgebra.Diagonal(sqrt.(LinearAlgebra.diag(cov)))
     else
-        matrix_square_root(mtx_sqrt, cov)
+        covariance_square_root(mtx_sqrt, cov,
+                               "the asymptotic covariance matrix of the norm ball")
     end
 end
 """

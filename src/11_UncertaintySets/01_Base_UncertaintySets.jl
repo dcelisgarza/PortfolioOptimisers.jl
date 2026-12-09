@@ -1566,7 +1566,7 @@ NormBallUncertaintySetAlgorithm
     """
     p
     """
-    Square-root algorithm of the full asymptotic covariance, which gives the geometry map. `nothing` selects the plain Cholesky factor, which throws a `LinearAlgebra.PosDefException` on a matrix that is not positive definite. [`matrix_square_root`](@ref) states each algorithm. The covariance of the covariance is always singular, and only the repair of `pdm` makes it positive definite. When the repair is off, the default takes the square root from the eigendecomposition. A [`NormalKUncertaintyAlgorithm`](@ref) radius applies the pseudo-inverse of the map. So it reads the eigen square root of a singular matrix, in the subspace that the cut of [`norm_ball_coordinates`](@ref) keeps. A ridge gives a map of full rank and a different set, and a diagonal shape reads no square root.
+    Square-root algorithm of the full asymptotic covariance, which gives the geometry map. `nothing` selects the plain Cholesky factor, which has none for a matrix that is not positive definite. [`matrix_square_root`](@ref) states each algorithm. The covariance of the covariance is always singular, and only the repair of `pdm` makes it positive definite. When the repair is off, the default takes the square root from the eigendecomposition. A [`NormalKUncertaintyAlgorithm`](@ref) radius applies the pseudo-inverse of the map. So it reads the eigen square root of a singular matrix, in the subspace that the cut of [`norm_ball_coordinates`](@ref) keeps. A ridge gives a map of full rank and a different set, and a diagonal shape reads no square root.
     """
     mtx_sqrt
     function NormBallUncertaintySetAlgorithm(method::Num_UcSK, diagonal::Bool, p::Number,
@@ -1774,7 +1774,7 @@ The factor that the set states wins. A set with no factor takes the transpose of
 
 # Validation
 
-  - When `ucs.chol` is `nothing`, `ucs.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`.
+  - When `ucs.chol` is `nothing`, `ucs.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve falls back.
 
 # Arguments
 
@@ -1793,7 +1793,8 @@ The factor that the set states wins. A set with no factor takes the transpose of
 """
 function ellipsoid_chol(ucs::EllipsoidalUncertaintySet{<:Any, <:Any, <:Any, <:Any, Nothing},
                         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm})
-    return transpose(matrix_square_root(mtx_sqrt, ucs.sigma))
+    return transpose(covariance_square_root(mtx_sqrt, ucs.sigma,
+                                            "the shape matrix of the ellipsoidal uncertainty set"))
 end
 function ellipsoid_chol(ucs::EllipsoidalUncertaintySet, ::Any)
     return ucs.chol
@@ -1807,7 +1808,7 @@ A risk measure calls it when it resolves its set, so every later value and every
 
 # Validation
 
-  - `ucs.sigma` of an ellipsoid with no factor has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`.
+  - `ucs.sigma` of an ellipsoid with no factor has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) through [`ellipsoid_chol`](@ref).
 
 # Related
 

@@ -148,7 +148,7 @@ NegativeSkewness
     """
     window
     """
-    Square-root algorithm of ``\\mathbf{V}`` that the SOC formulation reads, or `nothing` for the plain Cholesky factor, which raises a `LinearAlgebra.PosDefException` on a matrix that is not positive definite. ``\\mathbf{V}`` keeps only the negative spectral parts of the coskewness slices, so it is often singular, and the default takes the square root of its eigendecomposition then. [`matrix_square_root`](@ref) states each algorithm. The quadratic formulation reads no square root.
+    Square-root algorithm of ``\\mathbf{V}`` that the SOC formulation reads, or `nothing` for the plain Cholesky factor, which has none for a matrix that is not positive definite. ``\\mathbf{V}`` keeps only the negative spectral parts of the coskewness slices, so it is often singular, and the default takes the square root of its eigendecomposition then. [`matrix_square_root`](@ref) states each algorithm. The quadratic formulation reads no square root.
     """
     mtx_sqrt
     function NegativeSkewness(settings::RiskMeasureSettings,

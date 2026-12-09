@@ -25,7 +25,7 @@ Where:
 
 # Validation
 
-  - The projected matrix has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`.
+  - The projected matrix has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve falls back.
 
 # Returns
 
@@ -34,6 +34,7 @@ Where:
 # Related
 
   - [`matrix_square_root`](@ref)
+  - [`covariance_square_root`](@ref)
   - [`get_kt_Akt_pm`](@ref)
   - [`set_risk_constraints!`](@ref)
 """
@@ -50,7 +51,8 @@ function get_chol_or_Gkt_pm(model::JuMP.Model, pr::HighOrderPrior,
                  view(pr.chol_kt, (N2 + 1):N1, :) * transpose(pr.S2))
         end
         =#
-        G = transpose(matrix_square_root(mtx_sqrt, pr.S2 * pr.kt * transpose(pr.S2)))
+        G = transpose(covariance_square_root(mtx_sqrt, pr.S2 * pr.kt * transpose(pr.S2),
+                                             "the projected cokurtosis matrix of the prior"))
         JuMP.@expression(model, Gkt, G)
     end
     return shared_get(model, :Gkt)
@@ -505,7 +507,7 @@ $(val_dict[:relax])
 # Validation
 
   - `r.kt` or `pr` holds a cokurtosis matrix. [`assert_high_order_quantity`](@ref) raises an `ArgumentError` otherwise.
-  - The projected matrix has a square root under `r.mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`.
+  - The projected matrix has a square root under `r.mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref) through [`covariance_square_root`](@ref), so a solve falls back.
 
 # Returns
 
@@ -535,7 +537,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     G = if isnothing(r.kt)
         get_chol_or_Gkt_pm(model, pr, r.mtx_sqrt)
     else
-        transpose(matrix_square_root(r.mtx_sqrt, S2 * r.kt * transpose(S2)))
+        transpose(covariance_square_root(r.mtx_sqrt, S2 * r.kt * transpose(S2),
+                                         "the projected cokurtosis matrix of the risk measure"))
     end
     bounded = !isnothing(r.settings.ub)
     (sqrt_kurtosis_risk, x_kurt), (bound, _) = set_risk_epigraphs!(model,
