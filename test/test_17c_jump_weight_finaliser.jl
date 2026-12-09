@@ -896,7 +896,12 @@ end
     # The frames of a head that fits no prior name the readers of its finaliser, as the frames
     # of `InverseVolatility` do, so the head warns of a forgotten raw reader (#2638).
     cc = CentralityConstraint()
-    wfr = JuMPWeightFinaliser(; slv = cslv, cte = cc)
+    # The fixed point of `BestConstantRebalancedPortfolio` holds weights down to 1e-17, and a
+    # relative deviation divides by each one, so the finaliser takes the absolute deviation, as
+    # its docstring advises for a sparse book. Under the relative deviation Clarabel stopped at
+    # `SLOW_PROGRESS` on the CI runners, and HiGHS refuses the coefficients (row 91 of #2340).
+    wfr = JuMPWeightFinaliser(; slv = cslv, cte = cc,
+                              alg = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
     heads = (wf -> EqualWeighted(; wf), wf -> RandomWeighted(; wf, seed = 3),
              wf -> BestConstantRebalancedPortfolio(; wf),
              wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], wf))
