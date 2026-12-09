@@ -2211,6 +2211,17 @@ function PortfolioOptimisers.prior(pe::DoublingCompositePrior,
     PortfolioOptimisers.@return_no_asset_estimate(inner)
     return doubling_posterior(pe, inner)
 end
+# Two bare callers of the macro: one with the default estimate, and one with a given estimate
+# that counts its own evaluations.
+function no_asset_or_step(inner::PortfolioOptimisers.AbstractPriorResult)
+    PortfolioOptimisers.@return_no_asset_estimate(inner)
+    return :step
+end
+function counted_no_asset_or_step(inner::PortfolioOptimisers.AbstractPriorResult,
+                                  count::Base.RefValue{Int})
+    PortfolioOptimisers.@return_no_asset_estimate(inner, (count[] += 1; :estimate))
+    return :step
+end
 @testset "A composite prior gives the `NaN` estimate through the one check of `@return_no_asset_estimate` (#2596)" begin
     PO = PortfolioOptimisers
     rdw = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
@@ -2240,6 +2251,20 @@ end
                                         fb = EqualWeighted()), rdw))
     @test res.w ≈ fill(inv(N), N)
     @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    # The default estimate is a new result that drops the Cholesky factor of the inner
+    # result, which no longer factors its `NaN` covariance.
+    innerc = PO.forward_prior(inner; chol = Matrix(1.0I, N, N))
+    prc = no_asset_or_step(innerc)
+    @test prc !== innerc
+    @test isnothing(prc.chol)
+    @test isequal(prc.mu, innerc.mu)
+    @test isequal(prc.sigma, innerc.sigma)
+    @test no_asset_or_step(prior(wpe, rd)) === :step
+    # A given estimate runs once when the inner result prices no asset, and not otherwise.
+    count = Ref(0)
+    @test counted_no_asset_or_step(inner, count) === :estimate
+    @test counted_no_asset_or_step(prior(wpe, rd), count) === :step
+    @test count[] == 1
 end
 @testset "A factor family over a window of one row gives the `NaN` estimate, so a solve falls back (#2597)" begin
     PO = PortfolioOptimisers
