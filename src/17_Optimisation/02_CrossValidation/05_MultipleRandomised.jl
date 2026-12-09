@@ -858,7 +858,9 @@ The path runs through [`fold_loop`](@ref), which takes each fold's asset-subset 
   - [`is_time_dependent`](@ref)
   - [`update_time_dependent_estimator`](@ref)
 """
-function path_fit_and_predict(opt::OptE_TD, rd::ReturnsResult, train_idx, test_idx, cols;
+function path_fit_and_predict(opt::Union{OptE_TD,
+                                         Online{<:NonFiniteAllocationOptimisationEstimator}},
+                              rd::ReturnsResult, train_idx, test_idx, cols;
                               ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                               id = nothing, wd::Option{<:AbstractWeightDrift} = nothing,
                               hwd::Option{<:AbstractWeightDrift} = wd,
@@ -883,7 +885,9 @@ function path_fit_and_predict(opt::OptE_TD, rd::ReturnsResult, train_idx, test_i
     return MultiPeriodPredictionResult(; pred = sort_predictions(test_idx, predictions),
                                        id = id, opt = est)
 end
-function fit_and_predict(opt::OptE_TD, rd::ReturnsResult, cv::MRCVR,
+function fit_and_predict(opt::Union{OptE_TD,
+                                    Online{<:NonFiniteAllocationOptimisationEstimator}},
+                         rd::ReturnsResult, cv::MRCVR,
                          cv_res::NonOptimisationSequentialCrossValidationResult = split(cv,
                                                                                         rd,
                                                                                         opt);

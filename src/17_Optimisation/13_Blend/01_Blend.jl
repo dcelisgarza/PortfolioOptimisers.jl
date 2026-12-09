@@ -607,11 +607,13 @@ true
                                            (; members, scale, mws, wr, wb, wf, fees, sets,
                                             min_solved, ex, fb, strict),
                                            blend_td_defaults())
-        return new{typeof(members), typeof(scale), typeof(mws), typeof(wr), typeof(wb),
-                   typeof(wf), typeof(fees), typeof(sets), typeof(min_solved), typeof(ex),
-                   typeof(fb), typeof(strict), typeof(cache)}(members, scale, mws, wr, wb,
-                                                              wf, fees, sets, min_solved,
-                                                              ex, fb, strict, cache)
+        est = new{typeof(members), typeof(scale), typeof(mws), typeof(wr), typeof(wb),
+                  typeof(wf), typeof(fees), typeof(sets), typeof(min_solved), typeof(ex),
+                  typeof(fb), typeof(strict), typeof(cache)}(members, scale, mws, wr, wb,
+                                                             wf, fees, sets, min_solved, ex,
+                                                             fb, strict, cache)
+        warn_raw_readers(est)
+        return est
     end
 end
 function Blend(; members::Union{AbstractVector, TimeDependent},
@@ -670,7 +672,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether the [`Blend`](@ref) holds a [`TimeDependent`](@ref) schedule that a fold loop must resolve.
 
-Returns `true` when [`time_dependent_fields`](@ref) reports a field of `bl`, or when a member or `bl.fb` holds a schedule at any depth.
+Returns `true` when [`time_dependent_fields`](@ref) reports a field of `bl`, or when `bl.wf`, a member or `bl.fb` holds a schedule at any depth.
 
 # Related
 
@@ -680,6 +682,7 @@ Returns `true` when [`time_dependent_fields`](@ref) reports a field of `bl`, or 
 """
 function is_time_dependent(bl::Blend)
     return (!isempty(time_dependent_fields(bl)) ||
+            is_time_dependent(bl.wf) ||
             any(is_time_dependent, blend_members(bl.members)) ||
             is_time_dependent(bl.fb))
 end
@@ -744,6 +747,7 @@ end
 function assert_time_dependent_fold_count(bl::Blend, n::Integer,
                                           all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(bl, n, all_binds)
+    assert_finaliser_fold_count(bl.wf, n, all_binds)
     for m in blend_members(bl.members)
         if is_time_dependent(m)
             assert_time_dependent_fold_count(m, n, all_binds)
@@ -761,8 +765,8 @@ Resolve the [`TimeDependent`](@ref) schedules of a [`Blend`](@ref) for the fold 
 
  1. When [`is_time_dependent`](@ref) is `false` for `bl`, return `bl` unchanged.
  2. Resolve the schedules in the fields of `bl` with [`update_time_dependent_fields`](@ref), under `all_binds`. A schedule of the whole `members` field resolves here to the vector of the fold.
- 3. Resolve each member and `fb` under `all_binds`.
- 4. Rebuild `bl` with the resolved members and `fb`.
+ 3. Resolve `wf`, each member and `fb` under `all_binds`.
+ 4. Rebuild `bl` with the resolved `wf`, members and `fb`.
 
 # Arguments
 
@@ -788,7 +792,8 @@ function update_time_dependent_estimator(bl::Blend, ctx::TimeDependentContext,
     members = map_blend_members(m -> update_time_dependent_estimator(m, ctx, all_binds),
                                 bl.members)
     return rebuild_struct(bl,
-                          (; members = members,
+                          (; wf = update_time_dependent_estimator(bl.wf, ctx, all_binds),
+                           members = members,
                            fb = update_time_dependent_estimator(bl.fb, ctx, all_binds)))
 end
 """
@@ -859,6 +864,30 @@ function port_opt_view(bl::Blend, i, X::MatNum, args...)::Blend
 end
 function non_investable_universe(bl::Blend, ni::VecStr)::Blend
     return rebuild_struct(bl, (; sets = non_investable_sets(bl.sets, ni)))
+end
+"""
+    group_frames(bl::Blend) -> ReturnsFrames
+
+Walk the readers of a [`Blend`](@ref), for the warning of a forgotten raw reader and the gap rule of the head.
+
+The blend fits no prior, so its only readers are the slots of the block of its weight finaliser `wf`. [`field_frames`](@ref) walks every field but `members`, because each member is a head with its own group. A member [`Pipeline`](@ref) has a walk of its own. The walk stops at the fallback. With no prior, `refit` is `false`.
+
+# Arguments
+
+  - `bl`: The blend.
+
+# Returns
+
+  - `fr::ReturnsFrames`: The frames of the group of `bl`.
+
+# Related
+
+  - [`field_frames`](@ref)
+  - [`warn_raw_readers`](@ref)
+  - [`group_source`](@ref)
+"""
+function group_frames(bl::Blend)
+    return field_frames(bl, "", false, filter(!=(:members), fieldnames(typeof(bl))))
 end
 """
     blend_member_result(member, rd::ReturnsResult; kwargs...)

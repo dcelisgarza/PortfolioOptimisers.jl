@@ -445,7 +445,8 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { raw = 0, reviewed = 0 }
-"src/17_Optimisation/09_OnlineOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/09_OnlineOptimisation_b.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { raw = 0, reviewed = 0 }
@@ -937,7 +938,8 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { raw = 0, reviewed = 0 }
-"src/17_Optimisation/09_OnlineOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/09_OnlineOptimisation_b.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { raw = 0, reviewed = 0 }
@@ -1429,7 +1431,8 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { raw = 0, reviewed = 0 }
-"src/17_Optimisation/09_OnlineOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/09_OnlineOptimisation_b.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { raw = 0, reviewed = 0 }

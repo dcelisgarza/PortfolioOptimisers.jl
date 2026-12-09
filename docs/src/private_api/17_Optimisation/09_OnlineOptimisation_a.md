@@ -1,8 +1,8 @@
 ```@meta
-Description = "Online optimisation, private API of PortfolioOptimisers.jl: step_active_mask, prior_step_returns, fold_prior, fold_context, fold_returns, fold_optimiser, …"
+Description = "Online optimisation (a), private API of PortfolioOptimisers.jl: step_active_mask, prior_step_returns, fold_prior, fold_context, fold_returns, …"
 ```
 
-# Online optimisation: private API
+# Online optimisation (a): private API
 
 ```@docs
 PortfolioOptimisers.step_active_mask
@@ -26,10 +26,6 @@ PortfolioOptimisers.step_fallback
 PortfolioOptimisers.read_out_fallback
 PortfolioOptimisers.returns_result(host::Union{JuMPOptimiser, PortfolioOptimisers.BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
 PortfolioOptimisers.held_timestamps
-PortfolioOptimisers.batch_without_state
-PortfolioOptimisers.batch_from_state
-PortfolioOptimisers.read_folded_prior
-PortfolioOptimisers.show_fields(opt::Union{JuMPOptimiser, PortfolioOptimisers.BaseClusteringOptimisationEstimator, InverseVolatility, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
 PortfolioOptimisers.optimiser_shared_series_rows
 PortfolioOptimisers.prior_shared_series_rows
 PortfolioOptimisers.intersect_kept_rows

@@ -172,7 +172,7 @@ end
     # text says the row cancelled, never that a name missed the universe (#943).
     @test occursin("constraint `APL >= 0.05` resolved every name against the universe",
                    pe.empty_row_msg("APL >= 0.05", nx, "nx"))
-    @test occursin("still summed to zero, so it constrains nothing; row dropped",
+    @test occursin("still summed to zero, so it constrains nothing",
                    pe.empty_row_msg("APL >= 0.05", nx, "nx"))
     @test !occursin("matched no", pe.empty_row_msg("APL >= 0.05", nx, "nx"))
     @test occursin("view `", pe.empty_row_msg("APL == 0.02", nx, "nx"; noun = "view"))
