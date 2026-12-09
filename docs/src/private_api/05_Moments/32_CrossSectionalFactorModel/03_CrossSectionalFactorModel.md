@@ -1,8 +1,14 @@
 ```@meta
-Description = "Cross-Sectional Factor Model, private API of PortfolioOptimisers.jl: assert_observed_factor_returns, assert_idiosyncratic_covariance, …"
+Description = "Cross-Sectional Factor Model, private API of PortfolioOptimisers.jl: FactorFillLabels, assert_observed_factor_returns, assert_idiosyncratic_covariance, …"
 ```
 
 # Cross-Sectional Factor Model: private API
+
+## Types
+
+```@docs
+FactorFillLabels
+```
 
 ## Functions
 

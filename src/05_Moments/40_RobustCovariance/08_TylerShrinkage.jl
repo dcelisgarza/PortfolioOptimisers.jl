@@ -1060,7 +1060,7 @@ end
 
 Return the cause when a sample has too few observations of positive weight for the shape of a [`TylerCovariance`](@ref), and `nothing` otherwise.
 
-With no shrinkage, the shape of `p` assets needs more than `p` such observations, see [`robust_rows_message`](@ref). With a shrinkage, it needs two or more. [`tyler_fit`](@ref) raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+With no shrinkage, the shape of `p` assets needs more than `p` such observations, see [`robust_rows_message`](@ref). With a shrinkage, it needs two or more. [`tyler_fit_message`](@ref) reads it. The fit of the estimator thus raises the cause before it computes the centre. The method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
 
 # Arguments
 
@@ -1100,11 +1100,13 @@ Returns the location, the covariance and the shrinkage intensity of a [`TylerCov
 
 # Algorithm
 
-The `nothing` method refuses a sample with too few observations with the cause of [`tyler_rows_message`](@ref). It solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
+The caller checks the rows. Before it computes the centre, the fit of [`TylerCovariance`](@ref) refuses a sample with too few observations of positive weight. It raises the cause of [`tyler_fit_message`](@ref). This function reads no limit of the rows.
+
+The `nothing` method solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
 
 The [`TylerShrinkage`](@ref) method does these steps:
 
- 1. Refuse fewer than two observations of positive weight, with the cause of [`tyler_rows_message`](@ref). Take the pilot centre: the coordinatewise weighted median, or `centre`. Take the robust scale of each centred column with [`quantile_scale`](@ref), and its square as the robust variance. An asset with no robust scale has the variance zero.
+ 1. Take the pilot centre: the coordinatewise weighted median, or `centre`. Take the robust scale of each centred column with [`quantile_scale`](@ref), and its square as the robust variance. An asset with no robust scale has the variance zero.
  2. Build the pilot covariance from these variances and from the correlations of the [`spatial_sign_scatter`](@ref) of the scaled data. Build the target with [`robust_target`](@ref).
  3. Multiply the centred data by the inverse of the symmetric root of the target, so that the target is the identity matrix.
  4. Find the intensity with [`joint_fit_floor`](@ref), which reads [`tyler_intensity`](@ref). With no fixed centre, it raises the intensity to the smallest one at which the fit with the joint location converges. For [`ConditionNumberIntensity`](@ref), the rule of its field `joint_fit` gives the intensity, see [`joint_rule_fit`](@ref). That step can also return the fit at the intensity.
@@ -1117,7 +1119,7 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - `ve`: The variance estimator of the scale, or `nothing`.
   - `X`: The data matrix, `observations × assets`.
   - `w`: The observation weights, or `nothing`.
-  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref). The `nothing` method does not read it.
   - `centre`: The fixed centre, or `nothing`.
   - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). The `nothing` method does not read it.
   - `kwargs...`: More keyword arguments for `ve`.
@@ -1132,23 +1134,14 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - [`TylerShrinkage`](@ref)
 """
 function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-                   w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
+                   w::Option{<:StatsBase.AbstractWeights}, ::VecNum,
                    centre::Option{<:VecNum}, ::Option{Bool}; kwargs...)
-    n, p = count(!iszero, wt), size(X, 2)
-    msg = tyler_rows_message(nothing, n, p)
-    if !isnothing(msg)
-        throw(DomainError((n, p), msg))
-    end
     mu, V = tyler_fixed_point(X, w, centre, nothing)
     return mu, tyler_scale(ve, X, mu, V, w, nothing; kwargs...), nothing
 end
 function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator},
                    X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
                    centre::Option{<:VecNum}, off_hull::Option{Bool}; kwargs...)
-    msg = tyler_rows_message(shr, count(!iszero, wt), size(X, 2))
-    if !isnothing(msg)
-        throw(DomainError(size(X), msg))
-    end
     m = if isnothing(centre)
         [observation_median(view(X, :, j), w) for j in axes(X, 2)]
     else

@@ -11,6 +11,7 @@ PartsBoundWeights
 set_model_scales!
 set_model_observations!
 get_ret
+assert_return_value
 get_net_X
 get_objective_scale
 get_T

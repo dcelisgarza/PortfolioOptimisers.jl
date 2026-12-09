@@ -1397,6 +1397,43 @@ function cs_diagnostic_factor_names(fcb::AbstractFactorFamilyBasis,
     return reduce_factor_names(fcb, nf)
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+The names and the unfitted-return mask of the factors of a cross-sectional factor prior.
+
+The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads these factors. With these labels, the notice of a [`scenario_fill`](@ref) over them names factors, not assets. [`cs_diagnostic_factor_names`](@ref) maps the names onto the reduced axis.
+
+This type is an implementation detail and is not intended for direct use. Three calls make it: the batch fit, the refit under new scenario weights, and the call with no data of the carry fold. Each passes it as the keyword `fill_labels` to the fit of the factor prior, through [`cross_sectional_factor_moments`](@ref) or [`cross_sectional_factor_prior`](@ref). The `prior` methods of [`EmpiricalPrior`](@ref) take the keyword, and [`scenario_fill_msg`](@ref) reads it.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`scenario_fill_msg`](@ref)
+  - [`cs_diagnostic_factor_names`](@ref)
+  - [`MaskedUnfittedReturn`](@ref)
+"""
+@concrete struct FactorFillLabels
+    """
+    `uf`: The unfitted-return mask of the regression, `observations × estimated factors`, see [`CrossSectionalRegression`](@ref), or `nothing`.
+    """
+    uf
+    """
+    `lv`: `true` at each factor that the factor prior reads, one entry per factor of the reduced axis, the estimated factors first.
+    """
+    lv
+    """
+    `nf`: The name of each factor of the raw axis, which the reduced axis reads through `fcb`.
+    """
+    nf
+    """
+    `fcb`: The Factor Family Basis that maps the raw factor axis to the reduced one, or `nothing`.
+    """
+    fcb
+end
+"""
     cs_design_labels(csfm::CrossSectionalFactorModel, labels::Option{<:VecStr})
 
 Map labels of the raw factor axis onto the design axis of the cross-sectional regression.

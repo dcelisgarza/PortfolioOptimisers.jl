@@ -706,7 +706,7 @@ Where:
 
 # Algorithm
 
- 1. Resolve `w` against the first column of `pr.X` through [`get_observation_weights`](@ref), which gives `ws`.
+ 1. Resolve `w` against the first column of `pr.X` through [`fit_observation_weights`](@ref), which gives `ws`.
  2. When `ws` is not `nothing`, return the count of Kish for it, through [`weight_observation_count`](@ref).
  3. Otherwise, return [`stated_sample_size`](@ref) of the `w`, the `eoc` and the `X` of the result. That is the smaller of the counts of the mean and of the covariance when the result has no `pr.w`, and `size(pr.X, 1)` otherwise.
 
@@ -718,6 +718,7 @@ Where:
 # Validation
 
   - `w` resolves through [`get_observation_weights`](@ref). That function raises [`ObservationWeightsError`](@ref) for a [`DynamicAbstractWeights`](@ref) that has no method for a column of `pr.X`.
+  - The resolved weights have an entry above zero. Weights with none count no observation, so [`fit_observation_weights`](@ref) raises a [`SingularFitError`](@ref), and a solve over the rule falls back.
 
 # Returns
 
@@ -740,7 +741,7 @@ Where:
   - $(ref_dict[:kish1965]) Whole book. $(ref_dict[:no_original_source])
 """
 function effective_sample_size(pr::AbstractPriorResult, w::Option{<:ObsWeights})
-    ws = get_observation_weights(w, view(pr.X, :, 1))
+    ws = fit_observation_weights(w, view(pr.X, :, 1))
     return if isnothing(ws)
         stated_sample_size(pr.w, pr.eoc, pr.X)
     else
@@ -808,7 +809,7 @@ Where:
 
  1. Resolve `w` against the first column of `pr.X` through [`get_observation_weights`](@ref), which gives `ws`.
  2. When `ws` is `nothing`, return `size(pr.X, 1)`.
- 3. Otherwise, return the count of Kish for `ws`, through [`effective_sample_size`](@ref).
+ 3. Otherwise, return the count of Kish for `ws`, through [`effective_sample_size`](@ref). That function raises a [`SingularFitError`](@ref) for weights with no entry above zero.
 
 # Arguments
 
@@ -2739,7 +2740,7 @@ Every observation weight is one when no weight is stated. Every column holds ``T
 
 # Algorithm
 
- 1. Make the sample that `ctx.series` names with [`calibration_series_matrix`](@ref) into `X`, and read the effective observation weights from `w`. A [`ReturnsSeries`](@ref) returns `pr.X`.
+ 1. Make the sample that `ctx.series` names with [`calibration_series_matrix`](@ref) into `X`, and read the effective observation weights from `w` through [`fit_observation_weights`](@ref). A [`ReturnsSeries`](@ref) returns `pr.X`.
  2. Make the mean-term scale `m`, the negative weighted mean of the pooled cross-section of `X`.
  3. Make a [`ConditionalValueatRisk`](@ref) at `ctx.alpha` with the same weights. Make the tail-term scale `c`, the mean over the columns of `X` of the value of that measure on each column. The rule uses the measure itself, so the rule and the measure that it calibrates use one definition.
  4. Return `alg.ratio * abs(m) / c`.
@@ -2756,6 +2757,7 @@ Every observation weight is one when no weight is stated. Every column holds ``T
 # Validation
 
   - `ctx.alpha` must not be `nothing`.
+  - The resolved weights have an entry above zero. Otherwise [`fit_observation_weights`](@ref) raises a [`SingularFitError`](@ref).
   - ``\\lvert m \\rvert`` must be positive.
   - ``c`` must be positive.
 
@@ -2787,7 +2789,7 @@ function (alg::TailTermParity)(::Symbol, pr::AbstractPriorResult, w, ::Any,
     # over a non-positive drawdown column is the mean of its worst `alpha`.
     X = calibration_series_matrix(ctx.series, pr.X)
     N = size(X, 2)
-    ws = get_observation_weights(w, view(X, :, 1))
+    ws = fit_observation_weights(w, view(X, :, 1))
     m = if isnothing(ws)
         -Statistics.mean(X)
     else

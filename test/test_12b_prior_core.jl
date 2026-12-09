@@ -184,7 +184,8 @@ processing, and the residual block enters `sigma` and `chol` once each. Sweep ti
 
     # `rsd = false`: `chol` carries the factor Cholesky factor through the loadings, and it
     # factorises the systematic block exactly.
-    l0 = PO.factor_lift(mp, ve, false, rr, f_pr.mu, f_pr.sigma, rd.X, posterior_X)
+    l0 = PO.factor_lift(mp, ve, false, rr, f_pr.mu, f_pr.sigma, rd.X, posterior_X,
+                        "FactorPrior", nothing)
     @test size(l0.chol) == (K, N)
     @test isapprox(l0.mu, rr.M * f_pr.mu .+ rr.b)
     @test isapprox(l0.sigma, systematic)
@@ -192,7 +193,8 @@ processing, and the residual block enters `sigma` and `chol` once each. Sweep ti
     @test isapprox(transpose(l0.chol), rr.M * cholesky(f_pr.sigma).L)
 
     # `rsd = true`: the residual block enters `sigma` once and `chol` once, and the two agree.
-    l1 = PO.factor_lift(mp, ve, true, rr, f_pr.mu, f_pr.sigma, rd.X, posterior_X)
+    l1 = PO.factor_lift(mp, ve, true, rr, f_pr.mu, f_pr.sigma, rd.X, posterior_X,
+                        "FactorPrior", nothing)
     err_sigma = diagm(vec(var(ve, rd.X - posterior_X; dims = 1)))
     @test size(l1.chol) == (K + N, N)
     @test isapprox(l1.sigma, systematic + err_sigma)
@@ -210,7 +212,7 @@ processing, and the residual block enters `sigma` and `chol` once each. Sweep ti
     # Matrix processing moves `sigma` and leaves `chol` behind, so the stated identity holds
     # against the unprocessed covariance alone. The docstring of `factor_lift` says so.
     lt = PO.factor_lift(MatrixProcessing(; dt = Detone()), ve, false, rr, f_pr.mu,
-                        f_pr.sigma, rd.X, posterior_X)
+                        f_pr.sigma, rd.X, posterior_X, "FactorPrior", nothing)
     @test !isapprox(lt.sigma, systematic)
     @test isapprox(transpose(lt.chol) * lt.chol, systematic)
     @test !isapprox(transpose(lt.chol) * lt.chol, lt.sigma)
@@ -441,7 +443,8 @@ end
     pr1 = prior(pe1, rd)
     rr1, posterior_X1 = PO.factor_reconstruction(pe1.re, rd.X, rd.F)
     lift1 = PO.factor_lift(pe1.mp, pe1.ve, true, rr1, prior(pe1.pe, rd.F).mu,
-                           prior(pe1.pe, rd.F).sigma, rd.X, posterior_X1)
+                           prior(pe1.pe, rd.F).sigma, rd.X, posterior_X1, "FactorPrior",
+                           nothing)
     # The field holds the variances the lift measured, which are the diagonal it folded in.
     @test pr1.rr.esigma == lift1.esigma
     @test isapprox(pr1.rr.esigma, vec(var(pe1.ve, rd.X - posterior_X1; dims = 1)))

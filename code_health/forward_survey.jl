@@ -553,6 +553,14 @@ const RULED_REBUILDS = Dict{Tuple{Symbol, Symbol}, Tuple{String, String}}(#
                                                                               (NO_REBUILD,
                                                                                "`cv` is a cross-validation scheme, another type: the record reads its evaluation switches (#2110, #2103)"),
                                                                           (:scenario_prior,
+                                                                           :FactorFillLabels) =>
+                                                                              (NO_REBUILD,
+                                                                               "`rr` is the `CrossSectionalFactorModel` of `cross_sectional_cached_block`, another type, and the labels read its names (#2726)"),
+                                                                          (:prior,
+                                                                           :FactorFillLabels) =>
+                                                                              (NO_REBUILD,
+                                                                               "`ca` is the `AppendedFactorModel` of `cross_sectional_carry_append`, another type, and the labels read its names (#2726)"),
+                                                                          (:scenario_prior,
                                                                            :SplitReturnForecast) =>
                                                                               (NO_REBUILD,
                                                                                "`rr` is the `CrossSectionalFactorModel` of `cross_sectional_cached_block`, another type (#2097)"),

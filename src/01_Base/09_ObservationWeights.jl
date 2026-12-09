@@ -745,9 +745,22 @@ function fit_observation_weights(w::Option{<:Union{ObsWeights, VecNum}}, X::VecN
                                  kwargs...)
     wv = get_observation_weights(w, X; kwargs...)
     @argcheck(isnothing(wv) || has_positive_weight(wv, length(wv)),
-              SingularFitError("the observation weights have no entry above zero over the window, so no observation carries weight, and the fit or the risk measure that reads them has no value. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
+              SingularFitError(NO_POSITIVE_WEIGHT_MESSAGE))
     return wv
 end
+"""
+    NO_POSITIVE_WEIGHT_MESSAGE
+
+The text of the [`SingularFitError`](@ref) of observation weights with no entry above zero over the window.
+
+[`fit_observation_weights`](@ref) raises it. A prior that reads such weights before any fit, such as [`EntropyPoolingPrior`](@ref), names the same cause when it gives the `NaN` estimate.
+
+# Related
+
+  - [`fit_observation_weights`](@ref)
+  - [`has_positive_weight`](@ref)
+"""
+const NO_POSITIVE_WEIGHT_MESSAGE = "the observation weights have no entry above zero over the window, so no observation carries weight, and the fit or the risk measure that reads them has no value. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."
 export KishObservationCount
 public AbstractObservationCountAlgorithm, weight_observation_count
 public get_observation_weights

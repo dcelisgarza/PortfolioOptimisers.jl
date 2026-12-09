@@ -703,6 +703,7 @@ A resolved estimator holds every moment that it reads, so the returns matrix `X`
 # Validation
 
   - The `mu` slot of an [`ArithmeticReturn`](@ref) holds no [`DeferredQuantity`](@ref), from [`assert_resolved_slots`](@ref), and it is not `nothing`. Otherwise the function throws an `ArgumentError` or an `IsNothingError`.
+  - The `w` of a [`LogarithmicReturn`](@ref) passes [`checked_observation_weights`](@ref) against the portfolio returns `X * wd`, on which a [`DynamicAbstractWeights`](@ref) resolves. Weights with no entry above zero give the mean no value, so that function raises a [`SingularFitError`](@ref), as a weighted risk measure does.
 
 # Returns
 
@@ -730,7 +731,10 @@ end
 function resolved_expected_return(rt::LogarithmicReturn, wd::VecNum, w::VecNum, X::MatNum,
                                   fees::Option{<:Fees})
     x = X * wd
-    kret = isnothing(rt.w) ? Statistics.mean(log1p, x) : Statistics.mean(log1p.(x), rt.w)
+    # A dynamic weight resolves on the portfolio returns, as the weights of a risk measure
+    # resolve on the series that the measure reads.
+    ws = checked_observation_weights(rt.w, x)
+    kret = isnothing(ws) ? Statistics.mean(log1p, x) : Statistics.mean(log1p.(x), ws)
     return kret - term_fees(w, fees, size(X, 1), rt.settings.fee)
 end
 function resolved_expected_return(::NoReturn, wd::VecNum, ::VecNum, ::MatNum,

@@ -11,6 +11,9 @@ The bound binds on the term's own expression, net of the term's own flagged char
 before `settings.scale` applies. It binds whether `settings.rte` is `true` or `false`, so a
 term can constrain the portfolio and stay out of the objective.
 
+A bound reads the expression, so the methods that bound check it with
+[`assert_return_value`](@ref). An expression that holds `NaN` has no value to bound.
+
 # JuMP formulation
 
 ## Variables
@@ -41,6 +44,10 @@ Where:
   - `lb`: Lower bound on the term (scalar, vector, or `Frontier`).
   - $(arg_dict[:prefix_kw])
 
+# Validation
+
+  - A bound that is not `nothing` reads an expression that holds no `NaN`. Otherwise [`assert_return_value`](@ref) raises a [`SingularFitError`](@ref).
+
 # Returns
 
   - `nothing`.
@@ -48,6 +55,7 @@ Where:
 # Related
 
   - [`set_return_constraints!`](@ref)
+  - [`assert_return_value`](@ref)
   - [`JuMPReturnsSettings`](@ref)
   - [`set_risk_upper_bound!`](@ref)
 """
@@ -57,6 +65,7 @@ function set_return_bounds!(::JuMP.Model, ::Any, ::Any, ::Nothing;
 end
 function set_return_bounds!(model::JuMP.Model, i, ret_expr, lb::Number;
                             prefix::Symbol = Symbol(""))
+    assert_return_value(ret_expr)
     sc = get_constraint_scale(model)
     k = get_k(model)
     m = bound_scale(lb)
@@ -66,6 +75,7 @@ function set_return_bounds!(model::JuMP.Model, i, ret_expr, lb::Number;
 end
 function set_return_bounds!(model::JuMP.Model, i, ret_expr, lb::Front_NumVec;
                             prefix::Symbol = Symbol(""))
+    assert_return_value(ret_expr)
     bound_key = state_key(prefix, :ret_lb_, i)
     bound_var_key = state_key(prefix, :ret_lb_var_, i)
     if !shared_has(model, :ret_frontier)
@@ -493,7 +503,7 @@ The builder of an [`ArithmeticReturn`](@ref) with no set registers ``\\boldsymbo
 
 ## Expressions
 
-  - `ret_i`: ``\\boldsymbol{\\mu}^\\intercal \\boldsymbol{w}`` for an [`ArithmeticReturn`](@ref) with no set, ``\\left(\\sum_{t} w_{t} q_t\\right) / \\sum_{t} w_{t}`` for a [`LogarithmicReturn`](@ref), and ``0`` for a [`NoReturn`](@ref). [`set_ucs_return_constraints!`](@ref) registers it for a term with a set.
+  - `ret_i`: ``\\boldsymbol{\\mu}^\\intercal \\boldsymbol{w}`` for an [`ArithmeticReturn`](@ref) with no set, ``\\left(\\sum_{t} w_{t} q_t\\right) / \\sum_{t} w_{t}`` for a [`LogarithmicReturn`](@ref), and ``0`` for a [`NoReturn`](@ref). [`set_ucs_return_constraints!`](@ref) registers it for a term with a set. The term of a [`LogarithmicReturn`](@ref) holds `NaN` when no weight is above zero, see [`assert_return_value`](@ref).
   - `kret_i`: ``k + \\boldsymbol{x}_t^\\intercal \\boldsymbol{w}`` for ``t = 1, \\dots, T``, for a [`LogarithmicReturn`](@ref).
 
 ## Constraints
@@ -1065,7 +1075,10 @@ function set_return_constraints!(model::JuMP.Model, i, pret::LogarithmicReturn,
     T = length(X)
     t_elog_ret = state_set!(model, prefix, :t_elog_ret_, i, JuMP.@variable(model, [1:T]))
     # Both fields hold an `Option{<:ObsWeights}`, so the term's own weights and then the
-    # prior's are the choice, as `fb` is in the arithmetic term.
+    # prior's are the choice, as `fb` is in the arithmetic term. Weights with no entry above
+    # zero give the weighted mean no value, so the expression holds `NaN`. A solve that reads
+    # the return refuses it through `assert_return_value`, and one that does not keeps its
+    # weights (#2715).
     wi = get_observation_weights(ifelse(isnothing(pret.w), pr.w, pret.w), X)
     ret = if isnothing(wi)
         JuMP.@expression(model, Statistics.mean(t_elog_ret))
