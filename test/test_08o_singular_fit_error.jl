@@ -894,6 +894,11 @@ end
     @test dot(ve, S6, ve) < 0
     @test iszero(expected_risk(StandardDeviation(), ve, pr6))
     @test iszero(expected_risk(Variance(), ve, pr6))
+    # The gradient of the standard deviation reads the same form.
+    rsd = StandardDeviation(; sigma = S6)
+    @test PO.measure_gradient(rsd, v, X6, nothing; delta = 1e-6) ≈
+          S6 * v ./ sqrt(dot(v, S6, v))
+    @test_throws PO.SingularFitError PO.measure_gradient(rsd, w, X6, nothing; delta = 1e-6)
     # A negative form within rounding is the zero of a singular matrix, and a form that is
     # not a number keeps its value.
     A = [1.0 1.0; 1.0 1.0 - 4e-16]
