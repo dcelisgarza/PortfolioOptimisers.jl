@@ -2075,3 +2075,15 @@ An `OnlinePortfolioSelection` head has the new field `unpriced`, which decides w
 - **The positional constructor of `PortfolioOptimisers.ProjectionStep`** takes `unpriced` and `amsk` after `restart`: `ProjectionStep(rows, ts, x_src, relist, restart, unpriced, amsk, w0, held)`, where the previous release took seven arguments. Pass `DropUnpricedAsset()` and `nothing` after `restart`, or use the keyword constructor, which takes `unpriced = DropUnpricedAsset()` and `amsk = nothing` by default. The type parameters gain two entries after the one of `restart`.
 - **A step whose readers of a programme set leave no asset holds.** The previous release raised an `IsEmptyError` out of the head in the middle of a run in two cases: the exposure rows of the set covered no asset that the rule keeps, as at a row at which every other asset departs and an asset lists, and the prior of the set priced no asset of the mask of the rule. The step is now a held step, as for a programme that does not solve, and the fold goes on.
 - **`PortfolioOptimisers.allocation_set_priced_mask` and `PortfolioOptimisers.exposure_fit_mask`** raise a `NoInvestableAssetError` when no asset stays, where they raised an `IsEmptyError`, as a graph reader and a distance reader already did. A batch head with the block of such a set in its `blocks` gives an `OptimisationFailure` on it, so its fallback answers. Catch `NoInvestableAssetError` where you caught `IsEmptyError`.
+
+## From v0.54.3 to v0.54.4
+
+### [Observation weights with no entry above zero at more sites](@id migration-next-zero-weight-sites)
+
+A view that cuts fixed weights to a window, a shared series gap and a `DynamicAbstractWeights` can give observation weights with no entry above zero. The previous release gave such weights a `SingularFitError` at the weighted moment fits and at the risk measures. More sites now give them the same meaning, so a prior gives the `NaN` estimate with the cause and a solve falls back. Three direct calls that returned `NaN` over such weights now raise the error:
+
+- **A weighted fit with a `CoveragePolicy`** raises a `SingularFitError` when no asset has an observation of positive weight: `mean`, `var`, `std`, `cov`, `cor`, `coskewness` and `cokurtosis` of `SimpleExpectedReturns`, `SimpleVariance`, `Covariance`, `Coskewness` and `Cokurtosis`. Before, it returned `NaN` at every entry. An asset with no observation of positive weight among assets that have one is still `NaN`.
+- **`expected_return` of a `LogarithmicReturn`** over such weights raises a `SingularFitError`, where it returned `NaN`. So does each measure that reads it, such as `ExpectedReturn` and `ExpectedReturnRiskRatio`.
+- **A `FeatureDistance` with `AggregateFeatures(; alg = MeanCollapse())` or `AggregateDistances`** raises a `SingularFitError` over such weights, where its distances were `NaN`.
+
+Code that reads such a `NaN` reads the error instead: catch `err isa SingularFitError`.

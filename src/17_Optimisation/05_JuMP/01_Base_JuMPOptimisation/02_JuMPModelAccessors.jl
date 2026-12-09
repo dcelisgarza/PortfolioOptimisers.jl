@@ -492,19 +492,56 @@ end
 
 Return the expected portfolio return expression `model[:ret]`.
 
+Every reader of the return of the model reads it here, so the expression is checked here, with [`assert_return_value`](@ref).
+
 # Validation
 
   - `model[:ret]` is registered, by [`scalarise_return_expression!`](@ref). Otherwise an `ArgumentError` names that builder.
+  - `model[:ret]` holds no `NaN`. Otherwise [`assert_return_value`](@ref) raises a [`SingularFitError`](@ref).
 
 # Related
 
   - [`scalarise_return_expression!`](@ref)
+  - [`assert_return_value`](@ref)
   - [`get_risk`](@ref)
 """
 function get_ret(model::JuMP.Model)
     @argcheck(haskey(model, :ret),
               ArgumentError("model[:ret] (portfolio expected-return expression) has not been registered; call scalarise_return_expression! first"))
-    return model[:ret]
+    return assert_return_value(model[:ret])
+end
+"""
+    assert_return_value(ret::JuMP.GenericAffExpr) -> JuMP.GenericAffExpr
+
+Refuse a return expression that holds `NaN`, and return it otherwise.
+
+A return term whose value does not exist writes `NaN` into its expression. A [`LogarithmicReturn`](@ref) whose observation weights have no entry above zero over the window is the case: its weighted mean divides zero by zero. A view can cut fixed weights to zeros, and a [`DynamicAbstractWeights`](@ref) can resolve to zeros. The weights are then a value of the window, and the builder of the term registers the expression with its `NaN`.
+
+A solve that never reads the return, such as [`MinimumRisk`](@ref) with no return bound, keeps its weights. A solve that reads the return has no value. Each reader calls this function: [`get_ret`](@ref), [`set_return_bounds!`](@ref) and the objective of [`MaximumElementReturn`](@ref). The function raises a [`SingularFitError`](@ref), as a fit on such weights does, see [`fit_observation_weights`](@ref). A solve of [`optimise`](@ref) catches it and runs its fallback chain.
+
+# Arguments
+
+  - `ret`: The return expression that a reader reads.
+
+# Validation
+
+  - The constant and every coefficient of `ret` are not `NaN`. Otherwise the function raises a [`SingularFitError`](@ref).
+
+# Returns
+
+  - `ret::JuMP.GenericAffExpr`: The expression, unchanged.
+
+# Related
+
+  - [`get_ret`](@ref)
+  - [`set_return_bounds!`](@ref)
+  - [`fit_observation_weights`](@ref)
+  - [`SingularFitError`](@ref)
+"""
+function assert_return_value(ret::JuMP.GenericAffExpr)
+    @argcheck(!isnan(JuMP.constant(ret)) && !any(isnan, values(ret.terms)),
+              SingularFitError("the return expression of the model holds `NaN`, so it has no value, and a solve that reads it has none. A `LogarithmicReturn` whose observation weights have no entry above zero over the window gives such an expression: a view that cuts fixed weights to the window, or a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window. A solve that does not read the return, such as `MinimumRisk` with no return bound, keeps its weights."))
+    return ret
 end
 """
     get_risk(model::JuMP.Model)
