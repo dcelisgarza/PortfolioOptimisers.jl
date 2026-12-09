@@ -386,7 +386,7 @@ keep too few rows to have a covariance. `degenerate = nothing` raises at the fir
 [`DropDegenerateStart`](@ref), the default, drops it and keeps searching.
 =#
 
-window = rd.X[1:15, 1:5]
+window = rd.X[19:33, 1:5]
 start_error = raises(() -> cov(SCovariance(; rho = RockeRho(), degenerate = nothing),
                                window))
 kept = cov(SCovariance(; rho = RockeRho(), degenerate = DropDegenerateStart()), window)
