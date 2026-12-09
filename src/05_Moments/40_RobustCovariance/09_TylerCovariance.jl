@@ -298,6 +298,8 @@ Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over ob
 
 The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights, on `p` and on whether the centre can lie off the affine hull of the observations. A fit with no fixed centre solves the location too, which lies in the hull. A fixed centre such as the sample mean lies in the hull too, see [`centre_in_affine_hull`](@ref). With no more observations than assets its bound is then higher.
 
+The bound of the weights assumes general position. Centred observations that span fewer dimensions need a higher intensity. That bound depends on the values of the data, so the fit reads it and raises a [`SingularFitError`](@ref), which a prior catches, see [`assert_tyler_intensity`](@ref).
+
 # Arguments
 
   - `shr`: The shrinkage, or `nothing`.
@@ -323,7 +325,7 @@ function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
     msg = tyler_rows_message(shr, count(!iszero, wt), p)
     return if isnothing(msg)
         tyler_intensity_message(shr.alg, shr.intensity,
-                                tyler_intensity_bound(wt, p, off_hull))
+                                tyler_intensity_bound(wt, p, off_hull), off_hull)
     else
         msg
     end
