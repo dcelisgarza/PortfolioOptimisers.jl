@@ -950,6 +950,14 @@ end
     @test !pe.has_positive_weight(aweights([-1.0, 0.0]), 2)
     @test !pe.has_positive_weight(pe.observed_sample(x, fweights([0, 1, 0, 0, 0]), obs)[2],
                                   4)
+    # A plain weight vector stores no sum, so the rule reads its entries alone. An entry above
+    # zero answers `true` even when the sum is zero, and entries at or below zero answer
+    # `false` (#2733).
+    @test pe.has_positive_weight([-1.0, 2.0, -1.0], 3)
+    @test pe.has_positive_weight([0, 1, 0], 3)
+    @test !pe.has_positive_weight([0.0, 0.0], 2)
+    @test !pe.has_positive_weight([-1.0, 0.0], 2)
+    @test !pe.has_positive_weight(Float64[], 0)
 end
 
 @testset "A partial-fit state is a Result under its own root" begin

@@ -206,6 +206,133 @@ We plot the four portfolios of section 2 again, with the name of each measure un
 plot_stacked_bar_composition(results, rd; xticks = ([1, 2, 3, 4], names_r))
 
 #=
+## 7. A range as the objective, and a bound on one tail
+
+A range is a risk measure like any other, so `MinimumRisk`, the default objective of
+[`MeanRisk`](@ref), minimises the sum of the two tails. We take the default
+[`GenericValueatRiskRange`](@ref), CVaR on both sides. The portfolio that minimises the range has a
+smaller range than the portfolio of section 2 that minimises the CVaR of the losses alone.
+=#
+
+r_range = GenericValueatRiskRange()
+res_range = optimise(MeanRisk(; r = r_range, opt = opt))
+
+range_values = [expected_risk(r_range, w, rd.X) for w in (res_range.w, results[1].w)]
+@assert range_values[1] < range_values[2]
+pretty_table(DataFrame(; :minimises => ["the range", "CVaR of the losses"],
+                       :range => range_values); formatters = [resfmt])
+
+#=
+Each tail has settings of its own, so a `ub` in the settings of one tail bounds that tail alone.
+The value of the gain tail is the measure on the negated portfolio.
+[`gain_tail_risk`](@ref PortfolioOptimisers.gain_tail_risk) computes it. The function is public
+and not exported, so we write its module. For CVaR it is the mean of the best 5 % of the days.
+
+We maximise the ratio of return to risk with the range as the risk, and then cap the gain tail at
+90 % of the value it takes without a cap. The bound holds on the weights that the optimiser
+returns, also under [`MaximumRatio`](@ref), which solves in rescaled weights.
+=#
+
+function gain_tail(w)
+    return PortfolioOptimisers.gain_tail_risk(ConditionalValueatRisk(), w, rd.X, nothing)
+end
+
+res_ratio = optimise(MeanRisk(; r = r_range, obj = MaximumRatio(), opt = opt))
+cap = 0.9 * gain_tail(res_ratio.w)
+r_capped = GenericValueatRiskRange(;
+                                   gain = ConditionalValueatRisk(;
+                                                                 settings = RiskMeasureSettings(;
+                                                                                                ub = cap)))
+res_capped = optimise(MeanRisk(; r = r_capped, obj = MaximumRatio(), opt = opt))
+@assert gain_tail(res_capped.w) <= cap * (1 + 1e-5)
+
+tail_table = DataFrame(; :portfolio => ["no cap", "gain tail capped"],
+                       :loss_tail => [expected_risk(ConditionalValueatRisk(), r.w, rd.X)
+                                      for r in (res_ratio, res_capped)],
+                       :gain_tail => [gain_tail(r.w) for r in (res_ratio, res_capped)])
+pretty_table(tail_table; formatters = [resfmt])
+
+#=
+## 8. A frontier on the gain tail
+
+A [`Frontier`](@ref) in the `ub` of a tail sweeps that tail. The optimiser takes the span from the
+value of the tail at two portfolios, the one that minimises the risk and the one that maximises
+the return, and not from the value of the whole range. With [`MaximumReturn`](@ref) each point
+reaches its level, so the values of the gain tail are evenly spaced between those two portfolios.
+=#
+
+r_swept = GenericValueatRiskRange(;
+                                  gain = ConditionalValueatRisk(;
+                                                                settings = RiskMeasureSettings(;
+                                                                                               ub = Frontier(;
+                                                                                                             N = 5))))
+res_swept = optimise(MeanRisk(; r = r_swept, obj = MaximumReturn(), opt = opt))
+
+res_return = optimise(MeanRisk(; r = r_range, obj = MaximumReturn(), opt = opt))
+levels = range(gain_tail(res_range.w), gain_tail(res_return.w); length = 5)
+@assert isapprox(gain_tail.(res_swept.w), levels; rtol = 1e-4)
+
+pretty_table(DataFrame(; :level => collect(levels), :gain_tail => gain_tail.(res_swept.w),
+                       :loss_tail => [expected_risk(ConditionalValueatRisk(), w, rd.X)
+                                      for w in res_swept.w]); formatters = [resfmt])
+
+#=
+## 9. A range of your own
+
+[`GenericValueatRiskRange`](@ref) takes the tail measures of the returns,
+[`ValueatRiskRMs`](@ref). For another pair, write a range type. It subtypes
+[`RangeRiskMeasure`](@ref PortfolioOptimisers.RangeRiskMeasure), and its method of
+[`range_tails`](@ref PortfolioOptimisers.range_tails) returns the two measures in a
+[`RangeTails`](@ref PortfolioOptimisers.RangeTails). The optimiser then builds the range from the
+two tails. Our range measures the losses with CVaR and the gains with the tail Gini, an
+[`OrderedWeightsArray`](@ref).
+
+The gain tail must be a measure that can be built on the negated portfolio.
+[`supports_gain_tail`](@ref PortfolioOptimisers.supports_gain_tail) answers this question. A
+drawdown measure cannot, and `RangeTails` refuses it. Each tail also sets `rke = false`, because
+the range adds the sum to the risk expression once.
+=#
+
+struct CVaRTailGiniRange{S, L, G} <: PortfolioOptimisers.RangeRiskMeasure
+    settings::S
+    loss::L
+    gain::G
+end
+function PortfolioOptimisers.range_tails(r::CVaRTailGiniRange)
+    return PortfolioOptimisers.RangeTails(r.loss, r.gain)
+end
+PortfolioOptimisers.range_risk_key(::CVaRTailGiniRange) = :cvar_tg_range_risk_
+function PortfolioOptimisers.risk_input_kind(::CVaRTailGiniRange)
+    return PortfolioOptimisers.NetReturnsInput()
+end
+(r::CVaRTailGiniRange)(x::AbstractVector{<:Real}) = r.loss(x) + r.gain(-x)
+
+tail_only = RiskMeasureSettings(; rke = false)
+tail_gini = OWA_TG(; settings = tail_only, alg = SortingNetworkOrderedWeightsArray())
+r_own = CVaRTailGiniRange(RiskMeasureSettings(),
+                          ConditionalValueatRisk(; settings = tail_only), tail_gini)
+
+@assert PortfolioOptimisers.supports_gain_tail(tail_gini)
+@assert !PortfolioOptimisers.supports_gain_tail(ConditionalDrawdownatRisk())
+
+res_own = optimise(MeanRisk(; r = r_own, opt = opt))
+
+#=
+The value of the range is the CVaR of the losses plus the tail Gini of the negated portfolio.
+=#
+
+own_value = expected_risk(factory(r_own, pr), res_own.w, rd.X)
+own_parts = (expected_risk(ConditionalValueatRisk(), res_own.w, rd.X),
+             PortfolioOptimisers.gain_tail_risk(factory(tail_gini, pr), res_own.w, rd.X,
+                                                nothing))
+@assert isapprox(own_value, sum(own_parts); rtol = 1e-8)
+(; own_value, loss_tail = own_parts[1], gain_tail = own_parts[2])
+
+#=
+A range of your own can also join both tails in one formulation. It then declares no `range_tails`.
+The docstring of [`RangeRiskMeasure`](@ref PortfolioOptimisers.RangeRiskMeasure) lists the methods
+it needs to be a gain tail.
+
 ## Summary
 
 The library has a family of coherent tail measures that weight the largest losses more than CVaR
@@ -218,7 +345,10 @@ does.
   - [`PowerNormValueatRisk`](@ref) moves toward the worst realisation as its power
     ``p \ge 1`` grows, and it equals the worst realisation once ``\alpha T^{1/p} \le 1``.
   - [`GenericValueatRiskRange`](@ref) combines any two of them into one measure of both
-    tails, with a different measure on each side.
+    tails, with a different measure on each side. A bound or a [`Frontier`](@ref) on one tail
+    applies to that tail alone.
+  - A range type of your own states its two measures in
+    [`RangeTails`](@ref PortfolioOptimisers.RangeTails).
 
 Every one of them is convex. We minimised all of them with Clarabel on this page.
 =#
