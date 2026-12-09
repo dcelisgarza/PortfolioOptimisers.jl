@@ -1660,3 +1660,101 @@ end
     # The rebuilt measure holds no estimator, because the fit is done.
     @test isnothing(factory(FanOutProbe(nothing, pe), lop).pe)
 end
+@testset "Deferred Quantity: an estimator that cannot fit the rows of the window fails the solve, so it falls back (#2724)" begin
+    using Clarabel, JuMP
+    # A Deferred Quantity is a reader outside the prior, so the guard of the prior (#2604)
+    # does not read it. A robust scatter of 4 assets needs more than 3 rows, and so does the
+    # Bodnar-Okhrin-Parolya shrunk mean. The previous release raised the error of the
+    # estimator from `optimise`, past the fallback. A prior estimator in a slot gave its `NaN`
+    # estimate, and the model builder raised a `PosDefException`.
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001 * (j == 1) for i in 1:3, j in 1:4]
+    rd = ReturnsResult(; nx = string.(1:4), X = X)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    rme = RobustExpectedReturns()
+    rows = "a Deferred Quantity of a risk measure cannot fit the rows of the window"
+    priced = "the prior estimator of a Deferred Quantity of a risk measure prices no asset"
+    tyler_prior = EmpiricalPrior(; ce = TylerCovariance())
+    cases = (("Variance, TylerCovariance", Variance(; sigma = TylerCovariance()),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("StandardDeviation, MCDCovariance",
+              StandardDeviation(; sigma = MCDCovariance()), MinimumRisk(),
+              ArithmeticReturn(), rows),
+             ("UncertaintySetVariance, SCovariance",
+              UncertaintySetVariance(; sigma = SCovariance()), MinimumRisk(),
+              ArithmeticReturn(), rows),
+             ("Variance, MMCovariance", Variance(; sigma = MMCovariance()), MinimumRisk(),
+              ArithmeticReturn(), rows),
+             ("Variance, a wrapped TylerCovariance",
+              Variance(; sigma = PortfolioOptimisersCovariance(; ce = TylerCovariance())),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("Variance, a Covariance about a robust mean",
+              Variance(; sigma = Covariance(; me = rme)), MinimumRisk(), ArithmeticReturn(),
+              rows),
+             ("LowOrderMoment, a Bodnar-Okhrin-Parolya mean",
+              LowOrderMoment(; mu = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("LowOrderMoment, RobustExpectedReturns", LowOrderMoment(; mu = rme),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("ArithmeticReturn, RobustExpectedReturns", Variance(), MaximumUtility(),
+              ArithmeticReturn(; mu = rme), rows),
+             ("Kurtosis, a Cokurtosis about a robust mean",
+              Kurtosis(; kt = Cokurtosis(; me = rme)), MinimumRisk(), ArithmeticReturn(),
+              rows),
+             ("NegativeSkewness, a Coskewness about a robust mean",
+              NegativeSkewness(; sk = Coskewness(; me = rme)), MinimumRisk(),
+              ArithmeticReturn(), rows),
+             ("ValueatRisk, a DistributionValueatRisk sigma",
+              ValueatRisk(; alg = DistributionValueatRisk(; sigma = TylerCovariance())),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("Variance, a prior estimator", Variance(; sigma = tyler_prior), MinimumRisk(),
+              ArithmeticReturn(), priced),
+             ("VarianceSkewKurtosis, a fan-out prior estimator",
+              VarianceSkewKurtosis(; pe = tyler_prior), MinimumRisk(), ArithmeticReturn(),
+              priced))
+    @testset "$(name)" for (name, r, obj, ret, msg) in cases
+        res = optimise(MeanRisk(; r = r, obj = obj,
+                                opt = JuMPOptimiser(; slv = slv, ret = ret),
+                                fb = EqualWeighted()), rd)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test occursin(msg, res.fb[1][2].retcode.res)
+        @test res.w ≈ fill(0.25, 4)
+    end
+    # The `factory` path of a head with no `JuMP` model resolves at the same point.
+    res = optimise(HierarchicalRiskParity(; r = Variance(; sigma = TylerCovariance()),
+                                          fb = EqualWeighted()), rd)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test occursin(rows, res.fb[1][2].retcode.res)
+    @test res.w ≈ fill(0.25, 4)
+    # The step of an online head falls back too.
+    oe = MeanRisk(; r = Variance(; sigma = TylerCovariance()),
+                  opt = JuMPOptimiser(; slv = slv, pe = PO.Online(EmpiricalPrior())),
+                  fb = EqualWeighted())
+    reso = optimise(PO.partial_fit!(PO.update_online_estimator(oe), rd))
+    @test isa(reso.retcode, OptimisationSuccess)
+    @test reso.w ≈ fill(0.25, 4)
+    # The error names the cause of the estimator. A value-level call has no fallback, so it
+    # gets the error, and a direct call of the moment verb keeps the named error of the
+    # estimator.
+    pr = prior(EmpiricalPrior(), rd)
+    err = try
+        PO.checked_deferred_estimator(TylerCovariance(), pr)
+    catch e
+        e
+    end
+    @test isa(err, PO.NoInvestableAssetError)
+    @test occursin("a robust scatter of p assets", err.msg)
+    @test_throws PO.NoInvestableAssetError expected_risk(Variance(;
+                                                                  sigma = TylerCovariance()),
+                                                         fill(0.25, 4), pr)
+    @test_throws DomainError cov(TylerCovariance(), X)
+    # An estimator with no row limit, or one whose limit the window meets, is the estimator
+    # that `factory` gives, and the fit is the fit of the previous release.
+    X40 = randn(StableRNG(5), 40, 4) ./ 100
+    pr40 = prior(EmpiricalPrior(), X40)
+    @test PO.checked_deferred_estimator(Covariance(), pr40) == factory(Covariance(), pr40.w)
+    @test PO.fit_deferred_quantity(TylerCovariance(), pr40) == cov(TylerCovariance(), X40)
+    @test !PO.prices_no_asset(PO.fit_deferred_quantity(tyler_prior, pr40))
+end
