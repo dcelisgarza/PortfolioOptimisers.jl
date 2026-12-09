@@ -21,4 +21,5 @@ PortfolioOptimisers.weighted_comoment_cell
 PortfolioOptimisers.weighted_comoment
 PortfolioOptimisers.weighted_comoment_block
 PortfolioOptimisers.assert_weighted_assets
+PortfolioOptimisers.has_weighted_asset
 ```

@@ -7,7 +7,7 @@ An asset with no observation of positive weight has no weighted value, and its e
 
 # Algorithm
 
- 1. Walk the assets in order. Read the observed sample of each with [`observed_sample`](@ref). A dynamic weight resolves there on the valid observations of the asset, as in the fit. Stop at the first asset that [`has_positive_weight`](@ref).
+ 1. Ask [`has_weighted_asset`](@ref) whether an asset has a valid observation of positive weight.
  2. When no asset has one and the block holds a valid entry, raise.
 
 # Arguments
@@ -27,18 +27,63 @@ An asset with no observation of positive weight has no weighted value, and its e
 # Related
 
   - [`fit_observation_weights`](@ref)
-  - [`has_positive_weight`](@ref)
-  - [`observed_sample`](@ref)
+  - [`has_weighted_asset`](@ref)
   - [`SingularFitError`](@ref)
 """
 function assert_weighted_assets(Xo::MatNum, msk::AbstractMatrix{Bool}, w::ObsWeights)
-    weighted = any(axes(Xo, 2)) do j
+    @argcheck(has_weighted_asset(Xo, msk, w) || !any(msk),
+              SingularFitError("the observation weights have no entry above zero on the valid observations of any asset, so no asset has a weighted value, and the available-case fit has none. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
+    return nothing
+end
+"""
+    has_weighted_asset(Xo::MatNum, msk::AbstractMatrix{Bool}, w::DynamicAbstractWeights) -> Bool
+    has_weighted_asset(::MatNum, msk::AbstractMatrix{Bool}, w::StatsBase.AbstractWeights) -> Bool
+
+Returns `true` when an asset of the block has a valid observation of positive weight.
+
+[`assert_weighted_assets`](@ref) asks it before each weighted available-case fit, so the common case must cost no copy. Fixed weights do not depend on the sample, so their method reads the block in place. A dynamic weight resolves on the valid observations of each asset, as in the fit, so its method reads the observed sample of each asset.
+
+# Algorithm
+
+The method that Julia selects on the type of `w` is the algorithm.
+
+ 1. A [`DynamicAbstractWeights`](@ref): walk the assets in order. Read the observed sample of each with [`observed_sample`](@ref). Stop at the first asset that [`has_positive_weight`](@ref).
+ 2. A weight vector: check its length with [`observed_weights`](@ref) when it does not have one entry for each observation. Then stop at the first valid entry whose weight is above zero.
+
+# Arguments
+
+  - `Xo`: The oriented block, `observations × assets`.
+  - `msk`: The valid entries of the block.
+  - $(arg_dict[:oow])
+
+# Validation
+
+  - A weight vector has one entry for each row of the block. Otherwise [`observed_weights`](@ref) raises a `DimensionMismatch`, as the fit does.
+
+# Returns
+
+  - `flag::Bool`: `true` when an asset has a valid observation of positive weight.
+
+# Related
+
+  - [`assert_weighted_assets`](@ref)
+  - [`has_positive_weight`](@ref)
+  - [`observed_sample`](@ref)
+"""
+function has_weighted_asset(Xo::MatNum, msk::AbstractMatrix{Bool},
+                            w::DynamicAbstractWeights)
+    return any(axes(Xo, 2)) do j
         x, wj = observed_sample(view(Xo, :, j), w, view(msk, :, j))
         return has_positive_weight(wj, length(x))
     end
-    @argcheck(weighted || !any(msk),
-              SingularFitError("the observation weights have no entry above zero on the valid observations of any asset, so no asset has a weighted value, and the available-case fit has none. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
-    return nothing
+end
+function has_weighted_asset(::MatNum, msk::AbstractMatrix{Bool},
+                            w::StatsBase.AbstractWeights)
+    # A vector of the wrong length raises the error of the cut that the fit makes.
+    if length(w) != size(msk, 1)
+        observed_weights(w, trues(size(msk, 1)))
+    end
+    return any(I -> msk[I] && w[first(Tuple(I))] > zero(eltype(w)), CartesianIndices(msk))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

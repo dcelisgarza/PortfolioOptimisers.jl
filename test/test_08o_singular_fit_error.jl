@@ -506,6 +506,11 @@ function falls_back_with(est, rd, cause)
            isa(res.fb[1][2].retcode, OptimisationFailure) &&
            occursin(cause, string(res.fb[1][2].retcode.res))
 end
+# The bytes of the check of the weights of an available-case fit, after a first call compiles it.
+function weighted_assets_bytes(X, msk, w)
+    PO.assert_weighted_assets(X, msk, w)
+    return @allocated PO.assert_weighted_assets(X, msk, w)
+end
 @testset "An available-case fit with no positive weight on any asset raises (#2715)" begin
     X, rd, slv = zero_weight_fixture()
     Xn = copy(X)
@@ -528,6 +533,20 @@ end
     # A block with no valid entry is a matter of coverage, so the weights pass it.
     @test isnothing(PO.assert_weighted_assets(fill(NaN, 3, 2), falses(3, 2),
                                               aweights(zeros(3))))
+    # Fixed weights are read in place, so the check of an ordinary fit copies no column. It
+    # copied the sample and the weights of the first asset (review of #2736).
+    msk = isfinite.(Xn)
+    wf = aweights(range(0.5, 1.5; length = 40))
+    @test isnothing(PO.assert_weighted_assets(Xn, msk, wf))
+    @test weighted_assets_bytes(Xn, msk, wf) == 0
+    # A positive weight counts only at a valid entry, for fixed and dynamic weights alike.
+    msk[1:5, :] .= false
+    @test !PO.has_weighted_asset(Xn, msk, aweights([ones(5); zeros(35)]))
+    @test PO.has_weighted_asset(Xn, msk, aweights([ones(6); zeros(34)]))
+    @test !PO.has_weighted_asset(Xn, msk, ZeroSumWeights())
+    @test PO.has_weighted_asset(Xn, msk, OneSumWeights())
+    # A vector of the wrong length raises the error of the cut, as the fit does.
+    @test_throws DimensionMismatch PO.assert_weighted_assets(Xn, msk, aweights(ones(39)))
     # Each arm of a prior gives the `NaN` estimate with the cause. The prior raised the
     # `DomainError` of its count, and a solve and an online step stopped on it.
     me = SimpleExpectedReturns(; w = ZeroSumWeights(), cvg = cvg)
