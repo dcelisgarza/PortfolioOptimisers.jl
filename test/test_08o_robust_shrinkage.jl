@@ -1105,39 +1105,153 @@ end
         @test res.intensity == 1
         @test res.mu ≈ fill(0.002, 5)
         # A pilot intensity at the bound of the joint fit. The joint shape does not exist at the
-        # bound, so the climb takes the second search, and not the climb from the bound. On 2 x 4
-        # the bound is 0.75, the first step of the search at the pilot centre. With `max_cond`
-        # at the condition number of the pilot shape there, that search stops at the bound.
-        W24 = target_coordinates(randn(StableRNG(1), 2, 4) ./ 100)
-        lo24 = tib(W24, nothing, false)
-        V24 = POR.tyler_steps(W24, nothing, zeros(4), POR.ShapeShrinkage(pn, lo24))[2]
-        ev = eigvals(Symmetric(V24))
+        # bound, so the climb takes the second search. On 4 x 8 the bound is 0.625, the second
+        # step of the search at the pilot centre, which starts at the bound 0.5 of the pilot.
+        # With `max_cond` at the condition number of the pilot shape there, that search stops
+        # at the bound. Two observations no longer give the case: their median is their
+        # midpoint, so the bound of the pilot is the bound of the joint fit (#2633).
+        w48 = CountingWeights(ones(4))
+        W48 = target_coordinates(randn(StableRNG(2), 4, 8) ./ 100, w48)
+        lo48 = tib(W48, w48, false)
+        V48 = POR.tyler_steps(W48, w48, zeros(8), POR.ShapeShrinkage(pn, lo48))[2]
+        ev = eigvals(Symmetric(V48))
         at = ConditionNumberIntensity(; max_cond = last(ev) / first(ev))
-        @test POR.tyler_intensity(at, pn, W24, nothing, nothing) == lo24 == 0.75
-        r24 = first(POR.smallest_intensity(r -> POR.bounded_fit(at, pn, W24, nothing,
-                                                                nothing, r), lo24))
-        rho, fit = POR.joint_rule_fit(ClimbJointFit(), at, pn, W24, nothing)
-        @test (rho, fit) == POR.joint_fit_intensity(at, pn, W24, nothing, r24)
-        @test rho != first(POR.joint_fit_intensity(at, pn, W24, nothing, lo24))
+        @test POR.tyler_intensity(at, pn, W48, w48, nothing) == lo48 == 0.625
+        step48(r) = POR.bounded_fit(at, pn, W48, w48, nothing, r)
+        r48 = first(POR.smallest_intensity(step48, lo48))
+        rho, fit = POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48)
+        @test (rho, fit) == POR.joint_fit_intensity(at, pn, W48, w48, r48)
+        @test rho > lo48
+        # Here the climb from the bound gives the same intensity and fit, so the count of the
+        # fits shows that the method takes the second search and not that climb.
+        pilot48 = calls(w48, () -> POR.tyler_intensity(at, pn, W48, w48, nothing))
+        second48 = calls(w48, () -> POR.smallest_intensity(step48, lo48))
+        climb48 = calls(w48, () -> POR.joint_fit_intensity(at, pn, W48, w48, lo48))
+        @test calls(w48, () -> POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48)) ==
+              pilot48 + 1 + second48 !=
+              pilot48 + 1 + climb48
+        W24 = target_coordinates(randn(StableRNG(1), 2, 4) ./ 100)
+        @test POR.tyler_intensity_bound(W24, ones(2)) == tib(W24, nothing, false) == 0.75
+        @test POR.tyler_intensity(at, pn, W24, nothing, nothing) > 0.75
     end
-    @testset "The singular shape names `me` only for a free centre (#2633)" begin
-        # Two observations centred at their median are opposite vectors, so an intensity above
-        # the bound of a fixed centre can still give a singular shape. The fixed centre is
-        # not a remedy, and the error does not name it.
+    @testset "The bound of a fixed centre reads the span of the data (#2633)" begin
+        # Two observations centred at their median are opposite vectors on one line. The
+        # shape then needs an intensity above 1 - 1/p, not the 1 - n/p of general position.
         X = randn(StableRNG(1), 2, 3) ./ 100
+        med = MedianExpectedReturns()
         pen(r; kw...) = TylerCovariance(;
                                         shr = TylerShrinkage(; alg = PenalisedShrinkage(),
                                                              intensity = r), kw...)
+        W = target_coordinates(X)
+        @test tib(W, nothing) ≈ 1 / 3
+        @test POR.tyler_intensity_bound(W, ones(2)) ≈ 2 / 3
+        # The map to the coordinates of the target leaves the two directions opposite only to
+        # a rounding error, which the default tolerance of a rank reads as two dimensions.
+        @test all(1:50) do seed
+            return POR.tyler_intensity_bound(target_coordinates(randn(StableRNG(seed), 2,
+                                                                      10)), ones(2)) ≈ 0.9
+        end
+        # An intensity between the two bounds fails on the values of the data, so the fit
+        # raises the error that a prior catches. The fixed centre is not a remedy, and the
+        # error does not name it.
         err = try
-            cov(pen(0.5; me = MedianExpectedReturns()), X)
+            cov(pen(0.5; me = med), X)
             nothing
         catch e
             e
         end
         @test err isa SingularFitError
-        @test occursin("centred at the fixed centre", err.msg)
+        @test occursin("needs an intensity above 0.66666", err.msg)
         @test !occursin("`me`", err.msg)
-        @test isposdef(cov(pen(0.7; me = MedianExpectedReturns()), X))
+        @test isposdef(cov(pen(0.7; me = med), X))
+        # Below the bound of the weights, the cause names a fixed centre only when the
+        # centre of the fit is free.
+        @test_throws DomainError cov(pen(0.2; me = med), X)
+        msg = POR.tyler_fit_message(pen(0.2).shr, ones(2), 3, true)
+        @test !occursin("`me", msg)
+        @test occursin("`me = MedianExpectedReturns()`",
+                       POR.tyler_fit_message(pen(0.2).shr, ones(2), 3, nothing))
+        # The median of two observations is their midpoint, in the hull, so it does not lower
+        # the bound of a free centre: the cause names it only on more than two observations.
+        free_msg = try
+            cov(pen(0.5), X)
+            ""
+        catch e
+            e isa DomainError ? e.msg : ""
+        end
+        @test occursin("With more than two observations in general position, `me = MedianExpectedReturns()`",
+                       free_msg)
+        @test occursin("The median of two observations is their midpoint", free_msg)
+        # Each rule of the intensity searches above the bound of the span, so no fit at an
+        # intensity where the shape does not exist warns.
+        for rule in (ConditionNumberIntensity(), SphericityIntensity(), OracleIntensity(),
+                     AsymptoticIntensity())
+            res = @test_nowarn StatsAPI.fit(pen(rule; me = med), X)
+            @test res.intensity > 2 / 3
+        end
+        # A prior over the window gives the `NaN` estimate with the cause.
+        rd = ReturnsResult(; nx = ["a", "b", "c"], X = X)
+        pe = EmpiricalPrior(; ce = pen(0.5; me = med))
+        cause = r"needs an intensity above 0\.66666"
+        pr = @test_logs (:warn, cause) match_mode = :any prior(pe, rd)
+        @test POR.prices_no_asset(pr)
+        # In general position the span has the dimension n about a centre off the hull and
+        # n - 1 about the joint location, and the bound of the weights stands. A median of
+        # an odd number of observations can be one of them, which has no direction.
+        for (n, p) in ((3, 4), (4, 5), (5, 8), (10, 12)), seed in 1:20
+            Z = randn(StableRNG(seed), n, p)
+            Wz = Z .- median(Z; dims = 1)
+            at_centre = any(i -> iszero(Wz[i, :]), 1:n)
+            for fixed in (true, nothing)
+                @test at_centre ||
+                      POR.tyler_intensity_bound(Wz, ones(n), fixed) ≈
+                      POR.tyler_intensity_bound(ones(n), p, fixed)
+            end
+        end
+        # An observation at the centre has no direction, so the span loses one dimension.
+        Z = randn(StableRNG(5), 3, 3)
+        Wz = Z .- median(Z; dims = 1)
+        @test count(i -> iszero(Wz[i, :]), 1:3) == 1
+        @test tib(Wz, nothing) ≈ 0
+        @test POR.tyler_intensity_bound(Wz, ones(3)) ≈ 1 / 3
+        # The span reads the observations of positive weight alone.
+        u = randn(StableRNG(2), 3)
+        Wu = vcat(u', -2 .* u', randn(StableRNG(3), 4, 3))
+        wu = [1.0, 1.0, 0, 0, 0, 0]
+        @test tib(Wu, aweights(wu)) ≈ 1 / 3
+        @test POR.tyler_intensity_bound(Wu, wu) ≈ 2 / 3
+        @test POR.tyler_intensity_bound(Wu, ones(6)) ≈ tib(Wu, nothing)
+        # A line through the centre that holds two observations or more (#2722). Two of four
+        # observations that are the middle pair of each column lie opposite about the median.
+        # The span then has three dimensions, but the line holds half the weight, so the
+        # shape needs an intensity above 1 - 4/(2p), not 1 - 3/p.
+        rng = StableRNG(7)
+        a, b = 0.001 .* randn(rng, 6), 0.001 .* randn(rng, 6)
+        X4 = vcat(a', b', (0.03 .+ 0.01 .* rand(rng, 6))', (-0.03 .- 0.01 .* rand(rng, 6))')
+        W4 = target_coordinates(X4)
+        @test POR.tyler_intensity_bound(W4, ones(4)) ≈ 2 / 3
+        @test rank(W4; rtol = sqrt(eps())) == 3
+        # The joint location moves, so the line through the pilot centre does not bind it.
+        @test POR.tyler_intensity_bound(W4, ones(4), nothing) ≈ tib(W4, nothing, false)
+        @test_throws "needs an intensity above 0.66666" cov(pen(0.6; me = med), X4)
+        @test isposdef(cov(pen(0.7; me = med), X4))
+        for rule in (ConditionNumberIntensity(), SphericityIntensity(), OracleIntensity(),
+                     AsymptoticIntensity())
+            res = @test_nowarn StatsAPI.fit(pen(rule; me = med), X4)
+            @test res.intensity > 2 / 3
+        end
+        # Equal rows have one direction, and the line weighs the weights of its rows.
+        u = randn(StableRNG(8), 6)
+        We = vcat(u', u', 2 .* u', randn(StableRNG(9), 2, 6))
+        @test POR.tyler_intensity_bound(We, ones(5)) ≈ 1 - 5 / 18
+        @test POR.tyler_intensity_bound(We, [1.0, 2, 1, 1, 1]) ≈ 1 - 6 / 24
+        # An observation at the centre leaves the sums of the fit, so it adds no weight.
+        @test POR.tyler_intensity_bound(vcat(zeros(1, 6), We), ones(6)) ≈ 1 - 5 / 18
+        # With more observations than assets the bound reads no span. Rows on a plane then
+        # make the fixed point singular, whose error names no fixed centre.
+        Wp = randn(StableRNG(4), 5, 2) * randn(StableRNG(5), 2, 3)
+        @test POR.tyler_intensity_bound(Wp, ones(5)) == tib(Wp, nothing)
+        @test_throws "centred at the fixed centre" cov(pen(0.01), Wp; mean = 0)
         Y = randn(StableRNG(3051), 5, 3) ./ 100
         zero_tn = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
         @test_throws "Fix the centre with `me`" cov(zero_tn, Y)
@@ -1316,4 +1430,45 @@ end
                                                                 -0.9 1.0 -0.9;
                                                                 -0.9 -0.9 1.0])
     end
+end
+@testset "The guards of a direct fit of the Tyler shape (#2731)" begin
+    # `cov` reads the limits of the rows and the bound of the weights before the centre
+    # (#2705), so its refusals never reach these guards. A direct call of the fit, and a rule
+    # of the intensity that returns no fit, still read them.
+    X = randn(StableRNG(1), 5, 3) ./ 100
+    err = try
+        POR.tyler_fit(nothing, nothing, X, nothing, [1.0, 1, 1, 0, 0], nothing, nothing)
+    catch e
+        e
+    end
+    @test err isa DomainError && err.val == (3, 3)
+    @test occursin("observations of positive weight = 3 and p = 3", err.msg)
+    shr = TylerShrinkage(; alg = PenalisedShrinkage(), intensity = 0.5)
+    err = try
+        POR.tyler_fit(shr, nothing, X, nothing, [1.0, 0, 0, 0, 0], nothing, nothing)
+    catch e
+        e
+    end
+    @test err isa DomainError && err.val == (5, 3)
+    @test occursin("two observations of positive weight or more, got 1", err.msg)
+    # The bound of the weights, 1 - 14 / (3 * 10), comes before the bound of the span.
+    err = try
+        POR.assert_tyler_intensity(PenalisedShrinkage(), 0.3, X, [10.0, 1, 1, 1, 1], true)
+    catch e
+        e
+    end
+    @test err isa DomainError && err.val == 0.3
+    @test occursin("needs an intensity above 0.5333333333333333", err.msg)
+    @test isnothing(POR.assert_tyler_intensity(PenalisedShrinkage(), 0.6, X,
+                                               [10.0, 1, 1, 1, 1], true))
+    # A shape that becomes singular does not meet the bound of the condition number: two
+    # opposite observations about a fixed centre span one dimension of six.
+    u = normalize(randn(StableRNG(2), 6))
+    W = [u'; -u']
+    @test isnothing(POR.tyler_steps(W, nothing, zeros(6),
+                                    POR.ShapeShrinkage(PenalisedShrinkage(), 0.5)))
+    @test !POR.condition_reached(ConditionNumberIntensity(), PenalisedShrinkage(), W,
+                                 nothing, zeros(6), 0.5)
+    @test POR.condition_reached(ConditionNumberIntensity(; max_cond = 1e6),
+                                PenalisedShrinkage(), W, nothing, zeros(6), 0.9)
 end
