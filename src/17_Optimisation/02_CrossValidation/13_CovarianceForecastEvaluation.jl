@@ -1145,7 +1145,7 @@ function singular_fit_forecast(ce::AbstractCovarianceEstimator, err::SingularFit
     @warn("$(nameof(typeof(ce))) cannot fit the window of the fold, so the step is unscored: $(rstrip(err.msg, '.')).",
           maxlog = log_limit(:warn), _id = @log_id())
     N = size(X, 2)
-    nan = convert(float(eltype(X)), NaN)
+    nan = convert(eltype(X), NaN)
     return fill(nan, N, N), fill(nan, N)
 end
 function forecast_moments(pe::AbstractPriorEstimator, rd::ReturnsResult, train_idx::VecInt)
