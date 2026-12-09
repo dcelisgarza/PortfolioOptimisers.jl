@@ -1,10 +1,10 @@
 """
     prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                              <:Option{<:PriorCarryState}}; strict::Bool = false,
-          fill_labels = nothing, kwargs...)
+          fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
     prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                              <:Option{<:PriorCarryState}}; strict::Bool = false,
-          fill_labels = nothing, kwargs...)
+          fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
 
 Reads an [`EmpiricalPrior`](@ref) out of its fold, with no data matrix.
 
@@ -74,7 +74,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
 """
 function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                                   <:Option{<:PriorCarryState}}; strict::Bool = false,
-               fill_labels = nothing, kwargs...)
+               fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
     state = partial_fit_cache(pe)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     # A member that refits on the buffer loses the weights of the dropped observations (#1960).
@@ -122,7 +122,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
 end
 function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                                   <:Option{<:PriorCarryState}}; strict::Bool = false,
-               fill_labels = nothing, kwargs...)
+               fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
     state = partial_fit_cache(pe)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     # A member that refits on the buffer loses the weights of the dropped observations (#1960).

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Cross-Sectional Factor Prior (b), private API of PortfolioOptimisers.jl: LiveRegression, FactorFillLabels, cross_sectional_live_dropped, …"
+Description = "Cross-Sectional Factor Prior (b), private API of PortfolioOptimisers.jl: LiveRegression, cross_sectional_live_dropped, cross_sectional_live_factors, …"
 ```
 
 # Cross-Sectional Factor Prior (b): private API
@@ -8,7 +8,6 @@ Description = "Cross-Sectional Factor Prior (b), private API of PortfolioOptimis
 
 ```@docs
 PortfolioOptimisers.LiveRegression
-PortfolioOptimisers.FactorFillLabels
 ```
 
 ## Functions

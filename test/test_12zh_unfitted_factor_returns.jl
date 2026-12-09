@@ -281,6 +281,15 @@ end
                                    nothing)
         @test !occursin("At ", msg)
         @test occursin("starts late, make 2 of them.", msg)
+        # The keyword is typed, so a value of another type raises at the call of each method of
+        # `EmpiricalPrior`, before the body runs: before the check of `dims` (a `DomainError`),
+        # and before the read of a carry state that holds no rows (an `ArgumentError`).
+        Xc = randn(StableRNG(2726), 60, 3) ./ 100
+        for ep in (EmpiricalPrior(), EmpiricalPrior(; horizon = 5))
+            @test_throws TypeError prior(ep, Xc; dims = 3, fill_labels = "x")
+            @test_throws TypeError prior(ep; fill_labels = "x")
+            @test_throws TypeError prior(partial_fit!(ep, Xc); fill_labels = "x")
+        end
     end
     @testset "The rules and the mark validate their input" begin
         f = [1.0 2.0 3.0; 4.0 5.0 6.0]

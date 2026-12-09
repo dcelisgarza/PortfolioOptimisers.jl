@@ -205,42 +205,6 @@ function cross_sectional_lookback(pe::CrossSectionalFactorPrior, L::Option{<:Int
     return isnothing(L) || isnothing(lr) ? nothing : max(L + pe.lag, lr)
 end
 """
-$(DocStringExtensions.TYPEDEF)
-
-The names and the unfitted-return mask of the factors of a cross-sectional factor prior.
-
-The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads these factors. With these labels, the notice of a [`scenario_fill`](@ref) over them names factors, not assets.
-
-This type is an implementation detail and is not intended for direct use. Three calls make it: the batch fit, the refit under new scenario weights, and the call with no data of the carry fold. Each passes it as the keyword `fill_labels` to the fit of the factor prior, through [`cross_sectional_factor_moments`](@ref) or [`cross_sectional_factor_prior`](@ref). [`scenario_fill_msg`](@ref) reads it.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Related
-
-  - [`scenario_fill_msg`](@ref)
-  - [`MaskedUnfittedReturn`](@ref)
-"""
-@concrete struct FactorFillLabels
-    """
-    `uf`: The unfitted-return mask of the regression, `observations × estimated factors`, see [`CrossSectionalRegression`](@ref), or `nothing`.
-    """
-    uf
-    """
-    `lv`: `true` at each factor that the factor prior reads, one entry per factor of the reduced axis, the estimated factors first.
-    """
-    lv
-    """
-    `nf`: The name of each factor of the raw axis, which the reduced axis reads through `fcb`.
-    """
-    nf
-    """
-    `fcb`: The Factor Family Basis that maps the raw factor axis to the reduced one, or `nothing`.
-    """
-    fcb
-end
-"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Fit the factor prior of a Cross-Sectional Factor Prior on the factors that are not empty, and give every Empty Factor a zero mean and a zero variance.

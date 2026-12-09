@@ -289,7 +289,8 @@ end
 """
     prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
           F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-          dims::Int = 1, strict::Bool = false, fill_labels = nothing, kwargs...)
+          dims::Int = 1, strict::Bool = false,
+          fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
 
 Compute the empirical prior moments of asset returns with no horizon conversion.
 
@@ -370,7 +371,8 @@ The fill is silent while the filled share of the worst investable column stays a
 """
 function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
                ::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-               dims::Int = 1, strict::Bool = false, fill_labels = nothing, kwargs...)
+               dims::Int = 1, strict::Bool = false,
+               fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     # The limit resolves against the arms' coverage floor at the fit, not at construction,
     # because a floor is a field of the arm and the estimator cannot see it from its own
@@ -413,7 +415,8 @@ end
 """
     prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
           F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-          dims::Int = 1, strict::Bool = false, fill_labels = nothing, kwargs...)
+          dims::Int = 1, strict::Bool = false,
+          fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
 
 Compute the empirical prior moments of asset returns at an investment horizon.
 
@@ -506,7 +509,8 @@ Step 8 applies the fill of the method with no horizon. It fills the arithmetic `
 """
 function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
                ::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-               dims::Int = 1, strict::Bool = false, fill_labels = nothing, kwargs...)
+               dims::Int = 1, strict::Bool = false,
+               fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     X_log = log1p.(X)
