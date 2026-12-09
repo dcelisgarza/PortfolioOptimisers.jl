@@ -1,5 +1,5 @@
 ```@meta
-Description = "Migration: a TylerCovariance with observation weights and no fixed centre reads the share of the largest weight, and a joint fit whose location converges on one observation fails."
+Description = "Migration: a weighted TylerCovariance with no fixed centre reads the share of the largest weight, and a joint fit on one observation fails."
 ```
 
 # [A weighted Tyler fit with no fixed centre](@id migration-next-tyler-weighted-joint-fit)

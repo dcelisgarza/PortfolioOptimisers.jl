@@ -137,7 +137,7 @@ Takes the smallest shrinkage intensity at which the condition number of the scat
 
 Section 2.4 of [boudt2020](@cite) gives the rule for the shrunk minimum covariance determinant. The condition number is the one of the scatter in the coordinates that turn the target into the identity matrix. A scatter that meets the bound gets no shrinkage. For a subset the rule has a closed form. This library extends the rule to [`TylerShrinkage`](@ref), where a bisection over the fits of the shape finds the intensity, at the pilot centre of the fit.
 
-A fit with no fixed centre solves the location with the shape. With [`PenalisedShrinkage`](@ref), and no more observations than assets or unequal weights, that fit can need a larger intensity, see [`tyler_intensity_bound`](@ref). On a short window the location can also approach an observation or converge on one, and the fit can fail to converge at the intensity of the rule. The field `joint_fit` holds the rule for both cases, see [`AbstractJointFitRule`](@ref). Under the default [`ClimbJointFit`](@ref), a second bisection above that bound reads the shapes of that fit. The rule then takes the smallest larger intensity at which the fit converges and meets `max_cond`, see [`joint_fit_intensity`](@ref).
+A fit with no fixed centre solves the location with the shape. With [`PenalisedShrinkage`](@ref), and no more observations than assets or unequal weights, that fit can need a larger intensity, see [`tyler_intensity_bound`](@ref). On a short window the location can also approach or reach an observation, and the fit can then fail at the intensity of the rule. The field `joint_fit` holds the rule for both cases, see [`AbstractJointFitRule`](@ref). Under the default [`ClimbJointFit`](@ref), a second bisection above that bound reads the shapes of that fit. The rule then takes the smallest larger intensity at which the fit converges and meets `max_cond`, see [`joint_fit_intensity`](@ref).
 
 # Mathematical definition
 
@@ -422,7 +422,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Blends each step of the shape equation with the target, with no normalisation, so the shape is the minimum of a penalised cost.
 
-[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre, the fit needs an intensity above ``1 - (W - w_{\\max})/(p \\, w_{\\max})``, where ``W`` is the total weight of the observations and ``w_{\\max}`` the largest. With equal weights and ``n \\le p``, that is ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
+[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre, the fit needs an intensity above ``1 - (W - w_{\\max})/(p \\, w_{\\max})``. ``W`` is the total weight of the observations and ``w_{\\max}`` the largest. With equal weights and ``n \\le p``, that is ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
 
 # Mathematical definition
 
