@@ -366,68 +366,112 @@ An observation at the centre has the squared distance zero, so its term in the e
 # Related
 
   - [`tyler_fixed_point`](@ref)
-  - [`on_one_observation`](@ref)
+  - [`unbalanced_vertex`](@ref)
 """
 function away_from_centre(d2::VecNum, m::Number = Statistics.median(d2))
     return d2 .> eps(eltype(d2)) * m
 end
 """
-    on_one_observation(X::MatNum, d2::VecNum, wt::VecNum, m::Number) -> Bool
+    unbalanced_vertex(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, m::Number,
+                      reg::Option{<:ShapeShrinkage}) -> Bool
 
-Answer whether the joint location of a fit of [`TylerCovariance`](@ref) lies on one observation alone, where the data do not put it.
+Answer whether the joint location of a fit of [`TylerCovariance`](@ref) lies on observations where the data do not put it.
 
-[`tyler_steps`](@ref) reads the answer through [`converged_steps`](@ref) when the iterations converge. A `true` answer is a failed fit. Take a window with no more observations than assets, and a shrinkage. Below the intensity at which the joint fit exists, the iterations go to such a location, see [`tyler_intensity_bound`](@ref). The observation of the largest weight takes the location. The shape then depends on rounding.
+[`tyler_steps`](@ref) reads the answer through [`converged_steps`](@ref) when the iterations converge. A `true` answer is a failed fit. Below the intensity at which the joint fit exists, the iterations can go to the observation of the largest weight, see [`tyler_intensity_bound`](@ref). The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with the direction from which the location came.
 
-The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with a direction of rounding error. Above that intensity the joint location lies on no observation. A rule of the intensity thus climbs to it, and a fixed intensity raises.
+The shape then depends on rounding, and the step of the location holds it on the observation in that shape. Above that intensity the joint location lies on no observation. A rule of the intensity thus climbs to it, and a fixed intensity raises.
 
-A location on one observation can also be the weighted spatial median of the data. The other observations then hold it in balance, the condition of Vardi and Zhang. The step of [`spatial_median_step`](@ref) reads it in the metric of the shape. As the intensity goes to one, the shape goes to the identity matrix in the coordinates of `X`, the coordinates of the target. The function thus reads the condition in these coordinates, and the answer is `false` when it holds.
+A location on observations can also be the weighted spatial median of the data. The others then hold it in balance, the condition of Vardi and Zhang, see [`vardi_zhang_holds`](@ref). The condition reads the metric of the shape, and the joint fit at the location leaves the observations at it out of that shape. The function thus fits the shape about the location with these observations left out, and reads the condition in its metric. The answer is `true` when the condition fails there.
 
-Three observations of equal weight on three assets, with an angle above 120 degrees at one of them, are such a case.
+Equal weights on a window of two assets give a location that meets it often, at every intensity. A run of equal rows, such as days with no return, is a point mass that gives one too.
 
-With more observations than assets, the answer is `false`. Equal weights on a window of two assets give a location on one observation often, at every intensity. With one asset, the joint location is the weighted median, and the shape is one at every location. A location on two or more observations of positive weight is the weighted spatial median of a point mass. A run of rows with no return is such a mass, and the answer is `false` too.
+Take one observation at the location, on a window with no more observations than assets. As the intensity goes to one, the shape goes to the identity matrix in the coordinates of `X`, the coordinates of the target. When the condition fails in these coordinates, the joint fit lies on no observation at a large enough intensity. The answer is then `true` before any fit, so that a rule of the intensity climbs to that fit. Three observations of equal weight on three assets, with an angle above 120 degrees at one of them, meet the condition in these coordinates.
 
-The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`.
+The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`. With no such observation, it fits nothing and returns `false`.
 
 # Arguments
 
   - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location of the last iterate.
   - `d2`: The squared distance of each observation at the last iterate.
   - `wt`: The weight of each observation.
   - `m`: The median of `d2`.
+  - `reg`: The shrinkage of the shape, or `nothing`.
 
 # Returns
 
-  - `flag::Bool`: `true` for a failed fit. The location lies on one observation alone, and the condition of Vardi and Zhang does not hold there.
+  - `flag::Bool`: `true` for a failed fit. The location lies on observations, and the condition of Vardi and Zhang does not hold there, or the shape without them is singular.
 
 # Related
 
   - [`tyler_steps`](@ref)
   - [`away_from_centre`](@ref)
+  - [`vardi_zhang_holds`](@ref)
 """
-function on_one_observation(X::MatNum, d2::VecNum, wt::VecNum, m::Number)
-    if count(!iszero, wt) > size(X, 2)
-        return false
-    end
+function unbalanced_vertex(X::MatNum, mu::VecNum, d2::VecNum, wt::VecNum, m::Number,
+                           reg::Option{<:ShapeShrinkage})
     tol = sqrt(eps(eltype(d2))) * m
-    near = i -> !iszero(wt[i]) && d2[i] <= tol
-    if !isone(count(near, eachindex(d2, wt)))
+    # The common path allocates nothing: a location on no observation.
+    if !any(i -> !iszero(wt[i]) && d2[i] <= tol, eachindex(d2, wt))
         return false
     end
-    k = findfirst(near, eachindex(d2, wt))
-    # The condition of Vardi and Zhang in the coordinates of `X`: the others hold the
-    # observation in balance when the weighted sum of their unit directions is at most its weight.
-    D = X .- transpose(view(X, k, :))
-    u = vec(sqrt.(sum(abs2, D; dims = 2)))
-    a = ifelse.(iszero.(u), zero(eltype(u)), wt ./ u)
-    return LinearAlgebra.norm(transpose(D) * a) > wt[k]
+    near = .!iszero.(wt) .& (d2 .<= tol)
+    wk = ifelse.(near, zero(eltype(wt)), wt)
+    D = X .- transpose(mu)
+    eta = sum(wt[near])
+    # With no more observations than assets, a rule of the intensity climbs to a fit whose
+    # location lies on no observation, unless the observation stays the spatial median as the
+    # intensity goes to one, where the shape is the identity in the coordinates of the target.
+    if count(!iszero, wt) <= size(X, 2) &&
+       isone(count(near)) &&
+       !vardi_zhang_holds(D, wk, eta, nothing)
+        return true
+    end
+    # The shape of the fixed point at the vertex: about the location, with the observations at
+    # it left out, as `tyler_shape_step` leaves them out of the sums and of the total weight.
+    fit = tyler_steps(X, StatsBase.weights(wk), mu, reg)
+    C = isnothing(fit) ? nothing : scatter_cholesky(fit[2])
+    return isnothing(C) || !vardi_zhang_holds(D, wk, eta, C)
+end
+"""
+    vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
+                      C::Option{<:LinearAlgebra.Cholesky}) -> Bool
+
+Answer whether the observations hold a location in balance, the condition of Vardi and Zhang for a weighted spatial median on observations.
+
+Take the unit directions from the location to the other observations. The condition compares the length of their weighted sum with the weight `eta` at the location. [`spatial_median_step`](@ref) reads the same length in the metric of the shape, and keeps the location when the length is at most `eta`.
+
+# Arguments
+
+  - `D`: The observations less the location, `observations × assets`.
+  - `wk`: The weight of each observation, zero for the observations at the location.
+  - `eta`: The weight of the observations at the location.
+  - `C`: The Cholesky factorisation of the shape of the metric, or `nothing` for the identity matrix.
+
+# Returns
+
+  - `flag::Bool`: `true` when the length is at most `eta`.
+
+# Related
+
+  - [`unbalanced_vertex`](@ref)
+  - [`spatial_median_step`](@ref)
+"""
+function vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
+                           C::Option{<:LinearAlgebra.Cholesky})
+    Z = isnothing(C) ? D : D / C.U
+    u = vec(sqrt.(sum(abs2, Z; dims = 2)))
+    a = ifelse.(iszero.(wk) .| iszero.(u), zero(eltype(u)), wk ./ u)
+    return LinearAlgebra.norm(transpose(Z) * a) <= eta
 end
 """
     converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum}, d2::VecNum,
-                    wt::VecNum, m::Number) -> Option{Tuple{VecNum, MatNum, Bool}}
+                    wt::VecNum, m::Number, reg::Option{<:ShapeShrinkage})
+        -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the result of [`tyler_steps`](@ref) when its iterations converge.
 
-With no fixed centre, take a window with no more observations than assets. A joint location on one observation, where the data do not put it, is then a failed fit, see [`on_one_observation`](@ref). The function returns `nothing`, as for a singular shape. Otherwise, it returns the fit and the flag `true`.
+With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`unbalanced_vertex`](@ref). The function returns `nothing`, as for a singular shape. Otherwise, it returns the fit and the flag `true`.
 
 # Arguments
 
@@ -438,6 +482,7 @@ With no fixed centre, take a window with no more observations than assets. A joi
   - `d2`: The squared distance of each observation at the iterate before.
   - `wt`: The weight of each observation.
   - `m`: The median of `d2`.
+  - `reg`: The shrinkage of the shape, or `nothing`.
 
 # Returns
 
@@ -446,12 +491,13 @@ With no fixed centre, take a window with no more observations than assets. A joi
 # Related
 
   - [`tyler_steps`](@ref)
-  - [`on_one_observation`](@ref)
+  - [`unbalanced_vertex`](@ref)
 """
 @inline function converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum},
-                                 d2::VecNum, wt::VecNum, m::Number)
+                                 d2::VecNum, wt::VecNum, m::Number,
+                                 reg::Option{<:ShapeShrinkage})
     # Inlined, as `tyler_steps` is, so that its result is not boxed.
-    if isnothing(centre) && on_one_observation(X, d2, wt, m)
+    if isnothing(centre) && unbalanced_vertex(X, mu, d2, wt, m, reg)
         return nothing
     end
     return mu, V, true
@@ -472,7 +518,7 @@ A search over the shrinkage intensity reads the result, so the function does not
      2. Update the shape with [`tyler_shape_step`](@ref), and scale it to the trace `p`, or shrink it with [`shrink_shape!`](@ref).
      3. With no fixed centre, update the location with [`spatial_median_step`](@ref).
      4. Stop when the relative change of the shape and the change of the location are both below `sqrt(eps)`. [`shape_converged`](@ref) measures the change of the location in the metric of the scatter ``s_0 \\mathbf{V}``. ``s_0`` is the mean of the squared robust scales of step 1, so ``s_0`` times the start shape is the start scatter. With observation weights, ``s_0`` reads the weighted scales of [`quantile_scale`](@ref) instead. These are the scales of the observations that carry the weight. The test does not change when the data are multiplied by a constant. ``s_0`` stays fixed, so a shape that becomes singular does not loosen the test.
-     5. When the iterations stop, read the result with [`converged_steps`](@ref). With no fixed centre and no more observations than assets, a location on one observation gives `nothing`. The test reads the distances of step 2.1.
+     5. When the iterations stop, read the result with [`converged_steps`](@ref). With no fixed centre, a location on observations that the others do not hold in balance gives `nothing`. The test reads the distances of step 2.1.
  3. Return the last iterate.
 
 # Arguments
@@ -531,7 +577,7 @@ A search over the shrinkage intensity reads the result, so the function does not
         mu, V = mun, Vn
         D = X .- transpose(mu)
         if done
-            return converged_steps(X, mu, V, centre, d2, wt, m)
+            return converged_steps(X, mu, V, centre, d2, wt, m, reg)
         end
     end
     return mu, V, false
@@ -555,7 +601,7 @@ The function iterates with [`tyler_steps`](@ref), and warns when the iterations 
 # Validation
 
   - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a [`SingularFitError`](@ref). With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular.
-  - With no fixed centre and no more observations than assets, the iterations do not converge on one observation, see [`on_one_observation`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too. An intensity below the one at which the joint fit exists gives such a location, see [`tyler_intensity_bound`](@ref). The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
+  - With no fixed centre, the iterations do not converge on observations that the others do not hold in balance, see [`unbalanced_vertex`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too. An intensity below the one at which the joint fit exists gives such a location, see [`tyler_intensity_bound`](@ref). The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
 
 # Returns
 

@@ -741,36 +741,67 @@ end
         # The same intensity at a fixed centre fits.
         @test POR.tyler_steps(W5, w5, zeros(10), POR.ShapeShrinkage(pn, 0.7))[3]
         # A location on a run of equal rows is the spatial median of a point mass, which the
-        # fit keeps. The test of one observation does not refuse it.
+        # fit keeps. The others hold the mass in balance, so the test of the vertex keeps it.
         X8 = randn(StableRNG(1), 8, 10) ./ 100
         X8[1:3, :] .= 0
         for shr in (TylerShrinkage(), TylerShrinkage(; intensity = 0.5))
             res = @test_logs StatsAPI.fit(TylerCovariance(; shr), X8)
             @test sort(res.d2)[3] < sqrt(eps()) * median(res.d2)
         end
-        # With more observations than assets, a location on one observation is the weighted
+        # A location on one observation that the others hold in balance is the weighted
         # spatial median, which equal weights on two assets give at every intensity.
         X20 = randn(StableRNG(3), 20, 2) ./ 100
         for shr in (nothing, TylerShrinkage(), TylerShrinkage(; intensity = 0.9))
             res = @test_logs StatsAPI.fit(TylerCovariance(; shr), X20)
             @test minimum(res.d2) < sqrt(eps()) * median(res.d2)
         end
-        # The answer of the test of one observation. From the first row of `Xa`, the unit
-        # directions to the others sum to more than its weight, so the data do not put the
-        # location there.
-        Xa = [0.0 0 0 0; 1 0 0 0; 0 1 0 0; 0 0 1 0]
-        @test POR.on_one_observation(Xa, [0.0, 1, 2, 3], ones(4), 1.5)
-        @test !POR.on_one_observation(Xa[:, 1:3], [0.0, 1, 2, 3], ones(4), 1.5)
-        @test POR.on_one_observation(Xa[:, 1:3], [0.0, 1, 2, 3], [1.0, 1, 1, 0], 1.5)
-        @test !POR.on_one_observation(Xa, [0.0, 0, 2, 3], ones(4), 1.5)
-        @test POR.on_one_observation(Xa, [0.0, 0, 2, 3], [1.0, 0, 1, 1], 1.5)
-        @test !POR.on_one_observation(Xa, [1e-6, 1, 2, 3], ones(4), 1.5)
-        # An angle above 120 degrees at the first row: the other two hold it in balance, so it
-        # is the spatial median, and the fit keeps the location on it.
+        # The test of the vertex reads the condition of Vardi and Zhang in the metric of the
+        # shape about the location, with the observations at it left out. In the coordinates of
+        # the target, the second row of `W33` has an angle of 123 degrees to the others, so it
+        # is the spatial median as the intensity goes to one. At 0.99 the condition holds in
+        # the metric of the shape too, and the fit keeps the location on it. At 0.5 the sum of
+        # the unit directions is 1.31 times its weight in that metric. The iterations still
+        # converge on it, because the term of the row keeps the direction from which the
+        # location came, and the shape is 31 to 41 % away from the shape without the row. The
+        # fit fails there.
+        W33 = target_coordinates(randn(StableRNG(2), 3, 3) ./ 100)
+        d33 = [1.0, 0.0, 2.0]
+        for alg in (pn, tn)
+            @test POR.unbalanced_vertex(W33, W33[2, :], d33, ones(3), 1.0,
+                                        POR.ShapeShrinkage(alg, 0.5))
+            @test !POR.unbalanced_vertex(W33, W33[2, :], d33, ones(3), 1.0,
+                                         POR.ShapeShrinkage(alg, 0.99))
+            @test isnothing(POR.tyler_steps(W33, nothing, nothing,
+                                            POR.ShapeShrinkage(alg, 0.5)))
+            mu, V, done = POR.tyler_steps(W33, nothing, nothing,
+                                          POR.ShapeShrinkage(alg, 0.99))
+            @test done && isapprox(mu, W33[2, :]; rtol = 1e-5)
+        end
+        # A light second row is not held in balance at 0.99 either.
+        @test POR.unbalanced_vertex(W33, W33[2, :], d33, [1.0, 0.05, 1.0], 1.0,
+                                    POR.ShapeShrinkage(pn, 0.99))
+        # The condition in the identity metric. From the first row of `Xo`, the other two make
+        # an angle above 120 degrees, so they hold it in balance unless it is light. From the
+        # first row of `Xa`, the unit directions to the others sum to a length of sqrt(3).
         Xo = [0.0 0 0; 1 0 0; -1 0.1 0]
-        @test !POR.on_one_observation(Xo, [0.0, 1, 2], ones(3), 1.0)
-        # A light first row is not held in balance.
-        @test POR.on_one_observation(Xo, [0.0, 1, 2], [0.05, 1, 1], 1.0)
+        @test POR.vardi_zhang_holds(Xo, [0.0, 1, 1], 1.0, nothing)
+        @test !POR.vardi_zhang_holds(Xo, [0.0, 1, 1], 0.05, nothing)
+        Xa = [0.0 0 0 0; 1 0 0 0; 0 1 0 0; 0 0 1 0]
+        @test !POR.vardi_zhang_holds(Xa, [0.0, 1, 1, 1], 1.0, nothing)
+        @test POR.vardi_zhang_holds(Xa, [0.0, 1, 1, 1], 2.0, nothing)
+        # A location on no observation fits nothing.
+        @test !POR.unbalanced_vertex(W33, zeros(3), [1.0, 2.0, 3.0], ones(3), 2.0,
+                                     POR.ShapeShrinkage(pn, 0.5))
+        # The test holds with more observations than assets too. With weights on 12 x 10, the
+        # rule of the condition number climbs above the exact intensity of the joint fit,
+        # 0.7889 by a root solve. Below it, the location converged on the observation of the
+        # largest weight, which the others do not hold in balance in the metric of its shape.
+        res = @test_logs StatsAPI.fit(TylerCovariance(; w = w12,
+                                                      shr = TylerShrinkage(; alg = pn,
+                                                                           intensity = cn)),
+                                      X12)
+        @test res.intensity >= 0.788
+        @test minimum(res.d2) > sqrt(eps()) * median(res.d2)
         # With no shrinkage, a joint fit needs W - w_max >= p w_max, and a fixed centre needs
         # W > p w_max. Weights that break either are refused before the fit, with the cause.
         X60 = randn(StableRNG(12), 60, 10) ./ 100
@@ -850,8 +881,10 @@ end
               POR.joint_fit_intensity(cn, pn, W, nothing, r2) !=
               POR.joint_fit_intensity(cn, pn, W, nothing, r1)
         # On 3 x 3, a second bisection over the joint shapes that converge gives another
-        # intensity, so the second bisection reads the shapes whether they converge or not.
-        W33 = target_coordinates(randn(StableRNG(2), 3, 3) ./ 100)
+        # intensity, so the second bisection reads the shapes whether they converge or not. The
+        # data of seed 2 gave the case before #2632, with fits on a row that the others do not
+        # hold in balance in the metric of the shape, which now fail (see `unbalanced_vertex`).
+        W33 = target_coordinates(randn(StableRNG(4), 3, 3) ./ 100)
         lo33 = tib(W33, nothing, false)
         @test POR.tyler_intensity(cn, pn, W33, nothing, nothing) <= lo33
         reached(r) = POR.bounded_fit(cn, pn, W33, nothing, nothing, r)

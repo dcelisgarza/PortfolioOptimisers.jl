@@ -827,9 +827,12 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # A shrunk fit reads data whitened by the weighted scales, so the scale of its test is near
         # one, and the fit keeps the intensity of the test in the units of the data. A scale of
         # all the observations, larger under these weights, loosened the test, and the joint fit
-        # converged at the intensity 0.605.
+        # converged at the intensity 0.605. Up to #2632 the rule returned 0.6946, a fit on the
+        # observation of the largest weight that the others do not hold in balance in the
+        # metric of its shape. The rule now climbs above it, to a fit on no observation.
         res = StatsAPI.fit(TylerCovariance(; w, shr = TylerShrinkage()), X)
-        @test isapprox(res.intensity, 0.6946210247209748; rtol = 1e-9)
+        @test isapprox(res.intensity, 0.7640459626373058; rtol = 1e-9)
+        @test minimum(res.d2) > sqrt(eps()) * median(res.d2)
     end
     @testset "The step of the location reads the factor of the shape (#2653)" begin
         # With an observation at the centre, the step of the location reads the length of a
