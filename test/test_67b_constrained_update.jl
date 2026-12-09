@@ -995,13 +995,14 @@ end
                                  4), q4, w4)
         @test isapprox(wch, wf; atol = 1e-5)
         Sind = [1.0 0.9 0.0 0.0; 0.9 1.0 0.9 0.0; 0.0 0.9 1.0 0.0; 0.0 0.0 0.0 1.0] .* 1e-4
-        @test_throws PosDefException po.project(EuclideanProjection(),
-                                                resolve(ProgrammeAllocationSet(; slv = slv,
-                                                                               r = Variance(;
-                                                                                            sigma = Sind,
-                                                                                            settings = RiskMeasureSettings(;
-                                                                                                                           ub = 1e-5))),
-                                                        4), q4, w4)
+        # An indefinite matrix has no square root, so the step holds its book, as for a
+        # ceiling with no value over the rows of the step (#2739).
+        st = po.ProjectionStep(; ts = 1)
+        rind = Variance(; sigma = Sind, settings = RiskMeasureSettings(; ub = 1e-5))
+        @test po.project(EuclideanProjection(),
+                         resolve(ProgrammeAllocationSet(; slv = slv, r = rind), 4), q4, w4,
+                         nothing, st) == w4
+        @test occursin("its smallest eigenvalue is", only(st.held).reason)
         # The refusals of a ceiling that is not one number.
         @test isnothing(po.assert_risk_ceiling(nothing))
         @test_throws ArgumentError po.assert_risk_ceiling(ConditionalValueatRisk())

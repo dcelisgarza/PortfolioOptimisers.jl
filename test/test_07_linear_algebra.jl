@@ -1706,6 +1706,13 @@ end
           EigenFallbackSquareRoot()
     @test rrb(nothing).mtx_sqrt === nothing
     @test fails_ms(optimise(rrb(nothing), rd_ms))
+    # A factor that the prior states wins over the algorithm, so it serves the singular
+    # matrix under the plain Cholesky factor.
+    Gs = copy(transpose(matrix_square_root(EigenFallbackSquareRoot(), Ss)))
+    prc = PO.LowOrderPrior(; X = X_ms, mu = pr_ms.mu, sigma = Ss, chol = Gs)
+    resc = optimise(RelaxedRiskBudgeting(; opt = JuMPOptimiser(; pe = prc, slv = slv_ms),
+                                         mtx_sqrt = nothing), rd_ms)
+    @test isa(resc.retcode, OptimisationSuccess)
     for alg in algs_ms
         res = optimise(rrb(alg), rd_ms)
         @test isa(res.retcode, OptimisationSuccess)
