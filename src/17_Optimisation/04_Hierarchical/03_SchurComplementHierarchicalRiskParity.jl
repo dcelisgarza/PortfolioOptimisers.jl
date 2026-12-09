@@ -964,12 +964,12 @@ Where:
 function naive_portfolio_risk(::Variance, sigma::MatNum)
     w = inv.(LinearAlgebra.diag(sigma))
     w ./= sum(w)
-    return LinearAlgebra.dot(w, sigma, w)
+    return checked_quadratic_form(w, sigma)
 end
 function naive_portfolio_risk(::StandardDeviation, sigma::MatNum)
     w = inv.(LinearAlgebra.diag(sigma))
     w ./= sum(w)
-    return sqrt(LinearAlgebra.dot(w, sigma, w))
+    return sqrt(checked_quadratic_form(w, sigma))
 end
 """
     schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,

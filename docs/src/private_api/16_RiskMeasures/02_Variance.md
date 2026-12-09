@@ -10,6 +10,7 @@ QuadSecondMomentFormulations
 SecondMomentFormulation
 VarianceFormulation
 assert_lift_corner
+PortfolioOptimisers.checked_quadratic_form
 holds_ucs_estimator
 resolve_deferred_quantities(r::Variance, pr::AbstractPriorResult)
 resolve_deferred_quantities(r::StandardDeviation, pr::AbstractPriorResult)

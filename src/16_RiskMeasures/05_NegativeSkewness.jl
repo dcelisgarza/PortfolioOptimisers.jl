@@ -188,10 +188,10 @@ function NegativeSkewness(; settings::RiskMeasureSettings = RiskMeasureSettings(
     return NegativeSkewness(settings, mp, sk, V, alg, window, mtx_sqrt)
 end
 function (r::NegativeSkewness{<:Any, <:Any, <:Any, <:Any, <:SOCRiskExpr})(w::VecNum)
-    return sqrt(LinearAlgebra.dot(w, r.V, w))
+    return sqrt(checked_quadratic_form(w, r.V))
 end
 function (r::NegativeSkewness{<:Any, <:Any, <:Any, <:Any, <:NSkeQuadFormulations})(w::VecNum)
-    return LinearAlgebra.dot(w, r.V, w)
+    return checked_quadratic_form(w, r.V)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

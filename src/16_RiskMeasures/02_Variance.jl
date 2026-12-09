@@ -527,8 +527,51 @@ function Variance(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   corner::Option{<:Number} = nothing)::Variance
     return Variance(settings, sigma, chol, rc, alg, mtx_sqrt, ratio_alg, corner)
 end
+"""
+    checked_quadratic_form(w::VecNum, A::MatNum) -> Number
+
+Returns the quadratic form ``\\boldsymbol{w}^{\\intercal} \\mathbf{A} \\boldsymbol{w}`` of a second moment, and raises a [`SingularFitError`](@ref) where it is negative beyond rounding.
+
+This function is an implementation detail and is not intended for direct use. A covariance estimator need not give a positive semidefinite matrix, such as a `DistanceCovariance` on a short window. The form of such a matrix can be negative, and a variance or its square root has no value there. The cause is a value of the window, so a solve over the risk measure falls back, see [`covered_solve`](@ref).
+
+The rounding of the form is at most ``N \\epsilon \\max_i \\lvert A_{ii} \\rvert \\lVert \\boldsymbol{w} \\rVert_1^2``, for ``N`` weights and the machine epsilon ``\\epsilon``. A negative form within it is zero, the value of a singular positive semidefinite matrix. A form that is not a number keeps its value.
+
+# Arguments
+
+  - `w`: The weights, or the Kronecker product of the weights for a fourth moment.
+  - `A`: The second moment, a covariance matrix or a cokurtosis matrix.
+
+# Validation
+
+  - The form is at least the negative of its rounding. Raises a [`SingularFitError`](@ref) that names the form and the remedy.
+
+# Returns
+
+  - `q::Number`: The form, or zero for a negative form within rounding.
+
+# Related
+
+  - [`Variance`](@ref)
+  - [`StandardDeviation`](@ref)
+  - [`SingularFitError`](@ref)
+  - [`matrix_square_root`](@ref)
+"""
+function checked_quadratic_form(w::VecNum, A::MatNum)
+    q = LinearAlgebra.dot(w, A, w)
+    if !(q < zero(q))
+        return q
+    end
+    tol = length(w) *
+          eps(float(typeof(q))) *
+          maximum(abs, LinearAlgebra.diag(A)) *
+          sum(abs, w)^2
+    if -q <= tol
+        return zero(q)
+    end
+    return throw(SingularFitError("The quadratic form of the weights under the $(size(A, 1)) × $(size(A, 2)) matrix is $(q), below zero beyond rounding, so the matrix is not positive semidefinite and the risk has no value. A covariance estimator need not give a positive semidefinite matrix, such as a `DistanceCovariance` on a short window. Give the estimator a step that makes the matrix positive definite, such as a `PortfolioOptimisersCovariance` wrapper with its default matrix processing."))
+end
 function (r::Variance)(w::VecNum)
-    return LinearAlgebra.dot(w, r.sigma, w)
+    return checked_quadratic_form(w, r.sigma)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -725,7 +768,7 @@ function StandardDeviation(; settings::RiskMeasureSettings = RiskMeasureSettings
     return StandardDeviation(settings, sigma, chol, mtx_sqrt)
 end
 function (r::StandardDeviation)(w::VecNum)
-    return sqrt(LinearAlgebra.dot(w, r.sigma, w))
+    return sqrt(checked_quadratic_form(w, r.sigma))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1047,7 +1090,7 @@ function (r::UncertaintySetVariance{<:Any, <:AbstractUncertaintySetResult, <:Any
     return ucs_variance(r.ucs, r.sigma, w, r.mtx_sqrt)
 end
 function (r::UncertaintySetVariance)(w::VecNum)
-    return LinearAlgebra.dot(w, r.sigma, w)
+    return checked_quadratic_form(w, r.sigma)
 end
 """
     ucs_variance(ucs::AbstractUncertaintySetResult, sigma::MatNum, w::VecNum,
@@ -1121,7 +1164,7 @@ function ucs_variance(ucs::EllipsoidalUncertaintySet, sigma::MatNum, w::VecNum,
     # the model refuses. A set that the measure resolved holds the factor, so a caller that
     # evaluates many portfolios takes the `N^2` by `N^2` root one time.
     G = ellipsoid_chol(ucs, mtx_sqrt)
-    return LinearAlgebra.dot(w, sigma, w) +
+    return checked_quadratic_form(w, sigma) +
            ucs.k * LinearAlgebra.norm(G * vec(w * transpose(w)))
 end
 function ucs_variance(ucs::CompactCovarianceUncertaintySet, sigma::MatNum, w::VecNum,
@@ -1135,7 +1178,7 @@ function ucs_variance(ucs::CompactCovarianceUncertaintySet, sigma::MatNum, w::Ve
     # The left division is the least-squares solve the model's `z_cucs` performs, so it
     # projects onto the span of `Q` whether or not the columns of `Q` are orthonormal.
     res = size(Q, 2) > zero(Int) ? Cw - Q * (Q \ Cw) : Cw
-    return LinearAlgebra.dot(w, sigma, w) + ucs.kappa * sum(abs2, res)
+    return checked_quadratic_form(w, sigma) + ucs.kappa * sum(abs2, res)
 end
 function ucs_variance(ucs::NormBallUncertaintySet{<:Any, <:Any, <:Any,
                                                   <:SigmaUncertaintySetClass},
@@ -1146,7 +1189,7 @@ function ucs_variance(ucs::NormBallUncertaintySet{<:Any, <:Any, <:Any,
     # `norm` of an empty vector is zero under every order, so a map with no column pays
     # nothing without a branch.
     penalty = LinearAlgebra.norm(transpose(ucs.L) * vec(W), dual_norm_order(ucs.p))
-    return LinearAlgebra.dot(w, sigma, w) + ucs.kappa * penalty
+    return checked_quadratic_form(w, sigma) + ucs.kappa * penalty
 end
 """
     factory(r::UncertaintySetVariance, pr::AbstractPriorResult, ::Any,

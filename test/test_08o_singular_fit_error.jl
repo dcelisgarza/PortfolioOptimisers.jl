@@ -862,3 +862,44 @@ end
     @test isa(lift(zv, false), PO.LiftedFactorMoments)
     @test_throws ArgumentError lift(VarianceErrorStub(ArgumentError("no")), true)
 end
+
+@testset "A risk measure over an indefinite covariance matrix has no value, so it raises (#2740)" begin
+    # The previous release raised a `DomainError` from the square root of a negative form,
+    # and `Variance` returned the negative risk.
+    S6 = [1.0 -0.65 -0.65 0.1 0.1 0.1; -0.65 1.0 -0.65 0.1 0.1 0.1;
+          -0.65 -0.65 1.0 0.1 0.1 0.1; 0.1 0.1 0.1 1.0 -0.65 -0.65;
+          0.1 0.1 0.1 -0.65 1.0 -0.65; 0.1 0.1 0.1 -0.65 -0.65 1.0] .* 1e-4
+    X6 = randn(StableRNG(3), 40, 6) ./ 100
+    pr6 = LowOrderPrior(; X = X6, mu = vec(sum(X6; dims = 1)) ./ 40, sigma = S6)
+    w = [1, 1, 1, 0, 0, 0] ./ 3
+    for r in (Variance(), StandardDeviation(), UncertaintySetVariance(),
+              ValueatRisk(; alg = DistributionValueatRisk(; mu = pr6.mu, sigma = S6)))
+        err = try
+            expected_risk(r, w, pr6)
+        catch e
+            e
+        end
+        @test err isa PO.SingularFitError
+        @test occursin("below zero beyond rounding", err.msg)
+        @test occursin("`PortfolioOptimisersCovariance` wrapper", err.msg)
+    end
+    # A positive form keeps its value, bitwise.
+    v = [1, 0, 0, 1, 0, 0] ./ 2
+    @test expected_risk(Variance(), v, pr6) == dot(v, S6, v)
+    @test expected_risk(StandardDeviation(), v, pr6) == sqrt(dot(v, S6, v))
+    # Equal weights sit on the singular direction of the matrix, and the form rounds to
+    # -1.6e-22. The previous release raised a `DomainError` from the standard deviation; the
+    # form is now the zero it rounds from.
+    ve = fill(1 / 6, 6)
+    @test dot(ve, S6, ve) < 0
+    @test iszero(expected_risk(StandardDeviation(), ve, pr6))
+    @test iszero(expected_risk(Variance(), ve, pr6))
+    # A negative form within rounding is the zero of a singular matrix, and a form that is
+    # not a number keeps its value.
+    A = [1.0 1.0; 1.0 1.0 - 4e-16]
+    @test dot([1.0, -1.0], A, [1.0, -1.0]) < 0
+    @test iszero(PO.checked_quadratic_form([1.0, -1.0], A))
+    @test_throws PO.SingularFitError PO.checked_quadratic_form([1.0, -1.0],
+                                                               [1.0 1.0; 1.0 0.9])
+    @test isnan(PO.checked_quadratic_form([NaN, 1.0], A))
+end
