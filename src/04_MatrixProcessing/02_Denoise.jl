@@ -266,7 +266,116 @@ struct FixedDenoise <: AbstractDenoiseAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype for the rules that find the shrunk-denoise weight `alpha` from the data.
+
+The rule sits in the field `alpha` of [`ShrunkDenoise`](@ref). `alpha` is the weight that [`ShrunkDenoise`](@ref) keeps on the off-diagonal part of the noise block. A member of this family finds it each time the denoising runs. The slot also takes a number, the weight itself.
+
+# Interfaces
+
+A subtype implements one method:
+
+  - `PortfolioOptimisers.shrunk_denoise_alpha(rule, corr0::MatNum, corr1::MatNum) -> Number`: Returns the weight in `[0, 1]` for the signal block `corr0` and the noise block `corr1` of the correlation matrix. The denoised matrix at the weight `alpha` is `corr0 + alpha * corr1 + (1 - alpha) * Diagonal(corr1)`, with its diagonal set to one.
+
+# Related
+
+  - [`ConditionNumberAlpha`](@ref)
+  - [`ShrunkDenoise`](@ref)
+  - [`shrunk_denoise_alpha`](@ref)
+"""
+abstract type AbstractShrunkDenoiseAlpha <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Takes the largest shrunk-denoise weight `alpha` that meets a bound of the condition number.
+
+The rule sits in the field `alpha` of [`ShrunkDenoise`](@ref). It bounds the condition number of the denoised correlation matrix. The largest weight is the least shrinkage. A matrix that meets the bound with `alpha = 1` gets no shrinkage. [`ConditionNumberIntensity`](@ref) states the same rule for the intensity of a robust scatter, which is the weight of the target and not the weight kept.
+
+The condition number need not fall as `alpha` falls. Take a window of 252 days of the 20 assets of the test data. Its condition number is 36.8 at `alpha = 0`, 28.4 near `alpha = 0.87`, and 28.9 at `alpha = 1`.
+
+The denoised matrix is linear in `alpha`. Its largest eigenvalue is then convex in `alpha`, and its smallest eigenvalue is concave. The weights that meet the bound thus make one interval. The search reads that interval, see [`shrunk_denoise_alpha`](@ref).
+
+When no weight meets the bound, the rule warns and takes the weight of the least condition number. Total shrinkage keeps the whole signal block, so the bound can lie below every condition number that a weight gives. On the last 252 days of the test data, the least condition number is 58.2, above the default `max_cond = 50`.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\tilde{\\mathbf{X}}(\\alpha) &= \\mathbf{C}_{\\mathrm{signal}} + \\alpha \\mathbf{C}_{\\mathrm{noise}} + (1 - \\alpha) \\, \\mathrm{Diag}(\\mathbf{C}_{\\mathrm{noise}})\\,, \\\\
+\\hat{\\alpha} &= \\max \\left\\{\\alpha \\in [0, 1] : \\lambda_{\\max}(\\tilde{\\mathbf{X}}(\\alpha)) \\le \\kappa \\, \\lambda_{\\min}(\\tilde{\\mathbf{X}}(\\alpha))\\right\\}\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:C_signal])
+  - ``\\mathbf{C}_{\\mathrm{noise}}``: The reconstruction from the noise eigenpairs alone.
+  - ``\\tilde{\\mathbf{X}}(\\alpha)``: The denoised correlation matrix at the weight ``\\alpha``.
+  - ``\\hat{\\alpha}``: The weight that the rule takes.
+  - ``\\kappa``: The bound of the condition number, `max_cond`.
+  - ``\\lambda_{\\min}``, ``\\lambda_{\\max}``: The smallest and the largest eigenvalue of a matrix.
+
+Section 2.4 of [boudt2020](@cite) gives the rule for the intensity of the shrunk minimum covariance determinant. This library extends it to the weight of [`ShrunkDenoise`](@ref).
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ConditionNumberAlpha(;
+        max_cond::Number = 50
+    ) -> ConditionNumberAlpha
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `max_cond > 1`.
+
+# Examples
+
+```jldoctest
+julia> ConditionNumberAlpha()
+ConditionNumberAlpha
+  max_cond ┴ Int64: 50
+
+julia> ShrunkDenoise(; alpha = ConditionNumberAlpha(; max_cond = 100))
+ShrunkDenoise
+  alpha ┼ ConditionNumberAlpha
+        │   max_cond ┴ Int64: 100
+```
+
+# Related
+
+  - [`AbstractShrunkDenoiseAlpha`](@ref)
+  - [`ShrunkDenoise`](@ref)
+  - [`ConditionNumberIntensity`](@ref)
+  - [`shrunk_denoise_alpha`](@ref)
+
+# References
+
+  - $(ref_dict[:boudt2020]) Section 2.4, Equation 17.
+"""
+@concrete struct ConditionNumberAlpha <: AbstractShrunkDenoiseAlpha
+    """
+    Bound of the condition number of the denoised correlation matrix, `max_cond > 1`.
+    """
+    max_cond
+    function ConditionNumberAlpha(max_cond::Number)
+        @argcheck(max_cond > one(max_cond),
+                  DomainError(max_cond, "`max_cond` must be larger than 1, got $max_cond"))
+        return new{typeof(max_cond)}(max_cond)
+    end
+end
+function ConditionNumberAlpha(; max_cond::Number = 50)::ConditionNumberAlpha
+    return ConditionNumberAlpha(max_cond)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Shrinks the off-diagonal part of the noise block of a matrix towards zero, and keeps the diagonal of that block. `alpha` is the weight that the algorithm keeps on that off-diagonal part, which is the reverse of what its name suggests. `alpha = 0` is total shrinkage, and `alpha = 1` returns the input unchanged. The default `alpha = 0.0` is total shrinkage.
+
+`alpha` also takes a rule that finds the weight from the data each time the denoising runs, see [`AbstractShrunkDenoiseAlpha`](@ref). [`ConditionNumberAlpha`](@ref) takes the largest weight at which the condition number of the denoised matrix meets a bound.
 
 # Mathematical definition
 
@@ -290,7 +399,7 @@ Where:
   - ``\\boldsymbol{\\lambda}_{\\mathrm{noise}}``: The noise eigenvalues.
   - $(math_dict[:C_signal])
   - ``\\mathbf{C}_{\\mathrm{noise}}``: The reconstruction from the noise eigenpairs alone.
-  - ``\\alpha \\in [0, 1]``: The weight kept on the off-diagonal part of the noise block. ``\\alpha = 0`` keeps only its diagonal, which is total shrinkage. ``\\alpha = 1`` keeps the block whole, so ``\\tilde{\\mathbf{X}} = \\mathbf{X}``.
+  - ``\\alpha \\in [0, 1]``: The weight kept on the off-diagonal part of the noise block, or the weight that a rule finds. ``\\alpha = 0`` keeps only its diagonal, which is total shrinkage. ``\\alpha = 1`` keeps the block whole, so ``\\tilde{\\mathbf{X}} = \\mathbf{X}``.
   - $(math_dict[:X_denoised])
 
 The two ``\\alpha`` weights sum to one on the diagonal, so the reconstruction keeps the diagonal in exact arithmetic.
@@ -304,8 +413,9 @@ The branch of [`_denoise!`](@ref) that this tag selects runs these steps.
  1. Split `vals` and `vecs` at `num_factors`. The first `num_factors` entries are the noise block `vals_l` and `vecs_l`, and the rest are the signal block `vals_r` and `vecs_r`.
  2. Build `corr0` from the signal block, which is ``\\mathbf{C}_{\\mathrm{signal}}``.
  3. Build `corr1` from the noise block, which is ``\\mathbf{C}_{\\mathrm{noise}}``.
- 4. Write `corr0 + alpha * corr1 + (1 - alpha) * Diagonal(corr1)` into `X`.
- 5. Set the diagonal of `X` to one. The reconstruction preserves the diagonal in exact arithmetic, so this step sheds the round-off of the eigendecomposition. This branch reconstructs directly and not through `StatsBase.cov2cor`, so it is the only branch that must pin its own diagonal.
+ 4. Take the weight `alpha` from [`shrunk_denoise_alpha`](@ref). A number is the weight, and a rule finds it from `corr0` and `corr1`.
+ 5. Write `corr0 + alpha * corr1 + (1 - alpha) * Diagonal(corr1)` into `X`.
+ 6. Set the diagonal of `X` to one. The reconstruction preserves the diagonal in exact arithmetic, so this step sheds the round-off of the eigendecomposition. This branch reconstructs directly and not through `StatsBase.cov2cor`, so it is the only branch that must pin its own diagonal.
 
 # Fields
 
@@ -314,14 +424,14 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ShrunkDenoise(;
-        alpha::Number = 0.0,
+        alpha::Union{Number, AbstractShrunkDenoiseAlpha} = 0.0,
     ) -> ShrunkDenoise
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `0 <= alpha <= 1`.
+  - `0 <= alpha <= 1` when `alpha` is a number.
 
 # Examples
 
@@ -329,11 +439,18 @@ Keywords correspond to the struct's fields.
 julia> ShrunkDenoise(; alpha = 0.5)
 ShrunkDenoise
   alpha ┴ Float64: 0.5
+
+julia> ShrunkDenoise(; alpha = ConditionNumberAlpha())
+ShrunkDenoise
+  alpha ┼ ConditionNumberAlpha
+        │   max_cond ┴ Int64: 50
 ```
 
 # Related
 
   - [`AbstractDenoiseAlgorithm`](@ref)
+  - [`AbstractShrunkDenoiseAlpha`](@ref)
+  - [`ConditionNumberAlpha`](@ref)
   - [`denoise!`](@ref)
   - [`Denoise`](@ref)
 
@@ -344,15 +461,15 @@ ShrunkDenoise
 """
 @concrete struct ShrunkDenoise <: AbstractDenoiseAlgorithm
     """
-    Weight kept on the off-diagonal part of the noise block, ``\\alpha \\in [0, 1]``. It is the weight that the algorithm keeps, not the weight that it removes. `0` keeps only the diagonal of that block, which is total shrinkage. `1` keeps the block whole and returns the input unchanged.
+    Weight kept on the off-diagonal part of the noise block, ``\\alpha \\in [0, 1]``, or a rule that finds it from the data. It is the weight that the algorithm keeps, not the weight that it removes. `0` keeps only the diagonal of that block, which is total shrinkage. `1` keeps the block whole and returns the input unchanged.
     """
     alpha
-    function ShrunkDenoise(alpha::Number)
+    function ShrunkDenoise(alpha::Union{Number, AbstractShrunkDenoiseAlpha})
         assert_closed_unit_interval(alpha, :alpha)
         return new{typeof(alpha)}(alpha)
     end
 end
-function ShrunkDenoise(; alpha::Number = 0.0)
+function ShrunkDenoise(; alpha::Union{Number, AbstractShrunkDenoiseAlpha} = 0.0)
     return ShrunkDenoise(alpha)
 end
 """
@@ -499,7 +616,7 @@ The method that Julia selects is the algorithm. `vals` is sorted ascending, so t
 
  1. `alg` is a [`SpectralDenoise`](@ref): zero the noise eigenvalues, rebuild from the signal components alone, and rescale to unit diagonal with `StatsBase.cov2cor`. When every eigenvalue is noise, the reconstruction is the zero matrix and the rescaling is undefined, so this branch writes the identity instead.
  2. `alg` is a [`FixedDenoise`](@ref): replace the noise eigenvalues by their own mean, rebuild from the flattened spectrum, and rescale to unit diagonal with `StatsBase.cov2cor`.
- 3. `alg` is a [`ShrunkDenoise`](@ref): rebuild the two blocks separately, combine them under `alg.alpha`, and pin the diagonal to one. This branch does not call `StatsBase.cov2cor`, and it is the only branch that pins its own diagonal.
+ 3. `alg` is a [`ShrunkDenoise`](@ref): rebuild the two blocks separately, and take the weight of `alg.alpha` from [`shrunk_denoise_alpha`](@ref). Combine the blocks under that weight, and pin the diagonal to one. This branch does not call `StatsBase.cov2cor`, and it is the only branch that pins its own diagonal.
 
 Every branch writes into `X` and returns it.
 
@@ -572,9 +689,8 @@ function _denoise!(alg::ShrunkDenoise, X::MatNum, vals::VecNum, vecs::MatNum,
     corr0 = vecs_r * LinearAlgebra.Diagonal(vals_r) * transpose(vecs_r)
     corr1 = vecs_l * LinearAlgebra.Diagonal(vals_l) * transpose(vecs_l)
 
-    X .= corr0 +
-         alg.alpha * corr1 +
-         (one(alg.alpha) - alg.alpha) * LinearAlgebra.Diagonal(corr1)
+    alpha = shrunk_denoise_alpha(alg.alpha, corr0, corr1)
+    X .= corr0 + alpha * corr1 + (one(alpha) - alpha) * LinearAlgebra.Diagonal(corr1)
     #=
     In exact arithmetic the reconstruction already preserves the diagonal: it is
     `corr0[i, i] + corr1[i, i]`, since the two `alpha` weights sum to one there, and that
@@ -591,6 +707,126 @@ function _denoise!(alg::ShrunkDenoise, X::MatNum, vals::VecNum, vecs::MatNum,
     =#
     X[LinearAlgebra.diagind(X)] .= one(eltype(X))
     return X
+end
+"""
+    shrunk_denoise_alpha(alpha::Number, corr0::MatNum, corr1::MatNum) -> Number
+    shrunk_denoise_alpha(rule::ConditionNumberAlpha, corr0::MatNum, corr1::MatNum) -> Number
+
+Returns the weight that [`ShrunkDenoise`](@ref) keeps on the off-diagonal part of the noise block.
+
+The branch of [`_denoise!`](@ref) for [`ShrunkDenoise`](@ref) calls it on the field `alpha`, each time the denoising runs. A number is the weight, and the method returns it with no work, so a weight that the user states costs nothing more. A rule finds the weight from the two blocks.
+
+For [`ConditionNumberAlpha`](@ref), the weights that meet the bound make one interval, see [`ConditionNumberAlpha`](@ref). The search finds a weight in that interval, then bisects above it for the upper end.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `alpha` is a number: return it.
+ 2. `rule` is a [`ConditionNumberAlpha`](@ref): read the condition number of the denoised matrix at a weight with [`denoised_condition_number!`](@ref).
+ 3. When the weight one meets `max_cond`, return one. The matrix gets no shrinkage.
+ 4. Find the lower end `lo` of the search with [`condition_alpha_floor`](@ref). When no weight meets `max_cond`, warn, and return `lo`, the weight of the least condition number.
+ 5. The weights in `[lo, 1]` that meet the bound are an interval that starts at `lo`. Bisect it with [`smallest_intensity`](@ref) over `t` in `(0, 1]`, where the weight is `lo + (1 - t) * (1 - lo)`. The smallest `t` that passes is the largest weight that passes.
+ 6. Return the weight at that `t`. It meets `max_cond`, and the weight at the lower end of the last interval of `t` does not. The two differ by `(1 - lo) / 1024`.
+
+# Arguments
+
+  - `alpha`: The weight, in `[0, 1]`.
+  - `rule`: The rule that finds the weight.
+  - `corr0`: The reconstruction from the signal eigenpairs.
+  - `corr1`: The reconstruction from the noise eigenpairs.
+
+# Returns
+
+  - `alpha::Number`: The weight, in `[0, 1]`.
+
+# Related
+
+  - [`AbstractShrunkDenoiseAlpha`](@ref)
+  - [`ConditionNumberAlpha`](@ref)
+  - [`ShrunkDenoise`](@ref)
+  - [`_denoise!`](@ref)
+"""
+function shrunk_denoise_alpha(alpha::Number, ::MatNum, ::MatNum)
+    return alpha
+end
+function shrunk_denoise_alpha(rule::ConditionNumberAlpha, corr0::MatNum, corr1::MatNum)
+    M = similar(corr0)
+    kappa(alpha) = denoised_condition_number!(M, corr0, corr1, alpha)
+    o = one(eltype(M))
+    if kappa(o) <= rule.max_cond
+        return o
+    end
+    lo, kappa_lo = condition_alpha_floor(kappa, rule.max_cond, o)
+    if kappa_lo > rule.max_cond
+        @warn("`ConditionNumberAlpha` finds no weight in [0, 1] at which the condition number of the denoised matrix meets `max_cond = $(rule.max_cond)`, because the shrinkage keeps the whole signal block. It takes the weight $lo of the least condition number, $kappa_lo. Use a larger `max_cond`.",
+              maxlog = log_limit(:warn), _id = @log_id())
+        return lo
+    end
+    weight(t) = lo + (o - t) * (o - lo)
+    t = first(smallest_intensity(t -> kappa(weight(t)) <= rule.max_cond || nothing,
+                                 zero(o)))
+    return weight(t)
+end
+"""
+    denoised_condition_number!(M::MatNum, corr0::MatNum, corr1::MatNum, alpha::Number) -> Number
+
+Returns the condition number of the correlation matrix that [`ShrunkDenoise`](@ref) builds at the weight `alpha`.
+
+The function writes the matrix of [`_denoise!`](@ref) into the buffer `M`: `corr0 + alpha * corr1` off the diagonal, and one on it. Off the diagonal, the entries are bit for bit those of [`_denoise!`](@ref). It then reads the eigenvalues of `M` in place, so `M` holds no matrix on return. A matrix whose smallest eigenvalue is not positive has an infinite condition number.
+
+# Arguments
+
+  - `M`: The buffer, of the size of `corr0`.
+  - `corr0`: The reconstruction from the signal eigenpairs.
+  - `corr1`: The reconstruction from the noise eigenpairs.
+  - `alpha`: The weight.
+
+# Returns
+
+  - `kappa::Number`: The largest eigenvalue over the smallest one, or `Inf`.
+
+# Related
+
+  - [`shrunk_denoise_alpha`](@ref)
+  - [`ConditionNumberAlpha`](@ref)
+"""
+function denoised_condition_number!(M::MatNum, corr0::MatNum, corr1::MatNum, alpha::Number)
+    M .= corr0 .+ alpha .* corr1
+    M[LinearAlgebra.diagind(M)] .= one(eltype(M))
+    vals = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(M))
+    lmin = first(vals)
+    return lmin > zero(lmin) ? last(vals) / lmin : typemax(lmin)
+end
+"""
+    condition_alpha_floor(kappa, max_cond::Number, o::Number) -> Tuple{Number, Number}
+
+Returns the lower end of the search of [`ConditionNumberAlpha`](@ref), and the condition number there.
+
+The condition number is quasiconvex in the weight, so it has one minimum on `[0, 1]`. The weights that meet a bound make one interval around it. When the weight zero meets the bound, the interval starts at zero. Otherwise, the function minimises the condition number over `[0, 1]` with `Optim.optimize`, which takes Brent's method on an interval. The minimiser is in the interval when the interval exists, up to the tolerance of the minimisation.
+
+# Arguments
+
+  - `kappa`: The condition number as a function of the weight.
+  - `max_cond`: The bound of the condition number.
+  - `o`: The weight one, in the type of the weights.
+
+# Returns
+
+  - `(lo, kappa_lo)`: The weight zero when it meets the bound, else the weight of the least condition number. `kappa_lo` is the condition number at `lo`.
+
+# Related
+
+  - [`shrunk_denoise_alpha`](@ref)
+"""
+function condition_alpha_floor(kappa, max_cond::Number, o::Number)
+    z = zero(o)
+    kappa_z = kappa(z)
+    if kappa_z <= max_cond
+        return z, kappa_z
+    end
+    res = Optim.optimize(kappa, z, o)
+    return Optim.minimizer(res), Optim.minimum(res)
 end
 """
     find_max_eval(
@@ -923,5 +1159,7 @@ function denoise(dn::AbstractDenoiseEstimator, X::MatNum, q::Number)
     return X
 end
 
-export Denoise, SpectralDenoise, FixedDenoise, ShrunkDenoise, denoise, denoise!
-public AbstractDenoiseEstimator, AbstractDenoiseAlgorithm
+export Denoise, SpectralDenoise, FixedDenoise, ShrunkDenoise, ConditionNumberAlpha, denoise,
+       denoise!
+public AbstractDenoiseEstimator, AbstractDenoiseAlgorithm, AbstractShrunkDenoiseAlpha,
+       shrunk_denoise_alpha

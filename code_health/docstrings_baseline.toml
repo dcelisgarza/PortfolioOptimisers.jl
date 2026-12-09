@@ -77,7 +77,7 @@ commit = "b0bd54d7d67"
 "src/03_InputData/22_PanelRoundTrip.jl" = { long_sentence = 14, summary_link = 1, words = 4894 }
 "src/03_InputData/23_PanelViews.jl" = { long_sentence = 8, long_paragraph = 1, modal = 4, so_opener = 4, rationale = 1, words = 2293 }
 "src/04_MatrixProcessing/01_PosdefMatrix.jl" = { long_sentence = 14, so_opener = 2, rationale = 1, words = 3094 }
-"src/04_MatrixProcessing/02_Denoise.jl" = { long_sentence = 5, words = 2652 }
+"src/04_MatrixProcessing/02_Denoise.jl" = { long_sentence = 5, words = 3657 }
 "src/04_MatrixProcessing/03_Detone.jl" = { long_sentence = 10, long_paragraph = 1, so_opener = 4, summary_long = 1, words = 1103 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { long_sentence = 15, long_paragraph = 1, so_opener = 7, rationale = 1, history = 1, private_word = 2, words = 4643 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { long_sentence = 4, summary_long = 1, words = 809 }

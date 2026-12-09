@@ -47,6 +47,13 @@ function PortfolioOptimisers.matrix_processing_algorithm!(::Ticket447Bump,
     return sigma
 end
 
+# Ticket 2663: a rule of the user for the weight of `ShrunkDenoise`, through the interface.
+struct Ticket2663Half <: PortfolioOptimisers.AbstractShrunkDenoiseAlpha end
+function PortfolioOptimisers.shrunk_denoise_alpha(::Ticket2663Half, corr0::AbstractMatrix,
+                                                  ::AbstractMatrix)
+    return one(eltype(corr0)) / 2
+end
+
 @testset "Linear Algebra" begin
     using PortfolioOptimisers, Test, CSV, LinearAlgebra, DataFrames, TimeSeries, StableRNGs,
           Random, AverageShiftedHistograms
@@ -187,6 +194,99 @@ end
         @test all(isone, LinearAlgebra.diag(c0))
         @test all(isone, LinearAlgebra.diag(c5))
         @test all(isone, LinearAlgebra.diag(c1))
+    end
+    @testset "Ticket 2663: ConditionNumberAlpha takes the largest weight that meets the bound" begin
+        PO = PortfolioOptimisers
+        @test ConditionNumberAlpha().max_cond == 50
+        @test_throws DomainError ConditionNumberAlpha(; max_cond = 1)
+        @test ShrunkDenoise(; alpha = ConditionNumberAlpha()).alpha ===
+              ConditionNumberAlpha()
+        dn0 = Denoise()
+        # The two blocks of `_denoise!`, split as `denoise!` splits a correlation matrix.
+        function blocks2663(C, qq)
+            vals, vecs = LinearAlgebra.eigen(C)
+            mv = PO.find_max_eval(vals, qq, dn0.kernel, dn0.m, dn0.n, dn0.args, dn0.kwargs)
+            nf = searchsortedlast(vals, mv)
+            vr = vecs[:, (nf + 1):end]
+            vl = vecs[:, 1:nf]
+            return vr * Diagonal(vals[(nf + 1):end]) * transpose(vr),
+                   vl * Diagonal(vals[1:nf]) * transpose(vl)
+        end
+        # The matrix of `_denoise!` at the weight `a`, and its condition number.
+        function shrunk2663(c0, c1, a)
+            M = c0 .+ a .* c1
+            M[LinearAlgebra.diagind(M)] .= 1
+            return M
+        end
+        kappa(M) = (v = eigvals(Symmetric(M)); last(v) / first(v))
+        rho = StatsBase.cov2cor(pr.sigma, sqrt.(LinearAlgebra.diag(pr.sigma)))
+        rho[LinearAlgebra.diagind(rho)] .= 1
+        c0, c1 = blocks2663(rho, q)
+        sd(a) = Denoise(; alg = ShrunkDenoise(; alpha = a))
+        # A number is the weight, with no work.
+        @test PO.shrunk_denoise_alpha(0.3, c0, c1) === 0.3
+        # A rule of the user takes the weight through the interface.
+        @test denoise(sd(Ticket2663Half()), rho, q) == denoise(sd(0.5), rho, q)
+        # On this window the condition number grows with the weight: 58.2 at zero, 99.9 at one.
+        @test 58 < kappa(shrunk2663(c0, c1, 0.0)) < 59
+        @test 99 < kappa(shrunk2663(c0, c1, 1.0)) < 100
+        # A matrix that meets the bound at the weight one gets no shrinkage.
+        @test PO.shrunk_denoise_alpha(ConditionNumberAlpha(; max_cond = 100), c0, c1) == 1
+        @test denoise(sd(ConditionNumberAlpha(; max_cond = 100)), rho, q) ==
+              denoise(sd(1.0), rho, q)
+        # A bound between the two ends: the denoised matrix meets it, and a weight larger
+        # by the width of the last interval of the bisection does not.
+        for k in (60, 70, 90)
+            rule = ConditionNumberAlpha(; max_cond = k)
+            a = PO.shrunk_denoise_alpha(rule, c0, c1)
+            @test 0 < a < 1
+            Xd = denoise(sd(rule), rho, q)
+            @test Xd == denoise(sd(a), rho, q)
+            @test kappa(Xd) <= k
+            @test kappa(shrunk2663(c0, c1, a + 1 / 1024)) > k
+        end
+        # The denoised covariance has the correlation of the bound, up to the rescaling.
+        Sd = denoise(sd(ConditionNumberAlpha(; max_cond = 60)), pr.sigma, q)
+        @test kappa(StatsBase.cov2cor(Sd, sqrt.(LinearAlgebra.diag(Sd)))) <=
+              60 * (1 + 1e-10)
+        # A bound below the least condition number warns, and takes the weight of the least
+        # condition number.
+        a50 = @test_logs((:warn, r"finds no weight"),
+                         PO.shrunk_denoise_alpha(ConditionNumberAlpha(; max_cond = 50), c0,
+                                                 c1))
+        k50 = kappa(shrunk2663(c0, c1, a50))
+        @test k50 > 50
+        @test k50 <= minimum(a -> kappa(shrunk2663(c0, c1, a)), 0:0.05:1) + 1e-8
+        # A window whose condition number is least inside `(0, 1)`: 36.8 at zero, 28.4 near
+        # 0.87 and 28.9 at one. The weights that meet the bound 28.5 are one interval inside.
+        full = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__,
+                                                             "./assets/SP500.csv.gz"));
+                                           timestamp = :Date))
+        Xw = full.X[2000:2251, :]
+        @test all(isfinite, Xw)
+        rw = cor(Xw)
+        rw[LinearAlgebra.diagind(rw)] .= 1
+        qw = size(Xw, 1) / size(Xw, 2)
+        b0, b1 = blocks2663(rw, qw)
+        @test kappa(shrunk2663(b0, b1, 0.0)) > 36
+        @test kappa(shrunk2663(b0, b1, 1.0)) > 28.5
+        rule = ConditionNumberAlpha(; max_cond = 28.5)
+        a = PO.shrunk_denoise_alpha(rule, b0, b1)
+        @test 0.8 < a < 1
+        @test kappa(shrunk2663(b0, b1, a)) <= 28.5
+        @test kappa(shrunk2663(b0, b1, a + 1 / 1024)) > 28.5
+        Xw_d = denoise(sd(rule), rw, qw)
+        @test Xw_d == denoise(sd(a), rw, qw)
+        @test kappa(Xw_d) <= 28.5
+        # The rule resolves in each fit of a covariance, the incremental one too.
+        ce = PortfolioOptimisersCovariance(;
+                                           mp = MatrixProcessing(;
+                                                                 dn = sd(ConditionNumberAlpha(;
+                                                                                              max_cond = 60))))
+        S1 = cov(ce, rd.X)
+        @test kappa(StatsBase.cov2cor(S1, sqrt.(LinearAlgebra.diag(S1)))) <=
+              60 * (1 + 1e-10)
+        @test isapprox(cov(partial_fit!(ce, rd.X)), S1; rtol = 1e-10)
     end
     @testset "Ticket 476: SpectralDenoise on an all-noise spectrum" begin
         #=
