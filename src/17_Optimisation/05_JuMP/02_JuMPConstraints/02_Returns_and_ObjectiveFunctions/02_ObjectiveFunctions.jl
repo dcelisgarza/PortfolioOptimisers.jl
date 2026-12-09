@@ -1081,6 +1081,10 @@ Where:
   - `model::JuMP.Model`: JuMP optimisation model.
   - `obj::ObjectiveFunction`: Portfolio objective, such as [`MinimumRisk`](@ref) or [`MaximumUtility`](@ref). It is the objective that the method builds, which in a [`Frontier`](@ref) sweep is not the one the user declared.
 
+# Validation
+
+  - An objective that reads ``\\mathrm{ret}`` or ``\\mathrm{ret}_i`` reads an expression that holds no `NaN`. Otherwise [`assert_return_value`](@ref) raises a [`SingularFitError`](@ref), through [`get_ret`](@ref) for ``\\mathrm{ret}``.
+
 # Returns
 
   - `nothing`.
@@ -1139,7 +1143,7 @@ function set_portfolio_objective_function!(model::JuMP.Model, ::MaximumReturn)
 end
 function set_portfolio_objective_function!(model::JuMP.Model, obj::MaximumElementReturn)
     so = get_objective_scale(model)
-    ret = state_get(model, Symbol(""), :ret_, obj.i)
+    ret = assert_return_value(state_get(model, Symbol(""), :ret_, obj.i))
     JuMP.@expression(model, obj_expr, ret)
     obj_expr = add_penalty_to_objective!(model, -1, obj_expr)
     JuMP.@objective(model, Max, so * obj_expr)

@@ -226,7 +226,8 @@ A tail view group also holds `alg`, the formulation. For an [`EntropicValueatRis
 The constructor derives the prior probabilities and validates every other field.
 
  1. When `w` is `nothing`, derive nothing. At solve time, [`prior`](@ref) uses the `w` of the wrapped result, or the uniform weights `1/T`, one for each observation, when that result has none.
- 2. When `w` is not `nothing`, normalise it to sum to one. The normalised weights are the prior probabilities that the pooling starts from. The caller's `w` does not change, because new weights of the same kind hold the normalised values, through [`scenario_probabilities`](@ref). The kind fixes the bias correction of the posterior covariance. [`ScenarioProbabilities`](@ref) states the rule.
+ 2. When `w` is not `nothing` and has an entry above zero, see [`has_positive_weight`](@ref), normalise it to sum to one. The normalised weights are the prior probabilities that the pooling starts from. The caller's `w` does not change, because new weights of the same kind hold the normalised values, through [`scenario_probabilities`](@ref). The kind fixes the bias correction of the posterior covariance. [`ScenarioProbabilities`](@ref) states the rule.
+ 3. Keep a `w` with no entry above zero as it is. A view that cuts fixed weights to the kept observations can give such weights. They are a value of the window, not an error of the input. [`prior`](@ref) gives the `NaN` estimate for them.
 
 # Fields
 
@@ -484,7 +485,11 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_scenario_refit(pe)
         if !isnothing(w)
             @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
-            w = scenario_probabilities(w, LinearAlgebra.normalize(w.values, 1))
+            # Weights with no entry above zero have no normalisation. A view can cut fixed
+            # weights to them, so the prior answers them with the `NaN` estimate.
+            if has_positive_weight(w, length(w))
+                w = scenario_probabilities(w, LinearAlgebra.normalize(w.values, 1))
+            end
         end
         if !isnothing(mu_views) ||
            !isnothing(var_views) ||
@@ -604,7 +609,8 @@ Compute the entropy pooling prior moments of the asset returns, with moment view
 
  1. Orient `X` and `F` to observations by assets with [`dims_oriented`](@ref), so every step below reads one observation in each row.
  2. When `pe.sets` is set, check that the length of its asset universe is equal to the number of columns of `X`, with [`assert_ep_views_axis`](@ref).
- 3. Dispatch on `pe.alg` through [`ep_prior`](@ref), and return the [`LowOrderPrior`](@ref) that it makes.
+ 3. When `pe.w` has no entry above zero, see [`has_positive_weight`](@ref), no scenario carries a prior probability, so the fit has no value. Return the `NaN` estimate with [`warned_no_asset_prior`](@ref), which names the cause, as a weighted moment fit does, see [`fit_observation_weights`](@ref). A solve over the result falls back.
+ 4. Dispatch on `pe.alg` through [`ep_prior`](@ref), and return the [`LowOrderPrior`](@ref) that it makes.
 
 # Arguments
 
@@ -623,7 +629,7 @@ Compute the entropy pooling prior moments of the asset returns, with moment view
 
 # Returns
 
-  - `pr::LowOrderPrior`: Prior result that holds the asset returns, the posterior mean and covariance, the posterior probability weights, the effective number of scenarios, the Kullback-Leibler divergence and the factor block of the last refit. When the wrapped prior prices no asset, the result is the `NaN` estimate of the wrapped prior, and its posterior probabilities are the prior probabilities.
+  - `pr::LowOrderPrior`: Prior result that holds the asset returns, the posterior mean and covariance, the posterior probability weights, the effective number of scenarios, the Kullback-Leibler divergence and the factor block of the last refit. When the wrapped prior prices no asset, the result is the `NaN` estimate of the wrapped prior, and its posterior probabilities are the prior probabilities. When `pe.w` has no entry above zero, the result is the `NaN` estimate over `X`, with no probabilities.
 
 # Related
 
@@ -637,6 +643,12 @@ function prior(pe::EntropyPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
                kwargs...)
     X, F = dims_oriented(dims, X, F)
     assert_ep_views_axis(pe.sets, X)
+    # Prior probabilities with no entry above zero weigh no scenario, so the fit has no
+    # value, as a weighted moment fit has none (#2715).
+    if !isnothing(pe.w) && !has_positive_weight(pe.w, length(pe.w))
+        return warned_no_asset_prior("EntropyPoolingPrior", NO_POSITIVE_WEIGHT_MESSAGE,
+                                     @log_id(), X)
+    end
     return ep_prior(pe.alg, pe, X, F, pnl; strict = strict, kwargs...)
 end
 """

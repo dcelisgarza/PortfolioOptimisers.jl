@@ -17,6 +17,7 @@ assert_observation_mask
 observed_weights
 has_positive_weight
 fit_observation_weights
+NO_POSITIVE_WEIGHT_MESSAGE
 ```
 
 ## References

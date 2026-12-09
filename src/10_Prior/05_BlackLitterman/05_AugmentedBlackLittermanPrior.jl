@@ -470,7 +470,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
 
 # Returns
 
-  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, and with the asset half of the augmented posterior as `mu` and `sigma`. It carries the observation weighting of the asset prior, its diagnostics, the cache of its opinion pool, and the regression result. Its factor block `fpr` holds the **factor half** of the same posterior. `chol` is `nothing` on both blocks. When `a_prior` or `f_prior` prices no asset, the result is the `NaN` estimate of steps 4 and 6. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs, see [`covered_solve`](@ref).
+  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, and with the asset half of the augmented posterior as `mu` and `sigma`. It carries the observation weighting of the asset prior, its diagnostics, the cache of its opinion pool, and the regression result. Its factor block `fpr` holds the **factor half** of the same posterior. `chol` is `nothing` on both blocks. When `a_prior` or `f_prior` prices no asset, the result is the `NaN` estimate of steps 4 and 6. A regression that cannot fit the window gives it too. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs, see [`covered_solve`](@ref).
 
 # Algorithm
 
@@ -479,7 +479,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
  3. When `pe.f_views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). Only the views that resolve names against an axis check that axis, and a pair of precomputed [`BlackLittermanViews`](@ref) needs no `sets`.
  4. Fit `pe.a_pe` on `X`. The result is `a_prior`. When `a_prior` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `a_prior` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the asset prior.
  5. Fit `pe.f_pe` on `F`, with `strict` and `cache_reg` alone. The result is `f_prior`. A factor prior in its warm-up prices no factor. When `f_prior` prices no factor, the cross-covariance of the joint prior has no finite entry. The joint posterior then determines no asset. Return `a_prior` through [`forward_prior`](@ref) with `NaN` at every entry of `mu` and `sigma`, and `chol = nothing`.
- 6. Reduce `X` at the Investable Mask of `a_prior` from [`investable_mask`](@ref), with [`reduce_columns`](@ref). Regress it on `F` with [`factor_reconstruction`](@ref), under `pe.re` viewed to the same mask with [`coverage_regression`](@ref). The results are `rr` and the reconstructed returns `posterior_X`. Take the view of the fit at the assets whose moments the factor moments determine with [`factor_determined_view`](@ref). When it determines no asset, return the `NaN` estimate of step 5. An asset that it does not determine leaves the asset side too: `a_prior` states `NaN` in `mu` for it.
+ 6. Reduce `X` at the Investable Mask of `a_prior` from [`investable_mask`](@ref), with [`reduce_columns`](@ref). Regress it on `F` under `pe.re` with [`factor_determined_fit`](@ref), on the same mask. The results are `rr` and the reconstructed returns `posterior_X`, at the assets whose moments the factor moments determine. When the regression cannot fit the window, or when it determines no asset, return the `NaN` estimate of step 5. An asset that it does not determine leaves the asset side too: `a_prior` states `NaN` in `mu` for it.
  7. Find the Investable Mask and the reduced universe of the asset views with [`investable_views`](@ref). A view that names an asset of step 6 is dropped. Refuse a precomputed asset view matrix over a universe with gaps, with [`assert_bl_precomputed_universe`](@ref). View `a_prior` at the mask with [`investable_prior`](@ref). From this step on, `N` is the reduced count of assets. Cut the factor moments of `f_prior`, the loadings and the columns of `F` to the ready factors of [`ready_factor_mask`](@ref), and let `K` be their count.
  8. Make the asset views with [`bl_preroll`](@ref) at the default `:xkey`, over the reduced asset prior covariance. Make the factor views at `:tfkey` with [`bl_ready_preroll`](@ref), over the factor prior covariance. It drops a view that reads a factor that is not ready. It records the drop in the list of the factor drops, and not in the Departure Ledger of the asset views. Either half can lose all its rows. [`bl_view_block`](@ref) then gives that half no row, and the stack stays, because the other half still conditions the joint posterior. A *departure* can empty only the asset half, because a factor axis holds no asset name. When **both** halves are empty, no view is left, and step 12 takes the joint prior.
  9. Build ``\\boldsymbol{\\Sigma}_{aug}``. Its off-diagonal blocks are the cross-covariance ``\\mathbf{M}\\boldsymbol{\\Sigma}_f`` of the factor model and its transpose.
@@ -498,6 +498,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
   - [`AugmentedBlackLittermanPrior`](@ref)
   - [`LowOrderPrior`](@ref)
   - [`prior`](@ref)
+  - [`factor_determined_fit`](@ref)
   - [`calc_omega`](@ref)
   - [`vanilla_posteriors`](@ref)
   - [`apply_rf`](@ref)
@@ -552,8 +553,11 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # augmented system, not out of a lift.
     amsk = investable_mask(a_prior)
     Xa = reduce_columns(X, amsk)
-    rr, posterior_X = factor_reconstruction(coverage_regression(pe.re, amsk), Xa, F)
-    fd = factor_determined_view(rr, Xa, posterior_X, amsk, f_prior.mu, f_prior.sigma)
+    # A regression that cannot fit the values of the window, such as one whose observation
+    # weights hold no entry above zero, gives the `NaN` estimate with its cause, as in
+    # `FactorPrior` (#2709).
+    fd = factor_determined_fit(pe.re, Xa, F, amsk, f_prior.mu, f_prior.sigma,
+                               "AugmentedBlackLittermanPrior", @log_id())
     if isnothing(fd)
         return forward_prior(a_prior; mu = fill(nan, Na), sigma = fill(nan, Na, Na),
                              chol = nothing)

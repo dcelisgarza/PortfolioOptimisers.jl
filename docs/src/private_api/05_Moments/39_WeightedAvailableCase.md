@@ -20,4 +20,6 @@ PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:FullMo
 PortfolioOptimisers.weighted_comoment_cell
 PortfolioOptimisers.weighted_comoment
 PortfolioOptimisers.weighted_comoment_block
+PortfolioOptimisers.assert_weighted_assets
+PortfolioOptimisers.has_weighted_asset
 ```
