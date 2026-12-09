@@ -605,3 +605,18 @@ end
                                                                                                          w = RaisingWeights())),
                                                         Xs, Fs)
 end
+@testset "The lift of a factor prior gives `nothing` when its residual variances cannot fit the window (#2709)" begin
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 for i in 1:40, j in 1:4]
+    F = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
+    pe = FactorPrior()
+    fpr = prior(pe.pe, F)
+    rr, pX = PO.factor_reconstruction(pe.re, X, F)
+    lift(ve, rsd) = PO.factor_lift(pe.mp, ve, rsd, rr, fpr.mu, fpr.sigma, X, pX,
+                                   "FactorPrior", nothing)
+    zv = SimpleVariance(; w = ZeroSumWeights())
+    @test isnothing(@test_logs((:warn, r"FactorPrior prices no asset of the window"),
+                               lift(zv, true)))
+    # The residual variances run under `rsd` alone, and another error reaches the caller.
+    @test isa(lift(zv, false), PO.LiftedFactorMoments)
+    @test_throws ArgumentError lift(VarianceErrorStub(ArgumentError("no")), true)
+end

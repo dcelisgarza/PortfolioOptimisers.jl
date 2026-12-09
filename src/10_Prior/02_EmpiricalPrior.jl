@@ -569,7 +569,7 @@ end
 
 Warn that a prior prices no asset of the window, and state the cause.
 
-A prior that gives the `NaN` estimate in place of a raise calls it before it returns that estimate. [`warned_no_asset_prior`](@ref) calls it before the result of [`no_asset_prior`](@ref). [`factor_determined_fit`](@ref) calls it when the regression of a factor prior raises a [`SingularFitError`](@ref). [`FactorPrior`](@ref) and [`FactorBlackLittermanPrior`](@ref) call it when their residual variances raise one. Each factor prior then returns its own `NaN` estimate, see [`factor_no_asset_prior`](@ref).
+A prior that gives the `NaN` estimate in place of a raise calls it before it returns that estimate. [`warned_no_asset_prior`](@ref) calls it before the result of [`no_asset_prior`](@ref). [`factor_determined_fit`](@ref) calls it when the regression of a factor prior raises a [`SingularFitError`](@ref). [`factor_lift`](@ref) calls it when the residual variances of [`FactorPrior`](@ref) or [`FactorBlackLittermanPrior`](@ref) raise one. Each factor prior then returns its own `NaN` estimate, see [`factor_no_asset_prior`](@ref).
 
 The warning names the prior, the cause, and that a solve over the prior fails and its fallback chain runs. It logs at most `log_limit(:warn)` times for each caller, which `id` names.
 
@@ -583,6 +583,7 @@ The warning names the prior, the cause, and that a solve over the prior fails an
 
   - [`warned_no_asset_prior`](@ref)
   - [`factor_determined_fit`](@ref)
+  - [`factor_lift`](@ref)
   - [`factor_no_asset_prior`](@ref)
   - [`SingularFitError`](@ref)
 """

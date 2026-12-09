@@ -395,7 +395,7 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
  7. Put the prior mean on the total-return scale of the views. The result is `prior_total_mu`. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref) plus `pe.rf` from [`apply_rf`](@ref). The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref). When `pe.l` is `nothing`, it is `prior_mu`, which is on that scale already.
  8. Run the master equations with [`vanilla_posteriors`](@ref). The result is the posterior factor pair. When no view row is left, it gives back `prior_total_mu` and the factor prior covariance. Step 10 lifts them as it lifts a posterior pair.
  9. Process the posterior factor covariance in place with [`sample_matrix_processing!`](@ref) under `pe.f_mp`. It reads the columns of `F` at the ready factors and the count of the factor covariance from [`moment_observation_count`](@ref). Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
-10. Lift the posterior factor pair onto the reduced assets with [`factor_lift`](@ref), with the same count. The results are `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`. [`FactorPrior`](@ref) applies the same lift, to different factor moments. The lift adds the residual block when `pe.rsd` is `true`. It takes the square root of the posterior factor covariance for `chol` under `pe.mtx_sqrt`, and it processes `sigma` under `pe.mp`. When the lift raises a [`SingularFitError`](@ref), warn and return the `NaN` estimate, as in step 5.
+10. Lift the posterior factor pair onto the reduced assets with [`factor_lift`](@ref), with the same count. The results are `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`. [`FactorPrior`](@ref) applies the same lift, to different factor moments. The lift adds the residual block when `pe.rsd` is `true`. It takes the square root of the posterior factor covariance for `chol` under `pe.mtx_sqrt`, and it processes `sigma` under `pe.mp`. When the residual variances of the lift cannot fit the window, the lift warns and returns `nothing`. Return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X` then, as in step 5.
 11. Write `esigma`, `edof` and `ediv` onto `rr` with [`set_idiosyncratic_covariance`](@ref). Under `pe.rsd = true`, the fields hold the residual variances that the lift measured and their counts. Under `pe.rsd = false`, `esigma` and `ediv` hold `nothing`, because the lift added no residual block.
 12. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 13. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
@@ -543,17 +543,13 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # is the same one `FactorPrior` applies; only the factor moments handed to it differ. Its
     # residual variances read the observation weights of `pe.ve`, so they give the same
     # estimate as the regression.
-    (; mu, sigma, chol, esigma, edof, ediv) = try
-        factor_lift(pe.mp, pe.ve, pe.rsd, rr, f_posterior_mu, f_posterior_sigma, Xi,
-                    posterior_X, T_sigma; mtx_sqrt = pe.mtx_sqrt,
-                    nx = asset_names_at(nx, imsk), kwargs...)
-    catch err
-        if !(isa(err, SingularFitError))
-            rethrow()
-        end
-        warn_no_asset_prior("FactorBlackLittermanPrior", err.msg, @log_id())
+    lift = factor_lift(pe.mp, pe.ve, pe.rsd, rr, f_posterior_mu, f_posterior_sigma, Xi,
+                       posterior_X, "FactorBlackLittermanPrior", @log_id(), T_sigma;
+                       mtx_sqrt = pe.mtx_sqrt, nx = asset_names_at(nx, imsk), kwargs...)
+    if isnothing(lift)
         return factor_no_asset_prior(f_prior, X)
     end
+    (; mu, sigma, chol, esigma, edof, ediv) = lift
     # The lift already measured the residual variances, so the block carries them instead of
     # making every consumer recompute them from the reconstruction error. Under `rsd = false`
     # the lift added no residual block and `esigma` is `nothing`, which is what the field then
