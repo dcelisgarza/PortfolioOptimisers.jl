@@ -1,8 +1,10 @@
 """
     prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
-                             <:Option{<:PriorCarryState}}; strict::Bool = false, kwargs...)
+                             <:Option{<:PriorCarryState}}; strict::Bool = false,
+          fill_labels = nothing, kwargs...)
     prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
-                             <:Option{<:PriorCarryState}}; strict::Bool = false, kwargs...)
+                             <:Option{<:PriorCarryState}}; strict::Bool = false,
+          fill_labels = nothing, kwargs...)
 
 Reads an [`EmpiricalPrior`](@ref) out of its fold, with no data matrix.
 
@@ -46,6 +48,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
 
   - `pe`: Empirical prior estimator carrying a [`PriorCarryState`](@ref).
   - `strict`: Whether a zero-filled scenario raises rather than warns. It also reaches the covariance, where a peel of a [`CoveragePolicy`](@ref) refuses under `strict` and warns otherwise.
+  - `fill_labels`: The names of the factors of a [`CrossSectionalFactorPrior`](@ref) whose factor prior `pe` is, see [`FactorFillLabels`](@ref), or `nothing`. A notice of the fill names them in place of the assets. Only the fill reads it.
   - `kwargs...`: Additional keyword arguments, forwarded to the batch verb of a member that did not fold.
 
 # Validation
@@ -71,7 +74,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
 """
 function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
                                   <:Option{<:PriorCarryState}}; strict::Bool = false,
-               kwargs...)
+               fill_labels = nothing, kwargs...)
     state = partial_fit_cache(pe)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     # A member that refits on the buffer loses the weights of the dropped observations (#1960).
@@ -110,15 +113,16 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any, <:Any,
     # Materialised, not viewed: the buffer's backing matrix is written and reallocated by the
     # next fold, and a Result holding a view of it would change under its holder.
     Xs = Matrix(scenario_window(pe.max_scenarios, X))
-    pr = LowOrderPrior(; X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named),
-                       mu = mu, sigma = sigma,
+    pr = LowOrderPrior(;
+                       X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named;
+                                         fill_labels = fill_labels), mu = mu, sigma = sigma,
                        eoc = scenario_moment_counts(pb, X, size(Xs, 1), T_mu; vols...,
                                                     kwargs...), x_src = pe.x_src)
     return shared_series_record(pr, state.buf)
 end
 function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                                   <:Option{<:PriorCarryState}}; strict::Bool = false,
-               kwargs...)
+               fill_labels = nothing, kwargs...)
     state = partial_fit_cache(pe)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     # A member that refits on the buffer loses the weights of the dropped observations (#1960).
@@ -159,8 +163,9 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     assert_carry_covers_an_asset(mu, sigma, state.cmsk)
     mu, sigma = horizon_moments(mu, sigma, pe.horizon)
     Xs = Matrix(scenario_window(pe.max_scenarios, X))
-    pr = LowOrderPrior(; X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named),
-                       mu = mu, sigma = sigma,
+    pr = LowOrderPrior(;
+                       X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named;
+                                         fill_labels = fill_labels), mu = mu, sigma = sigma,
                        eoc = scenario_moment_counts(pb, Xl, size(Xs, 1), T_mu; vols...,
                                                     kwargs...), x_src = pe.x_src)
     return shared_series_record(pr, state.buf)

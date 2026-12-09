@@ -716,14 +716,23 @@ pretty_table(DataFrame("ufmask" => ["MaskedUnfittedReturn", "UnmaskedUnfittedRet
                        "Energy factor volatility" => [annual(masked), annual(unmasked)]);
              formatters = [numfmt], title = "The energy factor, which starts late")
 
+strict_error = try
+    prior(variant(; pe = factor_prior), rd_energy; strict = true)
+catch err
+    err
+end
+println(first(strict_error.msg, 160), " ...")
+
 @assert unfitted > 0
 @assert annual(masked) > annual(unmasked)
+@assert strict_error isa ArgumentError && occursin("\"industry=Energy\"", strict_error.msg)
 
 #=
 The unmasked fit averages dates with no data into the volatility of the factor, and states less
-risk than the dates with data show. Under the default, the factor prior warns that it filled the
-gaps in its scenarios. It fits the factor returns, so what its message calls an asset is a column of
-the factor returns here.
+risk than the dates with data show. Under the default, the factor prior fills each gap with zero in
+its scenarios, so the scenarios of the energy assets read no move of the factor on those dates. It
+warns, and names the factor and the cause, as it does for an asset that lists late. `strict = true`
+refuses the fill.
 
 ### An asset with few returns under a robust estimator
 
