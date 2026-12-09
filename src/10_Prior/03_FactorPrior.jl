@@ -793,7 +793,7 @@ end
 
 Takes the square root of the factor covariance matrix that [`factor_lift`](@ref) projects through the loadings.
 
-This function is an implementation detail and is not intended for direct use. When every factor is ready, the square root is that of `f_sigma`. Otherwise it is the square root of the block of the ready factors, written into the same block of a zero matrix. A factor with no moment is `NaN` (#2598).
+This function is an implementation detail and is not intended for direct use. When every factor is ready, the square root is that of `f_sigma`. Otherwise it is the square root of the block of the ready factors, written into the same block of a zero matrix. A factor with no moment is `NaN`, and the block keeps its `NaN` out of the product.
 
 # Arguments
 
