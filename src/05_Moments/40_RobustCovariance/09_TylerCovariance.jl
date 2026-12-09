@@ -388,9 +388,9 @@ end
     vertex_shape(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, m::Number,
                  reg::Option{<:ShapeShrinkage}) -> Option{MatNum}
 
-Returns the shape of a joint fit of [`TylerCovariance`](@ref) whose iterations converged, or `nothing` when its location lies on observations where the data do not put it.
+Returns the shape of a joint fit of [`TylerCovariance`](@ref) at its last location, or `nothing` at observations that the others do not hold in balance.
 
-[`tyler_steps`](@ref) reads the shape through [`converged_steps`](@ref) when the iterations converge. A `nothing` is a failed fit. Below the intensity at which the joint fit exists, the iterations can go to the observation of the largest weight, see [`tyler_intensity_bound`](@ref). The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with the direction from which the location came.
+[`tyler_steps`](@ref) reads the shape through [`converged_steps`](@ref) when the iterations converge, and through [`stalled_steps`](@ref) when they stall. A `nothing` is a failed fit. Below the intensity at which the joint fit exists, the iterations can go to the observation of the largest weight, see [`tyler_intensity_bound`](@ref). The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with the direction from which the location came.
 
 The shape then depends on rounding, and the step of the location holds it on the observation in that shape. Above that intensity the joint location lies on no observation. A rule of the intensity thus climbs to it, and a fixed intensity raises.
 
@@ -602,7 +602,11 @@ end
 
 Returns the result of [`tyler_steps`](@ref) when its iterations do not converge.
 
-With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge. The function reads the location as [`converged_steps`](@ref) does, see [`vertex_shape`](@ref), but with the squared distances in the coordinates of the data. A shape that does not converge can tend to a singular matrix, and in its metric an observation away from the location can read as near it. A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point, and the function returns the shape fitted with these observations left out, and the flag `true`. Otherwise, it returns the last iterate and the flag `false`, as it does with a fixed centre.
+With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge.
+
+The function reads the location as [`converged_steps`](@ref) does, see [`vertex_shape`](@ref), but with the squared distances in the coordinates of the data. A shape that does not converge can tend to a singular matrix. In its metric, an observation away from the location can read as near it.
+
+A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point. The function then returns the shape fitted without these observations, and the flag `true`. Otherwise, it returns the last iterate and the flag `false`, as it does with a fixed centre.
 
 # Arguments
 
@@ -615,7 +619,7 @@ With no fixed centre, the location can reach an observation, and its squared dis
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` at a location on observations that the others hold in balance, `nothing` at one that they do not, and the last iterate with `false` otherwise.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` at a location on observations that the others hold in balance, `nothing` at an unbalanced one, or the last iterate with `false`.
 
 # Related
 
