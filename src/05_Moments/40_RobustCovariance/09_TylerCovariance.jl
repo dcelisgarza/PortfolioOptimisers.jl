@@ -602,7 +602,7 @@ end
 
 Returns the result of [`tyler_steps`](@ref) when its iterations do not converge.
 
-With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge. The function reads the location as [`converged_steps`](@ref) does, see [`vertex_shape`](@ref). A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point, and the function returns the shape fitted with these observations left out, and the flag `true`. Otherwise, it returns the last iterate and the flag `false`, as it does with a fixed centre and with a last shape that is not positive definite.
+With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge. The function reads the location as [`converged_steps`](@ref) does, see [`vertex_shape`](@ref), but with the squared distances in the coordinates of the data. A shape that does not converge can tend to a singular matrix, and in its metric an observation away from the location can read as near it. A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point, and the function returns the shape fitted with these observations left out, and the flag `true`. Otherwise, it returns the last iterate and the flag `false`, as it does with a fixed centre.
 
 # Arguments
 
@@ -615,7 +615,7 @@ With no fixed centre, the location can reach an observation, and its squared dis
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, false)`, the fit at a location on observations, or `nothing`.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` at a location on observations that the others hold in balance, `nothing` at one that they do not, and the last iterate with `false` otherwise.
 
 # Related
 
@@ -625,11 +625,13 @@ With no fixed centre, the location can reach an observation, and its squared dis
 @inline function stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum},
                                wt::VecNum, reg::Option{<:ShapeShrinkage})
     # Inlined, as `tyler_steps` is, so that its result is not boxed.
-    C = isnothing(centre) ? scatter_cholesky(V) : nothing
-    if isnothing(C)
+    if !isnothing(centre)
         return mu, V, false
     end
-    d2 = vec(sum(abs2, (X .- transpose(mu)) / C.U; dims = 2))
+    # The squared distances in the coordinates of the data, not in the metric of the last
+    # shape: a shape that does not converge can tend to a singular matrix, in whose metric an
+    # observation away from the location reads as near it.
+    d2 = vec(sum(abs2, X .- transpose(mu); dims = 2))
     Vf = vertex_shape(X, mu, V, d2, wt, Statistics.median(d2), reg)
     return isnothing(Vf) ? nothing : (mu, Vf, Vf !== V)
 end

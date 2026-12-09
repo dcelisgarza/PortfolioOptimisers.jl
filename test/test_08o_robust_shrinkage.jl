@@ -859,6 +859,12 @@ end
         wk[40] = 0
         @test done && isapprox(mu, W40[40, :]; rtol = 1e-4)
         @test V == POR.tyler_steps(W40, StatsBase.Weights(wk), mu, reg40)[2]
+        # The read takes the distances in the coordinates of the data. On 5 x 3 with no
+        # weights and no shrinkage, the joint fit does not exist, and the last shape tends to
+        # a singular matrix (condition about 1e4). In its metric observation 5 reads as on the
+        # location, which is 7 % of the median distance away from it in the data.
+        W53 = target_coordinates(randn(StableRNG(2), 5, 3) ./ 100)
+        @test !last(POR.tyler_steps(W53, nothing, nothing, POR.ShapeShrinkage(pn, 0.0)))
         # With no shrinkage, a joint fit needs W - w_max >= p w_max, and a fixed centre needs
         # W > p w_max. Weights that break either are refused before the fit, with the cause.
         X60 = randn(StableRNG(12), 60, 10) ./ 100
