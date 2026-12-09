@@ -289,7 +289,8 @@ end
 """
     prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
           F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-          dims::Int = 1, strict::Bool = false, kwargs...)
+          dims::Int = 1, strict::Bool = false,
+          fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
 
 Compute the empirical prior moments of asset returns with no horizon conversion.
 
@@ -346,6 +347,7 @@ The fill is silent while the filled share of the worst investable column stays a
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - `strict`: Whether a zero-filled scenario raises an error instead of a warning. Under `strict`, any fill raises. Otherwise a column filled above the limit that [`resolve_fill_limit`](@ref) derives warns, and every fill warns while that limit is `nothing`. `strict` also reaches the covariance, where a peel of a [`CoveragePolicy`](@ref) raises under `strict` and warns otherwise.
+  - `fill_labels`: The names of the factors of a [`CrossSectionalFactorPrior`](@ref) whose factor prior `pe` is, see [`FactorFillLabels`](@ref), or `nothing`. A notice of the fill names them in place of the assets. Only the fill reads it.
   - `kwargs...`: Additional keyword arguments, passed to the mean estimator and the covariance estimator.
 
 # Validation
@@ -369,7 +371,8 @@ The fill is silent while the filled share of the worst investable column stays a
 """
 function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
                ::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-               dims::Int = 1, strict::Bool = false, kwargs...)
+               dims::Int = 1, strict::Bool = false,
+               fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     # The limit resolves against the arms' coverage floor at the fit, not at construction,
     # because a floor is a field of the arm and the estimator cannot see it from its own
@@ -403,14 +406,17 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
     # A mask-aware estimator answers a young asset from the rows it has, so the asset is
     # investable and its column still carries the gap. The fill is paid once, here, because
     # every consumer of the result reads that column (see [`scenario_fill`](@ref)).
-    return LowOrderPrior(; X = scenario_fill(Xs, mu, sigma, strict, fill_limit), mu = mu,
+    return LowOrderPrior(;
+                         X = scenario_fill(Xs, mu, sigma, strict, fill_limit;
+                                           fill_labels = fill_labels), mu = mu,
                          sigma = sigma,
                          eoc = scenario_moment_counts(pe, X, size(Xs, 1), T_mu; kwargs...))
 end
 """
     prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
           F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-          dims::Int = 1, strict::Bool = false, kwargs...)
+          dims::Int = 1, strict::Bool = false,
+          fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
 
 Compute the empirical prior moments of asset returns at an investment horizon.
 
@@ -479,6 +485,7 @@ Step 8 applies the fill of the method with no horizon. It fills the arithmetic `
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
   - `strict`: Whether a zero-filled scenario raises an error instead of a warning. Under `strict`, any fill raises. Otherwise a column filled above the limit that [`resolve_fill_limit`](@ref) derives warns, and every fill warns while that limit is `nothing`. `strict` also reaches the covariance, where a peel of a [`CoveragePolicy`](@ref) raises under `strict` and warns otherwise.
+  - `fill_labels`: The names of the factors of a [`CrossSectionalFactorPrior`](@ref) whose factor prior `pe` is, see [`FactorFillLabels`](@ref), or `nothing`. A notice of the fill names them in place of the assets. Only the fill reads it.
   - `kwargs...`: Additional keyword arguments, passed to the mean estimator and the covariance estimator.
 
 # Validation
@@ -502,7 +509,8 @@ Step 8 applies the fill of the method with no horizon. It fills the arithmetic `
 """
 function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
                ::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing;
-               dims::Int = 1, strict::Bool = false, kwargs...)
+               dims::Int = 1, strict::Bool = false,
+               fill_labels::Option{<:FactorFillLabels} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     fill_limit = resolve_fill_limit(pe.fill_limit, coverage_floor(pe))
     X_log = log1p.(X)
@@ -526,7 +534,9 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
     Xs = scenario_window(pe.max_scenarios, X)
     # The fill is on the arithmetic `X` the caller handed in, and it is taken after step 7,
     # because the Investable Mask is read off the arithmetic moments the result carries.
-    return LowOrderPrior(; X = scenario_fill(Xs, mu, sigma, strict, fill_limit), mu = mu,
+    return LowOrderPrior(;
+                         X = scenario_fill(Xs, mu, sigma, strict, fill_limit;
+                                           fill_labels = fill_labels), mu = mu,
                          sigma = sigma,
                          eoc = scenario_moment_counts(pe, X_log, size(Xs, 1), T_mu;
                                                       kwargs...))

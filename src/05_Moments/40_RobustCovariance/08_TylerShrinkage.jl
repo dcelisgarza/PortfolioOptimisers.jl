@@ -121,13 +121,17 @@ In general position a subspace of dimension ``r`` holds at most ``r`` observatio
 
 With `off_hull = false`, the fixed centre lies in the affine hull of the observations, see [`centre_in_affine_hull`](@ref). With ``n \\le p`` observations of positive weight, the centre then lies in the affine subspace of dimension ``n - 1`` that the observations span. That subspace holds all the weight, so the bound is at least ``1 - (n - 1)/p``.
 
-With `off_hull = nothing`, the fit solves the location too, as the weighted spatial median in the metric of the shape, see [`tyler_steps`](@ref). Whiten the data by the shape at a fixed point whose location lies on no observation. Let ``\\boldsymbol{z}_t`` be the unit direction of observation ``t``, ``\\pi_t = w_t / W`` its share of the total weight ``W``, and ``c = (1 - \\rho) p``. The location equation is ``\\sum_t w_t \\boldsymbol{z}_t = \\mathbf{0}``, and the shape equation gives ``c \\sum_t \\pi_t (\\boldsymbol{z}_t^\\intercal \\boldsymbol{z}_k)^2 < 1`` for each ``k``. The location equation gives ``\\sum_{t \\ne k} \\pi_t \\boldsymbol{z}_t^\\intercal \\boldsymbol{z}_k = -\\pi_k``, and the Cauchy-Schwarz inequality then gives ``c \\pi_k / (1 - \\pi_k) < 1``. The observation of the largest weight ``w_{\\max}`` binds, so the joint fit needs
+With `off_hull = nothing`, the fit solves the location too, as the weighted spatial median in the metric of the shape, see [`tyler_steps`](@ref). Whiten the data by the shape at a fixed point whose location lies on no observation. Let ``\\boldsymbol{z}_t`` be the unit direction of observation ``t``. Let ``\\pi_t = w_t / W`` be its share of the total weight ``W``, and ``c = (1 - \\rho) p``.
+
+The location equation is ``\\sum_t w_t \\boldsymbol{z}_t = \\mathbf{0}``. The shape equation gives ``c \\sum_t \\pi_t (\\boldsymbol{z}_t^\\intercal \\boldsymbol{z}_k)^2 < 1`` for each ``k``. The location equation gives ``\\sum_{t \\ne k} \\pi_t \\boldsymbol{z}_t^\\intercal \\boldsymbol{z}_k = -\\pi_k``. The Cauchy-Schwarz inequality then gives ``c \\pi_k / (1 - \\pi_k) < 1``. The observation of the largest weight ``w_{\\max}`` binds, so the joint fit needs
 
 ```math
 \\rho > \\rho_J = 1 - \\frac{W - w_{\\max}}{p \\, w_{\\max}}\\,.
 ```
 
-The bound holds for every ``n``, and it is at least as high as both bounds above. With equal weights it is ``1 - (n - 1)/p``. It is necessary, not sufficient: the exact intensity at which the joint fit exists also reads the values of the data, and it can lie above ``\\rho_J``. A search over the joint fit then climbs above the bound, see [`joint_rule_fit`](@ref). With no shrinkage the equality ``W - w_{\\max} = p \\, w_{\\max}`` admits a fixed point, as the regular simplex of ``p + 1`` observations of equal weight shows. A bound ``\\rho_J`` at or below zero thus gives the bound of a fixed centre, which is negative.
+The bound holds for every ``n``, and it is at least as high as both bounds above. With equal weights it is ``1 - (n - 1)/p``. The bound is necessary, not sufficient. The exact intensity at which the joint fit exists also reads the values of the data, and it can lie above ``\\rho_J``. A search over the joint fit then climbs above the bound, see [`joint_rule_fit`](@ref).
+
+With no shrinkage, the equality ``W - w_{\\max} = p \\, w_{\\max}`` admits a fixed point. The regular simplex of ``p + 1`` observations of equal weight is one. A bound ``\\rho_J`` at or below zero thus gives the bound of a fixed centre, which is negative.
 
 [`TraceNormalisedShrinkage`](@ref) reads only the sign of the bound.
 
@@ -150,7 +154,7 @@ The method reads no other subspace. A plane that holds more than its share of th
   - `W`: The centred data, `observations × assets`, with the centre of the fit at zero.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
-  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). `true` gives the bound of a fixed centre off the hull, `false` the bound of a fixed centre in the hull, and `nothing` the bound of the joint location.
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). `true` reads a fixed centre off the hull, and `false` a fixed centre in the hull. `nothing` reads the joint location.
 
 # Returns
 
@@ -1079,7 +1083,7 @@ end
 
 Return the cause when a sample has too few observations of positive weight for the shape of a [`TylerCovariance`](@ref), and `nothing` otherwise.
 
-With no shrinkage, the shape of `p` assets needs more than `p` such observations, see [`robust_rows_message`](@ref). With a shrinkage, it needs two or more. [`tyler_fit`](@ref) raises the cause, and the method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
+With no shrinkage, the shape of `p` assets needs more than `p` such observations, see [`robust_rows_message`](@ref). With a shrinkage, it needs two or more. [`tyler_fit_message`](@ref) reads it. The fit of the estimator thus raises the cause before it computes the centre. The method of [`fit_rows_message`](@ref) of the estimator gives it to a prior.
 
 # Arguments
 
@@ -1119,11 +1123,13 @@ Returns the location, the covariance and the shrinkage intensity of a [`TylerCov
 
 # Algorithm
 
-The `nothing` method refuses a sample with too few observations, or with weights that give one observation too large a share, with the cause of [`tyler_fit_message`](@ref). It solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
+The caller checks the rows. Before it computes the centre, the fit of [`TylerCovariance`](@ref) refuses a sample with too few observations of positive weight. It raises the cause of [`tyler_fit_message`](@ref). This function reads no limit of the rows.
+
+The `nothing` method solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
 
 The [`TylerShrinkage`](@ref) method does these steps:
 
- 1. Refuse fewer than two observations of positive weight, with the cause of [`tyler_rows_message`](@ref). Take the pilot centre: the coordinatewise weighted median, or `centre`. Take the robust scale of each centred column with [`quantile_scale`](@ref), and its square as the robust variance. An asset with no robust scale has the variance zero.
+ 1. Take the pilot centre: the coordinatewise weighted median, or `centre`. Take the robust scale of each centred column with [`quantile_scale`](@ref), and its square as the robust variance. An asset with no robust scale has the variance zero.
  2. Build the pilot covariance from these variances and from the correlations of the [`spatial_sign_scatter`](@ref) of the scaled data. Build the target with [`robust_target`](@ref).
  3. Multiply the centred data by the inverse of the symmetric root of the target, so that the target is the identity matrix.
  4. Find the intensity with [`joint_fit_floor`](@ref), which reads [`tyler_intensity`](@ref). With no fixed centre, it raises the intensity to the smallest one at which the fit with the joint location converges. For [`ConditionNumberIntensity`](@ref), the rule of its field `joint_fit` gives the intensity, see [`joint_rule_fit`](@ref). That step can also return the fit at the intensity.
@@ -1136,9 +1142,9 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - `ve`: The variance estimator of the scale, or `nothing`.
   - `X`: The data matrix, `observations × assets`.
   - `w`: The observation weights, or `nothing`.
-  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref). The `nothing` method does not read it.
   - `centre`: The fixed centre, or `nothing`.
-  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref).
+  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). The `nothing` method does not read it.
   - `kwargs...`: More keyword arguments for `ve`.
 
 # Returns
@@ -1151,23 +1157,14 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - [`TylerShrinkage`](@ref)
 """
 function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
-                   w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
-                   centre::Option{<:VecNum}, off_hull::Option{Bool}; kwargs...)
-    n, p = count(!iszero, wt), size(X, 2)
-    msg = tyler_fit_message(nothing, wt, p, off_hull)
-    if !isnothing(msg)
-        throw(DomainError((n, p), msg))
-    end
+                   w::Option{<:StatsBase.AbstractWeights}, ::VecNum,
+                   centre::Option{<:VecNum}, ::Option{Bool}; kwargs...)
     mu, V = tyler_fixed_point(X, w, centre, nothing)
     return mu, tyler_scale(ve, X, mu, V, w, nothing; kwargs...), nothing
 end
 function tyler_fit(shr::TylerShrinkage, ve::Option{<:StatsBase.CovarianceEstimator},
                    X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
                    centre::Option{<:VecNum}, off_hull::Option{Bool}; kwargs...)
-    msg = tyler_rows_message(shr, count(!iszero, wt), size(X, 2))
-    if !isnothing(msg)
-        throw(DomainError(size(X), msg))
-    end
     m = if isnothing(centre)
         [observation_median(view(X, :, j), w) for j in axes(X, 2)]
     else

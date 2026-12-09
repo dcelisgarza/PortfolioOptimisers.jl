@@ -890,10 +890,11 @@ function prior(pe::CrossSectionalFactorPrior, X::MatNum, F::Option{<:MatNum} = n
     # `strict` reaches the nested factor prior for the reason it reaches `FactorPrior`'s:
     # the slot admits `BlackLittermanPrior` and `EntropyPoolingPrior`, whose views name
     # factors on an axis the caller declared, and a name the axis lacks is the caller's
-    # error to hear about under `strict`.
-    f_pr = cross_sectional_factor_moments(pe.pe, pe.f_mp,
-                                          unfitted_factor_returns(pe.ufmask, rs.fit.csr.uf,
-                                                                  rs.ca.f), rs.lv;
+    # error to hear about under `strict`. The labels let a notice of its fill name the
+    # factors, not assets (#2726).
+    fi = unfitted_factor_returns(pe.ufmask, rs.fit.csr.uf, rs.ca.f)
+    fl = FactorFillLabels(rs.fit.csr.uf, rs.lv, rs.ca.nf, rs.ca.fcb)
+    f_pr = cross_sectional_factor_moments(pe.pe, pe.f_mp, fi, rs.lv; fill_labels = fl,
                                           strict = strict, cache_reg = cache_reg, kwargs...)
     return cross_sectional_assemble(pe, f_pr, rs.ca, rs.fit, rs.rde; cache_reg = cache_reg,
                                     kwargs...)

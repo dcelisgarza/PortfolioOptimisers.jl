@@ -415,42 +415,42 @@ end
         # the others.
         rocke = SCovariance(; rho = RockeRho())
         @test rocke.degenerate === DropDegenerateStart()
-        X10 = randn(StableRNG(510), 10, 5) ./ 100
-        k, b = POS.s_tuning(RockeRho(), 0.5, 10, 5)
-        starts = POS.s_starts(DetS(), X10, nothing, 8)
-        scales = [POS.s_isteps(RockeRho(), X10, mu, S, false, k, b, POS.S_MAX_ITER,
+        X11 = randn(StableRNG(5111), 11, 5) ./ 100
+        k, b = POS.s_tuning(RockeRho(), 0.5, 11, 5)
+        starts = POS.s_starts(DetS(), X11, nothing, 8)
+        scales = [POS.s_isteps(RockeRho(), X11, mu, S, false, k, b, POS.S_MAX_ITER,
                                DropDegenerateStart())[3] for (mu, S) in starts]
-        @test count(isinf, scales) == 4
+        @test count(isinf, scales) == 3
         @test all(isfinite, filter(!isinf, scales))
         for ce in (rocke, MMCovariance(; s = rocke))
-            @test isposdef(@test_logs cov(ce, X10))
+            @test isposdef(@test_logs cov(ce, X11))
         end
         # `nothing` skips the rule: the search raises at the first degenerate start, also
         # when other starts fit, and through the S estimate of an MM fit.
         bare = SCovariance(; rho = RockeRho(), degenerate = nothing)
         for ce in (bare, MMCovariance(; s = bare),
                    SCovariance(; rho = RockeRho(), degenerate = nothing, alg = FastS(; seed = 1)))
-            @test_throws "Use `degenerate = DropDegenerateStart()`" cov(ce, X10)
+            @test_throws "Use `degenerate = DropDegenerateStart()`" cov(ce, X11)
         end
-        @test_throws SingularFitError POS.s_isteps(RockeRho(), X10,
+        @test_throws SingularFitError POS.s_isteps(RockeRho(), X11,
                                                    starts[findfirst(isinf, scales)]...,
                                                    false, k, b, POS.S_MAX_ITER, nothing)
-        # The refinement of `FastS` reads the rule too: 12 of its 20 starts are degenerate
+        # The refinement of `FastS` reads the rule too: 13 of its 20 starts are degenerate
         # within `n_refine` I-steps, so `nothing` raises there, and the default drops them.
         fs = FastS(; seed = 1)
-        fstarts = POS.s_starts(fs, X10, nothing, 8)
+        fstarts = POS.s_starts(fs, X11, nothing, 8)
         @test_throws "Use `degenerate = DropDegenerateStart()`" POS.s_refine(fs, RockeRho(),
-                                                                             X10, fstarts,
+                                                                             X11, fstarts,
                                                                              false, k, b,
                                                                              nothing)
-        kept = POS.s_refine(fs, RockeRho(), X10, fstarts, false, k, b,
+        kept = POS.s_refine(fs, RockeRho(), X11, fstarts, false, k, b,
                             DropDegenerateStart())
         @test length(kept) == fs.n_best
-        # A rule of the user is read at each degenerate start, the 4 of `DetS`.
+        # A rule of the user is read at each degenerate start, the 3 of `DetS`.
         own = CountingDegenerateStart(Ref(0))
-        @test (@test_logs cov(SCovariance(; rho = RockeRho(), degenerate = own), X10)) ==
-              cov(rocke, X10)
-        @test own.count[] == 4
+        @test (@test_logs cov(SCovariance(; rho = RockeRho(), degenerate = own), X11)) ==
+              cov(rocke, X11)
+        @test own.count[] == 3
         # A window with no degenerate start gives the same fit under both readings.
         Y = randn(StableRNG(3), 60, 3)
         @test cov(bare, Y) == cov(rocke, Y)
@@ -458,12 +458,56 @@ end
         @test SCovariance(nothing, RockeRho(), 0.5, DetS(), nothing, 0.975, nothing).degenerate ===
               nothing
         # When the search drops every start, the fit names the cause and the rho that avoids it.
-        X7 = randn(StableRNG(507), 7, 5) ./ 100
-        for ce in (rocke, MMCovariance(; s = rocke),
-                   SCovariance(; rho = RockeRho(), alg = FastS(; seed = 1)))
+        # On this window, every start of `DetS` is degenerate, and a start of `FastS` is not.
+        X7 = randn(StableRNG(5072), 7, 5) ./ 100
+        for ce in (rocke, MMCovariance(; s = rocke))
             @test_throws "Use `BisquareRho`" cov(ce, X7)
         end
+        @test isposdef(@test_logs cov(SCovariance(; rho = RockeRho(),
+                                                  alg = FastS(; seed = 1)), X7))
         @test isposdef(cov(SCovariance(), X7))
+    end
+    @testset "The I-steps of the Rocke rho lower the M-scale (#2729)" begin
+        # Heavy-tailed returns of 20 assets, with bad days. Before #2729, the whole I-steps of
+        # the Rocke rho settled on a cycle of period two from each start of `DetS`, so the M-scale
+        # rose at every other step and the fit warned. The step is now halved until the M-scale
+        # does not rise, and each start reaches a fixed point.
+        rng = StableRNG(1)
+        n, p = 252, 20
+        A = randn(rng, p, p) ./ sqrt(p)
+        Z = randn(rng, n, p) ./ sqrt.(sum(abs2, randn(rng, n, 3); dims = 2) ./ 3)
+        Xt = Z * (A + I) .* 0.01
+        Xt[20:20:240, 1:2:p] .+= 0.08
+        Xt[20:20:240, 2:2:p] .-= 0.08
+        rho = RockeRho()
+        k, b = POS.s_tuning(rho, 0.5, n, p)
+        tol = sqrt(eps())
+        starts = POS.s_starts(DetS(), Xt, nothing, div(n + p + 1, 2))
+        for (mu, S) in starts
+            scales = [POS.s_isteps(rho, Xt, mu, S, false, k, b, j, DropDegenerateStart())[3]
+                      for j in 1:30]
+            @test issorted(scales; rev = true)
+            m, V, s, done = POS.s_isteps(rho, Xt, mu, S, false, k, b, POS.S_MAX_ITER,
+                                         DropDegenerateStart())
+            @test done
+            # One more I-step does not move the estimate.
+            w = POS.srho_weight.(Ref(rho), POS.squared_distances(Xt, m, V) ./ s, k)
+            @test srel(POS.weighted_shape(Xt, w, m, false)[2], V) < 1e-6
+        end
+        r = @test_logs StatsAPI.fit(SCovariance(; rho = rho), Xt)
+        @test all(r.outlier[20:20:240])
+        # A step against the I-step raises the M-scale at first order, so no halved step lowers
+        # it, and the method of the Rocke rho returns `nothing`. The method of a concave rho takes
+        # the whole step.
+        m, V, s = POS.s_isteps(rho, Xt, starts[1]..., false, k, b, 5, DropDegenerateStart())
+        w = POS.srho_weight.(Ref(rho), POS.squared_distances(Xt, m, V) ./ s, k)
+        mun, Vn = POS.weighted_shape(Xt, w, m, false)
+        up = (2 * m - mun, POS.unit_determinant!(2 * V - Vn))
+        @test isnothing(POS.s_descent_step(rho, Xt, (m, V, s), up, k, b, false, tol))
+        @test POS.s_descent_step(rho, Xt, (m, V, s), (mun, Vn), k, b, false, tol)[4] < s
+        kb = POS.s_tuning(BisquareRho(), 0.5, n, p)
+        @test POS.s_descent_step(BisquareRho(), Xt, (m, V, s), up, kb..., false, tol)[2] ===
+              up[2]
     end
     @testset "Refusals" begin
         @test_throws DomainError SCovariance(; bdp = 0.6)

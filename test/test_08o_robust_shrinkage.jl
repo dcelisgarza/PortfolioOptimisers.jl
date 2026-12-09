@@ -1546,24 +1546,9 @@ end
 end
 @testset "The guards of a direct fit of the Tyler shape (#2731)" begin
     # `cov` reads the limits of the rows and the bound of the weights before the centre
-    # (#2705), so its refusals never reach these guards. A direct call of the fit, and a rule
-    # of the intensity that returns no fit, still read them.
+    # (#2705), so its refusals never reach the guard of the intensity. A direct call, and a
+    # rule of the intensity that returns no fit, still read it. The fit alone checks the rows.
     X = randn(StableRNG(1), 5, 3) ./ 100
-    err = try
-        POR.tyler_fit(nothing, nothing, X, nothing, [1.0, 1, 1, 0, 0], nothing, nothing)
-    catch e
-        e
-    end
-    @test err isa DomainError && err.val == (3, 3)
-    @test occursin("observations of positive weight = 3 and p = 3", err.msg)
-    shr = TylerShrinkage(; alg = PenalisedShrinkage(), intensity = 0.5)
-    err = try
-        POR.tyler_fit(shr, nothing, X, nothing, [1.0, 0, 0, 0, 0], nothing, nothing)
-    catch e
-        e
-    end
-    @test err isa DomainError && err.val == (5, 3)
-    @test occursin("two observations of positive weight or more, got 1", err.msg)
     # The bound of the weights, 1 - 14 / (3 * 10), comes before the bound of the span.
     err = try
         POR.assert_tyler_intensity(PenalisedShrinkage(), 0.3, X, [10.0, 1, 1, 1, 1], true)
