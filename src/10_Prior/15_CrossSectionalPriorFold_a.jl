@@ -588,6 +588,7 @@ A factor prior for which [`carry_folds`](@ref) answers `true` answers from the s
   - `pe`: The factor prior that the state carries.
   - `f`: The factor returns of every fitted observation, on the factors that are not empty.
   - `strict`: Forwarded to the factor prior.
+  - `fill_labels`: The names of the factors, which a notice of the fill of the factor prior names, see [`FactorFillLabels`](@ref), or `nothing`. Forwarded to the factor prior.
 
 # Returns
 
@@ -597,10 +598,16 @@ A factor prior for which [`carry_folds`](@ref) answers `true` answers from the s
 
   - [`cross_sectional_fold_factors`](@ref)
   - [`cross_sectional_factor_moments`](@ref)
+  - [`FactorFillLabels`](@ref)
 """
 function cross_sectional_factor_prior(pe::AbstractPriorEstimator, f::MatNum;
-                                      strict::Bool = false)
-    return carry_folds(pe) ? prior(pe; strict = strict) : prior(pe, f; strict = strict)
+                                      strict::Bool = false,
+                                      fill_labels::Option{<:FactorFillLabels} = nothing)
+    return if carry_folds(pe)
+        prior(pe; strict = strict, fill_labels = fill_labels)
+    else
+        prior(pe, f; strict = strict, fill_labels = fill_labels)
+    end
 end
 """
 $(DocStringExtensions.TYPEDEF)

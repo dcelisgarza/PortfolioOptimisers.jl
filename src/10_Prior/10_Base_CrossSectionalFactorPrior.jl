@@ -1128,7 +1128,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Read an Unfitted Factor Return as a gap of the factor prior.
 
-This is the default Unfitted Return Mask of a [`CrossSectionalFactorPrior`](@ref). The stated value of the return is not an observation of the factor, so the prior gives `pe` and `f_mp` a `NaN` there. A mask-aware `pe`, such as the default, estimates the moments of the factor from the observations it has. A plain `pe` states no moment for the factor, so the assets that load on it leave the Investable Mask, as for a gap of an observed factor.
+This is the default Unfitted Return Mask of a [`CrossSectionalFactorPrior`](@ref). The stated value of the return is not an observation of the factor, so the prior gives `pe` and `f_mp` a `NaN` there. A mask-aware `pe`, such as the default, estimates the moments of the factor from the observations it has.
+
+It fills each gap with zero in its scenarios, see [`scenario_fill`](@ref). The scenarios of every asset that loads on the factor at the latest observation read that zero. Its notice names the factor, and `strict = true` refuses the fill. A plain `pe` states no moment for the factor, so the assets that load on it leave the Investable Mask, as for a gap of an observed factor.
 
 !!! warning
 

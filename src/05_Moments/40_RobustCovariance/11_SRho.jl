@@ -256,7 +256,9 @@ The R package `rrcov`, version 1.7-7, with `method = "rocke"`, gives the same es
 
     The rho gives the weight zero to each observation outside ``1 - \\gamma \\le t \\le 1 + \\gamma``. On a window that is short against the number ``p`` of assets, the I-steps from a start can keep only ``p`` observations of positive weight or fewer. Their weighted scatter is then singular.
 
-    Such a start is degenerate. Under the default rule `degenerate = DropDegenerateStart()` of [`SCovariance`](@ref), the search drops it, see [`AbstractDegenerateStartRule`](@ref). When it drops every start, [`SCovariance`](@ref) and [`MMCovariance`](@ref) raise a [`SingularFitError`](@ref). With the default `arp` and `bdp`, the search dropped every start on 4 of 9 probed windows of 5 assets and 7 to 15 observations. It did so on 14 of 17 windows of 8 assets and 10 to 26 observations. [`BisquareRho`](@ref) or a longer window avoids the raise.
+    Such a start is degenerate. Under the default rule `degenerate = DropDegenerateStart()` of [`SCovariance`](@ref), the search drops it, see [`AbstractDegenerateStartRule`](@ref). When it drops every start, [`SCovariance`](@ref) and [`MMCovariance`](@ref) raise a [`SingularFitError`](@ref).
+
+    A probe fitted ten normal windows for each number of observations, with the default `arp`, `bdp` and search. The search dropped every start on 6 of 90 windows of 5 assets and 7 to 15 observations. It did so on 26 of 150 windows of 8 assets and 10 to 24 observations. [`BisquareRho`](@ref) or a longer window avoids the raise.
 
 # Mathematical definition
 

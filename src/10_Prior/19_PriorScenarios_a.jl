@@ -34,8 +34,20 @@ It states the consequence at each of the four consumers that a census of the rea
 
 The limit it names is the estimator's own, after [`resolve_fill_limit`](@ref). A `fill_limit` of `nothing` demands every observation of every investable asset, so the message says so rather than printing a share no caller chose.
 
+[`scenario_fill`](@ref) calls the method with `labels` and `X`. With `labels = nothing`, it writes the message of the assets. With [`FactorFillLabels`](@ref), the columns of `X` are the factors that the factor prior of a [`CrossSectionalFactorPrior`](@ref) reads, and the message names them. When the labels do not cover the columns of `X`, the method writes the message of the assets.
+
+The message of the factors counts the gaps whose stated factor return is finite. The regression states such a return with no data in three cases:
+
+  - No asset of positive weight loads on the factor at that observation.
+  - The factor is an Unseen Member.
+  - [`DependentColumnDrop`](@ref) dropped its column.
+
+The default `ufmask = MaskedUnfittedReturn()` reads these returns as gaps. The other gaps are gaps of the factor returns, such as an observed factor whose series starts late. The zero of the fill enters the scenarios of every asset that loads on the factor. The message names `ufmask = UnmaskedUnfittedReturn()`, which reads the stated returns as observations.
+
 # Arguments
 
+  - `labels`: The [`FactorFillLabels`](@ref) of the factors that `X` holds, or `nothing` for assets.
+  - `X`: The returns matrix that the fill reads, `observations × columns`.
   - `filled`: The `(observation, asset)` pairs [`scenario_fill_pairs`](@ref) found.
   - `wi`: The index of the worst investable column, the one with the most filled entries.
   - `worst`: The share of its own observations that column's fill invented.
@@ -53,6 +65,7 @@ The limit it names is the estimator's own, after [`resolve_fill_limit`](@ref). A
   - [`resolve_fill_limit`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`strict_diagnostic`](@ref)
+  - [`FactorFillLabels`](@ref)
 """
 function scenario_fill_msg(filled::AbstractVector{<:Tuple{Integer, Integer}}, wi::Integer,
                            worst::Real, frac::Real, fill_limit::Option{<:Real})
@@ -1393,9 +1406,11 @@ function scenario_prior(pe::CrossSectionalFactorPrior, w, pr::Option{<:AbstractP
         f, rs, kw = cross_sectional_factor_scenarios(pe, X, F, pnl; kwargs...)
         fpe = scenario_factory(pe.pe, w, pf, f, nothing, nothing; strict = strict)
         fi = unfitted_factor_returns(pe.ufmask, rs.fit.csr.uf, rs.ca.f)
+        fl = FactorFillLabels(rs.fit.csr.uf, rs.lv, rs.ca.nf, rs.ca.fcb)
         f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp, fi,
                                                                          rs.lv;
                                                                          strict = strict,
+                                                                         fill_labels = fl,
                                                                          kw...), pf)
         return cross_sectional_assemble(pe, f_pr, rs.ca, rs.fit, rs.rde;
                                         cache_reg = cache_reg, kw...)
@@ -1404,8 +1419,10 @@ function scenario_prior(pe::CrossSectionalFactorPrior, w, pr::Option{<:AbstractP
     kw = Base.structdiff(values(kwargs), NamedTuple{(:ne, :E, :iv, :ivpa, :ts)})
     (; fi, f, lv) = cross_sectional_cached_scenarios(pe, rr)
     fpe = scenario_factory(pe.pe, w, pf, f, nothing, nothing; strict = strict)
+    fl = FactorFillLabels(rr.csr.uf, lv, rr.nf, rr.fcb)
     f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp, fi, lv;
                                                                      strict = strict,
+                                                                     fill_labels = fl,
                                                                      kw...), pf)
     (; g, ap) = cross_sectional_forecast_split(pe.ofit, rr.rf, rr, pe.cre)
     sp = SplitReturnForecast(rr.rf, g, ap, rr.hist)

@@ -237,6 +237,52 @@ pretty_table(DataFrame("max |predicted returns difference|" =>
              formatters = [numfmt], title = "Largest difference of the predicted returns")
 
 #=
+## 6. The prior, one batch of rows at a time
+
+A walk-forward fits the prior from nothing in every fold. When rows arrive over time, you can add
+them to a fitted prior instead. [`partial_fit!`](@ref) takes the new rows of the returns, panel
+included, and returns the prior with its state, and `prior` with no data gives the moments. The
+step adds the new rows to each part that can take them, and fits the rest again.
+
+The idiosyncratic variance estimator `ve` can be any estimator that takes rows this way. We try the
+default and two others, over 300 rows and then two batches of 100, and compare with one fit on all
+500.
+=#
+
+function with_ve(ve)
+    return CrossSectionalFactorPrior(; factors = factors,
+                                     families = ["industry" => nothing],
+                                     neutralise = ["style" => "industry"],
+                                     wa = BlendedInverseVarianceWeights(; lambda = 0.5),
+                                     rfe = pe.rfe, lambda = 1.0, c = 1.0, ve = ve)
+end
+
+ves = ["The default" => pe.ve,
+       "ExpWeightedVariance" => ExpWeightedVariance(; centring = PreCentred()),
+       "SimpleVariance with a CoveragePolicy" => SimpleVariance(; cvg = CoveragePolicy())]
+
+function batch_against_rows(ve)
+    est = with_ve(ve)
+    for rows in (1:300, 301:400, 401:500)
+        est = partial_fit!(est, PortfolioOptimisers.port_opt_view(rd, rows, :))
+    end
+    online = prior(est)
+    batch = prior(with_ve(ve), rd)
+    return maximum(abs, online.mu - batch.mu), maximum(abs, online.sigma - batch.sigma)
+end
+
+differences = [batch_against_rows(ve) for (_, ve) in ves]
+
+pretty_table(DataFrame("ve" => first.(ves), "max |mu difference|" => first.(differences),
+                       "max |sigma difference|" => last.(differences));
+             formatters = [numfmt], title = "Rows in batches against one fit")
+
+@assert all(d -> maximum(d) < 1e-12, differences)
+
+#=
+The two routes give the same moments, so you can keep the state of the prior between runs and give
+it only the new rows.
+
 ## Where to go next
 
   - [Cross-sectional factor model, end to end](@ref example-cross-sectional-factor-model-end-to-end) is the long

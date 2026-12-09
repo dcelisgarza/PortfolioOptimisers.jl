@@ -14,6 +14,7 @@ PortfolioOptimisers.srho_fit
 PortfolioOptimisers.s_search
 PortfolioOptimisers.fasts_random_start
 PortfolioOptimisers.shape_converged
+PortfolioOptimisers.s_descent_step
 PortfolioOptimisers.weighted_shape
 PortfolioOptimisers.weighted_scatter
 PortfolioOptimisers.unit_determinant!
