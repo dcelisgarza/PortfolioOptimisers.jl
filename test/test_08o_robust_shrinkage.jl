@@ -1025,13 +1025,20 @@ end
         @test POR.joint_fit_floor(r1, pn, W, w, nothing) == (r1, nothing)
         # No intensity below one converges: the rule keeps its intensity, and the fit warns as
         # before, with no raise.
-        X = randn(StableRNG(2), 3, 10) ./ 100
+        X = randn(StableRNG(9), 3, 10) ./ 100
         w = eweights(1:3, 0.3)
         ce = TylerCovariance(; w,
                              shr = TylerShrinkage(; alg = pn,
                                                   intensity = OracleIntensity()))
         res = @test_logs (:warn, r"did not converge") match_mode=:any StatsAPI.fit(ce, X)
         @test 0 < res.intensity < 1
+        # On another window the iterations at the intensity of the rule stall on observation
+        # 3, which the others hold in balance. The fit keeps that vertex, with the shape fitted
+        # about it without it, and does not warn.
+        X = randn(StableRNG(2), 3, 10) ./ 100
+        res = @test_logs StatsAPI.fit(ce, X)
+        @test 0 < res.intensity < 1
+        @test minimum(res.d2) < sqrt(eps()) * median(res.d2)
         # A rule can give the intensity one, at which the joint fit need not converge. The
         # search above it then has an empty interval, and makes no probe, each of which would
         # solve a fixed point that does not converge.
@@ -1087,7 +1094,8 @@ end
         # Windows at whose intensity of the pilot centre the joint fit fails: n <= p, where
         # that intensity is at or below the bound of the joint fit, and n > p, where the
         # location approaches an observation. With heavy weights, the joint fit there is not
-        # singular and does not converge. In the last two the joint fit converges there.
+        # singular, and its iterations stall on an observation that the others do not hold in
+        # balance, so the fit fails. In the last two the joint fit converges there.
         X45 = randn(StableRNG(2), 4, 5) ./ 100
         X53 = randn(StableRNG(1), 5, 3) ./ 100
         Y53 = randn(StableRNG(3051), 5, 3) ./ 100
@@ -1102,7 +1110,7 @@ end
         W610 = target_coordinates(X610, w610)
         r610 = pilot(X610, pn, w610)
         @test r610 > tib(W610, w610, false)
-        @test !last(POR.tyler_steps(W610, w610, nothing, POR.ShapeShrinkage(pn, r610)))
+        @test isnothing(POR.tyler_steps(W610, w610, nothing, POR.ShapeShrinkage(pn, r610)))
         @test 0 < pilot(X45, tn) < 1
         @test !isnothing(joint(X45, tn, pilot(X45, tn)))
         @test !isnothing(joint(X53, tn, pilot(X53, tn)))
