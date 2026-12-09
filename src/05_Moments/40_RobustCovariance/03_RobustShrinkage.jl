@@ -276,7 +276,7 @@ Takes the oracle intensity of the work that gives the form of the shrunk Tyler s
 Each form of [`TylerShrinkage`](@ref) has its own oracle, the intensity of the smallest mean squared error when the weights of the fixed point read the true scatter.
 
   - [`TraceNormalisedShrinkage`](@ref): Equation 13 of [chen2011](@cite), with the normalised sample covariance of its Equation 14.
-  - [`PenalisedShrinkage`](@ref): Theorem 4 of [ollila2014](@cite) in the real case, with the Tyler shape when the sample gives one. Otherwise, the pilot is the penalised shape at the middle of the interval of the intensities at which it exists. That work leaves the choice of that pilot open.
+  - [`PenalisedShrinkage`](@ref): Theorem 4 of [ollila2014](@cite) in the real case, with the Tyler shape when the sample gives one. Otherwise, the pilot is the penalised shape at the middle of the interval of the intensities at which it exists. That work leaves the choice of that pilot open. The rule reads that interval from [`line_intensity_bound`](@ref). A run of equal rows lies on a line through the centre. At a share of ``1/p`` of the weight or more, the sample gives no Tyler shape.
 
 # Mathematical definition
 

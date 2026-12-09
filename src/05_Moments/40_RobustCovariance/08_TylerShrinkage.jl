@@ -145,9 +145,11 @@ The map to the coordinates of the target can leave the two directions of a media
 
 About a centre off the hull, the method also reads the lines through the centre. Rows of equal or opposite directions lie on one line. When two of four observations are the middle pair of each column, they are opposite about the median. Equal rows, such as days with no return, have one direction too.
 
-Let ``w_L`` be the largest weight of a line, and ``W'`` the weight of the observations away from the centre. The line holds ``w_L`` of ``W'``, so the bound is at least ``1 - W'/(p w_L)``. In general position the line holds one observation, and the bound is that of the weights.
+Let ``w_L`` be the largest weight of a line, see [`line_weight`](@ref), and ``W'`` the weight of the observations away from the centre. The line holds ``w_L`` of ``W'``, so the bound is at least ``1 - W'/(p w_L)``. In general position the line holds one observation, and the bound is that of the weights.
 
-The method reads no other subspace. A plane that holds more than its share of the weight raises the bound further. Equal rows with ``n > p`` or about a centre in the hull also raise it. The bound is then below the intensity at which the shape exists.
+The method reads three subspaces alone: the line of one observation, the span of the observations, and the lines through a centre off the hull. It reads the last two with ``n \\le p`` only. A plane that holds more than its share of the weight raises the bound further. Equal rows with ``n > p`` or about a centre in the hull also raise it. The bound is then below the intensity at which the shape exists.
+
+[`line_intensity_bound`](@ref) also reads the lines through the centre with ``n > p``. The rules of the intensity that read the shape at the centre zero read that bound.
 
 # Arguments
 
@@ -204,22 +206,99 @@ function tyler_intensity_bound(W::MatNum, wt::VecNum, off_hull::Option{Bool} = t
     if !isequal(off_hull, true) || isempty(away)
         return lo
     end
-    # A line through the centre holds the rows of equal or opposite directions (#2722). The
-    # rank reads two such rows as one dimension when their angle is below `2 sqrt(eps)`. An
+    # A line through the centre holds the rows of equal or opposite directions (#2722). An
     # observation at the centre leaves the sums of the fit, so it adds no weight.
-    Z = permutedims(view(Y, away, :))
     v = wt[findall(!iszero, wt)][away]
-    tol2 = 4 * eps(real(eltype(Z)))
-    # The products of the directions keep the pairs at an angle below 60 degrees, or above
-    # 120, so the exact gap is read for few pairs. A product near one loses the small angle
-    # to rounding, which the gap keeps.
-    G = transpose(Z) * Z
+    return max(lo, one(lo) - sum(v) / (p * line_weight(permutedims(view(Y, away, :)), v)))
+end
+"""
+    line_weight(Z::MatNum, v::VecNum) -> Number
+
+Returns the largest weight of a line through the centre, over the directions of the observations away from the centre.
+
+The shape of Tyler reads the direction of each centred observation alone, and its sign does not matter. The observations of equal or opposite directions thus lie on one line through the centre, a subspace of dimension one. Equal rows have one direction. Positive and negative multiples of one centred row lie on its line too, such as the days on which one asset moves alone.
+
+Two unit directions lie on one line when the squared gap between them is at most `4 eps`. The function reads the gap to the second direction and to its opposite, and takes the smaller. Their angle is then below `2 sqrt(eps)`, and the rank of [`tyler_intensity_bound`](@ref) reads them as one dimension. The weight of the line of a direction is the sum of the weights of the directions on it. The function returns the largest such sum.
+
+The function sorts the directions by the absolute value of their projection on a fixed unit vector. Two directions on one line have projections within `2 sqrt(eps)`, plus a rounding error. The function thus reads the gap of each direction only to the directions whose projections lie within `4 sqrt(eps)` of its own. A sort costs ``O(k \\log k)`` for ``k`` directions, and in general position each direction then reads few others. A line of ``m`` directions costs ``O(m^2 p)``.
+
+# Arguments
+
+  - `Z`: The unit directions of the centred observations away from the centre, `assets × observations`.
+  - `v`: The weight of each direction.
+
+# Returns
+
+  - `wl::Number`: The largest weight of a line.
+
+# Related
+
+  - [`tyler_intensity_bound`](@ref)
+  - [`line_intensity_bound`](@ref)
+"""
+function line_weight(Z::MatNum, v::VecNum)
+    T = real(eltype(Z))
+    tol2 = 4 * eps(T)
+    del = 2 * sqrt(tol2)
+    # The vector has the entries `sqrt(j)`, which differ, so the directions of the axes have
+    # distinct projections. Its squared norm is `p (p + 1)/2`.
+    p = size(Z, 1)
+    gn = sqrt(p * (p + 1) * one(T) / 2)
+    t = [abs(sum(j -> Z[j, i] * sqrt(j * one(T)), axes(Z, 1))) / gn for i in axes(Z, 2)]
+    ord = sortperm(t)
+    ts = view(t, ord)
     gap(i, j) = min(sum(k -> abs2(Z[k, i] - Z[k, j]), axes(Z, 1)),
                     sum(k -> abs2(Z[k, i] + Z[k, j]), axes(Z, 1)))
-    on_line(i, j) = 2 * abs(G[j, i]) >= one(eltype(G)) && gap(i, j) <= tol2
-    wl = maximum(i -> sum(j -> on_line(i, j) ? v[j] : zero(eltype(v)), axes(Z, 2)),
-                 axes(Z, 2))
-    return max(lo, one(lo) - sum(v) / (p * wl))
+    return maximum(eachindex(ord)) do a
+        i = ord[a]
+        near = searchsortedfirst(ts, ts[a] - del):searchsortedlast(ts, ts[a] + del)
+        return sum(b -> gap(i, ord[b]) <= tol2 ? v[ord[b]] : zero(eltype(v)), near)
+    end
+end
+"""
+    line_intensity_bound(W::MatNum, wt::VecNum) -> Number
+
+Returns the intensity above which the shape of [`PenalisedShrinkage`](@ref) at the centre zero exists, read with the lines through the centre for every ``n``.
+
+The bound is the one of [`tyler_intensity_bound`](@ref) about a centre off the hull. With more observations than assets, that bound reads no line. The function then also reads the largest weight ``w_L`` of a line through the centre, see [`line_weight`](@ref).
+
+Let ``W'`` be the weight of the observations away from the centre. A line holds a subspace of dimension one, so Theorem 3 of [ollila2014](@cite) needs the intensity above ``1 - W'/(p \\, w_L)``. A run of equal rows away from the centre gives such a line, such as days with no return about a centre at the median. It needs an intensity above zero once it holds a share ``1/p`` of the weight. In general position each line holds one observation, and the bound is that of [`tyler_intensity_bound`](@ref).
+
+Each rule of the intensity that reads a shape at the centre zero reads this bound. These are the pilot of [`OracleIntensity`](@ref), and the search of [`penalised_intensity`](@ref) for [`SphericityIntensity`](@ref) and [`AsymptoticIntensity`](@ref). The bound that refuses a fixed intensity is the one of [`tyler_intensity_bound`](@ref).
+
+# Arguments
+
+  - `W`: The centred data, `observations × assets`, with the centre of the fit at zero.
+  - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
+
+# Returns
+
+  - `lo::Number`: The bound, at most one.
+
+# Related
+
+  - [`tyler_intensity_bound`](@ref)
+  - [`line_weight`](@ref)
+  - [`tyler_intensity`](@ref)
+
+# References
+
+  - $(ref_dict[:ollila2014]) Section V, Theorem 3.
+"""
+function line_intensity_bound(W::MatNum, wt::VecNum)
+    lo = tyler_intensity_bound(W, wt)
+    p = size(W, 2)
+    if count(!iszero, wt) <= p
+        return lo
+    end
+    nrm = sqrt.(vec(sum(abs2, W; dims = 2)))
+    away = findall(i -> !iszero(wt[i]) && !iszero(nrm[i]), eachindex(wt, nrm))
+    if isempty(away)
+        return lo
+    end
+    v = wt[away]
+    Z = transpose(view(W, away, :) ./ view(nrm, away))
+    return max(lo, one(lo) - sum(v) / (p * line_weight(Z, v)))
 end
 """
     assert_tyler_intensity(alg::AbstractTylerShrinkageAlgorithm, rho::Number, W::MatNum,
@@ -396,9 +475,10 @@ function penalised_intensity(weight::Number, W::MatNum,
         V = tyler_shape(ShapeShrinkage(PenalisedShrinkage(), rho), W, w)
         return rho * p >= weight * LinearAlgebra.tr(V)
     end
+    # The search reads shapes that exist only above the bound of the lines (#2744).
     return first(smallest_intensity(t -> reaches(t) || nothing,
-                                    tyler_intensity_bound(W,
-                                                          observation_weight_vector(W, w))))
+                                    line_intensity_bound(W,
+                                                         observation_weight_vector(W, w))))
 end
 """
     tyler_intensity(rho::Number, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
@@ -421,7 +501,9 @@ A number is the intensity. Each rule states its formula under `# Mathematical de
 
 One asset has one shape, which every intensity gives. The formulas of [`SphericityIntensity`](@ref) and [`OracleIntensity`](@ref) are then zero over zero, and the two rules return one.
 
-[`tyler_fit`](@ref) calls the method with the centre of its fit, `nothing` for the joint location. A number, [`SphericityIntensity`](@ref), [`OracleIntensity`](@ref) and [`AsymptoticIntensity`](@ref) do not read the centre. [`assert_tyler_intensity`](@ref) then refuses an intensity at or below the bound of the fit, see [`tyler_intensity_bound`](@ref).
+[`tyler_fit`](@ref) calls the method with the centre of its fit, `nothing` for the joint location. A number, [`SphericityIntensity`](@ref) and [`AsymptoticIntensity`](@ref) do not read the centre, and [`OracleIntensity`](@ref) reads only whether it is fixed. [`assert_tyler_intensity`](@ref) then refuses an intensity at or below the bound of the fit, see [`tyler_intensity_bound`](@ref).
+
+With [`PenalisedShrinkage`](@ref), [`SphericityIntensity`](@ref), [`OracleIntensity`](@ref) and [`AsymptoticIntensity`](@ref) read the shapes at the centre zero above the bound of [`line_intensity_bound`](@ref). That bound also reads the lines through the centre with more observations than assets.
 
 [`ConditionNumberIntensity`](@ref) reads the shapes at the centre zero, see [`condition_reached`](@ref). Its search is the one of [`condition_search`](@ref), from the start of [`search_start`](@ref). With a fixed centre, [`tyler_fit`](@ref) takes the same search from [`joint_fit_floor`](@ref), which keeps the fit at the intensity.
 
@@ -436,6 +518,10 @@ With no fixed centre, [`tyler_fit`](@ref) raises the intensity of every other ru
   - `W`: The centred data, in the coordinates that turn the target into the identity matrix.
   - `w`: The observation weights, or `nothing`.
   - `centre`: The centre of the fit, zero in the coordinates of `W`, or `nothing` for the joint location.
+
+# Validation
+
+  - [`OracleIntensity`](@ref) with [`PenalisedShrinkage`](@ref) and a fixed centre: the intensity is above the bound of [`line_intensity_bound`](@ref). Otherwise, the shape of the fit does not exist, and the method raises a [`SingularFitError`](@ref), see [`penalised_oracle`](@ref).
 
 # Returns
 
@@ -1010,12 +1096,51 @@ function tyler_intensity(::OracleIntensity, ::TraceNormalisedShrinkage, W::MatNu
     return clamp(rho, zero(rho), one(rho))
 end
 function tyler_intensity(::OracleIntensity, ::PenalisedShrinkage, W::MatNum,
-                         w::Option{<:StatsBase.AbstractWeights}, ::Option{<:VecNum})
+                         w::Option{<:StatsBase.AbstractWeights}, ::Nothing)
+    return first(penalised_oracle(W, w))
+end
+function tyler_intensity(::OracleIntensity, ::PenalisedShrinkage, W::MatNum,
+                         w::Option{<:StatsBase.AbstractWeights}, ::VecNum)
+    rho, lo = penalised_oracle(W, w)
+    @argcheck(rho > lo,
+              SingularFitError("`OracleIntensity` gives the intensity $rho on this sample, at or below the bound $lo above which the shape of `PenalisedShrinkage` exists at the fixed centre. A line through the centre, such as a run of equal rows, holds too large a share of the weight. Use another rule, such as `ConditionNumberIntensity()`, `TraceNormalisedShrinkage`, or the joint location with `me = nothing`"))
+    return rho
+end
+"""
+    penalised_oracle(W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Tuple{Number, Number}
+
+Returns the intensity of [`OracleIntensity`](@ref) for [`PenalisedShrinkage`](@ref), and the bound of its pilot.
+
+The pilot is the Tyler shape at the centre zero when the bound `lo` of [`line_intensity_bound`](@ref) is negative. Otherwise, the Tyler shape does not exist. The pilot is then the penalised shape at `(1 + lo)/2`, the middle of the interval of the intensities at which it exists. The bound reads the lines through the centre. A run of equal rows away from the centre with a share ``1/p`` of the weight or more thus gives a shrunk pilot. The formula is the one of [`OracleIntensity`](@ref).
+
+With a fixed centre, [`tyler_intensity`](@ref) refuses an intensity at or below `lo`, at which the shape of the fit does not exist. With the joint location, [`joint_fit_floor`](@ref) climbs from the intensity to a fit that converges.
+
+# Arguments
+
+  - `W`: The centred data, in the coordinates that turn the target into the identity matrix.
+  - `w`: The observation weights, or `nothing`.
+
+# Returns
+
+  - `(rho, lo)`: The intensity, and the bound of [`line_intensity_bound`](@ref). With one asset, every intensity gives the one shape, and the function returns one and the bound zero.
+
+# Related
+
+  - [`OracleIntensity`](@ref)
+  - [`tyler_intensity`](@ref)
+  - [`line_intensity_bound`](@ref)
+
+# References
+
+  - $(ref_dict[:ollila2014]) Section V-A, Theorem 4.
+"""
+function penalised_oracle(W::MatNum, w::Option{<:StatsBase.AbstractWeights})
     n, p = observation_weight_count(w, size(W, 1)), size(W, 2)
     if isone(p)
-        return one(eltype(W))
+        return one(eltype(W)), zero(eltype(W))
     end
-    lo = tyler_intensity_bound(W, observation_weight_vector(W, w))
+    # The pilot exists only above the bound of the lines through the centre (#2744).
+    lo = line_intensity_bound(W, observation_weight_vector(W, w))
     V = if lo < zero(lo)
         tyler_shape(nothing, W, w)
     else
@@ -1025,7 +1150,7 @@ function tyler_intensity(::OracleIntensity, ::PenalisedShrinkage, W::MatNum,
     # The eigenvalues of the inverse of the pilot, scaled to the trace `p`.
     s = p / sum(iv)
     a = p - 2 + p * sum(inv, iv) / s
-    return a / (a + n * (p + 2) * (s^2 * sum(abs2, iv) / p - 1))
+    return a / (a + n * (p + 2) * (s^2 * sum(abs2, iv) / p - 1)), lo
 end
 """
     asymptotic_weight(W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Number

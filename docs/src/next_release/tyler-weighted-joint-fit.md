@@ -1,5 +1,5 @@
 ```@meta
-Description = "Migration: a weighted TylerCovariance with no fixed centre reads the share of the largest weight, and a joint fit on an unbalanced observation raises."
+Description = "Migration: a weighted TylerCovariance with no fixed centre reads the largest weight, a vertex fit raises, and so can OracleIntensity on a run of equal rows."
 ```
 
 # [A weighted Tyler fit with no fixed centre](@id migration-next-tyler-weighted-joint-fit)
@@ -9,3 +9,5 @@ A `TylerCovariance` with no fixed centre (`me = nothing`) solves the location wi
 - **A fixed intensity of `PenalisedShrinkage` at or below the new bound** raises a `DomainError` that names the bound, before the fit. The previous release refused only the intensities at or below `max(1 - W/(p w_max), 1 - (n - 1)/p)`, and with more observations than assets only the first term. Between the two bounds it could return a fit on the observation of the largest weight. A prior reads the cause before its fit and gives the `NaN` estimate.
 - **A fixed intensity at which the joint location converges on an observation that the others do not hold in balance** raises a `SingularFitError` that names the cause, with either form of the shrinkage. So does `ConditionNumberIntensity(; joint_fit = nothing)` on such a fit. The previous release returned the fit on that observation. Fix the centre with `me`, or use a larger intensity.
 - **`TylerCovariance` with no shrinkage (`shr = nothing`)** raises a `DomainError` before the fit when the weights give one observation too large a share: about the joint location when `W - w_max < p w_max`, and about a fixed centre when `W <= p w_max`. The previous release could warn that the fit did not converge and return the last iterate. A prior reads the cause before its fit.
+
+`OracleIntensity` with `PenalisedShrinkage` and a fixed centre (`me`) also raises in a new case: a `SingularFitError` when its intensity is at or below the bound of a line through the centre. A run of equal rows away from the centre gives such a line, such as days with no return about a centre at the median. Its bound is `1 - W'/(p w_L)`, where `w_L` is the weight of the run and `W'` the weight of the observations away from the centre. The previous release read its pilot from the Tyler shape. That shape does not exist once the run holds a share of `1/p` of the weight, and the rule returned an intensity near one. A prior catches the error and gives the `NaN` estimate. Use another rule, such as `ConditionNumberIntensity()`, or the joint location with `me = nothing`.

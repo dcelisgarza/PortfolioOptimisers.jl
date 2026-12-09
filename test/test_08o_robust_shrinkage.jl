@@ -1419,6 +1419,97 @@ end
         zero_tn = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
         @test_throws "Fix the centre with `me`" cov(zero_tn, Y)
     end
+    @testset "The rules read the lines through the centre with more observations than assets (#2744)" begin
+        # The largest weight of a line is the largest star of directions equal or opposite to
+        # one direction, to a squared gap of `4 eps`.
+        function star_weight(Z, v)
+            gap(i, j) = min(sum(abs2, Z[:, i] - Z[:, j]), sum(abs2, Z[:, i] + Z[:, j]))
+            return maximum(i -> sum(j -> gap(i, j) <= 4 * eps() ? v[j] : 0.0, axes(Z, 2)),
+                           axes(Z, 2))
+        end
+        units(W) = permutedims(signs(W))
+        u = randn(StableRNG(11), 4)
+        # Multiples of one direction of both signs, and a pair opposite to a rounding error.
+        a = target_coordinates(randn(StableRNG(1), 2, 4))
+        Wl = vcat(u', -0.5 .* u', 3 .* u', a, randn(StableRNG(12), 20, 4))
+        vl = vcat(1.0, 2.0, 0.5, ones(22))
+        @test POR.line_weight(units(Wl), vl) == star_weight(units(Wl), vl) == 3.5
+        @test POR.line_weight(units(a), ones(2)) == 2
+        for seed in 1:20
+            Wr = randn(StableRNG(seed), 30, 5)
+            Wr[1:4, :] .= Wr[30:30, :] .* [1.0, -2.0, 0.25, 7.0]
+            vr = rand(StableRNG(seed), 30)
+            @test POR.line_weight(units(Wr), vr) ≈ star_weight(units(Wr), vr)
+            @test POR.line_weight(units(Wr), vr) ≈ sum(vr[[1, 2, 3, 4, 30]])
+        end
+        # The bound of the lines with `n > p`. An observation at the centre leaves the sums of
+        # the fit, so it adds no weight.
+        @test POR.line_intensity_bound(Wl, vl) ≈ 1 - sum(vl) / (4 * 3.5)
+        @test POR.line_intensity_bound(vcat(zeros(3, 4), Wl), vcat(ones(3), vl)) ≈
+              1 - sum(vl) / (4 * 3.5)
+        # In general position, and with no observation away from the centre, it is the bound
+        # of `tyler_intensity_bound`, which reads no line with `n > p` (#2722).
+        Wg = randn(StableRNG(13), 30, 4)
+        @test POR.line_intensity_bound(Wg, ones(30)) ==
+              POR.tyler_intensity_bound(Wg, ones(30)) ==
+              tib(Wg, nothing)
+        @test POR.tyler_intensity_bound(Wl, vl) == tib(Wl, aweights(vl))
+        @test POR.line_intensity_bound(zeros(12, 3), ones(12)) ==
+              POR.tyler_intensity_bound(zeros(12, 3), ones(12))
+        # The window of the issue: 250 x 10, with rows 1 to 30 equal to row 250. The 31 equal
+        # rows hold a share of 0.124 > 1/p on one line through the median, so the Tyler shape
+        # at the median does not exist. The pilot of `OracleIntensity` with
+        # `PenalisedShrinkage` was that shape, which gave the intensity 0.9999995.
+        X = shrinkage_test_sample(StableRNG(1), 250, 10, 0)[1] ./ 100
+        pen(r; kw...) = TylerCovariance(;
+                                        shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                             intensity = r), kw...)
+        med = MedianExpectedReturns()
+        oracle0 = StatsAPI.fit(pen(OracleIntensity()), X).intensity
+        @test oracle0 ≈ 0.22735 atol = 1e-5
+        @test POR.line_intensity_bound(target_coordinates(X), ones(250)) ==
+              POR.tyler_intensity_bound(target_coordinates(X), ones(250))
+        with_run(k) = (Y = copy(X); Y[1:k, :] .= transpose(X[250, :]); Y)
+        X30 = with_run(30)
+        W30 = target_coordinates(X30)
+        @test POR.line_intensity_bound(W30, ones(250)) ≈ 1 - 250 / (10 * 31)
+        @test POR.tyler_intensity_bound(W30, ones(250)) < 0
+        for me in (nothing, med)
+            res = @test_nowarn StatsAPI.fit(pen(OracleIntensity(); me), X30)
+            @test 1 - 250 / 310 < res.intensity < 0.5
+        end
+        # A share of 21/250 < 1/p keeps the Tyler shape as the pilot, and 25/250 = 1/p does
+        # not, at which the pilot did not converge and the intensity was 0.935.
+        @test StatsAPI.fit(pen(OracleIntensity()), with_run(20)).intensity ≈ 0.18809 atol = 1e-5
+        X24 = with_run(24)
+        @test POR.line_intensity_bound(target_coordinates(X24), ones(250)) ≈ 0 atol = 1e-12
+        res = @test_nowarn StatsAPI.fit(pen(OracleIntensity()), X24)
+        @test res.intensity < 0.5
+        # The search of `SphericityIntensity` and `AsymptoticIntensity` starts at the bound of
+        # the lines. From zero it solved a shape below it, which became singular.
+        X40 = with_run(40)
+        lo40 = POR.line_intensity_bound(target_coordinates(X40), ones(250))
+        @test lo40 ≈ 1 - 250 / (10 * 41)
+        for rule in (SphericityIntensity(), AsymptoticIntensity()), me in (nothing, med)
+            res = @test_nowarn StatsAPI.fit(pen(rule; me), X40)
+            @test res.intensity > lo40
+        end
+        # About a fixed centre, an intensity of `OracleIntensity` at or below the bound of the
+        # lines has no shape. The rule raises the error that a prior catches. The joint
+        # location climbs to a fit that converges.
+        X60 = with_run(60)
+        lo60 = POR.line_intensity_bound(target_coordinates(X60), ones(250))
+        fixed60 = pen(OracleIntensity(); me = med)
+        cause = r"`OracleIntensity` gives the intensity 0\.\d+ on this sample, at or below the bound"
+        @test_throws cause StatsAPI.fit(fixed60, X60)
+        res = @test_nowarn StatsAPI.fit(pen(OracleIntensity()), X60)
+        @test res.intensity > lo60
+        rd = ReturnsResult(; nx = string.(1:10), X = X60)
+        pr = @test_logs (:warn, cause) match_mode = :any prior(EmpiricalPrior(;
+                                                                              ce = fixed60),
+                                                               rd)
+        @test POR.prices_no_asset(pr)
+    end
     @testset "A rule of the user reads the centre of the fit (#2619)" begin
         X = randn(StableRNG(3), 30, 4)
         rule = CentreReadingIntensity(Union{Nothing, Vector{Float64}}[])
