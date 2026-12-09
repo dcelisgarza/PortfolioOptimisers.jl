@@ -671,6 +671,119 @@ end
             @test isposdef(@test_logs cov(ce, X))
         end
     end
+    @testset "The bound of the joint fit with weights, and fits on one observation (#2632)" begin
+        pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
+        rhoJ(wt, p) = 1 - (sum(wt) - maximum(wt)) / (p * maximum(wt))
+        # The bound of the joint location reads the share of the largest weight. With equal
+        # weights it is the bound of #2630 to the bit, also for weights that are not one.
+        for (n, p) in ((2, 5), (5, 10), (10, 10)), c in (1.0, 0.3, 0.1)
+            @test POR.tyler_intensity_bound(fill(c, n), p, nothing) === 1 - (n - 1) / p
+        end
+        # With equal weights and more observations than assets, it is the bound of a fixed
+        # centre: negative, and the fixed point exists with no shrinkage at n = p + 1.
+        for (n, p) in ((11, 10), (30, 10)), c in (1.0, 0.1)
+            @test POR.tyler_intensity_bound(fill(c, n), p, nothing) ===
+                  POR.tyler_intensity_bound(fill(c, n), p, true) <
+                  0
+            @test isnothing(POR.tyler_fit_message(nothing, fill(c, n), p, nothing))
+        end
+        # A fixed centre in the hull keeps the bound of #2630.
+        wt = collect(eweights(1:5, 0.1))
+        @test POR.tyler_intensity_bound(wt, 10, false) ≈ 0.6
+        @test POR.tyler_intensity_bound(wt, 10, nothing) ≈ rhoJ(wt, 10) ≈ 0.69049
+        # With more observations than assets, the bound of the joint fit is above the bound of
+        # a fixed centre, and a fixed intensity between them is refused before the fit.
+        X12 = randn(StableRNG(12), 12, 10) ./ 100
+        w12 = eweights(1:12, 0.3)
+        wt12 = POR.observation_weight_vector(X12, w12)
+        @test POR.tyler_intensity_bound(wt12, 10, true) ≈ 0.6713 atol = 1e-4
+        @test POR.tyler_intensity_bound(wt12, 10, nothing) ≈ rhoJ(wt12, 10)
+        @test rhoJ(wt12, 10) ≈ 0.7713 atol = 1e-4
+        pen(rho; kw...) = TylerCovariance(; w = w12, kw...,
+                                          shr = TylerShrinkage(; alg = pn, intensity = rho))
+        @test_throws "needs an intensity above 0.77" cov(pen(0.75), X12)
+        @test isposdef(cov(pen(0.75; me = MedianExpectedReturns()), X12))
+        # The rows of the issue. The joint location of the rule on `main` sat on the
+        # observation of the largest weight on rows 1, 5, 6 and 7. The rule now climbs to a
+        # fit whose location lies on no observation, at or above the intensity at which the
+        # joint fit exists. A root solve that does not iterate the fit found that intensity
+        # on a grid of 0.001.
+        rows = ((5, 10, 0.1, 0.7135), (7, 10, 0.1, 0.5865), (6, 10, 0.1, 0.6428),
+                (8, 10, 0.1, 0.5449), (4, 10, 0.3, 0.9440), (6, 10, 0.3, 0.8515),
+                (5, 20, 0.2, 0.8915), (9, 20, 0.05, 0.6830))
+        cn = ConditionNumberIntensity()
+        for (n, p, lam, exact) in rows
+            X = randn(StableRNG(12), n, p) ./ 100
+            w = eweights(1:n, lam)
+            W = target_coordinates(X, w)
+            wt = POR.observation_weight_vector(X, w)
+            @test exact > POR.tyler_intensity_bound(W, wt, nothing) ≈ rhoJ(wt, p)
+            rho, (mu, V) = POR.joint_fit_floor(cn, pn, W, w, nothing)
+            @test rho >= exact - 1e-3
+            d2 = sqdist(W, mu, V)
+            @test minimum(d2) > sqrt(eps()) * median(d2)
+            res = @test_logs StatsAPI.fit(TylerCovariance(; w,
+                                                          shr = TylerShrinkage(; alg = pn,
+                                                                               intensity = cn)),
+                                          X)
+            @test res.intensity == rho
+        end
+        # A fixed intensity at which the joint location converges on one observation raises.
+        X5 = randn(StableRNG(12), 5, 10) ./ 100
+        w5 = eweights(1:5, 0.1)
+        X4 = randn(StableRNG(12), 4, 10) ./ 100
+        for (alg, X, w) in ((pn, X5, w5), (tn, X4, eweights(1:4, 0.3)))
+            ce = TylerCovariance(; w, shr = TylerShrinkage(; alg, intensity = 0.7))
+            @test_throws "converged on one observation" cov(ce, X)
+        end
+        W5 = target_coordinates(X5, w5)
+        @test isnothing(POR.tyler_steps(W5, w5, nothing, POR.ShapeShrinkage(pn, 0.7)))
+        # The same intensity at a fixed centre fits.
+        @test POR.tyler_steps(W5, w5, zeros(10), POR.ShapeShrinkage(pn, 0.7))[3]
+        # A location on a run of equal rows is the spatial median of a point mass, which the
+        # fit keeps. The test of one observation does not refuse it.
+        X8 = randn(StableRNG(1), 8, 10) ./ 100
+        X8[1:3, :] .= 0
+        for shr in (TylerShrinkage(), TylerShrinkage(; intensity = 0.5))
+            res = @test_logs StatsAPI.fit(TylerCovariance(; shr), X8)
+            @test sort(res.d2)[3] < sqrt(eps()) * median(res.d2)
+        end
+        # With more observations than assets, a location on one observation is the weighted
+        # spatial median, which equal weights on two assets give at every intensity.
+        X20 = randn(StableRNG(3), 20, 2) ./ 100
+        for shr in (nothing, TylerShrinkage(), TylerShrinkage(; intensity = 0.9))
+            res = @test_logs StatsAPI.fit(TylerCovariance(; shr), X20)
+            @test minimum(res.d2) < sqrt(eps()) * median(res.d2)
+        end
+        # The answer of the test of one observation.
+        @test POR.on_one_observation([0.0, 1, 2, 3], ones(4), 1.5, 4)
+        @test !POR.on_one_observation([0.0, 1, 2, 3], ones(4), 1.5, 3)
+        @test POR.on_one_observation([0.0, 1, 2, 3], [1.0, 1, 1, 0], 1.5, 3)
+        @test !POR.on_one_observation([0.0, 0, 2, 3], ones(4), 1.5, 4)
+        @test POR.on_one_observation([0.0, 0, 2, 3], [1.0, 0, 1, 1], 1.5, 4)
+        @test !POR.on_one_observation([1e-6, 1, 2, 3], ones(4), 1.5, 4)
+        # With no shrinkage, a joint fit needs W - w_max >= p w_max, and a fixed centre needs
+        # W > p w_max. Weights that break either are refused before the fit, with the cause.
+        X60 = randn(StableRNG(12), 60, 10) ./ 100
+        w60 = eweights(1:60, 0.093)
+        wt60 = POR.observation_weight_vector(X60, w60)
+        @test sum(wt60) - maximum(wt60) < 10 * maximum(wt60) < sum(wt60)
+        @test_throws "less the largest weight w_max, to be at least p w_max" cov(TylerCovariance(;
+                                                                                                 w = w60),
+                                                                                 X60)
+        @test isposdef(@test_logs cov(TylerCovariance(; w = w60,
+                                                      me = MedianExpectedReturns()), X60))
+        w20 = eweights(1:60, 0.2)
+        @test_throws "to be larger than p w_max" cov(TylerCovariance(; w = w20,
+                                                                     me = MedianExpectedReturns()),
+                                                     X60)
+        @test_throws "to be larger than p w_max" cov(TylerCovariance(; w = w20), X60;
+                                                     mean = zeros(1, 10))
+        @test occursin("less the largest weight",
+                       POR.fit_rows_message(TylerCovariance(; w = w20), X60))
+        @test isnothing(POR.fit_rows_message(TylerCovariance(; w = w20,
+                                                             shr = TylerShrinkage()), X60))
+    end
     @testset "The trace-normalised rule of the condition number searches from zero (#2640)" begin
         # The trace-normalised shape exists at every intensity above zero, so the bisection
         # starts at zero, not at the bound of the penalised form. On these windows, one with

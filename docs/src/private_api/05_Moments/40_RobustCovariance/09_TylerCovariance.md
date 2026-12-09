@@ -1,5 +1,5 @@
 ```@meta
-Description = "Tyler covariance, private API of PortfolioOptimisers.jl: show_fields, TYLER_MAX_ITER, tyler_fit_message, away_from_centre, tyler_steps, tyler_fixed_point, …"
+Description = "Tyler covariance, private API of PortfolioOptimisers.jl: show_fields, TYLER_MAX_ITER, tyler_fit_message, away_from_centre, on_one_observation, …"
 ```
 
 # Tyler covariance: private API
@@ -9,6 +9,8 @@ PortfolioOptimisers.show_fields(::TylerCovariance)
 PortfolioOptimisers.TYLER_MAX_ITER
 PortfolioOptimisers.tyler_fit_message
 PortfolioOptimisers.away_from_centre
+PortfolioOptimisers.on_one_observation
+PortfolioOptimisers.converged_steps
 PortfolioOptimisers.tyler_steps
 PortfolioOptimisers.tyler_fixed_point
 PortfolioOptimisers.observation_median

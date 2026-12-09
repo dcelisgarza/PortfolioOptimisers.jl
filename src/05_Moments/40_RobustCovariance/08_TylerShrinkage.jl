@@ -119,7 +119,17 @@ Returns the intensity above which the shape of [`PenalisedShrinkage`](@ref) exis
 
 In general position a subspace of dimension ``r`` holds at most ``r`` observations. Theorem 3 of [ollila2014](@cite) then needs ``(1 - \\rho) p`` times the largest share of the weight of one observation below one. With equal weights the bound is ``1 - n/p``. A negative bound means that the shape exists with no shrinkage. With `n == p` the bound is zero, and the shape does not exist with no shrinkage.
 
-With `off_hull = false` or `nothing`, the centre lies in the affine hull of the observations. The fit solves the location too, or the fixed centre lies in the hull, see [`centre_in_affine_hull`](@ref). With ``n \\le p`` observations of positive weight, the centre then lies in the affine subspace of dimension ``n - 1`` that the observations span. That subspace holds all the weight, so the bound is at least ``1 - (n - 1)/p``. [`TraceNormalisedShrinkage`](@ref) reads only the sign of the bound, which the location does not change.
+With `off_hull = false`, the fixed centre lies in the affine hull of the observations, see [`centre_in_affine_hull`](@ref). With ``n \\le p`` observations of positive weight, the centre then lies in the affine subspace of dimension ``n - 1`` that the observations span. That subspace holds all the weight, so the bound is at least ``1 - (n - 1)/p``.
+
+With `off_hull = nothing`, the fit solves the location too, as the weighted spatial median in the metric of the shape, see [`tyler_steps`](@ref). Whiten the data by the shape at a fixed point whose location lies on no observation. Let ``\\boldsymbol{z}_t`` be the unit direction of observation ``t``, ``\\pi_t = w_t / W`` its share of the total weight ``W``, and ``c = (1 - \\rho) p``. The location equation is ``\\sum_t w_t \\boldsymbol{z}_t = \\mathbf{0}``, and the shape equation gives ``c \\sum_t \\pi_t (\\boldsymbol{z}_t^\\intercal \\boldsymbol{z}_k)^2 < 1`` for each ``k``. The location equation gives ``\\sum_{t \\ne k} \\pi_t \\boldsymbol{z}_t^\\intercal \\boldsymbol{z}_k = -\\pi_k``, and the Cauchy-Schwarz inequality then gives ``c \\pi_k / (1 - \\pi_k) < 1``. The observation of the largest weight ``w_{\\max}`` binds, so the joint fit needs
+
+```math
+\\rho > \\rho_J = 1 - \\frac{W - w_{\\max}}{p \\, w_{\\max}}\\,.
+```
+
+The bound holds for every ``n``, and it is at least as high as both bounds above. With equal weights it is ``1 - (n - 1)/p``. It is necessary, not sufficient: the exact intensity at which the joint fit exists also reads the values of the data, and it can lie above ``\\rho_J``. A search over the joint fit then climbs above the bound, see [`joint_rule_fit`](@ref). With no shrinkage the equality ``W - w_{\\max} = p \\, w_{\\max}`` admits a fixed point, as the regular simplex of ``p + 1`` observations of equal weight shows. A bound ``\\rho_J`` at or below zero thus gives the bound of a fixed centre, which is negative.
+
+[`TraceNormalisedShrinkage`](@ref) reads only the sign of the bound.
 
 The method of the weights assumes general position. With ``n \\le p``, the method of the centred data `W` also reads the span of the observations of positive weight. Let ``r`` be the dimension of that span. The span holds all the weight, so the bound is at least ``1 - r/p``. About a centre that can lie off the hull, ``r`` is the rank of the centred observations. About a centre in the hull, it is the rank of their differences.
 
@@ -140,7 +150,7 @@ The method reads no other subspace. A plane that holds more than its share of th
   - `W`: The centred data, `observations × assets`, with the centre of the fit at zero.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
-  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). Only `true` raises the limit. `nothing` and `false` give the same bound.
+  - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). `true` gives the bound of a fixed centre off the hull, `false` the bound of a fixed centre in the hull, and `nothing` the bound of the joint location.
 
 # Returns
 
@@ -157,8 +167,17 @@ The method reads no other subspace. A plane that holds more than its share of th
 """
 function tyler_intensity_bound(wt::VecNum, p::Integer, off_hull::Option{Bool} = true)
     n = count(!iszero, wt)
-    lo = one(eltype(wt)) - sum(wt) / (p * maximum(wt))
-    return isequal(off_hull, true) || n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
+    wmax = maximum(wt)
+    lo = one(eltype(wt)) - sum(wt) / (p * wmax)
+    if isequal(off_hull, true)
+        return lo
+    elseif !isnothing(off_hull)
+        return n > p ? lo : max(lo, one(lo) - (n - 1) * one(lo) / p)
+    end
+    # The joint location (#2632). The weights in units of the largest sum to `n` exactly when
+    # they are equal, so the bound is then `1 - (n - 1)/p` to the bit.
+    lj = one(lo) - (sum(x -> x / wmax, wt) - one(lo)) / p
+    return lj > zero(lj) ? lj : lo
 end
 function tyler_intensity_bound(W::MatNum, wt::VecNum, off_hull::Option{Bool} = true)
     p = size(W, 2)
@@ -502,7 +521,7 @@ function joint_rule_fit(::ClimbJointFit, cn::ConditionNumberIntensity,
                         alg::PenalisedShrinkage, W::MatNum,
                         w::Option{<:StatsBase.AbstractWeights})
     rho = tyler_intensity(cn, alg, W, w, nothing)
-    lo = tyler_intensity_bound(W, observation_weight_vector(W, w), false)
+    lo = tyler_intensity_bound(W, observation_weight_vector(W, w), nothing)
     if rho > lo
         return joint_fit_intensity(cn, alg, W, w, rho)
     end
@@ -527,7 +546,7 @@ function joint_rule_fit(::BisectJointFit, cn::ConditionNumberIntensity,
                         alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
                         w::Option{<:StatsBase.AbstractWeights})
     step(rho) = bounded_joint_fit(cn, alg, W, w, rho)
-    lo = tyler_intensity_bound(W, observation_weight_vector(W, w), false)
+    lo = tyler_intensity_bound(W, observation_weight_vector(W, w), nothing)
     rho, fit = condition_search(step, search_start(alg, lo))
     @argcheck(!isnothing(fit), SingularFitError(JOINT_SEARCH_FAILURE))
     return rho, fit
@@ -1100,7 +1119,7 @@ Returns the location, the covariance and the shrinkage intensity of a [`TylerCov
 
 # Algorithm
 
-The `nothing` method refuses a sample with too few observations with the cause of [`tyler_rows_message`](@ref). It solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
+The `nothing` method refuses a sample with too few observations, or with weights that give one observation too large a share, with the cause of [`tyler_fit_message`](@ref). It solves the shape and the location with [`tyler_fixed_point`](@ref), and scales the shape with [`tyler_scale`](@ref). It returns `nothing` in place of the intensity.
 
 The [`TylerShrinkage`](@ref) method does these steps:
 
@@ -1119,7 +1138,7 @@ The [`TylerShrinkage`](@ref) method does these steps:
   - `w`: The observation weights, or `nothing`.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `centre`: The fixed centre, or `nothing`.
-  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref). The `nothing` method does not read it.
+  - `off_hull`: Where the centre lies, see [`centre_off_hull`](@ref).
   - `kwargs...`: More keyword arguments for `ve`.
 
 # Returns
@@ -1133,9 +1152,9 @@ The [`TylerShrinkage`](@ref) method does these steps:
 """
 function tyler_fit(::Nothing, ve::Option{<:StatsBase.CovarianceEstimator}, X::MatNum,
                    w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
-                   centre::Option{<:VecNum}, ::Option{Bool}; kwargs...)
+                   centre::Option{<:VecNum}, off_hull::Option{Bool}; kwargs...)
     n, p = count(!iszero, wt), size(X, 2)
-    msg = tyler_rows_message(nothing, n, p)
+    msg = tyler_fit_message(nothing, wt, p, off_hull)
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
     end
