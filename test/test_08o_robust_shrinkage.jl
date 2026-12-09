@@ -841,6 +841,24 @@ end
                                       X12)
         @test res.intensity >= 0.788
         @test minimum(res.d2) > sqrt(eps()) * median(res.d2)
+        # Iterations that reach an observation can stall: its distance stays near `eps` times
+        # the median, and its term leaves the shape at one step and returns at the next. The
+        # last iterate is read as a converged one. On 12 x 10 with `TraceNormalisedShrinkage`
+        # at 0.5, the others do not hold the observation in balance, so the fixed intensity
+        # raises. Before, the fit warned and returned a shape 10 % from the shape without it.
+        tn5 = TylerCovariance(; w = w12, shr = TylerShrinkage(; alg = tn, intensity = 0.5))
+        @test_throws "converged on one observation" cov(tn5, X12)
+        # On 40 x 10 with `eweights(1:40, 0.5)`, they hold it in balance at 0.8. The stalled
+        # iterate is the fixed point, with the shape fitted without the observation.
+        X40 = randn(StableRNG(12), 40, 10) ./ 100
+        w40 = eweights(1:40, 0.5)
+        W40 = target_coordinates(X40, w40)
+        reg40 = POR.ShapeShrinkage(pn, 0.8)
+        mu, V, done = POR.tyler_steps(W40, w40, nothing, reg40)
+        wk = POR.observation_weight_vector(W40, w40)
+        wk[40] = 0
+        @test done && isapprox(mu, W40[40, :]; rtol = 1e-4)
+        @test V == POR.tyler_steps(W40, StatsBase.Weights(wk), mu, reg40)[2]
         # With no shrinkage, a joint fit needs W - w_max >= p w_max, and a fixed centre needs
         # W > p w_max. Weights that break either are refused before the fit, with the cause.
         X60 = randn(StableRNG(12), 60, 10) ./ 100

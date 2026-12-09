@@ -533,7 +533,7 @@ A search over the shrinkage intensity reads the result, so the function does not
      3. With no fixed centre, update the location with [`spatial_median_step`](@ref).
      4. Stop when the relative change of the shape and the change of the location are both below `sqrt(eps)`. [`shape_converged`](@ref) measures the change of the location in the metric of the scatter ``s_0 \\mathbf{V}``. ``s_0`` is the mean of the squared robust scales of step 1, so ``s_0`` times the start shape is the start scatter. With observation weights, ``s_0`` reads the weighted scales of [`quantile_scale`](@ref) instead. These are the scales of the observations that carry the weight. The test does not change when the data are multiplied by a constant. ``s_0`` stays fixed, so a shape that becomes singular does not loosen the test.
      5. When the iterations stop, read the result with [`converged_steps`](@ref). With no fixed centre, a location on observations that the others do not hold in balance gives `nothing`. The test reads the distances of step 2.1.
- 3. Return the last iterate.
+ 3. Read the last iterate with [`stalled_steps`](@ref), which reads a location on observations in the same way.
 
 # Arguments
 
@@ -594,7 +594,44 @@ A search over the shrinkage intensity reads the result, so the function does not
             return converged_steps(X, mu, V, centre, d2, wt, m, reg)
         end
     end
-    return mu, V, false
+    return stalled_steps(X, mu, V, centre, wt, reg)
+end
+"""
+    stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum}, wt::VecNum,
+                  reg::Option{<:ShapeShrinkage}) -> Option{Tuple{VecNum, MatNum, Bool}}
+
+Returns the result of [`tyler_steps`](@ref) when its iterations do not converge.
+
+With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge. The function reads the location as [`converged_steps`](@ref) does, see [`vertex_shape`](@ref). A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point, and the function returns the shape fitted with these observations left out, and the flag `true`. Otherwise, it returns the last iterate and the flag `false`, as it does with a fixed centre and with a last shape that is not positive definite.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location of the last iterate.
+  - `V`: The shape of the last iterate.
+  - `centre`: The fixed centre, or `nothing`.
+  - `wt`: The weight of each observation.
+  - `reg`: The shrinkage of the shape, or `nothing`.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, false)`, the fit at a location on observations, or `nothing`.
+
+# Related
+
+  - [`tyler_steps`](@ref)
+  - [`converged_steps`](@ref)
+"""
+@inline function stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum},
+                               wt::VecNum, reg::Option{<:ShapeShrinkage})
+    # Inlined, as `tyler_steps` is, so that its result is not boxed.
+    C = isnothing(centre) ? scatter_cholesky(V) : nothing
+    if isnothing(C)
+        return mu, V, false
+    end
+    d2 = vec(sum(abs2, (X .- transpose(mu)) / C.U; dims = 2))
+    Vf = vertex_shape(X, mu, V, d2, wt, Statistics.median(d2), reg)
+    return isnothing(Vf) ? nothing : (mu, Vf, Vf !== V)
 end
 """
     tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},

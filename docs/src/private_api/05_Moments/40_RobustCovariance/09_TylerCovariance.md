@@ -12,6 +12,7 @@ PortfolioOptimisers.away_from_centre
 PortfolioOptimisers.vertex_shape
 PortfolioOptimisers.vardi_zhang_holds
 PortfolioOptimisers.converged_steps
+PortfolioOptimisers.stalled_steps
 PortfolioOptimisers.tyler_steps
 PortfolioOptimisers.tyler_fixed_point
 PortfolioOptimisers.observation_median
