@@ -274,13 +274,13 @@ end
         msg = po.scenario_fill_msg(lb, X, filled, 2, 0.5, 1 / 6, 0.25)
         @test occursin("The factors [\"b\"]", msg)
         @test occursin("At 1 of them", msg)
-        @test occursin("1 are gaps of the factor returns themselves", msg)
+        @test occursin("starts late, make 1 of them.", msg)
         @test occursin("against a limit of 0.25", msg)
         msg = po.scenario_fill_msg(po.FactorFillLabels(nothing, trues(3), ["a", "b", "c"],
                                                        nothing), X, filled, 2, 0.5, 1 / 6,
                                    nothing)
         @test !occursin("At ", msg)
-        @test occursin("2 are gaps of the factor returns themselves", msg)
+        @test occursin("starts late, make 2 of them.", msg)
     end
     @testset "The rules and the mark validate their input" begin
         f = [1.0 2.0 3.0; 4.0 5.0 6.0]

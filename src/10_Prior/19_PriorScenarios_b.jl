@@ -119,7 +119,7 @@ function scenario_fill_msg(labels::FactorFillLabels, X::MatNum,
              else
                  ""
              end) * (if own < length(filled)
-                         " $(length(filled) - own) are gaps of the factor returns themselves, such as an observed factor whose series starts late."
+                         " Gaps of the factor returns themselves, such as an observed factor whose series starts late, make $(length(filled) - own) of them."
                      else
                          ""
                      end)
