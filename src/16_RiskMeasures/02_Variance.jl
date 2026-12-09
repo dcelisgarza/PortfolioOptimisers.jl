@@ -534,7 +534,7 @@ Returns the quadratic form ``\\boldsymbol{w}^{\\intercal} \\mathbf{A} \\boldsymb
 
 This function is an implementation detail and is not intended for direct use. A covariance estimator need not give a positive semidefinite matrix, such as a `DistanceCovariance` on a short window. The form of such a matrix can be negative, and a variance or its square root has no value there. The cause is a value of the window, so a solve over the risk measure falls back, see [`covered_solve`](@ref).
 
-The rounding of the form is at most ``N \\epsilon \\max_i \\lvert A_{ii} \\rvert \\lVert \\boldsymbol{w} \\rVert_1^2``, for ``N`` weights and the machine epsilon ``\\epsilon``. A negative form within it is zero, the value of a singular positive semidefinite matrix. A form that is not a number keeps its value.
+The tolerance is ``N \\epsilon \\max_i \\lvert A_{ii} \\rvert \\lVert \\boldsymbol{w} \\rVert_1^2``, for ``N`` weights and the machine epsilon ``\\epsilon``. It is of the order of the rounding of the form of a positive semidefinite matrix, whose entries satisfy ``\\lvert A_{ij} \\rvert \\leq \\max_i A_{ii}``. It scales with ``\\mathbf{A}`` and with the square of ``\\boldsymbol{w}``, as the form does. A negative form within it is zero, the value of a singular positive semidefinite matrix. A form that is not a number keeps its value.
 
 # Arguments
 

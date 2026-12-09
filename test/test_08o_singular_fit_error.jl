@@ -908,3 +908,46 @@ end
                                                                [1.0 1.0; 1.0 0.9])
     @test isnan(PO.checked_quadratic_form([NaN, 1.0], A))
 end
+
+@testset "The variance scan of a Schur complement and a variance-fraction radius read the checked form (#2740)" begin
+    # The review of #2737 found two more forms of a covariance matrix. The scan of
+    # `MonotonicSchurComplement` picked the weights of the lowest variance, a negative one
+    # included, and returned it with no fallback. `VarianceFraction` gave a negative radius,
+    # which the constructor of the set refused with a `DomainError`.
+    S6 = [1.0 -0.65 -0.65 0.0 0.0 0.0; -0.65 1.0 -0.65 0.0 0.0 0.0;
+          -0.65 -0.65 1.0 0.0 0.0 0.0; 0.0 0.0 0.0 1.0 -0.65 -0.65;
+          0.0 0.0 0.0 -0.65 1.0 -0.65; 0.0 0.0 0.0 -0.65 -0.65 1.0] .* 1e-4
+    X6 = randn(StableRNG(3), 40, 6) ./ 100
+    pr6 = LowOrderPrior(; X = X6, mu = vec(sum(X6; dims = 1)) ./ 40, sigma = S6)
+    rd6 = ReturnsResult(; nx = string.(1:6), X = X6)
+    sch = SchurComplementHierarchicalRiskParity(;
+                                                params = SchurComplementParams(;
+                                                                               r = Variance(),
+                                                                               alg = MonotonicSchurComplement()),
+                                                opt = HierarchicalOptimiser(; pe = pr6),
+                                                fb = EqualWeighted())
+    res = optimise(sch, rd6)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test occursin("below zero beyond rounding", res.fb[1][2].retcode.res)
+
+    rng = StableRNG(928)
+    F = randn(rng, 260, 3) .* 0.01
+    B = randn(rng, 7, 3)
+    X = F * transpose(B) + randn(rng, 260, 7) .* 0.02
+    rr = Regression(; M = B, b = zeros(7),
+                    esigma = vec(var(X - F * transpose(B); dims = 1)), edof = fill(256, 7))
+    fpr = LowOrderPrior(; X = F, mu = vec(mean(F; dims = 1)), sigma = cov(F))
+    S = cov(X)
+    e = fill(1 / 7, 7)
+    # Shift every entry so the equal-weight variance is negative.
+    Sn = S .- 2 * dot(e, S, e)
+    prn = LowOrderPrior(; X = X, mu = vec(mean(X; dims = 1)), sigma = Sn, rr = rr,
+                        fpr = fpr)
+    ue = OrthogonalUncertaintySet(; kappa = VarianceFraction(; f = 0.1))
+    err = singular_fit_raise(() -> PO.sigma_ucs(ue, prn))
+    @test isa(err, PO.SingularFitError)
+    @test occursin("below zero beyond rounding", err.msg)
+    @test PO.sigma_ucs(ue,
+                       LowOrderPrior(; X = X, mu = prn.mu, sigma = S, rr = rr, fpr = fpr)).kappa >
+          0
+end

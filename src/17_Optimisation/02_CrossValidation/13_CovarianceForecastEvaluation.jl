@@ -810,16 +810,16 @@ Under [`RealisedCovariance`](@ref), ``L^{\\mathrm{QLIKE}}_t`` is ``-2`` times th
 
 ``L^{\\mathrm{P}}_t`` is the univariate QLIKE of the variance of the portfolio. It reads the per-row portfolio returns, whichever target formed ``\\mathbf{S}_t``.
 
-A step with no active asset has nothing to score: no asset has both a forecast and a realised return. That is valid input, for example a test window on a market holiday or a forecast still in its warm-up, so the kernel does not refuse it. It returns the step unscored, with `n_valid = 0` and every diagnostic `NaN`. The step keeps its place, so each step of an evaluation stays the step of its fold, and the summary and the comparison read the scored steps only.
+A step with no active asset has nothing to score: no asset has both a forecast and a realised return. That is valid input, for example a test window on a market holiday or a forecast still in its warm-up, so the kernel does not refuse it. It returns the step unscored, with `n_valid = 0` and every diagnostic `NaN`. A forecast that is not positive definite has no factor, so it has no score either, and the step is unscored with a warning. The step keeps its place, so each step of an evaluation stays the step of its fold, and the summary and the comparison read the scored steps only.
 
 # Algorithm
 
- 1. Find the active subset `a`, the assets whose forecast variance and location are finite and which have at least one finite test return. For an empty subset, check the portfolios through [`resolve_forecast_weights`](@ref) and return the unscored step.
+ 1. Find the active subset `a`, the assets whose forecast variance and location are finite and which have at least one finite test return. For an empty subset, return the unscored step of [`unscored_forecast_step`](@ref).
  2. Take the forecast on the active subset, giving `sa = sigma[a, a]`.
  3. Centre the test rows of `a` on `c[a]`, giving `Zc`. A non-finite cell stays non-finite.
  4. Form `(S, H)` through [`realised_target`](@ref), and the effective forecast `seff = H .* sa`.
- 5. Factor `sa` by Cholesky, giving `ch`.
- 6. When every entry of `H` is equal, compute `trace`, the trace of `seff⁻¹ S`, through `ch`. Otherwise factor `seff` by Cholesky and compute `trace` through that factor.
+ 5. Factor `sa` by Cholesky, giving `ch`, and compute `trace`, the trace of `seff⁻¹ S`, through [`forecast_factor_trace`](@ref).
+ 6. When a factorisation fails, return the unscored step of [`unscored_forecast_step`](@ref).
  7. Read the Mahalanobis ratio `m` and the QLIKE loss `qlike` from `ch` and `trace`, the Frobenius loss `frob` over the cells with a positive count, and the diagonal ratio `d` of each active asset. `d` is `NaN` outside `a`.
  8. Replace each non-finite cell of `Zc` with zero, giving `Zf`, and sum each column of `Zf`, giving `R`.
  9. Resolve the test portfolios over `a` through [`resolve_forecast_weights`](@ref), giving `ws`.
@@ -836,7 +836,7 @@ A step with no active asset has nothing to score: no asset has both a forecast a
 # Validation
 
   - `sigma` is square and `Z`, `c` and every portfolio of `w` have its width. A `DimensionMismatch` is thrown otherwise.
-  - The forecast on the active subset is positive definite. A `LinearAlgebra.PosDefException` is thrown otherwise.
+  - The forecast on the active subset is not refused when it is not positive definite. A covariance estimator need not give a positive semidefinite matrix, such as a `DistanceCovariance` on a short window. The step is then unscored, with a warning that names the smallest eigenvalue, as for a fit that cannot fit the window.
 
 # Returns
 
@@ -848,6 +848,8 @@ A step with no active asset has nothing to score: no asset has both a forecast a
   - [`CovarianceForecastEvaluationResult`](@ref)
   - [`realised_target`](@ref)
   - [`resolve_forecast_weights`](@ref)
+  - [`forecast_factor_trace`](@ref)
+  - [`unscored_forecast_step`](@ref)
   - [`forecast_location`](@ref)
 """
 function covariance_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
@@ -859,10 +861,7 @@ function covariance_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
     a = findall(isfinite.(LinearAlgebra.diag(sigma)) .& isfinite.(c) .&
                 vec(any(isfinite, Z; dims = 1)))
     if isempty(a)
-        ws = resolve_forecast_weights(w, a, sigma[a, a], N)
-        nan = promote_type(real(eltype(sigma)), real(eltype(Z)), real(eltype(c)))(NaN)
-        return CovarianceForecastStepResult(0, nan, fill(nan, N), nan, nan,
-                                            fill(nan, length(ws)), fill(nan, length(ws)))
+        return unscored_forecast_step(sigma, Z, c, w, a)
     end
     h = size(Z, 1)
     na = length(a)
@@ -870,13 +869,11 @@ function covariance_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
     Zc = Z[:, a] .- transpose(c[a])
     S, H = realised_target(target, Zc)
     seff = H .* sa
-    ch = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(sa))
-    h11 = H[1, 1]
-    trace = if all(==(h11), H)
-        LinearAlgebra.tr(ch \ S) / h11
-    else
-        LinearAlgebra.tr(LinearAlgebra.cholesky(LinearAlgebra.Symmetric(seff)) \ S)
+    ft = forecast_factor_trace(sa, seff, S, H)
+    if isnothing(ft)
+        return unscored_forecast_step(sigma, Z, c, w, a)
     end
+    ch, trace = ft
     m = trace / na
     qlike = h * LinearAlgebra.logdet(ch) + h * trace
     frob = zero(m)
@@ -899,6 +896,83 @@ function covariance_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
         pq[k] = log(v) + sum(abs2, Zf * wk) / v
     end
     return CovarianceForecastStepResult(na, m, d, qlike, frob, b, pq)
+end
+"""
+    forecast_factor_trace(sa::MatNum, seff::MatNum, S::MatNum, H::MatNum)
+        -> Option{Tuple{LinearAlgebra.Cholesky, Number}}
+
+Factors the forecast of a step, and returns the factor with the trace of ``(\\mathbf{H} \\odot \\hat{\\mathbf{\\Sigma}}_t)^{-1} \\mathbf{S}_t``.
+
+This function is an implementation detail and is not intended for direct use. When every entry of `H` is equal, the factor of `sa` also gives the trace. Otherwise the function factors `seff` too. A forecast that is not positive definite has no factor and no score, as a fit that cannot fit the window has none. The function then warns with the smallest eigenvalue of `sa`, and returns `nothing`, so [`covariance_forecast_step`](@ref) leaves the step unscored.
+
+# Arguments
+
+  - `sa`: The forecast on the active assets, `na × na`.
+  - `seff`: `H .* sa`, the forecast weighted by the pairwise counts.
+  - `S`: The realised matrix of the target, `na × na`.
+  - `H`: The pairwise count of the finite test observations, `na × na`.
+
+# Returns
+
+  - `(ch, trace)::Tuple`: The Cholesky factor of `sa`, and the trace.
+  - `nothing`: The forecast, or the weighted forecast, has no Cholesky factor.
+
+# Related
+
+  - [`covariance_forecast_step`](@ref)
+  - [`unscored_forecast_step`](@ref)
+"""
+function forecast_factor_trace(sa::MatNum, seff::MatNum, S::MatNum, H::MatNum)
+    ch = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(sa); check = false)
+    h11 = H[1, 1]
+    even = all(==(h11), H)
+    che = even ? ch : LinearAlgebra.cholesky(LinearAlgebra.Symmetric(seff); check = false)
+    # `H` is a Gram matrix with a positive diagonal, so `seff` is positive definite when `sa`
+    # is, up to rounding (#2748).
+    if !all(LinearAlgebra.issuccess, (ch, che))
+        @warn("The forecast of the step is not positive definite, so the step is unscored: the smallest eigenvalue of the $(size(sa, 1)) × $(size(sa, 2)) forecast on the active assets is $(LinearAlgebra.eigmin(LinearAlgebra.Symmetric(sa))). A covariance estimator need not give a positive semidefinite matrix, such as a `DistanceCovariance` on a short window. Give the estimator a step that makes the matrix positive definite, such as a `PortfolioOptimisersCovariance` wrapper with its default matrix processing.",
+              maxlog = log_limit(:warn), _id = @log_id())
+        return nothing
+    end
+    trace = even ? LinearAlgebra.tr(ch \ S) / h11 : LinearAlgebra.tr(che \ S)
+    return ch, trace
+end
+"""
+    unscored_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
+                           w::Option{<:VecNum_VecVecNum}, a::VecInt)
+        -> CovarianceForecastStepResult
+
+Returns the step that [`covariance_forecast_step`](@ref) leaves unscored.
+
+This function is an implementation detail and is not intended for direct use. A step has no score when no asset is active, or when the forecast on the active assets is not positive definite. The step keeps its place, so each step of an evaluation stays the step of its fold, and the summary reads the scored steps alone. `n_valid` is `0`, and every diagnostic is `NaN`. A stated portfolio still passes through [`resolve_forecast_weights`](@ref), so a portfolio of the wrong width is refused at every step. Inverse volatility is one portfolio, and the count does not read the forecast, which can hold a negative variance.
+
+# Arguments
+
+  - `sigma`: The forecast, `assets × assets`.
+  - `Z`: The test rows, `observations × assets`.
+  - `c`: The location of the forecast, `assets × 1`.
+  - `w`: The test portfolios on the full universe, as [`covariance_forecast_step`](@ref) takes them.
+  - `a`: The active subset.
+
+# Returns
+
+  - `step::CovarianceForecastStepResult`: The unscored step.
+
+# Related
+
+  - [`covariance_forecast_step`](@ref)
+  - [`CovarianceForecastStepResult`](@ref)
+  - [`resolve_forecast_weights`](@ref)
+"""
+function unscored_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
+                                w::Option{<:VecNum_VecVecNum}, a::VecInt)
+    N = size(sigma, 1)
+    # Inverse volatility is one portfolio, and an indefinite forecast can hold a negative
+    # variance, so the count does not read the forecast.
+    P = isnothing(w) ? 1 : length(resolve_forecast_weights(w, a, sigma[a, a], N))
+    nan = promote_type(real(eltype(sigma)), real(eltype(Z)), real(eltype(c)))(NaN)
+    return CovarianceForecastStepResult(0, nan, fill(nan, N), nan, nan, fill(nan, P),
+                                        fill(nan, P))
 end
 """
     resolve_forecast_weights(w::Nothing, a::VecInt, sa::MatNum, N::Integer)
