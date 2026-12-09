@@ -13,8 +13,8 @@ with one minimal call each. For the others, see the
 [constraints and costs examples](@ref example-budget-constraints).
 
 We compute one empirical prior. Every call but the factor call uses it, and every `MeanRisk`
-call but the one of section 2.1 and the two of the fee section minimises the risk. You can then compare the portfolio under
-each constraint with the same base portfolio.
+call but the one of section 2.1 and the two of the fee section minimises the risk. You can then
+compare the portfolio under each constraint with the same base portfolio.
 =#
 
 using PortfolioOptimisers, CSV, TimeSeries, DataFrames, PrettyTables, Clarabel, StatsPlots
@@ -116,8 +116,9 @@ positions are over `t`, so no linear constraint states it. The rule goes in the 
     mixed-integer solver. [`SumLargestConcentration`](@ref) uses linear rows only, and it is
     stricter than the rule.
 
-We use the linear form with looser numbers, so that a continuous solver can solve it: no stock over
-15 %, and the stocks over 8 % at most 40 % together.
+We use the linear form, so that a continuous solver can solve it. With the default numbers, its
+only portfolio on these 20 stocks holds 5 % of each, so we loosen them: no stock over 15 %, and
+the stocks over 8 % at most 40 % together.
 =#
 
 rule = ConcentrationLimitEstimator(; t = 0.08, c = 0.15, alg = SumLargestConcentration())

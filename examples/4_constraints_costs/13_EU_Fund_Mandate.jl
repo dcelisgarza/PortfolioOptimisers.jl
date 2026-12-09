@@ -81,8 +81,9 @@ slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
 #=
 The minimum-variance portfolio with no mandate puts more than a third of the fund in one stock.
 [`concentration_margins`](@ref) checks any weight vector against a rule. It returns the margin of
-each position over the cap, `cap`, and the margin of the sum of the positions over the threshold,
-`total`. The rule holds when every margin is at most zero, so this portfolio breaks it twice.
+each position over the cap, `cap`, and the margin of the sum of the positions over the threshold
+over its limit, `total`. The rule holds when every margin is at most zero, so this portfolio breaks
+it twice.
 =#
 
 res_free = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slv)))
@@ -178,6 +179,7 @@ margins = concentration_margins(ucits, res_fund.w; sets = sets, tol = 1e-6)
 large = margins.x[margins.x .> 0.05 + 1e-6]
 @assert maximum(margins.x) <= 0.1 + 1e-6
 @assert sum(large) <= 0.4 + 1e-6
+@assert length(large) == 4
 @assert dot(esg, res_fund.w) >= 73 - 1e-6 && dot(carbon, res_fund.w) <= 140 + 1e-6
 @assert all(abs.(res_fund.w[excluded]) .< 1e-6)
 
@@ -185,8 +187,12 @@ large = margins.x[margins.x .> 0.05 + 1e-6]
  esg = dot(esg, res_fund.w), carbon = dot(carbon, res_fund.w))
 
 #=
-The table compares the weights of the three portfolios of this page so far. `KO` and `PEP` count as
-one position of the rule, so their weights add up in the check.
+The table compares the weights of three portfolios of this page. `KO` and `PEP` count as one
+position of the rule, so their weights add up in the check.
+
+The mandate leaves the optimiser little room. The fund has 16 issuers. The issuers over 5 % hold
+at most 40 % together, and each of the others holds at most 5 %. Only four issuers at 10 % and
+twelve at 5 % sum to 100 %, so the optimiser chooses which four issuers hold 10 %.
 =#
 
 pretty_table(DataFrame(; :assets => rd.nx, :no_mandate => res_free.w,

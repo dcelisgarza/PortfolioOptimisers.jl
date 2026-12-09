@@ -393,18 +393,6 @@ variable for each pair of days. All four state the same problem. The
 [Brownian distance example](@ref example-browniandistancevariance-and-varianceskewkurtosis)
 compares them.
 
-### 5.3 Long and short risk budgets
-
-[`MixedIntegerRiskBudgeting`](@ref), a formulation of [`AssetRiskBudgeting`](@ref), finds the sign
-of each weight with binary variables. Its field `alg` sets how the build finds the sides that a
-constraint closes. The default, [`WeightBoundsHeldSide`](@ref), reads the weight bounds alone, and
-[`LinearRelaxationHeldSide`](@ref) also solves linear programmes in the build. Both give the same
-optimum. See the [risk budgeting example](@ref example-risk-budgeting).
-=#
-
-@assert MixedIntegerRiskBudgeting().alg isa WeightBoundsHeldSide
-
-#=
 ## 6. Choosing a measure
 
 The choice depends on what you want to penalise:

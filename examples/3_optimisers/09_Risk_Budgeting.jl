@@ -242,6 +242,10 @@ of the formulation states whether the build finds that side before the solve:
     the sides that a linear row closes. Give it a linear solver in `slv`.
 
 Both rules reach the same optimum. They differ in the time the build and the search take.
+
+Pajarito can print `Warning: integral solution repeated` on these solves. Its search returned signs
+that it had already tried, so it tightens its approximation of the problem in those signs. The
+solve still succeeds.
 =#
 
 using HiGHS, Pajarito, JuMP
@@ -293,7 +297,8 @@ end
 @assert !haskey(res_ls[1].model, :held_side)
 @assert length(constraint_object(res_ls[2].model[:held_side]).func) == 2
 
-pretty_table(DataFrame(; :assets => rds.nx, Symbol("Weight") => res_ls[1].w,
+pretty_table(DataFrame(; :assets => rds.nx, Symbol("WeightBoundsHeldSide") => res_ls[1].w,
+                       Symbol("LinearRelaxationHeldSide") => res_ls[2].w,
                        Symbol("Risk share") => shares[1]); formatters = [resfmt])
 
 #=

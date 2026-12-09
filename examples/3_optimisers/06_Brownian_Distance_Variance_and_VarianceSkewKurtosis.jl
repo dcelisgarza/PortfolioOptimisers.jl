@@ -137,9 +137,17 @@ exact formulations of an [`OrderedWeightsArray`](@ref).
 [`ExactOrderedWeightsArray`](@ref) writes the assignment form, whose rows grow with `T²`. With
 [`NormOneConeBrownianDistanceVariance`](@ref) and [`IneqBrownianDistanceVariance`](@ref), the
 two pair formulations, there are four choices. All four state the same problem, so they reach the
-same risk. Their weights are equal to about the tolerance of the solver, and their models differ in
-size.
+same risk. The risk changes little near its minimum, so the weights differ more than the risks.
+The table prints the largest difference between the weights of each formulation and those of the
+sorting network, and the size of each model: its variables, and its rows, where a cone of
+dimension `n` counts as `n` rows.
 =#
+
+function model_rows(model)
+    return sum(MOI.dimension(JuMP.constraint_object(c).set)
+               for c in
+                   JuMP.all_constraints(model; include_variable_in_set_constraints = false))
+end
 
 formulations = ["sorting network" => SortingNetworkOrderedWeightsArray(),
                 "exact OWA" => ExactOrderedWeightsArray(),
@@ -151,7 +159,10 @@ risks = [expected_risk(BrownianDistanceVariance(), r.w, rd.X) for r in res_alg2]
 @assert all(isapprox(risks[1]; rtol = 1e-4), risks)
 
 pretty_table(DataFrame(; :alg2 => first.(formulations), :risk => risks,
-                       :variables => [JuMP.num_variables(r.model) for r in res_alg2]))
+                       :weight_gap =>
+                           [maximum(abs.(r.w - res_alg2[1].w)) for r in res_alg2],
+                       :variables => [JuMP.num_variables(r.model) for r in res_alg2],
+                       :rows => [model_rows(r.model) for r in res_alg2]))
 
 #=
 ### 2.4 Against the variance
