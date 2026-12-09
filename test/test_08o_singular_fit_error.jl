@@ -65,6 +65,10 @@ end
     # One call for each fit that raises, with a phrase of its cause.
     sites = (("the Tyler fixed point", () -> cov(TylerCovariance(), X),
               "the Tyler shape became singular in its fixed point"),
+             ("an intensity below the bound of the span of the data (#2633)",
+              () -> cov(TylerCovariance(; me = MedianExpectedReturns(),
+                                        shr = TylerShrinkage(; alg = pn, intensity = 0.5)),
+                        X[1:2, :]), "span fewer dimensions than in general position"),
              ("the joint fit of `ClimbJointFit`",
               () -> PO.joint_fit_intensity(tight(ClimbJointFit()), pn, W, nothing, r0),
               "finds no intensity below one"),
@@ -435,6 +439,22 @@ end
                 Regex("^Covariance cannot fit the window of the fold, so the step is unscored: $cause")),
                match_mode = :any,
                covariance_forecast_evaluation(Covariance(; w = ZeroSumWeights()), rd, cv))
+    # The forecast of a step that cannot fit takes the type of the data (#2728): `Float32`
+    # stays `Float32`, and an integer `X` converts once, in the `ReturnsResult`.
+    for (Xt, T) in ((Float32.(X), Float32), (round.(Int, 1000 .* X), Float64))
+        rdt = ReturnsResult(; nx = string.(1:4), X = Xt)
+        sigma, c = with_logger(NullLogger()) do
+            return PO.forecast_moments(Covariance(; w = ZeroSumWeights()), rdt, 1:20)
+        end
+        @test isa(sigma, Matrix{T}) && size(sigma) == (4, 4) && all(isnan, sigma)
+        @test isa(c, Vector{T}) && length(c) == 4 && all(isnan, c)
+        res = with_logger(NullLogger()) do
+            return covariance_forecast_evaluation(Covariance(; w = ZeroSumWeights()), rdt,
+                                                  cv)
+        end
+        @test eltype(res.qlike) == T
+        @test all(iszero, res.n_valid) && all(isnan, res.qlike)
+    end
     # Another error still reaches the caller.
     @test_throws "stub" covariance_forecast_evaluation(SingularFitStub(DomainError(1,
                                                                                    "stub")),
