@@ -2265,6 +2265,10 @@ end
     @test counted_no_asset_or_step(inner, count) === :estimate
     @test counted_no_asset_or_step(prior(wpe, rd), count) === :step
     @test count[] == 1
+    # The check and the default estimate each read `inner`, so an expression in its place
+    # would run twice. The macro takes the name of a local alone.
+    # `@macroexpand` resolves the module at expansion, so it names the global module.
+    @test_throws ArgumentError @macroexpand PortfolioOptimisers.@return_no_asset_estimate(prior(cp))
 end
 @testset "A factor family over a window of one row gives the `NaN` estimate, so a solve falls back (#2597)" begin
     PO = PortfolioOptimisers

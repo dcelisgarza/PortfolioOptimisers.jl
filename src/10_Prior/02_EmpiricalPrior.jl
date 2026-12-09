@@ -631,6 +631,10 @@ A [`CrossSectionalFactorPrior`](@ref) does not call it. It fits its factor prior
   - `inner`: The result of the inner prior, a local of the caller. The macro reads it in the check and in the default `estimate`.
   - `estimate`: The `NaN` estimate of the composite prior. The macro evaluates it in the scope of the call, and only when `inner` prices no asset. The default returns `inner` through [`forward_prior`](@ref) with `chol = nothing`.
 
+# Validation
+
+  - `inner` is a `Symbol`, the name of a local. The check and the default `estimate` each read `inner`, and the expansion evaluates an expression in its place twice. The macro raises an `ArgumentError` at expansion.
+
 # Returns
 
   - `nothing`: The call is a statement. When `inner` prices no asset, the enclosing function returns `estimate`.
@@ -643,6 +647,8 @@ A [`CrossSectionalFactorPrior`](@ref) does not call it. It fits its factor prior
   - [`investable_mask`](@ref)
 """
 macro return_no_asset_estimate(inner, estimate = nothing)
+    @argcheck(inner isa Symbol,
+              ArgumentError("`inner` must be a local of the caller, because the check and the default `estimate` each read it, and an expression would run twice. Got `$inner`."))
     x = esc(inner)
     est = if isnothing(estimate)
         :($(GlobalRef(@__MODULE__, :forward_prior))($x; chol = nothing))
