@@ -223,12 +223,88 @@ pretty_table(DataFrame(; :factor => [rdf.nf; "Off-factor"], :risk => frc);
 plot_factor_risk_contribution(rfk, res_frb, rdf)
 
 #=
+## 5. Long and short positions with the mixed-integer form
+
+The log-barrier needs a side for each asset before the solve. The default holds every asset long,
+and `LogRiskBudgeting(; z)` states the signs yourself. [`MixedIntegerRiskBudgeting`](@ref) searches
+the signs with one or two binary variables for each asset, so it needs a mixed-integer conic
+solver. We use Pajarito, with HiGHS for the integer search and Clarabel for the conic problems.
+The search is expensive, so we take five assets. We scale the objective with `so`, because the
+search can stop in the wrong set of signs when the objective is small, and the docstring says so.
+
+The portfolio can be long and short, up to 10 in each asset. Two views are linear constraints, `XOM`
+long and `AAPL` short. A constraint of this kind closes one side of an asset, and the field `alg`
+of the formulation states whether the build finds that side before the solve:
+
+  - [`WeightBoundsHeldSide`](@ref), the default, reads the weight bounds alone. It costs the build
+    nothing, and the solver rules out the closed sides during the search.
+  - [`LinearRelaxationHeldSide`](@ref) solves small linear programmes in the build and also closes
+    the sides that a linear row closes. Give it a linear solver in `slv`.
+
+Both rules reach the same optimum. They differ in the time the build and the search take.
+=#
+
+using HiGHS, Pajarito, JuMP
+
+rds = prices_to_returns(X[:AAPL, :JNJ, :MRK, :PG, :XOM])
+prs = prior(EmpiricalPrior(), rds)
+mip_slv = Solver(; name = :pajarito,
+                 solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
+                                                    "oa_solver" =>
+                                                        optimizer_with_attributes(HiGHS.Optimizer,
+                                                                                  MOI.Silent() =>
+                                                                                      true,
+                                                                                  "mip_feasibility_tolerance" =>
+                                                                                      1e-9),
+                                                    "conic_solver" =>
+                                                        optimizer_with_attributes(Clarabel.Optimizer,
+                                                                                  "verbose" =>
+                                                                                      false)),
+                 check_sol = (; allow_local = true, allow_almost = true))
+lp_slv = Solver(; name = :highs, solver = HiGHS.Optimizer,
+                settings = Dict(MOI.Silent() => true))
+
+opt_ls = JuMPOptimiser(; pe = prs, slv = mip_slv, so = 10_000,
+                       wb = WeightBounds(; lb = -10, ub = 10),
+                       sbgt = BudgetRange(; lb = 0, ub = 10),
+                       sets = UniverseSets(; dict = Dict("nx" => rds.nx)),
+                       lcse = LinearConstraintEstimator(; val = ["XOM >= 0", "AAPL <= 0"]))
+
+rules = [WeightBoundsHeldSide(), LinearRelaxationHeldSide(; slv = lp_slv)]
+res_ls = [optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt_ls,
+                                 rba = AssetRiskBudgeting(;
+                                                          alg = MixedIntegerRiskBudgeting(;
+                                                                                          alg = rule))),
+                   rds) for rule in rules]
+
+#=
+The budget is equal by default, so each of the five assets carries a fifth of the risk. Both
+rules give the same weights. Only the second rule adds rows for the closed sides, one for `AAPL`
+and one for `XOM`.
+=#
+
+rfs = factory(StandardDeviation(), prs)
+shares = map(res_ls) do res
+    rc = risk_contribution(rfs, res.w, prs.X)
+    return rc ./ sum(rc)
+end
+@assert all(isapprox(fill(0.2, 5); atol = 1e-3), shares)
+@assert isapprox(res_ls[1].w, res_ls[2].w; rtol = 1e-3)
+@assert !haskey(res_ls[1].model, :held_side)
+@assert length(constraint_object(res_ls[2].model[:held_side]).func) == 2
+
+pretty_table(DataFrame(; :assets => rds.nx, Symbol("Weight") => res_ls[1].w,
+                       Symbol("Risk share") => shares[1]); formatters = [resfmt])
+
+#=
 ## Summary
 
 Risk budgeting sets how the risk is divided, not the trade-off between return and risk.
 
   - [`AssetRiskBudgeting`](@ref) divides risk across assets. An equal budget gives the ERC
     portfolio, and any other budget states how you want the risk divided.
+  - [`MixedIntegerRiskBudgeting`](@ref) finds the signs of a long-short portfolio, with a
+    mixed-integer conic solver.
   - [`RelaxedRiskBudgeting`](@ref) is convex and cheaper to solve. Read the realised
     contributions, because a relaxation need not reach exact risk parity.
   - [`FactorRiskBudgeting`](@ref) divides risk across factors instead of assets. Unless `re`

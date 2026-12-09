@@ -34,7 +34,7 @@ conditional value at risk do not measure. This page shows two of them.
     cokurtosis that the risk measure uses. This example uses the same 50 observations.
 =#
 
-using PortfolioOptimisers, PrettyTables, DataFrames
+using PortfolioOptimisers, PrettyTables, DataFrames, Statistics, JuMP
 
 resfmt = (v, i, j) -> begin
     if j == 1
@@ -81,7 +81,7 @@ The measure is twice the variance of the portfolio returns plus the square of th
 pairwise distance. The variance needs no extra rows, and `alg2` selects the rows of the mean
 distance. The mean distance is an ordered weighted average of the returns, so by default
 [`BrownianDistanceVariance`](@ref) writes it with a sorting network,
-`SortingNetworkOrderedWeightsArray`.
+`SortingNetworkOrderedWeightsArray`. Section 2.3 shows the other choices.
 =#
 
 res_bdvar = optimise(MeanRisk(; r = BrownianDistanceVariance(), opt = opt))
@@ -116,6 +116,45 @@ pretty_table(DataFrame(; :assets => rd.nx, :BDVar_default => res_bdvar.w,
 #=
 The three columns show the same portfolio. The formulations differ in how they build the model,
 not in what the model optimises.
+
+### 2.3 The closed form, and the ordered-weights formulations
+
+The value of the measure has a closed form, ``2 \sigma^2 + \bar{D}^2``. Here ``\sigma^2`` is the
+variance of the portfolio returns with divisor `T`, and ``\bar{D}`` is the mean of the absolute
+differences between the returns of all pairs of days, a day with itself included. We compute it by
+hand and compare it with [`expected_risk`](@ref).
+=#
+
+x = rd.X * res_bdvar.w
+closed_form = 2 * var(x; corrected = false) + mean(abs(a - b) for a in x, b in x)^2
+@assert isapprox(closed_form, expected_risk(BrownianDistanceVariance(), res_bdvar.w, rd.X);
+                 rtol = 1e-10)
+
+#=
+The mean distance is an ordered weighted average of the returns, so `alg2` also takes the two
+exact formulations of an [`OrderedWeightsArray`](@ref).
+[`SortingNetworkOrderedWeightsArray`](@ref) is the default, and
+[`ExactOrderedWeightsArray`](@ref) writes the assignment form, whose rows grow with `T²`. With
+[`NormOneConeBrownianDistanceVariance`](@ref) and [`IneqBrownianDistanceVariance`](@ref), the
+two pair formulations, there are four choices. All four state the same problem, so they reach the
+same risk. Their weights agree to about the tolerance of the solver, and their models differ in
+size.
+=#
+
+formulations = ["sorting network" => SortingNetworkOrderedWeightsArray(),
+                "exact OWA" => ExactOrderedWeightsArray(),
+                "pair inequalities" => IneqBrownianDistanceVariance(),
+                "pair cones" => NormOneConeBrownianDistanceVariance()]
+res_alg2 = [optimise(MeanRisk(; r = BrownianDistanceVariance(; alg2 = a), opt = opt))
+            for (_, a) in formulations]
+risks = [expected_risk(BrownianDistanceVariance(), r.w, rd.X) for r in res_alg2]
+@assert all(isapprox(risks[1]; rtol = 1e-4), risks)
+
+pretty_table(DataFrame(; :alg2 => first.(formulations), :risk => risks,
+                       :variables => [JuMP.num_variables(r.model) for r in res_alg2]))
+
+#=
+### 2.4 Against the variance
 
 We also minimise the variance, and plot the two portfolios. The Brownian distance variance
 depends on the distances between the returns of pairs of days, and the variance on the squared
@@ -199,21 +238,22 @@ plot_stacked_bar_composition([res_var_scs, res_vsk, res_vsk_heavy], rd)
 #=
 ## Summary
 
-  - We minimised [`BrownianDistanceVariance`](@ref) with Clarabel on 50 returns. Keep
-    `T` small, because the size of the model grows with the square of `T`.
+  - We minimised [`BrownianDistanceVariance`](@ref) with Clarabel on 50 returns. Its value is
+    ``2 \sigma^2 + \bar{D}^2``, and `alg2` picks how the model writes the mean distance
+    ``\bar{D}``. Keep `T` moderate, because the solve time grows faster than the model.
   - We minimised [`VarianceSkewKurtosis`](@ref) with SCS, because the model is a
     large semidefinite problem. Pair it with [`HighOrderPriorEstimator`](@ref), whose
     coskewness and cokurtosis grow with the number of assets.
 =#
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
-#src - Page runs end-to-end under Kaimon (docs env) on the 50-obs slice. All three
-#src   `BrownianDistanceVariance` formulations (NormOneCone default, `IneqBrownianDistanceVariance`,
-#src   `RSOCRiskExpr`) return the same portfolio, confirming the section-2 prose. Both
+#src - Page runs end-to-end (docs env) on the 50-obs slice. The `BrownianDistanceVariance`
+#src   formulations (sorting network default, exact OWA, the two pair forms, `RSOCRiskExpr`)
+#src   reach the same risk, confirming the section-2 prose. Both
 #src   `VarianceSkewKurtosis` solves (default scales and heavy skew/kurtosis) return
 #src   `OptimisationSuccess` with SCS.
 #src - The 50-obs slice and the SCS requirement are load-bearing, not stylistic: VSK needs large PSD
-#src   cones (Clarabel cannot solve them directly), and BDVar's O(T²) distance matrix makes T the binding size. Both
+#src   cones (Clarabel cannot solve them directly), and the solve time of BDVar grows fast with T. Both
 #src   are flagged in the opening `!!! warning` so a reader who swaps in Clarabel or a 252-obs
 #src   slice knows why it breaks. No solver warnings or plotting deprecations observed.
 #src - COSMETIC: the `RSOCRiskExpr` column prints `-0.0 %` for zero weights (signed-zero from the
