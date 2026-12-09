@@ -208,8 +208,8 @@ function apply_preprocessing(res::AssetSelectorResult, rd::AbstractReturnsResult
     for (k, name) in pairs(res.nx)
         j = findfirst(==(name), rd.nx)
         @argcheck(!isnothing(j),
-                  ArgumentError(unknown_variable_msg(name, rd.nx, :nx;
-                                                     consequence = "the window must contain the whole fitted universe")))
+                  ArgumentError(unknown_variable_msg(name, rd.nx, :nx) *
+                                "; the window must contain the whole fitted universe"))
         idx[k] = j
     end
     return port_opt_view(rd, idx)

@@ -23,4 +23,5 @@ blend_member_result
 blend_member_output
 blend_member_weights
 warn_blend_member_cash
+PortfolioOptimisers.group_frames(::Blend)
 ```

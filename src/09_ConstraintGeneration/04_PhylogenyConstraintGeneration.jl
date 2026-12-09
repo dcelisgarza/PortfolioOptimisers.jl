@@ -1059,7 +1059,8 @@ function centrality_constraints(ccs::CC_VecCC, X::MatNum; dims::Int = 1,
             # A zero centrality vector is a fact about the graph, not a mistyped name, so the
             # message is its own. The row it would build, `0' w <= B`, does not depend on `w`.
             strict_diagnostic(zero_centrality_msg(cc.A.ct, length(A)), strict;
-                              id = @log_id(typeof(cc.A.ct)), exception = IsZeroError)
+                              id = @log_id(typeof(cc.A.ct)), exception = IsZeroError,
+                              consequence = "row dropped")
             continue
         end
         d, flag_ineq = comparison_sign_ineq_flag(cc.comp)

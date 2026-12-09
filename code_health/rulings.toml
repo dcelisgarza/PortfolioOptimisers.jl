@@ -979,14 +979,6 @@ definition = "pipe_target_paths"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
-# Run 42092565579: the `function` line of the `BitVector` method reads 0 while its body runs 54
-# times, through the gapped universe of `FactorPrior` in `test_54_coverage_universe.jl`.
-[[coverage_exemption]]
-path = "src/10_Prior/03_FactorPrior.jl"
-definition = "coverage_regression"
-misses = 1
-rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
-
 # Run 42928050611 (ebde4ddb88, R31 of #1817): the `function` line of the `::Any` method reads 0
 # while its `return` line runs, through the grid over a `MeanRisk` in `test_30b_asset_scorers.jl`.
 # A local `run_files.jl --coverage` of that file alone gives the same single miss, on that line.
@@ -1015,6 +1007,15 @@ rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 [[coverage_exemption]]
 path = "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl"
 definition = "online_selection_failure"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
+# Run 48238267817 (`main` f51dbe2fecb): the `function` line of the `OnlinePortfolioSelection`
+# method (line 355) reads 0 while its body lines 357-360 carry 56, 35, 36 and 33 hits. No line of
+# `src` changed. The file holds this miss beside the one of `online_selection_failure`.
+[[coverage_exemption]]
+path = "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl"
+definition = "assert_time_dependent_fold_count"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 

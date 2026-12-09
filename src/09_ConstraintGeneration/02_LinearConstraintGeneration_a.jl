@@ -1313,7 +1313,8 @@ function name_to_val!(nx::VecStr, sdict::AbstractDict, key::Any, val::Number, ar
         return strict_diagnostic(unknown_variable_msg(key, nx, nxkey;
                                                       candidates = [nx;
                                                                     collect(keys(sdict))]),
-                                 strict; id = @log_id(key, nxkey))
+                                 strict; id = @log_id(key, nxkey),
+                                 consequence = "term dropped")
     end
     idx = axis_name_indices(members, nx,
                             function (m)
@@ -1323,7 +1324,8 @@ function name_to_val!(nx::VecStr, sdict::AbstractDict, key::Any, val::Number, ar
                                 else
                                     strict_diagnostic(missing_group_assets_msg(key, m, nx,
                                                                                nxkey),
-                                                      strict; id = @log_id(key, nxkey))
+                                                      strict; id = @log_id(key, nxkey),
+                                                      consequence = "dropped")
                                 end
                             end)
     arr[idx] .= val

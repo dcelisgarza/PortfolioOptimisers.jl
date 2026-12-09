@@ -266,6 +266,92 @@ function unroutable_target(x, ::Val{target}, _) where {target}
     return throw(ArgumentError("cannot route the :$target pipeline target into a $(Base.typename(typeof(x)).wrapper): it has no :$target field to receive it"))
 end
 """
+    pipe_route(x::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, Blend}, t::Val{:pe}, v)
+    pipe_accepts(x::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, Blend}, t::Val{:pe}) -> Bool
+    pipe_route(td::TimeDependent, t::Val{:pe}, v)
+    pipe_accepts(td::TimeDependent, t::Val{:pe}) -> Bool
+
+Send the prior of a [`Pipeline`](@ref) into the weight finaliser of a head that holds no prior.
+
+[`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) and [`Blend`](@ref) fit no prior, so they have no field `pe`. A slot of a [`JuMPWeightFinaliser`](@ref) reads the prior `pe` of the finaliser, so the target goes to `x.wf`. The Prior Result of the step replaces the prior that the finaliser states. The finaliser reads it only when a slot of its block reads a prior, see [`finaliser_prior`](@ref). A finaliser with no field `pe` takes no prior, so the optional target passes without a change, see [`unroutable_target`](@ref). A head that holds a prior keeps the target in its own field `pe`, and its finaliser keeps the prior that it states.
+
+A [`TimeDependent`](@ref) schedule of finalisers sends the prior into each of its entries and into its `default`, as [`reader_frames`](@ref) walks them. It accepts the target when one of them accepts it, and the construction checks of the `Pipeline` read it as one finaliser. A fold resolves the schedule before the prior is routed, so each fold sends the prior into its own entry. A function schedule gives no entry before it runs, so it accepts no target until a fold resolves it.
+
+# Arguments
+
+  - `x`: The head.
+  - `td`: A schedule of weight finalisers.
+  - `t`: The target `:pe`.
+  - `v`: The Prior Result of the step.
+
+# Returns
+
+  - `x′`: The head with the prior in its finaliser, the schedule with the prior in each entry, or `flag::Bool` for `pipe_accepts`.
+
+# Related
+
+  - [`pipe_route`](@ref)
+  - [`pipe_accepts`](@ref)
+  - [`pipe_target_paths`](@ref)
+"""
+function pipe_route(x::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio,
+                             Blend}, t::Val{:pe}, v)
+    return Accessors.set(x, Accessors.PropertyLens{:wf}(), pipe_route(x.wf, t, v))
+end
+function pipe_accepts(x::Union{EqualWeighted, RandomWeighted,
+                               BestConstantRebalancedPortfolio, Blend}, t::Val{:pe})::Bool
+    return pipe_accepts(x.wf, t)
+end
+function pipe_route(td::TimeDependent, t::Val{:pe}, v)
+    val = td.val
+    if isa(val, AbstractVector)
+        val = [pipe_route(x, t, v) for x in val]
+    end
+    d = td.default
+    if !isa(d, NoDefault)
+        d = pipe_route(d, t, v)
+    end
+    return TimeDependent(val, td.bind; default = d)
+end
+function pipe_accepts(td::TimeDependent, t::Val{:pe})::Bool
+    return any(x -> pipe_accepts(x, t), time_dependent_entries(td))
+end
+# The paths of the prior in the finaliser, and of a data benchmark in its block, for the
+# construction checks of a Pipeline, see `pipe_target_paths` and `pipe_data_benchmark_path`.
+function pipe_target_paths(x::Union{EqualWeighted, RandomWeighted,
+                                    BestConstantRebalancedPortfolio, Blend},
+                           t::Val{:pe})::Vector{String}
+    return [join_path("wf", p) for p in pipe_target_paths(x.wf, t)]
+end
+function pipe_target_paths(td::TimeDependent, t::Val{:pe})::Vector{String}
+    val = isa(td.val, AbstractVector) ? td.val : ()
+    paths = String[join_path(string("val[", i, "]"), p) for (i, x) in enumerate(val)
+                   for p in pipe_target_paths(x, t)]
+    if !isa(td.default, NoDefault)
+        append!(paths, (join_path("default", p) for p in pipe_target_paths(td.default, t)))
+    end
+    return paths
+end
+function pipe_data_benchmark_path(x::Union{EqualWeighted, RandomWeighted,
+                                           BestConstantRebalancedPortfolio, Blend})::Option{<:String}
+    p = pipe_accepts(x, Val(:pe)) ? pipe_data_benchmark_path(x.wf) : nothing
+    return isnothing(p) ? nothing : tree_path(:wf, p)
+end
+function pipe_data_benchmark_path(wf::JuMPWeightFinaliser)::Option{<:String}
+    p = data_benchmark_path(wf.cbe)
+    return isnothing(p) ? nothing : tree_path(:cbe, p)
+end
+function pipe_data_benchmark_path(td::TimeDependent)::Option{<:String}
+    val = isa(td.val, AbstractVector) ? td.val : Union{}[]
+    p = element_path(pipe_data_benchmark_path, val)
+    if !isnothing(p)
+        return tree_path(:val, p)
+    end
+    d = td.default
+    p = isa(d, NoDefault) ? nothing : pipe_data_benchmark_path(d)
+    return isnothing(p) ? nothing : tree_path(:default, p)
+end
+"""
     const PIPELINE_ACCUMULATING_TARGETS = (:lcse, :cte, :ple, :slt, :sst, :sglt, :sgst,
                                           :smtx, :sgmtx, :conc)
 

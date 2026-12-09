@@ -626,27 +626,30 @@ function investable_finaliser(wf::WeightFinaliser, ::Any, ::Bool, ::Any, ::MatNu
 end
 """
     fit_finaliser_readers(wf::WeightFinaliser, pr, rd, strict::Bool) -> WeightFinaliser
-    fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::AbstractPriorResult, rd::ReturnsResult, strict::Bool) -> JuMPWeightFinaliser
+    fit_finaliser_readers(wf::JuMPWeightFinaliser, pr::Option{<:AbstractPriorResult}, rd::ReturnsResult, strict::Bool) -> JuMPWeightFinaliser
 
 Fits the distance readers of a weight finaliser on the reduced prior and rows of its head.
 
 A distance reader can refuse an asset that the prior keeps, see [`DistanceReaderRefusalError`](@ref). A head calls this function through [`distance_reader_call`](@ref) before its own solve, so a refusal costs no solve, and the head fits again without the asset. The method for any other finaliser returns it unchanged.
 
+A reader of a [`JuMPWeightFinaliser`](@ref) that states `x_src = PriorSource()` reads the prior that the block reads, see [`finaliser_prior`](@ref). It is the fit of the prior `pe` of the finaliser when the finaliser states one, and the prior `pr` of the head otherwise. The returned finaliser then holds the prior of its block in `pe`, and its programme does not fit `pe` again. A head that fits no prior, such as [`EqualWeighted`](@ref), passes `pr = nothing`. A reader of a block that reads no prior then fits on the rows `rd`, as in [`rows_graph_constraints`](@ref). A schedule in `pe` with no `default` is refused by its name, see [`assert_prior_free_finaliser`](@ref).
+
 # Arguments
 
   - `wf`: The weight finaliser, on the assets of the mask.
-  - $(arg_dict[:pr])
+  - $(arg_dict[:pr]) It is `nothing` for a head that fits no prior.
   - $(arg_dict[:rd])
   - $(arg_dict[:strict])
 
 # Returns
 
-  - `wf::WeightFinaliser`: The finaliser, with the results of its readers in the slots `cte` and `ple` of its block.
+  - `wf::WeightFinaliser`: The finaliser, with the results of its readers in the slots `cte` and `ple` of its block. A finaliser that states a prior holds the prior of its block in `pe`.
 
 # Related
 
   - [`distance_reader_call`](@ref)
   - [`finaliser_readers`](@ref)
+  - [`finaliser_prior`](@ref)
   - [`distance_reader_refusal_mask`](@ref)
 """
 function fit_finaliser_readers(wf::WeightFinaliser, ::Any, ::Any, ::Bool)
@@ -655,19 +658,27 @@ end
 """
     assert_prior_free_finaliser(wf, head::Symbol) -> Nothing
     assert_prior_free_finaliser(wf::JuMPWeightFinaliser, head::Symbol) -> Nothing
+    assert_prior_free_finaliser(cbe::ConstraintBlock, head::Symbol) -> Nothing
+    assert_prior_free_finaliser(pe::TimeDependent, cbe::ConstraintBlock) -> Nothing
+    assert_prior_free_finaliser(pe, cbe::ConstraintBlock) -> Nothing
 
-Refuses a weight finaliser whose block reads a prior, in the constructor of a head that fits none.
+Refuses a weight finaliser whose block reads a prior that no one fits, in the constructor of a head that fits none.
 
-[`EqualWeighted`](@ref), [`RandomWeighted`](@ref) and [`BestConstantRebalancedPortfolio`](@ref) fit no prior, so a slot that reads one has no value there ([`block_reads_prior`](@ref)). The method for any other finaliser, and for a [`TimeDependent`](@ref) schedule, checks nothing. The constructor of the head runs again with each entry of a schedule.
+[`EqualWeighted`](@ref), [`RandomWeighted`](@ref), [`BestConstantRebalancedPortfolio`](@ref) and [`Blend`](@ref) fit no prior, so a slot that reads one ([`block_reads_prior`](@ref)) needs the prior `pe` of the [`JuMPWeightFinaliser`](@ref), which [`finaliser_prior`](@ref) fits. A finaliser whose `pe` is not `nothing` passes, also when `pe` is a [`TimeDependent`](@ref) schedule. [`finaliser_prior`](@ref) checks the block alone, with the method for a [`ConstraintBlock`](@ref), when the call gives no prior and `pe` is `nothing` at that point. The method for any other finaliser, and for a schedule of finalisers, checks nothing. The constructor of the head runs again with each entry of a schedule.
+
+A schedule in `pe` with no `default` takes `nothing` outside every fold loop. When the call gives no prior, [`programme_finalised_weights`](@ref) checks it with the method for a `TimeDependent` before it resets the schedule. The refusal then names the schedule and its fix. The method for any other `pe` checks nothing.
 
 # Arguments
 
   - `wf`: The weight finaliser of the head.
+  - `cbe`: The block of the finaliser.
   - `head`: The name of the head, for the message.
+  - `pe`: The prior of the finaliser.
 
 # Validation
 
-  - No slot of the block of `wf` reads a prior. An [`IsNothingError`](@ref) is thrown otherwise.
+  - `wf.pe` is not `nothing`, or no slot of the block reads a prior. An [`IsNothingError`](@ref) is thrown otherwise.
+  - A schedule in `pe` states a `default`, or no slot of the block reads a prior. An [`IsNothingError`](@ref) is thrown otherwise.
 
 # Returns
 
@@ -679,6 +690,44 @@ Refuses a weight finaliser whose block reads a prior, in the constructor of a he
   - [`JuMPWeightFinaliser`](@ref)
 """
 function assert_prior_free_finaliser(::Any, ::Symbol)::Nothing
+    return nothing
+end
+"""
+    assert_finaliser_fold_count(wf, n::Integer, all_binds::Bool = true)
+    assert_finaliser_fold_count(td::TimeDependent, n::Integer, all_binds::Bool = true)
+
+Checks the fold count of the schedules inside the weight finaliser of a head, before any fold runs.
+
+A head checks a schedule in its field `wf` with its other fields. This function checks a schedule inside the finaliser, the prior `pe` of a [`JuMPWeightFinaliser`](@ref), which has a method of its own. The method for any other finaliser checks nothing. A schedule of finalisers checks each of its vector entries.
+
+# Arguments
+
+  - `wf`: The weight finaliser of the head, or a schedule of them.
+  - `n`: The number of folds.
+  - `all_binds`: When `false`, a schedule with `bind === :nearest` is left for the nearest fold loop.
+
+# Validation
+
+  - Each vector schedule inside the finaliser has `n` entries. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`assert_time_dependent_fold_count`](@ref)
+  - [`TimeDependent`](@ref)
+"""
+function assert_finaliser_fold_count(::Any, ::Integer, ::Bool = true)::Nothing
+    return nothing
+end
+function assert_finaliser_fold_count(td::TimeDependent, n::Integer,
+                                     all_binds::Bool = true)::Nothing
+    v = td.val
+    if isa(v, AbstractVector)
+        foreach(wf -> assert_finaliser_fold_count(wf, n, all_binds), v)
+    end
     return nothing
 end
 
