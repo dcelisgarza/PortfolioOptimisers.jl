@@ -230,15 +230,22 @@
         # The default constructor of a head that fits no prior builds with zero bytes, so
         # the warning of a forgotten raw reader costs the path with no reader nothing.
         # Each head is named in its own call, so no dynamic dispatch allocates.
+        # The bound is the cost of the empty answer of the walk: 0 B in a plain session. Under
+        # `--code-coverage`, as on CI, the compiler keeps the empty vector of that answer, 32 B,
+        # so a head pays the same 32 B. A walk that builds a path pays hundreds of bytes under
+        # either flag (544, 496 and 816 B before #2657).
         ew() = EqualWeighted()
         rw() = RandomWeighted()
         bcrp() = BestConstantRebalancedPortfolio()
-        for ctor in (ew, rw, bcrp)
+        nofr() = PortfolioOptimisers.ReturnsFrames()
+        for ctor in (ew, rw, bcrp, nofr)
             ctor()
         end
-        @test (@allocated ew()) == 0
-        @test (@allocated rw()) == 0
-        @test (@allocated bcrp()) == 0
+        b0 = @allocated nofr()
+        @test b0 <= 32
+        @test (@allocated ew()) <= b0
+        @test (@allocated rw()) <= b0
+        @test (@allocated bcrp()) <= b0
         for opt in (ew(), rw(), bcrp())
             @test isempty(PortfolioOptimisers.group_frames(opt).raw)
         end
