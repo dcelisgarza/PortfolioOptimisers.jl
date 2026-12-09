@@ -390,12 +390,12 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
  3. Reduce `X` to the assets that the fit can use, with [`coverage_reduction`](@ref) under `pnl`. The results are the mask and `Xi`. This member wraps a *factor* prior, so it has no prior result on the asset axis to give an Investable Mask. The reduction reads the gaps from the returns. When the caller gives `active_mask`, the reduction reads it in place of the active mask of `pnl`.
  4. Fit the wrapped prior `pe.pe` on `F` alone. The result is `f_prior`. Read `prior_mu` and `prior_sigma` from it. The type bound of `pe` is a bound for asset priors, but this step gives it the factor matrix. `strict` and `cache_reg` reach it, as in [`FactorPrior`](@ref). So the prior stores the cache that a refit under new scenario weights reads from `fpr`. No other keyword reaches it, because the other keywords describe the asset axis. When `f_prior` prices no factor, see [`prices_no_asset`](@ref), return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`, and skip the steps below. No view applies to such a factor prior.
- 5. Regress `Xi` on `F` with [`factor_reconstruction`](@ref), under `pe.re` viewed to `imsk` with [`coverage_regression`](@ref). The results are the regression result `rr` and the reconstructed returns `posterior_X`. Take the view of the fit at the assets whose moments the factor moments determine with [`factor_determined_view`](@ref), as [`FactorPrior`](@ref) does. When it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`. Otherwise cut `prior_mu`, `prior_sigma` and the loadings to the ready factors of [`ready_factor_mask`](@ref). [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
+ 5. Regress `Xi` on `F` under `pe.re` with [`factor_determined_fit`](@ref), as [`FactorPrior`](@ref) does. The results are the regression result `rr` and the reconstructed returns `posterior_X`, at the assets whose moments the factor moments determine. When the regression cannot fit the window, or when it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`. Otherwise cut `prior_mu`, `prior_sigma` and the loadings to the ready factors of [`ready_factor_mask`](@ref). [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
  6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over `prior_sigma` and the count of the factor mean from [`moment_observation_count`](@ref). The result is `blp`. The axis is `:tfkey`, so a departed asset drops no view row. The list `fdrops` takes each row that a factor with no moment drops.
  7. Put the prior mean on the total-return scale of the views. The result is `prior_total_mu`. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref) plus `pe.rf` from [`apply_rf`](@ref). The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref). When `pe.l` is `nothing`, it is `prior_mu`, which is on that scale already.
  8. Run the master equations with [`vanilla_posteriors`](@ref). The result is the posterior factor pair. When no view row is left, it gives back `prior_total_mu` and the factor prior covariance. Step 10 lifts them as it lifts a posterior pair.
  9. Process the posterior factor covariance in place with [`sample_matrix_processing!`](@ref) under `pe.f_mp`. It reads the columns of `F` at the ready factors and the count of the factor covariance from [`moment_observation_count`](@ref). Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
-10. Lift the posterior factor pair onto the reduced assets with [`factor_lift`](@ref), with the same count. The results are `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`. [`FactorPrior`](@ref) applies the same lift, to different factor moments. The lift adds the residual block when `pe.rsd` is `true`. It takes the square root of the posterior factor covariance for `chol` under `pe.mtx_sqrt`, and it processes `sigma` under `pe.mp`.
+10. Lift the posterior factor pair onto the reduced assets with [`factor_lift`](@ref), with the same count. The results are `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`. [`FactorPrior`](@ref) applies the same lift, to different factor moments. The lift adds the residual block when `pe.rsd` is `true`. It takes the square root of the posterior factor covariance for `chol` under `pe.mtx_sqrt`, and it processes `sigma` under `pe.mp`. When the residual variances of the lift cannot fit the window, the lift warns and returns `nothing`. Return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X` then, as in step 5.
 11. Write `esigma`, `edof` and `ediv` onto `rr` with [`set_idiosyncratic_covariance`](@ref). Under `pe.rsd = true`, the fields hold the residual variances that the lift measured and their counts. Under `pe.rsd = false`, `esigma` and `ediv` hold `nothing`, because the lift added no residual block.
 12. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 13. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
@@ -421,12 +421,13 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
   - `dims in (1, 2)`.
   - If `pe.views` is a [`LinearConstraintEstimator`](@ref), `haskey(pe.sets.dict, pe.sets.tfkey)` and `length(pe.sets.dict[pe.sets.tfkey]) == size(F, 2)`, both through [`factor_universe`](@ref).
   - A factor prior that prices no factor is not refused. A factor prior in its warm-up is one, and so is a factor prior over a window of one row. Step 4 then gives the `NaN` estimate.
+  - A regression or a residual variance that cannot fit the values of the window is not refused. Observation weights with no entry above zero over the window are one cause, see [`fit_observation_weights`](@ref). The fit raises a [`SingularFitError`](@ref), and steps 5 and 10 give the `NaN` estimate with a warning that names the cause.
 
 `pe.w` has no named check. When `pe.l` is set, a `pe.w` with a length other than `size(X, 2)` raises a bare `DimensionMismatch` from the product in [`equilibrium_mu`](@ref). When `pe.l` is `nothing`, no step reads `pe.w`.
 
 # Returns
 
-  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, the posterior asset mean vector, the posterior asset covariance matrix and its Cholesky factor. It carries the observation weighting of the factor prior, its diagnostics, and the regression result. Its factor block `fpr` holds the **posterior** factor moments, on the total-return scale of the update. `fpr.chol` is `nothing`. When the factor prior prices no factor, `pr` is the `NaN` estimate of [`factor_no_asset_prior`](@ref), with no factor block.
+  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, the posterior asset mean vector, the posterior asset covariance matrix and its Cholesky factor. It carries the observation weighting of the factor prior, its diagnostics, and the regression result. Its factor block `fpr` holds the **posterior** factor moments, on the total-return scale of the update. `fpr.chol` is `nothing`. When the factor prior prices no factor, `pr` is the `NaN` estimate of [`factor_no_asset_prior`](@ref), with no factor block. It is the same estimate when the regression or the residual variances cannot fit the window.
 
 # Related
 
@@ -434,6 +435,8 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
   - [`LowOrderPrior`](@ref)
   - [`prior`](@ref)
   - [`factor_no_asset_prior`](@ref)
+  - [`factor_determined_fit`](@ref)
+  - [`warn_no_asset_prior`](@ref)
   - [`calc_omega`](@ref)
   - [`vanilla_posteriors`](@ref)
   - [`apply_rf`](@ref)
@@ -477,12 +480,13 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     if prices_no_asset(f_prior)
         return factor_no_asset_prior(f_prior, X)
     end
-    # The regression of the reduced assets on the factors.
-    rr, posterior_X = factor_reconstruction(coverage_regression(pe.re, imsk), Xi, F)
-    # A factor prior that states no moment for some factors determines the moments of the
-    # assets that load on the others alone, as in `FactorPrior`. The update runs over the
-    # ready factors, and a view that reads another factor is dropped (#2598).
-    fd = factor_determined_view(rr, Xi, posterior_X, imsk, f_prior.mu, f_prior.sigma)
+    # The regression of the reduced assets on the factors. A factor prior that states no
+    # moment for some factors determines the moments of the assets that load on the others
+    # alone, as in `FactorPrior`. The update runs over the ready factors, and a view that
+    # reads another factor is dropped (#2598). A regression that cannot fit the values of the
+    # window gives the `NaN` estimate with its cause, as in `FactorPrior` (#2709).
+    fd = factor_determined_fit(pe.re, Xi, F, imsk, f_prior.mu, f_prior.sigma,
+                               "FactorBlackLittermanPrior", @log_id())
     if isnothing(fd)
         return factor_no_asset_prior(f_prior, X)
     end
@@ -536,13 +540,16 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     f_posterior_mu = expand_moment(f_posterior_mu, fmsk, 1)
     f_posterior_sigma = expand_moment(f_posterior_sigma, fmsk)
     # Reconstruct the posteriors using the black litterman adjusted factor statistics. The lift
-    # is the same one `FactorPrior` applies; only the factor moments handed to it differ.
-    (; mu, sigma, chol, esigma, edof, ediv) = factor_lift(pe.mp, pe.ve, pe.rsd, rr,
-                                                          f_posterior_mu, f_posterior_sigma,
-                                                          Xi, posterior_X, T_sigma;
-                                                          mtx_sqrt = pe.mtx_sqrt,
-                                                          nx = asset_names_at(nx, imsk),
-                                                          kwargs...)
+    # is the same one `FactorPrior` applies; only the factor moments handed to it differ. Its
+    # residual variances read the observation weights of `pe.ve`, so they give the same
+    # estimate as the regression.
+    lift = factor_lift(pe.mp, pe.ve, pe.rsd, rr, f_posterior_mu, f_posterior_sigma, Xi,
+                       posterior_X, "FactorBlackLittermanPrior", @log_id(), T_sigma;
+                       mtx_sqrt = pe.mtx_sqrt, nx = asset_names_at(nx, imsk), kwargs...)
+    if isnothing(lift)
+        return factor_no_asset_prior(f_prior, X)
+    end
+    (; mu, sigma, chol, esigma, edof, ediv) = lift
     # The lift already measured the residual variances, so the block carries them instead of
     # making every consumer recompute them from the reconstruction error. Under `rsd = false`
     # the lift added no residual block and `esigma` is `nothing`, which is what the field then

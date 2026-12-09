@@ -433,6 +433,22 @@ using Accessors: Accessors
         @test GLM.coef(m_pw) ≈ GLM.coef(m_dyn)
     end
 
+    @testset "A dimension reduction regression resolves the dynamic weights of its target (#2725)" begin
+        # The mean of the response read the weights unresolved, and raised a `MethodError`.
+        Xr = [sin(1.3i + 0.7j + 0.37i * j) / 100 for i in 1:40, j in 1:4]
+        Fr = [cos(0.9i + 0.3j) / 100 for i in 1:40, j in 1:2]
+        dw = RegressionDynWeights()
+        resolved = PO.get_observation_weights(dw, Fr)
+        for (dyn, res) in ((PO.LinearModel(; kwargs = (; weights = dw)),
+                            PO.LinearModel(; kwargs = (; weights = resolved))),
+                           (ElasticNet(; w = dw), ElasticNet(; w = resolved)))
+            rr_dyn = regression(DimensionReductionRegression(; retgt = dyn), Xr, Fr)
+            rr_res = regression(DimensionReductionRegression(; retgt = res), Xr, Fr)
+            @test rr_dyn.M ≈ rr_res.M
+            @test rr_dyn.b ≈ rr_res.b
+        end
+    end
+
     @testset "A weighted fit reads the Kish count of its weights (#1640)" begin
         kish(w) = sum(w)^2 / sum(abs2, w)
         # A count passes unchanged, and every other kind sums to its Kish count.

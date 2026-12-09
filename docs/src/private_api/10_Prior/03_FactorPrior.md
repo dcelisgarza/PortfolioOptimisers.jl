@@ -20,6 +20,7 @@ factor_lift
 PortfolioOptimisers.ready_factor_mask
 PortfolioOptimisers.determined_asset_mask
 PortfolioOptimisers.factor_determined_view
+PortfolioOptimisers.factor_determined_fit
 PortfolioOptimisers.ready_factor_view
 residual_variance_counts
 factor_residual_config

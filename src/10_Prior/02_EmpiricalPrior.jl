@@ -538,7 +538,7 @@ end
 
 Warn that a prior prices no asset of the window and why, and return the `NaN` estimate of [`no_asset_prior`](@ref).
 
-A prior that covers a window but cannot fit it returns this result in place of a raise. The cause is a limit on the rows that the prior reads before its fit, see [`fit_rows_message`](@ref). It can also be the [`SingularFitError`](@ref) of a robust member that cannot fit the values of the window. A solve over it then fails, and its fallback chain runs. The warning names the prior, the cause and that outcome. It logs at most `log_limit(:warn)` times for each caller, which `id` names.
+A prior that covers a window but cannot fit it returns this result in place of a raise. The cause is a limit on the rows that the prior reads before its fit, see [`fit_rows_message`](@ref). It can also be the [`SingularFitError`](@ref) of a robust member that cannot fit the values of the window. A solve over it then fails, and its fallback chain runs. The warning is the one of [`warn_no_asset_prior`](@ref).
 
 # Arguments
 
@@ -553,6 +553,7 @@ A prior that covers a window but cannot fit it returns this result in place of a
 
 # Related
 
+  - [`warn_no_asset_prior`](@ref)
   - [`no_asset_prior`](@ref)
   - [`fit_rows_message`](@ref)
   - [`cross_sectional_no_asset_prior`](@ref)
@@ -560,9 +561,36 @@ A prior that covers a window but cannot fit it returns this result in place of a
 """
 function warned_no_asset_prior(name::AbstractString, msg::AbstractString, id, X::MatNum;
                                kwargs...)
+    warn_no_asset_prior(name, msg, id)
+    return no_asset_prior(X; kwargs...)
+end
+"""
+    warn_no_asset_prior(name::AbstractString, msg::AbstractString, id) -> Nothing
+
+Warn that a prior prices no asset of the window, and state the cause.
+
+A prior that gives the `NaN` estimate in place of a raise calls it before it returns that estimate. [`warned_no_asset_prior`](@ref) calls it before the result of [`no_asset_prior`](@ref). [`factor_determined_fit`](@ref) calls it when the regression of a factor prior raises a [`SingularFitError`](@ref). [`factor_lift`](@ref) calls it when the residual variances of [`FactorPrior`](@ref) or [`FactorBlackLittermanPrior`](@ref) raise one. Each factor prior then returns its own `NaN` estimate, see [`factor_no_asset_prior`](@ref).
+
+The warning names the prior, the cause, and that a solve over the prior fails and its fallback chain runs. It logs at most `log_limit(:warn)` times for each caller, which `id` names.
+
+# Arguments
+
+  - `name`: The name of the prior, which starts the warning.
+  - `msg`: The cause, a sentence that names the limit and how to meet it.
+  - `id`: The identifier of the caller, from `@log_id()`.
+
+# Related
+
+  - [`warned_no_asset_prior`](@ref)
+  - [`factor_determined_fit`](@ref)
+  - [`factor_lift`](@ref)
+  - [`factor_no_asset_prior`](@ref)
+  - [`SingularFitError`](@ref)
+"""
+function warn_no_asset_prior(name::AbstractString, msg::AbstractString, id)::Nothing
     @warn("$(name) prices no asset of the window, and returns the `NaN` estimate: $(rstrip(msg, '.')). A solve over this prior fails, and its fallback chain runs.",
           maxlog = log_limit(:warn), _id = id)
-    return no_asset_prior(X; kwargs...)
+    return nothing
 end
 # An empirical prior fits its mean and its covariance over the window, so it answers for both
 # (#2604). `fit_rows_message` documents every method.

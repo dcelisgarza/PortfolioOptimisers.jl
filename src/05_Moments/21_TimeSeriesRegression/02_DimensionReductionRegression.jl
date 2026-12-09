@@ -598,7 +598,7 @@ Where:
 # Algorithm
 
  1. On the second method, cut `re` to `rows` with [`shared_series_estimator`](@ref), take `mu_r` as the mean of the rows `rows` of `F` under the mean estimator of the standardisation of the cut `re`, and do the steps below on `y[rows]`, `x1[rows, :]` and `mu_r`.
- 2. Read the weights of `re.retgt` with [`regression_target_weights`](@ref), and call them `w`. Take the mean of `y`, weighted by `w` when it is not `nothing`, and call it `mean_y`.
+ 2. Read the weights of `re.retgt` with [`regression_target_weights`](@ref), and resolve them against `x1` with [`fit_observation_weights`](@ref), as the fit of step 3 resolves them. Call them `w`. Take the mean of `y`, weighted by `w` when it is not `nothing`, and call it `mean_y`.
  3. Fit `re.retgt` to `x1` and `y` with [`asset_fit_coefficients`](@ref), with the leading column of ones named to it by `factory(re.retgt, InterceptColumn(1))`, and drop the leading coefficient. Call the rest `beta_pc`. A Saturated Fit, which leaves less than one residual degree of freedom, gets the intercept alone and a warning, so its `beta_pc` is zero.
  4. Map `beta_pc` through `Vp` and divide by `sigma`. Call the result `beta`, the coefficients in the original factor space.
  5. Subtract the `mu_r`-weighted sum of `beta` from `mean_y`, and call the result `beta0`.
@@ -617,6 +617,10 @@ Where:
   - `mu_r`: Mean vector of the original factors over the observations of the fit.
   - $(arg_dict[:F])
   - `rows`: The observations where the return of the asset is finite.
+
+# Validation
+
+  - $(val_dict[:ofw])
 
 # Returns
 
@@ -638,7 +642,9 @@ Where:
 """
 function _regression(re::DimensionReductionRegression, y::VecNum, mu::VecNum, sigma::VecNum,
                      x1::MatNum, Vp::MatNum, i::Integer, mu_r::VecNum = mu)
-    w = regression_target_weights(re.retgt)
+    # The weights resolve against the design, as the fit of the target resolves them, so a
+    # `DynamicAbstractWeights` weights the mean too (#2725).
+    w = fit_observation_weights(regression_target_weights(re.retgt), x1)
     mean_y = isnothing(w) ? Statistics.mean(y) : Statistics.mean(y, w)
     params, nu = asset_fit_coefficients(factory(re.retgt, InterceptColumn(1)), x1, y, i)
     beta_pc = params[2:end]
@@ -786,13 +792,13 @@ function pin_regression_choice(re::DimensionReductionRegression{<:Any, <:Any, <:
     _, Vp, _, sigma = prep_dim_red_reg(isnothing(w) ? re : factory(re, w), F)
     return rebuild_struct(re, (; proj = Vp ./ sigma))
 end
-# A method of `pending_choice`, which `src/10_Prior/12_PriorPartialFit_a.jl` documents. It lives
+# A method of `pending_choice`, which `src/10_Prior/12_PriorPartialFit_b.jl` documents. It lives
 # beside the pin it answers for.
 function pending_choice(::DimensionReductionRegression{<:Any, <:Any, <:Any, <:PinnedChoice,
                                                        Nothing})
     return true
 end
-# A method of `adopt_pinned_choice`, which `src/10_Prior/12_PriorPartialFit_a.jl` documents. It
+# A method of `adopt_pinned_choice`, which `src/10_Prior/12_PriorPartialFit_b.jl` documents. It
 # lives beside the pin whose choice it writes.
 function adopt_pinned_choice(re::DimensionReductionRegression{<:Any, <:Any, <:Any,
                                                               <:PinnedChoice, Nothing},
