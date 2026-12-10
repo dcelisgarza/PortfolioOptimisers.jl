@@ -39,15 +39,19 @@ env:
 
 concurrency:
   # On the close of a pull request, this is the group of the Docs run of the same pull request
-  # (`Docs.yml` names its group `${{ github.workflow }}-${{ github.ref }}`), so this run cancels a
-  # preview build that is in progress. Without the cancellation, a build that started before the
-  # close deploys after the cleanup, and its preview comes back.
+  # (`Docs-refs/pull/<number>/merge`, from the group `${{ github.workflow }}-${{ github.ref }}` of
+  # `Docs.yml`), so this run cancels a preview build that is in progress. Without the cancellation,
+  # a build that started before the close deploys after the cleanup, and its preview comes back.
+  #
+  # The group names the pull request by its number. It does not use `github.ref`. For the close of
+  # a merged pull request, `github.ref` is the base branch, `refs/heads/main`. That is the group of
+  # the Docs run of `main`, and this run would cancel it (#2753).
   #
   # A scheduled, manual or `workflow_run` run has the ref of a branch, and the Docs group of a branch
   # holds its deploy, which must not be cancelled. Such a run takes a group of its own and cancels
   # nothing.
   group: >-
-    ${{ github.event_name == 'pull_request' && format('Docs-{0}', github.ref) || 'doc-preview-cleanup-sweep' }}
+    ${{ github.event_name == 'pull_request' && format('Docs-refs/pull/{0}/merge', github.event.pull_request.number) || 'doc-preview-cleanup-sweep' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
