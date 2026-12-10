@@ -2134,7 +2134,7 @@ A refusal of the configuration keeps its error. Code that catches the `PosDefExc
 | Before | Now |
 | --- | --- |
 | A rule of your own for `TylerShrinkage` implements `tyler_intensity(rule, alg, W, w, centre)` | It implements `tyler_intensity(rule, alg, W, w, centre, counts)`. `counts` is a `PortfolioOptimisers.TylerCounts`, which holds `iters` and `n_steps`. A rule that solves no shape and does no search ignores it |
-| A Joint Fit Rule of your own implements `joint_rule_fit(rule, cn, alg, W, w)` | It implements `joint_rule_fit(rule, cn, alg, W, w, counts)`, and passes `counts` to `tyler_intensity` |
+| A rule of your own for the `joint_fit` of `ConditionNumberIntensity` implements `joint_rule_fit(rule, cn, alg, W, w)` | It implements `joint_rule_fit(rule, cn, alg, W, w, counts)`, and passes `counts` to `tyler_intensity` |
 | The positional constructor of `TylerCovariance` takes `me`, `ve`, `shr`, `w`, `q` and `cache` | It takes `iters` after `shr`. The keyword constructor takes it with its default |
 | The positional constructor of `TylerShrinkage` takes `alg`, `tgt` and `intensity` | It takes `n_steps` after `intensity`. The keyword constructor takes it with its default |
 
