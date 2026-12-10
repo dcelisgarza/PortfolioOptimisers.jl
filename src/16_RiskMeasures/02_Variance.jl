@@ -561,10 +561,7 @@ function checked_quadratic_form(w::VecNum, A::MatNum)
     if !(q < zero(q))
         return q
     end
-    tol = length(w) *
-          eps(float(typeof(q))) *
-          maximum(abs, LinearAlgebra.diag(A)) *
-          sum(abs, w)^2
+    tol = length(w) * eps(typeof(q)) * maximum(abs, LinearAlgebra.diag(A)) * sum(abs, w)^2
     if -q <= tol
         return zero(q)
     end
