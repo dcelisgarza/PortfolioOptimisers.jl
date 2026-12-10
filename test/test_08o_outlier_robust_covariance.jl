@@ -532,15 +532,18 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         Z = first(POR.mcd_standardise(X, nothing))
         h = POR.mcd_subset_size(nothing, 0.5, 150, 3)
         idx = first(POR.mcd_search(DetMCD(), POR.mcd_sample(nothing, X, nothing), h, 1.0,
-                                   nothing))
+                                   200, nothing))
         # The best subset of the search is a fixed point of the C-step.
-        @test first(POR.mcd_csteps(Z, idx, h, false, nothing, 1, nothing)) == idx
+        idx1, _, done1 = POR.mcd_csteps(Z, idx, h, false, nothing, 1, nothing)
+        @test idx1 == idx
+        @test done1
         # A C-step never raises the determinant.
         start = collect(1:h)
-        _, o0 = POR.mcd_csteps(Z, start, h, false, nothing, 0, nothing)
-        _, o1 = POR.mcd_csteps(Z, start, h, false, nothing, 1, nothing)
-        _, o9 = POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
+        _, o0, d0 = POR.mcd_csteps(Z, start, h, false, nothing, 0, nothing)
+        _, o1, d1 = POR.mcd_csteps(Z, start, h, false, nothing, 1, nothing)
+        _, o9, d9 = POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
         @test o9 <= o1 <= o0
+        @test (d0, d1, d9) == (false, false, true)
         # A seed makes FastMCD reproducible, and no seed draws from the generator.
         fm = MCDCovariance(; alg = FastMCD(; n_starts = 50, seed = 11))
         @test cov(fm, X) == cov(fm, X)
@@ -589,12 +592,54 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         F[41:60, 2] .= randn(StableRNG(6), Float32, 20)
         @test eltype(first(POR.mcd_standardise(F, nothing))) == Float32
     end
+    @testset "The count of the concentration steps (#2756)" begin
+        X, = robust_test_sample(StableRNG(7), 250, 8; nbad = 25, shift = 5)
+        @test MCDCovariance().iters == 200
+        # The cases that the count reaches: each search, and a shrinkage.
+        msg = r"concentration steps .* did not converge in 1 steps, the field `iters` of `MCDCovariance`"
+        for kw in ((;), (; alg = FastMCD(; seed = 1, n_starts = 20, n_csteps = 1)),
+                   (; shr = MCDShrinkage()))
+            full = @test_logs StatsAPI.fit(MCDCovariance(; kw...), X)
+            few = @test_logs (:warn, msg) StatsAPI.fit(MCDCovariance(; iters = 1, kw...), X)
+            # A count above the steps that the search does changes nothing.
+            @test StatsAPI.fit(MCDCovariance(; iters = 50, kw...), X).sigma == full.sigma
+            @test few.sigma != full.sigma || haskey(kw, :shr)
+        end
+        # The fit keeps the subset of the last step.
+        Z = first(POR.mcd_standardise(X, nothing))
+        h = POR.mcd_subset_size(nothing, 0.5, 250, 8)
+        starts = POR.mcd_starts(DetMCD(), Z, h, false, nothing)
+        runs = [POR.mcd_csteps(Z, s, h, false, nothing, 1, nothing) for s in starts]
+        raw = @test_logs (:warn, msg) StatsAPI.fit(MCDCovariance(; iters = 1, rw = nothing),
+                                                   X)
+        @test findall(isone, raw.w) == runs[argmin(map(r -> r[2], runs))][1]
+        # A schedule that no fold resolves reads the default, so this fit does not warn.
+        td = @test_logs StatsAPI.fit(MCDCovariance(; iters = TimeDependent([1])), X)
+        @test td.sigma == StatsAPI.fit(MCDCovariance(), X).sigma
+        # One asset and a subset of every observation take no concentration step.
+        @test_logs StatsAPI.fit(MCDCovariance(; iters = 1), X[:, 1:1])
+        @test_logs StatsAPI.fit(MCDCovariance(; iters = 1, alpha = 1), X)
+        # The M-step of the reweighting has its own count.
+        bq = MCDCovariance(; iters = 1, rw = BisquareReweighting())
+        @test_logs (:warn, msg) StatsAPI.fit(bq, X)
+        bq = MCDCovariance(; rw = BisquareReweighting(; iters = 1))
+        @test_logs (:warn, r"in 1 steps, the field `iters` of `BisquareReweighting`") StatsAPI.fit(bq,
+                                                                                                   X)
+        # A rebuild keeps the count.
+        ce = MCDCovariance(; iters = 7, me = MedianExpectedReturns())
+        w = eweights(1:250, 0.05)
+        @test POR.factory(ce, w).iters == 7
+        @test POR.port_opt_view(ce, 1:2).iters == 7
+        @test POR.update_online_estimator(Online(ce)).iters == 7
+        @test_throws DomainError MCDCovariance(; iters = 0)
+        @test_throws TypeError MCDCovariance(; iters = 1.5)
+    end
     @testset "Exact fit" begin
         drop = MCDCovariance(; exact_fit = DropExactFit())
         # The rule is the default, and `nothing` raises at an exact fit.
         @test MCDCovariance().exact_fit === DropExactFit()
         raise = MCDCovariance(; exact_fit = nothing)
-        @test MCDCovariance(nothing, DetMCD(), DropExactFit(), 0.5, nothing,
+        @test MCDCovariance(nothing, DetMCD(), DropExactFit(), 200, 0.5, nothing,
                             MCDSmallSampleCorrection(), MCDReweighting(), 0.975,
                             nothing).exact_fit === DropExactFit()
         # The rule changes nothing on data with no exact fit.
@@ -624,7 +669,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The steps from a regular start stop at the last subset that is not an exact fit, whose
         # objective is its own log-determinant. The next step is the exact fit.
         start = collect(1:h)
-        idx, obj = POR.mcd_csteps(Z, start, h, false, nothing, 200, DropExactFit())
+        idx, obj, done = POR.mcd_csteps(Z, start, h, false, nothing, 200, DropExactFit())
+        @test done
         m, S = POR.mcd_subset_fit(Z, idx, false)
         @test idx != start
         @test obj == logdet(cholesky(Symmetric(S)))
@@ -633,11 +679,11 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test_throws "exact fit" POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
         # A rule of the caller gives the start an objective of its own.
         @test POR.mcd_csteps(Z, start, h, false, nothing, 200, DropStartExactFit()) ==
-              (idx, Inf)
+              (idx, Inf, true)
         # A start that is an exact fit has no subset to keep.
         zs = findall(iszero, X[:, 4])[1:h]
         @test POR.mcd_csteps(Z, reverse(zs), h, false, nothing, 200, DropExactFit()) ==
-              (zs, Inf)
+              (zs, Inf, true)
         @test_throws "exact fit" POR.mcd_csteps(Z, zs, h, false, nothing, 200, nothing)
         # The kept observations of the reweighting step are an exact fit, so the fit keeps the
         # raw fit, whose subset holds days of a return that is not zero.
@@ -662,7 +708,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The bisquare M-step stops at its last iterate before the weights of an exact fit.
         bq = MCDCovariance(; exact_fit = DropExactFit(), rw = BisquareReweighting())
         @test_throws "hyperplane" POR.bisquare_mstep(BisquareReweighting(), X, raw.mu,
-                                                     raw.sigma, false, 0.975, 1000, nothing)
+                                                     raw.sigma, false, 0.975, nothing)
         # The stop is no failure to converge, so the fit does not warn.
         rb = @test_logs StatsAPI.fit(bq, X)
         @test isposdef(rb.sigma)
@@ -891,7 +937,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         end
         # The weights of a factory call reach `me` of MCD and `w` of Tyler.
         @test POR.show_fields(MCDCovariance()) ==
-              (:me, :alg, :exact_fit, :alpha, :shr, :ssc, :rw, :q)
+              (:me, :alg, :exact_fit, :iters, :alpha, :shr, :ssc, :rw, :q)
         @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :iters, :w, :q)
         w = eweights(1:200, 0.05)
         @test POR.factory(MCDCovariance(; me = MedianExpectedReturns()), w).me.w === w

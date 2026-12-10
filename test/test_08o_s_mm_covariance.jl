@@ -174,8 +174,8 @@ end
         @test (@inferred POS.srho(BisquareRho(), 1.0f0, 2.0)) isa Float64
         @test (@inferred POS.srho(BisquareRho(), 3.0f0, 2.0)) isa Float64
         @test (@inferred POS.srho_weight(BisquareRho(), 3.0f0, 2.0)) isa Float64
-        @test (@inferred POS.m_scale(BisquareRho(), Float32[1, 2, 3], 2.0, 0.5, 1.0f0)) isa
-              Float64
+        @test (@inferred POS.m_scale(BisquareRho(), Float32[1, 2, 3], 2.0, 0.5, 1.0f0,
+                                     1000)) isa Tuple{Float64, Bool}
         X32 = Float32.(X)
         for ce in (SCovariance(), MMCovariance())
             @test (@inferred StatsAPI.fit(ce, X)).sigma isa Matrix{Float64}
@@ -208,7 +208,7 @@ end
         raw = StatsAPI.fit(MCDCovariance(; rw = nothing), X)
         r = StatsAPI.fit(ce, X)
         ref = POS.bisquare_mstep(BisquareReweighting(), X, raw.mu, raw.sigma, false, 0.975,
-                                 POS.S_MAX_ITER, nothing)
+                                 nothing)
         @test r.sigma ≈ ref.sigma
         @test det(r.sigma) ≈ det(raw.sigma)
         med = vec(median(X; dims = 1))
@@ -219,14 +219,15 @@ end
         @test k ≈ POS.bisquare_constant(0.5, 3)
         @test b == 0.5
         @test_logs (:warn, r"did not converge") POS.s_search(DetS(), BisquareRho(), X,
-                                                             nothing, 52, k, b, 1,
+                                                             nothing, 52, k, b, 1, 1000,
                                                              DropDegenerateStart())
         s = StatsAPI.fit(SCovariance(), X)
-        @test_logs (:warn, r"did not converge") POS.bisquare_mstep(BisquareReweighting(), X,
-                                                                   s.mu, s.sigma, false,
-                                                                   0.975, 1, nothing)
+        @test_logs (:warn, r"did not converge") POS.bisquare_mstep(BisquareReweighting(;
+                                                                                       iters = 1),
+                                                                   X, s.mu, s.sigma, false,
+                                                                   0.975, nothing)
         _, _, _, done = POS.s_isteps(BisquareRho(), X, vec(mean(X; dims = 1)), cov(X),
-                                     false, k, b, 1, DropDegenerateStart())
+                                     false, k, b, 1, 1000, DropDegenerateStart())
         @test !done
         # A low efficiency moves the lower bound of the search of the constant.
         for eff in (0.01, 0.001)
@@ -234,10 +235,132 @@ end
             @test POS.bisquare_efficiency(ShapeEfficiency(), 3, c2) ≈ eff
         end
         @test POS.chisq_truncated_moment(3, Inf, [0.0, 1.0]) ≈ 3
-        @test POS.s_refine(DetS(), BisquareRho(), X, [(s.mu, s.sigma)], false, k, b,
+        @test POS.s_refine(DetS(), BisquareRho(), X, [(s.mu, s.sigma)], false, k, b, 1000,
                            nothing) == [(s.mu, s.sigma)]
-        @test POS.show_fields(SCovariance()) == (:me, :rho, :bdp, :alg, :degenerate, :q)
+        @test POS.show_fields(SCovariance()) ==
+              (:me, :rho, :bdp, :alg, :degenerate, :iters, :scale_iters, :q)
         @test POS.show_fields(MMCovariance()) == (:s, :rw, :q)
+    end
+    @testset "The counts of the steps (#2756)" begin
+        @test SCovariance().iters == BisquareReweighting().iters == 1000
+        @test SCovariance().scale_iters == 1000
+        s_msg = r"I-steps .* did not converge in 1 steps, the field `iters` of `SCovariance`"
+        m_msg = r"M-step .* did not converge in 1 steps, the field `iters` of `BisquareReweighting`"
+        for rho in (BisquareRho(), RockeRho()),
+            alg in (DetS(), FastS(; seed = 1), RobustStartS())
+
+            kw = (; rho, alg)
+            full = @test_logs StatsAPI.fit(SCovariance(; kw...), X)
+            few = @test_logs (:warn, s_msg) StatsAPI.fit(SCovariance(; iters = 1, kw...), X)
+            @test few.sigma != full.sigma
+            # A count above the steps that the search does changes nothing.
+            @test StatsAPI.fit(SCovariance(; iters = 500, kw...), X).sigma == full.sigma
+            # `iters` does not limit the M-scale, so the scale of the last iterate solves its
+            # equation.
+            if isa(rho, BisquareRho)
+                k, b = POS.s_tuning(rho, 0.5, 100, 3)
+                @test mean(t -> POS.srho(rho, t, k), few.d2) ≈ b rtol = 1e-12
+            end
+        end
+        # The two parts of the MM fit have their own counts.
+        mm = MMCovariance(; s = SCovariance(; iters = 1))
+        @test_logs (:warn, s_msg) StatsAPI.fit(mm, X)
+        mm = MMCovariance(; rw = BisquareReweighting(; iters = 1))
+        few = @test_logs (:warn, m_msg) StatsAPI.fit(mm, X)
+        full = @test_logs StatsAPI.fit(MMCovariance(), X)
+        @test few.sigma != full.sigma
+        mm = MMCovariance(; rw = BisquareReweighting(; iters = 500))
+        @test StatsAPI.fit(mm, X).sigma == full.sigma
+        # A rebuild keeps the counts.
+        sm = SCovariance(; iters = 7, scale_iters = 9, me = MedianExpectedReturns())
+        mm = MMCovariance(; s = sm, rw = BisquareReweighting(; iters = 8))
+        w = eweights(1:100, 0.05)
+        for ce in (POS.factory(mm, w), POS.port_opt_view(mm, 1:2),
+                   POS.update_online_estimator(Online(mm)))
+            @test ce.s.iters == 7
+            @test ce.s.scale_iters == 9
+            @test ce.rw.iters == 8
+        end
+        @test_throws DomainError SCovariance(; iters = 0)
+        @test_throws DomainError BisquareReweighting(; iters = 0)
+        @test_throws TypeError SCovariance(; iters = 1.5)
+        @test_throws DomainError SCovariance(; scale_iters = 0)
+        @test_throws TypeError SCovariance(; scale_iters = 1.5)
+        @test_throws DomainError SCovariance(; scale_iters = TimeDependent([0]))
+        @test BisquareReweighting(0.95, ShapeEfficiency(), 8).iters == 8
+    end
+    @testset "The count of the steps of the M-scale (#2756)" begin
+        msg = r"M-scale .* did not converge in 1 steps, the field `scale_iters` of `SCovariance`"
+        k, b = POS.s_tuning(BisquareRho(), 0.5, 100, 3)
+        for (alg, n) in ((DetS(), 1), (FastS(; seed = 1), 2), (RobustStartS(), 1))
+            full = @test_logs StatsAPI.fit(SCovariance(; alg), X)
+            # The I-steps stop before the last M-scale of a start converges. The refinement of
+            # `FastS` compares M-scales too, so it warns first.
+            ce = SCovariance(; alg, iters = 2, scale_iters = 1)
+            few = @test_logs (fill((:warn, msg), n)...) (:warn, r"I-steps") StatsAPI.fit(ce,
+                                                                                         X)
+            @test !isapprox(mean(t -> POS.srho(BisquareRho(), t, k), few.d2), b;
+                            rtol = 1e-6)
+            # A count above the steps that each M-scale does changes nothing.
+            @test StatsAPI.fit(SCovariance(; alg, scale_iters = 500), X).sigma == full.sigma
+        end
+        # Each M-scale starts at the one before it, so the I-steps reach the fixed point of the
+        # M-scale with one step of it in each, and the fit does not warn.
+        full = StatsAPI.fit(SCovariance(), X)
+        one_step = @test_logs StatsAPI.fit(SCovariance(; scale_iters = 1), X)
+        @test one_step.sigma ≈ full.sigma rtol = 1e-6
+        @test one_step.sigma != full.sigma
+        # The M-scale ranks the starts of `FastS`. With one step, the search keeps the wrong
+        # starts here, and it says so.
+        X8 = s_parity_sample(42, 250, 8, 25)
+        full = @test_logs StatsAPI.fit(SCovariance(; alg = FastS(; seed = 1)), X8)
+        ce = SCovariance(; alg = FastS(; seed = 1), scale_iters = 1)
+        @test srel((@test_logs (:warn, msg) StatsAPI.fit(ce, X8)).sigma, full.sigma) > 0.5
+        # The S estimate of an MM fit reads its own count.
+        mm = MMCovariance(; s = SCovariance(; iters = 2, scale_iters = 1))
+        @test_logs (:warn, msg) (:warn, r"I-steps") StatsAPI.fit(mm, X)
+        # A schedule that no fold resolves reads the default.
+        td = StatsAPI.fit(SCovariance(; scale_iters = TimeDependent([1])), X)
+        @test td.sigma == StatsAPI.fit(SCovariance(), X).sigma
+        # A rho whose fixed-point step does not converge gives an M-scale that solves no
+        # equation: the general method with the Rocke rho at 30 assets oscillates.
+        t = [sum(abs2, randn(StableRNG(j), 30)) for j in 1:252]
+        kr, br = POS.s_tuning(RockeRho(), 0.5, 252, 30)
+        general(args...) = invoke(POS.m_scale,
+                                  Tuple{POS.AbstractSRho, POS.VecNum, Number, Number,
+                                        Number, Integer}, args...)
+        @test !general(RockeRho(), t, kr, br, median(t), 1000)[2]
+        # The count of the Rocke rho limits the halvings or the doublings of the start. The root
+        # is more than one of them from a wrong start, so one returns the moved start.
+        root, done = @test_logs POS.m_scale(RockeRho(), t, kr, br, median(t), 1)
+        @test done
+        @test mean(x -> POS.srho(RockeRho(), x / root, kr), t) ≈ br atol = 1e-12
+        for m in (1 / 10, 10)
+            s, done = POS.m_scale(RockeRho(), t, kr, br, m * root, 4)
+            @test done
+            @test s ≈ root rtol = 1e-12
+            @test POS.m_scale(RockeRho(), t, kr, br, m * root, 2) ==
+                  (m * root * (m < 1 ? 4 : 1 / 4), false)
+        end
+        # A start that solves the equation takes no step, also where the rho is flat.
+        @test POS.m_scale(RockeRho(), [1.0, 1.0], 0.5, 1.0, 0.1, 1) == (0.1, true)
+        # A fit of the Rocke rho whose count ends before the M-scale holds its root warns, also
+        # when the search of `FastS` then keeps other starts. The default count gives no warning.
+        rng = StableRNG(1)
+        Xt = randn(rng, 252, 20) ./ sqrt.(sum(abs2, randn(rng, 252, 3); dims = 2) ./ 3)
+        ce = SCovariance(; rho = RockeRho(), alg = FastS(; seed = 1))
+        full = @test_logs StatsAPI.fit(ce, Xt)
+        ce = SCovariance(; rho = RockeRho(), alg = FastS(; seed = 1), scale_iters = 1)
+        @test srel((@test_logs (:warn, msg) StatsAPI.fit(ce, Xt)).sigma, full.sigma) > 0.01
+        # On these samples the bisquare step ends on a cycle of the size of the rounding, which
+        # is no failure.
+        for (seed, p) in ((18, 1), (343, 2))
+            t = vec(sum(abs2, randn(StableRNG(seed), 14, p); dims = 2))
+            k, b = POS.s_tuning(BisquareRho(), 0.05, 14, p)
+            s, done = POS.m_scale(BisquareRho(), t, k, b, median(t), 1000)
+            @test done
+            @test mean(x -> POS.srho(BisquareRho(), x / s, k), t) ≈ b rtol = 1e-12
+        end
     end
     @testset "The other options (#2365)" begin
         # `CovSest(method = "rocke")`: its iterations stop about 1e-4 short of the minimum.
@@ -290,14 +413,14 @@ end
         runs = POS.s_refine(FastS(; n_starts = 4, n_best = 2), BisquareRho(), X,
                             [(s.mu, s.sigma), (vec(mean(X; dims = 1)), cov(X)),
                              (s.mu, 2 .* s.sigma), (zeros(3), Matrix(1.0I, 3, 3))], false,
-                            POS.s_tuning(BisquareRho(), 0.5, 100, 3)...,
+                            POS.s_tuning(BisquareRho(), 0.5, 100, 3)..., 1000,
                             DropDegenerateStart())
         @test length(runs) == 2
         # The refinement keeps the `n_best` starts with the smallest M-scales, in that order.
         kb = POS.s_tuning(BisquareRho(), 0.5, 100, 3)
         starts = [(s.mu, s.sigma), (vec(mean(X; dims = 1)), cov(X)), (s.mu, 2 .* s.sigma),
                   (zeros(3), Matrix(1.0I, 3, 3))]
-        refined = [POS.s_isteps(BisquareRho(), X, mu, S, false, kb..., 2,
+        refined = [POS.s_isteps(BisquareRho(), X, mu, S, false, kb..., 2, 1000,
                                 DropDegenerateStart()) for (mu, S) in starts]
         order = sortperm([r[3] for r in refined])[1:2]
         @test all(runs[j][1] == refined[i][1] && runs[j][2] == refined[i][2]
@@ -321,14 +444,15 @@ end
         rk = StatsAPI.fit(SCovariance(; rho = RockeRho()), Y)
         gy, by = POS.s_tuning(RockeRho(), 0.5, 500, 30)
         @test gy < 1
-        sy = POS.m_scale(RockeRho(), rk.d2, gy, by, median(rk.d2))
+        sy, dy = POS.m_scale(RockeRho(), rk.d2, gy, by, median(rk.d2), 1000)
+        @test dy
         @test mean(t -> POS.srho(RockeRho(), t / sy, gy), rk.d2) ≈ by atol = 1e-12
-        @test POS.m_scale(RockeRho(), rk.d2, gy, by, 10 * sy) ≈ sy rtol = 1e-12
+        @test POS.m_scale(RockeRho(), rk.d2, gy, by, 10 * sy, 1000)[1] ≈ sy rtol = 1e-12
         @test all(rk.outlier[bad])
         @test (@inferred POS.srho(RockeRho(), 1.0f0, gy)) isa Float64
         @test (@inferred POS.srho_weight(RockeRho(), 1.0f0, gy)) isa Float64
-        @test (@inferred POS.m_scale(RockeRho(), Float32[1, 2, 3], 0.5, 0.4, 1.0f0)) isa
-              Float64
+        @test (@inferred POS.m_scale(RockeRho(), Float32[1, 2, 3], 0.5, 0.4, 1.0f0, 1000)) isa
+              Tuple{Float64, Bool}
         # A width of zero gives no observation a weight, so the fit refuses it.
         @test_throws DomainError POS.s_tuning(RockeRho(; arp = 0.5), 0.5, 100, 3)
         @test_throws DomainError StatsAPI.fit(SCovariance(; rho = RockeRho(; arp = 0.45)),
@@ -418,7 +542,7 @@ end
         X11 = randn(StableRNG(5111), 11, 5) ./ 100
         k, b = POS.s_tuning(RockeRho(), 0.5, 11, 5)
         starts = POS.s_starts(DetS(), X11, nothing, 8)
-        scales = [POS.s_isteps(RockeRho(), X11, mu, S, false, k, b, POS.S_MAX_ITER,
+        scales = [POS.s_isteps(RockeRho(), X11, mu, S, false, k, b, 1000, 1000,
                                DropDegenerateStart())[3] for (mu, S) in starts]
         @test count(isinf, scales) == 3
         @test all(isfinite, filter(!isinf, scales))
@@ -434,7 +558,7 @@ end
         end
         @test_throws SingularFitError POS.s_isteps(RockeRho(), X11,
                                                    starts[findfirst(isinf, scales)]...,
-                                                   false, k, b, POS.S_MAX_ITER, nothing)
+                                                   false, k, b, 1000, 1000, nothing)
         # The refinement of `FastS` reads the rule too: 13 of its 20 starts are degenerate
         # within `n_refine` I-steps, so `nothing` raises there, and the default drops them.
         fs = FastS(; seed = 1)
@@ -442,8 +566,8 @@ end
         @test_throws "Use `degenerate = DropDegenerateStart()`" POS.s_refine(fs, RockeRho(),
                                                                              X11, fstarts,
                                                                              false, k, b,
-                                                                             nothing)
-        kept = POS.s_refine(fs, RockeRho(), X11, fstarts, false, k, b,
+                                                                             1000, nothing)
+        kept = POS.s_refine(fs, RockeRho(), X11, fstarts, false, k, b, 1000,
                             DropDegenerateStart())
         @test length(kept) == fs.n_best
         # A rule of the user is read at each degenerate start, the 3 of `DetS`.
@@ -455,8 +579,8 @@ end
         Y = randn(StableRNG(3), 60, 3)
         @test cov(bare, Y) == cov(rocke, Y)
         # The positional constructor takes the rule after the search.
-        @test SCovariance(nothing, RockeRho(), 0.5, DetS(), nothing, 0.975, nothing).degenerate ===
-              nothing
+        @test SCovariance(nothing, RockeRho(), 0.5, DetS(), nothing, 1000, 1000, 0.975,
+                          nothing).degenerate === nothing
         # When the search drops every start, the fit names the cause and the rho that avoids it.
         # On this window, every start of `DetS` is degenerate, and a start of `FastS` is not.
         X7 = randn(StableRNG(5072), 7, 5) ./ 100
@@ -484,10 +608,10 @@ end
         tol = sqrt(eps())
         starts = POS.s_starts(DetS(), Xt, nothing, div(n + p + 1, 2))
         for (mu, S) in starts
-            scales = [POS.s_isteps(rho, Xt, mu, S, false, k, b, j, DropDegenerateStart())[3]
-                      for j in 1:30]
+            scales = [POS.s_isteps(rho, Xt, mu, S, false, k, b, j, 1000,
+                                   DropDegenerateStart())[3] for j in 1:30]
             @test issorted(scales; rev = true)
-            m, V, s, done = POS.s_isteps(rho, Xt, mu, S, false, k, b, POS.S_MAX_ITER,
+            m, V, s, done = POS.s_isteps(rho, Xt, mu, S, false, k, b, 1000, 1000,
                                          DropDegenerateStart())
             @test done
             # One more I-step does not move the estimate.
@@ -499,14 +623,25 @@ end
         # A step against the I-step raises the M-scale at first order, so no halved step lowers
         # it, and the method of the Rocke rho returns `nothing`. The method of a concave rho takes
         # the whole step.
-        m, V, s = POS.s_isteps(rho, Xt, starts[1]..., false, k, b, 5, DropDegenerateStart())
+        m, V, s = POS.s_isteps(rho, Xt, starts[1]..., false, k, b, 5, 1000,
+                               DropDegenerateStart())
         w = POS.srho_weight.(Ref(rho), POS.squared_distances(Xt, m, V) ./ s, k)
         mun, Vn = POS.weighted_shape(Xt, w, m, false)
         up = (2 * m - mun, POS.unit_determinant!(2 * V - Vn))
-        @test isnothing(POS.s_descent_step(rho, Xt, (m, V, s), up, k, b, false, tol))
-        @test POS.s_descent_step(rho, Xt, (m, V, s), (mun, Vn), k, b, false, tol)[4] < s
+        @test isnothing(POS.s_descent_step(rho, Xt, (m, V, s), up, k, b, 1000, false, tol))
+        @test POS.s_descent_step(rho, Xt, (m, V, s), (mun, Vn), k, b, 1000, false, tol)[4] <
+              s
+        # The M-scale of a halved step reads the count too: the half of a far move of the location
+        # divides its M-scale by about four, so the first halving of the start does not reach it.
+        far = (m .+ 100 * sqrt(s), V)
+        sf = 0.9 * POS.m_scale(rho, POS.squared_distances(Xt, far...), k, b, s, 1000)[1]
+        few = POS.s_descent_step(rho, Xt, (m, V, sf), far, k, b, 1, false, tol)
+        all_steps = POS.s_descent_step(rho, Xt, (m, V, sf), far, k, b, 1000, false, tol)
+        @test few[4:5] == (sf / 2, false)
+        @test all_steps[4] < sf / 2
+        @test all_steps[5]
         kb = POS.s_tuning(BisquareRho(), 0.5, n, p)
-        @test POS.s_descent_step(BisquareRho(), Xt, (m, V, s), up, kb..., false, tol)[2] ===
+        @test POS.s_descent_step(BisquareRho(), Xt, (m, V, s), up, kb..., 1000, false, tol)[2] ===
               up[2]
     end
     @testset "Refusals" begin
