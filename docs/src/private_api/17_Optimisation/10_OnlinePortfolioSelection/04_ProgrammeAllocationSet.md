@@ -1,5 +1,5 @@
 ```@meta
-Description = "Programme Allocation Set, private API of PortfolioOptimisers.jl: name_keyed, exposure_rows_needed, fitted_on_rows, bounds_read_rows, block_reads_prior, …"
+Description = "Programme Allocation Set, private API of PortfolioOptimisers.jl: name_keyed, exposure_rows_needed, fitted_on_rows, graph_reads_prior, bounds_read_rows, …"
 ```
 
 # Programme Allocation Set: private API
@@ -8,6 +8,7 @@ Description = "Programme Allocation Set, private API of PortfolioOptimisers.jl: 
 PortfolioOptimisers.name_keyed
 PortfolioOptimisers.exposure_rows_needed
 PortfolioOptimisers.fitted_on_rows
+PortfolioOptimisers.graph_reads_prior
 PortfolioOptimisers.bounds_read_rows
 PortfolioOptimisers.block_reads_prior
 PortfolioOptimisers.exposure_reads_prior

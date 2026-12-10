@@ -1251,9 +1251,21 @@ end
     # One warning, not two: the row goes at the name, so it never reaches the empty-row
     # report that used to say the same thing a second time.
     @test isnothing(@test_logs (:warn,) linear_constraints("Z <= 1", sets))
-    @test occursin("row dropped",
-                   PortfolioOptimisers.unknown_variable_msg("Z", ["A", "B", "C"], "nx";
-                                                            consequence = "row dropped"))
+    # The warning says what the library did. The strict error says what failed, and it
+    # dropped nothing (#2719).
+    wlog, = Test.collect_test_logs() do
+        return linear_constraints("Z <= 1", sets)
+    end
+    @test endswith(only(wlog).message, "; row dropped")
+    @test !occursin("dropped",
+                    PortfolioOptimisers.unknown_variable_msg("Z", ["A", "B", "C"], "nx"))
+    @test !occursin("dropped",
+                    sprint(showerror,
+                           try
+                               linear_constraints("Z <= 1", sets; strict = true)
+                           catch e
+                               e
+                           end))
     @test_throws ArgumentError linear_constraints("Z <= 1", sets; strict = true)
 
     # A missing asset universe suggests only keys no other declared axis speaks for, so a

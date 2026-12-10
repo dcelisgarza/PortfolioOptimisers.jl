@@ -178,6 +178,49 @@
         @test_throws DimensionMismatch PO.assert_time_dependent_fold_count(Online(btd), 2)
     end
 
+    @testset "cross_val_predict takes `Online(opt)` as a Pipeline takes it (#2700)" begin
+        # The direct form runs the online arm of the fold loop that the one-step Pipeline
+        # runs, so the two give the same books, fold for fold.
+        books(c) = [p.res.w for p in c.pred]
+        same(a, b) = length(a.pred) == length(b.pred) && books(a) == books(b)
+        ob = Online(bl; max_history = 100)
+        d = cross_val_predict(ob, rd, owf; ex = seq)
+        @test same(d, cross_val_predict(Pipeline(; steps = [ob]), rd, owf; ex = seq))
+        @test d.opt isa Blend
+        @test d.opt.cache isa PO.PipelineBufferState
+        rw = split(owf, rd)
+        @test same(cross_val_predict(ob, rd, owf, rw; ex = seq), d)
+        oe = Online(EqualWeighted())
+        @test same(cross_val_predict(oe, rd, owf),
+                   cross_val_predict(Pipeline(; steps = [oe]), rd, owf))
+        # Each path of an asset-resampling scheme over an Online Scheme takes the same arm.
+        # A Result member cannot be viewed by asset, so these members are estimators.
+        mr = MultipleRandomised(owf; subset_size = 5, n_subsets = 2, seed = 7)
+        oa = Online(Blend(; members = [EqualWeighted(), InverseVolatility()], ex = seq);
+                    max_history = 100)
+        dm = cross_val_predict(oa, rd, mr; ex = seq)
+        pm = cross_val_predict(Pipeline(; steps = [oa]), rd, mr; ex = seq)
+        @test length(dm.pred) == 2
+        @test all(same(a, b) for (a, b) in zip(dm.pred, pm.pred))
+        # The Result holds the threaded optimiser, so `Resume` continues the run as it
+        # continues the run of the Pipeline.
+        rdt = ReturnsResult(; nx = nx, X = X, ts = ts[2:end])
+        old = cross_val_predict(ob, PO.port_opt_view(rdt, 1:300, :), owf; ex = seq)
+        oldp = cross_val_predict(Pipeline(; steps = [ob]), PO.port_opt_view(rdt, 1:300, :),
+                                 owf; ex = seq)
+        new = cross_val_predict(Resume(old), rdt, owf; ex = seq)
+        @test same(new, cross_val_predict(Resume(oldp), rdt, owf; ex = seq))
+        @test books(new) == books(cross_val_predict(ob, rdt, owf; ex = seq))[3:4]
+        # A scheme that is not an Online Scheme refits every fold already, and refuses the
+        # declaration by name.
+        msg = "`Online(Blend)` declares a state"
+        @test_throws msg cross_val_predict(ob, rd, bwf)
+        @test_throws msg cross_val_predict(ob, rd)
+        @test_throws msg cross_val_predict(ob, rd, bwf, split(bwf, rd))
+        @test_throws msg cross_val_predict(ob, rd, CombinatorialCrossValidation())
+        @test isnothing(PO.assert_online_optimiser_entry(bl, bwf))
+    end
+
     @testset "a Blend in a Pipeline, and a member that starts from prices" begin
         pb = Pipeline(; steps = [PricesToReturns(), bl])
         @test maxdiff(cross_val_predict(pb, pr, owf), cross_val_predict(pb, pr, bwf)) <

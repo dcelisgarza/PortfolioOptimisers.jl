@@ -1,0 +1,451 @@
+"""
+    batch_from_state(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator, InverseVolatility, NestedClustered, BaseStackingOptimisationEstimator, BaseSubsetResamplingOptimisationEstimator})
+    batch_from_state(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio})
+    batch_from_state(opt::JuMPOptimisationEstimator)
+    batch_from_state(opt::Union{HierarchicalRiskParity, HierarchicalEqualRiskContribution, SchurComplementHierarchicalRiskParity})
+    batch_from_state(opt::FiniteAllocationOptimisationEstimator)
+    batch_from_state(opt::OptimisationEstimator)
+
+Turns a folded optimiser into the batch call that reads it out, an estimator and a [`ReturnsResult`](@ref).
+
+`optimise(opt)` with no returns rebuilds the `ReturnsResult` and calls the ordinary batch path, so no member above the prior needs a method of its own. The prior becomes `prior(pe)`, a prior result, which the batch path does not refit, so the solve reads the folded prior.
+
+The rebuilt `ReturnsResult` holds every observation that the step folded, and the folded prior drops the observations of a Shared Series gap, see [`shared_series_buffer`](@ref). The folded prior records the observations that it dropped in its `ss_gaps`, see [`shared_series_record`](@ref), so the function returns the whole `ReturnsResult`. The head then drops the marked observations itself, see [`prior_shared_series_rows`](@ref), and the prior and every reader that pairs its observations with the last observations of the returns data read the same observations, as in the batch fit. Each fallback receives the whole `ReturnsResult` and drops by its own rule, as in the batch fit. This function drops the context, because the estimator it returns is a batch configuration over the rebuilt `ReturnsResult`. It never writes the state, so two calls on one estimator give the same answer.
+
+The `cache` of the optimiser selects the branch. An optimiser whose `cache` is `nothing` has taken no step, and [`batch_without_state`](@ref) answers for it. This function returns any other optimiser with an empty `ReturnsResult`, and its batch function decides whether it answers without returns. `optimise(opt)` with no returns does not reach this function for a [`PreviousWeights`](@ref), because that head has its own method of `optimise(opt)` with no data.
+
+# Algorithm
+
+ 1. A JuMP head or a hierarchical head reads out the bundle it holds in `opt`, and rebuilds itself around the bundle.
+ 2. An optimiser with no state goes to [`batch_without_state`](@ref).
+ 3. Rebuild `rd` with [`returns_result`](@ref).
+ 4. Rebuild the optimiser with `cache = nothing`. An optimiser that holds a prior also replaces `pe` with the result of the folded prior, through [`read_folded_prior`](@ref). When the read refuses a window that covers no asset, `pe` stays, and the solve refits it over `rd`. When the read prices no asset, `pe` is a prior result that prices no asset, and the solve fails on it. The prior of its weight finaliser reads out in the same way, with [`read_out_head_finaliser`](@ref).
+ 5. Return the optimiser and `rd`.
+
+# Arguments
+
+  - `opt`: The optimiser to read out.
+
+# Validation
+
+  - `opt` is not a finite allocation. An `ArgumentError` is thrown otherwise, because a finite allocation has no step.
+  - Everything [`batch_without_state`](@ref) and [`returns_result`](@ref) refuse.
+
+# Returns
+
+  - `(opt, rd)::Tuple`: The batch estimator and the `ReturnsResult` to run it over.
+
+# Related
+
+  - [`optimise`](@ref)
+  - [`returns_result`](@ref)
+  - [`partial_fit!`](@ref)
+  - [`prior`](@ref)
+  - [`prior_shared_series_rows`](@ref)
+  - [`read_folded_prior`](@ref)
+"""
+function batch_from_state(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+                                     InverseVolatility, NestedClustered,
+                                     BaseStackingOptimisationEstimator,
+                                     BaseSubsetResamplingOptimisationEstimator})
+    return batch_from_state(opt, opt.cache, opt.pe)
+end
+function batch_from_state(opt::Union{EqualWeighted, RandomWeighted,
+                                     BestConstantRebalancedPortfolio})
+    return batch_from_state(opt, opt.cache, nothing)
+end
+# The `cache` selects the branch, and the prior, `nothing` for an optimiser that holds none,
+# is rebuilt beside it.
+function batch_from_state(opt, ::Nothing, pe)
+    return batch_without_state(opt, pe)
+end
+function batch_from_state(opt, ::AbstractPartialFitState, ::Nothing)
+    rd = returns_result(opt)
+    return read_out_head_finaliser(rebuild_struct(opt, (; cache = nothing))), rd
+end
+function batch_from_state(opt, ::AbstractPartialFitState, pe)
+    rd = returns_result(opt)
+    return read_out_head_finaliser(rebuild_struct(opt,
+                                                  (; pe = read_folded_prior(pe, rd),
+                                                   cache = nothing))), rd
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Reads the folded prior `pe` out for the batch call of [`batch_from_state`](@ref), or returns what the solve reads when the read refuses its window.
+
+A prior read refuses a window with no asset in its Coverage Universe with an `IsEmptyError`, as the batch prior refuses it, see [`assert_carry_covers_an_asset`](@ref). The batch solve meets that refusal inside [`optimise`](@ref), where [`covered_solve`](@ref) turns it into an [`OptimisationFailure`](@ref) and the fallback chain runs.
+
+The function therefore returns the estimator itself. The solve refits it over the rebuilt returns, which hold every observation that the step folded. A batch fit reads no partial-fit state, so the refit is the batch fit over those rows. The online read then answers the window as the batch walk-forward answers it. A read that covers an asset pays nothing for the check.
+
+A prior of the library gives the `NaN` estimate for a covered window whose assets it cannot price, and the read returns it. A prior that a user writes can refuse such a window with a [`NoInvestableAssetError`](@ref), as [`investable_mask`](@ref) does. A refit of such a prior can need data that `rd` does not hold, such as the Panel Fields. The function then returns [`no_asset_prior`](@ref) over the returns of `rd`. The solve fails on it with the same error, see [`covered_solve`](@ref). The fallback chain then runs, as in the batch solve over the same window.
+
+# Arguments
+
+  - `pe`: The folded prior estimator.
+  - $(arg_dict[:rd]) It holds the rows that the head folded.
+
+# Returns
+
+  - `pr::Union{AbstractPriorResult, AbstractPriorEstimator}`: The prior that the state gives, or `pe` when the read raises an `IsEmptyError`. On a [`NoInvestableAssetError`](@ref), a prior result that prices no asset.
+
+# Related
+
+  - [`batch_from_state`](@ref)
+  - [`prior`](@ref)
+  - [`assert_carry_covers_an_asset`](@ref)
+  - [`covered_solve`](@ref)
+  - [`NoInvestableAssetError`](@ref)
+  - [`no_asset_prior`](@ref)
+"""
+function read_folded_prior(pe, rd::ReturnsResult)
+    return try
+        prior(pe)
+    catch err
+        if isa(err, NoInvestableAssetError)
+            # A refit needs data that the buffer of the head may not keep, such as the Panel
+            # Fields of a Cross-Sectional Factor Prior, so the read states the prior that
+            # prices no asset (#2582). A prior of the library states it itself (#2587), so
+            # only a prior that a user writes reaches this arm.
+            no_asset_prior(rd.X)
+        elseif isa(err, IsEmptyError)
+            pe
+        else
+            rethrow()
+        end
+    end
+end
+function batch_from_state(opt::JuMPOptimisationEstimator)
+    inner, rd = batch_from_state(opt.opt)
+    return rebuild_struct(opt, (; opt = inner)), rd
+end
+function batch_from_state(opt::Union{HierarchicalRiskParity,
+                                     HierarchicalEqualRiskContribution,
+                                     SchurComplementHierarchicalRiskParity})
+    inner, rd = batch_from_state(opt.opt)
+    return rebuild_struct(opt, (; opt = inner)), rd
+end
+"""
+    batch_without_state(opt, pe::AbstractPriorResult)
+    batch_without_state(opt, pe)
+
+Answers for an optimiser that has taken no step.
+
+An optimiser whose prior is already a result needs no returns to solve. This function returns it with an empty [`ReturnsResult`](@ref), which is the batch entry that `optimise(opt)` has always had. Any other optimiser has no state and no prior result to answer from, and this function refuses it with an `ArgumentError`. The message names the step that fills the state and the batch function that takes the returns.
+
+# Validation
+
+  - `pe` is an [`AbstractPriorResult`](@ref). An `ArgumentError` is thrown otherwise.
+
+# Related
+
+  - [`batch_from_state`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function batch_without_state(opt, ::AbstractPriorResult)
+    return opt, ReturnsResult()
+end
+function batch_without_state(opt, ::Any)
+    return throw(ArgumentError("`optimise(opt)` with no returns reads the state the online step wrote, and this `$(typeof(opt).name.name)` has taken no step: its `cache` is `nothing`. Fold observations with `partial_fit!(opt, rd)` first, or pass the returns to `optimise(opt, rd)`."))
+end
+"""
+    step_head_finaliser(opt, rd::ReturnsResult, args...)
+    step_head_finaliser(opt::JuMPOptimiser, rd::ReturnsResult, args...)
+    step_finaliser(wf, rd::ReturnsResult, args...)
+
+Take the online step of the weight finaliser `wf` of a head, see [`step_finaliser`](@ref).
+
+The step of a head folds its rows into its own prior and context, and then into the prior of its finaliser. A [`JuMPOptimiser`](@ref) holds no finaliser. A finaliser that holds no state, and every finaliser but a [`JuMPWeightFinaliser`](@ref), passes unchanged, so the head is not rebuilt.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `step_head_finaliser`: step `opt.wf` with `step_finaliser(opt.wf, rd, args...)`, and rebuild `opt` with the result when it is a new finaliser.
+ 2. `step_finaliser` of any finaliser but a `JuMPWeightFinaliser`: return `wf`.
+
+# Arguments
+
+  - `opt`: The head that holds the finaliser.
+  - `wf`: The weight finaliser.
+  - `rd`: The returns data of the step.
+  - `args...`: The source of the group of the head, when the head holds a prior.
+
+# Returns
+
+  - `opt` or `wf`, stepped.
+
+# Related
+
+  - [`partial_fit!`](@ref)
+  - [`read_out_head_finaliser`](@ref)
+"""
+function step_head_finaliser(opt, rd::ReturnsResult, args...)
+    wf = step_finaliser(opt.wf, rd, args...)
+    return wf === opt.wf ? opt : rebuild_struct(opt, (; wf = wf))
+end
+function step_head_finaliser(opt::JuMPOptimiser, ::ReturnsResult, args...)
+    return opt
+end
+function step_finaliser(wf, ::ReturnsResult, args...)
+    return wf
+end
+"""
+    read_out_head_finaliser(opt)
+    read_out_head_finaliser(opt::JuMPOptimiser)
+
+Read the prior of the weight finaliser `wf` of a head out of its state, see [`step_finaliser`](@ref).
+
+`optimise(opt)` with no returns reads the prior of the finaliser out beside the prior of the head, with [`batch_from_state`](@ref). A [`JuMPOptimiser`](@ref) holds no finaliser. A finaliser that holds no state, and every finaliser but a [`JuMPWeightFinaliser`](@ref), passes unchanged, so the head is not rebuilt.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. Read `opt.wf` out with [`read_out_finaliser`](@ref), and rebuild `opt` with the result when it is a new finaliser.
+ 2. A `JuMPOptimiser`: return `opt`.
+
+# Arguments
+
+  - `opt`: The head that holds the finaliser.
+
+# Returns
+
+  - `opt`, read out.
+
+# Related
+
+  - [`batch_from_state`](@ref)
+  - [`step_head_finaliser`](@ref)
+"""
+function read_out_head_finaliser(opt)
+    wf = read_out_finaliser(opt.wf)
+    return wf === opt.wf ? opt : rebuild_struct(opt, (; wf = wf))
+end
+function read_out_head_finaliser(opt::JuMPOptimiser)
+    return opt
+end
+"""
+    read_out_finaliser(wf)
+    read_out_finaliser(wf::JuMPWeightFinaliser)
+
+Read the prior of a weight finaliser out of its state, for [`read_out_head_finaliser`](@ref).
+
+A [`JuMPWeightFinaliser`](@ref) whose prior `pe` holds a state, and whose block reads a prior, replaces `pe` with `prior(pe)`, see [`step_finaliser`](@ref). Every other finaliser holds no state of a prior, and passes unchanged.
+
+# Arguments
+
+  - `wf`: The weight finaliser.
+
+# Returns
+
+  - `wf`: The finaliser, read out, or `wf` itself.
+
+# Related
+
+  - [`step_finaliser`](@ref)
+  - [`read_out_head_finaliser`](@ref)
+"""
+function read_out_finaliser(wf)
+    return wf
+end
+"""
+    online_wrapper_path(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
+                                   BestConstantRebalancedPortfolio,
+                                   BaseClusteringOptimisationEstimator, NestedClustered,
+                                   BaseStackingOptimisationEstimator,
+                                   BaseSubsetResamplingOptimisationEstimator})
+
+Name the first [`Online`](@ref) declaration in a head that holds a weight finaliser, or answer `nothing`.
+
+The generic walk of [`online_wrapper_path`](@ref) reads the fields that hold an estimator, and a weight finaliser is an algorithm. The warm-up resolves a declaration in the prior `pe` of a [`JuMPWeightFinaliser`](@ref), see [`update_online_estimator`](@ref). A batch fit refuses it at the entry by its path, `"wf.pe"`, as it refuses one in the prior of the head.
+
+# Algorithm
+
+ 1. Answer the path that the generic walk finds in the fields of the head.
+ 2. Otherwise answer the path in the finaliser, after `"wf"`, with `finaliser_wrapper_path`. A [`JuMPWeightFinaliser`](@ref) answers the path in its prior, after `"pe"`, see [`step_finaliser`](@ref). Every other finaliser, and a schedule, answers `nothing`.
+
+# Arguments
+
+  - `opt`: The head.
+
+# Returns
+
+  - `path::Option{<:String}`: The dotted path of the first wrapper found, or `nothing`.
+
+# Related
+
+  - [`assert_batch_entry`](@ref)
+  - [`online_wrapper_path`](@ref)
+"""
+function online_wrapper_path(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
+                                        BestConstantRebalancedPortfolio,
+                                        BaseClusteringOptimisationEstimator,
+                                        NestedClustered, BaseStackingOptimisationEstimator,
+                                        BaseSubsetResamplingOptimisationEstimator})
+    path = invoke(online_wrapper_path,
+                  Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, opt)
+    return isnothing(path) ? finaliser_wrapper_path(opt.wf) : path
+end
+"""
+    finaliser_wrapper_path(wf)
+
+Name the first [`Online`](@ref) declaration in the weight finaliser `wf` of a head, after `"wf"`, or answer `nothing`.
+
+A [`JuMPWeightFinaliser`](@ref) answers the path in its prior `pe`, see [`step_finaliser`](@ref). Every other finaliser, and a [`TimeDependent`](@ref) schedule, answers `nothing`, because the warm-up resolves no declaration in it.
+
+# Arguments
+
+  - `wf`: The weight finaliser.
+
+# Returns
+
+  - `path::Option{<:String}`: The dotted path of the wrapper from the head, or `nothing`.
+
+# Related
+
+  - [`online_wrapper_path`](@ref)
+  - [`assert_batch_entry`](@ref)
+"""
+function finaliser_wrapper_path(wf)
+    return nothing
+end
+"""
+    copy_states(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
+                           BestConstantRebalancedPortfolio, BaseClusteringOptimisationEstimator,
+                           NestedClustered, BaseStackingOptimisationEstimator,
+                           BaseSubsetResamplingOptimisationEstimator})
+
+Copy every partial-fit state of a head that holds a weight finaliser, the state of its finaliser among them.
+
+The generic walk of [`copy_states`](@ref) reads the fields that hold an estimator, and a weight finaliser is an algorithm. The step of the head folds the prior of its finaliser, see [`step_head_finaliser`](@ref). This method copies that state too, so `partial_fit` stays a value verb.
+
+# Related
+
+  - [`copy_states`](@ref)
+  - [`step_finaliser`](@ref)
+"""
+function copy_states(opt::Union{InverseVolatility, EqualWeighted, RandomWeighted,
+                                BestConstantRebalancedPortfolio,
+                                BaseClusteringOptimisationEstimator, NestedClustered,
+                                BaseStackingOptimisationEstimator,
+                                BaseSubsetResamplingOptimisationEstimator})
+    opt = invoke(copy_states,
+                 Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, opt)
+    wf = copy_states(opt.wf)
+    return wf === opt.wf ? opt : rebuild_struct(opt, (; wf = wf))
+end
+function batch_from_state(opt::FiniteAllocationOptimisationEstimator)
+    return throw(ArgumentError("a `$(typeof(opt))` has no online step, so `optimise(opt)` with no returns has no state to read: a finite allocation reads no returns window. Allocate the result `res` of an optimiser with `optimise(da, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."))
+end
+function batch_from_state(opt::OptimisationEstimator)
+    return opt, ReturnsResult()
+end
+"""
+    optimise(opt::OptimisationEstimator; kwargs...)
+
+Reads out a folded optimiser. It rebuilds the [`ReturnsResult`](@ref) from the state and solves once over it.
+
+This method reads the state of the online step, and it is also the entry of every optimiser that takes no returns. The optimiser answers from what it holds. That is a prior that is already a result, which this entry has always served, or the state that its [`partial_fit!`](@ref) steps wrote. The ordinary `optimise(opt, rd)` then runs over the rebuilt `ReturnsResult`, and it fits the constraint estimators, the clustering, the uncertainty sets and the inner optimisers as a batch run does. A failed solve changes no state, so the fallback chain runs as in batch.
+
+```julia
+mr = MeanRisk(; opt = JuMPOptimiser(; pe = EmpiricalPrior(), slv = slv))
+for t in 1:warmup
+    mr = partial_fit!(mr, port_opt_view(rd, t:t, :))   # folds; solves nothing
+end
+res = optimise(mr)                                     # reads out; solves once
+```
+
+# Algorithm
+
+ 1. Turn `opt` into a batch estimator and its `rd` with [`batch_from_state`](@ref).
+ 2. Run `optimise(opt, rd; kwargs...)` on them.
+
+# Arguments
+
+  - `opt`: The optimiser to read out.
+  - `kwargs...`: The keyword arguments of the batch function, `dims`, `str_names` and `save`, passed on unchanged.
+
+# Validation
+
+  - Everything [`batch_from_state`](@ref) refuses.
+
+# Returns
+
+  - `res::OptimisationResult`: The result that the batch function gives over the observations folded so far.
+
+# Related
+
+  - [`partial_fit!`](@ref)
+  - [`batch_from_state`](@ref)
+  - [`returns_result`](@ref)
+  - [`update_online_estimator`](@ref): resolves an [`Online`](@ref) prior before the first step.
+"""
+function optimise(opt::OptimisationEstimator; kwargs...)
+    opt, rd = batch_from_state(opt)
+    return optimise(opt, rd; kwargs...)
+end
+"""
+    optimise(pw::PreviousWeights; kwargs...)
+
+Reads out a [`PreviousWeights`](@ref) with no returns data, with or without a fallback.
+
+The head holds `w` when `w` is set, as the batch verb does. With `w` unset the head fails, and the batch verb hands its returns data to the fallback. Here no returns data exists to hand on, so the fallback reads itself out from the rows that [`partial_fit!`](@ref) folded into it through [`step_fallback`](@ref). So the head answers online as it answers in batch, also when it is the fallback of an [`OnlinePortfolioSelection`](@ref) head. A head with no fallback takes this method too, and [`read_out_fallback`](@ref) returns its Result as it is: the held weights, or a failure when `w` is `nothing`.
+
+# Algorithm
+
+ 1. Set every [`TimeDependent`](@ref) field of `pw` to its static default, with [`reset_time_dependent_estimator`](@ref).
+ 2. Hold `w` with [`_optimise`](@ref), giving `res`.
+ 3. Walk the fallback chain after `res` with [`read_out_fallback`](@ref).
+
+# Arguments
+
+  - `pw`: The hold-only head.
+  - `kwargs`: The keyword arguments of `optimise` with no data on the fallback, passed on unchanged.
+
+# Validation
+
+  - Everything that `optimise(fb)` with no data refuses on the fallback `fb`, when `w` is `nothing`.
+
+# Returns
+
+  - `res::OptimisationResult`: The held weights, or the Result of the fallback chain when `w` is `nothing`.
+
+# Related
+
+  - [`PreviousWeights`](@ref)
+  - [`partial_fit!`](@ref)
+  - [`step_fallback`](@ref)
+  - [`read_out_fallback`](@ref)
+"""
+function optimise(pw::PreviousWeights; kwargs...)
+    pw = reset_time_dependent_estimator(pw)
+    return read_out_fallback(pw, _optimise(pw); kwargs...)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Renders every field of an optimiser that takes the online step, except its `cache`.
+
+The `cache` holds the state of an incremental fit, not the configuration that a reader looks up, and it would print under every optimiser that holds it. `set_show_nothing_fields!(:Name, true)` renders it for the type `Name`.
+
+# Arguments
+
+  - `opt`: The optimiser.
+
+# Returns
+
+  - `fields::Tuple`: Every field name except `cache`.
+
+# Related
+
+  - [`show_fields`](@ref)
+  - [`set_show_nothing_fields!`](@ref)
+"""
+function show_fields(opt::Union{JuMPOptimiser, BaseClusteringOptimisationEstimator,
+                                InverseVolatility, EqualWeighted, RandomWeighted,
+                                BestConstantRebalancedPortfolio, NestedClustered,
+                                BaseStackingOptimisationEstimator,
+                                BaseSubsetResamplingOptimisationEstimator})
+    return filter(!=(:cache), fieldnames(typeof(opt)))
+end

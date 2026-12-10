@@ -964,12 +964,12 @@ Where:
 function naive_portfolio_risk(::Variance, sigma::MatNum)
     w = inv.(LinearAlgebra.diag(sigma))
     w ./= sum(w)
-    return LinearAlgebra.dot(w, sigma, w)
+    return checked_quadratic_form(w, sigma)
 end
 function naive_portfolio_risk(::StandardDeviation, sigma::MatNum)
     w = inv.(LinearAlgebra.diag(sigma))
     w ./= sum(w)
-    return sqrt(LinearAlgebra.dot(w, sigma, w))
+    return sqrt(checked_quadratic_form(w, sigma))
 end
 """
     schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
@@ -987,7 +987,7 @@ This method takes a [`NonMonotonicSchurComplement`](@ref) bundle. The [`Monotoni
  3. Set every entry of the weights `w` to one.
  4. Split each entry of `items` of more than one leaf into its halves, giving the new `items`. Stop when no entry has more than one leaf.
  5. For each pair of halves `lc` and `rc`, read the blocks `A` and `C` of `sigma`. When `lc` holds more than one leaf, augment both blocks with [`schur_augmentation`](@ref). The results are `A_aug` and `C_aug`. Otherwise `A_aug` and `C_aug` are `A` and `C`.
- 6. When `params.flag` is `true`, repair `A_aug` and `C_aug` with `params.pdm`. When `params.flag` is `false` and either block is not positive definite, return `nothing` as the weights.
+ 6. When `params.flag` is `true`, repair `A_aug` and `C_aug` with `params.pdm` through [`repair_augmented_blocks!`](@ref). When `params.flag` is `false` and either block is not positive definite, return `nothing` as the weights.
  7. Write `A_aug` and `C_aug` back into `sigma`. A later split then reads the augmented and repaired blocks.
  8. Compute the risks `lrisk` and `rrisk` of the two blocks with [`naive_portfolio_risk`](@ref), and the split factor `alpha` from them.
  9. Clamp `alpha` to `wb` with [`split_factor_weight_constraints`](@ref). Multiply the weights of `lc` by `alpha`, and the weights of `rc` by `1 - alpha`.
@@ -1003,7 +1003,7 @@ This method takes a [`NonMonotonicSchurComplement`](@ref) bundle. The [`Monotoni
 
 # Validation
 
-  - With `params.flag` true, a repair that throws, for example on a negative diagonal entry, is rethrown as an `ArgumentError` that names `gamma`. A repair that returns a matrix that is positive semidefinite to round-off lets the recursion continue, and [`posdef!`](@ref) refuses every other result with a [`PosdefRepairError`](@ref), which is rethrown the same way.
+  - With `params.flag` true, a repair that fails on the values of a block is rethrown as a [`SingularFitError`](@ref) that names `gamma`, so a solve falls back. [`repair_augmented_blocks!`](@ref) states the errors that it rethrows.
 
 # Returns
 
@@ -1016,6 +1016,7 @@ This method takes a [`NonMonotonicSchurComplement`](@ref) bundle. The [`Monotoni
   - [`schur_augmentation`](@ref)
   - [`naive_portfolio_risk`](@ref)
   - [`split_factor_weight_constraints`](@ref)
+  - [`repair_augmented_blocks!`](@ref)
   - [`assert_schur_weights`](@ref)
 """
 function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
@@ -1051,12 +1052,7 @@ function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
                 C_aug = schur_augmentation(C, transpose(B), A, gamma)
             end
             if flag
-                try
-                    posdef!(pdm, A_aug)
-                    posdef!(pdm, C_aug)
-                catch e
-                    throw(ArgumentError("Augmented matrix could not be made positive definite. Use `MonotonicSchurComplement()` or reduce gamma: $gamma. Original error: $(sprint(showerror, e))"))
-                end
+                repair_augmented_blocks!(pdm, A_aug, C_aug, gamma)
             elseif !LinearAlgebra.isposdef(A_aug) || !LinearAlgebra.isposdef(C_aug)
                 # Three values, like every other return of this method, and the real
                 # `gamma` so a caller can name the value that failed. The monotonic
@@ -1176,7 +1172,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Search ``[0, \\gamma]`` for the turning point of the portfolio variance, then allocate at it.
 
-[`MonotonicSchurComplement`](@ref) states the definition of the value that the search finds and the steps of this method. Every evaluation calls the [`NonMonotonicSchurComplement`](@ref) method with the repair off, so a value that fails scores the largest value of the weight type. The returned weights are always the weights at the returned value of ``\\gamma``.
+[`MonotonicSchurComplement`](@ref) states the definition of the value that the search finds and the steps of this method. Every evaluation calls the [`NonMonotonicSchurComplement`](@ref) method with the repair off, so a value that fails scores the largest value of the weight type. The returned weights are always the weights at the returned value of ``\\gamma``. Each evaluation reads its variance through [`checked_quadratic_form`](@ref). A negative variance beyond rounding raises a [`SingularFitError`](@ref), and the solve falls back.
 
 # Related
 
@@ -1206,7 +1202,8 @@ function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
     # rebinds the enclosing variable, so each call would overwrite the scan's weights.
     function objective(x::Number)
         wx = schur_complement_weights(pr, items, wb, nm_params, x)[1]
-        risk = isnothing(wx) ? typemax(T) : LinearAlgebra.dot(wx, r.sigma, wx)
+        # A negative form beyond rounding has no value, so the scan does not pick it (#2740).
+        risk = isnothing(wx) ? typemax(T) : checked_quadratic_form(wx, r.sigma)
         return wx, risk
     end
     (; tol, iter, strict) = params.alg
@@ -1240,6 +1237,49 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Repairs the two augmented blocks of one split of [`schur_complement_weights`](@ref) in place.
+
+This function is an implementation detail and is not intended for direct use. The augmented blocks depend on the window as much as on `gamma`. A repair that fails on their values fails the solve with a [`SingularFitError`](@ref) that names `gamma`, and the solve falls back.
+
+# Arguments
+
+  - `pdm`: The positive-definite repair, `params.pdm`.
+  - `A_aug`: The augmented block of the left cluster.
+  - `C_aug`: The augmented block of the right cluster.
+  - `gamma`: The value of `gamma` the allocation runs with.
+
+# Validation
+
+  - The repair of each block succeeds. A `DomainError`, a `LinearAlgebra.PosDefException` or a [`PosdefRepairError`](@ref) of the repair is rethrown as a [`SingularFitError`](@ref). A negative diagonal entry gives a `DomainError`. [`posdef!`](@ref) raises a [`PosdefRepairError`](@ref) on a result that is not positive semidefinite to round-off. Every other error is rethrown as it is.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`schur_complement_weights`](@ref)
+  - [`posdef!`](@ref)
+  - [`assert_schur_weights`](@ref)
+"""
+function repair_augmented_blocks!(pdm::Option{<:AbstractPosdefEstimator}, A_aug::MatNum,
+                                  C_aug::MatNum, gamma::Number)::Nothing
+    try
+        posdef!(pdm, A_aug)
+        posdef!(pdm, C_aug)
+    catch e
+        # The blocks depend on the window as much as on `gamma`, so a repair that fails on
+        # their values fails the solve, and it falls back (#2748).
+        if !(isa(e, Union{DomainError, PosdefRepairError, LinearAlgebra.PosDefException}))
+            rethrow()
+        end
+        throw(SingularFitError("Augmented matrix could not be made positive definite. Use `MonotonicSchurComplement()` or reduce gamma: $gamma. Original error: $(sprint(showerror, e))"))
+    end
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Assert that [`schur_complement_weights`](@ref) produced a weight vector.
 
 A [`SchurComplementParams`](@ref) with `flag = false` does not repair an augmented block that is not positive definite. The recursion then abandons the allocation and returns `nothing`, which the monotonic search reads as a failure. A caller that keeps the weights gets the reason as an error instead.
@@ -1251,7 +1291,7 @@ A [`SchurComplementParams`](@ref) with `flag = false` does not repair an augment
 
 # Validation
 
-  - `!isnothing(w)`. Otherwise it throws an `ArgumentError` that names `gamma` and the three remedies.
+  - `!isnothing(w)`. Otherwise it throws a [`SingularFitError`](@ref) that names `gamma` and the three remedies. The augmented block depends on the window as much as on `gamma`, so a solve falls back.
 
 # Returns
 
@@ -1263,8 +1303,10 @@ A [`SchurComplementParams`](@ref) with `flag = false` does not repair an augment
   - [`SchurComplementParams`](@ref)
 """
 function assert_schur_weights(w::Option{<:VecNum}, gamma::Number)::Nothing
+    # The augmented block depends on the window as much as on `gamma`, so the solve falls
+    # back (#2748).
     @argcheck(!isnothing(w),
-              ArgumentError("Augmented matrix is not positive definite at gamma = $gamma, and `flag = false` disables the positive-definite repair. Set `flag = true`, use `MonotonicSchurComplement()`, or reduce gamma."))
+              SingularFitError("Augmented matrix is not positive definite at gamma = $gamma, and `flag = false` disables the positive-definite repair. Set `flag = true`, use `MonotonicSchurComplement()`, or reduce gamma."))
     return nothing
 end
 """

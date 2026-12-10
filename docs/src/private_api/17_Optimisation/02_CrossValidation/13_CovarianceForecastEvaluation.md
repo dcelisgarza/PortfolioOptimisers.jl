@@ -11,6 +11,8 @@ PortfolioOptimisers.prior_state_location
 PortfolioOptimisers.carried_location
 PortfolioOptimisers.horizon_location
 PortfolioOptimisers.finite_column_mean
+PortfolioOptimisers.forecast_factor_trace
+PortfolioOptimisers.unscored_forecast_step
 PortfolioOptimisers.resolve_forecast_weights
 PortfolioOptimisers.step_implied_volatility_kwargs
 PortfolioOptimisers.online_entry_state(o::Online)

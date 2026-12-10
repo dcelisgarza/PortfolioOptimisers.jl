@@ -91,14 +91,21 @@ re-derive them:
     #=
     Closed polarity, as ADR 0037's rules and the censuses of ADR 0058 have it: the rule names
     no verb, so a carrier method written next year is covered the day it is written. A method
-    that takes a `Pr_RR` either declares an `rd` keyword, or its verb is excused below with the
-    reason it reads no feature matrix.
+    that takes a `Pr_RR` either declares an `rd` argument, as a keyword or in a position, or its
+    verb is excused below with the reason it reads no feature matrix. An internal helper, such as
+    the picker or the gap rule of a graph reader, takes `rd` in a position (#2654). A position
+    that admits returns data alone is the carrier too, also with no name, as in the method that
+    answers `nothing` for a value that is no graph reader.
     =#
     @testset "Every `Pr_RR` method declares `rd`, or is excused by name" begin
-        excused = Dict(:returns_matrix_picker => "takes `rd` positionally; it *is* the picker",
-                       :picked_returns_data => "takes `rd` positionally; it picks the returns data of a graph verb for the picker",
-                       :centrality_constraints_from => "takes `rd` positionally from `centrality_constraints`, and passes it on to the picker and the estimator tree",
-                       :expected_risk => "reads `pr.X` and the moments; no feature matrix",
+        takes_rd(p) = isa(p, Type) && p !== Union{} && p <: PO.ReturnsResult
+        function declares_rd(m)
+            ps = Base.unwrap_unionall(m.sig).parameters
+            return :rd in Base.kwarg_decl(m) ||
+                   :rd in Base.method_argnames(m) ||
+                   any(takes_rd, ps)
+        end
+        excused = Dict(:expected_risk => "reads `pr.X` and the moments; no feature matrix",
                        :risk_gradient => "differentiates `expected_risk` on `pr.X` and the moments; no feature matrix",
                        :calc_net_returns => "reads a returns matrix and fees; no feature matrix",
                        :implied_volatility_picker => "picks the rows of `iv` that pair `X` from the rows the prior kept; no feature matrix",
@@ -124,7 +131,7 @@ re-derive them:
 
         offenders = String[]
         for (n, m) in carrier_methods
-            (:rd in Base.kwarg_decl(m) || haskey(excused, n)) && continue
+            (declares_rd(m) || haskey(excused, n)) && continue
             push!(offenders, "$(n)  [$(m.file):$(m.line)]")
         end
         @test ("`Pr_RR` methods that neither take `rd` nor are excused", offenders) ==
@@ -134,8 +141,7 @@ re-derive them:
         found = Set(first.(carrier_methods))
         for (n, _) in excused
             @test n in found
-            @test all(m -> !(:rd in Base.kwarg_decl(m)),
-                      [m for (v, m) in carrier_methods if v == n])
+            @test all(!declares_rd, [m for (v, m) in carrier_methods if v == n])
         end
     end
 

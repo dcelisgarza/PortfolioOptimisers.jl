@@ -1168,10 +1168,13 @@ end
                                       Solver(; name = :probe, solver = nothing),
                                       CalibrationContext()) == a60
 
-    # The rule carries no range check, so a count larger than the sample returns a value the
-    # slot owner refuses rather than one the rule refuses.
-    @test PO.resolve_calibration_slot(CountOf(90), :alpha, PR60, nothing, nothing,
-                                      CalibrationContext()) == 1.5
+    # A count of the whole sample or more is no tail. The owner of the slot refused the level
+    # with a `DomainError` that no solve catches. The rule refuses it with the error of a short
+    # window, so a solve falls back (#2741).
+    @test_throws PO.NoInvestableAssetError PO.resolve_calibration_slot(CountOf(90), :alpha,
+                                                                       PR60, nothing,
+                                                                       nothing,
+                                                                       CalibrationContext())
 end
 
 @testset "Calibration rules: `RateSignificance` falls with the square root of `T`" begin
@@ -1247,12 +1250,14 @@ end
     # admits, so the slot owner cannot catch it.
     band = (PO.kappa_log(inv(0.05 * 60), 1), log(inv(0.05 * 60)))
     @test band[1] < target < band[2]
-    @test_throws DomainError EntropyBudget(; target = -0.5)(:kappa, PR60, nothing, nothing,
-                                                            CalibrationContext(;
-                                                                               alpha = 0.05))
-    @test_throws DomainError EntropyBudget(; target = -5.0)(:kappa, PR60, nothing, nothing,
-                                                            CalibrationContext(;
-                                                                               alpha = 0.05))
+    @test_throws PO.SingularFitError EntropyBudget(; target = -0.5)(:kappa, PR60, nothing,
+                                                                    nothing,
+                                                                    CalibrationContext(;
+                                                                                       alpha = 0.05))
+    @test_throws PO.SingularFitError EntropyBudget(; target = -5.0)(:kappa, PR60, nothing,
+                                                                    nothing,
+                                                                    CalibrationContext(;
+                                                                                       alpha = 0.05))
     msg = try
         EntropyBudget(; target = -0.5)(:kappa, PR60, nothing, nothing,
                                        CalibrationContext(; alpha = 0.05))
@@ -1265,8 +1270,8 @@ end
 
     # The band moves with the sample, so the target that suits 60 and 70 observations lies
     # outside the band of 120. That is what the message warns about.
-    @test_throws DomainError rule(:kappa, PR120, nothing, nothing,
-                                  CalibrationContext(; alpha = 0.05))
+    @test_throws PO.SingularFitError rule(:kappa, PR120, nothing, nothing,
+                                          CalibrationContext(; alpha = 0.05))
 
     # A rule whose sibling never arrived cannot form `inv(alpha * T)`, and it says so.
     unbound = EntropyBudget(; target = target)
@@ -1442,8 +1447,7 @@ end
     rows = prior(EmpiricalPrior(), X)
     ctx = CalibrationContext(; alpha = 0.07)
     for (Rule, pr) in ((HillTailDecay, pool), (RadialTailDecay, rows))
-        @test_throws "DomainError with 7:" Rule(; kmin = 8)(:kappa, pr, nothing, nothing,
-                                                            ctx)
+        @test_throws "= 7`" Rule(; kmin = 8)(:kappa, pr, nothing, nothing, ctx)
     end
 end
 
@@ -1524,8 +1528,9 @@ const PRHEAVY = prior(EmpiricalPrior(),
     # The floor. `PR60` pools 240 values, so `alpha = 0.05` leaves 12 order statistics and
     # the default floor of 30 refuses them. A Hill estimate on 12 points moves from fold to
     # fold for no reason in the data.
-    @test_throws DomainError HillTailDecay()(:kappa, PR60, nothing, nothing,
-                                             CalibrationContext(; alpha = 0.05))
+    @test_throws PO.NoInvestableAssetError HillTailDecay()(:kappa, PR60, nothing, nothing,
+                                                           CalibrationContext(;
+                                                                              alpha = 0.05))
     msg = try
         HillTailDecay()(:kappa, PR60, nothing, nothing, CalibrationContext(; alpha = 0.05))
         ""
@@ -1544,8 +1549,10 @@ const PRHEAVY = prior(EmpiricalPrior(),
           1
 
     # A probability that takes the whole sample leaves no `k + 1`-th value to divide by.
-    @test_throws DomainError HillTailDecay(; kmin = 5)(:kappa, PR60, nothing, nothing,
-                                                       CalibrationContext(; alpha = 0.999))
+    @test_throws PO.NoInvestableAssetError HillTailDecay(; kmin = 5)(:kappa, PR60, nothing,
+                                                                     nothing,
+                                                                     CalibrationContext(;
+                                                                                        alpha = 0.999))
     msg = try
         HillTailDecay(; kmin = 5)(:kappa, PR60, nothing, nothing,
                                   CalibrationContext(; alpha = 0.999))
@@ -1558,8 +1565,10 @@ const PRHEAVY = prior(EmpiricalPrior(),
 
     # The pool holds fewer positive values than the count asks for, so there is no Hill
     # estimate at all. A sample with fewer losses than `k + 1` is the case that produces it.
-    @test_throws DomainError HillTailDecay(; kmin = 5)(:kappa, PRSPIKE, nothing, nothing,
-                                                       CalibrationContext(; alpha = 0.95))
+    @test_throws PO.SingularFitError HillTailDecay(; kmin = 5)(:kappa, PRSPIKE, nothing,
+                                                               nothing,
+                                                               CalibrationContext(;
+                                                                                  alpha = 0.95))
     msg = try
         HillTailDecay(; kmin = 5)(:kappa, PRSPIKE, nothing, nothing,
                                   CalibrationContext(; alpha = 0.95))
@@ -1574,14 +1583,18 @@ const PRHEAVY = prior(EmpiricalPrior(),
     # holds 40 values above the column mean and 360 below it, so neither count reaches 381.
     # The refusal is the count's, and the floor case above is where a sample that clears it
     # returns a number.
-    @test_throws DomainError HillTailDecay(; kmin = 5)(:kappa_b, PRSPIKE, nothing, nothing,
-                                                       CalibrationContext(; alpha = 0.95))
+    @test_throws PO.SingularFitError HillTailDecay(; kmin = 5)(:kappa_b, PRSPIKE, nothing,
+                                                               nothing,
+                                                               CalibrationContext(;
+                                                                                  alpha = 0.95))
 
     # An estimate at or below one is a tail with no finite mean, and no admissible κ reads
     # it. The band `(0, 1)` the slot admits IS the condition `â > 1`, so the refusal is the
     # reading rather than a guard bolted onto it.
-    @test_throws DomainError HillTailDecay(; kmin = 5)(:kappa, PRHEAVY, nothing, nothing,
-                                                       CalibrationContext(; alpha = 0.05))
+    @test_throws PO.SingularFitError HillTailDecay(; kmin = 5)(:kappa, PRHEAVY, nothing,
+                                                               nothing,
+                                                               CalibrationContext(;
+                                                                                  alpha = 0.05))
     msg = try
         HillTailDecay(; kmin = 5)(:kappa, PRHEAVY, nothing, nothing,
                                   CalibrationContext(; alpha = 0.05))
@@ -1736,7 +1749,7 @@ end
     singular = LowOrderPrior(; X = PRMVT4.X[:, 1:4], mu = zeros(4),
                              sigma = Matrix(1.0I, 4, 4),
                              chol = [1.0 1.0 0 0; 1.0 1.0 0 0; 0 0 1 0; 0 0 0 1])
-    @test_throws DomainError PO.whitening_factor(singular)
+    @test_throws PO.SingularFitError PO.whitening_factor(singular)
 end
 
 @testset "Calibration rules: `RadialTailDecay` answers one number for both ends" begin
@@ -1839,8 +1852,9 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
     # The floor. The series holds ONE entry per observation, so `PR60` leaves three order
     # statistics at `alpha = 0.05` where the pool of the sibling leaves twelve. The same
     # floor therefore binds harder here, and the message says which count it refused.
-    @test_throws DomainError RadialTailDecay()(:kappa, PR60, nothing, nothing,
-                                               CalibrationContext(; alpha = 0.05))
+    @test_throws PO.NoInvestableAssetError RadialTailDecay()(:kappa, PR60, nothing, nothing,
+                                                             CalibrationContext(;
+                                                                                alpha = 0.05))
     msg = try
         RadialTailDecay()(:kappa, PR60, nothing, nothing,
                           CalibrationContext(; alpha = 0.05))
@@ -1860,9 +1874,10 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
           1
 
     # A probability that takes the whole sample leaves no `k + 1`-th distance to divide by.
-    @test_throws DomainError RadialTailDecay(; kmin = 5)(:kappa, PR60, nothing, nothing,
-                                                         CalibrationContext(;
-                                                                            alpha = 0.999))
+    @test_throws PO.NoInvestableAssetError RadialTailDecay(; kmin = 5)(:kappa, PR60,
+                                                                       nothing, nothing,
+                                                                       CalibrationContext(;
+                                                                                          alpha = 0.999))
     msg = try
         RadialTailDecay(; kmin = 5)(:kappa, PR60, nothing, nothing,
                                     CalibrationContext(; alpha = 0.999))
@@ -1876,8 +1891,10 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
     # The series holds fewer positive entries than the count asks for, so there is no Hill
     # estimate at all. A sample that sits exactly at its own mean produces it.
     @test PRZERO.mu == zeros(4)
-    @test_throws DomainError RadialTailDecay(; kmin = 5)(:kappa, PRZERO, nothing, nothing,
-                                                         CalibrationContext(; alpha = 0.6))
+    @test_throws PO.SingularFitError RadialTailDecay(; kmin = 5)(:kappa, PRZERO, nothing,
+                                                                 nothing,
+                                                                 CalibrationContext(;
+                                                                                    alpha = 0.6))
     msg = try
         RadialTailDecay(; kmin = 5)(:kappa, PRZERO, nothing, nothing,
                                     CalibrationContext(; alpha = 0.6))
@@ -1891,9 +1908,10 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
     # An estimate at or below one is a tail with no finite mean, and no admissible κ reads
     # it. The band `(0, 1)` the slot admits IS the condition `â > 1`, so the refusal is the
     # reading rather than a guard bolted onto it.
-    @test_throws DomainError RadialTailDecay(; kmin = 5)(:kappa, PRMVHEAVY, nothing,
-                                                         nothing,
-                                                         CalibrationContext(; alpha = 0.05))
+    @test_throws PO.SingularFitError RadialTailDecay(; kmin = 5)(:kappa, PRMVHEAVY, nothing,
+                                                                 nothing,
+                                                                 CalibrationContext(;
+                                                                                    alpha = 0.05))
     msg = try
         RadialTailDecay(; kmin = 5)(:kappa, PRMVHEAVY, nothing, nothing,
                                     CalibrationContext(; alpha = 0.05))
@@ -1906,8 +1924,10 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
 
     # A covariance matrix that is not positive definite states no whitening, and the message
     # names the field it was read off.
-    @test_throws DomainError RadialTailDecay(; kmin = 5)(:kappa, PRSING, nothing, nothing,
-                                                         CalibrationContext(; alpha = 0.05))
+    @test_throws PO.SingularFitError RadialTailDecay(; kmin = 5)(:kappa, PRSING, nothing,
+                                                                 nothing,
+                                                                 CalibrationContext(;
+                                                                                    alpha = 0.05))
     msg = try
         PO.whitening_factor(PRSING)
         ""
@@ -1934,8 +1954,10 @@ const PRZDIAG = LowOrderPrior(; X = XSING, mu = zeros(4), sigma = Matrix(1.0I, 4
 
     # A zero on the diagonal of a triangular factor is a rank statement, so it is refused
     # rather than solved against.
-    @test_throws DomainError RadialTailDecay(; kmin = 5)(:kappa, PRZDIAG, nothing, nothing,
-                                                         CalibrationContext(; alpha = 0.05))
+    @test_throws PO.SingularFitError RadialTailDecay(; kmin = 5)(:kappa, PRZDIAG, nothing,
+                                                                 nothing,
+                                                                 CalibrationContext(;
+                                                                                    alpha = 0.05))
     msg = try
         PO.whitening_factor(PRZDIAG)
         ""
@@ -2224,9 +2246,9 @@ end
     twice = [XDD[:, 1] XDD[:, 1]]
     prtwice = LowOrderPrior(; X = twice, mu = vec(mean(twice; dims = 1)),
                             sigma = Matrix(1.0I, 2, 2))
-    @test_throws DomainError rule(:kappa, prtwice, nothing, nothing,
-                                  CalibrationContext(; alpha = alpha,
-                                                     series = AbsoluteDrawdownSeries()))
+    @test_throws PO.SingularFitError rule(:kappa, prtwice, nothing, nothing,
+                                          CalibrationContext(; alpha = alpha,
+                                                             series = AbsoluteDrawdownSeries()))
     msg = try
         PO.radial_series_inputs(AbsoluteDrawdownSeries(), prtwice)
         ""
@@ -3176,7 +3198,7 @@ end
     catch e
         e
     end
-    @test isa(err, DomainError)
+    @test isa(err, PO.SingularFitError)
     @test occursin("tail-term scale", err.msg)
 
     # A sample whose pooled mean loss is zero states no exchange rate between the two
@@ -3188,7 +3210,7 @@ end
     catch e
         e
     end
-    @test isa(err, DomainError)
+    @test isa(err, PO.SingularFitError)
     @test occursin("mean-term scale", err.msg)
 end
 
@@ -4393,7 +4415,9 @@ end
                                       CalibrationContext(; p = 2)) ≈ 2^(-1 / 2)
     @test PO.resolve_calibration_slot(CountOf(4), :linfc, PR60_N, nothing, nothing,
                                       CalibrationContext(; p = Inf)) ≈ 1 / 4
-    # A floor above the universe names a portfolio that no constraint admits.
+    # A floor above the universe names a portfolio that no constraint admits. A window can
+    # make the universe of a solve smaller than the floor, so the error is the one a solve
+    # catches (#2741).
     err = try
         PO.resolve_calibration_slot(CountOf(5), :l2c, PR60_N, nothing, nothing,
                                     CalibrationContext(; p = 2))
@@ -4401,7 +4425,7 @@ end
     catch e
         e
     end
-    @test isa(err, DomainError)
+    @test isa(err, PO.NoInvestableAssetError)
     @test occursin("`l2c` keeps a floor of 5 effective assets", sprint(showerror, err))
     @test_throws DomainError PO.resolve_calibration_slot(CountOf(2), :l2c, PR60_N, nothing,
                                                          nothing,
@@ -5280,10 +5304,10 @@ end
     # The head end really reads its own `beta`. The head's target lies outside the band the
     # tail's level reaches, so the same target bound to `alpha` has no answer at all: the
     # pairing is not an accident of the two ends holding one number.
-    @test_throws DomainError EntropyBudget(; target = -2.0)(:kappa_b, PR60_S, nothing,
-                                                            nothing,
-                                                            CalibrationContext(;
-                                                                               alpha = og.alpha))
+    @test_throws PO.SingularFitError EntropyBudget(; target = -2.0)(:kappa_b, PR60_S,
+                                                                    nothing, nothing,
+                                                                    CalibrationContext(;
+                                                                                       alpha = og.alpha))
 
     # The context reaches the rule through the resolver, and a stated number ignores it.
     # No significance rule reads a sibling, so the field is dead weight for that family.
@@ -5548,4 +5572,62 @@ end
         @test PO.resolve_calibration_slots(reg, prr) == (;)
         @test PO.resolve_calibration_slots(reg, prr, nothing) == (;)
     end
+end
+
+@testset "Calibration slot: a rule with no value over the window fails the solve, so it falls back (#2741)" begin
+    # A rule reads the window, so its refusals are a value of the window. The previous release
+    # raised the `DomainError` of the rule from `optimise`, past the fallback.
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001 * (j == 1) for i in 1:3, j in 1:4]
+    rd = ReturnsResult(; nx = string.(1:4), X = X)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    # 3 rows give `k = 1` order statistics, below the floor of `kmin`: a row count.
+    res = optimise(MeanRisk(; r = RelativisticValueatRisk(; kappa = RadialTailDecay()),
+                            opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted()), rd)
+    @test isa(res.retcode, OptimisationSuccess)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test occursin("`RadialTailDecay.kmin` puts the floor", res.fb[1][2].retcode.res)
+    @test res.w ≈ fill(0.25, 4)
+    pr = prior(EmpiricalPrior(), rd)
+    ctx = PO.CalibrationContext(; alpha = 0.05)
+    @test_throws PO.NoInvestableAssetError RadialTailDecay()(:kappa, pr, nothing, nothing,
+                                                             ctx)
+    @test_throws PO.NoInvestableAssetError HillTailDecay()(:kappa, pr, nothing, nothing,
+                                                           ctx)
+    # A singular covariance matrix has no whitening: a value of the window.
+    prs = PO.LowOrderPrior(; X = X[:, 1:2], mu = zeros(2), sigma = [1.0 1.0; 1.0 1.0])
+    @test_throws PO.SingularFitError PO.whitening_factor(prs)
+    # A refusal of the configuration stays.
+    wide = PO.LowOrderPrior(; X = X, mu = vec(sum(X; dims = 1)) ./ 3, sigma = pr.sigma,
+                            chol = ones(2, 4))
+    @test_throws DimensionMismatch PO.whitening_factor(wide)
+
+    # The review of #2737 found three counts that a window can exceed. The previous release
+    # raised the `DomainError` of the slot owner, or of the ceiling, past the fallback.
+    X4 = randn(StableRNG(6), 4, 4) ./ 100
+    rd4 = ReturnsResult(; nx = string.(1:4), X = X4)
+    for r in (ConditionalValueatRisk(; alpha = CountOf(6)),
+              ConditionalValueatRisk(; alpha = CountOf(4)),
+              ConditionalValueatRisk(; alpha = RateSignificance(; c = 2)))
+        res = optimise(MeanRisk(; r = r, opt = JuMPOptimiser(; slv = slv),
+                                fb = EqualWeighted()), rd4)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test occursin("not below one", res.fb[1][2].retcode.res)
+    end
+    pr4 = prior(EmpiricalPrior(), rd4)
+    @test PO.resolve_calibration_slot(CountOf(3), :alpha, pr4, nothing, nothing,
+                                      PO.CalibrationContext()) == 3 / 4
+    @test RateSignificance(; c = 1.9)(:alpha, pr4, nothing, nothing,
+                                      PO.CalibrationContext()) == 1.9 / 2
+    # A solve reduces the prior to the assets of its window, so a floor of four effective
+    # assets over a window that prices three has no portfolio.
+    Xn = randn(StableRNG(5), 40, 4) ./ 100
+    Xn[:, 4] .= NaN
+    rdn = ReturnsResult(; nx = string.(1:4), X = Xn)
+    res = optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv, l2c = CountOf(4)),
+                            fb = EqualWeighted()), rdn)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test occursin("keeps a floor of 4 effective assets", res.fb[1][2].retcode.res)
+    @test res.w[1:3] ≈ fill(1 / 3, 3)
 end

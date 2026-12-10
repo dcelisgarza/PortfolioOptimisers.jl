@@ -180,6 +180,7 @@ For the member step:
  2. Step each member with [`step_blend_member`](@ref).
  3. Fold `rd` into the Fold Context with [`fold_context`](@ref). The context keeps the returns, the factors and the Exogenous Series, because the `Blend` holds no prior.
  4. Rebuild `bl` with the stepped members and the context.
+ 5. Step the prior of the weight finaliser with [`step_head_finaliser`](@ref).
 
 For the refit, append `rd` to the buffer with [`partial_fit!`](@ref), and rebuild `bl` with it.
 
@@ -228,9 +229,10 @@ function fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsR
     @argcheck(isa(members, AbstractVector), member_schedule_error("members"))
     members = Union{AbstractEstimator, AbstractResult}[step_blend_member(m, rd, k)
                                                        for (k, m) in pairs(members)]
-    return rebuild_struct(bl,
-                          (; members = members,
-                           cache = fold_context(cache, rd, nothing, true, true, true)))
+    bl = rebuild_struct(bl,
+                        (; members = members,
+                         cache = fold_context(cache, rd, nothing, true, true, true)))
+    return step_head_finaliser(bl, rd)
 end
 function fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult)
     return rebuild_struct(bl, (; cache = partial_fit!(cache, rd)))
@@ -270,7 +272,8 @@ The method writes no state, so `min_solved` applies at each call. A member that 
  1. Resolve every [`TimeDependent`](@ref) field of `bl` to its static default, with [`reset_time_dependent_estimator`](@ref). The fold loop resolves the schedules of the fold before it calls this method, so the step changes nothing there.
  2. Rebuild the returns of the rows folded so far with [`returns_result(bl::Blend)`](@ref), giving `rd`.
  3. Read the members out with [`read_out_blend_members`](@ref), under `bl.ex`.
- 4. Run `optimise(bl, rd; kwargs...)` on the `Blend` of those results, with no state.
+ 4. Read the prior of the weight finaliser out with [`read_out_head_finaliser`](@ref).
+ 5. Run `optimise(bl, rd; kwargs...)` on the `Blend` of those results, with no state.
 
 # Arguments
 
@@ -295,8 +298,8 @@ function optimise(bl::Blend; kwargs...)
     bl = reset_time_dependent_estimator(bl)
     rd = returns_result(bl)
     members = read_out_blend_members(bl, bl.cache; kwargs...)
-    return optimise(rebuild_struct(bl, (; members = members, cache = nothing)), rd;
-                    kwargs...)
+    bl = read_out_head_finaliser(rebuild_struct(bl, (; members = members, cache = nothing)))
+    return optimise(bl, rd; kwargs...)
 end
 """
     read_out_blend_members(bl::Blend, cache::ReturnsBufferState; kwargs...)
@@ -446,7 +449,7 @@ end
 
 Resolve the [`Online`](@ref) declarations of the members of a [`Blend`](@ref), at the warm-up.
 
-Each member resolves its own declarations, as each step of a [`Pipeline`](@ref) does. `Online(pipe; max_history)` becomes the pipeline with its buffer, and an optimiser resolves the declarations under its own prior. Under `Online(blend)` no member folds, and [`assert_online_entry`](@ref) refuses a declaration below the wrapper, so the walk finds none to resolve there. A declaration in a field other than `members` stays unresolved, as for every optimiser.
+Each member resolves its own declarations, as each step of a [`Pipeline`](@ref) does. `Online(pipe; max_history)` becomes the pipeline with its buffer, and an optimiser resolves the declarations under its own prior. Under `Online(blend)` no member folds, and [`assert_online_entry`](@ref) refuses a declaration below the wrapper, so the walk finds none to resolve there. The prior `pe` of a [`JuMPWeightFinaliser`](@ref) in `wf` resolves too, because the step of the `Blend` folds it, see [`step_head_finaliser`](@ref). A declaration in any other field stays unresolved, as for every optimiser.
 
 # Related
 
@@ -456,14 +459,15 @@ Each member resolves its own declarations, as each step of a [`Pipeline`](@ref) 
 function update_online_estimator(bl::Blend)
     return rebuild_struct(bl,
                           (;
-                           members = map_blend_members(update_online_estimator, bl.members)))
+                           members = map_blend_members(update_online_estimator, bl.members),
+                           wf = update_online_estimator(bl.wf)))
 end
 """
     copy_states(bl::Blend)
 
 Copy every partial-fit state that a [`Blend`](@ref) carries, and rebuild the blend around the copies.
 
-The states are the own `cache` of the `Blend`, the states under its fields, which [`copy_states`](@ref) copies, and the states of its members. The generic walk does not enter the vector of the members, so this method copies them, and `partial_fit` stays a value verb.
+The states are the own `cache` of the `Blend`, the states under its fields, and the states of its members. The state of the prior of its weight finaliser is one too. [`copy_states`](@ref) copies the states under the fields. The generic walk does not enter the vector of the members or the finaliser, so this method copies them, and `partial_fit` stays a value verb.
 
 # Related
 
@@ -473,14 +477,16 @@ The states are the own `cache` of the `Blend`, the states under its fields, whic
 function copy_states(bl::Blend)
     bl = invoke(copy_states, Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}},
                 bl)
-    return rebuild_struct(bl, (; members = map_blend_members(copy_states, bl.members)))
+    return rebuild_struct(bl,
+                          (; members = map_blend_members(copy_states, bl.members),
+                           wf = copy_states(bl.wf)))
 end
 """
     online_wrapper_path(bl::Blend)
 
 Name the first [`Online`](@ref) declaration in a [`Blend`](@ref), or answer `nothing`.
 
-The walk reads each member first, as `"members[k]"` and the path below it, and then the fields that the generic walk reads. The generic walk does not enter the vector of the members.
+The walk reads each member first, as `"members[k]"` and the path below it. Then it reads the fields that the generic walk reads, and the prior of the weight finaliser, as `"wf.pe"`. The generic walk does not enter the vector of the members or the finaliser. `Online(blend)` refuses a declaration in the finaliser, as it refuses one in a member. The refit fits the finaliser from the buffer of the `Blend`, and no fold seeds it.
 
 # Related
 
@@ -492,8 +498,9 @@ function online_wrapper_path(bl::Blend)
     if !isnothing(path)
         return tree_path(:members, path)
     end
-    return invoke(online_wrapper_path,
+    path = invoke(online_wrapper_path,
                   Tuple{Union{AbstractEstimator, StatsBase.CovarianceEstimator}}, bl)
+    return isnothing(path) ? finaliser_wrapper_path(bl.wf) : path
 end
 """
     blend_member_wrapper_path(members::AbstractVector)
@@ -671,7 +678,7 @@ A member with a zero Combination Weight has no Result, and a Result member holds
 # Algorithm
 
  1. Dispatch on the optimisation result `res`. A fallback result takes the generic method, which returns `bl` unchanged.
- 2. Carry the Result of each member of `res.res` into its member through [`carry_blend_member`](@ref), with the names of the assets of the call, `res.pr.nx`.
+ 2. Carry the Results `res.res` into the members through [`carry_blend_member`](@ref), with the names of the assets of the call, `res.pr.nx`. A vector of members carries each Result into its member. A schedule of the whole field `members` takes the generic method and does not change, as the field `opti` of a `Stacking` does.
  3. Return `bl` when no member changed, and `bl` rebuilt around the new members otherwise.
 
 # Arguments
@@ -692,20 +699,13 @@ A member with a zero Combination Weight has no Result, and a Result member holds
 """
 function carry_fold_state(bl::Blend, res::BlendResult,
                           umap::Option{<:Tuple{AbstractVector{<:Integer}, Integer}} = nothing)
-    members = bl.members
-    if !isa(members, AbstractVector)
-        return bl
-    end
-    nx = res.pr.nx
-    carried = map((m, r) -> carry_blend_member(m, r, umap, nx), members, res.res)
-    if all(map(===, carried, members))
-        return bl
-    end
-    return rebuild_struct(bl, (; members = carried))
+    members = carry_blend_member(bl.members, res.res, umap, res.pr.nx)
+    return members === bl.members ? bl : rebuild_struct(bl, (; members = members))
 end
 """
     carry_blend_member(member, res, umap, nx::AbstractVector)
     carry_blend_member(p::Pipeline, res::PipelineResult, umap, nx::AbstractVector)
+    carry_blend_member(members::AbstractVector, ress::AbstractVector, umap, nx::AbstractVector)
 
 Write the memory of the Result `res` of one member of a [`Blend`](@ref) into the member.
 
@@ -717,13 +717,14 @@ An optimisation estimator member fits on the returns of the call, and its memory
 # Arguments
 
   - `member`, `p`: The member.
+  - `members`, `ress`: The vector of the members of the `Blend`, and their Results in the same order. Each Result goes into its member, and the method returns `members` itself when no member changed.
   - `res`: The Result of the member, or `nothing` for a member with a zero Combination Weight.
   - `umap`: The map of the universe of the call, or `nothing`.
   - `nx`: The names of the assets of the call.
 
 # Returns
 
-  - The member with the new memory, or the member itself.
+  - The member with the new memory, or the member itself. For `members`, the vector of the new members, or `members` itself.
 
 # Related
 
@@ -733,6 +734,11 @@ An optimisation estimator member fits on the returns of the call, and its memory
 """
 function carry_blend_member(member, res, umap, ::AbstractVector)
     return carry_fold_state(member, res, umap)
+end
+function carry_blend_member(members::AbstractVector, ress::AbstractVector, umap,
+                            nx::AbstractVector)
+    carried = map((m, r) -> carry_blend_member(m, r, umap, nx), members, ress)
+    return all(map(===, carried, members)) ? members : carried
 end
 function carry_blend_member(p::Pipeline, res::PipelineResult, umap, nx::AbstractVector)
     ctx = getfield(res, :ctx)

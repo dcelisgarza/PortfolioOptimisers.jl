@@ -323,6 +323,7 @@ Radius of a [`CompactCovarianceUncertaintySet`](@ref), from the prior result and
   - On a [`ResidualInflation`](@ref): the rule states `dof`, or the block records `edof`, else an `IsNothingError`.
   - On a [`ResidualInflation`](@ref): every settled degree of freedom is finite and `> 0`, else a `DomainError` that names the asset.
   - On a [`VarianceFraction`](@ref): [`compact_reference_weights`](@ref) refuses a reference portfolio of the wrong length, and an optimiser with no returns data.
+  - On a [`VarianceFraction`](@ref): the variance of the reference portfolio under `pr.sigma` is not negative beyond rounding. [`checked_quadratic_form`](@ref) raises a [`SingularFitError`](@ref) otherwise, so a solve falls back.
 
 # Returns
 
@@ -377,7 +378,9 @@ function k_compact(alg::VarianceFraction, ::Number, ::Option{<:AbstractOrthogona
     end
     w0 = compact_reference_weights(alg.w0, N, rd, eltype(Q))
     Cw = C .* w0
-    return alg.f * LinearAlgebra.dot(w0, pr.sigma, w0) /
+    # A covariance matrix that is not positive semidefinite can give a negative form, and no
+    # radius reads it (#2740).
+    return alg.f * checked_quadratic_form(w0, pr.sigma) /
            sum(abs2, Cw - Q * (transpose(Q) * Cw))
 end
 export ResidualInflation, VarianceFraction
