@@ -1117,9 +1117,7 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
     # A factor prior that prices no factor determines no asset, so the prior gives the `NaN`
     # estimate and fits no regression. A factor prior in its warm-up gives this case, and so
     # does a window of one row, where the regression has no fit (#2587, #2597).
-    if prices_no_asset(f_prior)
-        return factor_no_asset_prior(f_prior, X)
-    end
+    @return_no_asset_estimate(f_prior, factor_no_asset_prior(f_prior, X))
     # A factor prior that states no moment for some factors determines the moments of the
     # assets that load on the others alone. The prior gives `NaN` for the rest, as for an
     # asset outside the Coverage Universe, and the estimate when it determines none (#2598).

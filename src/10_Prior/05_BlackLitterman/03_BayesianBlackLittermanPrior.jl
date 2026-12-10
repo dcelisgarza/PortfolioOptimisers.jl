@@ -518,9 +518,7 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # it. The check comes before the check of the regression, because a `NaN` estimate can
     # carry none, as that of an `AugmentedBlackLittermanPrior` over an asset prior in its
     # warm-up does (#2587).
-    if prices_no_asset(prior_result)
-        return forward_prior(prior_result; chol = nothing)
-    end
+    @return_no_asset_estimate(prior_result)
     assert_prior_regression(prior_result, :pe)
     # The reduction, once, at this estimator's entry. The views land on the *factors*, so the
     # view axis is untouched by a departure and no view row can be dropped for one — which is

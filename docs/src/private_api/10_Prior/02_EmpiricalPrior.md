@@ -11,4 +11,5 @@ PortfolioOptimisers.buffer_refit_member
 PortfolioOptimisers.buffer_refit_members
 PortfolioOptimisers.warned_no_asset_prior
 PortfolioOptimisers.warn_no_asset_prior
+PortfolioOptimisers.@return_no_asset_estimate
 ```
