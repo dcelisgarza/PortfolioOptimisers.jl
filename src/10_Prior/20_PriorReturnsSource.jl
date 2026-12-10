@@ -1204,8 +1204,6 @@ function refits_regression(pe::OpinionPoolingPrior)
     return refits_regression(pe.pe2)
 end
 """
-    stamp_returns_source(pr::LowOrderPrior, pe) -> LowOrderPrior
-    stamp_returns_source(pr::HighOrderPrior, pe) -> HighOrderPrior
     stamp_returns_source(pr::AbstractPriorResult, pe) -> AbstractPriorResult
 
 Record in a Prior Result the source that its prior estimator states.
@@ -1214,11 +1212,8 @@ Record in a Prior Result the source that its prior estimator states.
 
 # Algorithm
 
-The method that Julia selects is the algorithm.
-
- 1. [`LowOrderPrior`](@ref): read the source of `pe` with [`returns_source`](@ref). Return `pr` when its `x_src` is already that source, and otherwise rebuild it with [`reconstruct_prior`](@ref) and the new `x_src`.
- 2. [`HighOrderPrior`](@ref): stamp the `LowOrderPrior` that it wraps, and rebuild the outer Result around it. The outer Result answers `x_src` from the inner one.
- 3. A Prior Result of another type has no field for the source, so it is returned unchanged, and a consumer reads it as raw returns.
+ 1. Read the source of `pe` with [`returns_source`](@ref), and the source that `pr` records with [`prior_returns_source`](@ref). Return `pr` itself when the two are the same.
+ 2. Otherwise record the source of `pe` with [`record_returns_source`](@ref).
 
 # Arguments
 
@@ -1231,29 +1226,67 @@ The method that Julia selects is the algorithm.
 
 # Related
 
+  - [`record_returns_source`](@ref)
   - [`prior_returns_source`](@ref)
   - [`returns_source`](@ref)
   - [`LowOrderPrior`](@ref)
 """
-function stamp_returns_source(pr::LowOrderPrior, pe)
+function stamp_returns_source(@nospecialize(pr::AbstractPriorResult), pe)
+    # One method, not specialised on the type of `pr`. The fit of some priors infers an
+    # abstract result, and a method that Julia selects at run time allocates again the
+    # result that it returns. This one returns the same object (#2697).
     x_src = returns_source(pe)
-    return pr.x_src === x_src ? pr : reconstruct_prior(pr, (; x_src = x_src))
+    return prior_returns_source(pr) === x_src ? pr : record_returns_source(pr, x_src)
 end
-function stamp_returns_source(pr::HighOrderPrior, pe)
-    inner = stamp_returns_source(pr.pr, pe)
-    return inner === pr.pr ? pr : reconstruct_prior(pr, (; pr = inner))
+"""
+    record_returns_source(pr::LowOrderPrior, x_src::Option{<:AbstractReturnsSource})
+        -> LowOrderPrior
+    record_returns_source(pr::HighOrderPrior, x_src::Option{<:AbstractReturnsSource})
+        -> HighOrderPrior
+    record_returns_source(pr::AbstractPriorResult, x_src::Option{<:AbstractReturnsSource})
+        -> AbstractPriorResult
+
+Rebuild a Prior Result that records another source than `x_src`, so that it records `x_src`.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. [`LowOrderPrior`](@ref): rebuild `pr` with [`reconstruct_prior`](@ref) and the new `x_src`.
+ 2. [`HighOrderPrior`](@ref): record `x_src` in the Prior Result that `pr` wraps, and rebuild the outer Result around it. The outer Result answers `x_src` from the inner one.
+ 3. A Prior Result of another type has no field for the source, so it is returned unchanged, and a consumer reads it as raw returns.
+
+# Arguments
+
+  - $(arg_dict[:pr])
+  - `x_src`: The source that the prior estimator states.
+
+# Returns
+
+  - `pr::AbstractPriorResult`: The Prior Result, with `x_src` recorded when its type holds the field.
+
+# Related
+
+  - [`stamp_returns_source`](@ref)
+  - [`reconstruct_prior`](@ref)
+"""
+function record_returns_source(pr::LowOrderPrior, x_src::Option{<:AbstractReturnsSource})
+    return reconstruct_prior(pr, (; x_src = x_src))
 end
-function stamp_returns_source(pr::AbstractPriorResult, ::Any)
+function record_returns_source(pr::HighOrderPrior, x_src::Option{<:AbstractReturnsSource})
+    return reconstruct_prior(pr, (; pr = record_returns_source(pr.pr, x_src)))
+end
+function record_returns_source(pr::AbstractPriorResult, ::Option{<:AbstractReturnsSource})
     return pr
 end
 """
-    prior_returns_source(pr::Union{LowOrderPrior, HighOrderPrior})
-        -> Option{<:AbstractReturnsSource}
+    prior_returns_source(pr::LowOrderPrior) -> Option{<:AbstractReturnsSource}
+    prior_returns_source(pr::HighOrderPrior) -> Option{<:AbstractReturnsSource}
     prior_returns_source(pr::AbstractPriorResult) -> Nothing
 
 Return the source that a Prior Result records, see [`stamp_returns_source`](@ref).
 
-A Prior Result of a type that the library does not ship records no source, so the answer is `nothing`, and a consumer reads its `X` as raw returns.
+A [`HighOrderPrior`](@ref) records the source of the Prior Result that it wraps. A Prior Result of a type that the library does not ship records no source, so the answer is `nothing`, and a consumer reads its `X` as raw returns.
 
 # Arguments
 
@@ -1268,8 +1301,11 @@ A Prior Result of a type that the library does not ship records no source, so th
   - [`stamp_returns_source`](@ref)
   - [`outer_returns_source`](@ref)
 """
-function prior_returns_source(pr::Union{LowOrderPrior, HighOrderPrior})
+function prior_returns_source(pr::LowOrderPrior)
     return pr.x_src
+end
+function prior_returns_source(pr::HighOrderPrior)
+    return prior_returns_source(pr.pr)
 end
 function prior_returns_source(::AbstractPriorResult)
     return nothing

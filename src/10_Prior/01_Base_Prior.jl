@@ -2114,7 +2114,9 @@ end
 function shared_series_record(pr::HighOrderPrior, rows::VecInt, T::Integer)
     return forward_prior(pr; pr = shared_series_record(pr.pr, rows, T))
 end
-function shared_series_record(pr::AbstractPriorResult, state::SampleBufferState)
+# Inlined, so a `pr` of an abstract inferred type is not allocated again when the fit kept
+# every observation (#2697).
+@inline function shared_series_record(pr::AbstractPriorResult, state::SampleBufferState)
     return shared_series_record(pr, buffer_kept_rows(state), state.n)
 end
 """
