@@ -296,6 +296,8 @@ The denoised matrix is linear in `alpha`. Its largest eigenvalue is then convex 
 
 When no weight meets the bound, the rule warns and takes the weight of the least condition number. Total shrinkage keeps the whole signal block, so the bound can lie below every condition number that a weight gives. On the last 252 days of the test data, the least condition number is 58.2, above the default `max_cond = 50`.
 
+The search bisects an interval `n_steps` times. A larger count finds a weight nearer to the largest one that meets the bound. Each step costs the eigenvalues of one matrix.
+
 # Mathematical definition
 
 ```math
@@ -323,7 +325,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ConditionNumberAlpha(;
-        max_cond::Number = 50
+        max_cond::Number = 50,
+        n_steps::Integer = 10
     ) -> ConditionNumberAlpha
 
 Keywords correspond to the struct's fields.
@@ -331,18 +334,21 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - `max_cond > 1`.
+  - `n_steps > 0`.
 
 # Examples
 
 ```jldoctest
 julia> ConditionNumberAlpha()
 ConditionNumberAlpha
-  max_cond ┴ Int64: 50
+  max_cond ┼ Int64: 50
+   n_steps ┴ Int64: 10
 
-julia> ShrunkDenoise(; alpha = ConditionNumberAlpha(; max_cond = 100))
+julia> ShrunkDenoise(; alpha = ConditionNumberAlpha(; max_cond = 100, n_steps = 15))
 ShrunkDenoise
   alpha ┼ ConditionNumberAlpha
-        │   max_cond ┴ Int64: 100
+        │   max_cond ┼ Int64: 100
+        │    n_steps ┴ Int64: 15
 ```
 
 # Related
@@ -361,14 +367,20 @@ ShrunkDenoise
     Bound of the condition number of the denoised correlation matrix, `max_cond > 1`.
     """
     max_cond
-    function ConditionNumberAlpha(max_cond::Number)
+    """
+    $(field_dict[:bisect_n_steps])
+    """
+    n_steps
+    function ConditionNumberAlpha(max_cond::Number, n_steps::Integer)
         @argcheck(max_cond > one(max_cond),
                   DomainError(max_cond, "`max_cond` must be larger than 1, got $max_cond"))
-        return new{typeof(max_cond)}(max_cond)
+        assert_nonempty_gt0_finite_val(n_steps, :n_steps)
+        return new{typeof(max_cond), typeof(n_steps)}(max_cond, n_steps)
     end
 end
-function ConditionNumberAlpha(; max_cond::Number = 50)::ConditionNumberAlpha
-    return ConditionNumberAlpha(max_cond)
+function ConditionNumberAlpha(; max_cond::Number = 50,
+                              n_steps::Integer = 10)::ConditionNumberAlpha
+    return ConditionNumberAlpha(max_cond, n_steps)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -443,7 +455,8 @@ ShrunkDenoise
 julia> ShrunkDenoise(; alpha = ConditionNumberAlpha())
 ShrunkDenoise
   alpha ┼ ConditionNumberAlpha
-        │   max_cond ┴ Int64: 50
+        │   max_cond ┼ Int64: 50
+        │    n_steps ┴ Int64: 10
 ```
 
 # Related
@@ -726,8 +739,8 @@ The method that Julia selects is the algorithm.
  2. `rule` is a [`ConditionNumberAlpha`](@ref): read the condition number of the denoised matrix at a weight with [`denoised_condition_number!`](@ref).
  3. When the weight one meets `max_cond`, return one. The matrix gets no shrinkage.
  4. Find the lower end `lo` of the search with [`condition_alpha_floor`](@ref). When no weight meets `max_cond`, warn, and return `lo`, the weight of the least condition number.
- 5. The weights in `[lo, 1]` that meet the bound are an interval that starts at `lo`. Bisect it with [`smallest_intensity`](@ref) over `t` in `(0, 1]`, where the weight is `lo + (1 - t) * (1 - lo)`. The smallest `t` that passes is the largest weight that passes.
- 6. Return the weight at that `t`. It meets `max_cond`, and the weight at the lower end of the last interval of `t` does not. The two differ by `(1 - lo) / 1024`.
+ 5. The weights in `[lo, 1]` that meet the bound are an interval that starts at `lo`. Bisect it `n_steps` times with [`bisect_unit_interval`](@ref) over `t` in `(0, 1]`, where the weight is `lo + (1 - t) * (1 - lo)`. The smallest `t` that passes is the largest weight that passes.
+ 6. Return the weight at that `t`. It meets `max_cond`, and the weight at the lower end of the last interval of `t` does not. The two differ by `(1 - lo) / 2^n_steps`.
 
 # Arguments
 
@@ -746,6 +759,7 @@ The method that Julia selects is the algorithm.
   - [`ConditionNumberAlpha`](@ref)
   - [`ShrunkDenoise`](@ref)
   - [`_denoise!`](@ref)
+  - [`bisect_unit_interval`](@ref)
 """
 function shrunk_denoise_alpha(alpha::Number, ::MatNum, ::MatNum)
     return alpha
@@ -764,8 +778,8 @@ function shrunk_denoise_alpha(rule::ConditionNumberAlpha, corr0::MatNum, corr1::
         return lo
     end
     weight(t) = lo + (o - t) * (o - lo)
-    t = first(smallest_intensity(t -> kappa(weight(t)) <= rule.max_cond || nothing,
-                                 zero(o)))
+    t = first(bisect_unit_interval(t -> kappa(weight(t)) <= rule.max_cond || nothing,
+                                   zero(o), rule.n_steps))
     return weight(t)
 end
 """

@@ -288,6 +288,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :tyler_shr => "`shr`: Optional shrinkage of the shape, a [`TylerShrinkage`](@ref). If `nothing`, the shape is not shrunk.",#
                  :tyler_iters => "`iters`: Largest number of iterations of the fixed point of the shape, positive. A fit that does not converge in them returns its last iterate with a warning. A step of a search of the shrinkage intensity whose fit does not converge can fail, which raises the intensity.",#
                  :tyler_n_steps => "`n_steps`: Number of bisection steps of a search of the shrinkage intensity, positive.",#
+                 :bisect_n_steps => "`n_steps`: Number of bisection steps of the search, positive.",#
                  :rob_rho_fit => "`rho`: Shrinkage intensity of the fit, the weight of the target.",#
                  :mcd_c => "`c`: Factor of the scatter of the subset.",#
                  :mcd_tgt => "`tgt`: Target of the shrinkage, a positive definite matrix.",#

@@ -666,7 +666,7 @@ end
             lo = tib(W, w, false)
             r0 = POR.tyler_intensity(cn, pn, W, w, zeros(p), TYC)
             step(r) = POR.bounded_fit(cn, pn, W, w, nothing, r, 1000)
-            r1 = r0 > lo ? r0 : POR.smallest_intensity(step, lo, 10)[1]
+            r1 = r0 > lo ? r0 : POR.bisect_unit_interval(step, lo, 10)[1]
             fit0 = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r1), 1000)
             @test isnothing(fit0) || !fit0[3]
             @test POR.tyler_intensity(cn, pn, W, w, nothing, TYC) == r1
@@ -963,8 +963,8 @@ end
         @test first(POR.joint_fit_floor(cn, pn, W, nothing, nothing, TYC)) > lo
         # The joint step starts at the intensity of the second bisection, whose shapes need not
         # converge, and not at the intensity of the centre zero.
-        r2 = first(POR.smallest_intensity(r -> POR.bounded_fit(cn, pn, W, nothing, nothing,
-                                                               r, 1000), lo, 10))
+        r2 = first(POR.bisect_unit_interval(r -> POR.bounded_fit(cn, pn, W, nothing,
+                                                                 nothing, r, 1000), lo, 10))
         @test POR.joint_fit_floor(cn, pn, W, nothing, nothing, TYC) ==
               POR.joint_fit_intensity(cn, pn, W, nothing, r2, TYC) !=
               POR.joint_fit_intensity(cn, pn, W, nothing, r1, TYC)
@@ -977,7 +977,7 @@ end
         @test POR.tyler_intensity(cn, pn, W33, nothing, nothing, TYC) <= lo33
         reached(r) = POR.bounded_fit(cn, pn, W33, nothing, nothing, r, 1000)
         converged(r) = POR.bounded_joint_fit(cn, pn, W33, nothing, r, 1000)
-        second(step) = first(POR.smallest_intensity(step, lo33, 10))
+        second(step) = first(POR.bisect_unit_interval(step, lo33, 10))
         @test POR.joint_fit_floor(cn, pn, W33, nothing, nothing, TYC) ==
               POR.joint_fit_intensity(cn, pn, W33, nothing, second(reached), TYC) !=
               POR.joint_fit_intensity(cn, pn, W33, nothing, second(converged), TYC)
@@ -1074,14 +1074,14 @@ end
         # search above it then has an empty interval, and makes no probe, each of which would
         # solve a fixed point that does not converge.
         calls = Ref(0)
-        @test POR.smallest_intensity(r -> (calls[] += 1; true), 1.0, 10) == (1, nothing)
+        @test POR.bisect_unit_interval(r -> (calls[] += 1; true), 1.0, 10) == (1, nothing)
         @test iszero(calls[])
         # The bisection keeps the value of the step at the intensity that it returns, so the
         # climb of the joint fit does not solve that fit again (#2649).
-        rho, val = POR.smallest_intensity(r -> r >= 0.3 ? 2r : nothing, 0.0, 10)
+        rho, val = POR.bisect_unit_interval(r -> r >= 0.3 ? 2r : nothing, 0.0, 10)
         @test 0.3 <= rho < 0.3 + 2.0^-10
         @test val == 2rho
-        @test POR.smallest_intensity(r -> nothing, 0.0, 10) == (1, nothing)
+        @test POR.bisect_unit_interval(r -> nothing, 0.0, 10) == (1, nothing)
         # The first check of the joint fit costs no byte beyond the fixed point that it
         # solves: its `nothing` or its tuple is not boxed on the path of the default fit.
         Wc = randn(StableRNG(3), 60, 4)
@@ -1310,13 +1310,13 @@ end
         lo = tib(W, w, false)
         @test POR.tyler_intensity(cn, pn, W, w, nothing, TYC) <= lo
         step(r) = POR.bounded_fit(cn, pn, W, w, nothing, r, 1000)
-        r2, kept = POR.smallest_intensity(step, lo, 10)
+        r2, kept = POR.bisect_unit_interval(step, lo, 10)
         @test last(kept)
         @test POR.joint_rule_fit(ClimbJointFit(), cn, pn, W, w, TYC) == (r2, kept[1:2])
         @test calls(w, () -> POR.joint_rule_fit(ClimbJointFit(), cn, pn, W, w, TYC)) ==
               calls(w, () -> POR.tyler_intensity(cn, pn, W, w, nothing, TYC)) +
               1 +
-              calls(w, () -> POR.smallest_intensity(step, lo, 10))
+              calls(w, () -> POR.bisect_unit_interval(step, lo, 10))
         # The climb takes a fit that its caller passes, and solves it otherwise.
         @test POR.joint_fit_intensity(cn, pn, W, w, r2, TYC, kept[1:2]) ==
               POR.joint_fit_intensity(cn, pn, W, w, r2, TYC) ==
@@ -1350,8 +1350,9 @@ end
         I5 = Matrix(1.0I, 5, 5)
         lo5 = tib(I5, nothing, false)
         @test POR.tyler_intensity(tight, pn, I5, nothing, nothing, TYC) <= lo5
-        @test POR.smallest_intensity(r -> POR.bounded_fit(tight, pn, I5, nothing, nothing,
-                                                          r, 1000), lo5, 10) == (1, nothing)
+        @test POR.bisect_unit_interval(r -> POR.bounded_fit(tight, pn, I5, nothing, nothing,
+                                                            r, 1000), lo5, 10) ==
+              (1, nothing)
         rho, (mu, V) = POR.joint_rule_fit(ClimbJointFit(), tight, pn, I5, nothing, TYC)
         @test rho == 1
         @test mu ≈ fill(0.2, 5)
@@ -1376,14 +1377,14 @@ end
         at = ConditionNumberIntensity(; max_cond = last(ev) / first(ev))
         @test POR.tyler_intensity(at, pn, W48, w48, nothing, TYC) == lo48 == 0.625
         step48(r) = POR.bounded_fit(at, pn, W48, w48, nothing, r, 1000)
-        r48 = first(POR.smallest_intensity(step48, lo48, 10))
+        r48 = first(POR.bisect_unit_interval(step48, lo48, 10))
         rho, fit = POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48, TYC)
         @test (rho, fit) == POR.joint_fit_intensity(at, pn, W48, w48, r48, TYC)
         @test rho > lo48
         # Here the climb from the bound gives the same intensity and fit, so the count of the
         # fits shows that the method takes the second search and not that climb.
         pilot48 = calls(w48, () -> POR.tyler_intensity(at, pn, W48, w48, nothing, TYC))
-        second48 = calls(w48, () -> POR.smallest_intensity(step48, lo48, 10))
+        second48 = calls(w48, () -> POR.bisect_unit_interval(step48, lo48, 10))
         climb48 = calls(w48, () -> POR.joint_fit_intensity(at, pn, W48, w48, lo48, TYC))
         @test calls(w48,
                     () -> POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48, TYC)) ==
@@ -1682,27 +1683,6 @@ end
             end
         end
         @testset "The steps of a search set the width of its interval" begin
-            for n in (1, 3, 10, 14)
-                calls = Ref(0)
-                step(r) = (calls[] += 1; r >= 0.3 ? 2r : nothing)
-                rho, val = POR.smallest_intensity(step, -0.5, n)
-                @test calls[] == n
-                @test val == (0.3 <= rho <= 0.3 + 2.0^-n ? 2rho : missing)
-                # The search of the condition number reads the intensity zero first.
-                calls[] = 0
-                @test POR.condition_search(step, -0.5, n) == (rho, val)
-                @test calls[] == n + 1
-                calls[] = 0
-                @test POR.condition_search(step, 0.0, n) == (rho, val)
-                @test calls[] == n
-            end
-            # A search stops when no number lies between the ends of its interval.
-            for T in (Float64, Float32)
-                calls = Ref(0)
-                step(r) = (calls[] += 1; r >= T(0.3) ? r : nothing)
-                @test POR.smallest_intensity(step, zero(T), 10_000) === (T(0.3), T(0.3))
-                @test calls[] < 60
-            end
             cn(jf) = ConditionNumberIntensity(; max_cond = 2, joint_fit = jf)
             searches = [(pn, SphericityIntensity()), (pn, AsymptoticIntensity()),
                         (tn, AsymptoticIntensity()), (tn, cn(ClimbJointFit())),

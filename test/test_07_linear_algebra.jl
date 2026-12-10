@@ -251,6 +251,26 @@ end
             @test kappa(Xd) <= k
             @test kappa(shrunk2663(c0, c1, a + 1 / 1024)) > k
         end
+        # The search does `n_steps` steps, ten by default. The weight zero meets each bound,
+        # so the search starts from the unit interval.
+        alpha2663(k; kwargs...) = PO.shrunk_denoise_alpha(ConditionNumberAlpha(;
+                                                                               max_cond = k,
+                                                                               kwargs...),
+                                                          c0, c1)
+        for k in (60, 70, 90)
+            a10 = alpha2663(k)
+            @test a10 === alpha2663(k; n_steps = 10)
+            for n in (1, 4, 14)
+                an = alpha2663(k; n_steps = n)
+                # The weight of `n` steps is a multiple of `2^-n`, and the largest one that
+                # meets the bound.
+                @test isinteger(an * 2^n)
+                @test n < 10 ? an <= a10 : an >= a10
+                @test kappa(shrunk2663(c0, c1, an)) <= k
+                @test kappa(shrunk2663(c0, c1, an + 2.0^-n)) > k
+            end
+            @test alpha2663(k; n_steps = 14) > alpha2663(k; n_steps = 4)
+        end
         # The denoised covariance has the correlation of the bound, up to the rescaling.
         Sd = denoise(sd(ConditionNumberAlpha(; max_cond = 60)), pr.sigma, q)
         @test kappa(StatsBase.cov2cor(Sd, sqrt.(LinearAlgebra.diag(Sd)))) <=
