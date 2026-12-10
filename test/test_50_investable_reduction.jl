@@ -2207,6 +2207,124 @@ end
         @test pz.X === rdw.X
     end
 end
+# A composite prior that a user writes. It fits an inner prior and reads the spectrum of its
+# covariance, which LAPACK refuses when it holds `NaN`, as the factorisation of a posterior of
+# the library does. Its only check is the one of `@return_no_asset_estimate`.
+struct DoublingCompositePrior{P} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+    pe::P
+end
+function doubling_posterior(::DoublingCompositePrior,
+                            inner::PortfolioOptimisers.AbstractPriorResult)
+    eigvals(Symmetric(inner.sigma))
+    return PortfolioOptimisers.forward_prior(inner; sigma = 2 .* inner.sigma,
+                                             chol = nothing)
+end
+function PortfolioOptimisers.prior(pe::DoublingCompositePrior,
+                                   X::PortfolioOptimisers.MatNum,
+                                   F::Union{Nothing, PortfolioOptimisers.MatNum} = nothing,
+                                   pnl = nothing; dims::Int = 1, kwargs...)
+    inner = prior(pe.pe, X, F, pnl; dims = dims, kwargs...)
+    PortfolioOptimisers.@return_no_asset_estimate(inner)
+    return doubling_posterior(pe, inner)
+end
+# Two bare callers of the macro: one with the default estimate, and one with a given estimate
+# that counts its own evaluations.
+function no_asset_or_step(inner::PortfolioOptimisers.AbstractPriorResult)
+    PortfolioOptimisers.@return_no_asset_estimate(inner)
+    return :step
+end
+function counted_no_asset_or_step(inner::PortfolioOptimisers.AbstractPriorResult,
+                                  count::Base.RefValue{Int})
+    PortfolioOptimisers.@return_no_asset_estimate(inner, (count[] += 1; :estimate))
+    return :step
+end
+@testset "A composite prior gives the `NaN` estimate through the one check of `@return_no_asset_estimate` (#2596)" begin
+    PO = PortfolioOptimisers
+    rdw = ReturnsResult(; nx = nx, X = X[1:10, :], nf = nf, F = F[1:10, :])
+    wpe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
+                         ce = RegimeAdjustedExpWeightedCovariance(;
+                                                                  centring = PreCentred()))
+    cp = DoublingCompositePrior(wpe)
+    quiet(f) = with_logger(f, NullLogger())
+    inner = quiet(() -> prior(wpe, rdw))
+    @test PO.prices_no_asset(inner)
+    # The step of the new prior raises over the inner result of the warm-up.
+    @test_throws ArgumentError doubling_posterior(cp, inner)
+    # The prior gives the `NaN` estimate of its inner prior, the default of the macro, and
+    # does not run its step.
+    prw = quiet(() -> prior(cp, rdw))
+    @test PO.prices_no_asset(prw)
+    @test isequal(prw.mu, inner.mu)
+    @test isequal(prw.sigma, inner.sigma)
+    @test prw.X === inner.X
+    @test isnothing(prw.chol)
+    @test_throws PO.NoInvestableAssetError PO.investable_mask(prw)
+    # Over a window that the inner prior prices, the step runs.
+    prf = prior(cp, rd)
+    @test prf.sigma == 2 .* prior(wpe, rd).sigma
+    # A solve over the warm-up fails, and its fallback answers.
+    res = quiet(() -> optimise(MeanRisk(; opt = JuMPOptimiser(; pe = cp, slv = slv),
+                                        fb = EqualWeighted()), rdw))
+    @test res.w ≈ fill(inv(N), N)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    # The default estimate is a new result that drops the Cholesky factor of the inner
+    # result, which no longer factors its `NaN` covariance.
+    innerc = PO.forward_prior(inner; chol = Matrix(1.0I, N, N))
+    prc = no_asset_or_step(innerc)
+    @test prc !== innerc
+    @test isnothing(prc.chol)
+    @test isequal(prc.mu, innerc.mu)
+    @test isequal(prc.sigma, innerc.sigma)
+    @test no_asset_or_step(prior(wpe, rd)) === :step
+    # A given estimate runs once when the inner result prices no asset, and not otherwise.
+    count = Ref(0)
+    @test counted_no_asset_or_step(inner, count) === :estimate
+    @test counted_no_asset_or_step(prior(wpe, rd), count) === :step
+    @test count[] == 1
+    # The check and the default estimate each read `inner`, so an expression in its place
+    # would run twice. The macro takes the name of a local alone.
+    # `@macroexpand` resolves the module at expansion, so it names the global module.
+    @test_throws ArgumentError @macroexpand PortfolioOptimisers.@return_no_asset_estimate(prior(cp))
+end
+# A factor prior that a user writes, whose covariance is indefinite, as that of a
+# `DistanceCovariance` on a short window can be.
+struct IndefiniteFactorPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+function PortfolioOptimisers.prior(::IndefiniteFactorPrior, X::PortfolioOptimisers.MatNum,
+                                   F::Union{Nothing, PortfolioOptimisers.MatNum} = nothing,
+                                   pnl = nothing; kwargs...)
+    sigma = fill(-0.65e-4, size(X, 2), size(X, 2))
+    sigma[diagind(sigma)] .= 1e-4
+    return PortfolioOptimisers.forward_prior(prior(EmpiricalPrior(), X); sigma = sigma,
+                                             chol = nothing)
+end
+@testset "A composite prior over a `FactorPrior` whose factor covariance has no square root gives the `NaN` estimate (#2596, #2739)" begin
+    PO = PortfolioOptimisers
+    # The lift of the inner prior finds no square root, so the inner prior gives the `NaN`
+    # estimate in its own step. The check of each composite over it reads that estimate.
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    fp = FactorPrior(; pe = IndefiniteFactorPrior())
+    av = LinearConstraintEstimator(; val = "a == 0.001")
+    fv = LinearConstraintEstimator(; val = "f1 == 0.001")
+    epv = LinearConstraintEstimator(; val = "a >= 0.001")
+    quiet(f) = with_logger(f, NullLogger())
+    inner = @test_logs (:warn, r"matrix has no square root") match_mode = :any prior(fp, rd)
+    @test PO.prices_no_asset(inner)
+    composites = (BlackLittermanPrior(; pe = fp, views = av, sets = sw),
+                  BayesianBlackLittermanPrior(; pe = fp, views = fv, sets = sw),
+                  EntropyPoolingPrior(; pe = fp, sets = sw, mu_views = epv),
+                  MeucciEntropyPoolingPrior(; pe = fp, sets = sw, mu_views = epv),
+                  HighOrderFactorPriorEstimator(; pe = fp))
+    @testset "$(nameof(typeof(pe)))" for pe in composites
+        prc = quiet(() -> prior(pe, rd))
+        @test PO.prices_no_asset(prc)
+        @test isequal(prc.mu, inner.mu)
+        @test isequal(prc.sigma, inner.sigma)
+        res = quiet(() -> optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                            fb = EqualWeighted()), rd))
+        @test res.w ≈ fill(inv(N), N)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    end
+end
 @testset "A factor family over a window of one row gives the `NaN` estimate, so a solve falls back (#2597)" begin
     PO = PortfolioOptimisers
     # A regression with an intercept has no fit over one row, and a covariance over one row

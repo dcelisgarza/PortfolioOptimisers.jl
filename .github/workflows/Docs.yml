@@ -20,8 +20,8 @@ concurrency:
   # Cancel intermediate builds: only of a pull request or of a `dev-` branch, whose new head
   # has runs of its own. ADR 0220.
   #
-  # `DocPreviewCleanup.yml` names the group `Docs-<ref>` to cancel a preview build when the pull
-  # request closes, so keep that name.
+  # `DocPreviewCleanup.yml` names the group `Docs-refs/pull/<number>/merge` to cancel a preview
+  # build when the pull request closes, so keep that name for a pull request.
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') || startsWith(github.ref, 'refs/heads/dev-') }}
 
