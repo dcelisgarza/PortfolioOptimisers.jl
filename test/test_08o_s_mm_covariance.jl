@@ -352,6 +352,21 @@ end
         full = @test_logs StatsAPI.fit(ce, Xt)
         ce = SCovariance(; rho = RockeRho(), alg = FastS(; seed = 1), scale_iters = 1)
         @test srel((@test_logs (:warn, msg) StatsAPI.fit(ce, Xt)).sigma, full.sigma) > 0.01
+        # A count that ends too early gives wrong weights, which can make a start degenerate. Here
+        # each start that stays has an M-scale that converged, and the search drops the best start
+        # of the default count. So a dropped start warns too.
+        Xd = randn(StableRNG(183), 60, 8)
+        kd, bd = POS.s_tuning(RockeRho(), 0.5, 60, 8)
+        fs = FastS(; n_starts = 4, n_refine = 1000, n_best = 4, seed = 1)
+        starts = POS.s_starts(fs, Xd, nothing, 34)
+        isteps(n) = [POS.s_isteps(RockeRho(), Xd, mu, S, false, kd, bd, 1000, n,
+                                  DropDegenerateStart()) for (mu, S) in starts]
+        runs, full = isteps(1), isteps(1000)
+        @test all(r -> isinf(r[3]) == !r[5], runs)
+        @test all(r -> isfinite(r[3]) && r[5], full)
+        @test minimum(r -> r[3], runs) > 1.05 * minimum(r -> r[3], full)
+        @test_logs (:warn, msg) POS.s_refine(fs, RockeRho(), Xd, starts, false, kd, bd, 1,
+                                             DropDegenerateStart())
         # On these samples the bisquare step ends on a cycle of the size of the rounding, which
         # is no failure.
         for (seed, p) in ((18, 1), (343, 2))

@@ -843,7 +843,7 @@ end
 
 Warns when the M-scale of a start of a search did not converge in `scale_iters` steps.
 
-A search compares the M-scales of its starts. An M-scale that did not converge can make the search keep another start, so the function reads the last M-scale of each start. The M-scales before it rank nothing, and each one is the start of the next.
+A search compares the M-scales of its starts. An M-scale that did not converge can make the search keep another start, so the function reads the last M-scale of each start. The M-scales before it rank nothing, and each one is the start of the next. A start that the search drops as degenerate counts too. An M-scale that did not converge gives wrong weights, and they can make a start degenerate.
 
 # Arguments
 
