@@ -65,6 +65,7 @@ commit = "391be5e"
 "src/02_Tools/07_VectorToScalarMeasures.jl" = { lines = 78, misses = 0 }
 "src/02_Tools/08_MeanTest.jl" = { lines = 278, misses = 1 }
 "src/02_Tools/09_MeanTestDraws.jl" = { lines = 182, misses = 0 }
+"src/02_Tools/10_UnitIntervalSearch.jl" = { lines = 20, misses = 0 }
 "src/03_InputData/01_AssetPanel.jl" = { lines = 220, misses = 0 }
 "src/03_InputData/02_AssetPanelBuilder.jl" = { lines = 255, misses = 0 }
 "src/03_InputData/03_ListingSpan.jl" = { lines = 50, misses = 0 }
