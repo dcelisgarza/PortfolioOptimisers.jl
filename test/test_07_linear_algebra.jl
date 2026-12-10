@@ -46,6 +46,12 @@ function PortfolioOptimisers.matrix_processing_algorithm!(::Ticket447Bump,
     sigma[LinearAlgebra.diagind(sigma)] .*= 4
     return sigma
 end
+# Issue 2739: a square-root algorithm that raises an error other than a `SingularFitError`. A
+# prior catches only the `SingularFitError` of a matrix with no square root, so it rethrows.
+struct Ticket2739Root <: PortfolioOptimisers.AbstractMatrixSquareRootAlgorithm end
+function PortfolioOptimisers.matrix_square_root(::Ticket2739Root, ::AbstractMatrix)
+    return error("Ticket2739Root")
+end
 
 # Ticket 2663: a rule of the user for the weight of `ShrunkDenoise`, through the interface.
 struct Ticket2663Half <: PortfolioOptimisers.AbstractShrunkDenoiseAlpha end
@@ -1381,8 +1387,16 @@ const PO = PortfolioOptimisers
 
 @testset "matrix_square_root: the three policies on a matrix of rank one" begin
     sigma = [1.0 1.0; 1.0 1.0]
-    # `nothing` takes the plain Cholesky factor, which refuses the matrix.
-    @test_throws PosDefException matrix_square_root(nothing, sigma)
+    # `nothing` takes the plain Cholesky factor, which refuses the matrix, and names the cause
+    # (#2739).
+    @test_throws PO.SingularFitError matrix_square_root(nothing, sigma)
+    err = try
+        matrix_square_root(nothing, sigma)
+    catch e
+        e
+    end
+    @test occursin("the plain Cholesky factor", err.msg)
+    @test occursin("its smallest eigenvalue is", err.msg)
     L = matrix_square_root(RidgeCholeskySquareRoot(), sigma)
     @test L isa LowerTriangular
     # The first ridge is 1e-12 of the mean variance.
@@ -1399,12 +1413,20 @@ const PO = PortfolioOptimisers
     @test maximum(abs, L * L' - 1e-4 .* sigma - 1e-16I) < 1e-19
     # The refusals: an indefinite matrix survives no ridge, and the eigen policy refuses it and
     # a matrix that is not Hermitian.
-    @test_throws PosDefException(1) matrix_square_root(RidgeCholeskySquareRoot(),
-                                                       [0.0 1.0; 1.0 0.0])
-    @test_throws PosDefException(1) matrix_square_root(EigenFallbackSquareRoot(),
-                                                       [1.0 2.0; 2.0 1.0])
-    @test_throws PosDefException(-1) matrix_square_root(EigenFallbackSquareRoot(),
-                                                        [1.0 0.5; 0.4 1.0])
+    for (alg, A, cause) in
+        ((RidgeCholeskySquareRoot(), [0.0 1.0; 1.0 0.0], "its smallest eigenvalue is -"),
+         (EigenFallbackSquareRoot(), [1.0 2.0; 2.0 1.0], "its smallest eigenvalue is -"),
+         (EigenFallbackSquareRoot(), [1.0 0.5; 0.4 1.0], "it is not symmetric"),
+         (EigenFallbackSquareRoot(), [1.0 NaN; NaN 1.0], "an entry that is not finite"))
+        err = try
+            matrix_square_root(alg, A)
+        catch e
+            e
+        end
+        @test err isa PO.SingularFitError
+        @test occursin(string(nameof(typeof(alg))), err.msg)
+        @test occursin(cause, err.msg)
+    end
     # More tries reach a larger ridge.
     # Its smallest eigenvalue is about -2.5e-11, so the third ridge, 1e-10, is the first that
     # repairs it.
@@ -1438,9 +1460,9 @@ end
     G = PO.chol_sigma_selector(model, nothing,
                                Variance(; sigma = A, mtx_sqrt = RidgeCholeskySquareRoot()))
     @test G == transpose(matrix_square_root(RidgeCholeskySquareRoot(), A))
-    @test_throws PosDefException PO.chol_sigma_selector(model, nothing,
-                                                        StandardDeviation(; sigma = S1,
-                                                                          mtx_sqrt = nothing))
+    @test_throws PO.SingularFitError PO.chol_sigma_selector(model, nothing,
+                                                            StandardDeviation(; sigma = S1,
+                                                                              mtx_sqrt = nothing))
     @test PO.safe_regime_cholesky(S1, 1e-12).L ==
           matrix_square_root(RidgeCholeskySquareRoot(), S1)
     # A negative scale gives the ridge of a zero one.
@@ -1484,8 +1506,8 @@ end
     bound = eps() * maximum(diag(S)) / (2 * lam)
     @test abs(L[5, 5] - Lb) <= bound * Lb
     @test abs(o[5, 5] - Lb) <= bound * Lb
-    @test_throws PosDefException matrix_square_root(RidgeCholeskySquareRoot(),
-                                                    [0.0 1.0; 1.0 0.0])
+    @test_throws PO.SingularFitError matrix_square_root(RidgeCholeskySquareRoot(),
+                                                        [0.0 1.0; 1.0 0.0])
 end
 
 @testset "Parity: the Cross-Sectional Factor Prior on a singular factor covariance" begin
@@ -1502,8 +1524,12 @@ end
                                          f_mp = MatrixProcessing(; pdm = nothing),
                                          kwargs...)
     end
-    # The plain Cholesky factor refuses the singular factor covariance.
-    @test_throws PosDefException prior(mirror(; mtx_sqrt = nothing), rd)
+    # The plain Cholesky factor refuses the singular factor covariance, so the prior gives
+    # the `NaN` estimate with the cause (#2739).
+    nsr = r"has no square root under the plain Cholesky factor"
+    pn = @test_logs (:warn, nsr) match_mode = :any prior(mirror(; mtx_sqrt = nothing), rd)
+    @test PO.prices_no_asset(pn)
+    @test_throws ErrorException prior(mirror(; mtx_sqrt = Ticket2739Root()), rd)
     # The oracle's ridge is one keyword away.
     pr = prior(mirror(; mtx_sqrt = RidgeCholeskySquareRoot()), rd)
     load(o) = parity_load("CrossSectionalFactorPrior", "Mirror", o)
@@ -1557,7 +1583,10 @@ end
                            mp = mp, kwargs...)
     end
     @test FactorPrior().mtx_sqrt === EigenFallbackSquareRoot()
-    @test_throws PosDefException prior(fp(; mtx_sqrt = nothing), X, F)
+    nsr = r"matrix has no square root"
+    pn = @test_logs (:warn, nsr) match_mode = :any prior(fp(; mtx_sqrt = nothing), X, F)
+    @test PO.prices_no_asset(pn)
+    @test_throws ErrorException prior(fp(; mtx_sqrt = Ticket2739Root()), X, F)
     pr = prior(fp(; mtx_sqrt = RidgeCholeskySquareRoot()), X, F)
     @test isapprox(pr.chol' * pr.chol, pr.sigma; rtol = 1e-11)
     pr = prior(fp(), X, F)
@@ -1588,7 +1617,9 @@ end
                                          kwargs...)
     end
     @test fbl(4).mtx_sqrt === EigenFallbackSquareRoot()
-    @test_throws PosDefException prior(fbl(4; mtx_sqrt = nothing), X, F)
+    nsr = r"matrix has no square root"
+    pn = @test_logs (:warn, nsr) match_mode = :any prior(fbl(4; mtx_sqrt = nothing), X, F)
+    @test PO.prices_no_asset(pn)
     pr = prior(fbl(4; mtx_sqrt = RidgeCholeskySquareRoot()), X, F)
     @test isapprox(pr.chol' * pr.chol, pr.sigma; rtol = 1e-11)
     pr = prior(fbl(4), X, F)
@@ -1610,7 +1641,9 @@ factor fails at the last pivot on exact zeros, and no rounding decides the case.
 exception is the norm ball of a `NormalUncertaintySet` with `pdm = nothing`, whose asymptotic
 covariance of the covariance has rank `N(N+1)/2` of `N^2` by construction.
 
-THE CHECK. Under `nothing` the site raises `PosDefException`. Under the eigen and the
+THE CHECK. Under `nothing` the site raises `SingularFitError`, which names the cause, so a
+solve fails and its fallback chain runs, and a factor prior gives the `NaN` estimate (#2739).
+`matrix_square_root` itself raises it. Under the eigen and the
 ridge algorithms the model solves, and the value of its cone is the risk of the returned weights
 under the singular matrix itself.
 =#
@@ -1631,6 +1664,11 @@ opt_ms = JuMPOptimiser(; pe = pr_ms, slv = slv_ms, wb = WeightBounds(; lb = 0.0,
 key_ms(name, i = 1) = PO.state_key(Symbol(""), name, i)
 value_ms(res, name) = JuMP.value(res.model[key_ms(name)])
 algs_ms = (EigenFallbackSquareRoot(), RidgeCholeskySquareRoot())
+# A solve whose matrix has no square root fails with the cause, and has no fallback here.
+function fails_ms(res)
+    return isa(res.retcode, OptimisationFailure) &&
+           occursin("has no square root", res.retcode.res)
+end
 function zero_last(A)
     B = copy(A)
     B[end, :] .= 0
@@ -1650,11 +1688,12 @@ end
     # The value reads the factor that the cone reads, so it refuses the matrices that the
     # model refuses.
     val = dot(w, S_ms, w) + 5e-3 * sqrt(dot(vec(W), Om, vec(W)))
-    @test_throws PosDefException PO.ucs_variance(e0, S_ms, w, nothing)
-    @test_throws PosDefException UncertaintySetVariance(; ucs = e0, sigma = S_ms,
-                                                        mtx_sqrt = nothing)(w)
-    @test_throws PosDefException factory(UncertaintySetVariance(; ucs = e0,
-                                                                mtx_sqrt = nothing), pr_ms)
+    @test_throws PO.SingularFitError PO.ucs_variance(e0, S_ms, w, nothing)
+    @test_throws PO.SingularFitError UncertaintySetVariance(; ucs = e0, sigma = S_ms,
+                                                            mtx_sqrt = nothing)(w)
+    @test_throws PO.SingularFitError factory(UncertaintySetVariance(; ucs = e0,
+                                                                    mtx_sqrt = nothing),
+                                             pr_ms)
     for alg in algs_ms
         # The eigen square root is exact, and the ridge moves the value by its ridge alone.
         @test isapprox(PO.ucs_variance(e0, S_ms, w, alg), val; rtol = 1e-10)
@@ -1677,13 +1716,13 @@ end
     eneg = EllipsoidalUncertaintySet(; sigma = Oneg, k = 1.0,
                                      class = SigmaUncertaintySetClass())
     rneg = UncertaintySetVariance(; ucs = eneg, sigma = Matrix(1.0I, N_ms, N_ms))
-    @test_throws PosDefException rneg(w)
-    @test_throws PosDefException factory(rneg, pr_ms)
-    @test_throws PosDefException PO.ucs_risk_measure(rneg, rd_ms, pr_ms)
-    @test_throws PosDefException optimise(HierarchicalRiskParity(; r = rneg,
-                                                                 opt = HierarchicalOptimiser(;
-                                                                                             pe = pr_ms)),
-                                          rd_ms)
+    @test_throws PO.SingularFitError rneg(w)
+    @test_throws PO.SingularFitError factory(rneg, pr_ms)
+    @test_throws PO.SingularFitError PO.ucs_risk_measure(rneg, rd_ms, pr_ms)
+    @test fails_ms(optimise(HierarchicalRiskParity(; r = rneg,
+                                                   opt = HierarchicalOptimiser(;
+                                                                               pe = pr_ms)),
+                            rd_ms))
     # A factor that the set states wins over the algorithm, so it serves a singular matrix
     # under the plain Cholesky factor.
     G0 = copy(PO.ellipsoid_chol(e0, EigenFallbackSquareRoot()))
@@ -1713,11 +1752,10 @@ end
     @test transpose(ex.chol) * ex.chol ≈ ex.sigma
     @test isnothing(PO.expand_investable_ucs(PO.port_opt_view(e0, findall(imsk)), imsk,
                                              pr_ms).chol)
-    @test_throws PosDefException optimise(MeanRisk(;
-                                                   r = UncertaintySetVariance(; ucs = e0,
-                                                                              mtx_sqrt = nothing),
-                                                   obj = MinimumRisk(), opt = opt_ms),
-                                          rd_ms)
+    @test fails_ms(optimise(MeanRisk(;
+                                     r = UncertaintySetVariance(; ucs = e0,
+                                                                mtx_sqrt = nothing),
+                                     obj = MinimumRisk(), opt = opt_ms), rd_ms))
     for alg in algs_ms
         r = UncertaintySetVariance(; ucs = e0, mtx_sqrt = alg)
         res = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = opt_ms), rd_ms)
@@ -1735,7 +1773,7 @@ end
     end
     # The converter reads the ellipsoid's matrix through the same algorithm, the eigen square
     # root by default.
-    @test_throws PosDefException NormBallUncertaintySet(e0, nothing)
+    @test_throws PO.SingularFitError NormBallUncertaintySet(e0, nothing)
     nb = NormBallUncertaintySet(e0)
     @test maximum(abs, nb.L * nb.L' - Om) < 1e-15
     # A stated factor wins over the algorithm of the converter too.
@@ -1750,7 +1788,7 @@ end
     solve(ret) = optimise(MeanRisk(; r = Variance(), obj = MaximumUtility(),
                                    opt = JuMPOptimiser(; pe = pr_ms, slv = slv_ms,
                                                        ret = ret)), rd_ms)
-    @test_throws PosDefException solve(ArithmeticReturn(; ucs = em, mtx_sqrt = nothing))
+    @test fails_ms(solve(ArithmeticReturn(; ucs = em, mtx_sqrt = nothing)))
     @test isa(solve(ArithmeticReturn(; ucs = em)).retcode, OptimisationSuccess)
     for alg in algs_ms
         ret = ArithmeticReturn(; ucs = em, mtx_sqrt = alg)
@@ -1783,7 +1821,14 @@ end
     @test RelaxedRiskBudgeting(; opt = JuMPOptimiser(; pe = prs, slv = slv_ms)).mtx_sqrt ===
           EigenFallbackSquareRoot()
     @test rrb(nothing).mtx_sqrt === nothing
-    @test_throws PosDefException optimise(rrb(nothing), rd_ms)
+    @test fails_ms(optimise(rrb(nothing), rd_ms))
+    # A factor that the prior states wins over the algorithm, so it serves the singular
+    # matrix under the plain Cholesky factor.
+    Gs = copy(transpose(matrix_square_root(EigenFallbackSquareRoot(), Ss)))
+    prc = PO.LowOrderPrior(; X = X_ms, mu = pr_ms.mu, sigma = Ss, chol = Gs)
+    resc = optimise(RelaxedRiskBudgeting(; opt = JuMPOptimiser(; pe = prc, slv = slv_ms),
+                                         mtx_sqrt = nothing), rd_ms)
+    @test isa(resc.retcode, OptimisationSuccess)
     for alg in algs_ms
         res = optimise(rrb(alg), rd_ms)
         @test isa(res.retcode, OptimisationSuccess)
@@ -1802,7 +1847,7 @@ end
          T
     solve(r) = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = opt_ms), rd_ms)
     @test Kurtosis().mtx_sqrt === EigenFallbackSquareRoot()
-    @test_throws PosDefException solve(Kurtosis(; kt = kt, mtx_sqrt = nothing))
+    @test fails_ms(solve(Kurtosis(; kt = kt, mtx_sqrt = nothing)))
     @test isa(solve(Kurtosis(; kt = kt)).retcode, OptimisationSuccess)
     # A positive definite co-kurtosis: the default is the plain Cholesky factor.
     Xp = X_ms .- mean(X_ms; dims = 1)
@@ -1821,8 +1866,7 @@ end
     V = zero_last(S_ms)
     sk = zeros(N_ms, N_ms^2)
     @test NegativeSkewness().mtx_sqrt === EigenFallbackSquareRoot()
-    @test_throws PosDefException solve(NegativeSkewness(; sk = sk, V = V,
-                                                        mtx_sqrt = nothing))
+    @test fails_ms(solve(NegativeSkewness(; sk = sk, V = V, mtx_sqrt = nothing)))
     for alg in algs_ms
         res = solve(NegativeSkewness(; sk = sk, V = V, mtx_sqrt = alg))
         @test isa(res.retcode, OptimisationSuccess)
@@ -1838,7 +1882,7 @@ end
                                                                           mtx_sqrt = alg))
     end
     @test NormBallUncertaintySetAlgorithm().mtx_sqrt === EigenFallbackSquareRoot()
-    @test_throws PosDefException PO.ucs(ue(nothing), rd_ms)
+    @test_throws PO.SingularFitError PO.ucs(ue(nothing), rd_ms)
     # The default reads the singular matrix, as the explicit eigen policy does.
     @test PO.ucs(NormalUncertaintySet(; pdm = nothing, rng = StableRNG(1), n_sim = 100,
                                       alg = NormBallUncertaintySetAlgorithm(;
@@ -1880,11 +1924,8 @@ end
     @test !issuccess(cholesky(Ss; check = false))
     for R in (Variance, StandardDeviation)
         @test R().mtx_sqrt === EigenFallbackSquareRoot()
-        @test_throws PosDefException optimise(MeanRisk(;
-                                                       r = R(; sigma = Ss,
-                                                             mtx_sqrt = nothing),
-                                                       obj = MinimumRisk(), opt = opt_ms),
-                                              rd_ms)
+        @test fails_ms(optimise(MeanRisk(; r = R(; sigma = Ss, mtx_sqrt = nothing),
+                                         obj = MinimumRisk(), opt = opt_ms), rd_ms))
     end
     for alg in algs_ms
         res = optimise(MeanRisk(; r = StandardDeviation(; sigma = Ss, mtx_sqrt = alg),
@@ -1901,14 +1942,14 @@ end
     res = optimise(MeanRisk(; r = Variance(), obj = MinimumRisk(), opt = opts), rd_ms)
     @test isa(res.retcode, OptimisationSuccess)
     @test isapprox(transpose(res.model[:G]) * res.model[:G], Ss; atol = 1e-15)
-    @test_throws PosDefException optimise(MeanRisk(; r = Variance(; mtx_sqrt = nothing),
-                                                   obj = MinimumRisk(), opt = opts), rd_ms)
+    @test fails_ms(optimise(MeanRisk(; r = Variance(; mtx_sqrt = nothing),
+                                     obj = MinimumRisk(), opt = opts), rd_ms))
     @test DistributionValueatRisk().mtx_sqrt === EigenFallbackSquareRoot()
     for alg in (nothing, algs_ms...)
         dvar = ValueatRisk(; alg = DistributionValueatRisk(; sigma = Ss, mtx_sqrt = alg))
         solve() = optimise(MeanRisk(; r = dvar, obj = MinimumRisk(), opt = opt_ms), rd_ms)
         if isnothing(alg)
-            @test_throws PosDefException solve()
+            @test fails_ms(solve())
         else
             @test isa(solve().retcode, OptimisationSuccess)
         end

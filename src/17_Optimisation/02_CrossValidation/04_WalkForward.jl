@@ -1321,7 +1321,9 @@ end
 function folds_are_stepped(::Online{<:WalkForwardEstimator})
     return true
 end
-function fit_and_predict(opt::OptE_TD, rd::ReturnsResult, cv::WFCVER,
+function fit_and_predict(opt::Union{OptE_TD,
+                                    Online{<:NonFiniteAllocationOptimisationEstimator}},
+                         rd::ReturnsResult, cv::WFCVER,
                          cv_res::SequentialCrossValidationResult = split(cv, rd); cols = :,
                          ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                          id = nothing)

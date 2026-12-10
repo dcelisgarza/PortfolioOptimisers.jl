@@ -1,7 +1,9 @@
 ```@meta
-Description = "Validation has no private API in PortfolioOptimisers.jl; its names are in the public API."
+Description = "Validation, private API of PortfolioOptimisers.jl: assert_online_optimiser_entry."
 ```
 
 # Validation: private API
 
-Every name of this topic is public. The [public page](@ref api-validation) documents them.
+```@docs
+PortfolioOptimisers.assert_online_optimiser_entry
+```

@@ -1187,9 +1187,7 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
                       strict::Bool; nx::Option{<:VecStr} = nothing, kwargs...)
     # A wrapped prior that prices no asset gives the `NaN` estimate, and no view applies to
     # it (#2587).
-    if prices_no_asset(prior_model)
-        return forward_prior(prior_model; chol = nothing)
-    end
+    @return_no_asset_estimate(prior_model)
     # The reduction, once, at this estimator's entry. A view is a dense linear form over the
     # asset axis and `0 * NaN` is `NaN`, so a single departed asset poisons `omega` and with
     # it every entry of both posteriors — including under a view naming only live assets.

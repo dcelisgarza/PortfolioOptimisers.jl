@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the algorithms that take a square root of a covariance matrix.
 
-A square root ``\\mathbf{L}`` of a covariance matrix ``\\mathbf{\\Sigma}`` satisfies ``\\mathbf{L} \\mathbf{L}^{\\intercal} = \\mathbf{\\Sigma}``. Each algorithm states what it does when ``\\mathbf{\\Sigma}`` has no Cholesky factor. `nothing` in the place of an algorithm takes the plain Cholesky factor, which raises a `LinearAlgebra.PosDefException` on such a matrix.
+A square root ``\\mathbf{L}`` of a covariance matrix ``\\mathbf{\\Sigma}`` satisfies ``\\mathbf{L} \\mathbf{L}^{\\intercal} = \\mathbf{\\Sigma}``. Each algorithm states what it does when ``\\mathbf{\\Sigma}`` has no Cholesky factor. `nothing` in the place of an algorithm takes the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on such a matrix.
 
 # Interfaces
 
@@ -17,6 +17,10 @@ To add a square-root algorithm, subtype `AbstractMatrixSquareRootAlgorithm`, kee
 
   - `alg`: The square-root algorithm.
   - `sigma`: The covariance matrix, `assets × assets`.
+
+### Validation
+
+  - Where `sigma` has no square root under the algorithm, raise the [`SingularFitError`](@ref) that the private `square_root_error` builds. A solve of [`optimise`](@ref) then falls back.
 
 ### Returns
 
@@ -256,9 +260,11 @@ Takes a square root ``\\mathbf{L}`` of a covariance matrix, with ``\\mathbf{L} \
 
 # Validation
 
-  - `nothing`: `sigma` has a Cholesky factor. Raises a `LinearAlgebra.PosDefException`.
-  - [`RidgeCholeskySquareRoot`](@ref): one try of [`ridge_cholesky`](@ref) succeeds. Raises a `LinearAlgebra.PosDefException` with the `info` of the plain factorisation.
-  - [`EigenFallbackSquareRoot`](@ref): a matrix that has no Cholesky factor is Hermitian, and its smallest eigenvalue is at least ``-N \\epsilon \\max_i \\lvert \\lambda_i \\rvert``. Here ``N`` is the number of rows and ``\\epsilon`` is the machine epsilon of the element type. Raises `LinearAlgebra.PosDefException(-1)` on a matrix that is not Hermitian, and `LinearAlgebra.PosDefException(1)` on a smaller eigenvalue.
+  - `nothing`: `sigma` has a Cholesky factor.
+  - [`RidgeCholeskySquareRoot`](@ref): one try of [`ridge_cholesky`](@ref) succeeds.
+  - [`EigenFallbackSquareRoot`](@ref): a matrix that has no Cholesky factor is Hermitian, and its smallest eigenvalue is at least ``-N \\epsilon \\max_i \\lvert \\lambda_i \\rvert``. Here ``N`` is the number of rows and ``\\epsilon`` is the machine epsilon of the element type.
+
+Each raises the [`SingularFitError`](@ref) of [`square_root_error`](@ref), which names the cause and the remedy. A covariance estimator need not give a positive semidefinite matrix, such as a `DistanceCovariance` on a short window. The cause is then a value of the window, so a solve that reads the square root falls back, see [`covered_solve`](@ref).
 
 # Returns
 
@@ -276,7 +282,7 @@ julia> sigma = [1.0 1.0; 1.0 1.0];
 julia> try
            matrix_square_root(nothing, sigma)
        catch err
-           err isa PosDefException
+           err isa PortfolioOptimisers.SingularFitError
        end
 true
 
@@ -297,29 +303,71 @@ true
   - [`RidgeCholeskySquareRoot`](@ref)
   - [`EigenFallbackSquareRoot`](@ref)
   - [`ridge_cholesky`](@ref)
+  - [`square_root_error`](@ref)
+  - [`SingularFitError`](@ref)
 """
 function matrix_square_root(::Nothing, sigma::MatNum)
-    return LinearAlgebra.cholesky(sigma).L
+    F = LinearAlgebra.cholesky(sigma; check = false)
+    if !LinearAlgebra.issuccess(F)
+        throw(square_root_error(nothing, sigma))
+    end
+    return F.L
 end
 function matrix_square_root(alg::RidgeCholeskySquareRoot, sigma::MatNum)
     chol = ridge_cholesky(alg, sigma)
     if isnothing(chol)
-        # The ridges do not say which minor failed, and the plain factorisation does.
-        F = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(sigma, :L); check = false)
-        throw(LinearAlgebra.PosDefException(F.info))
+        throw(square_root_error(alg, sigma))
     end
     return chol.L
 end
-function matrix_square_root(::EigenFallbackSquareRoot, sigma::MatNum)
+function matrix_square_root(alg::EigenFallbackSquareRoot, sigma::MatNum)
     F = LinearAlgebra.cholesky(sigma; check = false)
     if LinearAlgebra.issuccess(F)
         return F.L
     end
-    @argcheck(LinearAlgebra.ishermitian(sigma), LinearAlgebra.PosDefException(-1))
+    if !LinearAlgebra.ishermitian(sigma)
+        throw(square_root_error(alg, sigma))
+    end
     E = LinearAlgebra.eigen(LinearAlgebra.Symmetric(sigma))
     tol = -length(E.values) * eps(eltype(E.values)) * maximum(abs, E.values)
-    @argcheck(minimum(E.values) >= tol, LinearAlgebra.PosDefException(1))
+    if minimum(E.values) < tol
+        throw(square_root_error(alg, sigma))
+    end
     return E.vectors * LinearAlgebra.Diagonal(sqrt.(max.(E.values, zero(eltype(E.values)))))
+end
+"""
+    square_root_error(alg::Option{<:AbstractMatrixSquareRootAlgorithm}, sigma::MatNum)
+        -> SingularFitError
+
+Builds the error that [`matrix_square_root`](@ref) raises on a matrix with no square root under `alg`.
+
+This function is an implementation detail and is not intended for direct use. The message names the algorithm, the cause and the remedy. The cause is an entry that is not finite, a matrix that is not symmetric, or the smallest eigenvalue. A method of [`matrix_square_root`](@ref) for a new algorithm raises this error too.
+
+# Arguments
+
+  - `alg`: The square-root algorithm, or `nothing` for the plain Cholesky factor.
+  - `sigma`: The matrix that has no square root, `assets × assets`.
+
+# Returns
+
+  - `err::SingularFitError`: The error, which the caller raises.
+
+# Related
+
+  - [`matrix_square_root`](@ref)
+  - [`SingularFitError`](@ref)
+  - [`covered_solve`](@ref)
+"""
+function square_root_error(alg::Option{<:AbstractMatrixSquareRootAlgorithm}, sigma::MatNum)
+    cause = if !all(isfinite, sigma)
+        "it has an entry that is not finite"
+    elseif !LinearAlgebra.ishermitian(sigma)
+        "it is not symmetric"
+    else
+        "its smallest eigenvalue is $(LinearAlgebra.eigmin(LinearAlgebra.Hermitian(sigma)))"
+    end
+    name = isnothing(alg) ? "the plain Cholesky factor" : "`$(nameof(typeof(alg)))`"
+    return SingularFitError("The $(size(sigma, 1)) × $(size(sigma, 2)) matrix has no square root under $(name), because $(cause). A covariance estimator need not give a positive semidefinite matrix, such as a `DistanceCovariance` on a short window. Give the estimator a step that makes the matrix positive definite, such as a `PortfolioOptimisersCovariance` wrapper with its default matrix processing. `EigenFallbackSquareRoot` takes the square root of a positive semidefinite matrix.")
 end
 
 export RidgeCholeskySquareRoot, EigenFallbackSquareRoot, matrix_square_root

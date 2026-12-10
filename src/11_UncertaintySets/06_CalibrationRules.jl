@@ -915,6 +915,10 @@ Where:
   - `slv`: Effective solver. This rule needs none.
   - `ctx`: The [`CalibrationContext`](@ref) of the site. This rule reads no field of it.
 
+# Validation
+
+  - ``\\alpha < 1``, so the window holds more than ``c^{2}`` scenarios. A [`NoInvestableAssetError`](@ref) is thrown otherwise, so a solve over a short window falls back.
+
 # Returns
 
   - `alpha::Number`: The significance level.
@@ -925,9 +929,15 @@ Where:
   - [`scenario_sample_size`](@ref)
   - [`resolve_calibration_slot`](@ref)
 """
-function (alg::RateSignificance)(::Symbol, pr::AbstractPriorResult, w, ::Any,
+function (alg::RateSignificance)(key::Symbol, pr::AbstractPriorResult, w, ::Any,
                                  ::CalibrationContext)
-    return alg.c / sqrt(scenario_sample_size(pr, w))
+    n = scenario_sample_size(pr, w)
+    alpha = alg.c / sqrt(n)
+    # A window of `c^2` scenarios or fewer gives no tail, and a longer one gives one, so the
+    # solve falls back (#2741).
+    @argcheck(alpha < one(alpha),
+              NoInvestableAssetError("`RateSignificance` gives `$key` the level $alpha = $(alg.c) / sqrt($n), which is not below one, because the window holds $n scenarios. The rule needs more than $(alg.c^2) of them. Lengthen the window, or lower `c`."))
+    return alpha
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1036,7 +1046,7 @@ Where:
 # Validation
 
   - `ctx.alpha` must not be `nothing`.
-  - `alg.target` must be strictly between ``\\ln(u)`` and ``\\sinh(\\ln(u))``, which is the band of the coefficient over ``\\kappa \\in (0,\\, 1)``.
+  - `alg.target` must be strictly between ``\\ln(u)`` and ``\\sinh(\\ln(u))``, which is the band of the coefficient over ``\\kappa \\in (0,\\, 1)``. The band moves with `T`, so a target outside it raises a [`SingularFitError`](@ref), and a solve over the rule falls back.
 
 # Returns
 
@@ -1062,8 +1072,7 @@ function (alg::EntropyBudget)(::Symbol, pr::AbstractPriorResult, ::Any, ::Any,
     l = log(u)
     lo_b, hi_b = minmax(l, (u - inv(u)) / 2)
     @argcheck(lo_b < alg.target < hi_b,
-              DomainError(alg.target,
-                          "`EntropyBudget.target` must lie in ($lo_b, $hi_b), the band that `kappa_log(inv(alpha * T), kappa)` reaches over `kappa` in (0, 1) at `alpha = $(ctx.alpha)` and `T = $T`. No deformation parameter meets a target outside it, so the rule has nothing to return. The band moves with the sample, so a target that suits one fold need not suit another."))
+              SingularFitError("`EntropyBudget.target` is $(alg.target), and it must lie in ($lo_b, $hi_b), the band that `kappa_log(inv(alpha * T), kappa)` reaches over `kappa` in (0, 1) at `alpha = $(ctx.alpha)` and `T = $T`. No deformation parameter meets a target outside it, so the rule has nothing to return. The band moves with the sample, so a target that suits one fold need not suit another."))
     target = alg.target / l
     lo = zero(target)
     hi = one(target)
@@ -1107,7 +1116,7 @@ The signature binds the element type, so the pool and its sum have concrete type
 
 # Validation
 
-  - The `k + 1`-th largest pooled value must be positive.
+  - The `k + 1`-th largest pooled value must be positive. A failed check of the window raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
 
 # Returns
 
@@ -1144,8 +1153,7 @@ function hill_tail_index(series::AbstractCalibrationSeries, X::AbstractMatrix{E}
     vkp1 = pool[k + 1]
     ukp1 = -vkp1
     @argcheck(ukp1 > 0,
-              DomainError(ukp1,
-                          "The $(k + 1)-th largest of the pooled standardised values is $ukp1, which is not positive, so there is no Hill estimate: the estimator reads `log(u_i / u_(k+1))`, which needs a positive ratio. The pool holds fewer than $(k + 1) values on the side of the mean this end prices. Lower the count `k`."))
+              SingularFitError("The $(k + 1)-th largest of the pooled standardised values is $ukp1, which is not positive, so there is no Hill estimate: the estimator reads `log(u_i / u_(k+1))`, which needs a positive ratio. The pool holds fewer than $(k + 1) values on the side of the mean this end prices. Lower the count `k`."))
     return k / sum(i -> log(pool[i] / vkp1), 1:k)
 end
 """
@@ -1327,6 +1335,7 @@ Where:
   - The pool must hold at least `k + 1` values.
   - ``u_{(k+1)}`` must be positive. [`hill_tail_index`](@ref) checks it.
   - ``\\hat{a}`` must be greater than one. That is the band ``\\kappa \\in (0,\\, 1)`` as a tail index.
+  - A window with too few rows for `k` raises a [`NoInvestableAssetError`](@ref), and a failed check of its values raises a [`SingularFitError`](@ref). A solve over the rule falls back in both cases.
 
 # Returns
 
@@ -1358,15 +1367,12 @@ function (alg::HillTailDecay)(key::Symbol, pr::AbstractPriorResult, ::Any, ::Any
     np = prod(size(X))
     k = fraction_ceil(ctx.alpha, np)
     @argcheck(k >= alg.kmin,
-              DomainError(k,
-                          "`HillTailDecay` reads the worst `k = ceil(alpha * T * N) = $k` of the $np pooled standardised values, and `HillTailDecay.kmin` puts the floor at $(alg.kmin). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. Lengthen the sample, widen `alpha`, or lower `kmin` and take the noise."))
+              NoInvestableAssetError("`HillTailDecay` reads the worst `k = ceil(alpha * T * N) = $k` of the $np pooled standardised values, and `HillTailDecay.kmin` puts the floor at $(alg.kmin). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. Lengthen the sample, widen `alpha`, or lower `kmin` and take the noise."))
     @argcheck(k + 1 <= np,
-              DomainError(k,
-                          "`HillTailDecay` needs $(k + 1) pooled values to form the estimate, and the pool of `T * N` holds $np. The count is `k = ceil(alpha * T * N)` at `alpha = $(ctx.alpha)`, so only a probability that takes the whole sample reaches this. Lower `alpha`."))
+              NoInvestableAssetError("`HillTailDecay` needs $(k + 1) pooled values to form the estimate, and the pool of `T * N` holds $np. The count is `k = ceil(alpha * T * N)` at `alpha = $(ctx.alpha)`, so only a probability that takes the whole sample reaches this. Lower `alpha`."))
     a = hill_tail_index(ctx.series, X, s, k)
     @argcheck(a > 1,
-              DomainError(a,
-                          "`HillTailDecay` estimated a tail index of $a on the pool of the $(nameof(typeof(ctx.series))), so `kappa = 1 / a` is $(inv(a)) and lies outside the (0, 1) the slot admits. An index of one or less is a tail with no finite mean, so no admissible deformation parameter reads it. The series is heavier-tailed than the measure can price."))
+              SingularFitError("`HillTailDecay` estimated a tail index of $a on the pool of the $(nameof(typeof(ctx.series))), so `kappa = 1 / a` is $(inv(a)) and lies outside the (0, 1) the slot admits. An index of one or less is a tail with no finite mean, so no admissible deformation parameter reads it. The series is heavier-tailed than the measure can price."))
     return inv(a)
 end
 """
@@ -1400,6 +1406,7 @@ The library checks `chol` only against the length of `mu`, so it can be ``K \\ti
   - `pr.sigma` must be positive definite, when `pr.chol` is `nothing`.
   - `pr.chol` must have at least as many rows as columns.
   - The diagonal of the triangular factor must have no zero.
+  - A failed check of `pr.sigma` or of the diagonal raises a [`SingularFitError`](@ref), so a solve over the rule falls back. A wide `pr.chol` raises a `DimensionMismatch`.
 
 # Returns
 
@@ -1415,8 +1422,7 @@ function whitening_factor(pr::AbstractPriorResult)
     if isnothing(F)
         f = LinearAlgebra.cholesky(pr.sigma; check = false)
         @argcheck(LinearAlgebra.issuccess(f),
-                  DomainError(f.info,
-                              "The Cholesky factorisation of `pr.sigma` failed at pivot $(f.info), so the covariance matrix the prior states is not positive definite and no whitening of the sample exists. A shrunk or a factor-model covariance matrix reaches this. Fit a prior whose covariance matrix is positive definite, or state the factor in `pr.chol`."))
+                  SingularFitError("The Cholesky factorisation of `pr.sigma` failed at pivot $(f.info), so the covariance matrix the prior states is not positive definite and no whitening of the sample exists. A shrunk or a factor-model covariance matrix reaches this. Fit a prior whose covariance matrix is positive definite, or state the factor in `pr.chol`."))
         return f.U
     end
     @argcheck(size(F, 1) >= size(F, 2),
@@ -1425,8 +1431,7 @@ function whitening_factor(pr::AbstractPriorResult)
     U = F isa UT ? F : UT(LinearAlgebra.qr(F).R)
     j = findfirst(iszero, LinearAlgebra.diag(U))
     @argcheck(isnothing(j),
-              DomainError(j,
-                          "Entry $j of the diagonal of the triangular factor of `pr.chol` is zero, so the covariance matrix it states is singular and no whitening of the sample exists. The diagonal of a triangular factor gives its rank, so the check reads `pr.chol` itself when it is an `UpperTriangular`, and the R factor of its QR factorisation otherwise."))
+              SingularFitError("Entry $j of the diagonal of the triangular factor of `pr.chol` is zero, so the covariance matrix it states is singular and no whitening of the sample exists. The diagonal of a triangular factor gives its rank, so the check reads `pr.chol` itself when it is an `UpperTriangular`, and the R factor of its QR factorisation otherwise."))
     return U
 end
 """
@@ -1454,7 +1459,7 @@ The signature binds the element type, so the series and its sum have concrete ty
 
 # Validation
 
-  - The `k + 1`-th largest radial distance must be positive.
+  - The `k + 1`-th largest radial distance must be positive. A failed check of the window raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
 
 # Returns
 
@@ -1483,8 +1488,7 @@ function radial_tail_index(X::AbstractMatrix{E}, mu::AbstractVector, U::Abstract
     vkp1 = d[k + 1]
     dkp1 = -vkp1
     @argcheck(dkp1 > 0,
-              DomainError(dkp1,
-                          "The $(k + 1)-th largest radial distance is $dkp1, which is not positive, so there is no Hill estimate: the estimator reads `log(d_i / d_(k+1))`, which needs a positive ratio. The sample holds fewer than $(k + 1) observations away from `pr.mu`. Lower the count `k`."))
+              SingularFitError("The $(k + 1)-th largest radial distance is $dkp1, which is not positive, so there is no Hill estimate: the estimator reads `log(d_i / d_(k+1))`, which needs a positive ratio. The sample holds fewer than $(k + 1) observations away from `pr.mu`. Lower the count `k`."))
     return k / sum(i -> log(d[i] / vkp1), 1:k)
 end
 """
@@ -1571,7 +1575,7 @@ A drawdown series reads the three from the **drawdown sample**, because a prior 
 
 # Validation
 
-  - The covariance matrix of the drawdown sample must be positive definite. A column that does not move fails this check. Two columns with the same path also fail it.
+  - The covariance matrix of the drawdown sample must be positive definite. A column that does not move fails this check. Two columns with the same path also fail it. A failed check of the window raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
 
 # Returns
 
@@ -1598,8 +1602,7 @@ function radial_series_inputs(series::AbstractDrawdownSeries, pr::AbstractPriorR
     # rule and its refusals are statements about `pr.chol` and `pr.sigma`.
     f = LinearAlgebra.cholesky(Statistics.cov(Y); check = false)
     @argcheck(LinearAlgebra.issuccess(f),
-              DomainError(f.info,
-                          "The Cholesky factorisation of the covariance matrix of the $(nameof(typeof(series))) sample failed at pivot $(f.info), so that matrix is not positive definite and no whitening of the drawdown sample exists. A column that never moves has a drawdown series of zeros, and two columns with one path between them state one drawdown series twice. Drop the column, or state `kappa` on the slot."))
+              SingularFitError("The Cholesky factorisation of the covariance matrix of the $(nameof(typeof(series))) sample failed at pivot $(f.info), so that matrix is not positive definite and no whitening of the drawdown sample exists. A column that never moves has a drawdown series of zeros, and two columns with one path between them state one drawdown series twice. Drop the column, or state `kappa` on the slot."))
     return Y, mu, f.U
 end
 """
@@ -1663,6 +1666,7 @@ Where:
   - The sample must have a whitening. [`radial_series_inputs`](@ref) checks it for both series.
   - ``d_{(k+1)}`` must be positive. [`radial_tail_index`](@ref) checks it.
   - ``\\hat{a}`` must be greater than one. That is the band ``\\kappa \\in (0,\\, 1)`` as a tail index.
+  - A window with too few rows for `k` raises a [`NoInvestableAssetError`](@ref), and a failed check of its values raises a [`SingularFitError`](@ref). A solve over the rule falls back in both cases.
 
 # Returns
 
@@ -1692,16 +1696,13 @@ function (alg::RadialTailDecay)(::Symbol, pr::AbstractPriorResult, ::Any, ::Any,
     T = size(X, 1)
     k = fraction_ceil(ctx.alpha, T)
     @argcheck(k >= alg.kmin,
-              DomainError(k,
-                          "`RadialTailDecay` reads the largest `k = ceil(alpha * T) = $k` of the $T radial distances, and `RadialTailDecay.kmin` puts the floor at $(alg.kmin). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. The radial series holds one entry per observation where the pool of `HillTailDecay` holds `N`, so the same floor binds harder here. Lengthen the sample, widen `alpha`, or lower `kmin` and take the noise."))
+              NoInvestableAssetError("`RadialTailDecay` reads the largest `k = ceil(alpha * T) = $k` of the $T radial distances, and `RadialTailDecay.kmin` puts the floor at $(alg.kmin). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. The radial series holds one entry per observation where the pool of `HillTailDecay` holds `N`, so the same floor binds harder here. Lengthen the sample, widen `alpha`, or lower `kmin` and take the noise."))
     @argcheck(k + 1 <= T,
-              DomainError(k,
-                          "`RadialTailDecay` needs $(k + 1) radial distances to form the estimate, and the series holds one per observation, which is $T. The count is `k = ceil(alpha * T)` at `alpha = $(ctx.alpha)`, so only a probability that takes the whole sample reaches this. Lower `alpha`."))
+              NoInvestableAssetError("`RadialTailDecay` needs $(k + 1) radial distances to form the estimate, and the series holds one per observation, which is $T. The count is `k = ceil(alpha * T)` at `alpha = $(ctx.alpha)`, so only a probability that takes the whole sample reaches this. Lower `alpha`."))
     Y, mu, U = radial_series_inputs(ctx.series, pr)
     a = radial_tail_index(Y, mu, U, k)
     @argcheck(a > 1,
-              DomainError(a,
-                          "`RadialTailDecay` estimated a tail index of $a on the radial series of the $(nameof(typeof(ctx.series))), so `kappa = 1 / a` is $(inv(a)) and lies outside the (0, 1) the slot admits. An index of one or less is a tail with no finite mean, so no admissible deformation parameter reads it. The series is heavier-tailed than the measure can price."))
+              SingularFitError("`RadialTailDecay` estimated a tail index of $a on the radial series of the $(nameof(typeof(ctx.series))), so `kappa = 1 / a` is $(inv(a)) and lies outside the (0, 1) the slot admits. An index of one or less is a tail with no finite mean, so no admissible deformation parameter reads it. The series is heavier-tailed than the measure can price."))
     return inv(a)
 end
 """
@@ -1993,8 +1994,9 @@ The infinite branch is the limit of the finite branch. ``m^{1/p - 1} \\to m^{-1}
 
 # Validation
 
+  - `n < T_n` for a [`CountOf`](@ref) in a significance slot, because a count of the whole window or more is no tail. A [`NoInvestableAssetError`](@ref) is thrown otherwise, so a solve over a short window falls back.
   - `p >= 1` for a ceiling. A `DomainError` is thrown otherwise.
-  - `m <= N` for a ceiling of a [`CountOf`](@ref), because a floor above the universe names a portfolio that no constraint admits. A `DomainError` is thrown otherwise. A [`FractionOf`](@ref) is at most one, so its floor is at most `N`.
+  - `m <= N` for a ceiling of a [`CountOf`](@ref), because a floor above the universe names a portfolio that no constraint admits. A solve reduces the prior to the Investable Mask of its window, so the window can make `N` smaller than the floor. A [`NoInvestableAssetError`](@ref) is thrown otherwise, so the solve falls back. A [`FractionOf`](@ref) is at most one, so its floor is at most `N`.
 
 # Returns
 
@@ -2012,9 +2014,14 @@ The infinite branch is the limit of the finite branch. ``m^{1/p - 1} \\to m^{-1}
 
   - $(ref_dict[:kish1965]) Whole book, for the effective sample size of the weights. $(ref_dict[:no_original_source])
 """
-function resolve_calibration_slot(part::CountOf, ::Symbol, pr::AbstractPriorResult, w,
+function resolve_calibration_slot(part::CountOf, key::Symbol, pr::AbstractPriorResult, w,
                                   ::Any, ::CalibrationContext{<:Any, <:Any, Nothing})
-    return part.val / scenario_sample_size(pr, w)
+    n = scenario_sample_size(pr, w)
+    # A count of the whole window or more is no tail, and a longer window gives one, so the
+    # solve falls back (#2741).
+    @argcheck(part.val < n,
+              NoInvestableAssetError("`$key` counts $(part.val) scenarios of the tail, and the window holds $n, so the level $(part.val / n) is not below one and the slot has no value over the window. Lengthen the window, or state a smaller count."))
+    return part.val / n
 end
 function resolve_calibration_slot(part::FractionOf, ::Symbol, ::AbstractPriorResult, ::Any,
                                   ::Any, ::CalibrationContext{<:Any, <:Any, Nothing})
@@ -2029,9 +2036,10 @@ function resolve_calibration_slot(part::AbstractCountOrFraction, key::Symbol,
                           "`CalibrationContext.p` is $p, and a norm ceiling is read against an order of one or more. The three constraint sites state `2`, `Inf` and the order of their own term, so an order below one reaches `$key` only from a context a caller built by hand."))
     N = size(pr.X, 2)
     m = effective_asset_floor(part, N)
+    # A solve reduces the prior to the Investable Mask of its window, so the window can hold
+    # fewer assets than the floor, and the solve falls back (#2741).
     @argcheck(m <= N,
-              DomainError(m,
-                          "`$key` keeps a floor of $m effective assets, and the universe of the prior result holds $N. No portfolio has more effective assets than the universe, so the ceiling admits none. State a count of at most $N, or a `FractionOf` of the universe."))
+              NoInvestableAssetError("`$key` keeps a floor of $m effective assets, and the universe of the prior result holds $N. No portfolio has more effective assets than the universe, so the ceiling admits none. State a count of at most $N, or a `FractionOf` of the universe."))
     return isinf(p) ? inv(m) : m^(inv(p) - one(p))
 end
 """
@@ -2759,7 +2767,7 @@ Every observation weight is one when no weight is stated. Every column holds ``T
   - `ctx.alpha` must not be `nothing`.
   - The resolved weights have an entry above zero. Otherwise [`fit_observation_weights`](@ref) raises a [`SingularFitError`](@ref).
   - ``\\lvert m \\rvert`` must be positive.
-  - ``c`` must be positive.
+  - ``c`` must be positive. A failed check of `m` or `c` raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
 
 # Returns
 
@@ -2796,16 +2804,14 @@ function (alg::TailTermParity)(::Symbol, pr::AbstractPriorResult, w, ::Any,
         -sum(j -> LinearAlgebra.dot(view(X, :, j), ws), axes(X, 2)) / (N * sum(ws))
     end
     @argcheck(abs(m) > 0,
-              DomainError(m,
-                          "`TailTermParity` read a mean-term scale of $m on the sample, so the ratio `ratio * abs(m) / c` is zero and the slot admits no such weight. The rule prices one term of the loss against the other, and a sample whose pooled mean loss is zero states no exchange rate between them: every tail weight prices a mean term of zero alike. State `l` on the slot instead."))
+              SingularFitError("`TailTermParity` read a mean-term scale of $m on the sample, so the ratio `ratio * abs(m) / c` is zero and the slot admits no such weight. The rule prices one term of the loss against the other, and a sample whose pooled mean loss is zero states no exchange rate between them: every tail weight prices a mean term of zero alike. State `l` on the slot instead."))
     # The tail term the weight scales is a CVaR, so the reading is the measure's own rather
     # than a second encoding of it here. A rule that carried its own copy would drift from
     # the measure it calibrates the moment either moved.
     rm = ConditionalValueatRisk(; alpha = ctx.alpha, w = w)
     c = Statistics.mean(j -> rm(view(X, :, j)), axes(X, 2))
     @argcheck(c > 0,
-              DomainError(c,
-                          "`TailTermParity` read a tail-term scale of $c at `alpha = $(ctx.alpha)`, which is not positive, so the ratio `ratio * abs(m) / c` has no admissible value. The scale is the mean of the per-column CVaR of the loss, and a non-positive one is a sample whose worst `alpha` of every column holds no loss at all. Widen `alpha`, or state `l` on the slot."))
+              SingularFitError("`TailTermParity` read a tail-term scale of $c at `alpha = $(ctx.alpha)`, which is not positive, so the ratio `ratio * abs(m) / c` has no admissible value. The scale is the mean of the per-column CVaR of the loss, and a non-positive one is a sample whose worst `alpha` of every column holds no loss at all. Widen `alpha`, or state `l` on the slot."))
     return alg.ratio * abs(m) / c
 end
 

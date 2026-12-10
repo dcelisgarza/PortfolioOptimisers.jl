@@ -2087,3 +2087,40 @@ A view that cuts fixed weights to a window, a shared series gap and a `DynamicAb
 - **A `FeatureDistance` with `AggregateFeatures(; alg = MeanCollapse())` or `AggregateDistances`** raises a `SingularFitError` over such weights, where its distances were `NaN`.
 
 Code that reads such a `NaN` reads the error instead: catch `err isa SingularFitError`.
+
+## From v0.54.5 to v0.55.0
+
+### [The counts of a prior result take the element type of its moments](@id migration-next-prior-count-types)
+
+`LowOrderPrior` and `HighOrderPrior` have a new first type parameter, the element type of their moments. The type of a prior result no longer depends on which count in `eoc` is `nothing`, or on whether `ss_gaps` holds marks. So inference gives the refit of an online `EmpiricalPrior` a union of concrete result types, where it gave an abstract type before.
+
+- **A count in `eoc` has the element type of `mu` and `sigma`.** The constructor converts each count that is not `nothing`. A `Float64` prior with a scenario cap, fitted over 1250 observations, states `(1250.0, 1250.0)`, not `(1250, 1250)`. A comparison with `==` gives the same answer as before. Code that uses a count as an integer, for example as the end of a range, converts it first: `Int(pr.eoc[1])`. An entry of `nothing` stays `nothing`.
+- **`ss_gaps` is a `BitVector` or `nothing`.** The constructor converts another vector of `Bool` to a `BitVector`. A prior that the library fits already stores a `BitVector`.
+- **Code that names the type parameters of a prior result by position** moves the position of each field of a `HighOrderPrior` by one, because the element type comes first. In a `LowOrderPrior`, the fields from `X` to `x_src` move by one. `ss_gaps` has no type parameter now, so the type of `pc` keeps its position, the last. `LowOrderPrior{<:Any, <:Matrix}` names the type of `X`. The library has no such method.
+
+## From v0.55.0 to v0.55.1
+
+### [An estimator in a slot of a risk measure that cannot fit the rows of the window](@id migration-next-deferred-quantity-rows)
+
+A risk measure can hold an estimator in a slot such as `sigma`, `mu`, `sk`, `kt` or `pe`, and fits it at the solve. Some estimators need more observations than the window holds: a robust scatter such as `TylerCovariance`, `MCDCovariance`, `SCovariance` or `MMCovariance`, a `RobustExpectedReturns`, the Bodnar-Okhrin-Parolya `ShrunkExpectedReturns`, and an estimator that holds one of them. A prior estimator over such a window gives the `NaN` estimate. The measure then has no value over the window. The fit of the quantity now reads the row limit of its estimator, and raises a `NoInvestableAssetError` that names the cause. It raises the same error when a prior estimator in the slot prices no asset of the window.
+
+- **`optimise` with such a measure** returns its fallback over the window, and the failure in `res.fb` names the cause. Before, the solve raised the `DomainError` of the estimator, or a `PosDefException` for a prior estimator in the slot, and no fallback ran. This holds for a `JuMPOptimiser` head, a hierarchical head, a risk bound and an online step.
+- **A risk ceiling of a `ProgrammeAllocationSet` with such a quantity** holds the step of an online head, and the run goes on. Before, the step raised the error of the estimator, and the run stopped.
+- **`expected_risk(r, w, pr)` and `factory(r, pr)`** with a prior estimator in a slot raise a `NoInvestableAssetError` over a window where that prior prices no asset. Before, `Variance`, `StandardDeviation` and `ValueatRisk` with `DistributionValueatRisk` returned a `NaN` risk, and a prior estimator in a `mu` slot raised an `IsNonFiniteError`.
+- **The same calls with a moment estimator in a slot** raise a `NoInvestableAssetError` over a window with too few rows, in place of the `DomainError` of the estimator. A direct call of `cov` or `mean` on the estimator keeps its `DomainError`.
+
+Code that reads the `NaN` risk, or catches the `DomainError` from `expected_risk` or `optimise`, catches `err isa NoInvestableAssetError` instead.
+
+### [A covariance matrix with no square root, and a rule with no value over the window](@id migration-next-singular-fit-errors)
+
+An estimator need not give a positive semidefinite covariance matrix, such as a `DistanceCovariance` on a short window. A rule in a slot of a risk measure or of a constraint can also have no value over a window. These cases now raise the errors that a solve catches, so its fallback chain runs. A solve that raised now falls back.
+
+- **`matrix_square_root`** raises a `SingularFitError` that names the algorithm, the cause and the remedy, under every algorithm. Before, it raised a `LinearAlgebra.PosDefException`.
+- **The value of a risk measure over such a matrix** raises a `SingularFitError` when the variance of the weights is negative beyond rounding. This holds for `Variance`, `StandardDeviation`, `UncertaintySetVariance`, `NegativeSkewness`, `Kurtosis`, `VarianceSkewKurtosis` and `ValueatRisk` with `DistributionValueatRisk`. Before, `Variance` returned the negative value, and the other measures raised a `DomainError`. A negative variance within rounding is now zero.
+- **`SchurComplementHierarchicalRiskParity` with `MonotonicSchurComplement`** over such a matrix falls back. Before, its search could pick a negative variance and return its weights. **A `VarianceFraction` radius** over such a matrix raises a `SingularFitError`, in place of the `DomainError` of a negative radius. **`SchurComplementHierarchicalRiskParity` with `NonMonotonicSchurComplement`** raises a `SingularFitError` when an augmented block is not positive definite at `gamma`, with or without the repair of `flag`, so the solve falls back. Before, it raised an `ArgumentError`.
+- **`covariance_forecast_evaluation` and `covariance_forecast_step`** leave a step unscored, with a warning, when its forecast is not positive definite. The step has `n_valid = 0` and `NaN` diagnostics, as a step with no active asset has. Before, the step raised a `LinearAlgebra.PosDefException`, and the evaluation stopped.
+- **`FactorPrior`, `FactorBlackLittermanPrior` and `CrossSectionalFactorPrior`** give the `NaN` estimate with a warning when a factor covariance matrix or an idiosyncratic block has no square root. Before, `prior` raised a `PosDefException`.
+- **A rule whose cause is a value of the window** raises a `SingularFitError`: the tail index and the order statistics of `HillTailDecay` and `RadialTailDecay`, the band of `EntropyBudget`, the two scales of `TailTermParity`, and a whitening of the sample. Before, it raised a `DomainError`.
+- **A rule whose cause is a count of the window** raises a `NoInvestableAssetError`: the count `k` of `HillTailDecay` and `RadialTailDecay`, a `CountOf` or a `RateSignificance` whose level is not below one, and a `CountOf` floor of a norm ceiling above the assets of the window. Before, the rule raised a `DomainError`, or the risk measure raised the `DomainError` of its level.
+
+A refusal of the configuration keeps its error. Code that catches the `PosDefException`, the `DomainError` or the `ArgumentError` from these calls catches `err isa SingularFitError` or `err isa NoInvestableAssetError` instead. Code that reads the forecast evaluation filters the steps with `n_valid > 0`.

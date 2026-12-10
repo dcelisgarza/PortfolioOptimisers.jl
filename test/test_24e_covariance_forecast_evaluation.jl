@@ -929,10 +929,40 @@ end
         cn[2] = NaN
         @test covariance_forecast_step(sig, Z, cn, nothing, RealisedCovariance()).n_valid ==
               N - 1
-        # A singular forecast has no Cholesky factor.
+        # A singular forecast has no Cholesky factor, so it has no score. The step is
+        # unscored with a warning, as for a fit that cannot fit the window. It raised a
+        # `PosDefException`, which stopped the whole evaluation (#2748).
         v1 = randn(StableRNG(3), N)
-        @test_throws PosDefException covariance_forecast_step(v1 * v1', Z, c, nothing,
-                                                              RealisedCovariance())
+        u = @test_logs (:warn, r"not positive definite") match_mode = :any covariance_forecast_step(v1 *
+                                                                                                    v1',
+                                                                                                    Z,
+                                                                                                    c,
+                                                                                                    [ones(N),
+                                                                                                     ones(N)],
+                                                                                                    RealisedCovariance())
+        @test u.n_valid == 0 && isnan(u.qlike) && all(isnan, u.diagonal_ratio)
+        @test length(u.portfolio_qlike) == 2
+        # An indefinite forecast has a negative variance, so inverse volatility is one
+        # portfolio that the count does not read from the forecast.
+        si = Matrix(sig)
+        si[1, 1] = -si[1, 1]
+        ui = covariance_forecast_step(si, Z, c, nothing, RealisedCovariance())
+        @test ui.n_valid == 0 && length(ui.standardised_return) == 1
+        @test_throws DimensionMismatch covariance_forecast_step(si, Z, c, ones(3),
+                                                                RealisedCovariance())
+        # With a missing cell the forecast is factored twice, and the step is unscored too.
+        Zm = copy(Z)
+        Zm[1, 1] = NaN
+        @test covariance_forecast_step(v1 * v1', Zm, c, nothing, RealisedCovariance()).n_valid ==
+              0
+        # A distance covariance on a window of four observations is indefinite on some steps.
+        # The evaluation leaves those steps unscored and scores the others.
+        Xd = randn(StableRNG(9), 100, 5) ./ 100
+        evd = cfe(DistanceCovariance(), ReturnsResult(; nx = string.(1:5), X = Xd),
+                  IndexWalkForward(4, 3))
+        @test 0 < count(==(0), evd.n_valid) < length(evd.n_valid)
+        @test all(isnan, evd.qlike[evd.n_valid .== 0])
+        @test all(isfinite, evd.qlike[evd.n_valid .> 0])
         # The verb.
         @test_throws po.IsNothingError cfe(Covariance(), ReturnsResult(; nx = nx), batch_cv)
         e = @test_throws ArgumentError cfe(po.Online(Covariance()), rd, batch_cv)

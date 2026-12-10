@@ -2018,11 +2018,20 @@ The estimator sees `pr.original_X`, the returns that the **caller** supplied, sl
 
 A [`CokurtosisEstimator`](@ref) gives its tensor. A [`CoskewnessEstimator`](@ref) gives the **pair** `(sk, V)` and the matrix-processing estimator that built `V`, as a [`CoskewnessFit`](@ref). `V` is derived from `sk` and never travels on its own. See [`coskewness_processor`](@ref). A co-moment estimator takes its tensor about the centre of its own `me`.
 
+A Deferred Quantity is a reader outside the prior of the solve. It can need more observations than the window holds, as a robust scatter does, see [`fit_rows_message`](@ref). A moment estimator reads that limit before its fit, through [`checked_deferred_estimator`](@ref). A prior estimator reads its own limit, and gives the `NaN` estimate with a warning that names the cause.
+
+The measure then has no value over the window, and the function raises a [`NoInvestableAssetError`](@ref) in both cases. A solve of [`optimise`](@ref) catches it, and its fallback chain runs, see [`covered_solve`](@ref). A direct call of a moment verb on the estimator keeps the named error of the estimator.
+
 # Algorithm
 
- 1. Rebuild `dq` against the prior's observation weights with `factory(dq, pr.w)`. The two co-moment arms bind the rebuilt estimator as `kte` and `ske`.
+ 1. Rebuild `dq` against the prior's observation weights with `factory(dq, pr.w)`. A moment estimator reads its row limit over `pr.original_X` with [`checked_deferred_estimator`](@ref). The two co-moment arms bind the rebuilt estimator as `kte` and `ske`.
  2. Run the rebuilt estimator on `pr.original_X`, through the verb of its own family: `Statistics.mean` for an expected-returns estimator, `Statistics.cov` for a covariance estimator, [`cokurtosis`](@ref) for a cokurtosis estimator, [`coskewness`](@ref) for a coskewness estimator, and [`prior`](@ref) for a prior estimator, which also takes `deferred_factors(pr)`.
- 3. Return the quantity the verb gave. The coskewness arm returns a [`CoskewnessFit`](@ref) instead, because `V` comes out of the same call and [`coskewness_processor`](@ref) names the estimator that built it.
+ 3. Return the quantity the verb gave. The coskewness arm returns a [`CoskewnessFit`](@ref) instead, because `V` comes out of the same call and [`coskewness_processor`](@ref) names the estimator that built it. The prior arm refuses a prior result that prices no asset, see [`prices_no_asset`](@ref).
+
+# Validation
+
+  - A moment estimator can fit the rows of `pr.original_X`. Raises a [`NoInvestableAssetError`](@ref) that names the cause otherwise.
+  - A prior estimator prices at least one asset of the window. Raises a [`NoInvestableAssetError`](@ref) otherwise.
 
 # Returns
 
@@ -2033,28 +2042,73 @@ A [`CokurtosisEstimator`](@ref) gives its tensor. A [`CoskewnessEstimator`](@ref
   - [`DeferredQuantity`](@ref)
   - [`resolve_slot`](@ref)
   - [`deferred_factors`](@ref)
+  - [`checked_deferred_estimator`](@ref)
   - [`LowOrderPrior`](@ref)
   - [`_wprop`](@ref)
   - [`CoskewnessFit`](@ref)
 """
 function fit_deferred_quantity(dq::AbstractExpectedReturnsEstimator,
                                pr::AbstractPriorResult)
-    return vec(Statistics.mean(factory(dq, pr.w), pr.original_X))
+    return vec(Statistics.mean(checked_deferred_estimator(dq, pr), pr.original_X))
 end
 function fit_deferred_quantity(dq::StatsBase.CovarianceEstimator, pr::AbstractPriorResult)
-    return Statistics.cov(factory(dq, pr.w), pr.original_X)
+    return Statistics.cov(checked_deferred_estimator(dq, pr), pr.original_X)
 end
 function fit_deferred_quantity(dq::AbstractPriorEstimator, pr::AbstractPriorResult)
-    return prior(factory(dq, pr.w), pr.original_X, deferred_factors(pr))
+    fitted = prior(factory(dq, pr.w), pr.original_X, deferred_factors(pr))
+    # The prior gives the `NaN` estimate over a window that it cannot fit, and its warning
+    # names the cause. A measure over that estimate has no value, so the solve fails and its
+    # fallback chain runs (#2724).
+    @argcheck(!prices_no_asset(fitted),
+              NoInvestableAssetError("the prior estimator of a Deferred Quantity of a risk measure prices no asset of the window, so the measure has no value over it. The warning of the prior names the cause."))
+    return fitted
 end
 function fit_deferred_quantity(dq::CokurtosisEstimator, pr::AbstractPriorResult)
-    kte = factory(dq, pr.w)
+    kte = checked_deferred_estimator(dq, pr)
     return cokurtosis(kte, pr.original_X)
 end
 function fit_deferred_quantity(dq::CoskewnessEstimator, pr::AbstractPriorResult)
-    ske = factory(dq, pr.w)
+    ske = checked_deferred_estimator(dq, pr)
     sk, V = coskewness(ske, pr.original_X)
     return CoskewnessFit(sk, V, coskewness_processor(ske))
+end
+"""
+    checked_deferred_estimator(dq, pr::AbstractPriorResult)
+
+Rebuild the moment estimator of a **Deferred Quantity** against the observation weights of `pr`, and check its row limit.
+
+A Deferred Quantity is a reader outside the prior of the solve, as a graph reader is, see [`graph_reader_rows_message`](@ref). Its estimator can need more observations than the window holds, see [`fit_rows_message`](@ref). A prior reads that limit before its fit and gives the `NaN` estimate. A measure over the window then has no value, so the function raises the cause as a [`NoInvestableAssetError`](@ref). A solve of [`optimise`](@ref) catches it, and its fallback chain runs, see [`covered_solve`](@ref).
+
+The limit reads the rebuilt estimator, so it counts the observations of positive weight that the fit reads.
+
+# Arguments
+
+  - `dq`: The moment estimator that the slot holds.
+  - $(arg_dict[:pr])
+
+# Validation
+
+  - The rebuilt estimator can fit the rows of `pr.original_X`. Raises a [`NoInvestableAssetError`](@ref) that names the cause otherwise.
+
+# Returns
+
+  - The estimator `factory(dq, pr.w)`.
+
+# Related
+
+  - [`fit_deferred_quantity`](@ref)
+  - [`fit_rows_message`](@ref)
+  - [`NoInvestableAssetError`](@ref)
+  - [`covered_solve`](@ref)
+"""
+function checked_deferred_estimator(dq, pr::AbstractPriorResult)
+    est = factory(dq, pr.w)
+    # A reader outside the prior with a row limit fails the solve, so its fallback runs
+    # (#2724), as a graph reader does (#2648).
+    msg = fit_rows_message(est, pr.original_X)
+    @argcheck(isnothing(msg),
+              NoInvestableAssetError("a Deferred Quantity of a risk measure cannot fit the rows of the window, so the measure has no value over it: $(msg)"))
+    return est
 end
 """
     coskewness_processor(ske::CoskewnessEstimator)

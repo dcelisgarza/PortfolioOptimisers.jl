@@ -1660,7 +1660,9 @@ end
                                                                                             N8),
                                                                                        Xt)
         @test imsk == BitVector([1, 1, 1, 1, 0, 1, 1, 1])
-        @test length(setr.wb.ub) == 7 && size(cbr.pr.X, 2) == 7
+        @test length(setr.wb.ub) == 7
+        # A set whose graph reader reads the rows fits no prior (#2654).
+        @test PO.set_reads_prior(set0) ? size(cbr.pr.X, 2) == 7 : isnothing(cbr.pr)
         m = JuMP.Model()
         PO.set_model_scales!(m, 1, 1)
         PO.set_model_observations!(m, size(Xt.X, 1))
@@ -1725,8 +1727,10 @@ end
     @test res.imsk == BitVector([1, 1, 1, 1, 0, 0])
     @test iszero(res.w[5]) && iszero(res.w[6])
     @test isapprox(sum(res.w), 1)
-    # The bundle holds one block Result for each block, the block of the head first, and
-    # each block keeps the prior of its own rows.
+    # The bundle holds one block Result for each block, the block of the head first. The
+    # block of the head keeps the prior of its own rows. The reader of the set reads the
+    # rows and no prior, so the block of the set holds none (#2654). It still reads all 120
+    # rows, which is why it refuses `e`.
     cbr = res.jor.cbr
     @test length(cbr) == 2
     @test PO.owner_block(cbr) === cbr[1]
@@ -1735,8 +1739,8 @@ end
          :sgst, :tn, :plr)
         @test getproperty(res.jor, f) === getproperty(cbr[1], f)
     end
-    @test size(cbr[1].rd.X, 1) == 60 && size(cbr[2].rd.X, 1) == T9
-    @test size(cbr[2].pr.X, 2) == 4
+    @test size(cbr[1].rd.X, 1) == 60 && size(cbr[1].pr.X, 2) == 4
+    @test isnothing(cbr[2].rd) && isnothing(cbr[2].pr)
     # The head with one block is the head of today.
     res1 = @test_logs refused("f") match_mode = :any optimise(head(false), rdh)
     @test res1.imsk == BitVector([1, 1, 1, 1, 1, 0])

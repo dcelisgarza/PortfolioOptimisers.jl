@@ -680,7 +680,7 @@ The identity ``\\mathtt{chol}^\\intercal \\mathtt{chol} = \\hat{\\mathbf{\\Sigma
  2. Take the ready factors of `f_mu` and `f_sigma` with [`ready_factor_mask`](@ref). Project the factor mean through the loadings to get `posterior_mu`. When a factor is not ready, take the product with [`support_product`](@ref), which reads the factor moments on the support of the loadings alone.
  3. Project the factor covariance through the loadings to get `posterior_sigma`, the systematic block, in the same way.
  4. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `mp`, `posterior_X` and `T`. The matrix is assembled from the factor moments, so the denoising step reads the count of the factor covariance, and not the number of rows of `posterior_X`.
- 5. Take the square root of `f_sigma` under `mtx_sqrt` with [`matrix_square_root`](@ref), and multiply it by the loadings to get `posterior_csigma`. When a factor is not ready, take the square root of the block of the ready factors. Write it into the same block of a zero matrix. This reads the `f_sigma` that the caller passed, which step 4 does not change.
+ 5. Take the square root of `f_sigma` under `mtx_sqrt` with [`factor_covariance_root`](@ref), and multiply it by the loadings to get `posterior_csigma`. When a factor is not ready, take the square root of the block of the ready factors. Write it into the same block of a zero matrix. This reads the `f_sigma` that the caller passed, which step 4 does not change. An indefinite `f_sigma` has no square root. When the square root raises a [`SingularFitError`](@ref), warn with [`warn_no_asset_prior`](@ref) under `name` and `id`, and return `nothing`. The function takes the square root before steps 2 to 4, so it returns before their work.
  6. When `rsd` is `true`, take the reconstruction error `err = X - posterior_X`. Measure `esigma`, the column variances of `err`, with `ve`, through [`library_covariance_estimator`](@ref). Read the counts of those variances with [`variance_count`](@ref), and combine them with the `edof` of `rr` through [`residual_variance_counts`](@ref) to get `edof` and `ediv`. When this step raises a [`SingularFitError`](@ref), warn with [`warn_no_asset_prior`](@ref) under `name` and `id`, and return `nothing`. Rethrow every other error. Let `err_sigma` be the diagonal matrix of the variances. When `rsd` is `false`, `esigma` and `ediv` are `nothing`, and `edof` is the `edof` of `rr`.
  7. Under `rsd`, add `err_sigma` to `posterior_sigma`, and re-condition the sum with [`posdef!`](@ref) under the estimator that [`matrix_processing_posdef`](@ref) gives for `mp`. This is the only explicit [`posdef!`](@ref) call of the function. For a [`MatrixProcessing`](@ref) that estimator is `mp.pdm`, and it also acts on `posterior_sigma` inside step 4 when `:pdm` is a member of `mp.order`.
  8. Under `rsd`, append the columns of `sqrt.(err_sigma)` to `posterior_csigma`, so the factor also holds the block that step 7 added to the covariance.
@@ -707,14 +707,16 @@ The identity ``\\mathtt{chol}^\\intercal \\mathtt{chol} = \\hat{\\mathbf{\\Sigma
   - The rules of [`ready_factor_mask`](@ref) on `f_mu` and `f_sigma`.
   - Each asset of `rr` loads on ready factors alone, as [`determined_asset_mask`](@ref) states, or its moments are `NaN`. [`factor_determined_view`](@ref) keeps these assets. The function does not check it.
   - Residual variances that cannot fit the values of the window are not refused. They raise a [`SingularFitError`](@ref), and the function returns `nothing` with a warning that names the cause.
+  - A factor covariance with no square root under `mtx_sqrt` is not refused either. [`matrix_square_root`](@ref) raises a [`SingularFitError`](@ref), and the function returns `nothing` with a warning that names the smallest eigenvalue.
 
 # Returns
 
-  - `lift::Option{LiftedFactorMoments}`: `nothing` when the residual variances cannot fit the window. Otherwise the asset expected returns, asset covariance, the square-root factor whose trailing block is the residual standard deviations when `rsd` is `true`, the residual variances, and their degrees of freedom and divisors. `esigma` and `ediv` are `nothing` when `rsd` is `false`, because the lift added no residual block. A caller writes the last three onto the loadings result that it returns. A consumer that needs the idiosyncratic variances, or their sampling law, then reads them off the block, and does not compute them again from the reconstruction error.
+  - `lift::Option{LiftedFactorMoments}`: `nothing` when the residual variances cannot fit the window, or when the factor covariance has no square root. Otherwise the asset expected returns, asset covariance, the square-root factor whose trailing block is the residual standard deviations when `rsd` is `true`, the residual variances, and their degrees of freedom and divisors. `esigma` and `ediv` are `nothing` when `rsd` is `false`, because the lift added no residual block. A caller writes the last three onto the loadings result that it returns. A consumer that needs the idiosyncratic variances, or their sampling law, then reads them off the block, and does not compute them again from the reconstruction error.
 
 # Related
 
   - [`LiftedFactorMoments`](@ref)
+  - [`factor_covariance_root`](@ref)
   - [`factor_reconstruction`](@ref)
   - [`factor_determined_fit`](@ref)
   - [`warn_no_asset_prior`](@ref)
@@ -733,20 +735,27 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
                      kwargs...)
     (; b, M) = rr
     rdy = ready_factor_mask(f_mu, f_sigma)
+    # A factor covariance with no square root, such as an indefinite one, gives no lift, and
+    # the prior gives the `NaN` estimate, as for its residual variances (#2739).
+    Cf = try
+        factor_covariance_root(mtx_sqrt, f_sigma, rdy)
+    catch e
+        if !(isa(e, SingularFitError))
+            rethrow()
+        end
+        warn_no_asset_prior(name, e.msg, id)
+        return nothing
+    end
     if all(rdy)
         posterior_mu = M * f_mu + b
         posterior_sigma = M * f_sigma * transpose(M)
-        Cf = matrix_square_root(mtx_sqrt, f_sigma)
     else
         # A factor with no moment is `NaN`, and `0 * NaN` is `NaN`, so each product reads
         # the factor moments on the support of the loadings alone. The caller keeps the
-        # assets that `determined_asset_mask` determines, so every product is finite, and
-        # the square root of the ready block takes the rows of the ready factors (#2598).
+        # assets that `determined_asset_mask` determines, so every product is finite
+        # (#2598).
         posterior_mu = support_product(M, f_mu) + b
         posterior_sigma = support_product(M, f_sigma, M)
-        Lf = matrix_square_root(mtx_sqrt, f_sigma[rdy, rdy])
-        Cf = zeros(eltype(Lf), size(f_sigma))
-        Cf[rdy, rdy] = Lf
     end
     sample_matrix_processing!(mp, posterior_sigma, posterior_X, T; kwargs...)
     posterior_csigma = M * Cf
@@ -777,6 +786,44 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
     return LiftedFactorMoments(posterior_mu, posterior_sigma,
                                transpose(reshape(posterior_csigma, length(posterior_mu), :)),
                                esigma, edof, ediv)
+end
+"""
+    factor_covariance_root(mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
+                           f_sigma::MatNum, rdy::AbstractVector{Bool}) -> MatNum
+
+Takes the square root of the factor covariance matrix that [`factor_lift`](@ref) projects through the loadings.
+
+This function is an implementation detail and is not intended for direct use. When every factor is ready, the square root is that of `f_sigma`. Otherwise it is the square root of the block of the ready factors, written into the same block of a zero matrix. A factor with no moment is `NaN`, and the block keeps its `NaN` out of the product.
+
+# Arguments
+
+  - $(arg_dict[:mtx_sqrt])
+  - `f_sigma`: Factor covariance matrix, `factors × factors`.
+  - `rdy`: The ready factors, from [`ready_factor_mask`](@ref).
+
+# Validation
+
+  - The block of the ready factors has a square root under `mtx_sqrt`. Raises a [`SingularFitError`](@ref) from [`matrix_square_root`](@ref), which [`factor_lift`](@ref) catches.
+
+# Returns
+
+  - `Cf::MatNum`: The square root, `factors × factors`.
+
+# Related
+
+  - [`factor_lift`](@ref)
+  - [`matrix_square_root`](@ref)
+  - [`ready_factor_mask`](@ref)
+"""
+function factor_covariance_root(mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
+                                f_sigma::MatNum, rdy::AbstractVector{Bool})
+    if all(rdy)
+        return matrix_square_root(mtx_sqrt, f_sigma)
+    end
+    Lf = matrix_square_root(mtx_sqrt, f_sigma[rdy, rdy])
+    Cf = zeros(eltype(Lf), size(f_sigma))
+    Cf[rdy, rdy] = Lf
+    return Cf
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1070,9 +1117,7 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
     # A factor prior that prices no factor determines no asset, so the prior gives the `NaN`
     # estimate and fits no regression. A factor prior in its warm-up gives this case, and so
     # does a window of one row, where the regression has no fit (#2587, #2597).
-    if prices_no_asset(f_prior)
-        return factor_no_asset_prior(f_prior, X)
-    end
+    @return_no_asset_estimate(f_prior, factor_no_asset_prior(f_prior, X))
     # A factor prior that states no moment for some factors determines the moments of the
     # assets that load on the others alone. The prior gives `NaN` for the rest, as for an
     # asset outside the Coverage Universe, and the estimate when it determines none (#2598).

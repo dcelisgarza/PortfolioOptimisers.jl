@@ -1,0 +1,18 @@
+```@meta
+Description = "Online optimisation (b), private API of PortfolioOptimisers.jl: batch_from_state, read_folded_prior, batch_without_state, step_head_finaliser, …"
+```
+
+# Online optimisation (b): private API
+
+```@docs
+PortfolioOptimisers.batch_from_state
+PortfolioOptimisers.read_folded_prior
+PortfolioOptimisers.batch_without_state
+PortfolioOptimisers.step_head_finaliser
+PortfolioOptimisers.read_out_head_finaliser
+PortfolioOptimisers.read_out_finaliser
+PortfolioOptimisers.online_wrapper_path(::Union{InverseVolatility, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, PortfolioOptimisers.BaseClusteringOptimisationEstimator, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
+PortfolioOptimisers.finaliser_wrapper_path
+PortfolioOptimisers.copy_states(::Union{InverseVolatility, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, PortfolioOptimisers.BaseClusteringOptimisationEstimator, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
+PortfolioOptimisers.show_fields(opt::Union{JuMPOptimiser, PortfolioOptimisers.BaseClusteringOptimisationEstimator, InverseVolatility, EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio, NestedClustered, PortfolioOptimisers.BaseStackingOptimisationEstimator, PortfolioOptimisers.BaseSubsetResamplingOptimisationEstimator})
+```

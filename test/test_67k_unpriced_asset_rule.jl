@@ -213,7 +213,12 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
                              ce = ExpWeightedCovariance(; decay = 0.9, min_obs = 2,
                                                         centring = PreCentred()),
                              fill_limit = 1)
+        # A loose risk ceiling reads the prior, so the set fits it. A set whose only slots read
+        # the rows fits no prior, and its graph reader reads the rows (#2654).
         set = ProgrammeAllocationSet(; slv = slv, pe = pe8, wb = WeightBounds(; ub = 0.5),
+                                     r = Variance(;
+                                                  settings = RiskMeasureSettings(;
+                                                                                 ub = 1.0)),
                                      ple = SemiDefinitePhylogenyEstimator(;
                                                                           pl = NetworkEstimator()))
         alg = ExponentiatedGradient()

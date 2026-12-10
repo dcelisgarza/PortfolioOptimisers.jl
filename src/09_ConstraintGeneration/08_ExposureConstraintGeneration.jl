@@ -643,9 +643,9 @@ function project_linear_constraint(plc::PartialLinearConstraint, M::MatNum;
               DimensionMismatch("a precomputed constraint being re-based must have one column per factor. Got\nsize(A, 2) => $(size(plc.A, 2))\nsize(M, 2) => $(size(M, 2))"))
     A = plc.A * transpose(M)
     keep = map(r -> any(!iszero, r), eachrow(A))
-    foreach(i -> strict_diagnostic("row $(i) of $(size(A, 1)) of a precomputed constraint projected to an all-zero row over $(size(A, 2)) assets: every factor it weights has zero loadings; row dropped",
-                                   strict; id = @log_id(), exception = IsZeroError),
-            findall(!, keep))
+    foreach(i -> strict_diagnostic("row $(i) of $(size(A, 1)) of a precomputed constraint projected to an all-zero row over $(size(A, 2)) assets: every factor it weights has zero loadings",
+                                   strict; id = @log_id(), exception = IsZeroError,
+                                   consequence = "row dropped"), findall(!, keep))
     return any(keep) ? PartialLinearConstraint(; A = A[keep, :], B = plc.B[keep]) : nothing
 end
 function project_linear_constraint(::Nothing, ::MatNum; kwargs...)::Nothing

@@ -477,9 +477,7 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # A factor prior that prices no factor determines no asset, and no view applies to it. A
     # factor prior in its warm-up gives this case, and so does a window of one row, where the
     # regression has no fit (#2587, #2597).
-    if prices_no_asset(f_prior)
-        return factor_no_asset_prior(f_prior, X)
-    end
+    @return_no_asset_estimate(f_prior, factor_no_asset_prior(f_prior, X))
     # The regression of the reduced assets on the factors. A factor prior that states no
     # moment for some factors determines the moments of the assets that load on the others
     # alone, as in `FactorPrior`. The update runs over the ready factors, and a view that

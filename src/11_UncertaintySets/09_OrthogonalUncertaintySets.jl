@@ -364,7 +364,7 @@ OrthogonalUncertaintySet
     """
     metric
     """
-    Square-root algorithm of the scaling ``\\mathbf{\\Lambda}`` of the mean set, whose square root gives the geometry map ``\\mathbf{L}``, or `nothing` for the plain Cholesky factor, which raises a `LinearAlgebra.PosDefException` on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix, and every algorithm refuses an indefinite one. The set of order `2` reads only ``\\mathbf{L} \\mathbf{L}^\\intercal``, so the algorithm does not change the set where two of them succeed. [`matrix_square_root`](@ref) states each algorithm.
+    Square-root algorithm of the scaling ``\\mathbf{\\Lambda}`` of the mean set, whose square root gives the geometry map ``\\mathbf{L}``, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix, and every algorithm refuses an indefinite one. The set of order `2` reads only ``\\mathbf{L} \\mathbf{L}^\\intercal``, so the algorithm does not change the set where two of them succeed. [`matrix_square_root`](@ref) states each algorithm.
     """
     mtx_sqrt
     function OrthogonalUncertaintySet(q::Number, method::Num_UcSK,
@@ -468,7 +468,7 @@ Builds the mean [`NormBallUncertaintySet`](@ref) on the Orthogonal Subspace, fro
  5. Orthonormalise `A` times the selected eigenvectors with a reduced `LinearAlgebra.qr`, giving `G`, and read `r`, the dimension of the Orthogonal Subspace, as its column count. An empty `keep` gives a `G` with no column.
  6. When `r` is `0`, return the set with a radius of zero, a map of one zero column, and `pr.mu` as its centre. The zero radius leaves the nominal mean.
  7. Take `lambda`, the scaling, through [`orthogonal_scaling`](@ref).
- 8. Form `L`, the product of `G` and the square root of `lambda` that [`matrix_square_root`](@ref) takes under `ue.mtx_sqrt`. The set of order `2` reads only `L * L'`, which is `G * lambda * G'` for every algorithm. An indefinite `lambda` raises a `LinearAlgebra.PosDefException`, because a loadings block that a caller builds by hand can give one.
+ 8. Form `L`, the product of `G` and the square root of `lambda` that [`matrix_square_root`](@ref) takes under `ue.mtx_sqrt`. The set of order `2` reads only `L * L'`, which is `G * lambda * G'` for every algorithm. An indefinite `lambda` raises a [`SingularFitError`](@ref), because a loadings block that a caller builds by hand can give one.
  9. Size the radius with [`k_norm_ball`](@ref) at `r` degrees of freedom, and return the set of order `2` with `pr.mu` as its centre. A set fitted on one prior and passed to another optimisation therefore carries the centre that its geometry was calibrated on.
 
 # Arguments

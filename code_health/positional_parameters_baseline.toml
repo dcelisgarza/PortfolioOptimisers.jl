@@ -70,6 +70,7 @@ HierarchicalRiskParity = { 2 = ["ser"], 3 = ["r"] }
 HierarchicalRiskParityResult = { 2 = ["ser"] }
 HierarchicalSeriation = { 1 = ["cle"] }
 HighOrderMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["alg"], 5 = ["ve"] }
+HighOrderPrior = { 1 = ["eoc"] }
 HopCount = { 1 = ["n"] }
 JuMPEntropyPooling = { 5 = ["alg"] }
 Kurtosis = { 2 = ["kt"], 3 = ["N"], 4 = ["alg"] }
@@ -77,6 +78,7 @@ L2Regularisation = { 2 = ["alg"] }
 LinearModel = { 1 = ["kwargs"] }
 LogRiskBudgeting = { 1 = ["z"] }
 LowOrderMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["alg"] }
+LowOrderPrior = { 1 = ["eoc"] }
 MCDCovariance = { 1 = ["me"] }
 MCDShrinkage = { 1 = ["tgt"] }
 MMCovariance = { 1 = ["s"] }

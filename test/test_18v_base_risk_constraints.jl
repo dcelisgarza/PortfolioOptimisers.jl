@@ -656,8 +656,16 @@ rc_vc = LinearConstraint(;
     @test !issuccess(cholesky(S1; check = false))
     G1 = factor(S1)
     @test isapprox(transpose(G1) * G1, S1; atol = 1e-12)
-    @test_throws PosDefException(-1) factor([1.0 0.5; 0.4 1.0])
-    @test_throws PosDefException(1) factor([1.0 2.0; 2.0 1.0])
+    # The builder names the cause, and a solve falls back (#2739).
+    msg(S) =
+        try
+            factor(S)
+            ""
+        catch e
+            isa(e, PO.SingularFitError) ? e.msg : ""
+        end
+    @test occursin("it is not symmetric", msg([1.0 0.5; 0.4 1.0]))
+    @test occursin("its smallest eigenvalue is -1.0", msg([1.0 2.0; 2.0 1.0]))
 end
 
 @testset "chol_sigma_selector: a stated factor, then a stated matrix, then the prior" begin

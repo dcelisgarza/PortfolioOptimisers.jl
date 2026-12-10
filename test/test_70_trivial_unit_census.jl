@@ -415,7 +415,7 @@ end
                                                :mip_wx! => "one method for each MIP space: the asset form calls `get_w`, a shared public verb, and the factor form calls `shared_get`, which 45 functions share (rule 3, #2101)",
                                                :set_retcode => "one method for each Result type: each calls `rebuild_struct`, which many functions share, or the constructor of `JuMPOptimisationResult`, whose keyword form would expand the weights twice (rule 3, #2101)",
                                                :ucs_expected_return => "one method for each shape of the mean set: the method of a set that is not fitted gives the nominal return through `dot_scalar`, which 11 functions share, so `resolved_expected_return` holds one body for every set (rule 3, #2185)",
-                                               # The online optimisers, src/17_Optimisation/09_OnlineOptimisation.jl and 10_OnlinePortfolioSelection (#2102).
+                                               # The online optimisers, src/17_Optimisation/09_OnlineOptimisation_a.jl, 09_OnlineOptimisation_b.jl and 10_OnlinePortfolioSelection (#2102).
                                                :fold_optimiser => "its callee `partial_fit!` is a shared public verb (rule 3, #2102)",
                                                :step_fallback => "its callee `partial_fit!` is a shared public verb (rule 3, #2102)",
                                                :gram_geometry => "one method for each geometry: the `GramProjection` method binds the matrix through `rebuild_struct`, which many functions share, and every other geometry comes back unchanged (rule 3, rule 6, #2102)",
