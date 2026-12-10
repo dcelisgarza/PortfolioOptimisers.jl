@@ -2163,6 +2163,42 @@ end
 ce = TylerCovariance(; iters = 5000, shr = TylerShrinkage(; n_steps = 15))
 ```
 
+### [The counts of an MCD, an S and an MM fit](@id migration-next-robust-counts)
+
+`MCDCovariance`, `SCovariance` and `BisquareReweighting` gain the field `iters`, the largest number of steps of the fit. `SCovariance` gains the field `scale_iters` too. The defaults are the numbers of the previous release, so no result moves:
+
+- `MCDCovariance(; iters = 200)` limits the concentration steps from each start of the search.
+- `SCovariance(; iters = 1000)` limits the I-steps from each start of the search.
+- `SCovariance(; scale_iters = 1000)` limits the steps of each M-scale. The M-scale ranks the starts of the search, so a small number can make the search keep another start.
+- `BisquareReweighting(; iters = 1000)` limits the steps of the M-step, in an `MMCovariance` and in an `MCDCovariance` that reweights with it.
+
+An `MMCovariance` has no field of its own. The fields of its `s` limit the first part, and the `iters` of its `rw` limits the second part.
+
+| Before | Now |
+| --- | --- |
+| The positional constructor of `MCDCovariance` takes `me`, `alg`, `exact_fit`, `alpha`, `shr`, `ssc`, `rw`, `q` and `cache` | It takes `iters` after `exact_fit`. The keyword constructor takes it with its default |
+| The positional constructor of `SCovariance` takes `me`, `rho`, `bdp`, `alg`, `degenerate`, `q` and `cache` | It takes `iters` and `scale_iters` after `degenerate`. The keyword constructor takes them with their defaults |
+| The positional constructor of `BisquareReweighting` takes `eff` and `target` | It takes `iters` after `target`. The keyword constructor takes it with its default |
+| A search of your own calls `mcd_csteps` in its `mcd_refine`, and reads `(idx, obj)` | `mcd_csteps` returns `(idx, obj, done)`. `done` states whether the steps converged. Code that takes the `last` of the tuple takes its second entry instead |
+| A search of your own implements `s_refine(alg, rho, X, starts, fixed, k, b, degenerate)` | It implements `s_refine(alg, rho, X, starts, fixed, k, b, scale_iters, degenerate)`. The fit does not call the old method, and it then keeps every start without an error |
+| `s_isteps(rho, X, mu, S, fixed, k, b, maxsteps, degenerate)` returns `(mu, V, s, done)` | `s_isteps(rho, X, mu, S, fixed, k, b, maxsteps, scale_iters, degenerate)` returns `(mu, V, s, done, sdone)`. `sdone` states whether the M-scale converged. A search of your own passes the `scale_iters` that its `s_refine` gets |
+
+An MCD fit whose concentration steps do not converge in `iters` steps now warns. The previous release returned the last subset without a warning. A fit at the default reaches 200 steps only in a rare case. An S fit warns in the same way when the M-scale of a start does not converge in `scale_iters` steps.
+
+Before:
+
+```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), DropDegenerateStart(), 0.975, nothing)
+```
+
+Now:
+
+```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), DropDegenerateStart(), 1000, 1000,
+                 0.975, nothing)
+ce = MMCovariance(; s = SCovariance(; iters = 5000), rw = BisquareReweighting(; iters = 5000))
+```
+
 ### [A weighted Tyler fit with no fixed centre](@id migration-next-tyler-weighted-joint-fit)
 
 A `TylerCovariance` with no fixed centre (`me = nothing`) solves the location with the shape. With unequal observation weights, the shape about the joint location exists only above the intensity `1 - (W - w_max)/(p w_max)`, where `W` is the total weight and `w_max` the largest weight. Below the exact intensity, which also reads the data, the iterations converged on the observation of the largest weight, and the shape depended on rounding. The calls below returned a value in the previous release and now raise. With equal weights, only the second one can raise.
