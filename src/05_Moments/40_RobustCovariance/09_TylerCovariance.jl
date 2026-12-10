@@ -478,13 +478,15 @@ function vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
     return LinearAlgebra.norm(transpose(Z) * a) <= eta
 end
 """
-    converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum}, d2::VecNum,
-                    wt::VecNum, m::Number, reg::Option{<:ShapeShrinkage})
+    converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::VecNum, d2::VecNum, wt::VecNum,
+                    m::Number, reg::Option{<:ShapeShrinkage}) -> Tuple{VecNum, MatNum, Bool}
+    converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Nothing, d2::VecNum, wt::VecNum,
+                    m::Number, reg::Option{<:ShapeShrinkage})
         -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the result of [`tyler_steps`](@ref) when its iterations converge.
 
-With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`vertex_shape`](@ref). The function returns `nothing`, as for a singular shape. Otherwise, it returns the fit and the flag `true`. A location on observations that the others hold in balance takes the shape fitted with these observations left out, the shape of the fixed point.
+With a fixed centre, the result is the last iterate and the flag `true`. With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`vertex_shape`](@ref). The function returns `nothing`, as for a singular shape. Otherwise, it returns the fit and the flag `true`. A location on observations that the others hold in balance takes the shape fitted with these observations left out, the shape of the fixed point.
 
 # Arguments
 
@@ -506,13 +508,13 @@ With no fixed centre, a joint location on observations where the data do not put
   - [`tyler_steps`](@ref)
   - [`vertex_shape`](@ref)
 """
-@inline function converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum},
-                                 d2::VecNum, wt::VecNum, m::Number,
-                                 reg::Option{<:ShapeShrinkage})
+@inline function converged_steps(::MatNum, mu::VecNum, V::MatNum, ::VecNum, ::VecNum,
+                                 ::VecNum, ::Number, ::Option{<:ShapeShrinkage})
+    return mu, V, true
+end
+@inline function converged_steps(X::MatNum, mu::VecNum, V::MatNum, ::Nothing, d2::VecNum,
+                                 wt::VecNum, m::Number, reg::Option{<:ShapeShrinkage})
     # Inlined, as `tyler_steps` is, so that its result is not boxed.
-    if !isnothing(centre)
-        return mu, V, true
-    end
     Vf = vertex_shape(X, mu, V, d2, wt, m, reg)
     return isnothing(Vf) ? nothing : (mu, Vf, true)
 end
@@ -597,16 +599,18 @@ A search over the shrinkage intensity reads the result, so the function does not
     return stalled_steps(X, mu, V, centre, wt, reg)
 end
 """
-    stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum}, wt::VecNum,
+    stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::VecNum, wt::VecNum,
+                  reg::Option{<:ShapeShrinkage}) -> Tuple{VecNum, MatNum, Bool}
+    stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Nothing, wt::VecNum,
                   reg::Option{<:ShapeShrinkage}) -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the result of [`tyler_steps`](@ref) when its iterations do not converge.
 
-With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge.
+With a fixed centre, the result is the last iterate and the flag `false`. With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge.
 
 The function reads the location as [`converged_steps`](@ref) does, see [`vertex_shape`](@ref), but with the squared distances in the coordinates of the data. A shape that does not converge can tend to a singular matrix. In its metric, an observation away from the location can read as near it.
 
-A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point. The function then returns the shape fitted without these observations, and the flag `true`. Otherwise, it returns the last iterate and the flag `false`, as it does with a fixed centre.
+A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point. The function then returns the shape fitted without these observations, and the flag `true`. Otherwise, it returns the last iterate and the flag `false`.
 
 # Arguments
 
@@ -619,19 +623,20 @@ A location on observations that the others do not hold in balance is a failed fi
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` at a location on observations that the others hold in balance, `nothing` at an unbalanced one, or the last iterate with `false`.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` at a location on observations that the others hold in balance, `nothing` at an unbalanced one, or the last iterate with `false`. A fixed centre gives the last iterate with `false` alone.
 
 # Related
 
   - [`tyler_steps`](@ref)
   - [`converged_steps`](@ref)
 """
-@inline function stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Option{<:VecNum},
-                               wt::VecNum, reg::Option{<:ShapeShrinkage})
+@inline function stalled_steps(::MatNum, mu::VecNum, V::MatNum, ::VecNum, ::VecNum,
+                               ::Option{<:ShapeShrinkage})
+    return mu, V, false
+end
+@inline function stalled_steps(X::MatNum, mu::VecNum, V::MatNum, ::Nothing, wt::VecNum,
+                               reg::Option{<:ShapeShrinkage})
     # Inlined, as `tyler_steps` is, so that its result is not boxed.
-    if !isnothing(centre)
-        return mu, V, false
-    end
     # The squared distances in the coordinates of the data, not in the metric of the last
     # shape: a shape that does not converge can tend to a singular matrix, in whose metric an
     # observation away from the location reads as near it.
