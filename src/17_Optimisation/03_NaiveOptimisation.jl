@@ -67,7 +67,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return `true` when a field of the naive optimiser holds a [`TimeDependent`](@ref) schedule, or when its fallback `fb` is time-dependent.
+Return `true` when a field of the naive optimiser holds a [`TimeDependent`](@ref) schedule, or when its weight finaliser `wf` or its fallback `fb` is time-dependent. [`PreviousWeights`](@ref) holds no finaliser, and it reads its fields and its fallback alone.
 
 # Related
 
@@ -76,11 +76,14 @@ Return `true` when a field of the naive optimiser holds a [`TimeDependent`](@ref
   - [`is_time_dependent`](@ref)
 """
 function is_time_dependent(opt::NaiveOptimisationEstimator)
-    return !isempty(time_dependent_fields(opt)) || is_time_dependent(opt.fb)
+    return (!isempty(time_dependent_fields(opt)) ||
+            is_time_dependent(opt.wf) ||
+            is_time_dependent(opt.fb))
 end
 function assert_time_dependent_fold_count(opt::NaiveOptimisationEstimator, n::Integer,
                                           all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
+    assert_finaliser_fold_count(opt.wf, n, all_binds)
     assert_time_dependent_fold_count(opt.fb, n, all_binds)
     return nothing
 end
@@ -95,7 +98,7 @@ The answer is a static optimiser, built through the keyword constructor, so the 
 
  1. Return `opt` unchanged when [`is_time_dependent`](@ref) is `false`.
  2. Replace each [`TimeDependent`](@ref) field of `opt` with its value for the fold, with `update_time_dependent_fields`, giving `opt`.
- 3. Resolve the fallback `opt.fb` for the same fold, and rebuild `opt` with it.
+ 3. Resolve the weight finaliser `opt.wf` and the fallback `opt.fb` for the same fold, and rebuild `opt` with them. [`PreviousWeights`](@ref) holds no finaliser, and it resolves its fallback alone.
 
 # Related
 
@@ -110,7 +113,8 @@ function update_time_dependent_estimator(opt::NaiveOptimisationEstimator,
     end
     opt = update_time_dependent_fields(opt, ctx, all_binds)
     return rebuild_struct(opt,
-                          (; fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
+                          (; wf = update_time_dependent_estimator(opt.wf, ctx, all_binds),
+                           fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
 end
 function time_dependent_field_defaults(::NaiveOptimisationEstimator)::NamedTuple
     return naive_optimiser_td_defaults()
@@ -723,8 +727,10 @@ EqualWeighted
         assert_time_dependent_substitution(EqualWeighted,
                                            (; wb, fees, sets, wf, fb, strict),
                                            naive_optimiser_td_defaults())
-        return new{typeof(wb), typeof(fees), typeof(sets), typeof(wf), typeof(fb),
-                   typeof(strict), typeof(cache)}(wb, fees, sets, wf, fb, strict, cache)
+        est = new{typeof(wb), typeof(fees), typeof(sets), typeof(wf), typeof(fb),
+                  typeof(strict), typeof(cache)}(wb, fees, sets, wf, fb, strict, cache)
+        warn_raw_readers(est)
+        return est
     end
 end
 function EqualWeighted(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
@@ -750,11 +756,11 @@ Run the equal-weighted portfolio optimisation.
  1. Refuse a missing `rd.X` with an `IsNothingError`.
  2. Set every [`TimeDependent`](@ref) field of `ew` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Resolve the fee on the full universe of `rd`, giving `fees`.
- 4. Reduce `ew` and `rd` to the Coverage Universe with [`coverage_reduction`](@ref), giving the mask `cmsk`. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
+ 4. Reduce `ew` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `ew.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
  5. View `fees` on `cmsk`.
  6. Fill `w` with ``1/N`` over the ``N`` assets that `rd` keeps.
  7. Resolve the weight bounds `wb` over the kept assets.
- 8. Impose `wb` on `w` with the weight finaliser `ew.wf`, giving `retcode` and `w`.
+ 8. Impose `wb` on `w` with `wf`, giving `retcode` and `w`.
  9. Build the [`NaiveOptimisationResult`](@ref), which expands `w` onto the full universe.
 
 # Arguments
@@ -770,15 +776,15 @@ Run the equal-weighted portfolio optimisation.
 # Related
 
   - [`EqualWeighted`](@ref)
-  - [`coverage_reduction`](@ref)
+  - [`coverage_finaliser_reduction`](@ref)
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
 function _optimise(ew::EqualWeighted, rd::ReturnsResult; kwargs...)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     ew = reset_time_dependent_estimator(ew)
-    # The fee is resolved on the caller's own universe before `coverage_reduction` below
-    # narrows `sets`, and placed on the axes the mask leaves after it.
+    # The fee is resolved on the caller's own universe before the reduction below narrows
+    # `sets`, and placed on the axes the mask leaves after it.
     Nf = size(rd.X, 2)
     # A weight, a bound and a fee take the element type of the returns.
     Tf = eltype(rd.X)
@@ -786,9 +792,7 @@ function _optimise(ew::EqualWeighted, rd::ReturnsResult; kwargs...)
     # This head fits no prior, so it derives the Coverage Universe of its own window and
     # reduces once, here: the weight bounds and the sets are stated over the full universe
     # and are viewed by the same index. `NaiveOptimisationResult` expands the weights back.
-    ew0, X0 = ew, rd.X
-    cmsk, ew, rd = coverage_reduction(ew, rd)
-    wf = investable_finaliser(ew0.wf, ew0.sets, ew0.strict, cmsk, X0)
+    cmsk, ew, rd, wf = coverage_finaliser_reduction(ew, rd)
     fees = investable_fees_view(fees, cmsk, Nf)
     N = size(rd.X, 2)
     # The weight takes the type of the data, not the `Float64` of `inv(N)`.
@@ -963,17 +967,19 @@ RandomWeighted
         assert_time_dependent_substitution(RandomWeighted,
                                            (; alpha, rng, seed, wb, fees, sets, wf, fb,
                                             strict), (; wf = IterativeWeightFinaliser()))
-        return new{typeof(alpha), typeof(rng), typeof(seed), typeof(wb), typeof(fees),
-                   typeof(sets), typeof(wf), typeof(fb), typeof(strict), typeof(cache)}(alpha,
-                                                                                        rng,
-                                                                                        seed,
-                                                                                        wb,
-                                                                                        fees,
-                                                                                        sets,
-                                                                                        wf,
-                                                                                        fb,
-                                                                                        strict,
-                                                                                        cache)
+        est = new{typeof(alpha), typeof(rng), typeof(seed), typeof(wb), typeof(fees),
+                  typeof(sets), typeof(wf), typeof(fb), typeof(strict), typeof(cache)}(alpha,
+                                                                                       rng,
+                                                                                       seed,
+                                                                                       wb,
+                                                                                       fees,
+                                                                                       sets,
+                                                                                       wf,
+                                                                                       fb,
+                                                                                       strict,
+                                                                                       cache)
+        warn_raw_readers(est)
+        return est
     end
 end
 function RandomWeighted(; alpha::Num_VecNum = 1,
@@ -1006,12 +1012,12 @@ Run the random-weighted portfolio optimisation.
  2. Set every [`TimeDependent`](@ref) field of `rw` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Refuse a vector `rw.alpha` whose length is not the width `Nf` of `rd.X`, with a `DimensionMismatch`.
  4. Resolve the fee on the full universe of `rd`, giving `fees`.
- 5. Reduce `rw` and `rd` to the Coverage Universe with [`coverage_reduction`](@ref), giving the mask `cmsk`. [`port_opt_view`](@ref) slices a vector `rw.alpha` with the rest of `rw`. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
+ 5. Reduce `rw` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `rw.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask, before the draw. [`port_opt_view`](@ref) slices a vector `rw.alpha` with the rest of `rw`. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
  6. View `fees` on `cmsk`.
  7. Build the Dirichlet distribution `dist` over the ``N`` kept assets, symmetric for a scalar `rw.alpha`.
  8. Draw `w` from `dist` with the generator that `resolve_rng` gives for `rw.rng` and `rw.seed`.
  9. Resolve the weight bounds `wb` over the kept assets.
-10. Impose `wb` on `w` with the weight finaliser `rw.wf`, giving `retcode` and `w`.
+10. Impose `wb` on `w` with `wf`, giving `retcode` and `w`.
 11. Build the [`NaiveOptimisationResult`](@ref), which expands `w` onto the full universe.
 
 # Arguments
@@ -1028,7 +1034,7 @@ Run the random-weighted portfolio optimisation.
 # Related
 
   - [`RandomWeighted`](@ref)
-  - [`coverage_reduction`](@ref)
+  - [`coverage_finaliser_reduction`](@ref)
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
@@ -1042,8 +1048,8 @@ function _optimise(rw::RandomWeighted, rd::ReturnsResult; kwargs...)
         @argcheck(length(rw.alpha) == Nf,
                   DimensionMismatch("rw.alpha ($(length(rw.alpha))) must match N ($Nf)"))
     end
-    # The fee is resolved on the caller's own universe before `coverage_reduction` below
-    # narrows `sets`, and placed on the axes the mask leaves after it.
+    # The fee is resolved on the caller's own universe before the reduction below narrows
+    # `sets`, and placed on the axes the mask leaves after it.
     # A weight, a bound and a fee take the element type of the returns.
     Tf = eltype(rd.X)
     fees = fees_constraints(rw.fees, rw.sets; strict = rw.strict, datatype = Tf)
@@ -1051,9 +1057,7 @@ function _optimise(rw::RandomWeighted, rd::ReturnsResult; kwargs...)
     # reduces once, here: the concentrations, the weight bounds and the sets are stated over
     # the full universe and are viewed by the same index. `NaiveOptimisationResult` expands
     # the weights back.
-    rw0, X0 = rw, rd.X
-    cmsk, rw, rd = coverage_reduction(rw, rd)
-    wf = investable_finaliser(rw0.wf, rw0.sets, rw0.strict, cmsk, X0)
+    cmsk, rw, rd, wf = coverage_finaliser_reduction(rw, rd)
     fees = investable_fees_view(fees, cmsk, Nf)
     N = size(rd.X, 2)
     dist = if isa(rw.alpha, Number)
@@ -1249,11 +1253,13 @@ BestConstantRebalancedPortfolio
         assert_time_dependent_substitution(BestConstantRebalancedPortfolio,
                                            (; wb, fees, sets, wf, fb, iters, tol, strict),
                                            naive_optimiser_td_defaults())
-        return new{typeof(wb), typeof(fees), typeof(sets), typeof(wf), typeof(fb),
-                   typeof(iters), typeof(tol), typeof(strict), typeof(cache)}(wb, fees,
-                                                                              sets, wf, fb,
-                                                                              iters, tol,
-                                                                              strict, cache)
+        est = new{typeof(wb), typeof(fees), typeof(sets), typeof(wf), typeof(fb),
+                  typeof(iters), typeof(tol), typeof(strict), typeof(cache)}(wb, fees, sets,
+                                                                             wf, fb, iters,
+                                                                             tol, strict,
+                                                                             cache)
+        warn_raw_readers(est)
+        return est
     end
 end
 function BestConstantRebalancedPortfolio(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
@@ -1270,6 +1276,89 @@ end
 function non_investable_universe(bcrp::BestConstantRebalancedPortfolio,
                                  ni::VecStr)::BestConstantRebalancedPortfolio
     return rebuild_struct(bcrp, (; sets = non_investable_sets(bcrp.sets, ni)))
+end
+"""
+    coverage_finaliser_reduction(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio},
+                                 rd::ReturnsResult,
+                                 cmsk::Option{BitVector} = coverage_mask(rd.X, rd.pnl; dims = 1))
+
+Reduce a head that fits no prior to the Coverage Universe of its window, and fit the readers of its finaliser there.
+
+[`EqualWeighted`](@ref), [`RandomWeighted`](@ref) and [`BestConstantRebalancedPortfolio`](@ref) call it at their entry.
+
+A centrality or phylogeny estimator in the block of a [`JuMPWeightFinaliser`](@ref) reads the returns data. It can refuse an asset of the Coverage Universe, such as an asset with zero variance, see [`DistanceReaderRefusalError`](@ref). The function then fits again without that asset, with the mask of [`distance_reader_refusal_mask`](@ref). [`InverseVolatility`](@ref) drops an asset that a reader of its finaliser refuses in the same way.
+
+The asset departs as a non-investable asset. The reduction announces it, the head gives it a zero weight, and it is listed on the Non-Investable Axis. A fit with no refusal does no extra work.
+
+# Algorithm
+
+ 1. Reduce `opt` and `rd` to `cmsk` with [`coverage_reduction`](@ref).
+ 2. Resolve the weight finaliser of `opt` on the full universe and view it at `cmsk`, with [`investable_finaliser`](@ref).
+ 3. Fit its readers on the reduced rows with [`fit_finaliser_readers`](@ref), through [`distance_reader_call`](@ref), with no prior.
+ 4. On a refusal, fit again from step 1 with the mask of [`distance_reader_refusal_mask`](@ref) under `opt.strict`, and return its value.
+ 5. Return the mask, the reduced head, the reduced rows and the fitted finaliser.
+
+# Arguments
+
+  - `opt`: The head, over the full universe. It holds the fields `wf`, `sets` and `strict`.
+  - $(arg_dict[:rd]) It holds the full universe.
+  - `cmsk`: The Coverage Universe of the window, or the mask of a fit again after a refusal. `nothing` keeps every asset.
+
+# Validation
+
+  - The rules of [`coverage_reduction`](@ref) and [`distance_reader_refusal_mask`](@ref).
+
+# Returns
+
+  - `(cmsk, opt, rd, wf)::Tuple`: The mask, the head and the rows reduced to it, and the finaliser with its readers fitted.
+
+# Related
+
+  - [`coverage_reduction`](@ref)
+  - [`fit_finaliser_readers`](@ref)
+  - [`distance_reader_refusal_mask`](@ref)
+"""
+function coverage_finaliser_reduction(opt::Union{EqualWeighted, RandomWeighted,
+                                                 BestConstantRebalancedPortfolio},
+                                      rd::ReturnsResult,
+                                      cmsk::Option{BitVector} = coverage_mask(rd.X, rd.pnl;
+                                                                              dims = 1))
+    cmsk, optr, rdr = coverage_reduction(cmsk, opt, rd)
+    wf = investable_finaliser(opt.wf, opt.sets, opt.strict, cmsk, rd.X)
+    rwf = distance_reader_call(fit_finaliser_readers, wf, nothing, rdr, opt.strict)
+    if rwf isa DistanceReaderRefusalError
+        return coverage_finaliser_reduction(opt, rd,
+                                            distance_reader_refusal_mask(rwf, cmsk, rd,
+                                                                         opt.strict))
+    end
+    return cmsk, optr, rdr, rwf
+end
+"""
+    group_frames(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio}) -> ReturnsFrames
+
+Walk the readers of a naive head that fits no prior, for the warning of a forgotten raw reader.
+
+The head holds no prior. Its only readers are the slots of the block of its finaliser `wf`, such as a centrality estimator. The walk also gives the gap rule of the head. [`composite_frames`](@ref) builds no path when no field holds a reader, so a head with no reader pays nothing. The walk stops at the fallback.
+
+With no prior, a regression reader at `x_src = nothing` reads no loadings of a prior of the head, so `refit` is `false`. A finaliser that fits its own prior walks its block under the rule of that prior, see [`reader_frames`](@ref).
+
+# Arguments
+
+  - `opt`: The head.
+
+# Returns
+
+  - `fr::ReturnsFrames`: The frames of the group of `opt`.
+
+# Related
+
+  - [`composite_frames`](@ref)
+  - [`warn_raw_readers`](@ref)
+  - [`group_source`](@ref)
+"""
+function group_frames(opt::Union{EqualWeighted, RandomWeighted,
+                                 BestConstantRebalancedPortfolio})
+    return composite_frames(opt, "", false)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1381,12 +1470,12 @@ Run the best constant rebalanced portfolio optimisation.
  1. Refuse a missing `rd.X` with an `IsNothingError`.
  2. Set every [`TimeDependent`](@ref) field of `bcrp` to its static default, with [`reset_time_dependent_estimator`](@ref).
  3. Resolve the fee on the full universe of `rd`, giving `fees`.
- 4. Reduce `bcrp` and `rd` to the Coverage Universe with [`coverage_reduction`](@ref), giving the mask `cmsk`. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
+ 4. Reduce `bcrp` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `bcrp.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask, before the fixed point runs. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
  5. View `fees` on `cmsk`.
  6. Form the price relatives `X`, one plus `rd.X`.
  7. Run [`cover_fixed_point`](@ref) on `X` with `bcrp.iters` and `bcrp.tol`, giving `fp`.
  8. Resolve the weight bounds `wb` over the kept assets.
- 9. Impose `wb` on `fp.w` with the weight finaliser `bcrp.wf`, giving `retcode` and `w`.
+ 9. Impose `wb` on `fp.w` with `wf`, giving `retcode` and `w`.
 10. When `retcode` is an [`OptimisationSuccess`](@ref), replace it with one whose `res` holds `fp.converged`, `fp.iterations` and `fp.gap`.
 11. Build the [`NaiveOptimisationResult`](@ref), which expands `w` onto the full universe.
 
@@ -1406,24 +1495,22 @@ A Hindsight Comparator is fit on the rows that it is scored on. So `predict(opti
 
   - [`BestConstantRebalancedPortfolio`](@ref)
   - [`cover_fixed_point`](@ref)
-  - [`coverage_reduction`](@ref)
+  - [`coverage_finaliser_reduction`](@ref)
   - [`optimise`](@ref)
   - [`_optimise`](@ref)
 """
 function _optimise(bcrp::BestConstantRebalancedPortfolio, rd::ReturnsResult; kwargs...)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     bcrp = reset_time_dependent_estimator(bcrp)
-    # The fee is resolved on the caller's own universe before `coverage_reduction` below
-    # narrows `sets`, and placed on the axes the mask leaves after it.
+    # The fee is resolved on the caller's own universe before the reduction below narrows
+    # `sets`, and placed on the axes the mask leaves after it.
     Nf = size(rd.X, 2)
     # A weight, a bound and a fee take the element type of the returns.
     Tf = eltype(rd.X)
     fees = fees_constraints(bcrp.fees, bcrp.sets; strict = bcrp.strict, datatype = Tf)
     # This head fits no prior, so it derives the Coverage Universe of its own window and
     # reduces once, here, as `EqualWeighted` does. `NaiveOptimisationResult` expands back.
-    bcrp0, X0 = bcrp, rd.X
-    cmsk, bcrp, rd = coverage_reduction(bcrp, rd)
-    wf = investable_finaliser(bcrp0.wf, bcrp0.sets, bcrp0.strict, cmsk, X0)
+    cmsk, bcrp, rd, wf = coverage_finaliser_reduction(bcrp, rd)
     fees = investable_fees_view(fees, cmsk, Nf)
     X = one(eltype(rd.X)) .+ rd.X
     N = size(X, 2)
@@ -1532,6 +1619,26 @@ end
 function PreviousWeights(; w::Option{<:VecNum} = nothing, fees::Option{<:Fees} = nothing,
                          fb::TDO_Option{<:OptE_Opt} = nothing)::PreviousWeights
     return PreviousWeights(w, fees, fb)
+end
+# A `PreviousWeights` holds no weight finaliser, so its schedules are its fields and its
+# fallback alone.
+function is_time_dependent(opt::PreviousWeights)
+    return !isempty(time_dependent_fields(opt)) || is_time_dependent(opt.fb)
+end
+function assert_time_dependent_fold_count(opt::PreviousWeights, n::Integer,
+                                          all_binds::Bool = true)::Nothing
+    assert_time_dependent_fields_fold_count(opt, n, all_binds)
+    assert_time_dependent_fold_count(opt.fb, n, all_binds)
+    return nothing
+end
+function update_time_dependent_estimator(opt::PreviousWeights, ctx::TimeDependentContext,
+                                         all_binds::Bool = true)
+    if !is_time_dependent(opt)
+        return opt
+    end
+    opt = update_time_dependent_fields(opt, ctx, all_binds)
+    return rebuild_struct(opt,
+                          (; fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
 end
 function needs_previous_weights(::PreviousWeights)
     return true

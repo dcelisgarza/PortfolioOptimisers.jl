@@ -995,13 +995,14 @@ end
                                  4), q4, w4)
         @test isapprox(wch, wf; atol = 1e-5)
         Sind = [1.0 0.9 0.0 0.0; 0.9 1.0 0.9 0.0; 0.0 0.9 1.0 0.0; 0.0 0.0 0.0 1.0] .* 1e-4
-        @test_throws PosDefException po.project(EuclideanProjection(),
-                                                resolve(ProgrammeAllocationSet(; slv = slv,
-                                                                               r = Variance(;
-                                                                                            sigma = Sind,
-                                                                                            settings = RiskMeasureSettings(;
-                                                                                                                           ub = 1e-5))),
-                                                        4), q4, w4)
+        # An indefinite matrix has no square root, so the step holds its book, as for a
+        # ceiling with no value over the rows of the step (#2739).
+        st = po.ProjectionStep(; ts = 1)
+        rind = Variance(; sigma = Sind, settings = RiskMeasureSettings(; ub = 1e-5))
+        @test po.project(EuclideanProjection(),
+                         resolve(ProgrammeAllocationSet(; slv = slv, r = rind), 4), q4, w4,
+                         nothing, st) == w4
+        @test occursin("its smallest eigenvalue is", only(st.held).reason)
         # The refusals of a ceiling that is not one number.
         @test isnothing(po.assert_risk_ceiling(nothing))
         @test_throws ArgumentError po.assert_risk_ceiling(ConditionalValueatRisk())
@@ -2926,6 +2927,48 @@ PortfolioOptimisers.pipe_reads(::RowsUserSpace) = (:returns,)
         # The first step is held, so it keeps the start.
         @test all(w -> iszero(w[6]), Wo[2:end]) && all(w -> iszero(w[6]), Wn[2:31])
         @test any(w -> w[6] > 1e-6, Wn[32:end])
+    end
+    @testset "A graph reader of the rows fits no prior (#2654)" begin
+        # A centrality or phylogeny estimator reads every row and no prior, unless it states
+        # `x_src = PriorSource()`. So the set fits no prior for it, and the prior leaves the
+        # group of the head. The reader needs two rows for a correlation.
+        cc = CentralityConstraint()
+        for kw in ((; cte = cc), (; ple = SemiDefinitePhylogenyEstimator()))
+            gs = ProgrammeAllocationSet(; slv = slv, kw...)
+            @test !po.set_reads_prior(gs) && isnothing(po.rows_needed(gs))
+            @test isnothing(po.allocation_set_prior(gs, vw(fd, 1:10)))
+            @test_throws ArgumentError po.allocation_set_prior(gs, nothing)
+            @test occursin("correlation of one observation",
+                           first(po.allocation_set_ready(gs, vw(fd, 1:1))))
+            @test po.allocation_set_ready(gs, vw(fd, 1:2)) == (nothing, nothing)
+            @test !any(p -> endswith(p, "pe"), po.group_frames(OPS(; set = gs)).raw)
+        end
+        gp = ProgrammeAllocationSet(; slv = slv,
+                                    cte = CentralityConstraint(; x_src = PriorSource()))
+        @test po.set_reads_prior(gp)
+        # On a static panel the prior of the set reads the rows as they are, so the reader of
+        # the rows gives the book of the reader of the prior, step by step.
+        md = MirrorDescent(; proj = EuclideanProjection())
+        for alg in (ExponentiatedGradient(), md)
+            Wr, _, hr = walk(ProgrammeAllocationSet(; slv = slv, cte = cc), fd; alg = alg)
+            Wp, _, hp = walk(gp, fd; alg = alg)
+            @test Wr == Wp
+            @test hr == hp && hr[1] && !any(hr[2:end])
+        end
+        # A plain reader leaves the asset F out while the rows hold its gap. The plain prior of
+        # the earlier rule left F out of a mask-aware reader at every step. The reader reads
+        # the cells of F that it observes, so the set now keeps F once F lists.
+        Wl, _, _ = walk(ProgrammeAllocationSet(; slv = slv, cte = cc), late; alg = md)
+        @test all(w -> iszero(w[6]), Wl[2:end])
+        ce = PortfolioOptimisersCovariance(; ce = Covariance(; cvg = CoveragePolicy()))
+        aware = CentralityConstraint(;
+                                     A = CentralityEstimator(;
+                                                             pl = NetworkEstimator(;
+                                                                                   ce = ce)),
+                                     B = MeanValue(), comp = <=)
+        Wa, _, ha = walk(ProgrammeAllocationSet(; slv = slv, cte = aware), late; alg = md)
+        @test count(ha) == 1
+        @test all(w -> iszero(w[6]), Wa[2:31]) && any(w -> w[6] > 1e-6, Wa[32:end])
     end
 end
 

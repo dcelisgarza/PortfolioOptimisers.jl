@@ -37,6 +37,7 @@ nothing_scalar_array_selector
 deferred_factors
 CoskewnessFit
 fit_deferred_quantity
+checked_deferred_estimator
 deferred_quantity
 fan_out_slot
 fan_out_pe

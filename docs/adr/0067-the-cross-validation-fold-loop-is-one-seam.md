@@ -624,3 +624,49 @@ call on a new optimiser type does not go to zero. The narrow folds remove the co
 400 ms that a fold type for each optimiser costs. The 10 to 30 ms that stay are the methods that
 the run-time dispatch on `res` compiles for the new Result type, and the erased folds compile the
 same methods. A warm call keeps the time of the erased folds.
+
+## Amendment (2026-12-08)
+
+Issue #2697. `eoc` of `LowOrderPrior` and of `HighOrderPrior` keeps a declared type, but the
+type is narrow: `Tuple{Union{Nothing, TE}, Union{Nothing, TE}}`, where `TE` is a new first type
+parameter, the element type of `mu` and `sigma`. The constructor converts each count that is not
+`nothing` to `TE`. `ss_gaps` of `LowOrderPrior` leaves the type parameters too, and its field
+type is `Union{Nothing, BitVector}`. The decision of the amendment of 2026-11-18 holds: no value
+decides a type parameter of a prior result.
+
+### Why the field type changes
+
+The declared type `Tuple{Option{<:Real}, Option{<:Real}}` holds any real count. A read of the
+field infers that abstract tuple, so a rebuild that reads every field, `reconstruct_prior`,
+inferred an abstract `NamedTuple` and an abstract prior result. 512845d5bd3 gave the rebuild a
+form that reads one field at a time. `ss_gaps` was still a type parameter whose value decides it,
+`Nothing` or `BitVector`, so a refit that may or may not mark a gap inferred two prior types for
+each other cause. The parameter `TE` is fixed by the data and not by a value, as the parameters
+`T` and `H` of `ClusterNode` are fixed by the id and the height of the node.
+
+### What the measure gives
+
+Each form ran in a fresh process with one thread, on a host that ran the tests of other sessions
+(a load of 3 to 7), three rounds in alternation, after one round of warm-up. The bytes and the
+inferred types are the same in every round. `base` is `origin/dev` 4c1da8b65e1. `M` puts `eoc`
+into the type parameters with `typeof`, `C` is this amendment, and `K` stores every count and no
+`nothing`.
+
+| Path | base | M | C | K |
+| :--- | ---: | ---: | ---: | ---: |
+| `prior(pe)` of an online `EmpiricalPrior`, bytes | 9016 | 9064 | 9128 | 8872 |
+| the refit `prior(pe, state)` of it, inferred | abstract | abstract | 3 concrete | abstract |
+| batch `prior(EmpiricalPrior(), X)`, inferred | 2 concrete | abstract | 2 concrete | 2 concrete |
+| `prior(pe)` of an online `EntropyPoolingPrior`, stamp bytes | 112 | 112 | 112 | 112 |
+| `prior(pe)` of an online `FactorPrior`, stamp bytes | 160 | 160 | 160 | 160 |
+| `forward_prior` of a `FactorPrior` result, bytes | 1968 | 656 | 2048 | 672 |
+| distinct concrete `LowOrderPrior` types compiled | 17 | 18 | 13 | 29 |
+| first `prior(EmpiricalPrior(), X)` in a fresh process, minimum | 5.74 s | 6.04 s | 5.79 s | 6.14 s |
+
+`M` gives the batch prior a free type parameter again, the loss of #2186. `K` changes what `eoc`
+states. `C` keeps the `nothing` of a count equal to the rows, and gives the refit a union of
+concrete types. It costs 0 to 112 bytes on a call, under 1.3 %, because a union of three prior
+types is boxed where the abstract type was boxed once. The stamps of `EntropyPoolingPrior` and of
+`FactorPrior` do not move in any form. Their batch fits infer abstract moments for other causes:
+the orientation `dims` that the fit reads at run time, the weights of an entropy pooling stage
+that solves and of one that does not, and the masked and the full regression of a factor prior.

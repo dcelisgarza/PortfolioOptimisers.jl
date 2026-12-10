@@ -465,7 +465,7 @@ DistributionValueatRisk
     """
     dist
     """
-    Square-root algorithm of the covariance matrix that the cone of the parametric quantile reads when no `chol` is at hand, or `nothing` for the plain Cholesky factor, which raises a `LinearAlgebra.PosDefException` on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm.
+    Square-root algorithm of the covariance matrix that the cone of the parametric quantile reads when no `chol` is at hand, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm.
     """
     mtx_sqrt
     function DistributionValueatRisk(mu::Option{<:MuSlot}, sigma::Option{<:SigmaSlot},
@@ -786,7 +786,7 @@ function (r::ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk})(w::Vec
                                                                           ::Any = nothing)
     alg = r.alg
     z = compute_value_at_risk_z(alg.dist, r.alpha)
-    return -LinearAlgebra.dot(alg.mu, w) + z * sqrt(LinearAlgebra.dot(w, alg.sigma, w))
+    return -LinearAlgebra.dot(alg.mu, w) + z * sqrt(checked_quadratic_form(w, alg.sigma))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1027,7 +1027,7 @@ function (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:DistributionValueatR
     alg = r.alg
     z_l = compute_value_at_risk_z(alg.dist, r.alpha)
     z_h = compute_value_at_risk_cz(alg.dist, r.beta)
-    return (z_l - z_h) * sqrt(LinearAlgebra.dot(w, alg.sigma, w))
+    return (z_l - z_h) * sqrt(checked_quadratic_form(w, alg.sigma))
 end
 """
 $(DocStringExtensions.TYPEDEF)

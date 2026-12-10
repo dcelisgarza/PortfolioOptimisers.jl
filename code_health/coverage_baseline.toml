@@ -3,7 +3,7 @@
 # A file with no lcov record has no executable line and records zero of both.
 
 [provenance]
-julia = "1.13.4"
+julia = "1.13.5"
 commit = "391be5e"
 
 [file]
@@ -438,11 +438,12 @@ commit = "391be5e"
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { lines = 110, misses = 0 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { lines = 102, misses = 0 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { lines = 23, misses = 8 }
-"src/17_Optimisation/09_OnlineOptimisation.jl" = { lines = 181, misses = 0 }
+"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { lines = 143, misses = 0 }
+"src/17_Optimisation/09_OnlineOptimisation_b.jl" = { lines = 38, misses = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { lines = 159, misses = 1 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { lines = 100, misses = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { lines = 148, misses = 0 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { lines = 208, misses = 1 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { lines = 208, misses = 2 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { lines = 121, misses = 1 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { lines = 179, misses = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { lines = 176, misses = 0 }

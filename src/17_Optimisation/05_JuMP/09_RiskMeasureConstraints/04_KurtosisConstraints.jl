@@ -25,7 +25,7 @@ Where:
 
 # Validation
 
-  - The projected matrix has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`.
+  - The projected matrix has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref).
 
 # Returns
 
@@ -505,7 +505,7 @@ $(val_dict[:relax])
 # Validation
 
   - `r.kt` or `pr` holds a cokurtosis matrix. [`assert_high_order_quantity`](@ref) raises an `ArgumentError` otherwise.
-  - The projected matrix has a square root under `r.mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`.
+  - The projected matrix has a square root under `r.mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref).
 
 # Returns
 

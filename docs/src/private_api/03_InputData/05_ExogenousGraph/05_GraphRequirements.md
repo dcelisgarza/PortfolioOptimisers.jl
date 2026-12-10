@@ -12,4 +12,5 @@ PortfolioOptimisers.assert_consumer_graphs
 PortfolioOptimisers.assert_consumer_entry
 PortfolioOptimisers.graph_walk_path
 PortfolioOptimisers.assert_graph_walk
+PortfolioOptimisers.graph_walked
 ```

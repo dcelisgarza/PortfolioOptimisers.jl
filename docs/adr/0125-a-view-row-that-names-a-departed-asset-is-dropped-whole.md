@@ -333,3 +333,12 @@ The refusal is scoped to the two members whose views land on the **asset** axis.
   because a half that emptied still leaves the joint posterior conditioned by the other one, and
   `BayesianBlackLittermanPrior` does because its update is a precision sum with no estimation-error
   term for an empty ``\mathbf{P}`` to inflate.
+
+## Amendment (2026-12-09)
+
+The `consequence` of the first *Consequences* item belongs to the warning alone (#2719). A diagnostic
+under `strict = true` is an error, and the library dropped nothing before it threw, so the error
+ends at the name and the suggestion. `strict_diagnostic` appends the `consequence` to the
+warning as `"<msg>; <consequence>"`. `unknown_variable_msg` no longer takes a `consequence`. The
+warning of `get_linear_constraints` still ends in "row dropped", and the warning of `name_to_val!`
+still ends in "term dropped". The error of either says neither.

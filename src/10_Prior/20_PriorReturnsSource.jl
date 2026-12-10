@@ -277,8 +277,8 @@ function assert_graph_readable(x, X::MatNum)::Nothing
     return nothing
 end
 """
-    graph_reader_gaps(x, pr::AbstractPriorResult, rd::ReturnsResult) -> Option{BitVector}
-    graph_reader_gaps(xs::Union{Tuple, AbstractVector}, pr::AbstractPriorResult,
+    graph_reader_gaps(x, pr::Pr_RR, rd::ReturnsResult) -> Option{BitVector}
+    graph_reader_gaps(xs::Union{Tuple, AbstractVector}, pr::Pr_RR,
                       rd::ReturnsResult) -> Option{BitVector}
 
 Find the assets that hold a non-finite cell in the rows that the plain graph readers of a fit read.
@@ -295,7 +295,7 @@ The method that Julia selects is the algorithm.
 # Arguments
 
   - `x`: A graph reader, or a `Tuple` or a vector of graph readers.
-  - `pr`: The prior result of the fit, on the full asset universe.
+  - `pr`: The prior result of the fit, on the full asset universe. A fit with no prior passes its rows.
   - $(arg_dict[:rd])
 
 # Validation
@@ -312,14 +312,13 @@ The method that Julia selects is the algorithm.
   - [`plain_graph_reader`](@ref)
   - [`returns_matrix_picker`](@ref)
 """
-function graph_reader_gaps(x, pr::AbstractPriorResult, rd::ReturnsResult)
+function graph_reader_gaps(x, pr::Pr_RR, rd::ReturnsResult)
     if !plain_graph_reader(x)
         return nothing
     end
     return .!vec(all(isfinite, returns_matrix_picker(pr, rd, returns_source(x)); dims = 1))
 end
-function graph_reader_gaps(xs::Union{Tuple, AbstractVector}, pr::AbstractPriorResult,
-                           rd::ReturnsResult)
+function graph_reader_gaps(xs::Union{Tuple, AbstractVector}, pr::Pr_RR, rd::ReturnsResult)
     gap = nothing
     for x in xs
         g = graph_reader_gaps(x, pr, rd)
@@ -331,7 +330,7 @@ function graph_reader_gaps(xs::Union{Tuple, AbstractVector}, pr::AbstractPriorRe
     return gap
 end
 """
-    graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult,
+    graph_reader_mask(x, imsk::Option{<:BitVector}, pr::Pr_RR,
                       rd::ReturnsResult, strict::Bool,
                       owner::AbstractString = "this optimiser",
                       unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset()) -> Option{BitVector}
@@ -356,7 +355,7 @@ Every fit that calls [`feature_readable_mask`](@ref) calls this function on the 
 
   - `x`: A graph reader, or a `Tuple` or a vector of the graph readers of the fit.
   - `imsk`: The Investable Mask of the prior, or `nothing` when every asset is investable.
-  - `pr`: The prior result of the fit, on the full asset universe.
+  - `pr`: The prior result of the fit, on the full asset universe. A fit with no prior, such as the block of a [`ProgrammeAllocationSet`](@ref) that fits none, passes its rows.
   - $(arg_dict[:rd])
   - `strict`: The `strict` field of the optimiser. `true` refuses a gap in place of the warning.
   - `owner`: The owner of the readers, as the message names it. The mask of a block of a [`ProgrammeAllocationSet`](@ref), [`allocation_set_entry_mask`](@ref), gives `"the Allocation Set"`.
@@ -379,9 +378,8 @@ Every fit that calls [`feature_readable_mask`](@ref) calls this function on the 
   - [`feature_readable_mask`](@ref)
   - [`investable_reduction`](@ref)
 """
-function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult,
-                           rd::ReturnsResult, strict::Bool,
-                           owner::AbstractString = "this optimiser",
+function graph_reader_mask(x, imsk::Option{<:BitVector}, pr::Pr_RR, rd::ReturnsResult,
+                           strict::Bool, owner::AbstractString = "this optimiser",
                            unpriced::AbstractUnpricedAssetAlgorithm = DropUnpricedAsset())
     gap = graph_reader_gaps(x, pr, rd)
     if isnothing(gap)
@@ -411,12 +409,12 @@ function fit_rows_message(x::Union{AbstractPhylogenyEstimator, AbstractSeriation
     return fields_rows_message(x, X, pnl, active_mask)
 end
 """
-    graph_reader_rows_message(x, imsk::Option{<:BitVector}, pr::AbstractPriorResult,
+    graph_reader_rows_message(x, imsk::Option{<:BitVector}, pr::Pr_RR,
                               rd::ReturnsResult) -> Option{String}
-    graph_reader_rows_message(xs::Tuple, imsk::Option{<:BitVector}, pr::AbstractPriorResult,
+    graph_reader_rows_message(xs::Tuple, imsk::Option{<:BitVector}, pr::Pr_RR,
                               rd::ReturnsResult) -> Option{String}
     graph_reader_rows_message(xs::AbstractVector, imsk::Option{<:BitVector},
-                              pr::AbstractPriorResult, rd::ReturnsResult) -> Option{String}
+                              pr::Pr_RR, rd::ReturnsResult) -> Option{String}
 
 Return the first cause that stops a graph reader of a fit over the rows of its window, and `nothing` when no reader has one.
 
@@ -440,7 +438,7 @@ The method that Julia selects is the algorithm.
 
   - `x`: A graph reader, or a `Tuple` or a vector of the graph readers of the fit.
   - `imsk`: The Investable Mask of the fit, or `nothing` when every asset is investable.
-  - `pr`: The prior result of the fit, on the full asset universe.
+  - `pr`: The prior result of the fit, on the full asset universe. The returns data stand in for it when the fit holds no prior.
   - $(arg_dict[:rd])
 
 # Returns
@@ -459,8 +457,7 @@ function graph_reader_rows_message(x::Union{AbstractPhylogenyEstimator,
                                             AbstractCentralityEstimator,
                                             AbstractPhylogenyConstraintEstimator,
                                             CentralityConstraint},
-                                   imsk::Option{<:BitVector}, pr::AbstractPriorResult,
-                                   rd::ReturnsResult)
+                                   imsk::Option{<:BitVector}, pr::Pr_RR, rd::ReturnsResult)
     # The benchmark of an `ExcessSource` moves values only: a solve drops its gaps first
     # (`shared_series_solve`). So the rows of the source need no subtraction here.
     X = if reads_prior_returns(returns_source(x))
@@ -477,19 +474,18 @@ function graph_reader_rows_message(x::Union{AbstractPhylogenyEstimator,
     end
     return fit_rows_message(x, view(X, :, imsk))
 end
-function graph_reader_rows_message(::Any, ::Option{<:BitVector}, ::AbstractPriorResult,
-                                   ::ReturnsResult)
+function graph_reader_rows_message(::Any, ::Option{<:BitVector}, ::Pr_RR, ::ReturnsResult)
     return nothing
 end
 # A `map` reads each entry of a `Tuple` at its own type, so the readers of a fit, which have
 # different types, cost no dynamic dispatch.
-function graph_reader_rows_message(xs::Tuple, imsk::Option{<:BitVector},
-                                   pr::AbstractPriorResult, rd::ReturnsResult)
+function graph_reader_rows_message(xs::Tuple, imsk::Option{<:BitVector}, pr::Pr_RR,
+                                   rd::ReturnsResult)
     msgs = map(x -> graph_reader_rows_message(x, imsk, pr, rd), xs)
     return foldl((a, b) -> isnothing(a) ? b : a, msgs; init = nothing)
 end
-function graph_reader_rows_message(xs::AbstractVector, imsk::Option{<:BitVector},
-                                   pr::AbstractPriorResult, rd::ReturnsResult)
+function graph_reader_rows_message(xs::AbstractVector, imsk::Option{<:BitVector}, pr::Pr_RR,
+                                   rd::ReturnsResult)
     for x in xs
         msg = graph_reader_rows_message(x, imsk, pr, rd)
         if !isnothing(msg)

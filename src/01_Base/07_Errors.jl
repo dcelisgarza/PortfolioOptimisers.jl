@@ -420,7 +420,7 @@ An asset is investable when its expected return and its variance are finite, see
 
 A prior does not raise the error. A prior over such a window returns the `NaN` estimate, and a prior that wraps it returns the `NaN` estimate too, see [`prices_no_asset`](@ref). A [`FactorPrior`](@ref) over a factor prior in its warm-up and a [`CrossSectionalFactorPrior`](@ref) whose factor prior determines no asset are examples. Only a consumer that needs an asset raises the error. [`investable_mask`](@ref) is such a consumer. A fit whose reader refuses every asset that the prior kept is another, see [`graph_reader_mask`](@ref), [`distance_reader_refusal_mask`](@ref) and [`feature_readable_mask`](@ref).
 
-A fit whose graph reader needs more observations than the window holds raises the error too, see [`graph_reader_rows_message`](@ref).
+A fit whose graph reader needs more observations than the window holds raises the error too, see [`graph_reader_rows_message`](@ref). A risk measure raises it when its Deferred Quantity needs more observations than the window holds. It also raises it when the prior estimator of that quantity prices no asset of the window, see [`fit_deferred_quantity`](@ref).
 
 The window can cover every asset, so the refusal is not the refusal of a window that covers no asset. A solve of [`optimise`](@ref) catches this error, as it catches that refusal, and returns an [`OptimisationFailure`](@ref), so the fallback chain runs, see [`covered_solve`](@ref). A direct call of [`investable_mask`](@ref) gets the error.
 
@@ -471,6 +471,8 @@ Ties, discrete returns and a window that is short against the number of assets g
 
 A weighted fit and a weighted risk measure divide by the sum of their observation weights. They have no value over a window where no observation weight is above zero, see [`fit_observation_weights`](@ref) and [`checked_observation_weights`](@ref). A view that cuts fixed weights to the observations of a window can give such weights, see [`shared_series_estimator`](@ref). A [`DynamicAbstractWeights`](@ref) that resolves to zeros on the window gives them too. The cause is a value of the window, not of the configuration. An estimator and a risk measure thus accept such weights at construction, and the fit or the evaluation raises.
 
+An estimator need not give a positive semidefinite covariance matrix, such as a `DistanceCovariance` on a short window. Such a matrix has no square root, and [`matrix_square_root`](@ref) raises this error. A solve that reads the square root, such as the cone of a [`Variance`](@ref), falls back. The value of a risk measure over such a matrix can be a negative variance, and [`checked_quadratic_form`](@ref) raises this error there too.
+
 A prior catches this error from the fit of its moments. It returns the `NaN` estimate with a warning that names the cause, see [`warned_no_asset_prior`](@ref). A solve over that prior fails, and its fallback chain runs.
 
 A solve of [`optimise`](@ref) catches the error from a reader of the fit too, such as the covariance of a clustering, see [`covered_solve`](@ref). It catches the error from a risk measure of the solve as well. It then returns an [`OptimisationFailure`](@ref), and its fallback chain runs. A direct call of `cov`, `mean` or `fit` on the estimator, or of the risk measure or of [`expected_risk`](@ref), gets the error.
@@ -503,6 +505,8 @@ Stacktrace:
   - [`fit_observation_weights`](@ref)
   - [`checked_observation_weights`](@ref)
   - [`covered_solve`](@ref)
+  - [`matrix_square_root`](@ref)
+  - [`checked_quadratic_form`](@ref)
   - [`OptimisationFailure`](@ref)
   - [`TylerCovariance`](@ref)
   - [`MCDCovariance`](@ref)

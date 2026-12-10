@@ -607,7 +607,7 @@ end
 
 Return `estimate` from the enclosing function when the inner result `inner` of a composite prior prices no asset.
 
-A composite prior fits an inner prior, and computes its own result from the inner result. A view, a lift through a regression and a factorisation all read the moments of the inner result. An inner result that prices no asset, see [`prices_no_asset`](@ref), has no finite moment for these steps. A factorisation then raises a LAPACK error that names no cause. The composite prior gives the `NaN` estimate instead, as an [`EmpiricalPrior`](@ref) in its warm-up does. Only a consumer that needs an asset raises, through [`investable_mask`](@ref).
+A composite prior fits an inner prior, and computes its own result from the inner result. A view, a lift through a regression and a factorisation all read the moments of the inner result. An inner result that prices no asset, see [`prices_no_asset`](@ref), has no finite moment for these steps. A step that repairs or factorises the covariance matrix then raises an error that does not name the inner prior. The composite prior gives the `NaN` estimate instead, as an [`EmpiricalPrior`](@ref) in its warm-up does. Only a consumer that needs an asset raises, through [`investable_mask`](@ref).
 
 Every composite prior writes this check with this macro, before the first step that reads the inner result. The check is written once, and each call expands to the same `if` and `return` in the body of the caller. A function call in its place costs each fit a few hundred bytes. The inner result and the asset returns are often a union of types, and such a call dispatches at run time.
 

@@ -1658,8 +1658,9 @@ end
         catch e
             e
         end
-        @test err.msg == PO.unknown_variable_msg("C", partial.nx, :nx;
-                                                 consequence = "the window must contain the whole fitted universe")
+        @test err.msg ==
+              PO.unknown_variable_msg("C", partial.nx, :nx) *
+              "; the window must contain the whole fitted universe"
         @test occursin("`C`", err.msg)
         @test occursin("2 assets", err.msg)
         @test !occursin(r"\bA\b", err.msg)

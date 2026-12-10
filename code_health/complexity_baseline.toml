@@ -2,10 +2,10 @@
 # The maximum over the definitions in the file binds.
 
 [provenance]
-julia = "1.13.4"
+julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "f51dbe2fecb"
+commit = "766480b4d88"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -269,7 +269,7 @@ commit = "f51dbe2fecb"
 "src/09_ConstraintGeneration/12_PositionConstraintGeneration.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }
 "src/10_Prior/01_Base_Prior.jl" = { cyc = 10, cog = 7, arg = 15, macros = ["@forward_properties"] }
 "src/10_Prior/02_EmpiricalPrior.jl" = { cyc = 4, cog = 4, arg = 8, macros = ["@propagatable"] }
-"src/10_Prior/03_FactorPrior.jl" = { cyc = 6, cog = 8, arg = 13, macros = ["@forward_properties", "@propagatable"] }
+"src/10_Prior/03_FactorPrior.jl" = { cyc = 7, cog = 11, arg = 13, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/04_HighOrderPrior.jl" = { cyc = 12, cog = 25, arg = 6, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { cyc = 11, cog = 21, arg = 6, macros = [] }
 "src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { cyc = 8, cog = 10, arg = 10, macros = ["@forward_properties", "@propagatable"] }
@@ -377,7 +377,7 @@ commit = "f51dbe2fecb"
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { cyc = 4, cog = 4, arg = 10, macros = ["@propagatable"] }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { cyc = 3, cog = 2, arg = 8, macros = ["@forward_properties", "@propagatable"] }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { cyc = 6, cog = 9, arg = 8, macros = ["@pipe_delegates", "@pipe_route_sigma_ucs", "@propagatable"] }
-"src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { cyc = 11, cog = 20, arg = 10, macros = ["@propagatable"] }
+"src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { cyc = 11, cog = 16, arg = 10, macros = ["@propagatable"] }
 "src/17_Optimisation/04_Hierarchical/04_HierarchicalEqualRiskContribution.jl" = { cyc = 8, cog = 13, arg = 8, macros = ["@propagatable"] }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/01_JuMPOptimisationTypes.jl" = { cyc = 3, cog = 2, arg = 5, macros = [] }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/02_JuMPModelAccessors.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }
@@ -439,7 +439,8 @@ commit = "f51dbe2fecb"
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { cyc = 6, cog = 9, arg = 11, macros = ["@propagatable"] }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { cyc = 9, cog = 14, arg = 7, macros = ["@propagatable"] }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { cyc = 2, cog = 2, arg = 2, macros = [] }
-"src/17_Optimisation/09_OnlineOptimisation.jl" = { cyc = 5, cog = 5, arg = 6, macros = [] }
+"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { cyc = 5, cog = 4, arg = 6, macros = [] }
+"src/17_Optimisation/09_OnlineOptimisation_b.jl" = { cyc = 4, cog = 5, arg = 3, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { cyc = 7, cog = 7, arg = 9, macros = ["@propagatable"] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { cyc = 4, cog = 4, arg = 10, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { cyc = 4, cog = 3, arg = 8, macros = [] }
@@ -470,7 +471,7 @@ commit = "f51dbe2fecb"
 "src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { cyc = 3, cog = 3, arg = 11, macros = [] }
 "src/19_FactorAttribution/03_FactorAttributionRealisedMethods.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/20_AssetSelection.jl" = { cyc = 7, cog = 11, arg = 4, macros = [] }
-"src/21_Pipeline/01_Base_Pipeline.jl" = { cyc = 5, cog = 6, arg = 8, macros = [] }
+"src/21_Pipeline/01_Base_Pipeline.jl" = { cyc = 5, cog = 8, arg = 8, macros = [] }
 "src/21_Pipeline/02_StepExecution.jl" = { cyc = 7, cog = 9, arg = 5, macros = [] }
 "src/21_Pipeline/03_Pipeline.jl" = { cyc = 7, cog = 12, arg = 10, macros = ["@forward_properties"] }
 "src/21_Pipeline/04_PredictionCV.jl" = { cyc = 4, cog = 5, arg = 13, macros = [] }

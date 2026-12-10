@@ -1076,12 +1076,27 @@ end
                                                                                    sred))
     @test_throws ArgumentError PortfolioOptimisers.get_linear_constraints(zz, sred;
                                                                           strict = true)
-    # The message says what the failure cost, and the unit differs by shape.
-    @test occursin("row dropped",
-                   PortfolioOptimisers.unknown_variable_msg("zz", nx[keep], "nx";
-                                                            consequence = "row dropped"))
-    @test occursin("term dropped",
-                   PortfolioOptimisers.unknown_variable_msg("zz", nx[keep], "nx"))
+    # The message states the failure alone. The warning adds what the library did, and the
+    # unit differs by shape (#2719).
+    @test !occursin("dropped",
+                    PortfolioOptimisers.unknown_variable_msg("zz", nx[keep], "nx"))
+    # A term: the warning says `term dropped`, and the strict error ends at the name (#2719).
+    tarr = zeros(length(nx[keep]))
+    tlog, = Test.collect_test_logs() do
+        return PortfolioOptimisers.name_to_val!(nx[keep], Dict{String, Vector{String}}(),
+                                                "zz", 0.1, tarr, false, "nx")
+    end
+    @test occursin("not in asset universe", only(tlog).message)
+    @test endswith(only(tlog).message, "; term dropped")
+    terr = try
+        PortfolioOptimisers.name_to_val!(nx[keep], Dict{String, Vector{String}}(), "zz",
+                                         0.1, tarr, true, "nx")
+    catch e
+        e
+    end
+    @test terr isa ArgumentError
+    @test occursin("not in asset universe", terr.msg)
+    @test !occursin("dropped", terr.msg)
 end
 
 @testset "The departure ledger records what a drop cost, and nothing when nobody collects" begin
@@ -1812,7 +1827,8 @@ end
     @test occursin("view `", msg)
     @test occursin("resolved every name against the universe (3 assets under key `nx`)",
                    msg)
-    @test occursin("still summed to zero, so it constrains nothing; row dropped", msg)
+    @test occursin("still summed to zero, so it constrains nothing", msg)
+    @test !occursin("dropped", msg)
     @test !occursin("matched no", msg)
 end
 
@@ -2269,6 +2285,45 @@ end
     # would run twice. The macro takes the name of a local alone.
     # `@macroexpand` resolves the module at expansion, so it names the global module.
     @test_throws ArgumentError @macroexpand PortfolioOptimisers.@return_no_asset_estimate(prior(cp))
+end
+# A factor prior that a user writes, whose covariance is indefinite, as that of a
+# `DistanceCovariance` on a short window can be.
+struct IndefiniteFactorPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+function PortfolioOptimisers.prior(::IndefiniteFactorPrior, X::PortfolioOptimisers.MatNum,
+                                   F::Union{Nothing, PortfolioOptimisers.MatNum} = nothing,
+                                   pnl = nothing; kwargs...)
+    sigma = fill(-0.65e-4, size(X, 2), size(X, 2))
+    sigma[diagind(sigma)] .= 1e-4
+    return PortfolioOptimisers.forward_prior(prior(EmpiricalPrior(), X); sigma = sigma,
+                                             chol = nothing)
+end
+@testset "A composite prior over a `FactorPrior` whose factor covariance has no square root gives the `NaN` estimate (#2596, #2739)" begin
+    PO = PortfolioOptimisers
+    # The lift of the inner prior finds no square root, so the inner prior gives the `NaN`
+    # estimate in its own step. The check of each composite over it reads that estimate.
+    sw = UniverseSets(; dict = Dict("nx" => nx, "nf" => nf))
+    fp = FactorPrior(; pe = IndefiniteFactorPrior())
+    av = LinearConstraintEstimator(; val = "a == 0.001")
+    fv = LinearConstraintEstimator(; val = "f1 == 0.001")
+    epv = LinearConstraintEstimator(; val = "a >= 0.001")
+    quiet(f) = with_logger(f, NullLogger())
+    inner = @test_logs (:warn, r"matrix has no square root") match_mode = :any prior(fp, rd)
+    @test PO.prices_no_asset(inner)
+    composites = (BlackLittermanPrior(; pe = fp, views = av, sets = sw),
+                  BayesianBlackLittermanPrior(; pe = fp, views = fv, sets = sw),
+                  EntropyPoolingPrior(; pe = fp, sets = sw, mu_views = epv),
+                  MeucciEntropyPoolingPrior(; pe = fp, sets = sw, mu_views = epv),
+                  HighOrderFactorPriorEstimator(; pe = fp))
+    @testset "$(nameof(typeof(pe)))" for pe in composites
+        prc = quiet(() -> prior(pe, rd))
+        @test PO.prices_no_asset(prc)
+        @test isequal(prc.mu, inner.mu)
+        @test isequal(prc.sigma, inner.sigma)
+        res = quiet(() -> optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv),
+                                            fb = EqualWeighted()), rd))
+        @test res.w ≈ fill(inv(N), N)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    end
 end
 @testset "A factor family over a window of one row gives the `NaN` estimate, so a solve falls back (#2597)" begin
     PO = PortfolioOptimisers

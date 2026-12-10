@@ -104,8 +104,8 @@ function first_duplicate(xs)
     return nothing
 end
 """
-    unknown_variable_msg(v, nx, key; candidates = nx, axis::AbstractString = "asset",
-                         consequence::AbstractString = "term dropped") -> String
+    unknown_variable_msg(v, nx, key; candidates = nx,
+                         axis::AbstractString = "asset") -> String
 
 Build the warning or error text for a constraint or view variable `v` that is not in the universe `nx`, which the asset sets hold under `key`. The message names the variable and the size of the universe, and never the full universe. It ends with a [`did_you_mean`](@ref) suggestion when a close match exists.
 
@@ -113,7 +113,7 @@ Build the warning or error text for a constraint or view variable `v` that is no
 
 `axis` names the universe that the function searched for the variable. The default is `"asset"`, because each constraint resolved against the assets before [`ExposureConstraintEstimator`](@ref) existed. A re-based constraint resolves its names against the factor universe and passes `"factor"`, so the message names the axis that the user wrote in.
 
-`consequence` states what the failure removed, because the unit that the library drops depends on the shape. A value with the name as its key loses only that entry. [`name_to_val!`](@ref) is that case, and it uses the default `"term dropped"`. A row is one statement over many names with one right-hand side, so the library drops the whole row. A fit of `a + c == 0.05` as `a == 0.05` states a constraint that the caller did not write. [`get_linear_constraints`](@ref) passes `"row dropped"`. The text "term dropped" in that case sent a reader to look for a row that the library still fitted.
+The message ends at the name and the suggestion. It does not state what the library did, because an error under `strict` did nothing but throw. The caller passes `consequence` to [`strict_diagnostic`](@ref), which appends it to the warning alone. The unit that the library drops depends on the shape. A value with the name as its key loses only that entry, and [`name_to_val!`](@ref) states `"term dropped"`. A row is one statement over many names with one right-hand side, so the library drops the whole row. A fit of `a + c == 0.05` as `a == 0.05` states a constraint that the caller did not write. [`get_linear_constraints`](@ref) states `"row dropped"`.
 
 [`get_linear_constraints`](@ref), the generation of Black-Litterman views, the generation of entropy-pooling views and [`name_to_val!`](@ref) all call this function. The text of the message, and the rule that it leaks no data, are thus in one place.
 
@@ -124,7 +124,6 @@ Build the warning or error text for a constraint or view variable `v` that is no
   - `key`: The key of the universe in the asset sets.
   - `candidates = nx`: The names that the function searches for the typo suggestion.
   - `axis::AbstractString = "asset"`: The name of the universe that the function searched.
-  - `consequence::AbstractString = "term dropped"`: What the failure removed. It is `"row dropped"` where the row is the unit.
 
 # Returns
 
@@ -136,9 +135,8 @@ Build the warning or error text for a constraint or view variable `v` that is no
   - [`empty_row_msg`](@ref)
   - [`empty_projected_row_msg`](@ref)
 """
-function unknown_variable_msg(v, nx, key; candidates = nx, axis::AbstractString = "asset",
-                              consequence::AbstractString = "term dropped")
-    return "variable `$(v)` not in $(axis) universe ($(length(nx)) $(axis)s under key `$(key)`); $(consequence)" *
+function unknown_variable_msg(v, nx, key; candidates = nx, axis::AbstractString = "asset")
+    return "variable `$(v)` not in $(axis) universe ($(length(nx)) $(axis)s under key `$(key)`)" *
            did_you_mean(string(v), candidates)
 end
 """
@@ -147,7 +145,7 @@ end
 
 Build the warning or error text for a parsed equation `eqn` whose names all resolved against the universe `nx`, which the asset sets hold under `key`, but whose row is all zero. The library drops that row. The message names the equation and the size of the universe, and never the full universe or the parsed struct. `noun` is `"constraint"` for a linear constraint or `"view"` for a Black-Litterman or an entropy pooling view. `axis` names the universe, as in [`unknown_variable_msg`](@ref).
 
-A name that is not in the universe never gets to this message. The row is the unit, so a name that does not resolve removes the whole row at that name, and [`unknown_variable_msg`](@ref) reports it with `consequence = "row dropped"`. A row that gets to this message summed to zero for a different reason. Its coefficients cancel, as in `A - A == 0.0`, which parses to the single term `0.0*A`. Or the row holds no variable, as in `1 == 0.004`. A typo message for either case sends the user to look for a typo that does not exist. [`empty_projected_row_msg`](@ref) and [`zero_centrality_msg`](@ref) follow the same rule.
+A name that is not in the universe never gets to this message. The row is the unit, so a name that does not resolve removes the whole row at that name, and [`unknown_variable_msg`](@ref) reports it. A row that gets to this message summed to zero for a different reason. Its coefficients cancel, as in `A - A == 0.0`, which parses to the single term `0.0*A`. Or the row holds no variable, as in `1 == 0.004`. A typo message for either case sends the user to look for a typo that does not exist. [`empty_projected_row_msg`](@ref) and [`zero_centrality_msg`](@ref) follow the same rule.
 
 [`get_linear_constraints`](@ref), the generation of Black-Litterman views, and the covariance and correlation views of entropy pooling ([`ep_cov_views!`](@ref), [`ep_rho_views!`](@ref)) call this function.
 
@@ -170,7 +168,7 @@ A name that is not in the universe never gets to this message. The row is the un
 """
 function empty_row_msg(eqn, nx, key; noun::AbstractString = "constraint",
                        axis::AbstractString = "asset")
-    return "$(noun) `$(eqn)` resolved every name against the universe ($(length(nx)) $(axis)s under key `$(key)`) and still summed to zero, so it constrains nothing; row dropped"
+    return "$(noun) `$(eqn)` resolved every name against the universe ($(length(nx)) $(axis)s under key `$(key)`) and still summed to zero, so it constrains nothing"
 end
 """
     empty_projected_row_msg(eqn, nf, key, n; noun::AbstractString = "constraint",
@@ -200,7 +198,7 @@ This failure occurs only under a re-basis, and it is different from the failure 
 """
 function empty_projected_row_msg(eqn, nf, key, n; noun::AbstractString = "constraint",
                                  axis::AbstractString = "factor")
-    return "$(noun) `$(eqn)` resolved against the $(axis) universe ($(length(nf)) $(axis)s under key `$(key)`) but projected to an all-zero row over $(n) assets: every matched $(axis) has zero loadings; row dropped"
+    return "$(noun) `$(eqn)` resolved against the $(axis) universe ($(length(nf)) $(axis)s under key `$(key)`) but projected to an all-zero row over $(n) assets: every matched $(axis) has zero loadings"
 end
 """
     zero_centrality_msg(alg, n) -> String
@@ -232,7 +230,7 @@ function zero_centrality_msg(alg, n)
     else
         "all $(n) entries of its centrality vector are zero"
     end
-    return "centrality constraint under `$(nameof(typeof(alg)))` contributes no row because $(cause): the row it would build does not depend on the weights; row dropped"
+    return "centrality constraint under `$(nameof(typeof(alg)))` contributes no row because $(cause): the row it would build does not depend on the weights"
 end
 """
     gross_budget_bounds_msg(lb, ub) -> String
@@ -270,7 +268,8 @@ function gross_budget_bounds_msg(lb, ub)
 end
 """
     strict_diagnostic(msg::AbstractString, strict::Bool; id,
-                      exception::Type{<:Exception} = ArgumentError) -> Nothing
+                      exception::Type{<:Exception} = ArgumentError,
+                      consequence::Union{Nothing, AbstractString} = nothing) -> Nothing
 
 Report a case in which the library goes on with a defined meaning. Under `strict`, throw an `exception`. In the other case, log a warning and go on.
 
@@ -278,12 +277,15 @@ A builder of linear constraint rows passes `exception = IsZeroError` when it dro
 
 `strict` governs a diagnostic. A diagnostic is a case in which the library can go on with a defined meaning, and says so with a warning. Under `strict`, it raises. Examples are a name that resolves against nothing, a row with no information, and a held pair with no return. The list is open, and a new case joins it with a call to this function. Where the library has no meaning to use, it always throws, and `strict` does not govern the case. A case that the library records with no diagnostic is not governed by `strict` either. Every diagnostic goes through this function, so one edit changes the strictness for all of them.
 
+`consequence` states what the library did, for example `"term dropped"` or `"row dropped"`. Only the warning carries it, as `"<msg>; <consequence>"`. An error states the failure and nothing else, because under `strict` the library dropped nothing. It threw.
+
 The warning passes `maxlog = log_limit(:warn)` and `_id = id`. The caller gives `id` through [`@log_id`](@ref), because only the caller knows its site and the stable parts of its message. The default `_id` is the line of this function, and every caller shares that line.
 
 # Algorithm
 
  1. Throw an `exception` that holds `msg` when `strict` is `true`. The call ends there.
- 2. Otherwise log `msg` as a warning, under the cap of [`log_limit`](@ref) and the `_id` of the caller, and return.
+ 2. Otherwise append `"; "` and `consequence` to `msg` when `consequence` is not `nothing`.
+ 3. Log the result as a warning under the cap of [`log_limit`](@ref) and the `_id` of the caller, and return.
 
 # Arguments
 
@@ -291,10 +293,11 @@ The warning passes `maxlog = log_limit(:warn)` and `_id = id`. The caller gives 
   - `strict`: If `true`, the function throws an `exception`. If `false`, it logs a warning.
   - `id`: The `_id` of the warning, which [`@log_id`](@ref) makes at the site of the caller.
   - `exception`: The exception type that `strict` throws. It is [`IsZeroError`](@ref) for a row whose coefficients are all zero, and `ArgumentError` in the other cases.
+  - `consequence`: What the library did with the case, for the warning alone. The error never holds it.
 
 # Validation
 
-  - The call raises an `exception` that holds `msg` when `strict` is `true`.
+  - The call raises an `exception` that holds `msg` alone when `strict` is `true`.
 
 # Returns
 
@@ -310,10 +313,12 @@ The warning passes `maxlog = log_limit(:warn)` and `_id = id`. The caller gives 
   - [`@log_id`](@ref)
 """
 function strict_diagnostic(msg::AbstractString, strict::Bool; id,
-                           exception::Type{<:Exception} = ArgumentError)::Nothing
+                           exception::Type{<:Exception} = ArgumentError,
+                           consequence::Union{Nothing, AbstractString} = nothing)::Nothing
     if strict
         throw(exception(msg))
     end
+    msg = isnothing(consequence) ? msg : "$(msg); $(consequence)"
     @warn(msg, maxlog = log_limit(:warn), _id = id)
     return nothing
 end
@@ -363,7 +368,7 @@ data, are thus in one place, next to [`unknown_variable_msg`](@ref) and [`empty_
 """
 function missing_group_assets_msg(group, missing_assets, nx, key)
     return "group `$(group)`: $(length(missing_assets)) member(s) not in asset universe " *
-           "($(length(nx)) assets under key `$(key)`): $(missing_assets); dropped" *
+           "($(length(nx)) assets under key `$(key)`): $(missing_assets)" *
            did_you_mean(string(first(missing_assets)), nx)
 end
 """

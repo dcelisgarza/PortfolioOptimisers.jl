@@ -162,7 +162,8 @@ end
               () -> EqualWeighted(; wf = TimeDependent([wfp])))
         @test_throws r"reads a prior" f()
     end
-    for kw in ((; cte = CentralityConstraint()), (; ple = IntegerPhylogenyEstimator()),
+    for kw in ((; cte = CentralityConstraint(; x_src = PriorSource())),
+               (; ple = IntegerPhylogenyEstimator(; x_src = PriorSource())),
                (;
                 lcse = ExposureConstraintEstimator(;
                                                    lce = LinearConstraintEstimator(;
@@ -170,6 +171,10 @@ end
                                                    space = FactorSpace(; re = StepwiseRegression()))),
                (; l2 = L2Regularisation(; val = ConcentrationRadius())))
         @test PO.block_reads_prior(JuMPWeightFinaliser(; slv = cslv, kw...).cbe)
+    end
+    # A graph reader that states no source reads the returns data, and no prior (#2625).
+    for kw in ((; cte = CentralityConstraint()), (; ple = IntegerPhylogenyEstimator()))
+        @test !PO.block_reads_prior(JuMPWeightFinaliser(; slv = cslv, kw...).cbe)
     end
     @test !PO.block_reads_prior(wf.cbe)
     @test_throws r"reads a prior" PO.opt_weight_bounds(wfp, WeightBounds(), fill(0.1, N))
@@ -710,4 +715,557 @@ end
     @test pipe.names == ("constraints", "opt")
     res = fit(pipe, fd)
     @test dot(M[:, 1], res.w) <= 0.2 + 1e-6
+end
+
+@testset "The prior of the finaliser serves a block that reads one" begin
+    # A finaliser that states its own prior `pe` fits it for a block that reads a prior, so
+    # a head that fits no prior takes the block, and the prior of the finaliser wins over the
+    # prior of the head (#2589). The oracle is the same row stated over the loadings of that
+    # prior, which reads no prior.
+    fx = ["A", "B", "C", "D", "E", "F"]
+    M = [1.0 0.0; 0.5 0.5; 0.0 1.0; 0.8 0.2; 0.2 0.8; 0.3 0.3]
+    F = 0.01 .* randn(StableRNG(5), 120, 2)
+    fd = ReturnsResult(; nx = fx,
+                       X = F * transpose(M) .+ 0.001 .* randn(StableRNG(6), 120, 6),
+                       nf = ["f1", "f2"], F = F)
+    fsets = UniverseSets(; dict = Dict("nx" => fx, "nf" => ["f1", "f2"]))
+    fac(re) = ExposureConstraintEstimator(;
+                                          lce = LinearConstraintEstimator(;
+                                                                          val = "f1 <= 0.4"),
+                                          space = FactorSpace(; re = re))
+    # The prior of the finaliser fits loadings that differ from those of the refit on the
+    # returns data, so a block that read no prior would give another book. The row binds,
+    # because the equal book has exposure 0.47.
+    pe = FactorPrior(; re = DimensionReductionRegression())
+    rr = prior(pe, fd).rr
+    @test dot(rr.M[:, 1], fill(1 / 6, 6)) > 0.45
+    wfp = JuMPWeightFinaliser(; slv = cslv, pe = pe, lcse = fac(StepwiseRegression()))
+    wfo = JuMPWeightFinaliser(; slv = cslv, lcse = fac(rr))
+    wfd = JuMPWeightFinaliser(; slv = cslv,
+                              lcse = fac(StepwiseRegression(; x_src = DataSource())))
+    @test PO.block_reads_prior(wfp.cbe)
+    @test !PO.block_reads_prior(wfo.cbe)
+    heads = (wf -> EqualWeighted(; sets = fsets, wf),
+             wf -> RandomWeighted(; sets = fsets, wf, seed = 3, rng = StableRNG(1)),
+             wf -> BestConstantRebalancedPortfolio(; sets = fsets, wf),
+             wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], sets = fsets,
+                         wf))
+    for h in heads
+        res = optimise(h(wfp), fd)
+        @test success(res)
+        @test isapprox(sum(res.w), 1; atol = tol)
+        @test dot(rr.M[:, 1], res.w) <= 0.4 + 1e-6
+        @test res.w == optimise(h(wfo), fd).w
+        @test res.w != optimise(h(wfd), fd).w
+    end
+    # The public verb, with no prior from the caller.
+    wi = fill(1 / 6, 6)
+    rc, w = PO.finalise_weight_bounds(wfp, WeightBounds(), wi, nothing, fd, fsets)
+    @test isa(rc, OptimisationSuccess)
+    @test w == last(PO.finalise_weight_bounds(wfo, WeightBounds(), wi, nothing, fd, fsets))
+    @test w != last(PO.finalise_weight_bounds(wfd, WeightBounds(), wi, nothing, fd, fsets))
+    # Its prior fits on the returns data, so the verb with no returns data refuses it.
+    @test_throws IsNothingError PO.opt_weight_bounds(wfp, WeightBounds(), wi)
+    # With no `pe`, the refusal stays, and names `pe`.
+    wf0 = JuMPWeightFinaliser(; slv = cslv, lcse = fac(StepwiseRegression()))
+    for h in heads
+        @test_throws r"reads a prior.*no prior `pe`" h(wf0)
+    end
+    @test_throws r"reads a prior.*no prior `pe`" PO.finalise_weight_bounds(wf0,
+                                                                           WeightBounds(),
+                                                                           wi, nothing, fd,
+                                                                           fsets)
+    # A head that fits its own prior: the block reads the prior of the finaliser, and not
+    # the prior of the head, which gives other loadings.
+    iv(wf) = InverseVolatility(; pe = FactorPrior(), sets = fsets, wf)
+    res = optimise(iv(wfp), fd)
+    @test success(res)
+    @test res.w == optimise(iv(wfo), fd).w
+    @test res.w != optimise(iv(wf0), fd).w
+    # A block that reads no prior never fits the prior of the finaliser.
+    wfn = JuMPWeightFinaliser(; slv = cslv, pe = FactorPrior(), card = 3)
+    @test !PO.block_reads_prior(wfn.cbe)
+    # The frame walk counts the prior of the finaliser only when the finaliser fits it.
+    @test PO.reader_frames(wfp, "wf", false).raw == ["wf.pe"]
+    @test isempty(PO.reader_frames(wfn, "wf", false).raw)
+    @test isempty(PO.reader_frames(wf0, "wf", false).raw)
+    # The prior of the finaliser follows the view at the asset axis.
+    @test :pe in PO.asset_axis_fields(wfp)
+    # A benchmark of the returns data pairs with the prior that the block reads: the prior
+    # of the finaliser when it states one, and the prior of the head otherwise.
+    trd = TrackingError(; tr = DataBenchmarkTracking(), err = 0.1)
+    pex = EmpiricalPrior(; x_src = ExcessSource())
+    @test_throws ArgumentError JuMPWeightFinaliser(; slv = cslv, pe = pex, tr = trd)
+    wfr = JuMPWeightFinaliser(; slv = cslv, pe = EmpiricalPrior(; x_src = DataSource()),
+                              tr = trd)
+    @test isa(InverseVolatility(; pe = pex, wf = wfr), InverseVolatility)
+    @test_throws ArgumentError InverseVolatility(; pe = pex,
+                                                 wf = JuMPWeightFinaliser(; slv = cslv,
+                                                                          tr = trd))
+    # A selector before a Blend views a member Pipeline, and the finaliser of its head fits
+    # its prior on the assets that the selector keeps, as an optimisation of the hand-cut
+    # view does. C has the largest variance, so the selector drops it.
+    Xc = copy(fd.X)
+    Xc[:, 3] .*= 10
+    fdc = ReturnsResult(; nx = fx, X = Xc, nf = ["f1", "f2"], F = fd.F)
+    pm = Pipeline(; steps = ("opt" => EqualWeighted(; sets = fsets, wf = wfp),))
+    sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 5))
+    resp = fit(Pipeline(; steps = ("sel" => sel, "opt" => Blend(; members = [pm, pm]))),
+               fdc)
+    keep = [1, 2, 4, 5, 6]
+    @test resp.ctx.returns.nx == fx[keep]
+    fv = PO.port_opt_view(fdc, :, keep)
+    @test isapprox(resp.w,
+                   optimise(EqualWeighted(; sets = PO.port_opt_view(fsets, keep),
+                                          wf = PO.port_opt_view(wfp, keep)), fv).w;
+                   atol = 1e-8)
+    @test dot(prior(pe, fv).rr.M[:, 1], resp.w) <= 0.4 + 1e-6
+end
+
+@testset "The walks of a head build nothing for a field that holds no reader" begin
+    # A field that holds `nothing` takes no path and no frame in the graph walk and in the
+    # frame walk, so a slot that a head does not use costs no bytes (#2629).
+    wf = JuMPWeightFinaliser(; slv = cslv)
+    @test !PO.graph_walked(nothing)
+    @test !PO.graph_walked(1.0)
+    @test !PO.graph_walked([1.0, 2.0])
+    @test PO.graph_walked([EmpiricalPrior()])
+    @test isnothing(PO.slot_frames(nothing, "wf", :pe, false))
+    f() = PO.assert_graph_walk(wf, nothing, nothing, "")
+    g() = PO.field_frames(wf.cbe, "cbe", false)
+    f()
+    g()
+    # The graph walk builds no path, and the frame walk joins one frame for the forty slots
+    # of the block. A path for each field cost about a kilobyte in the graph walk, and a path
+    # and a frame for each field about six kilobytes in the frame walk. A run under coverage
+    # counters allocates a little more.
+    @test (@allocated f()) < 500
+    @test (@allocated g()) < 1000
+    # The walks still name a reader below a field.
+    @test PO.field_frames(InverseVolatility(), "", false).raw == ["pe"]
+end
+
+@testset "A graph reader of the finaliser reads the returns data" begin
+    # A centrality or phylogeny estimator reads the returns data and no prior, so a head that
+    # fits no prior takes it, and the book equals the book of the constraint that the reader
+    # gives on the returns data (#2625).
+    cc = CentralityConstraint()
+    lc = centrality_constraints(cc, prior(EmpiricalPrior(), rd); rd = rd)
+    pl = SemiDefinitePhylogenyEstimator()
+    plr = phylogeny_constraints(pl, prior(EmpiricalPrior(), rd); rd = rd)
+    heads = (wf -> EqualWeighted(; wf),
+             wf -> RandomWeighted(; wf, seed = 3, rng = StableRNG(1)),
+             wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], wf))
+    for h in heads
+        a = optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = cc)), rd)
+        @test success(a)
+        @test a.w == optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = lc)), rd).w
+        @test a.w != optimise(h(JuMPWeightFinaliser(; slv = cslv)), rd).w
+        # A stated prior that no slot reads is not fitted.
+        @test a.w ==
+              optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = cc, pe = FactorPrior())),
+                       rd).w
+        b = optimise(h(JuMPWeightFinaliser(; slv = cslv, ple = pl)), rd)
+        @test success(b)
+        @test b.w == optimise(h(JuMPWeightFinaliser(; slv = cslv, ple = plr)), rd).w
+    end
+    # A vector of readers reads the prior when one of them does.
+    @test !PO.graph_reads_prior([cc, cc])
+    @test PO.graph_reads_prior([cc, CentralityConstraint(; x_src = PriorSource())])
+    @test isa(BestConstantRebalancedPortfolio(;
+                                              wf = JuMPWeightFinaliser(; slv = cslv,
+                                                                       cte = cc)),
+              BestConstantRebalancedPortfolio)
+    # A reader that states `PriorSource()` reads the prior, and a head that fits none refuses
+    # it.
+    @test_throws r"reads a prior" EqualWeighted(;
+                                                wf = JuMPWeightFinaliser(; slv = cslv,
+                                                                         cte = CentralityConstraint(;
+                                                                                                    x_src = PriorSource())))
+    # With no rows, the reader has nothing to read.
+    @test_throws IsNothingError PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = cslv,
+                                                                         cte = cc),
+                                                     WeightBounds(), fill(0.1, N))
+    # A programme set reads every row for a graph reader, and fits no prior for it (#2654).
+    set = ProgrammeAllocationSet(; slv = cslv, cte = cc)
+    @test !PO.set_reads_prior(set)
+    @test isnothing(PO.rows_needed(set))
+end
+
+@testset "A head that fits no prior walks and drops the readers of its finaliser" begin
+    # The frames of a head that fits no prior name the readers of its finaliser, as the frames
+    # of `InverseVolatility` do, so the head warns of a forgotten raw reader (#2638).
+    cc = CentralityConstraint()
+    # The fixed point of `BestConstantRebalancedPortfolio` holds weights down to 1e-17, and a
+    # relative deviation divides by each one, so the finaliser takes the absolute deviation, as
+    # its docstring advises for a sparse book. Under the relative deviation Clarabel stopped at
+    # `SLOW_PROGRESS` on the CI runners, and HiGHS refuses the coefficients (row 91 of #2340).
+    wfr = JuMPWeightFinaliser(; slv = cslv, cte = cc,
+                              alg = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
+    heads = (wf -> EqualWeighted(; wf), wf -> RandomWeighted(; wf, seed = 3),
+             wf -> BestConstantRebalancedPortfolio(; wf),
+             wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], wf))
+    for h in heads
+        @test PO.group_frames(h(wfr)).raw == ["wf.cbe.cte"]
+        @test isempty(PO.group_frames(h(JuMPWeightFinaliser(; slv = cslv))).raw)
+        wfx = JuMPWeightFinaliser(; slv = cslv, cte = cc,
+                                  ple = SemiDefinitePhylogenyEstimator(;
+                                                                       x_src = ExcessSource()))
+        @test_logs (:warn,
+                    r"holds a reader that states `x_src = ExcessSource\(\)`.*`wf.cbe.cte`") h(wfx)
+    end
+    # A member of a Blend is a head with its own group, so the walk of the Blend stops at it.
+    @test isempty(PO.group_frames(Blend(; members = [EqualWeighted(; wf = wfr)])).raw)
+    # A reader of the finaliser that refuses an asset with zero variance drops it from the
+    # Coverage Universe, as the reader of `InverseVolatility` drops it from the Investable Mask.
+    # The book is the book of the head on the other assets.
+    Xz = copy(X)
+    Xz[:, 4] .= 0.0005
+    rdz = ReturnsResult(; nx = nx, X = Xz)
+    keep = setdiff(1:N, 4)
+    rdk = PO.port_opt_view(rdz, :, keep)
+    for h in heads[1:3]
+        res = @test_logs (:warn,
+                          r"cannot estimate the correlation of 1 asset\(s\).*\[\"a4\"\]") match_mode = :any optimise(h(wfr),
+                                                                                                                     rdz)
+        @test success(res)
+        @test res.imsk == (1:N .!= 4)
+        @test iszero(res.w[4])
+        @test res.w[keep] == optimise(h(wfr), rdk).w
+        @test_throws IsNonFiniteError optimise(PO.rebuild_struct(h(wfr), (; strict = true)),
+                                               rdz)
+    end
+    # A Blend holds no Investable Mask, so its reader refuses the asset.
+    @test_throws DistanceReaderRefusalError optimise(heads[4](wfr), rdz)
+end
+
+# The factor data of the testsets of the forms of the prior of the finaliser (#2589). The
+# row reads the loadings of the prior of the finaliser, and it binds on the equal book.
+ffx = ["A", "B", "C", "D", "E", "F"]
+ffM = [1.0 0.0; 0.5 0.5; 0.0 1.0; 0.8 0.2; 0.2 0.8; 0.3 0.3]
+ffF = 0.01 .* randn(StableRNG(5), 120, 2)
+ffd = ReturnsResult(; nx = ffx,
+                    X = ffF * transpose(ffM) .+ 0.001 .* randn(StableRNG(6), 120, 6),
+                    nf = ["f1", "f2"], F = ffF)
+ffsets = UniverseSets(; dict = Dict("nx" => ffx, "nf" => ["f1", "f2"]))
+ffac = ExposureConstraintEstimator(; lce = LinearConstraintEstimator(; val = "f1 <= 0.4"),
+                                   space = FactorSpace(; re = StepwiseRegression()))
+fwf(pe) = JuMPWeightFinaliser(; slv = cslv, pe = pe, lcse = ffac)
+ffheads = (wf -> EqualWeighted(; sets = ffsets, wf),
+           wf -> RandomWeighted(; sets = ffsets, wf, seed = 3, rng = StableRNG(1)),
+           wf -> BestConstantRebalancedPortfolio(; sets = ffsets, wf),
+           wf -> Blend(; members = [EqualWeighted(), InverseVolatility()], sets = ffsets,
+                       wf))
+
+@testset "The prior of the finaliser takes a Prior Result and a schedule" begin
+    pes = [FactorPrior(; re = DimensionReductionRegression()), EmpiricalPrior(),
+           FactorPrior()]
+    # A Prior Result reads no returns, and gives the book of the estimator that fitted it.
+    for h in ffheads
+        @test optimise(h(fwf(prior(pes[1], ffd))), ffd).w == optimise(h(fwf(pes[1])), ffd).w
+    end
+    # A schedule gives each fold its own prior, as a schedule of the whole finaliser does.
+    cv = IndexWalkForward(60, 20)
+    for h in (ffheads[1], wf -> InverseVolatility(; sets = ffsets, wf),
+              wf -> hrp(; sets = ffsets, wf))
+        books(wf) = [r.res.w for r in cross_val_predict(h(wf), ffd, cv).pred]
+        scheduled = books(fwf(TimeDependent(pes)))
+        @test length(scheduled) == 3
+        @test scheduled == books(TimeDependent(fwf.(pes)))
+        @test scheduled != books(fwf(pes[1]))
+    end
+    # Outside every fold loop the schedule takes its default.
+    @test optimise(ffheads[1](fwf(TimeDependent(pes; default = pes[2]))), ffd).w ==
+          optimise(ffheads[1](fwf(pes[2])), ffd).w
+    # A schedule with no default takes `nothing` there, as the default of `pe`. A head that
+    # fits no prior refuses it by the schedule and its fix, and a head that fits one gives
+    # the block its own prior.
+    for h in ffheads
+        @test_throws r"`TimeDependent` schedule with no `default`" optimise(h(fwf(TimeDependent(pes))),
+                                                                            ffd)
+    end
+    ivh(wf) = InverseVolatility(; sets = ffsets, wf)
+    @test optimise(ivh(fwf(TimeDependent(pes))), ffd).w ==
+          optimise(ivh(fwf(nothing)), ffd).w
+    # Every head walks the schedule of its finaliser, and checks its fold count.
+    tdw = JuMPWeightFinaliser(; slv = cslv, pe = TimeDependent(pes[2:3]),
+                              l2 = L2Regularisation(; val = ConcentrationRadius()))
+    iv = InverseVolatility()
+    ctx = TimeDependentContext(; i = 2, n = 2, rd = ffd, train_idx = [1:60, 1:80],
+                               test_idx = [61:80, 81:100])
+    wfpe(o) = isa(o, HierarchicalRiskParity) ? o.opt.wf.pe : o.wf.pe
+    for opt in (EqualWeighted(; wf = tdw), RandomWeighted(; wf = tdw),
+                BestConstantRebalancedPortfolio(; wf = tdw), InverseVolatility(; wf = tdw),
+                hrp(; wf = tdw), NestedClustered(; opti = iv, opto = iv, wf = tdw),
+                Stacking(; opti = [iv], opto = iv, wf = tdw),
+                SubsetResampling(; opt = iv, wf = tdw), Blend(; members = [iv], wf = tdw))
+        @test PO.is_time_dependent(opt)
+        @test_throws DimensionMismatch PO.assert_time_dependent_fold_count(opt, 3)
+        @test isnothing(PO.assert_time_dependent_fold_count(opt, 2))
+        # The head owns the schedule of its finaliser (#2703): the generic walk of its
+        # fields leaves the schedule to the head, so the schedule has one walk, and a wrong
+        # fold count raises one error, at the head.
+        @test wfpe(PO.update_time_dependent_estimator(opt, ctx)) === pes[3]
+        @test wfpe(PO.update_time_dependent_fields(opt, ctx)) === tdw.pe
+        @test isnothing(PO.assert_time_dependent_fields_fold_count(opt, 3))
+        @test wfpe(PO.reset_time_dependent_fields(opt)) === tdw.pe
+    end
+    @test !PO.schedule_slot_resolves(tdw, true)
+    @test PO.resolve_schedule_slot(tdw, ctx, true) === tdw
+    @test isnothing(PO.assert_schedule_slot_fold_count(tdw, 3, :wf, true))
+    # The reset of a schedule slot leaves the finaliser as it is, with its own schedule in
+    # place, because the head resets that schedule (#2742). The generic method of a nested
+    # schedule holder would reset it. A vector slot resets each entry the same way.
+    @test PO.reset_schedule_slot(tdw, (;), :wf, nothing) === tdw
+    @test PO.reset_schedule_slot(tdw, (;), :wf, nothing).pe isa TimeDependent
+    rv = PO.reset_schedule_slot([TimeDependent(pes), tdw], (;), :wf, nothing)
+    @test rv[2] === tdw && rv[2].pe isa TimeDependent
+    # A schedule of whole finalisers resolves in the generic walk, and the schedule in the
+    # finaliser of the entry stays for the head, which resolves it after the walk.
+    otd = EqualWeighted(; wf = TimeDependent([JuMPWeightFinaliser(; slv = cslv), tdw]))
+    @test PO.update_time_dependent_fields(otd, ctx).wf === tdw
+    @test PO.update_time_dependent_estimator(otd, ctx).wf.pe === pes[3]
+    @test_throws "entries for wf (2)" PO.assert_time_dependent_fold_count(otd, 3)
+    # The generic walk checks the length of a schedule of whole finalisers, and the head
+    # checks the schedule in the finaliser of each entry.
+    otd = EqualWeighted(;
+                        wf = TimeDependent([JuMPWeightFinaliser(; slv = cslv),
+                                            JuMPWeightFinaliser(; slv = cslv,
+                                                                pe = TimeDependent(pes))]))
+    @test isnothing(PO.assert_time_dependent_fields_fold_count(otd, 2))
+    @test_throws "entries for pe (3)" PO.assert_time_dependent_fold_count(otd, 2)
+    @test !PO.is_time_dependent(fwf(pes[1]))
+    # A `PreviousWeights` holds no finaliser, and it walks its fallback alone. A head with no
+    # schedule passes the walk unchanged.
+    pw = PreviousWeights(; fb = TimeDependent([EqualWeighted(), InverseVolatility()]))
+    @test PO.is_time_dependent(pw)
+    @test PO.update_time_dependent_estimator(pw, ctx).fb isa InverseVolatility
+    hs = hopt()
+    @test PO.update_time_dependent_estimator(hs, ctx) === hs
+    # A batch fit cannot resolve an `Online` in the prior of the finaliser.
+    @test_throws r"holds an `Online`" PO.fit_finaliser_prior(PO.Online(EmpiricalPrior()),
+                                                             ffd)
+end
+
+@testset "The online arm folds the prior of the finaliser" begin
+    # The online arm folds the prior of the finaliser as it folds the prior of a head, so an
+    # Online Scheme reaches the books of the batch scheme that expands its window.
+    bcv = IndexWalkForward(40, 20; expand_train = true)
+    ocv = OnlineIndexWalkForward(40, 20)
+    trw = TrackingError(; tr = WeightsTracking(; w = [0.5, 0.1, 0.1, 0.1, 0.1, 0.1]),
+                        err = 0.001)
+    wfl(pe) = JuMPWeightFinaliser(; slv = cslv, pe = pe, tr = trw)
+    heads = (ffheads[1], ffheads[3], ffheads[4],
+             wf -> InverseVolatility(; sets = ffsets, wf), wf -> hrp(; sets = ffsets, wf))
+    for h in heads
+        b = cross_val_predict(h(wfl(EmpiricalPrior())), ffd, bcv)
+        o = cross_val_predict(h(wfl(PO.Online(EmpiricalPrior()))), ffd, ocv)
+        @test length(o.pred) == length(b.pred) == 4
+        for (pb, po_) in zip(b.pred, o.pred)
+            @test isapprox(po_.res.w, pb.res.w; atol = 1e-6)
+        end
+        # The tracking error binds on the first fold, so the finaliser moves the book of the
+        # head. A fold loop tracks the weights of the previous fold after it. The programme
+        # of the near-corner book of the BCRP stalls, and both arms repair it alike.
+        if h !== ffheads[3]
+            @test b.pred[1].res.w !=
+                  cross_val_predict(h(IterativeWeightFinaliser()), ffd, bcv).pred[1].res.w
+        end
+    end
+    # A batch fit refuses the declaration by its path, as it refuses one in the prior of a head.
+    wfo = wfl(PO.Online(EmpiricalPrior()))
+    @test_throws r"wf\.pe" optimise(ffheads[1](wfo), ffd)
+    @test_throws r"wf\.pe" optimise(InverseVolatility(; wf = wfo), ffd)
+    @test_throws r"opt\.wf\.pe" optimise(hrp(; wf = wfo), ffd)
+    @test_throws r"wf\.pe" cross_val_predict(ffheads[1](wfo), ffd, IndexWalkForward(40, 20))
+    # `Online(blend)` refits the finaliser from its buffer, and no fold seeds it.
+    @test_throws r"wf\.pe" cross_val_predict(Pipeline(;
+                                                      steps = [PO.Online(ffheads[4](wfo))]),
+                                             ffd, ocv)
+    # The warm-up seeds the state, and a step of a copy leaves it as it is.
+    o = PO.update_online_estimator(ffheads[1](wfo))
+    @test PO.online_entry_state(o) == "wf.pe.cache"
+    n0 = o.wf.pe.cache.n
+    rd1 = ReturnsResult(; nx = ffx, X = ffd.X[1:30, :], nf = ["f1", "f2"],
+                        F = ffd.F[1:30, :])
+    o1 = PO.partial_fit(o, rd1)
+    @test o.wf.pe.cache.n == n0
+    @test o1.wf.pe.cache.n == n0 + 30
+    # A finaliser whose block reads no prior folds nothing.
+    wfn = JuMPWeightFinaliser(; slv = cslv, pe = PO.Online(EmpiricalPrior()), card = 3)
+    on = PO.update_online_estimator(EqualWeighted(; wf = wfn))
+    @test PO.partial_fit(on, rd1).wf.pe.cache.n == on.wf.pe.cache.n == 0
+    # It reads nothing out, and neither does a finaliser whose prior holds no state.
+    @test PO.read_out_finaliser(on.wf) === on.wf
+    @test PO.read_out_finaliser(wfl(EmpiricalPrior())).pe isa EmpiricalPrior
+end
+
+@testset "A Pipeline routes its prior into the finaliser of a head that fits none" begin
+    # The Pipeline form equals the hand form, in which the finaliser states the Prior Result
+    # of the step, and the prior of the step wins over the prior that the finaliser states.
+    pe = FactorPrior(; re = DimensionReductionRegression())
+    stated = fwf(FactorPrior())
+    for h in ffheads
+        res = fit(Pipeline(; steps = ("prior" => pe, "opt" => h(stated))), ffd)
+        @test res.w == optimise(h(fwf(prior(pe, ffd))), ffd).w
+        @test res.w != optimise(h(stated), ffd).w
+        @test PO.pipe_accepts(h(stated), Val(:pe))
+        @test PO.pipe_target_paths(h(stated), Val(:pe)) == ["wf.pe"]
+        # A finaliser with no prior, and a function schedule, take no prior.
+        for wf in (IterativeWeightFinaliser(), TimeDependent(ctx -> stated))
+            @test !PO.pipe_accepts(h(wf), Val(:pe))
+            @test isempty(PO.pipe_target_paths(h(wf), Val(:pe)))
+            @test PO.pipe_route(h(wf), Val(:pe), prior(pe, ffd)).wf === h(wf).wf
+        end
+        # A schedule of finalisers takes the prior in each entry and in its default that
+        # take one, as the frame walk names them.
+        td = TimeDependent([stated, IterativeWeightFinaliser()]; default = stated)
+        @test PO.pipe_accepts(h(td), Val(:pe))
+        @test PO.pipe_target_paths(h(td), Val(:pe)) == ["wf.val[1].pe", "wf.default.pe"]
+        pr = prior(pe, ffd)
+        tdr = PO.pipe_route(h(td), Val(:pe), pr).wf
+        @test tdr.val[1].pe === tdr.default.pe === pr
+        @test tdr.val[2] === td.val[2]
+        @test tdr.bind === td.bind
+    end
+    # The construction checks read the schedule as one finaliser: the frame walk cuts the
+    # prior of each entry, and the group of the schedule equals the group of its entry.
+    sframes(wf) = PO.group_frames(Pipeline(;
+                                           steps = ("prior" => pe, "opt" => ffheads[1](wf))))
+    fs = sframes(stated)
+    ft = sframes(TimeDependent([stated]))
+    @test ft.excess == fs.excess
+    @test replace.(ft.raw, "wf.val[1]" => "wf") == fs.raw
+    # A head that fits a prior takes the step in its own `pe`, and its finaliser keeps the
+    # prior that it states.
+    iv(wf; kw...) = InverseVolatility(; sets = ffsets, wf, kw...)
+    @test fit(Pipeline(; steps = ("prior" => pe, "opt" => iv(stated))), ffd).w ==
+          optimise(iv(stated; pe = prior(pe, ffd)), ffd).w
+    @test PO.pipe_target_paths(iv(stated), Val(:pe)) == ["pe"]
+    # A data benchmark of the block reads the prior of the step, so the Pipeline refuses a
+    # step that states the Excess Frame. A head that fits a prior reads it in the block of a
+    # finaliser that states no prior.
+    trd = TrackingError(; tr = DataBenchmarkTracking(), err = 0.1)
+    pex = EmpiricalPrior(; x_src = ExcessSource())
+    wft = JuMPWeightFinaliser(; slv = cslv, pe = EmpiricalPrior(; x_src = DataSource()),
+                              tr = trd)
+    wf0 = JuMPWeightFinaliser(; slv = cslv, tr = trd)
+    @test_throws r"`wf\.cbe\.tr\.tr`" Pipeline(;
+                                               steps = ("prior" => pex,
+                                                        "opt" => EqualWeighted(; wf = wft)))
+    @test isa(Pipeline(;
+                       steps = ("prior" => EmpiricalPrior(),
+                                "opt" => EqualWeighted(; wf = wft))), Pipeline)
+    # A schedule of finalisers is refused at construction too, by the path of its entry or
+    # of its default, and not at the fit.
+    iwf = IterativeWeightFinaliser()
+    @test_throws r"`wf\.val\[2\]\.cbe\.tr\.tr`" Pipeline(;
+                                                         steps = ("prior" => pex,
+                                                                  "opt" => EqualWeighted(;
+                                                                                         wf = TimeDependent([iwf,
+                                                                                                             wft]))))
+    @test_throws r"`wf\.default\.cbe\.tr\.tr`" Pipeline(;
+                                                        steps = ("prior" => pex,
+                                                                 "opt" => EqualWeighted(;
+                                                                                        wf = TimeDependent([iwf];
+                                                                                                           default = wft))))
+    @test isa(Pipeline(;
+                       steps = ("prior" => pex,
+                                "opt" => EqualWeighted(; wf = TimeDependent([iwf])))),
+              Pipeline)
+    # A function schedule gives no entry before a fold resolves it.
+    @test isnothing(PO.pipe_data_benchmark_path(TimeDependent(ctx -> wft)))
+    @test_throws r"`wf\.cbe\.tr\.tr`" Pipeline(;
+                                               steps = ("prior" => pex,
+                                                        "opt" =>
+                                                            InverseVolatility(; wf = wf0)))
+    @test_throws r"`opt\.wf\.cbe\.tr\.tr`" Pipeline(;
+                                                    steps = ("prior" => pex,
+                                                             "opt" => hrp(; wf = wf0)))
+    @test isa(Pipeline(; steps = ("prior" => pex, "opt" => InverseVolatility(; wf = wft))),
+              Pipeline)
+end
+
+@testset "Every head resolves the schedule of the prior of its finaliser at each fold" begin
+    # The heads that the schedule testset above leaves out walk the schedule in `wf.pe` too,
+    # so each fold reads its own prior, as a schedule of the whole finaliser does (#2589).
+    # A head that fits a prior and skips the walk reads its own prior at every fold.
+    pes = [FactorPrior(; re = DimensionReductionRegression()), EmpiricalPrior(),
+           FactorPrior()]
+    cv = IndexWalkForward(60, 20)
+    iv = InverseVolatility()
+    heads = (ffheads[2], ffheads[3], ffheads[4],
+             wf -> NestedClustered(; opti = iv, opto = iv, sets = ffsets, wf),
+             wf -> Stacking(; opti = [iv, EqualWeighted()], opto = iv, sets = ffsets, wf),
+             wf -> SubsetResampling(; opt = iv, sets = ffsets, wf, rng = StableRNG(1),
+                                    seed = 3))
+    for h in heads
+        books(wf) = [r.res.w for r in cross_val_predict(h(wf), ffd, cv).pred]
+        scheduled = books(fwf(TimeDependent(pes)))
+        @test scheduled == books(TimeDependent(fwf.(pes)))
+        @test scheduled != books(fwf(pes[2]))
+    end
+    # A schedule that reads the weights of the previous fold makes the fold loop run in
+    # sequence, so the context of each fold after the first holds them.
+    function prior_after_previous(ctx)
+        if ctx.i > 1 && isnothing(ctx.w_prev)
+            error("the context of fold $(ctx.i) holds no previous weights")
+        end
+        return EmpiricalPrior()
+    end
+    pwf = TimeDependent(PreviousWeightsFunction(; f = prior_after_previous))
+    @test PO.needs_previous_weights(fwf(pwf))
+    @test all(h -> PO.needs_previous_weights(h(fwf(pwf))), ffheads)
+    @test !PO.needs_previous_weights(fwf(TimeDependent(pes)))
+    @test length(cross_val_predict(ffheads[1](fwf(pwf)), ffd, cv).pred) == 3
+end
+
+@testset "The read-out and the copy of the state of the prior of the finaliser" begin
+    # `optimise(opt)` with no returns reads the prior of the finaliser out of its state, and
+    # `partial_fit` copies that state, so a step of the copy leaves the state of `opt` (#2589).
+    o = PO.update_online_estimator(ffheads[1](fwf(PO.Online(EmpiricalPrior()))))
+    rd1 = ReturnsResult(; nx = ffx, X = ffd.X[1:30, :], nf = ["f1", "f2"],
+                        F = ffd.F[1:30, :])
+    o1 = PO.partial_fit(o, rd1)
+    ro = PO.read_out_head_finaliser(o1)
+    @test isa(ro.wf.pe, PO.AbstractPriorResult)
+    @test isapprox(ro.wf.pe.sigma, prior(EmpiricalPrior(), rd1).sigma)
+    c = PO.copy_states(o1)
+    @test c.wf !== o1.wf
+    @test c.wf.pe.cache !== o1.wf.pe.cache
+    @test c.wf.pe.cache.n == o1.wf.pe.cache.n
+end
+
+@testset "A graph reader under PriorSource reads the prior of the finaliser in every head" begin
+    # A head that fits a prior fits the graph readers of its finaliser before its solve. A
+    # reader that states `x_src = PriorSource()` reads the prior that the block reads there
+    # too: the prior `pe` of the finaliser, and not the prior of the head (#2589). The
+    # expected book is the book of the constraint that the reader gives on the prior of the
+    # finaliser. A `SubsetResampling` fits the readers by the same call, and its programme
+    # fails on this row, so its book does not tell the two priors apart.
+    prz = prior(EmpiricalPrior(),
+                ReturnsResult(; nx = nx,
+                              X = 0.01 .* randn(StableRNG(77), 160, N) .+ 0.0005))
+    ccp = CentralityConstraint(; x_src = PriorSource())
+    cz = centrality_constraints(ccp, prz; rd = rd)
+    ch = centrality_constraints(ccp, prior(EmpiricalPrior(), rd); rd = rd)
+    @test cz.ineq.A != ch.ineq.A
+    iv = InverseVolatility()
+    heads = (wf -> EqualWeighted(; wf), wf -> InverseVolatility(; wf), wf -> hrp(; wf),
+             wf -> HierarchicalEqualRiskContribution(; opt = hopt(; wf)),
+             wf -> NestedClustered(; opti = iv, opto = iv, wf),
+             wf -> Stacking(; opti = [iv, EqualWeighted()], opto = iv, wf))
+    for h in heads
+        a = optimise(h(JuMPWeightFinaliser(; slv = cslv, pe = prz, cte = ccp)), rd).w
+        @test a == optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = cz)), rd).w
+        @test a != optimise(h(JuMPWeightFinaliser(; slv = cslv, cte = ch)), rd).w
+    end
+    # The fitted prior takes the place of `pe`, so the programme of the finaliser does not
+    # fit it again. A finaliser that states no prior keeps none.
+    pr = prior(EmpiricalPrior(), rd)
+    rwf = PO.fit_finaliser_readers(JuMPWeightFinaliser(; slv = cslv, pe = EmpiricalPrior(),
+                                                       cte = ccp), pr, rd, false)
+    @test isa(rwf.pe, PO.AbstractPriorResult)
+    @test isnothing(PO.fit_finaliser_readers(JuMPWeightFinaliser(; slv = cslv, cte = ccp),
+                                             pr, rd, false).pe)
 end

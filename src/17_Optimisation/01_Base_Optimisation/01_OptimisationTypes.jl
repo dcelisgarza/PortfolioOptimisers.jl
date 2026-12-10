@@ -700,6 +700,7 @@ The method that Julia selects is the algorithm.
  3. A vector that is not a vector of numbers: walk each element with [`element_path`](@ref).
  4. A `Pair`: walk its second value, as [`returns_tracking_path`](@ref) does.
  5. A vector of numbers, the state of a partial fit, and any other value: return `nothing`.
+ 6. A [`JuMPWeightFinaliser`](@ref): walk its block when its prior `pe` is `nothing`, and return `nothing` otherwise. Its block then reads that prior and not the prior of the head, and its constructor checks the pair.
 
 # Arguments
 

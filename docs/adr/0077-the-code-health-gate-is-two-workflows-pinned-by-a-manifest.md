@@ -242,3 +242,17 @@ source. CodeComplexity and JuliaSyntax keep their versions.
 Only the JET baseline records the version of JET, so only it was refreshed, with
 `--accept-rise`, in the commit that moved the Manifest. That commit changes no file under `src/`
 or `ext/`. No row moved in any run. Only the provenance lines `jet` and `commit` changed.
+
+## Amendment (2026-12-10)
+
+The pin is **Julia 1.13.5**. The juliaup `release` channel moved from 1.13.4 to 1.13.5, so every
+gate run on it refused to check against provenance that named 1.13.4. The maintainer asked to
+update every dependency. `code_health/Manifest.toml` took `Pkg.update()` under 1.13.5. Only
+`julia_version`, two packages (`GR`, `Gamma`) and eleven jlls moved. JET stays at 0.13.7, and
+CodeComplexity and JuliaSyntax keep their versions. No compat bound of the package, of `test/` or
+of `docs/` holds back a direct dependency that another package does not hold back too.
+
+The size, complexity, expansion, performance, prose and JET baselines were refreshed under 1.13.5
+in the commit that moved the Manifest. That commit changes no file under `src/` or `ext/`. Only
+the size baseline moved rows, because `dev` carried drift under the threshold. The provenance
+lines of the docstring and coverage baselines were moved by hand.
