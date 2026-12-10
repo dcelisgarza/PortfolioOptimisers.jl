@@ -1689,6 +1689,13 @@ end
                 @test POR.condition_search(step, 0.0, n) == (rho, val)
                 @test calls[] == n
             end
+            # A search stops when no number lies between the ends of its interval.
+            for T in (Float64, Float32)
+                calls = Ref(0)
+                step(r) = (calls[] += 1; r >= T(0.3) ? r : nothing)
+                @test POR.smallest_intensity(step, zero(T), 10_000) === (T(0.3), T(0.3))
+                @test calls[] < 60
+            end
             cn(jf) = ConditionNumberIntensity(; max_cond = 2, joint_fit = jf)
             searches = [(pn, SphericityIntensity()), (pn, AsymptoticIntensity()),
                         (tn, AsymptoticIntensity()), (tn, cn(ClimbJointFit())),

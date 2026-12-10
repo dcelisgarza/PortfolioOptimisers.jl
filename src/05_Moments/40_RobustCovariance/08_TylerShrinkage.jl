@@ -448,7 +448,7 @@ The search starts from the interval between `lo` and one, and each bisection ste
 
 `step` returns `nothing` at an intensity that fails, and a value at an intensity that passes. A test that returns a `Bool` is the step `t -> test(t) || nothing`.
 
-The function bisects the interval `n_steps` times. `step` must pass at one, and the function does not call it there. With `lo` at one, the interval is empty, and the function returns one with no call. The returned intensity is an end of an interval at which `step` passes. The function keeps the value of `step` at that end, so a caller that needs the value does not compute it again.
+The function bisects the interval `n_steps` times, or until no number lies between its ends. `step` must pass at one, and the function does not call it there. With `lo` at one, the interval is empty, and the function returns one with no call. The returned intensity is an end of an interval at which `step` passes. The function keeps the value of `step` at that end, so a caller that needs the value does not compute it again.
 
 # Arguments
 
@@ -474,6 +474,9 @@ function smallest_intensity(step, lo::Number, n_steps::Integer)
     end
     for _ in 1:n_steps
         mid = (lo + hi) / 2
+        if !(lo < mid < hi)
+            break
+        end
         mid_val = step(mid)
         if isnothing(mid_val)
             lo = mid
