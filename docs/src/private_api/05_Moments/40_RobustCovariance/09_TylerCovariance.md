@@ -1,14 +1,17 @@
 ```@meta
-Description = "Tyler covariance, private API of PortfolioOptimisers.jl: show_fields, TYLER_MAX_ITER, tyler_fit_message, away_from_centre, tyler_steps, tyler_fixed_point, …"
+Description = "Tyler covariance, private API of PortfolioOptimisers.jl: show_fields, tyler_fit_message, away_from_centre, vertex_fit, vardi_zhang_holds, converged_steps, …"
 ```
 
 # Tyler covariance: private API
 
 ```@docs
 PortfolioOptimisers.show_fields(::TylerCovariance)
-PortfolioOptimisers.TYLER_MAX_ITER
 PortfolioOptimisers.tyler_fit_message
 PortfolioOptimisers.away_from_centre
+PortfolioOptimisers.vertex_fit
+PortfolioOptimisers.vardi_zhang_holds
+PortfolioOptimisers.converged_steps
+PortfolioOptimisers.stalled_steps
 PortfolioOptimisers.tyler_steps
 PortfolioOptimisers.tyler_fixed_point
 PortfolioOptimisers.observation_median

@@ -97,13 +97,13 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The shape of `ICSNP` has the determinant one. The stop rule of the library is
         # `sqrt(eps)` on a step, so the fit is near to the limit of the iteration by 1e-7.
         shape(V) = V / det(V)^(1 / size(V, 1))
-        V = last(POR.tyler_fixed_point(X, nothing, vec(median(X; dims = 1)), nothing))
+        V = last(POR.tyler_fixed_point(X, nothing, vec(median(X; dims = 1)), nothing, 1000))
         @test isapprox(shape(V),
                        [1.88859915647789878 0.94601098862414912 1.74109641251885061
                         0.94601098862414912 1.24327631827079554 1.26499011224387026
                         1.74109641251885106 1.26499011224387026 2.49388847143658277];
                        rtol = 1e-6)
-        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing)
+        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing, 1000)
         @test isapprox(mu, [0.64721712353539251, 0.33552574391256379, 0.60611848121963507];
                        rtol = 1e-6)
         @test isapprox(shape(V),
@@ -734,7 +734,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
     @testset "Tyler" begin
         X, = robust_test_sample(StableRNG(5), 300, 4)
         X .+= [0.1 -0.2 0.3 0.0]
-        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing)
+        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing, 1000)
         D = X .- mu'
         d2 = POR.squared_distances(X, mu, V)
         Vfp = 4 * (D' * (D ./ d2)) / 300
@@ -783,7 +783,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # iteration warns.
         Yb = vcat(hcat(randn(StableRNG(1), 10), zeros(10)), randn(StableRNG(2), 10, 2))
         @test_logs (:warn, r"did not converge") POR.tyler_fixed_point(Yb, nothing, zeros(2),
-                                                                      nothing)
+                                                                      nothing, 1000)
     end
     @testset "The joint Tyler fit is scale equivariant (#2652)" begin
         # The fit of `c X` is the fit of `X` with the location times `c` and the covariance
@@ -827,25 +827,31 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # A shrunk fit reads data whitened by the weighted scales, so the scale of its test is near
         # one, and the fit keeps the intensity of the test in the units of the data. A scale of
         # all the observations, larger under these weights, loosened the test, and the joint fit
-        # converged at the intensity 0.605.
+        # converged at the intensity 0.605. Up to #2632 the rule returned 0.6946, a fit on the
+        # observation of the largest weight that the others do not hold in balance in the
+        # metric of its shape. The rule now climbs above it, to a fit on no observation.
         res = StatsAPI.fit(TylerCovariance(; w, shr = TylerShrinkage()), X)
-        @test isapprox(res.intensity, 0.6946210247209748; rtol = 1e-9)
+        @test isapprox(res.intensity, 0.7640459626373058; rtol = 1e-9)
+        @test minimum(res.d2) > sqrt(eps()) * median(res.d2)
     end
     @testset "The step of the location reads the factor of the shape (#2653)" begin
         # With an observation at the centre, the step of the location reads the length of a
         # vector in the metric of the shape. On these windows the shape has a condition number
         # near `1/eps`: `scatter_cholesky` accepts it, and an LU factorisation of it finds a
         # zero pivot. The step reads the accepted Cholesky factor, so the fit raises no
-        # `SingularException`: it fits, or it raises the named error.
+        # `SingularException`: it fits, or it raises the named error. These weights give the
+        # largest one too large a share for the joint fit with no shrinkage, so the estimator
+        # refuses them before the fit, and the fixed point is called directly.
         for seed in (12, 36)
             X = 0.01 .* randn(StableRNG(seed), 12, 10)
-            ce = TylerCovariance(; w = eweights(1:12, 0.1))
+            w = eweights(1:12, 0.1)
+            @test_throws DomainError cov(TylerCovariance(; w), X)
             out = try
-                cov(ce, X)
+                POR.tyler_fixed_point(X, w, nothing, nothing, 1000)
             catch e
                 e
             end
-            @test out isa SingularFitError || isposdef(out)
+            @test out isa SingularFitError || isposdef(Symmetric(out[2]))
         end
         # The step equals the step that solves with the shape.
         X = randn(StableRNG(1), 20, 3)
@@ -886,7 +892,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The weights of a factory call reach `me` of MCD and `w` of Tyler.
         @test POR.show_fields(MCDCovariance()) ==
               (:me, :alg, :exact_fit, :alpha, :shr, :ssc, :rw, :q)
-        @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :w, :q)
+        @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :iters, :w, :q)
         w = eweights(1:200, 0.05)
         @test POR.factory(MCDCovariance(; me = MedianExpectedReturns()), w).me.w === w
         @test POR.factory(TylerCovariance(), w).w === w
