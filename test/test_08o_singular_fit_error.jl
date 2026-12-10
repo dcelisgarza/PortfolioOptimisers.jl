@@ -862,3 +862,92 @@ end
     @test isa(lift(zv, false), PO.LiftedFactorMoments)
     @test_throws ArgumentError lift(VarianceErrorStub(ArgumentError("no")), true)
 end
+
+@testset "A risk measure over an indefinite covariance matrix has no value, so it raises (#2740)" begin
+    # The previous release raised a `DomainError` from the square root of a negative form,
+    # and `Variance` returned the negative risk.
+    S6 = [1.0 -0.65 -0.65 0.1 0.1 0.1; -0.65 1.0 -0.65 0.1 0.1 0.1;
+          -0.65 -0.65 1.0 0.1 0.1 0.1; 0.1 0.1 0.1 1.0 -0.65 -0.65;
+          0.1 0.1 0.1 -0.65 1.0 -0.65; 0.1 0.1 0.1 -0.65 -0.65 1.0] .* 1e-4
+    X6 = randn(StableRNG(3), 40, 6) ./ 100
+    pr6 = LowOrderPrior(; X = X6, mu = vec(sum(X6; dims = 1)) ./ 40, sigma = S6)
+    w = [1, 1, 1, 0, 0, 0] ./ 3
+    for r in (Variance(), StandardDeviation(), UncertaintySetVariance(),
+              ValueatRisk(; alg = DistributionValueatRisk(; mu = pr6.mu, sigma = S6)))
+        err = try
+            expected_risk(r, w, pr6)
+        catch e
+            e
+        end
+        @test err isa PO.SingularFitError
+        @test occursin("below zero beyond rounding", err.msg)
+        @test occursin("`PortfolioOptimisersCovariance` wrapper", err.msg)
+    end
+    # A positive form keeps its value, bitwise.
+    v = [1, 0, 0, 1, 0, 0] ./ 2
+    @test expected_risk(Variance(), v, pr6) == dot(v, S6, v)
+    @test expected_risk(StandardDeviation(), v, pr6) == sqrt(dot(v, S6, v))
+    # Equal weights sit on the singular direction of the matrix, and the form rounds to
+    # -1.6e-22. The previous release raised a `DomainError` from the standard deviation; the
+    # form is now the zero it rounds from.
+    ve = fill(1 / 6, 6)
+    @test dot(ve, S6, ve) < 0
+    @test iszero(expected_risk(StandardDeviation(), ve, pr6))
+    @test iszero(expected_risk(Variance(), ve, pr6))
+    # The gradient of the standard deviation reads the same form.
+    rsd = StandardDeviation(; sigma = S6)
+    @test PO.measure_gradient(rsd, v, X6, nothing; delta = 1e-6) ≈
+          S6 * v ./ sqrt(dot(v, S6, v))
+    @test_throws PO.SingularFitError PO.measure_gradient(rsd, w, X6, nothing; delta = 1e-6)
+    # A negative form within rounding is the zero of a singular matrix, and a form that is
+    # not a number keeps its value.
+    A = [1.0 1.0; 1.0 1.0 - 4e-16]
+    @test dot([1.0, -1.0], A, [1.0, -1.0]) < 0
+    @test iszero(PO.checked_quadratic_form([1.0, -1.0], A))
+    @test_throws PO.SingularFitError PO.checked_quadratic_form([1.0, -1.0],
+                                                               [1.0 1.0; 1.0 0.9])
+    @test isnan(PO.checked_quadratic_form([NaN, 1.0], A))
+end
+
+@testset "The variance scan of a Schur complement and a variance-fraction radius read the checked form (#2740)" begin
+    # The review of #2737 found two more forms of a covariance matrix. The scan of
+    # `MonotonicSchurComplement` picked the weights of the lowest variance, a negative one
+    # included, and returned it with no fallback. `VarianceFraction` gave a negative radius,
+    # which the constructor of the set refused with a `DomainError`.
+    S6 = [1.0 -0.65 -0.65 0.0 0.0 0.0; -0.65 1.0 -0.65 0.0 0.0 0.0;
+          -0.65 -0.65 1.0 0.0 0.0 0.0; 0.0 0.0 0.0 1.0 -0.65 -0.65;
+          0.0 0.0 0.0 -0.65 1.0 -0.65; 0.0 0.0 0.0 -0.65 -0.65 1.0] .* 1e-4
+    X6 = randn(StableRNG(3), 40, 6) ./ 100
+    pr6 = LowOrderPrior(; X = X6, mu = vec(sum(X6; dims = 1)) ./ 40, sigma = S6)
+    rd6 = ReturnsResult(; nx = string.(1:6), X = X6)
+    sch = SchurComplementHierarchicalRiskParity(;
+                                                params = SchurComplementParams(;
+                                                                               r = Variance(),
+                                                                               alg = MonotonicSchurComplement()),
+                                                opt = HierarchicalOptimiser(; pe = pr6),
+                                                fb = EqualWeighted())
+    res = optimise(sch, rd6)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test occursin("below zero beyond rounding", res.fb[1][2].retcode.res)
+
+    rng = StableRNG(928)
+    F = randn(rng, 260, 3) .* 0.01
+    B = randn(rng, 7, 3)
+    X = F * transpose(B) + randn(rng, 260, 7) .* 0.02
+    rr = Regression(; M = B, b = zeros(7),
+                    esigma = vec(var(X - F * transpose(B); dims = 1)), edof = fill(256, 7))
+    fpr = LowOrderPrior(; X = F, mu = vec(mean(F; dims = 1)), sigma = cov(F))
+    S = cov(X)
+    e = fill(1 / 7, 7)
+    # Shift every entry so the equal-weight variance is negative.
+    Sn = S .- 2 * dot(e, S, e)
+    prn = LowOrderPrior(; X = X, mu = vec(mean(X; dims = 1)), sigma = Sn, rr = rr,
+                        fpr = fpr)
+    ue = OrthogonalUncertaintySet(; kappa = VarianceFraction(; f = 0.1))
+    err = singular_fit_raise(() -> PO.sigma_ucs(ue, prn))
+    @test isa(err, PO.SingularFitError)
+    @test occursin("below zero beyond rounding", err.msg)
+    @test PO.sigma_ucs(ue,
+                       LowOrderPrior(; X = X, mu = prn.mu, sigma = S, rr = rr, fpr = fpr)).kappa >
+          0
+end

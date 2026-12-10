@@ -347,7 +347,7 @@ Some estimators need more observations than the window holds. A robust scatter o
 
 A prior that holds the estimator reads this function before its fit. Over such a window, it returns the `NaN` estimate with a warning that states the cause, through [`warned_no_asset_prior`](@ref). A solve over the prior then fails, and its fallback chain runs. An [`EmpiricalPrior`](@ref) reads it over its members, in the batch fit and in the read of its fold, so the two agree. A [`HighOrderPriorEstimator`](@ref) and a [`HighOrderFactorPriorEstimator`](@ref) read it over their coskewness and cokurtosis estimators, see [`high_order_rows_message`](@ref).
 
-An optimiser reads it over its graph readers at the entry of its fit, see [`graph_reader_rows_message`](@ref). A reader with a cause fails the solve, and its fallback chain runs.
+An optimiser reads it over its graph readers at the entry of its fit, see [`graph_reader_rows_message`](@ref). A risk measure reads it over the moment estimator of a Deferred Quantity before the fit of that estimator, see [`checked_deferred_estimator`](@ref). A reader with a cause fails the solve, and its fallback chain runs.
 
 A robust scatter can also fail on the values of a window that holds enough observations, as when they lie on a hyperplane. No row limit states that cause, so this function does not read it. The fit raises a [`SingularFitError`](@ref), and the prior and the solve catch it with the same outcome.
 

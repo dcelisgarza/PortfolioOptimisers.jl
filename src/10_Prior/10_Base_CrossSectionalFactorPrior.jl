@@ -747,6 +747,8 @@ end
     cross_sectional_no_asset_prior(msg::AbstractString, id, X::MatNum; kwargs...) -> LowOrderPrior
     cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
                                    Xs::MatNum, oX::Option{<:MatNum}) -> LowOrderPrior
+    cross_sectional_no_asset_prior(err::Exception, id, f_pr::FactorPriorMoments,
+                                   Xs::MatNum, oX::Option{<:MatNum}) -> LowOrderPrior
 
 Warn that a Cross-Sectional Factor Prior prices no asset of its window, and return the `NaN` estimate, through [`warned_no_asset_prior`](@ref).
 
@@ -759,6 +761,7 @@ The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it 
 # Arguments
 
   - `msg`: The cause, a sentence that names what the fit lacks and how to give it.
+  - `err`: An error that [`cross_sectional_moment_prior`](@ref) caught from the lift. A [`SingularFitError`](@ref), such as a block with no square root, gives its message as `msg`. The method rethrows every other error.
   - `id`: The `_id` of the warning, which [`@log_id`](@ref) makes in the caller.
   - `X`: The asset returns of the estimate.
   - `kwargs...`: More fields of the result, passed to [`no_asset_prior`](@ref).
@@ -782,6 +785,13 @@ The warning is not a [`strict_diagnostic`](@ref), and `strict` does not make it 
 """
 function cross_sectional_no_asset_prior(msg::AbstractString, id, X::MatNum; kwargs...)
     return warned_no_asset_prior("CrossSectionalFactorPrior", msg, id, X; kwargs...)
+end
+function cross_sectional_no_asset_prior(err::Exception, id, f_pr::FactorPriorMoments,
+                                        Xs::MatNum, oX::Option{<:MatNum})
+    if !isa(err, SingularFitError)
+        rethrow()
+    end
+    return cross_sectional_no_asset_prior(err.msg, id, f_pr, Xs, oX)
 end
 function cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPriorMoments,
                                         Xs::MatNum, oX::Option{<:MatNum})
@@ -1704,7 +1714,7 @@ Where:
 
 # Validation
 
-  - A full block restricted to `idx` has a square root under `mtx_sqrt`. Raises a `LinearAlgebra.PosDefException`.
+  - A full block restricted to `idx` has a square root under `mtx_sqrt`. Raises a [`SingularFitError`](@ref) from [`matrix_square_root`](@ref), which the prior catches.
 
 # Returns
 
@@ -1896,7 +1906,7 @@ The answer states an entry exactly when the model determines it. An asset of ``\
 
   - `L`, `f_mu` and `f_sigma` agree on the factor axis. Raises a `DimensionMismatch`.
   - The rules of [`ready_factor_mask`](@ref) on `f_mu` and `f_sigma`.
-  - The block of `f_sigma` at `lf` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`.
+  - The block of `f_sigma` at `lf` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref), which the prior catches.
   - Each asset of `idx` reads finite factor moments alone, as [`determined_asset_mask`](@ref) states. The function does not check it.
 
 # Returns

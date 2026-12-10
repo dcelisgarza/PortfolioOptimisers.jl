@@ -1010,15 +1010,6 @@ definition = "online_selection_failure"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
-# Run 48238267817 (`main` f51dbe2fecb): the `function` line of the `OnlinePortfolioSelection`
-# method (line 355) reads 0 while its body lines 357-360 carry 56, 35, 36 and 33 hits. No line of
-# `src` changed. The file holds this miss beside the one of `online_selection_failure`.
-[[coverage_exemption]]
-path = "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl"
-definition = "assert_time_dependent_fold_count"
-misses = 1
-rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
-
 # Run 46409816155 (1735214831, #2358, the fix of #2405): the `function` line of `simplex_bounds`
 # reads 0 while its body carries 3449324 hits. #2358 does not change the method, and the baseline
 # of the file held no miss before the fix of #2405, which adds two function barriers to the fold.

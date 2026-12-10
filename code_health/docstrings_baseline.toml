@@ -6,7 +6,7 @@
 # ADR 0249.
 
 [provenance]
-julia = "1.13.4"
+julia = "1.13.5"
 commit = "b0bd54d7d67"
 
 [file]

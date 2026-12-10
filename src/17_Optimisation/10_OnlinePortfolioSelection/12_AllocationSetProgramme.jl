@@ -977,11 +977,13 @@ Builds and solves the projection programme of one step at the Investable Mask `i
 
 [`resolve_projection_entry`](@ref) gives the entry. The method takes the three values as one `Tuple`, so a bounded set always comes with no block Result and a programme set with its own block Result. The entry already dropped every asset that a distance reader of the set refuses, so the model is built once, at the final mask. The refused asset takes a zero weight at the step, as an asset that the prior cannot price does. The Investable Mask of the Recursion Result does not change, because it is the active mask of the last row.
 
+A risk ceiling of a programme set fits its Deferred Quantity on the rows of the step, when the build adds the ceiling, see [`fit_deferred_quantity`](@ref). The quantity can need more rows than the first steps hold, and a measure can have no value over the rows. The build then raises a [`NoInvestableAssetError`](@ref) or a [`SingularFitError`](@ref). A batch solve fails on either error, and its fallback answers. The step holds its book instead, as it does when a reader of the set leaves no asset, see [`projection_entry`](@ref).
+
 # Algorithm
 
  1. Reduce the geometry and `q` to the mask with [`investable_geometry_view`](@ref).
  2. Make a bare model with the set's two scales and the row count of the rows `X` of `step`, zero when there are no rows. Register `k = 1`, and the vector `w` of weight variables.
- 3. Add the set's constraints with the three-argument form of [`set_allocation_set_constraints!`](@ref). This gives the weight bounds `wb` of the step.
+ 3. Add the set's constraints with the three-argument form of [`set_allocation_set_constraints!`](@ref). This gives the weight bounds `wb` of the step. When the build raises a [`NoInvestableAssetError`](@ref) or a [`SingularFitError`](@ref), record the Held Step with the message of the error, and return a copy of `w`. Rethrow every other error.
  4. Refuse a floor of `wb` that the geometry does not admit, with [`assert_geometry_admits_bounds`](@ref).
  5. Add the set's custom objective terms with the block builder [`set_block_objective_terms!`](@ref), with the geometry as the objective and the set as the owner. The terms read `cbr`.
  6. Set the objective with [`set_projection_objective!`](@ref).
@@ -1036,7 +1038,19 @@ function project(proj::AbstractProjectionGeometry, e::Tuple, q::AbstractVector,
     JuMP.@expression(model, k, 1)
     state_set!(model, Symbol(""), :w,
                JuMP.@variable(model, [1:length(qr)], base_name = "w"))
-    wb, _ = set_allocation_set_constraints!(model, set, cbr)
+    wb = try
+        first(set_allocation_set_constraints!(model, set, cbr))
+    catch err
+        # A risk ceiling of the set fits its Deferred Quantity on the rows of the step, so a
+        # ceiling with no value over them holds the step, as a reader of the set does (#2724).
+        if !(isa(err, Union{NoInvestableAssetError, SingularFitError}))
+            rethrow()
+        end
+        record_held_step!(step,
+                          "$(chopsuffix(err.msg, ".")). The step trades nothing until the rows let the risk ceilings of the set fit",
+                          nothing)
+        return copy(w)
+    end
     assert_geometry_admits_bounds(projr, wb)
     # A block's custom objective terms get the objective, the owner of the block and the
     # Result of the block (ADR 0237).

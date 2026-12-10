@@ -1360,7 +1360,7 @@ function measure_gradient(r::Variance, w::VecNum, ::MatNum, ::Option{<:Fees}; kw
 end
 function measure_gradient(r::StandardDeviation, w::VecNum, X::MatNum, fees::Option{<:Fees};
                           delta::Number, kwargs...)
-    s = sqrt(LinearAlgebra.dot(w, r.sigma, w))
+    s = sqrt(checked_quadratic_form(w, r.sigma))
     if iszero(s)
         return finite_difference_gradient(w, delta) do v
             return expected_risk(r, v, X, fees; kwargs...)
