@@ -2,10 +2,10 @@
 # The maximum over the definitions in the file binds.
 
 [provenance]
-julia = "1.13.4"
+julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "3811c0a93ed"
+commit = "766480b4d88"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
