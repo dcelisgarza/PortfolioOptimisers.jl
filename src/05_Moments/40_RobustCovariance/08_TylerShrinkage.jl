@@ -842,7 +842,7 @@ end
                                                                    counts.iters))
         -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}
 
-Returns an intensity from `rho` up at which the Tyler fit with the joint location converges, and that fit. It is the smallest such intensity when the convergence turns `true` once, see [`bisect_unit_interval`](@ref).
+Returns an intensity from `rho` up at which the Tyler fit with the joint location converges, and that fit. It is the smallest such intensity when the convergence turns `true` once, see [`bisect_unit_interval`](@ref). The convergence of the joint fit is not monotone in the intensity at the scale of one ulp, so a smaller intensity can pass too.
 
 A rule finds `rho` from the data or from the shapes at the centre zero. With the joint location, the location can approach an observation on a window that is short against the number of assets. The shape then becomes singular, or the fit does not converge.
 

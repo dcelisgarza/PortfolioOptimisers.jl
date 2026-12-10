@@ -304,6 +304,30 @@ end
         Xw_d = denoise(sd(rule), rw, qw)
         @test Xw_d == denoise(sd(a), rw, qw)
         @test kappa(Xw_d) <= 28.5
+        # A noise block that is not positive semidefinite, from a correlation matrix that
+        # nothing repaired. The off-diagonal entry is `r = 0.9 - 10a`, and the condition
+        # number is `(1 + |r|) / (1 - |r|)`, infinite at each weight from 0.19 up. The bound
+        # five is `|r| <= 2 / 3`, so the weights that meet it end at `0.9 / 10 + 2 / 30`.
+        n0, n1 = [1.0 0.9; 0.9 1.0], [0.0 -10.0; -10.0 0.0]
+        @test PO.denoised_condition_number!(similar(n0), n0, n1, 0.0) ≈ 19
+        @test PO.denoised_condition_number!(similar(n0), n0, n1, 0.2) == Inf
+        rule = ConditionNumberAlpha(; max_cond = 5, n_steps = 30)
+        a = @test_logs PO.shrunk_denoise_alpha(rule, n0, n1)
+        @test a ≈ 0.09 + 2 / 30 rtol = 1e-8
+        @test kappa(shrunk2663(n0, n1, a)) <= 5
+        # A bound that no weight meets takes the weight of the least condition number, which
+        # is finite. The first asset decouples at the weight 0.05, and the pair that stays has
+        # the condition number `1.9 / 0.1`.
+        rule = ConditionNumberAlpha(; max_cond = 10)
+        n2 = [1.0 0.5 0.5; 0.5 1.0 0.9; 0.5 0.9 1.0]
+        n3 = [0.0 -10.0 -10.0; -10.0 0.0 0.0; -10.0 0.0 0.0]
+        a = @test_logs((:warn, r"finds no weight"), PO.shrunk_denoise_alpha(rule, n2, n3))
+        @test a ≈ 0.05 atol = 1e-6
+        @test kappa(shrunk2663(n2, n3, a)) ≈ 19
+        # No weight gives a positive definite matrix, so none has a finite condition number.
+        n4 = [1.0 1.5; 1.5 1.0]
+        a = @test_logs((:warn, r"finds no weight"), PO.shrunk_denoise_alpha(rule, n4, n4))
+        @test a ≈ 0 atol = 1e-6
         # The rule resolves in each fit of a covariance, the incremental one too.
         ce = PortfolioOptimisersCovariance(;
                                            mp = MatrixProcessing(;

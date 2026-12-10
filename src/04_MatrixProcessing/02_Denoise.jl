@@ -740,7 +740,7 @@ The method that Julia selects is the algorithm.
  3. When the weight one meets `max_cond`, return one. The matrix gets no shrinkage.
  4. Find the lower end `lo` of the search with [`condition_alpha_floor`](@ref). When no weight meets `max_cond`, warn, and return `lo`, the weight of the least condition number.
  5. The weights in `[lo, 1]` that meet the bound are an interval that starts at `lo`. Bisect it `n_steps` times with [`bisect_unit_interval`](@ref) over `t` in `(0, 1]`, where the weight is `lo + (1 - t) * (1 - lo)`. The smallest `t` that passes is the largest weight that passes.
- 6. Return the weight at that `t`. It meets `max_cond`, and the weight at the lower end of the last interval of `t` does not. The two differ by `(1 - lo) / 2^n_steps`.
+ 6. Return the weight at that `t`. It meets `max_cond`, and the weight at the lower end of the last interval of `t` does not. The two differ by `(1 - lo) / 2^n_steps`. With so many steps that the bisection stops early, they differ by the resolution of the number type.
 
 # Arguments
 
@@ -771,7 +771,7 @@ function shrunk_denoise_alpha(rule::ConditionNumberAlpha, corr0::MatNum, corr1::
     if kappa(o) <= rule.max_cond
         return o
     end
-    lo, kappa_lo = condition_alpha_floor(kappa, rule.max_cond, o)
+    lo, kappa_lo = condition_alpha_floor(M, corr0, corr1, rule.max_cond)
     if kappa_lo > rule.max_cond
         @warn("`ConditionNumberAlpha` finds no weight in [0, 1] at which the condition number of the denoised matrix meets `max_cond = $(rule.max_cond)`, because the shrinkage keeps the whole signal block. It takes the weight $lo of the least condition number, $kappa_lo. Use a larger `max_cond`.",
               maxlog = log_limit(:warn), _id = @log_id())
@@ -787,7 +787,7 @@ end
 
 Returns the condition number of the correlation matrix that [`ShrunkDenoise`](@ref) builds at the weight `alpha`.
 
-The function writes the matrix of [`_denoise!`](@ref) into the buffer `M`: `corr0 + alpha * corr1` off the diagonal, and one on it. Off the diagonal, the entries are bit for bit those of [`_denoise!`](@ref). It then reads the eigenvalues of `M` in place, so `M` holds no matrix on return. A matrix whose smallest eigenvalue is not positive has an infinite condition number.
+The function reads the two eigenvalues of [`denoised_extreme_eigenvalues!`](@ref). A matrix whose smallest eigenvalue is not positive has an infinite condition number.
 
 # Arguments
 
@@ -802,28 +802,61 @@ The function writes the matrix of [`_denoise!`](@ref) into the buffer `M`: `corr
 
 # Related
 
+  - [`denoised_extreme_eigenvalues!`](@ref)
   - [`shrunk_denoise_alpha`](@ref)
   - [`ConditionNumberAlpha`](@ref)
 """
 function denoised_condition_number!(M::MatNum, corr0::MatNum, corr1::MatNum, alpha::Number)
-    M .= corr0 .+ alpha .* corr1
-    M[LinearAlgebra.diagind(M)] .= one(eltype(M))
-    vals = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(M))
-    lmin = first(vals)
-    return lmin > zero(lmin) ? last(vals) / lmin : typemax(lmin)
+    lmin, lmax = denoised_extreme_eigenvalues!(M, corr0, corr1, alpha)
+    return lmin > zero(lmin) ? lmax / lmin : typemax(lmin)
 end
 """
-    condition_alpha_floor(kappa, max_cond::Number, o::Number) -> Tuple{Number, Number}
+    denoised_extreme_eigenvalues!(M::MatNum, corr0::MatNum, corr1::MatNum,
+                                  alpha::Number) -> Tuple{Number, Number}
 
-Returns the lower end of the search of [`ConditionNumberAlpha`](@ref), and the condition number there.
+Returns the smallest and the largest eigenvalue of the correlation matrix that [`ShrunkDenoise`](@ref) builds at the weight `alpha`.
 
-The condition number is quasiconvex in the weight, so it has one minimum on `[0, 1]`. The weights that meet a bound make one interval around it. When the weight zero meets the bound, the interval starts at zero. Otherwise, the function minimises the condition number over `[0, 1]` with `Optim.optimize`, which takes Brent's method on an interval. The minimiser is in the interval when the interval exists, up to the tolerance of the minimisation.
+The function writes the matrix of [`_denoise!`](@ref) into the buffer `M`: `corr0 + alpha * corr1` off the diagonal, and one on it. Off the diagonal, the entries are bit for bit those of [`_denoise!`](@ref). It then reads the eigenvalues of `M` in place, so `M` holds no matrix on return.
 
 # Arguments
 
-  - `kappa`: The condition number as a function of the weight.
+  - `M`: The buffer, of the size of `corr0`.
+  - `corr0`: The reconstruction from the signal eigenpairs.
+  - `corr1`: The reconstruction from the noise eigenpairs.
+  - `alpha`: The weight.
+
+# Returns
+
+  - `(lmin, lmax)`: The smallest and the largest eigenvalue.
+
+# Related
+
+  - [`denoised_condition_number!`](@ref)
+  - [`condition_alpha_floor`](@ref)
+"""
+function denoised_extreme_eigenvalues!(M::MatNum, corr0::MatNum, corr1::MatNum,
+                                       alpha::Number)
+    M .= corr0 .+ alpha .* corr1
+    M[LinearAlgebra.diagind(M)] .= one(eltype(M))
+    vals = LinearAlgebra.eigvals!(LinearAlgebra.Symmetric(M))
+    return first(vals), last(vals)
+end
+"""
+    condition_alpha_floor(M::MatNum, corr0::MatNum, corr1::MatNum, max_cond::Number)
+        -> Tuple{Number, Number}
+
+Returns the lower end of the search of [`ConditionNumberAlpha`](@ref), and the condition number there.
+
+The condition number is quasiconvex in the weight, so it has one minimum on `[0, 1]`. The weights that meet a bound make one interval around it. When the weight zero meets the bound, the interval starts at zero. Otherwise, the function finds the minimum with `Optim.optimize`, which takes Brent's method on an interval. The minimiser is in the interval when the interval exists, up to the tolerance of the minimisation.
+
+The condition number is infinite at each weight whose matrix is not positive definite, and Brent's method finds no minimum beside such values. A correlation matrix with negative eigenvalues gives them, when nothing repairs it before the denoising. The function thus minimises another objective, with the same minimiser. The objective is `-lmin / lmax` where `lmin` is positive, and `-lmin` elsewhere, for the two eigenvalues of [`denoised_extreme_eigenvalues!`](@ref). It is finite at each weight, and it falls towards the weights whose matrix is positive definite.
+
+# Arguments
+
+  - `M`: The buffer, of the size of `corr0`.
+  - `corr0`: The reconstruction from the signal eigenpairs.
+  - `corr1`: The reconstruction from the noise eigenpairs.
   - `max_cond`: The bound of the condition number.
-  - `o`: The weight one, in the type of the weights.
 
 # Returns
 
@@ -832,15 +865,21 @@ The condition number is quasiconvex in the weight, so it has one minimum on `[0,
 # Related
 
   - [`shrunk_denoise_alpha`](@ref)
+  - [`denoised_condition_number!`](@ref)
 """
-function condition_alpha_floor(kappa, max_cond::Number, o::Number)
+function condition_alpha_floor(M::MatNum, corr0::MatNum, corr1::MatNum, max_cond::Number)
+    o = one(eltype(M))
     z = zero(o)
-    kappa_z = kappa(z)
+    kappa_z = denoised_condition_number!(M, corr0, corr1, z)
     if kappa_z <= max_cond
         return z, kappa_z
     end
-    res = Optim.optimize(kappa, z, o)
-    return Optim.minimizer(res), Optim.minimum(res)
+    function objective(alpha)
+        lmin, lmax = denoised_extreme_eigenvalues!(M, corr0, corr1, alpha)
+        return lmin > zero(lmin) ? -lmin / lmax : -lmin
+    end
+    lo = Optim.minimizer(Optim.optimize(objective, z, o))
+    return lo, denoised_condition_number!(M, corr0, corr1, lo)
 end
 """
     find_max_eval(
