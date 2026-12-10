@@ -1,5 +1,11 @@
 include(joinpath(@__DIR__, "test17_setup.jl"))
 include(joinpath(@__DIR__, "parity_harness.jl"))
+# A repair whose error does not come from the values of a block. A struct is declared at the
+# top level because a testset body is a local scope.
+struct ThrowingPosdef <: PortfolioOptimisers.AbstractPosdefEstimator end
+function PortfolioOptimisers.posdef!(::ThrowingPosdef, ::PortfolioOptimisers.MatNum)
+    return error("a repair that is not a value of the block")
+end
 
 @testset "HierarchicalEqualRiskContribution" begin
     w1 = [0.02771765212089022, 0.009402158178351775, 0.03331519584748935,
@@ -592,7 +598,9 @@ end
     @test expected_risk(res1.r, res1.w, res1.pr) ≈ dot(res1.w, res1.pr.sigma, res1.w)
 
     # flag = false abandons an allocation whose augmented block is not positive definite,
-    # and assert_schur_weights names gamma. flag = true rethrows a repair that throws.
+    # and assert_schur_weights names gamma. flag = true rethrows a repair that throws. The
+    # block depends on the window as much as on gamma, so both raise the error of a window
+    # that a solve falls back on (#2748). They raised an `ArgumentError`.
     prx = prior(EmpiricalPrior(), rdx)
     wbx = WeightBounds(; lb = zeros(10), ub = ones(10))
     pnf = SchurComplementParams(; gamma = 1, alg = NonMonotonicSchurComplement(),
@@ -600,9 +608,33 @@ end
     wf, gf, _ = PO.schur_complement_weights(prx, [collect(1:10)], wbx, pnf)
     @test isnothing(wf)
     @test gf == 1
-    @test_throws ArgumentError PO.assert_schur_weights(wf, gf)
+    @test_throws PO.SingularFitError PO.assert_schur_weights(wf, gf)
     pft = SchurComplementParams(; gamma = 1, alg = NonMonotonicSchurComplement())
-    @test_throws ArgumentError PO.schur_complement_weights(prx, [collect(1:10)], wbx, pft)
+    @test_throws PO.SingularFitError PO.schur_complement_weights(prx, [collect(1:10)], wbx,
+                                                                 pft)
+    # A solve falls back on either. The covariance matrix is not positive semidefinite, so
+    # the augmented blocks are not either at the default gamma.
+    S6 = [1.0 -0.65 -0.65 0.1 0.1 0.1; -0.65 1.0 -0.65 0.1 0.1 0.1;
+          -0.65 -0.65 1.0 0.1 0.1 0.1; 0.1 0.1 0.1 1.0 -0.65 -0.65;
+          0.1 0.1 0.1 -0.65 1.0 -0.65; 0.1 0.1 0.1 -0.65 -0.65 1.0] .* 1e-4
+    X6 = randn(StableRNG(3), 40, 6) ./ 100
+    pr6 = LowOrderPrior(; X = X6, mu = vec(sum(X6; dims = 1)) ./ 40, sigma = S6)
+    rd6 = ReturnsResult(; nx = string.(1:6), X = X6)
+    for fl in (true, false)
+        p6 = SchurComplementParams(; r = Variance(), alg = NonMonotonicSchurComplement(),
+                                   flag = fl)
+        rs = optimise(SchurComplementHierarchicalRiskParity(; params = p6,
+                                                            opt = HierarchicalOptimiser(;
+                                                                                        pe = pr6),
+                                                            fb = EqualWeighted()), rd6)
+        @test isa(rs.fb[1][2].retcode, OptimisationFailure)
+        @test occursin("gamma", rs.fb[1][2].retcode.res)
+        @test rs.w ≈ fill(1 / 6, 6)
+    end
+    # An error of the repair that does not come from the values of a block is rethrown as
+    # it is, so a solve does not hide it behind a fallback.
+    @test_throws ErrorException PO.repair_augmented_blocks!(ThrowingPosdef(), ones(2, 2),
+                                                            ones(2, 2), 0.5)
     @test isnothing(PO.assert_schur_weights(ones(2), 0.5))
 
     # A bracket already narrower than tol still takes one bisection, with no warning. The

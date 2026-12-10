@@ -706,7 +706,7 @@ Where:
 """
 function portfolio_fourth_moment(kt::MatNum, w::VecNum)
     w2 = LinearAlgebra.kron(w, w)
-    return LinearAlgebra.dot(w2, kt, w2)
+    return checked_quadratic_form(w2, kt)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

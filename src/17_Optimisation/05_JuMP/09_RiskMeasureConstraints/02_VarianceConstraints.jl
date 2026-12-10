@@ -23,7 +23,7 @@ Where:
 
 # Validation
 
-  - When `pr.chol` is `nothing`, `pr.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a `LinearAlgebra.PosDefException`.
+  - When `pr.chol` is `nothing`, `pr.sigma` has a square root under `mtx_sqrt`, as [`matrix_square_root`](@ref) states. Raises a [`SingularFitError`](@ref).
 
 # Returns
 

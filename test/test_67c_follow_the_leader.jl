@@ -1103,9 +1103,10 @@ end
         @test matrix_square_root(ef, A) == cholesky(A).L
         L = matrix_square_root(ef, S)
         @test isapprox(L * L', S; atol = 1e-12)
-        @test_throws LinearAlgebra.PosDefException matrix_square_root(ef,
-                                                                      [1.0 0.5; 0.4 1.0])
-        @test_throws LinearAlgebra.PosDefException matrix_square_root(ef, -A)
+        @test_throws PortfolioOptimisers.SingularFitError matrix_square_root(ef,
+                                                                             [1.0 0.5;
+                                                                              0.4 1.0])
+        @test_throws PortfolioOptimisers.SingularFitError matrix_square_root(ef, -A)
     end
 
     @testset "ShortTermLossControlPortfolio" begin

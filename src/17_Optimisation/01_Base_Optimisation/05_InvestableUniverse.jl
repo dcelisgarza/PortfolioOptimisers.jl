@@ -525,7 +525,7 @@ A window can cover every asset, and the prior of the solve can still price none.
 
 A reader of the fit outside its prior can be a robust scatter, such as the covariance of a clustering. When it cannot fit the values of the window, it raises a [`SingularFitError`](@ref), which no row limit states before the fit. The function fails on it too, as a prior over such a window gives the `NaN` estimate.
 
-A risk measure of the solve has no value over a window where none of its observation weights is above zero, see [`checked_observation_weights`](@ref). A Shared Series gap cuts fixed weights to the kept observations before the solve, so a valid weight vector can give such weights. The measure raises a [`SingularFitError`](@ref), and the function fails on it too.
+A risk measure of the solve has no value over a window where none of its observation weights is above zero, see [`checked_observation_weights`](@ref). A Shared Series gap cuts fixed weights to the kept observations before the solve, so a valid weight vector can give such weights. The measure raises a [`SingularFitError`](@ref), and the function fails on it too. A Deferred Quantity of a risk measure can need more observations than the window holds, or its prior estimator can price no asset of it. The fit of the quantity raises a [`NoInvestableAssetError`](@ref), see [`fit_deferred_quantity`](@ref), and the function fails on it as well.
 
 # Algorithm
 

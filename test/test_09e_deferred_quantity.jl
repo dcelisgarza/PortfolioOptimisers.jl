@@ -1660,3 +1660,198 @@ end
     # The rebuilt measure holds no estimator, because the fit is done.
     @test isnothing(factory(FanOutProbe(nothing, pe), lop).pe)
 end
+@testset "Deferred Quantity: an estimator that cannot fit the rows of the window fails the solve, so it falls back (#2724)" begin
+    using Clarabel, JuMP, Dates
+    # A Deferred Quantity is a reader outside the prior, so the guard of the prior (#2604)
+    # does not read it. A robust scatter of 4 assets needs more than 3 rows, and so does the
+    # Bodnar-Okhrin-Parolya shrunk mean. The previous release raised the error of the
+    # estimator from `optimise`, past the fallback. A prior estimator in a slot gave its `NaN`
+    # estimate, and the model builder raised a `PosDefException`.
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001 * (j == 1) for i in 1:3, j in 1:4]
+    rd = ReturnsResult(; nx = string.(1:4), X = X)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    rme = RobustExpectedReturns()
+    rows = "a Deferred Quantity of a risk measure cannot fit the rows of the window"
+    priced = "the prior estimator of a Deferred Quantity of a risk measure prices no asset"
+    tyler_prior = EmpiricalPrior(; ce = TylerCovariance())
+    cases = (("Variance, TylerCovariance", Variance(; sigma = TylerCovariance()),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("StandardDeviation, MCDCovariance",
+              StandardDeviation(; sigma = MCDCovariance()), MinimumRisk(),
+              ArithmeticReturn(), rows),
+             ("UncertaintySetVariance, SCovariance",
+              UncertaintySetVariance(; sigma = SCovariance()), MinimumRisk(),
+              ArithmeticReturn(), rows),
+             ("Variance, MMCovariance", Variance(; sigma = MMCovariance()), MinimumRisk(),
+              ArithmeticReturn(), rows),
+             ("Variance, a wrapped TylerCovariance",
+              Variance(; sigma = PortfolioOptimisersCovariance(; ce = TylerCovariance())),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("Variance, a Covariance about a robust mean",
+              Variance(; sigma = Covariance(; me = rme)), MinimumRisk(), ArithmeticReturn(),
+              rows),
+             ("LowOrderMoment, a Bodnar-Okhrin-Parolya mean",
+              LowOrderMoment(; mu = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("LowOrderMoment, RobustExpectedReturns", LowOrderMoment(; mu = rme),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("ArithmeticReturn, RobustExpectedReturns", Variance(), MaximumUtility(),
+              ArithmeticReturn(; mu = rme), rows),
+             ("Kurtosis, a Cokurtosis about a robust mean",
+              Kurtosis(; kt = Cokurtosis(; me = rme)), MinimumRisk(), ArithmeticReturn(),
+              rows),
+             ("NegativeSkewness, a Coskewness about a robust mean",
+              NegativeSkewness(; sk = Coskewness(; me = rme)), MinimumRisk(),
+              ArithmeticReturn(), rows),
+             ("ValueatRisk, a DistributionValueatRisk sigma",
+              ValueatRisk(; alg = DistributionValueatRisk(; sigma = TylerCovariance())),
+              MinimumRisk(), ArithmeticReturn(), rows),
+             ("Variance, a prior estimator", Variance(; sigma = tyler_prior), MinimumRisk(),
+              ArithmeticReturn(), priced),
+             ("VarianceSkewKurtosis, a fan-out prior estimator",
+              VarianceSkewKurtosis(; pe = HighOrderPriorEstimator(; pe = tyler_prior)),
+              MinimumRisk(), ArithmeticReturn(), priced))
+    @testset "$(name)" for (name, r, obj, ret, msg) in cases
+        res = optimise(MeanRisk(; r = r, obj = obj,
+                                opt = JuMPOptimiser(; slv = slv, ret = ret),
+                                fb = EqualWeighted()), rd)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test occursin(msg, res.fb[1][2].retcode.res)
+        @test res.w ≈ fill(0.25, 4)
+    end
+    # The `factory` path of a head with no `JuMP` model resolves at the same point.
+    res = optimise(HierarchicalRiskParity(; r = Variance(; sigma = TylerCovariance()),
+                                          fb = EqualWeighted()), rd)
+    @test isa(res.fb[1][2].retcode, OptimisationFailure)
+    @test occursin(rows, res.fb[1][2].retcode.res)
+    @test res.w ≈ fill(0.25, 4)
+    # The step of an online head falls back too.
+    oe = MeanRisk(; r = Variance(; sigma = TylerCovariance()),
+                  opt = JuMPOptimiser(; slv = slv, pe = PO.Online(EmpiricalPrior())),
+                  fb = EqualWeighted())
+    reso = optimise(PO.partial_fit!(PO.update_online_estimator(oe), rd))
+    @test isa(reso.retcode, OptimisationSuccess)
+    @test reso.w ≈ fill(0.25, 4)
+    # A risk ceiling of a programme set fits its Deferred Quantity when the projection adds
+    # the ceiling. The step holds its book, as for a reader of the set that leaves no asset,
+    # and the run trades from the first step whose rows let the ceiling fit.
+    ceil_r = Variance(; sigma = TylerCovariance(),
+                      settings = RiskMeasureSettings(; ub = 1e-3))
+    cset = PO.resolve_allocation_set(ProgrammeAllocationSet(; slv = slv, r = ceil_r), 4,
+                                     false, Float64)
+    st = PO.ProjectionStep(; rows = rd, ts = 1)
+    @test PO.project(EuclideanProjection(), cset, [0.9, 0.05, 0.03, 0.02], fill(0.25, 4),
+                     nothing, st) == fill(0.25, 4)
+    @test length(st.held) == 1
+    @test occursin(rows, only(st.held).reason)
+    @test occursin("until the rows let the risk ceilings of the set fit",
+                   only(st.held).reason)
+    rdo = ReturnsResult(; nx = string.(1:4), X = 0.01 .* randn(StableRNG(2), 12, 4),
+                        ts = Date(2020, 1, 1) .+ Day.(0:11))
+    for r in (ceil_r,
+              Variance(; sigma = tyler_prior, settings = RiskMeasureSettings(; ub = 1e-3)))
+        reso = optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+                                                 set = ProgrammeAllocationSet(; slv = slv,
+                                                                              r = r)), rdo)
+        @test isa(reso.retcode, OptimisationSuccess)
+        @test all(isfinite, reso.w)
+        @test sum(reso.w) ≈ 1
+    end
+    # The error names the cause of the estimator. A value-level call has no fallback, so it
+    # gets the error, and a direct call of the moment verb keeps the named error of the
+    # estimator.
+    pr = prior(EmpiricalPrior(), rd)
+    err = try
+        PO.checked_deferred_estimator(TylerCovariance(), pr)
+    catch e
+        e
+    end
+    @test isa(err, PO.NoInvestableAssetError)
+    @test occursin("a robust scatter of p assets", err.msg)
+    @test_throws PO.NoInvestableAssetError expected_risk(Variance(;
+                                                                  sigma = TylerCovariance()),
+                                                         fill(0.25, 4), pr)
+    @test_throws DomainError cov(TylerCovariance(), X)
+    # An estimator with no row limit, or one whose limit the window meets, is the estimator
+    # that `factory` gives, and the fit is the fit of the previous release.
+    X40 = randn(StableRNG(5), 40, 4) ./ 100
+    pr40 = prior(EmpiricalPrior(), X40)
+    @test PO.checked_deferred_estimator(Covariance(), pr40) == factory(Covariance(), pr40.w)
+    @test PO.fit_deferred_quantity(TylerCovariance(), pr40) == cov(TylerCovariance(), X40)
+    @test !PO.prices_no_asset(PO.fit_deferred_quantity(tyler_prior, pr40))
+end
+
+@testset "An estimator whose covariance matrix has no square root fails the solve, so it falls back (#2739)" begin
+    using Clarabel, JuMP, LinearAlgebra
+    # A distance covariance need not be positive semidefinite, and on these 3 rows of 4
+    # assets its smallest eigenvalue is -2.96e-5. The previous release raised the
+    # `PosDefException` of `matrix_square_root` from `optimise`, past the fallback. It now
+    # raises a `SingularFitError`, which the solve catches.
+    X = [sin(1.3i + 0.7j + 0.37i * j) / 100 + 0.001 * (j == 1) for i in 1:3, j in 1:4]
+    rd = ReturnsResult(; nx = string.(1:4), X = X)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    dp = EmpiricalPrior(; ce = DistanceCovariance())
+    @test eigmin(Symmetric(prior(dp, rd).sigma)) < 0
+    jo = JuMPOptimiser(; pe = dp, slv = slv)
+    cases = (("a prior estimator",
+              MeanRisk(; r = Variance(), opt = jo, fb = EqualWeighted()),
+              "has no square root"),
+             ("a StandardDeviation over the prior",
+              MeanRisk(; r = StandardDeviation(), opt = jo, fb = EqualWeighted()),
+              "has no square root"),
+             ("a deferred sigma",
+              MeanRisk(; r = Variance(; sigma = DistanceCovariance()),
+                       opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted()),
+              "has no square root"),
+             ("a deferred prior estimator",
+              MeanRisk(; r = Variance(; sigma = dp), opt = JuMPOptimiser(; slv = slv),
+                       fb = EqualWeighted()), "has no square root"),
+             ("RelaxedRiskBudgeting",
+              RelaxedRiskBudgeting(; opt = jo, fb = EqualWeighted()), "has no square root"),
+             ("a factor prior",
+              MeanRisk(; opt = JuMPOptimiser(; pe = FactorPrior(; pe = dp), slv = slv),
+                       fb = EqualWeighted()), "prices no asset"))
+    Xa = randn(StableRNG(4), 3, 5) ./ 100
+    rdf = ReturnsResult(; nx = string.(1:5), X = Xa, nf = string.(1:4), F = X)
+    @testset "$(name)" for (name, opt, msg) in cases
+        res = optimise(opt, name == "a factor prior" ? rdf : rd)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isa(res.fb[1][2].retcode, OptimisationFailure)
+        @test occursin(msg, res.fb[1][2].retcode.res)
+        @test res.w ≈ fill(1 / length(res.w), length(res.w))
+    end
+    # A direct call names the algorithm, the smallest eigenvalue and the remedy, which solves.
+    err = try
+        matrix_square_root(EigenFallbackSquareRoot(), prior(dp, rd).sigma)
+    catch e
+        e
+    end
+    @test isa(err, PO.SingularFitError)
+    @test occursin("under `EigenFallbackSquareRoot`", err.msg)
+    @test occursin("its smallest eigenvalue is -2.96", err.msg)
+    @test occursin("`PortfolioOptimisersCovariance` wrapper", err.msg)
+    err = try
+        matrix_square_root(nothing, [1.0 NaN; NaN 1.0])
+    catch e
+        e
+    end
+    @test occursin("it has an entry that is not finite", err.msg)
+    @test_throws DimensionMismatch matrix_square_root(nothing, zeros(2, 3))
+    wrapped = PortfolioOptimisersCovariance(; ce = DistanceCovariance())
+    for opt in
+        (MeanRisk(; opt = JuMPOptimiser(; pe = EmpiricalPrior(; ce = wrapped), slv = slv)),
+         MeanRisk(; r = Variance(; sigma = wrapped), opt = JuMPOptimiser(; slv = slv)))
+        res = optimise(opt, rd)
+        @test isa(res, MeanRiskResult)
+        @test isa(res.retcode, OptimisationSuccess)
+    end
+    # The factor prior gives the `NaN` estimate with the cause, as for its residual variances.
+    nsr = r"matrix has no square root"
+    pf = @test_logs (:warn, nsr) match_mode = :any prior(FactorPrior(; pe = dp), rdf)
+    @test PO.prices_no_asset(pf)
+end

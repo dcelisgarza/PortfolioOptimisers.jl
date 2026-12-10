@@ -319,7 +319,8 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         @testset "Issue 1732: the square root of the scaling is a named algorithm" begin
             # `Base.sqrt` of an indefinite `Symmetric` matrix returns a complex matrix, and
             # the set stored it as its map. A loadings block that a caller builds by hand can
-            # give an indefinite scaling, and `matrix_square_root` refuses it.
+            # give an indefinite scaling, and the set refuses it as a value with no square
+            # root, so a solve falls back (#2739).
             ue(alg) = OrthogonalUncertaintySet(; scaling = IdiosyncraticVarianceScaling(),
                                                metric = nothing, mtx_sqrt = alg)
             @test OrthogonalUncertaintySet().mtx_sqrt === EigenFallbackSquareRoot()
@@ -327,7 +328,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
             E[1, 1] = E[3, 3] = -0.05
             prE = prior777(B, D; rw = RW, bw = BW, esigma = E)
             for alg in (EigenFallbackSquareRoot(), RidgeCholeskySquareRoot(), nothing)
-                @test_throws PosDefException mu_ucs(ue(alg), prE)
+                @test_throws PortfolioOptimisers.SingularFitError mu_ucs(ue(alg), prE)
             end
             # The set of order 2 reads only `L * L'`, so every algorithm gives one set, and
             # the radius reads the scaling, not the map.

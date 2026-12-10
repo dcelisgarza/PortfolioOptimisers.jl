@@ -1215,7 +1215,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
  3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`.
  4. Expand the blended factor moments onto the raw factor axis with [`cross_sectional_expand`](@ref), with the basis of the block.
  5. Take the investable assets `idx` with [`cross_sectional_investable`](@ref), from the active assets `am` of the latest observation, the latest idiosyncratic variances of `csfm.vs`, and the assets that the ready factors of the blended mean determine. When `idx` is empty, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
- 6. Lift the reduced factor distribution onto the assets with [`cross_sectional_lift`](@ref), and add `b` to the expected return it answers.
+ 6. Lift the reduced factor distribution onto the assets with [`cross_sectional_lift`](@ref), and add `b` to the expected return it answers. A factor or idiosyncratic block can have no square root. When the lift raises a [`SingularFitError`](@ref), warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
  7. Assemble a [`LowOrderPrior`](@ref) over `Xs`, with `oX` under `o_X`, the three lifted moments, the factor prior's `w` divided by its sum, its `ens`, `kld` and `ow`, the block under `rr`, and the expanded factor prior under `fpr`. The factor prior keeps the cache `pc` of a pool that answered it, so the refit of the pool reads it from `fpr`. The factor prior holds the factor returns of the block on the raw axis, on the last rows that the scenarios keep.
 
 # Arguments
@@ -1236,7 +1236,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior on the full asset universe, as [`prior`](@ref) states it. It is the `NaN` estimate when the factor prior determines no asset, or when no asset is investable at the latest observation.
+  - `pr::LowOrderPrior`: The prior on the full asset universe, as [`prior`](@ref) states it. It is the `NaN` estimate when the factor prior determines no asset, or when no asset is investable at the latest observation. It is also the `NaN` estimate when a block of the lift has no square root.
 
 # Related
 
@@ -1292,10 +1292,16 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     # (#1384).
     rs = (T - size(Xs, 1) + 1):T
     # The systematic block is assembled from the factor covariance, so its denoiser reads the
-    # count of that covariance (#1893).
-    lift = cross_sectional_lift(pe.srep, pe.mp, L, f_mu, f_pr.sigma, csfm.esigma, idx, Xs,
-                                something(f_pr.eoc[2], size(f_pr.X, 1));
-                                mtx_sqrt = pe.mtx_sqrt, kwargs...)
+    # count of that covariance (#1893). A block with no square root, such as an indefinite
+    # one, gives the `NaN` estimate with its cause, as a scatter that cannot fit does
+    # (#2739).
+    lift = try
+        cross_sectional_lift(pe.srep, pe.mp, L, f_mu, f_pr.sigma, csfm.esigma, idx, Xs,
+                             something(f_pr.eoc[2], size(f_pr.X, 1));
+                             mtx_sqrt = pe.mtx_sqrt, kwargs...)
+    catch err
+        return cross_sectional_no_asset_prior(err, @log_id(), f_pr, Xs, oX)
+    end
     fX = something(csfm.fr, cross_sectional_factor_returns(csfm))
     fpr = LowOrderPrior(; X = fX[rs, :], mu = ex.mu, sigma = ex.sigma, w = f_pr.w,
                         ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld, ow = f_pr.ow,
