@@ -48,7 +48,8 @@ end
     pn = PenalisedShrinkage()
     tight(jf) = ConditionNumberIntensity(; max_cond = 1 + 1e-9, joint_fit = jf)
     W = X .- median(X; dims = 1)
-    r0 = PO.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing, zeros(3))
+    r0 = PO.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing, zeros(3),
+                            PO.TylerCounts(1000, 10))
     H = randn(StableRNG(1), 60, 4)
     H[:, 4] .= H[:, 1] .+ 0.3 .* H[:, 2] .- 1.7 .* H[:, 3]
     C = randn(StableRNG(4), 60, 3)
@@ -70,7 +71,8 @@ end
                                         shr = TylerShrinkage(; alg = pn, intensity = 0.5)),
                         X[1:2, :]), "span fewer dimensions than in general position"),
              ("the joint fit of `ClimbJointFit`",
-              () -> PO.joint_fit_intensity(tight(ClimbJointFit()), pn, W, nothing, r0),
+              () -> PO.joint_fit_intensity(tight(ClimbJointFit()), pn, W, nothing, r0,
+                                           PO.TylerCounts(1000, 10)),
               "finds no intensity below one"),
              ("the joint fit of `BisectJointFit`",
               () -> cov(TylerCovariance(;

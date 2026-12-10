@@ -97,13 +97,13 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The shape of `ICSNP` has the determinant one. The stop rule of the library is
         # `sqrt(eps)` on a step, so the fit is near to the limit of the iteration by 1e-7.
         shape(V) = V / det(V)^(1 / size(V, 1))
-        V = last(POR.tyler_fixed_point(X, nothing, vec(median(X; dims = 1)), nothing))
+        V = last(POR.tyler_fixed_point(X, nothing, vec(median(X; dims = 1)), nothing, 1000))
         @test isapprox(shape(V),
                        [1.88859915647789878 0.94601098862414912 1.74109641251885061
                         0.94601098862414912 1.24327631827079554 1.26499011224387026
                         1.74109641251885106 1.26499011224387026 2.49388847143658277];
                        rtol = 1e-6)
-        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing)
+        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing, 1000)
         @test isapprox(mu, [0.64721712353539251, 0.33552574391256379, 0.60611848121963507];
                        rtol = 1e-6)
         @test isapprox(shape(V),
@@ -734,7 +734,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
     @testset "Tyler" begin
         X, = robust_test_sample(StableRNG(5), 300, 4)
         X .+= [0.1 -0.2 0.3 0.0]
-        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing)
+        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing, 1000)
         D = X .- mu'
         d2 = POR.squared_distances(X, mu, V)
         Vfp = 4 * (D' * (D ./ d2)) / 300
@@ -783,7 +783,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # iteration warns.
         Yb = vcat(hcat(randn(StableRNG(1), 10), zeros(10)), randn(StableRNG(2), 10, 2))
         @test_logs (:warn, r"did not converge") POR.tyler_fixed_point(Yb, nothing, zeros(2),
-                                                                      nothing)
+                                                                      nothing, 1000)
     end
     @testset "The joint Tyler fit is scale equivariant (#2652)" begin
         # The fit of `c X` is the fit of `X` with the location times `c` and the covariance
@@ -847,7 +847,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
             w = eweights(1:12, 0.1)
             @test_throws DomainError cov(TylerCovariance(; w), X)
             out = try
-                POR.tyler_fixed_point(X, w, nothing, nothing)
+                POR.tyler_fixed_point(X, w, nothing, nothing, 1000)
             catch e
                 e
             end
@@ -892,7 +892,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The weights of a factory call reach `me` of MCD and `w` of Tyler.
         @test POR.show_fields(MCDCovariance()) ==
               (:me, :alg, :exact_fit, :alpha, :shr, :ssc, :rw, :q)
-        @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :w, :q)
+        @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :iters, :w, :q)
         w = eweights(1:200, 0.05)
         @test POR.factory(MCDCovariance(; me = MedianExpectedReturns()), w).me.w === w
         @test POR.factory(TylerCovariance(), w).w === w
