@@ -381,30 +381,31 @@ An observation at the centre has the squared distance zero, so its term in the e
 # Related
 
   - [`tyler_fixed_point`](@ref)
-  - [`vertex_shape`](@ref)
+  - [`vertex_fit`](@ref)
 """
 function away_from_centre(d2::VecNum, m::Number = Statistics.median(d2))
     return d2 .> eps(eltype(d2)) * m
 end
 """
-    vertex_shape(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, m::Number,
-                 reg::Option{<:ShapeShrinkage}, iters::Integer) -> Option{MatNum}
+    vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, m::Number,
+               reg::Option{<:ShapeShrinkage}, iters::Integer, done::Bool)
+        -> Option{Tuple{VecNum, MatNum, Bool}}
 
-Returns the shape of a joint fit of [`TylerCovariance`](@ref) at its last location, or `nothing` at observations that the others do not hold in balance.
+Returns the joint fit of [`TylerCovariance`](@ref) at its last location, or `nothing` at observations that the others do not hold in balance.
 
-[`tyler_steps`](@ref) reads the shape through [`converged_steps`](@ref) when the iterations converge, and through [`stalled_steps`](@ref) when they stall. A `nothing` is a failed fit. Below the intensity at which the joint fit exists, the iterations can go to the observation of the largest weight, see [`tyler_intensity_bound`](@ref). The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with the direction from which the location came.
+[`tyler_steps`](@ref) reads the fit through [`converged_steps`](@ref) when the iterations converge, and through [`stalled_steps`](@ref) when they stall. A `nothing` is a failed fit. Below the intensity at which the joint fit exists, the iterations can go to the observation of the largest weight, see [`tyler_intensity_bound`](@ref). The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with the direction from which the location came.
 
 The shape then depends on rounding, and the step of the location holds it on the observation in that shape. Above that intensity the joint location lies on no observation. A rule of the intensity thus climbs to it, and a fixed intensity raises.
 
 A location on observations can also be the weighted spatial median of the data. The others then hold it in balance, the condition of Vardi and Zhang, see [`vardi_zhang_holds`](@ref). The condition reads the metric of the shape, and the joint fit at the location leaves the observations at it out of that shape. The function thus fits the shape about the location with these observations left out, and reads the condition in its metric. It returns `nothing` when the condition fails there.
 
-When the condition holds, the location and that shape are the fixed point of the joint fit, and the function returns that shape. The last iterate can hold the terms of the observations at the location, because the iterations stop with their distances above `eps` times the median. These terms keep the direction from which the location came, so the shape of the iterate depends on rounding.
+When the condition holds, the location and that shape are the fixed point of the joint fit, and the function returns them. The flag of that fit is `false` when `iters` iterations do not reach that shape. The last iterate can hold the terms of the observations at the location, because the iterations stop with their distances above `eps` times the median. These terms keep the direction from which the location came, so the shape of the iterate depends on rounding.
 
 Equal weights on a window of two assets give a location that meets it often, at every intensity. A run of equal rows, such as days with no return, is a point mass that gives one too. An observation with a large share of the weight can give one on a short window.
 
 The test is the same for every number of observations. The condition holds at the location, or the location is not a fixed point of the joint fit.
 
-The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`. With no such observation, it fits nothing and returns `V`.
+The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`. With no such observation, it fits nothing and returns the last iterate.
 
 # Arguments
 
@@ -416,10 +417,11 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
   - `m`: The median of `d2`.
   - `reg`: The shrinkage of the shape, or `nothing`.
   - `iters`: The largest number of iterations of the shape about the location.
+  - `done`: Whether the iterations converged to the last iterate.
 
 # Returns
 
-  - `V::Option{MatNum}`: `V` when the location lies on no observation. The shape fitted with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit: the condition does not hold, or the shape without these observations is singular.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether the fit converged. `(mu, V, done)` when the location lies on no observation. The fit of the shape with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit: the condition does not hold, or the shape without these observations is singular.
 
 # Related
 
@@ -427,12 +429,14 @@ The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref)
   - [`away_from_centre`](@ref)
   - [`vardi_zhang_holds`](@ref)
 """
-function vertex_shape(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, m::Number,
-                      reg::Option{<:ShapeShrinkage}, iters::Integer)
+@inline function vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
+                            m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
+                            done::Bool)
+    # Inlined, as `tyler_steps` is, so that its result is not boxed.
     tol = sqrt(eps(eltype(d2))) * m
     # The common path allocates nothing: a location on no observation.
     if !any(i -> !iszero(wt[i]) && d2[i] <= tol, eachindex(d2, wt))
-        return V
+        return mu, V, done
     end
     near = .!iszero.(wt) .& (d2 .<= tol)
     wk = ifelse.(near, zero(eltype(wt)), wt)
@@ -441,13 +445,15 @@ function vertex_shape(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, 
     # The shape of the fixed point at the vertex: about the location, with the observations at
     # it left out, as `tyler_shape_step` leaves them out of the sums and of the total weight.
     # The constructor, not the generic `weights` of StatsAPI, whose other methods return vectors.
-    fit = tyler_steps(X, StatsBase.Weights(wk), mu, reg, iters)
+    # Not inlined, because few fits take this path and its code would stand in every fit.
+    fit = @noinline tyler_steps(X, StatsBase.Weights(wk), mu, reg, iters)
     if isnothing(fit)
         return nothing
     end
-    Vk = fit[2]
+    Vk, done = fit[2], fit[3]
     C = scatter_cholesky(Vk)
-    return (isnothing(C) || !vardi_zhang_holds(D, wk, eta, C)) ? nothing : Vk
+    # A new tuple, and not `fit`, whose box would cost every fit 32 bytes.
+    return (isnothing(C) || !vardi_zhang_holds(D, wk, eta, C)) ? nothing : (mu, Vk, done)
 end
 """
     vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
@@ -470,7 +476,7 @@ Take the unit directions from the location to the other observations. The condit
 
 # Related
 
-  - [`vertex_shape`](@ref)
+  - [`vertex_fit`](@ref)
   - [`spatial_median_step`](@ref)
 """
 function vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
@@ -490,7 +496,7 @@ end
 
 Returns the result of [`tyler_steps`](@ref) when its iterations converge.
 
-With a fixed centre, the result is the last iterate and the flag `true`. With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`vertex_shape`](@ref). The function returns `nothing`, as for a singular shape. Otherwise, it returns the fit and the flag `true`. A location on observations that the others hold in balance takes the shape fitted with these observations left out, the shape of the fixed point.
+With a fixed centre, the result is the last iterate and the flag `true`. With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`vertex_fit`](@ref). The function returns `nothing`, as for a singular shape. With a location on no observation, it returns the fit and the flag `true`. A location on observations that the others hold in balance takes the shape fitted with these observations left out, the shape of the fixed point. Its flag is the one of that fit.
 
 # Arguments
 
@@ -506,12 +512,12 @@ With a fixed centre, the result is the last iterate and the flag `true`. With no
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)`, or `nothing`.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` with a fixed centre. With no fixed centre, the result of [`vertex_fit`](@ref).
 
 # Related
 
   - [`tyler_steps`](@ref)
-  - [`vertex_shape`](@ref)
+  - [`vertex_fit`](@ref)
 """
 @inline function converged_steps(::MatNum, mu::VecNum, V::MatNum, ::VecNum, ::VecNum,
                                  ::VecNum, ::Number, ::Option{<:ShapeShrinkage}, ::Integer)
@@ -520,9 +526,7 @@ end
 @inline function converged_steps(X::MatNum, mu::VecNum, V::MatNum, ::Nothing, d2::VecNum,
                                  wt::VecNum, m::Number, reg::Option{<:ShapeShrinkage},
                                  iters::Integer)
-    # Inlined, as `tyler_steps` is, so that its result is not boxed.
-    Vf = vertex_shape(X, mu, V, d2, wt, m, reg, iters)
-    return isnothing(Vf) ? nothing : (mu, Vf, true)
+    return vertex_fit(X, mu, V, d2, wt, m, reg, iters, true)
 end
 """
     tyler_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
@@ -618,9 +622,9 @@ Returns the result of [`tyler_steps`](@ref) when its iterations do not converge.
 
 With a fixed centre, the result is the last iterate and the flag `false`. With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge.
 
-The function reads the location as [`converged_steps`](@ref) does, see [`vertex_shape`](@ref), but with the squared distances in the coordinates of the data. A shape that does not converge can tend to a singular matrix. In its metric, an observation away from the location can read as near it.
+The function reads the location as [`converged_steps`](@ref) does, see [`vertex_fit`](@ref), but with the squared distances in the coordinates of the data. A shape that does not converge can tend to a singular matrix. In its metric, an observation away from the location can read as near it.
 
-A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point. The function then returns the shape fitted without these observations, and the flag `true`. Otherwise, it returns the last iterate and the flag `false`.
+A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point. The function then returns the shape fitted without these observations, and the flag of that fit. Otherwise, it returns the last iterate and the flag `false`.
 
 # Arguments
 
@@ -634,7 +638,7 @@ A location on observations that the others do not hold in balance is a failed fi
 
 # Returns
 
-  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` at a location on observations that the others hold in balance, `nothing` at an unbalanced one, or the last iterate with `false`. A fixed centre gives the last iterate with `false` alone.
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The result of [`vertex_fit`](@ref), or the last iterate with `false` at a location on no observation. A fixed centre gives the last iterate with `false` alone.
 
 # Related
 
@@ -652,8 +656,7 @@ end
     # shape: a shape that does not converge can tend to a singular matrix, in whose metric an
     # observation away from the location reads as near it.
     d2 = vec(sum(abs2, X .- transpose(mu); dims = 2))
-    Vf = vertex_shape(X, mu, V, d2, wt, Statistics.median(d2), reg, iters)
-    return isnothing(Vf) ? nothing : (mu, Vf, Vf !== V)
+    return vertex_fit(X, mu, V, d2, wt, Statistics.median(d2), reg, iters, false)
 end
 """
     tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
@@ -675,7 +678,7 @@ The function iterates with [`tyler_steps`](@ref), and warns when `iters` iterati
 # Validation
 
   - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a [`SingularFitError`](@ref). With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular.
-  - With no fixed centre, the iterations do not converge on observations that the others do not hold in balance, see [`vertex_shape`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too. An intensity below the one at which the joint fit exists gives such a location, see [`tyler_intensity_bound`](@ref). The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
+  - With no fixed centre, the iterations do not converge on observations that the others do not hold in balance, see [`vertex_fit`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too. An intensity below the one at which the joint fit exists gives such a location, see [`tyler_intensity_bound`](@ref). The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
 
 # Returns
 

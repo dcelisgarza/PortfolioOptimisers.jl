@@ -815,10 +815,10 @@ end
         d33 = [1.0, 0.0, 2.0]
         I3 = Matrix(1.0I, 3, 3)
         for alg in (pn, tn)
-            @test isnothing(POR.vertex_shape(W33, W33[2, :], I3, d33, ones(3), 1.0,
-                                             POR.ShapeShrinkage(alg, 0.5), 1000))
-            @test POR.vertex_shape(W33, W33[2, :], I3, d33, ones(3), 1.0,
-                                   POR.ShapeShrinkage(alg, 0.99), 1000) isa Matrix
+            @test isnothing(POR.vertex_fit(W33, W33[2, :], I3, d33, ones(3), 1.0,
+                                           POR.ShapeShrinkage(alg, 0.5), 1000, true))
+            @test last(POR.vertex_fit(W33, W33[2, :], I3, d33, ones(3), 1.0,
+                                      POR.ShapeShrinkage(alg, 0.99), 1000, false))
             @test isnothing(POR.tyler_steps(W33, nothing, nothing,
                                             POR.ShapeShrinkage(alg, 0.5), 1000))
             mu, V, done = POR.tyler_steps(W33, nothing, nothing,
@@ -826,8 +826,8 @@ end
             @test done && isapprox(mu, W33[2, :]; rtol = 1e-5)
         end
         # A light second row is not held in balance at 0.99 either.
-        @test isnothing(POR.vertex_shape(W33, W33[2, :], I3, d33, [1.0, 0.05, 1.0], 1.0,
-                                         POR.ShapeShrinkage(pn, 0.99), 1000))
+        @test isnothing(POR.vertex_fit(W33, W33[2, :], I3, d33, [1.0, 0.05, 1.0], 1.0,
+                                       POR.ShapeShrinkage(pn, 0.99), 1000, true))
         # The condition in the identity metric. From the first row of `Xo`, the other two make
         # an angle above 120 degrees, so they hold it in balance unless it is light. From the
         # first row of `Xa`, the unit directions to the others sum to a length of sqrt(3).
@@ -837,17 +837,20 @@ end
         Xa = [0.0 0 0 0; 1 0 0 0; 0 1 0 0; 0 0 1 0]
         @test !POR.vardi_zhang_holds(Xa, [0.0, 1, 1, 1], 1.0, nothing)
         @test POR.vardi_zhang_holds(Xa, [0.0, 1, 1, 1], 2.0, nothing)
-        # A location on no observation fits nothing, and keeps the shape of the iterate.
-        @test POR.vertex_shape(W33, zeros(3), I3, [1.0, 2.0, 3.0], ones(3), 2.0,
-                               POR.ShapeShrinkage(pn, 0.5), 1000) === I3
+        # A location on no observation fits nothing, and keeps the iterate and its flag.
+        z3 = zeros(3)
+        for done in (true, false)
+            @test POR.vertex_fit(W33, z3, I3, [1.0, 2.0, 3.0], ones(3), 2.0,
+                                 POR.ShapeShrinkage(pn, 0.5), 1000, done) === (z3, I3, done)
+        end
         # With no shrinkage, the others on one line through the location give no shape about
         # it, so the vertex is a failed fit.
         Xl = [0.0 0 0; 1 0 0; 2 0 0; -1 0 0; 3 0 0]
         dl = vec(sum(abs2, Xl; dims = 2))
         @test isnothing(POR.tyler_steps(Xl, StatsBase.Weights([0.0, 1, 1, 1, 1]), zeros(3),
                                         nothing, 1000))
-        @test isnothing(POR.vertex_shape(Xl, zeros(3), I3, dl, ones(5), median(dl), nothing,
-                                         1000))
+        @test isnothing(POR.vertex_fit(Xl, zeros(3), I3, dl, ones(5), median(dl), nothing,
+                                       1000, true))
         # The test holds with more observations than assets too. With weights on 12 x 10, the
         # rule of the condition number climbs above the exact intensity of the joint fit,
         # 0.7889 by a root solve. Below it, the location converged on the observation of the
@@ -865,8 +868,10 @@ end
         # raises. Before, the fit warned and returned a shape 10 % from the shape without it.
         tn5 = TylerCovariance(; w = w12, shr = TylerShrinkage(; alg = tn, intensity = 0.5))
         @test_throws "converged on one observation" cov(tn5, X12)
-        # On 40 x 10 with `eweights(1:40, 0.5)`, they hold it in balance at 0.8. The stalled
-        # iterate is the fixed point, with the shape fitted without the observation.
+        # On 40 x 10 with `eweights(1:40, 0.5)`, they hold it in balance at 0.8, and the fit
+        # takes the shape fitted without the observation. The bound of that shape is 0.8 and
+        # some ulps, so it does not exist, its iterations stall too, and the fit has not
+        # converged. The 3 x 10 window below stalls on an observation whose shape converges.
         X40 = randn(StableRNG(12), 40, 10) ./ 100
         w40 = eweights(1:40, 0.5)
         W40 = target_coordinates(X40, w40)
@@ -874,8 +879,10 @@ end
         mu, V, done = POR.tyler_steps(W40, w40, nothing, reg40, 1000)
         wk = POR.observation_weight_vector(W40, w40)
         wk[40] = 0
-        @test done && isapprox(mu, W40[40, :]; rtol = 1e-4)
+        @test POR.tyler_intensity_bound(wk, 10) > 0.8
+        @test !done && isapprox(mu, W40[40, :]; rtol = 1e-4)
         @test V == POR.tyler_steps(W40, StatsBase.Weights(wk), mu, reg40, 1000)[2]
+        @test isnothing(POR.converged_joint_fit(pn, W40, w40, 0.8, 1000))
         # The read takes the distances in the coordinates of the data. On 5 x 3 with no
         # weights and no shrinkage, the joint fit does not exist, and the last shape tends to
         # a singular matrix (condition about 1e4). In its metric observation 5 reads as on the
@@ -964,7 +971,7 @@ end
         # On 3 x 3, a second bisection over the joint shapes that converge gives another
         # intensity, so the second bisection reads the shapes whether they converge or not. The
         # data of seed 2 gave the case before #2632, with fits on a row that the others do not
-        # hold in balance in the metric of the shape, which now fail (see `vertex_shape`).
+        # hold in balance in the metric of the shape, which now fail (see `vertex_fit`).
         W33 = target_coordinates(randn(StableRNG(4), 3, 3) ./ 100)
         lo33 = tib(W33, nothing, false)
         @test POR.tyler_intensity(cn, pn, W33, nothing, nothing, TYC) <= lo33
@@ -1790,13 +1797,32 @@ end
             # it. One iteration of that shape is not the fixed point.
             W20 = randn(StableRNG(4), 20, 2)
             W20[1:12, :] .= [0.3 0.1]
-            fit(k) = POR.vertex_shape(W20, W20[1, :], [1.0 0; 0 1],
-                                      vec(sum(abs2, W20 .- W20[1:1, :]; dims = 2)),
-                                      ones(20), 1.0, POR.ShapeShrinkage(tn, 0.3), k)
+            fit(k, done = true) = POR.vertex_fit(W20, W20[1, :], [1.0 0; 0 1],
+                                                 vec(sum(abs2, W20 .- W20[1:1, :];
+                                                         dims = 2)), ones(20), 1.0,
+                                                 POR.ShapeShrinkage(tn, 0.3), k, done)
             @test fit(1000) != fit(1)
             @test fit(1) ==
                   POR.tyler_steps(W20, StatsBase.Weights([zeros(12); ones(8)]), W20[1, :],
-                                  POR.ShapeShrinkage(tn, 0.3), 1)[2]
+                                  POR.ShapeShrinkage(tn, 0.3), 1)
+            # The flag is the one of the shape about the location, and not the one of the
+            # iterations that reached it.
+            for done in (true, false)
+                @test last(fit(1000, done))
+                @test !last(fit(1, done))
+            end
+            # So a fit whose shape does not converge warns, and fails a step of a search.
+            Xv = randn(StableRNG(5), 60, 5) ./ 100
+            Xv[1:35, :] .= [0.002 -0.001 0.003 0.0 0.001]
+            warns = r"did not converge in 3 iterations"
+            for shr in (TylerShrinkage(; intensity = 0.2),
+                        TylerShrinkage(; alg = pn, intensity = 0.8))
+                est = TylerCovariance(; shr, iters = 3)
+                @test_logs (:warn, warns) match_mode = :any StatsAPI.fit(est, Xv)
+                @test_nowarn StatsAPI.fit(TylerCovariance(; shr), Xv)
+            end
+            @test isnothing(POR.converged_joint_fit(tn, target_coordinates(Xv), nothing,
+                                                    0.2, 3))
         end
     end
     @testset "One asset" begin
