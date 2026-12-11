@@ -50,7 +50,8 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                    SimpleExpectedReturns()),
                   ("MCD alg", v -> MCDCovariance(; alg = v), DetMCD(), FastMCD(; seed = 1)),
                   ("MCD exact_fit", v -> MCDCovariance(; exact_fit = v), DropExactFit(),
-                   nothing), ("MCD alpha", v -> MCDCovariance(; alpha = v), 0.5, 0.75),
+                   nothing), ("MCD iters", v -> MCDCovariance(; iters = v), 200, 50),
+                  ("MCD alpha", v -> MCDCovariance(; alpha = v), 0.5, 0.75),
                   ("MCD shr", v -> MCDCovariance(; shr = v, ssc = nothing), nothing,
                    MCDShrinkage()),
                   ("MCD ssc", v -> MCDCovariance(; ssc = v), MCDSmallSampleCorrection(),
@@ -88,6 +89,7 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                    MedianExpectedReturns()),
                   ("Tyler ve", v -> TylerCovariance(; ve = v), nothing, SimpleVariance()),
                   ("Tyler shr", v -> TylerCovariance(; shr = v), nothing, TylerShrinkage()),
+                  ("Tyler iters", v -> TylerCovariance(; iters = v), 1000, 500),
                   ("Tyler q", v -> TylerCovariance(; q = v), 0.975, 0.9),
                   ("TylerShrinkage alg",
                    v -> TylerCovariance(; shr = TylerShrinkage(; alg = v)),
@@ -98,12 +100,16 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                   ("TylerShrinkage intensity",
                    v -> TylerCovariance(; shr = TylerShrinkage(; intensity = v)),
                    OracleIntensity(), 0.3),
+                  ("TylerShrinkage n_steps",
+                   v -> TylerCovariance(; shr = TylerShrinkage(; n_steps = v)), 10, 6),
                   ("S me", v -> SCovariance(; me = v), nothing, MedianExpectedReturns()),
                   ("S rho", v -> SCovariance(; rho = v), BisquareRho(), RockeRho()),
                   ("S bdp", v -> SCovariance(; bdp = v), 0.5, 0.25),
                   ("S alg", v -> SCovariance(; alg = v), DetS(), FastS(; seed = 1)),
                   ("S degenerate", v -> SCovariance(; degenerate = v),
                    DropDegenerateStart(), nothing),
+                  ("S iters", v -> SCovariance(; iters = v), 1000, 500),
+                  ("S scale_iters", v -> SCovariance(; scale_iters = v), 1000, 500),
                   ("S q", v -> SCovariance(; q = v), 0.975, 0.9),
                   ("FastS n_starts",
                    v -> SCovariance(; alg = FastS(; n_starts = v, seed = 1)), 20, 10),
@@ -127,6 +133,8 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                   ("BisquareReweighting target",
                    v -> MMCovariance(; rw = BisquareReweighting(; target = v)),
                    ShapeEfficiency(), LocationEfficiency()),
+                  ("BisquareReweighting iters",
+                   v -> MMCovariance(; rw = BisquareReweighting(; iters = v)), 1000, 500),
                   ("RobustExpectedReturns ce", v -> RobustExpectedReturns(; ce = v),
                    MCDCovariance(), TylerCovariance())]
 
@@ -154,7 +162,18 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         for (sched, plain) in
             ((MCDCovariance(; alpha = TimeDependent([0.75, 0.6])), MCDCovariance()),
              (TylerCovariance(; q = TimeDependent([0.9])), TylerCovariance()),
+             (TylerCovariance(; iters = TimeDependent([1]),
+                              shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                   intensity = SphericityIntensity(),
+                                                   n_steps = TimeDependent([1]))),
+              TylerCovariance(;
+                              shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                   intensity = SphericityIntensity()))),
              (SCovariance(; bdp = TimeDependent([0.25])), SCovariance()),
+             (MCDCovariance(; iters = TimeDependent([1])), MCDCovariance()),
+             (MMCovariance(; s = SCovariance(; iters = TimeDependent([1])),
+                           rw = BisquareReweighting(; iters = TimeDependent([1]))),
+              MMCovariance()),
              (MMCovariance(; rw = TimeDependent([BisquareReweighting(; eff = 0.9)])),
               MMCovariance()))
             r1 = RSFit(sched, X)
@@ -526,6 +545,9 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         @test_throws DomainError FastS(; n_starts = TimeDependent([2]))
         @test_throws DomainError SCovariance(; bdp = TimeDependent([0.6]))
         @test_throws DomainError RockeRho(; arp = TimeDependent([1.0]))
+        @test_throws DomainError MCDCovariance(; iters = TimeDependent([100, 0]))
+        @test_throws DomainError SCovariance(; iters = TimeDependent([0]))
+        @test_throws DomainError BisquareReweighting(; iters = TimeDependent([0]))
         @test_throws DomainError BisquareReweighting(; eff = TimeDependent([1.0]))
         @test_throws DomainError ConditionNumberIntensity(; max_cond = TimeDependent([1]))
         @test_throws DomainError MCDShrinkage(; intensity = TimeDependent([1.5]))

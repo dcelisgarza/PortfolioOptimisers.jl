@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.5"
 julia_syntax = "1.0.2"
-commit = "766480b4d88"
+commit = "d4d8c96f98f"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { code = 41 }
@@ -67,6 +67,7 @@ commit = "766480b4d88"
 "src/02_Tools/07_VectorToScalarMeasures.jl" = { code = 154 }
 "src/02_Tools/08_MeanTest.jl" = { code = 437 }
 "src/02_Tools/09_MeanTestDraws.jl" = { code = 250 }
+"src/02_Tools/10_UnitIntervalSearch.jl" = { code = 26 }
 "src/03_InputData/01_AssetPanel.jl" = { code = 444 }
 "src/03_InputData/02_AssetPanelBuilder.jl" = { code = 444 }
 "src/03_InputData/03_ListingSpan.jl" = { code = 74 }
@@ -97,7 +98,7 @@ commit = "766480b4d88"
 "src/03_InputData/22_PanelRoundTrip.jl" = { code = 347 }
 "src/03_InputData/23_PanelViews.jl" = { code = 114 }
 "src/04_MatrixProcessing/01_PosdefMatrix.jl" = { code = 163 }
-"src/04_MatrixProcessing/02_Denoise.jl" = { code = 141 }
+"src/04_MatrixProcessing/02_Denoise.jl" = { code = 194 }
 "src/04_MatrixProcessing/03_Detone.jl" = { code = 59 }
 "src/04_MatrixProcessing/04_MatrixProcessing.jl" = { code = 227 }
 "src/04_MatrixProcessing/05_MatrixSquareRoot.jl" = { code = 81 }
@@ -207,16 +208,16 @@ commit = "766480b4d88"
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { code = 151 }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { code = 133 }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { code = 117 }
-"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { code = 249 }
+"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { code = 257 }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { code = 45 }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { code = 91 }
-"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { code = 236 }
-"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 408 }
+"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { code = 246 }
+"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { code = 463 }
 "src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { code = 181 }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { code = 53 }
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { code = 183 }
-"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 308 }
-"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 120 }
+"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { code = 335 }
+"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { code = 123 }
 "src/06_Distance/01_Base_Distance.jl" = { code = 31 }
 "src/06_Distance/02_Distance.jl" = { code = 168 }
 "src/06_Distance/03_DistanceDistance.jl" = { code = 42 }

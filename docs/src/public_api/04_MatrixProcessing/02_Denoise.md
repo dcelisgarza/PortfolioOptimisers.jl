@@ -1,5 +1,5 @@
 ```@meta
-Description = "Denoise, public API of PortfolioOptimisers.jl: AbstractDenoiseEstimator, AbstractDenoiseAlgorithm, SpectralDenoise, FixedDenoise, ShrunkDenoise, Denoise, …"
+Description = "Denoise, public API of PortfolioOptimisers.jl: AbstractDenoiseEstimator, AbstractDenoiseAlgorithm, SpectralDenoise, FixedDenoise, …"
 ```
 
 # Denoise
@@ -13,7 +13,10 @@ AbstractDenoiseEstimator
 AbstractDenoiseAlgorithm
 SpectralDenoise
 FixedDenoise
+AbstractShrunkDenoiseAlpha
+ConditionNumberAlpha
 ShrunkDenoise
+PortfolioOptimisers.shrunk_denoise_alpha
 Denoise
 denoise!
 denoise

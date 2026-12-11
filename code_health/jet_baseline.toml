@@ -8,7 +8,7 @@ jet = "0.13.7"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["GraphRecipes", "StatsPlots"]
-commit = "766480b4d88"
+commit = "d1487db46f0"
 
 [run.main]
 load_set = ["GraphRecipes", "StatsPlots"]
@@ -72,6 +72,7 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/02_Tools/07_VectorToScalarMeasures.jl" = { raw = 2, reviewed = 2 }
 "src/02_Tools/08_MeanTest.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/09_MeanTestDraws.jl" = { raw = 0, reviewed = 0 }
+"src/02_Tools/10_UnitIntervalSearch.jl" = { raw = 0, reviewed = 0 }
 "src/03_InputData/01_AssetPanel.jl" = { raw = 0, reviewed = 0 }
 "src/03_InputData/02_AssetPanelBuilder.jl" = { raw = 0, reviewed = 0 }
 "src/03_InputData/03_ListingSpan.jl" = { raw = 0, reviewed = 0 }
@@ -565,6 +566,7 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/02_Tools/07_VectorToScalarMeasures.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/08_MeanTest.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/09_MeanTestDraws.jl" = { raw = 0, reviewed = 0 }
+"src/02_Tools/10_UnitIntervalSearch.jl" = { raw = 0, reviewed = 0 }
 "src/03_InputData/01_AssetPanel.jl" = { raw = 0, reviewed = 0 }
 "src/03_InputData/02_AssetPanelBuilder.jl" = { raw = 0, reviewed = 0 }
 "src/03_InputData/03_ListingSpan.jl" = { raw = 0, reviewed = 0 }
@@ -1058,6 +1060,7 @@ load_set = ["GraphRecipes", "StatsPlots"]
 "src/02_Tools/07_VectorToScalarMeasures.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/08_MeanTest.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/09_MeanTestDraws.jl" = { raw = 0, reviewed = 0 }
+"src/02_Tools/10_UnitIntervalSearch.jl" = { raw = 0, reviewed = 0 }
 "src/03_InputData/01_AssetPanel.jl" = { raw = 0, reviewed = 0 }
 "src/03_InputData/02_AssetPanelBuilder.jl" = { raw = 0, reviewed = 0 }
 "src/03_InputData/03_ListingSpan.jl" = { raw = 0, reviewed = 0 }

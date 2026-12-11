@@ -304,7 +304,7 @@ Return the cause when a sample has too few observations for a robust scatter, an
 
 The scatter of `n` observations about a centre in their affine hull, such as their own mean, has rank at most ``n - 1``, so it needs ``n > p``. About a fixed centre off the hull it has rank at most ``n``, so with `off_hull = true` it needs ``n \\ge p``. Otherwise the matrix is singular whatever the values.
 
-[`MCDCovariance`](@ref) and [`SCovariance`](@ref) pass whether the centre can lie off the hull, see [`centre_off_hull`](@ref), [`mcd_rows_message`](@ref) and [`s_rows_message`](@ref). [`TylerCovariance`](@ref) reads the cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. It passes no `off_hull`, so it reads ``n > p`` with either centre. The shape of Tyler does not exist at ``n = p``, see [`tyler_intensity_bound`](@ref).
+[`MCDCovariance`](@ref) and [`SCovariance`](@ref) pass whether the centre can lie off the hull, see [`centre_off_hull`](@ref), [`mcd_rows_message`](@ref) and [`s_rows_message`](@ref). [`TylerCovariance`](@ref) reads the cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. It passes no `off_hull`, so it reads ``n > p`` with either centre. The shape of Tyler does not exist at ``n = p``, see [`tyler_intensity_bound`](@ref). With unequal weights, its fit with no shrinkage also reads the share of the largest weight, see [`tyler_fit_message`](@ref).
 
 The fit of each robust scatter raises the cause as a `DomainError` that names `n`, `p` and the limit. The methods of [`fit_rows_message`](@ref) of the robust scatters give it to a prior, which returns the `NaN` estimate in place of the raise.
 

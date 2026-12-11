@@ -149,6 +149,7 @@ $(DocStringExtensions.FIELDS)
         me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
         alg::TD{<:AbstractMCDAlgorithm} = DetMCD(),
         exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
+        iters::TD{<:Integer} = 200,
         alpha::TD{<:Number} = 0.5,
         shr::TD_Option{<:MCDShrinkage} = nothing,
         ssc::TD_Option{<:MCDSmallSampleCorrection} = mcd_default_ssc(shr),
@@ -163,6 +164,7 @@ The default of `ssc` reads the value of `shr` outside every fold loop, see [`mcd
 
 ## Validation
 
+  - `iters` is positive.
   - `1/2 <= alpha <= 1`.
   - `0 < q < 1`.
   - `shr` or `ssc` is `nothing`.
@@ -193,6 +195,7 @@ MCDCovariance
          me ┼ nothing
         alg ┼ DetMCD()
   exact_fit ┼ DropExactFit()
+      iters ┼ Int64: 200
       alpha ┼ Float64: 0.5
         shr ┼ nothing
         ssc ┼ MCDSmallSampleCorrection()
@@ -236,6 +239,10 @@ MCDCovariance
     """
     exact_fit
     """
+    $(field_dict[:mcd_iters])
+    """
+    iters
+    """
     $(field_dict[:mcd_alpha])
     """
     alpha
@@ -262,10 +269,12 @@ MCDCovariance
     function MCDCovariance(me::TD_Option{<:AbstractExpectedReturnsEstimator},
                            alg::TD{<:AbstractMCDAlgorithm},
                            exact_fit::TD_Option{<:AbstractExactFitRule},
-                           alpha::TD{<:Number}, shr::TD_Option{<:MCDShrinkage},
+                           iters::TD{<:Integer}, alpha::TD{<:Number},
+                           shr::TD_Option{<:MCDShrinkage},
                            ssc::TD_Option{<:MCDSmallSampleCorrection},
                            rw::TD_Option{<:AbstractRobustReweighting}, q::TD{<:Number},
                            cache::Option{<:AbstractPartialFitState})
+        assert_nonempty_gt0_finite_val(iters, :iters)
         if !isa(alpha, TimeDependent)
             @argcheck(one(alpha) / 2 <= alpha <= one(alpha),
                       DomainError(alpha, "`alpha` must be in [1/2, 1], got $alpha"))
@@ -280,29 +289,34 @@ MCDCovariance
                       ArgumentError("the bisquare M-step needs more observations than assets, and it does not shrink. Use `rw = MCDReweighting()` or `rw = nothing` with a `shr`"))
         end
         assert_time_dependent_substitution(MCDCovariance,
-                                           (; me, alg, exact_fit, alpha, shr, ssc, rw, q,
-                                            cache),
+                                           (; me, alg, exact_fit, iters, alpha, shr, ssc,
+                                            rw, q, cache),
                                            merge(time_dependent_field_defaults(MCDCovariance),
                                                  (; ssc = mcd_default_ssc(shr))))
-        return new{typeof(me), typeof(alg), typeof(exact_fit), typeof(alpha), typeof(shr),
-                   typeof(ssc), typeof(rw), typeof(q), typeof(cache)}(me, alg, exact_fit,
-                                                                      alpha, shr, ssc, rw,
-                                                                      q, cache)
+        return new{typeof(me), typeof(alg), typeof(exact_fit), typeof(iters), typeof(alpha),
+                   typeof(shr), typeof(ssc), typeof(rw), typeof(q), typeof(cache)}(me, alg,
+                                                                                   exact_fit,
+                                                                                   iters,
+                                                                                   alpha,
+                                                                                   shr, ssc,
+                                                                                   rw, q,
+                                                                                   cache)
     end
 end
 function MCDCovariance(; me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
                        alg::TD{<:AbstractMCDAlgorithm} = DetMCD(),
                        exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
-                       alpha::TD{<:Number} = 0.5, shr::TD_Option{<:MCDShrinkage} = nothing,
+                       iters::TD{<:Integer} = 200, alpha::TD{<:Number} = 0.5,
+                       shr::TD_Option{<:MCDShrinkage} = nothing,
                        ssc::TD_Option{<:MCDSmallSampleCorrection} = mcd_default_ssc(shr),
                        rw::TD_Option{<:AbstractRobustReweighting} = MCDReweighting(),
                        q::TD{<:Number} = 0.975,
                        cache::Option{<:AbstractPartialFitState} = nothing)::MCDCovariance
-    return MCDCovariance(me, alg, exact_fit, alpha, shr, ssc, rw, q, cache)
+    return MCDCovariance(me, alg, exact_fit, iters, alpha, shr, ssc, rw, q, cache)
 end
 function time_dependent_field_defaults(::Type{<:MCDCovariance})::NamedTuple
-    return (; alg = DetMCD(), exact_fit = DropExactFit(), alpha = 0.5, ssc = NoDefault(),
-            rw = MCDReweighting(), q = 0.975)
+    return (; alg = DetMCD(), exact_fit = DropExactFit(), iters = 200, alpha = 0.5,
+            ssc = NoDefault(), rw = MCDReweighting(), q = 0.975)
 end
 function time_dependent_field_defaults(ce::MCDCovariance)::NamedTuple
     return merge(time_dependent_field_defaults(MCDCovariance),
@@ -344,14 +358,16 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The names of the fields to render, `(:me, :alg, :exact_fit, :alpha, :shr, :ssc, :rw, :q)`.
+  - `fields::Tuple`: The names of the fields to render, `(:me, :alg, :exact_fit, :iters, :alpha, :shr, :ssc, :rw, :q)`.
 
 # Related
 
   - [`MCDCovariance`](@ref)
   - [`show_fields`](@ref)
 """
-show_fields(::MCDCovariance) = (:me, :alg, :exact_fit, :alpha, :shr, :ssc, :rw, :q)
+function show_fields(::MCDCovariance)
+    return (:me, :alg, :exact_fit, :iters, :alpha, :shr, :ssc, :rw, :q)
+end
 """
     StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
         -> RobustCovarianceResult
@@ -410,7 +426,7 @@ function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothin
     h = mcd_subset_size(ce.shr, ce.alpha, n, p)
     smp = mcd_sample(ce.shr, X, robust_centre(ce.me, X; mean = mean, kwargs...))
     c = mcd_consistency(p, h / n)
-    idx, rho = mcd_search(ce.alg, smp, h, c, ce.exact_fit)
+    idx, rho = mcd_search(ce.alg, smp, h, c, ce.iters, ce.exact_fit)
     raw = mcd_fit(ce, smp, idx, c * mcd_correction(ce.ssc, p, n, ce.alpha, :raw), rho)
     return mcd_reweight(ce.rw, ce, smp, raw)
 end

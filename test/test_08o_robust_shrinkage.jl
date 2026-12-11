@@ -11,6 +11,8 @@ using Test, PortfolioOptimisers, Statistics, StatsBase, LinearAlgebra, StableRNG
 
 const POR = PortfolioOptimisers
 const StatsAPI = PortfolioOptimisers.StatsAPI
+# The counts of a fit under the defaults of `TylerCovariance` and `TylerShrinkage`.
+const TYC = POR.TylerCounts(1000, 10)
 
 # One factor and idiosyncratic noise, with assets of different volatility.
 function shrinkage_test_sample(rng, n, p, nbad; shift = 8)
@@ -30,15 +32,17 @@ function tib(W, w, fixed::Bool = true)
 end
 sqdist(X, mu, S) = [(x - mu)' * (S \ (x - mu)) for x in eachrow(X)]
 signs(W) = W ./ sqrt.(sum(abs2, W; dims = 2))
-# A rule of the user that records the centre that the fit passes to it.
+# A rule of the user that records the centre and the counts that the fit passes to it.
 struct CentreReadingIntensity <: POR.AbstractRobustShrinkageIntensity
     seen::Vector{Union{Nothing, Vector{Float64}}}
+    counts::Vector{POR.TylerCounts}
 end
 function POR.tyler_intensity(rule::CentreReadingIntensity,
                              ::POR.AbstractTylerShrinkageAlgorithm, ::POR.MatNum,
                              ::POR.Option{<:AbstractWeights},
-                             centre::POR.Option{<:POR.VecNum})
+                             centre::POR.Option{<:POR.VecNum}, counts::POR.TylerCounts)
     push!(rule.seen, centre)
+    push!(rule.counts, counts)
     return 0.6
 end
 # The centred data in the coordinates of the diagonal target, as `tyler_fit` builds them.
@@ -54,7 +58,7 @@ end
 struct HalfJointFit <: POR.AbstractJointFitRule end
 function POR.joint_rule_fit(::HalfJointFit, ::ConditionNumberIntensity,
                             ::POR.AbstractTylerShrinkageAlgorithm, ::POR.MatNum,
-                            ::POR.Option{<:AbstractWeights})
+                            ::POR.Option{<:AbstractWeights}, ::POR.TylerCounts)
     return 0.5, nothing
 end
 # Observation weights that count the calls of `observation_weight_vector`. `tyler_steps` makes
@@ -71,10 +75,11 @@ function POR.observation_weight_vector(::POR.MatNum, w::CountingWeights)
     w.calls[] += 1
     return collect(w.values)
 end
-# A rule of the user with the method of four arguments, which the fit does not call.
-struct FourArgumentIntensity <: POR.AbstractRobustShrinkageIntensity end
-function POR.tyler_intensity(::FourArgumentIntensity, ::POR.AbstractTylerShrinkageAlgorithm,
-                             ::POR.MatNum, ::POR.Option{<:AbstractWeights})
+# A rule of the user with the method of five arguments, which the fit does not call.
+struct FiveArgumentIntensity <: POR.AbstractRobustShrinkageIntensity end
+function POR.tyler_intensity(::FiveArgumentIntensity, ::POR.AbstractTylerShrinkageAlgorithm,
+                             ::POR.MatNum, ::POR.Option{<:AbstractWeights},
+                             ::POR.Option{<:POR.VecNum})
     return 0.6
 end
 
@@ -247,9 +252,8 @@ end
                                                                   12)), nothing))
         reg = POR.subset_shrinkage(0.2, POR.mcd_consistency(10, 61 / 120), 10)
         start = collect(1:61)
-        o0 = last(POR.mcd_csteps(Q, start, 61, false, reg, 0, nothing))
-        o1 = last(POR.mcd_csteps(Q, start, 61, false, reg, 1, nothing))
-        o9 = last(POR.mcd_csteps(Q, start, 61, false, reg, 200, nothing))
+        o0, o1, o9 = [POR.mcd_csteps(Q, start, 61, false, reg, j, nothing)[2]
+                      for j in (0, 1, 200)]
         @test o9 <= o1 < o0
         # The starts do not depend on the basis that the linear algebra library takes for the null
         # space of a singular correlation estimate, and a regular estimate keeps every direction.
@@ -308,17 +312,18 @@ end
         n, p = size(X)
         m0 = vec(median(X; dims = 1))
         W = (X .- m0') ./ POR.quantile_scale.(eachcol(X .- m0'), nothing)'
-        V = POR.tyler_shape(POR.ShapeShrinkage(TraceNormalisedShrinkage(), 0.3), W, nothing)
+        V = POR.tyler_shape(POR.ShapeShrinkage(TraceNormalisedShrinkage(), 0.3), W, nothing,
+                            1000)
         d2 = sqdist(W, zeros(p), V)
         B = 0.7 * p / n * W' * (W ./ d2) + 0.3 * I
         @test isapprox(p * B / tr(B), V; rtol = 1e-6)
-        U = POR.tyler_shape(POR.ShapeShrinkage(PenalisedShrinkage(), 0.6), W, nothing)
+        U = POR.tyler_shape(POR.ShapeShrinkage(PenalisedShrinkage(), 0.6), W, nothing, 1000)
         d2 = sqdist(W, zeros(p), U)
         @test isapprox(0.4 * p / n * W' * (W ./ d2) + 0.6 * I, U; rtol = 1e-6)
         @test isapprox(tr(inv(U)), p; rtol = 1e-6)
         # The two forms give one set of shapes.
         U = POR.tyler_shape(POR.ShapeShrinkage(PenalisedShrinkage(), 1 - 0.7 * p / tr(B)),
-                            W, nothing)
+                            W, nothing, 1000)
         @test isapprox(p * U / tr(U), V; rtol = 1e-6)
         # The estimate: the shape in the coordinates of the target, and the trace of the robust
         # variances.
@@ -328,7 +333,7 @@ end
                              X)
             v = POR.quantile_scale.(eachcol(X .- m0'), nothing) .^ 2
             V = Diagonal(sqrt.(v)) *
-                POR.tyler_shape(POR.ShapeShrinkage(alg, 0.6), W, nothing) *
+                POR.tyler_shape(POR.ShapeShrinkage(alg, 0.6), W, nothing, 1000) *
                 Diagonal(sqrt.(v))
             @test r.mu == m0
             @test r.sigma ≈ V * sum(v) / tr(V)
@@ -371,32 +376,33 @@ end
         Rt = p / n * signs(W)' * signs(W)
         t = tr(Rt * Rt)
         tn, pn = TraceNormalisedShrinkage(), PenalisedShrinkage()
-        ti(rule, alg) = POR.tyler_intensity(rule, alg, W, nothing, zeros(p))
+        ti(rule, alg) = POR.tyler_intensity(rule, alg, W, nothing, zeros(p), TYC)
         @test ti(0.25, tn) == 0.25
         # The oracle of each form.
         @test ti(OracleIntensity(), tn) ≈
               (p^2 + (1 - 2 / p) * t) / ((p^2 - n * p - 2n) + (n + 1 + 2 * (n - 1) / p) * t)
         oracle(V, n, p) = (a = p - 2 + p * tr(V);
                            a / (a + n * (p + 2) * (tr(inv(V)^2) / p - 1)))
-        pilot = POR.tyler_shape(POR.ShapeShrinkage(pn, 1 - n / (2p)), W, nothing)
+        pilot = POR.tyler_shape(POR.ShapeShrinkage(pn, 1 - n / (2p)), W, nothing, 1000)
         @test isapprox(ti(OracleIntensity(), pn), oracle(pilot, n, p); rtol = 1e-5)
         Y = randn(StableRNG(1), 100, 5)
-        V = POR.tyler_shape(nothing, Y, nothing)
+        V = POR.tyler_shape(nothing, Y, nothing, 1000)
         V *= tr(inv(V)) / 5
-        @test POR.tyler_intensity(OracleIntensity(), pn, Y, nothing, nothing) ≈
+        @test POR.tyler_intensity(OracleIntensity(), pn, Y, nothing, nothing, TYC) ≈
               oracle(V, 100, 5)
         # The asymptotic rule reaches its equation within the width of the bisection.
         r = p / n / (t / p - 1)
         rho = ti(AsymptoticIntensity(), tn)
         function gap(rho)
             a = mean(sqdist(W, zeros(p),
-                            POR.tyler_shape(POR.ShapeShrinkage(tn, rho), W, nothing)) ./
+                            POR.tyler_shape(POR.ShapeShrinkage(tn, rho), W, nothing, 1000)) ./
                      vec(sum(abs2, W; dims = 2)))
             return rho * a / (1 - rho + rho * a) - r
         end
         @test gap(rho) >= 0 > gap(rho - 2^-10)
         rho = ti(AsymptoticIntensity(), pn)
-        weight(rho) = rho * p / tr(POR.tyler_shape(POR.ShapeShrinkage(pn, rho), W, nothing))
+        weight(rho) = rho * p /
+                      tr(POR.tyler_shape(POR.ShapeShrinkage(pn, rho), W, nothing, 1000))
         step = (n / p) / 2^10
         @test weight(rho) >= r > weight(rho - step)
         # The sphericity.
@@ -408,20 +414,20 @@ end
         # The condition number.
         for (alg, st) in ((tn, 2^-10), (pn, step))
             rho = ti(ConditionNumberIntensity(; max_cond = 20), alg)
-            @test cond(POR.tyler_shape(POR.ShapeShrinkage(alg, rho), W, nothing)) <=
+            @test cond(POR.tyler_shape(POR.ShapeShrinkage(alg, rho), W, nothing, 1000)) <=
                   20 <
-                  cond(POR.tyler_shape(POR.ShapeShrinkage(alg, rho - st), W, nothing))
+                  cond(POR.tyler_shape(POR.ShapeShrinkage(alg, rho - st), W, nothing, 1000))
         end
         @test iszero(POR.tyler_intensity(ConditionNumberIntensity(), tn, Y, nothing,
-                                         zeros(5)))
+                                         zeros(5), TYC))
         # Data that are spherical: the target is the answer.
         E = Matrix(1.0I, 6, 6)
         E = vcat(E, -E)
         for alg in (tn, pn)
-            @test isone(POR.tyler_intensity(AsymptoticIntensity(), alg, E, nothing,
-                                            nothing))
-            @test isone(POR.tyler_intensity(SphericityIntensity(), alg, E, nothing,
-                                            nothing))
+            @test isone(POR.tyler_intensity(AsymptoticIntensity(), alg, E, nothing, nothing,
+                                            TYC))
+            @test isone(POR.tyler_intensity(SphericityIntensity(), alg, E, nothing, nothing,
+                                            TYC))
         end
         # The normal sample: the oracle is near to the intensity of the smallest error.
         errs(rho) = mean(begin
@@ -563,21 +569,21 @@ end
             # second bisection reads the shapes of the joint fit, so the rule holds there.
             W = Xs .- median(Xs; dims = 1)
             lo = tib(W, nothing, false)
-            @test POR.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing,
-                                      zeros(p)) <= lo
+            @test POR.tyler_intensity(ConditionNumberIntensity(), pn, W, nothing, zeros(p),
+                                      TYC) <= lo
             rho = first(POR.joint_fit_floor(ConditionNumberIntensity(), pn, W, nothing,
-                                            nothing))
+                                            nothing, TYC))
             @test rho > lo
-            V = last(POR.tyler_fixed_point(W, nothing, nothing,
-                                           POR.ShapeShrinkage(pn, rho)))
+            V = last(POR.tyler_fixed_point(W, nothing, nothing, POR.ShapeShrinkage(pn, rho),
+                                           1000))
             @test cond(V) <= 50
             # A fixed centre, and the trace-normalised form, keep the intensity at the centre
             # zero.
             for (alg, centre) in ((pn, zeros(p)), (TraceNormalisedShrinkage(), nothing))
                 @test POR.tyler_intensity(ConditionNumberIntensity(), alg, W, nothing,
-                                          centre) ==
+                                          centre, TYC) ==
                       POR.tyler_intensity(ConditionNumberIntensity(), alg, W, nothing,
-                                          zeros(p))
+                                          zeros(p), TYC)
             end
         end
         # With n > p, the joint location can approach an observation, and the shape becomes
@@ -604,15 +610,16 @@ end
             X = randn(StableRNG(seed), n, p) ./ 100
             @test isposdef(@test_logs cov(shrunk(pn), X))
             W = X .- median(X; dims = 1)
-            r0 = POR.tyler_intensity(cn, pn, W, nothing, zeros(p))
-            @test isnothing(POR.tyler_steps(W, nothing, nothing,
-                                            POR.ShapeShrinkage(pn, r0)))
+            r0 = POR.tyler_intensity(cn, pn, W, nothing, zeros(p), TYC)
+            @test isnothing(POR.tyler_steps(W, nothing, nothing, POR.ShapeShrinkage(pn, r0),
+                                            1000))
             # The method of the rule returns the intensity at the centre zero, and the floor
             # of the joint fit raises it.
-            @test POR.tyler_intensity(cn, pn, W, nothing, nothing) == r0
-            rho, fit = POR.joint_fit_floor(cn, pn, W, nothing, nothing)
+            @test POR.tyler_intensity(cn, pn, W, nothing, nothing, TYC) == r0
+            rho, fit = POR.joint_fit_floor(cn, pn, W, nothing, nothing, TYC)
             @test rho > r0
-            mu, V, done = POR.tyler_steps(W, nothing, nothing, POR.ShapeShrinkage(pn, rho))
+            mu, V, done = POR.tyler_steps(W, nothing, nothing, POR.ShapeShrinkage(pn, rho),
+                                          1000)
             @test done
             @test cond(V) <= 50
             # The climb returns the fit of its last passing step (#2649).
@@ -638,10 +645,11 @@ end
         # No intensity below one meets the bound: the named error.
         X = randn(StableRNG(1), 5, 3) ./ 100
         W = X .- median(X; dims = 1)
-        r0 = POR.tyler_intensity(cn, pn, W, nothing, zeros(3))
+        r0 = POR.tyler_intensity(cn, pn, W, nothing, zeros(3), TYC)
         tight = ConditionNumberIntensity(; max_cond = 1 + 1e-9)
         @test_throws "finds no intensity below one" POR.joint_fit_intensity(tight, pn, W,
-                                                                            nothing, r0)
+                                                                            nothing, r0,
+                                                                            TYC)
     end
     @testset "The rule of the condition number with observation weights (#2632)" begin
         # With weights and n <= p, the joint fit can be singular, or not converge, at the
@@ -655,21 +663,253 @@ end
             w = eweights(1:n, lam)
             W = X .- median(X; dims = 1)
             lo = tib(W, w, false)
-            r0 = POR.tyler_intensity(cn, pn, W, w, zeros(p))
-            step(r) = POR.bounded_fit(cn, pn, W, w, nothing, r)
-            r1 = r0 > lo ? r0 : POR.smallest_intensity(step, lo)[1]
-            fit0 = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r1))
+            r0 = POR.tyler_intensity(cn, pn, W, w, zeros(p), TYC)
+            step(r) = POR.bounded_fit(cn, pn, W, w, nothing, r, 1000)
+            r1 = r0 > lo ? r0 : POR.bisect_unit_interval(step, lo, 10)[1]
+            fit0 = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r1), 1000)
             @test isnothing(fit0) || !fit0[3]
-            @test POR.tyler_intensity(cn, pn, W, w, nothing) == r1
-            rho, fit = POR.joint_fit_floor(cn, pn, W, w, nothing)
+            @test POR.tyler_intensity(cn, pn, W, w, nothing, TYC) == r1
+            rho, fit = POR.joint_fit_floor(cn, pn, W, w, nothing, TYC)
             @test rho > r1
-            mu, V, done = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, rho))
+            mu, V, done = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, rho), 1000)
             @test done
             @test cond(V) <= 50
             @test fit == (mu, V)
             ce = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = cn))
             @test isposdef(@test_logs cov(ce, X))
         end
+    end
+    @testset "The bound of the joint fit with weights, and fits on one observation (#2632)" begin
+        pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
+        rhoJ(wt, p) = 1 - (sum(wt) - maximum(wt)) / (p * maximum(wt))
+        # The bound of the joint location reads the share of the largest weight. With equal
+        # weights it is the bound of #2630 to the bit, also for weights that are not one.
+        for (n, p) in ((2, 5), (5, 10), (10, 10)), c in (1.0, 0.3, 0.1)
+            @test POR.tyler_intensity_bound(fill(c, n), p, nothing) === 1 - (n - 1) / p
+        end
+        # With equal weights and more observations than assets, it is the bound of a fixed
+        # centre: negative, and the fixed point exists with no shrinkage at n = p + 1.
+        for (n, p) in ((11, 10), (30, 10)), c in (1.0, 0.1)
+            @test POR.tyler_intensity_bound(fill(c, n), p, nothing) ===
+                  POR.tyler_intensity_bound(fill(c, n), p, true) <
+                  0
+            @test isnothing(POR.tyler_fit_message(nothing, pweights(fill(c, n)), fill(c, n),
+                                                  p, nothing))
+        end
+        # With no observation weights, the message reads the rows alone (#2746): it refuses
+        # n <= p as the weighted method does with equal weights, and passes n = p + 1.
+        for o in (nothing, true, false)
+            @test isnothing(POR.tyler_fit_message(nothing, nothing, ones(11), 10, o))
+            @test POR.tyler_fit_message(nothing, nothing, ones(10), 10, o) ==
+                  POR.tyler_fit_message(nothing, pweights(ones(10)), ones(10), 10, o)
+        end
+        # A fixed centre in the hull keeps the bound of #2630.
+        wt = collect(eweights(1:5, 0.1))
+        @test POR.tyler_intensity_bound(wt, 10, false) ≈ 0.6
+        @test POR.tyler_intensity_bound(wt, 10, nothing) ≈ rhoJ(wt, 10) ≈ 0.69049
+        # With more observations than assets, the bound of the joint fit is above the bound of
+        # a fixed centre, and a fixed intensity between them is refused before the fit.
+        X12 = randn(StableRNG(12), 12, 10) ./ 100
+        w12 = eweights(1:12, 0.3)
+        wt12 = POR.observation_weight_vector(X12, w12)
+        @test POR.tyler_intensity_bound(wt12, 10, true) ≈ 0.6713 atol = 1e-4
+        @test POR.tyler_intensity_bound(wt12, 10, nothing) ≈ rhoJ(wt12, 10)
+        @test rhoJ(wt12, 10) ≈ 0.7713 atol = 1e-4
+        pen(rho; kw...) = TylerCovariance(; w = w12, kw...,
+                                          shr = TylerShrinkage(; alg = pn, intensity = rho))
+        @test_throws "needs an intensity above 0.77" cov(pen(0.75), X12)
+        @test isposdef(cov(pen(0.75; me = MedianExpectedReturns()), X12))
+        # The rows of the issue. The joint location of the rule on `main` sat on the
+        # observation of the largest weight on rows 1, 5, 6 and 7. The rule now climbs to a
+        # fit whose location lies on no observation, at or above the intensity at which the
+        # joint fit exists. A root solve that does not iterate the fit found that intensity
+        # on a grid of 0.001.
+        rows = ((5, 10, 0.1, 0.7135), (7, 10, 0.1, 0.5865), (6, 10, 0.1, 0.6428),
+                (8, 10, 0.1, 0.5449), (4, 10, 0.3, 0.9440), (6, 10, 0.3, 0.8515),
+                (5, 20, 0.2, 0.8915), (9, 20, 0.05, 0.6830))
+        cn = ConditionNumberIntensity()
+        for (n, p, lam, exact) in rows
+            X = randn(StableRNG(12), n, p) ./ 100
+            w = eweights(1:n, lam)
+            W = target_coordinates(X, w)
+            wt = POR.observation_weight_vector(X, w)
+            @test exact > POR.tyler_intensity_bound(W, wt, nothing) ≈ rhoJ(wt, p)
+            rho, (mu, V) = POR.joint_fit_floor(cn, pn, W, w, nothing, TYC)
+            @test rho >= exact - 1e-3
+            d2 = sqdist(W, mu, V)
+            @test minimum(d2) > sqrt(eps()) * median(d2)
+            res = @test_logs StatsAPI.fit(TylerCovariance(; w,
+                                                          shr = TylerShrinkage(; alg = pn,
+                                                                               intensity = cn)),
+                                          X)
+            @test res.intensity == rho
+        end
+        # A fixed intensity at which the joint location converges on one observation raises.
+        X5 = randn(StableRNG(12), 5, 10) ./ 100
+        w5 = eweights(1:5, 0.1)
+        ce5 = TylerCovariance(; w = w5, shr = TylerShrinkage(; alg = pn, intensity = 0.7))
+        @test_throws "converged on one observation" cov(ce5, X5)
+        # The test in the metric of the fit alone decides, also with no more observations than
+        # assets. On 4 x 10 the others hold the observation of the largest weight in balance in
+        # the metric of the shape without it, from 0.3 to 0.8. The fit keeps the location on it,
+        # and the rule of the condition number keeps its intensity. A test in the coordinates of
+        # the target refused it, and the rule climbed to 0.9497.
+        X4 = randn(StableRNG(12), 4, 10) ./ 100
+        w4 = eweights(1:4, 0.3)
+        for rho in (0.3, 0.5, 0.7, 0.8)
+            res = @test_logs StatsAPI.fit(TylerCovariance(; w = w4,
+                                                          shr = TylerShrinkage(; alg = tn,
+                                                                               intensity = rho)),
+                                          X4)
+            @test minimum(res.d2) < sqrt(eps()) * median(res.d2)
+        end
+        res = StatsAPI.fit(TylerCovariance(; w = w4,
+                                           shr = TylerShrinkage(; alg = tn, intensity = cn)),
+                           X4)
+        @test res.intensity ≈ 0.394531 atol = 1e-6
+        W5 = target_coordinates(X5, w5)
+        @test isnothing(POR.tyler_steps(W5, w5, nothing, POR.ShapeShrinkage(pn, 0.7), 1000))
+        # The same intensity at a fixed centre fits.
+        @test POR.tyler_steps(W5, w5, zeros(10), POR.ShapeShrinkage(pn, 0.7), 1000)[3]
+        # A location on a run of equal rows is the spatial median of a point mass, which the
+        # fit keeps. The others hold the mass in balance, so the test of the vertex keeps it.
+        X8 = randn(StableRNG(1), 8, 10) ./ 100
+        X8[1:3, :] .= 0
+        for shr in (TylerShrinkage(), TylerShrinkage(; intensity = 0.5))
+            res = @test_logs StatsAPI.fit(TylerCovariance(; shr), X8)
+            @test sort(res.d2)[3] < sqrt(eps()) * median(res.d2)
+        end
+        # A location on one observation that the others hold in balance is the weighted
+        # spatial median, which equal weights on two assets give at every intensity.
+        X20 = randn(StableRNG(3), 20, 2) ./ 100
+        for shr in (nothing, TylerShrinkage(), TylerShrinkage(; intensity = 0.9))
+            res = @test_logs StatsAPI.fit(TylerCovariance(; shr), X20)
+            @test minimum(res.d2) < sqrt(eps()) * median(res.d2)
+        end
+        # The fit keeps the shape of the fixed point at that location: the shape fitted about
+        # it with the observation left out. The iterations stop with the observation a little
+        # away from the location, and its term keeps the direction from which the location
+        # came. At 0.6 the shape of that iterate is 2.6 % from the shape of the fixed point.
+        W20 = target_coordinates(X20)
+        for alg in (pn, tn)
+            reg = POR.ShapeShrinkage(alg, 0.6)
+            mu, V, done = POR.tyler_steps(W20, nothing, nothing, reg, 1000)
+            d2 = sqdist(W20, mu, V)
+            k = argmin(d2)
+            @test done && d2[k] < sqrt(eps()) * median(d2)
+            wk = ones(20)
+            wk[k] = 0
+            @test V == POR.tyler_steps(W20, StatsBase.Weights(wk), mu, reg, 1000)[2]
+        end
+        # The test of the vertex reads the condition of Vardi and Zhang in the metric of the
+        # shape about the location, with the observations at it left out. In the coordinates of
+        # the target, the second row of `W33` has an angle of 123 degrees to the others, so it
+        # is the spatial median as the intensity goes to one. At 0.99 the condition holds in
+        # the metric of the shape too, and the fit keeps the location on it. At 0.5 the sum of
+        # the unit directions is 1.31 times its weight in that metric. The iterations still
+        # converge on it, because the term of the row keeps the direction from which the
+        # location came, and the shape is 31 to 41 % away from the shape without the row. The
+        # fit fails there.
+        W33 = target_coordinates(randn(StableRNG(2), 3, 3) ./ 100)
+        d33 = [1.0, 0.0, 2.0]
+        I3 = Matrix(1.0I, 3, 3)
+        for alg in (pn, tn)
+            @test isnothing(POR.vertex_fit(W33, W33[2, :], I3, d33, ones(3), 1.0,
+                                           POR.ShapeShrinkage(alg, 0.5), 1000, true))
+            @test last(POR.vertex_fit(W33, W33[2, :], I3, d33, ones(3), 1.0,
+                                      POR.ShapeShrinkage(alg, 0.99), 1000, false))
+            @test isnothing(POR.tyler_steps(W33, nothing, nothing,
+                                            POR.ShapeShrinkage(alg, 0.5), 1000))
+            mu, V, done = POR.tyler_steps(W33, nothing, nothing,
+                                          POR.ShapeShrinkage(alg, 0.99), 1000)
+            @test done && isapprox(mu, W33[2, :]; rtol = 1e-5)
+        end
+        # A light second row is not held in balance at 0.99 either.
+        @test isnothing(POR.vertex_fit(W33, W33[2, :], I3, d33, [1.0, 0.05, 1.0], 1.0,
+                                       POR.ShapeShrinkage(pn, 0.99), 1000, true))
+        # The condition in the identity metric. From the first row of `Xo`, the other two make
+        # an angle above 120 degrees, so they hold it in balance unless it is light. From the
+        # first row of `Xa`, the unit directions to the others sum to a length of sqrt(3).
+        Xo = [0.0 0 0; 1 0 0; -1 0.1 0]
+        @test POR.vardi_zhang_holds(Xo, [0.0, 1, 1], 1.0, nothing)
+        @test !POR.vardi_zhang_holds(Xo, [0.0, 1, 1], 0.05, nothing)
+        Xa = [0.0 0 0 0; 1 0 0 0; 0 1 0 0; 0 0 1 0]
+        @test !POR.vardi_zhang_holds(Xa, [0.0, 1, 1, 1], 1.0, nothing)
+        @test POR.vardi_zhang_holds(Xa, [0.0, 1, 1, 1], 2.0, nothing)
+        # A location on no observation fits nothing, and keeps the iterate and its flag.
+        z3 = zeros(3)
+        for done in (true, false)
+            @test POR.vertex_fit(W33, z3, I3, [1.0, 2.0, 3.0], ones(3), 2.0,
+                                 POR.ShapeShrinkage(pn, 0.5), 1000, done) === (z3, I3, done)
+        end
+        # With no shrinkage, the others on one line through the location give no shape about
+        # it, so the vertex is a failed fit.
+        Xl = [0.0 0 0; 1 0 0; 2 0 0; -1 0 0; 3 0 0]
+        dl = vec(sum(abs2, Xl; dims = 2))
+        @test isnothing(POR.tyler_steps(Xl, StatsBase.Weights([0.0, 1, 1, 1, 1]), zeros(3),
+                                        nothing, 1000))
+        @test isnothing(POR.vertex_fit(Xl, zeros(3), I3, dl, ones(5), median(dl), nothing,
+                                       1000, true))
+        # The test holds with more observations than assets too. With weights on 12 x 10, the
+        # rule of the condition number climbs above the exact intensity of the joint fit,
+        # 0.7889 by a root solve. Below it, the location converged on the observation of the
+        # largest weight, which the others do not hold in balance in the metric of its shape.
+        res = @test_logs StatsAPI.fit(TylerCovariance(; w = w12,
+                                                      shr = TylerShrinkage(; alg = pn,
+                                                                           intensity = cn)),
+                                      X12)
+        @test res.intensity >= 0.788
+        @test minimum(res.d2) > sqrt(eps()) * median(res.d2)
+        # Iterations that reach an observation can stall: its distance stays near `eps` times
+        # the median, and its term leaves the shape at one step and returns at the next. The
+        # last iterate is read as a converged one. On 12 x 10 with `TraceNormalisedShrinkage`
+        # at 0.5, the others do not hold the observation in balance, so the fixed intensity
+        # raises. Before, the fit warned and returned a shape 10 % from the shape without it.
+        tn5 = TylerCovariance(; w = w12, shr = TylerShrinkage(; alg = tn, intensity = 0.5))
+        @test_throws "converged on one observation" cov(tn5, X12)
+        # On 40 x 10 with `eweights(1:40, 0.5)`, they hold it in balance at 0.8, and the fit
+        # takes the shape fitted without the observation. The bound of that shape is 0.8 and
+        # some ulps, so it does not exist, its iterations stall too, and the fit has not
+        # converged. The 3 x 10 window below stalls on an observation whose shape converges.
+        X40 = randn(StableRNG(12), 40, 10) ./ 100
+        w40 = eweights(1:40, 0.5)
+        W40 = target_coordinates(X40, w40)
+        reg40 = POR.ShapeShrinkage(pn, 0.8)
+        mu, V, done = POR.tyler_steps(W40, w40, nothing, reg40, 1000)
+        wk = POR.observation_weight_vector(W40, w40)
+        wk[40] = 0
+        @test POR.tyler_intensity_bound(wk, 10) > 0.8
+        @test !done && isapprox(mu, W40[40, :]; rtol = 1e-4)
+        @test V == POR.tyler_steps(W40, StatsBase.Weights(wk), mu, reg40, 1000)[2]
+        @test isnothing(POR.converged_joint_fit(pn, W40, w40, 0.8, 1000))
+        # The read takes the distances in the coordinates of the data. On 5 x 3 with no
+        # weights and no shrinkage, the joint fit does not exist, and the last shape tends to
+        # a singular matrix (condition about 1e4). In its metric observation 5 reads as on the
+        # location, which is 7 % of the median distance away from it in the data.
+        W53 = target_coordinates(randn(StableRNG(2), 5, 3) ./ 100)
+        @test !last(POR.tyler_steps(W53, nothing, nothing, POR.ShapeShrinkage(pn, 0.0),
+                                    1000))
+        # With no shrinkage, a joint fit needs W - w_max >= p w_max, and a fixed centre needs
+        # W > p w_max. Weights that break either are refused before the fit, with the cause.
+        X60 = randn(StableRNG(12), 60, 10) ./ 100
+        w60 = eweights(1:60, 0.093)
+        wt60 = POR.observation_weight_vector(X60, w60)
+        @test sum(wt60) - maximum(wt60) < 10 * maximum(wt60) < sum(wt60)
+        @test_throws "less the largest weight w_max, to be at least p w_max" cov(TylerCovariance(;
+                                                                                                 w = w60),
+                                                                                 X60)
+        @test isposdef(@test_logs cov(TylerCovariance(; w = w60,
+                                                      me = MedianExpectedReturns()), X60))
+        w20 = eweights(1:60, 0.2)
+        @test_throws "to be larger than p w_max" cov(TylerCovariance(; w = w20,
+                                                                     me = MedianExpectedReturns()),
+                                                     X60)
+        @test_throws "to be larger than p w_max" cov(TylerCovariance(; w = w20), X60;
+                                                     mean = zeros(1, 10))
+        @test occursin("less the largest weight",
+                       POR.fit_rows_message(TylerCovariance(; w = w20), X60))
+        @test isnothing(POR.fit_rows_message(TylerCovariance(; w = w20,
+                                                             shr = TylerShrinkage()), X60))
     end
     @testset "The trace-normalised rule of the condition number searches from zero (#2640)" begin
         # The trace-normalised shape exists at every intensity above zero, so the bisection
@@ -683,13 +923,13 @@ end
             W = X .- median(X; dims = 1)
             lo = tib(W, w)
             @test lo > 0
-            reaches(r) = POR.condition_reached(cn, tn, W, w, zeros(p), r)
-            rho = POR.tyler_intensity(cn, tn, W, w, zeros(p))
+            reaches(r) = POR.condition_reached(cn, tn, W, w, zeros(p), r, 1000)
+            rho = POR.tyler_intensity(cn, tn, W, w, zeros(p), TYC)
             @test 0 < rho < lo
             @test reaches(rho)
             @test !reaches(rho - 2.0^-10)
             # The penalised form keeps its search above its bound.
-            @test POR.tyler_intensity(cn, pn, W, w, zeros(p)) > lo
+            @test POR.tyler_intensity(cn, pn, W, w, zeros(p), TYC) > lo
             # The fits with a fixed and a free centre take an intensity below the bound.
             for ce in (TylerCovariance(; w, me = MedianExpectedReturns(),
                                        shr = TylerShrinkage(; alg = tn, intensity = cn)),
@@ -709,51 +949,53 @@ end
         # 4 x 5: the trace-normalised joint fit converges at the intensity of the centre zero.
         X = randn(StableRNG(2), 4, 5) ./ 100
         W = X .- median(X; dims = 1)
-        r0 = POR.tyler_intensity(cn, tn, W, nothing, zeros(5))
-        @test POR.tyler_intensity(cn, tn, W, nothing, nothing) == r0
-        mu, V, done = POR.tyler_steps(W, nothing, nothing, POR.ShapeShrinkage(tn, r0))
+        r0 = POR.tyler_intensity(cn, tn, W, nothing, zeros(5), TYC)
+        @test POR.tyler_intensity(cn, tn, W, nothing, nothing, TYC) == r0
+        mu, V, done = POR.tyler_steps(W, nothing, nothing, POR.ShapeShrinkage(tn, r0), 1000)
         @test done
-        @test POR.joint_fit_floor(cn, tn, W, nothing, nothing) == (r0, (mu, V))
+        @test POR.joint_fit_floor(cn, tn, W, nothing, nothing, TYC) == (r0, (mu, V))
         # The penalised form: under the default ClimbJointFit, the second bisection above the
         # bound of the joint fit, then the joint step from there.
         lo = tib(W, nothing, false)
-        r1 = POR.tyler_intensity(cn, pn, W, nothing, nothing)
-        @test r1 == POR.tyler_intensity(cn, pn, W, nothing, zeros(5)) <= lo
-        @test first(POR.joint_fit_floor(cn, pn, W, nothing, nothing)) > lo
+        r1 = POR.tyler_intensity(cn, pn, W, nothing, nothing, TYC)
+        @test r1 == POR.tyler_intensity(cn, pn, W, nothing, zeros(5), TYC) <= lo
+        @test first(POR.joint_fit_floor(cn, pn, W, nothing, nothing, TYC)) > lo
         # The joint step starts at the intensity of the second bisection, whose shapes need not
         # converge, and not at the intensity of the centre zero.
-        r2 = first(POR.smallest_intensity(r -> POR.bounded_fit(cn, pn, W, nothing, nothing,
-                                                               r), lo))
-        @test POR.joint_fit_floor(cn, pn, W, nothing, nothing) ==
-              POR.joint_fit_intensity(cn, pn, W, nothing, r2) !=
-              POR.joint_fit_intensity(cn, pn, W, nothing, r1)
+        r2 = first(POR.bisect_unit_interval(r -> POR.bounded_fit(cn, pn, W, nothing,
+                                                                 nothing, r, 1000), lo, 10))
+        @test POR.joint_fit_floor(cn, pn, W, nothing, nothing, TYC) ==
+              POR.joint_fit_intensity(cn, pn, W, nothing, r2, TYC) !=
+              POR.joint_fit_intensity(cn, pn, W, nothing, r1, TYC)
         # On 3 x 3, a second bisection over the joint shapes that converge gives another
-        # intensity, so the second bisection reads the shapes whether they converge or not.
-        W33 = target_coordinates(randn(StableRNG(2), 3, 3) ./ 100)
+        # intensity, so the second bisection reads the shapes whether they converge or not. The
+        # data of seed 2 gave the case before #2632, with fits on a row that the others do not
+        # hold in balance in the metric of the shape, which now fail (see `vertex_fit`).
+        W33 = target_coordinates(randn(StableRNG(4), 3, 3) ./ 100)
         lo33 = tib(W33, nothing, false)
-        @test POR.tyler_intensity(cn, pn, W33, nothing, nothing) <= lo33
-        reached(r) = POR.bounded_fit(cn, pn, W33, nothing, nothing, r)
-        converged(r) = POR.bounded_joint_fit(cn, pn, W33, nothing, r)
-        second(step) = first(POR.smallest_intensity(step, lo33))
-        @test POR.joint_fit_floor(cn, pn, W33, nothing, nothing) ==
-              POR.joint_fit_intensity(cn, pn, W33, nothing, second(reached)) !=
-              POR.joint_fit_intensity(cn, pn, W33, nothing, second(converged))
+        @test POR.tyler_intensity(cn, pn, W33, nothing, nothing, TYC) <= lo33
+        reached(r) = POR.bounded_fit(cn, pn, W33, nothing, nothing, r, 1000)
+        converged(r) = POR.bounded_joint_fit(cn, pn, W33, nothing, r, 1000)
+        second(step) = first(POR.bisect_unit_interval(step, lo33, 10))
+        @test POR.joint_fit_floor(cn, pn, W33, nothing, nothing, TYC) ==
+              POR.joint_fit_intensity(cn, pn, W33, nothing, second(reached), TYC) !=
+              POR.joint_fit_intensity(cn, pn, W33, nothing, second(converged), TYC)
         # 6 x 4 with heavy weights: the trace-normalised joint fit does not converge at the
         # intensity of the centre zero. The method of the rule keeps that intensity, and the
         # floor raises it.
         Y = randn(StableRNG(1), 6, 4) ./ 100
         wY = eweights(1:6, 0.3)
         WY = Y .- transpose([median(y, wY) for y in eachcol(Y)])
-        rY = POR.tyler_intensity(cn, tn, WY, wY, zeros(4))
-        @test POR.tyler_intensity(cn, tn, WY, wY, nothing) == rY
-        rho, fit = POR.joint_fit_floor(cn, tn, WY, wY, nothing)
+        rY = POR.tyler_intensity(cn, tn, WY, wY, zeros(4), TYC)
+        @test POR.tyler_intensity(cn, tn, WY, wY, nothing, TYC) == rY
+        rho, fit = POR.joint_fit_floor(cn, tn, WY, wY, nothing, TYC)
         @test rho > rY
-        mu, V, done = POR.tyler_steps(WY, wY, nothing, POR.ShapeShrinkage(tn, rho))
+        mu, V, done = POR.tyler_steps(WY, wY, nothing, POR.ShapeShrinkage(tn, rho), 1000)
         @test done
         @test fit == (mu, V)
         tight = ConditionNumberIntensity(; max_cond = 1 + 1e-9)
         @test_throws "finds no intensity below one" POR.joint_fit_intensity(tight, tn, WY,
-                                                                            wY, rY)
+                                                                            wY, rY, TYC)
         # The fit that reuses the joint fit of the floor equals the fit at that intensity.
         for (Z, alg, w) in ((X, tn, nothing), (X, pn, nothing), (Y, tn, wY))
             shr = TylerShrinkage(; alg, intensity = cn)
@@ -796,49 +1038,58 @@ end
         w = eweights(1:3, 0.3)
         W = X .- median(X; dims = 1)
         rule = SphericityIntensity()
-        r0 = POR.tyler_intensity(rule, pn, W, w, nothing)
-        mu, V, done = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r0))
+        r0 = POR.tyler_intensity(rule, pn, W, w, nothing, TYC)
+        mu, V, done = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r0), 1000)
         @test done
-        @test POR.joint_fit_floor(rule, pn, W, w, nothing) == (r0, (mu, V))
+        @test POR.joint_fit_floor(rule, pn, W, w, nothing, TYC) == (r0, (mu, V))
         r1 = 0.4
-        @test isnothing(POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r1)))
-        rho, fit = POR.joint_fit_intensity(rule, pn, W, w, r1)
+        @test isnothing(POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, r1), 1000))
+        rho, fit = POR.joint_fit_intensity(rule, pn, W, w, r1, TYC)
         @test r1 < rho < 1
-        mu, V, done = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, rho))
+        mu, V, done = POR.tyler_steps(W, w, nothing, POR.ShapeShrinkage(pn, rho), 1000)
         @test done
         @test fit == (mu, V)
         # A fixed centre and a fixed intensity keep the intensity, with no fit.
-        @test POR.joint_fit_floor(rule, pn, W, w, zeros(3)) ==
-              (POR.tyler_intensity(rule, pn, W, w, zeros(3)), nothing)
-        @test POR.joint_fit_floor(r1, pn, W, w, nothing) == (r1, nothing)
+        @test POR.joint_fit_floor(rule, pn, W, w, zeros(3), TYC) ==
+              (POR.tyler_intensity(rule, pn, W, w, zeros(3), TYC), nothing)
+        @test POR.joint_fit_floor(r1, pn, W, w, nothing, TYC) == (r1, nothing)
         # No intensity below one converges: the rule keeps its intensity, and the fit warns as
         # before, with no raise.
-        X = randn(StableRNG(2), 3, 10) ./ 100
+        X = randn(StableRNG(9), 3, 10) ./ 100
         w = eweights(1:3, 0.3)
         ce = TylerCovariance(; w,
                              shr = TylerShrinkage(; alg = pn,
                                                   intensity = OracleIntensity()))
         res = @test_logs (:warn, r"did not converge") match_mode=:any StatsAPI.fit(ce, X)
         @test 0 < res.intensity < 1
+        # On another window the iterations at the intensity of the rule stall on observation
+        # 3, which the others hold in balance. The fit keeps that vertex, with the shape fitted
+        # about it without it, and does not warn.
+        X = randn(StableRNG(2), 3, 10) ./ 100
+        res = @test_logs StatsAPI.fit(ce, X)
+        @test 0 < res.intensity < 1
+        @test minimum(res.d2) < sqrt(eps()) * median(res.d2)
         # A rule can give the intensity one, at which the joint fit need not converge. The
         # search above it then has an empty interval, and makes no probe, each of which would
         # solve a fixed point that does not converge.
         calls = Ref(0)
-        @test POR.smallest_intensity(r -> (calls[] += 1; true), 1.0) == (1, nothing)
+        @test POR.bisect_unit_interval(r -> (calls[] += 1; true), 1.0, 10) == (1, nothing)
         @test iszero(calls[])
         # The bisection keeps the value of the step at the intensity that it returns, so the
         # climb of the joint fit does not solve that fit again (#2649).
-        rho, val = POR.smallest_intensity(r -> r >= 0.3 ? 2r : nothing, 0.0)
+        rho, val = POR.bisect_unit_interval(r -> r >= 0.3 ? 2r : nothing, 0.0, 10)
         @test 0.3 <= rho < 0.3 + 2.0^-10
         @test val == 2rho
-        @test POR.smallest_intensity(r -> nothing, 0.0) == (1, nothing)
+        @test POR.bisect_unit_interval(r -> nothing, 0.0, 10) == (1, nothing)
         # The first check of the joint fit costs no byte beyond the fixed point that it
         # solves: its `nothing` or its tuple is not boxed on the path of the default fit.
         Wc = randn(StableRNG(3), 60, 4)
         tnc = TraceNormalisedShrinkage()
-        joint_check(alg, W, rho) = first(POR.converged_joint_fit(alg, W, nothing, rho))[1]
+        joint_check(alg, W, rho) = first(POR.converged_joint_fit(alg, W, nothing, rho,
+                                                                 1000))[1]
         fixed_point(alg, W, rho) = first(POR.tyler_steps(W, nothing, nothing,
-                                                         POR.ShapeShrinkage(alg, rho)))[1]
+                                                         POR.ShapeShrinkage(alg, rho),
+                                                         1000))[1]
         @test joint_check(tnc, Wc, 0.3) == fixed_point(tnc, Wc, 0.3)
         @test (@allocated joint_check(tnc, Wc, 0.3)) ==
               (@allocated fixed_point(tnc, Wc, 0.3))
@@ -847,7 +1098,8 @@ end
         @test !occursin("Core.Box", string(Base.code_lowered(POR.tyler_steps)))
         ew = typeof(eweights(1:4, 0.3))
         for w in (Nothing, ew), centre in (Nothing, Vector{Float64})
-            typed = Base.code_typed(POR.tyler_steps, (Matrix{Float64}, w, centre, Nothing))
+            typed = Base.code_typed(POR.tyler_steps,
+                                    (Matrix{Float64}, w, centre, Nothing, Int))
             @test !isempty(typed)
             @test !occursin("Core.Box", string(typed))
         end
@@ -867,15 +1119,16 @@ end
         # coordinates of the target.
         function pilot(X, alg, w = nothing)
             return POR.tyler_intensity(ConditionNumberIntensity(), alg,
-                                       target_coordinates(X, w), w, zeros(size(X, 2)))
+                                       target_coordinates(X, w), w, zeros(size(X, 2)), TYC)
         end
         function joint(X, alg, rho, w = nothing)
-            return POR.converged_joint_fit(alg, target_coordinates(X, w), w, rho)
+            return POR.converged_joint_fit(alg, target_coordinates(X, w), w, rho, 1000)
         end
         # Windows at whose intensity of the pilot centre the joint fit fails: n <= p, where
         # that intensity is at or below the bound of the joint fit, and n > p, where the
         # location approaches an observation. With heavy weights, the joint fit there is not
-        # singular and does not converge. In the last two the joint fit converges there.
+        # singular, and its iterations stall on an observation that the others do not hold in
+        # balance, so the fit fails. In the last two the joint fit converges there.
         X45 = randn(StableRNG(2), 4, 5) ./ 100
         X53 = randn(StableRNG(1), 5, 3) ./ 100
         Y53 = randn(StableRNG(3051), 5, 3) ./ 100
@@ -890,7 +1143,8 @@ end
         W610 = target_coordinates(X610, w610)
         r610 = pilot(X610, pn, w610)
         @test r610 > tib(W610, w610, false)
-        @test !last(POR.tyler_steps(W610, w610, nothing, POR.ShapeShrinkage(pn, r610)))
+        @test isnothing(POR.tyler_steps(W610, w610, nothing, POR.ShapeShrinkage(pn, r610),
+                                        1000))
         @test 0 < pilot(X45, tn) < 1
         @test !isnothing(joint(X45, tn, pilot(X45, tn)))
         @test !isnothing(joint(X53, tn, pilot(X53, tn)))
@@ -927,21 +1181,21 @@ end
         r0 = pilot(X45, tn)
         # Each of the three returns that fit for the fit to reuse.
         for joint_fit in (FixPilotCentre(), ClimbJointFit(), nothing)
-            @test POR.joint_fit_floor(rule(joint_fit), tn, W, nothing, nothing) ==
-                  POR.joint_rule_fit(joint_fit, rule(joint_fit), tn, W, nothing) ==
+            @test POR.joint_fit_floor(rule(joint_fit), tn, W, nothing, nothing, TYC) ==
+                  POR.joint_rule_fit(joint_fit, rule(joint_fit), tn, W, nothing, TYC) ==
                   (r0, joint(X45, tn, r0))
         end
         W53 = target_coordinates(X53)
         r53 = pilot(X53, pn)
         rho, (mw, V) = POR.joint_rule_fit(FixPilotCentre(), rule(FixPilotCentre()), pn, W53,
-                                          nothing)
+                                          nothing, TYC)
         @test rho == r53
         @test mw == zeros(3)
         @test cond(V) <= 50
         @test_throws "does not exist or does not converge" POR.joint_rule_fit(nothing,
                                                                               rule(nothing),
                                                                               pn, W53,
-                                                                              nothing)
+                                                                              nothing, TYC)
         # `nothing` raises where the joint fit fails at the intensity of the pilot centre.
         for (X, alg, w) in failing
             @test_throws "does not exist or does not converge" cov(tyler(alg, nothing; w),
@@ -952,7 +1206,7 @@ end
         # joint fit converges at the intensity of the pilot centre.
         for (X, alg, w) in (failing..., (X45, tn, nothing))
             Wx = target_coordinates(X, w)
-            rho, fit = POR.joint_fit_floor(rule(BisectJointFit()), alg, Wx, w, nothing)
+            rho, fit = POR.joint_fit_floor(rule(BisectJointFit()), alg, Wx, w, nothing, TYC)
             mu, V = joint(X, alg, rho, w)
             # The search returns the joint fit at its intensity, for the fit to reuse.
             @test fit == (mu, V)
@@ -960,7 +1214,7 @@ end
             # TraceNormalisedShrinkage reads the sign of the bound alone.
             lo = alg === pn ? max(tib(Wx, w, false), 0) : 0
             @test isnothing(POR.bounded_joint_fit(rule(BisectJointFit()), alg, Wx, w,
-                                                  rho - (1 - lo) / 2^10))
+                                                  rho - (1 - lo) / 2^10, 1000))
             res = @test_logs StatsAPI.fit(tyler(alg, BisectJointFit(); w), X)
             @test res.intensity == rho
         end
@@ -969,12 +1223,13 @@ end
         Y = randn(StableRNG(4), 200, 3)
         @test StatsAPI.fit(tyler(pn, BisectJointFit()), Y).intensity == 0
         @test POR.joint_fit_floor(rule(BisectJointFit()), pn, target_coordinates(Y),
-                                  nothing, nothing) == (0, joint(Y, pn, 0.0))
+                                  nothing, nothing, TYC) == (0, joint(Y, pn, 0.0))
         # No intensity below one meets the bound: the named error.
         tight = ConditionNumberIntensity(; max_cond = 1 + 1e-9,
                                          joint_fit = BisectJointFit())
         @test_throws "finds no intensity below one" POR.joint_fit_floor(tight, pn, W53,
-                                                                        nothing, nothing)
+                                                                        nothing, nothing,
+                                                                        TYC)
         # A fixed centre and MCDShrinkage do not read the rule.
         Z = randn(StableRNG(5), 40, 6)
         ref = StatsAPI.fit(tyler(pn, ClimbJointFit(); me = MedianExpectedReturns()), X53)
@@ -1006,9 +1261,9 @@ end
             w = CountingWeights(ones(n))
             W = target_coordinates(X, w)
             z = zeros(p)
-            rho, fit = POR.joint_fit_floor(cn, alg, W, w, z)
-            @test rho == POR.tyler_intensity(cn, alg, W, w, z)
-            mu, V, done = POR.tyler_steps(W, w, z, POR.ShapeShrinkage(alg, rho))
+            rho, fit = POR.joint_fit_floor(cn, alg, W, w, z, TYC)
+            @test rho == POR.tyler_intensity(cn, alg, W, w, z, TYC)
+            mu, V, done = POR.tyler_steps(W, w, z, POR.ShapeShrinkage(alg, rho), 1000)
             @test done
             @test fit == (mu, V)
             # The fit at a given intensity solves the fixed point, and reads the bound from
@@ -1030,15 +1285,16 @@ end
                                               X))
             @test c_rule ==
                   calls(w, () -> StatsAPI.fit(num, X)) - 1 +
-                  calls(w, () -> POR.joint_fit_floor(cn, alg, W, w, z))
+                  calls(w, () -> POR.joint_fit_floor(cn, alg, W, w, z, TYC))
         end
         # A kept fit that does not converge: the floor returns no fit, and the fit solves it
         # again with the fixed point, which warns.
         X = randn(StableRNG(4), 3, 3) ./ 100
         W = target_coordinates(X)
-        rho, fit = POR.joint_fit_floor(cn, pn, W, nothing, zeros(3))
+        rho, fit = POR.joint_fit_floor(cn, pn, W, nothing, zeros(3), TYC)
         @test isnothing(fit)
-        @test !last(POR.tyler_steps(W, nothing, zeros(3), POR.ShapeShrinkage(pn, rho)))
+        @test !last(POR.tyler_steps(W, nothing, zeros(3), POR.ShapeShrinkage(pn, rho),
+                                    1000))
         ce = TylerCovariance(; me = MedianExpectedReturns(),
                              shr = TylerShrinkage(; alg = pn, intensity = cn))
         res = @test_logs (:warn, r"did not converge") match_mode=:any StatsAPI.fit(ce, X)
@@ -1051,20 +1307,20 @@ end
         w = CountingWeights(ones(4))
         W = target_coordinates(X, w)
         lo = tib(W, w, false)
-        @test POR.tyler_intensity(cn, pn, W, w, nothing) <= lo
-        step(r) = POR.bounded_fit(cn, pn, W, w, nothing, r)
-        r2, kept = POR.smallest_intensity(step, lo)
+        @test POR.tyler_intensity(cn, pn, W, w, nothing, TYC) <= lo
+        step(r) = POR.bounded_fit(cn, pn, W, w, nothing, r, 1000)
+        r2, kept = POR.bisect_unit_interval(step, lo, 10)
         @test last(kept)
-        @test POR.joint_rule_fit(ClimbJointFit(), cn, pn, W, w) == (r2, kept[1:2])
-        @test calls(w, () -> POR.joint_rule_fit(ClimbJointFit(), cn, pn, W, w)) ==
-              calls(w, () -> POR.tyler_intensity(cn, pn, W, w, nothing)) +
+        @test POR.joint_rule_fit(ClimbJointFit(), cn, pn, W, w, TYC) == (r2, kept[1:2])
+        @test calls(w, () -> POR.joint_rule_fit(ClimbJointFit(), cn, pn, W, w, TYC)) ==
+              calls(w, () -> POR.tyler_intensity(cn, pn, W, w, nothing, TYC)) +
               1 +
-              calls(w, () -> POR.smallest_intensity(step, lo))
+              calls(w, () -> POR.bisect_unit_interval(step, lo, 10))
         # The climb takes a fit that its caller passes, and solves it otherwise.
-        @test POR.joint_fit_intensity(cn, pn, W, w, r2, kept[1:2]) ==
-              POR.joint_fit_intensity(cn, pn, W, w, r2) ==
+        @test POR.joint_fit_intensity(cn, pn, W, w, r2, TYC, kept[1:2]) ==
+              POR.joint_fit_intensity(cn, pn, W, w, r2, TYC) ==
               (r2, kept[1:2])
-        @test calls(w, () -> POR.joint_fit_intensity(cn, pn, W, w, r2, kept[1:2])) == 0
+        @test calls(w, () -> POR.joint_fit_intensity(cn, pn, W, w, r2, TYC, kept[1:2])) == 0
         # FixPilotCentre where the joint fit fails at the intensity of the pilot centre: the
         # method takes the fit that the search at the pilot centre kept.
         fp = ConditionNumberIntensity(; joint_fit = FixPilotCentre())
@@ -1074,12 +1330,13 @@ end
             n, p = size(X)
             w = CountingWeights(ones(n))
             W = target_coordinates(X, w)
-            rho, pilot = POR.joint_fit_floor(fp, alg, W, w, zeros(p))
+            rho, pilot = POR.joint_fit_floor(fp, alg, W, w, zeros(p), TYC)
             @test !isnothing(pilot)
-            @test isnothing(POR.converged_joint_fit(alg, W, w, rho))
-            @test POR.joint_rule_fit(FixPilotCentre(), fp, alg, W, w) == (rho, pilot)
-            @test calls(w, () -> POR.joint_rule_fit(FixPilotCentre(), fp, alg, W, w)) ==
-                  calls(w, () -> POR.joint_fit_floor(fp, alg, W, w, zeros(p))) + 1
+            @test isnothing(POR.converged_joint_fit(alg, W, w, rho, 1000))
+            @test POR.joint_rule_fit(FixPilotCentre(), fp, alg, W, w, TYC) == (rho, pilot)
+            @test calls(w,
+                        () -> POR.joint_rule_fit(FixPilotCentre(), fp, alg, W, w, TYC)) ==
+                  calls(w, () -> POR.joint_fit_floor(fp, alg, W, w, zeros(p), TYC)) + 1
         end
         @test POR.converged_fit(nothing) === nothing
         # ClimbJointFit with PenalisedShrinkage where no step of the second search passes. The
@@ -1091,10 +1348,11 @@ end
         tight = ConditionNumberIntensity(; max_cond = 1 + 1e-6)
         I5 = Matrix(1.0I, 5, 5)
         lo5 = tib(I5, nothing, false)
-        @test POR.tyler_intensity(tight, pn, I5, nothing, nothing) <= lo5
-        @test POR.smallest_intensity(r -> POR.bounded_fit(tight, pn, I5, nothing, nothing,
-                                                          r), lo5) == (1, nothing)
-        rho, (mu, V) = POR.joint_rule_fit(ClimbJointFit(), tight, pn, I5, nothing)
+        @test POR.tyler_intensity(tight, pn, I5, nothing, nothing, TYC) <= lo5
+        @test POR.bisect_unit_interval(r -> POR.bounded_fit(tight, pn, I5, nothing, nothing,
+                                                            r, 1000), lo5, 10) ==
+              (1, nothing)
+        rho, (mu, V) = POR.joint_rule_fit(ClimbJointFit(), tight, pn, I5, nothing, TYC)
         @test rho == 1
         @test mu ≈ fill(0.2, 5)
         @test V == I
@@ -1113,26 +1371,27 @@ end
         w48 = CountingWeights(ones(4))
         W48 = target_coordinates(randn(StableRNG(2), 4, 8) ./ 100, w48)
         lo48 = tib(W48, w48, false)
-        V48 = POR.tyler_steps(W48, w48, zeros(8), POR.ShapeShrinkage(pn, lo48))[2]
+        V48 = POR.tyler_steps(W48, w48, zeros(8), POR.ShapeShrinkage(pn, lo48), 1000)[2]
         ev = eigvals(Symmetric(V48))
         at = ConditionNumberIntensity(; max_cond = last(ev) / first(ev))
-        @test POR.tyler_intensity(at, pn, W48, w48, nothing) == lo48 == 0.625
-        step48(r) = POR.bounded_fit(at, pn, W48, w48, nothing, r)
-        r48 = first(POR.smallest_intensity(step48, lo48))
-        rho, fit = POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48)
-        @test (rho, fit) == POR.joint_fit_intensity(at, pn, W48, w48, r48)
+        @test POR.tyler_intensity(at, pn, W48, w48, nothing, TYC) == lo48 == 0.625
+        step48(r) = POR.bounded_fit(at, pn, W48, w48, nothing, r, 1000)
+        r48 = first(POR.bisect_unit_interval(step48, lo48, 10))
+        rho, fit = POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48, TYC)
+        @test (rho, fit) == POR.joint_fit_intensity(at, pn, W48, w48, r48, TYC)
         @test rho > lo48
         # Here the climb from the bound gives the same intensity and fit, so the count of the
         # fits shows that the method takes the second search and not that climb.
-        pilot48 = calls(w48, () -> POR.tyler_intensity(at, pn, W48, w48, nothing))
-        second48 = calls(w48, () -> POR.smallest_intensity(step48, lo48))
-        climb48 = calls(w48, () -> POR.joint_fit_intensity(at, pn, W48, w48, lo48))
-        @test calls(w48, () -> POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48)) ==
+        pilot48 = calls(w48, () -> POR.tyler_intensity(at, pn, W48, w48, nothing, TYC))
+        second48 = calls(w48, () -> POR.bisect_unit_interval(step48, lo48, 10))
+        climb48 = calls(w48, () -> POR.joint_fit_intensity(at, pn, W48, w48, lo48, TYC))
+        @test calls(w48,
+                    () -> POR.joint_rule_fit(ClimbJointFit(), at, pn, W48, w48, TYC)) ==
               pilot48 + 1 + second48 !=
               pilot48 + 1 + climb48
         W24 = target_coordinates(randn(StableRNG(1), 2, 4) ./ 100)
         @test POR.tyler_intensity_bound(W24, ones(2)) == tib(W24, nothing, false) == 0.75
-        @test POR.tyler_intensity(at, pn, W24, nothing, nothing) > 0.75
+        @test POR.tyler_intensity(at, pn, W24, nothing, nothing, TYC) > 0.75
     end
     @testset "The bound of a fixed centre reads the span of the data (#2633)" begin
         # Two observations centred at their median are opposite vectors on one line. The
@@ -1167,10 +1426,10 @@ end
         # Below the bound of the weights, the cause names a fixed centre only when the
         # centre of the fit is free.
         @test_throws DomainError cov(pen(0.2; me = med), X)
-        msg = POR.tyler_fit_message(pen(0.2).shr, ones(2), 3, true)
+        msg = POR.tyler_fit_message(pen(0.2).shr, nothing, ones(2), 3, true)
         @test !occursin("`me", msg)
         @test occursin("`me = MedianExpectedReturns()`",
-                       POR.tyler_fit_message(pen(0.2).shr, ones(2), 3, nothing))
+                       POR.tyler_fit_message(pen(0.2).shr, nothing, ones(2), 3, nothing))
         # The median of two observations is their midpoint, in the hull, so it does not lower
         # the bound of a free centre: the cause names it only on more than two observations.
         free_msg = try
@@ -1256,21 +1515,294 @@ end
         zero_tn = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
         @test_throws "Fix the centre with `me`" cov(zero_tn, Y)
     end
+    @testset "The rules read the lines through the centre with more observations than assets (#2744)" begin
+        # The largest weight of a line is the largest star of directions equal or opposite to
+        # one direction, to a squared gap of `4 eps`.
+        function star_weight(Z, v)
+            gap(i, j) = min(sum(abs2, Z[:, i] - Z[:, j]), sum(abs2, Z[:, i] + Z[:, j]))
+            return maximum(i -> sum(j -> gap(i, j) <= 4 * eps() ? v[j] : 0.0, axes(Z, 2)),
+                           axes(Z, 2))
+        end
+        units(W) = permutedims(signs(W))
+        u = randn(StableRNG(11), 4)
+        # Multiples of one direction of both signs, and a pair opposite to a rounding error.
+        a = target_coordinates(randn(StableRNG(1), 2, 4))
+        Wl = vcat(u', -0.5 .* u', 3 .* u', a, randn(StableRNG(12), 20, 4))
+        vl = vcat(1.0, 2.0, 0.5, ones(22))
+        @test POR.line_weight(signs(Wl), vl) == star_weight(units(Wl), vl) == 3.5
+        @test POR.line_weight(signs(a), ones(2)) == 2
+        for seed in 1:20
+            Wr = randn(StableRNG(seed), 30, 5)
+            Wr[1:4, :] .= Wr[30:30, :] .* [1.0, -2.0, 0.25, 7.0]
+            vr = rand(StableRNG(seed), 30)
+            @test POR.line_weight(signs(Wr), vr) ≈ star_weight(units(Wr), vr)
+            @test POR.line_weight(signs(Wr), vr) ≈ sum(vr[[1, 2, 3, 4, 30]])
+            # With the lengths of the rows, the function divides where it reads, and reads the
+            # same directions bit for bit.
+            @test POR.line_weight(Wr, vr, vec(sqrt.(sum(abs2, Wr; dims = 2)))) ===
+                  POR.line_weight(signs(Wr), vr)
+        end
+        # The bound of the lines with `n > p`. An observation at the centre leaves the sums of
+        # the fit, so it adds no weight.
+        @test POR.line_intensity_bound(Wl, vl) ≈ 1 - sum(vl) / (4 * 3.5)
+        @test POR.line_intensity_bound(vcat(zeros(3, 4), Wl), vcat(ones(3), vl)) ≈
+              1 - sum(vl) / (4 * 3.5)
+        # In general position, and with no observation away from the centre, it is the bound
+        # of `tyler_intensity_bound`, which reads no line with `n > p` (#2722).
+        Wg = randn(StableRNG(13), 30, 4)
+        @test POR.line_intensity_bound(Wg, ones(30)) ==
+              POR.tyler_intensity_bound(Wg, ones(30)) ==
+              tib(Wg, nothing)
+        @test POR.tyler_intensity_bound(Wl, vl) == tib(Wl, aweights(vl))
+        @test POR.line_intensity_bound(zeros(12, 3), ones(12)) ==
+              POR.tyler_intensity_bound(zeros(12, 3), ones(12))
+        # The read of the lines copies no row: on 1000 x 30 it allocates a few vectors of the
+        # rows, and less than the data. A copy of the directions took 297 kB.
+        Wb, wb = randn(StableRNG(14), 1000, 30), ones(1000)
+        POR.line_intensity_bound(Wb, wb)
+        @test (@allocated POR.line_intensity_bound(Wb, wb)) < sizeof(Wb) / 2
+        # The window of the issue: 250 x 10, with rows 1 to 30 equal to row 250. The 31 equal
+        # rows hold a share of 0.124 > 1/p on one line through the median, so the Tyler shape
+        # at the median does not exist. The pilot of `OracleIntensity` with
+        # `PenalisedShrinkage` was that shape, which gave the intensity 0.9999995.
+        X = shrinkage_test_sample(StableRNG(1), 250, 10, 0)[1] ./ 100
+        pen(r; kw...) = TylerCovariance(;
+                                        shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                                             intensity = r), kw...)
+        med = MedianExpectedReturns()
+        oracle0 = StatsAPI.fit(pen(OracleIntensity()), X).intensity
+        @test oracle0 ≈ 0.22735 atol = 1e-5
+        @test POR.line_intensity_bound(target_coordinates(X), ones(250)) ==
+              POR.tyler_intensity_bound(target_coordinates(X), ones(250))
+        with_run(k) = (Y = copy(X); Y[1:k, :] .= transpose(X[250, :]); Y)
+        X30 = with_run(30)
+        W30 = target_coordinates(X30)
+        @test POR.line_intensity_bound(W30, ones(250)) ≈ 1 - 250 / (10 * 31)
+        @test POR.tyler_intensity_bound(W30, ones(250)) < 0
+        for me in (nothing, med)
+            res = @test_nowarn StatsAPI.fit(pen(OracleIntensity(); me), X30)
+            @test 1 - 250 / 310 < res.intensity < 0.5
+        end
+        # A share of 21/250 < 1/p keeps the Tyler shape as the pilot, and 25/250 = 1/p does
+        # not, at which the pilot did not converge and the intensity was 0.935.
+        @test StatsAPI.fit(pen(OracleIntensity()), with_run(20)).intensity ≈ 0.18809 atol = 1e-5
+        X24 = with_run(24)
+        @test POR.line_intensity_bound(target_coordinates(X24), ones(250)) ≈ 0 atol = 1e-12
+        res = @test_nowarn StatsAPI.fit(pen(OracleIntensity()), X24)
+        @test res.intensity < 0.5
+        # The search of `SphericityIntensity` and `AsymptoticIntensity` starts at the bound of
+        # the lines. From zero it solved a shape below it, which became singular.
+        X40 = with_run(40)
+        lo40 = POR.line_intensity_bound(target_coordinates(X40), ones(250))
+        @test lo40 ≈ 1 - 250 / (10 * 41)
+        for rule in (SphericityIntensity(), AsymptoticIntensity()), me in (nothing, med)
+            res = @test_nowarn StatsAPI.fit(pen(rule; me), X40)
+            @test res.intensity > lo40
+        end
+        # About a fixed centre, an intensity of `OracleIntensity` at or below the bound of the
+        # lines has no shape. The rule raises the error that a prior catches. The joint
+        # location climbs to a fit that converges.
+        X60 = with_run(60)
+        lo60 = POR.line_intensity_bound(target_coordinates(X60), ones(250))
+        fixed60 = pen(OracleIntensity(); me = med)
+        cause = r"`OracleIntensity` gives the intensity 0\.\d+ on this sample, at or below the bound"
+        @test_throws cause StatsAPI.fit(fixed60, X60)
+        res = @test_nowarn StatsAPI.fit(pen(OracleIntensity()), X60)
+        @test res.intensity > lo60
+        rd = ReturnsResult(; nx = string.(1:10), X = X60)
+        pr = @test_logs (:warn, cause) match_mode = :any prior(EmpiricalPrior(;
+                                                                              ce = fixed60),
+                                                               rd)
+        @test POR.prices_no_asset(pr)
+        # Near the bound of the line, the fixed point converges slowly. The search of
+        # `SphericityIntensity` and `AsymptoticIntensity` fails a step whose fit does not
+        # converge, so it warns of no iterate that did not converge (#2749).
+        for rule in (SphericityIntensity(), AsymptoticIntensity()), me in (nothing, med)
+            res = @test_nowarn StatsAPI.fit(pen(rule; me), X60)
+            @test res.intensity > lo60
+        end
+    end
     @testset "A rule of the user reads the centre of the fit (#2619)" begin
         X = randn(StableRNG(3), 30, 4)
-        rule = CentreReadingIntensity(Union{Nothing, Vector{Float64}}[])
+        rule = CentreReadingIntensity(Union{Nothing, Vector{Float64}}[], POR.TylerCounts[])
         for me in (nothing, MedianExpectedReturns())
-            ce = TylerCovariance(; me, shr = TylerShrinkage(; intensity = rule))
+            ce = TylerCovariance(; me, iters = 700,
+                                 shr = TylerShrinkage(; intensity = rule, n_steps = 7))
             @test StatsAPI.fit(ce, X).intensity == 0.6
         end
         # The joint location, then the fixed centre, the zero vector in the coordinates of
         # the target.
         @test isnothing(rule.seen[1])
         @test rule.seen[2] == zeros(4)
-        # The fit calls the method with five arguments alone.
-        four = TylerCovariance(;
-                               shr = TylerShrinkage(; intensity = FourArgumentIntensity()))
-        @test_throws MethodError cov(four, X)
+        # The counts of the two estimators (#2752).
+        @test rule.counts == fill(POR.TylerCounts(700, 7), 2)
+        # The fit calls the method with six arguments alone.
+        five = TylerCovariance(;
+                               shr = TylerShrinkage(; intensity = FiveArgumentIntensity()))
+        @test_throws MethodError cov(five, X)
+    end
+    @testset "The user sets the counts of a fit (#2752)" begin
+        pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
+        med = MedianExpectedReturns()
+        X = shrinkage_test_sample(StableRNG(1), 60, 8, 0)[1] ./ 100
+        ew = eweights(1:60, 0.05)
+        same(a, b) = (a.mu, a.sigma, a.intensity) == (b.mu, b.sigma, b.intensity)
+        @testset "The fields" begin
+            @test TylerCovariance().iters === 1000
+            @test TylerShrinkage().n_steps === 10
+            @test TylerCovariance(nothing, nothing, nothing, 20, nothing, 0.9, nothing).iters ==
+                  20
+            @test TylerShrinkage(tn, DiagonalTarget(), OracleIntensity(), 4).n_steps == 4
+            for k in (0, -1)
+                @test_throws DomainError TylerCovariance(; iters = k)
+                @test_throws DomainError TylerShrinkage(; n_steps = k)
+                # Each entry of a schedule meets the rule of the field.
+                @test_throws DomainError TylerCovariance(; iters = TimeDependent([9, k]))
+                @test_throws DomainError TylerShrinkage(; n_steps = TimeDependent([9, k]))
+            end
+            @test_throws TypeError TylerCovariance(; iters = 10.0)
+            @test_throws TypeError TylerShrinkage(; n_steps = 2.5)
+        end
+        @testset "A count that is too small stops the fit, with a warning" begin
+            for me in (nothing, med), w in (nothing, ew),
+                shr in (nothing, TylerShrinkage(; intensity = 0.2),
+                        TylerShrinkage(; alg = pn, intensity = 0.2))
+
+                ce(k) = TylerCovariance(; me, w, shr, iters = k)
+                plain = @test_nowarn StatsAPI.fit(TylerCovariance(; me, w, shr), X)
+                # The count of the iterations that the fit needs: one less stops it.
+                k = findfirst(1:200) do j
+                    return with_logger(() -> same(StatsAPI.fit(ce(j), X), plain),
+                                       NullLogger())
+                end
+                @test 3 < k < 200
+                @test same((@test_nowarn StatsAPI.fit(ce(k), X)), plain)
+                cause = Regex("did not converge in $(k - 1) iterations, the field `iters`")
+                @test_logs (:warn, cause) StatsAPI.fit(ce(k - 1), X)
+            end
+        end
+        @testset "The steps of a search set the width of its interval" begin
+            cn(jf) = ConditionNumberIntensity(; max_cond = 2, joint_fit = jf)
+            searches = [(pn, SphericityIntensity()), (pn, AsymptoticIntensity()),
+                        (tn, AsymptoticIntensity()), (tn, cn(ClimbJointFit())),
+                        (pn, cn(ClimbJointFit())), (tn, cn(FixPilotCentre())),
+                        (tn, cn(BisectJointFit())), (pn, cn(BisectJointFit())),
+                        (pn, cn(nothing))]
+            for (alg, rule) in searches, me in (nothing, med), w in (nothing, ew)
+                function rho(n)
+                    shr = TylerShrinkage(; alg, intensity = rule, n_steps = n)
+                    return StatsAPI.fit(TylerCovariance(; me, w, shr), X).intensity
+                end
+                ns = (3, 5, 10, 14)
+                r = rho.(ns)
+                @test issorted(r; rev = true)
+                @test r[1] > r[3]
+                @test all(x -> x[1] - r[4] <= 2.0^-x[2], zip(r, ns))
+                ten = StatsAPI.fit(TylerCovariance(; me, w,
+                                                   shr = TylerShrinkage(; alg,
+                                                                        intensity = rule)),
+                                   X)
+                @test r[3] == ten.intensity
+            end
+            # The one step reads the middle of the interval, where no joint fit passes.
+            one_step = TylerShrinkage(; intensity = cn(BisectJointFit()), n_steps = 1)
+            @test_throws "a small `n_steps`" cov(TylerCovariance(; shr = one_step), X)
+            # A number, and a rule with a formula whose joint fit converges, do no search.
+            for (alg, rule) in
+                ((tn, 0.3), (pn, 0.3), (tn, OracleIntensity()), (pn, OracleIntensity()),
+                 (tn, SphericityIntensity())), me in (nothing, med)
+
+                est(n) = TylerCovariance(; me,
+                                         shr = TylerShrinkage(; alg, intensity = rule,
+                                                              n_steps = n))
+                @test same(StatsAPI.fit(est(1), X), StatsAPI.fit(est(14), X))
+            end
+            # The climb of a rule whose joint fit is singular at its intensity.
+            Xs = randn(StableRNG(1), 3, 3) ./ 100
+            ws = eweights(1:3, 0.3)
+            Ws = Xs .- median(Xs; dims = 1)
+            climb(n) = first(POR.joint_fit_intensity(SphericityIntensity(), pn, Ws, ws, 0.4,
+                                                     POR.TylerCounts(1000, n)))
+            @test climb(4) > climb(10) >= climb(14) > 0.4
+            @test climb(4) - climb(14) <= 0.6 / 2^4
+            # The one step, at 0.7, fails, so the rule keeps its own intensity.
+            @test climb(1) == 0.4
+        end
+        @testset "The iterations bound each fit of a search" begin
+            # A step whose fit stops before it converges fails, so the search climbs.
+            for alg in (pn, tn), w in (nothing, ew)
+                short = POR.joint_fit_intensity(SphericityIntensity(), alg,
+                                                target_coordinates(X, w), w, 0.1,
+                                                POR.TylerCounts(14, 10))
+                @test 0.1 < first(short) < 1
+                @test first(POR.joint_fit_intensity(SphericityIntensity(), alg,
+                                                    target_coordinates(X, w), w, 0.1, TYC)) ==
+                      0.1
+            end
+            for rule in (SphericityIntensity(), AsymptoticIntensity())
+                W = target_coordinates(X)
+                few = POR.tyler_intensity(rule, pn, W, nothing, zeros(8),
+                                          POR.TylerCounts(4, 10))
+                @test POR.tyler_intensity(rule, pn, W, nothing, zeros(8), TYC) < few < 1
+            end
+            # With one iteration, no fit of the search converges.
+            one_iter(jf; kw...) = TylerCovariance(; iters = 1,
+                                                  shr = TylerShrinkage(;
+                                                                       intensity = ConditionNumberIntensity(;
+                                                                                                            max_cond = 2,
+                                                                                                            joint_fit = jf)),
+                                                  kw...)
+            for jf in (ClimbJointFit(), BisectJointFit())
+                @test_throws "A small `iters`" cov(one_iter(jf), X)
+            end
+            @test_throws "does not converge at the intensity" cov(one_iter(nothing), X)
+            @test_logs (:warn, r"did not converge in 1 iterations") cov(one_iter(FixPilotCentre()),
+                                                                        X)
+            @test_logs (:warn, r"did not converge in 1 iterations") cov(one_iter(ClimbJointFit();
+                                                                                 me = med),
+                                                                        X)
+            # The pilot shape of `OracleIntensity` reads the count too.
+            W = target_coordinates(X)
+            @test_logs (:warn, r"did not converge in 1 iterations") POR.tyler_intensity(OracleIntensity(),
+                                                                                        pn,
+                                                                                        W,
+                                                                                        nothing,
+                                                                                        zeros(8),
+                                                                                        POR.TylerCounts(1,
+                                                                                                        10))
+        end
+        @testset "A vertex fit reads the count" begin
+            # The joint location of the window is a vertex, so the fit solves the shape about
+            # it. One iteration of that shape is not the fixed point.
+            W20 = randn(StableRNG(4), 20, 2)
+            W20[1:12, :] .= [0.3 0.1]
+            fit(k, done = true) = POR.vertex_fit(W20, W20[1, :], [1.0 0; 0 1],
+                                                 vec(sum(abs2, W20 .- W20[1:1, :];
+                                                         dims = 2)), ones(20), 1.0,
+                                                 POR.ShapeShrinkage(tn, 0.3), k, done)
+            @test fit(1000) != fit(1)
+            @test fit(1) ==
+                  POR.tyler_steps(W20, StatsBase.Weights([zeros(12); ones(8)]), W20[1, :],
+                                  POR.ShapeShrinkage(tn, 0.3), 1)
+            # The flag is the one of the shape about the location, and not the one of the
+            # iterations that reached it.
+            for done in (true, false)
+                @test last(fit(1000, done))
+                @test !last(fit(1, done))
+            end
+            # So a fit whose shape does not converge warns, and fails a step of a search.
+            Xv = randn(StableRNG(5), 60, 5) ./ 100
+            Xv[1:35, :] .= [0.002 -0.001 0.003 0.0 0.001]
+            warns = r"did not converge in 3 iterations"
+            for shr in (TylerShrinkage(; intensity = 0.2),
+                        TylerShrinkage(; alg = pn, intensity = 0.8))
+                est = TylerCovariance(; shr, iters = 3)
+                @test_logs (:warn, warns) match_mode = :any StatsAPI.fit(est, Xv)
+                @test_nowarn StatsAPI.fit(TylerCovariance(; shr), Xv)
+            end
+            @test isnothing(POR.converged_joint_fit(tn, target_coordinates(Xv), nothing,
+                                                    0.2, 3))
+        end
     end
     @testset "One asset" begin
         # A window of one asset, such as a cluster of one. Every rule gives an estimate.
@@ -1289,7 +1821,7 @@ end
             @test only(r.sigma) ≈ POR.quantile_scale(vec(x) .- median(x), nothing)^2
         end
         @test isone(POR.tyler_intensity(OracleIntensity(), PenalisedShrinkage(), x, nothing,
-                                        nothing))
+                                        nothing, TYC))
     end
     @testset "An asset that does not trade" begin
         X = randn(StableRNG(1), 30, 40)
@@ -1451,9 +1983,9 @@ end
     u = normalize(randn(StableRNG(2), 6))
     W = [u'; -u']
     @test isnothing(POR.tyler_steps(W, nothing, zeros(6),
-                                    POR.ShapeShrinkage(PenalisedShrinkage(), 0.5)))
+                                    POR.ShapeShrinkage(PenalisedShrinkage(), 0.5), 1000))
     @test !POR.condition_reached(ConditionNumberIntensity(), PenalisedShrinkage(), W,
-                                 nothing, zeros(6), 0.5)
+                                 nothing, zeros(6), 0.5, 1000)
     @test POR.condition_reached(ConditionNumberIntensity(; max_cond = 1e6),
-                                PenalisedShrinkage(), W, nothing, zeros(6), 0.9)
+                                PenalisedShrinkage(), W, nothing, zeros(6), 0.9, 1000)
 end

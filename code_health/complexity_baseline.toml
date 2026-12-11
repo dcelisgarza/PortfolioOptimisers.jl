@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "b9d87efbc53"
+commit = "36ad29021fe"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -66,6 +66,7 @@ commit = "b9d87efbc53"
 "src/02_Tools/07_VectorToScalarMeasures.jl" = { cyc = 3, cog = 4, arg = 3, macros = ["@propagatable"] }
 "src/02_Tools/08_MeanTest.jl" = { cyc = 7, cog = 10, arg = 11, macros = [] }
 "src/02_Tools/09_MeanTestDraws.jl" = { cyc = 7, cog = 12, arg = 10, macros = [] }
+"src/02_Tools/10_UnitIntervalSearch.jl" = { cyc = 5, cog = 7, arg = 3, macros = [] }
 "src/03_InputData/01_AssetPanel.jl" = { cyc = 7, cog = 9, arg = 7, macros = [] }
 "src/03_InputData/02_AssetPanelBuilder.jl" = { cyc = 7, cog = 10, arg = 6, macros = [] }
 "src/03_InputData/03_ListingSpan.jl" = { cyc = 5, cog = 8, arg = 3, macros = [] }
@@ -209,13 +210,13 @@ commit = "b9d87efbc53"
 "src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { cyc = 5, cog = 6, arg = 7, macros = [] }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { cyc = 2, cog = 2, arg = 4, macros = [] }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { cyc = 6, cog = 6, arg = 5, macros = [] }
-"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { cyc = 8, cog = 7, arg = 9, macros = ["@propagatable"] }
-"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { cyc = 7, cog = 10, arg = 8, macros = [] }
-"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { cyc = 8, cog = 15, arg = 7, macros = ["@propagatable"] }
+"src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { cyc = 8, cog = 7, arg = 10, macros = ["@propagatable"] }
+"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { cyc = 5, cog = 8, arg = 9, macros = [] }
+"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { cyc = 8, cog = 15, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { cyc = 2, cog = 2, arg = 4, macros = ["@propagatable"] }
-"src/05_Moments/40_RobustCovariance/11_SRho.jl" = { cyc = 6, cog = 8, arg = 5, macros = [] }
-"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { cyc = 6, cog = 7, arg = 9, macros = ["@propagatable"] }
-"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { cyc = 5, cog = 6, arg = 8, macros = ["@propagatable"] }
+"src/05_Moments/40_RobustCovariance/11_SRho.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
+"src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { cyc = 6, cog = 7, arg = 10, macros = ["@propagatable"] }
+"src/05_Moments/40_RobustCovariance/13_MMCovariance.jl" = { cyc = 5, cog = 6, arg = 7, macros = ["@propagatable"] }
 "src/06_Distance/01_Base_Distance.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
 "src/06_Distance/02_Distance.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/06_Distance/03_DistanceDistance.jl" = { cyc = 2, cog = 1, arg = 5, macros = [] }

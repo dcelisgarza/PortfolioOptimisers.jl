@@ -3899,14 +3899,24 @@ end
 end
 
 # A Prior Result of a type that the library does not ship, with no field for the source.
-struct SourcelessPriorResult <: PortfolioOptimisers.AbstractPriorResult end
+struct SourcelessPriorResult{T1, T2} <: PortfolioOptimisers.AbstractPriorResult
+    mu::T1
+    sigma::T2
+end
 
 @testset "A Prior Result of another type records no source" begin
     PO = PortfolioOptimisers
-    pr = SourcelessPriorResult()
+    pr = SourcelessPriorResult([0.01, 0.02], [1.0 0.0; 0.0 1.0])
     # The stamp returns the Result unchanged, and the Result answers no source.
-    @test PO.stamp_returns_source(pr, EmpiricalPrior(; x_src = ExcessSource())) === pr
+    xe = ExcessSource()
+    @test PO.stamp_returns_source(pr, EmpiricalPrior(; x_src = xe)) === pr
+    @test PO.stamp_returns_source(pr, EmpiricalPrior()) === pr
     @test isnothing(PO.prior_returns_source(pr))
+    # A HighOrderPrior that wraps it has no source either, and its stamp is the same Result.
+    hop = HighOrderPrior(; pr = pr)
+    @test isnothing(PO.prior_returns_source(hop))
+    @test PO.stamp_returns_source(hop, HighOrderPriorEstimator(; x_src = xe)) === hop
+    @test PO.stamp_returns_source(hop, HighOrderPriorEstimator()) === hop
 end
 
 @testset "No verb or type that took `brt` takes it, and no sink swallows it (#1705)" begin

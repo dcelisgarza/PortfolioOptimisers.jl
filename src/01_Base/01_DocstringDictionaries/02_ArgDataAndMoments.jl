@@ -260,6 +260,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rob_ce => "`ce`: Robust covariance estimator whose location is the expected return.",#
                  :mcd_alg => "`alg`: Search algorithm of the subset of the minimum covariance determinant, a subtype of [`AbstractMCDAlgorithm`](@ref).",#
                  :mcd_exact_fit => "`exact_fit`: Rule for an exact fit, a subset of `h` observations that lie on a hyperplane, a subtype of [`AbstractExactFitRule`](@ref). [`DropExactFit`](@ref), the default, keeps the best subset that is not an exact fit. If `nothing`, the fit raises a [`SingularFitError`](@ref) at the first exact fit.",#
+                 :mcd_iters => "`iters`: Largest number of concentration steps from one start of the search, positive. When the steps from the best start do not converge in them, the fit keeps the last subset with a warning. It is not the `n_csteps` of [`FastMCD`](@ref), the number of steps before that search keeps its best starts.",#
                  :mcd_alpha => "`alpha`: Subset fraction of the minimum covariance determinant, `1/2 <= alpha <= 1`. The subset holds `h` observations, `h = (n + p + 1) ÷ 2` at `alpha = 1/2` and `h = n` at `alpha = 1`. With a shrinkage, `h = ⌈alpha n⌉` and at least `n ÷ 2 + 1`.",#
                  :mcd_ssc => "`ssc`: Optional small-sample correction of the covariance. If `nothing`, the covariance gets the consistency factor alone. It is `nothing` when the fit shrinks.",#
                  :mcd_rw => "`rw`: Optional reweighting step that follows the raw fit, a subtype of [`AbstractRobustReweighting`](@ref). If `nothing`, the estimate is the raw fit.",#
@@ -268,12 +269,15 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :s_bdp => "`bdp`: Breakdown point of the S estimate, the largest share of outliers that cannot move it without bound, `0 < bdp <= 1/2`.",#
                  :s_alg => "`alg`: Search algorithm of the S estimate, a subtype of [`AbstractSAlgorithm`](@ref).",#
                  :s_degenerate => "`degenerate`: Rule for a start of the S search whose weights keep too few observations, a subtype of [`AbstractDegenerateStartRule`](@ref). [`DropDegenerateStart`](@ref), the default, drops such a start. If `nothing`, the search raises a [`SingularFitError`](@ref) at the first such start.",#
+                 :s_iters => "`iters`: Largest number of I-steps from one start of the search, positive. When the steps from the best start do not converge in them, the fit returns their last iterate with a warning.",#
+                 :scale_iters => "`scale_iters`: Largest number of steps of one M-scale of an [`SCovariance`](@ref), positive. When an M-scale that the search compares does not converge in them, the fit takes its last value with a warning. The M-scale ranks the starts of the search, so a small number can make the search keep another start.",#
                  :s_arp => "`arp`: Asymptotic rejection probability of the Rocke rho, the share of the observations of a normal sample that get the weight zero, `0 < arp < 1`.",#
                  :s_rhs => "`rhs`: Rule for the right side of the equation of the M-scale of the bisquare rho, a subtype of [`AbstractRightSideRule`](@ref). [`FiniteSampleRightSide`](@ref) takes `bdp * (1 - p/n)`, and [`AsymptoticRightSide`](@ref) takes `bdp`.",#
                  :s_n_refine => "`n_refine`: Number of I-steps from each start before the search keeps the best starts.",#
                  :s_start_ce => "`ce`: Robust covariance estimator whose fit is the start of the S search, a subtype of [`AbstractRobustCovarianceEstimator`](@ref).",#
                  :mm_target => "`target`: Part of the estimate whose efficiency `eff` tunes the constant of the M-step, a subtype of [`AbstractEfficiencyTarget`](@ref).",#
                  :mm_eff => "`eff`: Asymptotic efficiency of the shape of the M-step at the normal model, relative to the sample covariance, `0 < eff < 1`.",#
+                 :mm_iters => "`iters`: Largest number of steps of the M-step, positive. An M-step that does not converge in them returns its last iterate with a warning.",#
                  :mm_s => "`s`: S estimator of the first part of the MM estimate, an [`SCovariance`](@ref). It gives the breakdown point and the scale.",#
                  :mm_rw => "`rw`: M-step of the second part of the MM estimate, a [`BisquareReweighting`](@ref). It gives the efficiency.",#
                  :mcd_n_starts => "`n_starts`: Number of random start subsets.",#
@@ -286,6 +290,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :tyler_shr_alg => "`alg`: Form of the fixed point of the shrunk shape, a subtype of [`AbstractTylerShrinkageAlgorithm`](@ref). It states the scale on which `intensity` is read.",#
                  :mcd_shr => "`shr`: Optional shrinkage of the scatter of each subset, an [`MCDShrinkage`](@ref). If `nothing`, the scatter is not shrunk.",#
                  :tyler_shr => "`shr`: Optional shrinkage of the shape, a [`TylerShrinkage`](@ref). If `nothing`, the shape is not shrunk.",#
+                 :tyler_iters => "`iters`: Largest number of iterations of the fixed point of the shape, positive. A fit that does not converge in them returns its last iterate with a warning. A step of a search of the shrinkage intensity whose fit does not converge can fail, which raises the intensity.",#
+                 :tyler_n_steps => "`n_steps`: Number of bisection steps of a search of the shrinkage intensity, positive.",#
+                 :bisect_n_steps => "`n_steps`: Number of bisection steps of the search, positive.",#
                  :rob_rho_fit => "`rho`: Shrinkage intensity of the fit, the weight of the target.",#
                  :mcd_c => "`c`: Factor of the scatter of the subset.",#
                  :mcd_tgt => "`tgt`: Target of the shrinkage, a positive definite matrix.",#

@@ -14,6 +14,8 @@ amplifies the noise. Two families of fixes help.
     [`Denoise`](@ref) takes one of three algorithms for the eigenvalues below the noise
     threshold. [`FixedDenoise`](@ref) replaces them with their mean. [`ShrunkDenoise`](@ref)
     keeps the diagonal of their part of the matrix and shrinks its other entries toward zero.
+    Its weight `alpha` also takes [`ConditionNumberAlpha`](@ref), which keeps the most of
+    those entries at which the condition number of the matrix meets a bound.
     [`SpectralDenoise`](@ref) sets them to zero, which leaves a nearly singular matrix, as
     section 2 shows.
   - Sparsification imposes a structure on the inverse. [`LoGo`](@ref) keeps only the entries
