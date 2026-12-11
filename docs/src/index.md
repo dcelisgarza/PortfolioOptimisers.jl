@@ -46,7 +46,7 @@ features:
     linkText: Risk measures
   - icon: ⚖️
     title: Optimisers and meta-optimisers
-    details: Mean-risk, risk budgeting, near-optimal centering, hierarchical risk parity, HERC, Schur complement, naive, and the meta-optimisers that nest, stack, resample, and blend them.
+    details: Mean-risk, risk budgeting, near-optimal centering, hierarchical risk parity, HERC, Schur complement, naive, with worst-case uncertainty sets. The meta-optimisers nest, stack, resample, and blend them.
     link: user_guide/02_Optimisers
     linkText: Optimisers
   - icon: 📈
@@ -61,12 +61,12 @@ features:
     linkText: Constraints and costs
   - icon: 🔁
     title: Validation and tuning
-    details: Walk-forward and combinatorial cross-validation, online walk-forward, grid and randomised hyperparameter search, pipelines, and time-dependent constraints.
+    details: Walk-forward, k-fold, and combinatorial cross-validation, online walk-forward, grid and randomised hyperparameter search, pipelines, and time-dependent constraints.
     link: user_guide/05_Validation_and_Tuning
     linkText: Validation and tuning
   - icon: 📋
     title: Shares and reports
-    details: Turn the weights into whole shares or board lots that your cash can buy, plot the results, and write a report in Markdown or HTML.
+    details: Turn the weights into whole shares, fractions of a share, or board lots that your cash can buy, plot the results, and write a report in Markdown or HTML.
     link: user_guide/06_Post_Processing
     linkText: Post-processing
 ---
@@ -94,6 +94,25 @@ constraint by passing a different one to the constructor that takes it.
 - The tests run almost every line of the library, but not every combination of its components. Check the result of an unusual combination before you use it.
 - Open an issue or a discussion for a bug, or for a missing doc, example, feature or test. The [contributing guidelines](@ref contributing) say how to send a change.
 
+## What it does
+
+The library covers the work from a table of prices to the number of shares you buy.
+
+- **Data.** The library turns prices into returns, cleans them, and selects the assets to optimise. An asset can list, delist or stop trading inside your sample. Each step handles the gap, or throws an error that says why it cannot. See [the point-in-time universe](@ref user-guide-the-point-in-time-universe).
+- **Moments.** The covariance estimators include the Gerber, Gerber-IQ, Smyth-Broby, distance, mutual-information and exponentially weighted covariances. The [MCD, S, MM and Tyler estimators](@ref example-robust-covariance-estimation) resist outliers. The library can also shrink, denoise and detone a covariance matrix, and it estimates coskewness and cokurtosis. See [covariance estimation](@ref example-covariance-estimation).
+- **Priors and views.** The priors include empirical, factor and high-order priors. You can add views with four Black-Litterman variants and with entropy pooling, and you can combine several priors with opinion pooling. See [data and priors](@ref user-guide-data-and-priors).
+- **Factor models.** A factor model can take the factor returns you give it, or estimate them from the traits of the assets, such as their size, value and industry. You can then limit the factor exposures of a portfolio and split its risk and return by factor. See [the cross-sectional factor model](@ref example-cross-sectional-factor-model-end-to-end).
+- **Uncertainty sets.** An optimisation can assume the worst expected returns, or the worst covariance, inside a box, an ellipsoid or a norm ball around the estimate. See [uncertainty sets](@ref example-uncertainty-sets).
+- **Risk measures.** The library has over 50 of them. Among them are variance, lower moments, mean absolute deviation, VaR, CVaR, EVaR and RLVaR, ordered weights arrays, drawdowns, worst realisation, range, skewness, kurtosis, tracking and turnover. See [risk measures](@ref user-guide-risk-measures).
+- **Optimisers.** They include mean-risk, risk budgeting, near-optimal centering, hierarchical risk parity, hierarchical equal risk contribution, Schur complement and the naive portfolios. A meta-optimiser nests, stacks, resamples or blends other optimisers. See [optimisers](@ref user-guide-optimisers).
+- **Online portfolio selection.** These rules update the weights after each new price. They include the rules that follow the winners, the rules that bet on reversion, pattern matching, and mixtures of rules. See [online portfolio selection](@ref user-guide-online-portfolio-selection).
+- **Constraints and costs.** The constraints include budgets, groups, factor exposures, cardinality, concentration limits, turnover, tracking, phylogeny and centrality. The costs are fees and market impact, and you can add your own JuMP expressions. See [constraints and costs](@ref user-guide-constraints-and-costs).
+- **Validation and tuning.** You can validate a strategy with walk-forward, k-fold and combinatorial cross-validation, tune it with a grid or a randomised search, and join the steps of a fit in a pipeline. See [validation and tuning](@ref user-guide-validation-and-tuning).
+- **Online walk-forward.** A walk-forward can fit a strategy once and update it with the rows of each later fold, in place of a new fit for each fold. You can resume a run when new data arrives. See [the online walk-forward](@ref user-guide-the-online-walk-forward).
+- **Shares and reports.** A finite allocation turns the weights into whole shares, fractions of a share or board lots that your cash can buy. The library plots the results and writes a report in Markdown or HTML. See [post-processing](@ref user-guide-post-processing).
+
+If you do not know where to start, [choosing a strategy](@ref user-guide-choosing-a-strategy) asks four questions about your mandate and ends with three strategies to compare. The [capability catalogue](@ref capability-catalogue) lists everything the library can do, and a test fails when the package adds a type you can choose that the catalogue does not list.
+
 ## Installation
 
 `PortfolioOptimisers.jl` is a registered package. Install it with the package manager:
@@ -108,7 +127,7 @@ julia> Pkg.add(PackageSpec(; name = "PortfolioOptimisers"))
 
 - The [Issues](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/) page tracks bugs, feature requests, plans and work in progress.
 
-- Releases are frequent, and each one holds one change or a few related changes.
+- Releases are frequent, and each one holds one change or a few related changes. The [migration guide](@ref migration) lists each breaking change and the code to write instead.
 
 ## Quick-start
 
