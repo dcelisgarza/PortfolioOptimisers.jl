@@ -851,34 +851,28 @@ function return_characteristic(ret::VecJRE)
     return aggregate_return_characteristic(ret, map(return_characteristic, ret))
 end
 """
-    tangency_excess_estimate(mu::Num_VecNum, sigma::MatNum, s::Number, rf::Number, ex::Number) -> Number
+    tangency_sums(mu::Num_VecNum, sigma::MatNum, s::Number, rf::Number, ex::Number) -> Tuple
 
-Return an estimate of the excess return of the book that a ratio problem leans to.
+Return the sums over the assets that give the excess return and the volatility of the tangency book without correlations.
 
-A ratio prefers an asset of low volatility, also when the asset earns much less than the others. The estimate is the excess return of the tangency book of the assets of `mu` that earn more than `rf`, without their correlations. It stays between ``10^{-3}`` of the mean `ex` and `ex`. Assets with a common volatility and different returns give a tangency book above the mean, so the estimate is then `ex`.
-
-When every asset earns more than `rf`, a long-only book that invests all of the budget earns at least the smallest excess return. The estimate is then at most five times that return. The ceiling of [`set_maximum_ratio_scale_ceiling!`](@ref) is then at least twice the largest ``k`` of such a book. With that ceiling, a constraint can hold the book in the asset of the smallest return.
-
-The lower end holds the big-M constant of [`get_mip_ss`](@ref) near the scale of the problem. A row of a binary is open by the integrality tolerance of the solver times the constant. At a constant of ``10^{6}`` and a ``k`` of two, HiGHS held eight assets under a cardinality of five.
+The weights of that book are in proportion to the excess return over the variance. An asset with no variance has no such weight, and a ratio leans to it more than to each other asset, so the function returns its excess return apart. An asset that earns less than ``10^{-4}`` of the mean `ex` adds nothing, because the ceiling of [`set_maximum_ratio_scale_ceiling!`](@ref) cuts the book of that asset alone. So a cash asset that earns `rf` does not set the estimate through a rounding error.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\hat{e} &= \\min\\left(e,\\, \\max\\left(10^{-3}\\, e,\\, \\min\\left(\\frac{\\sum_{i} e_{i}^{2} / \\sigma_{i}^{2}}{\\sum_{i} e_{i} / \\sigma_{i}^{2}},\\, \\underline{e}\\right)\\right)\\right)\\,, \\quad e_{i} = \\max\\left(s\\, \\mu_{i} - r_f,\\, 0\\right)\\,, \\\\
-\\underline{e} &= \\begin{cases}
-5 \\min_{i} e_{i} & \\text{if } \\min_{i} e_{i} > 0\\,, \\\\
-\\infty & \\text{otherwise}\\,.
-\\end{cases}
+n &= \\sum_{i \\in \\mathcal{A}} \\frac{e_{i}^{2}}{\\sigma_{i}^{2}}\\,, \\quad d = \\sum_{i \\in \\mathcal{A}} \\frac{e_{i}}{\\sigma_{i}^{2}}\\,, \\quad e_{0} = \\min\\left(e,\\, \\min_{i \\in \\mathcal{C}} e_{i}\\right)\\,, \\quad e_{i} = s\\, \\mu_{i} - r_f\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``\\hat{e}``: The estimate. The quotient of the sums is ``e`` when no asset with ``e_{i} > 0`` has a positive variance.
+  - ``n``, ``d``: The sums. The tangency book earns ``n / d`` above ``r_f``, and its volatility is ``\\sqrt{n} / d``.
+  - ``e_{0}``: The smallest excess return of an asset with no variance. It is ``e`` when there is no such asset.
+  - ``\\mathcal{A}``, ``\\mathcal{C}``: The assets with ``10^{4} e_{i} > e`` that have a positive variance, and those that have none.
   - ``e``: The mean of the positive excess returns, `ex`.
   - ``\\mu_{i}``: Entry ``i`` of `mu`.
-  - ``\\sigma_{i}^{2}``: The variance of asset ``i``, entry ``i`` of the diagonal of `sigma`. The sums read the assets with a positive variance.
+  - ``\\sigma_{i}^{2}``: The variance of asset ``i``, entry ``i`` of the diagonal of `sigma`.
   - ``s``: The scale of the returns, `s`.
   - $(math_dict[:r_f_ratio])
 
@@ -892,34 +886,180 @@ Where:
 
 # Returns
 
+  - `(num, den, e0)::Tuple`: ``n``, ``d`` and ``e_{0}``.
+
+# Related
+
+  - [`tangency_excess_estimate`](@ref)
+  - [`tangency_risk_scale`](@ref)
+"""
+function tangency_sums(mu::Num_VecNum, sigma::MatNum, s::Number, rf::Number, ex::Number)
+    v = view(sigma, LinearAlgebra.diagind(sigma))
+    den = zero(ex) / one(eltype(v))
+    num = den * zero(ex)
+    e0 = ex
+    for (mi, vi) in zip(mu, v)
+        e = s * mi - rf
+        if 10^4 * e > ex
+            if vi > zero(vi)
+                den += e / vi
+                num += e * e / vi
+            else
+                e0 = min(e0, e)
+            end
+        end
+    end
+    return num, den, e0
+end
+"""
+    tangency_excess_estimate(mu::Num_VecNum, sigma::MatNum, s::Number, rf::Number, ex::Number, reach::Number) -> Number
+
+Return an estimate of the excess return of the book that a ratio problem leans to.
+
+A ratio prefers an asset of low volatility, also when the asset earns much less than the others. The estimate is the excess return of the tangency book of the assets of `mu` that earn more than `rf`, without their correlations. An asset with no variance takes the whole of that book. The estimate stays between ``10^{-3}`` of the mean `ex` and `ex`. Assets with a common volatility and different returns give a tangency book above the mean, so the estimate is then `ex`.
+
+When every asset earns more than `rf`, a long-only book that invests all of the budget earns at least the smallest excess return. The estimate is then at most five times that return, and the ceiling of [`set_maximum_ratio_scale_ceiling!`](@ref) is twice the largest ``k`` of such a book. With that ceiling, a constraint can hold the book in the asset of the smallest return. Without such a constraint, the best book is far from that asset. So this clause does not take the estimate below `ex` over `reach`, which is ``1000`` when the model holds a linear constraint and ``100`` when it holds none. With that limit, the ceiling reaches a smallest excess return of `ex` over ten times `reach`, and the clause does not apply to a smaller one.
+
+The lower end holds the big-M constant of [`get_mip_ss`](@ref) near the scale of the problem. A row of a binary is open by the integrality tolerance of the solver times the constant, so a weight that the binary closes can be at that product over ``k``. With a constant of ``10^{4}``, a ``k`` of one half and the default tolerance of HiGHS, ``10^{-6}``, the bound on that weight is ``2\\,\\%`` of the book.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\hat{e} &= \\min\\left(e,\\, \\max\\left(10^{-3}\\, e,\\, \\min\\left(\\frac{n}{d},\\, e_{0},\\, \\underline{e}\\right)\\right)\\right)\\,, \\\\
+\\underline{e} &= \\begin{cases}
+\\max\\left(5 \\min_{i} e_{i},\\, e / a\\right) & \\text{if } \\min_{i} e_{i} \\geq e / (10 a)\\,, \\\\
+\\infty & \\text{otherwise}\\,.
+\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``\\hat{e}``: The estimate.
+  - ``a``: The reach of the smallest excess return, `reach`.
+  - ``e``: The mean of the positive excess returns, `ex`.
+  - ``n``, ``d``, ``e_{0}``: The sums of [`tangency_sums`](@ref). The quotient ``n / d`` is ``e`` when ``d`` is zero.
+  - ``e_{i}``: The excess return ``s\\, \\mu_{i} - r_f`` of asset ``i``.
+  - ``\\mu_{i}``: Entry ``i`` of `mu`.
+  - ``s``: The scale of the returns, `s`.
+  - $(math_dict[:r_f_ratio])
+
+# Arguments
+
+  - `mu`: The characteristic of the assets, such as their expected returns.
+  - `sigma`: The covariance matrix of the assets.
+  - `s`: The scale of the returns.
+  - `rf`: The risk-free rate.
+  - `ex`: The mean of the positive excess returns, a positive number.
+  - `reach`: The number that the clause of the smallest excess return divides `ex` by at most.
+
+# Returns
+
   - `e::Number`: The estimate, positive.
 
 # Related
 
   - [`set_maximum_ratio_scale_ceiling!`](@ref)
+  - [`tangency_sums`](@ref)
   - [`get_mip_ss`](@ref)
 """
 function tangency_excess_estimate(mu::Num_VecNum, sigma::MatNum, s::Number, rf::Number,
-                                  ex::Number)
-    v = view(sigma, LinearAlgebra.diagind(sigma))
-    den = zero(ex) / one(eltype(v))
-    num = den * zero(ex)
-    for (mi, vi) in zip(mu, v)
-        e = s * mi - rf
-        if e > zero(e) && vi > zero(vi)
-            den += e / vi
-            num += e * e / vi
-        end
-    end
-    t = den > zero(den) ? num / den : ex
+                                  ex::Number, reach::Number)
+    num, den, e0 = tangency_sums(mu, sigma, s, rf, ex)
+    t = den > zero(den) ? min(num / den, e0) : e0
     lo = s * minimum(mu) - rf
-    if lo > zero(lo)
-        t = min(t, 5 * lo)
+    if 10 * reach * lo >= ex
+        t = min(t, max(5 * lo, ex / reach))
     end
     return clamp(t, ex / 1000, ex)
 end
 """
-    set_maximum_ratio_scale_ceiling!(model::JuMP.Model, obj::ObjectiveFunction, ret, pr::AbstractPriorResult, g::Number)
+    tangency_risk_scale(mu::Num_VecNum, sigma::MatNum, s::Number, rf::Number, ex::Number, ohf::Number) -> Number
+
+Return an estimate of the variable ``k`` of the book that a ratio problem leans to, in the risk form of [`MaximumRatio`](@ref).
+
+The risk form fixes ``k`` with the risk of the book and not with its return. A risk of degree one in the weights gives ``k = \\mathrm{ohf} / R``, and the variance gives ``k = \\sqrt{\\mathrm{ohf}} / \\sigma``. The function does not read the measure, so it takes the larger numerator. The volatility is the one of the tangency book of the assets of `mu` that earn more than `rf`, without their correlations.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\hat{k} &= \\frac{\\max\\left(\\mathrm{ohf},\\, \\sqrt{\\mathrm{ohf}}\\right)}{s\\, \\sigma_{t}}\\,, \\quad \\sigma_{t} = \\frac{\\sqrt{n}}{d}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\hat{k}``: The estimate. It is ``0`` when ``d`` is zero.
+  - $(math_dict[:ohf_ratio])
+  - ``s``: The scale of the returns, `s`.
+  - ``\\sigma_{t}``: The volatility of the tangency book.
+  - ``n``, ``d``: The sums of [`tangency_sums`](@ref).
+
+# Arguments
+
+  - `mu`: The characteristic of the assets, such as their expected returns.
+  - `sigma`: The covariance matrix of the assets.
+  - `s`: The scale of the returns.
+  - `rf`: The risk-free rate.
+  - `ex`: The mean of the positive excess returns, a positive number.
+  - `ohf`: The normalisation factor of the ratio.
+
+# Returns
+
+  - `k::Number`: The estimate.
+
+# Related
+
+  - [`set_maximum_ratio_scale_ceiling!`](@ref)
+  - [`tangency_excess_estimate`](@ref)
+  - [`may_take_risk_form`](@ref)
+"""
+function tangency_risk_scale(mu::Num_VecNum, sigma::MatNum, s::Number, rf::Number,
+                             ex::Number, ohf::Number)
+    num, den, _ = tangency_sums(mu, sigma, s, rf, ex)
+    k = max(ohf, sqrt(ohf)) * den / (s * sqrt(num))
+    return ifelse(den > zero(den), k, zero(k))
+end
+"""
+    may_take_risk_form(ret::JuMPReturnsEstimator, fees, bgt) -> Bool
+    may_take_risk_form(ret::ArithmeticReturn, fees, bgt) -> Bool
+    may_take_risk_form(ret::VecJRE, fees, bgt) -> Bool
+
+Return `true` when the return terms `ret` can give a [`MaximumRatio`](@ref) its risk form.
+
+[`set_max_ratio_return_constraints!`](@ref) picks the form with the rows of the return, which come after the mixed-integer rows. So [`set_maximum_ratio_scale_ceiling!`](@ref) reads this answer. It is `true` for each term that takes the risk form. It can be `true` for a term that takes the return form, such as a term with `settings.fee = false` beside fees.
+
+An [`ArithmeticReturn`](@ref) gives `true` with an uncertainty set, with fees, or with a [`BudgetMarketImpact`](@ref), because each one lowers the return of the book below its characteristic. Every other term carries no characteristic, so it gives `true`. A vector gives `true` when one of its terms does.
+
+# Arguments
+
+  - `ret`: The return term or the vector of terms.
+  - `fees`: The resolved fees of the optimiser, or `nothing`.
+  - `bgt`: The budget of the optimiser.
+
+# Returns
+
+  - `flag::Bool`: The answer.
+
+# Related
+
+  - [`set_maximum_ratio_scale_ceiling!`](@ref)
+  - [`set_max_ratio_return_constraints!`](@ref)
+  - [`tangency_risk_scale`](@ref)
+"""
+function may_take_risk_form(::JuMPReturnsEstimator, fees, bgt)::Bool
+    return true
+end
+function may_take_risk_form(ret::ArithmeticReturn, fees, bgt)::Bool
+    return !isnothing(ret.ucs) || !isnothing(fees) || isa(bgt, BudgetMarketImpact)
+end
+function may_take_risk_form(ret::VecJRE, fees, bgt)::Bool
+    return any(x -> may_take_risk_form(x, fees, bgt), ret)
+end
+"""
+    set_maximum_ratio_scale_ceiling!(model::JuMP.Model, obj::ObjectiveFunction, ret, pr::AbstractPriorResult, g::Number, risk_form::Bool, lcsr)
 
 Register `k_ceil`, the ceiling on ``k`` that sizes the big-M constant of the mixed-integer rows under [`MaximumRatio`](@ref).
 
@@ -927,7 +1067,7 @@ The head calls it after [`set_sdp_lift_corner!`](@ref) and before the mixed-inte
 
 The ceiling is an estimate with a margin, not a bound that the model holds. The solution sets ``k``: the return form fixes ``k = \\mathrm{ohf} / (\\mathrm{ret} - r_f)``. The gate rows cut each book with a ``k`` above the constant, and the solve does not report the cut.
 
-The function starts from the mean of the positive excess returns of the assets, the size that a broad book earns. A book of a gross exposure below one earns less in proportion, so the function scales the returns by it. A book that leans on assets of low volatility earns much less than that mean, and [`tangency_excess_estimate`](@ref) gives its excess return. The factor ``10`` leaves room for a portfolio that earns less.
+The function starts from the mean of the positive excess returns of the assets, the size that a broad book earns. A book of a gross exposure below one earns less in proportion, so the function scales the returns by it. A book that leans on assets of low volatility earns much less than that mean, and [`tangency_excess_estimate`](@ref) gives its excess return. The risk form fixes ``k`` with the risk of the book, and [`tangency_risk_scale`](@ref) gives that ``k``. The factor ``10`` leaves room for a portfolio that earns less.
 
 When no asset of that book earns more than ``r_f``, the risk form sets ``k``, so the function reads the corner ``c`` of [`set_sdp_lift_corner!`](@ref), the size of ``k`` that the library takes for a lifted variance.
 
@@ -936,7 +1076,8 @@ When no asset of that book earns more than ``r_f``, the risk form sets ``k``, so
 ```math
 \\begin{align}
 \\bar{k} &= \\begin{cases}
-\\dfrac{10\\, \\mathrm{ohf}}{\\hat{e}} & \\text{if } e > 0\\,, \\\\
+\\dfrac{10\\, \\mathrm{ohf}}{\\hat{e}} & \\text{if } e > 0 \\text{ and the model takes the return form}\\,, \\\\
+10 \\max\\left(\\dfrac{\\mathrm{ohf}}{\\hat{e}},\\, \\min\\left(\\hat{k},\\, \\dfrac{10^{3}\\, \\mathrm{ohf}}{e}\\right)\\right) & \\text{if } e > 0 \\text{ and the model can take the risk form}\\,, \\\\
 10\\, c & \\text{otherwise}\\,.
 \\end{cases}
 \\end{align}
@@ -948,6 +1089,7 @@ Where:
   - $(math_dict[:ohf_ratio]) Here it is the [`maximum_ratio_normalisation`](@ref) of ``\\boldsymbol{\\mu}``.
   - ``e``: The mean of the positive excess returns, ``\\frac{1}{N} \\sum_{i=1}^{N} \\max\\left(\\min\\left(\\hat{g},\\, 1\\right) \\mu_i - r_f,\\, 0\\right)``.
   - ``\\hat{e}``: The [`tangency_excess_estimate`](@ref), ``10^{-3} e \\leq \\hat{e} \\leq e``.
+  - ``\\hat{k}``: The [`tangency_risk_scale`](@ref).
   - ``\\hat{g}``: The size of the book, `g`.
   - ``c``: The corner, the `sdp_corner` of the model.
   - ``\\mu_i``: Entry ``i`` of the [`return_characteristic`](@ref) of `ret`, or of the expected returns of the prior when no term carries one.
@@ -960,6 +1102,8 @@ Where:
   - `ret`: The return terms, resolved against the prior.
   - $(arg_dict[:pr])
   - `g::Number`: The size of the book, from [`book_size_estimate`](@ref).
+  - `risk_form::Bool`: Whether the model can take the risk form, from [`may_take_risk_form`](@ref).
+  - `lcsr`: The resolved linear constraints, or `nothing`. The function reads whether there are any.
 
 # Returns
 
@@ -972,25 +1116,33 @@ Where:
   - [`book_size_estimate`](@ref)
   - [`return_characteristic`](@ref)
   - [`tangency_excess_estimate`](@ref)
+  - [`tangency_risk_scale`](@ref)
+  - [`may_take_risk_form`](@ref)
   - [`set_maximum_ratio_scale_floor!`](@ref)
   - [`risk_budgeting_scale_ceiling`](@ref)
   - [`set_sdp_lift_corner!`](@ref)
 """
 function set_maximum_ratio_scale_ceiling!(::JuMP.Model, ::ObjectiveFunction, ret,
-                                          ::AbstractPriorResult, ::Number)
+                                          ::AbstractPriorResult, ::Number, ::Bool, lcsr)
     return nothing
 end
 function set_maximum_ratio_scale_ceiling!(model::JuMP.Model, obj::MaximumRatio, ret,
-                                          pr::AbstractPriorResult, g::Number)
+                                          pr::AbstractPriorResult, g::Number,
+                                          risk_form::Bool, lcsr)
     mu = return_characteristic(ret)
     mu = isnothing(mu) ? pr.mu : mu
     ohf = maximum_ratio_normalisation(obj.ohf, mu)
     s = min(g, one(g))
     ex = Statistics.mean(m -> max(s * m - obj.rf, zero(s * m - obj.rf)), mu)
     k = if ex > zero(ex)
-        ohf / tangency_excess_estimate(mu, pr.sigma, s, obj.rf, ex)
+        reach = isnothing(lcsr) ? 100 : 1000
+        ohf / tangency_excess_estimate(mu, pr.sigma, s, obj.rf, ex, reach)
     else
         shared_get(model, :sdp_corner)
+    end
+    if risk_form && ex > zero(ex)
+        kr = tangency_risk_scale(mu, pr.sigma, s, obj.rf, ex, ohf)
+        k = max(k, min(kr, 1000 * ohf / ex))
     end
     shared_set!(model, :k_ceil, 10 * k)
     return nothing

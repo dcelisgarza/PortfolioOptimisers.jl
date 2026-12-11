@@ -829,7 +829,9 @@ function build_mean_risk_model(mr::MeanRisk, attrs::ResolvedJuMPOptimiser,
     set_sdp_lift_corner!(model, mr.obj, attrs.pr)
     g = book_size_estimate(attrs.wb, mr.opt.bgt, mr.opt.sbgt, mr.opt.gbgt,
                            size(attrs.pr.X, 2))
-    set_maximum_ratio_scale_ceiling!(model, mr.obj, attrs.ret, attrs.pr, g)
+    risk_form = may_take_risk_form(attrs.ret, attrs.fees, mr.opt.bgt)
+    set_maximum_ratio_scale_ceiling!(model, mr.obj, attrs.ret, attrs.pr, g, risk_form,
+                                     attrs.lcsr)
     set_w!(model, attrs.pr.X, mr.wi)
     assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj; blocks = blocks)
     return model
