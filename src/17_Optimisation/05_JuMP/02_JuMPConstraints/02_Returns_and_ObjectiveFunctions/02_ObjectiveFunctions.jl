@@ -855,7 +855,7 @@ end
 
 Return the sums over the assets that give the excess return and the volatility of the tangency book without correlations.
 
-The weights of that book are in proportion to the excess return over the variance. An asset with no variance has no such weight, and a ratio leans to it more than to each other asset, so the function returns its excess return apart. An asset that earns less than ``10^{-4}`` of the mean `ex` adds nothing, because the ceiling of [`set_maximum_ratio_scale_ceiling!`](@ref) cuts the book of that asset alone. So a cash asset that earns `rf` does not set the estimate through a rounding error.
+The weights of that book are in proportion to the excess return over the variance. An asset with no variance has no such weight, and a ratio leans to it more than to each other asset. The function returns its excess return apart. An asset that earns less than ``10^{-4}`` of the mean `ex` adds nothing, because the ceiling of [`set_maximum_ratio_scale_ceiling!`](@ref) cuts the book of that asset alone. A cash asset that earns `rf` then does not set the estimate through a rounding error.
 
 # Mathematical definition
 
@@ -918,9 +918,11 @@ Return an estimate of the excess return of the book that a ratio problem leans t
 
 A ratio prefers an asset of low volatility, also when the asset earns much less than the others. The estimate is the excess return of the tangency book of the assets of `mu` that earn more than `rf`, without their correlations. An asset with no variance takes the whole of that book. The estimate stays between ``10^{-3}`` of the mean `ex` and `ex`. Assets with a common volatility and different returns give a tangency book above the mean, so the estimate is then `ex`.
 
-When every asset earns more than `rf`, a long-only book that invests all of the budget earns at least the smallest excess return. The estimate is then at most five times that return, and the ceiling of [`set_maximum_ratio_scale_ceiling!`](@ref) is twice the largest ``k`` of such a book. With that ceiling, a constraint can hold the book in the asset of the smallest return. Without such a constraint, the best book is far from that asset. So this clause does not take the estimate below `ex` over `reach`, which is ``1000`` when the model holds a linear constraint and ``100`` when it holds none. With that limit, the ceiling reaches a smallest excess return of `ex` over ten times `reach`, and the clause does not apply to a smaller one.
+When every asset earns more than `rf`, a long-only book that invests all of the budget earns at least the smallest excess return. The estimate is then at most five times that return, and the ceiling of [`set_maximum_ratio_scale_ceiling!`](@ref) is twice the largest ``k`` of such a book. With that ceiling, a constraint can hold the book in the asset of the smallest return.
 
-The lower end holds the big-M constant of [`get_mip_ss`](@ref) near the scale of the problem. A row of a binary is open by the integrality tolerance of the solver times the constant, so a weight that the binary closes can be at that product over ``k``. With a constant of ``10^{4}``, a ``k`` of one half and the default tolerance of HiGHS, ``10^{-6}``, the bound on that weight is ``2\\,\\%`` of the book.
+Without such a constraint, the best book is far from that asset. This clause then does not take the estimate below `ex` over `reach`. The number `reach` is ``1000`` when the model holds a linear constraint, and ``100`` when it holds none. The clause does not apply to a smallest excess return below `ex` over ten times `reach`, because the ceiling does not reach it.
+
+The lower end holds the big-M constant of [`get_mip_ss`](@ref) near the scale of the problem. A row of a binary is open by the integrality tolerance of the solver times the constant. A weight that the binary closes can be at that product over ``k``. The default tolerance of HiGHS is ``10^{-6}``. With a constant of ``10^{4}`` and a ``k`` of one half, the bound on that weight is ``2\\,\\%`` of the book.
 
 # Mathematical definition
 
@@ -1029,9 +1031,9 @@ end
 
 Return `true` when the return terms `ret` can give a [`MaximumRatio`](@ref) its risk form.
 
-[`set_max_ratio_return_constraints!`](@ref) picks the form with the rows of the return, which come after the mixed-integer rows. So [`set_maximum_ratio_scale_ceiling!`](@ref) reads this answer. It is `true` for each term that takes the risk form. It can be `true` for a term that takes the return form, such as a term with `settings.fee = false` beside fees.
+[`set_max_ratio_return_constraints!`](@ref) picks the form with the rows of the return, which come after the mixed-integer rows. [`set_maximum_ratio_scale_ceiling!`](@ref) reads this answer in its place. It is `true` for each term that takes the risk form. It can be `true` for a term that takes the return form, such as a term with `settings.fee = false` beside fees.
 
-An [`ArithmeticReturn`](@ref) gives `true` with an uncertainty set, with fees, or with a [`BudgetMarketImpact`](@ref), because each one lowers the return of the book below its characteristic. Every other term carries no characteristic, so it gives `true`. A vector gives `true` when one of its terms does.
+An [`ArithmeticReturn`](@ref) gives `true` with an uncertainty set, with fees, or with a [`BudgetMarketImpact`](@ref). Each one lowers the return of the book below its characteristic. Every other term carries no characteristic, so it gives `true`. A vector gives `true` when one of its terms does.
 
 # Arguments
 

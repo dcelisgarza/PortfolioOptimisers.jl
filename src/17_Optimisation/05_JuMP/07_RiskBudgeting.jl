@@ -965,7 +965,7 @@ Return an estimate of the gross size of the unscaled weights of a [`RiskBudgetin
 
 The row of the logarithm of an [`AssetRiskBudgeting`](@ref) reads the weights of the assets, so the estimate is the sum of their [`unscaled_weights`](@ref). Equal volatilities and equal budgets give ``N``. When the volatilities are far apart, the sum is much larger than ``N``.
 
-The row of a [`FactorRiskBudgeting`](@ref) reads the weights of the factors, and the book is their image in the assets. So the estimate grows when the loadings are small. Factor returns in percent give loadings one hundred times smaller than factor returns in decimals, and a book one hundred times larger. The estimate does not read the off-factor weights.
+The row of a [`FactorRiskBudgeting`](@ref) reads the weights of the factors, and the book is their image in the assets. The estimate then grows when the loadings are small. Factor returns in percent give loadings one hundred times smaller than factor returns in decimals, and a book one hundred times larger. The estimate does not read the off-factor weights.
 
 The estimate stays between ``N`` and ``10^{3} N``, so one asset with almost no volatility does not set it. The method of the abstract type gives ``N``.
 
