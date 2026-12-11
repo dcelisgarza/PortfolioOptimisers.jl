@@ -66,6 +66,7 @@ commit = "d4d8c96f98f"
 "src/02_Tools/07_VectorToScalarMeasures.jl" = { cyc = 3, cog = 4, arg = 3, macros = ["@propagatable"] }
 "src/02_Tools/08_MeanTest.jl" = { cyc = 7, cog = 10, arg = 11, macros = [] }
 "src/02_Tools/09_MeanTestDraws.jl" = { cyc = 7, cog = 12, arg = 10, macros = [] }
+"src/02_Tools/10_UnitIntervalSearch.jl" = { cyc = 5, cog = 7, arg = 3, macros = [] }
 "src/03_InputData/01_AssetPanel.jl" = { cyc = 7, cog = 9, arg = 7, macros = [] }
 "src/03_InputData/02_AssetPanelBuilder.jl" = { cyc = 7, cog = 10, arg = 6, macros = [] }
 "src/03_InputData/03_ListingSpan.jl" = { cyc = 5, cog = 8, arg = 3, macros = [] }

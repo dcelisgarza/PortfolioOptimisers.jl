@@ -13,7 +13,6 @@ PortfolioOptimisers.line_weight
 PortfolioOptimisers.line_intensity_bound
 PortfolioOptimisers.assert_tyler_intensity
 PortfolioOptimisers.tyler_intensity_message
-PortfolioOptimisers.smallest_intensity
 PortfolioOptimisers.penalised_intensity
 PortfolioOptimisers.penalised_oracle
 PortfolioOptimisers.asymptotic_weight
@@ -21,7 +20,6 @@ PortfolioOptimisers.tyler_rows_message
 PortfolioOptimisers.keeps_joint_location
 PortfolioOptimisers.condition_reached
 PortfolioOptimisers.bounded_fit
-PortfolioOptimisers.condition_search
 PortfolioOptimisers.search_start
 PortfolioOptimisers.joint_fit_intensity
 PortfolioOptimisers.JOINT_SEARCH_FAILURE

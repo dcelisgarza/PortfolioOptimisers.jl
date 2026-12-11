@@ -1915,3 +1915,37 @@ using Dates
     ci = CategoricalPanelField(; name = "sector", levels = ["a", "b"], codes = [1, 2, 1])
     @test ci.codes isa Vector{Int}
 end
+@testset "The searches of the unit interval (#2745)" begin
+    using PortfolioOptimisers, Test
+    PO = PortfolioOptimisers
+    for n in (1, 3, 10, 14)
+        calls = Ref(0)
+        step(x) = (calls[] += 1; x >= 0.3 ? 2x : nothing)
+        x, val = PO.bisect_unit_interval(step, -0.5, n)
+        @test calls[] == n
+        @test val == (0.3 <= x <= 0.3 + 2.0^-n ? 2x : missing)
+        # The search reads the point zero first, when the lower end is negative.
+        calls[] = 0
+        @test PO.search_unit_interval(step, -0.5, n) == (x, val)
+        @test calls[] == n + 1
+        calls[] = 0
+        @test PO.search_unit_interval(step, 0.0, n) == (x, val)
+        @test calls[] == n
+    end
+    # The bisection never returns zero, and the search does when the step passes there.
+    @test PO.bisect_unit_interval(x -> x + 1, -0.5, 3) == (0.125, 1.125)
+    @test PO.search_unit_interval(x -> x + 1, -0.5, 3) == (0.0, 1.0)
+    @test PO.search_unit_interval(x -> x + 1, 0.0, 3) == (0.125, 1.125)
+    # With no passing step, the point is one, and the value is nothing.
+    @test PO.bisect_unit_interval(x -> nothing, 0.0, 10) == (1, nothing)
+    @test PO.search_unit_interval(x -> nothing, -0.5, 10) == (1, nothing)
+    # An empty interval makes no call.
+    @test PO.bisect_unit_interval(x -> error("a call"), 1.0, 10) == (1, nothing)
+    # A bisection stops when no number lies between the ends of its interval.
+    for T in (Float64, Float32)
+        calls = Ref(0)
+        step(x) = (calls[] += 1; x >= T(0.3) ? x : nothing)
+        @test PO.bisect_unit_interval(step, zero(T), 10_000) === (T(0.3), T(0.3))
+        @test calls[] < 60
+    end
+end
