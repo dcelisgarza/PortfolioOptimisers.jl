@@ -1468,7 +1468,9 @@ end
     for cap in (0.5, 2.0)
         res = solve_ohf(; cap = cap, ohf = 5.0)
         @test isa(res.retcode, OptimisationSuccess)
-        @test res.model[:ss] ≈ 10 * 5.0 / mean(max.(prm.mu, 0)) * max(cap, 1)
+        e = PortfolioOptimisers.tangency_excess_estimate(prm.mu, prm.sigma, 1, 0,
+                                                         mean(max.(prm.mu, 0)))
+        @test res.model[:ss] ≈ 10 * 5.0 / e * max(cap, 1)
         @test 500 < value(res.model[:k]) < res.model[:ss]
         cap == 0.5 && @test isapprox(res.w, base.w; atol = 1e-4)
     end
@@ -1594,6 +1596,85 @@ end
     @test pe.held_sides(held, BitVector([0, 0, 1])).sht == [false, false, true]
     @test pe.held_sides(held, trues(3)).ib === ib
     @test pe.held_sides(ls, trues(2)) === ls
+end
+
+@testset "The default big-M of a ratio reads the volatilities (#2758)" begin
+    pe = PortfolioOptimisers
+    # Scenarios with the exact means and volatilities, and no correlation.
+    function panel_prior(mu, sd)
+        Z = randn(StableRNG(1), 200, length(mu))
+        Z = Matrix(qr(Z .- mean(Z; dims = 1)).Q)[:, eachindex(mu)] * sqrt(199)
+        return prior(EmpiricalPrior(),
+                     ReturnsResult(; nx = string.("a", eachindex(mu)), X = Z .* sd' .+ mu'))
+    end
+    slvm = Solver(; name = :highs,
+                  solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                     JuMP.MOI.Silent() => true),
+                  check_sol = (; allow_local = true, allow_almost = true))
+    r = ConditionalValueatRisk()
+    function book(pr; kw...)
+        sol = optimise(MeanRisk(; r = r, obj = MaximumRatio(),
+                                opt = JuMPOptimiser(; pe = pr, slv = slvm, kw...)))
+        @test isa(sol.retcode, OptimisationSuccess)
+        return sol, dot(sol.w, pr.mu) / expected_risk(r, sol.w, pr)
+    end
+    # The best book of each universe leans on the assets of low volatility. Its excess return
+    # is much smaller than the mean of the positive ones, so its `k` is above the constant
+    # that reads the mean alone. The gate rows cut it, and the solve gave a worse book.
+    bond = (vcat(2e-5, fill(5e-4, 8), -1e-4), vcat(1e-4, fill(0.01, 9)))
+    for (mu, sd, kw) in (([8e-7, 5e-4, 4e-4], [1e-5, 0.01, 0.01], (; card = 1)),
+                         ([2e-7, 5e-4, 4e-4], [1e-6, 0.01, 0.01], (; card = 1)), (bond..., (; card = 3)),
+                         (bond..., (; lt = Threshold(; val = 0.05))))
+        pr = panel_prior(mu, sd)
+        res, ratio = book(pr; kw...)
+        ref, ratio_ref = book(pr; kw..., ss = 2e4)
+        old, ratio_old = book(pr; kw...,
+                              ss = 10 * clamp(mean(abs, mu), 1e-3, 1e3) / mean(max.(mu, 0)))
+        @test isapprox(ratio, ratio_ref; rtol = 1e-6)
+        @test ratio > 1.3 * ratio_old
+        @test value(res.model[:k]) > old.model[:ss]
+        @test value(res.model[:k]) < res.model[:ss]
+        @test argmax(res.w) == 1
+    end
+    # An asset of low volatility that the bounds hold at a quarter of the book makes the
+    # constant large beside `k`. The book still holds the cardinality.
+    pr = panel_prior(vcat(1e-6, [4e-4, 5e-4, 6e-4, 3e-4, 7e-4, 5e-4, 2e-4, 1e-4], -1e-4),
+                     vcat(1e-5, range(0.008, 0.015; length = 9)))
+    wb = WeightBounds(; lb = 0.0, ub = 0.25)
+    res, ratio = book(pr; card = 5, wb = wb)
+    @test res.model[:ss] > 1000 * value(res.model[:k])
+    @test count(>(1e-6), res.w) == 5
+    @test isapprox(ratio, book(pr; card = 5, wb = wb, ss = 30)[2]; rtol = 1e-6)
+    # The estimate. Equal volatilities keep the mean of the positive excess returns.
+    sig(s2) = Matrix(Diagonal(s2))
+    @test pe.tangency_excess_estimate([0.01, 0.03, -0.02], sig([1, 1, 1]), 1, 0, 0.04 / 3) ≈
+          0.04 / 3
+    # The tangency book of two assets of variances 1 and 1e-4, with the scale and the rate.
+    e, v = [0.5 * 0.02 - 0.001, 0.5 * 0.004 - 0.001], [1, 1e-4]
+    @test pe.tangency_excess_estimate([0.02, 0.004], sig(v), 0.5, 0.001, mean(e)) ≈
+          sum(e .^ 2 ./ v) / sum(e ./ v)
+    # An asset with no variance, or with no excess return, adds nothing. With no other asset,
+    # the estimate is the mean.
+    @test pe.tangency_excess_estimate([0.02, 1e-6, -1.0], sig([1, 0, 1]), 1, 0, 0.01) ≈ 0.01
+    @test pe.tangency_excess_estimate([0.02, -1.0], sig([0, 1]), 1, 0, 0.01) == 0.01
+    # The lower end, and a characteristic that is one number.
+    @test pe.tangency_excess_estimate([0.02, 1e-9], sig([1, 1e-30]), 1, 0, 0.01) ≈ 1e-5
+    @test pe.tangency_excess_estimate(0.5, sig([1, 4]), 1, 0.1, 0.4) ≈ 0.4
+    # When every asset earns more than the rate, the estimate is at most five times the
+    # smallest excess return, so a book that a constraint holds in that asset solves.
+    @test pe.tangency_excess_estimate([0.02, 0.02, 0.001], sig([1, 1, 1]), 1, 0,
+                                      0.041 / 3) ≈ 0.005
+    @test pe.tangency_excess_estimate([0.02, 0.02, 0.001], sig([1, 1, 1]), 1, 0.001,
+                                      0.038 / 3) ≈ 0.038 / 3
+    pr = panel_prior([0.002, 0.002, 1e-6], fill(0.01, 3))
+    lcse = LinearConstraint(;
+                            eq = pe.PartialLinearConstraint(; A = [1.0 1.0 0.0], B = [0.0]))
+    res, _ = book(pr; card = 2, lcse = lcse)
+    @test isapprox(res.w, [0, 0, 1]; atol = 1e-6)
+    @test isapprox(2 * value(res.model[:k]), res.model[:ss]; rtol = 1e-6)
+    # The types of the data stay.
+    @test pe.tangency_excess_estimate([1 // 100, 3 // 100], sig([1 // 1, 1 // 1]), 1,
+                                      0 // 1, 1 // 50) === 1 // 50
 end
 
 @testset "The bounds give the side of a held bit (#2372)" begin

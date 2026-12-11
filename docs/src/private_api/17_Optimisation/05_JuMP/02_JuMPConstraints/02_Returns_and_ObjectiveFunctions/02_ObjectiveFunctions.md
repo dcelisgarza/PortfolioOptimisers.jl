@@ -15,6 +15,7 @@ set_maximum_ratio_normalisation!
 set_maximum_ratio_scale_floor!
 book_size_estimate
 return_characteristic
+tangency_excess_estimate
 set_maximum_ratio_scale_ceiling!
 add_penalty_to_objective!
 set_portfolio_objective_function!

@@ -913,30 +913,84 @@ function risk_budgeting_scale_floor(rb::RiskBudgeting, ::Nothing)
     return ifelse(iszero(bg), zero(kmin), kmin)
 end
 """
-    risk_budgeting_scale_ceiling(rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser) -> Number
+    unscaled_book_estimate(rbr::AbstractResolvedRiskBudgeting, pr::AbstractPriorResult) -> Number
+    unscaled_book_estimate(rbr::ResolvedAssetRiskBudgeting, pr::AbstractPriorResult) -> Number
 
-Return the ceiling ``\\bar{k}`` on the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref), which sizes the big-M constant of the mixed-integer rows in [`get_mip_ss`](@ref).
+Return an estimate of the gross size of the unscaled weights of a [`RiskBudgeting`](@ref), which is ``k`` times the gross exposure of its book.
 
-The row of the logarithm binds at the solution, so ``k`` is the inverse of the geometric mean of the magnitudes of the weights, under the weights ``\\boldsymbol{b}`` of the budget. A book of ``N`` equal weights with a gross exposure of ``\\hat{g}`` has ``k = N / \\hat{g}``. The ceiling is an estimate with a margin, not a bound that the model holds. The factor ``10`` leaves room for a book whose weights are far from equal.
+The row of the logarithm holds the geometric mean of the unscaled weights at one, under the weights ``\\boldsymbol{b}`` of the budget. Equal weights then sum to ``N``, and that is the estimate of the general method. The weights of a [`FactorRiskBudgeting`](@ref) take it, because its row reads the weights of the factors.
+
+The row of an [`AssetRiskBudgeting`](@ref) reads the weights of the assets. Without correlations, the weight of an asset is in proportion to ``\\sqrt{b_{i}} / \\sigma_{i}``. When the volatilities are far apart, the sum of these weights is much larger than ``N``. The estimate stays between ``N`` and ``10^{3} N``, so one asset with almost no volatility does not set it.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\bar{k} &= \\frac{10\\, N}{\\hat{g}}\\,.
+\\hat{y} &= \\min\\left(10^{3} N,\\, \\max\\left(N,\\, \\left(\\sum_{i} x_{i}\\right) \\prod_{i} x_{i}^{-b_{i} / \\sum_{j} b_{j}}\\right)\\right)\\,, \\quad x_{i} = \\dfrac{\\sqrt{b_{i}}}{\\sigma_{i}}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\hat{y}``: The estimate. It is ``N`` when no asset has a positive budget and a positive variance.
+  - $(math_dict[:N])
+  - ``b_{i}``: The budget of asset ``i``.
+  - ``\\sigma_{i}``: The volatility of asset ``i``. The sums and the product read the assets with a positive budget and a positive variance.
+
+# Arguments
+
+  - `rbr`: The resolved budget of the model.
+  - $(arg_dict[:pr])
+
+# Returns
+
+  - `y::Number`: The estimate.
+
+# Related
+
+  - [`risk_budgeting_scale_ceiling`](@ref)
+  - [`_set_risk_budgeting_constraints!`](@ref)
+"""
+function unscaled_book_estimate(::AbstractResolvedRiskBudgeting, pr::AbstractPriorResult)
+    return size(pr.X, 2)
+end
+function unscaled_book_estimate(rbr::ResolvedAssetRiskBudgeting, pr::AbstractPriorResult)
+    N = size(pr.X, 2)
+    v = view(pr.sigma, LinearAlgebra.diagind(pr.sigma))
+    # Each pair holds the budget of an asset and the square of its unscaled weight.
+    bx = [(b, b / vi) for (b, vi) in zip(rbr.rkb.val, v) if b > zero(b) && vi > zero(vi)]
+    if isempty(bx)
+        return N
+    end
+    lx = sum(x -> x[1] * log(x[2]), bx) / sum(first, bx)
+    return clamp(sum(x -> sqrt(x[2]), bx) * exp(-lx / 2), N, 1000 * N)
+end
+"""
+    risk_budgeting_scale_ceiling(rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser, rbr::AbstractResolvedRiskBudgeting) -> Number
+
+Return the ceiling ``\\bar{k}`` on the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref), which sizes the big-M constant of the mixed-integer rows in [`get_mip_ss`](@ref).
+
+The unscaled weights are ``k`` times the weights, so ``k`` is their gross size over the gross exposure of the book. The ceiling is an estimate with a margin, not a bound that the model holds. The factor ``10`` leaves room for a book that the constraints hold far from the estimate. The gate rows cut each book with a ``k`` above the constant, and the solve does not report the cut.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\bar{k} &= \\frac{10\\, \\hat{y}}{\\hat{g}}\\,.
 \\end{align}
 ```
 
 Where:
 
   - $(math_dict[:k_ceil])
-  - $(math_dict[:N]) A factor budget reads it too.
+  - ``\\hat{y}``: The gross size of the unscaled weights, from [`unscaled_book_estimate`](@ref).
   - ``\\hat{g}``: The size of the book, from [`book_size_estimate`](@ref).
 
 # Arguments
 
   - `rb::RiskBudgeting`: The optimiser.
   - `attrs::ResolvedJuMPOptimiser`: The resolved bundle of the optimiser. The function reads its prior and its weight bounds.
+  - `rbr::AbstractResolvedRiskBudgeting`: The resolved budget of the model, from [`set_risk_budgeting_constraints!`](@ref).
 
 # Returns
 
@@ -946,13 +1000,16 @@ Where:
 
   - [`RiskBudgeting`](@ref)
   - [`get_mip_ss`](@ref)
+  - [`unscaled_book_estimate`](@ref)
   - [`risk_budgeting_scale_floor`](@ref)
   - [`set_maximum_ratio_scale_ceiling!`](@ref)
   - [`book_size_estimate`](@ref)
 """
-function risk_budgeting_scale_ceiling(rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser)
-    N = size(attrs.pr.X, 2)
-    return 10 * N / book_size_estimate(attrs.wb, rb.opt.bgt, rb.opt.sbgt, rb.opt.gbgt, N)
+function risk_budgeting_scale_ceiling(rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser,
+                                      rbr::AbstractResolvedRiskBudgeting)
+    g = book_size_estimate(attrs.wb, rb.opt.bgt, rb.opt.sbgt, rb.opt.gbgt,
+                           size(attrs.pr.X, 2))
+    return 10 * unscaled_book_estimate(rbr, attrs.pr) / g
 end
 """
     _set_risk_budgeting_constraints!(model::JuMP.Model, rb::RiskBudgeting,
@@ -1247,7 +1304,7 @@ function _optimise(rb::RiskBudgeting, rd::ReturnsResult = ReturnsResult();
     set_model_scales!(model, rb.opt.sc, rb.opt.so)
     set_model_observations!(model, size(attrs.pr.X, 1))
     rbr = set_risk_budgeting_constraints!(model, rb, attrs.pr, attrs.wb, rd)
-    shared_set!(model, :k_ceil, risk_budgeting_scale_ceiling(rb, attrs))
+    shared_set!(model, :k_ceil, risk_budgeting_scale_ceiling(rb, attrs, rbr))
     assemble_jump_model!(model, rb, rb.opt, attrs, rd, rb.r, MinimumRisk(); blocks = blocks)
     set_portfolio_objective_function!(model, MinimumRisk())
     retcode, sol = optimise_JuMP_model!(model, rb, eltype(attrs.pr.X))

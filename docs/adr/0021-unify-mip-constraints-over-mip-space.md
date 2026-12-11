@@ -120,3 +120,24 @@ tolerance of the solver then leaves more of a gate open, and an outer approximat
 `10^4`, and it solved at every constant from `2` to `1000`. A first solve of the relaxation that
 reads `k` was refused too, because it costs a conic solve for each model, and the `k` of the
 relaxation is not the `k` of the mixed-integer solution.
+
+## Amendment (2026-12-11)
+
+Both ceilings read the volatilities of the assets (#2758). The gate rows cut each book with a `k`
+above the constant, and the solve returns a worse book with no message. A book that leans on assets
+of low volatility needs a `k` far above that of a broad book:
+
+- The ratio takes `tangency_excess_estimate` in place of the mean of the positive excess returns:
+  the excess return of the tangency book without correlations, when it is below that mean.
+- The risk budget takes `unscaled_book_estimate` in place of `N`: the gross size of the unscaled
+  weights of inverse volatility, when it is above `N`.
+
+Each estimate stays within `1000` times its value for a broad book, and it keeps the factor `10`. A
+larger factor for every book stays refused. At a constant of `10^6`, HiGHS held eight assets under a
+cardinality of five, through its integrality tolerance, and at `10^5` it gave the right book.
+
+When every asset earns more than the rate, a long-only book that invests all of the budget earns at
+least the smallest excess return, so the data prove a bound of `k`. The estimate of the ratio then
+gives a ceiling of twice that bound or more, so a constraint that holds the book in the asset of
+the smallest return keeps its solution. The cap of `1000` holds here too, because an asset almost
+at the rate makes the proven bound far larger than the constant that a solver can take.
