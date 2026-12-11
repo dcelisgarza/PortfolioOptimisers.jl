@@ -440,53 +440,6 @@ function tyler_intensity_message(::AbstractTylerShrinkageAlgorithm,
     return nothing
 end
 """
-    smallest_intensity(step, lo::Number, n_steps::Integer) -> Tuple{Number, Any}
-
-Returns an intensity in `(max(lo, 0), 1]` at which `step` passes. Also returns the value of `step` at that intensity.
-
-The search starts from the interval between `lo` and one, and each bisection step halves it. The intensity is the upper end of the last interval, whose width is ``2^{-m}`` of the first one for ``m`` steps, the count `n_steps`. The lower end of that interval is the lower end of the search, or an intensity at which `step` fails. When `step` passes once as the intensity grows, that is the smallest intensity at which it passes, up to the width of the last interval. When `step` does not pass once, a smaller intensity at which it passes can exist, as in the fit with the joint location, where the test of convergence is not monotone at the scale of one ulp.
-
-`step` returns `nothing` at an intensity that fails, and a value at an intensity that passes. A test that returns a `Bool` is the step `t -> test(t) || nothing`.
-
-The function bisects the interval `n_steps` times, or until no number lies between its ends. `step` must pass at one, and the function does not call it there. With `lo` at one, the interval is empty, and the function returns one with no call. The returned intensity is an end of an interval at which `step` passes. The function keeps the value of `step` at that end, so a caller that needs the value does not compute it again.
-
-# Arguments
-
-  - `step`: A function of the intensity that returns `nothing` or a value.
-  - `lo`: The lower end of the interval. A negative value stands for zero.
-  - `n_steps`: The number of bisection steps.
-
-# Returns
-
-  - `(rho, val)`: The intensity, and the value of `step` at `rho`. `val` is `nothing` when no call passes, and `rho` is then one.
-
-# Related
-
-  - [`tyler_intensity`](@ref)
-  - [`joint_fit_intensity`](@ref)
-"""
-function smallest_intensity(step, lo::Number, n_steps::Integer)
-    lo = max(lo, zero(lo))
-    hi = one(lo)
-    val = nothing
-    if lo >= hi
-        return hi, val
-    end
-    for _ in 1:n_steps
-        mid = (lo + hi) / 2
-        if !(lo < mid < hi)
-            break
-        end
-        mid_val = step(mid)
-        if isnothing(mid_val)
-            lo = mid
-        else
-            hi, val = mid, mid_val
-        end
-    end
-    return hi, val
-end
-"""
     penalised_intensity(weight::Number, W::MatNum, w::Option{<:StatsBase.AbstractWeights},
                         counts::TylerCounts) -> Number
 
@@ -494,7 +447,7 @@ Returns the intensity of [`PenalisedShrinkage`](@ref) at which the target has a 
 
 The shape has no fixed trace, so the weight of the target in it is the intensity over the mean of its diagonal.
 
-The function bisects the intensities above the bound of [`line_intensity_bound`](@ref) with [`smallest_intensity`](@ref). Each step solves the shape at the centre zero with [`tyler_steps`](@ref). A step fails when that fit becomes singular or does not converge, as in [`joint_fit_intensity`](@ref). Near the bound, the fixed point converges slowly. The search then climbs to an intensity at which it converges.
+The function bisects the intensities above the bound of [`line_intensity_bound`](@ref) with [`bisect_unit_interval`](@ref). Each step solves the shape at the centre zero with [`tyler_steps`](@ref). A step fails when that fit becomes singular or does not converge, as in [`joint_fit_intensity`](@ref). Near the bound, the fixed point converges slowly. The search then climbs to an intensity at which it converges.
 
 # Arguments
 
@@ -530,7 +483,7 @@ function penalised_intensity(weight::Number, W::MatNum,
     end
     # The search reads shapes that exist only above the bound of the lines (#2744).
     lo = line_intensity_bound(W, observation_weight_vector(W, w))
-    return first(smallest_intensity(t -> reaches(t) || nothing, lo, counts.n_steps))
+    return first(bisect_unit_interval(t -> reaches(t) || nothing, lo, counts.n_steps))
 end
 """
     tyler_intensity(rho::Number, alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
@@ -559,9 +512,9 @@ One asset has one shape, which every intensity gives. The formulas of [`Spherici
 
 With [`PenalisedShrinkage`](@ref), [`SphericityIntensity`](@ref), [`OracleIntensity`](@ref) and [`AsymptoticIntensity`](@ref) read the shapes at the centre zero above the bound of [`line_intensity_bound`](@ref). That bound also reads the lines through the centre with more observations than assets.
 
-A rule that searches does `n_steps` bisection steps of `counts`, see [`smallest_intensity`](@ref). Each shape that a rule solves takes at most `iters` iterations of `counts`.
+A rule that searches does `n_steps` bisection steps of `counts`, see [`bisect_unit_interval`](@ref). Each shape that a rule solves takes at most `iters` iterations of `counts`.
 
-[`ConditionNumberIntensity`](@ref) reads the shapes at the centre zero, see [`condition_reached`](@ref). Its search is the one of [`condition_search`](@ref), from the start of [`search_start`](@ref). With a fixed centre, [`tyler_fit`](@ref) takes the same search from [`joint_fit_floor`](@ref), which keeps the fit at the intensity.
+[`ConditionNumberIntensity`](@ref) reads the shapes at the centre zero, see [`condition_reached`](@ref). Its search is the one of [`search_unit_interval`](@ref), from the start of [`search_start`](@ref). With a fixed centre, [`tyler_fit`](@ref) takes the same search from [`joint_fit_floor`](@ref), which keeps the fit at the intensity.
 
 With no fixed centre, the method of [`ConditionNumberIntensity`](@ref) returns the intensity at the pilot centre, the zero vector in the coordinates of `W`. [`tyler_fit`](@ref) does not call it: [`joint_fit_floor`](@ref) gives the intensity and the fit through the rule of the field `joint_fit`, see [`joint_rule_fit`](@ref).
 
@@ -601,7 +554,7 @@ function tyler_intensity(rule::ConditionNumberIntensity,
                          counts::TylerCounts)
     step(rho) = condition_reached(rule, alg, W, w, centre, rho, counts.iters) || nothing
     lo = tyler_intensity_bound(W, observation_weight_vector(W, w))
-    return first(condition_search(step, search_start(alg, lo), counts.n_steps))
+    return first(search_unit_interval(step, search_start(alg, lo), counts.n_steps))
 end
 function tyler_intensity(rule::ConditionNumberIntensity,
                          alg::AbstractTylerShrinkageAlgorithm, W::MatNum,
@@ -634,7 +587,7 @@ Returns the intensity of [`ConditionNumberIntensity`](@ref) with no fixed centre
 
   - [`ClimbJointFit`](@ref): with [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of the joint fit, see [`tyler_intensity_bound`](@ref). A second bisection above that bound then reads the shapes of the joint fit, see [`bounded_fit`](@ref). It keeps the joint fit at its intensity, which [`joint_fit_intensity`](@ref) takes when it converged. The method returns the result of [`joint_fit_intensity`](@ref).
   - [`FixPilotCentre`](@ref): returns the intensity at the pilot centre, and the joint fit when it converges there, see [`converged_joint_fit`](@ref). Otherwise, it returns the fit at the fixed pilot centre. That fit is the one that the search of [`joint_fit_floor`](@ref) keeps when it converged, or else the fit of [`tyler_fixed_point`](@ref).
-  - [`BisectJointFit`](@ref): returns an intensity above the bound of the joint fit at which the joint fit meets `max_cond` and converges. It is the smallest such intensity when the test turns `true` once, see [`smallest_intensity`](@ref). It returns the joint fit there too. The search is the one of [`condition_search`](@ref) from [`search_start`](@ref), as at the pilot centre. It reads the fits of [`bounded_joint_fit`](@ref), and keeps the fit at its intensity. With a negative bound, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound.
+  - [`BisectJointFit`](@ref): returns an intensity above the bound of the joint fit at which the joint fit meets `max_cond` and converges. It is the smallest such intensity when the test turns `true` once, see [`bisect_unit_interval`](@ref). It returns the joint fit there too. The search is the one of [`search_unit_interval`](@ref) from [`search_start`](@ref), as at the pilot centre. It reads the fits of [`bounded_joint_fit`](@ref), and keeps the fit at its intensity. With a negative bound, the intensity zero passes when the joint fit with no shrinkage converges and meets the bound.
   - `nothing`: returns the intensity at the pilot centre and the joint fit, when that fit converges there.
 
 # Arguments
@@ -678,7 +631,7 @@ function joint_rule_fit(::ClimbJointFit, cn::ConditionNumberIntensity,
         return joint_fit_intensity(cn, alg, W, w, rho, counts)
     end
     step(r) = bounded_fit(cn, alg, W, w, nothing, r, counts.iters)
-    rho, fit = smallest_intensity(step, lo, counts.n_steps)
+    rho, fit = bisect_unit_interval(step, lo, counts.n_steps)
     # With no passing step, `rho` is one and the search solved no fit there.
     kept = if isnothing(fit)
         converged_joint_fit(alg, W, w, rho, counts.iters)
@@ -706,7 +659,7 @@ function joint_rule_fit(::BisectJointFit, cn::ConditionNumberIntensity,
                         w::Option{<:StatsBase.AbstractWeights}, counts::TylerCounts)
     step(rho) = bounded_joint_fit(cn, alg, W, w, rho, counts.iters)
     lo = tyler_intensity_bound(W, observation_weight_vector(W, w), nothing)
-    rho, fit = condition_search(step, search_start(alg, lo), counts.n_steps)
+    rho, fit = search_unit_interval(step, search_start(alg, lo), counts.n_steps)
     @argcheck(!isnothing(fit), SingularFitError(JOINT_SEARCH_FAILURE))
     return rho, fit
 end
@@ -774,35 +727,6 @@ function keeps_joint_location(::Any)
     return false
 end
 """
-    condition_search(step, lo::Number, n_steps::Integer) -> Tuple{Number, Any}
-
-Returns the intensity in `[0, 1]` above `lo` at which `step` passes, and the value of `step` at that intensity. It is the smallest one when `step` passes once, see [`smallest_intensity`](@ref). This is the search of [`ConditionNumberIntensity`](@ref).
-
-With a negative `lo`, the function calls `step` at zero first, and returns zero when it passes. Otherwise, it returns the result of [`smallest_intensity`](@ref) above `lo`, which keeps the value of `step` at the intensity that it returns.
-
-# Arguments
-
-  - `step`: A function of the intensity that returns `nothing` or a value, as [`smallest_intensity`](@ref) reads it.
-  - `lo`: The lower end of the search. A negative value lets the search take zero.
-  - `n_steps`: The number of bisection steps. The step at zero is not one of them.
-
-# Returns
-
-  - `(rho, val)`: The intensity, and the value of `step` at `rho`. `val` is `nothing` when no call passes, and `rho` is then one.
-
-# Related
-
-  - [`search_start`](@ref)
-  - [`tyler_intensity`](@ref)
-  - [`joint_fit_floor`](@ref)
-  - [`joint_rule_fit`](@ref)
-"""
-function condition_search(step, lo::Number, n_steps::Integer)
-    z = zero(lo)
-    val = lo < z ? step(z) : nothing
-    return isnothing(val) ? smallest_intensity(step, lo, n_steps) : (z, val)
-end
-"""
     search_start(alg::AbstractTylerShrinkageAlgorithm, lo::Number) -> Number
     search_start(alg::TraceNormalisedShrinkage, lo::Number) -> Number
 
@@ -817,11 +741,11 @@ With [`PenalisedShrinkage`](@ref), the shape does not exist at or below the boun
 
 # Returns
 
-  - `lo::Number`: The lower end of the search, for [`condition_search`](@ref).
+  - `lo::Number`: The lower end of the search, for [`search_unit_interval`](@ref).
 
 # Related
 
-  - [`condition_search`](@ref)
+  - [`search_unit_interval`](@ref)
   - [`tyler_intensity_bound`](@ref)
 """
 function search_start(::AbstractTylerShrinkageAlgorithm, lo::Number)
@@ -918,13 +842,13 @@ end
                                                                    counts.iters))
         -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}
 
-Returns an intensity from `rho` up at which the Tyler fit with the joint location converges, and that fit. It is the smallest such intensity when the convergence turns `true` once, see [`smallest_intensity`](@ref).
+Returns an intensity from `rho` up at which the Tyler fit with the joint location converges, and that fit. It is the smallest such intensity when the convergence turns `true` once, see [`bisect_unit_interval`](@ref). The convergence of the joint fit is not monotone in the intensity at the scale of one ulp, so a smaller intensity can pass too.
 
 A rule finds `rho` from the data or from the shapes at the centre zero. With the joint location, the location can approach an observation on a window that is short against the number of assets. The shape then becomes singular, or the fit does not converge.
 
 When the fit of [`converged_joint_fit`](@ref) converges at `rho`, the function returns `rho` and that fit. A caller whose search solved that fit already passes it as `fit`, and the function does not solve it again.
 
-Otherwise, it bisects the interval above `rho` with [`smallest_intensity`](@ref), over the fits of [`bounded_joint_fit`](@ref). The bisection keeps the intensities at which the fit converges, and for [`ConditionNumberIntensity`](@ref) its shape also meets the bound `max_cond` of `rule`. It keeps the fit at the upper end of the interval too. In both cases [`tyler_fit`](@ref) does not solve the fit again. When no intensity below one passes, another rule keeps `rho`, and the fit warns that it does not converge.
+Otherwise, it bisects the interval above `rho` with [`bisect_unit_interval`](@ref), over the fits of [`bounded_joint_fit`](@ref). The bisection keeps the intensities at which the fit converges, and for [`ConditionNumberIntensity`](@ref) its shape also meets the bound `max_cond` of `rule`. It keeps the fit at the upper end of the interval too. In both cases [`tyler_fit`](@ref) does not solve the fit again. When no intensity below one passes, another rule keeps `rho`, and the fit warns that it does not converge.
 
 # Arguments
 
@@ -962,7 +886,7 @@ function joint_fit_intensity(rule::AbstractRobustShrinkageIntensity,
         return rho, fit
     end
     step(t) = bounded_joint_fit(rule, alg, W, w, t, counts.iters)
-    r, fit = smallest_intensity(step, rho, counts.n_steps)
+    r, fit = bisect_unit_interval(step, rho, counts.n_steps)
     if !isnothing(fit)
         return r, fit
     end
@@ -1112,7 +1036,7 @@ The function finds the intensity `rho` of the rule with [`tyler_intensity`](@ref
 
 With no fixed centre, [`ConditionNumberIntensity`](@ref) takes the intensity and the fit from [`joint_rule_fit`](@ref), under the rule of its field `joint_fit`. Another rule returns `rho` and no fit with a fixed centre, and so does an intensity that the user gives as a number.
 
-With a fixed centre, [`ConditionNumberIntensity`](@ref) takes the search of [`tyler_intensity`](@ref), [`condition_search`](@ref) from [`search_start`](@ref), over the fits of [`bounded_fit`](@ref) at that centre. The search keeps the fit at the intensity that it returns, and the function returns that fit when it converged, see [`converged_fit`](@ref).
+With a fixed centre, [`ConditionNumberIntensity`](@ref) takes the search of [`tyler_intensity`](@ref), [`search_unit_interval`](@ref) from [`search_start`](@ref), over the fits of [`bounded_fit`](@ref) at that centre. The search keeps the fit at the intensity that it returns, and the function returns that fit when it converged, see [`converged_fit`](@ref).
 
 # Arguments
 
@@ -1158,7 +1082,7 @@ function joint_fit_floor(rule::ConditionNumberIntensity,
                          counts::TylerCounts)
     step(rho) = bounded_fit(rule, alg, W, w, centre, rho, counts.iters)
     lo = tyler_intensity_bound(W, observation_weight_vector(W, w))
-    rho, fit = condition_search(step, search_start(alg, lo), counts.n_steps)
+    rho, fit = search_unit_interval(step, search_start(alg, lo), counts.n_steps)
     return rho, converged_fit(fit)
 end
 function tyler_intensity(::SphericityIntensity, ::TraceNormalisedShrinkage, W::MatNum,
@@ -1301,7 +1225,7 @@ function tyler_intensity(::AsymptoticIntensity, alg::TraceNormalisedShrinkage, W
         a = LinearAlgebra.dot(u, squared_distances(W, z, V))
         return rho * a >= r * (1 - rho + rho * a)
     end
-    return first(smallest_intensity(t -> reaches(t) || nothing, zero(r), counts.n_steps))
+    return first(bisect_unit_interval(t -> reaches(t) || nothing, zero(r), counts.n_steps))
 end
 """
     tyler_rows_message(shr::Nothing, n::Integer, p::Integer) -> Option{String}

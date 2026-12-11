@@ -313,6 +313,7 @@
         :AbstractSelectionRule,
         :AbstractSeriationEstimator,
         :AbstractSeriationResult,
+        :AbstractShrunkDenoiseAlpha,
         :AbstractShrunkExpectedReturnsIntensity,
         :AbstractSignificanceCalibrationAlgorithm,
         :AbstractSortingNetworkMerge,

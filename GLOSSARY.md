@@ -558,7 +558,7 @@ The Observed Factor of one currency. Its return is the Currency Excess Return of
 ### 3.5 Matrix Processing
 
 **Denoising**
-Removal of statistical noise from a covariance or correlation matrix by spectral thresholding (Random Matrix Theory). The algorithms are `SpectralDenoise`, `FixedDenoise` and `ShrunkDenoise`.
+Removal of statistical noise from a covariance or correlation matrix by spectral thresholding (Random Matrix Theory). The algorithms are `SpectralDenoise`, `FixedDenoise` and `ShrunkDenoise`. The **shrunk-denoise weight** `alpha` is the weight that `ShrunkDenoise` keeps on the off-diagonal part of the noise block, a number in `[0, 1]` or a rule of `AbstractShrunkDenoiseAlpha`. It is the weight kept, the reverse of a shrinkage intensity. `ConditionNumberAlpha` takes the largest weight at which the condition number of the denoised correlation matrix meets a bound. Its field `n_steps` is the number of bisection steps of its search.
 
 **Detoning**
 Removal of the largest principal components (market modes) from a correlation matrix. What remains is the asset-specific correlation.

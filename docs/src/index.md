@@ -24,16 +24,21 @@ hero:
       link: 00_API
 
 features:
-  - icon: 🔮
-    title: Priors and views
-    details: Empirical, factor, and high-order priors. Impose views with the Black-Litterman family, entropy pooling, or opinion pooling. Swapping the prior leaves the optimiser untouched.
-    link: user_guide/01_Data_and_Priors
-    linkText: Data and priors
+  - icon: 📅
+    title: Point-in-time universe
+    details: Assets can list, delist or stop trading inside your sample. Each step handles the gap, or throws an error that says why it cannot.
+    link: user_guide/08_Point_in_Time_Universe
+    linkText: The point-in-time universe
   - icon: 🧮
-    title: Robust moment estimation
-    details: Gerber, Gerber-IQ, and Smyth-Broby covariances, mutual information and distance covariance, denoising, detoning, regime adjustment, coskewness, and cokurtosis.
+    title: Moment estimation
+    details: Gerber, Smyth-Broby, mutual-information and regime-adjusted covariances, the robust MCD, S, MM and Tyler estimators, denoising, detoning, coskewness, and cokurtosis.
     link: examples/2_moments_priors/02_Covariance_Estimation
     linkText: Covariance estimation
+  - icon: 🔮
+    title: Priors and views
+    details: Empirical, factor, cross-sectional factor, and high-order priors. Add views with the Black-Litterman family, entropy pooling, or opinion pooling. You can swap the prior and keep the optimiser.
+    link: user_guide/01_Data_and_Priors
+    linkText: Data and priors
   - icon: 📉
     title: Over 50 risk measures
     details: Variance, semi-moments, mean absolute deviation, VaR, CVaR, EVaR, RLVaR, drawdowns, ordered weights arrays, and tail ranges. Combine several in one objective, or use one as a limit.
@@ -41,19 +46,29 @@ features:
     linkText: Risk measures
   - icon: ⚖️
     title: Optimisers and meta-optimisers
-    details: Mean-risk, risk budgeting, near-optimal centering, hierarchical risk parity, HERC, Schur complement, naïve, and the meta-optimisers that nest, stack, and resample them.
+    details: Mean-risk, risk budgeting, near-optimal centering, hierarchical risk parity, HERC, Schur complement, naive, and the meta-optimisers that nest, stack, resample, and blend them.
     link: user_guide/02_Optimisers
     linkText: Optimisers
+  - icon: 📈
+    title: Online portfolio selection
+    details: Rules that update the weights after each new price. They follow the winners, bet on reversion, match patterns or mix other rules. Measure their regret against the best portfolio in hindsight.
+    link: user_guide/10_Online_Portfolio_Selection
+    linkText: Online portfolio selection
   - icon: 🔗
     title: Constraints and costs
-    details: Budget, group, factor exposure, cardinality, turnover, tracking, phylogeny, and centrality constraints, plus fees and market impact. Add your own JuMP expressions.
+    details: Budget, group, factor exposure, cardinality, concentration, turnover, tracking, phylogeny, and centrality constraints, plus fees and market impact. Add your own JuMP expressions.
     link: user_guide/04_Constraints_and_Costs
     linkText: Constraints and costs
   - icon: 🔁
     title: Validation and tuning
-    details: Walk-forward and combinatorial cross-validation, grid and randomised hyperparameter search, pipelines, and time-dependent constraints.
+    details: Walk-forward and combinatorial cross-validation, online walk-forward, grid and randomised hyperparameter search, pipelines, and time-dependent constraints.
     link: user_guide/05_Validation_and_Tuning
     linkText: Validation and tuning
+  - icon: 📋
+    title: Shares and reports
+    details: Turn the weights into whole shares or board lots that your cash can buy, plot the results, and write a report in Markdown or HTML.
+    link: user_guide/06_Post_Processing
+    linkText: Post-processing
 ---
 ```
 
@@ -76,7 +91,7 @@ constraint by passing a different one to the constructor that takes it.
 
 - `PortfolioOptimisers.jl` is in active development, and its version is still `v0.*.*`. A `v0.X.0` release can break your code, and a `v0.X.Y` release does not. The [migration guide](@ref migration) lists each breaking change and the code to write instead.
 - The documentation is not complete.
-- Test coverage is below `95 %`. Most of the missing tests are tests of argument checks, and some less-used features have few tests or none.
+- The tests run almost every line of the library, but not every combination of its components. Check the result of an unusual combination before you use it.
 - Open an issue or a discussion for a bug, or for a missing doc, example, feature or test. The [contributing guidelines](@ref contributing) say how to send a change.
 
 ## Installation
@@ -93,7 +108,7 @@ julia> Pkg.add(PackageSpec(; name = "PortfolioOptimisers"))
 
 - The [Issues](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/) page tracks bugs, feature requests, plans and work in progress.
 
-- Changes go to the [dev](https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/dev) branch first, and they merge into `main` at a release.
+- Releases are frequent, and each one holds one change or a few related changes.
 
 ## Quick-start
 

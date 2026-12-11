@@ -418,6 +418,21 @@ end
         @test_throws DomainError ShrunkDenoise(; alpha = 1.0 + eps())
         sd = ShrunkDenoise(; alpha = 0.5)
         @test sd.alpha == 0.5
+        # Ticket 2663: the weight also takes a rule, which states no number to check.
+        @test_throws DomainError ConditionNumberAlpha(; max_cond = 1)
+        cna = ConditionNumberAlpha(; max_cond = 80)
+        @test cna.max_cond == 80
+        @test ConditionNumberAlpha().max_cond == 50
+        # The count of its search (#2752).
+        @test cna.n_steps === ConditionNumberAlpha().n_steps === 10
+        @test ConditionNumberAlpha(; n_steps = 4).n_steps == 4
+        @test ConditionNumberAlpha(80, 10) === cna
+        for k in (0, -1)
+            @test_throws DomainError ConditionNumberAlpha(; n_steps = k)
+        end
+        @test_throws TypeError ConditionNumberAlpha(; n_steps = 2.5)
+        @test ShrunkDenoise(; alpha = cna).alpha === cna
+        @test ShrunkDenoise(cna).alpha === cna
 
         @test_throws DomainError Denoise(; m = 1)
         @test_throws DomainError Denoise(; n = 1)

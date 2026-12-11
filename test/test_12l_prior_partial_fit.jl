@@ -607,8 +607,7 @@ end
         @test_throws "cannot be forwarded onto a LowOrderPrior" pe.forward_prior(pr;
                                                                                  nope = 1)
         # The refit of an `EmpiricalPrior` now infers a narrow type, so its stamp dispatches at
-        # compile time, and the call with no data allocates the bytes of the refit alone. The
-        # refit of a prior whose batch fit infers a wide type still stamps at run time.
+        # compile time, and the call with no data allocates the bytes of the refit alone.
         outer(o) = (prior(o); nothing)
         # The module is named in full, because a closure over the local `pe` looks the
         # function up at run time, and the lookup allocates.
@@ -624,6 +623,50 @@ end
             rt = only(Base.return_types(prior, (typeof(o), typeof(st))))
             @test all(isconcretetype, Base.uniontypes(rt))
         end
+        # The refit of these priors infers an abstract type. A step that Julia dispatched at
+        # run time boxed its result again, 112 bytes to 384 bytes, also when it returned the
+        # result that it received. The stamp and the record of the Shared Series cut are
+        # written so that the result of the batch fit passes through both.
+        function batch_fit((po, buf))
+            PortfolioOptimisers.buffer_prior(po, buf,
+                                             PortfolioOptimisers.sample_buffer_panel(buf))
+            return nothing
+        end
+        function refit(o)
+            state = PortfolioOptimisers.partial_fit_cache(o)
+            return batch_fit(PortfolioOptimisers.shared_series_buffer_fit(o, state))
+        end
+        bytes(f, o) = (f(o); minimum(@allocated(f(o)) for _ in 1:4))
+        src = DataSource()
+        for est in (EntropyPoolingPrior(), FactorPrior(),
+                    EntropyPoolingPrior(; pe = FactorPrior()))
+            o = partial_fit!(pe.update_online_estimator(pe.Online(est)), X, F)
+            @test bytes(outer, o) == bytes(inner, o) == bytes(refit, o)
+            p = prior(o)
+            @test isnothing(p.x_src)
+            # A source that the result already records gives the same object, and another
+            # source gives a result that differs in the source alone.
+            @test pe.stamp_returns_source(p, o) === p
+            os = pe.rebuild_struct(o, (; x_src = src))
+            q = prior(os)
+            @test q.x_src === src
+            @test (q.mu, q.sigma, q.X) == (p.mu, p.sigma, p.X)
+            @test pe.stamp_returns_source(q, os) === q
+            @test isnothing(pe.stamp_returns_source(q, o).x_src)
+        end
+        # A `HighOrderPrior` follows the rule of the prior that it wraps.
+        @test pe.stamp_returns_source(hop, HighOrderPriorEstimator()) === hop
+        hos = pe.stamp_returns_source(hop, HighOrderPriorEstimator(; x_src = src))
+        @test hos.pr.x_src === src
+        @test hos.sk === hop.sk
+        @test pe.stamp_returns_source(hos, HighOrderPriorEstimator(; x_src = src)) === hos
+        # The caller does not know the type of the result, as in a refit that infers none.
+        function stamped((r, est))
+            Base.donotdelete(PortfolioOptimisers.stamp_returns_source(r[], est))
+            return nothing
+        end
+        @test iszero(bytes(stamped, (Ref{Any}(hop), HighOrderPriorEstimator())))
+        @test iszero(bytes(stamped, (Ref{Any}(pr), EmpiricalPrior())))
     end
 
     @testset "Rendering: `cache` never, `max_scenarios` only where it is set" begin
