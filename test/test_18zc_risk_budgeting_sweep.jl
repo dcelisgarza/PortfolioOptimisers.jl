@@ -42,6 +42,7 @@ const RBS_MIP = Solver(; name = :pajarito,
                                                                                         "verbose" =>
                                                                                             false)),
                        check_sol = (; allow_local = true, allow_almost = true))
+struct RBSOtherBudget <: PO.AbstractResolvedRiskBudgeting end
 # The share of the variance that each asset contributes. It is the same for the variance
 # and for the standard deviation, because the two differ by a power.
 rbs_share(w) = w .* (RBS_PR.sigma * w) ./ dot(w, RBS_PR.sigma * w)
@@ -344,11 +345,14 @@ end
         rb = RiskBudgeting(; opt = opt)
         rbr = PO.ResolvedAssetRiskBudgeting(; rkb = RiskBudget(; val = fill(1 / N, N)))
         @test PO.risk_budgeting_scale_ceiling(rb, attrs, rbr) ≈ v * y
-        # The row of a factor budget reads the weights of the factors, so it keeps `N`.
-        frb = PO.ResolvedFactorRiskBudgeting(; rkb = RiskBudget(; val = [0.5, 0.5]),
-                                             b1 = ones(N, 2),
-                                             rr = PO.Regression(; M = ones(N, 2)))
-        @test PO.risk_budgeting_scale_ceiling(rb, attrs, frb) ≈ v
+        # The row of a factor budget reads the weights of the factors, so a factor basis
+        # with large entries gives a large book, and one with small entries keeps `N`.
+        for (b1, c) in ((1.0, 2), (0.1, 1), (-1e4, 1000))
+            frb = PO.ResolvedFactorRiskBudgeting(; rkb = RiskBudget(; val = [0.5, 0.5]),
+                                                 b1 = fill(b1, N, 2),
+                                                 rr = PO.Regression(; M = ones(N, 2)))
+            @test PO.risk_budgeting_scale_ceiling(rb, attrs, frb) ≈ c * v
+        end
     end
     # With no budget that sets the size of the book, a small cap sets it (#2309).
     for bgt in (nothing, BudgetRange(; lb = 0.01, ub = 1.0),
@@ -432,6 +436,34 @@ end
     @test est([0.2, 0.4, 0.4], [0.0, 1.0, 1.0]) ≈ 3
     @test est([0.5, 0.5], [1.0, 1e-16]) == 2000
     @test est([0.5, 0.5], [0.0, 0.0]) == 2
+    # The logarithms keep the quotient of a budget and a small variance finite.
+    @test PO.unscaled_weights(Float32[0.5, 0.5], Float32[1.0f-40, 1.0f-40]) ≈ ones(2)
+    @test PO.unscaled_weights([0.5, 0.5], [0.04, 0.01]) ≈ [inv(sqrt(2)), sqrt(2)]
+    @test iszero(PO.unscaled_weights([0.0, 0.5], [0.04, 0.0]))
+    @test eltype(PO.unscaled_weights(Float32[0.5], Float32[0.04])) === Float32
+    # A type of budget that the library does not have gives `N`.
+    @test PO.unscaled_book_estimate(RBSOtherBudget(), RBS_PR) == 5
+end
+
+@testset "RiskBudgeting sweep: the default big-M reads the factor basis (#2758)" begin
+    # Factor returns in percent give loadings one hundred times smaller, so the same book
+    # has a `k` one hundred times larger. The gate rows cut it, and the solve failed.
+    cases = (; flag = (false, true), scale = (1, 100))
+    for flag in cases.flag
+        res1, res100 = map(cases.scale) do c
+            rdf = ReturnsResult(; nx = RBS_RD.nx, X = RBS_X, nf = RBS_RD.nf, F = c * RBS_F)
+            opt = JuMPOptimiser(; slv = RBS_MIP, so = 1e4, card = 5,
+                                wb = WeightBounds(; lb = -1.0, ub = 1.0), sbgt = 1.0)
+            rba = FactorRiskBudgeting(; rkb = RiskBudget(; val = [0.5, 0.5]), flag = flag)
+            return optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt, rba = rba),
+                            rdf)
+        end
+        @test isa(res1.retcode, OptimisationSuccess)
+        @test isa(res100.retcode, OptimisationSuccess)
+        @test isapprox(100 * value(res1.model[:k]), value(res100.model[:k]); rtol = 1e-2)
+        @test 10 * 5 < value(res100.model[:k]) < res100.model[:ss]
+        @test isapprox(res1.w, res100.w; rtol = 1e-2)
+    end
 end
 
 @testset "RiskBudgeting sweep: a row that reads the held bit of a short splits the bit (#2478)" begin
