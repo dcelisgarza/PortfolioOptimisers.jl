@@ -97,13 +97,13 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The shape of `ICSNP` has the determinant one. The stop rule of the library is
         # `sqrt(eps)` on a step, so the fit is near to the limit of the iteration by 1e-7.
         shape(V) = V / det(V)^(1 / size(V, 1))
-        V = last(POR.tyler_fixed_point(X, nothing, vec(median(X; dims = 1)), nothing))
+        V = last(POR.tyler_fixed_point(X, nothing, vec(median(X; dims = 1)), nothing, 1000))
         @test isapprox(shape(V),
                        [1.88859915647789878 0.94601098862414912 1.74109641251885061
                         0.94601098862414912 1.24327631827079554 1.26499011224387026
                         1.74109641251885106 1.26499011224387026 2.49388847143658277];
                        rtol = 1e-6)
-        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing)
+        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing, 1000)
         @test isapprox(mu, [0.64721712353539251, 0.33552574391256379, 0.60611848121963507];
                        rtol = 1e-6)
         @test isapprox(shape(V),
@@ -532,15 +532,18 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         Z = first(POR.mcd_standardise(X, nothing))
         h = POR.mcd_subset_size(nothing, 0.5, 150, 3)
         idx = first(POR.mcd_search(DetMCD(), POR.mcd_sample(nothing, X, nothing), h, 1.0,
-                                   nothing))
+                                   200, nothing))
         # The best subset of the search is a fixed point of the C-step.
-        @test first(POR.mcd_csteps(Z, idx, h, false, nothing, 1, nothing)) == idx
+        idx1, _, done1 = POR.mcd_csteps(Z, idx, h, false, nothing, 1, nothing)
+        @test idx1 == idx
+        @test done1
         # A C-step never raises the determinant.
         start = collect(1:h)
-        _, o0 = POR.mcd_csteps(Z, start, h, false, nothing, 0, nothing)
-        _, o1 = POR.mcd_csteps(Z, start, h, false, nothing, 1, nothing)
-        _, o9 = POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
+        _, o0, d0 = POR.mcd_csteps(Z, start, h, false, nothing, 0, nothing)
+        _, o1, d1 = POR.mcd_csteps(Z, start, h, false, nothing, 1, nothing)
+        _, o9, d9 = POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
         @test o9 <= o1 <= o0
+        @test (d0, d1, d9) == (false, false, true)
         # A seed makes FastMCD reproducible, and no seed draws from the generator.
         fm = MCDCovariance(; alg = FastMCD(; n_starts = 50, seed = 11))
         @test cov(fm, X) == cov(fm, X)
@@ -589,12 +592,54 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         F[41:60, 2] .= randn(StableRNG(6), Float32, 20)
         @test eltype(first(POR.mcd_standardise(F, nothing))) == Float32
     end
+    @testset "The count of the concentration steps (#2756)" begin
+        X, = robust_test_sample(StableRNG(7), 250, 8; nbad = 25, shift = 5)
+        @test MCDCovariance().iters == 200
+        # The cases that the count reaches: each search, and a shrinkage.
+        msg = r"concentration steps .* did not converge in 1 steps, the field `iters` of `MCDCovariance`"
+        for kw in ((;), (; alg = FastMCD(; seed = 1, n_starts = 20, n_csteps = 1)),
+                   (; shr = MCDShrinkage()))
+            full = @test_logs StatsAPI.fit(MCDCovariance(; kw...), X)
+            few = @test_logs (:warn, msg) StatsAPI.fit(MCDCovariance(; iters = 1, kw...), X)
+            # A count above the steps that the search does changes nothing.
+            @test StatsAPI.fit(MCDCovariance(; iters = 50, kw...), X).sigma == full.sigma
+            @test few.sigma != full.sigma || haskey(kw, :shr)
+        end
+        # The fit keeps the subset of the last step.
+        Z = first(POR.mcd_standardise(X, nothing))
+        h = POR.mcd_subset_size(nothing, 0.5, 250, 8)
+        starts = POR.mcd_starts(DetMCD(), Z, h, false, nothing)
+        runs = [POR.mcd_csteps(Z, s, h, false, nothing, 1, nothing) for s in starts]
+        raw = @test_logs (:warn, msg) StatsAPI.fit(MCDCovariance(; iters = 1, rw = nothing),
+                                                   X)
+        @test findall(isone, raw.w) == runs[argmin(map(r -> r[2], runs))][1]
+        # A schedule that no fold resolves reads the default, so this fit does not warn.
+        td = @test_logs StatsAPI.fit(MCDCovariance(; iters = TimeDependent([1])), X)
+        @test td.sigma == StatsAPI.fit(MCDCovariance(), X).sigma
+        # One asset and a subset of every observation take no concentration step.
+        @test_logs StatsAPI.fit(MCDCovariance(; iters = 1), X[:, 1:1])
+        @test_logs StatsAPI.fit(MCDCovariance(; iters = 1, alpha = 1), X)
+        # The M-step of the reweighting has its own count.
+        bq = MCDCovariance(; iters = 1, rw = BisquareReweighting())
+        @test_logs (:warn, msg) StatsAPI.fit(bq, X)
+        bq = MCDCovariance(; rw = BisquareReweighting(; iters = 1))
+        @test_logs (:warn, r"in 1 steps, the field `iters` of `BisquareReweighting`") StatsAPI.fit(bq,
+                                                                                                   X)
+        # A rebuild keeps the count.
+        ce = MCDCovariance(; iters = 7, me = MedianExpectedReturns())
+        w = eweights(1:250, 0.05)
+        @test POR.factory(ce, w).iters == 7
+        @test POR.port_opt_view(ce, 1:2).iters == 7
+        @test POR.update_online_estimator(Online(ce)).iters == 7
+        @test_throws DomainError MCDCovariance(; iters = 0)
+        @test_throws TypeError MCDCovariance(; iters = 1.5)
+    end
     @testset "Exact fit" begin
         drop = MCDCovariance(; exact_fit = DropExactFit())
         # The rule is the default, and `nothing` raises at an exact fit.
         @test MCDCovariance().exact_fit === DropExactFit()
         raise = MCDCovariance(; exact_fit = nothing)
-        @test MCDCovariance(nothing, DetMCD(), DropExactFit(), 0.5, nothing,
+        @test MCDCovariance(nothing, DetMCD(), DropExactFit(), 200, 0.5, nothing,
                             MCDSmallSampleCorrection(), MCDReweighting(), 0.975,
                             nothing).exact_fit === DropExactFit()
         # The rule changes nothing on data with no exact fit.
@@ -624,7 +669,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The steps from a regular start stop at the last subset that is not an exact fit, whose
         # objective is its own log-determinant. The next step is the exact fit.
         start = collect(1:h)
-        idx, obj = POR.mcd_csteps(Z, start, h, false, nothing, 200, DropExactFit())
+        idx, obj, done = POR.mcd_csteps(Z, start, h, false, nothing, 200, DropExactFit())
+        @test done
         m, S = POR.mcd_subset_fit(Z, idx, false)
         @test idx != start
         @test obj == logdet(cholesky(Symmetric(S)))
@@ -633,11 +679,11 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         @test_throws "exact fit" POR.mcd_csteps(Z, start, h, false, nothing, 200, nothing)
         # A rule of the caller gives the start an objective of its own.
         @test POR.mcd_csteps(Z, start, h, false, nothing, 200, DropStartExactFit()) ==
-              (idx, Inf)
+              (idx, Inf, true)
         # A start that is an exact fit has no subset to keep.
         zs = findall(iszero, X[:, 4])[1:h]
         @test POR.mcd_csteps(Z, reverse(zs), h, false, nothing, 200, DropExactFit()) ==
-              (zs, Inf)
+              (zs, Inf, true)
         @test_throws "exact fit" POR.mcd_csteps(Z, zs, h, false, nothing, 200, nothing)
         # The kept observations of the reweighting step are an exact fit, so the fit keeps the
         # raw fit, whose subset holds days of a return that is not zero.
@@ -662,7 +708,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # The bisquare M-step stops at its last iterate before the weights of an exact fit.
         bq = MCDCovariance(; exact_fit = DropExactFit(), rw = BisquareReweighting())
         @test_throws "hyperplane" POR.bisquare_mstep(BisquareReweighting(), X, raw.mu,
-                                                     raw.sigma, false, 0.975, 1000, nothing)
+                                                     raw.sigma, false, 0.975, nothing)
         # The stop is no failure to converge, so the fit does not warn.
         rb = @test_logs StatsAPI.fit(bq, X)
         @test isposdef(rb.sigma)
@@ -734,7 +780,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
     @testset "Tyler" begin
         X, = robust_test_sample(StableRNG(5), 300, 4)
         X .+= [0.1 -0.2 0.3 0.0]
-        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing)
+        mu, V = POR.tyler_fixed_point(X, nothing, nothing, nothing, 1000)
         D = X .- mu'
         d2 = POR.squared_distances(X, mu, V)
         Vfp = 4 * (D' * (D ./ d2)) / 300
@@ -783,7 +829,7 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # iteration warns.
         Yb = vcat(hcat(randn(StableRNG(1), 10), zeros(10)), randn(StableRNG(2), 10, 2))
         @test_logs (:warn, r"did not converge") POR.tyler_fixed_point(Yb, nothing, zeros(2),
-                                                                      nothing)
+                                                                      nothing, 1000)
     end
     @testset "The joint Tyler fit is scale equivariant (#2652)" begin
         # The fit of `c X` is the fit of `X` with the location times `c` and the covariance
@@ -827,25 +873,31 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         # A shrunk fit reads data whitened by the weighted scales, so the scale of its test is near
         # one, and the fit keeps the intensity of the test in the units of the data. A scale of
         # all the observations, larger under these weights, loosened the test, and the joint fit
-        # converged at the intensity 0.605.
+        # converged at the intensity 0.605. Up to #2632 the rule returned 0.6946, a fit on the
+        # observation of the largest weight that the others do not hold in balance in the
+        # metric of its shape. The rule now climbs above it, to a fit on no observation.
         res = StatsAPI.fit(TylerCovariance(; w, shr = TylerShrinkage()), X)
-        @test isapprox(res.intensity, 0.6946210247209748; rtol = 1e-9)
+        @test isapprox(res.intensity, 0.7640459626373058; rtol = 1e-9)
+        @test minimum(res.d2) > sqrt(eps()) * median(res.d2)
     end
     @testset "The step of the location reads the factor of the shape (#2653)" begin
         # With an observation at the centre, the step of the location reads the length of a
         # vector in the metric of the shape. On these windows the shape has a condition number
         # near `1/eps`: `scatter_cholesky` accepts it, and an LU factorisation of it finds a
         # zero pivot. The step reads the accepted Cholesky factor, so the fit raises no
-        # `SingularException`: it fits, or it raises the named error.
+        # `SingularException`: it fits, or it raises the named error. These weights give the
+        # largest one too large a share for the joint fit with no shrinkage, so the estimator
+        # refuses them before the fit, and the fixed point is called directly.
         for seed in (12, 36)
             X = 0.01 .* randn(StableRNG(seed), 12, 10)
-            ce = TylerCovariance(; w = eweights(1:12, 0.1))
+            w = eweights(1:12, 0.1)
+            @test_throws DomainError cov(TylerCovariance(; w), X)
             out = try
-                cov(ce, X)
+                POR.tyler_fixed_point(X, w, nothing, nothing, 1000)
             catch e
                 e
             end
-            @test out isa SingularFitError || isposdef(out)
+            @test out isa SingularFitError || isposdef(Symmetric(out[2]))
         end
         # The step equals the step that solves with the shape.
         X = randn(StableRNG(1), 20, 3)
@@ -885,8 +937,8 @@ POR.exact_fit_objective(::DropStartExactFit, prev::Number) = typemax(prev)
         end
         # The weights of a factory call reach `me` of MCD and `w` of Tyler.
         @test POR.show_fields(MCDCovariance()) ==
-              (:me, :alg, :exact_fit, :alpha, :shr, :ssc, :rw, :q)
-        @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :w, :q)
+              (:me, :alg, :exact_fit, :iters, :alpha, :shr, :ssc, :rw, :q)
+        @test POR.show_fields(TylerCovariance()) == (:me, :ve, :shr, :iters, :w, :q)
         w = eweights(1:200, 0.05)
         @test POR.factory(MCDCovariance(; me = MedianExpectedReturns()), w).me.w === w
         @test POR.factory(TylerCovariance(), w).w === w

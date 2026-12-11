@@ -257,12 +257,12 @@
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { map = 3, units = 12, swept = false }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { map = 3, units = 10, swept = false }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { map = 3, units = 21, swept = false }
-"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { map = 3, units = 25, swept = false }
+"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { map = 3, units = 24, swept = false }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { map = 3, units = 5, swept = false }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { map = 3, units = 9, swept = false }
 "src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { map = 3, units = 18, swept = false }
-"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { map = 3, units = 25, swept = false }
-"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { map = 3, units = 13, swept = false }
+"src/05_Moments/40_RobustCovariance/08_TylerShrinkage.jl" = { map = 3, units = 29, swept = false }
+"src/05_Moments/40_RobustCovariance/09_TylerCovariance.jl" = { map = 3, units = 16, swept = false }
 "src/05_Moments/40_RobustCovariance/10_RobustExpectedReturns.jl" = { map = 3, units = 2, swept = false }
 "src/05_Moments/40_RobustCovariance/11_SRho.jl" = { map = 3, units = 21, swept = false }
 "src/05_Moments/40_RobustCovariance/12_SCovariance.jl" = { map = 3, units = 25, swept = false }

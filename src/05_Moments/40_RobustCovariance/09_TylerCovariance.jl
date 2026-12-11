@@ -54,6 +54,7 @@ $(DocStringExtensions.FIELDS)
         me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
         ve::TD_Option{<:StatsBase.CovarianceEstimator} = nothing,
         shr::TD_Option{<:TylerShrinkage} = nothing,
+        iters::TD{<:Integer} = 1000,
         w::Option{<:ObsWeights} = nothing,
         q::TD{<:Number} = 0.975,
         cache::Option{<:AbstractPartialFitState} = nothing
@@ -63,6 +64,7 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_O
 
 ## Validation
 
+  - `iters` is positive.
   - $(val_dict[:oow])
   - `0 < q < 1`.
 
@@ -97,11 +99,12 @@ Each entry of a schedule meets the rules, see [`assert_time_dependent_substituti
 ```jldoctest
 julia> TylerCovariance()
 TylerCovariance
-   me ┼ nothing
-   ve ┼ nothing
-  shr ┼ nothing
-    w ┼ nothing
-    q ┴ Float64: 0.975
+     me ┼ nothing
+     ve ┼ nothing
+    shr ┼ nothing
+  iters ┼ Int64: 1000
+      w ┼ nothing
+      q ┴ Float64: 0.975
 ```
 
 # Related
@@ -133,6 +136,10 @@ TylerCovariance
     """
     @vprop shr
     """
+    $(field_dict[:tyler_iters])
+    """
+    iters
+    """
     $(field_dict[:oow])
     """
     @wprop w
@@ -146,25 +153,29 @@ TylerCovariance
     @fprop @vprop cache
     function TylerCovariance(me::TD_Option{<:AbstractExpectedReturnsEstimator},
                              ve::TD_Option{<:StatsBase.CovarianceEstimator},
-                             shr::TD_Option{<:TylerShrinkage}, w::Option{<:ObsWeights},
-                             q::TD{<:Number}, cache::Option{<:AbstractPartialFitState})
+                             shr::TD_Option{<:TylerShrinkage}, iters::TD{<:Integer},
+                             w::Option{<:ObsWeights}, q::TD{<:Number},
+                             cache::Option{<:AbstractPartialFitState})
+        assert_nonempty_gt0_finite_val(iters, :iters)
         assert_nonempty_nonneg_finite_val(w, :w)
         assert_open_probability(q, :q)
-        assert_time_dependent_substitution(TylerCovariance, (; me, ve, shr, w, q, cache),
+        assert_time_dependent_substitution(TylerCovariance,
+                                           (; me, ve, shr, iters, w, q, cache),
                                            time_dependent_field_defaults(TylerCovariance))
-        return new{typeof(me), typeof(ve), typeof(shr), typeof(w), typeof(q),
-                   typeof(cache)}(me, ve, shr, w, q, cache)
+        return new{typeof(me), typeof(ve), typeof(shr), typeof(iters), typeof(w), typeof(q),
+                   typeof(cache)}(me, ve, shr, iters, w, q, cache)
     end
 end
 function TylerCovariance(; me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
                          ve::TD_Option{<:StatsBase.CovarianceEstimator} = nothing,
                          shr::TD_Option{<:TylerShrinkage} = nothing,
-                         w::Option{<:ObsWeights} = nothing, q::TD{<:Number} = 0.975,
+                         iters::TD{<:Integer} = 1000, w::Option{<:ObsWeights} = nothing,
+                         q::TD{<:Number} = 0.975,
                          cache::Option{<:AbstractPartialFitState} = nothing)::TylerCovariance
-    return TylerCovariance(me, ve, shr, w, q, cache)
+    return TylerCovariance(me, ve, shr, iters, w, q, cache)
 end
 function time_dependent_field_defaults(::Type{<:TylerCovariance})::NamedTuple
-    return (; q = 0.975)
+    return (; iters = 1000, q = 0.975)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -179,24 +190,14 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The names of the fields to render, `(:me, :ve, :shr, :w, :q)`.
+  - `fields::Tuple`: The names of the fields to render, `(:me, :ve, :shr, :iters, :w, :q)`.
 
 # Related
 
   - [`TylerCovariance`](@ref)
   - [`show_fields`](@ref)
 """
-show_fields(::TylerCovariance) = (:me, :ve, :shr, :w, :q)
-"""
-    TYLER_MAX_ITER
-
-The largest number of fixed-point iterations of [`tyler_fixed_point`](@ref), 1000.
-
-# Related
-
-  - [`tyler_fixed_point`](@ref)
-"""
-const TYLER_MAX_ITER = 1000
+show_fields(::TylerCovariance) = (:me, :ve, :shr, :iters, :w, :q)
 """
     StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
         -> RobustCovarianceResult
@@ -251,12 +252,13 @@ function StatsAPI.fit(ce::TylerCovariance, X::MatNum; dims::Int = 1, mean = noth
     # The limits of the rows come before the centre, in the order of `fit_rows_message` (#2705).
     off_hull = centre_off_hull(ce.me, mean)
     wt = observation_weight_vector(X, w)
-    msg = tyler_fit_message(ce.shr, wt, p, off_hull)
+    msg = tyler_fit_message(ce.shr, w, wt, p, off_hull)
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
     end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
-    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, wt, centre, off_hull; kwargs...)
+    mu, sigma, rho = tyler_fit(ce.shr, ce.ve, X, w, wt, centre, off_hull, ce.iters;
+                               kwargs...)
     d2 = squared_distances(X, mu, sigma)
     return RobustCovarianceResult(mu, sigma, d2,
                                   ifelse.(away_from_centre(d2), p ./ d2, zero(eltype(d2))),
@@ -271,9 +273,10 @@ function fit_rows_message(ce::TylerCovariance, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     ce = reset_time_dependent_fit(ce)
-    wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
+    w = get_observation_weights(ce.w, X)
+    wt = observation_weight_vector(X, w)
     off_hull = centre_off_hull(ce.me, nothing)
-    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, w, wt, p, off_hull), ce, X, pnl,
                              active_mask)
 end
 # A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
@@ -284,25 +287,33 @@ function fixed_centre_rows_message(ce::TylerCovariance, X::MatNum,
                                    active_mask::Option{<:AbstractMatrix{<:Bool}},
                                    off_hull::Bool)
     ce = reset_time_dependent_fit(ce)
-    wt = observation_weight_vector(X, get_observation_weights(ce.w, X))
-    return leaf_rows_message(p -> tyler_fit_message(ce.shr, wt, p, off_hull), ce, X, pnl,
+    w = get_observation_weights(ce.w, X)
+    wt = observation_weight_vector(X, w)
+    return leaf_rows_message(p -> tyler_fit_message(ce.shr, w, wt, p, off_hull), ce, X, pnl,
                              active_mask, (:me,))
 end
 """
-    tyler_fit_message(shr::Nothing, wt::VecNum, p::Integer, off_hull::Option{Bool})
-        -> Option{String}
-    tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
+    tyler_fit_message(shr::Nothing, w::Nothing, wt::VecNum, p::Integer,
                       off_hull::Option{Bool}) -> Option{String}
+    tyler_fit_message(shr::Nothing, w::StatsBase.AbstractWeights, wt::VecNum, p::Integer,
+                      off_hull::Option{Bool}) -> Option{String}
+    tyler_fit_message(shr::TylerShrinkage, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
+                      p::Integer, off_hull::Option{Bool}) -> Option{String}
 
 Return the first cause that stops the fit of a [`TylerCovariance`](@ref) over observations of weights `wt` and `p` assets, and `nothing` when no limit does.
 
 The fit reads the number of observations of positive weight, see [`tyler_rows_message`](@ref). With a shrinkage, it also reads the bound of [`tyler_intensity_bound`](@ref), which a fixed intensity must meet, see [`tyler_intensity_message`](@ref). Both depend on the weights, on `p` and on whether the centre can lie off the affine hull of the observations. A fit with no fixed centre solves the location too, which lies in the hull. A fixed centre such as the sample mean lies in the hull too, see [`centre_in_affine_hull`](@ref). With no more observations than assets its bound is then higher.
+
+With no shrinkage, the shape exists only where that bound is negative. About a fixed centre, the total weight ``W`` must be above ``p`` times the largest weight ``w_{\\max}``. About the joint location, ``W - w_{\\max}`` must be at least ``p \\, w_{\\max}``. With equal weights both conditions are the limit of the rows. Only unequal weights thus give this cause.
+
+With no observation weights, the method reads the rows alone. A fit with no weights thus reads no sum of its weights.
 
 The bound of the weights assumes general position. Centred observations that span fewer dimensions need a higher intensity. That bound depends on the values of the data, so the fit reads it and raises a [`SingularFitError`](@ref), which a prior catches, see [`assert_tyler_intensity`](@ref).
 
 # Arguments
 
   - `shr`: The shrinkage, or `nothing`.
+  - `w`: The observation weights of the estimator, or `nothing` for equal weights.
   - `wt`: The weight of each observation, see [`observation_weight_vector`](@ref).
   - `p`: The number of assets.
   - `off_hull`: Where the centre of the fit lies, see [`centre_off_hull`](@ref). The `me` field or the `mean` keyword of a caller fixes it, see [`fixed_centre_rows_message`](@ref).
@@ -317,11 +328,32 @@ The bound of the weights assumes general position. Centred observations that spa
   - [`tyler_rows_message`](@ref)
   - [`tyler_intensity_message`](@ref)
 """
-function tyler_fit_message(::Nothing, wt::VecNum, p::Integer, ::Option{Bool})
+function tyler_fit_message(::Nothing, ::Nothing, wt::VecNum, p::Integer, ::Option{Bool})
+    # Equal weights: the share of the largest weight is the limit of the rows. The method reads
+    # no sum of `wt`, so the fit does not build the vector of its weights (32 bytes, #2746).
     return tyler_rows_message(nothing, count(!iszero, wt), p)
 end
-function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
+function tyler_fit_message(::Nothing, ::StatsBase.AbstractWeights, wt::VecNum, p::Integer,
                            off_hull::Option{Bool})
+    msg = tyler_rows_message(nothing, count(!iszero, wt), p)
+    if !isnothing(msg)
+        return msg
+    end
+    # The bound of the weights at the intensity zero (#2632). With equal weights it is
+    # negative whenever the rows suffice, so it adds a cause only with unequal weights.
+    lo = tyler_intensity_bound(wt, p, off_hull)
+    if lo < zero(lo)
+        return nothing
+    end
+    W, wmax = sum(wt), maximum(wt)
+    return if isnothing(off_hull)
+        "the Tyler fit with no shrinkage and the joint location needs the total weight W of the observations, less the largest weight w_max, to be at least p w_max, got W - w_max = $(W - wmax) and p w_max = $(p * wmax). The observation of the largest weight takes too large a share. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights, a fixed centre with `me`, or a longer window"
+    else
+        "the Tyler shape with no shrinkage needs the total weight W of the observations to be larger than p w_max, where w_max is the largest weight, got W = $W and p w_max = $(p * wmax). The observation of the largest weight takes too large a share. Use a shrinkage, such as `shr = TylerShrinkage()`, flatter observation weights or a longer window"
+    end
+end
+function tyler_fit_message(shr::TylerShrinkage, ::Option{<:StatsBase.AbstractWeights},
+                           wt::VecNum, p::Integer, off_hull::Option{Bool})
     msg = tyler_rows_message(shr, count(!iszero, wt), p)
     return if isnothing(msg)
         tyler_intensity_message(shr.alg, shr.intensity,
@@ -331,7 +363,7 @@ function tyler_fit_message(shr::TylerShrinkage, wt::VecNum, p::Integer,
     end
 end
 """
-    away_from_centre(d2::VecNum) -> BitVector
+    away_from_centre(d2::VecNum, m::Number = Statistics.median(d2)) -> BitVector
 
 Marks the observations that have a direction from the centre in a fit of [`TylerCovariance`](@ref).
 
@@ -340,6 +372,7 @@ An observation at the centre has the squared distance zero, so its term in the e
 # Arguments
 
   - `d2`: The squared distance of each observation.
+  - `m`: The median of `d2`. A caller that reads the median too passes it, so it is not computed again.
 
 # Returns
 
@@ -348,13 +381,157 @@ An observation at the centre has the squared distance zero, so its term in the e
 # Related
 
   - [`tyler_fixed_point`](@ref)
+  - [`vertex_fit`](@ref)
 """
-function away_from_centre(d2::VecNum)
-    return d2 .> eps(eltype(d2)) * Statistics.median(d2)
+function away_from_centre(d2::VecNum, m::Number = Statistics.median(d2))
+    return d2 .> eps(eltype(d2)) * m
+end
+"""
+    vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, m::Number,
+               reg::Option{<:ShapeShrinkage}, iters::Integer, done::Bool)
+        -> Option{Tuple{VecNum, MatNum, Bool}}
+
+Returns the joint fit of [`TylerCovariance`](@ref) at its last location, or `nothing` at observations that the others do not hold in balance.
+
+[`tyler_steps`](@ref) reads the fit through [`converged_steps`](@ref) when the iterations converge, and through [`stalled_steps`](@ref) when they stall. A `nothing` is a failed fit. Below the intensity at which the joint fit exists, the iterations can go to the observation of the largest weight, see [`tyler_intensity_bound`](@ref). The term of that observation leaves the sums of the shape when [`away_from_centre`](@ref) reads its distance as zero. Otherwise, the term stays, with the direction from which the location came.
+
+The shape then depends on rounding, and the step of the location holds it on the observation in that shape. Above that intensity the joint location lies on no observation. A rule of the intensity thus climbs to it, and a fixed intensity raises.
+
+A location on observations can also be the weighted spatial median of the data. The others then hold it in balance, the condition of Vardi and Zhang, see [`vardi_zhang_holds`](@ref). The condition reads the metric of the shape, and the joint fit at the location leaves the observations at it out of that shape. The function thus fits the shape about the location with these observations left out, and reads the condition in its metric. It returns `nothing` when the condition fails there.
+
+When the condition holds, the location and that shape are the fixed point of the joint fit, and the function returns them. The flag of that fit is `false` when `iters` iterations do not reach that shape. The last iterate can hold the terms of the observations at the location, because the iterations stop with their distances above `eps` times the median. These terms keep the direction from which the location came, so the shape of the iterate depends on rounding.
+
+Equal weights on a window of two assets give a location that meets it often, at every intensity. A run of equal rows, such as days with no return, is a point mass that gives one too. An observation with a large share of the weight can give one on a short window.
+
+The test is the same for every number of observations. The condition holds at the location, or the location is not a fixed point of the joint fit.
+
+The location converged to the tolerance `sqrt(eps)` of [`shape_converged`](@ref). The function reads an observation as one at the location when its squared distance is at most `sqrt(eps)` times `m`. With no such observation, it fits nothing and returns the last iterate.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location of the last iterate.
+  - `V`: The shape of the last iterate.
+  - `d2`: The squared distance of each observation at the last iterate.
+  - `wt`: The weight of each observation.
+  - `m`: The median of `d2`.
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `iters`: The largest number of iterations of the shape about the location.
+  - `done`: Whether the iterations converged to the last iterate.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The location, the shape and whether the fit converged. `(mu, V, done)` when the location lies on no observation. The fit of the shape with the observations at the location left out, when the condition of Vardi and Zhang holds in its metric. `nothing` for a failed fit: the condition does not hold, or the shape without these observations is singular.
+
+# Related
+
+  - [`tyler_steps`](@ref)
+  - [`away_from_centre`](@ref)
+  - [`vardi_zhang_holds`](@ref)
+"""
+@inline function vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
+                            m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
+                            done::Bool)
+    # Inlined, as `tyler_steps` is, so that its result is not boxed.
+    tol = sqrt(eps(eltype(d2))) * m
+    # The common path allocates nothing: a location on no observation.
+    if !any(i -> !iszero(wt[i]) && d2[i] <= tol, eachindex(d2, wt))
+        return mu, V, done
+    end
+    near = .!iszero.(wt) .& (d2 .<= tol)
+    wk = ifelse.(near, zero(eltype(wt)), wt)
+    D = X .- transpose(mu)
+    eta = sum(wt[near])
+    # The shape of the fixed point at the vertex: about the location, with the observations at
+    # it left out, as `tyler_shape_step` leaves them out of the sums and of the total weight.
+    # The constructor, not the generic `weights` of StatsAPI, whose other methods return vectors.
+    # Not inlined, because few fits take this path and its code would stand in every fit.
+    fit = @noinline tyler_steps(X, StatsBase.Weights(wk), mu, reg, iters)
+    if isnothing(fit)
+        return nothing
+    end
+    Vk, done = fit[2], fit[3]
+    C = scatter_cholesky(Vk)
+    # A new tuple, and not `fit`, whose box would cost every fit 32 bytes.
+    return (isnothing(C) || !vardi_zhang_holds(D, wk, eta, C)) ? nothing : (mu, Vk, done)
+end
+"""
+    vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
+                      C::Option{<:LinearAlgebra.Cholesky}) -> Bool
+
+Answer whether the observations hold a location in balance, the condition of Vardi and Zhang for a weighted spatial median on observations.
+
+Take the unit directions from the location to the other observations. The condition compares the length of their weighted sum with the weight `eta` at the location. [`spatial_median_step`](@ref) reads the same length in the metric of the shape, and keeps the location when the length is at most `eta`.
+
+# Arguments
+
+  - `D`: The observations less the location, `observations × assets`.
+  - `wk`: The weight of each observation, zero for the observations at the location.
+  - `eta`: The weight of the observations at the location.
+  - `C`: The Cholesky factorisation of the shape of the metric, or `nothing` for the identity matrix.
+
+# Returns
+
+  - `flag::Bool`: `true` when the length is at most `eta`.
+
+# Related
+
+  - [`vertex_fit`](@ref)
+  - [`spatial_median_step`](@ref)
+"""
+function vardi_zhang_holds(D::MatNum, wk::VecNum, eta::Number,
+                           C::Option{<:LinearAlgebra.Cholesky})
+    Z = isnothing(C) ? D : D / C.U
+    u = vec(sqrt.(sum(abs2, Z; dims = 2)))
+    a = ifelse.(iszero.(wk) .| iszero.(u), zero(eltype(u)), wk ./ u)
+    return LinearAlgebra.norm(transpose(Z) * a) <= eta
+end
+"""
+    converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::VecNum, d2::VecNum, wt::VecNum,
+                    m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer)
+        -> Tuple{VecNum, MatNum, Bool}
+    converged_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Nothing, d2::VecNum, wt::VecNum,
+                    m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer)
+        -> Option{Tuple{VecNum, MatNum, Bool}}
+
+Returns the result of [`tyler_steps`](@ref) when its iterations converge.
+
+With a fixed centre, the result is the last iterate and the flag `true`. With no fixed centre, a joint location on observations where the data do not put it is a failed fit, see [`vertex_fit`](@ref). The function returns `nothing`, as for a singular shape. With a location on no observation, it returns the fit and the flag `true`. A location on observations that the others hold in balance takes the shape fitted with these observations left out, the shape of the fixed point. Its flag is the one of that fit.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location of the last iterate.
+  - `V`: The shape of the last iterate.
+  - `centre`: The fixed centre, or `nothing`.
+  - `d2`: The squared distance of each observation at the iterate before.
+  - `wt`: The weight of each observation.
+  - `m`: The median of `d2`.
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `iters`: The largest number of iterations of the shape about the location.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: `(mu, V, true)` with a fixed centre. With no fixed centre, the result of [`vertex_fit`](@ref).
+
+# Related
+
+  - [`tyler_steps`](@ref)
+  - [`vertex_fit`](@ref)
+"""
+@inline function converged_steps(::MatNum, mu::VecNum, V::MatNum, ::VecNum, ::VecNum,
+                                 ::VecNum, ::Number, ::Option{<:ShapeShrinkage}, ::Integer)
+    return mu, V, true
+end
+@inline function converged_steps(X::MatNum, mu::VecNum, V::MatNum, ::Nothing, d2::VecNum,
+                                 wt::VecNum, m::Number, reg::Option{<:ShapeShrinkage},
+                                 iters::Integer)
+    return vertex_fit(X, mu, V, d2, wt, m, reg, iters, true)
 end
 """
     tyler_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum},
-                reg::Option{<:ShapeShrinkage}) -> Option{Tuple{VecNum, MatNum, Bool}}
+                reg::Option{<:ShapeShrinkage}, iters::Integer)
+        -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Iterates the fixed-point equations of [`TylerCovariance`](@ref) for the shape and, with no fixed centre, for the location.
 
@@ -363,12 +540,13 @@ A search over the shrinkage intensity reads the result, so the function does not
 # Algorithm
 
  1. Start the location at the coordinatewise weighted median, or at `centre`. Start the shape at the diagonal matrix of the squares of the robust scales of the centred columns, from [`robust_column_scale`](@ref), scaled to the trace `p`. The start does not move the fixed point, and an outlier of any size does not make it singular.
- 2. Repeat at most [`TYLER_MAX_ITER`](@ref) times:
+ 2. Repeat at most `iters` times:
      1. Factor the shape with [`scatter_cholesky`](@ref). When the shape is not positive definite, return `nothing`. Compute the squared distances `d2` in the metric of the shape, as [`squared_distances`](@ref) does. An observation that [`away_from_centre`](@ref) does not mark leaves both sums.
      2. Update the shape with [`tyler_shape_step`](@ref), and scale it to the trace `p`, or shrink it with [`shrink_shape!`](@ref).
      3. With no fixed centre, update the location with [`spatial_median_step`](@ref).
      4. Stop when the relative change of the shape and the change of the location are both below `sqrt(eps)`. [`shape_converged`](@ref) measures the change of the location in the metric of the scatter ``s_0 \\mathbf{V}``. ``s_0`` is the mean of the squared robust scales of step 1, so ``s_0`` times the start shape is the start scatter. With observation weights, ``s_0`` reads the weighted scales of [`quantile_scale`](@ref) instead. These are the scales of the observations that carry the weight. The test does not change when the data are multiplied by a constant. ``s_0`` stays fixed, so a shape that becomes singular does not loosen the test.
- 3. Return the last iterate.
+     5. When the iterations stop, read the result with [`converged_steps`](@ref). With no fixed centre, a location on observations that the others do not hold in balance gives `nothing`. The test reads the distances of step 2.1.
+ 3. Read the last iterate with [`stalled_steps`](@ref), which reads a location on observations in the same way.
 
 # Arguments
 
@@ -376,11 +554,12 @@ A search over the shrinkage intensity reads the result, so the function does not
   - `w`: The observation weights, or `nothing`.
   - `centre`: The fixed centre, or `nothing`.
   - `reg`: The shrinkage to the identity matrix, or `nothing`.
+  - `iters`: The largest number of iterations.
 
 # Returns
 
   - `(mu, V, done)`: The location, the shape, and whether the iterations converged. The shape has the trace `p`, unless the form of `reg` is [`PenalisedShrinkage`](@ref).
-  - `nothing`: The shape of an iterate is singular. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation. A window that is short against the number of assets can give either.
+  - `nothing`: The shape of an iterate is singular, or the iterations converge on one observation, see step 2.5. The observations lie on a hyperplane, or, with no fixed centre, the location approaches an observation. A short window, or weights that give one observation a large share, can give either.
 
 # Related
 
@@ -394,7 +573,8 @@ A search over the shrinkage intensity reads the result, so the function does not
   - $(ref_dict[:hettmansperger2002])
 """
 @inline function tyler_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
-                             centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
+                             centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage},
+                             iters::Integer)
     # Inlined, so that the `nothing` or the tuple of the result is not boxed on the path of
     # `tyler_fixed_point`, which is the path of every fit (32 bytes a fit, measured).
     wt = observation_weight_vector(X, w)
@@ -411,13 +591,14 @@ A search over the shrinkage intensity reads the result, so the function does not
     # With weights, the scales of the weighted observations, which `tyler_fit` whitens with.
     sw = isnothing(w) ? s : map(x -> quantile_scale(x, w), eachcol(D))
     s0 = sum(abs2, sw) / size(X, 2)
-    for _ in 1:TYLER_MAX_ITER
+    for _ in 1:iters
         C = scatter_cholesky(V)
         if isnothing(C)
             return nothing
         end
         d2 = vec(sum(abs2, D / C.U; dims = 2))
-        pos = away_from_centre(d2)
+        m = Statistics.median(d2)
+        pos = away_from_centre(d2, m)
         Vs = tyler_shape_step(D, d2, wt, pos)
         Vn = isnothing(reg) ? trace_normalise!(Vs) : shrink_shape!(reg.alg, Vs, reg.rho)
         mun = isnothing(centre) ? spatial_median_step(X, mu, C, d2, wt, pos) : mu
@@ -425,19 +606,66 @@ A search over the shrinkage intensity reads the result, so the function does not
         mu, V = mun, Vn
         D = X .- transpose(mu)
         if done
-            return mu, V, true
+            return converged_steps(X, mu, V, centre, d2, wt, m, reg, iters)
         end
     end
+    return stalled_steps(X, mu, V, centre, wt, reg, iters)
+end
+"""
+    stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::VecNum, wt::VecNum,
+                  reg::Option{<:ShapeShrinkage}, iters::Integer) -> Tuple{VecNum, MatNum, Bool}
+    stalled_steps(X::MatNum, mu::VecNum, V::MatNum, centre::Nothing, wt::VecNum,
+                  reg::Option{<:ShapeShrinkage}, iters::Integer)
+        -> Option{Tuple{VecNum, MatNum, Bool}}
+
+Returns the result of [`tyler_steps`](@ref) when its iterations do not converge.
+
+With a fixed centre, the result is the last iterate and the flag `false`. With no fixed centre, the location can reach an observation, and its squared distance then stays near `eps` times the median. [`away_from_centre`](@ref) then keeps the term of the observation at one step and leaves it out at the next, so the shape does not converge.
+
+The function reads the location as [`converged_steps`](@ref) does, see [`vertex_fit`](@ref), but with the squared distances in the coordinates of the data. A shape that does not converge can tend to a singular matrix. In its metric, an observation away from the location can read as near it.
+
+A location on observations that the others do not hold in balance is a failed fit, and the function returns `nothing`. A location that they hold in balance is the fixed point. The function then returns the shape fitted without these observations, and the flag of that fit. Otherwise, it returns the last iterate and the flag `false`.
+
+# Arguments
+
+  - `X`: The data matrix of the iterations, `observations × assets`.
+  - `mu`: The location of the last iterate.
+  - `V`: The shape of the last iterate.
+  - `centre`: The fixed centre, or `nothing`.
+  - `wt`: The weight of each observation.
+  - `reg`: The shrinkage of the shape, or `nothing`.
+  - `iters`: The largest number of iterations of the shape about the location.
+
+# Returns
+
+  - `fit::Option{Tuple{VecNum, MatNum, Bool}}`: The result of [`vertex_fit`](@ref), or the last iterate with `false` at a location on no observation. A fixed centre gives the last iterate with `false` alone.
+
+# Related
+
+  - [`tyler_steps`](@ref)
+  - [`converged_steps`](@ref)
+"""
+@inline function stalled_steps(::MatNum, mu::VecNum, V::MatNum, ::VecNum, ::VecNum,
+                               ::Option{<:ShapeShrinkage}, ::Integer)
     return mu, V, false
+end
+@inline function stalled_steps(X::MatNum, mu::VecNum, V::MatNum, ::Nothing, wt::VecNum,
+                               reg::Option{<:ShapeShrinkage}, iters::Integer)
+    # Inlined, as `tyler_steps` is, so that its result is not boxed.
+    # The squared distances in the coordinates of the data, not in the metric of the last
+    # shape: a shape that does not converge can tend to a singular matrix, in whose metric an
+    # observation away from the location reads as near it.
+    d2 = vec(sum(abs2, X .- transpose(mu); dims = 2))
+    return vertex_fit(X, mu, V, d2, wt, Statistics.median(d2), reg, iters, false)
 end
 """
     tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
-                      centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
-        -> Tuple{VecNum, MatNum}
+                      centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage},
+                      iters::Integer) -> Tuple{VecNum, MatNum}
 
 Solves the fixed-point equations of [`TylerCovariance`](@ref) for the shape and, with no fixed centre, for the location.
 
-The function iterates with [`tyler_steps`](@ref), and warns when the iterations do not converge. It then returns the last iterate.
+The function iterates with [`tyler_steps`](@ref), and warns when `iters` iterations do not converge. It then returns the last iterate.
 
 # Arguments
 
@@ -445,10 +673,12 @@ The function iterates with [`tyler_steps`](@ref), and warns when the iterations 
   - `w`: The observation weights, or `nothing`.
   - `centre`: The fixed centre, or `nothing`.
   - `reg`: The shrinkage to the identity matrix, or `nothing`.
+  - `iters`: The largest number of iterations.
 
 # Validation
 
-  - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a [`SingularFitError`](@ref). With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular. The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
+  - The shape of each iterate is positive definite, as [`scatter_cholesky`](@ref) reads it. Otherwise, the function raises a [`SingularFitError`](@ref). With no fixed centre and a short window, the location can approach an observation. The shape then becomes singular.
+  - With no fixed centre, the iterations do not converge on observations that the others do not hold in balance, see [`vertex_fit`](@ref). Otherwise, the function raises a [`SingularFitError`](@ref) too. An intensity below the one at which the joint fit exists gives such a location, see [`tyler_intensity_bound`](@ref). The text of the error names a fixed centre (`me`) as a remedy only when the centre is not fixed.
 
 # Returns
 
@@ -460,17 +690,18 @@ The function iterates with [`tyler_steps`](@ref), and warns when the iterations 
   - [`tyler_steps`](@ref)
 """
 function tyler_fixed_point(X::MatNum, w::Option{<:StatsBase.AbstractWeights},
-                           centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage})
-    fit = tyler_steps(X, w, centre, reg)
+                           centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage},
+                           iters::Integer)
+    fit = tyler_steps(X, w, centre, reg, iters)
     @argcheck(!isnothing(fit),
               SingularFitError(if isnothing(centre)
-                                   "the Tyler shape became singular in its fixed point. The observations lie on a hyperplane, or the location approaches an observation, which a window short against the number of assets can give. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"
+                                   "the Tyler shape became singular in its fixed point, or the joint location converged on one observation. The observations lie on a hyperplane, or the location approaches an observation. A window short against the number of assets, or observation weights that give one observation a large share, can give either. Fix the centre with `me`, or use a larger shrinkage intensity or a longer window"
                                else
                                    "the Tyler shape became singular in its fixed point. The observations, centred at the fixed centre, lie on a hyperplane, which a window short against the number of assets can give. Use a larger shrinkage intensity or a longer window"
                                end))
     mu, V, done = fit
     if !done
-        @warn("The fixed point of Tyler's M-estimator did not converge in $(TYLER_MAX_ITER) iterations. The last iterate is returned.",
+        @warn("The fixed point of Tyler's M-estimator did not converge in $(iters) iterations, the field `iters` of `TylerCovariance`. The last iterate is returned.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return mu, V

@@ -567,16 +567,22 @@ function s_consistency(::RockeRho, d2::VecNum, p::Integer)
     return Statistics.median(d2) / Distributions.quantile(Distributions.Chisq(p), 0.5)
 end
 """
-    m_scale(rho::AbstractSRho, t::VecNum, k::Number, b::Number, s::Number) -> Number
-    m_scale(rho::RockeRho, t::VecNum, g::Number, b::Number, s::Number) -> Number
+    m_scale(rho::AbstractSRho, t::VecNum, k::Number, b::Number, s::Number,
+            scale_iters::Integer) -> Tuple{Number, Bool}
+    m_scale(rho::RockeRho, t::VecNum, g::Number, b::Number, s::Number,
+            scale_iters::Integer) -> Tuple{Number, Bool}
 
-Returns the M-scale of the squared distances `t`, the value ``s`` at which the mean of ``\\rho(t_i / s)`` is `b`.
+Returns the M-scale of the squared distances `t`, and whether its steps converged.
+
+The M-scale is the value ``s`` at which the mean of ``\\rho(t_i / s)`` is `b`.
 
 The mean of ``\\rho(t_i / s)`` does not increase with ``s``, so the root is unique where the mean is not flat.
 
-The general method does the fixed-point step ``s \\leftarrow s \\, \\overline{\\rho(t/s)} / b``. The step converges to the scale from any positive start when ``\\rho(t) / t`` does not increase, as for [`BisquareRho`](@ref). It stops when the relative change is at most `4 * eps`, or after [`S_MAX_ITER`](@ref) steps. A start near the scale, such as the scale of the last step of the fit, needs few steps.
+The general method does the fixed-point step ``s \\leftarrow s \\, \\overline{\\rho(t/s)} / b``. The step converges to the scale from any positive start when ``\\rho(t) / t`` does not increase, as for [`BisquareRho`](@ref). It stops when the relative change is at most `4 * eps`, or after `scale_iters` steps. A start near the scale, such as the scale of the last step of the fit, needs few steps. After the last step, the M-scale converged when one more step moves it by at most `sqrt(eps)`.
 
-The Rocke rho rises steeply in a band of width ``2 \\gamma``, and ``\\gamma`` falls as the number of assets grows. The fixed-point step then oscillates: from about 20 assets, it stops at no root. So the method for [`RockeRho`](@ref) halves or doubles the start until the two ends of an interval hold the root, and bisects that interval.
+A probe did S fits of 1 to 50 assets and 14 to 3000 observations with [`BisquareRho`](@ref). The median number of steps was 15, and 99 % of the calls took 90 steps or fewer.
+
+The Rocke rho rises steeply in a band of width ``2 \\gamma``, and ``\\gamma`` falls as the number of assets grows. The fixed-point step then oscillates: from about 20 assets, it stops at no root. So the method for [`RockeRho`](@ref) halves or doubles the start at most `scale_iters` times, until the start and the result hold the root between them. It then bisects that interval to the precision of the numbers. When they do not hold the root, it returns the last result, and the M-scale did not converge.
 
 # Arguments
 
@@ -585,48 +591,52 @@ The Rocke rho rises steeply in a band of width ``2 \\gamma``, and ``\\gamma`` fa
   - `k`: The tuning constant of the rho function.
   - `b`: The right side of the equation, see [`s_tuning`](@ref).
   - `s`: The start, a positive number.
+  - $(arg_dict[:scale_iters])
 
 # Returns
 
-  - `s::Number`: The M-scale.
+  - `(s, done)`: The M-scale, and whether its steps converged.
 
 # Related
 
   - [`AbstractSRho`](@ref)
   - [`s_isteps`](@ref)
 """
-function m_scale(rho::AbstractSRho, t::VecNum, k::Number, b::Number, s::Number)
+function m_scale(rho::AbstractSRho, t::VecNum, k::Number, b::Number, s::Number,
+                 scale_iters::Integer)
     # The step takes the scale as its argument, so no closure captures the loop variable. The
     # first step gives `s` the type of the step, so the loop is type stable.
     mstep = r -> r * Statistics.mean(x -> srho(rho, x / r, k), t) / b
     s = mstep(s)
-    for _ in 2:S_MAX_ITER
+    for _ in 2:scale_iters
         sn = mstep(s)
         done = abs(sn - s) <= 4 * eps(typeof(sn)) * sn
         s = sn
         if done
-            break
+            return s, true
         end
     end
-    return s
+    # A step of the size of the rounding can keep the test above from a pass, so the last test
+    # reads the tolerance of the I-steps.
+    return s, abs(mstep(s) - s) <= sqrt(eps(typeof(s))) * s
 end
-function m_scale(rho::RockeRho, t::VecNum, g::Number, b::Number, s::Number)
+function m_scale(rho::RockeRho, t::VecNum, g::Number, b::Number, s::Number,
+                 scale_iters::Integer)
     excess = r -> Statistics.mean(x -> srho(rho, x / r, g), t) - b
     # The ends take the type of the equation, so that the bisection is as fine as the equation.
-    lo = hi = s * one(excess(s))
-    for _ in 1:S_MAX_ITER
-        if excess(lo) >= 0
-            break
-        end
-        lo /= 2
+    near = far = s * one(excess(s))
+    e = excess(near)
+    if iszero(e)
+        return near, true
     end
-    for _ in 1:S_MAX_ITER
-        if excess(hi) <= 0
-            break
+    # The mean falls as the scale grows, so a positive excess puts the root above the start.
+    for _ in 1:scale_iters
+        far = e > 0 ? 2 * far : far / 2
+        if e * excess(far) <= 0
+            return Roots.find_zero(excess, minmax(near, far), Roots.Bisection()), true
         end
-        hi *= 2
     end
-    return lo == hi ? lo : Roots.find_zero(excess, (lo, hi), Roots.Bisection())
+    return far, false
 end
 """
     chisq_truncated_moment(p::Integer, c2::Number, a::AbstractVector{<:Number}) -> Number
