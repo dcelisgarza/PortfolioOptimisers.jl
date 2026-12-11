@@ -15,7 +15,8 @@ $(DocStringExtensions.FIELDS)
 
     BisquareReweighting(;
         eff::TD{<:Number} = 0.95,
-        target::TD{<:AbstractEfficiencyTarget} = ShapeEfficiency()
+        target::TD{<:AbstractEfficiencyTarget} = ShapeEfficiency(),
+        iters::TD{<:Integer} = 1000
     ) -> BisquareReweighting
 
 Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
@@ -23,6 +24,7 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold 
 ## Validation
 
   - `0 < eff < 1`.
+  - `iters` is positive.
 
 Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
@@ -32,7 +34,8 @@ Each entry of a schedule meets the rules, see [`assert_time_dependent_substituti
 julia> BisquareReweighting()
 BisquareReweighting
      eff ┼ Float64: 0.95
-  target ┴ ShapeEfficiency()
+  target ┼ ShapeEfficiency()
+   iters ┴ Int64: 1000
 ```
 
 # Related
@@ -57,19 +60,26 @@ BisquareReweighting
     $(field_dict[:mm_target])
     """
     target
-    function BisquareReweighting(eff::TD{<:Number}, target::TD{<:AbstractEfficiencyTarget})
+    """
+    $(field_dict[:mm_iters])
+    """
+    iters
+    function BisquareReweighting(eff::TD{<:Number}, target::TD{<:AbstractEfficiencyTarget},
+                                 iters::TD{<:Integer})
         assert_open_probability(eff, :eff)
-        assert_time_dependent_substitution(BisquareReweighting, (; eff, target),
+        assert_nonempty_gt0_finite_val(iters, :iters)
+        assert_time_dependent_substitution(BisquareReweighting, (; eff, target, iters),
                                            time_dependent_field_defaults(BisquareReweighting))
-        return new{typeof(eff), typeof(target)}(eff, target)
+        return new{typeof(eff), typeof(target), typeof(iters)}(eff, target, iters)
     end
 end
 function BisquareReweighting(; eff::TD{<:Number} = 0.95,
-                             target::TD{<:AbstractEfficiencyTarget} = ShapeEfficiency())::BisquareReweighting
-    return BisquareReweighting(eff, target)
+                             target::TD{<:AbstractEfficiencyTarget} = ShapeEfficiency(),
+                             iters::TD{<:Integer} = 1000)::BisquareReweighting
+    return BisquareReweighting(eff, target, iters)
 end
 function time_dependent_field_defaults(::Type{<:BisquareReweighting})::NamedTuple
-    return (; eff = 0.95, target = ShapeEfficiency())
+    return (; eff = 0.95, target = ShapeEfficiency(), iters = 1000)
 end
 """
     mm_constant(rw::BisquareReweighting, p::Integer) -> Number
@@ -106,15 +116,14 @@ function mm_constant(rw::BisquareReweighting, p::Integer)
 end
 """
     bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                   fixed::Bool, q::Number, maxsteps::Integer,
-                   exact::Option{<:AbstractExactFitRule}) -> RobustCovarianceResult
+                   fixed::Bool, q::Number, exact::Option{<:AbstractExactFitRule}) -> RobustCovarianceResult
 
 Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the covariance `sigma` of a raw fit.
 
 # Algorithm
 
  1. Take the constant ``c^2`` of [`mm_constant`](@ref), the shape ``\\mathbf{\\Sigma}_0 / s`` of determinant one with [`unit_determinant!`](@ref), and the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` as the ratio of a diagonal entry of the covariance and of the shape.
- 2. Repeat at most `maxsteps` times:
+ 2. Repeat at most `rw.iters` times:
      1. Take the weight of each observation, [`srho_weight`](@ref) of [`BisquareRho`](@ref) at its squared distance in the metric of the shape, divided by `s`.
      2. Take the weighted mean and the weighted scatter with [`weighted_scatter`](@ref). With a rule `exact`, stop when the observations of positive weight are an exact fit, see [`exact_fit_stop`](@ref), and keep the last iterate. Otherwise, scale the scatter to the determinant one with [`unit_determinant!`](@ref).
      3. Stop when the relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`, see [`shape_converged`](@ref).
@@ -129,7 +138,6 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - `sigma`: The covariance of the raw fit.
   - `fixed`: Whether the centre is fixed at `mu`.
   - `q`: The probability of the cut-off of the outliers.
-  - `maxsteps`: The largest number of steps, [`S_MAX_ITER`](@ref) in a fit.
   - `exact`: The rule for an exact fit of an [`MCDCovariance`](@ref), see [`AbstractExactFitRule`](@ref), or `nothing`. [`MMCovariance`](@ref) passes `nothing`.
 
 # Validation
@@ -151,8 +159,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - $(ref_dict[:tatsuoka2000]) Not read. The fixed point agrees with the R package `rrcov`, version 1.7-7.
 """
 function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::MatNum,
-                        fixed::Bool, q::Number, maxsteps::Integer,
-                        exact::Option{<:AbstractExactFitRule})
+                        fixed::Bool, q::Number, exact::Option{<:AbstractExactFitRule})
     p = size(X, 2)
     c2 = mm_constant(rw, p)
     V = unit_determinant!(copy(sigma))
@@ -160,7 +167,7 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
     tol = sqrt(eps(real(eltype(V))))
     rho = BisquareRho()
     done = false
-    for _ in 1:maxsteps
+    for _ in 1:(rw.iters)
         w = srho_weight.(Ref(rho), squared_distances(X, mu, V) ./ s, c2)
         mun, S = weighted_scatter(X, w, mu, fixed)
         C = scatter_cholesky(S)
@@ -177,7 +184,7 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
         end
     end
     if !done
-        @warn("The M-step of the bisquare reweighting did not converge in $(maxsteps) steps. The last iterate is returned.",
+        @warn("The M-step of the bisquare reweighting did not converge in $(rw.iters) steps, the field `iters` of `BisquareReweighting`. The last iterate is returned.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return srho_fit(rho, X, mu, s * V, c2, q)
@@ -209,7 +216,7 @@ The scale of the step is the one of the raw covariance, which has the consistenc
 function mcd_reweight(rw::BisquareReweighting, ce::MCDCovariance, smp::MCDSample,
                       raw::RobustCovarianceResult)
     return bisquare_mstep(rw, smp.X, raw.mu, raw.sigma, !isnothing(smp.centre), ce.q,
-                          S_MAX_ITER, ce.exact_fit)
+                          ce.exact_fit)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -226,6 +233,8 @@ The default gives the breakdown point one half and the efficiency 95 % of the sh
 `StatsAPI.fit` returns the location, the covariance, and the squared distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref). The weight of an observation is its bisquare weight in the M-step. `cov` returns the covariance of that fit.
 
 The `me` of `s` fixes the centre of both parts, and a `mean` keyword does the same. The fit flags the outliers at the `q` of this estimator, whose default is the `q` of `s`. An [`Online`](@ref) wrapper reads the `cache` of this estimator, so the constructor refuses a `cache` on `s`.
+
+Each part has its own largest number of steps. The `iters` of `s` limits the I-steps and its `scale_iters` limits the steps of each M-scale. The `iters` of `rw` limits the steps of the M-step.
 
 The estimator has no exact update, so an [`Online`](@ref) wrapper refits it over the rows of its Sample Buffer, see [`SampleBufferState`](@ref).
 
@@ -273,16 +282,19 @@ Each entry of a schedule meets the rules, see [`assert_time_dependent_substituti
 julia> MMCovariance()
 MMCovariance
    s ┼ SCovariance
-     │           me ┼ nothing
-     │          rho ┼ BisquareRho
-     │              │   rhs ┴ FiniteSampleRightSide()
-     │          bdp ┼ Float64: 0.5
-     │          alg ┼ DetS()
-     │   degenerate ┼ DropDegenerateStart()
-     │            q ┴ Float64: 0.975
+     │            me ┼ nothing
+     │           rho ┼ BisquareRho
+     │               │   rhs ┴ FiniteSampleRightSide()
+     │           bdp ┼ Float64: 0.5
+     │           alg ┼ DetS()
+     │    degenerate ┼ DropDegenerateStart()
+     │         iters ┼ Int64: 1000
+     │   scale_iters ┼ Int64: 1000
+     │             q ┴ Float64: 0.975
   rw ┼ BisquareReweighting
      │      eff ┼ Float64: 0.95
-     │   target ┴ ShapeEfficiency()
+     │   target ┼ ShapeEfficiency()
+     │    iters ┴ Int64: 1000
    q ┴ Float64: 0.975
 ```
 
@@ -427,7 +439,7 @@ function StatsAPI.fit(ce::MMCovariance, X::MatNum; dims::Int = 1, mean = nothing
     raw = StatsAPI.fit(ce.s, X; dims = dims, mean = mean, kwargs...)
     fixed = !(isnothing(mean) && isnothing(ce.s.me))
     return bisquare_mstep(ce.rw, dims_oriented(dims, X), raw.mu, raw.sigma, fixed, ce.q,
-                          S_MAX_ITER, nothing)
+                          nothing)
 end
 # The limit of the fit reads the estimator that the fit reads, so a schedule takes its value
 # outside every fold loop first, and a fit inside a fold refuses it. `fit_rows_message`

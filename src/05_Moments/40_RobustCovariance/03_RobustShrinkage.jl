@@ -9,7 +9,7 @@ A shrunk robust scatter is a blend of the scatter of the data and of a target. T
 
 A subtype implements one method for [`TylerShrinkage`](@ref):
 
-  - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix. `centre` is the centre of the fit, the zero vector in these coordinates, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. A rule that reads it returns an intensity at which the shape of the fit at that centre exists.
+  - `PortfolioOptimisers.tyler_intensity(rule, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, centre::Option{<:VecNum}, counts::PortfolioOptimisers.TylerCounts) -> Number`: Returns the intensity that the form `alg` reads, for the centred data `W`, `observations × assets`, in the coordinates that turn the target into the identity matrix. `centre` is the centre of the fit, the zero vector in these coordinates, or `nothing` when the fit solves the location. A rule that does not read the centre ignores it. A rule that reads it returns an intensity at which the shape of the fit at that centre exists. `counts` holds `iters`, the largest number of iterations of a fit, and `n_steps`, the number of bisection steps of a search. A rule that does neither ignores it.
 
 With no fixed centre, the fit does not call the method of [`ConditionNumberIntensity`](@ref). That method returns the intensity at the pilot centre, where the shape of the fit with the joint location can fail to exist. The rule of the field `joint_fit` gives the intensity of the fit, see [`AbstractJointFitRule`](@ref).
 
@@ -50,7 +50,7 @@ Abstract supertype for the rules of a Tyler fit with no fixed centre whose joint
 
 A [`TylerShrinkage`](@ref) with no fixed centre solves the location with the shape. [`ConditionNumberIntensity`](@ref) finds its intensity from the shapes at the pilot centre, the zero vector in the coordinates of the target.
 
-At that intensity the fit with the joint location can fail in two ways. With no more observations than assets and [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of that fit. The shape then does not exist, see [`tyler_intensity_bound`](@ref). With more observations than assets, the location can approach an observation, and the fit becomes singular or does not converge.
+At that intensity the fit with the joint location can fail in two ways. With [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of that fit, with no more observations than assets, or with unequal weights. The shape then does not exist, see [`tyler_intensity_bound`](@ref). Above that bound, the location can approach an observation, and the fit becomes singular, converges on the observation, or does not converge. A location on observations, where the data do not put it, is a failed fit, see [`vertex_fit`](@ref).
 
 The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for both cases. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which the joint fit converges. [`FixPilotCentre`](@ref) keeps the intensity and fits the shape at the pilot centre. [`BisectJointFit`](@ref) reads the joint fit at each step of its search. `joint_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) when the joint fit fails at the intensity. A fixed centre, and [`MCDShrinkage`](@ref), do not read the rule.
 
@@ -58,7 +58,7 @@ The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for b
 
 To implement a new rule, subtype `AbstractJointFitRule`, and implement one method:
 
-  - `PortfolioOptimisers.joint_rule_fit(rule, cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}) -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}`: Returns the intensity of `cn` with no fixed centre, and the fit at that intensity. The fit is a location and a shape, or `nothing`. With `nothing`, the fit solves the joint location and the shape at the intensity. `W` is the centred data in the coordinates of the target. `PortfolioOptimisers.tyler_intensity(cn, alg, W, w, nothing)` returns the intensity at the pilot centre.
+  - `PortfolioOptimisers.joint_rule_fit(rule, cn::ConditionNumberIntensity, alg::AbstractTylerShrinkageAlgorithm, W::MatNum, w::Option{<:StatsBase.AbstractWeights}, counts::PortfolioOptimisers.TylerCounts) -> Tuple{Number, Option{Tuple{VecNum, MatNum}}}`: Returns the intensity of `cn` with no fixed centre, and the fit at that intensity. The fit is a location and a shape, or `nothing`. With `nothing`, the fit solves the joint location and the shape at the intensity. `W` is the centred data in the coordinates of the target. `counts` holds `iters`, the largest number of iterations of a fit, and `n_steps`, the number of bisection steps of a search. `PortfolioOptimisers.tyler_intensity(cn, alg, W, w, nothing, counts)` returns the intensity at the pilot centre.
 
 # Related
 
@@ -137,7 +137,7 @@ Takes the smallest shrinkage intensity at which the condition number of the scat
 
 Section 2.4 of [boudt2020](@cite) gives the rule for the shrunk minimum covariance determinant. The condition number is the one of the scatter in the coordinates that turn the target into the identity matrix. A scatter that meets the bound gets no shrinkage. For a subset the rule has a closed form. This library extends the rule to [`TylerShrinkage`](@ref), where a bisection over the fits of the shape finds the intensity, at the pilot centre of the fit.
 
-A fit with no fixed centre solves the location with the shape. With [`PenalisedShrinkage`](@ref) and no more observations than assets, that fit can need a larger intensity, see [`tyler_intensity_bound`](@ref). On a short window the location can also approach an observation, and the fit can fail to converge at the intensity of the rule. The field `joint_fit` holds the rule for both cases, see [`AbstractJointFitRule`](@ref). Under the default [`ClimbJointFit`](@ref), a second bisection above that bound reads the shapes of that fit. The rule then takes the smallest larger intensity at which the fit converges and meets `max_cond`, see [`joint_fit_intensity`](@ref).
+A fit with no fixed centre solves the location with the shape. With [`PenalisedShrinkage`](@ref), and no more observations than assets or unequal weights, that fit can need a larger intensity, see [`tyler_intensity_bound`](@ref). On a short window the location can also approach or reach an observation, and the fit can then fail at the intensity of the rule. The field `joint_fit` holds the rule for both cases, see [`AbstractJointFitRule`](@ref). Under the default [`ClimbJointFit`](@ref), a second bisection above that bound reads the shapes of that fit. The rule then takes the smallest larger intensity at which the fit converges and meets `max_cond`, see [`joint_fit_intensity`](@ref).
 
 # Mathematical definition
 
@@ -276,7 +276,7 @@ Takes the oracle intensity of the work that gives the form of the shrunk Tyler s
 Each form of [`TylerShrinkage`](@ref) has its own oracle, the intensity of the smallest mean squared error when the weights of the fixed point read the true scatter.
 
   - [`TraceNormalisedShrinkage`](@ref): Equation 13 of [chen2011](@cite), with the normalised sample covariance of its Equation 14.
-  - [`PenalisedShrinkage`](@ref): Theorem 4 of [ollila2014](@cite) in the real case, with the Tyler shape when the sample gives one. Otherwise, the pilot is the penalised shape at the middle of the interval of the intensities at which it exists. That work leaves the choice of that pilot open.
+  - [`PenalisedShrinkage`](@ref): Theorem 4 of [ollila2014](@cite) in the real case, with the Tyler shape when the sample gives one. Otherwise, the pilot is the penalised shape at the middle of the interval of the intensities at which it exists. That work leaves the choice of that pilot open. The rule reads that interval from [`line_intensity_bound`](@ref). A run of equal rows lies on a line through the centre. At a share of ``1/p`` of the weight or more, the sample gives no Tyler shape.
 
 # Mathematical definition
 
@@ -422,7 +422,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Blends each step of the shape equation with the target, with no normalisation, so the shape is the minimum of a penalised cost.
 
-[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre and ``n \\le p``, the fit needs an intensity above ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
+[ollila2014](@cite) derives the form from a penalty on the trace of the inverse shape. Its Theorem 3 shows that the shape exists in general position when the intensity is above ``1 - n/p``. With no fixed centre, the fit needs an intensity above ``1 - (W - w_{\\max})/(p \\, w_{\\max})``. ``W`` is the total weight of the observations and ``w_{\\max}`` the largest. With equal weights and ``n \\le p``, that is ``1 - (n - 1)/p``, see [`tyler_intensity_bound`](@ref). [sun2014](@cite) derives the same form from a Kullback-Leibler penalty.
 
 # Mathematical definition
 
@@ -546,6 +546,8 @@ Shrinks the shape of a [`TylerCovariance`](@ref) to a target, so the fit exists 
 
 [`TylerCovariance`](@ref) holds it in the field `shr`. The form `alg` states the fixed point, and `intensity` the weight of the target in it. The number, or the rule, reads the scale of that form, see [`AbstractTylerShrinkageAlgorithm`](@ref).
 
+A rule of the intensity that searches bisects an interval `n_steps` times. The search of every rule for a joint fit that converges does the same. A larger count finds an intensity nearer to the smallest one that passes, and each step costs one more fit of the shape. An intensity that is a number does no search.
+
 The target `tgt` is a covariance matrix in the units of the data, and its scale has no effect. A rule of [`CovarianceShrinkageTarget`](@ref) reads a robust pilot: the squares of the median absolute deviations of the assets on the diagonal, and the correlations of the spatial sign covariance off it. The default [`DiagonalTarget`](@ref) does not depend on the units of the assets. [`ScaledIdentityTarget`](@ref) gives the target of [chen2011](@cite) and of [ollila2014](@cite), which has one variance for each asset.
 
 # Fields
@@ -557,7 +559,8 @@ $(DocStringExtensions.FIELDS)
     TylerShrinkage(;
         alg::TD{<:AbstractTylerShrinkageAlgorithm} = TraceNormalisedShrinkage(),
         tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
-        intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}} = OracleIntensity()
+        intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}} = OracleIntensity(),
+        n_steps::TD{<:Integer} = 10
     ) -> TylerShrinkage
 
 Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
@@ -566,6 +569,7 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold 
 
   - A matrix `tgt` is square, finite, symmetric and positive definite, as [`assert_shrinkage_target`](@ref) states.
   - A number `intensity` is in `[0, 1]`.
+  - `n_steps` is positive.
 
 Each entry of a schedule meets the rules, see [`assert_time_dependent_substitution`](@ref).
 
@@ -580,7 +584,8 @@ julia> TylerShrinkage()
 TylerShrinkage
         alg ┼ TraceNormalisedShrinkage()
         tgt ┼ DiagonalTarget()
-  intensity ┴ OracleIntensity()
+  intensity ┼ OracleIntensity()
+    n_steps ┴ Int64: 10
 ```
 
 # Related
@@ -613,25 +618,34 @@ TylerShrinkage
     $(field_dict[:rob_intensity])
     """
     intensity
+    """
+    $(field_dict[:tyler_n_steps])
+    """
+    n_steps
     function TylerShrinkage(alg::TD{<:AbstractTylerShrinkageAlgorithm},
                             tgt::TD{<:CovarianceShrinkageTarget},
-                            intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}})
+                            intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}},
+                            n_steps::TD{<:Integer})
         assert_shrinkage_target(tgt)
         assert_closed_unit_interval(intensity, :intensity)
-        assert_time_dependent_substitution(TylerShrinkage, (; alg, tgt, intensity),
+        assert_nonempty_gt0_finite_val(n_steps, :n_steps)
+        assert_time_dependent_substitution(TylerShrinkage, (; alg, tgt, intensity, n_steps),
                                            time_dependent_field_defaults(TylerShrinkage))
-        return new{typeof(alg), typeof(tgt), typeof(intensity)}(alg, tgt, intensity)
+        return new{typeof(alg), typeof(tgt), typeof(intensity), typeof(n_steps)}(alg, tgt,
+                                                                                 intensity,
+                                                                                 n_steps)
     end
 end
 function TylerShrinkage(;
                         alg::TD{<:AbstractTylerShrinkageAlgorithm} = TraceNormalisedShrinkage(),
                         tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
-                        intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}} = OracleIntensity())::TylerShrinkage
-    return TylerShrinkage(alg, tgt, intensity)
+                        intensity::TD{<:Union{Number, AbstractRobustShrinkageIntensity}} = OracleIntensity(),
+                        n_steps::TD{<:Integer} = 10)::TylerShrinkage
+    return TylerShrinkage(alg, tgt, intensity, n_steps)
 end
 function time_dependent_field_defaults(::Type{<:TylerShrinkage})::NamedTuple
     return (; alg = TraceNormalisedShrinkage(), tgt = DiagonalTarget(),
-            intensity = OracleIntensity())
+            intensity = OracleIntensity(), n_steps = 10)
 end
 """
     port_opt_view(shr::Union{MCDShrinkage{<:Union{MatNum, TimeDependent}},

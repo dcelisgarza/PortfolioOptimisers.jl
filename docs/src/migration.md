@@ -2124,3 +2124,87 @@ An estimator need not give a positive semidefinite covariance matrix, such as a 
 - **A rule whose cause is a count of the window** raises a `NoInvestableAssetError`: the count `k` of `HillTailDecay` and `RadialTailDecay`, a `CountOf` or a `RateSignificance` whose level is not below one, and a `CountOf` floor of a norm ceiling above the assets of the window. Before, the rule raised a `DomainError`, or the risk measure raised the `DomainError` of its level.
 
 A refusal of the configuration keeps its error. Code that catches the `PosDefException`, the `DomainError` or the `ArgumentError` from these calls catches `err isa SingularFitError` or `err isa NoInvestableAssetError` instead. Code that reads the forecast evaluation filters the steps with `n_valid > 0`.
+
+## From v0.55.2 to v0.56.0
+
+### [The counts of a Tyler fit](@id migration-next-tyler-counts)
+
+`TylerCovariance` gains the field `iters`, the largest number of iterations of the fit, 1000 by default. `TylerShrinkage` gains the field `n_steps`, the number of bisection steps of a search of the intensity, 10 by default. The defaults are the numbers of the previous release, so no result moves.
+
+| Before | Now |
+| --- | --- |
+| A rule of your own for `TylerShrinkage` implements `tyler_intensity(rule, alg, W, w, centre)` | It implements `tyler_intensity(rule, alg, W, w, centre, counts)`. `counts` is a `PortfolioOptimisers.TylerCounts`, which holds `iters` and `n_steps`. A rule that solves no shape and does no search ignores it |
+| A rule of your own for the `joint_fit` of `ConditionNumberIntensity` implements `joint_rule_fit(rule, cn, alg, W, w)` | It implements `joint_rule_fit(rule, cn, alg, W, w, counts)`, and passes `counts` to `tyler_intensity` |
+| The positional constructor of `TylerCovariance` takes `me`, `ve`, `shr`, `w`, `q` and `cache` | It takes `iters` after `shr`. The keyword constructor takes it with its default |
+| The positional constructor of `TylerShrinkage` takes `alg`, `tgt` and `intensity` | It takes `n_steps` after `intensity`. The keyword constructor takes it with its default |
+
+The fit passes `counts` in every call, so a rule that has only the method of the previous release raises a `MethodError`.
+
+Before:
+
+```julia
+struct MyIntensity <: PortfolioOptimisers.AbstractRobustShrinkageIntensity end
+function PortfolioOptimisers.tyler_intensity(::MyIntensity,
+                                             ::PortfolioOptimisers.AbstractTylerShrinkageAlgorithm,
+                                             W, w, centre)
+    return 0.3
+end
+```
+
+Now:
+
+```julia
+struct MyIntensity <: PortfolioOptimisers.AbstractRobustShrinkageIntensity end
+function PortfolioOptimisers.tyler_intensity(::MyIntensity,
+                                             ::PortfolioOptimisers.AbstractTylerShrinkageAlgorithm,
+                                             W, w, centre, counts)
+    return 0.3
+end
+ce = TylerCovariance(; iters = 5000, shr = TylerShrinkage(; n_steps = 15))
+```
+
+### [The counts of an MCD, an S and an MM fit](@id migration-next-robust-counts)
+
+`MCDCovariance`, `SCovariance` and `BisquareReweighting` gain the field `iters`, the largest number of steps of the fit. `SCovariance` gains the field `scale_iters` too. The defaults are the numbers of the previous release, so no result moves:
+
+- `MCDCovariance(; iters = 200)` limits the concentration steps from each start of the search.
+- `SCovariance(; iters = 1000)` limits the I-steps from each start of the search.
+- `SCovariance(; scale_iters = 1000)` limits the steps of each M-scale. The M-scale ranks the starts of the search, so a small number can make the search keep another start.
+- `BisquareReweighting(; iters = 1000)` limits the steps of the M-step, in an `MMCovariance` and in an `MCDCovariance` that reweights with it.
+
+An `MMCovariance` has no field of its own. The fields of its `s` limit the first part, and the `iters` of its `rw` limits the second part.
+
+| Before | Now |
+| --- | --- |
+| The positional constructor of `MCDCovariance` takes `me`, `alg`, `exact_fit`, `alpha`, `shr`, `ssc`, `rw`, `q` and `cache` | It takes `iters` after `exact_fit`. The keyword constructor takes it with its default |
+| The positional constructor of `SCovariance` takes `me`, `rho`, `bdp`, `alg`, `degenerate`, `q` and `cache` | It takes `iters` and `scale_iters` after `degenerate`. The keyword constructor takes them with their defaults |
+| The positional constructor of `BisquareReweighting` takes `eff` and `target` | It takes `iters` after `target`. The keyword constructor takes it with its default |
+| A search of your own calls `mcd_csteps` in its `mcd_refine`, and reads `(idx, obj)` | `mcd_csteps` returns `(idx, obj, done)`. `done` states whether the steps converged. Code that takes the `last` of the tuple takes its second entry instead |
+| A search of your own implements `s_refine(alg, rho, X, starts, fixed, k, b, degenerate)` | It implements `s_refine(alg, rho, X, starts, fixed, k, b, scale_iters, degenerate)`. The fit does not call the old method, and it then keeps every start without an error |
+| `s_isteps(rho, X, mu, S, fixed, k, b, maxsteps, degenerate)` returns `(mu, V, s, done)` | `s_isteps(rho, X, mu, S, fixed, k, b, maxsteps, scale_iters, degenerate)` returns `(mu, V, s, done, sdone)`. `sdone` states whether the M-scale converged. A search of your own passes the `scale_iters` that its `s_refine` gets |
+
+An MCD fit whose concentration steps do not converge in `iters` steps now warns. The previous release returned the last subset without a warning. A fit at the default reaches 200 steps only in a rare case. An S fit warns in the same way when the M-scale of a start does not converge in `scale_iters` steps.
+
+Before:
+
+```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), DropDegenerateStart(), 0.975, nothing)
+```
+
+Now:
+
+```julia
+ce = SCovariance(nothing, RockeRho(), 0.5, DetS(), DropDegenerateStart(), 1000, 1000,
+                 0.975, nothing)
+ce = MMCovariance(; s = SCovariance(; iters = 5000), rw = BisquareReweighting(; iters = 5000))
+```
+
+### [A weighted Tyler fit with no fixed centre](@id migration-next-tyler-weighted-joint-fit)
+
+A `TylerCovariance` with no fixed centre (`me = nothing`) solves the location with the shape. With unequal observation weights, the shape about the joint location exists only above the intensity `1 - (W - w_max)/(p w_max)`, where `W` is the total weight and `w_max` the largest weight. Below the exact intensity, which also reads the data, the iterations converged on the observation of the largest weight, and the shape depended on rounding. The calls below returned a value in the previous release and now raise. With equal weights, only the second one can raise.
+
+- **A fixed intensity of `PenalisedShrinkage` at or below the new bound** raises a `DomainError` that names the bound, before the fit. The previous release refused only the intensities at or below `max(1 - W/(p w_max), 1 - (n - 1)/p)`, and with more observations than assets only the first term. Between the two bounds it could return a fit on the observation of the largest weight. A prior reads the cause before its fit and gives the `NaN` estimate.
+- **A fixed intensity at which the joint location converges or stalls on an observation, or on a run of equal observations, that the others do not hold in balance** raises a `SingularFitError` that names the cause, with either form of the shrinkage. So does `ConditionNumberIntensity(; joint_fit = nothing)` on such a fit. The previous release returned the fit on that observation, after a warning that the fixed point did not converge when the iterations stalled. Fix the centre with `me`, or use a larger intensity.
+- **`TylerCovariance` with no shrinkage (`shr = nothing`)** raises a `DomainError` before the fit when the weights give one observation too large a share: about the joint location when `W - w_max < p w_max`, and about a fixed centre when `W <= p w_max`. The previous release could warn that the fit did not converge and return the last iterate. A prior reads the cause before its fit.
+
+`OracleIntensity` with `PenalisedShrinkage` and a fixed centre (`me`) also raises in a new case: a `SingularFitError` when its intensity is at or below the bound of a line through the centre. A run of equal rows away from the centre gives such a line, such as days with no return about a centre at the median. Its bound is `1 - W'/(p w_L)`, where `w_L` is the weight of the run and `W'` the weight of the observations away from the centre. The previous release read its pilot from the Tyler shape. That shape does not exist once the run holds a share of `1/p` of the weight, and the rule returned an intensity near one. A prior catches the error and gives the `NaN` estimate. Use another rule, such as `ConditionNumberIntensity()`, or the joint location with `me = nothing`.

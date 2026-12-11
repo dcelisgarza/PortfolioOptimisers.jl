@@ -13,7 +13,7 @@ To implement a new search, subtype `AbstractSAlgorithm`, keep each parameter in 
 
 The fit does I-steps from each start until the estimate does not change. A search with many starts can keep a part of them first, with one more method:
 
-  - `PortfolioOptimisers.s_refine(alg, rho::AbstractSRho, X::MatNum, starts, fixed::Bool, k::Number, b::Number, degenerate::Option{<:AbstractDegenerateStartRule}) -> Vector{Tuple{VecNum, MatNum}}`: Returns the starts from which the fit does I-steps until the estimate does not change. `degenerate` is the rule for a degenerate start. A method that does I-steps calls `PortfolioOptimisers.s_isteps` and passes `degenerate` to it, so that the rule of the fit holds in the refinement. The default returns `starts`.
+  - `PortfolioOptimisers.s_refine(alg, rho::AbstractSRho, X::MatNum, starts, fixed::Bool, k::Number, b::Number, scale_iters::Integer, degenerate::Option{<:AbstractDegenerateStartRule}) -> Vector{Tuple{VecNum, MatNum}}`: Returns the starts from which the fit does I-steps until the estimate does not change. `scale_iters` is the largest number of steps of an M-scale, and `degenerate` is the rule for a degenerate start. A method that does I-steps calls `PortfolioOptimisers.s_isteps` and passes both to it, so that the settings of the fit hold in the refinement. The default returns `starts`.
 
 # Related
 
@@ -191,11 +191,12 @@ Keywords correspond to the struct's fields. `ce` can hold a [`TimeDependent`](@r
 julia> RobustStartS(; ce = TylerCovariance())
 RobustStartS
   ce ┼ TylerCovariance
-     │    me ┼ nothing
-     │    ve ┼ nothing
-     │   shr ┼ nothing
-     │     w ┼ nothing
-     │     q ┴ Float64: 0.975
+     │      me ┼ nothing
+     │      ve ┼ nothing
+     │     shr ┼ nothing
+     │   iters ┼ Int64: 1000
+     │       w ┼ nothing
+     │       q ┴ Float64: 0.975
 ```
 
 # Related
@@ -223,20 +224,6 @@ end
 function time_dependent_field_defaults(::Type{<:RobustStartS})::NamedTuple
     return (; ce = MCDCovariance())
 end
-"""
-    S_MAX_ITER
-
-The largest number of iterations of one fixed point of an S or MM fit, 1000.
-
-The I-steps of [`s_isteps`](@ref), the steps of the M-scale of [`m_scale`](@ref), and the steps of the M-step of [`bisquare_mstep`](@ref) each stop at this bound. Take a year of daily returns of 20 assets. From each start of [`DetS`](@ref), [`BisquareRho`](@ref) converges in about 15 I-steps, and [`RockeRho`](@ref) in 30 to 110. A window can hold only a few observations more than assets. The I-steps of [`RockeRho`](@ref) can then converge slowly and stop at the bound, with the warning of [`s_search`](@ref).
-
-# Related
-
-  - [`s_isteps`](@ref)
-  - [`m_scale`](@ref)
-  - [`bisquare_mstep`](@ref)
-"""
-const S_MAX_ITER = 1000
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -320,8 +307,8 @@ Estimates the location and the covariance of the returns with an S estimator, wh
 The S estimator of [davies1987](@cite) takes the location ``\\boldsymbol{\\mu}`` and the shape ``\\mathbf{V}`` of determinant one that make the M-scale ``s`` of the squared distances smallest. The covariance is ``s \\mathbf{V}``. The rho function `rho` is bounded, so a share of outliers below the breakdown point `bdp` cannot move the estimate without bound. Each observation has the continuous weight of the rho function, see [`srho_weight`](@ref), so an outlier has a weight near zero and the estimate needs no hard cut-off. The estimate goes through these steps:
 
  1. The search `alg` finds the starts, see [`DetS`](@ref), [`FastS`](@ref) and [`RobustStartS`](@ref).
- 2. The I-steps of [`s_isteps`](@ref) improve each start until it does not change. A start whose weights keep too few observations is degenerate, and the rule `degenerate` states what the search does with it, see [`AbstractDegenerateStartRule`](@ref).
- 3. The fit keeps the estimate with the smallest M-scale, and multiplies its covariance by the consistency factor of the rho function, see [`s_consistency`](@ref). The factor is one for [`BisquareRho`](@ref).
+ 2. The I-steps of [`s_isteps`](@ref) improve each start until it does not change, at most `iters` of them. A start whose weights keep too few observations is degenerate, and the rule `degenerate` states what the search does with it, see [`AbstractDegenerateStartRule`](@ref).
+ 3. The fit keeps the estimate with the smallest M-scale, see [`m_scale`](@ref), and multiplies its covariance by the consistency factor of the rho function, see [`s_consistency`](@ref). The factor is one for [`BisquareRho`](@ref).
 
 With many assets, [`RockeRho`](@ref) gives a better balance of efficiency and resistance than the bisquare rho.
 
@@ -368,6 +355,8 @@ $(DocStringExtensions.FIELDS)
         bdp::TD{<:Number} = 0.5,
         alg::TD{<:AbstractSAlgorithm} = DetS(),
         degenerate::TD_Option{<:AbstractDegenerateStartRule} = DropDegenerateStart(),
+        iters::TD{<:Integer} = 1000,
+        scale_iters::TD{<:Integer} = 1000,
         q::TD{<:Number} = 0.975,
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> SCovariance
@@ -376,6 +365,8 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_O
 
 ## Validation
 
+  - `iters` is positive.
+  - `scale_iters` is positive.
   - `0 < bdp <= 1/2`.
   - `0 < q < 1`.
 
@@ -402,13 +393,15 @@ Each entry of a schedule meets the rules, see [`assert_time_dependent_substituti
 ```jldoctest
 julia> SCovariance()
 SCovariance
-          me ┼ nothing
-         rho ┼ BisquareRho
-             │   rhs ┴ FiniteSampleRightSide()
-         bdp ┼ Float64: 0.5
-         alg ┼ DetS()
-  degenerate ┼ DropDegenerateStart()
-           q ┴ Float64: 0.975
+           me ┼ nothing
+          rho ┼ BisquareRho
+              │   rhs ┴ FiniteSampleRightSide()
+          bdp ┼ Float64: 0.5
+          alg ┼ DetS()
+   degenerate ┼ DropDegenerateStart()
+        iters ┼ Int64: 1000
+  scale_iters ┼ Int64: 1000
+            q ┴ Float64: 0.975
 ```
 
 # Related
@@ -452,6 +445,14 @@ SCovariance
     """
     degenerate
     """
+    $(field_dict[:s_iters])
+    """
+    iters
+    """
+    $(field_dict[:scale_iters])
+    """
+    scale_iters
+    """
     $(field_dict[:rob_q])
     """
     q
@@ -463,30 +464,40 @@ SCovariance
                          rho::TD{<:AbstractSRho}, bdp::TD{<:Number},
                          alg::TD{<:AbstractSAlgorithm},
                          degenerate::TD_Option{<:AbstractDegenerateStartRule},
-                         q::TD{<:Number}, cache::Option{<:AbstractPartialFitState})
+                         iters::TD{<:Integer}, scale_iters::TD{<:Integer}, q::TD{<:Number},
+                         cache::Option{<:AbstractPartialFitState})
+        assert_nonempty_gt0_finite_val(iters, :iters)
+        assert_nonempty_gt0_finite_val(scale_iters, :scale_iters)
         if !isa(bdp, TimeDependent)
             @argcheck(zero(bdp) < bdp <= one(bdp) / 2,
                       DomainError(bdp, "`bdp` must be in (0, 1/2], got $bdp"))
         end
         assert_open_probability(q, :q)
         assert_time_dependent_substitution(SCovariance,
-                                           (; me, rho, bdp, alg, degenerate, q, cache),
+                                           (; me, rho, bdp, alg, degenerate, iters,
+                                            scale_iters, q, cache),
                                            time_dependent_field_defaults(SCovariance))
         return new{typeof(me), typeof(rho), typeof(bdp), typeof(alg), typeof(degenerate),
-                   typeof(q), typeof(cache)}(me, rho, bdp, alg, degenerate, q, cache)
+                   typeof(iters), typeof(scale_iters), typeof(q), typeof(cache)}(me, rho,
+                                                                                 bdp, alg,
+                                                                                 degenerate,
+                                                                                 iters,
+                                                                                 scale_iters,
+                                                                                 q, cache)
     end
 end
 function SCovariance(; me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
                      rho::TD{<:AbstractSRho} = BisquareRho(), bdp::TD{<:Number} = 0.5,
                      alg::TD{<:AbstractSAlgorithm} = DetS(),
                      degenerate::TD_Option{<:AbstractDegenerateStartRule} = DropDegenerateStart(),
+                     iters::TD{<:Integer} = 1000, scale_iters::TD{<:Integer} = 1000,
                      q::TD{<:Number} = 0.975,
                      cache::Option{<:AbstractPartialFitState} = nothing)::SCovariance
-    return SCovariance(me, rho, bdp, alg, degenerate, q, cache)
+    return SCovariance(me, rho, bdp, alg, degenerate, iters, scale_iters, q, cache)
 end
 function time_dependent_field_defaults(::Type{<:SCovariance})::NamedTuple
     return (; rho = BisquareRho(), bdp = 0.5, alg = DetS(),
-            degenerate = DropDegenerateStart(), q = 0.975)
+            degenerate = DropDegenerateStart(), iters = 1000, scale_iters = 1000, q = 0.975)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -501,14 +512,16 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The names of the fields to render, `(:me, :rho, :bdp, :alg, :degenerate, :q)`.
+  - `fields::Tuple`: The names of the fields to render, `(:me, :rho, :bdp, :alg, :degenerate, :iters, :scale_iters, :q)`.
 
 # Related
 
   - [`SCovariance`](@ref)
   - [`show_fields`](@ref)
 """
-show_fields(::SCovariance) = (:me, :rho, :bdp, :alg, :degenerate, :q)
+function show_fields(::SCovariance)
+    return (:me, :rho, :bdp, :alg, :degenerate, :iters, :scale_iters, :q)
+end
 """
     StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
         -> RobustCovarianceResult
@@ -572,7 +585,8 @@ function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing,
         throw(DomainError((n, p), msg))
     end
     centre = robust_centre(ce.me, X; mean = mean, kwargs...)
-    mu, V, s = s_search(ce.alg, ce.rho, X, centre, h, k, b, S_MAX_ITER, ce.degenerate)
+    mu, V, s = s_search(ce.alg, ce.rho, X, centre, h, k, b, ce.iters, ce.scale_iters,
+                        ce.degenerate)
     return srho_fit(ce.rho, X, mu, s * V, k, ce.q)
 end
 """
@@ -768,7 +782,7 @@ function srho_fit(rho::AbstractSRho, X::MatNum, mu::VecNum, sigma::MatNum, k::Nu
 end
 """
     s_search(alg::AbstractSAlgorithm, rho::AbstractSRho, X::MatNum, centre::Option{<:VecNum},
-             h::Integer, k::Number, b::Number, maxsteps::Integer,
+             h::Integer, k::Number, b::Number, maxsteps::Integer, scale_iters::Integer,
              degenerate::Option{<:AbstractDegenerateStartRule}) -> Tuple{VecNum, MatNum, Number}
 
 Returns the location, the shape of determinant one and the M-scale of the best estimate that the search `alg` finds.
@@ -777,7 +791,7 @@ Returns the location, the shape of determinant one and the M-scale of the best e
 
  1. Take the starts with [`s_starts`](@ref), and keep the best of a search with many starts with [`s_refine`](@ref).
  2. Do at most `maxsteps` I-steps from each start with [`s_isteps`](@ref), until the estimate does not change.
- 3. Return the estimate with the smallest M-scale. The first start wins a tie. The rule `degenerate` gives the M-scale of a degenerate start, see [`AbstractDegenerateStartRule`](@ref). Warn when the estimate did not converge.
+ 3. Return the estimate with the smallest M-scale. The first start wins a tie. The rule `degenerate` gives the M-scale of a degenerate start, see [`AbstractDegenerateStartRule`](@ref). Warn when the I-steps of the estimate did not converge. [`warn_m_scale`](@ref) warns about the M-scales of the starts.
 
 # Arguments
 
@@ -788,7 +802,8 @@ Returns the location, the shape of determinant one and the M-scale of the best e
   - `h`: The size of a start subset.
   - `k`: The tuning constant of the rho function.
   - `b`: The right side of the equation of the M-scale.
-  - `maxsteps`: The largest number of I-steps from one start, [`S_MAX_ITER`](@ref) in a fit.
+  - `maxsteps`: The largest number of I-steps from one start, the field `iters` of [`SCovariance`](@ref).
+  - $(arg_dict[:scale_iters])
   - `degenerate`: The rule for a degenerate start, or `nothing`.
 
 # Validation
@@ -806,19 +821,51 @@ Returns the location, the shape of determinant one and the M-scale of the best e
 """
 function s_search(alg::AbstractSAlgorithm, rho::AbstractSRho, X::MatNum,
                   centre::Option{<:VecNum}, h::Integer, k::Number, b::Number,
-                  maxsteps::Integer, degenerate::Option{<:AbstractDegenerateStartRule})
+                  maxsteps::Integer, scale_iters::Integer,
+                  degenerate::Option{<:AbstractDegenerateStartRule})
     fixed = !isnothing(centre)
-    starts = s_refine(alg, rho, X, s_starts(alg, X, centre, h), fixed, k, b, degenerate)
-    fits = [s_isteps(rho, X, mu, S, fixed, k, b, maxsteps, degenerate)
+    starts = s_refine(alg, rho, X, s_starts(alg, X, centre, h), fixed, k, b, scale_iters,
+                      degenerate)
+    fits = [s_isteps(rho, X, mu, S, fixed, k, b, maxsteps, scale_iters, degenerate)
             for (mu, S) in starts]
+    warn_m_scale(fits, scale_iters)
     mu, V, s, done = fits[argmin(map(f -> f[3], fits))]
     @argcheck(isfinite(s),
               SingularFitError("every start of the S search reaches weights that keep no more than p observations, so their weighted scatter is singular. `RockeRho` gives this on a window that is short against the number p of assets. Use `BisquareRho` or a longer window"))
     if !done
-        @warn("The I-steps of the S estimate did not converge in $(maxsteps) steps. The last iterate is returned.",
+        @warn("The I-steps of the S estimate did not converge in $(maxsteps) steps, the field `iters` of `SCovariance`. The last iterate is returned.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return mu, V, s
+end
+"""
+    warn_m_scale(runs::AbstractVector{<:Tuple}, scale_iters::Integer) -> Nothing
+
+Warns when the M-scale of a start of a search did not converge in `scale_iters` steps.
+
+A search compares the M-scales of its starts. An M-scale that did not converge can make the search keep another start, so the function reads the last M-scale of each start. The M-scales before it rank nothing, and each one is the start of the next. A start that the search drops as degenerate counts too. An M-scale that did not converge gives wrong weights, and they can make a start degenerate.
+
+# Arguments
+
+  - `runs`: The results of [`s_isteps`](@ref), one for each start.
+  - $(arg_dict[:scale_iters])
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`s_search`](@ref)
+  - [`s_refine`](@ref)
+  - [`m_scale`](@ref)
+"""
+function warn_m_scale(runs::AbstractVector{<:Tuple}, scale_iters::Integer)
+    if !all(r -> r[5], runs)
+        @warn("The M-scale of a start of the S estimate did not converge in $(scale_iters) steps, the field `scale_iters` of `SCovariance`. The search takes its last value, so it can keep another start.",
+              maxlog = log_limit(:warn), _id = @log_id())
+    end
+    return nothing
 end
 """
     s_starts(alg::DetS, X::MatNum, centre::Option{<:VecNum}, h::Integer) -> Vector{Tuple{VecNum, MatNum}}
@@ -898,15 +945,15 @@ function fasts_random_start(rng::Random.AbstractRNG, X::MatNum, centre::Option{<
 end
 """
     s_refine(alg::AbstractSAlgorithm, rho::AbstractSRho, X::MatNum, starts, fixed::Bool,
-             k::Number, b::Number, degenerate::Option{<:AbstractDegenerateStartRule})
-        -> Vector{Tuple{VecNum, MatNum}}
+             k::Number, b::Number, scale_iters::Integer,
+             degenerate::Option{<:AbstractDegenerateStartRule}) -> Vector{Tuple{VecNum, MatNum}}
     s_refine(alg::FastS, rho::AbstractSRho, X::MatNum, starts, fixed::Bool,
-             k::Number, b::Number, degenerate::Option{<:AbstractDegenerateStartRule})
-        -> Vector{Tuple{VecNum, MatNum}}
+             k::Number, b::Number, scale_iters::Integer,
+             degenerate::Option{<:AbstractDegenerateStartRule}) -> Vector{Tuple{VecNum, MatNum}}
 
 Keeps the best starts of a search.
 
-The default method keeps every start. The [`FastS`](@ref) method does `alg.n_refine` I-steps from each start with [`s_isteps`](@ref), and returns the `alg.n_best` estimates with the smallest M-scales, in increasing order of the scale.
+The default method keeps every start. The [`FastS`](@ref) method does `alg.n_refine` I-steps from each start with [`s_isteps`](@ref), and returns the `alg.n_best` estimates with the smallest M-scales, in increasing order of the scale. It warns when an M-scale did not converge, see [`warn_m_scale`](@ref).
 
 # Arguments
 
@@ -917,6 +964,7 @@ The default method keeps every start. The [`FastS`](@ref) method does `alg.n_ref
   - `fixed`: Whether the centre is fixed.
   - `k`: The tuning constant of the rho function.
   - `b`: The right side of the equation of the M-scale.
+  - $(arg_dict[:scale_iters])
   - `degenerate`: The rule for a degenerate start, or `nothing`.
 
 # Returns
@@ -929,21 +977,23 @@ The default method keeps every start. The [`FastS`](@ref) method does `alg.n_ref
   - [`s_search`](@ref)
 """
 function s_refine(::AbstractSAlgorithm, ::AbstractSRho, ::MatNum, starts, ::Bool, ::Number,
-                  ::Number, ::Option{<:AbstractDegenerateStartRule})
+                  ::Number, ::Integer, ::Option{<:AbstractDegenerateStartRule})
     return starts
 end
 function s_refine(alg::FastS, rho::AbstractSRho, X::MatNum, starts, fixed::Bool, k::Number,
-                  b::Number, degenerate::Option{<:AbstractDegenerateStartRule})
-    runs = [s_isteps(rho, X, mu, S, fixed, k, b, alg.n_refine, degenerate)
+                  b::Number, scale_iters::Integer,
+                  degenerate::Option{<:AbstractDegenerateStartRule})
+    runs = [s_isteps(rho, X, mu, S, fixed, k, b, alg.n_refine, scale_iters, degenerate)
             for (mu, S) in starts]
+    warn_m_scale(runs, scale_iters)
     best = nearest_positions(map(r -> r[3], runs), min(alg.n_best, length(runs)))
     return [(runs[i][1], runs[i][2]) for i in best]
 end
 """
     s_isteps(rho::AbstractSRho, X::MatNum, mu::VecNum, S::MatNum, fixed::Bool, k::Number,
-             b::Number, maxsteps::Integer,
+             b::Number, maxsteps::Integer, scale_iters::Integer,
              degenerate::Option{<:AbstractDegenerateStartRule})
-        -> Tuple{VecNum, MatNum, Number, Bool}
+        -> Tuple{VecNum, MatNum, Number, Bool, Bool}
 
 Does I-steps of an S estimate from the location `mu` and the scatter `S`.
 
@@ -951,13 +1001,15 @@ An I-step is a step of the fixed-point equations of [lopuhaa1989](@cite). These 
 
 For a rho function that is concave in ``t``, such as [`BisquareRho`](@ref), the step does not increase the M-scale. [`RockeRho`](@ref) is convex below ``t = 1``. A whole step can raise its M-scale, and whole steps can settle on a cycle of period two. [`s_descent_step`](@ref) then halves the step until the M-scale falls. The M-scale of the iterates thus does not rise.
 
+Take a year of daily returns of 20 assets. From each start of [`DetS`](@ref), [`BisquareRho`](@ref) converges in about 15 I-steps, and [`RockeRho`](@ref) in 30 to 110. A window can hold only a few observations more than assets. The I-steps of [`RockeRho`](@ref) can then converge slowly and stop at `maxsteps`, with the warning of [`s_search`](@ref).
+
 The search keeps the start with the smallest M-scale. The steps stop in three cases:
 
   - The relative change of the shape and the change of the location in the metric of the scatter are both below `sqrt(eps)`.
   - No step lowers the M-scale.
   - The function did `maxsteps` steps.
 
-A method of [`s_refine`](@ref) for a search of the user calls this function, and passes the `degenerate` that it gets.
+A method of [`s_refine`](@ref) for a search of the user calls this function, and passes the `scale_iters` and the `degenerate` that it gets.
 
 # Algorithm
 
@@ -977,6 +1029,7 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
   - `k`: The tuning constant of the rho function.
   - `b`: The right side of the equation of the M-scale.
   - `maxsteps`: The largest number of steps.
+  - $(arg_dict[:scale_iters])
   - `degenerate`: The rule for a degenerate start, or `nothing`.
 
 # Validation
@@ -985,7 +1038,7 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
 
 # Returns
 
-  - `(mu, V, s, done)`: The location, the shape of determinant one, the M-scale, and whether the steps converged. A degenerate start has the M-scale that `degenerate` gives it, `Inf` for [`DropDegenerateStart`](@ref).
+  - `(mu, V, s, done, sdone)`: The location, the shape of determinant one, the M-scale, whether the steps converged, and whether the M-scale converged, see [`m_scale`](@ref). A degenerate start has the M-scale that `degenerate` gives it, `Inf` for [`DropDegenerateStart`](@ref).
 
 # Related
 
@@ -1000,37 +1053,37 @@ A method of [`s_refine`](@ref) for a search of the user calls this function, and
   - $(ref_dict[:lopuhaa1989]) Not read. The fixed point agrees with the R package `rrcov`, version 1.7-7.
 """
 function s_isteps(rho::AbstractSRho, X::MatNum, mu::VecNum, S::MatNum, fixed::Bool,
-                  k::Number, b::Number, maxsteps::Integer,
+                  k::Number, b::Number, maxsteps::Integer, scale_iters::Integer,
                   degenerate::Option{<:AbstractDegenerateStartRule})
     V = unit_determinant!(copy(S))
     t = squared_distances(X, mu, V)
-    s = m_scale(rho, t, k, b, Statistics.median(t))
+    s, sdone = m_scale(rho, t, k, b, Statistics.median(t), scale_iters)
     tol = sqrt(eps(real(eltype(V))))
     for _ in 1:maxsteps
         w = srho_weight.(Ref(rho), t ./ s, k)
         if count(!iszero, w) < size(X, 2) + !fixed
-            return mu, V, degenerate_start_scale(degenerate, s), false
+            return mu, V, degenerate_start_scale(degenerate, s), false, sdone
         end
         mun, Vn = weighted_shape(X, w, mu, fixed)
         done = shape_converged(mu, V, mun, Vn, s, tol)
-        step = s_descent_step(rho, X, (mu, V, s), (mun, Vn), k, b, done, tol)
+        step = s_descent_step(rho, X, (mu, V, s), (mun, Vn), k, b, scale_iters, done, tol)
         # No step along the I-step lowers the M-scale by more than the tolerance of the test
         # of convergence, so the estimate is a minimum of the M-scale.
         if isnothing(step)
-            return mu, V, s, true
+            return mu, V, s, true, sdone
         end
-        mu, V, t, s = step
+        mu, V, t, s, sdone = step
         if done
-            return mu, V, s, true
+            return mu, V, s, true, sdone
         end
     end
-    return mu, V, s, false
+    return mu, V, s, false, sdone
 end
 """
     s_descent_step(rho::AbstractSRho, X::MatNum, cur::Tuple, new::Tuple, k::Number,
-                   b::Number, done::Bool, tol::Number) -> Tuple
+                   b::Number, scale_iters::Integer, done::Bool, tol::Number) -> Tuple
     s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Number, b::Number,
-                   done::Bool, tol::Number) -> Option{<:Tuple}
+                   scale_iters::Integer, done::Bool, tol::Number) -> Option{<:Tuple}
 
 Returns the iterate of [`s_isteps`](@ref) after one I-step, with its squared distances and its M-scale.
 
@@ -1053,12 +1106,13 @@ The I-step of a rho function that is concave in ``t``, such as [`BisquareRho`](@
   - `new`: The location and the shape of determinant one of the I-step.
   - `k`: The tuning constant of the rho function.
   - `b`: The right side of the equation of the M-scale.
+  - $(arg_dict[:scale_iters])
   - `done`: Whether the I-step passed the test of convergence.
   - `tol`: The tolerance of the test of convergence.
 
 # Returns
 
-  - `step::Option{<:Tuple}`: The location, the shape, the squared distances and the M-scale of the new iterate, or `nothing` when no step lowers the M-scale.
+  - `step::Option{<:Tuple}`: The location, the shape, the squared distances and the M-scale of the new iterate, and whether the M-scale converged. `nothing` when no step lowers the M-scale.
 
 # Related
 
@@ -1067,19 +1121,20 @@ The I-step of a rho function that is concave in ``t``, such as [`BisquareRho`](@
   - [`m_scale`](@ref)
 """
 function s_descent_step(rho::AbstractSRho, X::MatNum, cur::Tuple, new::Tuple, k::Number,
-                        b::Number, ::Bool, ::Number)
+                        b::Number, scale_iters::Integer, ::Bool, ::Number)
     mun, Vn = new
     t = squared_distances(X, mun, Vn)
-    return mun, Vn, t, m_scale(rho, t, k, b, cur[3])
+    s, sdone = m_scale(rho, t, k, b, cur[3], scale_iters)
+    return mun, Vn, t, s, sdone
 end
 function s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Number,
-                        b::Number, done::Bool, tol::Number)
+                        b::Number, scale_iters::Integer, done::Bool, tol::Number)
     mu, V, s = cur
     mun, Vn = new
     t = squared_distances(X, mun, Vn)
-    sn = m_scale(rho, t, k, b, s)
+    sn, sdone = m_scale(rho, t, k, b, s, scale_iters)
     if done || sn <= s
-        return mun, Vn, t, sn
+        return mun, Vn, t, sn, sdone
     end
     a = one(s) / 2
     while true
@@ -1089,9 +1144,9 @@ function s_descent_step(rho::RockeRho, X::MatNum, cur::Tuple, new::Tuple, k::Num
             return nothing
         end
         ta = squared_distances(X, mua, Va)
-        sa = m_scale(rho, ta, k, b, s)
+        sa, sdone = m_scale(rho, ta, k, b, s, scale_iters)
         if sa < s
-            return mua, Va, ta, sa
+            return mua, Va, ta, sa, sdone
         end
         a /= 2
     end
