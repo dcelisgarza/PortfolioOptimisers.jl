@@ -42,6 +42,7 @@ const RBS_MIP = Solver(; name = :pajarito,
                                                                                         "verbose" =>
                                                                                             false)),
                        check_sol = (; allow_local = true, allow_almost = true))
+struct RBSOtherBudget <: PO.AbstractResolvedRiskBudgeting end
 # The share of the variance that each asset contributes. It is the same for the variance
 # and for the standard deviation, because the two differ by a power.
 rbs_share(w) = w .* (RBS_PR.sigma * w) ./ dot(w, RBS_PR.sigma * w)
@@ -281,6 +282,11 @@ end
     # feasible book failed.
     N, cap, lt = 40, 0.035, 0.005
     X = 0.01 .* randn(StableRNG(1), 200, N) .* range(0.5, 2.0; length = N)' .+ 0.0005
+    # The unscaled weights of the book of inverse volatility, which has a geometric mean of
+    # one, over the `N` of equal weights (#2758).
+    sd = vec(std(X; dims = 1))
+    y = sum(inv, sd) * exp(mean(log, sd)) / N
+    @test 1 < y < 1.2
     rdk = ReturnsResult(; nx = ["a$i" for i in 1:N], X = X)
     slvk = Solver(; name = :pajarito,
                   solver = optimizer_with_attributes(Pajarito.Optimizer, "verbose" => false,
@@ -304,7 +310,7 @@ end
     end
     res = solve_k()
     @test isa(res.retcode, OptimisationSuccess)
-    @test res.model[:ss] == 400
+    @test res.model[:ss] ≈ 400 * y
     k = value(res.model[:k])
     @test 1000 * cap < k < 400
     @test isapprox(sum(res.w), 1; atol = 1e-6)
@@ -323,7 +329,7 @@ end
     # A small budget scales `k` up.
     res1 = solve_k(; bgt = 0.1, g = 0.1)
     @test isa(res1.retcode, OptimisationSuccess)
-    @test isapprox(res1.model[:ss], 4000)
+    @test isapprox(res1.model[:ss], 4000 * y)
     @test value(res1.model[:k]) > 400 - 1
     @test isapprox(10 * res1.w, res.w; rtol = 1e-3)
     # The formula: no ceiling on the sum of the weights reads a budget of one. A negative
@@ -336,7 +342,17 @@ end
         opt = JuMPOptimiser(; slv = slvk, bgt = bgt, sbgt = sbgt,
                             wb = WeightBounds(; lb = -1.0, ub = 1.0))
         attrs = PO.resolve_jump_optimiser(opt, rdk)
-        @test PO.risk_budgeting_scale_ceiling(RiskBudgeting(; opt = opt), attrs) ≈ v
+        rb = RiskBudgeting(; opt = opt)
+        rbr = PO.ResolvedAssetRiskBudgeting(; rkb = RiskBudget(; val = fill(1 / N, N)))
+        @test PO.risk_budgeting_scale_ceiling(rb, attrs, rbr) ≈ v * y
+        # The row of a factor budget reads the weights of the factors, so a factor basis
+        # with large entries gives a large book, and one with small entries keeps `N`.
+        for (b1, c) in ((1.0, 2), (0.1, 1), (-1e4, 1000))
+            frb = PO.ResolvedFactorRiskBudgeting(; rkb = RiskBudget(; val = [0.5, 0.5]),
+                                                 b1 = fill(b1, N, 2),
+                                                 rr = PO.Regression(; M = ones(N, 2)))
+            @test PO.risk_budgeting_scale_ceiling(rb, attrs, frb) ≈ c * v
+        end
     end
     # With no budget that sets the size of the book, a small cap sets it (#2309).
     for bgt in (nothing, BudgetRange(; lb = 0.01, ub = 1.0),
@@ -345,7 +361,7 @@ end
               lt = Threshold(; val = 1e-4))
         res1 = solve_k(; kw...)
         @test isa(res1.retcode, OptimisationSuccess)
-        @test res1.model[:ss] ≈ 10 * N / 0.04
+        @test res1.model[:ss] ≈ 10 * N * y / 0.04
         @test 10 * N < value(res1.model[:k]) < res1.model[:ss]
         @test all(x -> 1e-4 - 1e-7 <= x <= 1e-3 + 1e-7, res1.w)
     end
@@ -354,8 +370,9 @@ end
 @testset "RiskBudgeting sweep: the default big-M is the bound of the gated terms (#2373)" begin
     # With no budget, no row fixes `k`, so the solver moves it up toward the big-M. The old
     # constant, 1000 times the largest bound, left the rows of a long-short bundle so far
-    # above the gated terms that the solve failed with Pajarito (ADR 0021). The ceiling
-    # 10 N / 1 = 50 times the bound 10 is the constant now. The model with the old constant
+    # above the gated terms that the solve failed with Pajarito (ADR 0021). The ceiling,
+    # ten times the estimate of the gross size of the unscaled weights, times the bound 10
+    # is the constant now. The model with the old constant
     # is feasible, so another solver or version can solve it, and the test does not pin
     # that failure.
     th = Threshold(; val = 0.01)
@@ -365,8 +382,11 @@ end
     res = rbs_solve(MixedIntegerRiskBudgeting(); kw..., wb = wb)
     @test isa(res.retcode, OptimisationSuccess)
     @test PO.mip_indicators(res.model) isa PO.LongShortIndicators
-    @test res.model[:ss] == 500
-    @test value(res.model[:k]) < 500
+    sd = vec(std(RBS_X; dims = 1))
+    x = sqrt.(RBS_B) ./ sd
+    @test res.model[:ss] ≈ 100 * max(5, sum(x) / prod(x .^ (RBS_B / sum(RBS_B))))
+    @test 500 <= res.model[:ss] < 1000
+    @test value(res.model[:k]) < res.model[:ss]
     @test isapprox(rbs_share(res.w), RBS_B; atol = 5e-5)
     # The bounds do not bind, so the book takes the orthant of the book with no bound, where
     # an infinite bound keeps the fallback constant.
@@ -375,6 +395,75 @@ end
     @test free.model[:ss] == 1000
     z, zf = Int.(sign.(res.w)), Int.(sign.(free.w))
     @test z * z[1] == zf * zf[1]
+end
+
+@testset "RiskBudgeting sweep: the default big-M reads the volatilities (#2758)" begin
+    # Five assets of low volatility take almost the whole book, so the weights of the others
+    # are small and `k` is above ten times `N`. The gate rows held `k` at that constant, and
+    # the risk contributions were not equal, with no error.
+    sd = vcat(fill(1e-4, 5), fill(0.05, 5))
+    Z = randn(StableRNG(1), 200, 10)
+    Z = Matrix(qr(Z .- mean(Z; dims = 1)).Q)[:, 1:10] * sqrt(199)
+    rdv = ReturnsResult(; nx = ["a$i" for i in 1:10], X = Z .* sd' .+ 1e-4)
+    res = optimise(RiskBudgeting(; r = StandardDeviation(),
+                                 opt = JuMPOptimiser(; slv = RBS_MIP, so = 1e4,
+                                                     lt = Threshold(; val = 1e-5)),
+                                 rba = AssetRiskBudgeting(;
+                                                          alg = MixedIntegerRiskBudgeting())),
+                   rdv)
+    @test isa(res.retcode, OptimisationSuccess)
+    k = sum(inv, sd) * exp(mean(log, sd))
+    @test k > 100
+    @test isapprox(value(res.model[:k]), k; rtol = 1e-3)
+    @test res.model[:ss] ≈ 10 * k
+    @test isapprox(res.w, inv.(sd) / sum(inv, sd); rtol = 1e-3)
+    # The estimate reads the budget, leaves out an asset with no budget or no variance, and
+    # stays between `N` and 1000 times `N`.
+    est(b, s2) = PO.unscaled_book_estimate(PO.ResolvedAssetRiskBudgeting(;
+                                                                         rkb = RiskBudget(;
+                                                                                          val = b)),
+                                           PO.LowOrderPrior(;
+                                                            X = randn(StableRNG(2), 4,
+                                                                      length(s2)),
+                                                            mu = zeros(length(s2)),
+                                                            sigma = Diagonal(s2) +
+                                                                    zeros(length(s2),
+                                                                          length(s2))))
+    @test est([0.5, 0.5], [0.04, 0.04]) ≈ 2
+    x = sqrt.([0.9, 0.1]) ./ [0.05, 1e-4]
+    @test est([0.9, 0.1], [0.05, 1e-4] .^ 2) ≈ sum(x) / (x[1]^0.9 * x[2]^0.1) > 10
+    @test est([0.5, 0.5, 0.0], [0.04, 0.04, 1e-12]) ≈ 3
+    @test est([0.2, 0.4, 0.4], [0.0, 1.0, 1.0]) ≈ 3
+    @test est([0.5, 0.5], [1.0, 1e-16]) == 2000
+    @test est([0.5, 0.5], [0.0, 0.0]) == 2
+    # The logarithms keep the quotient of a budget and a small variance finite.
+    @test PO.unscaled_weights(Float32[0.5, 0.5], Float32[1.0f-40, 1.0f-40]) ≈ ones(2)
+    @test PO.unscaled_weights([0.5, 0.5], [0.04, 0.01]) ≈ [inv(sqrt(2)), sqrt(2)]
+    @test iszero(PO.unscaled_weights([0.0, 0.5], [0.04, 0.0]))
+    @test eltype(PO.unscaled_weights(Float32[0.5], Float32[0.04])) === Float32
+    # A type of budget that the library does not have gives `N`.
+    @test PO.unscaled_book_estimate(RBSOtherBudget(), RBS_PR) == 5
+end
+
+@testset "RiskBudgeting sweep: the default big-M reads the factor basis (#2758)" begin
+    # Factor returns in percent give loadings one hundred times smaller, so the same book
+    # has a `k` one hundred times larger. The gate rows cut it, and the solve failed.
+    cases = (; flag = (false, true), scale = (1, 100))
+    for flag in cases.flag
+        res1, res100 = map(cases.scale) do c
+            rdf = ReturnsResult(; nx = RBS_RD.nx, X = RBS_X, nf = RBS_RD.nf, F = c * RBS_F)
+            opt = JuMPOptimiser(; slv = RBS_MIP, so = 1e4, card = 5,
+                                wb = WeightBounds(; lb = -1.0, ub = 1.0), sbgt = 1.0)
+            rba = FactorRiskBudgeting(; rkb = RiskBudget(; val = [0.5, 0.5]), flag = flag)
+            return optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt, rba = rba),
+                            rdf)
+        end
+        @test isa(res1.retcode, OptimisationSuccess)
+        @test isa(res100.retcode, OptimisationSuccess)
+        @test isapprox(100 * value(res1.model[:k]), value(res100.model[:k]); rtol = 1e-2)
+        @test 10 * 5 < value(res100.model[:k]) < res100.model[:ss]
+        @test isapprox(res1.w, res100.w; rtol = 1e-2)
+    end
 end
 
 @testset "RiskBudgeting sweep: a row that reads the held bit of a short splits the bit (#2478)" begin

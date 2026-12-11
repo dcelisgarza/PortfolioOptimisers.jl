@@ -120,3 +120,35 @@ tolerance of the solver then leaves more of a gate open, and an outer approximat
 `10^4`, and it solved at every constant from `2` to `1000`. A first solve of the relaxation that
 reads `k` was refused too, because it costs a conic solve for each model, and the `k` of the
 relaxation is not the `k` of the mixed-integer solution.
+
+## Amendment (2026-12-11)
+
+Both ceilings read the volatilities of the assets (#2758). The gate rows cut each book with a `k`
+above the constant, and the solve returns a worse book with no message. A book that leans on assets
+of low volatility needs a `k` far above that of a broad book:
+
+- The ratio takes `tangency_excess_estimate` in place of the mean of the positive excess returns:
+  the excess return of the tangency book without correlations, when it is below that mean. An
+  asset with no variance takes the whole of that book.
+- In the risk form, the risk of the book fixes `k` and not its return. So a ratio whose return
+  terms can take that form also reads `tangency_risk_scale`, the `k` that the volatility of the
+  tangency book gives, and the ceiling takes the larger of the two.
+- The risk budget takes `unscaled_book_estimate` in place of `N`: the gross size of the unscaled
+  weights of inverse volatility, when it is above `N`. A factor budget reads its weights through
+  the factor basis, because factor returns in percent give a `k` one hundred times larger.
+
+Each estimate stays within `1000` times its value for a broad book, and it keeps the factor `10`. A
+larger factor for every book stays refused. At a constant of `10^6`, HiGHS held eight assets under a
+cardinality of five, through its integrality tolerance, and at `10^5` it gave the right book.
+
+When every asset earns more than the rate, a long-only book that invests all of the budget earns at
+least the smallest excess return, so the data prove a bound of `k`. The estimate of the ratio then
+gives a ceiling at or above that bound, so a linear constraint that holds the book in the asset of
+the smallest return keeps its solution. With no linear constraint, the best book is far from that
+asset, and this clause divides the mean by `100` at most. The constant is otherwise so far above
+`k` that the integrality tolerance of the solver opens a gate. The measurement took 258 windows of
+252 days of S&P 500 stocks, with the returns raised until the smallest mean was `1e-7`, and a
+cardinality of five. With a cap of `1000`, HiGHS at its default tolerance held a sixth asset in 6 of
+them, at up to `1.2 %` of the book. With `100`, it held five. A presolve of the bounds and of the
+linear constraints was refused, because it costs more than that case is worth, and a stated `ss`
+solves it.
