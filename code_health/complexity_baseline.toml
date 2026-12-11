@@ -5,7 +5,7 @@
 julia = "1.13.5"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "d4d8c96f98f"
+commit = "36ad29021fe"
 
 [file]
 "ext/PortfolioOptimisersGraphRecipesExt.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
@@ -387,7 +387,7 @@ commit = "d4d8c96f98f"
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl" = { cyc = 8, cog = 12, arg = 3, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/01_MIPIndicators.jl" = { cyc = 18, cog = 11, arg = 15, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/01_ReturnEstimators.jl" = { cyc = 5, cog = 4, arg = 6, macros = [] }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/02_ObjectiveFunctions.jl" = { cyc = 8, cog = 8, arg = 5, macros = [] }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/02_ObjectiveFunctions.jl" = { cyc = 8, cog = 9, arg = 7, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/03_ReturnConstraints.jl" = { cyc = 5, cog = 7, arg = 7, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { cyc = 6, cog = 5, arg = 8, macros = ["@propagatable"] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/04_WeightConstraints.jl" = { cyc = 7, cog = 11, arg = 6, macros = [] }

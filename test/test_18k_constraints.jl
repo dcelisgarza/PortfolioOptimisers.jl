@@ -1468,15 +1468,18 @@ end
     for cap in (0.5, 2.0)
         res = solve_ohf(; cap = cap, ohf = 5.0)
         @test isa(res.retcode, OptimisationSuccess)
-        @test res.model[:ss] ≈ 10 * 5.0 / mean(max.(prm.mu, 0)) * max(cap, 1)
+        e = PortfolioOptimisers.tangency_excess_estimate(prm.mu, prm.sigma, 1, 0,
+                                                         mean(max.(prm.mu, 0)), 100)
+        @test res.model[:ss] ≈ 10 * 5.0 / e * max(cap, 1)
         @test 500 < value(res.model[:k]) < res.model[:ss]
         cap == 0.5 && @test isapprox(res.w, base.w; atol = 1e-4)
     end
     # A rate that one asset of five exceeds makes the excess return small, and `k` large.
-    function ceil_k(obj, pr = prm; ret = ArithmeticReturn(; mu = pr.mu), g = 1)
+    function ceil_k(obj, pr = prm; ret = ArithmeticReturn(; mu = pr.mu), g = 1,
+                    risk_form = false, lcsr = nothing)
         m = JuMP.Model()
         pe.set_sdp_lift_corner!(m, obj, pr)
-        pe.set_maximum_ratio_scale_ceiling!(m, obj, ret, pr, g)
+        pe.set_maximum_ratio_scale_ceiling!(m, obj, ret, pr, g, risk_form, lcsr)
         return m[:k_ceil]
     end
     ohf = clamp(mean(abs, prm.mu), 1e-3, 1e3)
@@ -1506,6 +1509,30 @@ end
                  ret = [ArithmeticReturn(; mu = prm.mu, settings = st(1e-3)),
                         LogarithmicReturn()]) ≈ 1e4 * 1e-3 / e
     @test ceil_k(MaximumRatio(); ret = ArithmeticReturn(; mu = 0.5)) ≈ 10
+    # The risk of the book sets `k` in the risk form, and the estimate of it raises the
+    # ceiling to 1000 times the ceiling of a broad book at most. It is not below the ceiling
+    # of the return form, and with no asset above the rate it changes nothing.
+    ei, vi = max.(prm.mu, 0), diag(prm.sigma)
+    kr(ohf) = max(ohf, sqrt(ohf)) * sum(ei ./ vi) / sqrt(sum(ei .^ 2 ./ vi))
+    @test ceil_k(MaximumRatio(; ohf = 0.01); risk_form = true) ≈
+          10 * max(0.01 / e, kr(0.01)) >
+          11 * 0.01 / e
+    @test ceil_k(MaximumRatio(; ohf = 5.0); risk_form = true) ≈ 10 * max(5 / e, kr(5.0))
+    @test ceil_k(MaximumRatio(; ohf = 0.01); risk_form = true, g = 0.5) ≈
+          2 * ceil_k(MaximumRatio(; ohf = 0.01); risk_form = true)
+    @test ceil_k(MaximumRatio(; rf = 1.0); risk_form = true) == 10
+    pr0 = pe.LowOrderPrior(; X = prm.X, mu = prm.mu, sigma = prm.sigma * 1e-16)
+    @test ceil_k(MaximumRatio(), pr0; risk_form = true) ≈ 1e4 * ohf / e
+    # When each asset earns more than the rate, a linear constraint can hold the book in the
+    # asset of the smallest return, so the ceiling reaches its `k`. With no such constraint it
+    # reaches 100 times the ceiling of a broad book at most.
+    pru = pe.LowOrderPrior(; X = prm.X[:, 1:3], mu = [0.02, 0.02, 1.5e-5],
+                           sigma = Matrix(1.0I, 3, 3))
+    lc3 = LinearConstraint(;
+                           eq = pe.PartialLinearConstraint(; A = [1.0 1.0 0.0], B = [0.0]))
+    @test ceil_k(MaximumRatio(), pru) ≈ 1000
+    @test ceil_k(MaximumRatio(), pru; lcsr = lc3) ≈ 10 * mean(pru.mu) / 7.5e-5
+    @test ceil_k(MaximumRatio(), pru; lcsr = [lc3]) ≈ 10 * mean(pru.mu) / 7.5e-5
     # The size of the book: the net budget, and a smaller bound on the gross exposure.
     size_of(ub; bgt = 1.0, sbgt = nothing, gbgt = nothing, lb = 0.0) = pe.book_size_estimate(WeightBounds(;
                                                                                                           lb = lb,
@@ -1558,7 +1585,8 @@ end
     # is its constant.
     mn = JuMP.Model()
     @test isnothing(pe.set_maximum_ratio_scale_ceiling!(mn, MinimumRisk(),
-                                                        ArithmeticReturn(), prm, 1))
+                                                        ArithmeticReturn(), prm, 1, true,
+                                                        nothing))
     @test !haskey(mn, :k_ceil)
     mn[:k] = 1
     @test pe.get_mip_ss(nothing, WeightBounds(; lb = [0.0], ub = [0.01]), mn) == 0.01
@@ -1594,6 +1622,161 @@ end
     @test pe.held_sides(held, BitVector([0, 0, 1])).sht == [false, false, true]
     @test pe.held_sides(held, trues(3)).ib === ib
     @test pe.held_sides(ls, trues(2)) === ls
+end
+
+@testset "The default big-M of a ratio reads the volatilities (#2758)" begin
+    pe = PortfolioOptimisers
+    # Scenarios with the exact means and volatilities, and no correlation.
+    function panel_prior(mu, sd)
+        Z = randn(StableRNG(1), 200, length(mu))
+        Z = Matrix(qr(Z .- mean(Z; dims = 1)).Q)[:, eachindex(mu)] * sqrt(199)
+        return prior(EmpiricalPrior(),
+                     ReturnsResult(; nx = string.("a", eachindex(mu)), X = Z .* sd' .+ mu'))
+    end
+    slvm = Solver(; name = :highs,
+                  solver = optimizer_with_attributes(HiGHS.Optimizer,
+                                                     JuMP.MOI.Silent() => true),
+                  check_sol = (; allow_local = true, allow_almost = true))
+    r = ConditionalValueatRisk()
+    function book(pr; kw...)
+        sol = optimise(MeanRisk(; r = r, obj = MaximumRatio(),
+                                opt = JuMPOptimiser(; pe = pr, slv = slvm, kw...)))
+        @test isa(sol.retcode, OptimisationSuccess)
+        return sol, dot(sol.w, pr.mu) / expected_risk(r, sol.w, pr)
+    end
+    # The best book of each universe leans on the assets of low volatility. Its excess return
+    # is much smaller than the mean of the positive ones, so its `k` is above the constant
+    # that reads the mean alone. The gate rows cut it, and the solve gave a worse book.
+    bond = (vcat(2e-5, fill(5e-4, 8), -1e-4), vcat(1e-4, fill(0.01, 9)))
+    for (mu, sd, kw) in (([8e-7, 5e-4, 4e-4], [1e-5, 0.01, 0.01], (; card = 1)),
+                         ([2e-7, 5e-4, 4e-4], [1e-6, 0.01, 0.01], (; card = 1)), (bond..., (; card = 3)),
+                         (bond..., (; lt = Threshold(; val = 0.05))))
+        pr = panel_prior(mu, sd)
+        res, ratio = book(pr; kw...)
+        ref, ratio_ref = book(pr; kw..., ss = 2e4)
+        old, ratio_old = book(pr; kw...,
+                              ss = 10 * clamp(mean(abs, mu), 1e-3, 1e3) / mean(max.(mu, 0)))
+        @test isapprox(ratio, ratio_ref; rtol = 1e-6)
+        @test ratio > 1.3 * ratio_old
+        @test value(res.model[:k]) > old.model[:ss]
+        @test value(res.model[:k]) < res.model[:ss]
+        @test argmax(res.w) == 1
+    end
+    # An asset of low volatility that the bounds hold at a quarter of the book makes the
+    # constant large beside `k`. The book still holds the cardinality.
+    pr = panel_prior(vcat(1e-6, [4e-4, 5e-4, 6e-4, 3e-4, 7e-4, 5e-4, 2e-4, 1e-4], -1e-4),
+                     vcat(1e-5, range(0.008, 0.015; length = 9)))
+    wb = WeightBounds(; lb = 0.0, ub = 0.25)
+    res, ratio = book(pr; card = 5, wb = wb)
+    @test res.model[:ss] > 1000 * value(res.model[:k])
+    @test count(>(1e-6), res.w) == 5
+    @test isapprox(ratio, book(pr; card = 5, wb = wb, ss = 30)[2]; rtol = 1e-6)
+    # The estimate. Equal volatilities keep the mean of the positive excess returns.
+    sig(s2) = Matrix(Diagonal(s2))
+    est(args...; reach = 100) = pe.tangency_excess_estimate(args..., reach)
+    @test est([0.01, 0.03, -0.02], sig([1, 1, 1]), 1, 0, 0.04 / 3) ≈ 0.04 / 3
+    # The tangency book of two assets of variances 1 and 1e-4, with the scale and the rate.
+    e, v = [0.5 * 0.02 - 0.001, 0.5 * 0.004 - 0.001], [1, 1e-4]
+    @test est([0.02, 0.004], sig(v), 0.5, 0.001, mean(e)) ≈ sum(e .^ 2 ./ v) / sum(e ./ v)
+    # An asset with no variance takes the whole tangency book. An asset with no excess return
+    # adds nothing. With no other asset, the estimate is the mean.
+    @test est([0.02, 1e-3, -1.0], sig([1, 0, 1]), 1, 0, 0.01) ≈ 1e-3
+    @test est([0.02, -1.0], sig([0, 1]), 1, 0, 0.01) == 0.01
+    @test est([-0.02, -1.0], sig([1, 1]), 1, 0, 0.01) == 0.01
+    # The lower end, and a characteristic that is one number.
+    @test est([0.02, 2e-6], sig([1, 1e-30]), 1, 0, 0.01) ≈ 1e-5
+    @test est(0.5, sig([1, 4]), 1, 0.1, 0.4) ≈ 0.4
+    # The ceiling cuts the book of an asset that earns almost nothing, so the asset adds
+    # nothing, with a variance or without one. A cash asset at the rate earns the rounding
+    # error of its mean above it.
+    for v in (0.0, 1e-41)
+        @test est([0.02, 3e-21, -1.0], sig([1, v, 1]), 1, 0, 0.01) == 0.01
+    end
+    # When every asset earns more than the rate, the estimate is at most five times the
+    # smallest excess return, so a book that a constraint holds in that asset solves.
+    @test est([0.02, 0.02, 0.001], sig([1, 1, 1]), 1, 0, 0.041 / 3) ≈ 0.005
+    @test est([0.02, 0.02, 0.001], sig([1, 1, 1]), 1, 0.001, 0.038 / 3) ≈ 0.038 / 3
+    # That clause divides the mean by the reach at most, and it does not apply to a return
+    # that the ceiling cannot reach.
+    for (x, y) in ((0.0019, 0.0095), (2e-5, 1e-4), (1e-5, 1e-4), (0.9e-5, 0.01))
+        @test est([0.02, x], sig([1, 1]), 1, 0, 0.01) ≈ y
+    end
+    for (x, y) in ((2e-5, 1e-4), (1.1e-6, 1e-5), (0.9e-6, 0.01))
+        @test est([0.02, x], sig([1, 1]), 1, 0, 0.01; reach = 1000) ≈ y
+    end
+    pr = panel_prior([0.002, 0.002, 1e-5], fill(0.01, 3))
+    lcse = LinearConstraint(;
+                            eq = pe.PartialLinearConstraint(; A = [1.0 1.0 0.0], B = [0.0]))
+    res, _ = book(pr; card = 2, lcse = lcse)
+    @test isapprox(res.w, [0, 0, 1]; atol = 1e-6)
+    @test isapprox(2 * value(res.model[:k]), res.model[:ss]; rtol = 1e-6)
+    # The same at a rate, where the asset earns `5e-7` above it, and the others `1e-3`.
+    pr = panel_prior([0.002, 0.002, 0.0010005], fill(0.01, 3))
+    sol = optimise(MeanRisk(; r = r, obj = MaximumRatio(; rf = 0.001),
+                            opt = JuMPOptimiser(; pe = pr, slv = slvm, card = 2,
+                                                lcse = lcse)))
+    @test isa(sol.retcode, OptimisationSuccess)
+    @test isapprox(sol.w, [0, 0, 1]; atol = 1e-6)
+    @test value(sol.model[:k]) < sol.model[:ss]
+    # When each asset earns more than the rate, and one of them almost nothing more, the best
+    # book is far from that asset. At a constant of 1e4 and a `k` of one half, HiGHS held a
+    # sixth asset at 1.2 % of this book, through its integrality tolerance.
+    P = values(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+                         timestamp = :Date))[2510:2762, :]
+    Xs = P[2:end, :] ./ P[1:(end - 1), :] .- 1
+    Xs = Xs .- minimum(mean(Xs; dims = 1)) .+ 1e-7
+    prs = prior(EmpiricalPrior(), ReturnsResult(; nx = string.("a", axes(Xs, 2)), X = Xs))
+    @test 0 < minimum(prs.mu) < 1e-3 * mean(prs.mu)
+    res, _ = book(prs; card = 5)
+    @test count(>(1e-6), res.w) <= 5
+    @test res.model[:ss] < 100 * value(res.model[:k])
+    # Cash is an asset with no variance. The bound keeps the risk of the book positive.
+    # The variance of a constant column is a rounding residue of its mean: zero on one machine,
+    # `1.7e-39` on CI. Set it to zero, so that the case reaches the branch of no variance.
+    pr = panel_prior(vcat(2e-5, bond[1][2:end]), vcat(0.0, bond[2][2:end]))
+    pr.sigma[1, :] .= 0
+    pr.sigma[:, 1] .= 0
+    wb = WeightBounds(; lb = 0.0, ub = vcat(0.98, ones(9)))
+    res, ratio = book(pr; card = 3, wb = wb)
+    @test isapprox(res.w[1], 0.98; atol = 1e-6)
+    @test 0 < expected_risk(r, res.w, pr)
+    @test isapprox(ratio, book(pr; card = 3, wb = wb, ss = 2e4)[2]; rtol = 1e-6)
+    @test ratio >
+          1.3 *
+          book(pr; card = 3, wb = wb, ss = 10 * mean(abs, pr.mu) / mean(max.(pr.mu, 0)))[2]
+    @test res.model[:ss] > 2 * value(res.model[:k])
+    # Fees take the risk form, where the variance of the book sets `k`. The book of an asset
+    # that earns much for its low volatility has a small return constant and a large `k`.
+    pr = panel_prior(vcat(1.5e-4, bond[1][2:end]), vcat(1e-4, bond[2][2:end]))
+    function sharpe(; kw...)
+        sol = optimise(MeanRisk(; r = Variance(), obj = MaximumRatio(),
+                                opt = JuMPOptimiser(; pe = pr, slv = mip_slv, card = 3,
+                                                    fees = Fees(; l = 1e-6), kw...)))
+        @test isa(sol.retcode, OptimisationSuccess)
+        return sol, (dot(sol.w, pr.mu) - 1e-6) / sqrt(dot(sol.w, pr.sigma, sol.w))
+    end
+    res, ratio = sharpe()
+    @test isapprox(ratio, sharpe(; ss = 1e4)[2]; rtol = 1e-3)
+    @test ratio > 4 * sharpe(; ss = 66)[2]
+    @test 300 < value(res.model[:k]) < res.model[:ss]
+    # The terms that can take the risk form.
+    ar = ArithmeticReturn()
+    ucs = BoxUncertaintySet(; lb = [0.0], ub = [1.0])
+    impact = BudgetMarketImpact(; w = [0.0])
+    @test !pe.may_take_risk_form(ar, nothing, 1.0)
+    @test pe.may_take_risk_form(ar, Fees(; l = 1e-6), 1.0)
+    @test pe.may_take_risk_form(ar, nothing, impact)
+    @test pe.may_take_risk_form(ArithmeticReturn(; ucs = ucs), nothing, 1.0)
+    @test pe.may_take_risk_form(LogarithmicReturn(), nothing, nothing)
+    @test pe.may_take_risk_form([ar, LogarithmicReturn()], nothing, 1.0)
+    @test !pe.may_take_risk_form([ar, ar], nothing, 1.0)
+    # With no asset of a positive variance, there is no tangency book.
+    @test iszero(pe.tangency_risk_scale([0.02, -1.0], sig([0, 1]), 1, 0, 0.01, 0.01))
+    # The types of the data stay.
+    @test est([1 // 100, 3 // 100], sig([1 // 1, 1 // 1]), 1, 0 // 1, 1 // 50) === 1 // 50
+    mu32, sig32 = Float32[0.02, 1e-3, 2e-3], Float32.(sig([1, 1e-4, 0]))
+    @test est(mu32, sig32, 1, 0.0f0, 0.01f0) isa Float32
+    @test pe.tangency_risk_scale(mu32, sig32, 1, 0.0f0, 0.01f0, 0.01f0) isa Float32
 end
 
 @testset "The bounds give the side of a held bit (#2372)" begin

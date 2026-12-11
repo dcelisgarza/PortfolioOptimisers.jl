@@ -289,7 +289,7 @@ The row of the logarithm makes each weight nonzero, so the model holds each asse
 
 !!! warning
 
-    The outer approximation of Pajarito with HiGHS can stall on a book with a short side beside a [`BudgetCosts`](@ref) budget with `xbgt = true`. HiGHS accepts a binary that is within its integrality tolerance of an integer. This tolerance is the option `mip_feasibility_tolerance`, and its default is `1e-6`. A big-M row multiplies the error by `ss`. A weight can then be small but not zero on a side that its bit closes. At the integer solution of the optimum, the bound of the solver stays below the optimum by a relative gap near `4.4e-5`. No cut of a cone closes this gap. Pajarito repeats the integer solution until its iteration limit or its time limit, and the solve returns no solution. The measurement used five assets with [`Variance`](@ref), the bounds ``\\pm 10`` and the initial weights `[0.2, -0.1, 0, 0.3, 0.2]`. It used `so = 10_000`, Pajarito with HiGHS (seeds 0 to 15) and Clarabel, and a time limit of 20 s. The big-M constant `ss` kept its default, which [`get_mip_ss`](@ref) sets to `500` on this book. At the default settings, 5 of 16 seeds stalled. Each of these settings solved each seed in 10.4 s or less: the HiGHS option `mip_feasibility_tolerance = 1e-9`, the Pajarito options `tol_rel_gap = 1e-4` and `use_extended_form = false`, `sc = 0.1`, `sc = 10` and `so = 1_000`. Other settings stalled on some seeds: 1 seed at `ss = 100`, 2 seeds at `so = 100_000`, and 3 seeds at `ss = 1_000` or `so = 1_000_000`. The HiGHS options `primal_feasibility_tolerance` and `dual_feasibility_tolerance` at `1e-9` stalled on 7 seeds. The library sets none of these. Give the options to the [`Solver`](@ref), and `sc`, `so` and `ss` to [`JuMPOptimiser`](@ref).
+    The outer approximation of Pajarito with HiGHS can stall on a book with a short side beside a [`BudgetCosts`](@ref) budget with `xbgt = true`. HiGHS accepts a binary that is within its integrality tolerance of an integer. This tolerance is the option `mip_feasibility_tolerance`, and its default is `1e-6`. A big-M row multiplies the error by `ss`. A weight can then be small but not zero on a side that its bit closes. At the integer solution of the optimum, the bound of the solver stays below the optimum by a relative gap near `4.4e-5`. No cut of a cone closes this gap. Pajarito repeats the integer solution until its iteration limit or its time limit, and the solve returns no solution. The measurement used five assets with [`Variance`](@ref), the bounds ``\\pm 10`` and the initial weights `[0.2, -0.1, 0, 0.3, 0.2]`. It used `so = 10_000`, Pajarito with HiGHS (seeds 0 to 15) and Clarabel, and a time limit of 20 s. The big-M constant `ss` was `500`. At the default settings of the solvers, 5 of 16 seeds stalled. Each of these settings solved each seed in 10.4 s or less: the HiGHS option `mip_feasibility_tolerance = 1e-9`, the Pajarito options `tol_rel_gap = 1e-4` and `use_extended_form = false`, `sc = 0.1`, `sc = 10` and `so = 1_000`. Other settings stalled on some seeds: 1 seed at `ss = 100`, 2 seeds at `so = 100_000`, and 3 seeds at `ss = 1_000` or `so = 1_000_000`. The HiGHS options `primal_feasibility_tolerance` and `dual_feasibility_tolerance` at `1e-9` stalled on 7 seeds. The library sets none of these. Give the options to the [`Solver`](@ref), and `sc`, `so` and `ss` to [`JuMPOptimiser`](@ref).
 
 # Fields
 
@@ -913,30 +913,133 @@ function risk_budgeting_scale_floor(rb::RiskBudgeting, ::Nothing)
     return ifelse(iszero(bg), zero(kmin), kmin)
 end
 """
-    risk_budgeting_scale_ceiling(rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser) -> Number
+    unscaled_weights(b::VecNum, v::VecNum) -> Vector
 
-Return the ceiling ``\\bar{k}`` on the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref), which sizes the big-M constant of the mixed-integer rows in [`get_mip_ss`](@ref).
+Return an estimate of the unscaled weights that the row of the logarithm of a [`RiskBudgeting`](@ref) reads.
 
-The row of the logarithm binds at the solution, so ``k`` is the inverse of the geometric mean of the magnitudes of the weights, under the weights ``\\boldsymbol{b}`` of the budget. A book of ``N`` equal weights with a gross exposure of ``\\hat{g}`` has ``k = N / \\hat{g}``. The ceiling is an estimate with a margin, not a bound that the model holds. The factor ``10`` leaves room for a book whose weights are far from equal.
+The row holds their geometric mean at one, under the weights ``\\boldsymbol{b}`` of the budget. Without correlations, a weight is in proportion to ``\\sqrt{b_{i}} / \\sigma_{i}``.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\bar{k} &= \\frac{10\\, N}{\\hat{g}}\\,.
+x_{i} &= \\frac{\\sqrt{b_{i}}}{\\sigma_{i}} \\prod_{j} \\left(\\frac{\\sqrt{b_{j}}}{\\sigma_{j}}\\right)^{-b_{j} / \\sum_{l} b_{l}}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``x_{i}``: The weight of entry ``i``. It is ``0`` when the budget or the variance of the entry is not positive, and the product and the sum leave that entry out.
+  - ``b_{i}``: The budget of entry ``i``.
+  - ``\\sigma_{i}^{2}``: The variance of a unit weight in entry ``i``.
+
+# Arguments
+
+  - `b`: The budget.
+  - `v`: The variances, one entry for each entry of `b`.
+
+# Returns
+
+  - `x::Vector`: The weights.
+
+# Related
+
+  - [`unscaled_book_estimate`](@ref)
+  - [`_set_risk_budgeting_constraints!`](@ref)
+"""
+function unscaled_weights(b::VecNum, v::VecNum)
+    idx = findall((b .> 0) .& (v .> 0))
+    bi = view(b, idx)
+    # The logarithms keep the quotient of a budget and a small variance finite.
+    lx = (log.(bi) .- log.(view(v, idx))) ./ 2
+    x = zeros(eltype(lx), length(b))
+    x[idx] = exp.(lx .- LinearAlgebra.dot(bi, lx) / sum(bi))
+    return x
+end
+"""
+    unscaled_book_estimate(rbr::AbstractResolvedRiskBudgeting, pr::AbstractPriorResult) -> Number
+    unscaled_book_estimate(rbr::ResolvedAssetRiskBudgeting, pr::AbstractPriorResult) -> Number
+    unscaled_book_estimate(rbr::ResolvedFactorRiskBudgeting, pr::AbstractPriorResult) -> Number
+
+Return an estimate of the gross size of the unscaled weights of a [`RiskBudgeting`](@ref), which is ``k`` times the gross exposure of its book.
+
+The row of the logarithm of an [`AssetRiskBudgeting`](@ref) reads the weights of the assets, so the estimate is the sum of their [`unscaled_weights`](@ref). Equal volatilities and equal budgets give ``N``. When the volatilities are far apart, the sum is much larger than ``N``.
+
+The row of a [`FactorRiskBudgeting`](@ref) reads the weights of the factors, and the book is their image in the assets. The estimate then grows when the loadings are small. Factor returns in percent give loadings one hundred times smaller than factor returns in decimals, and a book one hundred times larger. The estimate does not read the off-factor weights.
+
+The estimate stays between ``N`` and ``10^{3} N``, so one asset with almost no volatility does not set it. The method of the abstract type gives ``N``.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\hat{y} &= \\min\\left(10^{3} N,\\, \\max\\left(N,\\, \\lVert \\mathbf{B}_1 \\boldsymbol{x} \\rVert_1\\right)\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\hat{y}``: The estimate.
+  - $(math_dict[:N])
+  - ``\\mathbf{B}_1``: The factor basis, the field `b1` of `rbr`. It is the identity for an asset budget.
+  - ``\\boldsymbol{x}``: The [`unscaled_weights`](@ref) of the budget and of the variances, which are the diagonal of ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1``.
+  - ``\\mathbf{\\Sigma}``: The covariance matrix of the prior, `pr.sigma`.
+
+# Arguments
+
+  - `rbr`: The resolved budget of the model.
+  - $(arg_dict[:pr])
+
+# Returns
+
+  - `y::Number`: The estimate.
+
+# Related
+
+  - [`risk_budgeting_scale_ceiling`](@ref)
+  - [`unscaled_weights`](@ref)
+  - [`_set_risk_budgeting_constraints!`](@ref)
+"""
+function unscaled_book_estimate(::AbstractResolvedRiskBudgeting, pr::AbstractPriorResult)
+    return size(pr.X, 2)
+end
+function unscaled_book_estimate(rbr::ResolvedAssetRiskBudgeting, pr::AbstractPriorResult)
+    N = size(pr.X, 2)
+    v = view(pr.sigma, LinearAlgebra.diagind(pr.sigma))
+    return clamp(sum(unscaled_weights(rbr.rkb.val, v)), N, 1000 * N)
+end
+function unscaled_book_estimate(rbr::ResolvedFactorRiskBudgeting, pr::AbstractPriorResult)
+    N = size(pr.X, 2)
+    v = [LinearAlgebra.dot(b, pr.sigma, b) for b in eachcol(rbr.b1)]
+    return clamp(LinearAlgebra.norm(rbr.b1 * unscaled_weights(rbr.rkb.val, v), 1), N,
+                 1000 * N)
+end
+"""
+    risk_budgeting_scale_ceiling(rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser, rbr::AbstractResolvedRiskBudgeting) -> Number
+
+Return the ceiling ``\\bar{k}`` on the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref), which sizes the big-M constant of the mixed-integer rows in [`get_mip_ss`](@ref).
+
+The unscaled weights are ``k`` times the weights, so ``k`` is their gross size over the gross exposure of the book. The ceiling is an estimate with a margin, not a bound that the model holds. The factor ``10`` leaves room for a book that the constraints hold far from the estimate. The gate rows cut each book with a ``k`` above the constant, and the solve does not report the cut.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\bar{k} &= \\frac{10\\, \\hat{y}}{\\hat{g}}\\,.
 \\end{align}
 ```
 
 Where:
 
   - $(math_dict[:k_ceil])
-  - $(math_dict[:N]) A factor budget reads it too.
+  - ``\\hat{y}``: The gross size of the unscaled weights, from [`unscaled_book_estimate`](@ref).
   - ``\\hat{g}``: The size of the book, from [`book_size_estimate`](@ref).
 
 # Arguments
 
   - `rb::RiskBudgeting`: The optimiser.
   - `attrs::ResolvedJuMPOptimiser`: The resolved bundle of the optimiser. The function reads its prior and its weight bounds.
+  - `rbr::AbstractResolvedRiskBudgeting`: The resolved budget of the model, from [`set_risk_budgeting_constraints!`](@ref).
 
 # Returns
 
@@ -946,13 +1049,16 @@ Where:
 
   - [`RiskBudgeting`](@ref)
   - [`get_mip_ss`](@ref)
+  - [`unscaled_book_estimate`](@ref)
   - [`risk_budgeting_scale_floor`](@ref)
   - [`set_maximum_ratio_scale_ceiling!`](@ref)
   - [`book_size_estimate`](@ref)
 """
-function risk_budgeting_scale_ceiling(rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser)
-    N = size(attrs.pr.X, 2)
-    return 10 * N / book_size_estimate(attrs.wb, rb.opt.bgt, rb.opt.sbgt, rb.opt.gbgt, N)
+function risk_budgeting_scale_ceiling(rb::RiskBudgeting, attrs::ResolvedJuMPOptimiser,
+                                      rbr::AbstractResolvedRiskBudgeting)
+    g = book_size_estimate(attrs.wb, rb.opt.bgt, rb.opt.sbgt, rb.opt.gbgt,
+                           size(attrs.pr.X, 2))
+    return 10 * unscaled_book_estimate(rbr, attrs.pr) / g
 end
 """
     _set_risk_budgeting_constraints!(model::JuMP.Model, rb::RiskBudgeting,
@@ -1247,7 +1353,7 @@ function _optimise(rb::RiskBudgeting, rd::ReturnsResult = ReturnsResult();
     set_model_scales!(model, rb.opt.sc, rb.opt.so)
     set_model_observations!(model, size(attrs.pr.X, 1))
     rbr = set_risk_budgeting_constraints!(model, rb, attrs.pr, attrs.wb, rd)
-    shared_set!(model, :k_ceil, risk_budgeting_scale_ceiling(rb, attrs))
+    shared_set!(model, :k_ceil, risk_budgeting_scale_ceiling(rb, attrs, rbr))
     assemble_jump_model!(model, rb, rb.opt, attrs, rd, rb.r, MinimumRisk(); blocks = blocks)
     set_portfolio_objective_function!(model, MinimumRisk())
     retcode, sol = optimise_JuMP_model!(model, rb, eltype(attrs.pr.X))
