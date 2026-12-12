@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>Getting started: a simple MeanRisk optimisation · PortfolioOptimisers.jl</title><meta name="title" content="Getting started: a simple MeanRisk optimisation · PortfolioOptimisers.jl"/><meta property="og:title" content="Getting started: a simple MeanRisk optimisation · PortfolioOptimisers.jl"/><meta property="twitter:title" content="Getting started: a simple MeanRisk optimisation · PortfolioOptimisers.jl"/><meta name="description" content="Getting started with PortfolioOptimisers.jl: a classic Markowitz mean-variance optimisation with MeanRisk, from prices to weights."/><meta property="og:description" content="Getting started with PortfolioOptimisers.jl: a classic Markowitz mean-variance optimisation with MeanRisk, from prices to weights."/><meta property="twitter:description" content="Getting started with PortfolioOptimisers.jl: a classic Markowitz mean-variance optimisation with MeanRisk, from prices to weights."/><meta property="og:url" content="https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable/examples/1_foundations/01_Getting_Started/"/><meta property="twitter:url" content="https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable/examples/1_foundations/01_Getting_Started/"/><link rel="canonical" href="https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable/examples/1_foundations/01_Getting_Started/"/><meta property="og:image" content="https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable/assets/preview.png"/><meta property="twitter:image" content="https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable/assets/preview.png"/><meta property="twitter:card" content="summary_large_image"/><script data-outdated-warner src="../../../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL="../../.."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../../../assets/documenter.js"></script><script src="../../../search_index.js"></script><script src="../../../siteinfo.js"></script><script src="../../../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../../../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../../../assets/themeswap.js"></script><link href="../../../assets/documentercitations/citations-hover.css" rel="stylesheet" type="text/css"/><link href="../../../assets/documentercitations/citations.css" rel="stylesheet" type="text/css"/><link href="../../../assets/landing-overrides.css" rel="stylesheet" type="text/css"/><link href="../../../assets/generated-pages.css" rel="stylesheet" type="text/css"/><link href="../../../assets/documenterlandingpage/landing.css" rel="stylesheet" type="text/css"/><link href="../../../assets/documentercodeblocks/juliasyntax-tokens.css" rel="stylesheet" type="text/css"/><link href="../../../assets/documentercodeblocks/line-numbers.css" rel="stylesheet" type="text/css"/><script src="../../../assets/documentercodeblocks/line-numbers.js"></script><link href="../../../assets/documentercodeblocks/ref-popup.css" rel="stylesheet" type="text/css"/><script src="../../../assets/documentercodeblocks/ref-popup.js"></script><script src="../../../assets/documentercitations/citations-data.js"></script><script src="../../../assets/documentercitations/citations-hover.js"></script><script src="../../../assets/documentercitations/citations-backlinks.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><a class="docs-logo" href="../../../"><img src="../../../assets/logo.svg" alt="PortfolioOptimisers.jl logo"/></a><div class="docs-package-name"><span class="docs-autofit"><a href="../../../">PortfolioOptimisers.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../../../">Portfolio optimisation library in Julia</a></li><li><a class="tocitem" href="../../../capability_catalogue/">Capability Catalogue</a></li><li><span class="tocitem">User Guide</span><ul><li><a class="tocitem" href="../../../user_guide/00_User_Guide/">Introduction to the user guide</a></li><li><a class="tocitem" href="../../../user_guide/01_Data_and_Priors/">Data and priors</a></li><li><a class="tocitem" href="../../../user_guide/02_Optimisers/">Optimisers</a></li><li><a class="tocitem" href="../../../user_guide/03_Risk_Measures/">Risk measures</a></li><li><a class="tocitem" href="../../../user_guide/04_Constraints_and_Costs/">Constraints and costs</a></li><li><a class="tocitem" href="../../../user_guide/05_Validation_and_Tuning/">Validation and tuning</a></li><li><a class="tocitem" href="../../../user_guide/06_Post_Processing/">Post-processing</a></li><li><a class="tocitem" href="../../../user_guide/07_Choosing_a_Strategy/">Choosing a strategy</a></li><li><a class="tocitem" href="../../../user_guide/08_Point_in_Time_Universe/">The point-in-time universe</a></li><li><a class="tocitem" href="../../../user_guide/09_Online_Walk_Forward/">The online walk-forward</a></li><li><a class="tocitem" href="../../../user_guide/10_Online_Portfolio_Selection/">Online portfolio selection</a></li></ul></li><li><span class="tocitem">Examples</span><ul><li><a class="tocitem" href="../../00_Examples/">Examples introduction</a></li><li><a class="tocitem" href="../">Foundations</a><ul><li class="is-active"><a class="tocitem" href>Getting started: a simple <code>MeanRisk</code> optimisation</a><ul class="internal"><li><a class="tocitem" href="#1.-Load-the-data"><span>1. Load the data</span></a></li><li><a class="tocitem" href="#2.-MeanRisk-optimisation"><span>2. MeanRisk optimisation</span></a></li><li><a class="tocitem" href="#3.-Visualising-the-portfolio"><span>3. Visualising the portfolio</span></a></li><li><a class="tocitem" href="#4.-Finite-allocation"><span>4. Finite allocation</span></a></li></ul></li></ul></li><li><a class="tocitem" href="../../2_moments_priors/">Moments &amp; Priors</a></li><li><a class="tocitem" href="../../3_optimisers/">Optimisers</a></li><li><a class="tocitem" href="../../4_constraints_costs/">Constraints &amp; Costs</a></li><li><a class="tocitem" href="../../5_validation_tuning/">Validation &amp; Tuning</a></li><li><a class="tocitem" href="../../6_post_processing/">Post-processing</a></li><li><a class="tocitem" href="../../7_putting_it_together/">Putting It Together</a></li></ul></li><li><a class="tocitem" href="../../../00_API/">API introduction</a></li><li><a class="tocitem" href="../../../TypeHierarchy/">Type hierarchy</a></li><li><a class="tocitem" href="../../../api_groups/public_api/">Public API</a></li><li><a class="tocitem" href="../../../api_groups/private_api/">Private API</a></li><li><span class="tocitem">Contribute</span><ul><li><a class="tocitem" href="../../../contribute/0-design/">Design philosophy and goals</a></li><li><a class="tocitem" href="../../../contribute/1-contributing/">Contributing guidelines</a></li><li><a class="tocitem" href="../../../contribute/2-developer/">Developer documentation</a></li><li><a class="tocitem" href="../../../contribute/3-code-health/">Code health: the maintenance loop</a></li></ul></li><li><a class="tocitem" href="../../../migration/">Migration guide</a></li><li><a class="tocitem" href="../../../99_references/">References</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li><a class="is-disabled">Examples</a></li><li><a href="../">Foundations</a></li><li class="is-active"><a href>Getting started: a simple <code>MeanRisk</code> optimisation</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Getting started: a simple <code>MeanRisk</code> optimisation</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/dcelisgarza/PortfolioOptimisers.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/main/examples/1_foundations/01_Getting_Started.jl#" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><p>The source files can be found in <a href="https://github.com/dcelisgarza/PortfolioOptimisers.jl/tree/main/examples/">examples/</a>.</p><h1 id="Getting-started:-a-simple-MeanRisk-optimisation"><a class="docs-heading-anchor" href="#Getting-started:-a-simple-MeanRisk-optimisation">Getting started: a simple <code>MeanRisk</code> optimisation</a><a id="Getting-started:-a-simple-MeanRisk-optimisation-1"></a><a class="docs-heading-anchor-permalink" href="#Getting-started:-a-simple-MeanRisk-optimisation" title="Permalink"></a></h1><p>This page runs the classic Markowitz optimisation with <code>PortfolioOptimisers</code>, from a table of prices to a portfolio you can buy with a fixed amount of cash.</p><pre id="c-5e6c1b79"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-keyword">using</span> PortfolioOptimisers</span></span></code></pre><p>We use PrettyTables to format the tables the page prints.</p><pre id="c-269a0330"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-keyword">using</span> PrettyTables</span><span class="line"><span class="line-num" aria-hidden="true"></span></span><span class="line"><span class="line-num" aria-hidden="true"></span>tsfmt <span class="julia-keyword">=</span> (v, i, j) <span class="julia-operator">-&gt;</span> <span class="julia-keyword">begin</span></span><span class="line"><span class="line-num" aria-hidden="true"></span>    <span class="julia-keyword">if</span> j <span class="julia-operator">==</span> <span class="julia-number">1</span></span><span class="line"><span class="line-num" aria-hidden="true"></span>        <span class="julia-keyword">return</span> <span class="julia-funcall">Date</span>(v)</span><span class="line"><span class="line-num" aria-hidden="true"></span>    <span class="julia-keyword">else</span></span><span class="line"><span class="line-num" aria-hidden="true"></span>        <span class="julia-keyword">return</span> v</span><span class="line"><span class="line-num" aria-hidden="true"></span>    <span class="julia-keyword">end</span></span><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-keyword">end</span>;</span><span class="line"><span class="line-num" aria-hidden="true"></span>resfmt <span class="julia-keyword">=</span> (v, i, j) <span class="julia-operator">-&gt;</span> <span class="julia-keyword">begin</span></span><span class="line"><span class="line-num" aria-hidden="true"></span>    <span class="julia-keyword">if</span> j <span class="julia-operator">==</span> <span class="julia-number">1</span></span><span class="line"><span class="line-num" aria-hidden="true"></span>        <span class="julia-keyword">return</span> v</span><span class="line"><span class="line-num" aria-hidden="true"></span>    <span class="julia-keyword">else</span></span><span class="line"><span class="line-num" aria-hidden="true"></span>        <span class="julia-keyword">return</span> <span class="julia-funcall">isa</span>(v, Number) <span class="julia-operator">?</span> <span class="julia-string">&quot;</span><span class="julia-operator">$</span>(<span class="julia-funcall">round</span>(v<span class="julia-operator">*</span><span class="julia-number">100</span>, digits<span class="julia-keyword">=</span><span class="julia-number">3</span>))<span class="julia-string"> %</span><span class="julia-string">&quot;</span> <span class="julia-operator">:</span> v</span><span class="line"><span class="line-num" aria-hidden="true"></span>    <span class="julia-keyword">end</span></span><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-keyword">end</span>;</span><span class="line"><span class="line-num" aria-hidden="true"></span>mipresfmt <span class="julia-keyword">=</span> (v, i, j) <span class="julia-operator">-&gt;</span> <span class="julia-keyword">begin</span></span><span class="line"><span class="line-num" aria-hidden="true"></span>    <span class="julia-keyword">if</span> j <span class="julia-operator">∈</span> (<span class="julia-number">1</span>, <span class="julia-number">2</span>, <span class="julia-number">3</span>)</span><span class="line"><span class="line-num" aria-hidden="true"></span>        <span class="julia-keyword">return</span> v</span><span class="line"><span class="line-num" aria-hidden="true"></span>    <span class="julia-keyword">else</span></span><span class="line"><span class="line-num" aria-hidden="true"></span>        <span class="julia-keyword">return</span> <span class="julia-funcall">isa</span>(v, Number) <span class="julia-operator">?</span> <span class="julia-string">&quot;</span><span class="julia-operator">$</span>(<span class="julia-funcall">round</span>(v<span class="julia-operator">*</span><span class="julia-number">100</span>, digits<span class="julia-keyword">=</span><span class="julia-number">3</span>))<span class="julia-string"> %</span><span class="julia-string">&quot;</span> <span class="julia-operator">:</span> v</span><span class="line"><span class="line-num" aria-hidden="true"></span>    <span class="julia-keyword">end</span></span><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-keyword">end</span>;</span></span></code></pre><h2 id="1.-Load-the-data"><a class="docs-heading-anchor" href="#1.-Load-the-data">1. Load the data</a><a id="1.-Load-the-data-1"></a><a class="docs-heading-anchor-permalink" href="#1.-Load-the-data" title="Permalink"></a></h2><p>We load the S&amp;P 500 prices from a compressed <code>.csv</code> file and keep the last 253 observations.</p><pre id="c-6532e8ea"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-keyword">using</span> CSV, TimeSeries, DataFrames</span><span class="line"><span class="line-num" aria-hidden="true"></span></span><span class="line"><span class="line-num" aria-hidden="true"></span>X <span class="julia-keyword">=</span> <span class="julia-funcall">TimeArray</span>(CSV<span class="julia-operator">.</span><span class="julia-funcall">File</span>(<span class="julia-funcall">joinpath</span>(<span class="julia-macro">@</span><span class="julia-macro">__DIR__</span>, <span class="julia-string">&quot;</span><span class="julia-string">..</span><span class="julia-string">&quot;</span>, <span class="julia-string">&quot;</span><span class="julia-string">SP500.csv.gz</span><span class="julia-string">&quot;</span>)); timestamp <span class="julia-keyword">=</span> <span class="julia-symbol">:</span><span class="julia-symbol">Date</span>)[(end <span class="julia-operator">-</span> <span class="julia-number">252</span>)<span class="julia-operator">:</span>end]</span><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-funcall">pretty_table</span>(X[(end <span class="julia-operator">-</span> <span class="julia-number">5</span>)<span class="julia-operator">:</span>end]; formatters <span class="julia-keyword">=</span> [tsfmt])</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">┌────────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┬─────────┐
+│<span class="sgr1">  timestamp </span>│<span class="sgr1">    AAPL </span>│<span class="sgr1">     AMD </span>│<span class="sgr1">     BAC </span>│<span class="sgr1">     BBY </span>│<span class="sgr1">     CVX </span>│<span class="sgr1">      GE </span>│<span class="sgr1">      HD </span>│<span class="sgr1">     JNJ </span>│<span class="sgr1">     JPM </span>│<span class="sgr1">      KO </span>│<span class="sgr1">     LLY </span>│<span class="sgr1">     MRK </span>│<span class="sgr1">    MSFT </span>│<span class="sgr1">     PEP </span>│<span class="sgr1">     PFE </span>│<span class="sgr1">      PG </span>│<span class="sgr1">     RRC </span>│<span class="sgr1">     UNH </span>│<span class="sgr1">     WMT </span>│<span class="sgr1">     XOM </span>│
+│<span class="sgr90">       Date </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│
+├────────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┼─────────┤
+│ 2022-12-20 │ 131.916 │   65.05 │  31.729 │  77.371 │ 169.497 │  62.604 │ 310.342 │ 173.109 │ 127.844 │  61.841 │  357.55 │ 108.229 │  240.67 │ 178.765 │  49.754 │ 147.661 │   25.65 │ 516.245 │ 142.919 │ 104.964 │
+│ 2022-12-21 │ 135.057 │   67.68 │  32.212 │  78.729 │  171.49 │   64.67 │ 314.798 │  175.09 │ 129.282 │  62.836 │ 365.872 │ 109.611 │ 243.287 │ 180.017 │  50.084 │ 149.015 │  26.574 │ 523.519 │  144.04 │ 106.312 │
+│ 2022-12-22 │ 131.846 │   63.86 │  31.927 │  78.563 │ 168.918 │  63.727 │ 311.604 │  174.45 │ 127.814 │  62.383 │ 363.187 │ 109.739 │ 237.077 │ 178.627 │  50.065 │ 149.359 │  25.232 │ 523.072 │ 142.354 │ 104.168 │
+│ 2022-12-23 │ 131.477 │   64.52 │  32.005 │  79.432 │  174.14 │  63.742 │ 314.177 │ 174.893 │ 128.421 │  62.855 │ 365.762 │  110.35 │ 237.614 │ 179.781 │  50.249 │ 149.781 │  26.226 │  527.26 │ 142.641 │ 106.922 │
+│ 2022-12-27 │ 129.652 │   63.27 │  32.065 │   79.93 │ 176.329 │  64.561 │ 314.985 │ 174.844 │ 128.871 │   63.24 │  362.76 │ 110.607 │ 235.852 │  180.58 │   49.57 │ 151.086 │  26.375 │ 527.935 │ 142.681 │ 108.408 │
+│ 2022-12-28 │ 125.674 │   62.57 │  32.301 │  78.279 │ 173.728 │  63.883 │  311.22 │ 174.085 │ 129.575 │  62.609 │ 363.098 │ 109.581 │ 233.434 │ 179.278 │   49.25 │ 149.133 │  24.497 │ 524.422 │ 140.181 │ 106.627 │
+└────────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┴─────────┘</code></pre><p>The optimiser works on returns, so we compute them from the prices. The <a href="../../../public_api/03_InputData/10_ReturnsResult/#PortfolioOptimisers.ReturnsResult"><code>ReturnsResult</code></a> that comes back stores the asset names in <code>nx</code>, the asset returns in <code>X</code> and the timestamps in <code>ts</code>. Its other fields store data that this page does not use.</p><pre id="c-1bc3815d"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span>rd <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/03_InputData/11_PricesToReturns/#PortfolioOptimisers.prices_to_returns"><span class="julia-funcall">prices_to_returns</span></a>(X)</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">ReturnsResult
+    nx ┼ 20-element Vector{String}
+     X ┼ 252×20 Matrix{Float64}
+    nf ┼ nothing
+     F ┼ nothing
+    nb ┼ nothing
+     B ┼ nothing
+    ne ┼ nothing
+     E ┼ nothing
+    ng ┼ nothing
+     G ┼ nothing
+    ts ┼ 252-element Vector{Date}
+    iv ┼ nothing
+  ivpa ┼ nothing
+   pnl ┴ nothing
+</code></pre><h2 id="2.-MeanRisk-optimisation"><a class="docs-heading-anchor" href="#2.-MeanRisk-optimisation">2. MeanRisk optimisation</a><a id="2.-MeanRisk-optimisation-1"></a><a class="docs-heading-anchor-permalink" href="#2.-MeanRisk-optimisation" title="Permalink"></a></h2><h3 id="2.1-Creating-a-solver-instance"><a class="docs-heading-anchor" href="#2.1-Creating-a-solver-instance">2.1 Creating a solver instance</a><a id="2.1-Creating-a-solver-instance-1"></a><a class="docs-heading-anchor-permalink" href="#2.1-Creating-a-solver-instance" title="Permalink"></a></h3><p>Every optimisation needs statistics of the returns, such as their mean and covariance, which the library calls the prior. You can compute the prior before the optimisation and pass it in, or let the optimisation compute it. Computing it first saves time when several optimisations share one prior. Here there is only one optimisation, so we let it compute its own.</p><p>The <a href="../../../public_api/17_Optimisation/05_JuMP/04_MeanRisk/#PortfolioOptimisers.MeanRisk"><code>MeanRisk</code></a> estimator states a mean-risk optimisation problem. The library builds that problem as a <code>JuMP</code> model, so <code>MeanRisk</code> needs a solver that <code>JuMP</code> can call. We use <code>Clarabel</code>.</p><pre id="c-35ff1ff3"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-keyword">using</span> Clarabel</span></span></code></pre><p>A <a href="../../../public_api/07_JuMPModelOptimisation/#PortfolioOptimisers.Solver"><code>Solver</code></a> takes the solver to use, an optional name that appears in the logs, optional solver settings, and optional keyword arguments for <a href="https://jump.dev/JuMP.jl/stable/api/JuMP/#assert_is_solved_and_feasible"><code>JuMP.assert_is_solved_and_feasible</code></a>.</p><p>A hard problem can fail with one solver or one group of settings and succeed with another. For that case you can pass a vector of <code>Solver</code> objects, and the optimisation tries each in turn until one succeeds or all fail. The Markowitz problem is easy to solve, so we use one solver.</p><pre id="c-8edcf72e"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span>slv <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/07_JuMPModelOptimisation/#PortfolioOptimisers.Solver"><span class="julia-funcall">Solver</span></a>(; name <span class="julia-keyword">=</span> <span class="julia-symbol">:</span><span class="julia-symbol">clarabel1</span>, solver <span class="julia-keyword">=</span> Clarabel<span class="julia-operator">.</span>Optimizer,</span><span class="line"><span class="line-num" aria-hidden="true"></span>             settings <span class="julia-keyword">=</span> <span class="julia-funcall">Dict</span>(<span class="julia-string">&quot;</span><span class="julia-string">verbose</span><span class="julia-string">&quot;</span> <span class="julia-operator">=&gt;</span> <span class="julia-number">false</span>),</span><span class="line"><span class="line-num" aria-hidden="true"></span>             check_sol <span class="julia-keyword">=</span> (; allow_local <span class="julia-keyword">=</span> <span class="julia-number">true</span>, allow_almost <span class="julia-keyword">=</span> <span class="julia-number">true</span>))</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">Solver
+         name ┼ Symbol: :clarabel1
+       solver ┼ UnionAll: Clarabel.MOIwrapper.Optimizer
+     settings ┼ Dict{String, Bool}: Dict{String, Bool}(&quot;verbose&quot; =&gt; 0)
+    check_sol ┼ @NamedTuple{allow_local::Bool, allow_almost::Bool}: (allow_local = true, allow_almost = true)
+  add_bridges ┴ Bool: true
+</code></pre><h3 id="2.2-Defining-the-optimisation-estimator"><a class="docs-heading-anchor" href="#2.2-Defining-the-optimisation-estimator">2.2 Defining the optimisation estimator</a><a id="2.2-Defining-the-optimisation-estimator-1"></a><a class="docs-heading-anchor-permalink" href="#2.2-Defining-the-optimisation-estimator" title="Permalink"></a></h3><p><code>PortfolioOptimisers</code> builds an optimisation out of smaller estimators. <code>MeanRisk</code> takes its solver, its constraints and its prior estimator from a <a href="../../../public_api/17_Optimisation/05_JuMP/03_JuMPOptimiser_a/#PortfolioOptimisers.JuMPOptimiser"><code>JuMPOptimiser</code></a>, in its <code>opt</code> field.</p><p>We create a <code>MeanRisk</code> estimator. The printed output lists many more fields of <code>JuMPOptimiser</code> and <code>MeanRisk</code> than this page uses.</p><pre id="c-334a275d"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span>mr <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/17_Optimisation/05_JuMP/04_MeanRisk/#PortfolioOptimisers.MeanRisk"><span class="julia-funcall">MeanRisk</span></a>(; opt <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/17_Optimisation/05_JuMP/03_JuMPOptimiser_a/#PortfolioOptimisers.JuMPOptimiser"><span class="julia-funcall">JuMPOptimiser</span></a>(; slv <span class="julia-keyword">=</span> slv))</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">MeanRisk
+  opt ┼ JuMPOptimiser
+      │       pe ┼ EmpiricalPrior
+      │          │           ce ┼ PortfolioOptimisersCovariance
+      │          │              │   ce ┼ Covariance
+      │          │              │      │    me ┼ SimpleExpectedReturns
+      │          │              │      │       │   w ┴ nothing
+      │          │              │      │    ce ┼ GeneralCovariance
+      │          │              │      │       │   ce ┼ SimpleCovariance: SimpleCovariance(true)
+      │          │              │      │       │    w ┴ nothing
+      │          │              │      │   alg ┼ FullMoment()
+      │          │              │      │     w ┴ nothing
+      │          │              │   mp ┼ MatrixProcessing
+      │          │              │      │     pdm ┼ Posdef
+      │          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+      │          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
+      │          │              │      │      dn ┼ nothing
+      │          │              │      │      dt ┼ nothing
+      │          │              │      │     alg ┼ nothing
+      │          │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+      │          │           me ┼ SimpleExpectedReturns
+      │          │              │   w ┴ nothing
+      │          │      horizon ┼ nothing
+      │          │   fill_limit ┼ nothing
+      │          │        x_src ┴ nothing
+      │      slv ┼ Solver
+      │          │          name ┼ Symbol: :clarabel1
+      │          │        solver ┼ UnionAll: Clarabel.MOIwrapper.Optimizer
+      │          │      settings ┼ Dict{String, Bool}: Dict{String, Bool}(&quot;verbose&quot; =&gt; 0)
+      │          │     check_sol ┼ @NamedTuple{allow_local::Bool, allow_almost::Bool}: (allow_local = true, allow_almost = true)
+      │          │   add_bridges ┴ Bool: true
+      │      cbe ┼ ConstraintBlock
+      │          │        wb ┼ WeightBounds
+      │          │           │   lb ┼ Float64: 0.0
+      │          │           │   ub ┴ Float64: 1.0
+      │          │      sbgt ┼ nothing
+      │          │      gbgt ┼ nothing
+      │          │        lt ┼ nothing
+      │          │        st ┼ nothing
+      │          │      lcse ┼ nothing
+      │          │       cte ┼ nothing
+      │          │    gcarde ┼ nothing
+      │          │   sgcarde ┼ nothing
+      │          │      smtx ┼ nothing
+      │          │     sgmtx ┼ nothing
+      │          │       slt ┼ nothing
+      │          │       sst ┼ nothing
+      │          │      sglt ┼ nothing
+      │          │      sgst ┼ nothing
+      │          │      conc ┼ nothing
+      │          │        tn ┼ nothing
+      │          │      sets ┼ nothing
+      │          │        tr ┼ nothing
+      │          │       ple ┼ nothing
+      │          │      ccnt ┼ nothing
+      │          │      cobj ┼ nothing
+      │          │        ss ┼ nothing
+      │          │      card ┼ nothing
+      │          │     scard ┼ nothing
+      │          │       l2c ┼ nothing
+      │          │       lpc ┼ nothing
+      │          │     linfc ┼ nothing
+      │          │        l1 ┼ nothing
+      │          │        l2 ┼ nothing
+      │          │        lp ┼ nothing
+      │          │      linf ┼ nothing
+      │          │      xbgt ┴ Bool: false
+      │      bgt ┼ Float64: 1.0
+      │     fees ┼ nothing
+      │      ret ┼ ArithmeticReturn
+      │          │   settings ┼ JuMPReturnsSettings
+      │          │            │   scale ┼ Float64: 1.0
+      │          │            │      lb ┼ nothing
+      │          │            │     rte ┼ Bool: true
+      │          │            │     fee ┼ Bool: true
+      │          │            │     mic ┴ Bool: true
+      │          │        ucs ┼ nothing
+      │          │         mu ┼ nothing
+      │          │   mtx_sqrt ┴ EigenFallbackSquareRoot()
+      │      sca ┼ nothing
+      │       sc ┼ Int64: 1
+      │       so ┼ Int64: 1
+      │   strict ┴ Bool: false
+    r ┼ Variance
+      │    settings ┼ RiskMeasureSettings
+      │             │   scale ┼ Float64: 1.0
+      │             │      ub ┼ nothing
+      │             │     rke ┴ Bool: true
+      │       sigma ┼ nothing
+      │        chol ┼ nothing
+      │          rc ┼ nothing
+      │         alg ┼ SquaredSOCRiskExpr()
+      │    mtx_sqrt ┼ EigenFallbackSquareRoot()
+      │   ratio_alg ┼ SquareRootRatio()
+      │      corner ┴ nothing
+  obj ┼ MinimumRisk()
+   wi ┼ nothing
+   fb ┴ nothing
+</code></pre><h3 id="2.3-Performing-the-optimisation"><a class="docs-heading-anchor" href="#2.3-Performing-the-optimisation">2.3 Performing the optimisation</a><a id="2.3-Performing-the-optimisation-1"></a><a class="docs-heading-anchor-permalink" href="#2.3-Performing-the-optimisation" title="Permalink"></a></h3><p>The <a href="../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{OptimisationResult, Vararg{Any}}"><code>optimise</code></a> function runs every optimisation in <code>PortfolioOptimisers</code>. It returns a result with a return code, the solution, and the statistics the optimisation used, whether you computed them first or the optimisation did.</p><p>The <code>retcode</code> field of the result is an <code>OptimisationSuccess</code>, which means that the solver found a solution.</p><pre id="c-b9f29773"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span>res <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{OptimisationResult, Vararg{Any}}" data-ref-targets="[[&quot;optimise(opt::OptimisationEstimator, args...; kwargs...) -&gt; OptimisationResult optimise(opt::OptimisationResult, args...; kwargs...) -&gt; OptimisationResult&quot;,&quot;../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{OptimisationResult, Vararg{Any}}&quot;],[&quot;optimise(opt::OptimisationEstimator, args...; kwargs...) -&gt; Any&quot;,&quot;../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{OptimisationEstimator, Vararg{Any}}&quot;],[&quot;optimise(td::Union{TimeDependent{&lt;:AbstractVector{&lt;:Union{NonFiniteAllocationOptimisationEstimator, NonFiniteAllocationOptimisationResult}}}, TimeDependent{&lt;:TimeDependentOptimiserCallable}, TimeDependent{&lt;:PreviousWeightsFunction}, TimeDependent{&lt;:Union{Function, Type}}}, args...; kwargs...) -&gt; Any&quot;,&quot;../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{Union{TimeDependent{&lt;:AbstractVector{&lt;:Union{NonFiniteAllocationOptimisationEstimator, NonFiniteAllocationOptimisationResult}}}, TimeDependent{&lt;:TimeDependentOptimiserCallable}, TimeDependent{&lt;:PreviousWeightsFunction}, TimeDependent{&lt;:Union{Function, Type}}}, Vararg{Any}}&quot;]]"><span class="julia-funcall">optimise</span></a>(mr, rd)</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">MeanRiskResult
+  jr ┼ JuMPOptimisationResult
+     │       jor ┼ ResolvedJuMPOptimiser
+     │           │     pr ┼ LowOrderPrior
+     │           │        │         X ┼ 252×20 Matrix{Float64}
+     │           │        │       o_X ┼ nothing
+     │           │        │        mu ┼ 20-element Vector{Float64}
+     │           │        │     sigma ┼ 20×20 Matrix{Float64}
+     │           │        │      chol ┼ nothing
+     │           │        │         w ┼ nothing
+     │           │        │       ens ┼ nothing
+     │           │        │       eoc ┼ Tuple{Nothing, Nothing}: (nothing, nothing)
+     │           │        │       kld ┼ nothing
+     │           │        │        ow ┼ nothing
+     │           │        │        rr ┼ nothing
+     │           │        │       fpr ┼ nothing
+     │           │        │     x_src ┼ nothing
+     │           │        │   ss_gaps ┼ nothing
+     │           │        │        pc ┴ nothing
+     │           │   fees ┼ nothing
+     │           │    ret ┼ ArithmeticReturn
+     │           │        │   settings ┼ JuMPReturnsSettings
+     │           │        │            │   scale ┼ Float64: 1.0
+     │           │        │            │      lb ┼ nothing
+     │           │        │            │     rte ┼ Bool: true
+     │           │        │            │     fee ┼ Bool: true
+     │           │        │            │     mic ┴ Bool: true
+     │           │        │        ucs ┼ nothing
+     │           │        │         mu ┼ 20-element Vector{Float64}
+     │           │        │   mtx_sqrt ┴ EigenFallbackSquareRoot()
+     │           │    sca ┼ nothing
+     │           │   imsk ┼ nothing
+     │           │    cbr ┼ ResolvedConstraintBlock
+     │           │        │        pr ┼ LowOrderPrior
+     │           │        │           │         X ┼ 252×20 Matrix{Float64}
+     │           │        │           │       o_X ┼ nothing
+     │           │        │           │        mu ┼ 20-element Vector{Float64}
+     │           │        │           │     sigma ┼ 20×20 Matrix{Float64}
+     │           │        │           │      chol ┼ nothing
+     │           │        │           │         w ┼ nothing
+     │           │        │           │       ens ┼ nothing
+     │           │        │           │       eoc ┼ Tuple{Nothing, Nothing}: (nothing, nothing)
+     │           │        │           │       kld ┼ nothing
+     │           │        │           │        ow ┼ nothing
+     │           │        │           │        rr ┼ nothing
+     │           │        │           │       fpr ┼ nothing
+     │           │        │           │     x_src ┼ nothing
+     │           │        │           │   ss_gaps ┼ nothing
+     │           │        │           │        pc ┴ nothing
+     │           │        │        rd ┼ ReturnsResult
+     │           │        │           │     nx ┼ 20-element Vector{String}
+     │           │        │           │      X ┼ 252×20 Matrix{Float64}
+     │           │        │           │     nf ┼ nothing
+     │           │        │           │      F ┼ nothing
+     │           │        │           │     nb ┼ nothing
+     │           │        │           │      B ┼ nothing
+     │           │        │           │     ne ┼ nothing
+     │           │        │           │      E ┼ nothing
+     │           │        │           │     ng ┼ nothing
+     │           │        │           │      G ┼ nothing
+     │           │        │           │     ts ┼ 252-element Vector{Date}
+     │           │        │           │     iv ┼ nothing
+     │           │        │           │   ivpa ┼ nothing
+     │           │        │           │    pnl ┴ nothing
+     │           │        │        wb ┼ WeightBounds
+     │           │        │           │   lb ┼ 20-element StepRangeLen{Float64, Base.TwicePrecision{Float64}, Base.TwicePrecision{Float64}, Int64}
+     │           │        │           │   ub ┴ 20-element StepRangeLen{Float64, Base.TwicePrecision{Float64}, Base.TwicePrecision{Float64}, Int64}
+     │           │        │        lt ┼ nothing
+     │           │        │        st ┼ nothing
+     │           │        │      lcsr ┼ nothing
+     │           │        │       ctr ┼ nothing
+     │           │        │    gcardr ┼ nothing
+     │           │        │   sgcardr ┼ nothing
+     │           │        │      smtx ┼ nothing
+     │           │        │     sgmtx ┼ nothing
+     │           │        │       slt ┼ nothing
+     │           │        │       sst ┼ nothing
+     │           │        │      sglt ┼ nothing
+     │           │        │      sgst ┼ nothing
+     │           │        │      conc ┼ nothing
+     │           │        │        tn ┼ nothing
+     │           │        │       plr ┼ nothing
+     │           │        │       l2c ┼ nothing
+     │           │        │       lpc ┼ nothing
+     │           │        │     linfc ┼ nothing
+     │           │        │        l1 ┼ nothing
+     │           │        │        l2 ┼ nothing
+     │           │        │        lp ┼ nothing
+     │           │        │      linf ┼ nothing
+     │           │        │      card ┼ nothing
+     │           │        │     scard ┼ nothing
+     │           │        │        ss ┼ nothing
+     │           │        │      xbgt ┼ Bool: false
+     │           │        │      sbgt ┼ nothing
+     │           │        │      gbgt ┼ nothing
+     │           │        │      ccnt ┼ nothing
+     │           │        │      cobj ┴ nothing
+     │   retcode ┼ OptimisationSuccess
+     │           │   res ┴ Dict{Union{AbstractString, Symbol}, AbstractDict{Symbol}}: Dict{Union{AbstractString, Symbol}, AbstractDict{Symbol}}()
+     │       sol ┼ JuMPOptimisationSolution
+     │           │   w ┴ 20-element Vector{Float64}
+     │     model ┼ A JuMP Model
+     │           │ ├ solver: Clarabel
+     │           │ ├ objective_sense: MIN_SENSE
+     │           │ │ └ objective_function_type: QuadExpr
+     │           │ ├ num_variables: 21
+     │           │ ├ num_constraints: 4
+     │           │ │ ├ AffExpr in MOI.EqualTo{Float64}: 1
+     │           │ │ ├ Vector{AffExpr} in MOI.Nonnegatives: 1
+     │           │ │ ├ Vector{AffExpr} in MOI.Nonpositives: 1
+     │           │ │ └ Vector{AffExpr} in MOI.SecondOrderCone: 1
+     │           │ └ Names registered in the model
+     │           │   └ :G, :T, :bgt, :cdev_soc_1, :dev_1, :k, :lw, :obj_expr, :ret, :ret_1, :ret_vec, :risk, :risk_minimised, :risk_vec, :sc, :so, :variance_flag, :variance_risk_1, :w, :w_gross_ub, :w_lb, :w_ub
+   r ┼ Variance
+     │    settings ┼ RiskMeasureSettings
+     │             │   scale ┼ Float64: 1.0
+     │             │      ub ┼ nothing
+     │             │     rke ┴ Bool: true
+     │       sigma ┼ 20×20 Matrix{Float64}
+     │        chol ┼ nothing
+     │          rc ┼ nothing
+     │         alg ┼ SquaredSOCRiskExpr()
+     │    mtx_sqrt ┼ EigenFallbackSquareRoot()
+     │   ratio_alg ┼ SquareRootRatio()
+     │      corner ┴ nothing
+  fb ┴ nothing
+</code></pre><p>An optimisation result has a <code>w</code> property that returns the weights, <code>sol.w</code>. The optimisation keeps the assets in the order of the returns, so the table below puts each asset name beside its weight.</p><pre id="c-1843954b"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-funcall">pretty_table</span>(<a class="julia-ref" href="../../../public_api/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/12_ForecastForwardWindows/#DataFrames.DataFrame-Tuple{ForecastWindowResult}" data-ref-targets="[[&quot;DataFrames.DataFrame(t::ForecastWindowResult) -&gt; DataFrame&quot;,&quot;../../../public_api/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/12_ForecastForwardWindows/#DataFrames.DataFrame-Tuple{ForecastWindowResult}&quot;],[&quot;DataFrames.DataFrame(c::ForecastCalibrationCurveResult) -&gt; DataFrame&quot;,&quot;../../../public_api/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration/#DataFrames.DataFrame-Tuple{ForecastCalibrationCurveResult}&quot;],[&quot;DataFrames.DataFrame(ps::PerformanceSummaryResult) -&gt; DataFrame&quot;,&quot;../../../public_api/18_ExpectedReturns/03_PerformanceSummary/#DataFrames.DataFrame-Tuple{PerformanceSummaryResult}&quot;],[&quot;DataFrames.DataFrame(res::DependencyExposureResult) -&gt; DataFrames.DataFrame&quot;,&quot;../../../public_api/24_Report/05_DependencyExposureTypes/#DataFrames.DataFrame-Tuple{DependencyExposureResult}&quot;]]"><span class="julia-funcall">DataFrame</span></a>(<span class="julia-symbol">:</span><span class="julia-symbol">assets</span> <span class="julia-operator">=&gt;</span> rd<span class="julia-operator">.</span>nx, <span class="julia-symbol">:</span><span class="julia-symbol">weights</span> <span class="julia-operator">=&gt;</span> res<span class="julia-operator">.</span>w); formatters <span class="julia-keyword">=</span> [resfmt])</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">┌────────┬──────────┐
+│<span class="sgr1"> assets </span>│<span class="sgr1">  weights </span>│
+│<span class="sgr90"> String </span>│<span class="sgr90">  Float64 </span>│
+├────────┼──────────┤
+│   AAPL │    0.0 % │
+│    AMD │    0.0 % │
+│    BAC │    0.0 % │
+│    BBY │    0.0 % │
+│    CVX │  7.432 % │
+│     GE │  0.806 % │
+│     HD │    0.0 % │
+│    JNJ │ 36.974 % │
+│    JPM │  0.749 % │
+│     KO │ 11.161 % │
+│    LLY │    0.0 % │
+│    MRK │ 17.467 % │
+│   MSFT │    0.0 % │
+│    PEP │  8.978 % │
+│    PFE │    0.0 % │
+│     PG │  2.353 % │
+│    RRC │    0.0 % │
+│    UNH │    0.0 % │
+│    WMT │  9.355 % │
+│    XOM │  4.725 % │
+└────────┴──────────┘</code></pre><h2 id="3.-Visualising-the-portfolio"><a class="docs-heading-anchor" href="#3.-Visualising-the-portfolio">3. Visualising the portfolio</a><a id="3.-Visualising-the-portfolio-1"></a><a class="docs-heading-anchor-permalink" href="#3.-Visualising-the-portfolio" title="Permalink"></a></h2><p>We plot the composition of the portfolio, its cumulative returns, the distribution of its returns and its drawdowns.</p><pre id="c-5766943a"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-keyword">using</span> StatsPlots</span></span></code></pre><p>The portfolio weights as a bar chart.</p><pre id="c-aaa8c354"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><a class="julia-ref" href="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_composition"><span class="julia-funcall">plot_composition</span></a>(res, rd)</span></span></code></pre><img src="f0467dad.svg" alt="Example block output"/><p>The cumulative returns of the portfolio over the sample.</p><pre id="c-55df5b85"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><a class="julia-ref" href="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_portfolio_cumulative_returns"><span class="julia-funcall">plot_portfolio_cumulative_returns</span></a>(res, rd)</span></span></code></pre><img src="62742bc4.svg" alt="Example block output"/><p>A histogram of the portfolio returns, with markers for the value at risk and the conditional value at risk.</p><pre id="c-64a01ff2"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><a class="julia-ref" href="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_histogram"><span class="julia-funcall">plot_histogram</span></a>(res, rd)</span></span></code></pre><img src="1cf666ac.svg" alt="Example block output"/><p>The drawdowns, each the loss from the highest value the portfolio reached before it.</p><pre id="c-98f33e0e"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><a class="julia-ref" href="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_drawdowns"><span class="julia-funcall">plot_drawdowns</span></a>(res, rd)</span></span></code></pre><img src="969b413f.svg" alt="Example block output"/><h2 id="4.-Finite-allocation"><a class="docs-heading-anchor" href="#4.-Finite-allocation">4. Finite allocation</a><a id="4.-Finite-allocation-1"></a><a class="docs-heading-anchor-permalink" href="#4.-Finite-allocation" title="Permalink"></a></h2><p>The weights are fractions of capital, but an investor buys whole shares with a fixed amount of cash. A finite allocation turns the weights, the latest prices and the cash into a number of shares per asset. We use <a href="../../../public_api/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation/#PortfolioOptimisers.DiscreteAllocation"><code>DiscreteAllocation</code></a>, which solves a mixed-integer programme for the best whole-share portfolio. The library also has a greedy method that can allocate fractional shares, and <a href="../../6_post_processing/01_Finite_Allocation/#example-finite-allocation">Finite allocation</a> compares the two.</p><p>A mixed-integer programme needs a solver that supports it, and we use <code>HiGHS</code>.</p><pre id="c-b8c75c9d"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-keyword">using</span> HiGHS</span><span class="line"><span class="line-num" aria-hidden="true"></span></span><span class="line"><span class="line-num" aria-hidden="true"></span>mip_slv <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/07_JuMPModelOptimisation/#PortfolioOptimisers.Solver"><span class="julia-funcall">Solver</span></a>(; name <span class="julia-keyword">=</span> <span class="julia-symbol">:</span><span class="julia-symbol">highs1</span>, solver <span class="julia-keyword">=</span> HiGHS<span class="julia-operator">.</span>Optimizer,</span><span class="line"><span class="line-num" aria-hidden="true"></span>                 settings <span class="julia-keyword">=</span> <span class="julia-funcall">Dict</span>(<span class="julia-string">&quot;</span><span class="julia-string">log_to_console</span><span class="julia-string">&quot;</span> <span class="julia-operator">=&gt;</span> <span class="julia-number">false</span>),</span><span class="line"><span class="line-num" aria-hidden="true"></span>                 check_sol <span class="julia-keyword">=</span> (; allow_local <span class="julia-keyword">=</span> <span class="julia-number">true</span>, allow_almost <span class="julia-keyword">=</span> <span class="julia-number">true</span>))</span><span class="line"><span class="line-num" aria-hidden="true"></span>da <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation/#PortfolioOptimisers.DiscreteAllocation"><span class="julia-funcall">DiscreteAllocation</span></a>(; slv <span class="julia-keyword">=</span> mip_slv)</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">DiscreteAllocation
+     slv ┼ Solver
+         │          name ┼ Symbol: :highs1
+         │        solver ┼ DataType: HiGHS.Optimizer
+         │      settings ┼ Dict{String, Bool}: Dict{String, Bool}(&quot;log_to_console&quot; =&gt; 0)
+         │     check_sol ┼ @NamedTuple{allow_local::Bool, allow_almost::Bool}: (allow_local = true, allow_almost = true)
+         │   add_bridges ┴ Bool: true
+      sc ┼ Int64: 1
+      so ┼ Int64: 1
+      wf ┼ ErrorWeightFinaliser
+         │   alg ┼ L1Norm
+         │       │   ddof ┴ Int64: 0
+         │   dev ┴ AbsoluteWeightDeviation()
+    unit ┼ LotUnit
+         │   val ┴ Int64: 1
+    sets ┼ nothing
+  strict ┼ Bool: false
+      fb ┼ GreedyAllocation
+         │     unit ┼ LotUnit
+         │          │   val ┴ Int64: 1
+         │     sets ┼ nothing
+         │   strict ┼ Bool: false
+         │       fb ┴ nothing
+</code></pre><p>The allocation needs three inputs. The weights come from the optimisation, the latest prices are the last row of the price table <code>X</code>, and we invest <code>4206.9</code> USD.</p><p>A <a href="../../../public_api/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation/#PortfolioOptimisers.FiniteAllocationInput"><code>FiniteAllocationInput</code></a> takes the three. It also takes a time horizon and fees, which this page does not use.</p><pre id="c-92d1681b"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span>mip_res <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{OptimisationResult, Vararg{Any}}" data-ref-targets="[[&quot;optimise(opt::OptimisationEstimator, args...; kwargs...) -&gt; OptimisationResult optimise(opt::OptimisationResult, args...; kwargs...) -&gt; OptimisationResult&quot;,&quot;../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{OptimisationResult, Vararg{Any}}&quot;],[&quot;optimise(opt::OptimisationEstimator, args...; kwargs...) -&gt; Any&quot;,&quot;../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{OptimisationEstimator, Vararg{Any}}&quot;],[&quot;optimise(td::Union{TimeDependent{&lt;:AbstractVector{&lt;:Union{NonFiniteAllocationOptimisationEstimator, NonFiniteAllocationOptimisationResult}}}, TimeDependent{&lt;:TimeDependentOptimiserCallable}, TimeDependent{&lt;:PreviousWeightsFunction}, TimeDependent{&lt;:Union{Function, Type}}}, args...; kwargs...) -&gt; Any&quot;,&quot;../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{Union{TimeDependent{&lt;:AbstractVector{&lt;:Union{NonFiniteAllocationOptimisationEstimator, NonFiniteAllocationOptimisationResult}}}, TimeDependent{&lt;:TimeDependentOptimiserCallable}, TimeDependent{&lt;:PreviousWeightsFunction}, TimeDependent{&lt;:Union{Function, Type}}}, Vararg{Any}}&quot;]]"><span class="julia-funcall">optimise</span></a>(da,</span><span class="line"><span class="line-num" aria-hidden="true"></span>                   <a class="julia-ref" href="../../../public_api/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation/#PortfolioOptimisers.FiniteAllocationInput"><span class="julia-funcall">FiniteAllocationInput</span></a>(; w <span class="julia-keyword">=</span> res<span class="julia-operator">.</span>w, prices <span class="julia-keyword">=</span> <span class="julia-funcall">vec</span>(<span class="julia-funcall">values</span>(X[end])),</span><span class="line"><span class="line-num" aria-hidden="true"></span>                                         cash <span class="julia-keyword">=</span> <span class="julia-number">4206.9</span>))</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">DiscreteAllocationResult
+    retcode ┼ OptimisationSuccess
+            │   res ┴ nothing
+  s_retcode ┼ nothing
+  l_retcode ┼ OptimisationSuccess
+            │   res ┴ Dict{Union{AbstractString, Symbol}, AbstractDict{Symbol}}: Dict{Union{AbstractString, Symbol}, AbstractDict{Symbol}}()
+     shares ┼ 20-element SubArray{Float64, 1, Matrix{Float64}, Tuple{Base.Slice{Base.OneTo{Int64}}, Int64}, true}
+       cost ┼ 20-element SubArray{Float64, 1, Matrix{Float64}, Tuple{Base.Slice{Base.OneTo{Int64}}, Int64}, true}
+          w ┼ 20-element SubArray{Float64, 1, Matrix{Float64}, Tuple{Base.Slice{Base.OneTo{Int64}}, Int64}, true}
+       cash ┼ Float64: 8.471999999998843
+       fees ┼ Float64: 0.0
+    s_model ┼ nothing
+    l_model ┼ A JuMP Model
+            │ ├ solver: HiGHS
+            │ ├ objective_sense: MIN_SENSE
+            │ │ └ objective_function_type: AffExpr
+            │ ├ num_variables: 21
+            │ ├ num_constraints: 42
+            │ │ ├ AffExpr in MOI.GreaterThan{Float64}: 1
+            │ │ ├ Vector{AffExpr} in MOI.NormOneCone: 1
+            │ │ ├ VariableRef in MOI.GreaterThan{Float64}: 20
+            │ │ └ VariableRef in MOI.Integer: 20
+            │ └ Names registered in the model
+            │   └ :cerr, :cr, :fee, :r, :sc, :so, :u, :x, :z
+         fb ┴ nothing
+</code></pre><p>This result has different fields from the optimisation result. The discrete allocation solves the long and the short positions apart and then combines them, and the fields that start with <code>l_</code> or <code>s_</code> belong to the two halves.</p><p>The table below puts the shares, their cost, the optimised weights and the weights of the allocation side by side.</p><pre id="c-9303c137"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-funcall">pretty_table</span>(<a class="julia-ref" href="../../../public_api/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/12_ForecastForwardWindows/#DataFrames.DataFrame-Tuple{ForecastWindowResult}" data-ref-targets="[[&quot;DataFrames.DataFrame(t::ForecastWindowResult) -&gt; DataFrame&quot;,&quot;../../../public_api/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/12_ForecastForwardWindows/#DataFrames.DataFrame-Tuple{ForecastWindowResult}&quot;],[&quot;DataFrames.DataFrame(c::ForecastCalibrationCurveResult) -&gt; DataFrame&quot;,&quot;../../../public_api/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration/#DataFrames.DataFrame-Tuple{ForecastCalibrationCurveResult}&quot;],[&quot;DataFrames.DataFrame(ps::PerformanceSummaryResult) -&gt; DataFrame&quot;,&quot;../../../public_api/18_ExpectedReturns/03_PerformanceSummary/#DataFrames.DataFrame-Tuple{PerformanceSummaryResult}&quot;],[&quot;DataFrames.DataFrame(res::DependencyExposureResult) -&gt; DataFrames.DataFrame&quot;,&quot;../../../public_api/24_Report/05_DependencyExposureTypes/#DataFrames.DataFrame-Tuple{DependencyExposureResult}&quot;]]"><span class="julia-funcall">DataFrame</span></a>(<span class="julia-symbol">:</span><span class="julia-symbol">assets</span> <span class="julia-operator">=&gt;</span> rd<span class="julia-operator">.</span>nx, <span class="julia-symbol">:</span><span class="julia-symbol">shares</span> <span class="julia-operator">=&gt;</span> mip_res<span class="julia-operator">.</span>shares, <span class="julia-symbol">:</span><span class="julia-symbol">cost</span> <span class="julia-operator">=&gt;</span> mip_res<span class="julia-operator">.</span>cost,</span><span class="line"><span class="line-num" aria-hidden="true"></span>                       <span class="julia-symbol">:</span><span class="julia-symbol">opt_weights</span> <span class="julia-operator">=&gt;</span> res<span class="julia-operator">.</span>w, <span class="julia-symbol">:</span><span class="julia-symbol">mip_weights</span> <span class="julia-operator">=&gt;</span> mip_res<span class="julia-operator">.</span>w);</span><span class="line"><span class="line-num" aria-hidden="true"></span>             formatters <span class="julia-keyword">=</span> [mipresfmt])</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">┌────────┬─────────┬─────────┬─────────────┬─────────────┐
+│<span class="sgr1"> assets </span>│<span class="sgr1">  shares </span>│<span class="sgr1">    cost </span>│<span class="sgr1"> opt_weights </span>│<span class="sgr1"> mip_weights </span>│
+│<span class="sgr90"> String </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90"> Float64 </span>│<span class="sgr90">     Float64 </span>│<span class="sgr90">     Float64 </span>│
+├────────┼─────────┼─────────┼─────────────┼─────────────┤
+│   AAPL │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│    AMD │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│    BAC │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│    BBY │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│    CVX │     2.0 │ 347.456 │     7.432 % │     8.276 % │
+│     GE │     0.0 │     0.0 │     0.806 % │       0.0 % │
+│     HD │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│    JNJ │     9.0 │ 1566.77 │    36.974 % │    37.318 % │
+│    JPM │     0.0 │     0.0 │     0.749 % │       0.0 % │
+│     KO │     6.0 │ 375.654 │    11.161 % │     8.947 % │
+│    LLY │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│    MRK │     7.0 │ 767.067 │    17.467 % │     18.27 % │
+│   MSFT │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│    PEP │     2.0 │ 358.556 │     8.978 % │      8.54 % │
+│    PFE │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│     PG │     1.0 │ 149.133 │     2.353 % │     3.552 % │
+│    RRC │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│    UNH │     0.0 │     0.0 │       0.0 % │       0.0 % │
+│    WMT │     3.0 │ 420.543 │     9.355 % │    10.017 % │
+│    XOM │     2.0 │ 213.254 │     4.725 % │     5.079 % │
+└────────┴─────────┴─────────┴─────────────┴─────────────┘</code></pre><p>The weights of the allocation differ from the optimised weights, because a whole number of shares at a fixed cash amount can only come close to them. The <code>cash</code> property of the result is the cash left over. We print it beside the starting cash less the sum of the costs. When the input has fees, the allocation also subtracts the fees from the cash left over.</p><pre id="c-c737968b"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-funcall">println</span>(<span class="julia-string">&quot;</span><span class="julia-string">cash left over: </span><span class="julia-operator">$</span>(<span class="julia-funcall">round</span>(mip_res<span class="julia-operator">.</span>cash; digits <span class="julia-keyword">=</span> <span class="julia-number">2</span>))<span class="julia-string">, starting cash less the costs: </span><span class="julia-operator">$</span>(<span class="julia-funcall">round</span>(<span class="julia-number">4206.9</span> <span class="julia-operator">-</span> <span class="julia-funcall">sum</span>(mip_res<span class="julia-operator">.</span>cost); digits <span class="julia-keyword">=</span> <span class="julia-number">2</span>))<span class="julia-string">&quot;</span>)</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">cash left over: 8.47, starting cash less the costs: 8.47</code></pre><p>The cost of each asset is its number of shares times its price, and the next cell compares the two.</p><pre id="c-05d01f34"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><span class="julia-funcall">println</span>(<span class="julia-string">&quot;</span><span class="julia-string">cost of shares ≈ cost of portfolio: </span><span class="julia-operator">$</span>(<span class="julia-funcall">all</span>(<span class="julia-funcall">isapprox</span><span class="julia-operator">.</span>(mip_res<span class="julia-operator">.</span>shares <span class="julia-operator">.</span><span class="julia-operator">*</span> <span class="julia-funcall">vec</span>(<span class="julia-funcall">values</span>(X[end])), mip_res<span class="julia-operator">.</span>cost)))<span class="julia-string">&quot;</span>)</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">cost of shares ≈ cost of portfolio: true</code></pre><p>The last plot puts the optimised weights and the weights of the allocation side by side. The two differ where the allocation rounds a weight to whole shares.</p><pre id="c-931fc3de"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span><a class="julia-ref" href="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_stacked_bar_composition"><span class="julia-funcall">plot_stacked_bar_composition</span></a>([res, mip_res], rd)</span></span></code></pre><img src="e48da4e3.svg" alt="Example block output"/><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../">« Foundations</a><a class="docs-footer-nextpage" href="../02_Data_Preprocessing/">Data preprocessing and the ingestion layer »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 10 December 2026 17:24">Thursday 10 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div><div class="ref-tips" hidden><div class="ref-tip" data-for="../../../public_api/03_InputData/11_PricesToReturns/#PortfolioOptimisers.prices_to_returns"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">prices_to_returns</span>(
+    pr<span class="julia-operator">::</span><span class="julia-type">PricesResult</span>;
+    ret_method<span class="julia-operator">::</span><span class="julia-type">Symbol</span> <span class="julia-keyword">=</span> <span class="julia-symbol">:</span><span class="julia-symbol">simple</span>,
+    padding<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    gap_return_alg<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">AbstractGapReturnAlgorithm</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>
+) <span class="julia-operator">-&gt;</span> ReturnsResult
+<span class="julia-funcall">prices_to_returns</span>(
+    X<span class="julia-operator">::</span>TimeSeries<span class="julia-operator">.</span><span class="julia-type">TimeArray</span>;
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> ReturnsResult</code><p class="ref-tip-brief">Compute returns from the price data.</p></div><div class="ref-tip" data-for="../../../public_api/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/12_ForecastForwardWindows/#DataFrames.DataFrame-Tuple{ForecastWindowResult}"><code class="ref-tip-sig nohighlight">DataFrames<span class="julia-operator">.</span><span class="julia-funcall">DataFrame</span>(t<span class="julia-operator">::</span><span class="julia-type">ForecastWindowResult</span>) <span class="julia-operator">-&gt;</span> DataFrame</code><p class="ref-tip-brief">Write a ForecastWindowResult as a table, with one row per period.</p></div><div class="ref-tip" data-for="../../../public_api/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration/#DataFrames.DataFrame-Tuple{ForecastCalibrationCurveResult}"><code class="ref-tip-sig nohighlight">DataFrames<span class="julia-operator">.</span><span class="julia-funcall">DataFrame</span>(c<span class="julia-operator">::</span><span class="julia-type">ForecastCalibrationCurveResult</span>) <span class="julia-operator">-&gt;</span> DataFrame</code><p class="ref-tip-brief">Write the curve of a Forecast Calibration as a table, with one row per non-empty bin.</p></div><div class="ref-tip" data-for="../../../public_api/07_JuMPModelOptimisation/#PortfolioOptimisers.Solver"><code class="ref-tip-sig nohighlight"><span class="julia-keyword">struct</span> <span class="julia-type">Solver</span>{<span class="julia-type">__T_name</span>, <span class="julia-type">__T_solver</span>, <span class="julia-type">__T_settings</span>, <span class="julia-type">__T_check_sol</span>, <span class="julia-type">__T_add_bridges</span>} <span class="julia-operator">&lt;:</span> AbstractEstimator</code><p class="ref-tip-brief">Names one JuMP solver, the attributes to set on it, and the solution statuses to accept.</p></div><div class="ref-tip" data-for="../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{OptimisationEstimator, Vararg{Any}}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">optimise</span>(
+    opt<span class="julia-operator">::</span><span class="julia-type">OptimisationEstimator</span>,
+    args<span class="julia-operator">...</span>;
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Any</code><p class="ref-tip-brief">Solve an optimisation estimator, and walk its fallback chain when a solve fails.</p></div><div class="ref-tip" data-for="../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{OptimisationResult, Vararg{Any}}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">optimise</span>(opt<span class="julia-operator">::</span><span class="julia-type">OptimisationEstimator</span>, args<span class="julia-operator">...</span>; kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> OptimisationResult
+<span class="julia-funcall">optimise</span>(opt<span class="julia-operator">::</span><span class="julia-type">OptimisationResult</span>, args<span class="julia-operator">...</span>; kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> OptimisationResult</code><p class="ref-tip-brief">Run a portfolio optimisation with the estimator opt, and return an OptimisationResult.</p></div><div class="ref-tip" data-for="../../../public_api/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse/#PortfolioOptimisers.optimise-Tuple{Union{TimeDependent{&lt;:AbstractVector{&lt;:Union{NonFiniteAllocationOptimisationEstimator, NonFiniteAllocationOptimisationResult}}}, TimeDependent{&lt;:TimeDependentOptimiserCallable}, TimeDependent{&lt;:PreviousWeightsFunction}, TimeDependent{&lt;:Union{Function, Type}}}, Vararg{Any}}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">optimise</span>(
+    td<span class="julia-operator">::</span><span class="julia-type">Union</span>{<span class="julia-type">TimeDependent</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">AbstractVector</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Union</span>{<span class="julia-type">NonFiniteAllocationOptimisationEstimator</span>, <span class="julia-type">NonFiniteAllocationOptimisationResult</span>}}}, <span class="julia-type">TimeDependent</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">TimeDependentOptimiserCallable</span>}, <span class="julia-type">TimeDependent</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">PreviousWeightsFunction</span>}, <span class="julia-type">TimeDependent</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Union</span>{<span class="julia-type">Function</span>, <span class="julia-type">Type</span>}}},
+    args<span class="julia-operator">...</span>;
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Any</code><p class="ref-tip-brief">Optimise with a TimeDependent schedule standing in for the optimiser, outside any fold loop.</p></div><div class="ref-tip" data-for="../../../public_api/17_Optimisation/05_JuMP/03_JuMPOptimiser_a/#PortfolioOptimisers.JuMPOptimiser"><code class="ref-tip-sig nohighlight"><span class="julia-keyword">struct</span> <span class="julia-type">JuMPOptimiser</span>{<span class="julia-type">__T_pe</span>, <span class="julia-type">__T_slv</span>, <span class="julia-type">__T_cbe</span>, <span class="julia-type">__T_bgt</span>, <span class="julia-type">__T_fees</span>, <span class="julia-type">__T_ret</span>, <span class="julia-type">__T_sca</span>, <span class="julia-type">__T_sc</span>, <span class="julia-type">__T_so</span>, <span class="julia-type">__T_strict</span>, <span class="julia-type">__T_cache</span>} <span class="julia-operator">&lt;:</span> BaseJuMPOptimisationEstimator</code><p class="ref-tip-brief">Holds the problem definition and the solver settings that every JuMP optimiser shares.</p></div><div class="ref-tip" data-for="../../../public_api/17_Optimisation/05_JuMP/04_MeanRisk/#PortfolioOptimisers.MeanRisk"><code class="ref-tip-sig nohighlight"><span class="julia-keyword">struct</span> <span class="julia-type">MeanRisk</span>{<span class="julia-type">__T_opt</span>, <span class="julia-type">__T_r</span>, <span class="julia-type">__T_obj</span>, <span class="julia-type">__T_wi</span>, <span class="julia-type">__T_fb</span>} <span class="julia-operator">&lt;:</span> RiskJuMPOptimisationEstimator</code><p class="ref-tip-brief">Optimises one objective of risk and return over the portfolios that the constraints of a JuMP model admit.</p></div><div class="ref-tip" data-for="../../../public_api/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation/#PortfolioOptimisers.FiniteAllocationInput"><code class="ref-tip-sig nohighlight"><span class="julia-keyword">struct</span> <span class="julia-type">FiniteAllocationInput</span>{<span class="julia-type">__T_w</span>, <span class="julia-type">__T_prices</span>, <span class="julia-type">__T_cash</span>, <span class="julia-type">__T_prev_cash</span>, <span class="julia-type">__T_horizon</span>, <span class="julia-type">__T_fees</span>, <span class="julia-type">__T_imsk</span>, <span class="julia-type">__T_ca</span>, <span class="julia-type">__T_wr</span>} <span class="julia-operator">&lt;:</span> AbstractEstimator</code><p class="ref-tip-brief">Holds the target weights, prices and cash that a finite allocation reads.</p></div><div class="ref-tip" data-for="../../../public_api/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation/#PortfolioOptimisers.DiscreteAllocation"><code class="ref-tip-sig nohighlight"><span class="julia-keyword">struct</span> <span class="julia-type">DiscreteAllocation</span>{<span class="julia-type">__T_slv</span>, <span class="julia-type">__T_sc</span>, <span class="julia-type">__T_so</span>, <span class="julia-type">__T_wf</span>, <span class="julia-type">__T_unit</span>, <span class="julia-type">__T_sets</span>, <span class="julia-type">__T_strict</span>, <span class="julia-type">__T_fb</span>} <span class="julia-operator">&lt;:</span> FiniteAllocationOptimisationEstimator</code><p class="ref-tip-brief">Discrete Allocation portfolio optimiser.</p></div><div class="ref-tip" data-for="../../../public_api/18_ExpectedReturns/03_PerformanceSummary/#DataFrames.DataFrame-Tuple{PerformanceSummaryResult}"><code class="ref-tip-sig nohighlight">DataFrames<span class="julia-operator">.</span><span class="julia-funcall">DataFrame</span>(ps<span class="julia-operator">::</span><span class="julia-type">PerformanceSummaryResult</span>) <span class="julia-operator">-&gt;</span> DataFrame</code><p class="ref-tip-brief">Write a PerformanceSummaryResult as a table, with one row for each entry.</p></div><div class="ref-tip" data-for="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_composition"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">plot_composition</span>(
+    w<span class="julia-operator">::</span><span class="julia-type">VecNum</span>,
+    nx<span class="julia-operator">::</span><span class="julia-type">AbstractVector</span> <span class="julia-keyword">=</span> <span class="julia-number">1</span><span class="julia-operator">:</span><span class="julia-funcall">length</span>(w);
+    N<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Number</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_composition</span>(res<span class="julia-operator">::</span><span class="julia-type">OptimisationResult</span>, rd<span class="julia-operator">::</span><span class="julia-type">ReturnsResult</span>; N, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_composition</span>(res<span class="julia-operator">::</span><span class="julia-type">OptimisationResult</span>, pr<span class="julia-operator">::</span><span class="julia-type">AbstractPriorResult</span>; N, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_composition</span>(pred<span class="julia-operator">::</span><span class="julia-type">PredictionResult</span>; N, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_composition</span>(mpred<span class="julia-operator">::</span><span class="julia-type">MultiPeriodPredictionResult</span>; N, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_composition</span>(ppred<span class="julia-operator">::</span><span class="julia-type">PopulationPredictionResult</span>; N, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot</code><p class="ref-tip-brief">Plot the composition of a portfolio as a bar chart of its asset weights.</p></div><div class="ref-tip" data-for="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_drawdowns"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">plot_drawdowns</span>(
+    w<span class="julia-operator">::</span><span class="julia-type">ArrNum</span>,
+    X<span class="julia-operator">::</span><span class="julia-type">MatNum</span>,
+    fees<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Fees</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>;
+    slv<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Slv_VecSlv</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>,
+    ts<span class="julia-operator">::</span><span class="julia-type">AbstractVector</span> <span class="julia-keyword">=</span> <span class="julia-number">1</span><span class="julia-operator">:</span><span class="julia-funcall">size</span>(X, <span class="julia-number">1</span>),
+    compound<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    alpha<span class="julia-operator">::</span><span class="julia-type">Number</span> <span class="julia-keyword">=</span> <span class="julia-number">0.05</span>,
+    kappa<span class="julia-operator">::</span><span class="julia-type">Number</span> <span class="julia-keyword">=</span> <span class="julia-number">0.3</span>,
+    rw <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>,
+    strict<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_drawdowns</span>(w, rd<span class="julia-operator">::</span><span class="julia-type">ReturnsResult</span>, fees <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>; slv, compound, alpha, kappa, rw, strict, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_drawdowns</span>(res<span class="julia-operator">::</span><span class="julia-type">OptimisationResult</span>, rd<span class="julia-operator">::</span><span class="julia-type">ReturnsResult</span>; slv, compound, alpha, kappa, rw, strict, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_drawdowns</span>(pred<span class="julia-operator">::</span><span class="julia-type">PredictionResult</span>; slv, compound, alpha, kappa, rw, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_drawdowns</span>(mpred<span class="julia-operator">::</span><span class="julia-type">MultiPeriodPredictionResult</span>; slv, compound, alpha, kappa, rw, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_drawdowns</span>(ppred<span class="julia-operator">::</span><span class="julia-type">PopulationPredictionResult</span>; slv, compound, alpha, kappa, rw, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_drawdowns</span>(ret<span class="julia-operator">::</span><span class="julia-type">VecNum</span>; ts<span class="julia-operator">::</span><span class="julia-type">AbstractVector</span>, slv, compound, alpha, kappa, rw, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot</code><p class="ref-tip-brief">Plot the cumulative returns of a portfolio above its drawdown, in two panels that share the time axis.</p></div><div class="ref-tip" data-for="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_histogram"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">plot_histogram</span>(
+    w<span class="julia-operator">::</span><span class="julia-type">ArrNum</span>,
+    X<span class="julia-operator">::</span><span class="julia-type">MatNum</span>,
+    fees<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Fees</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>;
+    slv<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Slv_VecSlv</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>,
+    alpha<span class="julia-operator">::</span><span class="julia-type">Number</span> <span class="julia-keyword">=</span> <span class="julia-number">0.05</span>,
+    kappa<span class="julia-operator">::</span><span class="julia-type">Number</span> <span class="julia-keyword">=</span> <span class="julia-number">0.3</span>,
+    rw <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>,
+    points<span class="julia-operator">::</span><span class="julia-type">Integer</span> <span class="julia-keyword">=</span> <span class="julia-number">0</span>,
+    reference<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">true</span>,
+    strict<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_histogram</span>(w, rd<span class="julia-operator">::</span><span class="julia-type">ReturnsResult</span>, fees <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>; slv, alpha, kappa, rw, points, reference, strict, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_histogram</span>(res<span class="julia-operator">::</span><span class="julia-type">OptimisationResult</span>, rd<span class="julia-operator">::</span><span class="julia-type">ReturnsResult</span>; slv, alpha, kappa, rw, points, reference, strict, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_histogram</span>(pred<span class="julia-operator">::</span><span class="julia-type">PredictionResult</span>; slv, alpha, kappa, rw, points, reference, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_histogram</span>(mpred<span class="julia-operator">::</span><span class="julia-type">MultiPeriodPredictionResult</span>; slv, alpha, kappa, rw, points, reference, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_histogram</span>(ppred<span class="julia-operator">::</span><span class="julia-type">PopulationPredictionResult</span>; slv, alpha, kappa, rw, points, reference, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_histogram</span>(ret<span class="julia-operator">::</span><span class="julia-type">VecNum</span>; slv, alpha, kappa, rw, points, reference, kwargs<span class="julia-operator">...</span>) <span class="julia-operator">-&gt;</span> Plot</code><p class="ref-tip-brief">Plot the histogram of the returns of a portfolio, with a vertical line for each of several statistics and an optional fitted Normal density.</p></div><div class="ref-tip" data-for="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_portfolio_cumulative_returns"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">plot_portfolio_cumulative_returns</span>(
+    w<span class="julia-operator">::</span><span class="julia-type">VecNum_VecVecNum</span>,
+    X<span class="julia-operator">::</span><span class="julia-type">MatNum</span>,
+    fees<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Fees</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>;
+    ts<span class="julia-operator">::</span><span class="julia-type">AbstractVector</span> <span class="julia-keyword">=</span> <span class="julia-number">1</span><span class="julia-operator">:</span><span class="julia-funcall">size</span>(X, <span class="julia-number">1</span>),
+    compound<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    strict<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_portfolio_cumulative_returns</span>(
+    w<span class="julia-operator">::</span><span class="julia-type">VecNum_VecVecNum</span>,
+    pr<span class="julia-operator">::</span><span class="julia-type">Pr_RR</span>,
+    fees<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Fees</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>;
+    ts<span class="julia-operator">::</span><span class="julia-type">AbstractVector</span> <span class="julia-keyword">=</span> <span class="julia-number">1</span><span class="julia-operator">:</span><span class="julia-funcall">size</span>(pr<span class="julia-operator">.</span>X, <span class="julia-number">1</span>),
+    compound<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    strict<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_portfolio_cumulative_returns</span>(
+    res<span class="julia-operator">::</span><span class="julia-type">OptimisationResult</span>,
+    pr<span class="julia-operator">::</span><span class="julia-type">Pr_RR</span>;
+    fees<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Fees</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>,
+    compound<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    strict<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_portfolio_cumulative_returns</span>(
+    res<span class="julia-operator">::</span><span class="julia-type">OptimisationResult</span>;
+    fees<span class="julia-operator">::</span><span class="julia-type">Option</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Fees</span>} <span class="julia-keyword">=</span> <span class="julia-symbol">nothing</span>,
+    compound<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    strict<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_portfolio_cumulative_returns</span>(
+    pred<span class="julia-operator">::</span><span class="julia-type">Union</span>{<span class="julia-type">PredictionResult</span>, <span class="julia-type">MultiPeriodPredictionResult</span>};
+    compound<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_portfolio_cumulative_returns</span>(
+    ppred<span class="julia-operator">::</span><span class="julia-type">PopulationPredictionResult</span>;
+    compound<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_portfolio_cumulative_returns</span>(
+    net_ret<span class="julia-operator">::</span><span class="julia-type">VecNum_VecVecNum</span>;
+    ts<span class="julia-operator">::</span><span class="julia-type">AbstractVector</span>,
+    compound<span class="julia-operator">::</span><span class="julia-type">Bool</span> <span class="julia-keyword">=</span> <span class="julia-number">false</span>,
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot</code><p class="ref-tip-brief">Plot the cumulative returns of a portfolio against time.</p></div><div class="ref-tip" data-for="../../../public_api/22_Plotting/#PortfolioOptimisers.plot_stacked_bar_composition"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">plot_stacked_bar_composition</span>(
+    w<span class="julia-operator">::</span><span class="julia-type">VecNum_VecVecNum</span>,
+    nx<span class="julia-operator">::</span><span class="julia-type">AbstractVector</span> <span class="julia-keyword">=</span> <span class="julia-number">1</span><span class="julia-operator">:</span>(<span class="julia-funcall">isa</span>(w, VecVecNum) <span class="julia-operator">?</span> <span class="julia-funcall">length</span>(<span class="julia-funcall">first</span>(w)) <span class="julia-operator">:</span> <span class="julia-funcall">length</span>(w));
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot
+<span class="julia-funcall">plot_stacked_bar_composition</span>(
+    res_vec<span class="julia-operator">::</span><span class="julia-type">AbstractVector</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">OptimisationResult</span>},
+    rd<span class="julia-operator">::</span><span class="julia-type">ReturnsResult</span>;
+    kwargs<span class="julia-operator">...</span>
+) <span class="julia-operator">-&gt;</span> Plot</code><p class="ref-tip-brief">Plot the compositions of several portfolios as a stacked bar chart, one bar per portfolio.</p></div><div class="ref-tip" data-for="../../../public_api/24_Report/05_DependencyExposureTypes/#DataFrames.DataFrame-Tuple{DependencyExposureResult}"><code class="ref-tip-sig nohighlight">DataFrames<span class="julia-operator">.</span><span class="julia-funcall">DataFrame</span>(res<span class="julia-operator">::</span><span class="julia-type">DependencyExposureResult</span>) <span class="julia-operator">-&gt;</span> DataFrames<span class="julia-operator">.</span>DataFrame</code><p class="ref-tip-brief">Write the Dependency Exposure of a Result as a table.</p></div></div></body></html>
