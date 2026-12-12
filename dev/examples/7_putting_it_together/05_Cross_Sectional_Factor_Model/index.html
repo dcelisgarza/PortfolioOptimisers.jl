@@ -119,31 +119,31 @@
 │     3 │      192 │           0.1 │                 2.956 │           0.4859 │    36 │
 └───────┴──────────┴───────────────┴───────────────────────┴──────────────────┴───────┘</code></pre><p>The norm column is not zero, which shows that each fold refit its loadings. The size exposure is <code>0.1</code> in every fold, which is the bound of the mandate. The share outside the span is measured against the covariance set of each fold&#39;s own prior.</p><h2 id="6.-Factor-attribution"><a class="docs-heading-anchor" href="#6.-Factor-attribution">6. Factor attribution</a><a id="6.-Factor-attribution-1"></a><a class="docs-heading-anchor-permalink" href="#6.-Factor-attribution" title="Permalink"></a></h2><p>The last question is where the book&#39;s risk and return came from. <a href="../../../public_api/19_FactorAttribution/01_FactorAttribution_a/#PortfolioOptimisers.factor_attribution"><code>factor_attribution</code></a> answers it twice. The predicted decomposition uses the moments of the prior. The realised one takes a return series and decomposes what happened.</p><pre id="c-407c01cd"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span>final <span class="julia-keyword">=</span> <span class="julia-funcall">book</span>(; kappa <span class="julia-keyword">=</span> <span class="julia-number">100.0</span>, constraint <span class="julia-keyword">=</span> mandate)</span><span class="line"><span class="line-num" aria-hidden="true"></span>predicted <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/19_FactorAttribution/01_FactorAttribution_a/#PortfolioOptimisers.factor_attribution"><span class="julia-funcall">factor_attribution</span></a>(final<span class="julia-operator">.</span>w, final<span class="julia-operator">.</span>jor<span class="julia-operator">.</span>pr; assets <span class="julia-keyword">=</span> <span class="julia-number">true</span>)</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">FactorAttributionResult
        sys ┼ AttributionComponent
-           │           vol ┼ Float64: 0.010564342713456236
-           │   vol_contrib ┼ Float64: 0.010255402861846598
-           │       pct_var ┼ Float64: 0.9423679074553054
-           │    mu_contrib ┼ Float64: 0.0010468512562415995
-           │          corr ┼ Float64: 0.9707563584418624
+           │           vol ┼ Float64: 0.010564342713456206
+           │   vol_contrib ┼ Float64: 0.010255402861846572
+           │       pct_var ┼ Float64: 0.9423679074553059
+           │    mu_contrib ┼ Float64: 0.0010468512562416049
+           │          corr ┼ Float64: 0.9707563584418626
            │         mu_se ┴ nothing
       idio ┼ AttributionComponent
-           │           vol ┼ Float64: 0.002612548923478391
-           │   vol_contrib ┼ Float64: 0.0006271863909426447
-           │       pct_var ┼ Float64: 0.05763209254469423
-           │    mu_contrib ┼ Float64: 1.0064611233533597e-5
-           │          corr ┼ Float64: 0.24006685015781384
+           │           vol ┼ Float64: 0.002612548923478381
+           │   vol_contrib ┼ Float64: 0.0006271863909426419
+           │       pct_var ┼ Float64: 0.05763209254469415
+           │    mu_contrib ┼ Float64: 1.006461123353137e-5
+           │          corr ┼ Float64: 0.24006685015781365
            │         mu_se ┴ nothing
     unattr ┼ AttributionComponent
            │           vol ┼ Float64: NaN
-           │   vol_contrib ┼ Float64: 4.358691111500267e-18
-           │       pct_var ┼ Float64: 4.005196750748558e-16
-           │    mu_contrib ┼ Float64: -2.422514229147299e-19
+           │   vol_contrib ┼ Float64: 3.1133507939287716e-19
+           │       pct_var ┼ Float64: 2.8608548219632735e-17
+           │    mu_contrib ┼ Float64: 3.3881317890172014e-20
            │          corr ┼ Float64: NaN
            │         mu_se ┴ nothing
      total ┼ AttributionComponent
-           │           vol ┼ Float64: 0.010882589252789246
-           │   vol_contrib ┼ Float64: 0.010882589252789246
+           │           vol ┼ Float64: 0.010882589252789213
+           │   vol_contrib ┼ Float64: 0.010882589252789213
            │       pct_var ┼ Float64: 1.0
-           │    mu_contrib ┼ Float64: 0.0010569158674751328
+           │    mu_contrib ┼ Float64: 0.0010569158674751363
            │          corr ┼ Float64: 1.0
            │         mu_se ┴ nothing
        fbd ┼ AttributionBreakdown
@@ -159,14 +159,14 @@
            │          mu_se ┴ nothing
       fmbd ┼ AttributionBreakdown
            │         labels ┼ Vector{String}: [&quot;industry&quot;, &quot;market&quot;, &quot;style&quot;]
-           │       exposure ┼ Vector{Float64}: [1.0000000000000004, 0.9674644832305161, -0.08600037745232632]
+           │       exposure ┼ Vector{Float64}: [1.0, 0.9674644832305092, -0.08600037745241165]
            │   exposure_std ┼ nothing
            │            vol ┼ nothing
            │           corr ┼ nothing
-           │    vol_contrib ┼ Vector{Float64}: [0.0003954570520682126, 0.009775509151340183, 8.44366584382003e-5]
-           │        pct_var ┼ Vector{Float64}: [0.03633850758144304, 0.8982705240698747, 0.007758875803987445]
+           │    vol_contrib ┼ Vector{Float64}: [0.0003954570520682501, 0.009775509151340083, 8.443665843824006e-5]
+           │        pct_var ┼ Vector{Float64}: [0.03633850758144659, 0.8982705240698683, 0.007758875803991122]
            │             mu ┼ nothing
-           │     mu_contrib ┼ Vector{Float64}: [0.00035130440686530185, 0.0006469039958920779, 4.864285348421931e-5]
+           │     mu_contrib ┼ Vector{Float64}: [0.0003513044068653135, 0.000646903995892073, 4.8642853484218446e-5]
            │          mu_se ┴ nothing
        abd ┼ AssetAttributionBreakdown
            │             weight ┼ 80-element Vector{Float64}
@@ -188,31 +188,31 @@
        ppy ┴ Int64: 1
 </code></pre><p>The realised call needs returns. Our panel lists a fifth of its assets late, and a held asset can have a non-finite return at an observation before it listed. Under <code>strict = false</code> the call warns and zeroes those pairs, and under <code>strict = true</code> it raises. The warning names the assets and counts the pairs, so you can see when the total is understated.</p><pre id="c-a6d0c7f2"><code class="nohighlight hljs line-numbers"><span class="code-lines"><span class="line"><span class="line-num" aria-hidden="true"></span>realised <span class="julia-keyword">=</span> <a class="julia-ref" href="../../../public_api/19_FactorAttribution/01_FactorAttribution_a/#PortfolioOptimisers.factor_attribution"><span class="julia-funcall">factor_attribution</span></a>(final<span class="julia-operator">.</span>w, final<span class="julia-operator">.</span>jor<span class="julia-operator">.</span>pr, rd<span class="julia-operator">.</span>X; assets <span class="julia-keyword">=</span> <span class="julia-number">true</span>, strict <span class="julia-keyword">=</span> <span class="julia-number">false</span>)</span></span></code></pre><pre class="documenter-example-output"><code class="nohighlight hljs ansi">FactorAttributionResult
        sys ┼ AttributionComponent
-           │           vol ┼ Float64: 0.011157738946340574
-           │   vol_contrib ┼ Float64: 0.011064180112188102
-           │       pct_var ┼ Float64: 0.9428980552063723
-           │    mu_contrib ┼ Float64: 0.0007947260608330296
-           │          corr ┼ Float64: 0.9916148930708621
+           │           vol ┼ Float64: 0.011157738946340543
+           │   vol_contrib ┼ Float64: 0.011064180112188073
+           │       pct_var ┼ Float64: 0.942898055206373
+           │    mu_contrib ┼ Float64: 0.0007947260608330381
+           │          corr ┼ Float64: 0.9916148930708623
            │         mu_se ┴ nothing
       idio ┼ AttributionComponent
-           │           vol ┼ Float64: 0.0010858501847666843
-           │   vol_contrib ┼ Float64: 0.0002466126216648671
-           │       pct_var ┼ Float64: 0.021016519886638194
-           │    mu_contrib ┼ Float64: 6.473472218094656e-6
-           │          corr ┼ Float64: 0.22711477616763176
+           │           vol ┼ Float64: 0.001085850184766705
+           │   vol_contrib ┼ Float64: 0.00024661262166486873
+           │       pct_var ┼ Float64: 0.021016519886638406
+           │    mu_contrib ┼ Float64: 6.473472218091307e-6
+           │          corr ┼ Float64: 0.22711477616762896
            │         mu_se ┴ nothing
     unattr ┼ AttributionComponent
-           │           vol ┼ Float64: 0.0010674070048286772
-           │   vol_contrib ┼ Float64: 0.0004234345785222626
-           │       pct_var ┼ Float64: 0.036085424906989585
-           │    mu_contrib ┼ Float64: 8.54662517527757e-5
-           │          corr ┼ Float64: 0.3966945847336138
+           │           vol ┼ Float64: 0.0010674070048286527
+           │   vol_contrib ┼ Float64: 0.0004234345785222491
+           │       pct_var ┼ Float64: 0.03608542490698856
+           │    mu_contrib ┼ Float64: 8.546625175277273e-5
+           │          corr ┼ Float64: 0.3966945847336103
            │         mu_se ┴ nothing
      total ┼ AttributionComponent
-           │           vol ┼ Float64: 0.011734227312375231
-           │   vol_contrib ┼ Float64: 0.011734227312375231
+           │           vol ┼ Float64: 0.011734227312375192
+           │   vol_contrib ┼ Float64: 0.011734227312375192
            │       pct_var ┼ Float64: 1.0
-           │    mu_contrib ┼ Float64: 0.0008866657848038998
+           │    mu_contrib ┼ Float64: 0.0008866657848039023
            │          corr ┼ Float64: 1.0
            │         mu_se ┴ nothing
        fbd ┼ AttributionBreakdown
@@ -228,14 +228,14 @@
            │          mu_se ┴ nothing
       fmbd ┼ AttributionBreakdown
            │         labels ┼ Vector{String}: [&quot;industry&quot;, &quot;market&quot;, &quot;style&quot;]
-           │       exposure ┼ Vector{Float64}: [0.9687760966714902, 0.9489987834227664, -0.03892545392262339]
-           │   exposure_std ┼ Vector{Float64}: [0.06958126704780053, 0.06402842424977741, 0.04137032692607402]
+           │       exposure ┼ Vector{Float64}: [0.9687760966714902, 0.9489987834227607, -0.0389254539227067]
+           │   exposure_std ┼ Vector{Float64}: [0.06958126704779871, 0.06402842424977548, 0.04137032692607217]
            │            vol ┼ nothing
            │           corr ┼ nothing
-           │    vol_contrib ┼ Vector{Float64}: [0.0005239564806873698, 0.010526874784423356, 1.3348847077377183e-5]
-           │        pct_var ┼ Vector{Float64}: [0.044651979780107987, 0.8971084762710734, 0.0011375991551909965]
+           │    vol_contrib ┼ Vector{Float64}: [0.0005239564806873972, 0.010526874784423263, 1.3348847077413433e-5]
+           │        pct_var ┼ Vector{Float64}: [0.044651979780110485, 0.8971084762710685, 0.0011375991551940896]
            │             mu ┼ nothing
-           │     mu_contrib ┼ Vector{Float64}: [0.0003460369683204078, 0.00046667235248771334, -1.7983259975091544e-5]
+           │     mu_contrib ┼ Vector{Float64}: [0.00034603696832040794, 0.0004666723524877123, -1.79832599750821e-5]
            │          mu_se ┴ nothing
        abd ┼ AssetAttributionBreakdown
            │             weight ┼ 80-element Vector{Float64}
@@ -260,8 +260,8 @@
 │<span class="sgr1"> Decomposition </span>│<span class="sgr1"> sigma parts - sigma </span>│<span class="sgr1"> mu parts - mu </span>│<span class="sgr1"> variance shares - 1 </span>│<span class="sgr1"> factors - systematic </span>│<span class="sgr1"> families - systematic </span>│
 │<span class="sgr90">        String </span>│<span class="sgr90">             Float64 </span>│<span class="sgr90">       Float64 </span>│<span class="sgr90">             Float64 </span>│<span class="sgr90">              Float64 </span>│<span class="sgr90">               Float64 </span>│
 ├───────────────┼─────────────────────┼───────────────┼─────────────────────┼──────────────────────┼───────────────────────┤
-│     Predicted │           1.735e-18 │           0.0 │                 0.0 │           -3.469e-18 │            -1.735e-18 │
-│      Realised │           1.735e-18 │     2.168e-19 │                 0.0 │                  0.0 │                   0.0 │
+│     Predicted │                 0.0 │           0.0 │                 0.0 │            3.469e-18 │             1.735e-18 │
+│      Realised │                 0.0 │    -1.084e-19 │                 0.0 │            1.735e-18 │                   0.0 │
 └───────────────┴─────────────────────┴───────────────┴─────────────────────┴──────────────────────┴───────────────────────┘
 <span class="sgr1">                                           Where the book&#39;s risk and return came from</span>
 ┌───────────────┬──────────────────────────────┬──────────────────────┬─────────────────────────────┬──────────────────────────┐
@@ -270,7 +270,7 @@
 ├───────────────┼──────────────────────────────┼──────────────────────┼─────────────────────────────┼──────────────────────────┤
 │    Systematic │                      0.01026 │               0.9424 │                     0.01106 │                0.0007947 │
 │ Idiosyncratic │                    0.0006272 │              0.05763 │                   0.0002466 │                 6.473e-6 │
-│  Unattributed │                    4.359e-18 │            4.005e-16 │                   0.0004234 │                 8.547e-5 │
+│  Unattributed │                    3.113e-19 │            2.861e-17 │                   0.0004234 │                 8.547e-5 │
 │         Total │                      0.01088 │                  1.0 │                     0.01173 │                0.0008867 │
 └───────────────┴──────────────────────────────┴──────────────────────┴─────────────────────────────┴──────────────────────────┘
 <span class="sgr1">                                                       By factor</span>
@@ -306,7 +306,7 @@ the factor prior of a CrossSectionalFactorPrior estimated a factor from the obse
 │            mincore = nothing │         26 │          0 │
 │        mincore = CountOf(60) │         26 │          0 │
 │ scomp = PairwiseCompletion() │         56 │         47 │
-└──────────────────────────────┴────────────┴────────────┘</code></pre><p>Under the default both assets stand alone in the idiosyncratic block. Lowering the bound brings the thin asset into the core, but not the late one, which was not active on every date. Pairwise completion reaches both.</p><h2 id="Where-to-go-next"><a class="docs-heading-anchor" href="#Where-to-go-next">Where to go next</a><a id="Where-to-go-next-1"></a><a class="docs-heading-anchor-permalink" href="#Where-to-go-next" title="Permalink"></a></h2><ul><li><a href="../06_Cross_Sectional_Factor_Pipeline/#example-cross-sectional-factor-model-through-a-pipeline">Cross-sectional factor model through a Pipeline</a> reaches the same weights with the panel passed into the pipeline as data.</li><li><a href="../07_Forecast_Evaluation/#example-reading-a-return-forecast-before-an-optimiser-sees-it">Reading a return forecast before an optimiser sees it</a> scores the <code>rfe</code> of section 2 out of sample, against what happened next, and compares it with another.</li><li><a href="../../2_moments_priors/04_Factor_Priors/#example-factor-priors">Factor priors</a> is the counterpart of section 2 through time.</li><li><a href="../../2_moments_priors/09_Uncertainty_Sets/#example-uncertainty-sets">Uncertainty sets</a> covers the box, ellipsoidal and norm-ball shapes that the orthogonal sets of section 4 specialise.</li><li><a href="../../4_constraints_costs/10_Factor_Exposure_Constraints/#example-factor-exposure-constraints">Factor exposure constraints</a> is the full grammar behind the one-line mandate of section 5.</li></ul><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../04_Profile_Factor_Views/">« Profile: factor-views desk</a><a class="docs-footer-nextpage" href="../06_Cross_Sectional_Factor_Pipeline/">Cross-sectional factor model through a Pipeline »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Friday 11 December 2026 23:28">Friday 11 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div><div class="ref-tips" hidden><div class="ref-tip" data-for="../../../private_api/01_Base/15_Online_a/#Base.copy-Tuple{SampleBufferState}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(x<span class="julia-operator">::</span><span class="julia-type">SampleBufferState</span>) <span class="julia-operator">-&gt;</span> SampleBufferState</code><p class="ref-tip-brief">Copies a SampleBufferState, so the copy shares no array with the original.</p></div><div class="ref-tip" data-for="../../../private_api/01_Base/16_CoveragePolicy/#Base.copy-Tuple{CoverageCounts}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(x<span class="julia-operator">::</span><span class="julia-type">CoverageCounts</span>) <span class="julia-operator">-&gt;</span> CoverageCounts</code><p class="ref-tip-brief">Copies a CoverageCounts, so that the copy shares no array with the original.</p></div><div class="ref-tip" data-for="../../../private_api/03_InputData/17_ReturnsBufferState/#Base.copy-Tuple{ReturnsBufferState}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(x<span class="julia-operator">::</span><span class="julia-type">ReturnsBufferState</span>) <span class="julia-operator">-&gt;</span> <span class="julia-type">ReturnsBufferState</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Integer</span>}</code><p class="ref-tip-brief">Copies a ReturnsBufferState, so that a fold on the copy leaves the original unchanged.</p></div><div class="ref-tip" data-for="../../../private_api/05_Moments/02_SimpleExpectedReturns/#Base.copy-Tuple{SimpleExpectedReturnsState}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(
+└──────────────────────────────┴────────────┴────────────┘</code></pre><p>Under the default both assets stand alone in the idiosyncratic block. Lowering the bound brings the thin asset into the core, but not the late one, which was not active on every date. Pairwise completion reaches both.</p><h2 id="Where-to-go-next"><a class="docs-heading-anchor" href="#Where-to-go-next">Where to go next</a><a id="Where-to-go-next-1"></a><a class="docs-heading-anchor-permalink" href="#Where-to-go-next" title="Permalink"></a></h2><ul><li><a href="../06_Cross_Sectional_Factor_Pipeline/#example-cross-sectional-factor-model-through-a-pipeline">Cross-sectional factor model through a Pipeline</a> reaches the same weights with the panel passed into the pipeline as data.</li><li><a href="../07_Forecast_Evaluation/#example-reading-a-return-forecast-before-an-optimiser-sees-it">Reading a return forecast before an optimiser sees it</a> scores the <code>rfe</code> of section 2 out of sample, against what happened next, and compares it with another.</li><li><a href="../../2_moments_priors/04_Factor_Priors/#example-factor-priors">Factor priors</a> is the counterpart of section 2 through time.</li><li><a href="../../2_moments_priors/09_Uncertainty_Sets/#example-uncertainty-sets">Uncertainty sets</a> covers the box, ellipsoidal and norm-ball shapes that the orthogonal sets of section 4 specialise.</li><li><a href="../../4_constraints_costs/10_Factor_Exposure_Constraints/#example-factor-exposure-constraints">Factor exposure constraints</a> is the full grammar behind the one-line mandate of section 5.</li></ul><hr/><p><em>This page was generated using <a href="https://github.com/fredrikekre/Literate.jl">Literate.jl</a>.</em></p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../04_Profile_Factor_Views/">« Profile: factor-views desk</a><a class="docs-footer-nextpage" href="../06_Cross_Sectional_Factor_Pipeline/">Cross-sectional factor model through a Pipeline »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Saturday 12 December 2026 02:19">Saturday 12 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div><div class="ref-tips" hidden><div class="ref-tip" data-for="../../../private_api/01_Base/15_Online_a/#Base.copy-Tuple{SampleBufferState}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(x<span class="julia-operator">::</span><span class="julia-type">SampleBufferState</span>) <span class="julia-operator">-&gt;</span> SampleBufferState</code><p class="ref-tip-brief">Copies a SampleBufferState, so the copy shares no array with the original.</p></div><div class="ref-tip" data-for="../../../private_api/01_Base/16_CoveragePolicy/#Base.copy-Tuple{CoverageCounts}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(x<span class="julia-operator">::</span><span class="julia-type">CoverageCounts</span>) <span class="julia-operator">-&gt;</span> CoverageCounts</code><p class="ref-tip-brief">Copies a CoverageCounts, so that the copy shares no array with the original.</p></div><div class="ref-tip" data-for="../../../private_api/03_InputData/17_ReturnsBufferState/#Base.copy-Tuple{ReturnsBufferState}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(x<span class="julia-operator">::</span><span class="julia-type">ReturnsBufferState</span>) <span class="julia-operator">-&gt;</span> <span class="julia-type">ReturnsBufferState</span>{<span class="julia-operator">&lt;:</span><span class="julia-type">Integer</span>}</code><p class="ref-tip-brief">Copies a ReturnsBufferState, so that a fold on the copy leaves the original unchanged.</p></div><div class="ref-tip" data-for="../../../private_api/05_Moments/02_SimpleExpectedReturns/#Base.copy-Tuple{SimpleExpectedReturnsState}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(
     x<span class="julia-operator">::</span><span class="julia-type">SimpleExpectedReturnsState</span>
 ) <span class="julia-operator">-&gt;</span> SimpleExpectedReturnsState</code><p class="ref-tip-brief">Copies a SimpleExpectedReturnsState, so the copy shares no array with the original.</p></div><div class="ref-tip" data-for="../../../private_api/05_Moments/03_Covariance/#Base.copy-Tuple{CovarianceState}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(x<span class="julia-operator">::</span><span class="julia-type">CovarianceState</span>) <span class="julia-operator">-&gt;</span> CovarianceState</code><p class="ref-tip-brief">Copies a CovarianceState, so the copy shares no array with the original.</p></div><div class="ref-tip" data-for="../../../private_api/05_Moments/04_SimpleVariance/#Base.copy-Tuple{SimpleVarianceState}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(x<span class="julia-operator">::</span><span class="julia-type">SimpleVarianceState</span>) <span class="julia-operator">-&gt;</span> SimpleVarianceState</code><p class="ref-tip-brief">Copies a SimpleVarianceState, so the copy shares no array with the original.</p></div><div class="ref-tip" data-for="../../../private_api/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns/#Base.copy-Tuple{ExpWeightedExpectedReturnsState}"><code class="ref-tip-sig nohighlight"><span class="julia-funcall">copy</span>(
     x<span class="julia-operator">::</span><span class="julia-type">ExpWeightedExpectedReturnsState</span>
