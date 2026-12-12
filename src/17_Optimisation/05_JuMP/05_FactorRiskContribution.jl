@@ -547,7 +547,7 @@ function _optimise(frc::FactorRiskContribution, rd::ReturnsResult = ReturnsResul
     # vector, a risk measure holding per-asset data, tracking, a custom term — and hands
     # them to `assemble_jump_model!` itself, so it takes the same view of itself and of
     # `rd`. Both are unchanged when every asset is investable.
-    frc, rd = investable_view(frc, rd, attrs.pr, attrs.imsk)
+    frc, rd = investable_view(frc, rd, attrs)
     frc = bind_data_benchmark(frc, rd)
     frc = ucs_risk_measure(frc, rd, attrs.pr)
     model = JuMP.Model()

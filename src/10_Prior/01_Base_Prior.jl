@@ -1115,7 +1115,8 @@ LowOrderPrior
         # A type parameter whose `nothing` a value decides would make the type of the result
         # a guess for inference (#2186). So `eoc` and `ss_gaps` have declared types, as the
         # children of a `ClusterNode` have: `new` converts each count to the element type of
-        # the moments, and a vector of marks to a `BitVector`.
+        # the moments, and a vector of marks to a `BitVector`. A field that admits `nothing`
+        # saves no byte: `(nothing, nothing)` is a singleton behind a pointer (#2763).
         TE = promote_type(eltype(mu), eltype(sigma))
         ps = (X, o_X, mu, sigma, chol, w, ens, kld, ow, rr, fpr, x_src, pc)
         return new{TE, map(typeof, ps)...}(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow,

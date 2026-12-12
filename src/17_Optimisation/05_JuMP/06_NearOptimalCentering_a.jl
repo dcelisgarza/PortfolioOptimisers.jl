@@ -737,7 +737,7 @@ function near_optimal_centering_setup(noc::NearOptimalCentering, rd::ReturnsResu
     # The corner solves below run the head's own `opt`, `r` and anchor weights against
     # `rd`, so the head is reduced before any of them, and before the optimiser is
     # repackaged from the bundle. `_optimise` takes the same view of its own locals.
-    noc, rd = investable_view(noc, rd, attrs.pr, attrs.imsk)
+    noc, rd = investable_view(noc, rd, attrs)
     # A data benchmark binds to the rows of the view, and the set of an uncertainty-set
     # variance fits on them, before the corner solves and the risks of the corners read
     # them. So the anchors, the corner solves and the centring model read one fitted set.

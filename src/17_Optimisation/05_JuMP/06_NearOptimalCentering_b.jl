@@ -345,7 +345,7 @@ function _optimise(noc::NearOptimalCentering, rd::ReturnsResult = ReturnsResult(
     (; w_opt, r, opt, attrs, w_min_retcode, w_opt_retcode, w_max_retcode) = setup
     # The setup reduced its own locals. These are this method's, and they reach
     # `assemble_near_optimal_centering_model!` directly.
-    noc, rd = investable_view(noc, rd, attrs.pr, attrs.imsk)
+    noc, rd = investable_view(noc, rd, attrs)
     model = JuMP.Model()
     JuMP.set_string_names_on_creation(model, str_names)
     set_model_scales!(model, opt.sc, opt.so)

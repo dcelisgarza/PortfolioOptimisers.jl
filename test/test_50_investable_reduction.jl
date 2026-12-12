@@ -220,14 +220,56 @@ end
     @test size(rdo.F, 2) == length(nf)
     # And the head-side view, which reduces what the bundle does not carry.
     mr = MeanRisk(; wi = collect(1:N) ./ sum(1:N), opt = opt)
-    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, prn, imsk)
+    attrs = PortfolioOptimisers.resolve_jump_optimiser(JuMPOptimiser(; pe = prn, slv = slv),
+                                                       rd)
+    @test attrs.imsk == imsk
+    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, attrs)
     @test length(mro.wi) == length(keep)
     @test mro.wi == (collect(1:N) ./ sum(1:N))[keep]
     @test size(rdo.X, 2) == length(keep)
-    # The `nothing` method leaves both alone.
-    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, pr, nothing)
+    # The head reads the rows of the block of the bundle, and views `rd` no second time.
+    @test rdo === PortfolioOptimisers.owner_block(attrs.cbr).rd
+    # With no mask, the view leaves both alone.
+    attrs = PortfolioOptimisers.resolve_jump_optimiser(opt, rd)
+    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, attrs)
     @test mro === mr
     @test rdo === rd
+end
+
+@testset "After the first optimise, the universe walk of the head infers no more (#2761)" begin
+    # The walk of a head was inferred inside `optimise`, and that inference was limited and
+    # not cached, so each later call that reached the walk by dynamic dispatch inferred it
+    # again. The order of inference decides it, so the check runs in a fresh process, where
+    # `optimise` infers the walk first. The head holds the solver of the README example.
+    script = raw"""
+    using LinearAlgebra
+    BLAS.set_num_threads(1)
+    using PortfolioOptimisers, StableRNGs, Clarabel
+    function compile_ms(f)
+        Base.cumulative_compile_timing(true)
+        t0 = Base.cumulative_compile_time_ns()[1]
+        f()
+        t1 = Base.cumulative_compile_time_ns()[1]
+        Base.cumulative_compile_timing(false)
+        return (t1 - t0) / 1e6
+    end
+    rd = ReturnsResult(; nx = ["A$i" for i in 1:6], X = randn(StableRNG(1), 60, 6) ./ 100)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 settings = Dict("verbose" => false, "max_step_fraction" => 0.9),
+                 check_sol = (; allow_local = true, allow_almost = true))
+    mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
+    optimise(mr, rd)
+    ms = [compile_ms(() -> PortfolioOptimisers.assert_universe_axis_order(mr, rd))
+          for _ in 1:3]
+    println("WALK_COMPILE_MS ", join(ms, " "))
+    """
+    cmd = `$(Base.julia_cmd()) --startup-file=no -t 1 --project=$(Base.active_project()) -e $script`
+    line = only(filter(startswith("WALK_COMPILE_MS "), readlines(cmd)))
+    ms = parse.(Float64, split(line)[2:end])
+    # The first call from the global scope can compile its entry once. The old walk inferred
+    # again on each later call, about 0.25 ms each.
+    @test ms[2] == 0
+    @test ms[3] == 0
 end
 
 # The naive and meta families, issue #676, under ADR 0115. `InverseVolatility`, `Stacking`
