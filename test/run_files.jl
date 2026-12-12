@@ -83,10 +83,8 @@ rows whose test set ran are judged.
 `--coverage=<absolute dir>` runs the files in a child process under `--code-coverage=@<dir>`,
 because Julia writes the counters only when a process exits. The parent then prints one
 `COVERAGE` line per source file that the child loaded under `<dir>`, with the lines that no test
-reached, and deletes the counter files of the child. It also deletes the counter files that a
-process which a test starts writes during the run, and does not report them. It counts a miss
-the way CI does: a counter at zero, and also each body line of a method that no test compiled,
-which has no counter at all.
+reached, and deletes the counter files of the child. It counts a miss the way CI does: a counter
+at zero, and also each body line of a method that no test compiled, which has no counter at all.
 An anonymous function is a method here, so a `const` closure that no test calls is a miss. A
 closure inside a method that ran is not, as on CI. A short-form method whose body is a literal,
 such as `f(::T) = true`, gets no counter even when a test calls it, so it reads as a miss here and
@@ -809,9 +807,8 @@ end
     run_coverage(dir, rest) -> Int
 
 Run the driver again in a child process under `--code-coverage=@<dir>`, then report the counter
-files that child wrote and delete them. Delete also the counter files that another process, such
-as a fresh process that a test starts, wrote under `<dir>` during the run. Then print the
-[`patch_report`](@ref) of the change, and record a `coverage` stamp when every file ran whole and green and the report is clean.
+files that child wrote and delete them. Then print the [`patch_report`](@ref) of the change, and
+record a `coverage` stamp when every file ran whole and green and the report is clean.
 """
 function run_coverage(dir::AbstractString, rest::Vector{String})
     if !isabspath(dir)
@@ -820,7 +817,6 @@ function run_coverage(dir::AbstractString, rest::Vector{String})
         error("`--coverage` needs a source directory that exists, such as <worktree>/src. Got $dir")
     end
     cmd = `$(Base.julia_cmd()) -t 1 --project=$(Base.active_project()) --code-coverage=@$dir $(@__FILE__) $rest`
-    t0 = time()
     p = coverage_child(cmd)
     # A process that has exited has no PID to read, so read it before the wait.
     pid = getpid(p)
@@ -829,19 +825,10 @@ function run_coverage(dir::AbstractString, rest::Vector{String})
     for (root, _, files) in walkdir(dir)
         for f in sort(files)
             m = match(r"^(.+\.jl)\.(\d+)\.cov$", f)
-            if m === nothing
+            if m === nothing || parse(Int, m[2]) != pid
                 continue
             end
             cov = joinpath(root, f)
-            if parse(Int, m[2]) != pid
-                # A test that starts a fresh Julia process passes the flag on, so that
-                # process writes counters of its own during the run. Delete them. The report
-                # reads the counters of the child alone.
-                if mtime(cov) >= t0
-                    rm(cov)
-                end
-                continue
-            end
             rel = relpath(joinpath(root, m[1]), REPO_ROOT)
             tags[rel] = coverage_tags(cov)
             rm(cov)

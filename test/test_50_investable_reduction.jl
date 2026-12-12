@@ -258,7 +258,26 @@ end
     println("WALK_COMPILE_MS ", join(ms, " "))
     """
     cmd = `$(Base.julia_cmd()) --startup-file=no -t 1 --project=$(Base.active_project()) -e $script`
-    line = only(filter(startswith("WALK_COMPILE_MS "), readlines(cmd)))
+    out = Pipe()
+    p = run(pipeline(cmd; stdout = out); wait = false)
+    # A process that has exited has no PID to read, so read it before the wait.
+    pid = getpid(p)
+    close(out.in)
+    lines = readlines(out)
+    wait(p)
+    # Under coverage, the fresh process inherits the flag and writes counter files of its own
+    # beside the source. Delete those of this process alone, so that none stays.
+    if Base.JLOptions().code_coverage != 0
+        for dir in (pkgdir(PortfolioOptimisers, "src"), pkgdir(PortfolioOptimisers, "ext"))
+            for (root, _, files) in walkdir(dir), f in files
+                if endswith(f, ".$pid.cov")
+                    rm(joinpath(root, f); force = true)
+                end
+            end
+        end
+    end
+    @test success(p)
+    line = only(filter(startswith("WALK_COMPILE_MS "), lines))
     ms = parse.(Float64, split(line)[2:end])
     # The first call from the global scope can compile its entry once. The old walk inferred
     # again on each later call, about 0.25 ms each.
