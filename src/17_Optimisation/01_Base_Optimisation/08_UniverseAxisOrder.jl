@@ -215,7 +215,7 @@ Walk the fields of an estimator, and check each [`UniverseSets`](@ref) in them o
  1. `x` is a [`UniverseSets`](@ref) that `seen` holds: return. Any other universe: add it to `seen`, and check it with [`assert_universe_axis_order`](@ref). A universe at the root of the walk and a universe in a field both reach this method, because [`universe_axis_visit!`](@ref) walks an estimator with `universe_axis_children!`, and a universe is an estimator.
  2. Any other `x`: visit the value of each field of [`asset_axis_fields`](@ref) on `ax`.
  3. When `ax.nf` holds names, visit the value of each field of [`factor_axis_fields`](@ref) on the factor axes `UniverseAxes(ax, Val(:factor))`, see [`UniverseAxes`](@ref), with a new `IdSet`. A universe on the factor axis names other columns than a universe on the asset axis, so the two do not share a set.
- 4. The method with `fs` visits the field that `first(fs)` names, then calls itself on `Base.tail(fs)`, and returns at the empty tuple. The names come from the type of `x`, so the compiler unrolls the walk and reads each field with its concrete type. A loop over the names boxes each value that it reads.
+ 4. The method with `fs` visits the field that `first(fs)` names, then calls itself on `Base.tail(fs)`, and returns at the empty tuple. The names come from the type of `x`, so the compiler unrolls the walk and reads each field with its concrete type. A loop over the names boxes each value that it reads. The walk of a child estimator starts in [`universe_axis_visit!`](@ref) behind an inference barrier.
 
 # Arguments
 
@@ -275,7 +275,7 @@ Handle one value of a field in the walk of [`universe_axis_children!`](@ref).
 The method that Julia selects on the type of `x` is the algorithm.
 
  1. An [`OptimisationEstimator`](@ref) or a [`TimeDependent`](@ref): return, for the reasons that [`assert_universe_axis_order`](@ref) states.
- 2. An estimator, an algorithm or a covariance estimator: walk it with `universe_axis_children!`. A [`UniverseSets`](@ref) is an estimator, and that method checks it.
+ 2. An estimator, an algorithm or a covariance estimator: walk it with `universe_axis_children!`, through `Base.inferencebarrier`. A [`UniverseSets`](@ref) is an estimator, and that method checks it.
  3. A vector of estimators or algorithms: visit each element.
  4. Any other value: return.
 
@@ -305,7 +305,12 @@ end
 function universe_axis_visit!(seen::IdSet{UniverseSets},
                               x::Union{AbstractEstimator, AbstractAlgorithm,
                                        StatsBase.CovarianceEstimator}, ax::UniverseAxes)
-    return universe_axis_children!(seen, x, ax)
+    # The barrier makes each child a root of its own for inference. Without it, the walk of
+    # a parent meets the walk of a child, whose tuple of field names can be longer than the
+    # tail of the parent. Inference then widens the recursion and does not cache it, so each
+    # call that reaches the walk by dynamic dispatch, as `optimise` does, infers it again
+    # (#2761). The barrier costs one dynamic dispatch for each child, under 1 µs for a head.
+    return universe_axis_children!(seen, Base.inferencebarrier(x), ax)
 end
 function universe_axis_visit!(seen::IdSet{UniverseSets},
                               x::AbstractVector{<:Union{Nothing, AbstractEstimator,

@@ -5,7 +5,7 @@ Holds the Result of the resolution of a JuMP head: the prior result, the fees, t
 
 [`resolve_jump_optimiser`](@ref) makes the bundle once for each `optimise` call, and [`assemble_jump_model!`](@ref) reads it. So each builder of the model reads a result, and no builder resolves an estimator again. The constraints of the feasible set are in the [`ResolvedConstraintBlock`](@ref) in `cbr`. The owner keeps the fees, the return terms and the scalariser, because the objective reads them.
 
-`cbr` holds the block Result of the head, or a vector of block Results when the head has more than one block. The block of the head is then the first, and [`owner_block`](@ref) gives it.
+`cbr` holds the block Result of the head, or a vector of block Results when the head has more than one block. The block of the head is then the first, and [`owner_block`](@ref) gives it. Its `pr` is the same object as the `pr` of the bundle, a second reference and not a copy. Each later block holds the prior and the rows of its set, see [`ResolvedConstraintBlock`](@ref).
 
 A named forward rule keeps the reads of the resolved constraints on the bundle, so `jor.wb` reads `owner_block(jor.cbr).wb`. The rule forwards `wb`, `lt`, `st`, `lcsr`, `ctr`, `gcardr`, `sgcardr`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `tn` and `plr`, the constraint fields that the bundle held before it held the block. Every other field of the block is read through `cbr`.
 
