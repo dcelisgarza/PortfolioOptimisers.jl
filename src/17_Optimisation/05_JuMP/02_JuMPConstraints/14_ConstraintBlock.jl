@@ -634,7 +634,7 @@ Holds the Resolved Constraint Block of the glossary: the data that a [`Constrain
 
 The Result holds three kinds of data:
 
- 1. The prior result `pr` and the rows `rd` of its block. A block that reads no rows holds `nothing` in both.
+ 1. The prior result `pr` and the rows `rd` of its block. A block with no prior holds `nothing` in both. The block of a JuMP head holds the `pr` of the [`ResolvedJuMPOptimiser`](@ref), and the rows that [`investable_reduction`](@ref) viewed at the Investable Mask. The block builder reads `pr` for the tracking errors. The block of a [`ProgrammeAllocationSet`](@ref) holds the prior that the set fits on its own rows. The risk ceilings, the return floor and the tracking benchmark of the set read that prior and those rows.
  2. The resolved slots. Each field holds the result of the slot of the block, and the five slots that change their name take the `r` of a result: `lcse` gives `lcsr`, `cte` gives `ctr`, `gcarde` gives `gcardr`, `sgcarde` gives `sgcardr` and `ple` gives `plr`. A Calibration Rule in `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp` or `linf` is resolved to its value. A [`CountOf`](@ref) or a [`FractionOf`](@ref) in `card` or `scard` is resolved to its number.
  3. The settings that need no resolution: `ss`, `xbgt`, `sbgt`, `gbgt`, `ccnt` and `cobj`.
 
@@ -683,11 +683,11 @@ Builds the Result from the values of stage 2 and the slots of the block that sta
 """
 @concrete struct ResolvedConstraintBlock <: AbstractResolved
     """
-    $(field_dict[:pr]) The prior of the block, or `nothing` when the block reads no rows.
+    $(field_dict[:pr]) The prior of the block, or `nothing` when the block has no prior. The block of a JuMP head holds the `pr` of the [`ResolvedJuMPOptimiser`](@ref), the same object.
     """
     pr
     """
-    $(field_dict[:rd]) The rows of the block, or `nothing` when the block reads no rows.
+    $(field_dict[:rd]) The rows of the block, or `nothing` when the block has no prior. The rows are on the investable assets.
     """
     rd
     """
@@ -1076,7 +1076,7 @@ The method on a prior result runs these steps.
 # Arguments
 
   - `cbe`: The block, after stage 1 and the view at the mask.
-  - `pr`: The prior result of the block, or `nothing` when the block reads no rows.
+  - `pr`: The prior result of the block, or `nothing` when the block has no prior.
   - `rd`: The rows of the block. The method for `pr = nothing` reads their element type and their width, and gives them to the resolver of `lcse`, see [`rows_keywords`](@ref). Outside an Online Update it takes the number of assets in their place, or `nothing` when that number is not known.
   - `slv`: The solver of the owner, which a Calibration Rule resolves against.
   - $(arg_dict[:strict])

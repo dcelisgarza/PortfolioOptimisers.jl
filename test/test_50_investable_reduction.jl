@@ -230,6 +230,61 @@ end
     @test rdo === rd
 end
 
+@testset "After the first optimise, the universe walk of the head infers no more (#2761)" begin
+    # The walk of a head was inferred inside `optimise`, and that inference was limited and
+    # not cached, so each later call that reached the walk by dynamic dispatch inferred it
+    # again. The order of inference decides it, so the check runs in a fresh process, where
+    # `optimise` infers the walk first. The head holds the solver of the README example.
+    script = raw"""
+    using LinearAlgebra
+    BLAS.set_num_threads(1)
+    using PortfolioOptimisers, StableRNGs, Clarabel
+    function compile_ms(f)
+        Base.cumulative_compile_timing(true)
+        t0 = Base.cumulative_compile_time_ns()[1]
+        f()
+        t1 = Base.cumulative_compile_time_ns()[1]
+        Base.cumulative_compile_timing(false)
+        return (t1 - t0) / 1e6
+    end
+    rd = ReturnsResult(; nx = ["A$i" for i in 1:6], X = randn(StableRNG(1), 60, 6) ./ 100)
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 settings = Dict("verbose" => false, "max_step_fraction" => 0.9),
+                 check_sol = (; allow_local = true, allow_almost = true))
+    mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
+    optimise(mr, rd)
+    ms = [compile_ms(() -> PortfolioOptimisers.assert_universe_axis_order(mr, rd))
+          for _ in 1:3]
+    println("WALK_COMPILE_MS ", join(ms, " "))
+    """
+    cmd = `$(Base.julia_cmd()) --startup-file=no -t 1 --project=$(Base.active_project()) -e $script`
+    out = Pipe()
+    p = run(pipeline(cmd; stdout = out); wait = false)
+    # A process that has exited has no PID to read, so read it before the wait.
+    pid = getpid(p)
+    close(out.in)
+    lines = readlines(out)
+    wait(p)
+    # Under coverage, the fresh process inherits the flag and writes counter files of its own
+    # beside the source. Delete those of this process alone, so that none stays.
+    if Base.JLOptions().code_coverage != 0
+        for dir in (pkgdir(PortfolioOptimisers, "src"), pkgdir(PortfolioOptimisers, "ext"))
+            for (root, _, files) in walkdir(dir), f in files
+                if endswith(f, ".$pid.cov")
+                    rm(joinpath(root, f); force = true)
+                end
+            end
+        end
+    end
+    @test success(p)
+    line = only(filter(startswith("WALK_COMPILE_MS "), lines))
+    ms = parse.(Float64, split(line)[2:end])
+    # The first call from the global scope can compile its entry once. The old walk inferred
+    # again on each later call, about 0.25 ms each.
+    @test ms[2] == 0
+    @test ms[3] == 0
+end
+
 # The naive and meta families, issue #676, under ADR 0115. `InverseVolatility`, `Stacking`
 # and `SubsetResampling` each reduce once at their entry through the same shared verb the
 # JuMP prelude uses, and each result expands in its keyword constructor. A meta family
