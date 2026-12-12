@@ -2224,19 +2224,10 @@ end
                                                                                              0.5))),
                            opt = JuMPOptimiser(; slv))
         imsk = BitVector([1, 1, 0, 1, 1])
-        # The bundle as `resolve_jump_optimiser` makes it: the reduction views the prior
-        # and the rows at the mask, and the block of the head holds both.
-        _, prr, _, rdr = PO.investable_reduction(prior(EmpiricalPrior(), rd), rb.opt, rd,
-                                                 imsk)
-        cbr = PO.resolve_constraint_block(ConstraintBlock(), prr, rdr; slv = nothing)
-        jor = ResolvedJuMPOptimiser(; pr = prr, fees = nothing, ret = ArithmeticReturn(),
-                                    sca = nothing, imsk = imsk, cbr = cbr)
-        rbv, rdv = PO.investable_view(rb, rd, jor)
+        rbv, rdv = PO.investable_view(rb, rd, prior(EmpiricalPrior(), rd), imsk)
         @test rbv.rba.sets.dict["ni"] == ["C"]
         @test rbv.rba.sets.dict["nx"] == ["A", "B", "D", "E"]
         @test rdv.nx == ["A", "B", "D", "E"]
-        # The head reads the rows of its block, and views `rd` no second time (#2762).
-        @test rdv === cbr.rd === rdr
     end
     @testset "the Constraint Block holds the slots behind the released keywords (#2039)" begin
         using Accessors, Clarabel

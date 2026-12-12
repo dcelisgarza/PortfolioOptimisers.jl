@@ -5,7 +5,7 @@ Holds the Result of the resolution of a JuMP head: the prior result, the fees, t
 
 [`resolve_jump_optimiser`](@ref) makes the bundle once for each `optimise` call, and [`assemble_jump_model!`](@ref) reads it. So each builder of the model reads a result, and no builder resolves an estimator again. The constraints of the feasible set are in the [`ResolvedConstraintBlock`](@ref) in `cbr`. The owner keeps the fees, the return terms and the scalariser, because the objective reads them.
 
-`cbr` holds the block Result of the head, or a vector of block Results when the head has more than one block. The block of the head is then the first, and [`owner_block`](@ref) gives it. Its `pr` is the same object as the `pr` of the bundle, a second reference and not a copy. Its `rd` holds the rows of the caller at the Investable Mask, which [`investable_view`](@ref) gives to the head. Each later block holds the prior and the rows of its set, see [`ResolvedConstraintBlock`](@ref).
+`cbr` holds the block Result of the head, or a vector of block Results when the head has more than one block. The block of the head is then the first, and [`owner_block`](@ref) gives it. Its `pr` is the same object as the `pr` of the bundle, a second reference and not a copy. Each later block holds the prior and the rows of its set, see [`ResolvedConstraintBlock`](@ref).
 
 A named forward rule keeps the reads of the resolved constraints on the bundle, so `jor.wb` reads `owner_block(jor.cbr).wb`. The rule forwards `wb`, `lt`, `st`, `lcsr`, `ctr`, `gcardr`, `sgcardr`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `tn` and `plr`, the constraint fields that the bundle held before it held the block. Every other field of the block is read through `cbr`.
 
@@ -122,17 +122,18 @@ The function does not report the reduction, because [`investable_reduction`](@re
 # Algorithm
 
  1. Check that every [`UniverseSets`](@ref) in the tree of the head names the columns of `rd`, in order, with [`assert_universe_axis_order`](@ref). The bundle checks the universes of the [`JuMPOptimiser`](@ref) of the head. This step reaches the universes that the head holds outside it, such as the universe of a risk budget.
- 2. When the Investable Mask `imsk = attrs.imsk` is `nothing`, every asset is investable. Return `optimiser` and `rd` unchanged, with no allocation.
- 3. Take the returns matrix `X` from `rd.X`, or from `attrs.pr.X` when `rd` holds no matrix. When the head holds a fitted prior, [`port_opt_view`](@ref) reads the matrix of that prior and ignores `X`, so the two choices give the same view.
+ 2. When `imsk` is `nothing`, every asset is investable. Return `optimiser` and `rd` unchanged, with no allocation.
+ 3. Take the returns matrix `X` from `rd.X`, or from `pr.X` when `rd` holds no matrix. When the head holds a fitted prior, [`port_opt_view`](@ref) reads the matrix of that prior and ignores `X`, so the two choices give the same view.
  4. Make the index `idx = InvestableIndex(imsk)` of the investable assets. It holds the positions `findall(imsk)` and the mask, so a view can tell a departure from a selection, as [`InvestableIndex`](@ref) states.
  5. View `optimiser` at `idx` with [`port_opt_view`](@ref). Then declare the names that the mask leaves out on the Non-Investable Axis of the sets that the head holds, with [`non_investable_universe`](@ref). The generic method returns a head with no such sets unchanged. A risk budget keyed by name resolves after this step.
- 6. Return the view of the head and the rows `rd` of the block of the head, `owner_block(attrs.cbr).rd`. [`investable_reduction`](@ref) viewed `rd` at the positions of `idx` for the bundle. The head and its block thus read one view.
+ 6. View `rd` at the positions of `idx`, and return the two views.
 
 # Arguments
 
   - `optimiser::JuMPOptimisationEstimator`: The optimiser head to view.
-  - $(arg_dict[:rd]) The rows of the caller, on the full asset universe, that `attrs` was resolved against.
-  - `attrs::ResolvedJuMPOptimiser`: The bundle of the head from [`resolve_jump_optimiser`](@ref). The function reads its prior result, its Investable Mask and the rows of the block of the head.
+  - $(arg_dict[:rd])
+  - $(arg_dict[:pr])
+  - $(arg_dict[:imsk])
 
 # Validation
 
@@ -149,21 +150,21 @@ The function does not report the reduction, because [`investable_reduction`](@re
   - [`port_opt_view`](@ref)
 """
 function investable_view(optimiser::JuMPOptimisationEstimator, rd::ReturnsResult,
-                         attrs::ResolvedJuMPOptimiser)
+                         ::AbstractPriorResult, ::Nothing)
     assert_universe_axis_order(optimiser, rd)
-    imsk = attrs.imsk
-    if isnothing(imsk)
-        return optimiser, rd
-    end
-    X = isnothing(rd.X) ? attrs.pr.X : rd.X
+    return optimiser, rd
+end
+function investable_view(optimiser::JuMPOptimisationEstimator, rd::ReturnsResult,
+                         pr::AbstractPriorResult, imsk::BitVector)
+    assert_universe_axis_order(optimiser, rd)
+    X = isnothing(rd.X) ? pr.X : rd.X
     idx = InvestableIndex(imsk)
     # The head takes the view that `investable_reduction` took of the optimiser for the
     # bundle, so it declares the Non-Investable Axis on the sets that it holds. It reports
-    # nothing, because `investable_reduction` reported the departure. The block of the head
-    # holds the rows that the reduction viewed at the same mask, so the head reads them.
+    # nothing, because `investable_reduction` reported the departure.
     return non_investable_universe(port_opt_view(optimiser, idx, X),
                                    non_investable_names(rd.nx, imsk)),
-           owner_block(attrs.cbr).rd
+           port_opt_view(rd, idx.idx)
 end
 function expand_investable_weights(::Nothing, sol::JuMPOptSol_VecJuMPOptSol)
     return sol

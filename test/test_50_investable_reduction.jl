@@ -220,18 +220,12 @@ end
     @test size(rdo.F, 2) == length(nf)
     # And the head-side view, which reduces what the bundle does not carry.
     mr = MeanRisk(; wi = collect(1:N) ./ sum(1:N), opt = opt)
-    attrs = PortfolioOptimisers.resolve_jump_optimiser(JuMPOptimiser(; pe = prn, slv = slv),
-                                                       rd)
-    @test attrs.imsk == imsk
-    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, attrs)
+    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, prn, imsk)
     @test length(mro.wi) == length(keep)
     @test mro.wi == (collect(1:N) ./ sum(1:N))[keep]
     @test size(rdo.X, 2) == length(keep)
-    # The head reads the rows of the block of the bundle, and views `rd` no second time.
-    @test rdo === PortfolioOptimisers.owner_block(attrs.cbr).rd
-    # With no mask, the view leaves both alone.
-    attrs = PortfolioOptimisers.resolve_jump_optimiser(opt, rd)
-    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, attrs)
+    # The `nothing` method leaves both alone.
+    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, pr, nothing)
     @test mro === mr
     @test rdo === rd
 end
