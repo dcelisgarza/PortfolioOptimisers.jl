@@ -20,7 +20,7 @@ end
     THE POPULATION. Every struct and abstract type that a file under `src/` or `ext/` declares,
     and every exported function whose name starts with a capital letter, such as the preset
     `ExpWeightedMomentum`. A function or a `const` of `src/23_Aliases.jl` is out of the
-    population, because an alias is the one place where an acronym of `GLOSSARY.md` names a type
+    population, because an alias is the one place where an acronym of the glossary names a type
     (ADR 0086). A `const` that names a `Union` is out of it too: the aliases of
     `src/01_Base/08_TypeAliases.jl`, such as `VecNum`, follow their own short form.
 
@@ -100,7 +100,7 @@ end
         if !isempty(offenders)
             @warn """$(length(offenders)) type name(s) hold a short form. Spell each word in full,
                      with the long words that the library already uses for the same concept. An
-                     acronym of `GLOSSARY.md` can name the type through an alias in
+                     acronym of the glossary can name the type through an alias in
                      `src/23_Aliases.jl`.""" offenders
         end
         @test offenders == String[]
