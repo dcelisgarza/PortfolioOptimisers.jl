@@ -316,3 +316,21 @@ subagent, or an answer of the maintainer.
 
 The `merge-queue` skill, § *The work on one pull request*, gives the steps of § 7.5. The ADR has no
 census.
+
+## Amendment (2026-12-14, a red that a fix commit fixes)
+
+The `Test` run of #2790 at da1fd592 was red on three censuses alone (#2803). The fix commits of the
+branch fixed them, and the turn push came after them. The first waiver of § 6.2 covers a red that
+the merge fixes, and here a commit of the branch fixed it. The maintainer ruled, in the queue
+session of #2780: #2790 merges by the turn waiver when `main` is green and no check of the new head
+is red (#2804).
+
+1. **The turn waiver also covers a red that a fix commit fixes.** A parent of the branch can be red
+   on tests that a commit of the branch then fixes. The waiver holds when those tests, and each
+   test file that reaches the lines that the fix commits change, run green on the new head. The
+   other conditions of the waiver stay: the parent on `main` is green, and no check of the new head
+   is red.
+2. **The record.** The comment of the merge names the red run, the fix commits, and the local runs
+   that stand for the red tests.
+
+The `merge-queue` skill, § *The work on one pull request*, step 4, names the case.
