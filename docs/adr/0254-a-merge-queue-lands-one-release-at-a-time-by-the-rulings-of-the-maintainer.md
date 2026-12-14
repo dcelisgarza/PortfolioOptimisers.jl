@@ -331,3 +331,16 @@ that reaches the lines that the fix commits change, run green locally on the new
 conditions of the waiver stay: the parent on `main` is green, and no check of the new head is red.
 
 The `merge-queue` skill, § *The work on one pull request*, step 4, names the case.
+
+## Amendment (2026-12-14, a pending parent)
+
+The pull request #2793 was ready while the `Test` run of its parent on `main`, b8c1e88e, still ran.
+`main` was the green 89a11d9e, then #2790, which merged by the turn waiver, and #2796, a change of
+text alone. The maintainer ruled in the queue session of #2780 (#2805). #2793 merged before that
+run ended.
+
+**A pending parent with no red check counts as green.** For the turn waiver of § 6.2, a parent on
+`main` is green when no check of it is red, also while a check still runs. When a check of `main`
+turns red later, the queue session adds the fix of that red to the queue as a row at once (§ 4.1).
+
+The `merge-queue` skill, § *The work on one pull request*, step 4, names the case.
