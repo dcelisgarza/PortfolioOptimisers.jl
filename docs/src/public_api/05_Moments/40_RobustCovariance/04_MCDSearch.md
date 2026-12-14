@@ -1,11 +1,11 @@
 ```@meta
-Description = "MCD search, public API of PortfolioOptimisers.jl: AbstractMCDAlgorithm, DetMCD, FastMCD, AbstractExactFitRule, DropExactFit, exact_fit_objective, …"
+Description = "MCD search, public API of PortfolioOptimisers.jl: AbstractMinimumCovarianceDeterminantAlgorithm, DetMCD, FastMCD, AbstractExactFitRule, DropExactFit, …"
 ```
 
 # MCD search
 
 ```@docs
-AbstractMCDAlgorithm
+AbstractMinimumCovarianceDeterminantAlgorithm
 DetMCD
 FastMCD
 AbstractExactFitRule
@@ -13,7 +13,7 @@ DropExactFit
 PortfolioOptimisers.exact_fit_objective
 PortfolioOptimisers.mcd_starts
 PortfolioOptimisers.mcd_refine
-MCDSample
+MinimumCovarianceDeterminantSample
 ```
 
 ## References

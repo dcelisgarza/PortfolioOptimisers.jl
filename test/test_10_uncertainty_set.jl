@@ -404,7 +404,7 @@ end
                NormalUncertaintySet(; pe = EmpiricalPrior(), rng = rng, seed = 987654321,
                                     alg = EllipsoidalUncertaintySetAlgorithm(;
                                                                              diagonal = true,
-                                                                             method = ChiSqKUncertaintyAlgorithm())),
+                                                                             method = ChiSquaredKUncertaintyAlgorithm())),
                NormalUncertaintySet(; pe = EmpiricalPrior(), rng = rng, seed = 987654321,
                                     alg = EllipsoidalUncertaintySetAlgorithm(;
                                                                              diagonal = true,
@@ -424,7 +424,7 @@ end
                ARCHUncertaintySet(;
                                   alg = EllipsoidalUncertaintySetAlgorithm(;
                                                                            diagonal = true,
-                                                                           method = ChiSqKUncertaintyAlgorithm()),
+                                                                           method = ChiSquaredKUncertaintyAlgorithm()),
                                   rng = rng, seed = 987654321,
                                   bootstrap = CircularBootstrap())]
         df = CSV.read(joinpath(@__DIR__, "assets/EllipsoidalUncertaintySet.csv.gz"),
@@ -496,7 +496,8 @@ end
         @test sd.class isa SigmaUncertaintySetClass
         # General / ChiSq / Normal k-methods match k_ucs on the (possibly diagonalised) cov.
         for (method, samp) in ((GeneralKUncertaintyAlgorithm(), nothing),
-                               (ChiSqKUncertaintyAlgorithm(), nothing), (NormalKUncertaintyAlgorithm(), Xs))
+                               (ChiSquaredKUncertaintyAlgorithm(), nothing),
+                               (NormalKUncertaintyAlgorithm(), Xs))
             for diag in (false, true)
                 e = PortfolioOptimisers.ellipsoidal_set(EllipsoidalUncertaintySetAlgorithm(method,
                                                                                            diag),
@@ -522,7 +523,8 @@ end
 
         # ChiSq: the degrees of freedom is the DIMENSION of the ellipsoid, so the two axes
         # must disagree, and n_sim must not enter at all.
-        chisq = EllipsoidalUncertaintySetAlgorithm(; method = ChiSqKUncertaintyAlgorithm(),
+        chisq = EllipsoidalUncertaintySetAlgorithm(;
+                                                   method = ChiSquaredKUncertaintyAlgorithm(),
                                                    diagonal = true)
         mu_set, sigma_set = ucs(NormalUncertaintySet(; alg = chisq, q = q, seed = 1), X)
         @test isapprox(mu_set.k,
@@ -593,12 +595,12 @@ end
                                         seed = 987654321),
                    NormalUncertaintySet(; rng = rng, seed = 987654321,
                                         alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                                 method = ChiSqKUncertaintyAlgorithm())),
+                                                                                 method = ChiSquaredKUncertaintyAlgorithm())),
                    ARCHUncertaintySet(; alg = BoxUncertaintySetAlgorithm(), rng = rng,
                                       bootstrap = StationaryBootstrap(), seed = 987654321),
                    ARCHUncertaintySet(;
                                       alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                               method = ChiSqKUncertaintyAlgorithm()),
+                                                                               method = ChiSquaredKUncertaintyAlgorithm()),
                                       rng = rng, bootstrap = CircularBootstrap(),
                                       seed = 987654321)]
             for ue in ues
@@ -730,7 +732,7 @@ end
             # A factor prior with no factor returns: the second raise, on all three.
             uf = NormalUncertaintySet(; pe = FactorPrior(), n_sim = 20, seed = 7)
             rd_no_F = ReturnsResult(; X = rd.X, nx = rd.nx)
-            @test isa(uf.pe, PortfolioOptimisers.AbstractHiLoOrderPriorEstimator_F)
+            @test isa(uf.pe, PortfolioOptimisers.AbstractHighLowOrderPriorEstimator_Factor)
             @test_throws PortfolioOptimisers.IsNothingError ucs(uf, rd_no_F)
             @test_throws PortfolioOptimisers.IsNothingError mu_ucs(uf, rd_no_F)
             @test_throws PortfolioOptimisers.IsNothingError sigma_ucs(uf, rd_no_F)
@@ -761,11 +763,11 @@ end
             # The chi-squared radius reads `df` alone, and `df` has no default: the side of
             # the shape is too large on a full covariance shape.
             for p in (4, 16)
-                k = PortfolioOptimisers.k_ucs(ChiSqKUncertaintyAlgorithm(), 0.05, nothing,
-                                              LinearAlgebra.Diagonal(ones(16)), p)
+                k = PortfolioOptimisers.k_ucs(ChiSquaredKUncertaintyAlgorithm(), 0.05,
+                                              nothing, LinearAlgebra.Diagonal(ones(16)), p)
                 @test k ≈ sqrt(quantile(Distributions.Chisq(p), 0.95))
             end
-            @test_throws MethodError PortfolioOptimisers.k_ucs(ChiSqKUncertaintyAlgorithm(),
+            @test_throws MethodError PortfolioOptimisers.k_ucs(ChiSquaredKUncertaintyAlgorithm(),
                                                                0.05, nothing,
                                                                LinearAlgebra.Diagonal(ones(4)))
             # A symmetric N x N matrix has N(N+1)/2 free entries, so a full covariance
@@ -789,7 +791,7 @@ end
             k_amb = sqrt(quantile(Distributions.Chisq(N^2), 0.95))
             S = Matrix{Float64}(LinearAlgebra.I, N^2, N^2)
             # A full shape reads N(N+1)/2 on every route, and a diagonal shape reads N^2.
-            km = ChiSqKUncertaintyAlgorithm()
+            km = ChiSquaredKUncertaintyAlgorithm()
             e = PortfolioOptimisers.ellipsoidal_set(EllipsoidalUncertaintySetAlgorithm(km,
                                                                                        false),
                                                     0.05, nothing, S,
@@ -826,7 +828,8 @@ end
             A = randn(rng, N, N) * 0.01
             X = randn(rng, T, N) * transpose(A)
             ell(km) = EllipsoidalUncertaintySetAlgorithm(; method = km, diagonal = false)
-            sc = sigma_ucs(NormalUncertaintySet(; alg = ell(ChiSqKUncertaintyAlgorithm())),
+            sc = sigma_ucs(NormalUncertaintySet(;
+                                                alg = ell(ChiSquaredKUncertaintyAlgorithm())),
                            X)
             # The radius at N^2 = 25, the side of the shape, given as a number.
             sa = sigma_ucs(NormalUncertaintySet(;
@@ -946,7 +949,7 @@ end
             Xf = randn(rng, 400, Nf) * 0.01
             Xs = Xf[:, i]
             for (method, invariant) in ((GeneralKUncertaintyAlgorithm(), true),
-                                        (ChiSqKUncertaintyAlgorithm(), false),
+                                        (ChiSquaredKUncertaintyAlgorithm(), false),
                                         (NormalKUncertaintyAlgorithm(), false))
                 alg = EllipsoidalUncertaintySetAlgorithm(; method = method, diagonal = true)
                 ue = NormalUncertaintySet(; alg = alg, n_sim = 200, seed = 42)
@@ -970,12 +973,12 @@ end
         @testset "The chi-squared route lands on the generic method" begin
             # The three chi-squared specialisations were deleted: their bodies were
             # identical, line for line, to the `<:Any` fallback below them, and the
-            # fallback already catches `ChiSqKUncertaintyAlgorithm`. Dispatch must
+            # fallback already catches `ChiSquaredKUncertaintyAlgorithm`. Dispatch must
             # still land on one unambiguous method, and give the same radii.
             rng = StableRNG(1357)
             Xd = randn(rng, 300, 4) * 0.01
             alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                     method = ChiSqKUncertaintyAlgorithm())
+                                                     method = ChiSquaredKUncertaintyAlgorithm())
             ue = NormalUncertaintySet(; alg = alg, seed = 11, n_sim = 500)
             # The shape is dispatched on the prior-result arm (#1015): the returns-data
             # arm is one method per verb, and hands the fitted prior to the arm of the
@@ -991,7 +994,7 @@ end
                 # unconstrained, so the signature names no radius algorithm at all.
                 sig = string(only(ms).sig)
                 @test occursin("EllipsoidalUncertaintySetAlgorithm", sig)
-                @test !occursin("ChiSqKUncertaintyAlgorithm", sig)
+                @test !occursin("ChiSquaredKUncertaintyAlgorithm", sig)
                 @test !occursin("NormalKUncertaintyAlgorithm", sig)
             end
             m, s = ucs(ue, Xd)
@@ -1033,9 +1036,10 @@ end
             N, T = 4, 500
             L = tril(randn(rng, N, N)) + 3 * I
             sigma = L * transpose(L) / 50
-            sigma_mu = PortfolioOptimisers.mu_asymptotic_cov(Posdef(), sigma, T)
+            sigma_mu = PortfolioOptimisers.mu_asymptotic_cov(PositiveDefinite(), sigma, T)
             @test sigma_mu ≈ sigma / T
-            ss = PortfolioOptimisers.sigma_asymptotic_cov(Posdef(), sigma_mu, sigma, T)
+            ss = PortfolioOptimisers.sigma_asymptotic_cov(PositiveDefinite(), sigma_mu,
+                                                          sigma, T)
             # Cajas (2025) Equations 11.17 and 11.24, Magnus and Neudecker's form of the
             # asymptotic covariance of vec(S): T (I + K) kron(S/T, S/T) == (I + K) kron(S, S) / T.
             K = Matrix(PortfolioOptimisers.commutation_matrix(sigma))
@@ -1098,7 +1102,7 @@ end
             # the upper tail of a distance that cannot be negative. Both routes therefore
             # cover 1 - q: the box one entry at a time, the ellipsoid jointly.
             sigma_mu_e = sigma_mu
-            k = PortfolioOptimisers.k_ucs(ChiSqKUncertaintyAlgorithm(), ue.q, nothing,
+            k = PortfolioOptimisers.k_ucs(ChiSquaredKUncertaintyAlgorithm(), ue.q, nothing,
                                           sigma_mu_e, size(sigma_mu_e, 1))
             E = cholesky(Symmetric(sigma_mu_e)).L * randn(StableRNG(9), N, 100_000)
             d2 = vec(sum(E .* (sigma_mu_e \ E); dims = 1))
@@ -1122,7 +1126,7 @@ end
             pr40 = prior(EmpiricalPrior(), Xc[1:40, :])
             ue(pdm) = NormalUncertaintySet(; pe = nothing, rng = StableRNG(1), seed = 1,
                                            pdm = pdm)
-            proj = sigma_ucs(ue(Posdef()), pr40)
+            proj = sigma_ucs(ue(PositiveDefinite()), pr40)
             crossed = proj.lb .> proj.ub
             @test any(crossed)
             @test !all(proj.lb .<= pr40.sigma .<= proj.ub)
@@ -1141,7 +1145,7 @@ end
                                                 opt = JuMPOptimiser(; pe = pr40,
                                                                     slv = slvc)))
             # The empty box leaves the worst case unbounded, the status that the warning names.
-            rc = solve_over(ue(Posdef())).retcode
+            rc = solve_over(ue(PositiveDefinite())).retcode
             @test isa(rc, OptimisationFailure)
             @test rc.res[:clarabel][:termination_status] ==
                   PortfolioOptimisers.JuMP.MOI.DUAL_INFEASIBLE
@@ -2001,7 +2005,7 @@ end
         @testset "The algorithm member and its validation" begin
             alg = NormBallUncertaintySetAlgorithm()
             @test isa(alg, PortfolioOptimisers.AbstractUncertaintySetAlgorithm)
-            @test isa(alg.method, ChiSqKUncertaintyAlgorithm)
+            @test isa(alg.method, ChiSquaredKUncertaintyAlgorithm)
             @test alg.diagonal
             @test alg.p == 2
             alg2 = NormBallUncertaintySetAlgorithm(; method = NormalKUncertaintyAlgorithm(),
@@ -2025,7 +2029,7 @@ end
                            PortfolioOptimisers.k_ucs(km, 0.05, E730, S730, N730))
             # The chi-squared radius reads the degrees of freedom it is handed, and not
             # the row count of the map.
-            @test PortfolioOptimisers.k_norm_ball(ChiSqKUncertaintyAlgorithm(), 0.05,
+            @test PortfolioOptimisers.k_norm_ball(ChiSquaredKUncertaintyAlgorithm(), 0.05,
                                                   nothing, L730, 2) ==
                   sqrt(cquantile(Chisq(2), 0.05))
             # The two algorithms that read no geometry absorb every trailing argument.
@@ -2087,8 +2091,9 @@ end
         end
         @testset "The Normal estimator emits the ellipsoid it would have built, factorised" begin
             for diagonal in (true, false),
-                method in (ChiSqKUncertaintyAlgorithm(), NormalKUncertaintyAlgorithm(),
-                           GeneralKUncertaintyAlgorithm())
+                method in
+                (ChiSquaredKUncertaintyAlgorithm(), NormalKUncertaintyAlgorithm(),
+                 GeneralKUncertaintyAlgorithm())
 
                 un = NormalUncertaintySet(;
                                           alg = NormBallUncertaintySetAlgorithm(;

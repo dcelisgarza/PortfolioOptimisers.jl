@@ -832,9 +832,10 @@ end
             k = r.n_valid .> 0
             sd = covariance_forecast_summary(r)
             se = covariance_forecast_summary(r; step_weighting = EqualStepWeighting())
-            @test sd.step_weighting === DofStepWeighting()
+            @test sd.step_weighting === DegreesOfFreedomStepWeighting()
             @test se.step_weighting === EqualStepWeighting()
-            sx = covariance_forecast_summary(r; step_weighting = DofStepWeighting())
+            sx = covariance_forecast_summary(r;
+                                             step_weighting = DegreesOfFreedomStepWeighting())
             @test all(f -> isequal(getfield(sd, f), getfield(sx, f)),
                       fieldnames(typeof(sd)))
             m = r.mahalanobis_ratio[k]
@@ -864,9 +865,10 @@ end
         @test allequal(r.n_valid) && allequal(r.horizon)
         @test covariance_forecast_summary(r; step_weighting = EqualStepWeighting()).mahalanobis_mean ≈
               covariance_forecast_summary(r).mahalanobis_mean rtol = 1e-14
-        @test po.covariance_step_weights(DofStepWeighting(), [8, 8, 7]) == [8, 8, 7]
+        @test po.covariance_step_weights(DegreesOfFreedomStepWeighting(), [8, 8, 7]) ==
+              [8, 8, 7]
         @test po.covariance_step_weights(EqualStepWeighting(), [8, 8, 7]) == [1, 1, 1]
-        @test DofStepWeighting() isa po.AbstractStepWeighting
+        @test DegreesOfFreedomStepWeighting() isa po.AbstractStepWeighting
         @test EqualStepWeighting() isa po.AbstractStepWeighting
     end
 

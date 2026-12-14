@@ -82,7 +82,7 @@ end
         r(mu) = LowOrderMoment(; mu = mu, alg = FirstLowerMoment())
         @test r(0.005)(w, X) ≈ mean(max.(0.005 .- x, 0))
         @test r([0.005])(w, X) ≈ mean(max.(0.005 .- x, 0))
-        @test r(VecScalar(; v = [0.005], s = 0.001))(w, X) ≈ mean(max.(0.006 .- x, 0))
+        @test r(VectorScalar(; v = [0.005], s = 0.001))(w, X) ≈ mean(max.(0.006 .- x, 0))
         # Observation weights weigh the target and the mean of the reduction alike.
         rw = LowOrderMoment(; w = _lw598, alg = FirstLowerMoment())
         @test rw(w, X) ≈ mean(max.(mean(x, _lw598) .- x, 0), _lw598)
@@ -93,8 +93,8 @@ end
               mean(x, _lw598)
         @test PO.calc_moment_target(LowOrderMoment(; mu = [0.1, 0.2]), w2, nothing) ≈ 0.14
         @test PO.calc_moment_target(HighOrderMoment(;
-                                                    mu = VecScalar(; v = [0.1, 0.2],
-                                                                   s = 0.05)), w2,
+                                                    mu = VectorScalar(; v = [0.1, 0.2],
+                                                                      s = 0.05)), w2,
                                     nothing) ≈ 0.19
         @test PO.calc_moment_target(HighOrderMoment(; mu = 0.3), nothing, nothing) == 0.3
     end
@@ -118,8 +118,9 @@ end
         @test PO.supports_precomputed_returns(HighOrderMoment(; mu = 0.1))
         @test !PO.supports_precomputed_returns(LowOrderMoment(; mu = [0.1]))
         @test !PO.supports_precomputed_returns(HighOrderMoment(;
-                                                               mu = VecScalar(; v = [0.1],
-                                                                              s = 0.0)))
+                                                               mu = VectorScalar(;
+                                                                                 v = [0.1],
+                                                                                 s = 0.0)))
         @test !PO.supports_precomputed_returns(LowOrderMoment(;
                                                               mu = SimpleExpectedReturns()))
     end
@@ -132,7 +133,7 @@ end
         @test LowOrderMoment(; alg = SecondMoment(; ve = unc))(x) ≈ sum(_d598 .^ 2) / T
         @test LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment()))(x) ≈
               sum(_dm598 .^ 2) / (T - 1)
-        @test LowOrderMoment(; alg = SecondMoment(; alg2 = SOCRiskExpr()))(x) ≈
+        @test LowOrderMoment(; alg = SecondMoment(; alg2 = SOCRiskExpression()))(x) ≈
               sqrt(sum(_d598 .^ 2) / (T - 1))
         # `ve` reads the deviations at a mean of zero, so its `me` has no effect.
         ve_me = SimpleVariance(; me = SimpleExpectedReturns())
@@ -209,7 +210,7 @@ end
             @test_throws PO.IsNonFiniteError M(; mu = [Inf])
             @test_throws DomainError M(; w = pweights([-1.0, 1, 1, 1, 1]))
         end
-        @test_throws DomainError VecScalar(; v = [NaN], s = 0.0)
+        @test_throws DomainError VectorScalar(; v = [NaN], s = 0.0)
     end
 
     @testset "factory, the views and the deferred slot" begin
@@ -261,8 +262,9 @@ end
 
     @testset "The model of each low-order moment agrees with its functor" begin
         algs = (FirstLowerMoment(), MeanAbsoluteDeviation(), SecondMoment(),
-                SecondMoment(; alg1 = SemiMoment()), SecondMoment(; alg2 = SOCRiskExpr()),
-                EvenMoment(), EvenMoment(; alg = SemiMoment()))
+                SecondMoment(; alg1 = SemiMoment()),
+                SecondMoment(; alg2 = SOCRiskExpression()), EvenMoment(),
+                EvenMoment(; alg = SemiMoment()))
         for alg in algs, mu in (nothing, 0.0, fill(0.004, 4))
             m, v, _ = _model_and_value598(LowOrderMoment(; mu = mu, alg = alg), _pr598)
             @test isapprox(m, v; rtol = 1e-5, atol = 1e-9)
@@ -299,8 +301,9 @@ end
         M(; kw...) = LowOrderMoment(; alg = MeanAbsoluteDeviation(), kw...)
         ws = pweights(collect(range(0.5, 1.5; length = 120)))
         cases = ((M(; mu = 0.0), _pr598, nothing),
-                 (M(; mu = VecScalar(; v = fill(0.001, 4), s = 0.0005)), _pr598, nothing),
-                 (M(; w = ws), _pr598, nothing), (M(; w = ws, mu = 0.0), _pr598, nothing),
+                 (M(; mu = VectorScalar(; v = fill(0.001, 4), s = 0.0005)), _pr598,
+                  nothing), (M(; w = ws), _pr598, nothing),
+                 (M(; w = ws, mu = 0.0), _pr598, nothing),
                  (M(; mu = 0.0), _pr598, Fees(; l = 0.002)))
         for (r, pr, fees) in cases
             m, v, _ = _model_and_value598(r, pr; fees = fees)
@@ -336,10 +339,10 @@ end
             @test all(v -> isapprox(v, 4.5e-4; rtol = 1e-12),
                       cov(GeneralCovariance(; w = w), X2))
             @test var(ve, [-0.01, -0.01]) == 0.0
-            @test isapprox(PO.vec_to_real_measure(VarValue(; w = w), x), 4.5e-4;
+            @test isapprox(PO.vec_to_real_measure(VarianceValue(; w = w), x), 4.5e-4;
                            rtol = 1e-12)
-            @test isapprox(PO.vec_to_real_measure(StdValue(; w = w), x), sqrt(4.5e-4);
-                           rtol = 1e-12)
+            @test isapprox(PO.vec_to_real_measure(StandardDeviationValue(; w = w), x),
+                           sqrt(4.5e-4); rtol = 1e-12)
             # The available-case arms read the same divisor.
             cvg = CoveragePolicy()
             @test all(v -> isapprox(v, 4.5e-4; rtol = 1e-12),
@@ -377,8 +380,9 @@ end
         p = zeros(100)
         p[1:2] = [1.0, 1e-18]
         prj = prior(EmpiricalPrior(), Xj)
-        for (alg2, val) in ((SquaredSOCRiskExpr(), 5e-5), (SOCRiskExpr(), sqrt(5e-5)),
-                            (QuadRiskExpr(), 5e-5), (RSOCRiskExpr(), 5e-5))
+        for (alg2, val) in
+            ((SquaredSOCRiskExpression(), 5e-5), (SOCRiskExpression(), sqrt(5e-5)),
+             (QuadraticRiskExpression(), 5e-5), (RSOCRiskExpression(), 5e-5))
             r = LowOrderMoment(; w = aweights(p), mu = 0.0,
                                alg = SecondMoment(; alg1 = SemiMoment(), alg2 = alg2))
             sol = optimise(MeanRisk(; r = r,
@@ -400,7 +404,7 @@ end
         wr = aweights(rand(rng, 50))
         @test var(SimpleVariance(; w = wr), Xr) == var(Xr, wr, 1; corrected = true)
         @test cov(GeneralCovariance(; w = wr), Xr) == cov(Xr, wr, 1; corrected = true)
-        @test PO.vec_to_real_measure(VarValue(; w = wr), Xr[:, 1]) ==
+        @test PO.vec_to_real_measure(VarianceValue(; w = wr), Xr[:, 1]) ==
               var(Xr[:, 1], wr; corrected = true)
         # Frequency weights keep the divisor of `StatsBase`, `sum(w) - 1`.
         @test PO.variance_count(SimpleVariance(; w = fweights([2, 3])), X2).m == [4.0, 4.0]

@@ -124,7 +124,7 @@ Every subtype minimises the same Kullback-Leibler divergence of the posterior pr
 
   - $(ref_dict[:meucci2008]) Section 4, Equations 26 and 27.
 """
-abstract type AbstractEntropyPoolingOptAlgorithm <: AbstractAlgorithm end
+abstract type AbstractEntropyPoolingOptimisationAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -134,7 +134,7 @@ With [`OptimEntropyPooling`](@ref), it adds the logarithm of each prior probabil
 
 # Related
 
-  - [`AbstractEntropyPoolingOptAlgorithm`](@ref)
+  - [`AbstractEntropyPoolingOptimisationAlgorithm`](@ref)
   - [`ExpEntropyPooling`](@ref)
   - [`OptimEntropyPooling`](@ref)
   - [`JuMPEntropyPooling`](@ref)
@@ -143,7 +143,7 @@ With [`OptimEntropyPooling`](@ref), it adds the logarithm of each prior probabil
 
   - $(ref_dict[:meucci2008]) Appendix A.3, Equations 90 and 93.
 """
-struct LogEntropyPooling <: AbstractEntropyPoolingOptAlgorithm end
+struct LogEntropyPooling <: AbstractEntropyPoolingOptimisationAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -153,7 +153,7 @@ With [`OptimEntropyPooling`](@ref), it calculates each posterior probability as 
 
 # Related
 
-  - [`AbstractEntropyPoolingOptAlgorithm`](@ref)
+  - [`AbstractEntropyPoolingOptimisationAlgorithm`](@ref)
   - [`LogEntropyPooling`](@ref)
   - [`OptimEntropyPooling`](@ref)
   - [`JuMPEntropyPooling`](@ref)
@@ -162,7 +162,7 @@ With [`OptimEntropyPooling`](@ref), it calculates each posterior probability as 
 
   - $(ref_dict[:meucci2008]) Appendix A.3, Equations 90 and 93.
 """
-struct ExpEntropyPooling <: AbstractEntropyPoolingOptAlgorithm end
+struct ExpEntropyPooling <: AbstractEntropyPoolingOptimisationAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -263,7 +263,7 @@ $(DocStringExtensions.FIELDS)
         kwargs::NamedTuple = (;),
         sc1::Number = 1,
         sc2::Number = 1e3,
-        alg::AbstractEntropyPoolingOptAlgorithm = ExpEntropyPooling(),
+        alg::AbstractEntropyPoolingOptimisationAlgorithm = ExpEntropyPooling(),
         err::Option{<:NormError} = nothing
     ) -> OptimEntropyPooling
 
@@ -329,7 +329,7 @@ OptimEntropyPooling
     """
     err
     function OptimEntropyPooling(args::Tuple, kwargs::NamedTuple, sc1::Number, sc2::Number,
-                                 alg::AbstractEntropyPoolingOptAlgorithm,
+                                 alg::AbstractEntropyPoolingOptimisationAlgorithm,
                                  err::Option{<:NormError})
         # A negative `sc1` maximises the dual objective, and a zero one removes it. A zero
         # `sc2` is a choice: it drops the fixed rows of the earlier stages.
@@ -341,7 +341,7 @@ OptimEntropyPooling
 end
 function OptimEntropyPooling(; args::Tuple = (), kwargs::NamedTuple = (;), sc1::Number = 1,
                              sc2::Number = 1e3,
-                             alg::AbstractEntropyPoolingOptAlgorithm = ExpEntropyPooling(),
+                             alg::AbstractEntropyPoolingOptimisationAlgorithm = ExpEntropyPooling(),
                              err::Option{<:NormError} = nothing)::OptimEntropyPooling
     return OptimEntropyPooling(args, kwargs, sc1, sc2, alg, err)
 end
@@ -388,7 +388,7 @@ $(DocStringExtensions.FIELDS)
         sc1::Number = 1,
         sc2::Number = 1e5,
         so::Number = 1,
-        alg::AbstractEntropyPoolingOptAlgorithm = ExpEntropyPooling()
+        alg::AbstractEntropyPoolingOptimisationAlgorithm = ExpEntropyPooling()
     ) -> JuMPEntropyPooling
 
 Keywords correspond to the struct's fields.
@@ -453,7 +453,7 @@ JuMPEntropyPooling
     """
     alg
     function JuMPEntropyPooling(slv::Slv_VecSlv, sc1::Number, sc2::Number, so::Number,
-                                alg::AbstractEntropyPoolingOptAlgorithm)
+                                alg::AbstractEntropyPoolingOptimisationAlgorithm)
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
@@ -471,7 +471,7 @@ JuMPEntropyPooling
 end
 function JuMPEntropyPooling(; slv::Slv_VecSlv, sc1::Number = 1, sc2::Number = 1e5,
                             so::Number = 1,
-                            alg::AbstractEntropyPoolingOptAlgorithm = ExpEntropyPooling())::JuMPEntropyPooling
+                            alg::AbstractEntropyPoolingOptimisationAlgorithm = ExpEntropyPooling())::JuMPEntropyPooling
     return JuMPEntropyPooling(slv, sc1, sc2, so, alg)
 end
 """

@@ -172,7 +172,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the summary of an information coefficient series per factor, with the names and the families of the factors.
 
-[`exposure_ic_summary`](@ref) returns it. The method over a [`FactorDiagnosticResult`](@ref) or a block keeps the names and the families of the factor axis. The method over a bare matrix has no labels, so `nf` and `fam` are `nothing`, and a factor is selected by its position. [`port_opt_view`](@ref) selects the factors of the summary by position, by name, or by family with a [`LabelGroup`](@ref). The eight figures of one factor are those of an [`ICSummaryResult`](@ref), as vectors.
+[`exposure_ic_summary`](@ref) returns it. The method over a [`FactorDiagnosticResult`](@ref) or a block keeps the names and the families of the factor axis. The method over a bare matrix has no labels, so `nf` and `fam` are `nothing`, and a factor is selected by its position. [`port_opt_view`](@ref) selects the factors of the summary by position, by name, or by family with a [`LabelGroup`](@ref). The eight figures of one factor are those of an [`InformationCoefficientSummaryResult`](@ref), as vectors.
 
 # Fields
 
@@ -180,11 +180,11 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ExposureICSummaryResult(mean_ic::VecNum, std_ic::VecNum, ic_ir::VecNum,
+    ExposureInformationCoefficientSummaryResult(mean_ic::VecNum, std_ic::VecNum, ic_ir::VecNum,
                             t_stat::VecNum, p_value::VecNum, mean_ci_lower::VecNum,
                             mean_ci_upper::VecNum, hit_rate::VecNum,
                             nf::Option{<:VecStr}, fam::Option{<:VecStr})
-    ExposureICSummaryResult(; mean_ic::VecNum, std_ic::VecNum, ic_ir::VecNum,
+    ExposureInformationCoefficientSummaryResult(; mean_ic::VecNum, std_ic::VecNum, ic_ir::VecNum,
                             t_stat::VecNum, p_value::VecNum, mean_ci_lower::VecNum,
                             mean_ci_upper::VecNum, hit_rate::VecNum,
                             nf::Option{<:VecStr} = nothing,
@@ -196,7 +196,7 @@ The positional constructor checks the values. The keyword constructor takes each
 
   - The eight figures have one length, the number of factors. Otherwise, the constructor raises a `DimensionMismatch`.
   - `nf` and `fam` are each `nothing` or of that length. Otherwise, the constructor raises a `DimensionMismatch`.
-  - The rules of [`ICSummaryResult`](@ref), entry by entry: `std_ic` is `NaN` or not negative, `p_value` and `hit_rate` are `NaN` or in ``[0, 1]``, and no lower bound of the interval is above its upper bound. A breach raises a `DomainError`.
+  - The rules of [`InformationCoefficientSummaryResult`](@ref), entry by entry: `std_ic` is `NaN` or not negative, `p_value` and `hit_rate` are `NaN` or in ``[0, 1]``, and no lower bound of the interval is above its upper bound. A breach raises a `DomainError`.
 
 # Examples
 
@@ -209,7 +209,7 @@ julia> (s.mean_ic, s.hit_rate, s.nf)
 
 # Related
 
-  - [`ICSummaryResult`](@ref)
+  - [`InformationCoefficientSummaryResult`](@ref)
 
   - [`exposure_ic_summary`](@ref)
 
@@ -219,7 +219,7 @@ julia> (s.mean_ic, s.hit_rate, s.nf)
 
   - [`port_opt_view`](@ref)
 """
-@concrete struct ExposureICSummaryResult <: AbstractResult
+@concrete struct ExposureInformationCoefficientSummaryResult <: AbstractResult
     """
     Mean of the information coefficient over the observations at which it is finite, one entry per factor.
     """
@@ -260,10 +260,14 @@ julia> (s.mean_ic, s.hit_rate, s.nf)
     $(field_dict[:fd_fam])
     """
     fam
-    function ExposureICSummaryResult(mean_ic::VecNum, std_ic::VecNum, ic_ir::VecNum,
-                                     t_stat::VecNum, p_value::VecNum, mean_ci_lower::VecNum,
-                                     mean_ci_upper::VecNum, hit_rate::VecNum,
-                                     nf::Option{<:VecStr}, fam::Option{<:VecStr})
+    function ExposureInformationCoefficientSummaryResult(mean_ic::VecNum, std_ic::VecNum,
+                                                         ic_ir::VecNum, t_stat::VecNum,
+                                                         p_value::VecNum,
+                                                         mean_ci_lower::VecNum,
+                                                         mean_ci_upper::VecNum,
+                                                         hit_rate::VecNum,
+                                                         nf::Option{<:VecStr},
+                                                         fam::Option{<:VecStr})
         K = length(mean_ic)
         @argcheck(all(v -> length(v) == K,
                       (std_ic, ic_ir, t_stat, p_value, mean_ci_lower, mean_ci_upper,
@@ -280,23 +284,26 @@ julia> (s.mean_ic, s.hit_rate, s.nf)
                                                               hit_rate, nf, fam)
     end
 end
-function ExposureICSummaryResult(; mean_ic::VecNum, std_ic::VecNum, ic_ir::VecNum,
-                                 t_stat::VecNum, p_value::VecNum, mean_ci_lower::VecNum,
-                                 mean_ci_upper::VecNum, hit_rate::VecNum,
-                                 nf::Option{<:VecStr} = nothing,
-                                 fam::Option{<:VecStr} = nothing)::ExposureICSummaryResult
-    return ExposureICSummaryResult(mean_ic, std_ic, ic_ir, t_stat, p_value, mean_ci_lower,
-                                   mean_ci_upper, hit_rate, nf, fam)
+function ExposureInformationCoefficientSummaryResult(; mean_ic::VecNum, std_ic::VecNum,
+                                                     ic_ir::VecNum, t_stat::VecNum,
+                                                     p_value::VecNum, mean_ci_lower::VecNum,
+                                                     mean_ci_upper::VecNum,
+                                                     hit_rate::VecNum,
+                                                     nf::Option{<:VecStr} = nothing,
+                                                     fam::Option{<:VecStr} = nothing)::ExposureInformationCoefficientSummaryResult
+    return ExposureInformationCoefficientSummaryResult(mean_ic, std_ic, ic_ir, t_stat,
+                                                       p_value, mean_ci_lower,
+                                                       mean_ci_upper, hit_rate, nf, fam)
 end
 """
-    port_opt_view(s::ExposureICSummaryResult, i, args...)
+    port_opt_view(s::ExposureInformationCoefficientSummaryResult, i, args...)
 
-Return a view of an [`ExposureICSummaryResult`](@ref) that keeps only the factors that `i` selects.
+Return a view of an [`ExposureInformationCoefficientSummaryResult`](@ref) that keeps only the factors that `i` selects.
 
 # Algorithm
 
  1. Cut every field to the selected factors with [`factor_table_fields`](@ref).
- 2. Build a new [`ExposureICSummaryResult`](@ref) from the views.
+ 2. Build a new [`ExposureInformationCoefficientSummaryResult`](@ref) from the views.
 
 # Arguments
 
@@ -310,28 +317,29 @@ Return a view of an [`ExposureICSummaryResult`](@ref) that keeps only the factor
 
 # Returns
 
-  - `s::ExposureICSummaryResult`: The summary of the selected factors.
+  - `s::ExposureInformationCoefficientSummaryResult`: The summary of the selected factors.
 
 # Related
 
-  - [`ExposureICSummaryResult`](@ref)
+  - [`ExposureInformationCoefficientSummaryResult`](@ref)
   - [`factor_table_fields`](@ref)
   - [`port_opt_view`](@ref)
 """
-function port_opt_view(s::ExposureICSummaryResult, i, args...)::ExposureICSummaryResult
-    return ExposureICSummaryResult(factor_table_fields(s, i)...)
+function port_opt_view(s::ExposureInformationCoefficientSummaryResult, i,
+                       args...)::ExposureInformationCoefficientSummaryResult
+    return ExposureInformationCoefficientSummaryResult(factor_table_fields(s, i)...)
 end
 """
     exposure_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags + 1,
-                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest()) -> ExposureICSummaryResult
+                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest()) -> ExposureInformationCoefficientSummaryResult
     exposure_ic_summary(ic::FactorDiagnosticResult; lags::Integer = 0,
                         window::Real = lags + 1,
-                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest()) -> ExposureICSummaryResult
+                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest()) -> ExposureInformationCoefficientSummaryResult
     exposure_ic_summary(csfm::CrossSectionalFactorModel,
                         rd::Option{<:ReturnsResult} = nothing; horizon::Integer = 1,
                         rank::Bool = true, reduced::Bool = false,
                         ties::Symbol = :average,
-                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest()) -> ExposureICSummaryResult
+                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest()) -> ExposureInformationCoefficientSummaryResult
 
 Return the summary of an information coefficient series, one entry per factor.
 
@@ -383,11 +391,11 @@ Where:
 
 # Returns
 
-  - `s::ExposureICSummaryResult`: The eight figures, each one entry per factor. The method over a matrix gives `nothing` for `nf` and `fam`, and the other two methods give the names and the family labels of the factor axis of the series. The method over a matrix returned a `NamedTuple` of the eight vectors in earlier releases, and a field of the Result has the name of the field of the `NamedTuple`.
+  - `s::ExposureInformationCoefficientSummaryResult`: The eight figures, each one entry per factor. The method over a matrix gives `nothing` for `nf` and `fam`, and the other two methods give the names and the family labels of the factor axis of the series. The method over a matrix returned a `NamedTuple` of the eight vectors in earlier releases, and a field of the Result has the name of the field of the `NamedTuple`.
 
 # Related
 
-  - [`ExposureICSummaryResult`](@ref)
+  - [`ExposureInformationCoefficientSummaryResult`](@ref)
   - [`exposure_ic`](@ref)
   - [`exposure_ic_factor_summary`](@ref)
   - [`forecast_factor_correlation`](@ref)
@@ -395,7 +403,7 @@ Where:
   - [`WildBootstrapMeanTest`](@ref)
 """
 function exposure_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags + 1,
-                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ExposureICSummaryResult
+                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ExposureInformationCoefficientSummaryResult
     @argcheck(!isempty(ic), IsEmptyError("ic cannot be empty"))
     resolve_mean_test_window(lags, window)
     P, K = size(ic)
@@ -422,14 +430,16 @@ function exposure_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags 
         mean_ci_upper[k] = m.mean_ci_upper
         hit_rate[k] = m.hit_rate
     end
-    return ExposureICSummaryResult(mean_ic, std_ic, ic_ir, t_stat, p_value, mean_ci_lower,
-                                   mean_ci_upper, hit_rate, nothing, nothing)
+    return ExposureInformationCoefficientSummaryResult(mean_ic, std_ic, ic_ir, t_stat,
+                                                       p_value, mean_ci_lower,
+                                                       mean_ci_upper, hit_rate, nothing,
+                                                       nothing)
 end
 """
     exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
                                window::Real = lags + 1,
                                mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                               rng = mean_test_rng(mt)) -> ICSummaryResult
+                               rng = mean_test_rng(mt)) -> InformationCoefficientSummaryResult
 
 Return the eight summary numbers of one factor's information coefficient series.
 
@@ -460,11 +470,11 @@ The test reads the rows at their positions in `ic`. A row whose coefficient is `
 
 # Returns
 
-  - `m::ICSummaryResult`: The eight numbers.
+  - `m::InformationCoefficientSummaryResult`: The eight numbers.
 
 # Related
 
-  - [`ICSummaryResult`](@ref)
+  - [`InformationCoefficientSummaryResult`](@ref)
   - [`exposure_ic_summary`](@ref)
   - [`forecast_ic_summary`](@ref)
   - [`forecast_ic_lags`](@ref)
@@ -473,7 +483,7 @@ The test reads the rows at their positions in `ic`. A row whose coefficient is `
 function exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
                                     window::Real = lags + 1,
                                     mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                                    rng = mean_test_rng(mt))::ICSummaryResult
+                                    rng = mean_test_rng(mt))::InformationCoefficientSummaryResult
     w = resolve_mean_test_window(lags, window)
     P = size(ic, 1)
     Tm = real(eltype(ic))
@@ -501,12 +511,13 @@ function exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
     sd = n > 1 ? sqrt(q / (n - 1)) : Ts(NaN)
     ir = isfinite(m) && isfinite(sd) && sd > zero(Ts) ? m / sd : Ts(NaN)
     res = mean_test(mt, view(ic, :, k), w, rng)
-    return ICSummaryResult(m, sd, ir, res.t_stat, res.p_value, res.mean_ci_lower,
-                           res.mean_ci_upper, n > 0 ? Tm(h) / Tm(n) : Tm(NaN))
+    return InformationCoefficientSummaryResult(m, sd, ir, res.t_stat, res.p_value,
+                                               res.mean_ci_lower, res.mean_ci_upper,
+                                               n > 0 ? Tm(h) / Tm(n) : Tm(NaN))
 end
 function exposure_ic_summary(ic::FactorDiagnosticResult; lags::Integer = 0,
                              window::Real = lags + 1,
-                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ExposureICSummaryResult
+                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ExposureInformationCoefficientSummaryResult
     @argcheck(ndims(ic.X) == 2 && ic.dims == (2,),
               ArgumentError("exposure_ic_summary reads a series `pairs × factors`, whose factor axis is its second dimension. Got size(ic.X) => $(size(ic.X)) and ic.dims => $(ic.dims)"))
     return rebuild_struct(exposure_ic_summary(ic.X; lags = lags, window = window, mt = mt),
@@ -516,7 +527,7 @@ function exposure_ic_summary(csfm::CrossSectionalFactorModel,
                              rd::Option{<:ReturnsResult} = nothing; horizon::Integer = 1,
                              rank::Bool = true, reduced::Bool = false,
                              ties::Symbol = :average,
-                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ExposureICSummaryResult
+                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ExposureInformationCoefficientSummaryResult
     return exposure_ic_summary(exposure_ic(csfm, rd; horizon = horizon, rank = rank,
                                            reduced = reduced, ties = ties);
                                lags = horizon - 1, mt = mt)
@@ -680,4 +691,4 @@ function exposure_ic_exposures(fcb::Option{<:FactorFamilyBasis}, Ms::Arr3Num, re
     return reduced ? reduce_exposures(fcb, Ms) : Ms
 end
 
-export ExposureICSummaryResult, exposure_ic, exposure_ic_summary
+export ExposureInformationCoefficientSummaryResult, exposure_ic, exposure_ic_summary

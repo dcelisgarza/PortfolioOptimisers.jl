@@ -136,7 +136,7 @@ end
         # Orthant chord parts give the same identity under their own inverse, `1 - D²`, so a
         # blend of them takes `OrthantChordSimilarity` by default (#2397). It took
         # `ChordSimilarity`, `1 - 2D²`, which goes negative on these parts.
-        ode = FeatureDistance(; metric = OrthantChordDist())
+        ode = FeatureDistance(; metric = OrthantChordDistance())
         Za, Zb = abs.(Z1), abs.(Z2)
         orth_sim(D) = PO.distance_to_similarity(OrthantChordSimilarity(); D = D)
         Do = PO.blend_distances(QuadraticBlend(), w, [distance(ode, Za), distance(ode, Zb)])
@@ -152,7 +152,7 @@ end
         @test Sb ≈ So atol = 1e-14
     end
     @testset "The default similarity reads the parts with a positive weight" begin
-        ode = FeatureDistance(; metric = OrthantChordDist())
+        ode = FeatureDistance(; metric = OrthantChordDistance())
         @test BlendDistance(; des = [ode, ode]).sim == OrthantChordSimilarity()
         @test BlendDistance(; des = [ode, fde]).sim == ChordSimilarity()
         @test BlendDistance(; des = [ode, rde]).sim == ChordSimilarity()
@@ -167,7 +167,7 @@ end
         @test BlendDistance(; des = [ode, ode], alg = ArithmeticBlend()).sim ==
               ComplementSimilarity()
         # A part whose `sim` is not of the chord family gives the default of the rule.
-        @test BlendDistance(; des = [FeatureDistance(; metric = AngularDist())]).sim ==
+        @test BlendDistance(; des = [FeatureDistance(; metric = AngularDistance())]).sim ==
               ChordSimilarity()
         # A `w` of a wrong length still reaches the refusal of the constructor.
         @test_throws DimensionMismatch BlendDistance(; des = [ode, ode], w = [1.0])

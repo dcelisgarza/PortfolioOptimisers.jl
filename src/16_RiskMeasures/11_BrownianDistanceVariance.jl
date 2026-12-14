@@ -10,7 +10,7 @@ All concrete types implementing a pair formulation should subtype `BrownianDista
 # Related
 
   - [`NormOneConeBrownianDistanceVariance`](@ref)
-  - [`IneqBrownianDistanceVariance`](@ref)
+  - [`InequalityBrownianDistanceVariance`](@ref)
   - [`BDVarMeanDistanceFormulations`](@ref)
   - [`BrownianDistanceVariance`](@ref)
   - [`set_brownian_distance_mean!`](@ref)
@@ -21,7 +21,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Bounds each pair distance of a [`BrownianDistanceVariance`](@ref) model with a norm-one cone of dimension two.
 
-The model adds one cone for each pair of observations below the diagonal, ``T (T - 1) / 2`` cones in all. Model 10 of [bdvar](@cite) states the same bound as two linear inequalities, which [`IneqBrownianDistanceVariance`](@ref) selects. A solver that has no norm-one cone, such as Clarabel, reads the cone through a bridge to linear rows and one more variable for each pair, so [`IneqBrownianDistanceVariance`](@ref) is the smaller model there.
+The model adds one cone for each pair of observations below the diagonal, ``T (T - 1) / 2`` cones in all. Model 10 of [bdvar](@cite) states the same bound as two linear inequalities, which [`InequalityBrownianDistanceVariance`](@ref) selects. A solver that has no norm-one cone, such as Clarabel, reads the cone through a bridge to linear rows and one more variable for each pair, so [`InequalityBrownianDistanceVariance`](@ref) is the smaller model there.
 
 # Mathematical definition
 
@@ -43,7 +43,7 @@ The cone states ``D_{ij} \\geq |x_i - x_j|``.
 # Related
 
   - [`BrownianDistanceVarianceFormulation`](@ref)
-  - [`IneqBrownianDistanceVariance`](@ref)
+  - [`InequalityBrownianDistanceVariance`](@ref)
   - [`BrownianDistanceVariance`](@ref)
   - [`set_brownian_distance_mean!`](@ref)
 """
@@ -79,22 +79,23 @@ Together the two inequalities state ``D_{ij} \\geq |x_i - x_j|``.
   - [`BrownianDistanceVariance`](@ref)
   - [`set_brownian_distance_mean!`](@ref)
 """
-struct IneqBrownianDistanceVariance <: BrownianDistanceVarianceFormulation end
+struct InequalityBrownianDistanceVariance <: BrownianDistanceVarianceFormulation end
 """
-    const BDVarRkFormulations = Union{RSOCRiskExpr, QuadRiskExpr, SquaredSOCRiskExpr}
+    const BDVarRkFormulations = Union{RSOCRiskExpression, QuadraticRiskExpression, SquaredSOCRiskExpression}
 
 Groups the three encodings that [`BrownianDistanceVariance`](@ref) accepts for its risk expression.
 
-All three report the bound itself, not a root, so the model reports the value of the functor. [`QuadRiskExpr`](@ref) states the risk as a quadratic form. [`RSOCRiskExpr`](@ref) holds each of the two squares of the bound with a rotated second-order cone, so the risk expression is affine. [`SquaredSOCRiskExpr`](@ref) squares the deviation of one second-order cone. The type bound of the constructor refuses [`SOCRiskExpr`](@ref), because it reports the root. [`set_brownian_distance_risk_constraint!`](@ref) states the expressions.
+All three report the bound itself, not a root, so the model reports the value of the functor. [`QuadraticRiskExpression`](@ref) states the risk as a quadratic form. [`RSOCRiskExpression`](@ref) holds each of the two squares of the bound with a rotated second-order cone, so the risk expression is affine. [`SquaredSOCRiskExpression`](@ref) squares the deviation of one second-order cone. The type bound of the constructor refuses [`SOCRiskExpression`](@ref), because it reports the root. [`set_brownian_distance_risk_constraint!`](@ref) states the expressions.
 
 # Related
 
-  - [`RSOCRiskExpr`](@ref)
-  - [`QuadRiskExpr`](@ref)
-  - [`SquaredSOCRiskExpr`](@ref)
+  - [`RSOCRiskExpression`](@ref)
+  - [`QuadraticRiskExpression`](@ref)
+  - [`SquaredSOCRiskExpression`](@ref)
   - [`BrownianDistanceVariance`](@ref)
 """
-const BDVarRkFormulations = Union{RSOCRiskExpr, QuadRiskExpr, SquaredSOCRiskExpr}
+const BDVarRkFormulations = Union{RSOCRiskExpression, QuadraticRiskExpression,
+                                  SquaredSOCRiskExpression}
 """
     const BDVarMeanDistanceFormulations = Union{BrownianDistanceVarianceFormulation,
                                                 ExactOrderedWeightsArray,
@@ -102,7 +103,7 @@ const BDVarRkFormulations = Union{RSOCRiskExpr, QuadRiskExpr, SquaredSOCRiskExpr
 
 Groups the formulations that [`BrownianDistanceVariance`](@ref) accepts for the rows of its mean distance.
 
-The mean pairwise distance of the returns is an ordered weighted average with nondecreasing weights, see [`brownian_distance_owa_weights`](@ref). So the two exact OWA formulations state it as they state any convex OWA, beside the two pair formulations of [`BrownianDistanceVarianceFormulation`](@ref). [`ApproxOrderedWeightsArray`](@ref) is not a member, because it approximates the OWA. [`set_brownian_distance_mean!`](@ref) states the rows of each member.
+The mean pairwise distance of the returns is an ordered weighted average with nondecreasing weights, see [`brownian_distance_owa_weights`](@ref). So the two exact OWA formulations state it as they state any convex OWA, beside the two pair formulations of [`BrownianDistanceVarianceFormulation`](@ref). [`ApproximateOrderedWeightsArray`](@ref) is not a member, because it approximates the OWA. [`set_brownian_distance_mean!`](@ref) states the rows of each member.
 
 # Related
 
@@ -190,12 +191,12 @@ The functor and [`set_risk_constraints!`](@ref) compute the same bound, so a rep
 
     `alg2` sets the size of the model, and `alg1` sets how the solver reads the two squares. Measured with Clarabel on 5 assets and ``T`` from 50 to 300, under [`MeanRisk`](@ref) with [`MinimumRisk`](@ref), [`MaximumRatio`](@ref) and [`MaximumReturn`](@ref) with a bound, and under [`RiskBudgeting`](@ref), and on 20 assets at ``T = 300`` and ``T = 600``:
 
-      - The default, [`QuadRiskExpr`](@ref) with [`SortingNetworkOrderedWeightsArray`](@ref), solved to `OPTIMAL` in every case on 5 assets at the default tolerances of Clarabel. Its model grows as ``T \\log^{2} T``, so it is the choice for a long sample, and when you do not know the problem. The solve time grows faster than the model: on 20 assets a solve under [`MinimumRisk`](@ref) took 4 s at ``T = 300`` and 60 s at ``T = 600``.
-      - [`RSOCRiskExpr`](@ref) gave the same optimum, and at `tol_gap_abs = tol_gap_rel = tol_feas = 1e-11` it was the only expression with `OPTIMAL` in every case on 5 assets with no bound under [`RiskBudgeting`](@ref), where [`QuadRiskExpr`](@ref) stopped at `ALMOST_OPTIMAL` in 3 cases of [`RiskBudgeting`](@ref). At the default tolerances its weights were less accurate: up to `3.7e-4` from the optimum with the sorting network, against `1.0e-4` for [`QuadRiskExpr`](@ref). Choose it with tight tolerances.
-      - [`SquaredSOCRiskExpr`](@ref) gave the same optimum, but under [`RiskBudgeting`](@ref) without a bound it stopped at `SLOW_PROGRESS` in some cases.
-      - The pair formulations, [`IneqBrownianDistanceVariance`](@ref) and [`NormOneConeBrownianDistanceVariance`](@ref), add ``T (T - 1) / 2`` variables, and each of their rows reads every asset. They gave the most accurate weights at the default tolerances, within `8e-5` of the optimum under [`MinimumRisk`](@ref) and within `1.2e-5` under [`MaximumReturn`](@ref) with a bound, with [`IneqBrownianDistanceVariance`](@ref). On 5 assets they solved as fast as the sorting network or faster. On 20 assets they were slower at ``T = 300``, 10 s against 4 s with [`QuadRiskExpr`](@ref), and they used twice the memory at ``T = 600``, 2.8 GB against 1.3 GB. Choose them for a short sample with few assets. Clarabel has no norm-one cone, so [`IneqBrownianDistanceVariance`](@ref) is the smaller of the two there.
-      - [`ExactOrderedWeightsArray`](@ref) adds ``T^{2}`` rows. At `1e-11` it stopped at `ALMOST_OPTIMAL` more often than the sorting network, and with [`RSOCRiskExpr`](@ref) under [`RiskBudgeting`](@ref) it stopped at `SLOW_PROGRESS`.
-      - [`QuadRiskExpr`](@ref) with a linear formulation in `alg2` and no bound gives a quadratic programme with linear rows, so a solver with no cones can take it.
+      - The default, [`QuadraticRiskExpression`](@ref) with [`SortingNetworkOrderedWeightsArray`](@ref), solved to `OPTIMAL` in every case on 5 assets at the default tolerances of Clarabel. Its model grows as ``T \\log^{2} T``, so it is the choice for a long sample, and when you do not know the problem. The solve time grows faster than the model: on 20 assets a solve under [`MinimumRisk`](@ref) took 4 s at ``T = 300`` and 60 s at ``T = 600``.
+      - [`RSOCRiskExpression`](@ref) gave the same optimum, and at `tol_gap_abs = tol_gap_rel = tol_feas = 1e-11` it was the only expression with `OPTIMAL` in every case on 5 assets with no bound under [`RiskBudgeting`](@ref), where [`QuadraticRiskExpression`](@ref) stopped at `ALMOST_OPTIMAL` in 3 cases of [`RiskBudgeting`](@ref). At the default tolerances its weights were less accurate: up to `3.7e-4` from the optimum with the sorting network, against `1.0e-4` for [`QuadraticRiskExpression`](@ref). Choose it with tight tolerances.
+      - [`SquaredSOCRiskExpression`](@ref) gave the same optimum, but under [`RiskBudgeting`](@ref) without a bound it stopped at `SLOW_PROGRESS` in some cases.
+      - The pair formulations, [`InequalityBrownianDistanceVariance`](@ref) and [`NormOneConeBrownianDistanceVariance`](@ref), add ``T (T - 1) / 2`` variables, and each of their rows reads every asset. They gave the most accurate weights at the default tolerances, within `8e-5` of the optimum under [`MinimumRisk`](@ref) and within `1.2e-5` under [`MaximumReturn`](@ref) with a bound, with [`InequalityBrownianDistanceVariance`](@ref). On 5 assets they solved as fast as the sorting network or faster. On 20 assets they were slower at ``T = 300``, 10 s against 4 s with [`QuadraticRiskExpression`](@ref), and they used twice the memory at ``T = 600``, 2.8 GB against 1.3 GB. Choose them for a short sample with few assets. Clarabel has no norm-one cone, so [`InequalityBrownianDistanceVariance`](@ref) is the smaller of the two there.
+      - [`ExactOrderedWeightsArray`](@ref) adds ``T^{2}`` rows. At `1e-11` it stopped at `ALMOST_OPTIMAL` more often than the sorting network, and with [`RSOCRiskExpression`](@ref) under [`RiskBudgeting`](@ref) it stopped at `SLOW_PROGRESS`.
+      - [`QuadraticRiskExpression`](@ref) with a linear formulation in `alg2` and no bound gives a quadratic programme with linear rows, so a solver with no cones can take it.
 
     Under [`RiskBudgeting`](@ref) with a bound in `settings.ub`, Clarabel stopped at `SLOW_PROGRESS` in 30 of 36 cases, after the first few steps, and every formulation stopped in some of them. The row of the logarithm of that optimiser adds exponential cones, and Clarabel changes its scaling of those cones when a step is shorter than `min_switch_step_length`, `0.1` by default. With `"min_switch_step_length" => 1e-3` in the settings of the solver, all 36 cases solved, and the risk was within `1.1e-6` of the reference.
 
@@ -207,7 +208,7 @@ $(DocStringExtensions.FIELDS)
 
     BrownianDistanceVariance(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        alg1::BDVarRkFormulations = QuadRiskExpr(),
+        alg1::BDVarRkFormulations = QuadraticRiskExpression(),
         alg2::BDVarMeanDistanceFormulations = SortingNetworkOrderedWeightsArray()
     ) -> BrownianDistanceVariance
 
@@ -232,7 +233,7 @@ BrownianDistanceVariance
            │   scale ┼ Float64: 1.0
            │      ub ┼ nothing
            │     rke ┴ Bool: true
-      alg1 ┼ QuadRiskExpr()
+      alg1 ┼ QuadraticRiskExpression()
       alg2 ┼ SortingNetworkOrderedWeightsArray
            │      merge ┼ BitonicMerge()
            │   ordering ┴ ComparatorOrdering()
@@ -271,7 +272,7 @@ BrownianDistanceVariance
     end
 end
 function BrownianDistanceVariance(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                  alg1::BDVarRkFormulations = QuadRiskExpr(),
+                                  alg1::BDVarRkFormulations = QuadraticRiskExpression(),
                                   alg2::BDVarMeanDistanceFormulations = SortingNetworkOrderedWeightsArray())::BrownianDistanceVariance
     return BrownianDistanceVariance(settings, alg1, alg2)
 end
@@ -289,5 +290,5 @@ end
 # Expected-risk input kind — see `risk_input_kind`.
 risk_input_kind(::BrownianDistanceVariance) = NetReturnsInput()
 
-export NormOneConeBrownianDistanceVariance, IneqBrownianDistanceVariance,
+export NormOneConeBrownianDistanceVariance, InequalityBrownianDistanceVariance,
        BrownianDistanceVariance

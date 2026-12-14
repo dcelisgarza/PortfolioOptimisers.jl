@@ -188,7 +188,7 @@ $(DocStringExtensions.FIELDS)
     LoGo(;
         de::AbstractDistanceEstimator = Distance(; alg = CanonicalDistance()),
         sim::AbstractNonNegativeSimilarityMatrixAlgorithm = MaximumDistanceSimilarity(),
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef()
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite()
     ) -> LoGo
 
 Keywords correspond to the struct's fields.
@@ -202,7 +202,7 @@ LoGo
       │   power ┼ nothing
       │     alg ┴ CanonicalDistance()
   sim ┼ MaximumDistanceSimilarity()
-  pdm ┼ Posdef
+  pdm ┼ PositiveDefinite
       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
       │   kwargs ┴ @NamedTuple{}: NamedTuple()
 ```
@@ -236,44 +236,44 @@ LoGo
     pdm
     function LoGo(de::AbstractDistanceEstimator,
                   sim::AbstractNonNegativeSimilarityMatrixAlgorithm,
-                  pdm::Option{<:AbstractPosdefEstimator} = Posdef())
+                  pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite())
         return new{typeof(de), typeof(sim), typeof(pdm)}(de, sim, pdm)
     end
 end
 function LoGo(; de::AbstractDistanceEstimator = Distance(; alg = CanonicalDistance()),
               sim::AbstractNonNegativeSimilarityMatrixAlgorithm = MaximumDistanceSimilarity(),
-              pdm::Option{<:AbstractPosdefEstimator} = Posdef())
+              pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite())
     return LoGo(de, sim, pdm)
 end
 """
-    const DVarInfo_DDVarInfo = Union{Distance{<:Any, <:VariationInfoDistance},
+    const DVarInfo_DDVarInfo = Union{Distance{<:Any, <:VariationOfInformationDistance},
                                      DistanceDistance{<:Any, <:Any, <:Any, <:Any,
-                                                        <:VariationInfoDistance}}
+                                                        <:VariationOfInformationDistance}}
 
-Alias for the distance estimators whose algorithm is a [`VariationInfoDistance`](@ref).
+Alias for the distance estimators whose algorithm is a [`VariationOfInformationDistance`](@ref).
 
-The alias matches a [`Distance`](@ref) or a [`DistanceDistance`](@ref) whose algorithm is a [`VariationInfoDistance`](@ref). [`LoGo_dist_assert`](@ref) dispatches on it, because the distance of these estimators reads the asset axis of `X`.
+The alias matches a [`Distance`](@ref) or a [`DistanceDistance`](@ref) whose algorithm is a [`VariationOfInformationDistance`](@ref). [`LoGo_dist_assert`](@ref) dispatches on it, because the distance of these estimators reads the asset axis of `X`.
 
 # Related
 
-  - [`VariationInfoDistance`](@ref)
+  - [`VariationOfInformationDistance`](@ref)
   - [`Distance`](@ref)
   - [`DistanceDistance`](@ref)
   - [`LoGo_dist_assert`](@ref)
 """
-const DVarInfo_DDVarInfo = Union{Distance{<:Any, <:VariationInfoDistance},
+const DVarInfo_DDVarInfo = Union{Distance{<:Any, <:VariationOfInformationDistance},
                                  DistanceDistance{<:Any, <:Any, <:Any, <:Any,
-                                                  <:VariationInfoDistance}}
+                                                  <:VariationOfInformationDistance}}
 """
     LoGo_dist_assert(de::DVarInfo_DDVarInfo, sigma::MatNum, X::MatNum; dims::Int = 1)
 
 Check that the asset axis of `X` has the size of `sigma`, for a distance estimator that reads `X`.
 
-The check runs for a [`VariationInfoDistance`](@ref) estimator alone, because the distance of that family reads the asset axis of `X`. Every other distance estimator takes the method on `AbstractDistanceEstimator`, which does nothing, so a mismatched `X` passes. The narrow signature selects the check. Its bound is [`DVarInfo_DDVarInfo`](@ref), so a [`Distance`](@ref) or a [`DistanceDistance`](@ref) whose algorithm is a [`VariationInfoDistance`](@ref) reaches it.
+The check runs for a [`VariationOfInformationDistance`](@ref) estimator alone, because the distance of that family reads the asset axis of `X`. Every other distance estimator takes the method on `AbstractDistanceEstimator`, which does nothing, so a mismatched `X` passes. The narrow signature selects the check. Its bound is [`DVarInfo_DDVarInfo`](@ref), so a [`Distance`](@ref) or a [`DistanceDistance`](@ref) whose algorithm is a [`VariationOfInformationDistance`](@ref) reaches it.
 
 # Arguments
 
-  - `de`: Distance estimator whose algorithm is a [`VariationInfoDistance`](@ref).
+  - `de`: Distance estimator whose algorithm is a [`VariationOfInformationDistance`](@ref).
   - `sigma`: `N × N` covariance matrix.
   - `X`: `T × N` data matrix when `dims` is `1`, and `N × T` when `dims` is `2`. The check reads the asset axis, `size(X, 2)` when `dims` is `1` and `size(X, 1)` when `dims` is `2`.
   - $(arg_dict[:dims])
@@ -409,7 +409,7 @@ The method builds a Triangulated Maximally Filtered Graph (TMFG) on a similarity
   - [`reads_sample_values`](@ref)
   - [`PMFG_T2s`](@ref)
   - [`distance_to_similarity`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
 """
 function logo!(je::LoGo, sigma::MatNum, X::Option{<:MatNum} = nothing; dims::Int = 1,
                kwargs...)
@@ -508,7 +508,7 @@ The method runs [`logo!`](@ref) on `sigma` and returns `sigma`. When `je.pdm` is
 
   - [`LoGo`](@ref)
   - [`logo!`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`AbstractMatrixProcessingAlgorithm`](@ref)
 """
 function matrix_processing_algorithm!(je::LoGo, sigma::MatNum,
@@ -522,7 +522,7 @@ end
 
 [`LoGo`](@ref) method of [`reads_sample_values`](@ref).
 
-[`logo!`](@ref) reads `X` only through its distance estimator `je.de`, so the method gives the answer of `je.de`. A [`Distance`](@ref) or a [`DistanceDistance`](@ref) whose algorithm reads the correlation matrix alone answers `false`, and an incremental fit runs the step from its state. The default `LoGo()`, with [`CanonicalDistance`](@ref), is one of them. A [`VariationInfoDistance`](@ref) reads the values of `X`, and a [`FeatureDistance`](@ref) reads a panel, so both answer `true`. A distance estimator or a distance algorithm of your own answers `true` unless it adds a method that answers `false`.
+[`logo!`](@ref) reads `X` only through its distance estimator `je.de`, so the method gives the answer of `je.de`. A [`Distance`](@ref) or a [`DistanceDistance`](@ref) whose algorithm reads the correlation matrix alone answers `false`, and an incremental fit runs the step from its state. The default `LoGo()`, with [`CanonicalDistance`](@ref), is one of them. A [`VariationOfInformationDistance`](@ref) reads the values of `X`, and a [`FeatureDistance`](@ref) reads a panel, so both answer `true`. A distance estimator or a distance algorithm of your own answers `true` unless it adds a method that answers `false`.
 
 # Algorithm
 

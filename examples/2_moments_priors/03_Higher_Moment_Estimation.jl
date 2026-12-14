@@ -62,7 +62,7 @@ rd = prices_to_returns(X)
 We build three high-order priors that differ only in how they process `V` and the cokurtosis.
 `V` is the positive semidefinite matrix that the library builds from the negative eigenvalues of
 the slices of the coskewness, and `kt` is the cokurtosis matrix. The first prior applies only the
-default [`Posdef`](@ref) step, which replaces a matrix that is not positive definite with the
+default [`PositiveDefinite`](@ref) step, which replaces a matrix that is not positive definite with the
 nearest correlation matrix, rescaled to the same diagonal. The second also applies
 [`FixedDenoise`](@ref). The third also applies the default [`Denoise`](@ref) and then
 [`LoGo`](@ref) sparsification. We then compare the condition numbers of `V` and of `kt`.

@@ -129,17 +129,17 @@ run three values so you can compare them.
 =#
 
 res_schur0 = optimise(SchurComplementHierarchicalRiskParity(; opt = opt, ser = ser,
-                                                            params = SchurComplementParams(;
-                                                                                           r = Variance(),
-                                                                                           gamma = 0.0)))
+                                                            params = SchurComplementParameters(;
+                                                                                               r = Variance(),
+                                                                                               gamma = 0.0)))
 res_schur5 = optimise(SchurComplementHierarchicalRiskParity(; opt = opt, ser = ser,
-                                                            params = SchurComplementParams(;
-                                                                                           r = Variance(),
-                                                                                           gamma = 0.5)))
+                                                            params = SchurComplementParameters(;
+                                                                                               r = Variance(),
+                                                                                               gamma = 0.5)))
 res_schur9 = optimise(SchurComplementHierarchicalRiskParity(; opt = opt, ser = ser,
-                                                            params = SchurComplementParams(;
-                                                                                           r = Variance(),
-                                                                                           gamma = 0.9)))
+                                                            params = SchurComplementParameters(;
+                                                                                               r = Variance(),
+                                                                                               gamma = 0.9)))
 
 #=
 ## 6. Comparing the allocations
@@ -280,7 +280,7 @@ pred_pipe = cross_val_predict(pipe, rd, cv)
 #=
 ## 8. Linkages, and a tree with inversions
 
-[`HClustAlgorithm`](@ref) takes the linkage of the tree in the field `linkage`, [`WardLinkage`](@ref) by
+[`HierarchicalClusteringAlgorithm`](@ref) takes the linkage of the tree in the field `linkage`, [`WardLinkage`](@ref) by
 default. Three more are [`WeightedLinkage`](@ref), whose distance from a merged cluster to another
 cluster is the mean of the distances of its two parts, and [`CentroidLinkage`](@ref) and [`MedianLinkage`](@ref), whose distance is the
 distance between centres. The last two can give an inversion, a merge that sits lower than a merge
@@ -290,9 +290,10 @@ linkages and count the inversions.
 
 linkages = ["Ward" => WardLinkage(), "Weighted" => WeightedLinkage(),
             "Centroid" => CentroidLinkage(), "Median" => MedianLinkage()]
-clrs = Dict(name =>
-                clusterise(ClustersEstimator(; alg = HClustAlgorithm(; linkage = l)), pr.X)
-            for (name, l) in linkages)
+clrs = Dict(name => clusterise(ClustersEstimator(;
+                                                 alg = HierarchicalClusteringAlgorithm(;
+                                                                                       linkage = l)),
+                               pr.X) for (name, l) in linkages)
 function inversions(h)
     return count(v -> any(c -> c > 0 && h.heights[c] > h.heights[v], h.merges[v, :]),
                  eachindex(h.heights))
@@ -330,8 +331,8 @@ through HERC. The clustering estimator goes in the field `cle`.
 
 res_herc_centroid = optimise(HierarchicalEqualRiskContribution(; opt = opt,
                                                                cle = ClustersEstimator(;
-                                                                                       alg = HClustAlgorithm(;
-                                                                                                             linkage = CentroidLinkage())),
+                                                                                       alg = HierarchicalClusteringAlgorithm(;
+                                                                                                                             linkage = CentroidLinkage())),
                                                                ri = Variance(),
                                                                ro = Variance()))
 @assert sum(res_herc_centroid.w) ≈ 1 && res_herc_centroid.clr.k == clrs["Centroid"].k
@@ -355,8 +356,8 @@ N = size(rd.X, 2)
 ceilings = ["square root" => nothing, "10" => 10, "half the assets" => (n -> n ÷ 2)]
 function select_k(max_k, centre)
     return clusterise(ClustersEstimator(;
-                                        alg = HClustAlgorithm(;
-                                                              linkage = CentroidLinkage()),
+                                        alg = HierarchicalClusteringAlgorithm(;
+                                                                              linkage = CentroidLinkage()),
                                         onc = OptimalNumberClusters(; max_k = max_k,
                                                                     alg = SecondOrderDifference(;
                                                                                                 centre = centre))),

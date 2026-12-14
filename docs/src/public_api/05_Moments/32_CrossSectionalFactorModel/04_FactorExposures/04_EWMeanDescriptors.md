@@ -1,5 +1,5 @@
 ```@meta
-Description = "EW mean descriptors, public API of PortfolioOptimisers.jl: EWMean, EWVolumeRatio, DaysToCover, descriptor, partial_fit!, merge_states, EWMomentum, …"
+Description = "EW mean descriptors, public API of PortfolioOptimisers.jl: ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover, descriptor, partial_fit!, merge_states, …"
 ```
 
 # [EW mean descriptors](@id api-ew-mean-descriptors)
@@ -7,18 +7,18 @@ Description = "EW mean descriptors, public API of PortfolioOptimisers.jl: EWMean
 ## Types
 
 ```@docs
-EWMean
-EWVolumeRatio
+ExpWeightedMean
+ExpWeightedVolumeRatio
 DaysToCover
 ```
 
 ## Functions
 
 ```@docs
-descriptor(de::EWMean, rd::ReturnsResult)
-PortfolioOptimisers.partial_fit!(de::Union{EWMean, EWVolumeRatio, DaysToCover}, rd::ReturnsResult)
-merge_states(::PortfolioOptimisers.EWMeanState, ::PortfolioOptimisers.EWMeanState)
-EWMomentum
-EWShareTurnover
-EWAmihudIlliquidity
+descriptor(de::ExpWeightedMean, rd::ReturnsResult)
+PortfolioOptimisers.partial_fit!(de::Union{ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover}, rd::ReturnsResult)
+merge_states(::PortfolioOptimisers.ExpWeightedMeanState, ::PortfolioOptimisers.ExpWeightedMeanState)
+ExpWeightedMomentum
+ExpWeightedShareTurnover
+ExpWeightedAmihudIlliquidity
 ```

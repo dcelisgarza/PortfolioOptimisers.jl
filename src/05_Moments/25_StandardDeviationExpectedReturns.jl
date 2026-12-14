@@ -44,7 +44,7 @@ StandardDeviationExpectedReturns
      │      │   alg ┼ FullMoment()
      │      │     w ┴ nothing
      │   mp ┼ MatrixProcessing
-     │      │     pdm ┼ Posdef
+     │      │     pdm ┼ PositiveDefinite
      │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
      │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
      │      │      dn ┼ nothing
@@ -179,7 +179,7 @@ VarianceExpectedReturns
      │      │   alg ┼ FullMoment()
      │      │     w ┴ nothing
      │   mp ┼ MatrixProcessing
-     │      │     pdm ┼ Posdef
+     │      │     pdm ┼ PositiveDefinite
      │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
      │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
      │      │      dn ┼ nothing

@@ -66,7 +66,7 @@ We hold the risk measure fixed and change only the objective. The risk measure i
 semi-standard deviation, and the library has no type of that name. We build it from
 [`LowOrderMoment`](@ref), which covers a whole class of risk measures. `SecondMoment` selects the
 second moment, `SemiMoment()` keeps only the returns below the mean, and
-[`SOCRiskExpr`](@ref) takes the square root as a second-order cone expression.
+[`SOCRiskExpression`](@ref) takes the square root as a second-order cone expression.
 =#
 
 using Clarabel
@@ -74,7 +74,7 @@ slv = Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
              settings = Dict("verbose" => false),
              check_sol = (; allow_local = true, allow_almost = true))
 
-r = LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpr()))
+r = LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment(), alg2 = SOCRiskExpression()))
 
 #=
 Every optimisation below runs on the same data, so we compute the prior once with

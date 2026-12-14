@@ -151,7 +151,7 @@ target `mu` is a vector per asset, or a ratio that uses one of these. Most of th
 replacement.
 
   - For the variance, use [`LowOrderMoment`](@ref) with `alg = SecondMoment()`. For the
-    standard deviation, use it with `alg = SecondMoment(; alg2 = SOCRiskExpr())`.
+    standard deviation, use it with `alg = SecondMoment(; alg2 = SOCRiskExpression())`.
   - For [`NegativeSkewness`](@ref), use [`HighOrderMoment`](@ref) or [`Skewness`](@ref).
   - For [`ExpectedReturn`](@ref) and [`ExpectedReturnRiskRatio`](@ref), use
     [`MeanReturn`](@ref) and [`MeanReturnRiskRatio`](@ref).

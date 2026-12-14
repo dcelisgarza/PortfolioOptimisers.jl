@@ -138,7 +138,7 @@ $(val_dict[:relax])
 # Arguments
 
   - $(arg_dict[:model])
-  - `sca`: The scalariser, a [`SumScalariser`](@ref), a [`LogSumExpScalariser`](@ref) or a [`MaxScalariser`](@ref). `nothing` takes the sum method.
+  - `sca`: The scalariser, a [`SumScalariser`](@ref), a [`LogSumExpScalariser`](@ref) or a [`MaximumScalariser`](@ref). `nothing` takes the sum method.
 
 # Returns
 
@@ -148,7 +148,7 @@ $(val_dict[:relax])
 
   - [`SumScalariser`](@ref)
   - [`LogSumExpScalariser`](@ref)
-  - [`MaxScalariser`](@ref)
+  - [`MaximumScalariser`](@ref)
   - [`set_risk_expression!`](@ref)
 """
 function scalarise_risk_expression!(model::JuMP.Model, ::Option{<:SumScalariser})
@@ -193,7 +193,7 @@ function scalarise_risk_expression!(model::JuMP.Model, sca::LogSumExpScalariser)
                      JuMP.MOI.ExponentialCone())
     return nothing
 end
-function scalarise_risk_expression!(model::JuMP.Model, ::MaxScalariser)
+function scalarise_risk_expression!(model::JuMP.Model, ::MaximumScalariser)
     if !shared_has(model, :risk_vec)
         return nothing
     end
@@ -1067,7 +1067,7 @@ Adds the constraints of a range risk measure to `model`, as the sum of its loss 
 
 This is the build of every [`RangeRiskMeasure`](@ref) formulation that decomposes. The two tails from [`range_tails`](@ref) carry `rke = false`, so the sum alone reaches the objective. A bound of a tail bounds that tail alone. Each tail builds under its own index, which [`nested_index`](@ref) composes from the side and `i`. The keys of the two tails therefore differ, also when a range holds a range. A range that is the gain tail of a range reads the negated portfolio, so its two tails exchange their sides. The objective reads the expression of each tail, so the builder passes its settings to the tails in the keyword `term`. The bound of the range acts on the sum of the expressions of degree one that [`set_range_tail_constraints!`](@ref) gives. A formulation that fuses its tails has a method of its own, which is more specific.
 
-Two decomposed formulations do work of their own before the tails: [`OrderedWeightsArrayRange`](@ref) under [`ApproxOrderedWeightsArray`](@ref) checks `w1` and `w2` under their names, and [`GenericValueatRiskRange`](@ref) of two [`DistributionValueatRisk`](@ref) tails builds the cone that the tails share. Their methods hold a copy of the steps below. Every tail of the two has degree one, so the copies build it with [`set_risk_constraints!`](@ref) and bound the sum itself. Their tails hold no uncertainty set, so the copies fit none. The tails of an [`OrderedWeightsArrayRange`](@ref) hold no bound, so its copy records no owner.
+Two decomposed formulations do work of their own before the tails: [`OrderedWeightsArrayRange`](@ref) under [`ApproximateOrderedWeightsArray`](@ref) checks `w1` and `w2` under their names, and [`GenericValueatRiskRange`](@ref) of two [`DistributionValueatRisk`](@ref) tails builds the cone that the tails share. Their methods hold a copy of the steps below. Every tail of the two has degree one, so the copies build it with [`set_risk_constraints!`](@ref) and bound the sum itself. Their tails hold no uncertainty set, so the copies fit none. The tails of an [`OrderedWeightsArrayRange`](@ref) hold no bound, so its copy records no owner.
 
 # Mathematical definition
 
@@ -1259,16 +1259,16 @@ Returns the Model State key of the sum of the two tails of the range `r`.
 
 Every [`RangeRiskMeasure`](@ref) formulation that decomposes implements a method, beside its builder. The key follows the convention `<base>_range_risk_`, where `<base>` is the key of the point measure, so a reader of the model finds the range from the name of its base.
 
-| Formulation                                                                  | Key                   |
-|:---------------------------------------------------------------------------- |:--------------------- |
-| [`ValueatRiskRange`](@ref) under [`MIPValueatRisk`](@ref)                    | `:var_range_risk_`    |
-| [`ConditionalValueatRiskRange`](@ref)                                        | `:cvar_range_risk_`   |
-| [`DistributionallyRobustConditionalValueatRiskRange`](@ref)                  | `:drcvar_range_risk_` |
-| [`EntropicValueatRiskRange`](@ref)                                           | `:evar_range_risk_`   |
-| [`RelativisticValueatRiskRange`](@ref)                                       | `:rlvar_range_risk_`  |
-| [`PowerNormValueatRiskRange`](@ref)                                          | `:pvar_range_risk_`   |
-| [`GenericValueatRiskRange`](@ref)                                            | `:genvar_range_risk_` |
-| [`OrderedWeightsArrayRange`](@ref) under [`ApproxOrderedWeightsArray`](@ref) | `:aowa_range_risk_`   |
+| Formulation                                                                       | Key                   |
+|:--------------------------------------------------------------------------------- |:--------------------- |
+| [`ValueatRiskRange`](@ref) under [`MIPValueatRisk`](@ref)                         | `:var_range_risk_`    |
+| [`ConditionalValueatRiskRange`](@ref)                                             | `:cvar_range_risk_`   |
+| [`DistributionallyRobustConditionalValueatRiskRange`](@ref)                       | `:drcvar_range_risk_` |
+| [`EntropicValueatRiskRange`](@ref)                                                | `:evar_range_risk_`   |
+| [`RelativisticValueatRiskRange`](@ref)                                            | `:rlvar_range_risk_`  |
+| [`PowerNormValueatRiskRange`](@ref)                                               | `:pvar_range_risk_`   |
+| [`GenericValueatRiskRange`](@ref)                                                 | `:genvar_range_risk_` |
+| [`OrderedWeightsArrayRange`](@ref) under [`ApproximateOrderedWeightsArray`](@ref) | `:aowa_range_risk_`   |
 
 There is no fallback. A formulation that fuses its tails states its key in its own builder, so a missing method stays a `MethodError`.
 

@@ -26,7 +26,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all distance algorithm types.
 
-A subtype names the transform that a distance estimator applies. Four subtypes transform a correlation matrix, [`VariationInfoDistance`](@ref) reads the data matrix, and [`CanonicalDistance`](@ref) selects one of the others from the covariance estimator.
+A subtype names the transform that a distance estimator applies. Four subtypes transform a correlation matrix, [`VariationOfInformationDistance`](@ref) reads the data matrix, and [`CanonicalDistance`](@ref) selects one of the others from the covariance estimator.
 
 # Interfaces
 
@@ -44,7 +44,7 @@ A distance algorithm of your own subtypes `AbstractDistanceAlgorithm`, goes into
   - [`LogDistance`](@ref)
   - [`CorrelationDistance`](@ref)
   - [`CanonicalDistance`](@ref)
-  - [`VariationInfoDistance`](@ref)
+  - [`VariationOfInformationDistance`](@ref)
   - [`distance`](@ref)
   - [`cor_and_dist`](@ref)
 """
@@ -222,7 +222,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the information one asset loses about another, from the entropies of a joint histogram.
 
-It is the only algorithm in the family that reads the data matrix and not a correlation matrix. So it can measure a non-linear dependence that a correlation coefficient does not show. [`CanonicalDistance`](@ref) selects it for [`MutualInfoCovariance`](@ref).
+It is the only algorithm in the family that reads the data matrix and not a correlation matrix. So it can measure a non-linear dependence that a correlation coefficient does not show. [`CanonicalDistance`](@ref) selects it for [`MutualInformationCovariance`](@ref).
 
 # Mathematical definition
 
@@ -267,10 +267,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    VariationInfoDistance(;
+    VariationOfInformationDistance(;
         bins::Int_Bin = HacineGharbiRavier(),
         normalise::Bool = true
-    ) -> VariationInfoDistance
+    ) -> VariationOfInformationDistance
 
 Keywords correspond to the struct's fields.
 
@@ -281,8 +281,8 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> VariationInfoDistance()
-VariationInfoDistance
+julia> VariationOfInformationDistance()
+VariationOfInformationDistance
        bins ┼ HacineGharbiRavier()
   normalise ┴ Bool: true
 ```
@@ -290,7 +290,7 @@ VariationInfoDistance
 # Related
 
   - [`AbstractDistanceAlgorithm`](@ref)
-  - [`MutualInfoCovariance`](@ref)
+  - [`MutualInformationCovariance`](@ref)
   - [`CanonicalDistance`](@ref)
   - [`variation_info`](@ref)
   - [`distance`](@ref)
@@ -302,7 +302,7 @@ VariationInfoDistance
   - $(ref_dict[:rajski1961]) Theorem, Equation 1.
   - $(ref_dict[:kraskov2005]) Section 2.3, Theorems 1 and 2.
 """
-@concrete struct VariationInfoDistance <: AbstractDistanceAlgorithm
+@concrete struct VariationOfInformationDistance <: AbstractDistanceAlgorithm
     """
     $(field_dict[:bins])
     """
@@ -311,7 +311,7 @@ VariationInfoDistance
     $(field_dict[:normalise])
     """
     normalise
-    function VariationInfoDistance(bins::Int_Bin, normalise::Bool)
+    function VariationOfInformationDistance(bins::Int_Bin, normalise::Bool)
         if isa(bins, Integer)
             @argcheck(zero(bins) < bins, DomainError(bins, "bins must be positive"))
             assert_resource_cap(bins, RESOURCE_LIMITS[].max_bins, :bins, :max_bins)
@@ -319,9 +319,9 @@ VariationInfoDistance
         return new{typeof(bins), typeof(normalise)}(bins, normalise)
     end
 end
-function VariationInfoDistance(; bins::Int_Bin = HacineGharbiRavier(),
-                               normalise::Bool = true)::VariationInfoDistance
-    return VariationInfoDistance(bins, normalise)
+function VariationOfInformationDistance(; bins::Int_Bin = HacineGharbiRavier(),
+                                        normalise::Bool = true)::VariationOfInformationDistance
+    return VariationOfInformationDistance(bins, normalise)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -330,12 +330,12 @@ Selects the distance algorithm that matches the covariance estimator it is given
 
 It has no formula. It is a redirect that sends each codependence measure to the distance transform that fits its range. A signed correlation needs the factor ``1/2``. A mutual information has no correlation to transform. A tail dependence coefficient needs an unbounded distance.
 
-| Covariance estimator                                                               | Distance algorithm              |
-| ----------------------------------------------------------------------------------:|:------------------------------- |
-| [`MutualInfoCovariance`](@ref)                                                     | [`VariationInfoDistance`](@ref) |
-| [`LowerTailDependenceCovariance`](@ref)                                            | [`LogDistance`](@ref)           |
-| [`DistanceCovariance`](@ref)                                                       | [`CorrelationDistance`](@ref)   |
-| [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/) | [`SimpleDistance`](@ref)        |
+| Covariance estimator                                                               | Distance algorithm                       |
+| ----------------------------------------------------------------------------------:|:---------------------------------------- |
+| [`MutualInformationCovariance`](@ref)                                              | [`VariationOfInformationDistance`](@ref) |
+| [`LowerTailDependenceCovariance`](@ref)                                            | [`LogDistance`](@ref)                    |
+| [`DistanceCovariance`](@ref)                                                       | [`CorrelationDistance`](@ref)            |
+| [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/) | [`SimpleDistance`](@ref)                 |
 
 The table also applies to a [`PortfolioOptimisersCovariance`](@ref) whose `ce` is one of these estimators.
 
@@ -345,10 +345,10 @@ With a correlation or a covariance matrix and no estimator, it uses [`SimpleDist
 
   - [`AbstractDistanceAlgorithm`](@ref)
   - [`AbstractDistanceEstimator`](@ref)
-  - [`MutualInfoCovariance`](@ref)
+  - [`MutualInformationCovariance`](@ref)
   - [`LowerTailDependenceCovariance`](@ref)
   - [`DistanceCovariance`](@ref)
-  - [`VariationInfoDistance`](@ref)
+  - [`VariationOfInformationDistance`](@ref)
   - [`LogDistance`](@ref)
   - [`CorrelationDistance`](@ref)
   - [`SimpleDistance`](@ref)
@@ -362,7 +362,7 @@ struct CanonicalDistance <: AbstractDistanceAlgorithm end
 
 The fallbacks of [`reads_sample_values`](@ref) for the distance family.
 
-[`logo!`](@ref) reads the data `X` only through its distance estimator. So [`reads_sample_values`](@ref) of a [`LoGo`](@ref) gives the answer of its distance estimator, and a [`Distance`](@ref) or a [`DistanceDistance`](@ref) gives the answer of its algorithm. These fallbacks answer `true`, because the library cannot see what a type of your own reads. An incremental fit then refuses the step. The algorithms that read the correlation matrix alone answer `false` with a method in `02_Distance.jl`. [`VariationInfoDistance`](@ref) reads the data and takes the fallback, and so does [`FeatureDistance`](@ref), which reads a panel. A [`BlendDistance`](@ref) answers `true` when one of its parts with a positive weight answers `true`, with a method in `07_BlendDistance.jl`. A [`PrecomputedDistance`](@ref) reads no value of `X` and answers `false`, with a method in `08_PrecomputedDistance.jl`.
+[`logo!`](@ref) reads the data `X` only through its distance estimator. So [`reads_sample_values`](@ref) of a [`LoGo`](@ref) gives the answer of its distance estimator, and a [`Distance`](@ref) or a [`DistanceDistance`](@ref) gives the answer of its algorithm. These fallbacks answer `true`, because the library cannot see what a type of your own reads. An incremental fit then refuses the step. The algorithms that read the correlation matrix alone answer `false` with a method in `02_Distance.jl`. [`VariationOfInformationDistance`](@ref) reads the data and takes the fallback, and so does [`FeatureDistance`](@ref), which reads a panel. A [`BlendDistance`](@ref) answers `true` when one of its parts with a positive weight answers `true`, with a method in `07_BlendDistance.jl`. A [`PrecomputedDistance`](@ref) reads no value of `X` and answers `false`, with a method in `08_PrecomputedDistance.jl`.
 
 # Algorithm
 
@@ -394,5 +394,5 @@ function reads_sample_values(::AbstractDistanceEstimator)
 end
 
 export SimpleDistance, SimpleAbsoluteDistance, LogDistance, CorrelationDistance,
-       VariationInfoDistance, CanonicalDistance
+       VariationOfInformationDistance, CanonicalDistance
 public AbstractDistanceEstimator, AbstractDistanceAlgorithm

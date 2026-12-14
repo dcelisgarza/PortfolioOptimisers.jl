@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Estimates the covariance of the returns from the shape matrix of Tyler's M-estimator, which resists heavy tails.
 
-The shape ``\\mathbf{V}`` of [tyler1987](@cite) solves a fixed-point equation in which each observation has the weight ``p / d^2``, where ``d^2`` is its squared distance from the centre in the metric of ``\\mathbf{V}``. So an observation far from the centre has a small weight, and its direction alone enters the shape. The estimator is distribution-free over the elliptical distributions, and it exists when the data are in general position with ``n > p``. It does not exist when a subspace of dimension ``r`` through the centre holds a share of the observations of ``r/p`` or more, for example when half of the returns of one of two assets are zero. The fixed point then does not converge, and the fit warns. A cluster of outliers at one place can hold such a share when ``p`` is large, so this estimator and its shrunk form resist heavy tails and scattered outliers, and [`MCDCovariance`](@ref) resists a cluster. The equation fixes the shape and not the scale.
+The shape ``\\mathbf{V}`` of [tyler1987](@cite) solves a fixed-point equation in which each observation has the weight ``p / d^2``, where ``d^2`` is its squared distance from the centre in the metric of ``\\mathbf{V}``. So an observation far from the centre has a small weight, and its direction alone enters the shape. The estimator is distribution-free over the elliptical distributions, and it exists when the data are in general position with ``n > p``. It does not exist when a subspace of dimension ``r`` through the centre holds a share of the observations of ``r/p`` or more, for example when half of the returns of one of two assets are zero. The fixed point then does not converge, and the fit warns. A cluster of outliers at one place can hold such a share when ``p`` is large, so this estimator and its shrunk form resist heavy tails and scattered outliers, and [`MinimumCovarianceDeterminant`](@ref) resists a cluster. The equation fixes the shape and not the scale.
 
 No copy of [tyler1987](@cite) or of [hettmansperger2002](@cite) was found, so the two equations below follow the code of the R package `ICSNP`, version 1.2-0.
 
@@ -111,7 +111,7 @@ TylerCovariance
 
   - [`AbstractRobustCovarianceEstimator`](@ref)
   - [`RobustCovarianceResult`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`TylerShrinkage`](@ref)
   - [`RobustExpectedReturns`](@ref)
 

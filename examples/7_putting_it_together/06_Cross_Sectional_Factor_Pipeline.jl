@@ -88,13 +88,12 @@ end
 rd = synthetic_panel()
 
 style(d) = CompositeExposure(; descriptors = [d], family = "style")
-factors = ["market" =>
-               CompositeExposure(; descriptors = [EWMarketBeta()], outlier = nothing,
-                                 scoring = nothing, family = "market"),
+factors = ["market" => CompositeExposure(; descriptors = [ExpWeightedMarketBeta()],
+                                         outlier = nothing, scoring = nothing, family = "market"),
            "industry" => OneHotExposure(; field = "industry", family = "industry"),
            "size" => style(LogMarketCap()), "value" => style(BookToPrice()),
            "earnings_yield" => style(EarningsToPrice()),
-           "liquidity" => style(EWShareTurnover())]
+           "liquidity" => style(ExpWeightedShareTurnover())]
 
 pe = CrossSectionalFactorPrior(; factors = factors, families = ["industry" => nothing],
                                neutralise = ["style" => "industry"],

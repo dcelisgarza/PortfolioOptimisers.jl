@@ -43,8 +43,8 @@ end
         w = fill(0.2, 5)
         v = _scaled596(rs, w)
         @test expected_risk(rs, w, _pr596; sca = SumScalariser()) ≈ sum(v)
-        @test expected_risk(rs, w, _pr596; sca = MaxScalariser()) ≈ maximum(v)
-        @test expected_risk(rs, w, _pr596; sca = MinScalariser()) ≈ minimum(v)
+        @test expected_risk(rs, w, _pr596; sca = MaximumScalariser()) ≈ maximum(v)
+        @test expected_risk(rs, w, _pr596; sca = MinimumScalariser()) ≈ minimum(v)
         for g in (0.5, 50.0)
             lse = expected_risk(rs, w, _pr596; sca = LogSumExpScalariser(; gamma = g))
             @test lse ≈ log(sum(exp.(g .* v))) / g
@@ -61,12 +61,12 @@ end
         @test !isapprox(small, sum(xs); rtol = 0.1)
         # A `by` key picks one whole value, and a tie keeps the earlier element.
         vals = [(1.0, :a), (3.0, :b), (3.0, :c), (1.0, :d)]
-        @test PO.scalarise(identity, MaxScalariser(), vals; by = first) == (3.0, :b)
-        @test PO.scalarise(identity, MinScalariser(), vals; by = first) == (1.0, :a)
+        @test PO.scalarise(identity, MaximumScalariser(), vals; by = first) == (3.0, :b)
+        @test PO.scalarise(identity, MinimumScalariser(), vals; by = first) == (1.0, :a)
         # Without a key the two pick slot by slot.
         tups = [(1.0, [4.0, 0.0]), (2.0, [3.0, 5.0])]
-        @test PO.scalarise(identity, MaxScalariser(), tups) == (2.0, [4.0, 5.0])
-        @test PO.scalarise(identity, MinScalariser(), tups) == (1.0, [3.0, 0.0])
+        @test PO.scalarise(identity, MaximumScalariser(), tups) == (2.0, [4.0, 5.0])
+        @test PO.scalarise(identity, MinimumScalariser(), tups) == (1.0, [3.0, 0.0])
         @test PO.scalarise(identity, SumScalariser(), tups) == (3.0, [7.0, 5.0])
         lse_t = PO.scalarise(identity, LogSumExpScalariser(), tups)
         @test lse_t[1] ≈ log(exp(1) + exp(2))
@@ -74,7 +74,8 @@ end
     end
 
     @testset "The model holds the aggregation under a minimum-risk objective" begin
-        for sca in (SumScalariser(), MaxScalariser(), LogSumExpScalariser(; gamma = 50.0))
+        for sca in
+            (SumScalariser(), MaximumScalariser(), LogSumExpScalariser(; gamma = 50.0))
             m, v, _ = _model_and_value596(_measures596(), sca, MinimumRisk())
             @test m ≈ v rtol = 1e-6
         end
@@ -87,13 +88,14 @@ end
     @testset "Under a maximum-return objective the model reports an upper bound" begin
         # The epigraph variables of the three measures stand above their values, so even the
         # sum reports more than the aggregation.
-        for sca in (SumScalariser(), MaxScalariser(), LogSumExpScalariser(; gamma = 50.0))
+        for sca in
+            (SumScalariser(), MaximumScalariser(), LogSumExpScalariser(; gamma = 50.0))
             m, v, _ = _model_and_value596(_measures596(), sca, MaximumReturn())
             @test m > v * (1 + 1e-3)
         end
         # Two measures with exact quadratic expressions: the sum adds no gap of its own.
-        rq = [Variance(; alg = PO.QuadRiskExpr()),
-              Variance(; alg = PO.QuadRiskExpr(),
+        rq = [Variance(; alg = PO.QuadraticRiskExpression()),
+              Variance(; alg = PO.QuadraticRiskExpression(),
                        settings = RiskMeasureSettings(; scale = 2.0))]
         m, v, _ = _model_and_value596(rq, SumScalariser(), MaximumReturn())
         @test m ≈ v rtol = 1e-8
@@ -224,8 +226,8 @@ end
         W = repeat(transpose(w), size(X, 1))
         x = X * w
         s = [expected_risk(r, w, X) * r.settings.scale for r in rn]
-        for (sca, v) in ((SumScalariser(), sum(s)), (MaxScalariser(), maximum(s)),
-                         (MinScalariser(), minimum(s)))
+        for (sca, v) in ((SumScalariser(), sum(s)), (MaximumScalariser(), maximum(s)),
+                         (MinimumScalariser(), minimum(s)))
             @test expected_risk(sca, rn, w, X) ≈ v
             @test expected_risk(rn, w, X; sca = sca) ≈ v
             @test expected_risk(sca, rn, W, X) ≈ v
@@ -244,24 +246,24 @@ end
         end
         # A single measure ignores the scalariser in both forms.
         r = rn[1]
-        @test expected_risk(MaxScalariser(), r, w, X) == expected_risk(r, w, X)
-        @test expected_risk(MaxScalariser(), r, [w, w2], _pr596) ==
+        @test expected_risk(MaximumScalariser(), r, w, X) == expected_risk(r, w, X)
+        @test expected_risk(MaximumScalariser(), r, [w, w2], _pr596) ==
               expected_risk(r, [w, w2], _pr596)
-        @test expected_risk_from_returns(MaxScalariser(), r, x) ==
+        @test expected_risk_from_returns(MaximumScalariser(), r, x) ==
               expected_risk_from_returns(r, x)
-        @test expected_risk_from_returns(MaxScalariser(), r, [x, x]) ==
+        @test expected_risk_from_returns(MaximumScalariser(), r, [x, x]) ==
               expected_risk_from_returns(r, [x, x])
         # A ratio passes its own field as the positional scalariser, so a scalariser of the
         # call site does not beat the field.
-        nr = NonOptimisationRiskRatio(; r1 = rn, sca1 = MaxScalariser(), r2 = rn,
-                                      sca2 = MinScalariser())
+        nr = NonOptimisationRiskRatio(; r1 = rn, sca1 = MaximumScalariser(), r2 = rn,
+                                      sca2 = MinimumScalariser())
         val = maximum(s) / minimum(s)
         @test expected_risk(nr, w, X) ≈ val
         @test expected_risk(nr, w, X; sca = SumScalariser()) ≈ val
         @test expected_risk(SumScalariser(), nr, w, X) ≈ val
         @test expected_risk(nr, W, X; sca = SumScalariser()) ≈ val
         @test nr(x) ≈ val
-        mr = MeanReturnRiskRatio(; rk = rn, sca = MaxScalariser())
+        mr = MeanReturnRiskRatio(; rk = rn, sca = MaximumScalariser())
         @test expected_risk(mr, w, X; sca = SumScalariser()) ≈ mean(x) / maximum(s)
         @test expected_risk(mr, W, X) ≈ mean(x) / maximum(s)
         @test mr(x) ≈ mean(x) / maximum(s)
@@ -269,16 +271,16 @@ end
         fees = Fees(; l = 0.001)
         wd = w .- w2
         d = [PO.difference_risk(r, wd, w, X, fees) * r.settings.scale for r in rn]
-        @test PO.difference_risk(MaxScalariser(), rn, wd, w, X, fees) ≈ maximum(d)
-        @test PO.difference_risk(MaxScalariser(), r, wd, w, X, fees) ==
+        @test PO.difference_risk(MaximumScalariser(), rn, wd, w, X, fees) ≈ maximum(d)
+        @test PO.difference_risk(MaximumScalariser(), r, wd, w, X, fees) ==
               PO.difference_risk(r, wd, w, X, fees)
-        @test PO.difference_linearised_risk(MinScalariser(), [nothing, nothing], rn, wd, w,
-                                            X, fees) ≈ minimum(d)
-        @test PO.difference_linearised_risk(MinScalariser(), nothing, r, wd, w, X, fees) ==
-              PO.difference_risk(r, wd, w, X, fees)
-        @test PO.linearised_risk(MaxScalariser(), [nothing, nothing], rn, w, X, nothing) ≈
-              maximum(s)
-        @test PO.linearised_risk(MaxScalariser(), nothing, r, w, X, nothing) ==
+        @test PO.difference_linearised_risk(MinimumScalariser(), [nothing, nothing], rn, wd,
+                                            w, X, fees) ≈ minimum(d)
+        @test PO.difference_linearised_risk(MinimumScalariser(), nothing, r, wd, w, X,
+                                            fees) == PO.difference_risk(r, wd, w, X, fees)
+        @test PO.linearised_risk(MaximumScalariser(), [nothing, nothing], rn, w, X,
+                                 nothing) ≈ maximum(s)
+        @test PO.linearised_risk(MaximumScalariser(), nothing, r, w, X, nothing) ==
               expected_risk(r, w, X)
         # A result and a prediction take both forms, and a `PrRM` refuses a prediction in
         # both.
@@ -287,7 +289,7 @@ end
         pred = predict(res, rd)
         mp = MultiPeriodPredictionResult(; pred = [pred, pred])
         pp = PopulationPredictionResult(; pred = [mp, mp])
-        sca = MaxScalariser()
+        sca = MaximumScalariser()
         @test expected_risk(sca, rn, res, X) ≈ expected_risk(sca, rn, res.w, X)
         @test expected_risk(rn, res, X; sca = sca) ≈ expected_risk(sca, rn, res.w, X)
         @test expected_risk(sca, rn, res, _pr596) ≈

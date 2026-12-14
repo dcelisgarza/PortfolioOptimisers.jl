@@ -159,24 +159,24 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Bound the epigraph of the square root of the kurtosis, and add the risk expression of the formulation that `r.alg` selects.
 
-Both formulations of [`set_risk_constraints!`](@ref) for [`Kurtosis`](@ref) end with this call. The bound acts on ``g`` under every formulation, and on the epigraph `bound` with the scale ``k`` under a unit budget. Under [`SOCRiskExpr`](@ref) the risk expression is ``g``, in the units of the square root of the fourth moment, and `settings.ub` is in the same units. Under the other three the risk expression is in the units of the fourth moment, and the bound row reads the square root of `settings.ub`. [`set_variance_risk_bounds_and_expression!`](@ref) adds the bound row, and adds the risk expression to `risk_vec`.
+Both formulations of [`set_risk_constraints!`](@ref) for [`Kurtosis`](@ref) end with this call. The bound acts on ``g`` under every formulation, and on the epigraph `bound` with the scale ``k`` under a unit budget. Under [`SOCRiskExpression`](@ref) the risk expression is ``g``, in the units of the square root of the fourth moment, and `settings.ub` is in the same units. Under the other three the risk expression is in the units of the fourth moment, and the bound row reads the square root of `settings.ub`. [`set_variance_risk_bounds_and_expression!`](@ref) adds the bound row, and adds the risk expression to `risk_vec`.
 
 # JuMP formulation
 
 ## Variables
 
   - `kurtosis_risk_`: read, ``g``.
-  - `x_kurt_`: read under [`QuadRiskExpr`](@ref) and [`RSOCRiskExpr`](@ref), ``\\boldsymbol{x}_{kt}``.
-  - `tkurtosis_risk_`: created under [`RSOCRiskExpr`](@ref), the scalar ``t``.
+  - `x_kurt_`: read under [`QuadraticRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref), ``\\boldsymbol{x}_{kt}``.
+  - `tkurtosis_risk_`: created under [`RSOCRiskExpression`](@ref), the scalar ``t``.
 
 ## Expressions
 
-  - `sq_kurtosis_risk_`: ``g^2``, under [`SquaredSOCRiskExpr`](@ref).
-  - `qd_kurtosis_risk_`: ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2``, under [`QuadRiskExpr`](@ref).
+  - `sq_kurtosis_risk_`: ``g^2``, under [`SquaredSOCRiskExpression`](@ref).
+  - `qd_kurtosis_risk_`: ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2``, under [`QuadraticRiskExpression`](@ref).
 
 ## Constraints
 
-  - `ckurtosis_rsoc_`: under [`RSOCRiskExpr`](@ref), ``\\left(s_c t,\\, s_c / 2,\\, s_c \\boldsymbol{x}_{kt}\\right)`` lies in the rotated second-order cone, which is ``t \\geq \\lVert \\boldsymbol{x}_{kt} \\rVert_2^2``.
+  - `ckurtosis_rsoc_`: under [`RSOCRiskExpression`](@ref), ``\\left(s_c t,\\, s_c / 2,\\, s_c \\boldsymbol{x}_{kt}\\right)`` lies in the rotated second-order cone, which is ``t \\geq \\lVert \\boldsymbol{x}_{kt} \\rVert_2^2``.
 
 Each name carries the index `i` of the measure, and the namespace `prefix`.
 
@@ -191,8 +191,8 @@ Where:
 
 $(val_dict[:relax])
 
-  - Under [`SquaredSOCRiskExpr`](@ref) `sq_kurtosis_risk_` lies at or above ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2``, because ``g`` lies at or above ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2``. Under [`RSOCRiskExpr`](@ref) ``t`` lies at or above ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2``. Both are tight when the objective minimises the risk.
-  - Under [`QuadRiskExpr`](@ref) `qd_kurtosis_risk_` is exact in ``\\boldsymbol{x}_{kt}``, and ``g`` serves the bound alone.
+  - Under [`SquaredSOCRiskExpression`](@ref) `sq_kurtosis_risk_` lies at or above ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2``, because ``g`` lies at or above ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2``. Under [`RSOCRiskExpression`](@ref) ``t`` lies at or above ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2``. Both are tight when the objective minimises the risk.
+  - Under [`QuadraticRiskExpression`](@ref) `qd_kurtosis_risk_` is exact in ``\\boldsymbol{x}_{kt}``, and ``g`` serves the bound alone.
   - A bound on ``g`` is exact in ``\\boldsymbol{x}_{kt}``.
 
 The relation of ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2`` to the fourth moment of the weights is a property of the formulation, and each method of [`set_risk_constraints!`](@ref) states it.
@@ -203,7 +203,7 @@ The relation of ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2`` to the fourth momen
   - `r::Kurtosis`: The measure, read for `alg` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - `sqrt_kurtosis_risk::JuMP.AbstractJuMPScalar`: ``g``.
-  - `x_kurt`: ``\\boldsymbol{x}_{kt}``. The methods for [`SOCRiskExpr`](@ref) and [`SquaredSOCRiskExpr`](@ref) do not read it.
+  - `x_kurt`: ``\\boldsymbol{x}_{kt}``. The methods for [`SOCRiskExpression`](@ref) and [`SquaredSOCRiskExpression`](@ref) do not read it.
   - `bound::JuMP.AbstractJuMPScalar`: The epigraph that the bound acts on. It is ``g``, except under a unit budget, where [`set_risk_epigraphs!`](@ref) builds it with the scale ``k``.
   - $(arg_dict[:ci])
 
@@ -213,7 +213,7 @@ The relation of ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2`` to the fourth momen
 
 # Returns
 
-  - `risk`: The risk expression. It is ``g`` under [`SOCRiskExpr`](@ref), `sq_kurtosis_risk_` under [`SquaredSOCRiskExpr`](@ref), `qd_kurtosis_risk_` under [`QuadRiskExpr`](@ref), and ``t`` under [`RSOCRiskExpr`](@ref).
+  - `risk`: The risk expression. It is ``g`` under [`SOCRiskExpression`](@ref), `sq_kurtosis_risk_` under [`SquaredSOCRiskExpression`](@ref), `qd_kurtosis_risk_` under [`QuadraticRiskExpression`](@ref), and ``t`` under [`RSOCRiskExpression`](@ref).
 
 # Related
 
@@ -223,7 +223,7 @@ The relation of ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2`` to the fourth momen
   - [`variance_risk_bounds_val`](@ref)
 """
 function set_kurtosis_risk!(model::JuMP.Model,
-                            r::Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpr},
+                            r::Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpression},
                             opt::RiskConstraintOwner,
                             sqrt_kurtosis_risk::JuMP.AbstractJuMPScalar, ::Any,
                             bound::JuMP.AbstractJuMPScalar, i; prefix::Symbol = Symbol(""))
@@ -233,7 +233,7 @@ function set_kurtosis_risk!(model::JuMP.Model,
     return sqrt_kurtosis_risk
 end
 function set_kurtosis_risk!(model::JuMP.Model,
-                            r::Kurtosis{<:Any, <:Any, <:Any, <:SquaredSOCRiskExpr},
+                            r::Kurtosis{<:Any, <:Any, <:Any, <:SquaredSOCRiskExpression},
                             opt::RiskConstraintOwner,
                             sqrt_kurtosis_risk::JuMP.AbstractJuMPScalar, ::Any,
                             bound::JuMP.AbstractJuMPScalar, i; prefix::Symbol = Symbol(""))
@@ -246,7 +246,7 @@ function set_kurtosis_risk!(model::JuMP.Model,
     return qsqrt_kurtosis_risk
 end
 function set_kurtosis_risk!(model::JuMP.Model,
-                            r::Kurtosis{<:Any, <:Any, <:Any, <:QuadRiskExpr},
+                            r::Kurtosis{<:Any, <:Any, <:Any, <:QuadraticRiskExpression},
                             opt::RiskConstraintOwner,
                             sqrt_kurtosis_risk::JuMP.AbstractJuMPScalar, x_kurt,
                             bound::JuMP.AbstractJuMPScalar, i; prefix::Symbol = Symbol(""))
@@ -260,7 +260,7 @@ function set_kurtosis_risk!(model::JuMP.Model,
     return qsqrt_kurtosis_risk
 end
 function set_kurtosis_risk!(model::JuMP.Model,
-                            r::Kurtosis{<:Any, <:Any, <:Any, <:RSOCRiskExpr},
+                            r::Kurtosis{<:Any, <:Any, <:Any, <:RSOCRiskExpression},
                             opt::RiskConstraintOwner,
                             sqrt_kurtosis_risk::JuMP.AbstractJuMPScalar, x_kurt,
                             bound::JuMP.AbstractJuMPScalar, i; prefix::Symbol = Symbol(""))

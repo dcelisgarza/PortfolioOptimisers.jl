@@ -30,10 +30,10 @@
     # A non-finite coefficient of the left operand is in its support, as in the plain product.
     @test isnan(PortfolioOptimisers.support_product([NaN 0.0], [1.0, 2.0])[1])
     @test isnan(PortfolioOptimisers.support_product([NaN 0.0], [1.0, NaN])[1])
-    @test PortfolioOptimisers.vec_to_real_measure(StdValue(), A) == std(A)
-    @test PortfolioOptimisers.vec_to_real_measure(VarValue(), A) == var(A)
+    @test PortfolioOptimisers.vec_to_real_measure(StandardDeviationValue(), A) == std(A)
+    @test PortfolioOptimisers.vec_to_real_measure(VarianceValue(), A) == var(A)
     @test PortfolioOptimisers.vec_to_real_measure(SumValue(), A) == sum(A)
-    @test PortfolioOptimisers.vec_to_real_measure(ProdValue(), A) == prod(A)
+    @test PortfolioOptimisers.vec_to_real_measure(ProductValue(), A) == prod(A)
     @test PortfolioOptimisers.vec_to_real_measure(ModeValue(), A) == mode(A)
     @test PortfolioOptimisers.vec_to_real_measure(MedianValue(), A) == median(A)
     @test PortfolioOptimisers.vec_to_real_measure(StandardisedValue(), A) ==
@@ -50,9 +50,9 @@
     msv = factory(StandardisedValue(), W)
     @test msv.mv.w === W
     @test msv.sv.w === W
-    vv = factory(VarValue(), W)
+    vv = factory(VarianceValue(), W)
     @test vv.w === W
-    vv = factory(VarValue(), W)
+    vv = factory(VarianceValue(), W)
     @test vv.w === W
     mdv = factory(MedianValue(), W)
     @test mdv.w === W
@@ -314,7 +314,7 @@ end
     @test PO.vec_to_real_measure(MedianValue(), v) == 2.5
     @test PO.vec_to_real_measure(MedianValue(; w = weights(wv)), t) == wmed
     #=
-    --- StdValue and VarValue: `corrected` AND the weights TYPE pick the denominator. ---
+    --- StandardDeviationValue and VarianceValue: `corrected` AND the weights TYPE pick the denominator. ---
 
     The uncorrected weighted variance is the weighted sum of the squared deviations from the
     weighted mean, divided by the weight total. Each corrected weights type then divides that
@@ -322,41 +322,47 @@ end
     =#
     ss = sum(wv .* (v .- wm) .^ 2)
     @test ss == 1.0
-    @test PO.vec_to_real_measure(VarValue(; w = weights(wv), corrected = false), v) == ss
-    @test PO.vec_to_real_measure(StdValue(; w = weights(wv), corrected = false), v) ==
-          sqrt(ss)
+    @test PO.vec_to_real_measure(VarianceValue(; w = weights(wv), corrected = false), v) ==
+          ss
+    @test PO.vec_to_real_measure(StandardDeviationValue(; w = weights(wv),
+                                                        corrected = false), v) == sqrt(ss)
     # `AnalyticWeights`: the reliability correction, 1 - sum of the squared normalised weights.
-    @test PO.vec_to_real_measure(VarValue(; w = aweights(wv), corrected = true), v) ==
+    @test PO.vec_to_real_measure(VarianceValue(; w = aweights(wv), corrected = true), v) ==
           ss / (1 - sum(abs2, wv))
-    @test PO.vec_to_real_measure(VarValue(; w = aweights(wv), corrected = true), v) ==
+    @test PO.vec_to_real_measure(VarianceValue(; w = aweights(wv), corrected = true), v) ==
           10 / 7
     # `FrequencyWeights`: the counts are repetitions, so the denominator is their sum less one.
     fw = [1.0, 2.0, 3.0, 4.0]
-    @test PO.vec_to_real_measure(VarValue(; w = fweights([1, 2, 3, 4]), corrected = true),
-                                 v) == sum(fw .* (v .- wm) .^ 2) / (sum(fw) - 1)
-    @test PO.vec_to_real_measure(VarValue(; w = fweights([1, 2, 3, 4]), corrected = true),
-                                 v) == 10 / 9
+    @test PO.vec_to_real_measure(VarianceValue(; w = fweights([1, 2, 3, 4]),
+                                               corrected = true), v) ==
+          sum(fw .* (v .- wm) .^ 2) / (sum(fw) - 1)
+    @test PO.vec_to_real_measure(VarianceValue(; w = fweights([1, 2, 3, 4]),
+                                               corrected = true), v) == 10 / 9
     # `ProbabilityWeights`: n / ((n - 1) * weight total), with n the count of non-zero weights.
-    @test PO.vec_to_real_measure(VarValue(; w = pweights(wv), corrected = true), v) ==
+    @test PO.vec_to_real_measure(VarianceValue(; w = pweights(wv), corrected = true), v) ==
           ss * 4 / (3 * sum(wv))
-    @test PO.vec_to_real_measure(VarValue(; w = pweights(wv), corrected = true), v) == 4 / 3
+    @test PO.vec_to_real_measure(VarianceValue(; w = pweights(wv), corrected = true), v) ==
+          4 / 3
     # The four denominators are four different numbers, so the weights type is half the choice.
     @test length(unique([10 / 7, 10 / 9, 4 / 3, ss])) == 4
     # The tuple methods of both measures collect first and answer with the same numbers.
-    @test PO.vec_to_real_measure(VarValue(; w = aweights(wv), corrected = true), t) ==
+    @test PO.vec_to_real_measure(VarianceValue(; w = aweights(wv), corrected = true), t) ==
           10 / 7
-    @test PO.vec_to_real_measure(StdValue(; w = aweights(wv), corrected = true), t) ==
+    @test PO.vec_to_real_measure(StandardDeviationValue(; w = aweights(wv),
+                                                        corrected = true), t) ==
           sqrt(10 / 7)
     #=
     Issue #444, settled by ADR 0087. A plain `Weights` with the default `corrected = true`
     raises at the reduction, not at the constructor, and `factory` reaches the same state with
-    no `StdValue` in the caller's hand: it replaces the `w` of the default `sv = StdValue()`
+    no `StandardDeviationValue` in the caller's hand: it replaces the `w` of the default `sv = StandardDeviationValue()`
     and leaves `corrected` at `true`. This is the behaviour that ships. The library writes one
     bias-correction default rather than deferring to the callee's, because upstream carries no
     single default to defer to.
     =#
-    @test_throws ArgumentError PO.vec_to_real_measure(StdValue(; w = weights(wv)), v)
-    @test_throws ArgumentError PO.vec_to_real_measure(VarValue(; w = weights(wv)), v)
+    @test_throws ArgumentError PO.vec_to_real_measure(StandardDeviationValue(;
+                                                                             w = weights(wv)),
+                                                      v)
+    @test_throws ArgumentError PO.vec_to_real_measure(VarianceValue(; w = weights(wv)), v)
     @test_throws ArgumentError PO.vec_to_real_measure(factory(StandardisedValue(),
                                                               weights(wv)), v)
     # The same call with a weights type that does support the correction answers a number.
@@ -366,11 +372,11 @@ end
     # `NaN`, as the unweighted reduction of one entry is, and not the `Inf` that the rounding of
     # the weighted mean gives. So the standardised value of one entry is the entry itself.
     for W in (aweights, pweights, fweights), x in (0.013, -0.37, 0.1)
-        @test isnan(PO.vec_to_real_measure(StdValue(; w = W([0.4])), [x]))
-        @test isnan(PO.vec_to_real_measure(VarValue(; w = W([0.4])), (x,)))
+        @test isnan(PO.vec_to_real_measure(StandardDeviationValue(; w = W([0.4])), [x]))
+        @test isnan(PO.vec_to_real_measure(VarianceValue(; w = W([0.4])), (x,)))
         @test PO.vec_to_real_measure(factory(StandardisedValue(), W([0.4])), [x]) ≈ x
     end
-    @test isnan(PO.vec_to_real_measure(StdValue(), [0.013]))
+    @test isnan(PO.vec_to_real_measure(StandardDeviationValue(), [0.013]))
     #=
     ADR 0087, the consistency the written default buys. The variance path and the covariance
     path answer the same number over the same data, on both branches, and they refuse a plain
@@ -447,7 +453,7 @@ struct UnresolvedProbeWeights <: PortfolioOptimisers.DynamicAbstractWeights end
     end
     # The weighted mean of the ramp: (1 + 4 + 9 + 16) / (1 + 2 + 3 + 4).
     @test PO.vec_to_real_measure(MeanValue(; w = RampProbeWeights()), v) == 3.0
-    for M in (StdValue, VarValue), corrected in (true, false)
+    for M in (StandardDeviationValue, VarianceValue), corrected in (true, false)
         @test PO.vec_to_real_measure(M(; w = RampProbeWeights(), corrected = corrected),
                                      v) ==
               PO.vec_to_real_measure(M(; w = w, corrected = corrected), v)
@@ -456,7 +462,7 @@ struct UnresolvedProbeWeights <: PortfolioOptimisers.DynamicAbstractWeights end
               PO.vec_to_real_measure(M(; w = w, corrected = corrected), v)
     end
     # A dynamic weight with no method for a vector raises the error that names the method.
-    for M in (MeanValue, MedianValue, StdValue, VarValue)
+    for M in (MeanValue, MedianValue, StandardDeviationValue, VarianceValue)
         @test_throws PO.ObservationWeightsError PO.vec_to_real_measure(M(;
                                                                          w = UnresolvedProbeWeights()),
                                                                        v)
@@ -475,7 +481,8 @@ end
     fin = isfinite.(v)
     wv = [1.0, 5.0, 3.0, 7.0, 2.0]
     # A vector with every entry finite gives the value of the measure on the full vector.
-    for M in (MeanValue(), MedianValue(), StdValue(), MaxValue(), sum, 0.5)
+    for M in
+        (MeanValue(), MedianValue(), StandardDeviationValue(), MaximumValue(), sum, 0.5)
         @test PO.finite_vec_to_real_measure(M, f) == PO.vec_to_real_measure(M, f)
         @test PO.finite_vec_to_real_measure(M, v) == PO.vec_to_real_measure(M, f)
     end
@@ -484,7 +491,7 @@ end
         @test PO.finite_vec_to_real_measure(M(; w = W(wv)), v) ==
               PO.vec_to_real_measure(M(; w = W(wv[fin])), f)
     end
-    for M in (StdValue, VarValue), corrected in (true, false)
+    for M in (StandardDeviationValue, VarianceValue), corrected in (true, false)
         @test PO.finite_vec_to_real_measure(M(; w = aweights(wv), corrected = corrected),
                                             v) ==
               PO.vec_to_real_measure(M(; w = aweights(wv[fin]), corrected = corrected), f)
@@ -504,7 +511,7 @@ end
     # A cut that keeps only entries of zero weight leaves no weighted sample, and each
     # weighted measure answers `NaN` (ADR 0229). The median raised an `ArgumentError` (#2708).
     wz = aweights([0.0, 1.0, 0.0])
-    for M in (MeanValue, MedianValue, StdValue, VarValue)
+    for M in (MeanValue, MedianValue, StandardDeviationValue, VarianceValue)
         @test isnan(PO.finite_vec_to_real_measure(M(; w = wz), [1.0, NaN, 3.0]))
     end
     @test isnan(PO.vec_to_real_measure(MedianValue(; w = aweights(zeros(2))),
@@ -524,10 +531,10 @@ end
     selection in silence, so both are pinned here against hand-written answers.
     =#
     S = [1.0 2.0 3.0; 4.0 5.0 6.0; 7.0 8.0 9.0]
-    vs = VecScalar([1.0, 2.0, 3.0], 4.2)
+    vs = VectorScalar([1.0, 2.0, 3.0], 4.2)
     # --- the passthrough Union: a value that carries no asset axis is returned itself ---
     for x in (nothing, 3.0, :a => 1, [:a => 1, :b => 2], Dict(:a => 1), UniformValues(),
-              MeanValue(), MinValue())
+              MeanValue(), MinimumValue())
         @test PO.nothing_scalar_array_view(x, 1:2) === x
     end
     #=
@@ -546,14 +553,14 @@ end
     # --- the view verb over each remaining shape ---
     @test PO.nothing_scalar_array_view([1.0, 2.0, 3.0], 2:3) == [2.0, 3.0]
     @test isa(PO.nothing_scalar_array_view([1.0, 2.0, 3.0], 2:3), SubArray)
-    # A `VecScalar` keeps its scalar part, which carries no asset axis, and views its vector.
+    # A `VectorScalar` keeps its scalar part, which carries no asset axis, and views its vector.
     vsv = PO.nothing_scalar_array_view(vs, 2:3)
-    @test isa(vsv, VecScalar)
+    @test isa(vsv, VectorScalar)
     @test vsv.v == [2.0, 3.0]
     @test vsv.s === 4.2
     # A matrix takes the SAME index on both axes.
     @test PO.nothing_scalar_array_view(S, [1, 3]) == [1.0 3.0; 7.0 9.0]
-    # A vector of vectors, matrices or `VecScalar`s applies the rule to each element, and the
+    # A vector of vectors, matrices or `VectorScalar`s applies the rule to each element, and the
     # outer vector keeps its own length: the index reaches the elements, never the vector.
     nested = PO.nothing_scalar_array_view([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], 2:3)
     @test length(nested) == 2
@@ -577,7 +584,7 @@ end
     @test PO.nothing_scalar_array_getindex([1.0, 2.0, 3.0], 2:3) == [2.0, 3.0]
     @test !isa(PO.nothing_scalar_array_getindex([1.0, 2.0, 3.0], 2:3), SubArray)
     gvs = PO.nothing_scalar_array_getindex(vs, [1, 3])
-    @test isa(gvs, VecScalar)
+    @test isa(gvs, VectorScalar)
     @test gvs.v == [1.0, 3.0]
     @test gvs.s === 4.2
     @test PO.nothing_scalar_array_getindex(S, [1, 3]) == [1.0 3.0; 7.0 9.0]
@@ -598,7 +605,7 @@ end
     =#
     mixed = [[1.0, 2.0, 3.0], S]
     @test eltype(mixed) == Array{Float64}
-    @test !(eltype(mixed) <: Union{<:AbstractVector, <:AbstractMatrix, <:VecScalar})
+    @test !(eltype(mixed) <: Union{<:AbstractVector, <:AbstractMatrix, <:VectorScalar})
     @test PO.nothing_scalar_array_getindex(mixed, 1:2) == mixed
     @test isnothing(PO.nothing_scalar_array_getindex_odd_order(nothing, 1:2, 1:2))
     @test PO.nothing_scalar_array_getindex_odd_order(S, [1, 3], [2]) ==
@@ -611,11 +618,11 @@ end
     aw = aweights(collect(1.0:10.0))
     @test isa(PO.nothing_scalar_array_getindex(aw, 3:5), AnalyticWeights)
     @test PO.nothing_scalar_array_getindex(aw, 3:5) == [3.0, 4.0, 5.0]
-    # --- port_opt_view: the leaf and the `VecScalar` method agree ---
+    # --- port_opt_view: the leaf and the `VectorScalar` method agree ---
     @test isnothing(PO.port_opt_view(nothing, 1))
     @test isnothing(PO.port_opt_view(nothing, 1, S))
     @test PO.port_opt_view([1.0, 2.0, 3.0], 2:3) == [2.0, 3.0]
-    # The `VecScalar` method exists so a threaded tail resolves there; both routes agree.
+    # The `VectorScalar` method exists so a threaded tail resolves there; both routes agree.
     tailed = PO.port_opt_view(vs, 2:3, S)
     @test tailed.v == [2.0, 3.0]
     @test tailed.s === 4.2
@@ -626,7 +633,7 @@ end
     @test pov[1] == MeanValue()
     @test isnothing(pov[2])
     # --- obs_weights_view: the universal fallback, and the vector method ---
-    @test PO.obs_weights_view(MinValue(), 1:2) == MinValue()
+    @test PO.obs_weights_view(MinimumValue(), 1:2) == MinimumValue()
     owv = PO.obs_weights_view([MeanValue(; w = aw), MedianValue(; w = aw)], 3:5)
     @test length(owv) == 2
     @test owv[1].w == [3.0, 4.0, 5.0]
@@ -669,8 +676,8 @@ end
     own = filter(T -> parentmodule(T) === PO, cts)
     @test !isempty(own)
     @test all(T -> T <: PO.VectorToScalarMeasure, own)
-    @test MinValue ∈ own
-    @test MaxValue ∈ own
+    @test MinimumValue ∈ own
+    @test MaximumValue ∈ own
     @test length(own) == length(unique(own))
     #=
     What it collects is a STRUCT type, which is not the same as a concrete type. A parametric
@@ -680,7 +687,7 @@ end
     =#
     @test all(isstructtype, own)
     @test !all(isconcretetype, own)
-    @test isconcretetype(MinValue)
+    @test isconcretetype(MinimumValue)
     @test !isconcretetype(MeanValue)
     @test MeanValue ∈ own
     # The recursion opens an abstract type at any depth and never collects it.
@@ -799,7 +806,7 @@ end
     @test !isdefined(PO, :factory_child)
     # --- resolve_deferred_quantities takes a prior result, and owns no fallback (#2108) ---
     @test_throws MethodError PO.resolve_deferred_quantities(7, nothing)
-    @test_throws MethodError PO.resolve_deferred_quantities(MinValue(), nothing)
+    @test_throws MethodError PO.resolve_deferred_quantities(MinimumValue(), nothing)
     # --- the two examples that the /unslop pass of #440 wrote into the measure docstrings ---
     # An exact zero deviation takes the guard `sqrt(eps)`.
     @test PO.vec_to_real_measure(StandardisedValue(), [2.0, 2.0, 2.0]) ==

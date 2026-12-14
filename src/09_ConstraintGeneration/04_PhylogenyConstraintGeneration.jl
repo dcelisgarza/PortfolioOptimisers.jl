@@ -147,7 +147,7 @@ SemiDefinitePhylogenyEstimator
         │         │      │   alg ┼ FullMoment()
         │         │      │     w ┴ nothing
         │         │   mp ┼ MatrixProcessing
-        │         │      │     pdm ┼ Posdef
+        │         │      │     pdm ┼ PositiveDefinite
         │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │      │      dn ┼ nothing
@@ -479,7 +479,7 @@ IntegerPhylogenyEstimator
         │         │      │   alg ┼ FullMoment()
         │         │      │     w ┴ nothing
         │         │   mp ┼ MatrixProcessing
-        │         │      │     pdm ┼ Posdef
+        │         │      │     pdm ┼ PositiveDefinite
         │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │      │      dn ┼ nothing
@@ -808,7 +808,7 @@ Where:
   - ``\\phi``: Objective function of the optimiser.
   - ``\\mathcal{W}``: Rest of the feasible set.
 
-When `B` is a [`VectorToScalarMeasure`](@ref), ``\\bar{c}`` is that measure of ``\\boldsymbol{c}``, so the threshold moves with the graph. Under [`MinValue`](@ref) or [`MaxValue`](@ref), ``\\bar{c}`` is an entry of ``\\boldsymbol{c}``. The portfolio fully invested in that asset then meets the constraint with equality, under every comparison operator.
+When `B` is a [`VectorToScalarMeasure`](@ref), ``\\bar{c}`` is that measure of ``\\boldsymbol{c}``, so the threshold moves with the graph. Under [`MinimumValue`](@ref) or [`MaximumValue`](@ref), ``\\bar{c}`` is an entry of ``\\boldsymbol{c}``. The portfolio fully invested in that asset then meets the constraint with equality, under every comparison operator.
 
 # Fields
 
@@ -818,7 +818,7 @@ $(DocStringExtensions.FIELDS)
 
     CentralityConstraint(;
         A::CentralityEstimator = CentralityEstimator(),
-        B::Num_VecToScaM = MinValue(),
+        B::Num_VecToScaM = MinimumValue(),
         comp::ComparisonOperator = <=,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> CentralityConstraint
@@ -849,7 +849,7 @@ CentralityConstraint
         │         │         │      │   alg ┼ FullMoment()
         │         │         │      │     w ┴ nothing
         │         │         │   mp ┼ MatrixProcessing
-        │         │         │      │     pdm ┼ Posdef
+        │         │         │      │     pdm ┼ PositiveDefinite
         │         │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │         │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │         │         │      │      dn ┼ nothing
@@ -870,7 +870,7 @@ CentralityConstraint
         │         │     kind ┼ Int64: 0
         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
         │   x_src ┴ nothing
-      B ┼ MinValue()
+      B ┼ MinimumValue()
    comp ┼ typeof(<=): <=
   x_src ┴ nothing
 ```
@@ -913,7 +913,8 @@ CentralityConstraint
     end
 end
 function CentralityConstraint(; A::CentralityEstimator = CentralityEstimator(),
-                              B::Num_VecToScaM = MinValue(), comp::ComparisonOperator = <=,
+                              B::Num_VecToScaM = MinimumValue(),
+                              comp::ComparisonOperator = <=,
                               x_src::Option{<:AbstractReturnsSource} = nothing)
     return CentralityConstraint(A, B, comp, x_src)
 end
@@ -1009,7 +1010,7 @@ The dropped row compares zero with `B`, so it does not depend on the weights. Ev
  8. Append `A` and `B` to the inequality pair or to the equality pair, as `flag_ineq` selects.
  9. Reshape each flat accumulator into `N` columns, so that each surviving constraint gives one row. Build the [`LinearConstraint`](@ref) from the halves that hold a row. Return `nothing` when neither half does.
 
-Step 6 comes before step 7 on purpose. A measure of the scaled row negates the threshold a second time. That cancels the sign flip, and turns a `MinValue()` into a `MaxValue()` with the wrong sign.
+Step 6 comes before step 7 on purpose. A measure of the scaled row negates the threshold a second time. That cancels the sign flip, and turns a `MinimumValue()` into a `MaximumValue()` with the wrong sign.
 
 # Arguments
 

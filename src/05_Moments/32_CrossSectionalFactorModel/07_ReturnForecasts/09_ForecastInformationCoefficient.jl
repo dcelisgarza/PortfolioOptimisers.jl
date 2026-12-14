@@ -262,7 +262,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The summary of one information coefficient series, in eight numbers.
 
-[`exposure_ic_factor_summary`](@ref) returns it for one column of a series. [`forecast_ic_summary`](@ref) holds one for each of the two coefficients of an evaluation, in a [`ForecastICSummaryResult`](@ref). [`exposure_ic_summary`](@ref) holds the same eight figures as vectors, one entry per factor, in an [`ExposureICSummaryResult`](@ref).
+[`exposure_ic_factor_summary`](@ref) returns it for one column of a series. [`forecast_ic_summary`](@ref) holds one for each of the two coefficients of an evaluation, in a [`ForecastInformationCoefficientSummaryResult`](@ref). [`exposure_ic_summary`](@ref) holds the same eight figures as vectors, one entry per factor, in an [`ExposureInformationCoefficientSummaryResult`](@ref).
 
 A field that the series cannot give holds `NaN`. A series with no finite entry has no mean and no hit rate, a series with fewer than two finite entries has no standard deviation, and the Mean Test gives `NaN` in each field that it cannot compute. A caller reads the fields by name, as `s.mean_ic` or `(; mean_ic, p_value) = s`.
 
@@ -272,9 +272,9 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ICSummaryResult(mean_ic::Real, std_ic::Real, ic_ir::Real, t_stat::Real, p_value::Real,
+    InformationCoefficientSummaryResult(mean_ic::Real, std_ic::Real, ic_ir::Real, t_stat::Real, p_value::Real,
                     mean_ci_lower::Real, mean_ci_upper::Real, hit_rate::Real)
-    ICSummaryResult(; mean_ic::Real, std_ic::Real, ic_ir::Real, t_stat::Real,
+    InformationCoefficientSummaryResult(; mean_ic::Real, std_ic::Real, ic_ir::Real, t_stat::Real,
                     p_value::Real, mean_ci_lower::Real, mean_ci_upper::Real,
                     hit_rate::Real)
 
@@ -289,14 +289,18 @@ The positional constructor checks the values. The keyword constructor takes each
 # Examples
 
 ```jldoctest
-julia> s = PortfolioOptimisers.ICSummaryResult(; mean_ic = 0.05, std_ic = 0.1, ic_ir = 0.5,
-                                               t_stat = 2.5, p_value = 0.02, mean_ci_lower = 0.01,
-                                               mean_ci_upper = 0.09, hit_rate = 0.6);
+julia> s = PortfolioOptimisers.InformationCoefficientSummaryResult(; mean_ic = 0.05, std_ic = 0.1,
+                                                                   ic_ir = 0.5, t_stat = 2.5,
+                                                                   p_value = 0.02,
+                                                                   mean_ci_lower = 0.01,
+                                                                   mean_ci_upper = 0.09,
+                                                                   hit_rate = 0.6);
 
 julia> (s.mean_ic, s.hit_rate)
 (0.05, 0.6)
 
-julia> PortfolioOptimisers.ICSummaryResult(0.05, 0.1, 0.5, 2.5, 0.02, 0.01, 0.09, 1.5)
+julia> PortfolioOptimisers.InformationCoefficientSummaryResult(0.05, 0.1, 0.5, 2.5, 0.02, 0.01,
+                                                               0.09, 1.5)
 ERROR: DomainError with 1.5:
 every entry of hit_rate must be NaN or in [0, 1]. Got
 count(x -> !(isnan(x) || 0 <= x <= 1), hit_rate) => 1
@@ -305,13 +309,13 @@ count(x -> !(isnan(x) || 0 <= x <= 1), hit_rate) => 1
 
 # Related
 
-  - [`ForecastICSummaryResult`](@ref)
-  - [`ExposureICSummaryResult`](@ref)
+  - [`ForecastInformationCoefficientSummaryResult`](@ref)
+  - [`ExposureInformationCoefficientSummaryResult`](@ref)
   - [`exposure_ic_factor_summary`](@ref)
   - [`forecast_ic_summary`](@ref)
   - [`MeanTestResult`](@ref)
 """
-@concrete struct ICSummaryResult <: AbstractResult
+@concrete struct InformationCoefficientSummaryResult <: AbstractResult
     """
     Mean of the information coefficient over the observations at which it is finite.
     """
@@ -344,9 +348,10 @@ count(x -> !(isnan(x) || 0 <= x <= 1), hit_rate) => 1
     Fraction of the same observations at which the information coefficient is positive.
     """
     hit_rate
-    function ICSummaryResult(mean_ic::Real, std_ic::Real, ic_ir::Real, t_stat::Real,
-                             p_value::Real, mean_ci_lower::Real, mean_ci_upper::Real,
-                             hit_rate::Real)
+    function InformationCoefficientSummaryResult(mean_ic::Real, std_ic::Real, ic_ir::Real,
+                                                 t_stat::Real, p_value::Real,
+                                                 mean_ci_lower::Real, mean_ci_upper::Real,
+                                                 hit_rate::Real)
         assert_ic_summary_values(std_ic, p_value, mean_ci_lower, mean_ci_upper, hit_rate)
         return new{typeof(mean_ic), typeof(std_ic), typeof(ic_ir), typeof(t_stat),
                    typeof(p_value), typeof(mean_ci_lower), typeof(mean_ci_upper),
@@ -354,11 +359,12 @@ count(x -> !(isnan(x) || 0 <= x <= 1), hit_rate) => 1
                                      mean_ci_upper, hit_rate)
     end
 end
-function ICSummaryResult(; mean_ic::Real, std_ic::Real, ic_ir::Real, t_stat::Real,
-                         p_value::Real, mean_ci_lower::Real, mean_ci_upper::Real,
-                         hit_rate::Real)::ICSummaryResult
-    return ICSummaryResult(mean_ic, std_ic, ic_ir, t_stat, p_value, mean_ci_lower,
-                           mean_ci_upper, hit_rate)
+function InformationCoefficientSummaryResult(; mean_ic::Real, std_ic::Real, ic_ir::Real,
+                                             t_stat::Real, p_value::Real,
+                                             mean_ci_lower::Real, mean_ci_upper::Real,
+                                             hit_rate::Real)::InformationCoefficientSummaryResult
+    return InformationCoefficientSummaryResult(mean_ic, std_ic, ic_ir, t_stat, p_value,
+                                               mean_ci_lower, mean_ci_upper, hit_rate)
 end
 """
     assert_ic_summary_values(std_ic::Num_ArrNum, p_value::Num_ArrNum,
@@ -367,7 +373,7 @@ end
 
 Check the values of the summary of an information coefficient series, as numbers or as vectors with one entry per factor.
 
-[`ICSummaryResult`](@ref) and [`ExposureICSummaryResult`](@ref) hold the same figures, the first as numbers and the second as vectors. So the two constructors check them with this one function, and each entry passes or fails by the same rule.
+[`InformationCoefficientSummaryResult`](@ref) and [`ExposureInformationCoefficientSummaryResult`](@ref) hold the same figures, the first as numbers and the second as vectors. So the two constructors check them with this one function, and each entry passes or fails by the same rule.
 
 # Arguments
 
@@ -387,8 +393,8 @@ Check the values of the summary of an information coefficient series, as numbers
 
 # Related
 
-  - [`ICSummaryResult`](@ref)
-  - [`ExposureICSummaryResult`](@ref)
+  - [`InformationCoefficientSummaryResult`](@ref)
+  - [`ExposureInformationCoefficientSummaryResult`](@ref)
 """
 function assert_ic_summary_values(std_ic::Num_ArrNum, p_value::Num_ArrNum,
                                   mean_ci_lower::Num_ArrNum, mean_ci_upper::Num_ArrNum,
@@ -412,38 +418,40 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ForecastICSummaryResult(spearman::ICSummaryResult, pearson::ICSummaryResult)
-    ForecastICSummaryResult(; spearman::ICSummaryResult, pearson::ICSummaryResult)
+    ForecastInformationCoefficientSummaryResult(spearman::InformationCoefficientSummaryResult, pearson::InformationCoefficientSummaryResult)
+    ForecastInformationCoefficientSummaryResult(; spearman::InformationCoefficientSummaryResult, pearson::InformationCoefficientSummaryResult)
 
-The keyword constructor checks the types of the two arguments, and each [`ICSummaryResult`](@ref) checks its own values. The keyword constructor takes each field by name, with no default, and calls the positional one.
+The keyword constructor checks the types of the two arguments, and each [`InformationCoefficientSummaryResult`](@ref) checks its own values. The keyword constructor takes each field by name, with no default, and calls the positional one.
 
 # Related
 
   - [`forecast_ic_summary`](@ref)
-  - [`ICSummaryResult`](@ref)
+  - [`InformationCoefficientSummaryResult`](@ref)
   - [`forecast_ic`](@ref)
 """
-@concrete struct ForecastICSummaryResult <: AbstractResult
+@concrete struct ForecastInformationCoefficientSummaryResult <: AbstractResult
     """
-    The [`ICSummaryResult`](@ref) of the rank coefficient, the first column of [`forecast_ic`](@ref).
+    The [`InformationCoefficientSummaryResult`](@ref) of the rank coefficient, the first column of [`forecast_ic`](@ref).
     """
     spearman
     """
-    The [`ICSummaryResult`](@ref) of the weighted Pearson coefficient, the second column of [`forecast_ic`](@ref).
+    The [`InformationCoefficientSummaryResult`](@ref) of the weighted Pearson coefficient, the second column of [`forecast_ic`](@ref).
     """
     pearson
-    function ForecastICSummaryResult(spearman::ICSummaryResult, pearson::ICSummaryResult)
+    function ForecastInformationCoefficientSummaryResult(spearman::InformationCoefficientSummaryResult,
+                                                         pearson::InformationCoefficientSummaryResult)
         return new{typeof(spearman), typeof(pearson)}(spearman, pearson)
     end
 end
-function ForecastICSummaryResult(; spearman::ICSummaryResult,
-                                 pearson::ICSummaryResult)::ForecastICSummaryResult
-    return ForecastICSummaryResult(spearman, pearson)
+function ForecastInformationCoefficientSummaryResult(;
+                                                     spearman::InformationCoefficientSummaryResult,
+                                                     pearson::InformationCoefficientSummaryResult)::ForecastInformationCoefficientSummaryResult
+    return ForecastInformationCoefficientSummaryResult(spearman, pearson)
 end
 """
     forecast_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags + 1,
                         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())
-        -> ForecastICSummaryResult
+        -> ForecastInformationCoefficientSummaryResult
 
 Return the summary of the two information coefficient series of an evaluation, by name.
 
@@ -474,7 +482,7 @@ Where:
  1. Check that `ic` is not empty and carries two columns.
  2. Resolve the generator of `mt` once, with [`mean_test_rng`](@ref).
  3. Summarise the first column with [`exposure_ic_factor_summary`](@ref) at `lags` and `mt`, into `spearman`.
- 4. Summarise the second column the same way, into `pearson`, and build a [`ForecastICSummaryResult`](@ref) of the two.
+ 4. Summarise the second column the same way, into `pearson`, and build a [`ForecastInformationCoefficientSummaryResult`](@ref) of the two.
 
 # Arguments
 
@@ -491,7 +499,7 @@ Where:
 
 # Returns
 
-  - `s::ForecastICSummaryResult`: `spearman` and `pearson`, each an [`ICSummaryResult`](@ref) of the eight figures. Earlier releases returned a `NamedTuple` of two `NamedTuple`s, and a field of the Result has the name of the field of the `NamedTuple`.
+  - `s::ForecastInformationCoefficientSummaryResult`: `spearman` and `pearson`, each an [`InformationCoefficientSummaryResult`](@ref) of the eight figures. Earlier releases returned a `NamedTuple` of two `NamedTuple`s, and a field of the Result has the name of the field of the `NamedTuple`.
 
 # Examples
 
@@ -512,7 +520,7 @@ julia> (s.mean_ic, s.std_ic, s.t_stat, s.p_value, s.hit_rate)
 
 # Related
 
-  - [`ForecastICSummaryResult`](@ref)
+  - [`ForecastInformationCoefficientSummaryResult`](@ref)
   - [`forecast_ic`](@ref)
   - [`forecast_ic_lags`](@ref)
   - [`forecast_ic_window`](@ref)
@@ -522,17 +530,21 @@ julia> (s.mean_ic, s.std_ic, s.t_stat, s.p_value, s.hit_rate)
   - [`WildBootstrapMeanTest`](@ref)
 """
 function forecast_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags + 1,
-                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ForecastICSummaryResult
+                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ForecastInformationCoefficientSummaryResult
     @argcheck(!isempty(ic), IsEmptyError("ic cannot be empty"))
     @argcheck(size(ic, 2) == 2,
               DimensionMismatch("ic must carry the two columns forecast_ic answers, the Spearman coefficient and the Pearson one, and it carries $(size(ic, 2))"))
     rng = mean_test_rng(mt)
-    return ForecastICSummaryResult(exposure_ic_factor_summary(ic, 1; lags = lags,
-                                                              window = window, mt = mt,
-                                                              rng = rng),
-                                   exposure_ic_factor_summary(ic, 2; lags = lags,
-                                                              window = window, mt = mt,
-                                                              rng = rng))
+    return ForecastInformationCoefficientSummaryResult(exposure_ic_factor_summary(ic, 1;
+                                                                                  lags = lags,
+                                                                                  window = window,
+                                                                                  mt = mt,
+                                                                                  rng = rng),
+                                                       exposure_ic_factor_summary(ic, 2;
+                                                                                  lags = lags,
+                                                                                  window = window,
+                                                                                  mt = mt,
+                                                                                  rng = rng))
 end
 """
     forecast_coverage(fe::ForecastEvaluationResult,
@@ -653,5 +665,5 @@ function forecast_coverage(fe::ForecastEvaluationResult, csfm::CrossSectionalFac
     return forecast_coverage(fe, cs_diagnostic_weights(weighting, csfm))
 end
 
-export ICSummaryResult, ForecastICSummaryResult, forecast_ic, forecast_ic_summary,
-       forecast_coverage
+export InformationCoefficientSummaryResult, ForecastInformationCoefficientSummaryResult,
+       forecast_ic, forecast_ic_summary, forecast_coverage

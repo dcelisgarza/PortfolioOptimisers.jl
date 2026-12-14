@@ -33,12 +33,12 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    MutualInfoCovariance(;
+    MutualInformationCovariance(;
         ve::StatsBase.CovarianceEstimator = SimpleVariance(),
         bins::Int_Bin = HacineGharbiRavier(),
         normalise::Bool = true,
         cache::Option{<:AbstractPartialFitState} = nothing
-    ) -> MutualInfoCovariance
+    ) -> MutualInformationCovariance
 
 Keywords correspond to the struct's fields.
 
@@ -63,8 +63,8 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> MutualInfoCovariance()
-MutualInfoCovariance
+julia> MutualInformationCovariance()
+MutualInformationCovariance
          ve ┼ SimpleVariance
             │          me ┼ SimpleExpectedReturns
             │             │   w ┴ nothing
@@ -89,7 +89,7 @@ MutualInfoCovariance
   - $(ref_dict[:meila2007]) Section 3, Equation 18.
   - $(ref_dict[:cajas2025]) Section 6.1.6, Equation 6.19. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct MutualInfoCovariance <: AbstractCovarianceEstimator
+@propagatable @concrete struct MutualInformationCovariance <: AbstractCovarianceEstimator
     """
     $(field_dict[:ve_slot])
     """
@@ -106,8 +106,9 @@ MutualInfoCovariance
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
-    function MutualInfoCovariance(ve::StatsBase.CovarianceEstimator, bins::Int_Bin,
-                                  normalise::Bool, cache::Option{<:AbstractPartialFitState})
+    function MutualInformationCovariance(ve::StatsBase.CovarianceEstimator, bins::Int_Bin,
+                                         normalise::Bool,
+                                         cache::Option{<:AbstractPartialFitState})
         if isa(bins, Integer)
             @argcheck(zero(bins) < bins, DomainError(bins, "bins must be positive"))
             assert_resource_cap(bins, RESOURCE_LIMITS[].max_bins, :bins, :max_bins)
@@ -117,21 +118,22 @@ MutualInfoCovariance
                                                                                cache)
     end
 end
-function MutualInfoCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
-                              bins::Int_Bin = HacineGharbiRavier(), normalise::Bool = true,
-                              cache::Option{<:AbstractPartialFitState} = nothing)::MutualInfoCovariance
-    return MutualInfoCovariance(ve, bins, normalise, cache)
+function MutualInformationCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
+                                     bins::Int_Bin = HacineGharbiRavier(),
+                                     normalise::Bool = true,
+                                     cache::Option{<:AbstractPartialFitState} = nothing)::MutualInformationCovariance
+    return MutualInformationCovariance(ve, bins, normalise, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Renders every field of a [`MutualInfoCovariance`](@ref) except `cache`.
+Renders every field of a [`MutualInformationCovariance`](@ref) except `cache`.
 
-A `cache` holds the state of an incremental fit. That state is not part of the configuration, and it prints under the estimator at each site that renders the estimator. Set `set_show_nothing_fields!(:MutualInfoCovariance, true)` to render it.
+A `cache` holds the state of an incremental fit. That state is not part of the configuration, and it prints under the estimator at each site that renders the estimator. Set `set_show_nothing_fields!(:MutualInformationCovariance, true)` to render it.
 
 # Arguments
 
-  - `::MutualInfoCovariance`: The mutual information covariance estimator. The method reads only its type.
+  - `::MutualInformationCovariance`: The mutual information covariance estimator. The method reads only its type.
 
 # Returns
 
@@ -139,15 +141,15 @@ A `cache` holds the state of an incremental fit. That state is not part of the c
 
 # Related
 
-  - [`MutualInfoCovariance`](@ref)
+  - [`MutualInformationCovariance`](@ref)
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-show_fields(::MutualInfoCovariance) = (:ve, :bins, :normalise)
+show_fields(::MutualInformationCovariance) = (:ve, :bins, :normalise)
 """
-    Statistics.cor(ce::MutualInfoCovariance, X::MatNum; dims::Int = 1, kwargs...)
+    Statistics.cor(ce::MutualInformationCovariance, X::MatNum; dims::Int = 1, kwargs...)
 
-Compute the mutual information correlation matrix with a [`MutualInfoCovariance`](@ref) estimator.
+Compute the mutual information correlation matrix with a [`MutualInformationCovariance`](@ref) estimator.
 
 The method computes the mutual information of each pair of columns of `X` with [`mutual_info`](@ref), under the binning algorithm `ce.bins` and the flag `ce.normalise`. The mutual information detects a linear and a non-linear dependence, and the Pearson correlation detects only a linear one.
 
@@ -177,13 +179,14 @@ The result is in ``[0, 1]`` with a unit diagonal only when `ce.normalise` is `tr
 
 # Related
 
-  - [`MutualInfoCovariance`](@ref)
+  - [`MutualInformationCovariance`](@ref)
   - [`mutual_info`](@ref)
   - [`Int_Bin`](@ref)
   - [`dims_oriented`](@ref)
   - [`cov(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
-function Statistics.cor(ce::MutualInfoCovariance, X::MatNum; dims::Int = 1, kwargs...)
+function Statistics.cor(ce::MutualInformationCovariance, X::MatNum; dims::Int = 1,
+                        kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
     w = variance_observation_weights(ce.ve, X; kwargs...)
@@ -191,8 +194,8 @@ function Statistics.cor(ce::MutualInfoCovariance, X::MatNum; dims::Int = 1, kwar
 end
 
 # The statistic reads the observation weights of `ve`, so its count reads them too.
-function effective_observation_count(ce::MutualInfoCovariance, X::MatNum; kwargs...)
+function effective_observation_count(ce::MutualInformationCovariance, X::MatNum; kwargs...)
     return observation_weight_count(variance_observation_weights(ce.ve, X; kwargs...),
                                     size(X, 1))
 end
-export MutualInfoCovariance
+export MutualInformationCovariance

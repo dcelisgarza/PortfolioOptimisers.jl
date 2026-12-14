@@ -1,6 +1,6 @@
 #=
 The per-fold schedules of the robust covariance estimators (#2644). Each configuration field of
-`MCDCovariance`, `TylerCovariance`, `SCovariance`, `MMCovariance`, `RobustExpectedReturns` and of
+`MinimumCovarianceDeterminant`, `TylerCovariance`, `SCovariance`, `MMCovariance`, `RobustExpectedReturns` and of
 the rules that they hold takes a `TimeDependent`. The schedule sits below the fields of the
 optimiser, in the prior, so the fold loop reaches it through the nested walk of
 `nested_schedule_fields`. The tests resolve each scheduled field at two folds through an
@@ -46,45 +46,63 @@ rs_fit_bytes(ce) = @allocated RSP.reset_time_dependent_fit(ce)
 # One case per scheduled field: a name, a builder of the outer estimator from the value of the
 # field, and the values of the two folds.
 const RS_TGT = Matrix(Diagonal(fill(2.0e-4, 4)))
-const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
+const RS_CASES = [("MCD me", v -> MinimumCovarianceDeterminant(; me = v), nothing,
                    SimpleExpectedReturns()),
-                  ("MCD alg", v -> MCDCovariance(; alg = v), DetMCD(), FastMCD(; seed = 1)),
-                  ("MCD exact_fit", v -> MCDCovariance(; exact_fit = v), DropExactFit(),
-                   nothing), ("MCD iters", v -> MCDCovariance(; iters = v), 200, 50),
-                  ("MCD alpha", v -> MCDCovariance(; alpha = v), 0.5, 0.75),
-                  ("MCD shr", v -> MCDCovariance(; shr = v, ssc = nothing), nothing,
-                   MCDShrinkage()),
-                  ("MCD ssc", v -> MCDCovariance(; ssc = v), MCDSmallSampleCorrection(),
-                   nothing),
-                  ("MCD rw", v -> MCDCovariance(; rw = v), MCDReweighting(),
-                   BisquareReweighting()),
-                  ("MCD q", v -> MCDCovariance(; q = v), 0.975, 0.9),
+                  ("MCD alg", v -> MinimumCovarianceDeterminant(; alg = v), DetMCD(),
+                   FastMCD(; seed = 1)),
+                  ("MCD exact_fit", v -> MinimumCovarianceDeterminant(; exact_fit = v),
+                   DropExactFit(), nothing),
+                  ("MCD iters", v -> MinimumCovarianceDeterminant(; iters = v), 200, 50),
+                  ("MCD alpha", v -> MinimumCovarianceDeterminant(; alpha = v), 0.5, 0.75),
+                  ("MCD shr", v -> MinimumCovarianceDeterminant(; shr = v, ssc = nothing),
+                   nothing, MinimumCovarianceDeterminantShrinkage()),
+                  ("MCD ssc", v -> MinimumCovarianceDeterminant(; ssc = v),
+                   MinimumCovarianceDeterminantSmallSampleCorrection(), nothing),
+                  ("MCD rw", v -> MinimumCovarianceDeterminant(; rw = v),
+                   MinimumCovarianceDeterminantReweighting(), BisquareReweighting()),
+                  ("MCD q", v -> MinimumCovarianceDeterminant(; q = v), 0.975, 0.9),
                   ("FastMCD n_starts",
-                   v -> MCDCovariance(; alg = FastMCD(; n_starts = v, seed = 1)), 500, 100),
+                   v -> MinimumCovarianceDeterminant(;
+                                                     alg = FastMCD(; n_starts = v,
+                                                                   seed = 1)), 500, 100),
                   ("FastMCD n_csteps",
-                   v -> MCDCovariance(; alg = FastMCD(; n_csteps = v, seed = 1)), 2, 3),
+                   v -> MinimumCovarianceDeterminant(;
+                                                     alg = FastMCD(; n_csteps = v,
+                                                                   seed = 1)), 2, 3),
                   ("FastMCD n_best",
-                   v -> MCDCovariance(; alg = FastMCD(; n_best = v, seed = 1)), 10, 5),
-                  ("MCDReweighting q", v -> MCDCovariance(; rw = MCDReweighting(; q = v)),
+                   v -> MinimumCovarianceDeterminant(;
+                                                     alg = FastMCD(; n_best = v, seed = 1)),
+                   10, 5),
+                  ("MinimumCovarianceDeterminantReweighting q",
+                   v -> MinimumCovarianceDeterminant(;
+                                                     rw = MinimumCovarianceDeterminantReweighting(;
+                                                                                                  q = v)),
                    0.975, 0.95),
-                  ("MCDShrinkage tgt",
-                   v -> MCDCovariance(; shr = MCDShrinkage(; tgt = v), ssc = nothing),
-                   DiagonalTarget(), RS_TGT),
-                  ("MCDShrinkage intensity",
-                   v -> MCDCovariance(; shr = MCDShrinkage(; intensity = v), ssc = nothing),
+                  ("MinimumCovarianceDeterminantShrinkage tgt",
+                   v -> MinimumCovarianceDeterminant(;
+                                                     shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                 tgt = v),
+                                                     ssc = nothing), DiagonalTarget(),
+                   RS_TGT),
+                  ("MinimumCovarianceDeterminantShrinkage intensity",
+                   v -> MinimumCovarianceDeterminant(;
+                                                     shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                 intensity = v),
+                                                     ssc = nothing),
                    ConditionNumberIntensity(), 0.2),
                   ("ConditionNumberIntensity max_cond",
-                   v -> MCDCovariance(;
-                                      shr = MCDShrinkage(;
-                                                         intensity = ConditionNumberIntensity(;
-                                                                                              max_cond = v)),
-                                      ssc = nothing), 50, 20),
+                   v -> MinimumCovarianceDeterminant(;
+                                                     shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                 intensity = ConditionNumberIntensity(;
+                                                                                                                                      max_cond = v)),
+                                                     ssc = nothing), 50, 20),
                   ("ConditionNumberIntensity joint_fit",
-                   v -> MCDCovariance(;
-                                      shr = MCDShrinkage(;
-                                                         intensity = ConditionNumberIntensity(;
-                                                                                              joint_fit = v)),
-                                      ssc = nothing), ClimbJointFit(), nothing),
+                   v -> MinimumCovarianceDeterminant(;
+                                                     shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                 intensity = ConditionNumberIntensity(;
+                                                                                                                                      joint_fit = v)),
+                                                     ssc = nothing), ClimbJointFit(),
+                   nothing),
                   ("Tyler me", v -> TylerCovariance(; me = v), nothing,
                    MedianExpectedReturns()),
                   ("Tyler ve", v -> TylerCovariance(; ve = v), nothing, SimpleVariance()),
@@ -118,7 +136,7 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                   ("FastS n_best", v -> SCovariance(; alg = FastS(; n_best = v, seed = 1)),
                    5, 3),
                   ("RobustStartS ce", v -> SCovariance(; alg = RobustStartS(; ce = v)),
-                   MCDCovariance(), TylerCovariance()),
+                   MinimumCovarianceDeterminant(), TylerCovariance()),
                   ("BisquareRho rhs", v -> SCovariance(; rho = BisquareRho(; rhs = v)),
                    FiniteSampleRightSide(), AsymptoticRightSide()),
                   ("RockeRho arp", v -> SCovariance(; rho = RockeRho(; arp = v)), 0.1,
@@ -136,7 +154,7 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                   ("BisquareReweighting iters",
                    v -> MMCovariance(; rw = BisquareReweighting(; iters = v)), 1000, 500),
                   ("RobustExpectedReturns ce", v -> RobustExpectedReturns(; ce = v),
-                   MCDCovariance(), TylerCovariance())]
+                   MinimumCovarianceDeterminant(), TylerCovariance())]
 
 @testset "Robust covariance schedules" begin
     @testset "Each field resolves at its fold through the optimiser: $name" for (name, mk,
@@ -160,7 +178,8 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
     @testset "A fit with no fold reads the static default" begin
         X = RS_X
         for (sched, plain) in
-            ((MCDCovariance(; alpha = TimeDependent([0.75, 0.6])), MCDCovariance()),
+            ((MinimumCovarianceDeterminant(; alpha = TimeDependent([0.75, 0.6])),
+              MinimumCovarianceDeterminant()),
              (TylerCovariance(; q = TimeDependent([0.9])), TylerCovariance()),
              (TylerCovariance(; iters = TimeDependent([1]),
                               shr = TylerShrinkage(; alg = PenalisedShrinkage(),
@@ -170,7 +189,8 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                               shr = TylerShrinkage(; alg = PenalisedShrinkage(),
                                                    intensity = SphericityIntensity()))),
              (SCovariance(; bdp = TimeDependent([0.25])), SCovariance()),
-             (MCDCovariance(; iters = TimeDependent([1])), MCDCovariance()),
+             (MinimumCovarianceDeterminant(; iters = TimeDependent([1])),
+              MinimumCovarianceDeterminant()),
              (MMCovariance(; s = SCovariance(; iters = TimeDependent([1])),
                            rw = BisquareReweighting(; iters = TimeDependent([1]))),
               MMCovariance()),
@@ -183,8 +203,10 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
             @test cov(sched, X) == cov(plain, X)
         end
         # The `default` of a schedule wins over the static default.
-        @test RSFit(MCDCovariance(; alpha = TimeDependent([0.5]; default = 0.75)), X).sigma ==
-              RSFit(MCDCovariance(; alpha = 0.75), X).sigma
+        @test RSFit(MinimumCovarianceDeterminant(;
+                                                 alpha = TimeDependent([0.5];
+                                                                       default = 0.75)),
+                    X).sigma == RSFit(MinimumCovarianceDeterminant(; alpha = 0.75), X).sigma
         # The default of a required field comes from another field.
         mm = MMCovariance(;
                           s = TimeDependent([SCovariance(; q = 0.9)];
@@ -197,10 +219,15 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
               0.975
         @test RSP.reset_time_dependent_fields(MMCovariance(; q = TimeDependent([0.9]))).q ==
               0.975
-        mcd = MCDCovariance(; shr = TimeDependent([MCDShrinkage()]), ssc = nothing)
-        @test RSP.time_dependent_field_defaults(mcd).ssc isa MCDSmallSampleCorrection
-        mcd = MCDCovariance(; shr = TimeDependent([nothing]; default = MCDShrinkage()),
-                            ssc = TimeDependent([MCDSmallSampleCorrection()]))
+        mcd = MinimumCovarianceDeterminant(;
+                                           shr = TimeDependent([MinimumCovarianceDeterminantShrinkage()]),
+                                           ssc = nothing)
+        @test RSP.time_dependent_field_defaults(mcd).ssc isa
+              MinimumCovarianceDeterminantSmallSampleCorrection
+        mcd = MinimumCovarianceDeterminant(;
+                                           shr = TimeDependent([nothing];
+                                                               default = MinimumCovarianceDeterminantShrinkage()),
+                                           ssc = TimeDependent([MinimumCovarianceDeterminantSmallSampleCorrection()]))
         @test isnothing(RSP.time_dependent_field_defaults(mcd).ssc)
         @test isnothing(RSP.reset_time_dependent_fields(mcd).ssc)
         # The mean of the adapter and the count of its observations read the default too.
@@ -211,9 +238,9 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         # A weighted centre is worth fewer observations than the sample.
         sw = SimpleExpectedReturns(; w = Weights(collect(range(0.1, 1.0; length = 200))))
         rer = RobustExpectedReturns(;
-                                    ce = MCDCovariance(;
-                                                       me = TimeDependent([nothing];
-                                                                          default = sw)))
+                                    ce = MinimumCovarianceDeterminant(;
+                                                                      me = TimeDependent([nothing];
+                                                                                         default = sw)))
         n_w = RSP.effective_observation_count(sw, X)
         @test n_w < size(X, 1)
         @test RSP.effective_observation_count(rer, X) == n_w
@@ -221,49 +248,54 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
     @testset "Walk forward end to end" begin
         cv = IndexWalkForward(100, 50)
         @test n_splits(cv, RS_RD) == 2
-        sched = rs_host(MCDCovariance(; alpha = TimeDependent([0.5, 0.9])))
+        sched = rs_host(MinimumCovarianceDeterminant(; alpha = TimeDependent([0.5, 0.9])))
         p = cross_val_predict(sched, RS_RD, cv)
-        p1 = cross_val_predict(rs_host(MCDCovariance(; alpha = 0.5)), RS_RD, cv)
-        p2 = cross_val_predict(rs_host(MCDCovariance(; alpha = 0.9)), RS_RD, cv)
+        p1 = cross_val_predict(rs_host(MinimumCovarianceDeterminant(; alpha = 0.5)), RS_RD,
+                               cv)
+        p2 = cross_val_predict(rs_host(MinimumCovarianceDeterminant(; alpha = 0.9)), RS_RD,
+                               cv)
         @test p.pred[1].res.w == p1.pred[1].res.w
         @test p.pred[2].res.w == p2.pred[2].res.w
         @test p.pred[2].res.w != p1.pred[2].res.w
         # A schedule of the wrong length fails before any fold runs.
-        bad = rs_host(MCDCovariance(; alpha = TimeDependent([0.5, 0.6, 0.7])))
+        bad = rs_host(MinimumCovarianceDeterminant(;
+                                                   alpha = TimeDependent([0.5, 0.6, 0.7])))
         @test_throws DimensionMismatch cross_val_predict(bad, RS_RD, cv)
         # An entry of a schedule is sized too, as the swap resolves it at the same fold.
-        bad = rs_host(MCDCovariance(;
-                                    alg = TimeDependent([FastMCD(;
-                                                                 n_starts = TimeDependent([10,
-                                                                                           20,
-                                                                                           30]),
-                                                                 seed = 1), DetMCD()])))
+        bad = rs_host(MinimumCovarianceDeterminant(;
+                                                   alg = TimeDependent([FastMCD(;
+                                                                                n_starts = TimeDependent([10,
+                                                                                                          20,
+                                                                                                          30]),
+                                                                                seed = 1),
+                                                                        DetMCD()])))
         @test_throws DimensionMismatch cross_val_predict(bad, RS_RD, cv)
         # A schedule in an entry of a schedule resolves at the same fold.
-        nested = rs_host(MCDCovariance(;
-                                       alg = TimeDependent([FastMCD(;
-                                                                    n_starts = TimeDependent([10,
-                                                                                              20]),
-                                                                    seed = 1), DetMCD()])))
+        nested = rs_host(MinimumCovarianceDeterminant(;
+                                                      alg = TimeDependent([FastMCD(;
+                                                                                   n_starts = TimeDependent([10,
+                                                                                                             20]),
+                                                                                   seed = 1),
+                                                                           DetMCD()])))
         o1 = RSP.update_time_dependent_estimator(nested, rs_ctx(1))
         @test o1.pe.ce.ce.alg.n_starts == 10
         @test isempty(RSP.time_dependent_fields(o1))
         # Outside every fold loop, a `default` that holds a schedule takes its own default.
-        nd = MCDCovariance(;
-                           alg = TimeDependent([DetMCD()];
-                                               default = FastMCD(;
-                                                                 n_starts = TimeDependent([10];
-                                                                                          default = 20),
-                                                                 seed = 1)))
+        nd = MinimumCovarianceDeterminant(;
+                                          alg = TimeDependent([DetMCD()];
+                                                              default = FastMCD(;
+                                                                                n_starts = TimeDependent([10];
+                                                                                                         default = 20),
+                                                                                seed = 1)))
         @test RSP.reset_time_dependent_fields(nd).alg.n_starts == 20
         @test RSP.reset_time_dependent_estimator(rs_host(nd)).pe.ce.ce.alg.n_starts == 20
         # A schedule below the optimiser that reads the weights of the previous fold makes the
         # loop run in sequence, and fold 2 reads the weights of fold 1.
         pwf = TimeDependent(PreviousWeightsFunction(ctx -> isnothing(ctx.w_prev) ? 0.5 : 0.9))
-        seq = rs_host(MCDCovariance(; alpha = pwf))
+        seq = rs_host(MinimumCovarianceDeterminant(; alpha = pwf))
         @test RSP.needs_previous_weights(seq)
         @test RSP.schedule_reads_previous_weights(seq.pe)
-        @test !RSP.needs_previous_weights(rs_host(MCDCovariance()))
+        @test !RSP.needs_previous_weights(rs_host(MinimumCovarianceDeterminant()))
         @test !RSP.schedule_reads_previous_weights(EmpiricalPrior())
         ps = cross_val_predict(seq, RS_RD, cv)
         @test ps.pred[1].res.w == p1.pred[1].res.w
@@ -276,9 +308,9 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                       opt = JuMPOptimiser(; slv = slv,
                                           pe = EmpiricalPrior(;
                                                               ce = PortfolioOptimisersCovariance(;
-                                                                                                 ce = MCDCovariance(;
-                                                                                                                    alpha = TimeDependent([0.5,
-                                                                                                                                           0.9])))),
+                                                                                                 ce = MinimumCovarianceDeterminant(;
+                                                                                                                                   alpha = TimeDependent([0.5,
+                                                                                                                                                          0.9])))),
                                           wb = TimeDependent([WeightBounds(),
                                                               WeightBounds(; ub = 0.5)])))
         @test Set(RSP.time_dependent_fields(mr.opt)) == Set((:pe, :wb))
@@ -289,17 +321,17 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                        opt = JuMPOptimiser(; slv = slv,
                                            pe = EmpiricalPrior(;
                                                                ce = PortfolioOptimisersCovariance(;
-                                                                                                  ce = MCDCovariance(;
-                                                                                                                     alpha = pwf)))))
+                                                                                                  ce = MinimumCovarianceDeterminant(;
+                                                                                                                                    alpha = pwf)))))
         @test RSP.needs_previous_weights(mrp)
     end
     @testset "A fold loop rooted at an estimator resolves its schedules" begin
         cv = IndexWalkForward(100, 50)
-        mcd(alpha) = MCDCovariance(; alpha = alpha)
+        mcd(alpha) = MinimumCovarianceDeterminant(; alpha = alpha)
         prior(ce) = EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = ce))
         sched = mcd(TimeDependent([0.5, 0.9]))
         @test RSP.is_time_dependent(sched)
-        @test !RSP.is_time_dependent(MCDCovariance())
+        @test !RSP.is_time_dependent(MinimumCovarianceDeterminant())
         # The covariance forecast evaluation of a covariance estimator and of a prior: fold 2
         # reads the second entry, not the static default 0.5.
         for (s, a, b) in
@@ -341,7 +373,7 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         pool(ces...) = OpinionPoolingPrior(;
                                            pes = [EntropyPoolingPrior(; pe = prior(ce))
                                                   for ce in ces])
-        sched = MCDCovariance(; alpha = TimeDependent([0.5, 0.9]))
+        sched = MinimumCovarianceDeterminant(; alpha = TimeDependent([0.5, 0.9]))
         alphas(opt) = map(p -> p.pe.ce.ce.alpha, opt.pe.pes)
         # A vector of one concrete type: the types decide the walk.
         opt = InverseVolatility(; pe = pool(sched, sched))
@@ -352,7 +384,9 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         @test alphas(RSP.update_time_dependent_estimator(opt, rs_ctx(2))) == [0.9, 0.9]
         @test alphas(RSP.reset_time_dependent_estimator(opt)) == [0.5, 0.5]
         # A vector of several types: the walk reads each element at run time.
-        mix = InverseVolatility(; pe = pool(sched, MCDCovariance(; alpha = 0.75)))
+        mix = InverseVolatility(;
+                                pe = pool(sched,
+                                          MinimumCovarianceDeterminant(; alpha = 0.75)))
         @test !isconcretetype(eltype(mix.pe.pes))
         @test RSP.schedule_reachable(typeof(mix.pe.pes))
         @test RSP.time_dependent_fields(mix) == (:pe,)
@@ -368,27 +402,29 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         end
         # The fold count is checked before any fold runs, and the nearest loop resolves.
         bad = InverseVolatility(;
-                                pe = pool(MCDCovariance(;
-                                                        alpha = TimeDependent([0.5, 0.6,
-                                                                               0.7]))))
+                                pe = pool(MinimumCovarianceDeterminant(;
+                                                                       alpha = TimeDependent([0.5,
+                                                                                              0.6,
+                                                                                              0.7]))))
         @test_throws DimensionMismatch cross_val_predict(bad, RS_RD, cv)
         near = InverseVolatility(;
-                                 pe = pool(MCDCovariance(;
-                                                         alpha = TimeDependent([0.5, 0.9],
-                                                                               :nearest))))
+                                 pe = pool(MinimumCovarianceDeterminant(;
+                                                                        alpha = TimeDependent([0.5,
+                                                                                               0.9],
+                                                                                              :nearest))))
         @test RSP.time_dependent_fields(near, false) === ()
         @test alphas(RSP.update_time_dependent_estimator(near, rs_ctx(2))) == [0.9]
         # A schedule below a vector that reads the previous weights runs the folds in order.
         pwf = TimeDependent(PreviousWeightsFunction(ctx -> isnothing(ctx.w_prev) ? 0.5 : 0.9))
-        seq = InverseVolatility(; pe = pool(MCDCovariance(; alpha = pwf)))
+        seq = InverseVolatility(; pe = pool(MinimumCovarianceDeterminant(; alpha = pwf)))
         @test RSP.needs_previous_weights(seq)
         @test RSP.schedule_reads_previous_weights(seq.pe)
         # A vector with no schedule pays nothing: the concrete case is decided by the types.
-        plain = pool(MCDCovariance(), MCDCovariance())
+        plain = pool(MinimumCovarianceDeterminant(), MinimumCovarianceDeterminant())
         @test !RSP.schedule_reachable(typeof(plain.pes))
         @test RSP.time_dependent_candidate_fields(plain) === ()
         @test RSP.time_dependent_fields(InverseVolatility(; pe = plain)) === ()
-        mixed = pool(MCDCovariance(), TylerCovariance())
+        mixed = pool(MinimumCovarianceDeterminant(), TylerCovariance())
         @test RSP.time_dependent_candidate_fields(mixed) == (:pes,)
         @test RSP.time_dependent_fields(mixed) === ()
         v = [1.0, 2.0]
@@ -418,7 +454,7 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
     @testset "A fit inside a fold refuses a schedule that no fold loop reaches" begin
         # The callback fits an estimator that the loop does not hold, so the walk never
         # reaches its schedule, as for a tuple or a Pair.
-        ce = MCDCovariance(; alpha = TimeDependent([0.5, 0.9]))
+        ce = MinimumCovarianceDeterminant(; alpha = TimeDependent([0.5, 0.9]))
         loop(f) = RSP.fold_loop(f, EqualWeighted(), 2, RSP.FLoops.SequentialEx(), Float64;
                                 rd = RS_RD, train_idx = [1:100, 1:150],
                                 test_idx = [101:150, 151:200])
@@ -429,14 +465,14 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
             e
         end
         @test err isa ArgumentError
-        @test occursin("`MCDCovariance` reaches its fit inside a fold holding a `TimeDependent` at `alpha`",
+        @test occursin("`MinimumCovarianceDeterminant` reaches its fit inside a fold holding a `TimeDependent` at `alpha`",
                        err.msg)
-        deep = MCDCovariance(;
-                             shr = MCDShrinkage(;
-                                                intensity = ConditionNumberIntensity(;
-                                                                                     max_cond = TimeDependent([50,
-                                                                                                               20]))),
-                             ssc = nothing)
+        deep = MinimumCovarianceDeterminant(;
+                                            shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                        intensity = ConditionNumberIntensity(;
+                                                                                                                             max_cond = TimeDependent([50,
+                                                                                                                                                       20]))),
+                                            ssc = nothing)
         err = try
             loop(fold -> RSFit(deep, RS_X).sigma[1])
             nothing
@@ -448,7 +484,7 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         @test !RSP.IN_FOLD[]
         # Each fit that takes a schedule refuses it inside a fold, and accepts it outside.
         infold(f) = Base.ScopedValues.with(f, RSP.IN_FOLD => true)
-        for ce in (MCDCovariance(; q = TimeDependent([0.9, 0.95])),
+        for ce in (MinimumCovarianceDeterminant(; q = TimeDependent([0.9, 0.95])),
                    TylerCovariance(; q = TimeDependent([0.9, 0.95])),
                    SCovariance(; q = TimeDependent([0.9, 0.95])),
                    MMCovariance(; q = TimeDependent([0.9, 0.95])))
@@ -457,14 +493,15 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                   RSFit(RSP.reset_time_dependent_fields(ce), RS_X).sigma
         end
         me = RobustExpectedReturns(;
-                                   ce = TimeDependent([MCDCovariance(), TylerCovariance()]))
+                                   ce = TimeDependent([MinimumCovarianceDeterminant(),
+                                                       TylerCovariance()]))
         @test_throws ArgumentError infold(() -> mean(me, RS_X))
         @test_throws ArgumentError infold(() -> RSP.effective_observation_count(me, RS_X))
         @test mean(me, RS_X) == mean(RobustExpectedReturns(), RS_X)
         @test RSP.effective_observation_count(me, RS_X) ==
               RSP.effective_observation_count(RobustExpectedReturns(), RS_X)
         # An estimator with no schedule passes unchanged inside a fold, at no cost.
-        ce = MCDCovariance()
+        ce = MinimumCovarianceDeterminant()
         @test infold(() -> RSP.reset_time_dependent_fit(ce)) === ce
         rs_fit_bytes(ce)
         @test rs_fit_bytes(ce) == 0
@@ -474,11 +511,13 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         # cause. A schedule takes its value outside every fold loop first, as in the fit.
         Xs = RS_X[1:4, :]
         infold(f) = Base.ScopedValues.with(f, RSP.IN_FOLD => true)
-        for ce in (MCDCovariance(; alpha = TimeDependent([0.75, 0.6])),
+        for ce in (MinimumCovarianceDeterminant(; alpha = TimeDependent([0.75, 0.6])),
                    TylerCovariance(; q = TimeDependent([0.9])),
                    SCovariance(; rho = TimeDependent([RockeRho()])),
                    MMCovariance(; s = TimeDependent([SCovariance()])),
-                   RobustExpectedReturns(; ce = TimeDependent([MCDCovariance(), TylerCovariance()])))
+                   RobustExpectedReturns(;
+                                         ce = TimeDependent([MinimumCovarianceDeterminant(),
+                                                             TylerCovariance()])))
             msg = RSP.fit_rows_message(ce, Xs)
             @test !isnothing(msg)
             @test msg == RSP.fit_rows_message(RSP.reset_time_dependent_fields(ce), Xs)
@@ -490,7 +529,7 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         # rows before its centre (#2705), so a centre that is not finite raises the limit.
         X3 = RS_X[1:3, :]
         nan_centre = fill(NaN, 4)
-        for ce in (MCDCovariance(; alpha = TimeDependent([0.75, 0.6])),
+        for ce in (MinimumCovarianceDeterminant(; alpha = TimeDependent([0.75, 0.6])),
                    TylerCovariance(; q = TimeDependent([0.9])),
                    SCovariance(; rho = TimeDependent([RockeRho()])),
                    MMCovariance(; s = TimeDependent([SCovariance()])))
@@ -512,8 +551,8 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         # A schedule in the field that fixes the centre answers that the hull is not known.
         sme = TimeDependent([SimpleExpectedReturns()])
         @test !RSP.centre_in_affine_hull(RobustExpectedReturns(;
-                                                               ce = MCDCovariance(;
-                                                                                  me = sme)))
+                                                               ce = MinimumCovarianceDeterminant(;
+                                                                                                 me = sme)))
         @test !RSP.centre_in_affine_hull(RobustExpectedReturns(;
                                                                ce = TylerCovariance(;
                                                                                     me = sme)))
@@ -522,7 +561,7 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
                                                                                  s = TimeDependent([SCovariance()]))))
         @test RSP.centre_off_hull(SimpleExpectedReturns(), nothing) === false
         # A prior reads the limit before its fit.
-        for ce in (MCDCovariance(; alpha = TimeDependent([0.75, 0.6])),
+        for ce in (MinimumCovarianceDeterminant(; alpha = TimeDependent([0.75, 0.6])),
                    TylerCovariance(; shr = TimeDependent([TylerShrinkage()])),
                    SCovariance(; rho = TimeDependent([RockeRho()])))
             pe(c) = EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = c))
@@ -531,98 +570,128 @@ const RS_CASES = [("MCD me", v -> MCDCovariance(; me = v), nothing,
         end
         # The adapter fits a robust scatter whatever its schedule holds.
         @test RSP.needs_general_position(RobustExpectedReturns(;
-                                                               ce = TimeDependent([MCDCovariance(),
+                                                               ce = TimeDependent([MinimumCovarianceDeterminant(),
                                                                                    TylerCovariance()])))
         @test RSP.needs_general_position(Covariance(; me = RobustExpectedReturns()))
     end
     @testset "Construction checks each entry" begin
-        @test_throws DomainError MCDCovariance(; alpha = TimeDependent([0.5, 0.4]))
-        @test_throws DomainError MCDCovariance(; q = TimeDependent([0.9, 1.0]))
-        @test_throws DomainError MCDCovariance(; q = TimeDependent([0.9]; default = 1.5))
-        @test_throws DomainError MCDReweighting(; q = TimeDependent([0.0]))
+        @test_throws DomainError MinimumCovarianceDeterminant(;
+                                                              alpha = TimeDependent([0.5,
+                                                                                     0.4]))
+        @test_throws DomainError MinimumCovarianceDeterminant(;
+                                                              q = TimeDependent([0.9, 1.0]))
+        @test_throws DomainError MinimumCovarianceDeterminant(;
+                                                              q = TimeDependent([0.9];
+                                                                                default = 1.5))
+        @test_throws DomainError MinimumCovarianceDeterminantReweighting(;
+                                                                         q = TimeDependent([0.0]))
         @test_throws DomainError FastMCD(; n_starts = TimeDependent([5]))
         @test_throws DomainError FastMCD(; n_best = TimeDependent([0]))
         @test_throws DomainError FastS(; n_starts = TimeDependent([2]))
         @test_throws DomainError SCovariance(; bdp = TimeDependent([0.6]))
         @test_throws DomainError RockeRho(; arp = TimeDependent([1.0]))
-        @test_throws DomainError MCDCovariance(; iters = TimeDependent([100, 0]))
+        @test_throws DomainError MinimumCovarianceDeterminant(;
+                                                              iters = TimeDependent([100,
+                                                                                     0]))
         @test_throws DomainError SCovariance(; iters = TimeDependent([0]))
         @test_throws DomainError BisquareReweighting(; iters = TimeDependent([0]))
         @test_throws DomainError BisquareReweighting(; eff = TimeDependent([1.0]))
         @test_throws DomainError ConditionNumberIntensity(; max_cond = TimeDependent([1]))
-        @test_throws DomainError MCDShrinkage(; intensity = TimeDependent([1.5]))
+        @test_throws DomainError MinimumCovarianceDeterminantShrinkage(;
+                                                                       intensity = TimeDependent([1.5]))
         @test_throws DomainError TylerCovariance(; q = TimeDependent([0.0]))
         @test_throws DomainError MMCovariance(; q = TimeDependent([0.0]))
-        @test_throws DimensionMismatch MCDShrinkage(; tgt = TimeDependent([ones(2, 3)]))
-        @test_throws TypeError MCDCovariance(; alpha = TimeDependent([DetMCD()]))
+        @test_throws DimensionMismatch MinimumCovarianceDeterminantShrinkage(;
+                                                                             tgt = TimeDependent([ones(2,
+                                                                                                       3)]))
+        @test_throws TypeError MinimumCovarianceDeterminant(;
+                                                            alpha = TimeDependent([DetMCD()]))
         @test_throws TypeError RobustExpectedReturns(; ce = TimeDependent([0.5]))
         # A scheduled shrinkage with the default correction breaks the rule of one of the two.
-        @test_throws ArgumentError MCDCovariance(;
-                                                 shr = TimeDependent([nothing,
-                                                                      MCDShrinkage()]))
-        @test_throws ArgumentError MCDCovariance(; shr = TimeDependent([MCDShrinkage()]),
-                                                 rw = BisquareReweighting(), ssc = nothing)
-        @test_throws ArgumentError MCDCovariance(; shr = MCDShrinkage(), ssc = nothing,
-                                                 rw = TimeDependent([BisquareReweighting()]))
+        @test_throws ArgumentError MinimumCovarianceDeterminant(;
+                                                                shr = TimeDependent([nothing,
+                                                                                     MinimumCovarianceDeterminantShrinkage()]))
+        @test_throws ArgumentError MinimumCovarianceDeterminant(;
+                                                                shr = TimeDependent([MinimumCovarianceDeterminantShrinkage()]),
+                                                                rw = BisquareReweighting(),
+                                                                ssc = nothing)
+        @test_throws ArgumentError MinimumCovarianceDeterminant(;
+                                                                shr = MinimumCovarianceDeterminantShrinkage(),
+                                                                ssc = nothing,
+                                                                rw = TimeDependent([BisquareReweighting()]))
         # The entries of a vector schedule; a function schedule and a plain value hold none.
         @test RSP.schedule_entries(TimeDependent([1, 2])) == [1, 2]
         @test RSP.schedule_entries(TimeDependent(c -> 1)) === ()
         @test RSP.schedule_entries(1) === ()
         # Two coupled schedules of one length run in lockstep, in either order of the folds.
-        @test MCDCovariance(; shr = TimeDependent([MCDShrinkage(), nothing]),
-                            ssc = TimeDependent([nothing, MCDSmallSampleCorrection()])) isa
-              MCDCovariance
-        @test MCDCovariance(; shr = TimeDependent([nothing, MCDShrinkage()]),
-                            ssc = TimeDependent([MCDSmallSampleCorrection(), nothing])) isa
-              MCDCovariance
+        @test MinimumCovarianceDeterminant(;
+                                           shr = TimeDependent([MinimumCovarianceDeterminantShrinkage(),
+                                                                nothing]),
+                                           ssc = TimeDependent([nothing,
+                                                                MinimumCovarianceDeterminantSmallSampleCorrection()])) isa
+              MinimumCovarianceDeterminant
+        @test MinimumCovarianceDeterminant(;
+                                           shr = TimeDependent([nothing,
+                                                                MinimumCovarianceDeterminantShrinkage()]),
+                                           ssc = TimeDependent([MinimumCovarianceDeterminantSmallSampleCorrection(),
+                                                                nothing])) isa
+              MinimumCovarianceDeterminant
         # Lockstep pairs entry `i` with entry `i`, so a fold that breaks the rule still fails.
-        @test_throws ArgumentError MCDCovariance(;
-                                                 shr = TimeDependent([nothing,
-                                                                      MCDShrinkage()]),
-                                                 ssc = TimeDependent([nothing,
-                                                                      MCDSmallSampleCorrection()]))
+        @test_throws ArgumentError MinimumCovarianceDeterminant(;
+                                                                shr = TimeDependent([nothing,
+                                                                                     MinimumCovarianceDeterminantShrinkage()]),
+                                                                ssc = TimeDependent([nothing,
+                                                                                     MinimumCovarianceDeterminantSmallSampleCorrection()]))
         # The default of `ssc` that the check reads follows the `shr` of no fold.
-        @test MCDCovariance(; shr = TimeDependent([nothing]; default = MCDShrinkage()),
-                            ssc = TimeDependent([MCDSmallSampleCorrection()])) isa
-              MCDCovariance
+        @test MinimumCovarianceDeterminant(;
+                                           shr = TimeDependent([nothing];
+                                                               default = MinimumCovarianceDeterminantShrinkage()),
+                                           ssc = TimeDependent([MinimumCovarianceDeterminantSmallSampleCorrection()])) isa
+              MinimumCovarianceDeterminant
         @test MMCovariance(;
                            s = TimeDependent([SCovariance(; q = 0.9)];
                                              default = SCovariance(; q = 0.95))).q == 0.95
     end
     @testset "A view slices each matrix of a target schedule" begin
         tgt = Matrix(Diagonal([1.0, 2.0, 3.0, 4.0]))
-        for shr in
-            (MCDShrinkage(; tgt = TimeDependent([DiagonalTarget(), tgt]; default = tgt)),
-             TylerShrinkage(; tgt = TimeDependent([DiagonalTarget(), tgt])))
+        for shr in (MinimumCovarianceDeterminantShrinkage(;
+                                                          tgt = TimeDependent([DiagonalTarget(), tgt];
+                                                                              default = tgt)),
+                    TylerShrinkage(; tgt = TimeDependent([DiagonalTarget(), tgt])))
             v = RSP.port_opt_view(shr, [2, 4])
             @test v.tgt.val[1] isa DiagonalTarget
             @test v.tgt.val[2] == [2.0 0.0; 0.0 4.0]
         end
-        v = RSP.port_opt_view(MCDShrinkage(; tgt = TimeDependent([tgt]; default = tgt)),
+        v = RSP.port_opt_view(MinimumCovarianceDeterminantShrinkage(;
+                                                                    tgt = TimeDependent([tgt];
+                                                                                        default = tgt)),
                               [1, 3])
         @test v.tgt.default == [1.0 0.0; 0.0 3.0]
     end
     @testset "An estimator with no schedule pays nothing" begin
-        for ce in (MCDCovariance(), TylerCovariance(), SCovariance(), MMCovariance(),
-                   RobustExpectedReturns(),
-                   MCDCovariance(; alg = FastMCD(; seed = 1), shr = MCDShrinkage(), ssc = nothing))
+        for ce in (MinimumCovarianceDeterminant(), TylerCovariance(), SCovariance(),
+                   MMCovariance(), RobustExpectedReturns(),
+                   MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 1),
+                                                shr = MinimumCovarianceDeterminantShrinkage(),
+                                                ssc = nothing))
             @test RSP.time_dependent_candidate_fields(ce) === ()
             @test RSP.reset_time_dependent_fields(ce) === ce
             rs_reset_bytes(ce)
             @test rs_reset_bytes(ce) == 0
         end
-        opt = rs_host(MCDCovariance())
+        opt = rs_host(MinimumCovarianceDeterminant())
         @test RSP.nested_schedule_fields(opt.pe) === ()
         @test RSP.time_dependent_fields(opt) === ()
         @test !RSP.schedule_reachable(Any)
         @test !RSP.schedule_reachable(typeof(opt))
         @test !RSP.schedule_reachable(typeof(TimeDependent([1])))
-        @test RSP.schedule_reachable(typeof(rs_host(MCDCovariance(;
-                                                                  alpha = TimeDependent([0.5]))).pe))
+        @test RSP.schedule_reachable(typeof(rs_host(MinimumCovarianceDeterminant(;
+                                                                                 alpha = TimeDependent([0.5]))).pe))
         @test RSP.fold_less_value(0.5, 0.7) == 0.5
         @test RSP.fold_less_value(TimeDependent([0.5]), 0.7) == 0.7
         @test RSP.fold_less_value(TimeDependent([0.5]; default = 0.6), 0.7) == 0.6
-        @test RSP.time_dependent_field_defaults(MCDReweighting) == (; q = 0.975)
+        @test RSP.time_dependent_field_defaults(MinimumCovarianceDeterminantReweighting) ==
+              (; q = 0.975)
         @test RSP.time_dependent_field_defaults(EmpiricalPrior()) == (;)
     end
     @testset "Slot methods of an optimiser and of another value" begin

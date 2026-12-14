@@ -20,7 +20,7 @@ LinearMoment
 OrderedWeightsArrayConditionalValueatRisk
 OrderedWeightsArrayTailGini
 ExactOrderedWeightsArray
-ApproxOrderedWeightsArray
+ApproximateOrderedWeightsArray
 OrderedWeightsArray
 OWAJuMP
 owa_l_moment_crm

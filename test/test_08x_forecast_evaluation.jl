@@ -658,9 +658,9 @@ end
     s = forecast_ic_summary(ic; mt = OverlapMeanTest())
 
     @testset "The five figures of each series match the oracle" begin
-        @test s isa ForecastICSummaryResult
+        @test s isa ForecastInformationCoefficientSummaryResult
         @test fieldnames(typeof(s)) == (:spearman, :pearson)
-        @test s.spearman isa ICSummaryResult
+        @test s.spearman isa InformationCoefficientSummaryResult
         @test fieldnames(typeof(s.spearman)) ==
               (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lower, :mean_ci_upper,
                :hit_rate)
@@ -1790,12 +1790,13 @@ end
     ic = [0.1 0.4; -0.2 NaN; 0.3 0.5; NaN 0.1]
     s = PO.exposure_ic_summary(ic; mt = OverlapMeanTest())
     # The matrix form returns the labelled Result with no labels.
-    @test s isa ExposureICSummaryResult
+    @test s isa ExposureInformationCoefficientSummaryResult
     @test fieldnames(typeof(s)) ==
           (:mean_ic, :std_ic, :ic_ir, :t_stat, :p_value, :mean_ci_lower, :mean_ci_upper,
            :hit_rate, :nf, :fam)
     @test isnothing(s.nf) && isnothing(s.fam)
-    @test PO.exposure_ic_factor_summary(ic, 1; mt = OverlapMeanTest()) isa ICSummaryResult
+    @test PO.exposure_ic_factor_summary(ic, 1; mt = OverlapMeanTest()) isa
+          InformationCoefficientSummaryResult
     for k in 1:2
         m = PO.exposure_ic_factor_summary(ic, k; mt = OverlapMeanTest())
         v = filter(isfinite, ic[:, k])
@@ -1827,31 +1828,48 @@ end
     @testset "The summary of one series" begin
         kw = (; mean_ic = 0.05, std_ic = 0.1, ic_ir = 0.5, t_stat = 2.5, p_value = 0.02,
               mean_ci_lower = 0.01, mean_ci_upper = 0.09, hit_rate = 0.6)
-        s = ICSummaryResult(; kw...)
+        s = InformationCoefficientSummaryResult(; kw...)
         @test result_values(s) == values(kw)
         @test all(isnan,
-                  result_values(ICSummaryResult(NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN)))
-        @test_throws DomainError ICSummaryResult(; kw..., p_value = 1.5)
-        @test_throws DomainError ICSummaryResult(; kw..., hit_rate = -0.1)
-        @test_throws DomainError ICSummaryResult(; kw..., std_ic = -0.1)
-        @test_throws DomainError ICSummaryResult(; kw..., mean_ci_lower = 0.1)
-        f = ForecastICSummaryResult(; spearman = s, pearson = s)
+                  result_values(InformationCoefficientSummaryResult(NaN, NaN, NaN, NaN, NaN,
+                                                                    NaN, NaN, NaN)))
+        @test_throws DomainError InformationCoefficientSummaryResult(; kw..., p_value = 1.5)
+        @test_throws DomainError InformationCoefficientSummaryResult(; kw...,
+                                                                     hit_rate = -0.1)
+        @test_throws DomainError InformationCoefficientSummaryResult(; kw..., std_ic = -0.1)
+        @test_throws DomainError InformationCoefficientSummaryResult(; kw...,
+                                                                     mean_ci_lower = 0.1)
+        f = ForecastInformationCoefficientSummaryResult(; spearman = s, pearson = s)
         @test f.pearson === s
-        @test_throws TypeError ForecastICSummaryResult(; spearman = s, pearson = (; kw...))
-        e = ExposureICSummaryResult(; (k => [v, v] for (k, v) in pairs(kw))...)
+        @test_throws TypeError ForecastInformationCoefficientSummaryResult(; spearman = s,
+                                                                           pearson = (;
+                                                                                      kw...))
+        e = ExposureInformationCoefficientSummaryResult(;
+                                                        (k => [v, v]
+                                                         for (k, v) in pairs(kw))...)
         @test isnothing(e.nf) && isnothing(e.fam) && e.p_value == [0.02, 0.02]
-        @test_throws DimensionMismatch ExposureICSummaryResult(;
-                                                               (k => [v, v]
-                                                                for (k, v) in pairs(kw))...,
-                                                               hit_rate = [0.5])
-        @test_throws DimensionMismatch ExposureICSummaryResult(;
-                                                               (k => [v, v]
-                                                                for (k, v) in pairs(kw))...,
-                                                               nf = ["a"])
-        @test_throws DomainError ExposureICSummaryResult(;
-                                                         (k => [v, v]
-                                                          for (k, v) in pairs(kw))...,
-                                                         p_value = [0.1, 2.0])
+        @test_throws DimensionMismatch ExposureInformationCoefficientSummaryResult(;
+                                                                                   (k =>
+                                                                                        [v,
+                                                                                         v]
+                                                                                    for (k,
+                                                                                         v) in
+                                                                                        pairs(kw))...,
+                                                                                   hit_rate = [0.5])
+        @test_throws DimensionMismatch ExposureInformationCoefficientSummaryResult(;
+                                                                                   (k =>
+                                                                                        [v,
+                                                                                         v]
+                                                                                    for (k,
+                                                                                         v) in
+                                                                                        pairs(kw))...,
+                                                                                   nf = ["a"])
+        @test_throws DomainError ExposureInformationCoefficientSummaryResult(;
+                                                                             (k => [v, v]
+                                                                              for (k, v) in
+                                                                                  pairs(kw))...,
+                                                                             p_value = [0.1,
+                                                                                        2.0])
     end
 
     @testset "The book and the spread" begin
@@ -1938,9 +1956,9 @@ end
         @test_throws DomainError PO.rebuild_struct(f, (; t_rate = [0.5, 1.5]))
         @test_throws DomainError PO.rebuild_struct(f, (; ann_volatility = [-0.1, 0.1]))
         @test_throws DomainError PO.rebuild_struct(f, (; mean_abs_t = [-0.1, 0.1]))
-        i = IdioCalibrationSummaryResult(; mean_cs_std = 1.0, median_cs_std = NaN,
-                                         mean_kurtosis = -0.5, mean_skewness = 0.1,
-                                         mean_tail_rate = 0.01)
+        i = IdiosyncraticCalibrationSummaryResult(; mean_cs_std = 1.0, median_cs_std = NaN,
+                                                  mean_kurtosis = -0.5, mean_skewness = 0.1,
+                                                  mean_tail_rate = 0.01)
         @test i.mean_kurtosis == -0.5
         @test_throws DomainError PO.rebuild_struct(i, (; mean_cs_std = -1.0))
         @test_throws DomainError PO.rebuild_struct(i, (; mean_tail_rate = 1.5))
@@ -3889,14 +3907,14 @@ end
     @testset "Two equal Descriptor targets are the same target (#2005)" begin
         # Each call builds new vectors for `den`, `nonneg` and `gt0`, so `isequal` falls back
         # to `===` and compares those vectors by identity. That is the defect.
-        a, b = EWAmihudIlliquidity(), EWAmihudIlliquidity()
+        a, b = ExpWeightedAmihudIlliquidity(), ExpWeightedAmihudIlliquidity()
         @test !isequal(a, b)
         @test PO.same_configuration(PanelFieldTarget(; fields = a),
                                     PanelFieldTarget(; fields = b))
         @test !PO.same_configuration(PanelFieldTarget(; fields = a),
                                      PanelFieldTarget(;
-                                                      fields = EWAmihudIlliquidity(;
-                                                                                   half_life = 21)))
+                                                      fields = ExpWeightedAmihudIlliquidity(;
+                                                                                            half_life = 21)))
         @test !PO.same_configuration(PanelFieldTarget(; fields = a),
                                      PanelFieldTarget(; fields = "adj_volume"))
         @test PO.same_configuration((1, [NaN, 2.0]), (1, [NaN, 2.0]))
@@ -4318,7 +4336,7 @@ end
         row = PO.forecast_summary_row(fe, nothing, 10, OverlapMeanTest())
         @test row isa PO.SummaryRowParts
         @test fieldnames(typeof(row)) == (:ic, :rank, :zscore, :calibration, :coverage)
-        @test row.ic isa PO.ForecastICSummaryResult
+        @test row.ic isa PO.ForecastInformationCoefficientSummaryResult
         @test row.rank isa ForecastPortfolioResult && row.zscore isa ForecastPortfolioResult
         @test row.calibration isa ForecastCalibrationResult
         @test row.coverage isa PO.CoverageFigures

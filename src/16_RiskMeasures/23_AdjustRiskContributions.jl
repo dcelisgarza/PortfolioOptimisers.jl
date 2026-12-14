@@ -4,7 +4,7 @@
                                                      <:SecondMoment{<:Any, <:Any,
                                                                     <:QuadSecondMomentFormulations}},
                                       LowOrderMoment{<:Any, <:Any, <:Any, <:EvenMoment},
-                                      Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpr},
+                                      Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpression},
                                       NegativeSkewness{<:Any, <:Any, <:Any, <:Any,
                                                        <:NSkeQuadFormulations},
                                       TrackingRiskMeasure{<:Any, <:Any, <:SquaredL2Norm}}
@@ -30,7 +30,7 @@ const SquaredRiskMeasures = Union{Variance, BrownianDistanceVariance,
                                                  <:SecondMoment{<:Any, <:Any,
                                                                 <:QuadSecondMomentFormulations}},
                                   LowOrderMoment{<:Any, <:Any, <:Any, <:EvenMoment},
-                                  Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpr},
+                                  Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpression},
                                   NegativeSkewness{<:Any, <:Any, <:Any, <:Any,
                                                    <:NSkeQuadFormulations},
                                   TrackingRiskMeasure{<:Any, <:Any, <:SquaredL2Norm}}
@@ -95,7 +95,7 @@ const CubedRiskMeasures = Union{Skewness, ThirdCentralMoment{<:Any, <:Any, <:Any
 
 Union of the risk measures that are homogeneous of degree 4 in the portfolio weights. [`homogeneity_degree`](@ref) returns `4` for each member.
 
-A member reports a raw fourth moment. [`Kurtosis`](@ref) under [`SOCRiskExpr`](@ref) reports the square root of the moment, so it is a member of [`SquaredRiskMeasures`](@ref). A [`HighOrderMoment`](@ref) with a variance estimator in `ve` reports the standardised fourth moment, so it is a member of [`ScaleFreeRiskMeasures`](@ref).
+A member reports a raw fourth moment. [`Kurtosis`](@ref) under [`SOCRiskExpression`](@ref) reports the square root of the moment, so it is a member of [`SquaredRiskMeasures`](@ref). A [`HighOrderMoment`](@ref) with a variance estimator in `ve` reports the standardised fourth moment, so it is a member of [`ScaleFreeRiskMeasures`](@ref).
 
 # Related
 
@@ -168,7 +168,6 @@ const RelativeDrawdownRiskMeasures = Union{RelativeAverageDrawdown,
 """
     const ShiftInvariantRiskMeasures = Union{Range, BrownianDistanceVariance,
                                              ValueatRiskRange, ConditionalValueatRiskRange,
-                                             DistributionallyRobustConditionalValueatRiskRange,
                                              EntropicValueatRiskRange,
                                              RelativisticValueatRiskRange,
                                              PowerNormValueatRiskRange}
@@ -183,7 +182,6 @@ A range is the sum of the risk of the losses and the risk of the gains. Each tai
   - [`BrownianDistanceVariance`](@ref)
   - [`ValueatRiskRange`](@ref)
   - [`ConditionalValueatRiskRange`](@ref)
-  - [`DistributionallyRobustConditionalValueatRiskRange`](@ref)
   - [`EntropicValueatRiskRange`](@ref)
   - [`RelativisticValueatRiskRange`](@ref)
   - [`PowerNormValueatRiskRange`](@ref)
@@ -191,7 +189,6 @@ A range is the sum of the risk of the losses and the risk of the gains. Each tai
 """
 const ShiftInvariantRiskMeasures = Union{Range, BrownianDistanceVariance, ValueatRiskRange,
                                          ConditionalValueatRiskRange,
-                                         DistributionallyRobustConditionalValueatRiskRange,
                                          EntropicValueatRiskRange,
                                          RelativisticValueatRiskRange,
                                          PowerNormValueatRiskRange}
@@ -356,7 +353,7 @@ Such a measure is not homogeneous in the weights, so [`homogeneity_degree`](@ref
 
 # Algorithm
 
- 1. For a [`LowOrderMoment`](@ref), a [`HighOrderMoment`](@ref), a [`ThirdCentralMoment`](@ref) and a [`MedianAbsoluteDeviation`](@ref), read the Moment Target `mu`. A number is fixed when it is not zero. A [`VecScalar`](@ref) is fixed when its offset `s` is not zero.
+ 1. For a [`LowOrderMoment`](@ref), a [`HighOrderMoment`](@ref), a [`ThirdCentralMoment`](@ref) and a [`MedianAbsoluteDeviation`](@ref), read the Moment Target `mu`. A number is fixed when it is not zero. A [`VectorScalar`](@ref) is fixed when its offset `s` is not zero.
  2. For a [`TrackingRiskMeasure`](@ref) and a [`RiskTrackingRiskMeasure`](@ref), read the benchmark `tr`. The weights of a [`WeightsTracking`](@ref) and the series of a [`ReturnsTracking`](@ref) are fixed when they are not zero. A vector `B` of a [`DataBenchmarkTracking`](@ref) is fixed when it is not zero, and so is an unbound `B`, whose target is not known. A matrix `B` gives the series ``\\mathbf{B} \\boldsymbol{w}``, which scales with the weights.
  3. For a [`TurnoverRiskMeasure`](@ref), the reference weights `w` are fixed when they are not zero.
  4. For a [`Turnover`](@ref) fee, the previous weights `w` are fixed when an asset whose rate is not zero has a previous weight that is not zero.
@@ -430,7 +427,7 @@ end
 function has_fixed_target(mu::Number)
     return !iszero(mu)
 end
-function has_fixed_target(mu::VecScalar)
+function has_fixed_target(mu::VectorScalar)
     return !iszero(mu.s)
 end
 function has_fixed_target(tr::Union{WeightsTracking, ReturnsTracking})
@@ -605,7 +602,7 @@ A fee that every observation pays in the same amount is such a number, so it can
 
  1. Return `true` for a member of [`ShiftInvariantRiskMeasures`](@ref).
  2. For a [`LowOrderMoment`](@ref), a [`HighOrderMoment`](@ref), a [`ThirdCentralMoment`](@ref) and a [`MedianAbsoluteDeviation`](@ref), return `true` when the Moment Target `mu` is not a number. The mean or the median of the net returns moves with the number. A per-asset target is net of the mean fee per period, [`moment_target_fees`](@ref), so it moves too. A number is a threshold on the net returns, and it does not move.
- 3. For a [`GenericValueatRiskRange`](@ref), return `true` when both tails read the fees, [`reads_fees`](@ref). A tail with [`DistributionValueatRisk`](@ref) does not move, so the other tail does not cancel.
+ 3. For a [`GenericValueatRiskRange`](@ref), return `true` when both tails read the fees, [`reads_fees`](@ref), and both move at the same [`translation_rate`](@ref). A tail with [`DistributionValueatRisk`](@ref) does not move, so the other tail does not cancel. For a [`DistributionallyRobustConditionalValueatRiskRange`](@ref), return `true` when its two tails move at the same rate, which is when `l_a == l_b`.
  4. For an [`OrderedWeightsArray`](@ref), return `true` when its weights on `T` observations sum to zero, from [`resolve_owa_weights`](@ref) and [`sums_to_zero`](@ref). A number ``c`` moves the risk by ``c`` times the sum of the weights. For an [`OrderedWeightsArrayRange`](@ref), apply the same rule to `w1 - w2`, so the two tails must hold the same sum. A weight builder without `T` has no known sum, so it returns `false`.
  5. Return `false` for every other measure.
 
@@ -644,6 +641,7 @@ false
 
   - [`has_fixed_fee`](@ref)
   - [`ShiftInvariantRiskMeasures`](@ref)
+  - [`translation_rate`](@ref)
   - [`moment_target_fees`](@ref)
   - [`resolve_owa_weights`](@ref)
   - [`sums_to_zero`](@ref)
@@ -660,8 +658,57 @@ function cancels_constant_fee(r::Union{LoHiOrderMoment, ThirdCentralMoment,
     return !isa(r.mu, Number)
 end
 function cancels_constant_fee(r::GenericValueatRiskRange, ::Option{<:Integer} = nothing)
-    return reads_fees(r.loss) && reads_fees(r.gain)
+    return reads_fees(r.loss) &&
+           reads_fees(r.gain) &&
+           translation_rate(r.loss) == translation_rate(r.gain)
 end
+function cancels_constant_fee(r::DistributionallyRobustConditionalValueatRiskRange,
+                              ::Option{<:Integer} = nothing)
+    (; loss, gain) = range_tails(r)
+    return translation_rate(loss) == translation_rate(gain)
+end
+"""
+    translation_rate(r::ValueatRiskRMs) -> Number
+    translation_rate(r::DistributionallyRobustConditionalValueatRisk) -> Number
+
+Return the rate ``k`` at which the risk of the tail measure `r` falls when the same number is added to each net return.
+
+The two tails of a range move in opposite directions. A constant fee cancels from the range when the two tails move at the same rate. [`cancels_constant_fee`](@ref) reads it.
+
+  - A tail measure of the returns is translation equivariant, so it falls by the number itself, and ``k = 1``.
+  - The robust tail of [`DistributionallyRobustConditionalValueatRisk`](@ref) carries a mean term and a tail term with the weight ``l``. Each falls by the number, so ``k = 1 + l``.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\rho(\\boldsymbol{x} + c \\boldsymbol{1}) &= \\rho(\\boldsymbol{x}) - k c\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\rho``: The tail measure `r`.
+  - $(math_dict[:xret])
+  - ``c``: The number added to each net return.
+  - ``k``: The rate.
+
+# Arguments
+
+  - $(arg_dict[:r])
+
+# Returns
+
+  - `k::Number`: The rate.
+
+# Related
+
+  - [`cancels_constant_fee`](@ref)
+  - [`GenericValueatRiskRange`](@ref)
+  - [`ValueatRiskRMs`](@ref)
+"""
+translation_rate(::ValueatRiskRMs)::Int = 1
+translation_rate(r::DistributionallyRobustConditionalValueatRisk) = one(r.l) + r.l
 function cancels_constant_fee(r::OrderedWeightsArray, T::Option{<:Integer} = nothing)
     return sums_to_zero(resolve_owa_weights(r.w, T))
 end
@@ -811,7 +858,7 @@ end
 
 Return the degree of homogeneity of one side of a ratio, which is one measure or a vector of measures that `sca` combines, under the fees `fees` on `T` observations.
 
-A single measure ignores `sca`. A vector has the common degree of its elements under [`SumScalariser`](@ref), [`MaxScalariser`](@ref) and [`MinScalariser`](@ref). It has no degree when two elements have different degrees, or under [`LogSumExpScalariser`](@ref), which is not homogeneous.
+A single measure ignores `sca`. A vector has the common degree of its elements under [`SumScalariser`](@ref), [`MaximumScalariser`](@ref) and [`MinimumScalariser`](@ref). It has no degree when two elements have different degrees, or under [`LogSumExpScalariser`](@ref), which is not homogeneous.
 
 # Arguments
 

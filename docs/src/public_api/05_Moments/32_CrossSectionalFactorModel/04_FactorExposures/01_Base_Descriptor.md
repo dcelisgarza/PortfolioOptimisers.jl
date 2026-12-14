@@ -16,5 +16,5 @@ DescriptorStepResult
 ```@docs
 descriptor
 PortfolioOptimisers.lookback
-merge_states(::PortfolioOptimisers.EWBetaState, ::PortfolioOptimisers.EWBetaState)
+merge_states(::PortfolioOptimisers.ExpWeightedBetaState, ::PortfolioOptimisers.ExpWeightedBetaState)
 ```

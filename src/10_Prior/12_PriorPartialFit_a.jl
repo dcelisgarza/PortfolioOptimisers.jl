@@ -508,9 +508,9 @@ function buffer_prior(pe::AbstractPriorEstimator, state::SampleBufferState, pnl:
                  sample_buffer_fit_kwargs(state, pnl)..., kwargs...)
 end
 """
-    needs_factor_returns(pe::AbstractHiLoOrderPriorEstimator_F) -> true
-    needs_factor_returns(pe::AbstractLowOrderPriorEstimator_A) -> false
-    needs_factor_returns(pe::AbstractLowOrderPriorEstimator_AF) -> nothing
+    needs_factor_returns(pe::AbstractHighLowOrderPriorEstimator_Factor) -> true
+    needs_factor_returns(pe::AbstractLowOrderPriorEstimator_Asset) -> false
+    needs_factor_returns(pe::AbstractLowOrderPriorEstimator_AssetFactor) -> nothing
     needs_factor_returns(pe::Online)
     needs_factor_returns(pe::HighOrderPriorEstimator)
     needs_factor_returns(pe::BlackLittermanPrior)
@@ -522,9 +522,9 @@ Answers whether the fit of a prior reads a factor matrix, from its estimator tre
 
 The answer depends on the tree that an estimator embeds, not on the type of the outer estimator. A prior whose factor argument is optional never reads the argument, and passes it to the prior it embeds. Only a member that requires the argument reads it. So the answer has three values, and the abstract type of the member gives each one:
 
-  - `true` for a member that requires factor returns, [`AbstractHiLoOrderPriorEstimator_F`](@ref). Its batch verb declares `F::MatNum` with no default, and refuses a fit without one.
-  - `false` for a member that never reads them, [`AbstractLowOrderPriorEstimator_A`](@ref). Its batch verb declares the argument and ignores it, so a fold drops it as the batch verb does.
-  - `nothing` for a member whose factor argument is optional, [`AbstractLowOrderPriorEstimator_AF`](@ref). The type does not say, so the fold takes what it receives, as the batch verb does.
+  - `true` for a member that requires factor returns, [`AbstractHighLowOrderPriorEstimator_Factor`](@ref). Its batch verb declares `F::MatNum` with no default, and refuses a fit without one.
+  - `false` for a member that never reads them, [`AbstractLowOrderPriorEstimator_Asset`](@ref). Its batch verb declares the argument and ignores it, so a fold drops it as the batch verb does.
+  - `nothing` for a member whose factor argument is optional, [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref). The type does not say, so the fold takes what it receives, as the batch verb does.
 
 Each outer estimator of the library whose factor argument is optional recurses into the prior it embeds and answers the value of the leaf. So `EntropyPoolingPrior(; pe = FactorPrior())` answers `true`, and `EntropyPoolingPrior()` answers `false`. [`OpinionPoolingPrior`](@ref) holds several priors and combines their answers with [`combine_factor_answers`](@ref). An [`Online`](@ref) answers for the estimator it wraps. A caller's own optional-argument subtype that embeds a prior must define the recursion. A subtype that reads `F` itself can keep the default, which takes what it receives.
 
@@ -540,21 +540,21 @@ The checks at entry that look for a missing factor matrix read this predicate. T
 
 # Related
 
-  - [`AbstractHiLoOrderPriorEstimator_F`](@ref)
-  - [`AbstractLowOrderPriorEstimator_A`](@ref)
-  - [`AbstractLowOrderPriorEstimator_AF`](@ref)
+  - [`AbstractHighLowOrderPriorEstimator_Factor`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset`](@ref)
+  - [`AbstractLowOrderPriorEstimator_AssetFactor`](@ref)
   - [`combine_factor_answers`](@ref)
   - [`prior`](@ref)
   - [`partial_fit!`](@ref)
   - [`SampleBufferState`](@ref)
 """
-function needs_factor_returns(::AbstractHiLoOrderPriorEstimator_F)
+function needs_factor_returns(::AbstractHighLowOrderPriorEstimator_Factor)
     return true
 end
-function needs_factor_returns(::AbstractLowOrderPriorEstimator_A)
+function needs_factor_returns(::AbstractLowOrderPriorEstimator_Asset)
     return false
 end
-function needs_factor_returns(::AbstractLowOrderPriorEstimator_AF)
+function needs_factor_returns(::AbstractLowOrderPriorEstimator_AssetFactor)
     return nothing
 end
 function needs_factor_returns(pe::Online)
@@ -702,7 +702,7 @@ end
     reads_exogenous_series(xe::ObservedExposure, rd::Option{<:ReturnsResult} = nothing) -> true
     reads_exogenous_series(xe::CurrencyExposure, rd::Nothing = nothing) -> true
     reads_exogenous_series(xe::CurrencyExposure, rd::ReturnsResult) -> Bool
-    reads_exogenous_series(de::EWMacroSensitivity, rd::Option{<:ReturnsResult} = nothing) -> Bool
+    reads_exogenous_series(de::ExpWeightedMacroSensitivity, rd::Option{<:ReturnsResult} = nothing) -> Bool
     reads_exogenous_series(xe::CompositeExposure, rd::Option{<:ReturnsResult} = nothing) -> Bool
     reads_exogenous_series(ds::DescriptorScores, rd::Option{<:ReturnsResult} = nothing) -> Bool
     reads_exogenous_series(rfe::Union{FixedWeightedReturnForecast, ExpWeightedReturnForecast,
@@ -725,7 +725,7 @@ Answers whether the fit of an estimator reads the Exogenous Series `rd.E`, from 
 
 A prior that reads the series needs it at every fitted row, so for it the series is sample and not fold context. The refit route of the online step and the carry fold of a [`CrossSectionalFactorPrior`](@ref) read this predicate. Each gives the series to the buffer of a prior whose tree reads it, and refuses a step of such a prior that brings no series. The buffer then records every column of the series, and the Fold Context reads the series back from it.
 
-The predicate is per type, so a member that reads the series answers for itself, whatever abstract type it has. An observed member, [`CurrencyExposure`](@ref) or [`ObservedExposure`](@ref), reads the return of its factor from the series. A [`CurrencyExposure`](@ref) reads no series when every level of its Panel Field is its base currency, and the levels come from the data. So without `rd` it answers `true`, and with `rd` it answers whether it names a series on `rd`, with [`observed_series`](@ref). Every other member answers the same with or without `rd`, and each node of the tree passes `rd` to its parts. An [`EWMacroSensitivity`](@ref) that names a column in `series` reads its reference return from the series, and one with `series = nothing` reads none. A member that holds Descriptors answers for them, and so does a Return Forecast Estimator through its [`DescriptorScores`](@ref). A [`CrossSectionalFactorPrior`](@ref) answers for its factor list and its Return Forecast Estimator. Each outer prior answers for the prior it embeds, as [`reads_panel_fields`](@ref) does, and an [`Online`](@ref) answers for the estimator it wraps. A caller's own member that reads the series must define a method that answers `true`.
+The predicate is per type, so a member that reads the series answers for itself, whatever abstract type it has. An observed member, [`CurrencyExposure`](@ref) or [`ObservedExposure`](@ref), reads the return of its factor from the series. A [`CurrencyExposure`](@ref) reads no series when every level of its Panel Field is its base currency, and the levels come from the data. So without `rd` it answers `true`, and with `rd` it answers whether it names a series on `rd`, with [`observed_series`](@ref). Every other member answers the same with or without `rd`, and each node of the tree passes `rd` to its parts. An [`ExpWeightedMacroSensitivity`](@ref) that names a column in `series` reads its reference return from the series, and one with `series = nothing` reads none. A member that holds Descriptors answers for them, and so does a Return Forecast Estimator through its [`DescriptorScores`](@ref). A [`CrossSectionalFactorPrior`](@ref) answers for its factor list and its Return Forecast Estimator. Each outer prior answers for the prior it embeds, as [`reads_panel_fields`](@ref) does, and an [`Online`](@ref) answers for the estimator it wraps. A caller's own member that reads the series must define a method that answers `true`.
 
 # Arguments
 
@@ -762,7 +762,8 @@ end
 function reads_exogenous_series(xe::CurrencyExposure, rd::ReturnsResult)
     return !isempty(observed_series(xe, rd))
 end
-function reads_exogenous_series(de::EWMacroSensitivity, ::Option{<:ReturnsResult} = nothing)
+function reads_exogenous_series(de::ExpWeightedMacroSensitivity,
+                                ::Option{<:ReturnsResult} = nothing)
     return !isnothing(de.series)
 end
 function reads_exogenous_series(xe::Union{CompositeExposure, DescriptorScores},

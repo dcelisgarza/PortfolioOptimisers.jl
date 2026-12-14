@@ -318,7 +318,7 @@ $(val_dict[:relax])
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::OrderedWeightsArray{<:Any, <:Any, <:ApproxOrderedWeightsArray}`: The OWA risk
+  - `r::OrderedWeightsArray{<:Any, <:Any, <:ApproximateOrderedWeightsArray}`: The OWA risk
     measure with approximate formulation.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -341,7 +341,7 @@ $(val_dict[:relax])
 # Related
 
   - [`OrderedWeightsArray`](@ref)
-  - [`ApproxOrderedWeightsArray`](@ref)
+  - [`ApproximateOrderedWeightsArray`](@ref)
   - [`ExactOrderedWeightsArray`](@ref)
   - [`set_risk_constraints!`](@ref)
 
@@ -351,7 +351,7 @@ $(val_dict[:relax])
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::OrderedWeightsArray{<:Any, <:Any,
-                                                      <:ApproxOrderedWeightsArray},
+                                                      <:ApproximateOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     sc = get_constraint_scale(model)
@@ -430,7 +430,7 @@ formulation to `model`.
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:ApproxOrderedWeightsArray}`: The
+  - `r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:ApproximateOrderedWeightsArray}`: The
     OWA range risk measure with approximate formulation.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -451,14 +451,14 @@ formulation to `model`.
 # Related
 
   - [`OrderedWeightsArrayRange`](@ref)
-  - [`ApproxOrderedWeightsArray`](@ref)
+  - [`ApproximateOrderedWeightsArray`](@ref)
   - [`range_tails`](@ref)
   - [`range_risk_key`](@ref)
   - [`RangeRiskMeasure`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any,
-                                                           <:ApproxOrderedWeightsArray},
+                                                           <:ApproximateOrderedWeightsArray},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     # Each tail checks its own weights, but under the name `w` of the tail. Check them here
@@ -479,7 +479,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     return range_risk
 end
 function range_risk_key(::OrderedWeightsArrayRange{<:Any, <:Any, <:Any,
-                                                   <:ApproxOrderedWeightsArray})
+                                                   <:ApproximateOrderedWeightsArray})
     return :aowa_range_risk_
 end
 """

@@ -6,7 +6,7 @@ A slot that reads the variances of a matrix alone takes a covariance estimator o
 `ForeignCovariance` has the one method that the API of `StatsBase` asks for, with its two keywords,
 no keyword of the library, no `var` and no `std`. A slot that reads the variance of one vector keeps its bound.
 
-The slots of `CrossSectionalFactorPrior` are in test_12k, and the refusal of `EWResidualVolatility`
+The slots of `CrossSectionalFactorPrior` are in test_12k, and the refusal of `ExpWeightedResidualVolatility`
 is in test_08s.
 =#
 using Test, PortfolioOptimisers, Statistics, StatsBase, StableRNGs, LinearAlgebra
@@ -30,7 +30,7 @@ end
         @testset "The covariance fallback" begin
             for mk in
                 (ve -> KendallCovariance(; ve = ve), ve -> SpearmanCovariance(; ve = ve),
-                 ve -> MutualInfoCovariance(; ve = ve),
+                 ve -> MutualInformationCovariance(; ve = ve),
                  ve -> LowerTailDependenceCovariance(; ve = ve))
                 @test mk(fc).ve === fc
                 @test isapprox(cov(mk(fc), X), cov(mk(sv), X); rtol = 1e-12)

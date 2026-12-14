@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the covariance estimators that resist outliers in the returns.
 
-A bad tick, a split that the data source does not record, or one extreme day moves the sample covariance much. A robust estimator gives each observation a weight that falls with its distance from the centre of the data, so a few bad rows cannot control the estimate. [`MCDCovariance`](@ref), [`TylerCovariance`](@ref), [`SCovariance`](@ref) and [`MMCovariance`](@ref) are its subtypes.
+A bad tick, a split that the data source does not record, or one extreme day moves the sample covariance much. A robust estimator gives each observation a weight that falls with its distance from the centre of the data, so a few bad rows cannot control the estimate. [`MinimumCovarianceDeterminant`](@ref), [`TylerCovariance`](@ref), [`SCovariance`](@ref) and [`MMCovariance`](@ref) are its subtypes.
 
 # Interfaces
 
@@ -15,7 +15,7 @@ The family then gives `Statistics.cov(ce, X; dims, mean)`, which returns the `si
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`TylerCovariance`](@ref)
   - [`RobustCovarianceResult`](@ref)
   - [`RobustExpectedReturns`](@ref)
@@ -66,7 +66,7 @@ julia> r.outlier
 # Related
 
   - [`AbstractRobustCovarianceEstimator`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`TylerCovariance`](@ref)
 """
 @concrete struct RobustCovarianceResult <: AbstractResult
@@ -192,7 +192,7 @@ A centre that is not finite has no fit. A `mean` keyword can hold a `NaN` entry,
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`TylerCovariance`](@ref)
 """
 function robust_centre(me::Option{<:AbstractExpectedReturnsEstimator}, X::MatNum;
@@ -222,7 +222,7 @@ The scatter of `n` observations about a centre in their affine hull has rank at 
 
 A sample mean and a weighted mean lie in the hull. After the division by their sum, the weights sum to one. The mean is thus an affine combination of the observations, whatever the sign of a weight.
 
-The location of an [`MCDCovariance`](@ref) is a mean of a subset, and lies in it too. The free locations of [`SCovariance`](@ref), [`MMCovariance`](@ref) and [`TylerCovariance`](@ref) solve M-estimating equations. Each is a weighted mean of the observations. A vector of the user, a shrunk mean or a median does not lie in the hull in general. The row limit of a robust scatter with a fixed centre reads this answer, see [`centre_off_hull`](@ref).
+The location of a [`MinimumCovarianceDeterminant`](@ref) is a mean of a subset, and lies in it too. The free locations of [`SCovariance`](@ref), [`MMCovariance`](@ref) and [`TylerCovariance`](@ref) solve M-estimating equations. Each is a weighted mean of the observations. A vector of the user, a shrunk mean or a median does not lie in the hull in general. The row limit of a robust scatter with a fixed centre reads this answer, see [`centre_off_hull`](@ref).
 
 The answer reads the type of `me` alone, so the compiler folds it. `false` means that the type does not decide it. The limit then stays the one of a centre off the hull, ``n \\ge p``. A fit over a centre that lies in the hull at ``n = p`` then raises a [`SingularFitError`](@ref).
 
@@ -235,7 +235,7 @@ An expected returns estimator of your own answers `false` with no method. One wh
 The method that Julia selects is the algorithm.
 
  1. On a [`SimpleExpectedReturns`](@ref) with no [`CoveragePolicy`](@ref) and no weights, a `StatsBase.AbstractWeights` or a [`DynamicAbstractWeights`](@ref), return `true`. A dynamic weight gives its weights only at the fit. A weighted mean divides by the sum of its weights. It is thus an affine combination of the observations when it is finite. A policy centres each asset on its own observations and answers `false`.
- 2. On a [`RobustExpectedReturns`](@ref) of an [`MCDCovariance`](@ref) or of an [`SCovariance`](@ref), return `true` when the estimator fits its own location. The MCD location is a mean of the observations that it keeps. The search of the S estimate keeps only a start that takes an I-step. Each I-step makes the location a mean with the weights of the rho function, see [`s_isteps`](@ref). Otherwise, return the answer of its field `me`, which fixes the location.
+ 2. On a [`RobustExpectedReturns`](@ref) of a [`MinimumCovarianceDeterminant`](@ref) or of an [`SCovariance`](@ref), return `true` when the estimator fits its own location. The MCD location is a mean of the observations that it keeps. The search of the S estimate keeps only a start that takes an I-step. Each I-step makes the location a mean with the weights of the rho function, see [`s_isteps`](@ref). Otherwise, return the answer of its field `me`, which fixes the location.
  3. On a [`RobustExpectedReturns`](@ref) of an [`MMCovariance`](@ref), return the answer for its S estimate. The M-step starts at the S location, and each step is a mean with the bisquare weights, or keeps a fixed centre.
  4. On a [`RobustExpectedReturns`](@ref) of a [`TylerCovariance`](@ref) with no `me`, return `true` when the fit keeps its joint location, see [`keeps_joint_location`](@ref). The weights `w` do not matter, because each fixed-point iteration is a weighted mean of the observations, whether the weights are static or dynamic. Under [`FixPilotCentre`](@ref), the location can be the pilot centre, a coordinatewise median. With a `me`, return the answer of `me`.
  5. On every other value, a vector included, return `false`.
@@ -304,7 +304,7 @@ Return the cause when a sample has too few observations for a robust scatter, an
 
 The scatter of `n` observations about a centre in their affine hull, such as their own mean, has rank at most ``n - 1``, so it needs ``n > p``. About a fixed centre off the hull it has rank at most ``n``, so with `off_hull = true` it needs ``n \\ge p``. Otherwise the matrix is singular whatever the values.
 
-[`MCDCovariance`](@ref) and [`SCovariance`](@ref) pass whether the centre can lie off the hull, see [`centre_off_hull`](@ref), [`mcd_rows_message`](@ref) and [`s_rows_message`](@ref). [`TylerCovariance`](@ref) reads the cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. It passes no `off_hull`, so it reads ``n > p`` with either centre. The shape of Tyler does not exist at ``n = p``, see [`tyler_intensity_bound`](@ref). With unequal weights, its fit with no shrinkage also reads the share of the largest weight, see [`tyler_fit_message`](@ref).
+[`MinimumCovarianceDeterminant`](@ref) and [`SCovariance`](@ref) pass whether the centre can lie off the hull, see [`centre_off_hull`](@ref), [`mcd_rows_message`](@ref) and [`s_rows_message`](@ref). [`TylerCovariance`](@ref) reads the cause through [`tyler_rows_message`](@ref), for the number of observations with a weight that is not zero. It passes no `off_hull`, so it reads ``n > p`` with either centre. The shape of Tyler does not exist at ``n = p``, see [`tyler_intensity_bound`](@ref). With unequal weights, its fit with no shrinkage also reads the share of the largest weight, see [`tyler_fit_message`](@ref).
 
 The fit of each robust scatter raises the cause as a `DomainError` that names `n`, `p` and the limit. The methods of [`fit_rows_message`](@ref) of the robust scatters give it to a prior, which returns the `NaN` estimate in place of the raise.
 
@@ -338,7 +338,7 @@ function robust_rows_message(n::Integer, p::Integer, what::AbstractString,
     else
         "needs $(what) to be larger than p"
     end
-    return "a robust scatter of p assets $(need), got $(what) = $n and p = $p. Use a longer window or fewer assets, or shrink the scatter: `MCDCovariance(; shr = MCDShrinkage())` or `TylerCovariance(; shr = TylerShrinkage())`"
+    return "a robust scatter of p assets $(need), got $(what) = $n and p = $p. Use a longer window or fewer assets, or shrink the scatter: `MinimumCovarianceDeterminant(; shr = MinimumCovarianceDeterminantShrinkage())` or `TylerCovariance(; shr = TylerShrinkage())`"
 end
 
 """
@@ -350,7 +350,7 @@ Return the cause of [`fit_rows_message`](@ref) for an estimator that its caller 
 
 Two callers fit an estimator with the `mean` keyword at a centre of their own. The start [`RobustStartS`](@ref) of an [`SCovariance`](@ref) fits its estimator at the fixed centre of the S estimate. A [`Covariance`](@ref) fits its inner estimator `ce` at the centre of its field `me`. The `mean` keyword fixes the centre of a robust fit whatever its field `me` holds, see [`robust_centre`](@ref).
 
-A fixed centre off the affine hull of the observations lowers the row limit of [`MCDCovariance`](@ref) and of [`SCovariance`](@ref), and the intensity bound of [`TylerCovariance`](@ref). The method of each of these reads its limit with a fixed centre and with `off_hull`, and skips the field `me`. The flag `off_hull` is the answer of [`centre_off_hull`](@ref) for the centre of the caller. The method of [`MMCovariance`](@ref) reads the limit of its S estimate. [`GeneralCovariance`](@ref) and [`PortfolioOptimisersCovariance`](@ref) pass the `mean` keyword to their estimator `ce`, so their methods read the limit of `ce`. Each other estimator gives its cause of [`fit_rows_message`](@ref).
+A fixed centre off the affine hull of the observations lowers the row limit of [`MinimumCovarianceDeterminant`](@ref) and of [`SCovariance`](@ref), and the intensity bound of [`TylerCovariance`](@ref). The method of each of these reads its limit with a fixed centre and with `off_hull`, and skips the field `me`. The flag `off_hull` is the answer of [`centre_off_hull`](@ref) for the centre of the caller. The method of [`MMCovariance`](@ref) reads the limit of its S estimate. [`GeneralCovariance`](@ref) and [`PortfolioOptimisersCovariance`](@ref) pass the `mean` keyword to their estimator `ce`, so their methods read the limit of `ce`. Each other estimator gives its cause of [`fit_rows_message`](@ref).
 
 A [`Covariance`](@ref) inside a caller fits its estimator `ce` at the centre of the caller. That centre wins over its `me`. The fit reads `ce` with the weights `w`, see [`covariance_inner_estimator`](@ref). Under [`FullMoment`](@ref) the method reads the limit of `ce` with `off_hull`. Under [`SemiMoment`](@ref) the centre zero of the clipped returns can lie off their hull, so the method passes `off_hull = true`.
 

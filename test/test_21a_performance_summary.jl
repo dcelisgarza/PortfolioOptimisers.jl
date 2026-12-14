@@ -285,16 +285,17 @@ end
         rks = [factory(Variance(), ER_PR),
                factory(ConditionalValueatRisk(; alpha = 0.1), ER_PR)]
         rk_sum = expected_risk(rks, ER_W, ER_PR; sca = SumScalariser())
-        rk_max = expected_risk(rks, ER_W, ER_PR; sca = MaxScalariser())
+        rk_max = expected_risk(rks, ER_W, ER_PR; sca = MaximumScalariser())
         @test !isapprox(rk_sum, rk_max)
         rt = expected_return(rts, ER_W, ER_PR)
         rat_sum = expected_ratio(rks, rts, ER_W, ER_PR; sca = SumScalariser(), rf = 0.001)
-        rat_max = expected_ratio(rks, rts, ER_W, ER_PR; sca = MaxScalariser(), rf = 0.001)
+        rat_max = expected_ratio(rks, rts, ER_W, ER_PR; sca = MaximumScalariser(),
+                                 rf = 0.001)
         @test isapprox(rat_sum, (rt - 0.001) / rk_sum)
         @test isapprox(rat_max, (rt - 0.001) / rk_max)
         @test !isapprox(rat_sum, rat_max)
         # The return axis is the same 0.04 under both scalarisers.
-        for sca in (SumScalariser(), MaxScalariser())
+        for sca in (SumScalariser(), MaximumScalariser())
             rk, rtt, rr = expected_risk_ret_ratio(rks, rts, ER_W, ER_PR; sca = sca,
                                                   rf = 0.001)
             @test rtt == 0.04
@@ -348,7 +349,7 @@ end
         want = expected_ratio(rks, rts, ER_W, ER_PR; sca = SumScalariser(), rf = 0.001)
         @test expected_risk(r, ER_W, ER_PR) == want
         # A `sca` and an `rf` at the call site lose to the fields.
-        @test expected_risk(r, ER_W, ER_PR; sca = MaxScalariser(), rf = 0.5) == want
+        @test expected_risk(r, ER_W, ER_PR; sca = MaximumScalariser(), rf = 0.5) == want
         @test keys(PO.deferred_slots(r)) == (:rt, :rk)
         @test !PO.needs_previous_weights(r)
         @test_throws PortfolioOptimisers.IsEmptyError ExpectedReturnRiskRatio(;
@@ -366,7 +367,8 @@ end
         r = ExpectedReturn(; rt = ArithmeticReturn(; mu = MedianExpectedReturns()))
         mu_med = vec(PO.mean(MedianExpectedReturns(), ER_X))
         @test isapprox(expected_risk(r, wv, ER_PR), [dot(wi, mu_med) for wi in wv])
-        rr = ExpectedReturnRiskRatio(; rk = Variance(), rf = 0.001, sca = MaxScalariser())
+        rr = ExpectedReturnRiskRatio(; rk = Variance(), rf = 0.001,
+                                     sca = MaximumScalariser())
         @test isapprox(expected_risk(rr, wv, ER_PR),
                        [expected_risk(factory(rr, ER_PR), wi, ER_PR) for wi in wv])
     end
@@ -691,25 +693,26 @@ end
     rd = ReturnsResult(; nx = ["A", "B", "C", "D"], X = ER_X)
     slv = Solver(; solver = Clarabel.Optimizer, settings = ["verbose" => false])
     r0 = optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv)), rd)
-    rs = optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv, sca = MaxScalariser())), rd)
+    rs = optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv, sca = MaximumScalariser())),
+                  rd)
     rr = optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv, ret = NoReturn())), rd)
     @test typeof(r0) === typeof(rs) === typeof(rr)
-    @test rs.sca isa MaxScalariser
+    @test rs.sca isa MaximumScalariser
     @test rr.ret isa NoReturn
     h0 = optimise(HierarchicalRiskParity(), rd)
-    hs = optimise(HierarchicalRiskParity(; sca = MaxScalariser()), rd)
+    hs = optimise(HierarchicalRiskParity(; sca = MaximumScalariser()), rd)
     @test typeof(h0) === typeof(hs)
-    @test hs.sca isa MaxScalariser
+    @test hs.sca isa MaximumScalariser
     e0 = optimise(HierarchicalEqualRiskContribution(), rd)
     e1 = optimise(HierarchicalEqualRiskContribution(; ri = ConditionalValueatRisk(),
                                                     ro = StandardDeviation(),
-                                                    scai = MaxScalariser(),
-                                                    scao = MaxScalariser()), rd)
+                                                    scai = MaximumScalariser(),
+                                                    scao = MaximumScalariser()), rd)
     @test typeof(e0) === typeof(e1)
     @test e1.ri isa ConditionalValueatRisk
     @test e1.ro isa StandardDeviation
-    @test e1.scai isa MaxScalariser
-    @test e1.scao isa MaxScalariser
+    @test e1.scai isa MaximumScalariser
+    @test e1.scao isa MaximumScalariser
 end
 
 #=

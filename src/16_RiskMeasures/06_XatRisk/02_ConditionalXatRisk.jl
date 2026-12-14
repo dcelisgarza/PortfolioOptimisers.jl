@@ -250,15 +250,18 @@ Keywords correspond to the struct's fields.
 
 # Functor
 
-    (r::DistributionallyRobustConditionalValueatRisk)(x::VecNum)
+    (r::DistributionallyRobustConditionalValueatRisk)(w::VecNum, X::MatNum,
+                                                      fees::Option{<:Fees} = nothing)
 
-Computes the plain CVaR of a portfolio returns vector `x` at level `alpha`, and ignores `l` and `r`. The functor shares its method with [`ConditionalValueatRisk`](@ref) through the `RMCVaR` union, so the `# Algorithm` of that type is its algorithm.
+Computes the robust value of the definition at the weights `w`, the minimum of the dual program, with [`robust_tail_risk`](@ref). The rows read the net returns of `w`, and the transport term reads `X .+ 1`. The value equals the risk expression of a JuMP optimisation at the same weights, and no solver is needed.
 
-The robust value needs the weights and the scenario matrix, and a return series carries neither. A JuMP optimisation builds the program of the definition, and the risk it reports is the robust value.
+The robust value reads the weights and the scenario matrix, and a return series carries neither. The measure declares [`WeightsReturnsFeesInput`](@ref), and it has no functor on a return series. When the mean 1-norm distance of the scenarios to the support is larger than ``r``, the ball holds no distribution, and the value is ``-\\infty``.
 
 ## Arguments
 
-  - `x::VecNum`: Portfolio returns vector.
+  - `w::VecNum`: Portfolio weights vector `assets × 1`.
+  - `X::MatNum`: Returns matrix `observations × assets`.
+  - `fees::Option{<:Fees}`: Optional [`Fees`](@ref) structure.
 
 # Examples
 
@@ -282,6 +285,7 @@ DistributionallyRobustConditionalValueatRisk
   - [`ConditionalValueatRisk`](@ref)
   - [`DistributionallyRobustConditionalValueatRiskRange`](@ref)
   - [`DistributionallyRobustConditionalDrawdownatRisk`](@ref)
+  - [`robust_tail_risk`](@ref)
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 
@@ -386,22 +390,7 @@ end
 function calibration_slots(x::DistributionallyRobustConditionalValueatRisk)
     return (; alpha = x.alpha, l = x.l, r = x.r)
 end
-"""
-    const RMCVaR{T} = Union{...}
-
-Groups the two measures whose functor computes the plain CVaR of a return series.
-
-The robust measure cannot evaluate its robust term on a return series, so it shares the functor of the plain measure, and this union is the type that functor dispatches on. `T` is the type of the observation weights, so `RMCVaR{Nothing}` selects the unweighted method.
-
-# Related
-
-  - [`ConditionalValueatRisk`](@ref)
-  - [`DistributionallyRobustConditionalValueatRisk`](@ref)
-"""
-const RMCVaR{T} = Union{ConditionalValueatRisk{<:Any, <:Any, T},
-                        DistributionallyRobustConditionalValueatRisk{<:Any, <:Any, <:Any,
-                                                                     <:Any, T}}
-function (r::RMCVaR{Nothing})(x::VecNum)
+function (r::ConditionalValueatRisk{<:Any, <:Any, Nothing})(x::VecNum)
     if iszero(r.alpha)
         return worst_positive_weight_loss(x, nothing)
     end
@@ -416,7 +405,7 @@ function (r::RMCVaR{Nothing})(x::VecNum)
     end
     return var - sum_var / aT
 end
-function (r::RMCVaR{<:ObsWeights})(x::VecNum)
+function (r::ConditionalValueatRisk{<:Any, <:Any, <:ObsWeights})(x::VecNum)
     w = checked_observation_weights(r.w, x)
     if iszero(r.alpha)
         return worst_positive_weight_loss(x, w)
@@ -518,7 +507,7 @@ Keywords correspond to the struct's fields.
 
     (r::ConditionalValueatRiskRange)(x::VecNum)
 
-Computes the CVaR Range of a portfolio returns vector `x`, as the sum of the two tail averages, and leaves `x` unchanged. The functor shares its method with [`DistributionallyRobustConditionalValueatRiskRange`](@ref) through the `RMCVaRRg` union. That method holds the upper tail in the negated convention of [`ConditionalValueatRisk`](@ref), so it writes the sum as `loss - gain`.
+Computes the CVaR Range of a portfolio returns vector `x`, as the sum of the two tail averages, and leaves `x` unchanged. The method holds the upper tail in the negated convention of [`ConditionalValueatRisk`](@ref), so it writes the sum as `loss - gain`.
 
 ## Arguments
 
@@ -665,15 +654,18 @@ Keywords correspond to the struct's fields.
 
 # Functor
 
-    (r::DistributionallyRobustConditionalValueatRiskRange)(x::VecNum)
+    (r::DistributionallyRobustConditionalValueatRiskRange)(w::VecNum, X::MatNum,
+                                                           fees::Option{<:Fees} = nothing)
 
-Computes the plain CVaR Range of a portfolio returns vector `x` at levels `alpha` and `beta`, and ignores `l_a`, `r_a`, `l_b` and `r_b`. The functor shares its method with [`ConditionalValueatRiskRange`](@ref) through the `RMCVaRRg` union, so the `# Algorithm` of that type is its algorithm.
+Computes the robust value of the definition at the weights `w`, the sum of the robust values of the two tails, each with [`robust_tail_risk`](@ref). The lower tail reads the net returns ``\\boldsymbol{x}`` of `w` and `X .+ 1`. The upper tail reads ``-\\boldsymbol{x}`` and `1 .- X`, as the JuMP formulation builds it. The value equals the risk expression of a JuMP optimisation at the same weights.
 
-The robust value needs the weights and the scenario matrix, and a return series carries neither. A JuMP optimisation builds the two programs of the definition, and the risk it reports is the robust value.
+The robust value reads the weights and the scenario matrix, and a return series carries neither. The measure declares [`WeightsReturnsFeesInput`](@ref), and it has no functor on a return series.
 
 ## Arguments
 
-  - `x::VecNum`: Portfolio returns vector.
+  - `w::VecNum`: Portfolio weights vector `assets × 1`.
+  - `X::MatNum`: Returns matrix `observations × assets`.
+  - `fees::Option{<:Fees}`: Optional [`Fees`](@ref) structure.
 
 # Examples
 
@@ -848,24 +840,7 @@ function range_tails(r::DistributionallyRobustConditionalValueatRiskRange)
                                                                    l = r.l_b, r = r.r_b,
                                                                    w = r.w))
 end
-"""
-    const RMCVaRRg{T} = Union{...}
-
-Groups the two measures whose functor computes the plain CVaR Range of a return series.
-
-The robust range cannot evaluate its robust terms on a return series, so it shares the functor of the plain range, and this union is the type that functor dispatches on. `T` is the type of the observation weights, so `RMCVaRRg{Nothing}` selects the unweighted method.
-
-# Related
-
-  - [`ConditionalValueatRiskRange`](@ref)
-  - [`DistributionallyRobustConditionalValueatRiskRange`](@ref)
-"""
-const RMCVaRRg{T} = Union{ConditionalValueatRiskRange{<:Any, <:Any, <:Any, T},
-                          DistributionallyRobustConditionalValueatRiskRange{<:Any, <:Any,
-                                                                            <:Any, <:Any,
-                                                                            <:Any, <:Any,
-                                                                            <:Any, T}}
-function (r::RMCVaRRg{Nothing})(x::VecNum)
+function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, Nothing})(x::VecNum)
     x = copy(x)
     alpha = r.alpha
     aT = alpha * length(x)
@@ -895,7 +870,7 @@ function (r::RMCVaRRg{Nothing})(x::VecNum)
     gain = var2 - sum_var2 / bT
     return loss - gain
 end
-function (r::RMCVaRRg{<:ObsWeights})(x::VecNum)
+function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::VecNum)
     w = checked_observation_weights(r.w, x)
     sw = sum(w)
     order = sortperm(x)
@@ -1151,15 +1126,18 @@ Keywords correspond to the struct's fields.
 
 # Functor
 
-    (r::DistributionallyRobustConditionalDrawdownatRisk)(x::VecNum)
+    (r::DistributionallyRobustConditionalDrawdownatRisk)(w::VecNum, X::MatNum,
+                                                         fees::Option{<:Fees} = nothing)
 
-Computes the plain CDaR of a portfolio returns vector `x` at level `alpha`, and ignores `l` and `r`. The functor shares its method with [`ConditionalDrawdownatRisk`](@ref) through the `RMCDaR` union, so the `# Algorithm` of that type is its algorithm.
+Computes the robust value of the definition at the weights `w`, with [`robust_tail_risk`](@ref). The rows read ``-d_{t}(\\boldsymbol{w})``, the drawdowns of the net returns of `w` from [`absolute_drawdown_vec`](@ref). The transport term reads ``\\mathbf{D} + 1``, from [`absolute_drawdown_arr`](@ref). The value equals the risk expression of a JuMP optimisation at the same weights, and no solver is needed.
 
-The robust value needs the weights and the asset drawdowns, and a return series carries neither. A JuMP optimisation builds the program of the definition, and the risk it reports is the robust value.
+The robust value reads the weights and the asset drawdowns, and a return series carries neither. The measure declares [`WeightsReturnsFeesInput`](@ref), and it has no functor on a return series.
 
 ## Arguments
 
-  - `x::VecNum`: Portfolio returns vector.
+  - `w::VecNum`: Portfolio weights vector `assets × 1`.
+  - `X::MatNum`: Returns matrix `observations × assets`.
+  - `fees::Option{<:Fees}`: Optional [`Fees`](@ref) structure.
 
 # Examples
 
@@ -1182,7 +1160,7 @@ DistributionallyRobustConditionalDrawdownatRisk
   - [`RiskMeasureSettings`](@ref)
   - [`ConditionalDrawdownatRisk`](@ref)
   - [`DistributionallyRobustConditionalValueatRisk`](@ref)
-  - [`conditional_drawdown_at_risk`](@ref)
+  - [`robust_tail_risk`](@ref)
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 
@@ -1289,27 +1267,12 @@ function calibration_series(::DistributionallyRobustConditionalDrawdownatRisk)
     return AbsoluteDrawdownSeries()
 end
 """
-    const RMCDaR{T} = Union{...}
-
-Groups the two measures whose functor computes the plain CDaR of a return series.
-
-The robust measure cannot evaluate its robust term on a return series, so it shares the functor of the plain measure, and this union is the type that functor dispatches on. `T` bounds the type of the observation weights. The functor dispatches on the whole union and lets [`conditional_drawdown_at_risk`](@ref) select the weighted or the unweighted method.
-
-# Related
-
-  - [`ConditionalDrawdownatRisk`](@ref)
-  - [`DistributionallyRobustConditionalDrawdownatRisk`](@ref)
-"""
-const RMCDaR{T} = Union{ConditionalDrawdownatRisk{<:Any, <:Any, <:T},
-                        DistributionallyRobustConditionalDrawdownatRisk{<:Any, <:Any, <:Any,
-                                                                        <:Any, <:T}}
-"""
     conditional_drawdown_at_risk(dd::VecNum, alpha::Real, ::Nothing) -> Number
     conditional_drawdown_at_risk(dd::VecNum, alpha::Real, w::VecNum) -> Number
 
 Reduces a drawdown series to its Conditional Drawdown-at-Risk at level `alpha`.
 
-[`ConditionalDrawdownatRisk`](@ref), [`DistributionallyRobustConditionalDrawdownatRisk`](@ref) and [`RelativeConditionalDrawdownatRisk`](@ref) all call it. They differ only in the drawdown series they pass, from [`absolute_drawdown_vec`](@ref) or [`relative_drawdown_vec`](@ref). The unweighted method reorders `dd` in place, so a caller passes a vector it computed for the call.
+[`ConditionalDrawdownatRisk`](@ref) and [`RelativeConditionalDrawdownatRisk`](@ref) call it. They differ only in the drawdown series they pass, from [`absolute_drawdown_vec`](@ref) or [`relative_drawdown_vec`](@ref). The unweighted method reorders `dd` in place, so a caller passes a vector it computed for the call.
 
 # Mathematical definition
 
@@ -1364,7 +1327,6 @@ A weights vector `w`:
 # Related
 
   - [`ConditionalDrawdownatRisk`](@ref)
-  - [`DistributionallyRobustConditionalDrawdownatRisk`](@ref)
   - [`RelativeConditionalDrawdownatRisk`](@ref)
   - [`absolute_drawdown_vec`](@ref)
   - [`relative_drawdown_vec`](@ref)
@@ -1405,7 +1367,7 @@ function conditional_drawdown_at_risk(dd::VecNum, alpha::Real, w::VecNum)
           sorted_dd[idx] * (alpha - cum_w[k])) / alpha
     end
 end
-function (r::RMCDaR)(x::VecNum)
+function (r::ConditionalDrawdownatRisk)(x::VecNum)
     return conditional_drawdown_at_risk(absolute_drawdown_vec(x), r.alpha,
                                         checked_observation_weights(r.w, x))
 end
@@ -1550,11 +1512,8 @@ end
 
 # Expected-risk input kind — see `risk_input_kind`.
 risk_input_kind(::ConditionalValueatRisk) = NetReturnsInput()
-risk_input_kind(::DistributionallyRobustConditionalValueatRisk) = NetReturnsInput()
 risk_input_kind(::ConditionalValueatRiskRange) = NetReturnsInput()
-risk_input_kind(::DistributionallyRobustConditionalValueatRiskRange) = NetReturnsInput()
 risk_input_kind(::ConditionalDrawdownatRisk) = NetReturnsInput()
-risk_input_kind(::DistributionallyRobustConditionalDrawdownatRisk) = NetReturnsInput()
 risk_input_kind(::RelativeConditionalDrawdownatRisk) = NetReturnsInput()
 
 export ConditionalValueatRisk, DistributionallyRobustConditionalValueatRisk,

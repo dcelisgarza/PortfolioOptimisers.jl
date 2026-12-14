@@ -164,10 +164,10 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RobustStartS(;
-        ce::TD{<:AbstractRobustCovarianceEstimator} = MCDCovariance()
+        ce::TD{<:AbstractRobustCovarianceEstimator} = MinimumCovarianceDeterminant()
     ) -> RobustStartS
 
-Keywords correspond to the struct's fields. `ce` can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves the schedule at each fold. A fit with no fold sets it to its `default`, or to `MCDCovariance()`, see [`reset_time_dependent_fields`](@ref).
+Keywords correspond to the struct's fields. `ce` can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves the schedule at each fold. A fit with no fold sets it to its `default`, or to `MinimumCovarianceDeterminant()`, see [`reset_time_dependent_fields`](@ref).
 
 ## Validation
 
@@ -203,7 +203,7 @@ RobustStartS
 
   - [`AbstractSAlgorithm`](@ref)
   - [`DetS`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`SCovariance`](@ref)
 """
 @propagatable @concrete struct RobustStartS <: AbstractSAlgorithm
@@ -218,11 +218,11 @@ RobustStartS
     end
 end
 function RobustStartS(;
-                      ce::TD{<:AbstractRobustCovarianceEstimator} = MCDCovariance())::RobustStartS
+                      ce::TD{<:AbstractRobustCovarianceEstimator} = MinimumCovarianceDeterminant())::RobustStartS
     return RobustStartS(ce)
 end
 function time_dependent_field_defaults(::Type{<:RobustStartS})::NamedTuple
-    return (; ce = MCDCovariance())
+    return (; ce = MinimumCovarianceDeterminant())
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -415,7 +415,7 @@ SCovariance
   - [`FastS`](@ref)
   - [`RobustStartS`](@ref)
   - [`DropDegenerateStart`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
 
 # References
 

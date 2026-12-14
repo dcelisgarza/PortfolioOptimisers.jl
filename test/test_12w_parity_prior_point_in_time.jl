@@ -26,7 +26,7 @@ both defaults floor at `1e-12`; that moves only a variance in `(0, 1e-12]`:
 include(joinpath(@__DIR__, "parity_harness.jl"))
 
 # A factor prior that multiplies the scenario weights of the prior it wraps by `s` (#1509).
-struct ScaledWeightsPrior{P, T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct ScaledWeightsPrior{P, T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     pe::P
     s::T
 end
@@ -189,7 +189,7 @@ end
         # threshold. The thresholded block is not positive definite, so the repair binds. Ours
         # clips the eigenvalues by default under the field `pdm`, as the oracle does (#1604),
         # and `test_07_linear_algebra.jl` measures the clip on this block at parity (#1412).
-        # `pdm = Posdef()` takes the nearest correlation by Newton, and it gives the block from
+        # `pdm = PositiveDefinite()` takes the nearest correlation by Newton, and it gives the block from
         # before #1604 bit
         # for bit. Measured: the clip moves `sigma` by 6.7e-7 from that block.
         pl = prior(est(; t = 0.1), fxl.rd)
@@ -218,10 +218,11 @@ end
         Br = B[il, il]
         @test !LinearAlgebra.isposdef(LinearAlgebra.Symmetric(Br))
         Bn = copy(Br)
-        posdef!(Posdef(; alg = ClippedNearestCorrelation()), Br)
+        posdef!(PositiveDefinite(; alg = ClippedNearestCorrelation()), Br)
         @test Br == pl.rr.esigma[il, il]
-        posdef!(Posdef(), Bn)
-        @test Bn == prior(est(; t = 0.1, pdm = Posdef()), fxl.rd).rr.esigma[il, il]
+        posdef!(PositiveDefinite(), Bn)
+        @test Bn ==
+              prior(est(; t = 0.1, pdm = PositiveDefinite()), fxl.rd).rr.esigma[il, il]
     end
 
     @testset "The scenario weights and a Scenario Cap" begin
@@ -524,7 +525,8 @@ end
         f = 0.01 .* randn(rng, T)
         R = beta' .* f .+ 0.005 .* randn(rng, T, N)
         ewb = CompositeExposure(;
-                                descriptors = [EWMarketBeta(; half_life = 30, min_obs = 60)],
+                                descriptors = [ExpWeightedMarketBeta(; half_life = 30,
+                                                                     min_obs = 60)],
                                 outlier = nothing, scoring = nothing, family = "market")
         pr = rec_fit(rec_rd(R); factors = ["beta" => ewb], bp = 0.0, wa = eqw())
         n = size(fhat(pr), 1)

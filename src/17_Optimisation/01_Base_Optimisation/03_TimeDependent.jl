@@ -965,7 +965,7 @@ Returns a `NamedTuple` of the static defaults of the fields that can hold a [`Ti
 
 The fields are those of an optimiser, or of an estimator that an optimiser holds.
 
-[`reset_time_dependent_estimator`](@ref) reads it to replace the schedules in a solve with no fold. A field that the tuple does not list has the default `nothing`. A required field has no static default, and the fields that hold an optimiser are such fields. The tuple lists a required field with [`NoDefault`](@ref). That is not a value of the field. It states that a schedule in the field must carry its own `default`. A default can read another field, as `ssc` of [`MCDCovariance`](@ref) reads `shr`. The method for the type lists such a field with `NoDefault`, and the method for the value computes it.
+[`reset_time_dependent_estimator`](@ref) reads it to replace the schedules in a solve with no fold. A field that the tuple does not list has the default `nothing`. A required field has no static default, and the fields that hold an optimiser are such fields. The tuple lists a required field with [`NoDefault`](@ref). That is not a value of the field. It states that a schedule in the field must carry its own `default`. A default can read another field, as `ssc` of [`MinimumCovarianceDeterminant`](@ref) reads `shr`. The method for the type lists such a field with `NoDefault`, and the method for the value computes it.
 
 The fallback for a value returns the tuple of its type. The method for a type serves the constructor too, which reads it before the value exists, see [`assert_time_dependent_substitution`](@ref). The fallback for a type returns an empty tuple.
 

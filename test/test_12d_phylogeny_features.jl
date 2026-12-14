@@ -79,7 +79,7 @@ end
 
     # The fold argument: an asset view of a spanning tree routinely isolates the selected
     # vertices from each other. A zero diagonal makes those rows zero rows, and
-    # `ChordDist`'s zero-vector convention then declares all of them identical.
+    # `ChordDistance`'s zero-vector convention then declares all of them identical.
     A1 = Matrix{Float64}(phylogeny_matrix(NetworkEstimator(; sep = HopCount(; n = 1)),
                                           rd.X).X)
     j = first(k

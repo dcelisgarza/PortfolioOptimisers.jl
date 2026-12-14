@@ -14,7 +14,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     BayesianBlackLittermanPrior(;
-        pe::AbstractLowOrderPriorEstimator_F_AF = FactorPrior(;
+        pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor = FactorPrior(;
             pe = EmpiricalPrior(;
                 me = EquilibriumExpectedReturns()
             )
@@ -106,7 +106,7 @@ BayesianBlackLittermanPrior
              │            │              │      │   alg ┼ FullMoment()
              │            │              │      │     w ┴ nothing
              │            │              │   mp ┼ MatrixProcessing
-             │            │              │      │     pdm ┼ Posdef
+             │            │              │      │     pdm ┼ PositiveDefinite
              │            │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │            │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │            │              │      │      dn ┼ nothing
@@ -124,7 +124,7 @@ BayesianBlackLittermanPrior
              │            │              │      │      │   alg ┼ FullMoment()
              │            │              │      │      │     w ┴ nothing
              │            │              │      │   mp ┼ MatrixProcessing
-             │            │              │      │      │     pdm ┼ Posdef
+             │            │              │      │      │     pdm ┼ PositiveDefinite
              │            │              │      │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │            │              │      │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │            │              │      │      │      dn ┼ nothing
@@ -137,7 +137,7 @@ BayesianBlackLittermanPrior
              │            │   fill_limit ┼ nothing
              │            │        x_src ┴ nothing
              │         mp ┼ MatrixProcessing
-             │            │     pdm ┼ Posdef
+             │            │     pdm ┼ PositiveDefinite
              │            │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │            │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │            │      dn ┼ nothing
@@ -162,7 +162,7 @@ BayesianBlackLittermanPrior
              │   mtx_sqrt ┼ EigenFallbackSquareRoot()
              │      x_src ┴ nothing
         f_mp ┼ MatrixProcessing
-             │     pdm ┼ Posdef
+             │     pdm ┼ PositiveDefinite
              │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │      dn ┼ nothing
@@ -170,7 +170,7 @@ BayesianBlackLittermanPrior
              │     alg ┼ nothing
              │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
           mp ┼ MatrixProcessing
-             │     pdm ┼ Posdef
+             │     pdm ┼ PositiveDefinite
              │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │      dn ┼ nothing
@@ -203,7 +203,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
   - [`FactorPrior`](@ref)
   - [`BlackLittermanViews`](@ref)
   - [`UniverseSets`](@ref)
@@ -218,7 +218,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
   - $(ref_dict[:cajas2025]) Section 5.3, Equations 5.23, 5.34 and 5.35. $(ref_dict[:no_original_source])
 """
 @propagatable @concrete struct BayesianBlackLittermanPrior <:
-                               AbstractLowOrderPriorEstimator_F
+                               AbstractLowOrderPriorEstimator_Factor
     """
     $(field_dict[:pe])
     """
@@ -259,7 +259,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     $(field_dict[:x_src_pe])
     """
     x_src
-    function BayesianBlackLittermanPrior(pe::AbstractLowOrderPriorEstimator_F_AF,
+    function BayesianBlackLittermanPrior(pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor,
                                          f_mp::AbstractMatrixProcessingEstimator,
                                          mp::AbstractMatrixProcessingEstimator,
                                          views::Lc_BLV, sets::Option{<:UniverseSets},
@@ -277,9 +277,9 @@ This prior has no exact incremental recursion, and it takes the online step by a
     end
 end
 function BayesianBlackLittermanPrior(;
-                                     pe::AbstractLowOrderPriorEstimator_F_AF = FactorPrior(;
-                                                                                           pe = EmpiricalPrior(;
-                                                                                                               me = EquilibriumExpectedReturns())),
+                                     pe::AbstractLowOrderPriorEstimator_Factor_AssetFactor = FactorPrior(;
+                                                                                                         pe = EmpiricalPrior(;
+                                                                                                                             me = EquilibriumExpectedReturns())),
                                      f_mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                      mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                      views::Lc_BLV, sets::Option{<:UniverseSets} = nothing,

@@ -58,7 +58,7 @@ The two shapes need no check of their own. [`ReturnsResult`](@ref) binds the obs
 
   - [`descriptor`](@ref)
   - [`RollingLogReturn`](@ref)
-  - [`RollingMax`](@ref)
+  - [`RollingMaximum`](@ref)
   - [`ReturnsResult`](@ref)
   - [`AssetPanel`](@ref)
 """
@@ -79,7 +79,7 @@ end
 
 Take the largest return of one asset over one window of observations.
 
-This is the scan of one window for [`RollingMax`](@ref). The scan stops at the first inactive observation, because the value of the window is then `NaN` whatever the rest of the window holds.
+This is the scan of one window for [`RollingMaximum`](@ref). The scan stops at the first inactive observation, because the value of the window is then `NaN` whatever the rest of the window holds.
 
 # Mathematical definition
 
@@ -109,7 +109,7 @@ Where:
 
 # Related
 
-  - [`RollingMax`](@ref)
+  - [`RollingMaximum`](@ref)
   - [`descriptor`](@ref)
 """
 function rolling_window_max(X::AbstractMatrix{<:Real}, amsk::AbstractMatrix{Bool},
@@ -197,7 +197,7 @@ RollingLogReturn
   - [`AbstractDescriptorEstimator`](@ref)
   - [`descriptor`](@ref)
   - [`RollingLogReturnState`](@ref)
-  - [`RollingMax`](@ref)
+  - [`RollingMaximum`](@ref)
   - [`RollingMomentum`](@ref)
   - [`Reversal`](@ref)
 """
@@ -292,7 +292,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    RollingMax(; window::Integer) -> RollingMax
+    RollingMaximum(; window::Integer) -> RollingMaximum
 
 Keywords correspond to the struct's fields. `window` takes no default, because it depends on the data frequency. For example, `21` is one month of daily observations, and [`MaxReturn`](@ref) gives that default.
 
@@ -303,8 +303,8 @@ Keywords correspond to the struct's fields. `window` takes no default, because i
 # Examples
 
 ```jldoctest
-julia> RollingMax(; window = 21)
-RollingMax
+julia> RollingMaximum(; window = 21)
+RollingMaximum
   window ┴ Int64: 21
 ```
 
@@ -316,22 +316,22 @@ RollingMax
   - [`MaxReturn`](@ref)
   - [`rolling_window_max`](@ref)
 """
-@concrete struct RollingMax <: AbstractDescriptorEstimator
+@concrete struct RollingMaximum <: AbstractDescriptorEstimator
     """
     $(field_dict[:window_roll])
     """
     window
-    function RollingMax(window::Integer)
+    function RollingMaximum(window::Integer)
         assert_gt0(window, :window)
         return new{typeof(window)}(window)
     end
 end
-function RollingMax(; window::Integer)::RollingMax
-    return RollingMax(window)
+function RollingMaximum(; window::Integer)::RollingMaximum
+    return RollingMaximum(window)
 end
 """
     descriptor(de::RollingLogReturn, rd::ReturnsResult) -> Matrix{<:Real}
-    descriptor(de::RollingMax, rd::ReturnsResult) -> Matrix{<:Real}
+    descriptor(de::RollingMaximum, rd::ReturnsResult) -> Matrix{<:Real}
 
 Compute a rolling Descriptor of the return path.
 
@@ -341,7 +341,7 @@ Both methods read the returns of `rd.X` and the active mask of the Asset Panel, 
 
  1. Read the returns and the Asset Panel through [`descriptor_returns`](@ref), which refuses an infinite return.
  2. For [`RollingLogReturn`](@ref), refuse a return at or below `-1` through [`assert_log_returns`](@ref). Then take the cumulative sums of `log1p` of the returns and of the active mask along the observations. A missing return adds zero. The window of observation `t` runs from `t - skip - window + 1` to `t - skip`, and its sum is one difference of the cumulative sums. Where the active count of the window equals `window`, write that sum multiplied by `sign`, or `expm1` of that product when `exponentiate` is set.
- 3. For [`RollingMax`](@ref), scan the window of each observation through [`rolling_window_max`](@ref). It gives the largest return that is not missing where every observation of the window is active and one return exists.
+ 3. For [`RollingMaximum`](@ref), scan the window of each observation through [`rolling_window_max`](@ref). It gives the largest return that is not missing where every observation of the window is active and one return exists.
  4. Write `NaN` into every inactive cell through [`descriptor_active_fill!`](@ref).
 
 # Arguments
@@ -381,7 +381,7 @@ julia> descriptor(Reversal(; window = 2), rd)
   -0.076961    -0.1441
    0.0565704   -0.0487902
 
-julia> descriptor(RollingMax(; window = 2), rd)
+julia> descriptor(RollingMaximum(; window = 2), rd)
 4×2 Matrix{Float64}:
  NaN     NaN
    0.2     0.1
@@ -393,7 +393,7 @@ julia> descriptor(RollingMax(; window = 2), rd)
 
   - [`AbstractDescriptorEstimator`](@ref)
   - [`RollingLogReturn`](@ref)
-  - [`RollingMax`](@ref)
+  - [`RollingMaximum`](@ref)
   - [`descriptor_returns`](@ref)
   - [`assert_log_returns`](@ref)
   - [`rolling_window_max`](@ref)
@@ -425,7 +425,7 @@ function descriptor(de::RollingLogReturn, rd::ReturnsResult)::Matrix{<:Real}
     descriptor_active_fill!(D, pnl)
     return D
 end
-function descriptor(de::RollingMax, rd::ReturnsResult)::Matrix{<:Real}
+function descriptor(de::RollingMaximum, rd::ReturnsResult)::Matrix{<:Real}
     X, pnl = descriptor_returns(rd)
     amsk = pnl.amsk
     T, N = size(X)
@@ -440,7 +440,7 @@ end
 function lookback(de::RollingLogReturn)::Integer
     return de.skip + de.window
 end
-function lookback(de::RollingMax)::Integer
+function lookback(de::RollingMaximum)::Integer
     return de.window
 end
 """
@@ -868,7 +868,7 @@ end
 
 Folds the last `m` observations of a [`ReturnsResult`](@ref) into every Descriptor of an Exposure Estimator that carries a state, on the carry fold of a [`CrossSectionalFactorPrior`](@ref).
 
-The generic method returns the estimator as it is twice: it carries no state. A Descriptor folds the observations with [`descriptor_step`](@ref) when that verb answers a step, as it does for a [`RollingLogReturn`](@ref), an [`EWMean`](@ref), an [`EWVolumeRatio`](@ref), a [`DaysToCover`](@ref), the lag Descriptors, the volatility Descriptors whose `ce` folds and the exponentially weighted beta Descriptors, and [`descriptor_carried`](@ref) reads the answer. Every other Descriptor answers `nothing`, and stays as it is. The [`CompositeExposure`](@ref) method folds each of its Descriptors. The [`ObservedExposure`](@ref) method folds the member that it wraps, so an observed factor folds its Descriptors as an estimated one does. The [`DescriptorScores`](@ref) method folds each Descriptor of the scores of a Return Forecast the same way, so the code of the batch fit scores the new observations.
+The generic method returns the estimator as it is twice: it carries no state. A Descriptor folds the observations with [`descriptor_step`](@ref) when that verb answers a step, as it does for a [`RollingLogReturn`](@ref), an [`ExpWeightedMean`](@ref), an [`ExpWeightedVolumeRatio`](@ref), a [`DaysToCover`](@ref), the lag Descriptors, the volatility Descriptors whose `ce` folds and the exponentially weighted beta Descriptors, and [`descriptor_carried`](@ref) reads the answer. Every other Descriptor answers `nothing`, and stays as it is. The [`CompositeExposure`](@ref) method folds each of its Descriptors. The [`ObservedExposure`](@ref) method folds the member that it wraps, so an observed factor folds its Descriptors as an estimated one does. The [`DescriptorScores`](@ref) method folds each Descriptor of the scores of a Return Forecast the same way, so the code of the batch fit scores the new observations.
 
 # Arguments
 
@@ -922,11 +922,11 @@ function descriptor_carried(::AbstractDescriptorEstimator,
 end
 """
     carry_lookback(x)
-    carry_lookback(::Union{RollingLogReturn, EWMean, EWVolumeRatio, DaysToCover, GrowthRate,
+    carry_lookback(::Union{RollingLogReturn, ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover, GrowthRate,
                            ChangeToScale, ChangeInIntensity,
-                           EWVolatility{<:RegimeAdjustedExpWeightedVariance},
-                           EWResidualVolatility{<:Any, <:RegimeAdjustedExpWeightedVariance},
-                           EWBeta, EWMacroSensitivity, EWDownsideBeta})
+                           ExpWeightedVolatility{<:RegimeAdjustedExpWeightedVariance},
+                           ExpWeightedResidualVolatility{<:Any, <:RegimeAdjustedExpWeightedVariance},
+                           ExpWeightedBeta, ExpWeightedMacroSensitivity, ExpWeightedDownsideBeta})
     carry_lookback(xe::CompositeExposure)
     carry_lookback(xe::ObservedExposure)
     carry_lookback(pe::CrossSectionalFactorPrior)
@@ -936,7 +936,7 @@ end
 
 Returns the number of panel rows that an estimator reads to give the Factor Exposure of one new observation on the carry fold of a [`CrossSectionalFactorPrior`](@ref), or `nothing` for every row.
 
-A Descriptor that carries a state, as [`descriptor_carry`](@ref) folds it, reads the new observation alone, so a [`RollingLogReturn`](@ref), an [`EWMean`](@ref), an [`EWVolumeRatio`](@ref), a [`DaysToCover`](@ref), the lag Descriptors [`GrowthRate`](@ref), [`ChangeToScale`](@ref) and [`ChangeInIntensity`](@ref), the exponentially weighted beta Descriptors [`EWBeta`](@ref), [`EWMacroSensitivity`](@ref) and [`EWDownsideBeta`](@ref), and an [`EWVolatility`](@ref) or an [`EWResidualVolatility`](@ref) whose `ce` is a [`RegimeAdjustedExpWeightedVariance`](@ref) answer one. A volatility Descriptor with any other `ce` carries no state, so it answers its [`lookback`](@ref). A [`CompositeExposure`](@ref) answers it over its Descriptors, an [`ObservedExposure`](@ref) answers the member that it wraps, and a Return Forecast with Descriptor Scores over the Descriptors of its scores. Every other estimator answers its [`lookback`](@ref), and a vector answers the largest one of its members, or `nothing` when one member answers `nothing`. A [`CrossSectionalFactorPrior`](@ref) answers the look-back of its factors on the carry fold, as [`cross_sectional_lookback`](@ref) counts it, and [`cross_sectional_carry_rows`](@ref) reads it.
+A Descriptor that carries a state, as [`descriptor_carry`](@ref) folds it, reads the new observation alone, so a [`RollingLogReturn`](@ref), an [`ExpWeightedMean`](@ref), an [`ExpWeightedVolumeRatio`](@ref), a [`DaysToCover`](@ref), the lag Descriptors [`GrowthRate`](@ref), [`ChangeToScale`](@ref) and [`ChangeInIntensity`](@ref), the exponentially weighted beta Descriptors [`ExpWeightedBeta`](@ref), [`ExpWeightedMacroSensitivity`](@ref) and [`ExpWeightedDownsideBeta`](@ref), and an [`ExpWeightedVolatility`](@ref) or an [`ExpWeightedResidualVolatility`](@ref) whose `ce` is a [`RegimeAdjustedExpWeightedVariance`](@ref) answer one. A volatility Descriptor with any other `ce` carries no state, so it answers its [`lookback`](@ref). A [`CompositeExposure`](@ref) answers it over its Descriptors, an [`ObservedExposure`](@ref) answers the member that it wraps, and a Return Forecast with Descriptor Scores over the Descriptors of its scores. Every other estimator answers its [`lookback`](@ref), and a vector answers the largest one of its members, or `nothing` when one member answers `nothing`. A [`CrossSectionalFactorPrior`](@ref) answers the look-back of its factors on the carry fold, as [`cross_sectional_lookback`](@ref) counts it, and [`cross_sectional_carry_rows`](@ref) reads it.
 
 # Arguments
 
@@ -954,12 +954,13 @@ A Descriptor that carries a state, as [`descriptor_carry`](@ref) folds it, reads
 function carry_lookback(x)::Option{<:Integer}
     return lookback(x)
 end
-function carry_lookback(::Union{RollingLogReturn, EWMean, EWVolumeRatio, DaysToCover,
-                                GrowthRate, ChangeToScale, ChangeInIntensity,
-                                EWVolatility{<:RegimeAdjustedExpWeightedVariance},
-                                EWResidualVolatility{<:Any,
-                                                     <:RegimeAdjustedExpWeightedVariance},
-                                EWBeta, EWMacroSensitivity, EWDownsideBeta})::Integer
+function carry_lookback(::Union{RollingLogReturn, ExpWeightedMean, ExpWeightedVolumeRatio,
+                                DaysToCover, GrowthRate, ChangeToScale, ChangeInIntensity,
+                                ExpWeightedVolatility{<:RegimeAdjustedExpWeightedVariance},
+                                ExpWeightedResidualVolatility{<:Any,
+                                                              <:RegimeAdjustedExpWeightedVariance},
+                                ExpWeightedBeta, ExpWeightedMacroSensitivity,
+                                ExpWeightedDownsideBeta})::Integer
     return 1
 end
 function carry_lookback(ests::AbstractVector)::Option{<:Integer}
@@ -1058,7 +1059,7 @@ function Reversal(; window::Integer = 21, skip::Integer = 0, sign::Real = -1,
                             exponentiate = exponentiate)
 end
 """
-    MaxReturn(; window::Integer = 21) -> RollingMax
+    MaxReturn(; window::Integer = 21) -> RollingMaximum
 
 Maximum return over one month.
 
@@ -1070,30 +1071,30 @@ This is the lottery demand Descriptor at the horizon of its source. An asset who
 
 # Validation
 
-  - The validation of [`RollingMax`](@ref).
+  - The validation of [`RollingMaximum`](@ref).
 
 # Returns
 
-  - `de::RollingMax`: The estimator, with the window fixed.
+  - `de::RollingMaximum`: The estimator, with the window fixed.
 
 # Examples
 
 ```jldoctest
 julia> MaxReturn()
-RollingMax
+RollingMaximum
   window ┴ Int64: 21
 ```
 
 # Related
 
-  - [`RollingMax`](@ref)
+  - [`RollingMaximum`](@ref)
   - [`descriptor`](@ref)
   - [`RollingMomentum`](@ref)
   - [`Reversal`](@ref)
 """
-function MaxReturn(; window::Integer = 21)::RollingMax
-    return RollingMax(; window = window)
+function MaxReturn(; window::Integer = 21)::RollingMaximum
+    return RollingMaximum(; window = window)
 end
 
-export RollingLogReturn, RollingMax, RollingMomentum, Reversal, MaxReturn
+export RollingLogReturn, RollingMaximum, RollingMomentum, Reversal, MaxReturn
 public descriptor_step, carry_lookback

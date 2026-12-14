@@ -13,7 +13,7 @@ A subtype implements one method for [`TylerShrinkage`](@ref):
 
 With no fixed centre, the fit does not call the method of [`ConditionNumberIntensity`](@ref). That method returns the intensity at the pilot centre, where the shape of the fit with the joint location can fail to exist. The rule of the field `joint_fit` gives the intensity of the fit, see [`AbstractJointFitRule`](@ref).
 
-A rule that [`MCDShrinkage`](@ref) can also hold subtypes [`AbstractSubsetShrinkageIntensity`](@ref).
+A rule that [`MinimumCovarianceDeterminantShrinkage`](@ref) can also hold subtypes [`AbstractSubsetShrinkageIntensity`](@ref).
 
 # Related
 
@@ -28,7 +28,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the shrinkage rules that can also read the scatter of one subset of the observations.
 
-[`MCDShrinkage`](@ref) takes these rules, because the minimum covariance determinant shrinks the scatter of a subset. [`TylerShrinkage`](@ref) takes them too.
+[`MinimumCovarianceDeterminantShrinkage`](@ref) takes these rules, because the minimum covariance determinant shrinks the scatter of a subset. [`TylerShrinkage`](@ref) takes them too.
 
 # Interfaces
 
@@ -40,7 +40,7 @@ A subtype implements the method of [`AbstractRobustShrinkageIntensity`](@ref), a
 
   - [`ConditionNumberIntensity`](@ref)
   - [`SphericityIntensity`](@ref)
-  - [`MCDShrinkage`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
 """
 abstract type AbstractSubsetShrinkageIntensity <: AbstractRobustShrinkageIntensity end
 """
@@ -52,7 +52,7 @@ A [`TylerShrinkage`](@ref) with no fixed centre solves the location with the sha
 
 At that intensity the fit with the joint location can fail in two ways. With [`PenalisedShrinkage`](@ref), the intensity can be at or below the bound of that fit, with no more observations than assets, or with unequal weights. The shape then does not exist, see [`tyler_intensity_bound`](@ref). Above that bound, the location can approach an observation, and the fit becomes singular, converges on the observation, or does not converge. A location on observations, where the data do not put it, is a failed fit, see [`vertex_fit`](@ref).
 
-The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for both cases. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which the joint fit converges. [`FixPilotCentre`](@ref) keeps the intensity and fits the shape at the pilot centre. [`BisectJointFit`](@ref) reads the joint fit at each step of its search. `joint_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) when the joint fit fails at the intensity. A fixed centre, and [`MCDShrinkage`](@ref), do not read the rule.
+The field `joint_fit` of [`ConditionNumberIntensity`](@ref) holds the rule for both cases. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which the joint fit converges. [`FixPilotCentre`](@ref) keeps the intensity and fits the shape at the pilot centre. [`BisectJointFit`](@ref) reads the joint fit at each step of its search. `joint_fit = nothing` skips the rule: the fit raises a [`SingularFitError`](@ref) when the joint fit fails at the intensity. A fixed centre, and [`MinimumCovarianceDeterminantShrinkage`](@ref), do not read the rule.
 
 # Interfaces
 
@@ -186,7 +186,7 @@ ConditionNumberIntensity
 
   - [`AbstractSubsetShrinkageIntensity`](@ref)
   - [`AbstractJointFitRule`](@ref)
-  - [`MCDShrinkage`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
   - [`TylerShrinkage`](@ref)
 
 # References
@@ -229,7 +229,7 @@ Takes the shrinkage intensity of the smallest mean squared error, from a robust 
 
 The sphericity ``\\gamma`` is the mean of the squares of the eigenvalues over the square of their mean. It is one when the scatter is a multiple of the target. [ollila2019](@cite) estimates it from the spatial signs of the data, so an outlier has the influence of one direction and not of its size. This library takes the signs about the coordinatewise median, and that work takes them about the spatial median.
 
-For [`MCDShrinkage`](@ref) the intensity is the optimum at the normal model, with the count of the subset. The signs come from every observation, because a subset of the nearest observations is more spherical than the data. For [`TylerShrinkage`](@ref) it is the optimum of [ollila2021](@cite) for the shape of Tyler's M-estimator, which holds over the elliptical distributions.
+For [`MinimumCovarianceDeterminantShrinkage`](@ref) the intensity is the optimum at the normal model, with the count of the subset. The signs come from every observation, because a subset of the nearest observations is more spherical than the data. For [`TylerShrinkage`](@ref) it is the optimum of [ollila2021](@cite) for the shape of Tyler's M-estimator, which holds over the elliptical distributions.
 
 # Mathematical definition
 
@@ -259,7 +259,7 @@ SphericityIntensity()
 # Related
 
   - [`AbstractSubsetShrinkageIntensity`](@ref)
-  - [`MCDShrinkage`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
   - [`TylerShrinkage`](@ref)
 
 # References
@@ -461,9 +461,9 @@ struct PenalisedShrinkage <: AbstractTylerShrinkageAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Shrinks the scatter of each subset of an [`MCDCovariance`](@ref) to a target, so the fit exists with fewer observations than assets.
+Shrinks the scatter of each subset of a [`MinimumCovarianceDeterminant`](@ref) to a target, so the fit exists with fewer observations than assets.
 
-[`MCDCovariance`](@ref) holds it in the field `shr`. The fit is then the minimum regularised covariance determinant of [boudt2020](@cite): the subset whose shrunk scatter has the smallest determinant. The target does not change in the search.
+[`MinimumCovarianceDeterminant`](@ref) holds it in the field `shr`. The fit is then the minimum regularised covariance determinant of [boudt2020](@cite): the subset whose shrunk scatter has the smallest determinant. The target does not change in the search.
 
 The target `tgt` is a covariance matrix in the units of the data. A rule of [`CovarianceShrinkageTarget`](@ref) reads a robust pilot: the robust variances of the assets on the diagonal, and the sine transform of the Kendall correlations off it. The default [`DiagonalTarget`](@ref) is the diagonal of the robust variances, the identity target of [boudt2020](@cite) on its standardised data. [`ConstantCorrelationTarget`](@ref) is its equicorrelation target.
 
@@ -475,10 +475,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    MCDShrinkage(;
+    MinimumCovarianceDeterminantShrinkage(;
         tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
         intensity::TD{<:Union{Number, AbstractSubsetShrinkageIntensity}} = ConditionNumberIntensity()
-    ) -> MCDShrinkage
+    ) -> MinimumCovarianceDeterminantShrinkage
 
 Keywords correspond to the struct's fields. A field typed [`TD`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref).
 
@@ -496,15 +496,15 @@ Each entry of a schedule meets the rules, see [`assert_time_dependent_substituti
 # Examples
 
 ```jldoctest
-julia> MCDShrinkage(; intensity = 0.2)
-MCDShrinkage
+julia> MinimumCovarianceDeterminantShrinkage(; intensity = 0.2)
+MinimumCovarianceDeterminantShrinkage
         tgt ┼ DiagonalTarget()
   intensity ┴ Float64: 0.2
 ```
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`ConditionNumberIntensity`](@ref)
   - [`SphericityIntensity`](@ref)
   - [`CovarianceShrinkageTarget`](@ref)
@@ -514,7 +514,7 @@ MCDShrinkage
 
   - $(ref_dict[:boudt2020]) Sections 2.2 and 2.4.
 """
-@concrete struct MCDShrinkage <: AbstractEstimator
+@concrete struct MinimumCovarianceDeterminantShrinkage <: AbstractEstimator
     """
     $(field_dict[:mutgt]) A rule of [`CovarianceShrinkageTarget`](@ref), or a fixed positive definite matrix in the units of the data.
     """
@@ -523,20 +523,24 @@ MCDShrinkage
     $(field_dict[:rob_intensity])
     """
     intensity
-    function MCDShrinkage(tgt::TD{<:CovarianceShrinkageTarget},
-                          intensity::TD{<:Union{Number, AbstractSubsetShrinkageIntensity}})
+    function MinimumCovarianceDeterminantShrinkage(tgt::TD{<:CovarianceShrinkageTarget},
+                                                   intensity::TD{<:Union{Number,
+                                                                         AbstractSubsetShrinkageIntensity}})
         assert_shrinkage_target(tgt)
         assert_closed_unit_interval(intensity, :intensity)
-        assert_time_dependent_substitution(MCDShrinkage, (; tgt, intensity),
-                                           time_dependent_field_defaults(MCDShrinkage))
+        assert_time_dependent_substitution(MinimumCovarianceDeterminantShrinkage,
+                                           (; tgt, intensity),
+                                           time_dependent_field_defaults(MinimumCovarianceDeterminantShrinkage))
         return new{typeof(tgt), typeof(intensity)}(tgt, intensity)
     end
 end
-function MCDShrinkage(; tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
-                      intensity::TD{<:Union{Number, AbstractSubsetShrinkageIntensity}} = ConditionNumberIntensity())::MCDShrinkage
-    return MCDShrinkage(tgt, intensity)
+function MinimumCovarianceDeterminantShrinkage(;
+                                               tgt::TD{<:CovarianceShrinkageTarget} = DiagonalTarget(),
+                                               intensity::TD{<:Union{Number,
+                                                                     AbstractSubsetShrinkageIntensity}} = ConditionNumberIntensity())::MinimumCovarianceDeterminantShrinkage
+    return MinimumCovarianceDeterminantShrinkage(tgt, intensity)
 end
-function time_dependent_field_defaults(::Type{<:MCDShrinkage})::NamedTuple
+function time_dependent_field_defaults(::Type{<:MinimumCovarianceDeterminantShrinkage})::NamedTuple
     return (; tgt = DiagonalTarget(), intensity = ConditionNumberIntensity())
 end
 """
@@ -598,7 +602,7 @@ TylerShrinkage
   - [`SphericityIntensity`](@ref)
   - [`ConditionNumberIntensity`](@ref)
   - [`CovarianceShrinkageTarget`](@ref)
-  - [`MCDShrinkage`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
 
 # References
 
@@ -648,7 +652,7 @@ function time_dependent_field_defaults(::Type{<:TylerShrinkage})::NamedTuple
             intensity = OracleIntensity(), n_steps = 10)
 end
 """
-    port_opt_view(shr::Union{MCDShrinkage{<:Union{MatNum, TimeDependent}},
+    port_opt_view(shr::Union{MinimumCovarianceDeterminantShrinkage{<:Union{MatNum, TimeDependent}},
                              TylerShrinkage{<:Any, <:Union{MatNum, TimeDependent}}}, i, args...)
 
 Restricts the fixed target of a robust shrinkage to the assets `i`.
@@ -663,15 +667,16 @@ A fixed target is an asset-by-asset matrix, so the method slices it on both axes
 
 # Returns
 
-  - `shr::Union{MCDShrinkage, TylerShrinkage}`: The shrinkage restricted to the assets `i`.
+  - `shr::Union{MinimumCovarianceDeterminantShrinkage, TylerShrinkage}`: The shrinkage restricted to the assets `i`.
 
 # Related
 
-  - [`MCDShrinkage`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
   - [`TylerShrinkage`](@ref)
   - [`nothing_scalar_array_view`](@ref)
 """
-function port_opt_view(shr::Union{MCDShrinkage{<:Union{MatNum, TimeDependent}},
+function port_opt_view(shr::Union{MinimumCovarianceDeterminantShrinkage{<:Union{MatNum,
+                                                                                TimeDependent}},
                                   TylerShrinkage{<:Any, <:Union{MatNum, TimeDependent}}}, i,
                        args...)
     return rebuild_struct(shr, (; tgt = nothing_scalar_array_view(shr.tgt, i)))
@@ -697,7 +702,7 @@ Builds the target of a shrunk robust scatter from the robust pilot, and refuses 
 # Related
 
   - [`shrinkage_target`](@ref)
-  - [`MCDShrinkage`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
   - [`TylerShrinkage`](@ref)
 """
 function robust_target(tgt::CovarianceShrinkageTarget, pilot::MatNum)
@@ -823,7 +828,7 @@ function robust_outliers(::Number, d2::VecNum, ::Integer, q::Number)
 end
 
 export ConditionNumberIntensity, SphericityIntensity, OracleIntensity, AsymptoticIntensity,
-       TraceNormalisedShrinkage, PenalisedShrinkage, MCDShrinkage, TylerShrinkage,
-       ClimbJointFit, FixPilotCentre, BisectJointFit
+       TraceNormalisedShrinkage, PenalisedShrinkage, MinimumCovarianceDeterminantShrinkage,
+       TylerShrinkage, ClimbJointFit, FixPilotCentre, BisectJointFit
 public AbstractRobustShrinkageIntensity, AbstractSubsetShrinkageIntensity,
        AbstractTylerShrinkageAlgorithm, AbstractJointFitRule

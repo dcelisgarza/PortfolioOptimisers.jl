@@ -9,7 +9,7 @@ The rules are for a [`NormalUncertaintySet`](@ref). The shape of the covariance 
 
 ## `diagonal_sigma_shape`
 
-  - `diagonal_sigma_shape(dc::AbstractDiagonalConstruction, pdm::Option{<:AbstractPosdefEstimator}, sigma_mu::MatNum, sigma::MatNum, T::Number) -> LinearAlgebra.Diagonal`: Returns the diagonal covariance shape, ``N^{2} \\times N^{2}``, with non-negative entries.
+  - `diagonal_sigma_shape(dc::AbstractDiagonalConstruction, pdm::Option{<:AbstractPositiveDefiniteEstimator}, sigma_mu::MatNum, sigma::MatNum, T::Number) -> LinearAlgebra.Diagonal`: Returns the diagonal covariance shape, ``N^{2} \\times N^{2}``, with non-negative entries.
 
 # Related
 
@@ -140,7 +140,7 @@ $(DocStringExtensions.FIELDS)
         rng::Random.AbstractRNG = Random.default_rng(),
         seed::Option{<:Integer} = nothing,
         ens::Option{<:Number} = nothing,
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         dc::AbstractDiagonalConstruction = DiagonalOfShape(),
         kwargs::NamedTuple = (;),
     ) -> NormalUncertaintySet
@@ -168,7 +168,7 @@ NormalUncertaintySet
          │              │      │   alg ┼ FullMoment()
          │              │      │     w ┴ nothing
          │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ Posdef
+         │              │      │     pdm ┼ PositiveDefinite
          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
          │              │      │      dn ┼ nothing
@@ -186,7 +186,7 @@ NormalUncertaintySet
      rng ┼ Random.TaskLocalRNG: Random.TaskLocalRNG()
     seed ┼ nothing
      ens ┼ nothing
-     pdm ┼ Posdef
+     pdm ┼ PositiveDefinite
          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
          │   kwargs ┴ @NamedTuple{}: NamedTuple()
       dc ┼ DiagonalOfShape()
@@ -253,7 +253,7 @@ NormalUncertaintySet
                                   alg::AbstractUncertaintySetAlgorithm, n_sim::Integer,
                                   q::Number, rng::Random.AbstractRNG,
                                   seed::Option{<:Integer}, ens::Option{<:Number},
-                                  pdm::Option{<:AbstractPosdefEstimator},
+                                  pdm::Option{<:AbstractPositiveDefiniteEstimator},
                                   dc::AbstractDiagonalConstruction, kwargs::NamedTuple)
         @argcheck(zero(n_sim) < n_sim, DomainError(n_sim, "n_sim must be > 0"))
         assert_resource_cap(n_sim, RESOURCE_LIMITS[].max_n_sim, :n_sim, :max_n_sim)
@@ -278,7 +278,7 @@ function NormalUncertaintySet(;
                               rng::Random.AbstractRNG = Random.default_rng(),
                               seed::Option{<:Integer} = nothing,
                               ens::Option{<:Number} = nothing,
-                              pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+                              pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                               dc::AbstractDiagonalConstruction = DiagonalOfShape(),
                               kwargs::NamedTuple = (;))::NormalUncertaintySet
     return NormalUncertaintySet(pe, alg, n_sim, q, rng, seed, ens, pdm, dc, kwargs)
@@ -477,7 +477,8 @@ Where:
 
   - $(ref_dict[:cajas2025]) Equations 11.16 and 11.24. $(ref_dict[:no_original_source])
 """
-function mu_asymptotic_cov(pdm::Option{<:AbstractPosdefEstimator}, sigma::MatNum, T::Number)
+function mu_asymptotic_cov(pdm::Option{<:AbstractPositiveDefiniteEstimator}, sigma::MatNum,
+                           T::Number)
     sigma_mu = sigma / T
     posdef!(pdm, sigma_mu)
     return sigma_mu
@@ -538,17 +539,17 @@ A set with `diagonal = true` keeps this diagonal under [`DiagonalOfShape`](@ref)
 
   - $(ref_dict[:magnus1979]) Section 4, Corollary 4.2.
 """
-function sigma_asymptotic_cov(pdm::Option{<:AbstractPosdefEstimator}, sigma_mu::MatNum,
-                              sigma::MatNum, T::Number)
+function sigma_asymptotic_cov(pdm::Option{<:AbstractPositiveDefiniteEstimator},
+                              sigma_mu::MatNum, sigma::MatNum, T::Number)
     K = commutation_matrix(sigma)
     sigma_sigma = T * (LinearAlgebra.I + K) * kron(sigma_mu, sigma_mu)
     posdef!(pdm, sigma_sigma)
     return sigma_sigma
 end
 """
-    diagonal_sigma_shape(::DiagonalOfShape, pdm::Option{<:AbstractPosdefEstimator},
+    diagonal_sigma_shape(::DiagonalOfShape, pdm::Option{<:AbstractPositiveDefiniteEstimator},
                          sigma_mu::MatNum, sigma::MatNum, T::Number)
-    diagonal_sigma_shape(::ShapeOfDiagonal, ::Option{<:AbstractPosdefEstimator},
+    diagonal_sigma_shape(::ShapeOfDiagonal, ::Option{<:AbstractPositiveDefiniteEstimator},
                          sigma_mu::MatNum, ::MatNum, T::Number)
 
 Returns the diagonal covariance shape of a [`NormalUncertaintySet`](@ref) under the rule that `dc` names.
@@ -578,11 +579,13 @@ Returns the diagonal covariance shape of a [`NormalUncertaintySet`](@ref) under 
   - [`sigma_asymptotic_cov`](@ref)
   - [`normal_sigma_shape`](@ref)
 """
-function diagonal_sigma_shape(::DiagonalOfShape, pdm::Option{<:AbstractPosdefEstimator},
+function diagonal_sigma_shape(::DiagonalOfShape,
+                              pdm::Option{<:AbstractPositiveDefiniteEstimator},
                               sigma_mu::MatNum, sigma::MatNum, T::Number)
     return LinearAlgebra.Diagonal(sigma_asymptotic_cov(pdm, sigma_mu, sigma, T))
 end
-function diagonal_sigma_shape(::ShapeOfDiagonal, ::Option{<:AbstractPosdefEstimator},
+function diagonal_sigma_shape(::ShapeOfDiagonal,
+                              ::Option{<:AbstractPositiveDefiniteEstimator},
                               sigma_mu::MatNum, ::MatNum, T::Number)
     d = LinearAlgebra.diag(sigma_mu)
     N = length(d)
@@ -1257,7 +1260,7 @@ Fits the ellipsoidal sets of the mean and the covariance under normal returns, w
 
 This is the prior-result method of the verb, and only a set whose `pe` is `nothing` has it. Inside an optimiser, `pr` is the prior that the optimiser solves on. So the set and the objective have the same centre, and the set folds with that prior under the online step. Outside an optimiser, the caller gives `prior(pe, X)`. The returns-data method of the same verb fits the prior of the set through [`ucs_prior`](@ref), and then it calls this method. So the two routes use the same body.
 
-This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSqKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs. The two routes build the same shapes, so they differ only in the radius.
+This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSquaredKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs. The two routes build the same shapes, so they differ only in the radius.
 
 # Mathematical definition
 
@@ -1411,7 +1414,7 @@ Fits the ellipsoidal set of the mean under normal returns, with a radius that re
 
 This is the prior-result method of the verb, and only a set whose `pe` is `nothing` has it. Inside an optimiser, `pr` is the prior that the optimiser solves on. So the set and the objective have the same centre, and the set folds with that prior under the online step. Outside an optimiser, the caller gives `prior(pe, X)`. The returns-data method of the same verb fits the prior of the set through [`ucs_prior`](@ref), and then it calls this method. So the two routes use the same body.
 
-The shape matrix is ``\\hat{\\mathbf{\\Sigma}} / T``, the asymptotic covariance of the mean that [`mu_asymptotic_cov`](@ref) builds. This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSqKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs, and it builds the same shape.
+The shape matrix is ``\\hat{\\mathbf{\\Sigma}} / T``, the asymptotic covariance of the mean that [`mu_asymptotic_cov`](@ref) builds. This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSquaredKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs, and it builds the same shape.
 
 # Mathematical definition
 
@@ -1557,7 +1560,7 @@ Fits the ellipsoidal set of the covariance under normal returns, with a radius t
 
 This is the prior-result method of the verb, and only a set whose `pe` is `nothing` has it. Inside an optimiser, `pr` is the prior that the optimiser solves on. So the set and the objective have the same centre, and the set folds with that prior under the online step. Outside an optimiser, the caller gives `prior(pe, X)`. The returns-data method of the same verb fits the prior of the set through [`ucs_prior`](@ref), and then it calls this method. So the two routes use the same body.
 
-This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSqKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs. The two routes build the same shapes, so they differ only in the radius.
+This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSquaredKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs. The two routes build the same shapes, so they differ only in the radius.
 
 # Mathematical definition
 
@@ -1704,7 +1707,7 @@ Fits the norm-ball sets of the mean and the covariance under normal returns, wit
 
 This is the prior-result method of the verb, and only a set whose `pe` is `nothing` has it. Inside an optimiser, `pr` is the prior that the optimiser solves on. So the set and the objective have the same centre, and the set folds with that prior under the online step. Outside an optimiser, the caller gives `prior(pe, X)`. The returns-data method of the same verb fits the prior of the set through [`ucs_prior`](@ref), and then it calls this method. So the two routes use the same body.
 
-This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSqKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs. The two routes build the same maps, so they differ only in the radius.
+This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSquaredKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs. The two routes build the same maps, so they differ only in the radius.
 
 # Algorithm
 
@@ -1832,7 +1835,7 @@ Fits the norm-ball set of the mean under normal returns, with a radius that read
 
 This is the prior-result method of the verb, and only a set whose `pe` is `nothing` has it. Inside an optimiser, `pr` is the prior that the optimiser solves on. So the set and the objective have the same centre, and the set folds with that prior under the online step. Outside an optimiser, the caller gives `prior(pe, X)`. The returns-data method of the same verb fits the prior of the set through [`ucs_prior`](@ref), and then it calls this method. So the two routes use the same body.
 
-This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSqKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs, and builds the same map.
+This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSquaredKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs, and builds the same map.
 
 # Algorithm
 
@@ -1954,7 +1957,7 @@ Fits the norm-ball set of the covariance under normal returns, with a radius tha
 
 This is the prior-result method of the verb, and only a set whose `pe` is `nothing` has it. Inside an optimiser, `pr` is the prior that the optimiser solves on. So the set and the objective have the same centre, and the set folds with that prior under the online step. Outside an optimiser, the caller gives `prior(pe, X)`. The returns-data method of the same verb fits the prior of the set through [`ucs_prior`](@ref), and then it calls this method. So the two routes use the same body.
 
-This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSqKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs, and builds the same map.
+This method draws no sample. It is the method for each radius algorithm that reads no sample, which is [`ChiSquaredKUncertaintyAlgorithm`](@ref), [`GeneralKUncertaintyAlgorithm`](@ref) or a plain number. The method for [`NormalKUncertaintyAlgorithm`](@ref) draws the sample that the empirical radius needs, and builds the same map.
 
 # Algorithm
 

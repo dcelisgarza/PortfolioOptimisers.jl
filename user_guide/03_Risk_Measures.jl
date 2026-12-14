@@ -388,7 +388,7 @@ x = pr.X * w
 In an optimiser, `alg2` picks how the model writes ``\bar{D}``, which is an ordered weighted
 average of the returns. [`SortingNetworkOrderedWeightsArray`](@ref) is the default,
 [`ExactOrderedWeightsArray`](@ref) is the assignment form, and
-[`IneqBrownianDistanceVariance`](@ref) and [`NormOneConeBrownianDistanceVariance`](@ref) write one
+[`InequalityBrownianDistanceVariance`](@ref) and [`NormOneConeBrownianDistanceVariance`](@ref) write one
 variable for each pair of days. All four state the same problem. The
 [Brownian distance example](@ref example-browniandistancevariance-and-varianceskewkurtosis)
 compares them.

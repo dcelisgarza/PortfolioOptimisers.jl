@@ -1407,7 +1407,7 @@ The method that Julia selects on the type of `ve` is the algorithm.
   - [`LowerTailDependenceCovariance`](@ref)
   - [`KendallCovariance`](@ref)
   - [`SpearmanCovariance`](@ref)
-  - [`MutualInfoCovariance`](@ref)
+  - [`MutualInformationCovariance`](@ref)
 """
 function variance_observation_weights(ve::Union{SimpleVariance, GeneralCovariance},
                                       X::MatNum; kwargs...)

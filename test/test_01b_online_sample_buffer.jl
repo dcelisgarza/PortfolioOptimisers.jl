@@ -878,9 +878,10 @@ using InteractiveUtils: subtypes
     end
     near(a, b) = isa(a, Tuple) ? all(map(near, a, b)) : isapprox(a, b; rtol = 1e-12)
     covs = (CorrelationCovariance(), DistanceCovariance(), GeodesicShrinkageCovariance(),
-            LowerTailDependenceCovariance(), MutualInfoCovariance(), RankOneCovariance(),
-            WindowedCovariance(; window = 60), GerberCovariance(), GerberIQCovariance(),
-            SmythBrobyCovariance(), KendallCovariance(), SpearmanCovariance())
+            LowerTailDependenceCovariance(), MutualInformationCovariance(),
+            RankOneCovariance(), WindowedCovariance(; window = 60), GerberCovariance(),
+            GerberIQCovariance(), SmythBrobyCovariance(), KendallCovariance(),
+            SpearmanCovariance())
     @testset "$(nameof(typeof(e)))" for e in covs
         o = stepped(e)
         @test isa(o.cache, po.SampleBufferState) && po.supports_partial_fit(o)

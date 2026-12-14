@@ -1,5 +1,5 @@
 ```@meta
-Description = "Exp weighted Return Forecast, private API of PortfolioOptimisers.jl: EWNormalEquations, ew_forecast_weights, ew_forecast_valid, ew_forecast_design, …"
+Description = "Exp weighted Return Forecast, private API of PortfolioOptimisers.jl: ExpWeightedNormalEquations, ew_forecast_weights, ew_forecast_valid, ew_forecast_design, …"
 ```
 
 # Exp weighted Return Forecast: private API
@@ -7,7 +7,7 @@ Description = "Exp weighted Return Forecast, private API of PortfolioOptimisers.
 ## Types
 
 ```@docs
-EWNormalEquations
+ExpWeightedNormalEquations
 ```
 
 ## Functions
@@ -20,6 +20,6 @@ ew_forecast_accumulate!
 ew_forecast_solve
 ew_forecast_state
 ew_forecast_history
-return_forecast_step(rfe::ExpWeightedReturnForecast, P::PanelScores, csfm::CrossSectionalFactorModel, fs::Option{<:EWNormalEquations}, cre::Nothing = nothing)
-return_forecast_result(rfe::ExpWeightedReturnForecast, hist::MatNum, fs::EWNormalEquations)
+return_forecast_step(rfe::ExpWeightedReturnForecast, P::PanelScores, csfm::CrossSectionalFactorModel, fs::Option{<:ExpWeightedNormalEquations}, cre::Nothing = nothing)
+return_forecast_result(rfe::ExpWeightedReturnForecast, hist::MatNum, fs::ExpWeightedNormalEquations)
 ```

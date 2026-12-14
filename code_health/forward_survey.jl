@@ -565,9 +565,9 @@ const RULED_REBUILDS = Dict{Tuple{Symbol, Symbol}, Tuple{String, String}}(#
                                                                               (NO_REBUILD,
                                                                                "`rr` is the `CrossSectionalFactorModel` of `cross_sectional_cached_block`, another type (#2097)"),
                                                                           (:ep_rlvar_anchor,
-                                                                           :RlvarAnchor) =>
+                                                                           :RelativisticValueatRiskAnchor) =>
                                                                               (NO_REBUILD,
-                                                                               "`res` is the `RlvarPrimalMinimum` of `ep_rlvar`, another type (#2097)"),
+                                                                               "`res` is the `RelativisticValueatRiskPrimalMinimum` of `ep_rlvar`, another type (#2097)"),
                                                                           (:set_retcode,
                                                                            :JuMPOptimisationResult) =>
                                                                               ("keep (b)",

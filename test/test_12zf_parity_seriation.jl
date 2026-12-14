@@ -66,9 +66,9 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
     end
     hser(l, bo = OptimalLeafOrder()) = HierarchicalSeriation(;
                                                              cle = ClustersEstimator(;
-                                                                                     alg = HClustAlgorithm(;
-                                                                                                           linkage = l,
-                                                                                                           branchorder = bo)))
+                                                                                     alg = HierarchicalClusteringAlgorithm(;
+                                                                                                                           linkage = l,
+                                                                                                                           branchorder = bo)))
 
     @testset "Checks 1 to 5: the tree, the pinned order, the improvement and the tree order" begin
         for n in (7, 10, 20)
@@ -133,8 +133,8 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
             # and ours finds it. Measured 2.0e-2 to 2.5e-2.
             ser = HierarchicalSeriation(;
                                         cle = ClustersEstimator(;
-                                                                alg = HClustAlgorithm(;
-                                                                                      linkage = lk)))
+                                                                alg = HierarchicalClusteringAlgorithm(;
+                                                                                                      linkage = lk)))
             res = optimise(SchurComplementHierarchicalRiskParity(; ser = ser), rd)
             @test res.ser.order == Int.(vec(load(c, "OurLeaves")))
             @test_broken maximum(abs, res.w .- vec(load(c, "OracleOnOurs"))) <= 5e-5

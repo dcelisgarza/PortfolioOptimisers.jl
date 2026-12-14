@@ -2252,6 +2252,121 @@ A binning algorithm or a bin width rule of a user keeps its unweighted use with 
 - **The compact form registers other entries.** `model[:u_drcvar_1]`, `model[:v_drcvar_1]`, `model[:s_drcvar_1]`, `model[:tu_drcvar_1]`, `model[:tv_drcvar_1]` and the rows `cu_drcvar_`, `cv_drcvar_`, `cu_drcvar_infnorm_`, `cv_drcvar_infnorm_`, `cu_drcvar_lb_` and `cv_drcvar_lb_` are not in the model, so a read of one of them raises a `KeyError`. The model registers `gu_drcvar_` and `gv_drcvar_`, the dual vectors of the two pieces, `e_drcvar_`, the exceedance of the second piece over the first, and the rows `cgu_drcvar_lb_`, `cgu_drcvar_ub_`, `cgv_drcvar_lb_`, `cgv_drcvar_ub_` and `ce_drcvar_`. The drawdown measure takes the same names with `drcdar`, and the gain tail of a range takes the prefix `gain_`, as before. `lb_*`, `tau_*` and the risk expression `drcvar_risk_` or `drcdar_risk_` keep their names. Read the risk with `model[:drcvar_risk_1]` or `expected_risk`, as before.
 - **The weights move at the tolerance of the solver.** An interior-point solver stops at another point of the new programme. On six cases of the test sample at the default tolerances of Clarabel, the largest difference of a weight from the exact optimum of a simplex solve is 2e-8 to 9e-8, against 1e-6 to 3e-5 in the previous release. On a seventh case, with several equal weights, both forms lie within 2e-6 of it.
 
+## From v0.56.7 to v0.57.0
+
+### [Type names are spelled in full words](@id migration-next-explicit-names)
+
+A type name, and the name of a function that builds a preset of a type, such as `ExpWeightedMomentum`, now spells each of its words in full, as the long names of the library already do. The rename changes no field, no keyword and no result. Replace each name in the left column with the name in the middle column.
+
+An acronym that the glossary defines, `MCD`, `EW` or `IC`, keeps an exported alias, in the right column. Code that uses an alias runs unchanged. `MCDCovariance` has no alias of its own name: write `MinimumCovarianceDeterminant`, or its shorter alias `MCDCov`. Every other old name is removed, and a call with it raises an `UndefVarError`.
+
+The names that are the published name of a method keep their form, for example `MMCovariance`, `SCovariance`, `FastMCD`, `DetMCD`, `GerberIQCovariance`, `PCA` and `KFold`.
+
+The table also holds the internal names that a caller reaches as `PortfolioOptimisers.<name>`.
+
+| Before | Now | Alias |
+| --- | --- | --- |
+| `EWMean` | `ExpWeightedMean` | `EWMean` |
+| `EWVolumeRatio` | `ExpWeightedVolumeRatio` | `EWVolumeRatio` |
+| `EWVolatility` | `ExpWeightedVolatility` | `EWVolatility` |
+| `EWResidualVolatility` | `ExpWeightedResidualVolatility` | `EWResidualVolatility` |
+| `EWBeta` | `ExpWeightedBeta` | `EWBeta` |
+| `EWMacroSensitivity` | `ExpWeightedMacroSensitivity` | `EWMacroSensitivity` |
+| `EWDownsideBeta` | `ExpWeightedDownsideBeta` | `EWDownsideBeta` |
+| `EWMeanState` | `ExpWeightedMeanState` | none |
+| `EWVolatilityState` | `ExpWeightedVolatilityState` | none |
+| `EWBetaState` | `ExpWeightedBetaState` | none |
+| `EWMacroSensitivityState` | `ExpWeightedMacroSensitivityState` | none |
+| `EWDownsideBetaState` | `ExpWeightedDownsideBetaState` | none |
+| `EWMoments` | `ExpWeightedMoments` | none |
+| `EWReturnWindow` | `ExpWeightedReturnWindow` | none |
+| `EWBetaShrinkage` | `ExpWeightedBetaShrinkage` | none |
+| `EWNormalEquations` | `ExpWeightedNormalEquations` | none |
+| `MCDCovariance` | `MinimumCovarianceDeterminant` | `MCDCov` |
+| `MCDReweighting` | `MinimumCovarianceDeterminantReweighting` | `MCDReweighting` |
+| `MCDSmallSampleCorrection` | `MinimumCovarianceDeterminantSmallSampleCorrection` | `MCDSmallSampleCorrection` |
+| `MCDSample` | `MinimumCovarianceDeterminantSample` | none |
+| `AbstractMCDAlgorithm` | `AbstractMinimumCovarianceDeterminantAlgorithm` | none |
+| `MCDShrinkage` | `MinimumCovarianceDeterminantShrinkage` | `MCDShrinkage` |
+| `ChordDist` | `ChordDistance` | none |
+| `OrthantChordDist` | `OrthantChordDistance` | none |
+| `AngularDist` | `AngularDistance` | none |
+| `ICSummaryResult` | `InformationCoefficientSummaryResult` | `ICSummaryResult` |
+| `ForecastICSummaryResult` | `ForecastInformationCoefficientSummaryResult` | `ForecastICSummaryResult` |
+| `ExposureICSummaryResult` | `ExposureInformationCoefficientSummaryResult` | `ExposureICSummaryResult` |
+| `QuadRiskExpr` | `QuadraticRiskExpression` | none |
+| `SOCRiskExpr` | `SOCRiskExpression` | none |
+| `RSOCRiskExpr` | `RSOCRiskExpression` | none |
+| `SquaredSOCRiskExpr` | `SquaredSOCRiskExpression` | none |
+| `Posdef` | `PositiveDefinite` | none |
+| `AbstractPosdefEstimator` | `AbstractPositiveDefiniteEstimator` | none |
+| `PosdefRepairError` | `PositiveDefiniteRepairError` | none |
+| `MutualInfoCovariance` | `MutualInformationCovariance` | none |
+| `VariationInfoDistance` | `VariationOfInformationDistance` | none |
+| `StdValue` | `StandardDeviationValue` | none |
+| `VarValue` | `VarianceValue` | none |
+| `ProdValue` | `ProductValue` | none |
+| `MaxValue` | `MaximumValue` | none |
+| `MinValue` | `MinimumValue` | none |
+| `VecScalar` | `VectorScalar` | none |
+| `IneqBrownianDistanceVariance` | `InequalityBrownianDistanceVariance` | none |
+| `DofStepWeighting` | `DegreesOfFreedomStepWeighting` | none |
+| `SchurComplementParams` | `SchurComplementParameters` | none |
+| `ApproxOrderedWeightsArray` | `ApproximateOrderedWeightsArray` | none |
+| `HClustAlgorithm` | `HierarchicalClusteringAlgorithm` | none |
+| `GerberIQEpsEstimator` | `GerberIQEpsilonEstimator` | none |
+| `IdioCalibrationSummaryResult` | `IdiosyncraticCalibrationSummaryResult` | none |
+| `ChiSqKUncertaintyAlgorithm` | `ChiSquaredKUncertaintyAlgorithm` | none |
+| `AbstractEntropyPoolingOptAlgorithm` | `AbstractEntropyPoolingOptimisationAlgorithm` | none |
+| `EvarDualMinimum` | `EntropicValueatRiskDualMinimum` | none |
+| `EvarAnchor` | `EntropicValueatRiskAnchor` | none |
+| `RlvarShiftMinimum` | `RelativisticValueatRiskShiftMinimum` | none |
+| `RlvarPrimalMinimum` | `RelativisticValueatRiskPrimalMinimum` | none |
+| `RlvarAnchor` | `RelativisticValueatRiskAnchor` | none |
+| `CvarViewSearch` | `ConditionalValueatRiskViewSearch` | none |
+| `ScopedConfig` | `ScopedConfiguration` | none |
+| `StringDistanceConfig` | `StringDistanceConfiguration` | none |
+| `ResidualBlockConfig` | `ResidualBlockConfiguration` | none |
+| `AbstractLowOrderPriorEstimator_A` | `AbstractLowOrderPriorEstimator_Asset` | none |
+| `AbstractLowOrderPriorEstimator_F` | `AbstractLowOrderPriorEstimator_Factor` | none |
+| `AbstractLowOrderPriorEstimator_AF` | `AbstractLowOrderPriorEstimator_AssetFactor` | none |
+| `AbstractHighOrderPriorEstimator_F` | `AbstractHighOrderPriorEstimator_Factor` | none |
+| `AbstractLowOrderPriorEstimator_A_AF` | `AbstractLowOrderPriorEstimator_Asset_AssetFactor` | none |
+| `AbstractLowOrderPriorEstimator_F_AF` | `AbstractLowOrderPriorEstimator_Factor_AssetFactor` | none |
+| `AbstractLowOrderPriorEstimator_A_F_AF` | `AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor` | none |
+| `AbstractHiLoOrderPriorEstimator_F` | `AbstractHighLowOrderPriorEstimator_Factor` | none |
+| `MaxScalariser` | `MaximumScalariser` | none |
+| `MinScalariser` | `MinimumScalariser` | none |
+| `RollingMax` | `RollingMaximum` | none |
+| `MaxRiskMeasureSettings` | `MaximisationRiskMeasureSettings` | none |
+| `Num_VecNum_VecScalar` | `Num_VecNum_VectorScalar` | none |
+| `Num_ArrNum_VecScalar_DynWeights` | `Num_ArrNum_VectorScalar_DynWeights` | none |
+| `EWMomentum` | `ExpWeightedMomentum` | `EWMomentum` |
+| `EWShareTurnover` | `ExpWeightedShareTurnover` | `EWShareTurnover` |
+| `EWAmihudIlliquidity` | `ExpWeightedAmihudIlliquidity` | `EWAmihudIlliquidity` |
+| `EWDownsideVolatility` | `ExpWeightedDownsideVolatility` | `EWDownsideVolatility` |
+| `EWResidualDownsideVolatility` | `ExpWeightedResidualDownsideVolatility` | `EWResidualDownsideVolatility` |
+| `EWMarketBeta` | `ExpWeightedMarketBeta` | `EWMarketBeta` |
+| `UnionAllSOCRiskExpr` | `UnionAllSOCRiskExpression` | none |
+| `UnionSOCRiskExpr` | `UnionSOCRiskExpression` | none |
+| `UnionRSOCSOCRiskExpr` | `UnionRSOCSOCRiskExpression` | none |
+
+## From v0.57.0 to v0.58.0
+
+### [The robust measures compute their robust value](@id migration-next-robust-expected-risk)
+
+Before, the functor of `DistributionallyRobustConditionalValueatRisk`, `DistributionallyRobustConditionalDrawdownatRisk` and `DistributionallyRobustConditionalValueatRiskRange` computed the plain CVaR, CDaR or CVaR range of a return series, and ignored `l` and `r`. So `expected_risk` of these measures gave a number that was not the risk that a JuMP optimisation reports for the same weights. A `Frontier` on one of them took the ends of its span from that number. Its first point could be infeasible, and the other points did not lie on the robust frontier.
+
+Now the functor computes the robust value of the definition, the worst case over the Wasserstein ball, from the weights and the scenario matrix: `r(w, X, fees)`. It equals the risk expression of the model at the same weights, and it needs no solver. `expected_risk(r, w, X)`, `expected_risk(r, w, pr)` and every verb that reads `expected_risk` give that value, and a `Frontier` on these measures spans the robust frontier.
+
+The changes that a call can meet:
+
+- `expected_risk` of these measures returns the robust value, a number other than before.
+- The measures read the weights, so they have no functor on a return series. A call `r(x)` raises an `ArgumentError` that names `expected_risk`. Call `r(w, X)` or `expected_risk(r, w, X)`. They no longer score a single asset in an asset selection, and they refuse a weight path, as the other measures that read the weights do.
+- A `GenericValueatRiskRange` with a distributionally robust tail reads the weights too, and its functor on a return series raises an `ArgumentError`.
+- When the scenarios lie farther outside the support than the radius, the ball holds no distribution, and the value is `-Inf`.
+- A constant fee moves the robust value at the rate `1 + l`, so it no longer cancels from a `DistributionallyRobustConditionalValueatRiskRange` whose two tails have different `l_a` and `l_b`. The risk contributions of such a range under a fixed fee change with it.
+
 ## From v0.58.0 to v0.59.0
 
 ### [The default big-M constant of a ratio reads the bounds of each weight](@id migration-next-ratio-scale-ceiling)

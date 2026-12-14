@@ -329,6 +329,7 @@ commit = "c141ae9b"
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 4, cog = 4, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 5, cog = 10, arg = 7, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 4, cog = 4, arg = 7, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { cyc = 6, cog = 8, arg = 9, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { cyc = 7, cog = 8, arg = 4, macros = [] }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
@@ -341,7 +342,7 @@ commit = "c141ae9b"
 "src/16_RiskMeasures/15_TurnoverRiskMeasure.jl" = { cyc = 2, cog = 2, arg = 3, macros = ["@propagatable"] }
 "src/16_RiskMeasures/16_TrackingRiskMeasure.jl" = { cyc = 2, cog = 3, arg = 7, macros = ["@propagatable"] }
 "src/16_RiskMeasures/17_VarianceSkewKurtosis.jl" = { cyc = 2, cog = 2, arg = 5, macros = ["@propagatable"] }
-"src/16_RiskMeasures/18_GenericValueatRiskRange.jl" = { cyc = 2, cog = 1, arg = 5, macros = ["@propagatable"] }
+"src/16_RiskMeasures/18_GenericValueatRiskRange.jl" = { cyc = 1, cog = 1, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/19_RatioRiskMeasure.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/20_EqualRiskMeasure.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
 "src/16_RiskMeasures/21_MedianAbsoluteDeviationRisk.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }

@@ -14,7 +14,7 @@ assets is what keeps the JuMP families cheap.
 # A prior of a caller's own that refits from a buffer and reads a Panel Field (#1467). Its
 # covariance moves with the field, so the weights of an optimiser over it show whether the
 # read-out received the Panel Fields.
-struct PanelStepProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct PanelStepProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     cache::T
 end
 function PanelStepProbe(; cache = nothing)
@@ -43,7 +43,7 @@ end
 function PortfolioOptimisers.source_frames(::ColumnScaledSource, ::AbstractString, ::Bool)
     return PortfolioOptimisers.ReturnsFrames()
 end
-struct ScaledSourceProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct ScaledSourceProbe{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     cache::T
 end
 function ScaledSourceProbe(; cache = nothing)

@@ -813,7 +813,7 @@ ExpectedReturnRiskRatio
            │       sigma ┼ nothing
            │        chol ┼ nothing
            │          rc ┼ nothing
-           │         alg ┼ SquaredSOCRiskExpr()
+           │         alg ┼ SquaredSOCRiskExpression()
            │    mtx_sqrt ┼ EigenFallbackSquareRoot()
            │   ratio_alg ┼ SquareRootRatio()
            │      corner ┴ nothing

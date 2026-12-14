@@ -72,7 +72,7 @@ The formulation selects the rows. The mean distance is ``\\bar{D} = \\frac{2}{T^
 ## Constraints
 
   - `cbdvariance_noc`: under [`NormOneConeBrownianDistanceVariance`](@ref), ``(s_c d_{p},\\, s_c \\delta_{p}) \\in \\mathcal{K}_{1}``, which is ``d_{p} \\geq |\\delta_{p}|``, for each pair ``p``.
-  - `cp_bdvariance`, `cn_bdvariance`: under [`IneqBrownianDistanceVariance`](@ref), ``s_c (\\boldsymbol{d} - \\boldsymbol{\\delta}) \\geq 0`` and ``s_c (\\boldsymbol{d} + \\boldsymbol{\\delta}) \\geq 0``.
+  - `cp_bdvariance`, `cn_bdvariance`: under [`InequalityBrownianDistanceVariance`](@ref), ``s_c (\\boldsymbol{d} - \\boldsymbol{\\delta}) \\geq 0`` and ``s_c (\\boldsymbol{d} + \\boldsymbol{\\delta}) \\geq 0``.
   - `cbdvariance_owa`: under [`ExactOrderedWeightsArray`](@ref), ``s_c (\\hat{r}_{i} \\omega_{j} - a_{j} - b_{i}) \\leq 0`` for each ``i`` and ``j``.
   - `cbdvariance_sowa_eq`, `cbdvariance_sowa_a`, `cbdvariance_sowa_b`: under [`SortingNetworkOrderedWeightsArray`](@ref), the three blocks of rows of [`set_sorting_network_owa!`](@ref).
 
@@ -136,9 +136,9 @@ function set_brownian_distance_mean!(model::JuMP.Model,
     return state_set!(model, prefix, :bdvariance_md_ub,
                       JuMP.@expression(model, c2 * sum(Dt)))
 end
-function set_brownian_distance_mean!(model::JuMP.Model, ::IneqBrownianDistanceVariance,
-                                     ::MatNum, net_X::VecNum, T::Integer;
-                                     prefix::Symbol = Symbol(""))
+function set_brownian_distance_mean!(model::JuMP.Model,
+                                     ::InequalityBrownianDistanceVariance, ::MatNum,
+                                     net_X::VecNum, T::Integer; prefix::Symbol = Symbol(""))
     Dt, Dx = set_brownian_distance_pairs!(model, net_X, T; prefix = prefix)
     sc = get_constraint_scale(model)
     state_set!(model, prefix, :cp_bdvariance,
@@ -228,17 +228,17 @@ The expression is equation 9 of [bdvar](@cite) in its closed form, ``2 \\sigma^{
 
 ## Variables
 
-  - `t_bdvariance_var`, `t_bdvariance_md`: created under [`RSOCRiskExpr`](@ref), the scalars ``t`` and ``u``.
-  - `bdvariance_dev`: created under [`SquaredSOCRiskExpr`](@ref) by [`set_brownian_distance_deviation!`](@ref).
+  - `t_bdvariance_var`, `t_bdvariance_md`: created under [`RSOCRiskExpression`](@ref), the scalars ``t`` and ``u``.
+  - `bdvariance_dev`: created under [`SquaredSOCRiskExpression`](@ref) by [`set_brownian_distance_deviation!`](@ref).
 
 ## Expressions
 
-  - `bdvariance_risk`: ``\\lVert \\boldsymbol{c} \\rVert_{2}^{2} + m^{2}`` under [`QuadRiskExpr`](@ref), ``t + u`` under [`RSOCRiskExpr`](@ref), and ``\\sigma_{\\mathrm{BD}}^{2}`` under [`SquaredSOCRiskExpr`](@ref).
+  - `bdvariance_risk`: ``\\lVert \\boldsymbol{c} \\rVert_{2}^{2} + m^{2}`` under [`QuadraticRiskExpression`](@ref), ``t + u`` under [`RSOCRiskExpression`](@ref), and ``\\sigma_{\\mathrm{BD}}^{2}`` under [`SquaredSOCRiskExpression`](@ref).
 
 ## Constraints
 
-  - `rsoc_bdvariance_var`: under [`RSOCRiskExpr`](@ref), ``(s_c t,\\, s_c / 2,\\, s_c \\boldsymbol{c}) \\in \\mathcal{K}_{r}``, which is ``t \\geq \\lVert \\boldsymbol{c} \\rVert_{2}^{2}``.
-  - `rsoc_bdvariance_md`: under [`RSOCRiskExpr`](@ref), ``(s_c u,\\, s_c / 2,\\, s_c m) \\in \\mathcal{K}_{r}``, which is ``u \\geq m^{2}``.
+  - `rsoc_bdvariance_var`: under [`RSOCRiskExpression`](@ref), ``(s_c t,\\, s_c / 2,\\, s_c \\boldsymbol{c}) \\in \\mathcal{K}_{r}``, which is ``t \\geq \\lVert \\boldsymbol{c} \\rVert_{2}^{2}``.
+  - `rsoc_bdvariance_md`: under [`RSOCRiskExpression`](@ref), ``(s_c u,\\, s_c / 2,\\, s_c m) \\in \\mathcal{K}_{r}``, which is ``u \\geq m^{2}``.
 
 Each name carries the namespace `prefix`.
 
@@ -257,12 +257,12 @@ Where:
 $(val_dict[:relax])
 
   - `bdvariance_risk` lies at or above ``\\mathrm{BDVar}(\\hat{\\boldsymbol{r}})``, because ``m`` lies at or above the mean distance, see [`set_brownian_distance_mean!`](@ref). The variance term is exact.
-  - Under [`RSOCRiskExpr`](@ref) and [`SquaredSOCRiskExpr`](@ref) the epigraph variables lie at or above their squares. All three are tight when the objective minimises the risk.
+  - Under [`RSOCRiskExpression`](@ref) and [`SquaredSOCRiskExpression`](@ref) the epigraph variables lie at or above their squares. All three are tight when the objective minimises the risk.
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `::QuadRiskExpr`, `::RSOCRiskExpr` or `::SquaredSOCRiskExpr`: The risk expression formulation.
+  - `::QuadraticRiskExpression`, `::RSOCRiskExpression` or `::SquaredSOCRiskExpression`: The risk expression formulation.
   - `xc::VecNum`: ``\\boldsymbol{c}``.
   - `md::JuMP.AbstractJuMPScalar`: ``m``.
 
@@ -284,13 +284,14 @@ $(val_dict[:relax])
 
   - $(ref_dict[:bdvar])
 """
-function set_brownian_distance_risk_constraint!(model::JuMP.Model, ::QuadRiskExpr,
-                                                xc::VecNum, md::JuMP.AbstractJuMPScalar;
+function set_brownian_distance_risk_constraint!(model::JuMP.Model,
+                                                ::QuadraticRiskExpression, xc::VecNum,
+                                                md::JuMP.AbstractJuMPScalar;
                                                 prefix::Symbol = Symbol(""))
     return state_set!(model, prefix, :bdvariance_risk,
                       JuMP.@expression(model, LinearAlgebra.dot(xc, xc) + md^2))
 end
-function set_brownian_distance_risk_constraint!(model::JuMP.Model, ::RSOCRiskExpr,
+function set_brownian_distance_risk_constraint!(model::JuMP.Model, ::RSOCRiskExpression,
                                                 xc::VecNum, md::JuMP.AbstractJuMPScalar;
                                                 prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
@@ -307,8 +308,9 @@ function set_brownian_distance_risk_constraint!(model::JuMP.Model, ::RSOCRiskExp
     return state_set!(model, prefix, :bdvariance_risk,
                       JuMP.@expression(model, t_var + t_md))
 end
-function set_brownian_distance_risk_constraint!(model::JuMP.Model, ::SquaredSOCRiskExpr,
-                                                xc::VecNum, md::JuMP.AbstractJuMPScalar;
+function set_brownian_distance_risk_constraint!(model::JuMP.Model,
+                                                ::SquaredSOCRiskExpression, xc::VecNum,
+                                                md::JuMP.AbstractJuMPScalar;
                                                 prefix::Symbol = Symbol(""))
     dev = set_brownian_distance_deviation!(model, xc, md; prefix = prefix)
     return state_set!(model, prefix, :bdvariance_risk, JuMP.@expression(model, dev^2))
@@ -318,7 +320,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add the square root of the risk expression of [`BrownianDistanceVariance`](@ref) to `model` as one second-order cone, and return it.
 
-The risk is the square of the norm of one vector, the scaled centred returns and the mean distance. So one cone of dimension ``T + 2`` bounds its square root. The deviation has degree one in the weights and ``k``, so the bound of the measure acts on it, and [`SquaredSOCRiskExpr`](@ref) squares it to give the risk. A second call with the same `prefix` returns the registered variable and adds no cone.
+The risk is the square of the norm of one vector, the scaled centred returns and the mean distance. So one cone of dimension ``T + 2`` bounds its square root. The deviation has degree one in the weights and ``k``, so the bound of the measure acts on it, and [`SquaredSOCRiskExpression`](@ref) squares it to give the risk. A second call with the same `prefix` returns the registered variable and adds no cone.
 
 # JuMP formulation
 
@@ -400,7 +402,7 @@ The build is keyed on `prefix` alone, with no measure index. A second call with 
 
   - `bdvariance_md`: ``m``, the mean distance.
   - `bdvariance_mu`: ``\\mu``, the mean of the net portfolio returns.
-  - `bdvariance_dev`: created by [`set_brownian_distance_deviation!`](@ref) when `r.settings` holds a bound or when `r.alg1` is [`SquaredSOCRiskExpr`](@ref), the square root of the risk expression.
+  - `bdvariance_dev`: created by [`set_brownian_distance_deviation!`](@ref) when `r.settings` holds a bound or when `r.alg1` is [`SquaredSOCRiskExpression`](@ref), the square root of the risk expression.
 
 ## Expressions
 
@@ -492,7 +494,7 @@ end
 
 Return the expression that the bound of a [`BrownianDistanceVariance`](@ref) acts on, and build it when the measure has a bound.
 
-Without a bound, the method returns the risk expression and builds nothing. With a bound, it returns the deviation of [`set_brownian_distance_deviation!`](@ref), which reads the registered `bdvariance_xc` and `bdvariance_md`. Under [`SquaredSOCRiskExpr`](@ref) the risk expression already built the deviation, so the bound adds no cone. The bound must be in the units of a deviation, as [`variance_risk_bounds_val`](@ref) gives it.
+Without a bound, the method returns the risk expression and builds nothing. With a bound, it returns the deviation of [`set_brownian_distance_deviation!`](@ref), which reads the registered `bdvariance_xc` and `bdvariance_md`. Under [`SquaredSOCRiskExpression`](@ref) the risk expression already built the deviation, so the bound adds no cone. The bound must be in the units of a deviation, as [`variance_risk_bounds_val`](@ref) gives it.
 
 # Arguments
 

@@ -17,11 +17,11 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    MaxRiskMeasureSettings(;
+    MaximisationRiskMeasureSettings(;
         scale::Number = 1.0,
         lb::Option{<:RkRtBounds} = nothing,
         rke::Bool = true,
-    ) -> MaxRiskMeasureSettings
+    ) -> MaximisationRiskMeasureSettings
 
 Keywords correspond to the struct's fields.
 
@@ -33,8 +33,8 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> MaxRiskMeasureSettings()
-MaxRiskMeasureSettings
+julia> MaximisationRiskMeasureSettings()
+MaximisationRiskMeasureSettings
   scale ┼ Float64: 1.0
      lb ┼ nothing
     rke ┴ Bool: true
@@ -53,7 +53,7 @@ MaxRiskMeasureSettings
 
   - $(ref_dict[:sdpmom]) Section 3, Problem 13.
 """
-@concrete struct MaxRiskMeasureSettings <: JuMPRiskMeasureSettings
+@concrete struct MaximisationRiskMeasureSettings <: JuMPRiskMeasureSettings
     """
     $(field_dict[:scale_rm])
     """
@@ -66,23 +66,24 @@ MaxRiskMeasureSettings
     $(field_dict[:rke])
     """
     rke
-    function MaxRiskMeasureSettings(scale::Number, lb::Option{<:RkRtBounds},
-                                    rke::Bool)::MaxRiskMeasureSettings
+    function MaximisationRiskMeasureSettings(scale::Number, lb::Option{<:RkRtBounds},
+                                             rke::Bool)::MaximisationRiskMeasureSettings
         assert_nonempty_finite_val(lb, :lb)
         @argcheck(isfinite(scale), IsNonFiniteError("scale must be finite, got $scale"))
         return new{typeof(scale), typeof(lb), typeof(rke)}(scale, lb, rke)
     end
 end
-function MaxRiskMeasureSettings(; scale::Number = 1.0, lb::Option{<:RkRtBounds} = nothing,
-                                rke::Bool = true)::MaxRiskMeasureSettings
-    return MaxRiskMeasureSettings(scale, lb, rke)
+function MaximisationRiskMeasureSettings(; scale::Number = 1.0,
+                                         lb::Option{<:RkRtBounds} = nothing,
+                                         rke::Bool = true)::MaximisationRiskMeasureSettings
+    return MaximisationRiskMeasureSettings(scale, lb, rke)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Measures the third central moment of the portfolio returns from the coskewness matrix `sk`.
 
-The moment is ``\\boldsymbol{w}^\\intercal \\mathbf{M}_3 (\\boldsymbol{w} \\otimes \\boldsymbol{w})``. It is not divided by the cube of the standard deviation, so it is not the skewness coefficient. A larger moment is better, so [`bigger_is_better`](@ref) returns `true`. The measure is a [`NonOptimisationRiskMeasure`](@ref) and carries a [`MaxRiskMeasureSettings`](@ref), whose bound is the floor `lb`. So it answers [`bigger_is_better`](@ref), [`bounds_risk_measure`](@ref), [`no_bounds_risk_measure`](@ref), [`no_risk_expr_risk_measure`](@ref), [`no_bounds_no_risk_expr_risk_measure`](@ref) and [`unit_scale_risk_measure`](@ref) with methods of its own: the methods for a [`RiskMeasure`](@ref) build a [`RiskMeasureSettings`](@ref), which has a ceiling `ub` and no floor.
+The moment is ``\\boldsymbol{w}^\\intercal \\mathbf{M}_3 (\\boldsymbol{w} \\otimes \\boldsymbol{w})``. It is not divided by the cube of the standard deviation, so it is not the skewness coefficient. A larger moment is better, so [`bigger_is_better`](@ref) returns `true`. The measure is a [`NonOptimisationRiskMeasure`](@ref) and carries a [`MaximisationRiskMeasureSettings`](@ref), whose bound is the floor `lb`. So it answers [`bigger_is_better`](@ref), [`bounds_risk_measure`](@ref), [`no_bounds_risk_measure`](@ref), [`no_risk_expr_risk_measure`](@ref), [`no_bounds_no_risk_expr_risk_measure`](@ref) and [`unit_scale_risk_measure`](@ref) with methods of its own: the methods for a [`RiskMeasure`](@ref) build a [`RiskMeasureSettings`](@ref), which has a ceiling `ub` and no floor.
 
 No optimiser takes the measure alone. [`VarianceSkewKurtosis`](@ref) reads its `sk` and its `settings`, and builds the term ``m_3(\\boldsymbol{w})`` from `sk`. The functor reads the same matrix, so `settings.lb` and `settings.scale` act on the value of the functor, and [`expected_risk`](@ref) gives the value that the floor holds.
 
@@ -113,7 +114,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     Skewness(;
-        settings::MaxRiskMeasureSettings = MaxRiskMeasureSettings(),
+        settings::MaximisationRiskMeasureSettings = MaximisationRiskMeasureSettings(),
         sk::Option{<:SkSlot} = nothing
     ) -> Skewness
 
@@ -142,7 +143,7 @@ Computes ``m_3(\\boldsymbol{w})`` from the matrix `r.sk`, with [`portfolio_third
 ```jldoctest
 julia> Skewness()
 Skewness
-  settings ┼ MaxRiskMeasureSettings
+  settings ┼ MaximisationRiskMeasureSettings
            │   scale ┼ Float64: 1.0
            │      lb ┼ nothing
            │     rke ┴ Bool: true
@@ -164,7 +165,7 @@ The sample coskewness about the mean of each asset gives the third moment of the
 # Related
 
   - [`NonOptimisationRiskMeasure`](@ref)
-  - [`MaxRiskMeasureSettings`](@ref)
+  - [`MaximisationRiskMeasureSettings`](@ref)
   - [`ThirdCentralMoment`](@ref): the third moment of the returns, standardised or not.
   - [`bigger_is_better`](@ref)
   - [`resolve_deferred_quantities`](@ref)
@@ -185,7 +186,7 @@ The sample coskewness about the mean of each asset gives the third moment of the
     $(field_dict[:sk_slot])
     """
     sk
-    function Skewness(settings::MaxRiskMeasureSettings, sk::Option{<:SkSlot})
+    function Skewness(settings::MaximisationRiskMeasureSettings, sk::Option{<:SkSlot})
         if isa(sk, MatNum)
             @argcheck(!isempty(sk), IsEmptyError("sk cannot be empty"))
             @argcheck(size(sk, 1)^2 == size(sk, 2),
@@ -194,7 +195,8 @@ The sample coskewness about the mean of each asset gives the third moment of the
         return new{typeof(settings), typeof(sk)}(settings, sk)
     end
 end
-function Skewness(; settings::MaxRiskMeasureSettings = MaxRiskMeasureSettings(),
+function Skewness(;
+                  settings::MaximisationRiskMeasureSettings = MaximisationRiskMeasureSettings(),
                   sk::Option{<:SkSlot} = nothing)::Skewness
     return Skewness(settings, sk)
 end
@@ -332,7 +334,7 @@ The copy keeps `lb` and `scale`. The constructor of [`VarianceSkewKurtosis`](@re
 # Related
 
   - [`Skewness`](@ref)
-  - [`MaxRiskMeasureSettings`](@ref)
+  - [`MaximisationRiskMeasureSettings`](@ref)
   - [`no_risk_expr_risk_measure`](@ref)
 """
 function no_risk_expr_risk_measure(r::Skewness)
@@ -348,12 +350,12 @@ This is the copy that a measure takes when it only measures a distance, as the m
 # Related
 
   - [`Skewness`](@ref)
-  - [`MaxRiskMeasureSettings`](@ref)
+  - [`MaximisationRiskMeasureSettings`](@ref)
   - [`no_bounds_no_risk_expr_risk_measure`](@ref)
 """
 function no_bounds_no_risk_expr_risk_measure(r::Skewness)
-    settings = MaxRiskMeasureSettings(; rke = false, lb = nothing,
-                                      scale = one(r.settings.scale))
+    settings = MaximisationRiskMeasureSettings(; rke = false, lb = nothing,
+                                               scale = one(r.settings.scale))
     return rebuild_struct(r, (; settings = settings))
 end
 """
@@ -361,12 +363,12 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a copy of [`Skewness`](@ref) `r` with the floor `lb` set to `ub`.
 
-[`bounds_risk_measure`](@ref) passes the bound of every measure as `ub`. The bound of a [`MaxRiskMeasureSettings`](@ref) is a floor, so this method writes it to `lb`, and keeps `rke` and `scale`.
+[`bounds_risk_measure`](@ref) passes the bound of every measure as `ub`. The bound of a [`MaximisationRiskMeasureSettings`](@ref) is a floor, so this method writes it to `lb`, and keeps `rke` and `scale`.
 
 # Related
 
   - [`Skewness`](@ref)
-  - [`MaxRiskMeasureSettings`](@ref)
+  - [`MaximisationRiskMeasureSettings`](@ref)
   - [`bounds_risk_measure`](@ref)
 """
 function bounds_risk_measure(r::Skewness, ub::Number)
@@ -382,7 +384,7 @@ Return a copy of [`Skewness`](@ref) `r` with `lb = nothing`, and keep `rke` and 
 # Related
 
   - [`Skewness`](@ref)
-  - [`MaxRiskMeasureSettings`](@ref)
+  - [`MaximisationRiskMeasureSettings`](@ref)
   - [`no_bounds_risk_measure`](@ref)
 """
 function no_bounds_risk_measure(r::Skewness)
@@ -398,7 +400,7 @@ A measure that already has a unit `scale` returns unchanged. The method exists b
 # Related
 
   - [`Skewness`](@ref)
-  - [`MaxRiskMeasureSettings`](@ref)
+  - [`MaximisationRiskMeasureSettings`](@ref)
   - [`unit_scale_risk_measure`](@ref)
 """
 function unit_scale_risk_measure(r::Skewness)
@@ -514,12 +516,12 @@ VarianceSkewKurtosis
            │       sigma ┼ nothing
            │        chol ┼ nothing
            │          rc ┼ nothing
-           │         alg ┼ SquaredSOCRiskExpr()
+           │         alg ┼ SquaredSOCRiskExpression()
            │    mtx_sqrt ┼ EigenFallbackSquareRoot()
            │   ratio_alg ┼ SquareRootRatio()
            │      corner ┴ nothing
         sk ┼ Skewness
-           │   settings ┼ MaxRiskMeasureSettings
+           │   settings ┼ MaximisationRiskMeasureSettings
            │            │   scale ┼ Float64: 1.0
            │            │      lb ┼ nothing
            │            │     rke ┴ Bool: false
@@ -531,7 +533,7 @@ VarianceSkewKurtosis
            │            │     rke ┴ Bool: false
            │         kt ┼ nothing
            │          N ┼ nothing
-           │        alg ┼ SOCRiskExpr()
+           │        alg ┼ SOCRiskExpression()
            │   mtx_sqrt ┴ EigenFallbackSquareRoot()
         pe ┴ nothing
 ```
@@ -596,7 +598,7 @@ end
 # them off the relaxation blocks, so no return series enters. Fees shift every observation by
 # the same per-period constant given `w`, and a central moment is invariant to that shift, so
 # dropping them changes no value. The fourth-moment term is the raw moment under every `alg` of
-# `r.kt`, while the functor of `r.kt` reports its square root under `SOCRiskExpr`, so the terms
+# `r.kt`, while the functor of `r.kt` reports its square root under `SOCRiskExpression`, so the terms
 # read the matrices and do not delegate to the children.
 function (r::VarianceSkewKurtosis)(w::VecNum, ::MatNum, ::Option{<:Fees} = nothing)
     v, s, k = variance_skew_kurtosis_terms(r, w)
@@ -682,7 +684,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the fourth moment of the portfolio at the weights `w`, read off the cokurtosis matrix `kt`.
 
-This is the term that the models of [`Kurtosis`](@ref) and of [`VarianceSkewKurtosis`](@ref) read. The functor of `Kurtosis` gives it under the [`QuadSecondMomentFormulations`](@ref), and its square root under [`SOCRiskExpr`](@ref).
+This is the term that the models of [`Kurtosis`](@ref) and of [`VarianceSkewKurtosis`](@ref) read. The functor of `Kurtosis` gives it under the [`QuadSecondMomentFormulations`](@ref), and its square root under [`SOCRiskExpression`](@ref).
 
 Where:
 
@@ -839,4 +841,4 @@ Return `false`: the functor of [`VarianceSkewKurtosis`](@ref) reads the weights 
 """
 supports_precomputed_returns(::VarianceSkewKurtosis)::Bool = false
 
-export MaxRiskMeasureSettings, Skewness, VarianceSkewKurtosis
+export MaximisationRiskMeasureSettings, Skewness, VarianceSkewKurtosis

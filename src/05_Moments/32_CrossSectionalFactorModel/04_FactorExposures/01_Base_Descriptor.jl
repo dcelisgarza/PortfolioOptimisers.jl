@@ -41,12 +41,12 @@ The fallback returns `nothing`, which is exact for every Descriptor. Its cost is
   - [`GrowthRate`](@ref)
   - [`ChangeToScale`](@ref)
   - [`ChangeInIntensity`](@ref)
-  - [`EWMean`](@ref)
-  - [`EWVolumeRatio`](@ref)
+  - [`ExpWeightedMean`](@ref)
+  - [`ExpWeightedVolumeRatio`](@ref)
   - [`DaysToCover`](@ref)
-  - [`EWVolatility`](@ref)
+  - [`ExpWeightedVolatility`](@ref)
   - [`RollingLogReturn`](@ref)
-  - [`RollingMax`](@ref)
+  - [`RollingMaximum`](@ref)
   - [`AssetPanel`](@ref)
 """
 abstract type AbstractDescriptorEstimator <: AbstractEstimator end
@@ -88,7 +88,7 @@ Read one numeric Panel Field, a linear combination or a product of numeric Panel
 
 A term takes five forms, and Julia selects the method from the form. Forms 2 to 4 are a [`PanelTermType`](@ref).
 
- 1. `nothing` reads the absolute returns `abs.(rd.X)`. Returns are not a Panel Field, so this is how a side of an [`EWVolumeRatio`](@ref) names them.
+ 1. `nothing` reads the absolute returns `abs.(rd.X)`. Returns are not a Panel Field, so this is how a side of an [`ExpWeightedVolumeRatio`](@ref) names them.
  2. A name reads that one Panel Field.
  3. A vector of `name => coefficient` pairs reads their sum. `[\"a\" => 1, \"b\" => -1]` reads `a - b`.
  4. A vector of names reads their product. `[\"adj_close\", \"adj_volume\"]` reads a traded amount out of a price and a volume, which no single Panel Field carries.
@@ -366,7 +366,7 @@ A Descriptor that compounds returns takes the logarithm of one plus each return.
 # Related
 
   - [`descriptor`](@ref)
-  - [`EWMean`](@ref)
+  - [`ExpWeightedMean`](@ref)
   - [`RollingLogReturn`](@ref)
 """
 function assert_log_returns(X::AbstractMatrix{<:Real})::Nothing
@@ -617,9 +617,9 @@ $(DocStringExtensions.TYPEDEF)
 
 The exponentially weighted moments of the return series that a market beta Descriptor regresses, one set per asset.
 
-Each asset carries its own observation count, its own weight sum, and the means and the covariance numerator of the `K` series it tracks. The market return is the first series and the asset return is the last. An [`EWMacroSensitivity`](@ref) puts its reference return between them. An update adds one observation of all `K` series of one asset, so the series of an asset always share their observations, and an asset that is listed late or misses an observation weights the market over its own observations alone. The weighted Welford recursion updates the moments, so the first observation sets the means and every later one corrects them. A mean is stored as the last value of its series plus an offset, which keeps a small variation of a large mean.
+Each asset carries its own observation count, its own weight sum, and the means and the covariance numerator of the `K` series it tracks. The market return is the first series and the asset return is the last. An [`ExpWeightedMacroSensitivity`](@ref) puts its reference return between them. An update adds one observation of all `K` series of one asset, so the series of an asset always share their observations, and an asset that is listed late or misses an observation weights the market over its own observations alone. The weighted Welford recursion updates the moments, so the first observation sets the means and every later one corrects them. A mean is stored as the last value of its series plus an offset, which keeps a small variation of a large mean.
 
-This type is an implementation detail and is not intended for direct use. An [`EWBetaState`](@ref) holds it.
+This type is an implementation detail and is not intended for direct use. An [`ExpWeightedBetaState`](@ref) holds it.
 
 # Mathematical definition
 
@@ -649,12 +649,12 @@ $(DocStringExtensions.FIELDS)
 
 # Related
 
-  - [`EWBetaState`](@ref)
+  - [`ExpWeightedBetaState`](@ref)
   - [`ew_moments_update!`](@ref)
   - [`ew_model_beta`](@ref)
-  - [`EWReturnWindow`](@ref)
+  - [`ExpWeightedReturnWindow`](@ref)
 """
-@concrete struct EWMoments
+@concrete struct ExpWeightedMoments
     """
     The count of the observations of each asset since its last reset.
     """
@@ -687,21 +687,21 @@ $(DocStringExtensions.FIELDS)
     The weight ``\\omega`` of a new observation.
     """
     om
-    function EWMoments(n::AbstractVector{<:Integer}, w::AbstractVector{<:Real},
-                       r::AbstractMatrix{<:Real}, o::AbstractMatrix{<:Real},
-                       C::AbstractArray{<:Real, 3}, d::AbstractVector{<:Real}, decay::Real,
-                       om::Real)
+    function ExpWeightedMoments(n::AbstractVector{<:Integer}, w::AbstractVector{<:Real},
+                                r::AbstractMatrix{<:Real}, o::AbstractMatrix{<:Real},
+                                C::AbstractArray{<:Real, 3}, d::AbstractVector{<:Real},
+                                decay::Real, om::Real)
         @argcheck(length(n) == length(w) == size(r, 2) == size(o, 2) == size(C, 3) &&
                   size(r, 1) == size(o, 1) == size(C, 1) == size(C, 2) == length(d),
-                  DimensionMismatch("the moments of an EWMoments hold K series of each asset, got $(length(n)) counts, $(length(w)) weight sums, $(size(r)) last values, $(size(o)) offsets, $(size(C)) covariance numerators and $(length(d)) deviations"))
+                  DimensionMismatch("the moments of an ExpWeightedMoments hold K series of each asset, got $(length(n)) counts, $(length(w)) weight sums, $(size(r)) last values, $(size(o)) offsets, $(size(C)) covariance numerators and $(length(d)) deviations"))
         return new{typeof(n), typeof(w), typeof(r), typeof(o), typeof(C), typeof(d),
                    typeof(decay), typeof(om)}(n, w, r, o, C, d, decay, om)
     end
 end
 """
-    ew_moments(K::Integer, N::Integer, ::Type{Tf}, decay::Real, om::Real) -> EWMoments
+    ew_moments(K::Integer, N::Integer, ::Type{Tf}, decay::Real, om::Real) -> ExpWeightedMoments
 
-Returns new [`EWMoments`](@ref) of `K` series of `N` assets at zero, of element type `Tf`.
+Returns new [`ExpWeightedMoments`](@ref) of `K` series of `N` assets at zero, of element type `Tf`.
 
 # Arguments
 
@@ -713,22 +713,22 @@ Returns new [`EWMoments`](@ref) of `K` series of `N` assets at zero, of element 
 
 # Returns
 
-  - `mo::EWMoments`: The moments, every count and every sum at zero.
+  - `mo::ExpWeightedMoments`: The moments, every count and every sum at zero.
 
 # Related
 
-  - [`EWMoments`](@ref)
+  - [`ExpWeightedMoments`](@ref)
   - [`ew_beta_state`](@ref)
 """
 function ew_moments(K::Integer, N::Integer, ::Type{Tf}, decay::Real,
-                    om::Real)::EWMoments where {Tf}
-    return EWMoments(zeros(Int, N), zeros(Tf, N), zeros(Tf, K, N), zeros(Tf, K, N),
-                     zeros(Tf, K, K, N), zeros(Tf, K), decay, om)
+                    om::Real)::ExpWeightedMoments where {Tf}
+    return ExpWeightedMoments(zeros(Int, N), zeros(Tf, N), zeros(Tf, K, N), zeros(Tf, K, N),
+                              zeros(Tf, K, K, N), zeros(Tf, K), decay, om)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Copies an [`EWMoments`](@ref), so that the copy shares no array with the original.
+Copies an [`ExpWeightedMoments`](@ref), so that the copy shares no array with the original.
 
 # Arguments
 
@@ -736,18 +736,18 @@ Copies an [`EWMoments`](@ref), so that the copy shares no array with the origina
 
 # Returns
 
-  - `mo::EWMoments`: New moments, equal to `x`.
+  - `mo::ExpWeightedMoments`: New moments, equal to `x`.
 
 # Related
 
-  - [`EWMoments`](@ref)
+  - [`ExpWeightedMoments`](@ref)
 """
-function Base.copy(x::EWMoments)
-    return EWMoments(copy(x.n), copy(x.w), copy(x.r), copy(x.o), copy(x.C), copy(x.d),
-                     x.decay, x.om)
+function Base.copy(x::ExpWeightedMoments)
+    return ExpWeightedMoments(copy(x.n), copy(x.w), copy(x.r), copy(x.o), copy(x.C),
+                              copy(x.d), x.decay, x.om)
 end
 """
-    ew_moments_reset!(mo::EWMoments, i::Integer) -> nothing
+    ew_moments_reset!(mo::ExpWeightedMoments, i::Integer) -> nothing
     ew_moments_reset!(::Nothing, ::Integer) -> nothing
 
 Clears the moments of asset `i`, in place, so its next observation starts a new history. `nothing` holds no moments, so it has nothing to clear.
@@ -763,10 +763,10 @@ Clears the moments of asset `i`, in place, so its next observation starts a new 
 
 # Related
 
-  - [`EWMoments`](@ref)
+  - [`ExpWeightedMoments`](@ref)
   - [`ew_regression_reset!`](@ref)
 """
-function ew_moments_reset!(mo::EWMoments, i::Integer)::Nothing
+function ew_moments_reset!(mo::ExpWeightedMoments, i::Integer)::Nothing
     mo.n[i] = 0
     mo.w[i] = zero(eltype(mo.w))
     mo.r[:, i] .= zero(eltype(mo.r))
@@ -778,10 +778,10 @@ function ew_moments_reset!(::Nothing, ::Integer)::Nothing
     return nothing
 end
 """
-    ew_moments_update!(mo::EWMoments, y::AbstractVector{<:Real}, i::Integer) -> nothing
+    ew_moments_update!(mo::ExpWeightedMoments, y::AbstractVector{<:Real}, i::Integer) -> nothing
     ew_moments_update!(::Nothing, ::AbstractVector{<:Real}, ::Integer) -> nothing
 
-Adds one observation of the series of asset `i` to its moments, in place, by the recursion that [`EWMoments`](@ref) states. `nothing` holds no moments, so it adds nothing.
+Adds one observation of the series of asset `i` to its moments, in place, by the recursion that [`ExpWeightedMoments`](@ref) states. `nothing` holds no moments, so it adds nothing.
 
 The moments read the first `K` entries of `y`, so the moments of the squared weights, which track the market alone, read the market return off the vector of every series.
 
@@ -797,10 +797,11 @@ The moments read the first `K` entries of `y`, so the moments of the squared wei
 
 # Related
 
-  - [`EWMoments`](@ref)
+  - [`ExpWeightedMoments`](@ref)
   - [`ew_regression_update!`](@ref)
 """
-function ew_moments_update!(mo::EWMoments, y::AbstractVector{<:Real}, i::Integer)::Nothing
+function ew_moments_update!(mo::ExpWeightedMoments, y::AbstractVector{<:Real},
+                            i::Integer)::Nothing
     (; r, o, C, d, decay, om) = mo
     K = length(d)
     w0 = decay * mo.w[i]
@@ -824,7 +825,7 @@ function ew_moments_update!(::Nothing, ::AbstractVector{<:Real}, ::Integer)::Not
     return nothing
 end
 """
-    ew_moments_vary(mo::EWMoments, a::Integer, i::Integer) -> Bool
+    ew_moments_vary(mo::ExpWeightedMoments, a::Integer, i::Integer) -> Bool
 
 Returns whether series `a` of asset `i` varies by more than the rounding noise of its mean.
 
@@ -843,9 +844,9 @@ A series that does not vary cannot be regressed on. The test compares the weight
 # Related
 
   - [`ew_model_beta`](@ref)
-  - [`EWMoments`](@ref)
+  - [`ExpWeightedMoments`](@ref)
 """
-function ew_moments_vary(mo::EWMoments, a::Integer, i::Integer)::Bool
+function ew_moments_vary(mo::ExpWeightedMoments, a::Integer, i::Integer)::Bool
     mu = mo.r[a, i] + mo.o[a, i]
     return sqrt(mo.C[a, a, i]) > sqrt(mo.w[i]) * (32 * eps(typeof(mu)) * abs(mu))
 end
@@ -854,9 +855,9 @@ $(DocStringExtensions.TYPEDEF)
 
 The running means of the return series of each asset over the window of `agg_obs` observations that is not yet complete.
 
-An exponentially weighted beta Descriptor with `agg_obs > 1` regresses one mean per window rather than one return per observation. Two series that close at different times of day record one move on different observations, and a window holds the move of both. Each asset averages its series over the observations of the window where all of them are finite and the asset is active, so the series of an asset share their observations here too. An inactive observation clears the open window of the asset. A mean is stored as the last value plus an offset, as in [`EWMoments`](@ref).
+An exponentially weighted beta Descriptor with `agg_obs > 1` regresses one mean per window rather than one return per observation. Two series that close at different times of day record one move on different observations, and a window holds the move of both. Each asset averages its series over the observations of the window where all of them are finite and the asset is active, so the series of an asset share their observations here too. An inactive observation clears the open window of the asset. A mean is stored as the last value plus an offset, as in [`ExpWeightedMoments`](@ref).
 
-This type is an implementation detail and is not intended for direct use. An [`EWBetaState`](@ref) holds it, and holds `nothing` in its place where `agg_obs = 1`.
+This type is an implementation detail and is not intended for direct use. An [`ExpWeightedBetaState`](@ref) holds it, and holds `nothing` in its place where `agg_obs = 1`.
 
 # Fields
 
@@ -864,11 +865,11 @@ $(DocStringExtensions.FIELDS)
 
 # Related
 
-  - [`EWBetaState`](@ref)
+  - [`ExpWeightedBetaState`](@ref)
   - [`ew_regression_take!`](@ref)
   - [`ew_regression_close!`](@ref)
 """
-@concrete struct EWReturnWindow
+@concrete struct ExpWeightedReturnWindow
     """
     The count of the observations of each asset in the open window.
     """
@@ -881,18 +882,18 @@ $(DocStringExtensions.FIELDS)
     The offset of each mean from the last value of its series, `K × assets`.
     """
     o
-    function EWReturnWindow(n::AbstractVector{<:Integer}, r::AbstractMatrix{<:Real},
-                            o::AbstractMatrix{<:Real})
+    function ExpWeightedReturnWindow(n::AbstractVector{<:Integer},
+                                     r::AbstractMatrix{<:Real}, o::AbstractMatrix{<:Real})
         @argcheck(length(n) == size(r, 2) && size(r) == size(o),
-                  DimensionMismatch("the window of an EWReturnWindow holds K series of each asset, got $(length(n)) counts, $(size(r)) last values and $(size(o)) offsets"))
+                  DimensionMismatch("the window of an ExpWeightedReturnWindow holds K series of each asset, got $(length(n)) counts, $(size(r)) last values and $(size(o)) offsets"))
         return new{typeof(n), typeof(r), typeof(o)}(n, r, o)
     end
 end
 """
     ew_return_window(agg_obs::Integer, K::Integer, N::Integer, ::Type{Tf})
-        -> Option{<:EWReturnWindow}
+        -> Option{<:ExpWeightedReturnWindow}
 
-Returns a new empty [`EWReturnWindow`](@ref) of `K` series of `N` assets, or `nothing` where `agg_obs = 1`, because a window of one observation holds the observation itself.
+Returns a new empty [`ExpWeightedReturnWindow`](@ref) of `K` series of `N` assets, or `nothing` where `agg_obs = 1`, because a window of one observation holds the observation itself.
 
 # Arguments
 
@@ -903,25 +904,25 @@ Returns a new empty [`EWReturnWindow`](@ref) of `K` series of `N` assets, or `no
 
 # Returns
 
-  - `wn::Option{<:EWReturnWindow}`: The window, or `nothing`.
+  - `wn::Option{<:ExpWeightedReturnWindow}`: The window, or `nothing`.
 
 # Related
 
-  - [`EWReturnWindow`](@ref)
+  - [`ExpWeightedReturnWindow`](@ref)
   - [`ew_beta_state`](@ref)
 """
 function ew_return_window(agg_obs::Integer, K::Integer, N::Integer,
-                          ::Type{Tf})::Option{<:EWReturnWindow} where {Tf}
+                          ::Type{Tf})::Option{<:ExpWeightedReturnWindow} where {Tf}
     return if isone(agg_obs)
         nothing
     else
-        EWReturnWindow(zeros(Int, N), zeros(Tf, K, N), zeros(Tf, K, N))
+        ExpWeightedReturnWindow(zeros(Int, N), zeros(Tf, K, N), zeros(Tf, K, N))
     end
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Copies an [`EWReturnWindow`](@ref), so that the copy shares no array with the original.
+Copies an [`ExpWeightedReturnWindow`](@ref), so that the copy shares no array with the original.
 
 # Arguments
 
@@ -929,17 +930,17 @@ Copies an [`EWReturnWindow`](@ref), so that the copy shares no array with the or
 
 # Returns
 
-  - `wn::EWReturnWindow`: A new window, equal to `x`.
+  - `wn::ExpWeightedReturnWindow`: A new window, equal to `x`.
 
 # Related
 
-  - [`EWReturnWindow`](@ref)
+  - [`ExpWeightedReturnWindow`](@ref)
 """
-function Base.copy(x::EWReturnWindow)
-    return EWReturnWindow(copy(x.n), copy(x.r), copy(x.o))
+function Base.copy(x::ExpWeightedReturnWindow)
+    return ExpWeightedReturnWindow(copy(x.n), copy(x.r), copy(x.o))
 end
 """
-    ew_window_reset!(wn::EWReturnWindow, i::Integer) -> nothing
+    ew_window_reset!(wn::ExpWeightedReturnWindow, i::Integer) -> nothing
     ew_window_reset!(::Nothing, ::Integer) -> nothing
 
 Clears the open window of asset `i`, in place. `nothing` holds no window, so it has nothing to clear.
@@ -955,10 +956,10 @@ Clears the open window of asset `i`, in place. `nothing` holds no window, so it 
 
 # Related
 
-  - [`EWReturnWindow`](@ref)
+  - [`ExpWeightedReturnWindow`](@ref)
   - [`ew_regression_reset!`](@ref)
 """
-function ew_window_reset!(wn::EWReturnWindow, i::Integer)::Nothing
+function ew_window_reset!(wn::ExpWeightedReturnWindow, i::Integer)::Nothing
     wn.n[i] = 0
     wn.r[:, i] .= zero(eltype(wn.r))
     wn.o[:, i] .= zero(eltype(wn.o))
@@ -972,7 +973,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The carried state of the exponentially weighted regression of the returns on the market return, after the observations that it folded.
 
-An [`EWBeta`](@ref) and the beta of an [`EWResidualVolatility`](@ref) carry it, and an [`EWMacroSensitivityState`](@ref) holds it with its own counts. The state holds every quantity that [`ew_regression_series!`](@ref) reads from the observation before: the moments of each asset, the moments of the squared weights that the shrinkage reads, the open window of the averages, the held beta of each asset, and the count of the observations. A step of the carry fold of a [`CrossSectionalFactorPrior`](@ref) folds its new observations from it with the arithmetic of the batch call.
+An [`ExpWeightedBeta`](@ref) and the beta of an [`ExpWeightedResidualVolatility`](@ref) carry it, and an [`ExpWeightedMacroSensitivityState`](@ref) holds it with its own counts. The state holds every quantity that [`ew_regression_series!`](@ref) reads from the observation before: the moments of each asset, the moments of the squared weights that the shrinkage reads, the open window of the averages, the held beta of each asset, and the count of the observations. A step of the carry fold of a [`CrossSectionalFactorPrior`](@ref) folds its new observations from it with the arithmetic of the batch call.
 
 # Fields
 
@@ -980,9 +981,9 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    EWBetaState(; mo::EWMoments, sq::Option{<:EWMoments} = nothing,
-                wn::Option{<:EWReturnWindow} = nothing, b::AbstractVector{<:Real},
-                y::AbstractVector{<:Real}, t::Integer) -> EWBetaState
+    ExpWeightedBetaState(; mo::ExpWeightedMoments, sq::Option{<:ExpWeightedMoments} = nothing,
+                wn::Option{<:ExpWeightedReturnWindow} = nothing, b::AbstractVector{<:Real},
+                y::AbstractVector{<:Real}, t::Integer) -> ExpWeightedBetaState
 
 Keywords correspond to the struct's fields.
 
@@ -994,21 +995,21 @@ Keywords correspond to the struct's fields.
 
   - [`ew_regression_series!`](@ref)
   - [`ew_beta_state`](@ref)
-  - [`EWMoments`](@ref)
-  - [`EWReturnWindow`](@ref)
-  - [`EWVolatilityState`](@ref)
+  - [`ExpWeightedMoments`](@ref)
+  - [`ExpWeightedReturnWindow`](@ref)
+  - [`ExpWeightedVolatilityState`](@ref)
 """
-@concrete struct EWBetaState <: AbstractPartialFitState
+@concrete struct ExpWeightedBetaState <: AbstractPartialFitState
     """
-    The [`EWMoments`](@ref) of the market, of the reference series where there is one, and of each asset.
+    The [`ExpWeightedMoments`](@ref) of the market, of the reference series where there is one, and of each asset.
     """
     mo
     """
-    The [`EWMoments`](@ref) of the market under squared weights, for the shrinkage of an [`EWBeta`](@ref) with a `group`, or `nothing`.
+    The [`ExpWeightedMoments`](@ref) of the market under squared weights, for the shrinkage of an [`ExpWeightedBeta`](@ref) with a `group`, or `nothing`.
     """
     sq
     """
-    The [`EWReturnWindow`](@ref) of the window that is not yet complete, or `nothing` where `agg_obs = 1`.
+    The [`ExpWeightedReturnWindow`](@ref) of the window that is not yet complete, or `nothing` where `agg_obs = 1`.
     """
     wn
     """
@@ -1023,15 +1024,16 @@ Keywords correspond to the struct's fields.
     The count of the observations that the state folded.
     """
     t
-    function EWBetaState(mo::EWMoments, sq::Option{<:EWMoments},
-                         wn::Option{<:EWReturnWindow}, b::AbstractVector{<:Real},
-                         y::AbstractVector{<:Real}, t::Integer)
+    function ExpWeightedBetaState(mo::ExpWeightedMoments, sq::Option{<:ExpWeightedMoments},
+                                  wn::Option{<:ExpWeightedReturnWindow},
+                                  b::AbstractVector{<:Real}, y::AbstractVector{<:Real},
+                                  t::Integer)
         N = length(b)
         @argcheck(length(mo.n) == N &&
                   (isnothing(sq) || length(sq.n) == N) &&
                   (isnothing(wn) || length(wn.n) == N) &&
                   length(y) == length(mo.d),
-                  DimensionMismatch("the parts of an EWBetaState hold one entry per asset and the values one entry per series, got $N betas, $(length(mo.n)) assets of the moments and $(length(y)) values of $(length(mo.d)) series"))
+                  DimensionMismatch("the parts of an ExpWeightedBetaState hold one entry per asset and the values one entry per series, got $N betas, $(length(mo.n)) assets of the moments and $(length(y)) values of $(length(mo.d)) series"))
         return new{typeof(mo), typeof(sq), typeof(wn), typeof(b), typeof(y), typeof(t)}(mo,
                                                                                         sq,
                                                                                         wn,
@@ -1040,15 +1042,17 @@ Keywords correspond to the struct's fields.
                                                                                         t)
     end
 end
-function EWBetaState(; mo::EWMoments, sq::Option{<:EWMoments} = nothing,
-                     wn::Option{<:EWReturnWindow} = nothing, b::AbstractVector{<:Real},
-                     y::AbstractVector{<:Real}, t::Integer)::EWBetaState
-    return EWBetaState(mo, sq, wn, b, y, t)
+function ExpWeightedBetaState(; mo::ExpWeightedMoments,
+                              sq::Option{<:ExpWeightedMoments} = nothing,
+                              wn::Option{<:ExpWeightedReturnWindow} = nothing,
+                              b::AbstractVector{<:Real}, y::AbstractVector{<:Real},
+                              t::Integer)::ExpWeightedBetaState
+    return ExpWeightedBetaState(mo, sq, wn, b, y, t)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Copies an [`EWBetaState`](@ref), so that the copy shares no array with the original.
+Copies an [`ExpWeightedBetaState`](@ref), so that the copy shares no array with the original.
 
 # Arguments
 
@@ -1056,20 +1060,21 @@ Copies an [`EWBetaState`](@ref), so that the copy shares no array with the origi
 
 # Returns
 
-  - `state::EWBetaState`: A new state, equal to `x`.
+  - `state::ExpWeightedBetaState`: A new state, equal to `x`.
 
 # Related
 
-  - [`EWBetaState`](@ref)
+  - [`ExpWeightedBetaState`](@ref)
 """
-function Base.copy(x::EWBetaState)
-    return EWBetaState(copy(x.mo), isnothing(x.sq) ? nothing : copy(x.sq),
-                       isnothing(x.wn) ? nothing : copy(x.wn), copy(x.b), copy(x.y), x.t)
+function Base.copy(x::ExpWeightedBetaState)
+    return ExpWeightedBetaState(copy(x.mo), isnothing(x.sq) ? nothing : copy(x.sq),
+                                isnothing(x.wn) ? nothing : copy(x.wn), copy(x.b),
+                                copy(x.y), x.t)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Refuses to merge two [`EWBetaState`](@ref): the recursion of the second block starts from the state after the first one, so two states fitted on disjoint blocks do not give the state of their union to the last bit.
+Refuses to merge two [`ExpWeightedBetaState`](@ref): the recursion of the second block starts from the state after the first one, so two states fitted on disjoint blocks do not give the state of their union to the last bit.
 
 # Validation
 
@@ -1077,17 +1082,17 @@ Refuses to merge two [`EWBetaState`](@ref): the recursion of the second block st
 
 # Related
 
-  - [`EWBetaState`](@ref)
+  - [`ExpWeightedBetaState`](@ref)
   - [`ew_regression_series!`](@ref)
 """
-function merge_states(::EWBetaState, ::EWBetaState)
-    return throw(ArgumentError("an EWBetaState cannot merge two states fitted on disjoint blocks: the recursion of the second block starts from the state after the first one. Fold the second block into the state of the first with partial_fit!."))
+function merge_states(::ExpWeightedBetaState, ::ExpWeightedBetaState)
+    return throw(ArgumentError("an ExpWeightedBetaState cannot merge two states fitted on disjoint blocks: the recursion of the second block starts from the state after the first one. Fold the second block into the state of the first with partial_fit!."))
 end
 """
     ew_beta_state(::Nothing, X::AbstractMatrix{<:Real}, rm::AbstractVector{<:Real},
                   rf::Option{<:AbstractVector{<:Real}}, decay::Real,
                   group::Option{<:AbstractString}, agg_obs::Integer)
-    ew_beta_state(st::EWBetaState, X::AbstractMatrix{<:Real}, ::AbstractVector{<:Real},
+    ew_beta_state(st::ExpWeightedBetaState, X::AbstractMatrix{<:Real}, ::AbstractVector{<:Real},
                   rf::Option{<:AbstractVector{<:Real}}, ::Real,
                   group::Option{<:AbstractString}, agg_obs::Integer)
     ew_beta_state(st::AbstractPartialFitState, args...)
@@ -1113,29 +1118,31 @@ The moments of a new state track two series, the market and the asset, or three 
 
 # Returns
 
-  - `st::EWBetaState`: The state to fold into.
+  - `st::ExpWeightedBetaState`: The state to fold into.
 
 # Related
 
-  - [`EWBetaState`](@ref)
+  - [`ExpWeightedBetaState`](@ref)
   - [`ew_regression_series!`](@ref)
 """
 function ew_beta_state(::Nothing, X::AbstractMatrix{<:Real}, rm::AbstractVector{<:Real},
                        rf::Option{<:AbstractVector{<:Real}}, decay::Real,
-                       group::Option{<:AbstractString}, agg_obs::Integer)::EWBetaState
+                       group::Option{<:AbstractString},
+                       agg_obs::Integer)::ExpWeightedBetaState
     Tf = promote_type(eltype(X), eltype(rm), isnothing(rf) ? Union{} : eltype(rf),
                       typeof(decay))
     N = size(X, 2)
     K = isnothing(rf) ? 2 : 3
     om = one(decay) - decay
     sq = isnothing(group) ? nothing : ew_moments(1, N, Tf, decay^2, om^2)
-    return EWBetaState(ew_moments(K, N, Tf, decay, om), sq,
-                       ew_return_window(agg_obs, K, N, Tf), fill(Tf(NaN), N), zeros(Tf, K),
-                       0)
+    return ExpWeightedBetaState(ew_moments(K, N, Tf, decay, om), sq,
+                                ew_return_window(agg_obs, K, N, Tf), fill(Tf(NaN), N),
+                                zeros(Tf, K), 0)
 end
-function ew_beta_state(st::EWBetaState, X::AbstractMatrix{<:Real}, ::AbstractVector{<:Real},
-                       rf::Option{<:AbstractVector{<:Real}}, ::Real,
-                       group::Option{<:AbstractString}, agg_obs::Integer)::EWBetaState
+function ew_beta_state(st::ExpWeightedBetaState, X::AbstractMatrix{<:Real},
+                       ::AbstractVector{<:Real}, rf::Option{<:AbstractVector{<:Real}},
+                       ::Real, group::Option{<:AbstractString},
+                       agg_obs::Integer)::ExpWeightedBetaState
     @argcheck(length(st.b) == size(X, 2),
               DimensionMismatch("the beta state carries $(length(st.b)) assets, and the step brings $(size(X, 2))"))
     @argcheck(length(st.y) == (isnothing(rf) ? 2 : 3) &&
@@ -1145,16 +1152,16 @@ function ew_beta_state(st::EWBetaState, X::AbstractMatrix{<:Real}, ::AbstractVec
     return copy(st)
 end
 function ew_beta_state(::AbstractPartialFitState, args...)
-    return throw(ArgumentError("the state of this exponentially weighted beta Descriptor is not an EWBetaState, so it belongs to another Descriptor. A Descriptor folds from its own state, or from no state."))
+    return throw(ArgumentError("the state of this exponentially weighted beta Descriptor is not an ExpWeightedBetaState, so it belongs to another Descriptor. A Descriptor folds from its own state, or from no state."))
 end
 """
-    ew_regression_series!(st::EWBetaState, md, X::AbstractMatrix{<:Real},
+    ew_regression_series!(st::ExpWeightedBetaState, md, X::AbstractMatrix{<:Real},
                           rm::AbstractVector{<:Real}, rf::Option{<:AbstractVector{<:Real}},
                           amsk::AbstractMatrix{Bool}, min_obs::Integer, agg_obs::Integer)
 
 Runs the exponentially weighted regression of the returns on the market return over the observations of `X` from a state, and returns the betas and the state after them.
 
-Every market beta Descriptor runs this one recursion. The batch call runs it from a new state at zero, and a step of the carry fold from the carried state, so a step equals the batch call by construction. The model `md` selects what a complete window writes, by dispatch: `nothing` writes the market beta of [`ew_model_beta`](@ref), an [`EWBetaShrinkage`](@ref) writes it shrunk toward the mean of its group, and the constant-market flags of an [`EWMacroSensitivity`](@ref) write the partial beta of [`ew_macro_beta`](@ref).
+Every market beta Descriptor runs this one recursion. The batch call runs it from a new state at zero, and a step of the carry fold from the carried state, so a step equals the batch call by construction. The model `md` selects what a complete window writes, by dispatch: `nothing` writes the market beta of [`ew_model_beta`](@ref), an [`ExpWeightedBetaShrinkage`](@ref) writes it shrunk toward the mean of its group, and the constant-market flags of an [`ExpWeightedMacroSensitivity`](@ref) write the partial beta of [`ew_macro_beta`](@ref).
 
 # Algorithm
 
@@ -1168,7 +1175,7 @@ At each observation `t`:
 # Arguments
 
   - `st`: The state to fold into. Its arrays change in place.
-  - `md`: The model, `nothing`, an [`EWBetaShrinkage`](@ref) or the constant-market flags of an [`EWMacroSensitivityState`](@ref).
+  - `md`: The model, `nothing`, an [`ExpWeightedBetaShrinkage`](@ref) or the constant-market flags of an [`ExpWeightedMacroSensitivityState`](@ref).
   - `X`: The returns, `observations × assets`.
   - `rm`: The market return, one entry per observation.
   - `rf`: The reference return, one entry per observation, or `nothing`.
@@ -1182,12 +1189,12 @@ At each observation `t`:
 
 # Related
 
-  - [`EWBetaState`](@ref)
-  - [`EWBeta`](@ref)
-  - [`EWMacroSensitivity`](@ref)
-  - [`EWResidualVolatility`](@ref)
+  - [`ExpWeightedBetaState`](@ref)
+  - [`ExpWeightedBeta`](@ref)
+  - [`ExpWeightedMacroSensitivity`](@ref)
+  - [`ExpWeightedResidualVolatility`](@ref)
 """
-function ew_regression_series!(st::EWBetaState, md, X::AbstractMatrix{<:Real},
+function ew_regression_series!(st::ExpWeightedBetaState, md, X::AbstractMatrix{<:Real},
                                rm::AbstractVector{<:Real},
                                rf::Option{<:AbstractVector{<:Real}},
                                amsk::AbstractMatrix{Bool}, min_obs::Integer,
@@ -1204,10 +1211,10 @@ function ew_regression_series!(st::EWBetaState, md, X::AbstractMatrix{<:Real},
         end
         B[t, :] = st.b
     end
-    return B, EWBetaState(st.mo, st.sq, st.wn, st.b, st.y, st.t + T)
+    return B, ExpWeightedBetaState(st.mo, st.sq, st.wn, st.b, st.y, st.t + T)
 end
 """
-    ew_regression_reset!(md, st::EWBetaState, amsk::AbstractMatrix{Bool}, t::Integer)
+    ew_regression_reset!(md, st::ExpWeightedBetaState, amsk::AbstractMatrix{Bool}, t::Integer)
         -> nothing
 
 Resets, in place, every asset that is inactive at observation `t`: its moments, its moments of the squared weights, its open window, the constant-market flag of the model, and its beta, which turns `NaN`.
@@ -1228,7 +1235,7 @@ Resets, in place, every asset that is inactive at observation `t`: its moments, 
   - [`ew_regression_series!`](@ref)
   - [`ew_model_reset!`](@ref)
 """
-function ew_regression_reset!(md, st::EWBetaState, amsk::AbstractMatrix{Bool},
+function ew_regression_reset!(md, st::ExpWeightedBetaState, amsk::AbstractMatrix{Bool},
                               t::Integer)::Nothing
     for i in axes(amsk, 2)
         if !amsk[t, i]
@@ -1242,7 +1249,7 @@ function ew_regression_reset!(md, st::EWBetaState, amsk::AbstractMatrix{Bool},
     return nothing
 end
 """
-    ew_regression_add!(md, st::EWBetaState, X::AbstractMatrix{<:Real},
+    ew_regression_add!(md, st::ExpWeightedBetaState, X::AbstractMatrix{<:Real},
                        rm::AbstractVector{<:Real}, rf::Option{<:AbstractVector{<:Real}},
                        amsk::AbstractMatrix{Bool}, t::Integer) -> nothing
 
@@ -1267,7 +1274,7 @@ Takes observation `t` of every asset that is active there and whose series are a
   - [`ew_regression_series!`](@ref)
   - [`ew_regression_take!`](@ref)
 """
-function ew_regression_add!(md, st::EWBetaState, X::AbstractMatrix{<:Real},
+function ew_regression_add!(md, st::ExpWeightedBetaState, X::AbstractMatrix{<:Real},
                             rm::AbstractVector{<:Real},
                             rf::Option{<:AbstractVector{<:Real}},
                             amsk::AbstractMatrix{Bool}, t::Integer)::Nothing
@@ -1312,10 +1319,10 @@ function ew_reference_load!(y::AbstractVector{<:Real}, rf::AbstractVector{<:Real
     return nothing
 end
 """
-    ew_regression_take!(::Nothing, md, st::EWBetaState, i::Integer) -> nothing
-    ew_regression_take!(wn::EWReturnWindow, ::Any, st::EWBetaState, i::Integer) -> nothing
+    ew_regression_take!(::Nothing, md, st::ExpWeightedBetaState, i::Integer) -> nothing
+    ew_regression_take!(wn::ExpWeightedReturnWindow, ::Any, st::ExpWeightedBetaState, i::Integer) -> nothing
 
-Takes the values `st.y` of one observation of asset `i`, in place. Where there is no window, the observation updates the regression of the asset through [`ew_regression_update!`](@ref). Otherwise it joins the running means of the open window of the asset: each mean is held as the last value `r` plus an offset `o`, as in [`EWMoments`](@ref), and the count `n` of the window grows by one.
+Takes the values `st.y` of one observation of asset `i`, in place. Where there is no window, the observation updates the regression of the asset through [`ew_regression_update!`](@ref). Otherwise it joins the running means of the open window of the asset: each mean is held as the last value `r` plus an offset `o`, as in [`ExpWeightedMoments`](@ref), and the count `n` of the window grows by one.
 
 # Arguments
 
@@ -1336,12 +1343,12 @@ Takes the values `st.y` of one observation of asset `i`, in place. Where there i
 # Related
 
   - [`ew_regression_add!`](@ref)
-  - [`EWReturnWindow`](@ref)
+  - [`ExpWeightedReturnWindow`](@ref)
 """
-function ew_regression_take!(::Nothing, md, st::EWBetaState, i::Integer)::Nothing
+function ew_regression_take!(::Nothing, md, st::ExpWeightedBetaState, i::Integer)::Nothing
     return ew_regression_update!(md, st, st.y, i)
 end
-function ew_regression_take!(wn::EWReturnWindow, ::Any, st::EWBetaState,
+function ew_regression_take!(wn::ExpWeightedReturnWindow, ::Any, st::ExpWeightedBetaState,
                              i::Integer)::Nothing
     (; r, o) = wn
     y = st.y
@@ -1358,8 +1365,8 @@ function ew_regression_take!(wn::EWReturnWindow, ::Any, st::EWBetaState,
     return nothing
 end
 """
-    ew_regression_close!(::Nothing, ::Any, ::EWBetaState) -> nothing
-    ew_regression_close!(wn::EWReturnWindow, md, st::EWBetaState) -> nothing
+    ew_regression_close!(::Nothing, ::Any, ::ExpWeightedBetaState) -> nothing
+    ew_regression_close!(wn::ExpWeightedReturnWindow, md, st::ExpWeightedBetaState) -> nothing
 
 Folds the window that closes into the regression of every asset, in place, and clears the window. An asset whose window holds at least one observation updates its regression with the means of its series over that window. With no window, each observation already updated the regression, so there is nothing to fold.
 
@@ -1376,12 +1383,13 @@ Folds the window that closes into the regression of every asset, in place, and c
 # Related
 
   - [`ew_regression_series!`](@ref)
-  - [`EWReturnWindow`](@ref)
+  - [`ExpWeightedReturnWindow`](@ref)
 """
-function ew_regression_close!(::Nothing, ::Any, ::EWBetaState)::Nothing
+function ew_regression_close!(::Nothing, ::Any, ::ExpWeightedBetaState)::Nothing
     return nothing
 end
-function ew_regression_close!(wn::EWReturnWindow, md, st::EWBetaState)::Nothing
+function ew_regression_close!(wn::ExpWeightedReturnWindow, md,
+                              st::ExpWeightedBetaState)::Nothing
     y = st.y
     for i in eachindex(wn.n)
         if wn.n[i] > 0
@@ -1395,7 +1403,7 @@ function ew_regression_close!(wn::EWReturnWindow, md, st::EWBetaState)::Nothing
     return nothing
 end
 """
-    ew_regression_update!(md, st::EWBetaState, y::AbstractVector{<:Real}, i::Integer)
+    ew_regression_update!(md, st::ExpWeightedBetaState, y::AbstractVector{<:Real}, i::Integer)
         -> nothing
 
 Adds one observation `y` of the series of asset `i` to its regression, in place: the constant-market flag of the model first, through [`ew_model_update!`](@ref), then its moments and its moments of the squared weights, through [`ew_moments_update!`](@ref).
@@ -1418,9 +1426,9 @@ Adds one observation `y` of the series of asset `i` to its regression, in place:
 # Related
 
   - [`ew_regression_series!`](@ref)
-  - [`EWMoments`](@ref)
+  - [`ExpWeightedMoments`](@ref)
 """
-function ew_regression_update!(md, st::EWBetaState, y::AbstractVector{<:Real},
+function ew_regression_update!(md, st::ExpWeightedBetaState, y::AbstractVector{<:Real},
                                i::Integer)::Nothing
     ew_model_update!(md, st.mo, y, i)
     ew_moments_update!(st.mo, y, i)
@@ -1430,7 +1438,7 @@ function ew_regression_update!(md, st::EWBetaState, y::AbstractVector{<:Real},
     return nothing
 end
 """
-    ew_regression_refresh!(md, st::EWBetaState, min_obs::Integer) -> nothing
+    ew_regression_refresh!(md, st::ExpWeightedBetaState, min_obs::Integer) -> nothing
 
 Writes the beta of every asset from its moments, in place, through [`ew_model_beta`](@ref), which the model selects.
 
@@ -1449,7 +1457,7 @@ Writes the beta of every asset from its moments, in place, through [`ew_model_be
   - [`ew_regression_series!`](@ref)
   - [`ew_model_beta`](@ref)
 """
-function ew_regression_refresh!(md, st::EWBetaState, min_obs::Integer)::Nothing
+function ew_regression_refresh!(md, st::ExpWeightedBetaState, min_obs::Integer)::Nothing
     for i in eachindex(st.b)
         st.b[i] = ew_model_beta(md, st.mo, i, min_obs)
     end
@@ -1458,7 +1466,7 @@ end
 """
     ew_model_reset!(::Any, ::Integer) -> nothing
 
-Resets the part of the model of [`ew_regression_series!`](@ref) that belongs to one asset. The fallback is the market beta, whose model holds no part of an asset, so it resets nothing. The constant-market flags of an [`EWMacroSensitivity`](@ref) own a method.
+Resets the part of the model of [`ew_regression_series!`](@ref) that belongs to one asset. The fallback is the market beta, whose model holds no part of an asset, so it resets nothing. The constant-market flags of an [`ExpWeightedMacroSensitivity`](@ref) own a method.
 
 # Arguments
 
@@ -1472,15 +1480,15 @@ Resets the part of the model of [`ew_regression_series!`](@ref) that belongs to 
 # Related
 
   - [`ew_regression_reset!`](@ref)
-  - [`EWMacroSensitivityState`](@ref)
+  - [`ExpWeightedMacroSensitivityState`](@ref)
 """
 function ew_model_reset!(::Any, ::Integer)::Nothing
     return nothing
 end
 """
-    ew_model_update!(::Any, ::EWMoments, ::AbstractVector{<:Real}, ::Integer) -> nothing
+    ew_model_update!(::Any, ::ExpWeightedMoments, ::AbstractVector{<:Real}, ::Integer) -> nothing
 
-Updates the part of the model of [`ew_regression_series!`](@ref) that belongs to one asset, before its moments take a new observation. The fallback is the market beta, whose model holds no part of an asset, so it updates nothing. The constant-market flags of an [`EWMacroSensitivity`](@ref) own a method.
+Updates the part of the model of [`ew_regression_series!`](@ref) that belongs to one asset, before its moments take a new observation. The fallback is the market beta, whose model holds no part of an asset, so it updates nothing. The constant-market flags of an [`ExpWeightedMacroSensitivity`](@ref) own a method.
 
 # Arguments
 
@@ -1496,15 +1504,16 @@ Updates the part of the model of [`ew_regression_series!`](@ref) that belongs to
 # Related
 
   - [`ew_regression_update!`](@ref)
-  - [`EWMacroSensitivityState`](@ref)
+  - [`ExpWeightedMacroSensitivityState`](@ref)
 """
-function ew_model_update!(::Any, ::EWMoments, ::AbstractVector{<:Real}, ::Integer)::Nothing
+function ew_model_update!(::Any, ::ExpWeightedMoments, ::AbstractVector{<:Real},
+                          ::Integer)::Nothing
     return nothing
 end
 """
-    ew_model_beta(::Any, mo::EWMoments, i::Integer, min_obs::Integer) -> Real
+    ew_model_beta(::Any, mo::ExpWeightedMoments, i::Integer, min_obs::Integer) -> Real
 
-Returns the beta that the model of [`ew_regression_series!`](@ref) writes for asset `i`. The fallback is the market beta, the slope of the regression of the asset on the market with an intercept, from its moments. The constant-market flags of an [`EWMacroSensitivity`](@ref) own a method, the partial beta of [`ew_macro_beta`](@ref).
+Returns the beta that the model of [`ew_regression_series!`](@ref) writes for asset `i`. The fallback is the market beta, the slope of the regression of the asset on the market with an intercept, from its moments. The constant-market flags of an [`ExpWeightedMacroSensitivity`](@ref) own a method, the partial beta of [`ew_macro_beta`](@ref).
 
 # Mathematical definition
 
@@ -1517,7 +1526,7 @@ Returns the beta that the model of [`ew_regression_series!`](@ref) writes for as
 Where:
 
   - $(math_dict[:beta_ti_ewb])
-  - ``S^{mx}_{t,i}``, ``S^{mm}_{t,i}``: Entries of the covariance numerator of [`EWMoments`](@ref), of the market with the asset and of the market with itself. Both sums run over the same observations with the same weights, so their weight sums cancel.
+  - ``S^{mx}_{t,i}``, ``S^{mm}_{t,i}``: Entries of the covariance numerator of [`ExpWeightedMoments`](@ref), of the market with the asset and of the market with itself. Both sums run over the same observations with the same weights, so their weight sums cancel.
 
 The market beta is `NaN` before the asset has `max(2, min_obs)` observations, where the market does not vary over them as [`ew_moments_vary`](@ref) states, and where the quotient is not finite.
 
@@ -1535,18 +1544,18 @@ The market beta is `NaN` before the asset has `max(2, min_obs)` observations, wh
 # Related
 
   - [`ew_regression_refresh!`](@ref)
-  - [`EWMoments`](@ref)
+  - [`ExpWeightedMoments`](@ref)
 """
-function ew_model_beta(::Any, mo::EWMoments, i::Integer, min_obs::Integer)::Real
+function ew_model_beta(::Any, mo::ExpWeightedMoments, i::Integer, min_obs::Integer)::Real
     K = size(mo.C, 1)
     b = mo.C[1, K, i] / mo.C[1, 1, i]
     ok = mo.n[i] >= max(2, min_obs) && ew_moments_vary(mo, 1, i) && isfinite(b)
     return ok ? b : oftype(b, NaN)
 end
 """
-    ew_beta_shrink_row!(::Any, ::EWBetaState, ::Integer) -> nothing
+    ew_beta_shrink_row!(::Any, ::ExpWeightedBetaState, ::Integer) -> nothing
 
-Shrinks the betas of a complete window where the model of [`ew_regression_series!`](@ref) asks for it. The fallback leaves the raw betas, and an [`EWBetaShrinkage`](@ref) owns a method.
+Shrinks the betas of a complete window where the model of [`ew_regression_series!`](@ref) asks for it. The fallback leaves the raw betas, and an [`ExpWeightedBetaShrinkage`](@ref) owns a method.
 
 # Arguments
 
@@ -1561,9 +1570,9 @@ Shrinks the betas of a complete window where the model of [`ew_regression_series
 # Related
 
   - [`ew_regression_series!`](@ref)
-  - [`EWBetaShrinkage`](@ref)
+  - [`ExpWeightedBetaShrinkage`](@ref)
 """
-function ew_beta_shrink_row!(::Any, ::EWBetaState, ::Integer)::Nothing
+function ew_beta_shrink_row!(::Any, ::ExpWeightedBetaState, ::Integer)::Nothing
     return nothing
 end
 """
@@ -1580,7 +1589,7 @@ The method that Julia selects is the algorithm.
 
  1. A [`PanelFieldRatio`](@ref), a [`PanelFieldLog`](@ref) and a [`Passthrough`](@ref) read their own row, so each returns one. So do a [`ConstantExposure`](@ref), a [`OneHotExposure`](@ref), a [`CurrencyExposure`](@ref) and a [`CustomValueReturnForecast`](@ref).
  2. A [`GrowthRate`](@ref), a [`ChangeToScale`](@ref) and a [`ChangeInIntensity`](@ref) read their own row and the row `lag` observations earlier, so each returns `lag + 1`.
- 3. A [`RollingLogReturn`](@ref) returns `skip + window`, and a [`RollingMax`](@ref) returns `window`.
+ 3. A [`RollingLogReturn`](@ref) returns `skip + window`, and a [`RollingMaximum`](@ref) returns `window`.
  4. A vector of estimators returns the largest look-back of its members, and `nothing` when one member returns `nothing`. A [`CompositeExposure`](@ref) returns it over its Descriptors, and a [`FixedWeightedReturnForecast`](@ref), an [`ExpWeightedReturnForecast`](@ref) and a [`TargetReturnForecast`](@ref) over the Descriptors of their scores. An [`ObservedExposure`](@ref) returns the look-back of the member it wraps.
  5. A [`DerivedExposure`](@ref) returns one. The factor it is derived from is in the same factor list, so the look-back of the prior counts the rows of that factor.
  6. A [`CrossSectionalFactorPrior`](@ref) returns the look-back of its factors plus `lag`, because the regression of one observation reads the Factor Exposures `lag` observations earlier. The look-back of its Return Forecast Estimator replaces that sum when it is larger. `nothing` from either part gives `nothing`.
@@ -1606,7 +1615,7 @@ julia> PortfolioOptimisers.lookback(RollingMomentum())
 julia> PortfolioOptimisers.lookback(GrowthRate(; field = \"sales_ttm\", lag = 252))
 253
 
-julia> isnothing(PortfolioOptimisers.lookback(EWMomentum()))
+julia> isnothing(PortfolioOptimisers.lookback(ExpWeightedMomentum()))
 true
 
 julia> PortfolioOptimisers.lookback(CompositeExposure(; descriptors = [Reversal(), MaxReturn()]))

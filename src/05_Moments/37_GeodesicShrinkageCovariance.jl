@@ -234,7 +234,7 @@ struct ConstantCorrelationTarget <: AbstractCovarianceShrinkageTarget end
 
 Groups the targets that a covariance shrinkage accepts: the rules that build the target from a matrix, and a fixed positive definite matrix.
 
-The members share no supertype. [`DiagonalTarget`](@ref) is also a [`RegimeAdjustedTarget`](@ref), and a matrix is data. So this union bounds the `tgt` field of [`GeodesicShrinkageCovariance`](@ref), of [`MCDShrinkage`](@ref) and of [`TylerShrinkage`](@ref), and [`shrinkage_target`](@ref) dispatches on its members.
+The members share no supertype. [`DiagonalTarget`](@ref) is also a [`RegimeAdjustedTarget`](@ref), and a matrix is data. So this union bounds the `tgt` field of [`GeodesicShrinkageCovariance`](@ref), of [`MinimumCovarianceDeterminantShrinkage`](@ref) and of [`TylerShrinkage`](@ref), and [`shrinkage_target`](@ref) dispatches on its members.
 
 # Related
 
@@ -401,7 +401,7 @@ $(DocStringExtensions.FIELDS)
 
     GeodesicShrinkageCovariance(;
         ce::StatsBase.CovarianceEstimator = Covariance(),
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         tgt::CovarianceShrinkageTarget = ScaledIdentityTarget(),
         alpha::Number = 0.1,
         cache::Option{<:AbstractPartialFitState} = nothing
@@ -443,7 +443,7 @@ GeodesicShrinkageCovariance
         │       │    w ┴ nothing
         │   alg ┼ FullMoment()
         │     w ┴ nothing
-    pdm ┼ Posdef
+    pdm ┼ PositiveDefinite
         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
         │   kwargs ┴ @NamedTuple{}: NamedTuple()
     tgt ┼ ScaledIdentityTarget()
@@ -460,7 +460,7 @@ true
   - [`AbstractCovarianceShrinkageTarget`](@ref)
   - [`CovarianceShrinkageTarget`](@ref)
   - [`Covariance`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
 
@@ -491,7 +491,7 @@ true
     """
     @fprop cache
     function GeodesicShrinkageCovariance(ce::StatsBase.CovarianceEstimator,
-                                         pdm::Option{<:AbstractPosdefEstimator},
+                                         pdm::Option{<:AbstractPositiveDefiniteEstimator},
                                          tgt::CovarianceShrinkageTarget, alpha::Number,
                                          cache::Option{<:AbstractPartialFitState})
         assert_covariance_estimator(ce, :ce)
@@ -505,7 +505,7 @@ true
     end
 end
 function GeodesicShrinkageCovariance(; ce::StatsBase.CovarianceEstimator = Covariance(),
-                                     pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+                                     pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                                      tgt::CovarianceShrinkageTarget = ScaledIdentityTarget(),
                                      alpha::Number = 0.1,
                                      cache::Option{<:AbstractPartialFitState} = nothing)::GeodesicShrinkageCovariance
@@ -618,7 +618,7 @@ function geodesic_power(vals::VecNum, p::Number)
     lo = minimum(vals)
     @argcheck(lo >= -tol,
               DomainError(lo,
-                          "the matrix to shrink has the eigenvalue $lo, below the round-off tolerance $(-tol), so it is not positive semidefinite and no geodesic reaches it. An available-case covariance can be indefinite. Repair it with the `pdm` field of `GeodesicShrinkageCovariance`, which holds `Posdef()` by default."))
+                          "the matrix to shrink has the eigenvalue $lo, below the round-off tolerance $(-tol), so it is not positive semidefinite and no geodesic reaches it. An available-case covariance can be indefinite. Repair it with the `pdm` field of `GeodesicShrinkageCovariance`, which holds `PositiveDefinite()` by default."))
     return ifelse.(vals .> tol, vals, zero(eltype(vals))) .^ p
 end
 """

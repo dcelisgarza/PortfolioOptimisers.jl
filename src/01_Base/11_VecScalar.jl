@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 A result that holds a vector and a scalar.
 
-The moment risk measures read a `VecScalar` as a target `mu`. The target of a portfolio with weights `w` is `dot(w, mu.v) + mu.s`.
+The moment risk measures read a `VectorScalar` as a target `mu`. The target of a portfolio with weights `w` is `dot(w, mu.v) + mu.s`.
 
 # Fields
 
@@ -11,10 +11,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    VecScalar(;
+    VectorScalar(;
         v::VecNum,
         s::Number
-    ) -> VecScalar
+    ) -> VectorScalar
 
 Each keyword sets the field of the same name.
 
@@ -26,8 +26,8 @@ Each keyword sets the field of the same name.
 # Examples
 
 ```jldoctest
-julia> VecScalar([1.0, 2.0, 3.0], 4.2)
-VecScalar
+julia> VectorScalar([1.0, 2.0, 3.0], 4.2)
+VectorScalar
   v ┼ Vector{Float64}: [1.0, 2.0, 3.0]
   s ┴ Float64: 4.2
 ```
@@ -37,7 +37,7 @@ VecScalar
   - [`AbstractResult`](@ref)
   - [`VecNum`](@ref)
 """
-@concrete struct VecScalar <: AbstractResult
+@concrete struct VectorScalar <: AbstractResult
     """
     The vector part.
     """
@@ -46,37 +46,38 @@ VecScalar
     The scalar part.
     """
     s
-    function VecScalar(v::VecNum, s::Number)
+    function VectorScalar(v::VecNum, s::Number)
         assert_nonempty_finite_val(v, :v)
         assert_nonempty_finite_val(s, :s)
         return new{typeof(v), typeof(s)}(v, s)
     end
 end
-function VecScalar(; v::VecNum, s::Number)
-    return VecScalar(v, s)
+function VectorScalar(; v::VecNum, s::Number)
+    return VectorScalar(v, s)
 end
 """
-    const Num_VecNum_VecScalar = Union{Num_VecNum, VecScalar}
+    const Num_VecNum_VectorScalar = Union{Num_VecNum, VectorScalar}
 
-Alias for a union of a numeric type, a vector of numeric types and a `VecScalar` result.
+Alias for a union of a numeric type, a vector of numeric types and a `VectorScalar` result.
 
 # Related
 
   - [`Num_VecNum`](@ref)
-  - [`VecScalar`](@ref)
+  - [`VectorScalar`](@ref)
 """
-const Num_VecNum_VecScalar = Union{Num_VecNum, VecScalar}
+const Num_VecNum_VectorScalar = Union{Num_VecNum, VectorScalar}
 """
-    const Num_ArrNum_VecScalar_DynWeights = Union{Num_ArrNum, VecScalar, DynamicAbstractWeights}
+    const Num_ArrNum_VectorScalar_DynWeights = Union{Num_ArrNum, VectorScalar, DynamicAbstractWeights}
 
-Alias for a union of a numeric type, an array of numeric types, a `VecScalar` result and a [`DynamicAbstractWeights`](@ref).
+Alias for a union of a numeric type, an array of numeric types, a `VectorScalar` result and a [`DynamicAbstractWeights`](@ref).
 
 # Related
 
   - [`Num_ArrNum`](@ref)
-  - [`VecScalar`](@ref)
+  - [`VectorScalar`](@ref)
   - [`DynamicAbstractWeights`](@ref)
 """
-const Num_ArrNum_VecScalar_DynWeights = Union{Num_ArrNum, VecScalar, DynamicAbstractWeights}
+const Num_ArrNum_VectorScalar_DynWeights = Union{Num_ArrNum, VectorScalar,
+                                                 DynamicAbstractWeights}
 
-export VecScalar
+export VectorScalar

@@ -134,7 +134,7 @@ ProgrammeAllocationSet
          │              │      │   alg ┼ FullMoment()
          │              │      │     w ┴ nothing
          │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ Posdef
+         │              │      │     pdm ┼ PositiveDefinite
          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
          │              │      │      dn ┼ nothing

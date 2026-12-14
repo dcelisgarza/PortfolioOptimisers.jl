@@ -141,7 +141,7 @@ end
 
 Turn a graph source or a partition source into a square `assets × assets` feature matrix.
 
-This is the kernel of [`PhylogenyPanel`](@ref). Every method returns a matrix of element type `eltype(X)`, which is the element type of the returns. It is never the `Int` or `BitMatrix` that the phylogeny routines give, so [`ChordDist`](@ref) and [`AngularDist`](@ref) keep their BLAS `gemm` path and a `Float32` history gives a `Float32` matrix.
+This is the kernel of [`PhylogenyPanel`](@ref). Every method returns a matrix of element type `eltype(X)`, which is the element type of the returns. It is never the `Int` or `BitMatrix` that the phylogeny routines give, so [`ChordDistance`](@ref) and [`AngularDistance`](@ref) keep their BLAS `gemm` path and a `Float32` history gives a `Float32` matrix.
 
 `pl` is an estimator, a [`NetworkEstimator`](@ref), an [`ExogenousNetwork`](@ref) or a [`ClustersEstimator`](@ref). It is never a precomputed [`PhylogenyResult`](@ref) or [`Clusters`](@ref), because an Estimator does not hold a Result. So each call builds the structure from `X`, and the structure follows a cross-validation fold or the subproblem of a meta-optimiser.
 
@@ -236,7 +236,7 @@ This is the loop of the [`Proximity`](@ref) method of [`phylogeny_features`](@re
   - `sep`: Separation algorithm that measured `d`, forwarded to [`is_related`](@ref).
   - `d`: Separation matrix from [`separation_matrix`](@ref).
   - `dmax`: Separation budget from [`separation_budget`](@ref).
-  - `et`: Element type of the result. [`phylogeny_features`](@ref) passes `eltype(X)`, so that [`ChordDist`](@ref) and [`AngularDist`](@ref) keep their BLAS `gemm` path.
+  - `et`: Element type of the result. [`phylogeny_features`](@ref) passes `eltype(X)`, so that [`ChordDistance`](@ref) and [`AngularDistance`](@ref) keep their BLAS `gemm` path.
 
 # Returns
 
@@ -513,7 +513,7 @@ Keywords correspond to the struct's fields.
 
 # Why the diagonal includes self
 
-The diagonal selects between two different algorithms. The table measures a three-node path `1 - 2 - 3` under the default [`ChordDist`](@ref) and the default one-hop budget. The decay is `nothing`, so the diagonal is the only difference between the two columns.
+The diagonal selects between two different algorithms. The table measures a three-node path `1 - 2 - 3` under the default [`ChordDistance`](@ref) and the default one-hop budget. The decay is `nothing`, so the diagonal is the only difference between the two columns.
 
 | pair            | zero diagonal | self included |
 |:--------------- | -------------:| -------------:|
@@ -524,13 +524,13 @@ The default [`LinearDecay`](@ref) grades the path over the same budget, so its d
 
 With a zero diagonal, the two endpoints, which are not adjacent, have a distance of zero, and each adjacent pair has the largest distance. The metric then compares two rows by their shared neighbours, and ignores whether the two assets are neighbours of each other. That is structural equivalence, a similarity of role, and it is the opposite of proximity.
 
-The diagonal also keeps a subproblem well defined. A view of a spanning tree on a subset of the assets can isolate a vertex. With a zero diagonal, the row of an isolated asset is a zero row, and the zero-vector convention of [`ChordDist`](@ref) puts every isolated asset at distance `0` from every other isolated asset. With self included, each isolated asset is at distance ``1 / \\sqrt{2} \\approx 0.707`` from every other asset, the largest distance between two non-negative rows.
+The diagonal also keeps a subproblem well defined. A view of a spanning tree on a subset of the assets can isolate a vertex. With a zero diagonal, the row of an isolated asset is a zero row, and the zero-vector convention of [`ChordDistance`](@ref) puts every isolated asset at distance `0` from every other isolated asset. With self included, each isolated asset is at distance ``1 / \\sqrt{2} \\approx 0.707`` from every other asset, the largest distance between two non-negative rows.
 
 # A clustering source
 
 [`NwE_ClE`](@ref) bounds `pl`, so it is a graph ([`NetworkEstimator`](@ref) or [`ExogenousNetwork`](@ref)) or a partition ([`ClustersEstimator`](@ref)). Both are estimators, so both refit.
 
-A partition holds less information than a graph. Its matrix is the co-membership indicator `P * transpose(P)`, where `P` is the `assets × clusters` membership matrix. Row `i` marks the assets in the cluster of asset `i`, so two rows are equal or disjoint. On seven assets in the clusters `[1, 1, 1, 2, 2, 3, 3]`, the distance matrix under the default [`ChordDist`](@ref) takes two values, `0.0` inside a cluster and `0.707` across clusters, whatever the sizes of the clusters. The raw output of [`phylogeny_matrix`](@ref) is `P * transpose(P) - I`, and it takes three values, `0.0`, `0.5` and `0.707`. In a cluster of two assets, the `- I` leaves each row with a single `1` at the other member, so the two rows are orthogonal, and the distance inside that cluster equals the distance across clusters. This producer adds `I` back, which repairs that case, but the matrix stays coarse.
+A partition holds less information than a graph. Its matrix is the co-membership indicator `P * transpose(P)`, where `P` is the `assets × clusters` membership matrix. Row `i` marks the assets in the cluster of asset `i`, so two rows are equal or disjoint. On seven assets in the clusters `[1, 1, 1, 2, 2, 3, 3]`, the distance matrix under the default [`ChordDistance`](@ref) takes two values, `0.0` inside a cluster and `0.707` across clusters, whatever the sizes of the clusters. The raw output of [`phylogeny_matrix`](@ref) is `P * transpose(P) - I`, and it takes three values, `0.0`, `0.5` and `0.707`. In a cluster of two assets, the `- I` leaves each row with a single `1` at the other member, so the two rows are orthogonal, and the distance inside that cluster equals the distance across clusters. This producer adds `I` back, which repairs that case, but the matrix stays coarse.
 
 A clustering of a feature matrix built from a clustering gives back much the same clustering. Use a graph source unless the partition is the thing to measure.
 
@@ -558,7 +558,7 @@ PhylogenyPanel
        │         │      │   alg ┼ FullMoment()
        │         │      │     w ┴ nothing
        │         │   mp ┼ MatrixProcessing
-       │         │      │     pdm ┼ Posdef
+       │         │      │     pdm ┼ PositiveDefinite
        │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
        │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
        │         │      │      dn ┼ nothing
@@ -887,7 +887,7 @@ Where:
   - ``n``: Hop budget, the resolved `sep`.
   - ``\\mathbb{1}_{\\mathrm{self}}``: `1` when `self` is `true`, and `0` otherwise.
 
-The weights are non-negative, so each profile is in the non-negative orthant and each cosine of two profiles is in ``[0,\\,1]``. [`OrthantChordDist`](@ref) is the metric for that domain, and [`WalkDistance`](@ref) pairs it with this producer. Under [`ExponentialDecay`](@ref) at the rate ``\\log(1 / \\alpha)``, ``w(h) = \\alpha^{h}``. That is ``\\alpha^{h - 1}`` times one factor, so the unit profile equals the profile of the sum ``\\sum_{h} \\alpha^{h - 1} \\tilde{\\mathbf{M}}^{h}``.
+The weights are non-negative, so each profile is in the non-negative orthant and each cosine of two profiles is in ``[0,\\,1]``. [`OrthantChordDistance`](@ref) is the metric for that domain, and [`WalkDistance`](@ref) pairs it with this producer. Under [`ExponentialDecay`](@ref) at the rate ``\\log(1 / \\alpha)``, ``w(h) = \\alpha^{h}``. That is ``\\alpha^{h - 1}`` times one factor, so the unit profile equals the profile of the sum ``\\sum_{h} \\alpha^{h - 1} \\tilde{\\mathbf{M}}^{h}``.
 
 # The budget
 
@@ -954,7 +954,7 @@ WalkProfilePanel
   - [`asset_panel`](@ref)
   - [`readable_assets`](@ref)
   - [`WalkDistance`](@ref)
-  - [`OrthantChordDist`](@ref)
+  - [`OrthantChordDistance`](@ref)
   - [`ExogenousGraph`](@ref)
   - [`graph_in_force`](@ref)
   - [`HopCount`](@ref)

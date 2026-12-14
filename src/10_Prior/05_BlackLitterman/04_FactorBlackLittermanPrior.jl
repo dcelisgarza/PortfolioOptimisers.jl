@@ -14,7 +14,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     FactorBlackLittermanPrior(;
-        pe::AbstractLowOrderPriorEstimator_A_AF = EmpiricalPrior(),
+        pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
         f_mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
         re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
@@ -102,7 +102,7 @@ FactorBlackLittermanPrior
              │              │      │   alg ┼ FullMoment()
              │              │      │     w ┴ nothing
              │              │   mp ┼ MatrixProcessing
-             │              │      │     pdm ┼ Posdef
+             │              │      │     pdm ┼ PositiveDefinite
              │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │              │      │      dn ┼ nothing
@@ -115,7 +115,7 @@ FactorBlackLittermanPrior
              │   fill_limit ┼ nothing
              │        x_src ┴ nothing
         f_mp ┼ MatrixProcessing
-             │     pdm ┼ Posdef
+             │     pdm ┼ PositiveDefinite
              │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │      dn ┼ nothing
@@ -123,7 +123,7 @@ FactorBlackLittermanPrior
              │     alg ┼ nothing
              │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
           mp ┼ MatrixProcessing
-             │     pdm ┼ Posdef
+             │     pdm ┼ PositiveDefinite
              │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
              │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
              │      dn ┼ nothing
@@ -174,7 +174,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_F`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Factor`](@ref)
   - [`EmpiricalPrior`](@ref)
   - [`BlackLittermanViews`](@ref)
   - [`UniverseSets`](@ref)
@@ -188,7 +188,8 @@ This prior has no exact incremental recursion, and it takes the online step by a
   - $(ref_dict[:black1991]) Appendix, items 7 and 8. $(ref_dict[:no_original_source])
   - $(ref_dict[:cajas2025]) Section 5.1.5, Equations 5.13 to 5.15, and Section 4.1, Equations 4.4 and 4.5.
 """
-@propagatable @concrete struct FactorBlackLittermanPrior <: AbstractLowOrderPriorEstimator_F
+@propagatable @concrete struct FactorBlackLittermanPrior <:
+                               AbstractLowOrderPriorEstimator_Factor
     """
     $(field_dict[:pe])
     """
@@ -253,7 +254,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     $(field_dict[:x_src_pe])
     """
     x_src
-    function FactorBlackLittermanPrior(pe::AbstractLowOrderPriorEstimator_A_AF,
+    function FactorBlackLittermanPrior(pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor,
                                        f_mp::AbstractMatrixProcessingEstimator,
                                        mp::AbstractMatrixProcessingEstimator,
                                        re::AbstractTimeSeriesRegressionEstimator,
@@ -280,7 +281,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     end
 end
 function FactorBlackLittermanPrior(;
-                                   pe::AbstractLowOrderPriorEstimator_A_AF = EmpiricalPrior(),
+                                   pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(),
                                    f_mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                    mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
                                    re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
@@ -600,8 +601,9 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
                          fpr = fpr)
 end
 function factor_residual_config(pe::FactorBlackLittermanPrior)
-    return ResidualBlockConfig(pe.ve, pe.rsd ? matrix_processing_posdef(pe.mp) : nothing,
-                               pe.rsd)
+    return ResidualBlockConfiguration(pe.ve,
+                                      pe.rsd ? matrix_processing_posdef(pe.mp) : nothing,
+                                      pe.rsd)
 end
 
 export FactorBlackLittermanPrior

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Cross-Sectional Exposure IC, public API of PortfolioOptimisers.jl: ExposureICSummaryResult, exposure_ic, exposure_ic_summary, port_opt_view."
+Description = "Cross-Sectional Exposure IC, public API of PortfolioOptimisers.jl: ExposureInformationCoefficientSummaryResult, exposure_ic, exposure_ic_summary, …"
 ```
 
 # [Cross-Sectional Exposure IC](@id api-cross-sectional-exposure-ic)
@@ -7,7 +7,7 @@ Description = "Cross-Sectional Exposure IC, public API of PortfolioOptimisers.jl
 ## Types
 
 ```@docs
-ExposureICSummaryResult
+ExposureInformationCoefficientSummaryResult
 ```
 
 ## Functions
@@ -15,5 +15,5 @@ ExposureICSummaryResult
 ```@docs
 exposure_ic
 exposure_ic_summary
-port_opt_view(s::ExposureICSummaryResult, i, args...)
+port_opt_view(s::ExposureInformationCoefficientSummaryResult, i, args...)
 ```

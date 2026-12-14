@@ -64,7 +64,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    LowDimensionEnsemblePrior(; n_subsystems::Integer = 300, subsystem_size::Integer = 3, sigma::Real = 0.025, pdm::Option{<:Posdef} = Posdef(), rng::Random.AbstractRNG = Random.default_rng(), seed::Option{<:Integer} = nothing, x_src::Option{<:AbstractReturnsSource} = nothing) -> LowDimensionEnsemblePrior
+    LowDimensionEnsemblePrior(; n_subsystems::Integer = 300, subsystem_size::Integer = 3, sigma::Real = 0.025, pdm::Option{<:PositiveDefinite} = PositiveDefinite(), rng::Random.AbstractRNG = Random.default_rng(), seed::Option{<:Integer} = nothing, x_src::Option{<:AbstractReturnsSource} = nothing) -> LowDimensionEnsemblePrior
 
 Keywords correspond to the struct's fields. The defaults are those of Section 5.3 of [xi2023oldem](@cite). [xi2023oldem](@citet) scan ``L`` from 100 to 2000 and find that the mean squared prediction error converges once ``L`` exceeds 300. [xi2023oldem](@citet) set three assets in each subsystem and a kernel bandwidth of `0.025`.
 
@@ -83,7 +83,7 @@ LowDimensionEnsemblePrior
     n_subsystems ┼ Int64: 300
   subsystem_size ┼ Int64: 3
            sigma ┼ Float64: 0.025
-             pdm ┼ Posdef
+             pdm ┼ PositiveDefinite
                  │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
                  │   kwargs ┴ @NamedTuple{}: NamedTuple()
              rng ┼ Random.TaskLocalRNG: Random.TaskLocalRNG()
@@ -93,10 +93,10 @@ LowDimensionEnsemblePrior
 
 # Related
 
-  - [`AbstractLowOrderPriorEstimator_A`](@ref)
+  - [`AbstractLowOrderPriorEstimator_Asset`](@ref)
   - [`LowOrderPrior`](@ref)
   - [`prior`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`LowDimensionEnsemblePortfolio`](@ref)
   - [`PriorExpectedReturns`](@ref)
 
@@ -104,7 +104,7 @@ LowDimensionEnsemblePrior
 
   - $(ref_dict[:xi2023oldem]) Equations 4 to 10 and Section 5.3.
 """
-@concrete struct LowDimensionEnsemblePrior <: AbstractLowOrderPriorEstimator_A
+@concrete struct LowDimensionEnsemblePrior <: AbstractLowOrderPriorEstimator_Asset
     """
     The number of subsystems that every fit draws, ``L`` in [xi2023oldem](@cite).
     """
@@ -134,7 +134,7 @@ LowDimensionEnsemblePrior
     """
     x_src
     function LowDimensionEnsemblePrior(n_subsystems::Integer, subsystem_size::Integer,
-                                       sigma::Real, pdm::Option{<:Posdef},
+                                       sigma::Real, pdm::Option{<:PositiveDefinite},
                                        rng::Random.AbstractRNG, seed::Option{<:Integer},
                                        x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :LowDimensionEnsemblePrior)
@@ -150,7 +150,7 @@ LowDimensionEnsemblePrior
 end
 function LowDimensionEnsemblePrior(; n_subsystems::Integer = 300,
                                    subsystem_size::Integer = 3, sigma::Real = 0.025,
-                                   pdm::Option{<:Posdef} = Posdef(),
+                                   pdm::Option{<:PositiveDefinite} = PositiveDefinite(),
                                    rng::Random.AbstractRNG = Random.default_rng(),
                                    seed::Option{<:Integer} = nothing,
                                    x_src::Option{<:AbstractReturnsSource} = nothing)::LowDimensionEnsemblePrior
