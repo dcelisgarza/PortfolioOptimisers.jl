@@ -129,6 +129,7 @@ cannot already name. Do not read the whole file. It holds about 250k characters.
   reproduction, the file and the line, the cause, the fix you would make, and the reason you did
   not make it. Name the work that found it in the issue, and name the issue in the pull request,
   the commit or the report of that work. Write its `**Lands on:**` line (§ *Parallel sessions*).
+  While a merge queue is open, add the issue to it (`land-work` § *The merge queue*).
 - **A defect that you find on a sweep ticket gets an issue and its own branch, also when it is
   small.** A sweep branch holds the sweep alone, and a fix waits for no sweep batch. Keep the fix
   out of the sweep commit.

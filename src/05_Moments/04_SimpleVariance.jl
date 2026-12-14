@@ -1364,6 +1364,65 @@ function variance_count(ve::SimpleVariance, X::MatNum,
     end
     return VarianceCount(getproperty.(cnt, :n), getproperty.(cnt, :m))
 end
+"""
+    variance_observation_weights(ve::SimpleVariance, X::MatNum; kwargs...) -> Option{<:VecNum}
+    variance_observation_weights(ve::Union{GeneralCovariance, Covariance}, X::MatNum;
+                                 kwargs...) -> Option{<:VecNum}
+    variance_observation_weights(ve::StatsBase.CovarianceEstimator, X::MatNum;
+                                 kwargs...) -> Nothing
+
+Return the observation weights that the variance estimator `ve` applies to every row of `X`, or `nothing`.
+
+A dependence estimator, such as [`GerberCovariance`](@ref) or [`KendallCovariance`](@ref), counts co-movements, and it gets its scale from `ve`. [`factory`](@ref) writes the observation weights of a weighted prior into `ve`. The dependence estimator reads its weights from `ve` through this function, so the statistic and the scale use the same weights. The weights of `ve` are the one source. When a caller gives the centring estimator `me` of the dependence estimator other weights, the weights of `ve` still decide the statistic. A [`SimpleVariance`](@ref) does the same, because its weights replace the weights of its own centring estimator.
+
+# Algorithm
+
+The method that Julia selects on the type of `ve` is the algorithm.
+
+ 1. On a [`SimpleVariance`](@ref), resolve `ve.w` on `X` with [`fit_observation_weights`](@ref).
+ 2. On a [`GeneralCovariance`](@ref) or a [`Covariance`](@ref), resolve `ve.w` in the same way. A [`Covariance`](@ref) with no weights reads the weights of its inner estimator, because the inner estimator can hold weights of its own.
+ 3. On another estimator, return `nothing`. Such an estimator states no observation weights that apply to every row. An exponentially weighted variance weights its rows by their age, and that is a property of the variance alone.
+
+# Arguments
+
+  - $(arg_dict[:ve])
+  - `X`: The data matrix, of shape `observations × assets`.
+  - `kwargs...`: More keyword arguments for [`get_observation_weights`](@ref).
+
+# Validation
+
+  - The rules of [`fit_observation_weights`](@ref).
+
+# Returns
+
+  - `w::Option{<:VecNum}`: The resolved observation weights, or `nothing` for an unweighted statistic.
+
+# Related
+
+  - [`SimpleVariance`](@ref)
+  - [`fit_observation_weights`](@ref)
+  - [`GerberCovariance`](@ref)
+  - [`SmythBrobyCovariance`](@ref)
+  - [`GerberIQCovariance`](@ref)
+  - [`LowerTailDependenceCovariance`](@ref)
+  - [`KendallCovariance`](@ref)
+  - [`SpearmanCovariance`](@ref)
+  - [`MutualInfoCovariance`](@ref)
+"""
+function variance_observation_weights(ve::Union{SimpleVariance, GeneralCovariance},
+                                      X::MatNum; kwargs...)
+    return fit_observation_weights(ve.w, X; dims = 1, kwargs...)
+end
+function variance_observation_weights(ve::Covariance, X::MatNum; kwargs...)
+    return if isnothing(ve.w)
+        variance_observation_weights(ve.ce, X; kwargs...)
+    else
+        fit_observation_weights(ve.w, X; dims = 1, kwargs...)
+    end
+end
+function variance_observation_weights(::StatsBase.CovarianceEstimator, ::MatNum; kwargs...)
+    return nothing
+end
 function reads_active_mask(::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
                                    SimpleVariance{<:Any, <:Any, <:Any, <:CoveragePolicy}})
     return true

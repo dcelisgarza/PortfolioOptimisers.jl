@@ -8,6 +8,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :ow => "`w`: Observation weights vector `observations × 1`.",#
                  :oow => "`w`: Optional observation weights vector `observations × 1`, or a concrete subtype of [`DynamicAbstractWeights`](@ref). If `nothing`, the computation is unweighted.",#
                  :eqw => "`w`: Optional equilibrium weights vector `assets × 1`. If `nothing`, [`equilibrium_mu`](@ref) uses equal weights.",#
+                 :dep_w => "`w`: The observation weights of the statistic, a vector `observations × 1` that [`variance_observation_weights`](@ref) resolves, or `nothing` for an unweighted statistic.",#
                  :w_pin => "`w`: The observation weights under which the batch fit makes the choice that the method pins, or `nothing` when that fit is unweighted.",#
                  # Matrix processing.
                  :pdm => "`pdm`: Positive definite matrix estimator.",

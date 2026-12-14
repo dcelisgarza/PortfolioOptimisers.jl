@@ -1038,15 +1038,15 @@ $(DocStringExtensions.FIELDS)
     """
     nn
     """
-    `cpos`: The count of the concordant observations.
+    `cpos`: The count of the concordant observations. With observation weights, it is the sum of their weights.
     """
     cpos
     """
-    `cneg`: The count of the discordant observations.
+    `cneg`: The count of the discordant observations. With observation weights, it is the sum of their weights.
     """
     cneg
     """
-    `cnn`: The count of the neutral observations.
+    `cnn`: The count of the neutral observations. With observation weights, it is the sum of their weights.
     """
     cnn
     """
@@ -1073,8 +1073,8 @@ The policy object `pol` is a [`SmythBrobyKernel`](@ref) or a [`GerberIQKernel`](
  1. Read the observation count `T` from the first dimension of `X`.
  2. For every asset pair `(i, j)` with `i` at most `j`, run steps 3 to 6. The executor `ex` runs the outer index in parallel.
  3. Build the pair state `st` with [`comovement_pair_state`](@ref).
- 4. Open the accumulator `acc`, a [`ComovementSums`](@ref). The five scores start at zero of `eltype(X)`, and the three counts start at integer zero. A policy reads the fields that its marker needs, and the other fields stay at zero. Only [`iq_add_diagonal`](@ref) writes the two diagonal projections `di` and `dj`.
- 5. Add each observation `k` of the pair into `acc` with [`comovement_step`](@ref).
+ 4. Open the accumulator `acc`, a [`ComovementSums`](@ref). The three counts start at the zero of the weight that [`observation_weight`](@ref) gives, an integer zero with no weights. The five scores start at the zero of the promoted type of that weight and `eltype(X)`. The type of each field thus stays the same over the loop. A policy reads the fields that its marker needs, and the other fields stay at zero. Only [`iq_add_diagonal`](@ref) writes the two diagonal projections `di` and `dj`.
+ 5. Add each observation `k` of the pair into `acc` with [`comovement_step`](@ref). The step reads the weight of `k` from the `w` field of `pol`.
  6. Reduce `acc` with [`comovement_finalise`](@ref), and write the result into `rho[i, j]` and `rho[j, i]`.
 
 # Arguments
@@ -1099,11 +1099,14 @@ The policy object `pol` is a [`SmythBrobyKernel`](@ref) or a [`GerberIQKernel`](
 function gerber_comovement!(rho::AbstractMatrix, ex::FLoops.Transducers.Executor, X::MatNum,
                             pol)
     T = size(X, 1)
+    # With no weights, the counts are integers and the scores have the type of `X`, so the
+    # unweighted path keeps its values bit for bit.
+    c0 = zero(eltype(something(pol.w, 0:0)))
+    z = zero(promote_type(eltype(X), typeof(c0)))
     FLoops.@floop ex for j in axes(X, 2)
         for i in 1:j
             st = comovement_pair_state(pol, i, j)
-            acc = ComovementSums(zero(eltype(X)), zero(eltype(X)), zero(eltype(X)), 0, 0, 0,
-                                 zero(eltype(X)), zero(eltype(X)))
+            acc = ComovementSums(z, z, z, c0, c0, c0, z, z)
             for k in 1:T
                 acc = comovement_step(pol, acc, st, X[k, i], X[k, j], T, k)
             end
@@ -1138,6 +1141,7 @@ Section 3 of the source uses ``c_1 = c_2 = 0.5``, and these values are the defau
   - $(arg_dict[:c2])
   - $(arg_dict[:c3])
   - $(arg_dict[:sbn])
+  - $(arg_dict[:dep_w]) An admitted observation adds its weight times its score, and its weight to each count, through [`observation_weight`](@ref).
 
 # Related
 
@@ -1160,11 +1164,13 @@ Section 3 of the source uses ``c_1 = c_2 = 0.5``, and these values are the defau
     c2
     c3
     n
-    function SmythBrobyKernel(alg::T1, mu::T2, sd::T3, c1::T4, c2::T5, c3::T6,
-                              n::T7) where {T1 <: SmythBrobyCovarianceAlgorithm,
+    w
+    function SmythBrobyKernel(alg::T1, mu::T2, sd::T3, c1::T4, c2::T5, c3::T6, n::T7,
+                              w::T8) where {T1 <: SmythBrobyCovarianceAlgorithm,
                                             T2 <: ArrNum, T3 <: ArrNum, T4 <: Number,
-                                            T5 <: Number, T6 <: Number, T7 <: Number}
-        return new{T1, T2, T3, T4, T5, T6, T7}(alg, mu, sd, c1, c2, c3, n)
+                                            T5 <: Number, T6 <: Number, T7 <: Number,
+                                            T8 <: Option{<:VecNum}}
+        return new{T1, T2, T3, T4, T5, T6, T7, T8}(alg, mu, sd, c1, c2, c3, n, w)
     end
 end
 """
@@ -1314,9 +1320,9 @@ The accumulator is a [`ComovementSums`](@ref). Each method returns a new accumul
 
 The marker prefix selects one of three branches.
 
- 1. [`SmythBrobyDeltaAlg`](@ref): add [`sb_delta`](@ref) to `acc.pos`, and do not change `acc.cpos`.
- 2. [`SmythBrobyGerberAlg`](@ref): add [`sb_delta`](@ref) to `acc.pos`, and add one to `acc.cpos`.
- 3. [`SmythBrobyCountAlg`](@ref): add one to `acc.cpos`, and do not evaluate [`sb_delta`](@ref).
+ 1. [`SmythBrobyDeltaAlg`](@ref): add `wk` times [`sb_delta`](@ref) to `acc.pos`, and do not change `acc.cpos`.
+ 2. [`SmythBrobyGerberAlg`](@ref): add `wk` times [`sb_delta`](@ref) to `acc.pos`, and add `wk` to `acc.cpos`.
+ 3. [`SmythBrobyCountAlg`](@ref): add `wk` to `acc.cpos`, and do not evaluate [`sb_delta`](@ref).
 
 # Arguments
 
@@ -1324,6 +1330,7 @@ The marker prefix selects one of three branches.
   - `acc`: Pair accumulator, a [`ComovementSums`](@ref). This family does not read `di` and `dj`.
   - `ari`, `arj`: Absolute centred standardised returns of the two assets at the observation.
   - $(arg_dict[:sbn])
+  - `wk`: The weight of the observation, from [`observation_weight`](@ref). It is the integer one with no weights.
 
 # Returns
 
@@ -1337,17 +1344,18 @@ The marker prefix selects one of three branches.
   - [`sb_delta`](@ref)
 """
 @inline function sb_add_pos(::SmythBrobyDeltaAlg, acc::ComovementSums, ari::Number,
-                            arj::Number, n::Number)
-    return rebuild_struct(acc, (; pos = acc.pos + sb_delta(ari, arj, n)))
+                            arj::Number, n::Number, wk::Number)
+    return rebuild_struct(acc, (; pos = acc.pos + wk * sb_delta(ari, arj, n)))
 end
 @inline function sb_add_pos(::SmythBrobyGerberAlg, acc::ComovementSums, ari::Number,
-                            arj::Number, n::Number)
+                            arj::Number, n::Number, wk::Number)
     return rebuild_struct(acc,
-                          (; pos = acc.pos + sb_delta(ari, arj, n), cpos = acc.cpos + 1))
+                          (; pos = acc.pos + wk * sb_delta(ari, arj, n),
+                           cpos = acc.cpos + wk))
 end
 @inline function sb_add_pos(::SmythBrobyCountAlg, acc::ComovementSums, ari::Number,
-                            arj::Number, n::Number)
-    return rebuild_struct(acc, (; cpos = acc.cpos + 1))
+                            arj::Number, n::Number, wk::Number)
+    return rebuild_struct(acc, (; cpos = acc.cpos + wk))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1360,9 +1368,9 @@ It has the same three branches as [`sb_add_pos`](@ref), on the discordant score 
 
 The marker prefix selects one of three branches.
 
- 1. [`SmythBrobyDeltaAlg`](@ref): add [`sb_delta`](@ref) to `acc.neg`, and do not change `acc.cneg`.
- 2. [`SmythBrobyGerberAlg`](@ref): add [`sb_delta`](@ref) to `acc.neg`, and add one to `acc.cneg`.
- 3. [`SmythBrobyCountAlg`](@ref): add one to `acc.cneg`, and do not evaluate [`sb_delta`](@ref).
+ 1. [`SmythBrobyDeltaAlg`](@ref): add `wk` times [`sb_delta`](@ref) to `acc.neg`, and do not change `acc.cneg`.
+ 2. [`SmythBrobyGerberAlg`](@ref): add `wk` times [`sb_delta`](@ref) to `acc.neg`, and add `wk` to `acc.cneg`.
+ 3. [`SmythBrobyCountAlg`](@ref): add `wk` to `acc.cneg`, and do not evaluate [`sb_delta`](@ref).
 
 # Arguments
 
@@ -1370,6 +1378,7 @@ The marker prefix selects one of three branches.
   - `acc`: Pair accumulator, a [`ComovementSums`](@ref). This family does not read `di` and `dj`.
   - `ari`, `arj`: Absolute centred standardised returns of the two assets at the observation.
   - $(arg_dict[:sbn])
+  - `wk`: The weight of the observation, from [`observation_weight`](@ref). It is the integer one with no weights.
 
 # Returns
 
@@ -1383,17 +1392,18 @@ The marker prefix selects one of three branches.
   - [`sb_delta`](@ref)
 """
 @inline function sb_add_neg(::SmythBrobyDeltaAlg, acc::ComovementSums, ari::Number,
-                            arj::Number, n::Number)
-    return rebuild_struct(acc, (; neg = acc.neg + sb_delta(ari, arj, n)))
+                            arj::Number, n::Number, wk::Number)
+    return rebuild_struct(acc, (; neg = acc.neg + wk * sb_delta(ari, arj, n)))
 end
 @inline function sb_add_neg(::SmythBrobyGerberAlg, acc::ComovementSums, ari::Number,
-                            arj::Number, n::Number)
+                            arj::Number, n::Number, wk::Number)
     return rebuild_struct(acc,
-                          (; neg = acc.neg + sb_delta(ari, arj, n), cneg = acc.cneg + 1))
+                          (; neg = acc.neg + wk * sb_delta(ari, arj, n),
+                           cneg = acc.cneg + wk))
 end
 @inline function sb_add_neg(::SmythBrobyCountAlg, acc::ComovementSums, ari::Number,
-                            arj::Number, n::Number)
-    return rebuild_struct(acc, (; cneg = acc.cneg + 1))
+                            arj::Number, n::Number, wk::Number)
+    return rebuild_struct(acc, (; cneg = acc.cneg + wk))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1406,9 +1416,9 @@ Only the [`GerberComovementOne`](@ref) markers reach an acting method, because o
 
 The marker selects one of four branches.
 
- 1. [`SmythBroby1`](@ref): add [`sb_delta`](@ref) to `acc.nn`.
- 2. [`SmythBrobyGerber1`](@ref): add [`sb_delta`](@ref) to `acc.nn`, and add one to `acc.cnn`.
- 3. [`SmythBrobyCount1`](@ref): add one to `acc.cnn`, and do not evaluate [`sb_delta`](@ref).
+ 1. [`SmythBroby1`](@ref): add `wk` times [`sb_delta`](@ref) to `acc.nn`.
+ 2. [`SmythBrobyGerber1`](@ref): add `wk` times [`sb_delta`](@ref) to `acc.nn`, and add `wk` to `acc.cnn`.
+ 3. [`SmythBrobyCount1`](@ref): add `wk` to `acc.cnn`, and do not evaluate [`sb_delta`](@ref).
  4. Any other [`SmythBrobyCovarianceAlgorithm`](@ref): return `acc` unchanged.
 
 # Arguments
@@ -1417,6 +1427,7 @@ The marker selects one of four branches.
   - `acc`: Pair accumulator, a [`ComovementSums`](@ref). This family does not read `di` and `dj`.
   - `ari`, `arj`: Absolute centred standardised returns of the two assets at the observation. The fall-through method reads neither.
   - $(arg_dict[:sbn])
+  - `wk`: The weight of the observation, from [`observation_weight`](@ref). The fall-through method does not read it.
 
 # Returns
 
@@ -1431,19 +1442,20 @@ The marker selects one of four branches.
   - [`sb_delta`](@ref)
 """
 @inline function sb_add_neutral(::SmythBroby1, acc::ComovementSums, ari::Number,
-                                arj::Number, n::Number)
-    return rebuild_struct(acc, (; nn = acc.nn + sb_delta(ari, arj, n)))
+                                arj::Number, n::Number, wk::Number)
+    return rebuild_struct(acc, (; nn = acc.nn + wk * sb_delta(ari, arj, n)))
 end
 @inline function sb_add_neutral(::SmythBrobyGerber1, acc::ComovementSums, ari::Number,
-                                arj::Number, n::Number)
-    return rebuild_struct(acc, (; nn = acc.nn + sb_delta(ari, arj, n), cnn = acc.cnn + 1))
+                                arj::Number, n::Number, wk::Number)
+    return rebuild_struct(acc,
+                          (; nn = acc.nn + wk * sb_delta(ari, arj, n), cnn = acc.cnn + wk))
 end
 @inline function sb_add_neutral(::SmythBrobyCount1, acc::ComovementSums, ari::Number,
-                                arj::Number, n::Number)
-    return rebuild_struct(acc, (; cnn = acc.cnn + 1))
+                                arj::Number, n::Number, wk::Number)
+    return rebuild_struct(acc, (; cnn = acc.cnn + wk))
 end
 @inline function sb_add_neutral(::SmythBrobyCovarianceAlgorithm, acc::ComovementSums,
-                                ::Number, ::Number, ::Number)
+                                ::Number, ::Number, ::Number, ::Number)
     return acc
 end
 """
@@ -1481,17 +1493,17 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add one observation of a pair to the co-movement accumulator.
 
-The confusion zone tests the raw, uncentred return, and the indecision zone tests the centred, standardised return. Section 2 of [smyth2022enhanced](@cite) defines the two zones this way, and a confusion zone on the centred return changes the statistic. Because the two zones test different quantities, only the indecision zone has the rule that a return of exactly zero never crosses. [`sb_crossed`](@ref) states that rule. The Gerber IQ method compares absolute returns with the scaled thresholds of the pair through [`iq_crossed`](@ref). It weights each observation by the IQ template and by the temporal decay through [`gerber_IQ_delta`](@ref).
+The confusion zone tests the raw, uncentred return, and the indecision zone tests the centred, standardised return. Section 2 of [smyth2022enhanced](@cite) defines the two zones this way, and a confusion zone on the centred return changes the statistic. Because the two zones test different quantities, only the indecision zone has the rule that a return of exactly zero never crosses. [`sb_crossed`](@ref) states that rule. The Gerber IQ method compares absolute returns with the scaled thresholds of the pair through [`iq_crossed`](@ref). It weights each observation by the IQ template and by the temporal decay through [`gerber_IQ_delta`](@ref), and by its observation weight through [`observation_weight`](@ref).
 
 # Algorithm
 
-The Smyth-Broby method runs these steps. It does not read `T` or `k`, because the family applies no temporal decay.
+The Smyth-Broby method runs these steps. It does not read `T`, because the family applies no temporal decay. It reads `k` for the weight of the observation.
 
  1. Return `acc` unchanged when `abs(xi)` is below `st.c1i` and `abs(xj)` is below `st.c1j`. This is the confusion zone, on the raw return.
  2. Centre and standardise both returns with the pair state. The results are `ri` and `rj`, and their magnitudes are `ari` and `arj`.
  3. Decide with [`sb_crossed`](@ref) whether each asset leaves the indecision zone of `pol.c2`.
  4. Return `acc` unchanged when either magnitude is above `pol.c3`, or when neither asset leaves the indecision zone. The first case is the outer cut-off, and the second case is the indecision zone.
- 5. Accumulate through [`sb_add_pos`](@ref) when both assets cross and the product `ri * rj` is positive.
+ 5. Read the weight `wk` of the observation with [`observation_weight`](@ref). Accumulate through [`sb_add_pos`](@ref) with that weight when both assets cross and the product `ri * rj` is positive.
  6. Accumulate through [`sb_add_neg`](@ref) when both assets cross and the product is negative.
  7. In all other cases, accumulate through [`sb_add_neutral`](@ref). This is the case where exactly one asset crosses. When both assets cross, the product is not zero, so the three branches cover every admitted observation.
 
@@ -1516,10 +1528,11 @@ The Smyth-Broby method runs these steps. It does not read `T` or `k`, because th
 """
 @inline function comovement_step(pol::SmythBrobyKernel, acc::ComovementSums,
                                  st::SmythBrobyPairTerms, xi::Number, xj::Number, ::Integer,
-                                 ::Integer)
+                                 k::Integer)
     if abs(xi) < st.c1i && abs(xj) < st.c1j
         return acc
     end
+    wk = observation_weight(pol.w, k)
     ri = (xi - st.mui) / st.sigmai
     rj = (xj - st.muj) / st.sigmaj
     ari = abs(ri)
@@ -1531,11 +1544,11 @@ The Smyth-Broby method runs these steps. It does not read `T` or `k`, because th
         return acc
     end
     return if crossi && crossj && ri * rj > zero(ri)
-        sb_add_pos(pol.alg, acc, ari, arj, pol.n)
+        sb_add_pos(pol.alg, acc, ari, arj, pol.n, wk)
     elseif crossi && crossj && ri * rj < zero(ri)
-        sb_add_neg(pol.alg, acc, ari, arj, pol.n)
+        sb_add_neg(pol.alg, acc, ari, arj, pol.n, wk)
     else
-        sb_add_neutral(pol.alg, acc, ari, arj, pol.n)
+        sb_add_neutral(pol.alg, acc, ari, arj, pol.n, wk)
     end
 end
 """
@@ -1614,7 +1627,7 @@ It applies both parts of the marker. The prefix selects the scores, and the trai
     return comovement_ratio(pol.alg, p, n, nn, T)
 end
 """
-    smythbroby(ce::SmythBrobyCovariance, X::MatNum, mu::ArrNum, sd::ArrNum)
+    smythbroby(ce::SmythBrobyCovariance, X::MatNum, mu::ArrNum, sd::ArrNum, w::Option{<:VecNum})
 
 Compute the Smyth-Broby correlation matrix with the marker in `ce.alg`.
 
@@ -1644,13 +1657,14 @@ An admitted observation is concordant when both assets cross and ``\\tilde{r}_{t
 
 ```math
 \\begin{align}
-\\text{pos} &= \\sum_t \\delta_t \\, \\mathbf{1}[t \\in C]\\,, \\quad \\text{neg} = \\sum_t \\delta_t \\, \\mathbf{1}[t \\in D]\\,, \\quad \\text{nn} = \\sum_t \\delta_t \\, \\mathbf{1}[t \\in N]\\,, \\\\
-c^{+} &= |C|\\,, \\quad c^{-} = |D|\\,, \\quad c^{0} = |N|\\,,
+\\text{pos} &= \\sum_t w_t \\, \\delta_t \\, \\mathbf{1}[t \\in C]\\,, \\quad \\text{neg} = \\sum_t w_t \\, \\delta_t \\, \\mathbf{1}[t \\in D]\\,, \\quad \\text{nn} = \\sum_t w_t \\, \\delta_t \\, \\mathbf{1}[t \\in N]\\,, \\\\
+c^{+} &= \\sum_t w_t \\, \\mathbf{1}[t \\in C]\\,, \\quad c^{-} = \\sum_t w_t \\, \\mathbf{1}[t \\in D]\\,, \\quad c^{0} = \\sum_t w_t \\, \\mathbf{1}[t \\in N]\\,,
 \\end{align}
 ```
 
 Where:
 
+  - $(math_dict[:w_t_obs]) Every ``w_{t}`` is one when `w` is `nothing`, and each count is then the number of observations of its class.
   - $(math_dict[:r_tilde_sb])
   - $(math_dict[:x_ti_ret])
   - $(math_dict[:sigma_i_asset])
@@ -1688,7 +1702,7 @@ Of the nine markers, only `SmythBroby1` is a statistic of the source. It is Equa
 # Algorithm
 
  1. Read the asset count `N` from the second dimension of `X`, and allocate the `N × N` output `rho`.
- 2. Build the policy `pol` as a [`SmythBrobyKernel`](@ref) from `ce.alg`, `mu`, `sd`, `ce.c1`, `ce.c2`, `ce.c3` and `ce.n`.
+ 2. Build the policy `pol` as a [`SmythBrobyKernel`](@ref) from `ce.alg`, `mu`, `sd`, `ce.c1`, `ce.c2`, `ce.c3`, `ce.n` and the weights `w`.
  3. Fill `rho` with [`gerber_comovement!`](@ref) on the executor `ce.ex`.
  4. Divide `rho` in place by the geometric mean of its diagonal with [`standardise_comovement!`](@ref). Only a `2` marker changes `rho`.
  5. Write one onto a zero diagonal entry of `rho` with [`comovement_unit_diagonal!`](@ref). An asset that admits no observation has a zero diagonal entry, and that entry is one by definition.
@@ -1700,6 +1714,7 @@ Of the nine markers, only `SmythBroby1` is a statistic of the source. It is Equa
   - $(arg_dict[:X])
   - `mu`: Vector of asset means, one entry per asset.
   - $(arg_dict[:stdarr])
+  - $(arg_dict[:dep_w])
 
 # Returns
 
@@ -1720,10 +1735,11 @@ Of the nine markers, only `SmythBroby1` is a statistic of the source. It is Equa
 
   - $(ref_dict[:smyth2022enhanced]) Section 2, Equation 5.
 """
-function smythbroby(ce::SmythBrobyCovariance, X::MatNum, mu::ArrNum, sd::ArrNum)
+function smythbroby(ce::SmythBrobyCovariance, X::MatNum, mu::ArrNum, sd::ArrNum,
+                    w::Option{<:VecNum})
     N = size(X, 2)
     rho = Matrix{eltype(X)}(undef, N, N)
-    pol = SmythBrobyKernel(ce.alg, mu, sd, ce.c1, ce.c2, ce.c3, ce.n)
+    pol = SmythBrobyKernel(ce.alg, mu, sd, ce.c1, ce.c2, ce.c3, ce.n, w)
     gerber_comovement!(rho, ce.ex, X, pol)
     standardise_comovement!(ce.alg, rho)
     comovement_unit_diagonal!(rho)
@@ -1742,7 +1758,8 @@ The `me` and `ve` fields of the estimator compute the mean and the standard devi
  1. Orient `X` to observations × assets with [`dims_oriented`](@ref).
  2. Compute the standard deviation `sd` of each column with `ce.ve`, and clamp it from below at `eps(eltype(sd))`. The clamp prevents a division by zero for a constant column.
  3. Compute the mean `mu` of each column with `ce.me`.
- 4. Return the matrix that [`smythbroby`](@ref) builds from `X`, `mu` and `sd`.
+ 4. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
+ 5. Return the matrix that [`smythbroby`](@ref) builds from `X`, `mu`, `sd` and `w`.
 
 # Arguments
 
@@ -1772,7 +1789,8 @@ function Statistics.cor(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwar
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))
     mu = Statistics.mean(ce.me, X; dims = 1, kwargs...)
-    return smythbroby(ce, X, mu, sd)
+    w = variance_observation_weights(ce.ve, X; kwargs...)
+    return smythbroby(ce, X, mu, sd, w)
 end
 """
     Statistics.cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)
@@ -1786,8 +1804,9 @@ The method scales the correlation matrix by the same `sd` that the zones use. Th
  1. Orient `X` to observations × assets with [`dims_oriented`](@ref).
  2. Compute the standard deviation `sd` of each column with `ce.ve`, and clamp it from below at `eps(eltype(sd))`.
  3. Compute the mean `mu` of each column with `ce.me`.
- 4. Build the correlation matrix `sigma` with [`smythbroby`](@ref) from `X`, `mu` and `sd`.
- 5. Scale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`, and return it.
+ 4. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
+ 5. Build the correlation matrix `sigma` with [`smythbroby`](@ref) from `X`, `mu`, `sd` and `w`.
+ 6. Scale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`, and return it.
 
 # Arguments
 
@@ -1817,10 +1836,16 @@ function Statistics.cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwar
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))
     mu = Statistics.mean(ce.me, X; dims = 1, kwargs...)
-    sigma = smythbroby(ce, X, mu, sd)
+    w = variance_observation_weights(ce.ve, X; kwargs...)
+    sigma = smythbroby(ce, X, mu, sd, w)
     return StatsBase.cor2cov!(sigma, sd)
 end
 
+# The statistic reads the observation weights of `ve`, so its count reads them too.
+function effective_observation_count(ce::SmythBrobyCovariance, X::MatNum; kwargs...)
+    return observation_weight_count(variance_observation_weights(ce.ve, X; kwargs...),
+                                    size(X, 1))
+end
 export SmythBroby0, SmythBroby1, SmythBroby2, SmythBrobyGerber0, SmythBrobyGerber1,
        SmythBrobyGerber2, SmythBrobyCount0, SmythBrobyCount1, SmythBrobyCount2,
        SmythBrobyCovariance

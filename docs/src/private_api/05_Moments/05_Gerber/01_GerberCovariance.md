@@ -1,5 +1,5 @@
 ```@meta
-Description = "Gerber covariance, private API of PortfolioOptimisers.jl: gerber_updown, concordance_counts, gerber, show_fields."
+Description = "Gerber covariance, private API of PortfolioOptimisers.jl: gerber_updown, concordance_counts, comovement_gram, gerber, show_fields."
 ```
 
 # Gerber covariance: private API
@@ -15,9 +15,10 @@ The functions below count the joint movements and compute the statistic of each 
 ```@docs
 gerber_updown
 concordance_counts
-gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::MatNum, sd::ArrNum)
-gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum, sd::ArrNum)
-gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::MatNum, sd::ArrNum)
+comovement_gram
+gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})
+gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})
+gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})
 PortfolioOptimisers.show_fields(::GerberCovariance)
 ```
 
