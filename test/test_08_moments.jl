@@ -977,7 +977,7 @@
             sdk = std(cek.ve, Xk; dims = 1, mean = mk)
             sdk .= max.(sdk, eps(eltype(sdk)))
             rhok = cor(cek, Xk; mean = mk)
-            @test isapprox(rhok, PortfolioOptimisers.gerber(cek, Xk .- mk, sdk))
+            @test isapprox(rhok, PortfolioOptimisers.gerber(cek, Xk .- mk, sdk, nothing))
             @test !isapprox(rhok, cor(cek, Xk))
             @test isapprox(cov(cek, Xk; mean = mk),
                            rhok .* (vec(sdk) * transpose(vec(sdk))))
@@ -1030,7 +1030,7 @@
                                                   BasicGerberIQ(; d = 0.0, n = 1.0),
                                                   ExpGerberIQDecay(; e = 0.0, y = 0.0),
                                                   AssetVolatilityGerberIQScaler(), 0.0,
-                                                  [1.0, 1.0])
+                                                  [1.0, 1.0], nothing)
         stq = PortfolioOptimisers.comovement_pair_state(polq, 1, 2)
         @test stq.ci == stq.cj == 0.0
         accq = PortfolioOptimisers.ComovementSums(0.0, 0.0, 0.0, 0, 0, 0, 0.0, 0.0)
@@ -1229,7 +1229,7 @@
         # says. Drive the kernel directly at `c2 = 0`, with zero means and unit standard
         # deviations, so the centred standardised return is the raw one.
         pols = PortfolioOptimisers.SmythBrobyKernel(SmythBroby1(), [0.0, 0.0], [1.0, 1.0],
-                                                    0.0, 0.0, 1e6, 2.0)
+                                                    0.0, 0.0, 1e6, 2.0, nothing)
         sts = PortfolioOptimisers.comovement_pair_state(pols, 1, 2)
         @test sts.c1i == sts.c1j == 0.0
         @test sts.mui == sts.muj == 0.0
@@ -1255,7 +1255,7 @@
         # observation on which both raw returns are exactly zero. Give the pair a non-zero
         # mean, so the two raw zeros centre to a return that does cross.
         polc = PortfolioOptimisers.SmythBrobyKernel(SmythBroby1(), [1.0, 1.0], [1.0, 1.0],
-                                                    0.0, 0.0, 1e6, 2.0)
+                                                    0.0, 0.0, 1e6, 2.0, nothing)
         stc = PortfolioOptimisers.comovement_pair_state(polc, 1, 2)
         @test stc.c1i == stc.c1j == 0.0
         accc = PortfolioOptimisers.comovement_step(polc, accs, stc, 0.0, 0.0, 4, 1)

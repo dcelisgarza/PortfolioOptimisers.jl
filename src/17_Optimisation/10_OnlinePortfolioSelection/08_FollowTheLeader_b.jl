@@ -452,7 +452,7 @@ end
 
 Gives the entry of the head's Allocation Set in the keyword `blocks` of the entry of a held JuMP estimator.
 
-The entry is `(set, X)`, as [`fit_allocation_set_block`](@ref) states: the set after stage 1 and after `factory(set, w)`, and the rows that the head holds. So the block of the set reads its own prior on the rows of the head, and its turnover ceilings and its tracking errors read the Price-Adjusted Allocation of the step. The entry is an argument of one solve, so no estimator holds a Result. A [`BoundedAllocationSet`](@ref) holds no block. Its feasible set is the budget of one and its bounds, so the function puts its bounds `wb` and its `sets` into a [`ProgrammeAllocationSet`](@ref) whose block holds those two slots alone. That set takes the solver and the `strict` flag of the held estimator. Its block reads no rows and resolves no Calibration Rule, so no reader reads the solver, and the set fits no prior.
+The entry is `(set, X)`, as [`fit_allocation_set_block`](@ref) states: the set after stage 1 and after `factory(set, w)`, and the rows that the head holds. So the block of the set reads its own prior on the rows of the head, and its turnover ceilings and its tracking errors read the Price-Adjusted Allocation of the step. The entry is an argument of one solve, so no estimator holds a Result. A [`BoundedAllocationSet`](@ref) holds no block. Its feasible set is the budget of one and its bounds, so the function puts its bounds `wb` and its `sets` into a [`ProgrammeAllocationSet`](@ref) whose block holds those two slots alone. That set takes the solver and the `strict` flag of the held estimator. Its block reads no rows and no prior. It resolves no Calibration Rule, so no reader reads the solver.
 
 # Arguments
 

@@ -9,6 +9,7 @@ ObsWeights
 ScenarioProbabilities
 scenario_probabilities
 observation_weight_count
+observation_weight
 weighted_moment_correction
 weighted_moment
 weighted_moment_guard

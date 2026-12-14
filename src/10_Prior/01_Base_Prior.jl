@@ -1323,7 +1323,7 @@ A Prior Estimator fits on the coverage universe and returns a result on the full
 
 When every asset is investable, the function returns `nothing`, and not a mask of `true` values. With `nothing`, a universe with no asset to exclude takes the same path as before the mask existed. That path has no reduction, no expansion and no allocation.
 
-The function is a query, so it owns `nothing`, the answer "none". No prior result, such as the prior of an Allocation Set that reads no rows, gives no mask, and a `nothing` mask already means every asset.
+The function is a query, so it owns `nothing`, the answer "none". No prior result, such as the prior of an Allocation Set that fits no prior, gives no mask, and a `nothing` mask already means every asset.
 
 The function does not read the entries of `sigma` outside the diagonal. A non-investable asset can carry `NaN` in all of its row and its column. The diagonal alone decides, so the mask costs one pass over two vectors.
 

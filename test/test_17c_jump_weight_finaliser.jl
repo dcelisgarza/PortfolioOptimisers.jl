@@ -129,6 +129,9 @@ end
     @test_throws IsEmptyError JuMPWeightFinaliser(; slv = Solver[])
     @test_throws DomainError JuMPWeightFinaliser(; slv = cslv, sc = 0)
     @test_throws DomainError JuMPWeightFinaliser(; slv = cslv, so = -1)
+    # An infinite scale put an infinite coefficient in each row or in the objective.
+    @test_throws DomainError JuMPWeightFinaliser(; slv = cslv, sc = Inf)
+    @test_throws DomainError JuMPWeightFinaliser(; slv = cslv, so = Inf)
     @test_throws MethodError JuMPWeightFinaliser(; slv = cslv, notaslot = 1)
     # A given block, and a flat keyword that replaces its slot.
     wf = JuMPWeightFinaliser(; slv = cslv, cbe = ConstraintBlock(; wb = nothing, card = 3),

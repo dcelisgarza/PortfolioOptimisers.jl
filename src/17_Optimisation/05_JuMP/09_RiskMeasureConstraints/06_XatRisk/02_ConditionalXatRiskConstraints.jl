@@ -203,8 +203,9 @@ to `model`.
 
 Selects the net portfolio returns with [`risk_series`](@ref), builds the gross asset returns
 the transport cost is measured against, and delegates to
-[`set_dr_conditional_risk_constraints!`](@ref). That function writes the two infinity-norm
-cones of the `r.r`-radius Wasserstein ambiguity ball.
+[`set_dr_conditional_risk_constraints!`](@ref). That function writes the dual programme of the
+`r.r`-radius Wasserstein ambiguity ball. It writes the compact linear form when no gross return
+is negative, and the infinity-norm cones otherwise.
 
 The gain tail carries its own ambiguity ball, so its Model State entries are namespaced under
 a nested prefix rather than allowed to collide with those of the loss tail.
@@ -241,7 +242,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, prefix::Symbol = Symbol(""), kwargs...)
     w = get_w(model, prefix)
-    series, T = risk_series(model, NetReturnsRiskSeries(), pr; loss = loss, prefix = prefix)
+    series, _ = risk_series(model, NetReturnsRiskSeries(), pr; loss = loss, prefix = prefix)
     # The gain tail carries its own ambiguity ball, and `:Xap1` is not indexed by measure,
     # so the tail's entries are namespaced rather than allowed to collide with the loss
     # tail's.
@@ -249,7 +250,6 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     prefix = loss ? prefix : nested_prefix(prefix, :gain_)
     ambiguity = set_asset_returns_plus_one!(model, X; prefix = prefix)
     return set_dr_conditional_risk_constraints!(model, i, r, opt, pr, w, series, ambiguity,
-                                                T,
                                                 (; lb = :lb_drcvar_, tau = :tau_drcvar_,
                                                  s = :s_drcvar_, tu = :tu_drcvar_,
                                                  tv = :tv_drcvar_, u = :u_drcvar_,
@@ -258,7 +258,12 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                                  cu_infnorm = :cu_drcvar_infnorm_,
                                                  cv_infnorm = :cv_drcvar_infnorm_,
                                                  cu_lb = :cu_drcvar_lb_,
-                                                 cv_lb = :cv_drcvar_lb_,
+                                                 cv_lb = :cv_drcvar_lb_, gu = :gu_drcvar_,
+                                                 gv = :gv_drcvar_, e = :e_drcvar_,
+                                                 cgu_lb = :cgu_drcvar_lb_,
+                                                 cgu_ub = :cgu_drcvar_ub_,
+                                                 cgv_lb = :cgv_drcvar_lb_,
+                                                 cgv_ub = :cgv_drcvar_ub_, ce = :ce_drcvar_,
                                                  risk = :drcvar_risk_); prefix = prefix)
 end
 """
@@ -270,10 +275,62 @@ names in `keys`.
 This is the shared body of `DistributionallyRobustConditionalValueatRisk` and
 `DistributionallyRobustConditionalDrawdownatRisk`. The two are one ambiguity-ball programme
 over different series, so [`risk_series`](@ref) chooses the series and this function writes
-the infinity-norm cones once.
+the programme once.
 
 `ambiguity` is the per-observation, per-asset matrix the transport cost is measured against:
-gross asset returns for the returns twin, drawdowns-plus-one for the drawdown twin.
+gross asset returns for the returns twin, drawdowns-plus-one for the drawdown twin. Row ``t``
+of it is the slack of observation ``t`` in the support of the ball. When no entry is negative,
+every observation lies in the support, and [`set_dr_conditional_compact_constraints!`](@ref)
+writes the programme with `N + T` variables and linear rows. Otherwise
+[`set_dr_conditional_cone_constraints!`](@ref) writes it with two `T × N` matrices of
+variables and `2T` infinity-norm cones, because the compact form is not exact there. The two
+forms have the same optimal value whenever both are exact.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathrm{DR}(\\boldsymbol{w}) &= \\begin{cases}
+\\underset{\\lambda,\\, \\tau,\\, \\boldsymbol{s},\\, \\boldsymbol{\\gamma}}{\\min} & \\varepsilon \\lambda + \\sum\\limits_{t=1}^{T} q_{t} s_{t}\\\\
+\\text{s.t.} & b_{k} \\tau + a_{k} \\hat{r}_{t} + \\boldsymbol{\\gamma}_{kt}^{\\intercal} \\boldsymbol{A}_{t} \\leq s_{t} \\quad \\forall k \\in \\{1, 2\\},\\, t = 1,\\, \\ldots,\\, T\\\\
+ & \\left\\lVert \\boldsymbol{\\gamma}_{kt} + a_{k} \\boldsymbol{w} \\right\\rVert_{\\infty} \\leq \\lambda,\\quad \\boldsymbol{\\gamma}_{kt} \\geq \\boldsymbol{0}\\,,
+\\end{cases}\\\\
+a_{1} &= -1\\,,\\quad b_{1} = l\\,,\\quad a_{2} = -1 - \\frac{l}{\\alpha}\\,,\\quad b_{2} = l \\left(1 - \\frac{1}{\\alpha}\\right)\\,.
+\\end{align}
+```
+
+The norm holds entry by entry and does not read ``t``. Let every entry of ``\\mathbf{A}`` be non-negative. Then the least feasible vector ``\\max(\\boldsymbol{0}, -a_{k} \\boldsymbol{w} - \\lambda)`` minimises ``\\boldsymbol{\\gamma}^{\\intercal} \\boldsymbol{A}_{t}`` for every ``t`` at once. One vector ``\\boldsymbol{\\gamma}_{k}`` for each piece therefore gives the same optimal value.
+
+Let ``P_{kt}`` be the left side of piece ``k``, and write ``s_{t} = P_{1t} + e_{t}`` with ``e_{t} \\geq \\max(0, P_{2t} - P_{1t})``. The first piece then enters the objective through the weighted means of the series and of the rows of ``\\mathbf{A}``. One row for each observation remains.
+
+Where:
+
+  - ``\\mathrm{DR}(\\boldsymbol{w})``: Is the robust conditional risk of the portfolio.
+  - ``\\varepsilon``: The radius of the ambiguity ball, `r.r`.
+  - ``l``: The scale of the loss, `r.l`.
+  - $(math_dict[:alpha_rm])
+  - $(math_dict[:T])
+  - ``q_{t}``: The weight of observation ``t`` over the sum of the observation weights, ``1/T`` when there are none.
+  - ``\\hat{r}_{t}``: Entry ``t`` of `series`.
+  - ``\\mathbf{A}``: The matrix `ambiguity`, ``T \\times N``, with row ``t`` written ``\\boldsymbol{A}_{t}``, ``N \\times 1``.
+  - $(math_dict[:w_port])
+
+# JuMP formulation
+
+## Variables
+
+  - `w`: read, the portfolio weights.
+  - `lb` (the name in `keys.lb`): created, ``\\lambda``, the bound of the infinity norms.
+  - `tau` (the name in `keys.tau`): created, ``\\tau``.
+
+## Expressions
+
+  - `risk` (the name in `keys.risk`): ``\\varepsilon \\lambda + m``, where ``m`` is the mean term that [`set_dr_conditional_compact_constraints!`](@ref) or [`set_dr_conditional_cone_constraints!`](@ref) returns.
+
+Where:
+
+  - ``\\varepsilon``: The radius of the ambiguity ball, `r.r`.
+  - ``m``: The weighted mean of ``s_{t}`` over the observations, written by the form that the builder selects.
 
 # Arguments
 
@@ -286,7 +343,6 @@ gross asset returns for the returns twin, drawdowns-plus-one for the drawdown tw
   - `w`: The portfolio weight variables, read under the *outer* prefix.
   - `series`: The per-observation return series from [`risk_series`](@ref).
   - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against.
-  - `T::Int`: The number of observations.
   - `keys::NamedTuple`: Bare Model State entry names, one per entry this builder registers.
 
 # Keyword arguments
@@ -299,24 +355,196 @@ gross asset returns for the returns twin, drawdowns-plus-one for the drawdown tw
 
 # Related
 
+  - [`set_dr_conditional_compact_constraints!`](@ref): the form for a non-negative `ambiguity`.
+  - [`set_dr_conditional_cone_constraints!`](@ref): the form for any other `ambiguity`.
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
 function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
                                               opt::RiskConstraintOwner,
                                               pr::AbstractPriorResult, w, series, ambiguity,
-                                              T::Int, keys::NamedTuple;
-                                              prefix::Symbol = Symbol(""))
-    sc = get_constraint_scale(model)
-    N = size(pr.X, 2)
+                                              keys::NamedTuple; prefix::Symbol = Symbol(""))
     alpha = r.alpha
     b1 = r.l
-    radius = r.r
-    a1 = -one(alpha)
-    a2 = -one(alpha) - b1 * inv(alpha)
-    b2 = b1 * (one(alpha) - inv(alpha))
+    pieces = (-one(alpha), b1, -one(alpha) - b1 * inv(alpha),
+              b1 * (one(alpha) - inv(alpha)))
     lb = state_set!(model, prefix, keys.lb, i, JuMP.@variable(model))
     tau = state_set!(model, prefix, keys.tau, i, JuMP.@variable(model))
+    wi = nothing_scalar_array_selector(r.w, pr.w)
+    wi = checked_observation_weights(wi, pr.X)
+    # The compact form is exact only when every observation lies in the support, that is
+    # when no entry of the ambiguity matrix is negative. Any other matrix keeps the cones.
+    mean_s = if all(x -> x >= zero(x), ambiguity)
+        set_dr_conditional_compact_constraints!(model, i, w, series, ambiguity, wi, lb, tau,
+                                                pieces, keys; prefix = prefix)
+    else
+        set_dr_conditional_cone_constraints!(model, i, w, series, ambiguity, wi, lb, tau,
+                                             pieces, keys; prefix = prefix)
+    end
+    risk = JuMP.@expression(model, r.r * lb + mean_s)
+    state_set!(model, prefix, keys.risk, i, risk)
+    set_risk_bounds_and_expression!(model, opt, risk, r.settings, keys.risk, i;
+                                    prefix = prefix)
+    return risk
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Write the compact linear form of the Wasserstein-robust conditional programme, and return its mean term.
+
+[`set_dr_conditional_risk_constraints!`](@ref) calls it when no entry of `ambiguity` is negative, where it is exact: the `# Mathematical definition` of that function derives it. Each piece takes one non-negative vector of `N` entries in place of a `T × N` matrix. Its infinity norm becomes two linear rows of `N` entries. The exceedance of the second piece over the first is the one row for each observation.
+
+# JuMP formulation
+
+## Variables
+
+  - `w`: read, the portfolio weights.
+  - `lb`, `tau`: read, ``\\lambda`` and ``\\tau``.
+  - `gu` (the name in `keys.gu`): created, ``\\boldsymbol{\\gamma}_{1} \\geq \\boldsymbol{0}``, ``N \\times 1``.
+  - `gv` (the name in `keys.gv`): created, ``\\boldsymbol{\\gamma}_{2} \\geq \\boldsymbol{0}``, ``N \\times 1``.
+  - `e` (the name in `keys.e`): created, ``\\boldsymbol{e} \\geq \\boldsymbol{0}``, ``T \\times 1``.
+
+## Constraints
+
+  - `cgu_lb` (the name in `keys.cgu_lb`): ``s_c \\left(\\boldsymbol{\\gamma}_{1} + a_{1} \\boldsymbol{w} + \\lambda\\right) \\geq 0``
+  - `cgu_ub` (the name in `keys.cgu_ub`): ``s_c \\left(\\boldsymbol{\\gamma}_{1} + a_{1} \\boldsymbol{w} - \\lambda\\right) \\leq 0``
+  - `cgv_lb` (the name in `keys.cgv_lb`): ``s_c \\left(\\boldsymbol{\\gamma}_{2} + a_{2} \\boldsymbol{w} + \\lambda\\right) \\geq 0``
+  - `cgv_ub` (the name in `keys.cgv_ub`): ``s_c \\left(\\boldsymbol{\\gamma}_{2} + a_{2} \\boldsymbol{w} - \\lambda\\right) \\leq 0``
+  - `ce` (the name in `keys.ce`): ``s_c \\left((b_{2} - b_{1}) \\tau + (a_{2} - a_{1}) \\hat{r}_{t} + \\boldsymbol{A}_{t}^{\\intercal} (\\boldsymbol{\\gamma}_{2} - \\boldsymbol{\\gamma}_{1}) - e_{t}\\right) \\leq 0``, ``t = 1, \\ldots, T``
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - ``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` in `pieces`, as the `# Mathematical definition` of [`set_dr_conditional_risk_constraints!`](@ref) states them.
+  - ``\\hat{r}_{t}``: Entry ``t`` of `series`.
+  - ``\\boldsymbol{A}_{t}``: Row ``t`` of `ambiguity`, ``N \\times 1``.
+  - $(math_dict[:w_port])
+  - $(math_dict[:T])
+  - $(math_dict[:N])
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `w`: The portfolio weight variables, read under the *outer* prefix.
+  - `series`: The per-observation return series from [`risk_series`](@ref).
+  - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against, with no negative entry.
+  - `wi`: The checked observation weights, or `nothing` for none.
+  - `lb`, `tau`: The variables ``\\lambda`` and ``\\tau``.
+  - `pieces::NTuple{4, Number}`: The coefficients ``(a_{1}, b_{1}, a_{2}, b_{2})``.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `gu`, `gv`, `e`, `cgu_lb`, `cgu_ub`, `cgv_lb`, `cgv_ub` and `ce`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - The mean term ``b_{1} \\tau + a_{1} \\bar{r} + \\bar{\\boldsymbol{A}}^{\\intercal} \\boldsymbol{\\gamma}_{1} + \\bar{e}``, where a bar is the mean over the observations, weighted by `wi` when it holds weights. It equals the mean of ``s_{t}`` in the programme.
+
+# Related
+
+  - [`set_dr_conditional_risk_constraints!`](@ref)
+  - [`set_dr_conditional_cone_constraints!`](@ref): the form for a matrix with a negative entry.
+"""
+function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, w, series,
+                                                 ambiguity, wi, lb, tau,
+                                                 pieces::NTuple{4, Number},
+                                                 keys::NamedTuple;
+                                                 prefix::Symbol = Symbol(""))
+    sc = get_constraint_scale(model)
+    a1, b1, a2, b2 = pieces
+    T, N = size(ambiguity)
+    gu = state_set!(model, prefix, keys.gu, i,
+                    JuMP.@variable(model, [1:N], lower_bound = 0))
+    gv = state_set!(model, prefix, keys.gv, i,
+                    JuMP.@variable(model, [1:N], lower_bound = 0))
+    e = state_set!(model, prefix, keys.e, i, JuMP.@variable(model, [1:T], lower_bound = 0))
+    state_set!(model, prefix, keys.cgu_lb, i,
+               JuMP.@constraint(model, sc * ((gu + a1 * w) .+ lb) >= 0))
+    state_set!(model, prefix, keys.cgu_ub, i,
+               JuMP.@constraint(model, sc * ((gu + a1 * w) .- lb) <= 0))
+    state_set!(model, prefix, keys.cgv_lb, i,
+               JuMP.@constraint(model, sc * ((gv + a2 * w) .+ lb) >= 0))
+    state_set!(model, prefix, keys.cgv_ub, i,
+               JuMP.@constraint(model, sc * ((gv + a2 * w) .- lb) <= 0))
+    state_set!(model, prefix, keys.ce, i,
+               JuMP.@constraint(model,
+                                sc * ((b2 - b1) * tau .+
+                                      ((a2 - a1) * series + ambiguity * (gv - gu) - e)) <=
+                                0))
+    abar, mseries, me = if isnothing(wi)
+        vec(Statistics.mean(ambiguity; dims = 1)), Statistics.mean(series),
+        Statistics.mean(e)
+    else
+        vec(Statistics.mean(ambiguity, wi; dims = 1)), Statistics.mean(series, wi),
+        Statistics.mean(e, wi)
+    end
+    return b1 * tau + a1 * mseries + LinearAlgebra.dot(abar, gu) + me
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Write the Wasserstein-robust conditional programme with its infinity-norm cones, and return its mean term.
+
+[`set_dr_conditional_risk_constraints!`](@ref) calls it when an entry of `ambiguity` is negative, that is when an observation lies outside the support of the ball. The compact form is not exact there, so this form keeps one vector of `N` dual variables for each piece and each observation.
+
+# JuMP formulation
+
+## Variables
+
+  - `w`: read, the portfolio weights.
+  - `lb`, `tau`: read, ``\\lambda`` and ``\\tau``.
+  - `s` (the name in `keys.s`): created, ``\\boldsymbol{s}``, ``T \\times 1``.
+  - `tu`, `tv` (the names in `keys.tu`, `keys.tv`): created, the norm bounds ``t^{u}_{t}`` and ``t^{v}_{t}``, ``T \\times 1`` each.
+  - `u`, `v` (the names in `keys.u`, `keys.v`): created, ``\\mathbf{U} \\geq 0`` and ``\\mathbf{V} \\geq 0``, ``T \\times N`` each, with rows ``\\boldsymbol{u}_{t}`` and ``\\boldsymbol{v}_{t}``.
+
+## Constraints
+
+  - `cu` (the name in `keys.cu`): ``s_c \\left(b_{1} \\tau + a_{1} \\hat{r}_{t} + \\boldsymbol{A}_{t}^{\\intercal} \\boldsymbol{u}_{t} - s_{t}\\right) \\leq 0``, ``t = 1, \\ldots, T``
+  - `cv` (the name in `keys.cv`): ``s_c \\left(b_{2} \\tau + a_{2} \\hat{r}_{t} + \\boldsymbol{A}_{t}^{\\intercal} \\boldsymbol{v}_{t} - s_{t}\\right) \\leq 0``, ``t = 1, \\ldots, T``
+  - `cu_infnorm` (the name in `keys.cu_infnorm`): ``\\left[s_c t^{u}_{t},\\, s_c \\left(-\\boldsymbol{u}_{t} - a_{1} \\boldsymbol{w}\\right)\\right] \\in \\mathcal{K}_{\\infty}^{N+1}``, ``t = 1, \\ldots, T``
+  - `cv_infnorm` (the name in `keys.cv_infnorm`): ``\\left[s_c t^{v}_{t},\\, s_c \\left(-\\boldsymbol{v}_{t} - a_{2} \\boldsymbol{w}\\right)\\right] \\in \\mathcal{K}_{\\infty}^{N+1}``, ``t = 1, \\ldots, T``
+  - `cu_lb` (the name in `keys.cu_lb`): ``s_c \\left(t^{u}_{t} - \\lambda\\right) \\leq 0``
+  - `cv_lb` (the name in `keys.cv_lb`): ``s_c \\left(t^{v}_{t} - \\lambda\\right) \\leq 0``
+
+Where:
+
+  - $(math_dict[:sc_scale])
+  - ``a_{k}``, ``b_{k}``: The coefficients of piece ``k`` in `pieces`, as the `# Mathematical definition` of [`set_dr_conditional_risk_constraints!`](@ref) states them.
+  - ``\\hat{r}_{t}``: Entry ``t`` of `series`.
+  - ``\\boldsymbol{A}_{t}``: Row ``t`` of `ambiguity`, ``N \\times 1``.
+  - ``\\mathcal{K}_{\\infty}^{N+1}``: The infinity-norm cone of dimension ``N + 1``.
+  - $(math_dict[:w_port])
+  - $(math_dict[:T])
+  - $(math_dict[:N])
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - $(arg_dict[:ci])
+  - `w`: The portfolio weight variables, read under the *outer* prefix.
+  - `series`: The per-observation return series from [`risk_series`](@ref).
+  - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against.
+  - `wi`: The checked observation weights, or `nothing` for none.
+  - `lb`, `tau`: The variables ``\\lambda`` and ``\\tau``.
+  - `pieces::NTuple{4, Number}`: The coefficients ``(a_{1}, b_{1}, a_{2}, b_{2})``.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `s`, `tu`, `tv`, `u`, `v`, `cu`, `cv`, `cu_infnorm`, `cv_infnorm`, `cu_lb` and `cv_lb`.
+  - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
+
+# Returns
+
+  - The mean of ``\\boldsymbol{s}`` over the observations, weighted by `wi` when it holds weights.
+
+# Related
+
+  - [`set_dr_conditional_risk_constraints!`](@ref)
+  - [`set_dr_conditional_compact_constraints!`](@ref): the form for a non-negative matrix.
+"""
+function set_dr_conditional_cone_constraints!(model::JuMP.Model, i::Any, w, series,
+                                              ambiguity, wi, lb, tau,
+                                              pieces::NTuple{4, Number}, keys::NamedTuple;
+                                              prefix::Symbol = Symbol(""))
+    sc = get_constraint_scale(model)
+    a1, b1, a2, b2 = pieces
+    T, N = size(ambiguity)
     s = state_set!(model, prefix, keys.s, i, JuMP.@variable(model, [1:T]))
     tu = state_set!(model, prefix, keys.tu, i, JuMP.@variable(model, [1:T]))
     tv = state_set!(model, prefix, keys.tv, i, JuMP.@variable(model, [1:T]))
@@ -344,17 +572,7 @@ function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::Risk
                                 JuMP.MOI.NormInfinityCone(1 + N)))
     state_set!(model, prefix, keys.cu_lb, i, JuMP.@constraint(model, sc * (tu .- lb) <= 0))
     state_set!(model, prefix, keys.cv_lb, i, JuMP.@constraint(model, sc * (tv .- lb) <= 0))
-    wi = nothing_scalar_array_selector(r.w, pr.w)
-    wi = checked_observation_weights(wi, pr.X)
-    risk = if isnothing(wi)
-        JuMP.@expression(model, radius * lb + Statistics.mean(s))
-    else
-        JuMP.@expression(model, radius * lb + Statistics.mean(s, wi))
-    end
-    state_set!(model, prefix, keys.risk, i, risk)
-    set_risk_bounds_and_expression!(model, opt, risk, r.settings, keys.risk, i;
-                                    prefix = prefix)
-    return risk
+    return isnothing(wi) ? Statistics.mean(s) : Statistics.mean(s, wi)
 end
 function range_risk_key(::DistributionallyRobustConditionalValueatRiskRange)
     return :drcvar_range_risk_
@@ -442,10 +660,9 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                prefix::Symbol = Symbol(""), kwargs...)
     w = get_w(model, prefix)
-    series, T = risk_series(model, DrawdownRiskSeries(), pr; prefix = prefix)
+    series, _ = risk_series(model, DrawdownRiskSeries(), pr; prefix = prefix)
     ambiguity = set_portfolio_drawdowns_plus_one!(model, pr.X; prefix = prefix)
     return set_dr_conditional_risk_constraints!(model, i, r, opt, pr, w, series, ambiguity,
-                                                T,
                                                 (; lb = :lb_drcdar_, tau = :tau_drcdar_,
                                                  s = :s_drcdar_, tu = :tu_drcdar_,
                                                  tv = :tv_drcdar_, u = :u_drcdar_,
@@ -454,6 +671,11 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                                  cu_infnorm = :cu_drcdar_infnorm_,
                                                  cv_infnorm = :cv_drcdar_infnorm_,
                                                  cu_lb = :cu_drcdar_lb_,
-                                                 cv_lb = :cv_drcdar_lb_,
+                                                 cv_lb = :cv_drcdar_lb_, gu = :gu_drcdar_,
+                                                 gv = :gv_drcdar_, e = :e_drcdar_,
+                                                 cgu_lb = :cgu_drcdar_lb_,
+                                                 cgu_ub = :cgu_drcdar_ub_,
+                                                 cgv_lb = :cgv_drcdar_lb_,
+                                                 cgv_ub = :cgv_drcdar_ub_, ce = :ce_drcdar_,
                                                  risk = :drcdar_risk_); prefix = prefix)
 end

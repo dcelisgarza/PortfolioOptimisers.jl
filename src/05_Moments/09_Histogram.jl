@@ -13,6 +13,8 @@ To add a binning algorithm, subtype `AbstractBins`, keep its parameters in the f
 
   - `calc_num_bins(bins::AbstractBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer, T::Integer) -> Integer`: Returns the number of histogram bins for the pair `(xj, xi)`.
 
+An algorithm that also accepts observation weights adds the method `calc_num_bins(bins, xj, xi, j, i, T::Number, w::StatsBase.AbstractWeights)`. Its `T` is the number of observations that the weights are worth. It is the sum of frequency weights, and the Kish count ``(\\sum_t w_t)^2 / \\sum_t w_t^2`` of other weights. A weighted estimate of the mutual information calls it. An algorithm without it raises a `MethodError` on observation weights.
+
 ## Arguments
 
   - $(arg_dict[:bins])
@@ -83,6 +85,8 @@ A subtype computes the bin width of one variable. The shared [`calc_num_bins`](@
 To add a bin width rule, subtype `BinWidthBins`, keep its parameters in the fields of the struct, and add this method:
 
   - `bin_width(bins::BinWidthBins, x::VecNum) -> Number`: Returns the histogram bin width of `x` under the rule.
+
+A rule that also accepts observation weights adds the method `bin_width(bins, x, w::StatsBase.AbstractWeights)`. A weighted estimate of the mutual information calls it. A rule without it raises a `MethodError` on observation weights.
 
 ## Arguments
 
@@ -299,9 +303,9 @@ HacineGharbiRavier()
 """
 struct HacineGharbiRavier <: AbstractBins end
 """
-    bin_width(::Scott, x::VecNum)
+    bin_width(::Scott, x::VecNum, w::Option{<:StatsBase.AbstractWeights} = nothing)
 
-Compute the histogram bin width of `x` with Scott's rule [scott1979](@cite).
+Compute the histogram bin width of `x` with Scott's rule [scott1979](@cite), with or without observation weights.
 
 # Mathematical definition
 
@@ -314,14 +318,15 @@ Compute the histogram bin width of `x` with Scott's rule [scott1979](@cite).
 Where:
 
   - ``\\Delta_x``: Bin width.
-  - ``\\sigma_x``: Uncorrected standard deviation of the data.
-  - ``n``: Number of observations.
+  - ``\\sigma_x``: Uncorrected standard deviation of the data. With weights, it is the uncorrected weighted standard deviation.
+  - ``n``: Number of observations. With weights, it is the count of [`observation_weight_count`](@ref): the sum of frequency weights, and the Kish count of other weights.
 
 Theorem 1.6 of [freedman1981](@cite) gives the width that minimises the integrated squared error of a histogram as ``(6 / \\gamma)^{1/3} n^{-1/3}``, with ``\\gamma = \\int f'(x)^{2}\\,\\mathrm{d}x``. A normal density has ``\\gamma = 1 / (4\\sqrt{\\pi}\\,\\sigma^{3})``, which gives the formula above and the constant ``(24\\sqrt{\\pi})^{1/3} \\approx 3.4908``. Section 1 of that work names [scott1979](@cite) as a formal computation of the same result. Equation 5 of [scott1979](@cite) states the optimal width, and its Section 3 gives ``2 \\cdot 3^{1/3} \\pi^{1/6} \\sigma n^{-1/3}`` for Gaussian data, which equals ``(24\\sqrt{\\pi})^{1/3} \\sigma n^{-1/3}``. Equation 6 states the rule with the constant rounded to ``3.49`` and an estimate in place of the standard deviation. The library keeps the exact constant. The work does not say which estimate of the standard deviation to use, and the library uses the uncorrected one.
 
 # Arguments
 
   - `x`: Data vector.
+  - `w`: The observation weights of `x`, or `nothing` for an unweighted width.
 
 # Returns
 
@@ -338,13 +343,18 @@ Theorem 1.6 of [freedman1981](@cite) gives the width that minimises the integrat
   - $(ref_dict[:scott1979]) Section 3, Equation 5, and Section 5, Equation 6.
   - $(ref_dict[:freedman1981]) Section 1, Theorem 1.6.
 """
-function bin_width(::Scott, x::VecNum)
+function bin_width(::Scott, x::VecNum, ::Nothing = nothing)
     return Statistics.std(x; corrected = false) * cbrt(24 * sqrt(pi) / length(x))
 end
+function bin_width(::Scott, x::VecNum, w::StatsBase.AbstractWeights)
+    n = observation_weight_count(w, length(x))
+    return Statistics.std(x, w; corrected = false) * cbrt(24 * sqrt(pi) / n)
+end
 """
-    bin_width(::FreedmanDiaconis, x::VecNum)
+    bin_width(::FreedmanDiaconis, x::VecNum,
+              w::Option{<:StatsBase.AbstractWeights} = nothing)
 
-Compute the histogram bin width of `x` with the Freedman-Diaconis rule [freedman1981](@cite).
+Compute the histogram bin width of `x` with the Freedman-Diaconis rule [freedman1981](@cite), with or without observation weights.
 
 # Mathematical definition
 
@@ -357,14 +367,15 @@ Compute the histogram bin width of `x` with the Freedman-Diaconis rule [freedman
 Where:
 
   - ``\\Delta_x``: Bin width.
-  - ``\\mathrm{IQR}(x)``: Interquartile range of the data.
-  - ``n``: Number of observations.
+  - ``\\mathrm{IQR}(x)``: Interquartile range of the data. With weights, it is the range between the two weighted quartiles of `StatsBase.quantile`. With frequency weights, they are the quartiles of the sample that repeats each observation by its weight.
+  - ``n``: Number of observations. With weights, it is the count of [`observation_weight_count`](@ref).
 
 A zero interquartile range gives a zero width, and so an infinite bin count. Data with many repeated values do this, for example a return series that is zero on most observations. The width is then the range of `x` divided by five, so the range holds five bins.
 
 # Arguments
 
   - `x`: Data vector.
+  - `w`: The observation weights of `x`, or `nothing` for an unweighted width.
 
 # Returns
 
@@ -380,9 +391,14 @@ A zero interquartile range gives a zero width, and so an infinite bin count. Dat
 
   - $(ref_dict[:freedman1981]) Section 1, Rule 1.8.
 """
-function bin_width(::FreedmanDiaconis, x::VecNum)
-    q25, q75 = Statistics.quantile(x, [0.25, 0.75])
-    dx = 2 * (q75 - q25) / cbrt(length(x))
+function bin_width(::FreedmanDiaconis, x::VecNum,
+                   w::Option{<:StatsBase.AbstractWeights} = nothing)
+    q25, q75 = if isnothing(w)
+        Statistics.quantile(x, [0.25, 0.75])
+    else
+        StatsBase.quantile(x, w, [0.25, 0.75])
+    end
+    dx = 2 * (q75 - q25) / cbrt(observation_weight_count(w, length(x)))
     if !iszero(dx)
         return dx
     end
@@ -392,9 +408,9 @@ function bin_width(::FreedmanDiaconis, x::VecNum)
     return (xu - xl) / 5
 end
 """
-    bin_width(bins::Knuth, x::VecNum)
+    bin_width(bins::Knuth, x::VecNum, w::Option{<:StatsBase.AbstractWeights} = nothing)
 
-Compute the histogram bin width of `x` with Knuth's rule [knuth2019](@cite).
+Compute the histogram bin width of `x` with Knuth's rule [knuth2019](@cite), with or without observation weights.
 
 # Mathematical definition
 
@@ -409,8 +425,8 @@ F(M) &= n \\log M + \\log\\Gamma\\!\\left(\\frac{M}{2}\\right) - M \\log\\Gamma\
 Where:
 
   - ``M``: Number of bins.
-  - ``n``: Number of observations.
-  - ``n_k``: Number of observations in bin ``k``.
+  - ``n``: Number of observations. With weights, it is the count of [`observation_weight_count`](@ref).
+  - ``n_k``: Number of observations in bin ``k``. With weights, it is the weight in bin ``k`` times ``n / s``, where ``s`` is the sum of the weights, so the counts add up to ``n``. With frequency weights, ``n_k`` is the count of the sample that repeats each observation by its weight.
 
 The maximiser is an integer, so no closed form gives it. The method searches for it.
 
@@ -418,15 +434,16 @@ The maximiser is an integer, so no closed form gives it. The method searches for
 
  1. Read the range of `x` into `rx`, the difference of its two extrema. A constant `x` has a zero `rx`, and the method returns it as the width.
  2. Build the objective `f`, which takes a one-element vector `Ms`, floors its entry into the bin count `M`, and returns `Inf` when `M` is outside ``[1, n]``. Data with many repeated values, such as a return series that is zero on most observations, make the posterior rise as the bins narrow, and the bound stops the count at one bin per observation.
- 3. Inside `f`, bin the data into the counts `nk` over `M` equal-width bins of the range, and return the negated posterior of the mathematical definition. The optimiser minimises, so `f` changes the sign.
- 4. Take the start point `M0` from the bin count that the Freedman-Diaconis rule gives for `x`, plus one, and cap it at ``n + 1/2``, so that it floors to at most ``n``.
+ 3. Inside `f`, bin the data into the counts `nk` over `M` equal-width bins of the range, and return the negated posterior of the mathematical definition. The optimiser minimises, so `f` changes the sign. Each observation adds one to the count of its bin, or with weights, its weight times ``n / s``, through [`observation_weight`](@ref).
+ 4. Take the start point `M0` from the bin count that the Freedman-Diaconis rule gives for `x` and `w`, plus one. Cap it at ``n + 1/2``, so that it floors to at most ``n``.
  5. Minimise `f` from `M0` with `Optim.optimize`, which gets `bins.args` and `bins.kwargs`. The default `args` is a Nelder-Mead simplex.
- 6. Floor the minimiser into a bin count, clamp it to ``[1, n]``, and return the range divided by it.
+ 6. Floor the minimiser into a bin count, clamp it to ``[1, \\lfloor n \\rfloor]``, and return the range divided by it.
 
 # Arguments
 
   - $(arg_dict[:bins])
   - `x`: Data vector.
+  - `w`: The observation weights of `x`, or `nothing` for an unweighted width.
 
 # Returns
 
@@ -443,12 +460,14 @@ The maximiser is an integer, so no closed form gives it. The method searches for
 
   - $(ref_dict[:knuth2019]) Section 2.3, Equations 31 and 32.
 """
-function bin_width(bins::Knuth, x::VecNum)
-    n = length(x)
+function bin_width(bins::Knuth, x::VecNum, w::Option{<:StatsBase.AbstractWeights} = nothing)
+    n = observation_weight_count(w, length(x))
     xl, xu = extrema(x)
     rx = xu - xl
     lg_half = SpecialFunctions.loggamma(0.5)
-    nk = Vector{Int}(undef, 0)
+    # The weight of an observation on the count scale, so that the counts add up to `n`.
+    u = isnothing(w) ? nothing : w * (n / sum(w))
+    nk = Vector{typeof(observation_weight(u, 1))}(undef, 0)
     if iszero(rx)
         return rx
     end
@@ -459,40 +478,40 @@ function bin_width(bins::Knuth, x::VecNum)
         end
         resize!(nk, M)
         fill!(nk, 0)
-        for xi in x
-            k = min(floor(Int, (xi - xl) / rx * M) + 1, M)
-            nk[k] += 1
+        for t in eachindex(x)
+            k = min(floor(Int, (x[t] - xl) / rx * M) + 1, M)
+            nk[k] += observation_weight(u, t)
         end
         return -(n * log(M) + SpecialFunctions.loggamma(M / 2) - M * lg_half -
                  SpecialFunctions.loggamma(n + M / 2) +
                  sum(SpecialFunctions.loggamma, nk .+ 0.5))
     end
-    M0 = min(max(1.0, rx / bin_width(FreedmanDiaconis(), x)) + 1, n + 0.5)
+    M0 = min(max(1.0, rx / bin_width(FreedmanDiaconis(), x, w)) + 1, n + 0.5)
     res = Optim.optimize(f, [M0], bins.args...; bins.kwargs...)
-    return rx / clamp(floor(Int, first(Optim.minimizer(res))), 1, n)
+    return rx / clamp(floor(Int, first(Optim.minimizer(res))), 1, floor(Int, n))
 end
 """
     calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
-                  args...)
+                  T::Any = nothing, w::Option{<:StatsBase.AbstractWeights} = nothing)
     calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
-                  i::Integer, T::Integer)
+                  i::Integer, T::Number, w::Option{<:StatsBase.AbstractWeights} = nothing)
     calc_num_bins(bins::Integer, args...)
 
 Compute the number of histogram bins for a pair of variables with a binning algorithm.
 
-The function dispatches on the type of `bins`, and the three methods read different arguments. Only the [`HacineGharbiRavier`](@ref) method reads `T`, and the `Integer` method reads none of them.
+The function dispatches on the type of `bins`, and the three methods read different arguments. Only the [`HacineGharbiRavier`](@ref) method reads `T`, and the `Integer` method reads none of them. The observation weights `w` are the weights of the observations of the pair. With weights, `T` is the count of [`observation_weight_count`](@ref).
 
 # Algorithm
 
 The [`BinWidthBins`](@ref) method turns a bin width into a bin count.
 
- 1. Read the range of `xj` into `rxj`, and divide it by [`bin_width`](@ref) of `xj`. The result is `k1`. A constant `xj` has a zero range and a zero width, and their quotient is `NaN`, so `k1` is one bin.
+ 1. Read the range of `xj` into `rxj`, and divide it by [`bin_width`](@ref) of `xj` and `w`. The result is `k1`. A constant `xj` has a zero range and a zero width, and their quotient is `NaN`, so `k1` is one bin.
  2. When `j` and `i` differ, repeat step 1 for `xi` to get `k2`, and select the larger of `k1` and `k2`. The joint histogram is square, so one count is for both axes, and the larger of the two keeps the finer resolution. When `j` and `i` are equal, the pair is a variable against itself, so select `k1` and do not read `xi`.
  3. Round the selected value to the nearest integer, and return it.
 
 The [`HacineGharbiRavier`](@ref) method reads the pair instead of a width.
 
- 1. Take the Pearson correlation of the pair into `corr`.
+ 1. Take the Pearson correlation of the pair into `corr`. With weights, it is the weighted Pearson correlation, clamped to ``[-1, 1]``. A pair of equal columns gives exactly one, and a constant column gives `NaN`, as without weights.
  2. Return one bin when `corr` is `NaN`. The correlation of a pair is `0 / 0` when one variable is constant, and one bin holds a constant, as in step 1 of the [`BinWidthBins`](@ref) method.
  3. Select the closed form of [`HacineGharbiRavier`](@ref) that `corr` falls under.
  4. Round the selected value to the nearest integer, and return it.
@@ -507,6 +526,7 @@ The `Integer` method returns `bins` unchanged.
   - $(arg_dict[:jidx])
   - $(arg_dict[:iidx])
   - $(arg_dict[:Tobs])
+  - `w`: The observation weights of the pair, or `nothing` for an unweighted count.
   - `args...`: Ignored arguments, so that the three methods share one call site.
 
 # Returns
@@ -524,22 +544,41 @@ The `Integer` method returns `bins` unchanged.
   - [`bin_width`](@ref)
 """
 function calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
-                       args...)
+                       ::Any = nothing, w::Option{<:StatsBase.AbstractWeights} = nothing)
     # A constant column has a zero range and a zero width, and 0 / 0 is NaN. One bin holds it.
+    # An unweighted call reads the two-argument method, the one that every rule defines.
+    wa = isnothing(w) ? () : (w,)
     xjl, xju = extrema(xj)
     rxj = xju - xjl
-    k1 = iszero(rxj) ? one(rxj) : rxj / bin_width(bins, xj)
-    return round(Int, if j != i
+    k1 = iszero(rxj) ? one(rxj) : rxj / bin_width(bins, xj, wa...)
+    return round(Int,
+                 if j != i
                      xil, xiu = extrema(xi)
                      rxi = xiu - xil
-                     max(k1, iszero(rxi) ? one(rxi) : rxi / bin_width(bins, xi))
+                     max(k1, iszero(rxi) ? one(rxi) : rxi / bin_width(bins, xi, wa...))
                  else
                      k1
                  end)
 end
 function calc_num_bins(::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
-                       T::Integer)
-    corr = Statistics.cor(xj, xi)
+                       T::Number, w::Option{<:StatsBase.AbstractWeights} = nothing)
+    corr = if isnothing(w)
+        Statistics.cor(xj, xi)
+    elseif allequal(xj) || allequal(xi)
+        # The weighted mean of a constant need not round to the constant, so the centred column
+        # would not be zero. A constant has no correlation, and one bin holds it, as without
+        # weights.
+        return 1
+    else
+        dj = xj .- Statistics.mean(xj, w)
+        di = xi .- Statistics.mean(xi, w)
+        # The three sums take the same products, so a pair of equal columns gives exactly one,
+        # as the unweighted correlation does, and the clamp holds a rounded ratio in range.
+        cji = sum(w[t] * dj[t] * di[t] for t in eachindex(w, dj, di))
+        cjj = sum(w[t] * dj[t] * dj[t] for t in eachindex(w, dj))
+        cii = sum(w[t] * di[t] * di[t] for t in eachindex(w, di))
+        clamp(cji / sqrt(cjj * cii), -1, 1)
+    end
     # A constant variable makes `corr` 0 / 0, and one bin holds it.
     if isnan(corr)
         return 1
@@ -564,11 +603,12 @@ function calc_num_bins(bins::Integer, args...)
     return bins
 end
 """
-    calc_hist_data(xj::VecNum, xi::VecNum, bins::Integer)
+    calc_hist_data(xj::VecNum, xi::VecNum, bins::Integer,
+                   w::Option{<:StatsBase.AbstractWeights} = nothing)
 
-Compute histogram-based marginal and joint distributions for two variables.
+Compute histogram-based marginal and joint distributions for two variables, with or without observation weights.
 
-The function bins `xj` and `xi` into `bins` bins each. It returns the Shannon entropy of each marginal histogram and the joint histogram of counts. [`mutual_info`](@ref), [`variation_info`](@ref) and [`mutual_variation_info`](@ref) read these three values for each pair.
+The function bins `xj` and `xi` into `bins` bins each. With weights, an observation adds its weight to its bin, and not one. It returns the Shannon entropy of each marginal histogram and the joint histogram of counts. [`mutual_info`](@ref), [`variation_info`](@ref) and [`mutual_variation_info`](@ref) read these three values for each pair.
 
 A bin is closed on the left, so the lower edge is the minimum itself and needs no widening. The upper edge is exclusive, so it is `nextfloat` of the maximum, one unit in the last place above it at every magnitude. The largest observation therefore falls strictly inside the last bin whatever the magnitude of the data, and a constant column gives an entropy of zero rather than `NaN`.
 
@@ -586,12 +626,13 @@ A bin is closed on the left, so the lower edge is the minimum itself and needs n
   - $(arg_dict[:xj])
   - $(arg_dict[:xi])
   - `bins`: Number of bins to use for the histograms.
+  - `w`: The observation weights of the pair, or `nothing` for histograms of counts.
 
 # Returns
 
   - `ex::Number`: Shannon entropy of the marginal probability mass function of `xj`, in nats.
   - `ey::Number`: Shannon entropy of the marginal probability mass function of `xi`, in nats.
-  - `hxy::Matrix{<:Number}`: Joint histogram of counts, not normalised to probabilities.
+  - `hxy::Matrix{<:Number}`: Joint histogram of counts, or of weights, not normalised to probabilities.
 
 # Related
 
@@ -601,8 +642,11 @@ A bin is closed on the left, so the lower edge is the minimum itself and needs n
   - [`intrinsic_mutual_info`](@ref)
   - [`calc_num_bins`](@ref)
 """
-function calc_hist_data(xj::VecNum, xi::VecNum, bins::Integer)
+function calc_hist_data(xj::VecNum, xi::VecNum, bins::Integer,
+                        w::Option{<:StatsBase.AbstractWeights} = nothing)
     bp1 = bins + one(bins)
+    # The weights, when the pair has them, go between the data and the edges of each `fit`.
+    wa = isnothing(w) ? () : (w,)
 
     xjl = minimum(xj)
     xjh = nextfloat(maximum(xj))
@@ -610,16 +654,16 @@ function calc_hist_data(xj::VecNum, xi::VecNum, bins::Integer)
     xil = minimum(xi)
     xih = nextfloat(maximum(xi))
 
-    hx = StatsAPI.fit(StatsBase.Histogram, xj, range(xjl, xjh; length = bp1)).weights
+    hx = StatsAPI.fit(StatsBase.Histogram, xj, wa..., range(xjl, xjh; length = bp1)).weights
     hx /= sum(hx)
 
-    hy = StatsAPI.fit(StatsBase.Histogram, xi, range(xil, xih; length = bp1)).weights
+    hy = StatsAPI.fit(StatsBase.Histogram, xi, wa..., range(xil, xih; length = bp1)).weights
     hy /= sum(hy)
 
     ex = StatsBase.entropy(hx)
     ey = StatsBase.entropy(hy)
 
-    hxy = StatsAPI.fit(StatsBase.Histogram, (xj, xi),
+    hxy = StatsAPI.fit(StatsBase.Histogram, (xj, xi), wa...,
                        (range(xjl, xjh; length = bp1), range(xil, xih; length = bp1))).weights
 
     return ex, ey, hxy
@@ -739,14 +783,19 @@ function gapped_columns(X::MatNum)
 end
 """
     pair_entropies(bins::Int_Bin, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
-                   T::Integer)
-    pair_entropies(bins::Int_Bin, ::Nothing, X::MatNum, j::Integer, i::Integer)
+                   T::Number, w::Option{<:StatsBase.AbstractWeights} = nothing)
+    pair_entropies(bins::Int_Bin, ::Nothing, X::MatNum, j::Integer, i::Integer,
+                   ::Nothing = nothing)
     pair_entropies(bins::Int_Bin, gaps::AbstractVector{Bool}, X::MatNum, j::Integer,
-                   i::Integer)
+                   i::Integer, ::Nothing = nothing)
+    pair_entropies(bins::Int_Bin, gaps::Option{<:AbstractVector{Bool}}, X::MatNum,
+                   j::Integer, i::Integer, w::StatsBase.AbstractWeights)
 
 Compute the two marginal entropies and the mutual information of a pair of variables from their histograms.
 
 [`variation_info`](@ref), [`mutual_info`](@ref) and [`mutual_variation_info`](@ref) call it once for each pair of columns `(j, i)` of `X`, and each applies its own formula to the three values. The second argument of the matrix methods is the result of [`gapped_columns`](@ref), and it selects the method. The vector method is the kernel that both matrix methods call.
+
+The last argument holds the observation weights of the rows of `X`, or `nothing` for an unweighted histogram. A weighted pair reads the rows of positive weight alone. Its extrema and its bins are then those of the sample that repeats each observation by its weight.
 
 A gap is a value that is not finite. The function bins a pair over the rows where both values are finite, as a pairwise-complete covariance reads a pair. The bin count, the histograms and the sample size `T` of [`HacineGharbiRavier`](@ref) then read those rows alone. A pair with no complete row has no histogram, so its three values are `NaN`, and so is each measure that the callers make from them. A pair with one complete row is a constant pair, and it gets the values of a constant pair.
 
@@ -754,8 +803,8 @@ A gap is a value that is not finite. The function bins a pair over the rows wher
 
 The vector method reads every row of `xj` and `xi`.
 
- 1. Take the bin count of the pair from [`calc_num_bins`](@ref) into `nbins`.
- 2. Take the two marginal entropies `ex` and `ey` and the joint histogram `hxy` from [`calc_hist_data`](@ref).
+ 1. Take the bin count of the pair from [`calc_num_bins`](@ref) into `nbins`, with the weights `w`.
+ 2. Take the two marginal entropies `ex` and `ey` and the joint histogram `hxy` from [`calc_hist_data`](@ref), with the weights `w`.
  3. Return `ex`, `ey` and the mutual information of `hxy` from [`intrinsic_mutual_info`](@ref).
 
 The `Nothing` method returns the result of the vector method on columns `j` and `i` of `X`, with `T` the number of rows of `X`.
@@ -767,6 +816,13 @@ The method for the flags of the gaps reads the complete rows.
  3. When `n` is zero, return three `NaN` values.
  4. Return the result of the vector method on the two columns cut to `r`, with `n` as `T`.
 
+The method for the weights reads the complete rows of positive weight.
+
+ 1. Find the rows `r` of positive weight. When `gaps` flags `j` or `i`, keep only the rows where both columns are finite.
+ 2. When no row is left, return three `NaN` values.
+ 3. Cut the weights to `r`. The cut keeps the type of the weights, so frequency weights keep their sum as the count.
+ 4. Return the result of the vector method on the two columns and the weights cut to `r`. The count of [`observation_weight_count`](@ref) is `T`.
+
 # Arguments
 
   - $(arg_dict[:bins])
@@ -777,6 +833,7 @@ The method for the flags of the gaps reads the complete rows.
   - $(arg_dict[:Tobs])
   - `gaps`: `nothing`, or the flag of a gap for each column of `X`, from [`gapped_columns`](@ref).
   - $(arg_dict[:X])
+  - $(arg_dict[:dep_w]) A histogram reads `StatsBase.AbstractWeights`.
 
 # Returns
 
@@ -792,16 +849,19 @@ The method for the flags of the gaps reads the complete rows.
   - [`intrinsic_mutual_info`](@ref)
 """
 function pair_entropies(bins::Int_Bin, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
-                        T::Integer)
-    nbins = calc_num_bins(bins, xj, xi, j, i, T)
-    ex, ey, hxy = calc_hist_data(xj, xi, nbins)
+                        T::Number, w::Option{<:StatsBase.AbstractWeights} = nothing)
+    # An unweighted call reads the six-argument method, the one that every algorithm defines.
+    wa = isnothing(w) ? () : (w,)
+    nbins = calc_num_bins(bins, xj, xi, j, i, T, wa...)
+    ex, ey, hxy = calc_hist_data(xj, xi, nbins, w)
     return ex, ey, intrinsic_mutual_info(hxy)
 end
-function pair_entropies(bins::Int_Bin, ::Nothing, X::MatNum, j::Integer, i::Integer)
+function pair_entropies(bins::Int_Bin, ::Nothing, X::MatNum, j::Integer, i::Integer,
+                        ::Nothing = nothing)
     return pair_entropies(bins, view(X, :, j), view(X, :, i), j, i, size(X, 1))
 end
 function pair_entropies(bins::Int_Bin, gaps::AbstractVector{Bool}, X::MatNum, j::Integer,
-                        i::Integer)
+                        i::Integer, ::Nothing = nothing)
     if !(gaps[j] || gaps[i])
         return pair_entropies(bins, nothing, X, j, i)
     end
@@ -817,6 +877,21 @@ function pair_entropies(bins::Int_Bin, gaps::AbstractVector{Bool}, X::MatNum, j:
         return nan, nan, nan
     end
     return pair_entropies(bins, X[r, j], X[r, i], j, i, n)
+end
+function pair_entropies(bins::Int_Bin, gaps::Option{<:AbstractVector{Bool}}, X::MatNum,
+                        j::Integer, i::Integer, w::StatsBase.AbstractWeights)
+    r = w .> zero(eltype(w))
+    if !isnothing(gaps) && (gaps[j] || gaps[i])
+        r .&= isfinite.(view(X, :, j)) .& isfinite.(view(X, :, i))
+    end
+    n = count(r)
+    if iszero(n)
+        nan = n / n
+        return nan, nan, nan
+    end
+    # A cut of `StatsBase.AbstractWeights` keeps the type of the weights.
+    wr = w[r]
+    return pair_entropies(bins, X[r, j], X[r, i], j, i, observation_weight_count(wr, n), wr)
 end
 """
     variation_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
@@ -1073,9 +1148,10 @@ end
 """
     mutual_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
                 normalise::Bool = true,
-                gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X))
+                gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X),
+                w::Option{<:StatsBase.AbstractWeights} = nothing)
 
-Compute the mutual information matrix for a set of variables.
+Compute the mutual information matrix for a set of variables, with or without observation weights.
 
 The function computes the mutual information of each pair of columns of `X` from histogram estimates. The mutual information is the information that two variables share, and it is zero when the two variables are independent.
 
@@ -1116,11 +1192,13 @@ Equation 18 of [meila2007](@cite) shows that the smaller marginal entropy is the
 
  1. Read the number of variables of `X` into `N`. The default of `gaps` finds the columns with a gap with [`gapped_columns`](@ref).
  2. Allocate the `N × N` result `mut_mtx`.
- 3. For each pair `(j, i)` on or below the diagonal, take the two marginal entropies `ex` and `ey` and the mutual information `mut_ixy` from [`pair_entropies`](@ref).
+ 3. For each pair `(j, i)` on or below the diagonal, get three values from [`pair_entropies`](@ref) with the weights `w`: the two marginal entropies `ex` and `ey`, and the mutual information `mut_ixy`.
  4. When `normalise` is true, divide `mut_ixy` by the smaller of `ex` and `ey` with [`normalised_mutual_info`](@ref). A constant variable has an entropy of zero, so its normalised mutual information is `NaN`.
  5. Clamp `mut_ixy` below at zero, and write it into both `mut_mtx[j, i]` and `mut_mtx[i, j]`.
 
 A pair with a gap is binned over its complete rows, as in [`variation_info`](@ref). A column with a gap is binned over its finite rows on the diagonal.
+
+With weights, each histogram counts the weight of its observations, and each bin rule reads the weighted sample, as [`bin_width`](@ref) and [`calc_num_bins`](@ref) state. With frequency weights, the function returns the mutual information of the sample that repeats each observation by its weight, up to rounding. The mutual information of a histogram does not change when each count is multiplied by the same number. Only the bin rules read the scale of the weights.
 
 # Arguments
 
@@ -1128,6 +1206,7 @@ A pair with a gap is binned over its complete rows, as in [`variation_info`](@re
   - $(arg_dict[:bins])
   - $(arg_dict[:normalise])
   - $(arg_dict[:hist_gaps])
+  - $(arg_dict[:dep_w]) A histogram reads `StatsBase.AbstractWeights`.
 
 # Returns
 
@@ -1151,12 +1230,13 @@ A pair with a gap is binned over its complete rows, as in [`variation_info`](@re
 """
 function mutual_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
                      normalise::Bool = true,
-                     gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X))
+                     gaps::Option{<:AbstractVector{Bool}} = gapped_columns(X),
+                     w::Option{<:StatsBase.AbstractWeights} = nothing)
     N = size(X, 2)
     mut_mtx = Matrix{eltype(X)}(undef, N, N)
     for j in axes(X, 2)
         for i in 1:j
-            ex, ey, mut_ixy = pair_entropies(bins, gaps, X, j, i)
+            ex, ey, mut_ixy = pair_entropies(bins, gaps, X, j, i, w)
             if normalise
                 mut_ixy = normalised_mutual_info(mut_ixy, ex, ey)
             end

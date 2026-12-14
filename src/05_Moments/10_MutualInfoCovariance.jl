@@ -159,14 +159,15 @@ The result is in ``[0, 1]`` with a unit diagonal only when `ce.normalise` is `tr
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref), which checks `dims` and transposes `X` when `dims` is `2`.
  2. Refuse a gapped sample with [`assert_finite_sample`](@ref).
- 3. Return [`mutual_info`](@ref) of the oriented matrix, under the binning algorithm `ce.bins` and the flag `ce.normalise`.
+ 3. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
+ 4. Return [`mutual_info`](@ref) of the oriented matrix, under the binning algorithm `ce.bins`, the flag `ce.normalise` and the weights `w`. Step 2 leaves no gap, so the method passes `nothing` for the gaps.
 
 # Arguments
 
   - $(arg_dict[:ce])
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: Ignored keyword arguments.
+  - `kwargs...`: Keyword arguments for [`variance_observation_weights`](@ref).
 
 # Validation
 
@@ -188,7 +189,13 @@ function Statistics.cor(ce::MutualInformationCovariance, X::MatNum; dims::Int = 
                         kwargs...)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
-    return mutual_info(X, ce.bins, ce.normalise)
+    w = variance_observation_weights(ce.ve, X; kwargs...)
+    return mutual_info(X, ce.bins, ce.normalise, nothing, w)
 end
 
+# The statistic reads the observation weights of `ve`, so its count reads them too.
+function effective_observation_count(ce::MutualInformationCovariance, X::MatNum; kwargs...)
+    return observation_weight_count(variance_observation_weights(ce.ve, X; kwargs...),
+                                    size(X, 1))
+end
 export MutualInformationCovariance

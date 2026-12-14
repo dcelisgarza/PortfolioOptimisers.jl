@@ -1987,6 +1987,13 @@ end
     @testset "the constructor raises as its Validation list states" begin
         @test_throws IsEmptyError JuMPOptimiser(; slv = Solver[])
         @test_throws IsNonFiniteError JuMPOptimiser(; slv, bgt = Inf)
+        # Each row is `sc * (e) <= 0` and the objective is multiplied by `so`. A negative
+        # scale flipped the rows or the sense, and a zero one removed them, in silence.
+        for (k, v) in
+            ((:sc, -1), (:sc, 0), (:sc, Inf), (:sc, NaN), (:so, -1), (:so, 0), (:so, Inf))
+            @test_throws DomainError JuMPOptimiser(; slv, (k => v,)...)
+        end
+        @test JuMPOptimiser(; slv, sc = 0.5, so = 2).sc == 0.5
         # A budget bound is finite or `nothing`, in each type that holds one (#2478).
         @test_throws IsNonFiniteError BudgetCosts(; bgt = Inf, w = fill(1 / 3, 3))
         @test_throws IsNonFiniteError BudgetMarketImpact(; bgt = NaN, w = fill(1 / 3, 3))

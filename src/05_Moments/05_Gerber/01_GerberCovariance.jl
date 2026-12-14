@@ -480,10 +480,62 @@ function concordance_counts(pmn::AbstractMatrix, ppn::AbstractMatrix)
     return (ppn .+ pmn) ./ 2, (ppn .- pmn) ./ 2
 end
 """
+    comovement_gram(A::AbstractMatrix, ::Nothing) -> AbstractMatrix
+    comovement_gram(A::AbstractMatrix, w::VecNum) -> AbstractMatrix
+
+Return the Gram matrix of the indicator matrix `A` under the observation weights `w`.
+
+Entry ``(i, j)`` sums the product of columns ``i`` and ``j`` of `A` over the observations. With weights, each observation counts with its weight. The [`gerber`](@ref) methods read their counts from these products, so the weighted product gives the weighted counts. With frequency weights, each count is the count of the sample that repeats each observation by its weight.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathbf{G} &= \\mathbf{A}^\\intercal \\mathrm{Diag}(\\boldsymbol{w}) \\mathbf{A}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{G}``: The Gram matrix, `assets × assets`.
+  - ``\\mathbf{A}``: The indicator matrix `A`, `observations × assets`.
+  - ``\\boldsymbol{w}``: The observation weights. Every weight is one when `w` is `nothing`.
+
+# Algorithm
+
+The method that Julia selects on the type of `w` is the algorithm.
+
+ 1. When `w` is `nothing`, return `transpose(A) * A`. The product of integer matrices is exact.
+ 2. Otherwise, convert `A` to the promoted element type of `A` and `w`, so that the product is a product of matrices of one type. Return `transpose(A) * (w .* A)`.
+
+# Arguments
+
+  - `A::AbstractMatrix`: An indicator matrix of the observations, `observations × assets`, such as `U - D`, `U + D` or the neutral matrix.
+  - $(arg_dict[:dep_w])
+
+# Returns
+
+  - `G::AbstractMatrix`: The Gram matrix, `assets × assets`.
+
+# Related
+
+  - [`gerber`](@ref)
+  - [`concordance_counts`](@ref)
+  - [`variance_observation_weights`](@ref)
+"""
+function comovement_gram(A::AbstractMatrix, ::Nothing)
+    return transpose(A) * A
+end
+function comovement_gram(A::AbstractMatrix, w::VecNum)
+    Aw = convert(Matrix{promote_type(eltype(A), eltype(w))}, A)
+    return transpose(Aw) * (w .* Aw)
+end
+"""
     gerber(
         ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0},
         X::MatNum,
-        sd::ArrNum
+        sd::ArrNum,
+        w::Option{<:VecNum}
     ) -> MatNum
 
 Compute the Gerber correlation matrix with the denominator of [`Gerber0`](@ref).
@@ -492,7 +544,7 @@ Compute the Gerber correlation matrix with the denominator of [`Gerber0`](@ref).
 
 ```math
 \\begin{align}
-\\hat{\\boldsymbol{\\rho}} &= \\left(\\mathbf{H}^\\intercal \\mathbf{H}\\right) \\oslash \\left(\\mathbf{V}^\\intercal \\mathbf{V}\\right)\\,.
+\\hat{\\boldsymbol{\\rho}} &= \\left(\\mathbf{H}^\\intercal \\mathbf{W} \\mathbf{H}\\right) \\oslash \\left(\\mathbf{V}^\\intercal \\mathbf{W} \\mathbf{V}\\right)\\,.
 \\end{align}
 ```
 
@@ -502,6 +554,7 @@ Where:
   - $(math_dict[:D_gerber])
   - $(math_dict[:H_gerber])
   - $(math_dict[:Vcross_gerber])
+  - $(math_dict[:W_obs_diag])
   - $(math_dict[:x_ti_ret])
   - $(math_dict[:t_threshold])
   - $(math_dict[:sigma_i_asset])
@@ -509,13 +562,13 @@ Where:
   - $(math_dict[:N])
   - $(math_dict[:oslash])
 
-The entry of ``\\mathbf{H}^\\intercal \\mathbf{H}`` is ``n_{c} - n_{d}`` and the entry of ``\\mathbf{V}^\\intercal \\mathbf{V}`` is ``n_{c} + n_{d}``, so this is the pairwise statistic of [`Gerber0`](@ref) in matrix form. Equations 5 to 8 of [gerber](@cite) give the same matrix form.
+The entry of ``\\mathbf{H}^\\intercal \\mathbf{W} \\mathbf{H}`` is ``n_{c} - n_{d}`` and the entry of ``\\mathbf{V}^\\intercal \\mathbf{W} \\mathbf{V}`` is ``n_{c} + n_{d}``, so this is the pairwise statistic of [`Gerber0`](@ref) in matrix form. With weights, ``n_{c}`` and ``n_{d}`` are the weighted counts. Equations 5 to 8 of [gerber](@cite) give the same matrix form with no weights.
 
 # Algorithm
 
  1. Build the indicator matrices `U` and `D` with [`gerber_updown`](@ref).
  2. Form the signed crossing matrix `UmD = U - D` and the crossing matrix `UpD = U + D`.
- 3. Recover the concordant count `nconc` and the discordant count `ndisc` from `transpose(UmD) * UmD` and `transpose(UpD) * UpD` with [`concordance_counts`](@ref).
+ 3. Recover the concordant count `nconc` and the discordant count `ndisc` from the Gram matrices of `UmD` and of `UpD` under `w`, from [`comovement_gram`](@ref), with [`concordance_counts`](@ref).
  4. Reduce every pair to its statistic with [`comovement_ratio`](@ref). The result is `rho`.
  5. Write one onto a zero diagonal entry of `rho` with [`comovement_unit_diagonal!`](@ref). An asset that never crosses its threshold has a zero diagonal entry, and that entry is one by definition.
  6. Repair `rho` with `posdef!`. It does nothing when `ce.pdm` is `nothing`.
@@ -525,6 +578,7 @@ The entry of ``\\mathbf{H}^\\intercal \\mathbf{H}`` is ``n_{c} - n_{d}`` and the
   - $(arg_dict[:gerbce]) Its `alg` field is a `Gerber0`.
   - $(arg_dict[:X])
   - $(arg_dict[:stdarr])
+  - $(arg_dict[:dep_w])
 
 # Returns
 
@@ -545,11 +599,11 @@ The entry of ``\\mathbf{H}^\\intercal \\mathbf{H}`` is ``n_{c} - n_{d}`` and the
   - $(ref_dict[:gerber]) Section 2.2, Equations 5 to 8.
 """
 function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::MatNum,
-                sd::ArrNum)
+                sd::ArrNum, w::Option{<:VecNum})
     U, D = gerber_updown(ce, X, sd)
     UmD = U - D
     UpD = U + D
-    nconc, ndisc = concordance_counts(transpose(UmD) * UmD, transpose(UpD) * UpD)
+    nconc, ndisc = concordance_counts(comovement_gram(UmD, w), comovement_gram(UpD, w))
     rho = comovement_ratio.(Ref(ce.alg), nconc, ndisc, 0, eltype(X))
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
@@ -559,7 +613,8 @@ end
     gerber(
         ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1},
         X::MatNum,
-        sd::ArrNum
+        sd::ArrNum,
+        w::Option{<:VecNum}
     ) -> MatNum
 
 Compute the Gerber correlation matrix with the denominator of [`Gerber1`](@ref).
@@ -568,7 +623,7 @@ Compute the Gerber correlation matrix with the denominator of [`Gerber1`](@ref).
 
 ```math
 \\begin{align}
-\\hat{\\boldsymbol{\\rho}} &= \\left(\\mathbf{H}^\\intercal \\mathbf{H}\\right) \\oslash \\left(T \\boldsymbol{1}\\boldsymbol{1}^\\intercal - \\mathbf{N}^\\intercal \\mathbf{N}\\right)\\,.
+\\hat{\\boldsymbol{\\rho}} &= \\left(\\mathbf{H}^\\intercal \\mathbf{W} \\mathbf{H}\\right) \\oslash \\left(s \\boldsymbol{1}\\boldsymbol{1}^\\intercal - \\mathbf{N}^\\intercal \\mathbf{W} \\mathbf{N}\\right)\\,.
 \\end{align}
 ```
 
@@ -578,6 +633,8 @@ Where:
   - $(math_dict[:D_gerber])
   - $(math_dict[:Nneut_gerber])
   - $(math_dict[:H_gerber])
+  - $(math_dict[:W_obs_diag])
+  - ``s``: The sum of the observation weights. It is ``T`` with no weights.
   - $(math_dict[:x_ti_ret])
   - $(math_dict[:t_threshold])
   - $(math_dict[:sigma_i_asset])
@@ -586,15 +643,15 @@ Where:
   - $(math_dict[:oslash])
   - ``\\boldsymbol{1}``: Vector of ones.
 
-The entry of ``\\mathbf{N}^\\intercal \\mathbf{N}`` counts the observations on which neither asset crosses. The denominator therefore counts the observations on which at least one of them crosses. That is ``n_{c} + n_{d} + n_{n}``, the pairwise denominator of [`Gerber1`](@ref), and ``T - n^{NN}`` of Equation 11 of [gerber](@cite). The source states no matrix form of this denominator, so the product ``\\mathbf{N}^\\intercal \\mathbf{N}`` is the form of the library.
+The entry of ``\\mathbf{N}^\\intercal \\mathbf{W} \\mathbf{N}`` counts the observations on which neither asset crosses. The denominator therefore counts the observations on which at least one of them crosses. That is ``n_{c} + n_{d} + n_{n}``, the pairwise denominator of [`Gerber1`](@ref), and ``T - n^{NN}`` of Equation 11 of [gerber](@cite). With weights, each count is a weighted count. The source states no matrix form of this denominator, so the product ``\\mathbf{N}^\\intercal \\mathbf{W} \\mathbf{N}`` is the form of the library.
 
 # Algorithm
 
  1. Build the indicator matrices `U` and `D` with [`gerber_updown`](@ref).
  2. Form the neutral matrix `Nt`, which marks the observations on which the asset crosses in neither direction.
- 3. Form `NtN = transpose(Nt) * Nt`, the count of observations on which both assets of a pair are neutral. Form `nneutral`, the count of neutral observations of each asset.
- 4. Form the signed crossing matrix `UmD = U - D`.
- 5. Recover the concordant count `nconc` and the discordant count `ndisc` with [`concordance_counts`](@ref). The difference is `transpose(UmD) * UmD`. The sum is `T .- nneutral .- transpose(nneutral) .+ NtN`, the count of observations on which both assets cross.
+ 3. Form `NtN`, the Gram matrix of `Nt` under `w` from [`comovement_gram`](@ref). Its entry is the count of observations on which both assets of a pair are neutral. Its diagonal `nneutral` is the count of neutral observations of each asset, because an entry of `Nt` is its own square.
+ 4. Form the signed crossing matrix `UmD = U - D`, and the total `s`, which is `T` with no weights and the sum of `w` otherwise.
+ 5. Recover the concordant count `nconc` and the discordant count `ndisc` with [`concordance_counts`](@ref). The difference is the Gram matrix of `UmD` under `w`. The sum is `s .- nneutral .- transpose(nneutral) .+ NtN`, the count of observations on which both assets cross.
  6. Form `nneut = nneutral .+ transpose(nneutral) .- 2 .* NtN`, the count of observations on which exactly one asset of the pair crosses.
  7. Reduce every pair to its statistic with [`comovement_ratio`](@ref). The result is `rho`.
  8. Write one onto a zero diagonal entry of `rho` with [`comovement_unit_diagonal!`](@ref). An asset that never crosses its threshold has a zero diagonal entry, and that entry is one by definition.
@@ -605,6 +662,7 @@ The entry of ``\\mathbf{N}^\\intercal \\mathbf{N}`` counts the observations on w
   - $(arg_dict[:gerbce]) Its `alg` field is a `Gerber1`.
   - $(arg_dict[:X])
   - $(arg_dict[:stdarr])
+  - $(arg_dict[:dep_w])
 
 # Returns
 
@@ -625,19 +683,21 @@ The entry of ``\\mathbf{N}^\\intercal \\mathbf{N}`` counts the observations on w
   - $(ref_dict[:gerber]) Section 2.2, Equation 11.
 """
 function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum,
-                sd::ArrNum)
-    T = size(X, 1)
+                sd::ArrNum, w::Option{<:VecNum})
+    s = isnothing(w) ? size(X, 1) : sum(w)
     U, D = gerber_updown(ce, X, sd)
     Nt = Matrix{Bool}(undef, size(X)...)
     Nt .= .!U .& .!D
-    NtN = transpose(Nt) * Nt
-    nneutral = vec(sum(Nt; dims = 1))
+    NtN = comovement_gram(Nt, w)
+    # An entry of `Nt` is its own square, so the diagonal of the Gram matrix is the count of
+    # neutral observations of each asset.
+    nneutral = LinearAlgebra.diag(NtN)
     UmD = U - D
     # A pair is neutral together on NtN observations, so it crosses a threshold together on
-    # T - nneutral_i - nneutral_j + NtN of them, and exactly one of the two crosses on
-    # nneutral_i + nneutral_j - 2 NtN. The three counts sum to the T .- NtN denominator.
-    nconc, ndisc = concordance_counts(transpose(UmD) * UmD,
-                                      T .- nneutral .- transpose(nneutral) .+ NtN)
+    # s - nneutral_i - nneutral_j + NtN of them, and exactly one of the two crosses on
+    # nneutral_i + nneutral_j - 2 NtN. The three counts sum to the s .- NtN denominator.
+    nconc, ndisc = concordance_counts(comovement_gram(UmD, w),
+                                      s .- nneutral .- transpose(nneutral) .+ NtN)
     nneut = nneutral .+ transpose(nneutral) .- 2 .* NtN
     rho = comovement_ratio.(Ref(ce.alg), nconc, ndisc, nneut, eltype(X))
     comovement_unit_diagonal!(rho)
@@ -648,7 +708,8 @@ end
     gerber(
         ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2},
         X::MatNum,
-        sd::ArrNum
+        sd::ArrNum,
+        w::Option{<:VecNum}
     ) -> MatNum
 
 Compute the Gerber correlation matrix with the denominator of [`Gerber2`](@ref).
@@ -657,7 +718,7 @@ Compute the Gerber correlation matrix with the denominator of [`Gerber2`](@ref).
 
 ```math
 \\begin{align}
-\\mathbf{G} &= \\mathbf{H}^\\intercal \\mathbf{H}\\,, \\\\
+\\mathbf{G} &= \\mathbf{H}^\\intercal \\mathbf{W} \\mathbf{H}\\,, \\\\
 \\boldsymbol{g} &= \\sqrt{\\mathrm{diag}(\\mathbf{G})}\\,, \\\\
 \\hat{\\boldsymbol{\\rho}} &= \\mathbf{G} \\oslash (\\boldsymbol{g} \\boldsymbol{g}^\\intercal)\\,.
 \\end{align}
@@ -670,6 +731,7 @@ Where:
   - $(math_dict[:H_gerber])
   - ``\\mathbf{G}``: Net co-movement matrix before the division. Its entry is ``n_{c} - n_{d}``.
   - ``\\boldsymbol{g}``: Vector of the square roots of the diagonal of ``\\mathbf{G}``.
+  - $(math_dict[:W_obs_diag])
   - $(math_dict[:x_ti_ret])
   - $(math_dict[:t_threshold])
   - $(math_dict[:sigma_i_asset])
@@ -681,7 +743,7 @@ The diagonal of ``\\mathbf{G}`` counts the crossings of each asset, so the diago
 
  1. Build the indicator matrices `U` and `D` with [`gerber_updown`](@ref).
  2. Form the signed crossing matrix `UmD = U - D`.
- 3. Form the net co-movement matrix `rho = transpose(UmD) * UmD`.
+ 3. Form the net co-movement matrix `rho`, the Gram matrix of `UmD` under `w` from [`comovement_gram`](@ref).
  4. Normalise `rho` in place with [`standardise_comovement!`](@ref).
  5. Write one onto a zero diagonal entry of `rho` with [`comovement_unit_diagonal!`](@ref). An asset that never crosses its threshold has a zero diagonal entry of ``\\mathbf{G}``. The clamp of step 4 keeps that entry at zero, and the entry is one by definition.
  6. Repair `rho` with `posdef!`. It does nothing when `ce.pdm` is `nothing`.
@@ -691,6 +753,7 @@ The diagonal of ``\\mathbf{G}`` counts the crossings of each asset, so the diago
   - $(arg_dict[:gerbce]) Its `alg` field is a `Gerber2`.
   - $(arg_dict[:X])
   - $(arg_dict[:stdarr])
+  - $(arg_dict[:dep_w])
 
 # Returns
 
@@ -711,10 +774,10 @@ The diagonal of ``\\mathbf{G}`` counts the crossings of each asset, so the diago
   - $(ref_dict[:gerber_analysis]) Section 2, Equation 1.
 """
 function gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::MatNum,
-                sd::ArrNum)
+                sd::ArrNum, w::Option{<:VecNum})
     U, D = gerber_updown(ce, X, sd)
     UmD = U - D
-    rho = Matrix{eltype(X)}(transpose(UmD) * UmD)
+    rho = Matrix{eltype(X)}(comovement_gram(UmD, w))
     standardise_comovement!(ce.alg, rho)
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
@@ -734,8 +797,9 @@ Compute the Gerber correlation matrix with the algorithm in `ce.alg`.
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
  2. Compute the standard deviation vector `sd` with `ce.ve`, and raise each entry to at least `eps(eltype(sd))`. A constant column has a standard deviation and a demeaned residual of the same round-off order. Without the floor, the threshold marks every observation of that column as a crossing. With the floor, it marks none of them.
- 3. Centre the returns with `ce.me` through [`demean_returns`](@ref).
- 4. Return the Gerber correlation matrix from [`gerber`](@ref), through the branch that `ce.alg` selects.
+ 3. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref). The counts of the statistic and the scale of `ce.ve` then use the same weights.
+ 4. Centre the returns with `ce.me` through [`demean_returns`](@ref).
+ 5. Return the Gerber correlation matrix from [`gerber`](@ref), through the branch that `ce.alg` selects, with the weights `w`.
 
 # Arguments
 
@@ -755,9 +819,9 @@ Compute the Gerber correlation matrix with the algorithm in `ce.alg`.
 # Related
 
   - [`GerberCovariance`](@ref)
-  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::MatNum, sd::ArrNum)`](@ref)
-  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum, sd::ArrNum)`](@ref)
-  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::MatNum, sd::ArrNum)`](@ref)
+  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
+  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
+  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
   - [`demean_returns`](@ref)
   - [`cov(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 
@@ -770,8 +834,9 @@ function Statistics.cor(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs..
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))
+    w = variance_observation_weights(ce.ve, X; kwargs...)
     X = demean_returns(X, ce.me; dims = 1, kwargs...)
-    return gerber(ce, X, sd)
+    return gerber(ce, X, sd, w)
 end
 """
     Statistics.cov(
@@ -803,9 +868,10 @@ The Gerber statistic gives only the correlations. The variances come from `ce.ve
 
  1. Orient `X` to `observations × assets` with [`dims_oriented`](@ref).
  2. Compute the standard deviation vector `sd` with `ce.ve`, and raise each entry to at least `eps(eltype(sd))`. A constant column has a standard deviation and a demeaned residual of the same round-off order. Without the floor, the threshold marks every observation of that column as a crossing. With the floor, it marks none of them.
- 3. Centre the returns with `ce.me` through [`demean_returns`](@ref).
- 4. Compute the Gerber correlation matrix `sigma` with [`gerber`](@ref), through the branch that `ce.alg` selects.
- 5. Rescale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`.
+ 3. Get the observation weights `w` of the statistic from `ce.ve` with [`variance_observation_weights`](@ref).
+ 4. Centre the returns with `ce.me` through [`demean_returns`](@ref).
+ 5. Compute the Gerber correlation matrix `sigma` with [`gerber`](@ref), through the branch that `ce.alg` selects, with the weights `w`.
+ 6. Rescale `sigma` in place to a covariance matrix with `StatsBase.cor2cov!` and `sd`.
 
 # Arguments
 
@@ -825,9 +891,9 @@ The Gerber statistic gives only the correlations. The variances come from `ce.ve
 # Related
 
   - [`GerberCovariance`](@ref)
-  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::MatNum, sd::ArrNum)`](@ref)
-  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum, sd::ArrNum)`](@ref)
-  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::MatNum, sd::ArrNum)`](@ref)
+  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber0}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
+  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber1}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
+  - [`gerber(ce::GerberCovariance{<:Any, <:Any, <:Any, <:Any, <:Gerber2}, X::MatNum, sd::ArrNum, w::Option{<:VecNum})`](@ref)
   - [`demean_returns`](@ref)
   - [`cor(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 
@@ -840,10 +906,16 @@ function Statistics.cov(ce::GerberCovariance, X::MatNum; dims::Int = 1, kwargs..
     assert_finite_sample(X)
     sd = Statistics.std(library_covariance_estimator(ce.ve), X; dims = 1, kwargs...)
     sd .= max.(sd, eps(eltype(sd)))
+    w = variance_observation_weights(ce.ve, X; kwargs...)
     X = demean_returns(X, ce.me; dims = 1, kwargs...)
-    sigma = gerber(ce, X, sd)
+    sigma = gerber(ce, X, sd, w)
     return StatsBase.cor2cov!(sigma, sd)
 end
 
+# The statistic reads the observation weights of `ve`, so its count reads them too.
+function effective_observation_count(ce::GerberCovariance, X::MatNum; kwargs...)
+    return observation_weight_count(variance_observation_weights(ce.ve, X; kwargs...),
+                                    size(X, 1))
+end
 export GerberCovariance, Gerber0, Gerber1, Gerber2
 public BaseGerberCovariance, GerberCovarianceAlgorithm

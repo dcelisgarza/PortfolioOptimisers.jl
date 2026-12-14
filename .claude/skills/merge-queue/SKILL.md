@@ -14,6 +14,8 @@ owns the route, the review, the fold and the release notes of one pull request.
 
 1. Read the last handover comment on the queue issue. It replaces every earlier one. With no queue
    issue, open one with the body of § *The body of the queue issue* below, and the route `no code`.
+   Start its title with `Merge queue:`, because other sessions find the queue by that title
+   (ADR 0254, § *Amendment (2026-12-14, the rows of another session)*).
 2. Read the authority that the maintainer gave in words in this session: to merge, to register, to
    rule. With no words about the merge, the maintainer merges, and you stop at the turn push
    (ADR 0254 § 6.1).
@@ -60,6 +62,9 @@ The method is in the `merge-queue` skill and ADR 0254.
 
 *Kind* is `patch`, `break` or `no version`. *Version* is a target until the turn push sets it
 (§ 2.2). Order the rows by § 2.3: a pull request with no open build and no open judgement first.
+Another session adds a row for each issue and pull request that it opens (ADR 0254,
+§ *Amendment (2026-12-14, the rows of another session)*, and `land-work` § *The merge queue*), with
+`another session` in *Held by*. Keep that row, put it in order, and take it at the review.
 
 ## The work on one pull request
 
@@ -82,7 +87,10 @@ Do the first step that is not done. Write a comment on the queue issue at each p
    6. Push once, when § 3.1 lets you. Run `bash code_health/review_stamp.sh carry <pr>`. When it
       says that the patch changed, review what changed, and record the verdict again.
 4. **Merge**, only with the authority of § 6.1 and the criteria of § 6.2. Else stop here, and say
-   in the comment that the pull request is ready.
+   in the comment that the pull request is ready. The turn waiver also covers a parent that is red
+   only on tests that a fix commit of the branch fixes. Those tests, and each test file that
+   reaches the changed lines, must run green locally on the new head. See ADR 0254,
+   § *Amendment (2026-12-14, a red that a fix commit fixes)*.
    1. Write the squash body to a file: the release notes block, from `Release notes:` to
       `Closed issues: …`. For a pull request with no version, the commit messages (§ 6.3).
    2. `grep -n -i 'co-authored-by\|generated with' <file>` prints nothing.
@@ -98,6 +106,17 @@ Do the first step that is not done. Write a comment on the queue issue at each p
    the next row.
 
 Do not watch a CI run (§ 7.4). Start other work, and read the run when it ends.
+
+When a run or a subagent holds the next step, wait by § 7.5:
+
+1. Do the next step that does not depend on it, in this order: a step of another row, the body of a
+   review, a build that fits the computer (§ 8.1), the text of a handover.
+2. With no step left, and a long wait, hand over. A wait is long when a run has more than one file
+   left under coverage, a subagent has sent no report, or the maintainer must answer. Finish each
+   merge, push and registration in flight, write the progress of each row to the queue issue, and do
+   § *Hand over*. The next session then starts with a warm cache.
+3. In a short wait, keep the turn open by the wait of the `run-tests` skill. In a long wait, do not
+   wait and read the run again in a loop of calls. Hand over by item 2.
 
 ## Judgements
 
@@ -148,8 +167,8 @@ and `git log`. Record the result of each subagent on the queue issue when it arr
 
 ## Hand over
 
-Hand over after one summary of the context, or after six hours on the queue (§ 7.2). Wait for a
-point with no merge, push or registration in flight.
+Hand over after one summary of the context, or after six hours on the queue (§ 7.2), or at a long
+wait (§ 7.5). Wait for a point with no merge, push or registration in flight.
 
 1. Post a handover comment on the queue issue:
    - the head of `main` and its version, and the state of the last registration;

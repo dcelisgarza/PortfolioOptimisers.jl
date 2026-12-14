@@ -83,6 +83,11 @@ end
         @test_throws TypeError ProgrammeAllocationSet(; slv = nothing)
         @test_throws TypeError ProgrammeAllocationSet(; slv = slv, tn = -0.1)
         @test_throws DomainError ProgrammeAllocationSet(; slv = slv, card = 0)
+        # A scale that is not positive flips or removes the rows and the objective.
+        @test_throws DomainError ProgrammeAllocationSet(; slv = slv, sc = -1)
+        @test_throws DomainError ProgrammeAllocationSet(; slv = slv, sc = 0)
+        @test_throws DomainError ProgrammeAllocationSet(; slv = slv, so = 0)
+        @test_throws DomainError ProgrammeAllocationSet(; slv = slv, so = NaN)
         @test_throws ArgumentError ProgrammeAllocationSet(; slv = slv, r = Variance())
         # The ceiling reads rows that change at every step, so a fixed returns series is
         # refused by name, in a vector too. The set's `tr` keeps it, cut to the rows (#1656).

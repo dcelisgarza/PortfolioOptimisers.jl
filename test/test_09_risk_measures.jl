@@ -2507,6 +2507,34 @@ function mean_cvar_lp(X, alpha, l, p; dd = false)
     optimize!(m)
     return objective_value(m)
 end
+# The robust conditional programme of the returns `X * w`, written by one of the two forms of
+# the library on a bare model with box bounds `wlb <= w <= 1` and a budget of one. `A` is
+# the ambiguity matrix and `wi` the observation weights.
+function dr_form_optimum(form, X, A, alpha, l, radius, wi; wlb = 0.0)
+    T, N = size(X)
+    m = Model(HiGHS.Optimizer)
+    set_silent(m)
+    m[:sc] = 1.0
+    @variable(m, wlb <= w[1:N] <= 1)
+    @constraint(m, sum(w) == 1)
+    @variable(m, lb)
+    @variable(m, tau)
+    pieces = (-1.0, l, -1 - l / alpha, l * (1 - 1 / alpha))
+    keys = (; s = :s_, tu = :tu_, tv = :tv_, u = :u_, v = :v_, cu = :cu_, cv = :cv_,
+            cu_infnorm = :cu_infnorm_, cv_infnorm = :cv_infnorm_, cu_lb = :cu_lb_,
+            cv_lb = :cv_lb_, gu = :gu_, gv = :gv_, e = :e_, cgu_lb = :cgu_lb_,
+            cgu_ub = :cgu_ub_, cgv_lb = :cgv_lb_, cgv_ub = :cgv_ub_, ce = :ce_)
+    ms = if form === :compact
+        PortfolioOptimisers.set_dr_conditional_compact_constraints!(m, 1, w, X * w, A, wi,
+                                                                    lb, tau, pieces, keys)
+    else
+        PortfolioOptimisers.set_dr_conditional_cone_constraints!(m, 1, w, X * w, A, wi, lb,
+                                                                 tau, pieces, keys)
+    end
+    @objective(m, Min, radius * lb + ms)
+    optimize!(m)
+    return objective_value(m), value.(w)
+end
 
 @testset "Conditional tail measures" begin
     @testset "Each functor is the Rockafellar-Uryasev minimum" begin
@@ -2594,7 +2622,9 @@ end
 
     @testset "The robust program is Equation 27" begin
         # Values of Equation 27 over this sample, from an independent implementation of it:
-        # (alpha, l, r) => (optimum, long-only weights).
+        # (alpha, l, r) => (optimum, long-only weights). The values carry the tolerance of
+        # the interior-point solve that made them: a simplex solve of the programme, in
+        # either form, lies 6.7e-10 below the second one (#2778), so the check is absolute.
         ref = ((0.05, 1.0, 1e-4) => (1.562371905272e-02,
                                      [4.934610126584e-01, 4.881094891810e-01, 0.0, 1.842949813185e-02]),
                (0.2, 3.0, 1e-4) => (2.864793597636e-02,
@@ -2604,7 +2634,7 @@ end
         for ((alpha, l, r), (val, w)) in ref
             sol = min_risk(DistributionallyRobustConditionalValueatRisk(; alpha = alpha,
                                                                         l = l, r = r))
-            @test isapprox(JuMP.value(sol.model[:risk]), val; rtol = 1e-8)
+            @test isapprox(JuMP.value(sol.model[:risk]), val; atol = 1e-9)
             @test isapprox(sol.w, w; atol = 1e-6)
         end
     end
@@ -2702,6 +2732,71 @@ end
         # asset is larger than its mean absolute return.
         D = PortfolioOptimisers.absolute_drawdown_arr(X)
         @test all(vec(mean(abs, D; dims = 1)) .> vec(mean(abs, X; dims = 1)))
+    end
+
+    @testset "The compact form has the optimum of the cone form on the support (#2778)" begin
+        # One dual vector for each piece replaces one for each piece and observation, and
+        # the exceedance of the second piece replaces the epigraph of the two. Both steps
+        # are exact when no entry of the ambiguity matrix is negative.
+        D = PortfolioOptimisers.absolute_drawdown_arr(X)
+        p = pweights(collect(range(0.2, 1.0; length = size(X, 1))))
+        for A in (X .+ 1, D .+ 1, 1 .- X), wi in (nothing, p), wlb in (0.0, -0.5),
+            (alpha, l, r) in ((0.05, 1.0, 1e-4), (0.2, 3.0, 1e-3), (0.05, 1.0, 0.02))
+
+            vc, wc = dr_form_optimum(:compact, X, A, alpha, l, r, wi; wlb = wlb)
+            vk, wk = dr_form_optimum(:cone, X, A, alpha, l, r, wi; wlb = wlb)
+            @test isapprox(vc, vk; atol = 1e-10)
+            @test isapprox(wc, wk; atol = 1e-6)
+        end
+        # A negative entry puts an observation outside the support, and there the compact
+        # form gives a larger value, so the builder keeps the cones for such a matrix.
+        Xn = copy(X)
+        Xn[5, 2] = -1.5
+        vc, _ = dr_form_optimum(:compact, Xn, Xn .+ 1, 0.05, 1.0, 0.05, nothing)
+        vk, _ = dr_form_optimum(:cone, Xn, Xn .+ 1, 0.05, 1.0, 0.05, nothing)
+        @test vc > vk + 1e-3
+    end
+
+    @testset "The builder picks the form by the sign of the ambiguity matrix (#2778)" begin
+        has(sol, k) = haskey(sol.model, k)
+        sol = min_risk(DistributionallyRobustConditionalValueatRisk(; alpha = 0.05,
+                                                                    r = 1e-3))
+        @test has(sol, :gu_drcvar_1) && has(sol, :ce_drcvar_1) && !has(sol, :u_drcvar_1)
+        sol = min_risk(DistributionallyRobustConditionalDrawdownatRisk(; alpha = 0.05,
+                                                                       r = 1e-3))
+        @test has(sol, :gu_drcdar_1) && !has(sol, :u_drcdar_1)
+        # A return below -100 % makes a gross return negative: the cones stay, and the
+        # model has the optimum of the cone form.
+        Xn = copy(X)
+        Xn[5, 2] = -1.5
+        r = DistributionallyRobustConditionalValueatRisk(; alpha = 0.05, l = 1.0, r = 0.05)
+        sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xn),
+                                                    slv = slv)))
+        @test has(sol, :u_drcvar_1) && !has(sol, :gu_drcvar_1)
+        vk, wk = dr_form_optimum(:cone, Xn, Xn .+ 1, 0.05, 1.0, 0.05, nothing)
+        @test isapprox(JuMP.value(sol.model[:risk]), vk; atol = 1e-7)
+        @test isapprox(sol.w, wk; atol = 1e-5)
+        # Two returns of -60 % in a row take an uncompounded drawdown past -100 %.
+        Xd = copy(X)
+        Xd[11:12, 4] .= -0.6
+        sol = optimise(MeanRisk(; r = DistributionallyRobustConditionalDrawdownatRisk(),
+                                obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xd),
+                                                    slv = slv)))
+        @test has(sol, :u_drcdar_1) && !has(sol, :gu_drcdar_1)
+        # A return above 100 % makes the gain tail 1 - X negative, so the gain tail of a
+        # range keeps the cones and its loss tail takes the compact form.
+        Xg = copy(X)
+        Xg[7, 2] = 1.5
+        sol = optimise(MeanRisk(; r = DistributionallyRobustConditionalValueatRiskRange(),
+                                obj = MinimumRisk(),
+                                opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xg),
+                                                    slv = slv)))
+        ks = string.(keys(JuMP.object_dictionary(sol.model)))
+        @test any(startswith("gain_u_drcvar_"), ks) &&
+              !any(startswith("gain_gu_drcvar_"), ks)
+        @test any(startswith("gu_drcvar_"), ks) && !any(startswith("u_drcvar_"), ks)
     end
 
     @testset "The tail means by hand at a fractional alpha T (#601)" begin
