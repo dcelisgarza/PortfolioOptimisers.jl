@@ -2377,6 +2377,7 @@ Now the ceiling also reads the largest excess return that a book of these bounds
 
 The ceiling is now computed only when a gate reads it: a model with no mixed-integer rows, or with a stated `ss`, does not compute it.
 
-The change that a call can meet:
+The changes that a call can meet:
 
 - A custom form of `AbstractConcentrationAlgorithm` gets, in its slot `ss`, a big-M constant, `nothing`, or the inputs of the ceiling of a variable `k`. A method of `PortfolioOptimisers.set_concentration_rows!` whose `ss` has the type `Option{<:Number}` has no method for the third value. Leave `ss` untyped, and pass it to `declare_mip_gate!` as it is.
+- A model registers `:k_ceil` only when a gate reads the ceiling. A model with no mixed-integer rows, with a stated `ss` or with a constant `k` does not hold it, so a read of `model[:k_ceil]` raises a `KeyError`.
