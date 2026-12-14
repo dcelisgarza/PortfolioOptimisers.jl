@@ -113,8 +113,18 @@ AskUserQuestion during the run. When the maintainer asks:
 
 ## Subagents
 
-Use at most the count of § 8.1: two since 2026-12-10, one of them heavy. Give the next ready merge
-the first slot. Choose the model of each subagent by `CLAUDE.md` § *Parallel sessions*.
+Read the computer before you start each subagent, and start it only when it fits (§ 8.1):
+
+1. Run `nproc`, `grep MemAvailable /proc/meminfo` and `cat /tmp/po-julia-slots/slot-*.pid`
+   (`PO_JULIA_SLOT_DIR` can name another folder). Each slot file whose PID is alive is a run of a
+   session that loads the package now.
+2. Start a heavy subagent, one that loads the package, when the runs are fewer than half of
+   `nproc`, and when `MemAvailable` less 2.5 GB for each heavy subagent that runs stays at 5 GB or
+   more.
+3. Start a light subagent, one that loads no package, while `MemAvailable` is above 5 GB.
+
+A count that the maintainer names for this session wins. Give the next ready merge the first slot.
+Choose the model of each subagent by `CLAUDE.md` § *Parallel sessions*.
 
 Do not call `EnterWorktree` while a subagent runs. It blocks every subagent, also one in its own
 worktree. Make the worktree of a subagent with `git worktree add` before you start it.
@@ -147,7 +157,8 @@ point with no merge, push or registration in flight.
    - the steps of each, in order, with each command and each file of notes;
    - each open issue of § 4.4, with its route and its state;
    - each judgement that the maintainer did not rule;
-   - the rules of the session: the authority that the maintainer gave, the count of the subagents.
+   - the rules of the session: the authority that the maintainer gave, and each count or limit
+     that the maintainer named.
 2. Point the handover line of the body to the comment.
 3. End the turn with a `needs input:` line that asks the user for a new session.
 4. After that, relay the reports of your running subagents alone. Tell them to stop at a safe point,

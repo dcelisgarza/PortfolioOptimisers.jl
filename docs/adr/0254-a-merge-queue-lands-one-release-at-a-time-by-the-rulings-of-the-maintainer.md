@@ -211,12 +211,22 @@ This section owns what the queue adds.
 
 ### 8. The subagents
 
-1. **The count** (maintainer, 2026-12-04, 2026-12-08 and 2026-12-10). The maintainer sets the count
-   of the subagents. Since 2026-12-10 it is two at most, and one of them does heavy work, such as
-   a JET run, a coverage run or a long test file. A host of 15 GB runs out of memory first, and a
-   run that loads the package waits for a slot and free memory. High usage does not cut the count
-   (maintainer, 2026-12-06: "prioritise the merges that are ready"): the work of the next ready
-   merge starts first.
+1. **The count follows the computer** (maintainer, 2026-12-14: "it should use a heuristic by
+   checking each computer's specs"). The queue gave fixed counts: three, then a fourth for light
+   work, then two. Each fitted one host at one time, and no count fits each computer. Before the
+   session starts a subagent, it reads the computer:
+   - **A heavy subagent** loads the package: a test file, a JET run, a coverage run or a doctest
+     run. It starts only when one more run fits the rule of `code_health/julia_slot.jl`. The runs
+     of all sessions are fewer than the cap of the slots: half of the CPU threads, or
+     `PO_JULIA_SLOTS`. `MemAvailable` less `PO_JULIA_RUN_GB` (2.5 GB) for each running heavy
+     subagent stays at `PO_JULIA_MIN_FREE_GB` (5 GB) or more.
+   - **A light subagent** loads no package: it reads code, edits prose, edits the tracker or runs a
+     short probe. It starts while `MemAvailable` is above the floor of 5 GB.
+   - **The maintainer can name a count** in words for one session. That count wins.
+
+   The slot driver queues each run that loads the package, so a count that is too high makes a run
+   wait, not fail. High usage does not cut the count (maintainer, 2026-12-06: "prioritise the
+   merges that are ready"): the work of the next ready merge starts first.
 2. **The brief.** Each brief of a build or a review states: the worktree, the rules of § 4 and § 5,
    no merge, no post of a review stamp, no CI watch, no handle of the bot, the checkpoint of item 3,
    and the form of the report. The report holds the commits, the push, what ran with its counts,
