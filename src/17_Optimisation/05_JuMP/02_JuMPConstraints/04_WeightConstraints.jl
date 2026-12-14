@@ -556,11 +556,12 @@ function tighter_bound(f, a, b)
     return isnothing(a) ? b : isnothing(b) ? a : f(a, b)
 end
 """
-    weight_box(wb::WeightBounds, bgt, tn::Option{<:Tn_VecTn}, i::Integer) -> Tuple
+    weight_box(wb::WeightBounds, bgt, tn::Nothing, i::Integer) -> Tuple
+    weight_box(wb::WeightBounds, bgt, tn::Tn_VecTn, i::Integer) -> Tuple
 
 Return the bounds that the weight bounds, the trades of the budget and the turnover constraints put on the weight of asset `i`.
 
-Each of them bounds the weight of the asset alone, so the bounds of the weight are the tightest of them. A [`Turnover`](@ref) holds the weight within its `val` of its `w`, and a vector of them holds it within each one. [`trade_bounds`](@ref) gives the bounds of the trades of a budget that pays costs.
+Each of them bounds the weight of the asset alone, so the bounds of the weight are the tightest of them. A [`Turnover`](@ref) holds the weight within its `val` of its `w`, and a vector of them holds it within each one. [`trade_bounds`](@ref) gives the bounds of the trades of a budget that pays costs. The method for `tn = nothing` gives the bounds of `wb` and of the trades, and the method for a turnover tightens them.
 
 # Mathematical definition
 
@@ -596,13 +597,13 @@ Where:
   - [`tighter_bound`](@ref)
   - [`Turnover`](@ref)
 """
-function weight_box(wb::WeightBounds, bgt, tn::Option{<:Tn_VecTn}, i::Integer)
+function weight_box(wb::WeightBounds, bgt, ::Nothing, i::Integer)
     l, u = trade_bounds(bgt, i)
-    lo = tighter_bound(max, nothing_scalar_array_getindex(wb.lb, i), l)
-    hi = tighter_bound(min, nothing_scalar_array_getindex(wb.ub, i), u)
-    if isnothing(tn)
-        return lo, hi
-    end
+    return tighter_bound(max, nothing_scalar_array_getindex(wb.lb, i), l),
+           tighter_bound(min, nothing_scalar_array_getindex(wb.ub, i), u)
+end
+function weight_box(wb::WeightBounds, bgt, tn::Tn_VecTn, i::Integer)
+    lo, hi = weight_box(wb, bgt, nothing, i)
     for t in tn
         v = nothing_scalar_array_getindex(t.val, i)
         lo = tighter_bound(max, lo, t.w[i] - v)
