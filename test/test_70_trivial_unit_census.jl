@@ -386,6 +386,7 @@ end
                                                :coverage_inner_corrected => "3 functions share its callee `partial_fit_corrected` (rule 3, #2092)",
                                                :supports_partial_fit => "its callee `folds` is a shared public verb, and a driver of the hook must call it (rule 3, #2089, #2092)",
                                                :mcd_reweight_message => "3 functions share its callee `mcd_correction_message` (rule 3, #2612)",
+                                               :variance_observation_weights => "one method for each variance estimator that states the observation weights of every row: a `SimpleVariance` and a `GeneralCovariance` resolve `ve.w`, and a `Covariance` with no weights reads its inner estimator. 15 functions share its callee `fit_observation_weights` (rule 3, #2803)",
                                                # src/09_ConstraintGeneration (#2297).
                                                :position_constraints => "one method for each form of a resolved constraint: the `LinearConstraint` form calls the constructor of `PositionConstraint`, and the `nothing` and vector forms give another answer (rule 3, #2297)",
                                                # src/11_UncertaintySets (#2098).

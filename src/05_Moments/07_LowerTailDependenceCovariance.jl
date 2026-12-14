@@ -282,7 +282,7 @@ function lower_tail_dependence(X::MatNum, alpha::Number, ex::FLoops.Transducers.
     # to the rounding of the sums. A weight that stays below the level selects the largest
     # return. The quantile is a return of positive weight: when `alpha * s` falls within `tol`
     # of zero, a zero cumulative weight would select a return that no weight holds.
-    tol = length(w) * eps(float(s))
+    tol = length(w) * eps(promote_type(eltype(X), eltype(w)))
     for j in axes(X, 2)
         x = view(X, :, j)
         order = sortperm(x)

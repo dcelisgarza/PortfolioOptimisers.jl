@@ -282,6 +282,22 @@ end
         @test rz == PO.lower_tail_dependence(X[keep, :], 1e-15, ex, aweights(wz[keep]))
     end
 
+    @testset "the weighted rank and tail kernels take the type of their data" begin
+        # A `Float32` sample under `Float32` weights stays `Float32`, and integer frequency
+        # weights take the type of the returns (#2803).
+        X32 = Float32.(X)
+        w32 = aweights(Float32.(wi))
+        ex = PO.FLoops.SequentialEx()
+        for f in (PO.kendall_tau, PO.spearman_rho)
+            @test eltype(f(X32, w32)) === Float32
+            @test eltype(f(X32, fweights(wi))) === Float32
+            @test isapprox(f(X32, w32), f(X, aweights(Float64.(wi))); rtol = 1e-5)
+        end
+        r32 = PO.lower_tail_dependence(X32, 0.1f0, ex, w32)
+        @test eltype(r32) === Float32
+        @test r32 ≈ PO.lower_tail_dependence(X, 0.1, ex, fweights(wi))
+    end
+
     @testset "the weighted bin rules" begin
         rng = StableRNG(5)
         x = randn(rng, 50)

@@ -13,7 +13,7 @@ To add a binning algorithm, subtype `AbstractBins`, keep its parameters in the f
 
   - `calc_num_bins(bins::AbstractBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer, T::Integer) -> Integer`: Returns the number of histogram bins for the pair `(xj, xi)`.
 
-An algorithm that also accepts observation weights adds the method `calc_num_bins(bins, xj, xi, j, i, T::Number, w::StatsBase.AbstractWeights)`, where `T` is the count of [`observation_weight_count`](@ref). A weighted estimate of the mutual information calls it. An algorithm without it raises a `MethodError` on observation weights.
+An algorithm that also accepts observation weights adds the method `calc_num_bins(bins, xj, xi, j, i, T::Number, w::StatsBase.AbstractWeights)`, where `T` is the number of observations that the weights are worth: the sum of frequency weights, and the Kish count ``(\\sum_t w_t)^2 / \\sum_t w_t^2`` of any other weights. A weighted estimate of the mutual information calls it. An algorithm without it raises a `MethodError` on observation weights.
 
 ## Arguments
 
