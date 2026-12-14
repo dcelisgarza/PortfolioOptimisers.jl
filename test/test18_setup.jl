@@ -573,6 +573,27 @@ function mr_block2(idx)
                 find_tol(ratio, ref)
             end
             @test success
+        elseif i in (33, 35, 40)
+            # 33, 35 and 40 are the robust CVaR, the robust CVaR range and the robust CDaR. The
+            # benchmark risk `rb` is the robust value at `w0` (#2781), and each portfolio that
+            # the solver reaches lies below it, so the one-sided tracking relaxation
+            # `k max(0, R(w) - rb)` of the model is zero on a set of portfolios. The optimum is
+            # not unique, and the form of the model picks the point: the compact form of #2778
+            # moves the weights by up to 6.3e-2 from those of the cone form, and the ratio of
+            # the functor by up to a factor of two (40). So compare what the optimum is: a
+            # model risk of zero (1.3e-10 to 2.4e-9 measured, in both forms), at weights whose
+            # robust risk lies below `rb`. A failure prints both numbers.
+            rr = PortfolioOptimisers.factory(r, mr_prior(), slv)
+            rb = PortfolioOptimisers.expected_risk(rr, collect(w0), mr_prior().X)
+            rk = PortfolioOptimisers.expected_risk(rr, res.w, mr_prior().X)
+            mrisk = JuMP.value(res.model[:risk])
+            success = mrisk <= 1e-8 && rk < rb
+            if !success
+                println("Counter: $i")
+                println("model risk: $mrisk")
+                println("R(w) - rb: $(rk - rb)")
+            end
+            @test success
         elseif i != 42
             success = isapprox(res.w, df[!, "$i"]; rtol = rtol)
             if !success
