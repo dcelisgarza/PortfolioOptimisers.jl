@@ -2251,3 +2251,17 @@ A binning algorithm or a bin width rule of a user keeps its unweighted use with 
 
 - **The compact form registers other entries.** `model[:u_drcvar_1]`, `model[:v_drcvar_1]`, `model[:s_drcvar_1]`, `model[:tu_drcvar_1]`, `model[:tv_drcvar_1]` and the rows `cu_drcvar_`, `cv_drcvar_`, `cu_drcvar_infnorm_`, `cv_drcvar_infnorm_`, `cu_drcvar_lb_` and `cv_drcvar_lb_` are not in the model, so a read of one of them raises a `KeyError`. The model registers `gu_drcvar_` and `gv_drcvar_`, the dual vectors of the two pieces, `e_drcvar_`, the exceedance of the second piece over the first, and the rows `cgu_drcvar_lb_`, `cgu_drcvar_ub_`, `cgv_drcvar_lb_`, `cgv_drcvar_ub_` and `ce_drcvar_`. The drawdown measure takes the same names with `drcdar`, and the gain tail of a range takes the prefix `gain_`, as before. `lb_*`, `tau_*` and the risk expression `drcvar_risk_` or `drcdar_risk_` keep their names. Read the risk with `model[:drcvar_risk_1]` or `expected_risk`, as before.
 - **The weights move at the tolerance of the solver.** An interior-point solver stops at another point of the new programme. On six cases of the test sample at the default tolerances of Clarabel, the largest difference of a weight from the exact optimum of a simplex solve is 2e-8 to 9e-8, against 1e-6 to 3e-5 in the previous release. On a seventh case, with several equal weights, both forms lie within 2e-6 of it.
+
+## From v0.58.0 to v0.59.0
+
+### [The default big-M constant of a ratio reads the bounds of each weight](@id migration-next-ratio-scale-ceiling)
+
+Before, the default big-M constant of a mixed-integer `MaximumRatio` came from a ceiling on the scale `k` that read the returns, the covariance, the rate and the size of the book. It did not read a `Turnover`, the trade bounds of a `BudgetCosts` or small weight bounds. When these held every book at a small excess return, the gate rows cut every book, and the solver reported the model infeasible. A stated `ss` solved the same model.
+
+Now the ceiling also reads the largest excess return that a book of these bounds can earn. When that return is below the estimate, the ceiling rises to match it, and the model solves. With no such bound, the ceiling is the same number as before.
+
+The ceiling is now computed only when a gate reads it: a model with no mixed-integer rows, or with a stated `ss`, does not compute it.
+
+The change that a call can meet:
+
+- A custom form of `AbstractConcentrationAlgorithm` gets, in its slot `ss`, a big-M constant, `nothing`, or the inputs of the ceiling of a variable `k`. A method of `PortfolioOptimisers.set_concentration_rows!` whose `ss` has the type `Option{<:Number}` has no method for the third value. Leave `ss` untyped, and pass it to `declare_mip_gate!` as it is.
