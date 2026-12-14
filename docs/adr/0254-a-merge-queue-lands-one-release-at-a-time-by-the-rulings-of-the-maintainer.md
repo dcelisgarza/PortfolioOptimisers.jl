@@ -287,8 +287,10 @@ subagent, or an answer of the maintainer.
    - a run that has more than one file left under coverage;
    - a subagent that has sent no report;
    - an answer of the maintainer.
-3. **No fixed interval.** A call that only waits and checks the run again each five minutes is not a
-   step. It costs a read of the context for nothing.
+3. **A short wait keeps the turn open, and a long wait does not.** In a short wait, the session
+   waits on its run by the rule of the `run-tests` skill, in calls of 270 seconds, so that the cache
+   stays warm. In a long wait, a call that only waits and reads the run again is not a step. Each
+   such call reads the whole context, and the handover of item 2 replaces it.
 
 ### Verification
 

@@ -107,7 +107,8 @@ When a run or a subagent holds the next step, wait by § 7.5:
    left under coverage, a subagent sent no report, or the maintainer must answer. Finish what can
    finish, write the progress of each row to the queue issue, and do § *Hand over*. The next session
    then starts with a warm cache.
-3. Do not call to check a run each five minutes. That is not a step.
+3. In a short wait, keep the turn open by the wait of the `run-tests` skill. In a long wait, do not
+   wait and read the run again in a loop of calls. Hand over by item 2.
 
 ## Judgements
 
