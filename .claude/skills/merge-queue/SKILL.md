@@ -99,6 +99,16 @@ Do the first step that is not done. Write a comment on the queue issue at each p
 
 Do not watch a CI run (§ 7.4). Start other work, and read the run when it ends.
 
+When a run or a subagent holds the next step, wait by § 7.5:
+
+1. Do the next step that does not depend on it, in this order: a step of another row, the body of a
+   review, a build that fits the computer (§ 8.1), the text of a handover.
+2. With no step left, and a long wait, hand over. A wait is long when a run has more than one file
+   left under coverage, a subagent sent no report, or the maintainer must answer. Finish what can
+   finish, write the progress of each row to the queue issue, and do § *Hand over*. The next session
+   then starts with a warm cache.
+3. Do not call to check a run each five minutes. That is not a step.
+
 ## Judgements
 
 Keep each row in *Judgement queue* until the maintainer asks for the rows (§ 5.5). Do not ask with

@@ -263,3 +263,33 @@ This section owns what the queue adds.
   exception.
 - A new ruling of the maintainer about the queue is an amendment of this ADR, and the skill changes
   in the same change.
+
+## Amendment (2026-12-14)
+
+The queue session of #2780 waited in many calls of five minutes for a coverage run and for a JET
+run, and it had no other work to start. A wait that long lets the prompt cache go cold, and each
+later call then costs more. The maintainer ruled: "if it's waiting for too long on something it
+should finish up what it can or do a handover". This adds § 7.5 and § 7.6. § 7.2 and § 7.4 stay.
+
+### 7.5 The wait
+
+A **wait** is the time while a test run, a JET run, a subagent or an answer of the maintainer
+decides the next step of every row that the session holds.
+
+1. **Fill the wait.** While a run or a subagent runs, the session does the next step that does not
+   depend on it. The order is: a step of another row, the body of a review, a build that fits the
+   computer (§ 8.1), the text of a handover.
+2. **End a long wait with a handover.** When no such step is left and the wait is long, the session
+   finishes what can finish. It writes the progress of each row to the queue issue, and it hands over
+   by § 7.2. The next session then starts with a warm cache. A wait is long when one of these is
+   true:
+   - a run that has more than one file left under coverage;
+   - a subagent that has sent no report;
+   - an answer of the maintainer.
+3. **No fixed interval.** A call that only waits and checks the run again each five minutes is not a
+   step. It costs a read of the context for nothing.
+
+### Verification
+
+The `merge-queue` skill, § *The work on one pull request*, gives the steps of § 7.5. The ADR has no
+census.
