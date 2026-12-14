@@ -397,7 +397,7 @@ Keywords correspond to the struct's fields.
 
   - If `slv` is a vector, `!isempty(slv)`.
   - `sc1` and `so` are finite and `> 0`. A negative `sc1` flips each row and a zero one removes it. A scale `so` that is not positive flips or removes the objective.
-  - `sc2 >= 0`. A zero `sc2` puts no weight on the slack of the fixed rows of the earlier stages, which drops those rows.
+  - `sc2` is finite and `>= 0`. A zero `sc2` puts no weight on the slack of the fixed rows of the earlier stages, which drops those rows.
 
 # Examples
 
@@ -459,9 +459,10 @@ JuMPEntropyPooling
         end
         # A negative `sc1` flips each row and a zero one removes it, and a scale `so` that is
         # not positive flips or removes the objective. A zero `sc2` is a choice: it drops the
-        # fixed rows of the earlier stages.
+        # fixed rows of the earlier stages. An infinite `sc2` puts an infinite coefficient
+        # in the objective.
         assert_nonempty_gt0_finite_val(sc1, :sc1)
-        @argcheck(sc2 >= zero(sc2), DomainError(sc2, "sc2 must be >= 0"))
+        assert_nonempty_nonneg_finite_val(sc2, :sc2)
         assert_nonempty_gt0_finite_val(so, :so)
         return new{typeof(slv), typeof(sc1), typeof(sc2), typeof(so), typeof(alg)}(slv, sc1,
                                                                                    sc2, so,
