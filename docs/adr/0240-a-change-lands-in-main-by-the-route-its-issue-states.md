@@ -433,3 +433,62 @@ issues #2484, #2502 and #2503 moved to `same branch #2358`, and #2495 to `same b
    change.
 
 `CLAUDE.md` § *Parallel sessions* holds the ladder, and the `land-work` skill holds the steps.
+
+## Amendment (2026-12-14, GitHub Flow)
+
+The maintainer ruled on 2026-12-14, during the setup of a new machine, that sessions stop the use of
+a `dev` checkout (#2772). The sessions on that machine have no `dev` checkout, and a new worktree
+starts at `origin/main`. The shared branches kept the costs that § *Context* names, at a smaller
+scale: a fix on `dev` waited for the batch, and the review of a batch covered unrelated changes.
+`SyncDev.yml` merged `main` into each shared branch after each push to `main`, so that a session read
+current rules there.
+
+Of the strategies in the guide *Git Branching Strategies: A Comprehensive Guide* by Karm Patel,
+three are near to the work of this repository:
+
+| Strategy | Long-lived branches | A change lands by | Fit here |
+| --- | --- | --- | --- |
+| Git Flow | `main` and an integration branch | a feature branch into the integration branch, then a release branch into `main` | This was the `dev` route, with the costs of § *Context*. |
+| GitHub Flow | `main` only | a short branch from `main`, a pull request, and a merge after review | Fits. Most rows of the ladder already worked this way. |
+| Trunk-based | `main` only | small commits to `main`, or branches of one or two days, with feature toggles | Does not fit. A session never merges into `main`, and the library has no feature toggles. |
+
+1. **One long-lived branch.** `main` is the only long-lived branch. Each issue, or each group of
+   related issues, gets a short branch from `main` and one pull request. A release is a tag on
+   `main`, which fits the registration of a Julia package. A stack and a map branch stay: they are
+   short branches with a base.
+2. **The values.** `dev`, `dev after <target>`, `sweep` and `sweep after <target>` are gone. Work of
+   the old rows G and H takes `own branch`, or `own branch after <target>` when it waits. The ladder
+   in `CLAUDE.md` § *Parallel sessions* has six rows now, and its last row gives `own branch`. A
+   target is `#<pr>`, or the name of a branch while it has no pull request. A map issue holds
+   `one branch map-<map>-<name>`.
+3. **The sweep.** A sweep ticket of #404 lands on `own branch`. A batch of the tickets of one child
+   map shares one branch, `sweep-<map>-<name>`, and one pull request, so that the batch stays one
+   review. The branch holds the sweep alone, and a defect that a sweep finds still takes
+   `own branch`. This replaces items 1, 2, 4 and 5 of the amendment on the sweep branch.
+4. **The branch names.** The prefix of a branch name says what the branch does: `feat-`, `fix-`,
+   `perf-`, `docs-`, `tool-`, `sweep-<map>-`, `map-<map>-`, and `research-` for research that does
+   not merge. This replaces the prefix `dev-` of the first amendment of 2026-11-23. A prefix that says
+   nothing about the branch is the cost that #2717 names. An open `dev-` branch keeps its name until
+   it merges, so `dev-` stays in the lists until then.
+5. **The tools.** `BRANCH_PREFIXES` in `code_health/lands_on.sh` lists the prefixes that run CI. The
+   push filter of each workflow of ADR 0220, the filter of the base of a pull request, and the
+   condition that skips the run of a pull request name the same list. `test/test_76_gate_tooling.jl`
+   compares them. A bot pushes its branch with `GITHUB_TOKEN`, which starts no workflow, so a filter
+   of each name would leave the pull request of a bot with no check. The guard of
+   `code_health/gate_stamp.sh` protects each prefix, and it no longer refuses a push to `dev` or
+   `dev-sweep` with another landing base. `code_health/sweep_triage.jl` and `code_health/triage.jl`
+   write `own branch`. `SyncDev.yml` is removed. The concurrency group of a branch other than `main`
+   cancels the runs of an old head, and `ClosedBranch.yml` cancels the runs of each branch whose
+   pull request closes.
+6. **The branches.** `origin/dev` held no change that `main` did not have, so it is deleted.
+   `origin/dev-sweep` was already gone. Each open issue with an old value takes the new one.
+7. **The guard in each checkout.** The new machine has a bare clone, and each checkout, the one of
+   the maintainer included, is a linked worktree beside `main/`. The guard of `gate_stamp.sh` acted
+   only under `.claude/worktrees/`, so it acted nowhere (#2774). It acts in each checkout now. The
+   checkout of the maintainer opts out when `gate-stamp.skipCheckout` in the git config names its
+   top directory. A flag in the worktree config was rejected, because `git worktree add` copies
+   that config into each worktree that the checkout makes. A run of GitHub Actions still records
+   nothing.
+
+`CLAUDE.md` § *Parallel sessions* holds the ladder and the prefixes, and the `land-work` skill holds
+the steps.

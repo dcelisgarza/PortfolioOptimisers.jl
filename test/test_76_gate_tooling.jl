@@ -117,7 +117,7 @@ end
 
 """
 Run `gate_stamp.sh` in `dir` and return the exit code and the output. `force` stands in for a
-worktree under `.claude/worktrees/`. No gate is required unless `GATE_STAMP_REQUIRED` names one,
+checkout that acts on GitHub Actions, or in a checkout that opts out. No gate is required unless `GATE_STAMP_REQUIRED` names one,
 and no prose census unless `GATE_STAMP_CENSUS` is set.
 """
 function stamp(dir::AbstractString, args...; force::Bool = true, env...)
@@ -238,9 +238,9 @@ end
 
     @testset "parse_command reads a scope after the verb" begin
         @test CH.parse_command(["check"]) == CH.Command(:check, false)
-        c = CH.parse_command(["refresh", "--accept-rise", "--against", "origin/dev"])
+        c = CH.parse_command(["refresh", "--accept-rise", "--against", "origin/feat-x"])
         @test (c.verb, c.accept_rise, c.against, c.files) ==
-              (:refresh, true, "origin/dev", nothing)
+              (:refresh, true, "origin/feat-x", nothing)
         c = CH.parse_command(["check", "--files", "src/a.jl", "src/b.jl"])
         @test c.files == ["src/a.jl", "src/b.jl"]
         c = CH.parse_command(["refresh", "--files", "src/a.jl", "--accept-rise"])
@@ -492,9 +492,28 @@ end
         dir, c0, c1, c2 = fixture_repo()
         stamps = joinpath(dir, ".git", "gate_stamps")
 
-        # Outside a worktree of `.claude/worktrees/` nothing is recorded or checked.
-        @test stamp(dir, "record", "jet"; force = false) == (0, "")
+        # The guard acts in each checkout, also beside `main/` of a bare clone (#2774). A checkout
+        # opts out when `gate-stamp.skipCheckout` names its top directory. GitHub Actions records
+        # nothing.
+        local_ = (; force = false, GITHUB_ACTIONS = "")
+        @test stamp(dir, "record", "jet"; local_...) == (0, "")
+        @test readchomp(stamps) == "jet\t$c0"
+        rm(stamps)
+        @test stamp(dir, "record", "jet"; force = false, GITHUB_ACTIONS = "true") == (0, "")
         @test !isfile(stamps)
+        top = readchomp(Cmd(`git rev-parse --show-toplevel`; dir))
+        git(dir, "config", "--add", "gate-stamp.skipCheckout", "/elsewhere")
+        git(dir, "config", "--add", "gate-stamp.skipCheckout", top)
+        @test stamp(dir, "record", "jet"; local_...) == (0, "")
+        @test !isfile(stamps)
+        # A worktree that the checkout makes shares the config, and the guard acts there: the
+        # config names a path, which `git worktree add` cannot copy, as it copies a worktree config.
+        linked = joinpath(mktempdir(), "linked")
+        git(dir, "worktree", "add", "-q", "--detach", linked, "work")
+        @test stamp(linked, "record", "jet"; local_...) == (0, "")
+        @test isfile(joinpath(dir, ".git", "worktrees", "linked", "gate_stamps"))
+        git(dir, "worktree", "remove", "--force", linked)
+        git(dir, "config", "--unset-all", "gate-stamp.skipCheckout")
 
         @test first(stamp(dir, "record", "jet")) == 0
         @test readchomp(stamps) == "jet\t$c0"
@@ -580,12 +599,13 @@ end
         @test occursin("code_health/gate_stamp.sh drop jet size", out)
     end
 
-    @testset "the landing base of ADR 0240 is stored once and guards the shared branch" begin
+    @testset "the landing base of ADR 0240 is stored once and guards each branch prefix" begin
         #=
-        A session on the shared branch `dev` measures its gates against that branch, not
-        `origin/main`. `base <ref>` stores the landing base in the git directory, every stamp and
-        check reads it, and the guard protects `dev` beside `dev-*`. An empty
-        `GATE_STAMP_REF` stands for a session that sets no override.
+        A session on the branch of a map measures its gates against that branch, not
+        `origin/main`. `base <ref>` stores the landing base in the git directory, and every stamp and
+        check reads it. The guard protects each prefix of `BRANCH_PREFIXES` in `lands_on.sh`, and
+        `main` is the only long-lived branch (#2772). An empty `GATE_STAMP_REF` stands for a session
+        that sets no override.
         =#
         dir, c0, c1, _ = fixture_repo()
         stored = (; GATE_STAMP_REF = "")
@@ -594,43 +614,38 @@ end
         @test code == 2
         @test occursin("names no commit", out)
         @test stamp(dir, "base", "a", "b"; stored...)[1] == 2
-        # The shared branch plays `origin/dev`.
-        git(dir, "update-ref", "refs/remotes/origin/dev", "trunk")
-        @test first(stamp(dir, "base", "origin/dev"; stored...)) == 0
-        @test stamp(dir, "base"; stored...) == (0, "origin/dev\n")
+        # The branch of a map plays the landing base.
+        git(dir, "update-ref", "refs/remotes/origin/map-3-x", "trunk")
+        @test first(stamp(dir, "base", "origin/map-3-x"; stored...)) == 0
+        @test stamp(dir, "base"; stored...) == (0, "origin/map-3-x\n")
         # `GATE_STAMP_REF` still overrides the stored base.
         @test stamp(dir, "base") == (0, "trunk\n")
         @test first(stamp(dir, "record", "jet"; stored...)) == 0
         @test readchomp(joinpath(dir, ".git", "gate_stamps")) == "jet\t$c0"
 
-        # The shared branch moves in `src/a/`, the directory the push changes.
+        # The map branch moves in `src/a/`, the directory the push changes.
         git(dir, "checkout", "-q", "trunk")
         put(dir, "src/a/three.jl", "three = 3\n")
         c3 = commit(dir, "c3")
         git(dir, "checkout", "-q", "work")
-        git(dir, "update-ref", "refs/remotes/origin/dev", c3)
+        git(dir, "update-ref", "refs/remotes/origin/map-3-x", c3)
         shared = (; stored..., PRE_COMMIT_TO_REF = c1,
-                  PRE_COMMIT_REMOTE_BRANCH = "refs/heads/dev")
+                  PRE_COMMIT_REMOTE_BRANCH = "refs/heads/map-3-x")
         code, out = stamp(dir, "check"; shared...)
         @test code == 1
         @test occursin("jet, measured on $(c0[1:10])", out)
-        # A name that only starts with `dev` is not the shared branch.
-        @test first(stamp(dir, "check"; shared...,
-                          PRE_COMMIT_REMOTE_BRANCH = "refs/heads/dev2")) == 0
-
-        # A push to `dev` from a worktree with another landing base is refused, whatever
-        # its stamps say.
-        code, out = stamp(dir, "check"; shared..., GATE_STAMP_REF = c3)
-        @test code == 1
-        @test occursin("This push lands on dev, and the landing base is $c3.", out)
-        @test occursin("code_health/gate_stamp.sh base origin/dev", out)
-        # The sweep has a shared branch of its own, `dev-sweep`, and the same guard (#2457).
-        code, out = stamp(dir, "check"; shared..., GATE_STAMP_REF = "origin/dev",
-                          PRE_COMMIT_REMOTE_BRANCH = "refs/heads/dev-sweep")
-        @test code == 1
-        @test occursin("This push lands on dev-sweep, and the landing base is origin/dev.",
-                       out)
-        @test occursin("code_health/gate_stamp.sh base origin/dev-sweep", out)
+        # Each prefix of a branch that runs the workflows is guarded, the old `dev-` too.
+        for branch in
+            ("feat-a", "fix-a", "perf-a", "docs-a", "tool-a", "sweep-1-a", "dev-a",
+             "agents/1-a")
+            @test first(stamp(dir, "check"; shared...,
+                              PRE_COMMIT_REMOTE_BRANCH = "refs/heads/$branch")) == 1
+        end
+        # A research branch, a bot branch and the old shared branches are not.
+        for branch in ("research-a", "auto-pre-commit-update", "dev", "dev2", "feat")
+            @test first(stamp(dir, "check"; shared...,
+                              PRE_COMMIT_REMOTE_BRANCH = "refs/heads/$branch")) == 0
+        end
     end
 
     @testset "a push that changes src/ needs the required gates or a waiver" begin
@@ -1656,11 +1671,12 @@ end
             c = ST.Candidate("src/a.jl", ST.ChildMap(9, 423, open, "Risk measures"), 3, 10,
                              1)
             body = ST.body_of(c, "abc")
-            # A sweep ticket states its route of ADR 0240 when the job files it, and the sweep
-            # has a shared branch of its own (#2457).
-            @test startswith(body, "**Lands on:** sweep\n")
-            @test startswith(ST.body_of(c, "abc"; landing = "sweep after #7"),
-                             "**Lands on:** sweep after #7\n")
+            # A sweep ticket states its route of ADR 0240 when the job files it. `main` is the
+            # only long-lived branch, and a batch of one child map shares a branch (#2772).
+            @test startswith(body, "**Lands on:** own branch\n")
+            @test startswith(ST.body_of(c, "abc"; landing = "own branch after #7"),
+                             "**Lands on:** own branch after #7\n")
+            @test occursin("`sweep-<map>-<name>`, and one pull request", body)
             # A defect that the sweep finds gets its own branch (#2457).
             @test occursin("A defect that you find in this file gets an issue of its own, " *
                            "with `**Lands on:** own branch`.", body)
@@ -1689,23 +1705,22 @@ end
         put(dir, "src/a.jl", "a = 1\n")
         c0 = commit(dir, "c0")
         # With no remote ref there is nothing to compare with.
-        @test ST.landing_of("src/new.jl", ""; root = dir) == "sweep"
+        @test ST.landing_of("src/new.jl", ""; root = dir) == "own branch"
         git(dir, "update-ref", "refs/remotes/origin/main", c0)
-        put(dir, "src/b.jl", "b = 1\n")
-        c1 = commit(dir, "c1")
-        # The sweep lands on `dev-sweep`, not on `dev` (#2457).
-        git(dir, "update-ref", "refs/remotes/origin/dev-sweep", c1)
+        # A file of another branch alone waits for it: `main` is where a branch starts (#2772).
         put(dir, "src/new.jl", "n = 1\n")
-        c2 = commit(dir, "c2")
-        git(dir, "update-ref", "refs/remotes/origin/dev", c2)
-        @test ST.landing_of("src/a.jl", ""; root = dir) == "sweep"
-        @test ST.landing_of("src/b.jl", "#7"; root = dir) == "sweep"
-        @test ST.landing_of("src/new.jl", "#7"; root = dir) == "sweep after #7"
-        @test ST.landing_of("src/new.jl", "dev-x"; root = dir) == "sweep after dev-x"
+        c1 = commit(dir, "c1")
+        git(dir, "update-ref", "refs/remotes/origin/feat-x", c1)
+        @test ST.landing_of("src/a.jl", ""; root = dir) == "own branch"
+        @test ST.landing_of("src/a.jl", "#7"; root = dir) == "own branch"
+        @test ST.landing_of("src/new.jl", "#7"; root = dir) == "own branch after #7"
+        @test ST.landing_of("src/new.jl", "feat-x"; root = dir) == "own branch after feat-x"
         @test_throws ErrorException ST.landing_of("src/new.jl", ""; root = dir)
         @test ST.parse_options(["--fetch", "--after", "#7"]).after == "#7"
+        @test ST.parse_options(["--fetch", "--after", "dev-x"]).after == "dev-x"
         @test ST.parse_options(["--fetch"]).after == ""
         @test_throws ErrorException ST.parse_options(["--fetch", "--after", "after #7"])
+        @test_throws ErrorException ST.parse_options(["--fetch", "--after", "research-x"])
     end
     @testset "lands_on.sh reads one route of one line, and refuses free text" begin
         #=
@@ -1722,22 +1737,30 @@ end
         line(x) = lands_on("text\n\n**Lands on:** $x\r\n\nThe reason is here.\n")
         for (value, route, target) in
             (("own branch", "own branch", ""), ("`own branch`", "own branch", ""),
-             ("own branch after `dev-a-b`", "own branch", "dev-a-b"), ("dev", "dev", ""),
-             ("dev after #12", "dev", "#12"), ("sweep", "sweep", ""),
-             ("sweep after #12", "sweep", "#12"), ("same branch #12", "same branch", "#12"),
+             ("own branch after `dev-a-b`", "own branch", "dev-a-b"),
+             ("own branch after #12", "own branch", "#12"),
+             ("own branch after fix-a", "own branch", "fix-a"),
+             ("same branch #12", "same branch", "#12"),
              ("stacked on #12", "stacked on", "#12"),
-             ("stacked on dev-a.b", "stacked on", "dev-a.b"), ("map #3", "map", "#3"),
+             ("stacked on dev-a.b", "stacked on", "dev-a.b"),
+             ("stacked on feat-a.b", "stacked on", "feat-a.b"), ("map #3", "map", "#3"),
+             ("one branch map-3-a", "one branch", "map-3-a"),
              ("one branch dev-a", "one branch", "dev-a"),
              ("each ticket", "each ticket", ""), ("no code", "no code", ""))
             @test line(value) == (0, "$route\t$target\n")
         end
+        # `main` is the only long-lived branch (#2772): the shared routes `dev` and `sweep` are
+        # gone, a target takes a prefix that names what its branch does, and the branch of a map
+        # takes `map-`.
         for value in ("", "#12", "own branch (dev-a)", "dev-a", "dev after the merge",
                       "same branch dev-a", "stacked on main", "map", "dev, then main", "dev-sweep",
-                      "sweep the file")
+                      "sweep the file", "dev", "dev after #12", "sweep", "sweep after #12",
+                      "own branch after research-a", "own branch after main", "one branch feat-a",
+                      "stacked on agents/a")
             @test line(value) == (1, "")
         end
         @test lands_on("no line\n") == (3, "")
-        @test first(lands_on("**Lands on:** dev\n**Lands on:** own branch\n")) == 1
+        @test first(lands_on("**Lands on:** no code\n**Lands on:** own branch\n")) == 1
     end
     @testset "lands_on.sh checks a pull request against the route of its issue" begin
         #=
@@ -1767,11 +1790,6 @@ end
         @test agrees("9", "dev-x", "main", "stacked on", "dev-gone")
         @test agrees("9", "dev-x", "main", "same branch", "#9")
         @test !agrees("9", "dev-x", "main", "same branch", "#1")
-        @test agrees("9", "dev", "main", "dev", "")
-        @test !agrees("9", "dev-x", "main", "dev", "")
-        @test agrees("9", "dev-sweep", "main", "sweep", "")
-        @test !agrees("9", "dev", "main", "sweep", "")
-        @test !agrees("9", "dev-sweep", "main", "dev", "")
         @test agrees("9", "dev-x", "main", "map", "#3")
     end
     @testset "lands_on.sh reads the pull request of a branch before the branch" begin
@@ -1803,6 +1821,74 @@ end
                check_issue 1 2>/dev/null
                """
         @test run(ignorestatus(`bash -c $bash _ $script`)).exitcode == 1
+    end
+    @testset "each list of branch prefixes is the list of lands_on.sh" begin
+        #=
+        A branch whose prefix the push filter of a workflow does not name gets no push run, and the
+        condition of ADR 0220 skips the run of its pull request only when it names the prefix too.
+        A list that differs leaves a pull request with no check, or with two runs (#2772).
+        =#
+        root = joinpath(@__DIR__, "..")
+        script = read(joinpath(root, "code_health", "lands_on.sh"), String)
+        prefixes = split(match(r"^readonly BRANCH_PREFIXES='(.*)'$"m, script)[1])
+        @test prefixes == ["feat", "fix", "perf", "docs", "tool", "sweep", "map", "dev"]
+        filters = 0
+        conditions = 0
+        for file in readdir(joinpath(root, ".github", "workflows"); join = true)
+            text = read(file, String)
+            name = basename(file)
+            # A run of filter lines, `- <prefix>-*`, holds each prefix in the same order.
+            for m in eachmatch(r"(?:^ +- [a-z]+-\*\n)+"m, text)
+                @test [x[1] for x in eachmatch(r"- ([a-z]+)-\*", m.match)] == prefixes
+                filters += 1
+            end
+            for line in eachsplit(text, '\n')
+                occursin("startsWith(github.head_ref, '", line) || continue
+                found = [x[1]
+                         for x in eachmatch(r"startsWith\(github\.head_ref, '([a-z]+)-'\)",
+                                            line)]
+                @test found == prefixes
+                conditions += 1
+            end
+            # The old shared branches are gone.
+            @test !occursin(r"- dev\*$"m, text)
+            @test !occursin("dev-sweep", text)
+        end
+        # Nine workflows hold a push filter, three hold a filter of the base of a pull request,
+        # and eight hold the condition of ADR 0220.
+        @test filters == 12
+        @test conditions == 8
+        @test !isfile(joinpath(root, ".github", "workflows", "SyncDev.yml"))
+        # The target of `sweep_triage.jl --after` reads the same prefixes.
+        ST = SweepTriageSeam
+        @test occursin("(" * join(prefixes, '|') * ")-", ST.AFTER_TARGET.pattern)
+    end
+    @testset "lands_on.sh refuses a sweep ticket on its own branch when main has no file" begin
+        #=
+        A sweep sub-issue starts its branch from `main` (#2772), so `main` must have the file that
+        its title names. The title of another issue can name a file that the work adds.
+        =#
+        script = joinpath(@__DIR__, "..", "code_health", "lands_on.sh")
+        dir = mktempdir()
+        git(dir, "init", "-q", "-b", "main")
+        put(dir, "src/a.jl", "a = 1\n")
+        git(dir, "update-ref", "refs/remotes/origin/main", commit(dir, "c0"))
+        function check(title)
+            bash = """
+                   source "\$1"
+                   issue_title=\$2
+                   gh() { case "\$*" in
+                       *title*) echo "\$issue_title" ;;
+                       *body*) echo '**Lands on:** own branch' ;;
+                   esac; }
+                   check_issue 1 2>/dev/null
+                   """
+            cmd = Cmd(ignorestatus(`bash -c $bash _ $script $title`); dir)
+            return run(pipeline(cmd; stdout = devnull)).exitcode
+        end
+        @test check("Sweep `src/a.jl` into child map 1: Base") == 0
+        @test check("Sweep `src/new.jl` into child map 1: Base") == 1
+        @test check("Add `src/new.jl`, a new prior") == 0
     end
     @testset "review_stamp.sh stamps the head that was read, and carries its patch" begin
         #=

@@ -4,7 +4,15 @@ on:
   push:
     branches:
       - main
-      - dev*
+      # The prefixes of BRANCH_PREFIXES in code_health/lands_on.sh (ADR 0240).
+      - feat-*
+      - fix-*
+      - perf-*
+      - docs-*
+      - tool-*
+      - sweep-*
+      - map-*
+      - dev-*
       - agents/**
     tags: ["*"]
   workflow_dispatch:
@@ -14,12 +22,12 @@ on:
 permissions:
   contents: read
 
-# A push to a `dev-` branch or to a pull request cancels the run of its old head, because a merge
-# reads the new head alone.
+# A push to a branch other than `main`, or to a pull request, cancels the run of its old head,
+# because a merge reads the new head alone.
 # A manual run gives no `- push` check, so it does not cancel the push run. Every other run has a group
-# of its own, so no run of `main`, `dev` or a tag replaces another. ADR 0220.
+# of its own, so no run of `main` or of a tag replaces another. ADR 0220.
 concurrency:
-  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/dev-'))) && github.ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'))) && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -27,10 +35,11 @@ jobs:
     # The name carries the event, so the ruleset of `main` can require the push check by a name that
     # a skipped pull-request run never carries. ADR 0220.
     name: Aqua - ${{ github.event_name }}
-    # A pull request from `dev*` or `agents/**` in this repository skips this job. The push to that
-    # branch runs it, and its check shows on the head commit of the pull request. ADR 0220.
+    # A pull request from a branch of the push filter in this repository skips this job.
+    # The push to that branch runs it, and its check shows on the head commit of the pull
+    # request. ADR 0220.
     if: >-
-      github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !((startsWith(github.head_ref, 'dev') && !contains(github.head_ref, '/')) || startsWith(github.head_ref, 'agents/'))
+      github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !((!contains(github.head_ref, '/') && (startsWith(github.head_ref, 'feat-') || startsWith(github.head_ref, 'fix-') || startsWith(github.head_ref, 'perf-') || startsWith(github.head_ref, 'docs-') || startsWith(github.head_ref, 'tool-') || startsWith(github.head_ref, 'sweep-') || startsWith(github.head_ref, 'map-') || startsWith(github.head_ref, 'dev-'))) || startsWith(github.head_ref, 'agents/'))
     runs-on: ubuntu-latest
     steps:
       - uses: julia-actions/setup-julia@latest

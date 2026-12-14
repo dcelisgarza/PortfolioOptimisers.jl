@@ -13,8 +13,8 @@
 #     code_health/gate_stamp.sh check                   the pre-push guard of .pre-commit-config.yaml
 #
 # The landing base is the branch the worktree lands on (ADR 0240): origin/main for a branch of its
-# own, or the shared branch, such as origin/dev. `base <ref>` stores it in the git directory
-# of the worktree, and it defaults to origin/main.
+# own, or the branch below it in a stack, of the pull request it joins, or of its map. `base <ref>`
+# stores it in the git directory of the worktree, and it defaults to origin/main.
 #
 # A gate measures a tree: the merge-base of the branch with the landing base, plus the branch. When
 # a sibling commit lands on the base and the branch rebases onto it, the tree changes, and a gate
@@ -68,20 +68,24 @@
 # `doctest-files` for a scoped run and `doctest` for the full run of `--all`.
 #
 # Stamps live in the git directory of the worktree, so each worktree has its own and none is
-# committed. The guard acts only in a worktree under `.claude/worktrees/`, where parallel sessions
-# work. The checkout of the maintainer records and checks nothing.
+# committed. The guard acts in each checkout. The checkout of the maintainer records and checks
+# nothing once the config names its top directory. Run this once in that checkout:
+#
+#     git config --add gate-stamp.skipCheckout "$(git rev-parse --show-toplevel)"
 #
 # Environment:
 #   GATE_STAMP_REF       the ref a gate is measured against. Default: the landing base, which
 #                        is origin/main when `base` stored none.
 #   GATE_STAMP_BRANCH    the globs, split on spaces, of the remote branches the guard protects,
-#                        the branches of ADR 0240. Default: refs/heads/dev refs/heads/dev-*, and
-#                        refs/heads/agents/*, the prefix until 2026-11-23.
+#                        the branches of ADR 0240. Default: refs/heads/<prefix>-* for each prefix
+#                        of BRANCH_PREFIXES in lands_on.sh, and refs/heads/agents/*, the prefix
+#                        until 2026-11-23.
 #   GATE_STAMP_REQUIRED  the gates a push that changes src/ or ext/ needs. Default:
 #                        "jet size complexity perf doctest coverage". The tests set it empty.
 #   GATE_STAMP_CENSUS    empty turns off the demand for the prose censuses. Default: on. The
 #                        tests set it empty, except the test of that demand.
-#   GATE_STAMP_FORCE     any value acts outside .claude/worktrees/ too. The tests use it.
+#   GATE_STAMP_FORCE     any value acts also in a checkout that opts out, and on GitHub Actions.
+#                        The tests use it.
 #   PRE_COMMIT_TO_REF, PRE_COMMIT_REMOTE_BRANCH
 #                        set by pre-commit for a pre-push hook: the pushed tip and the branch
 #                        pushed to.
@@ -111,11 +115,15 @@ fi
 required=${GATE_STAMP_REQUIRED-jet size complexity perf doctest coverage}
 census=${GATE_STAMP_CENSUS-on}
 
+# The guard acts in each checkout, unless `gate-stamp.skipCheckout` names its top directory. A test
+# of the path `.claude/worktrees/` missed each session worktree beside `main/` of a bare clone
+# (#2774), where every checkout is a linked worktree. A flag in the worktree config does not hold:
+# `git worktree add` copies that config into the worktree it makes. A run of GitHub Actions records
+# nothing, as before.
 acts() {
-    case "$top" in
-    */.claude/worktrees/*) return 0 ;;
-    esac
-    [ -n "${GATE_STAMP_FORCE:-}" ]
+    [ -n "${GATE_STAMP_FORCE:-}" ] && return 0
+    [ "${GITHUB_ACTIONS:-}" = true ] && return 1
+    ! git config --get-all gate-stamp.skipCheckout 2>/dev/null | grep -Fxq -- "$top"
 }
 
 # Print the lines of the file "$1", one `<gate> TAB ...` line per gate, without the gates named in
@@ -161,9 +169,21 @@ waive() {
     printf '%s\n' "$next" | sed '/^$/d' >"$waivers"
 }
 
+# The default globs of GATE_STAMP_BRANCH: one for each prefix of BRANCH_PREFIXES in lands_on.sh,
+# which owns the list. The two scripts each define `main`, so this one reads the line and does not
+# source the other.
+protected_branches() {
+    local prefixes prefix globs=""
+    prefixes=$(sed -n "s/^readonly BRANCH_PREFIXES='\(.*\)'\$/\1/p" "$here/lands_on.sh")
+    for prefix in $prefixes; do
+        globs+="refs/heads/$prefix-* "
+    done
+    echo "${globs}refs/heads/agents/*"
+}
+
 # Print the landing base, or store a new one. The landing base is the branch the worktree lands on
-# (ADR 0240): `origin/main` for a branch of its own, `origin/dev`, `origin/dev-sweep` or
-# `origin/dev-<feature>` for a shared branch. Every stamp and every check reads it.
+# (ADR 0240): `origin/main` for a branch of its own, and `origin/<branch>` for the branch below it
+# in a stack, of the pull request it joins, or of its map. Every stamp and every check reads it.
 landing_base() {
     if [ $# -eq 0 ]; then
         echo "$ref"
@@ -431,10 +451,10 @@ moved_files() {
 #
 # The tip that counts is the tip of the landing base. On a branch of its own, the base is the branch
 # the pull request merges into, and not the remote tip of the pushed branch, which its first push
-# does not have. On a shared branch, the base is the shared branch itself.
+# does not have. On the branch of another pull request or of a map, the base is that branch.
 check() {
     acts || return 0
-    local protected=${GATE_STAMP_BRANCH:-refs/heads/dev refs/heads/dev-* refs/heads/agents/*}
+    local protected=${GATE_STAMP_BRANCH:-$(protected_branches)}
     if [ -n "${PRE_COMMIT_REMOTE_BRANCH:-}" ]; then
         local glob globs hit_branch=0
         # `read -a` splits the list on spaces and expands no pathname. Each glob is unquoted in
@@ -447,19 +467,6 @@ check() {
             esac
         done
         [ "$hit_branch" = 1 ] || return 0
-        # A push to a shared branch, `dev` or `dev-sweep`, measures against it. A worktree with
-        # another landing base measured a tree that this push does not land on.
-        local shared=${PRE_COMMIT_REMOTE_BRANCH#refs/heads/}
-        case "$shared" in
-        dev | dev-sweep)
-            if [ "$ref" != "origin/$shared" ]; then
-                echo "This push lands on $shared, and the landing base is $ref. Run"
-                echo "  code_health/gate_stamp.sh base origin/$shared"
-                echo "then rebase onto origin/$shared, and run the gates again."
-                return 1
-            fi
-            ;;
-        esac
     fi
     local from to
     from=$(git rev-parse "$ref")
