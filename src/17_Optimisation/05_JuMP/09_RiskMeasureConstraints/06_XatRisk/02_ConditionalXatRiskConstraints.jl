@@ -312,7 +312,7 @@ Where:
   - $(math_dict[:T])
   - ``q_{t}``: The weight of observation ``t`` over the sum of the observation weights, ``1/T`` when there are none.
   - ``\\hat{r}_{t}``: Entry ``t`` of `series`.
-  - ``\\boldsymbol{A}_{t}``: Row ``t`` of `ambiguity`, ``N \\times 1``.
+  - ``\\mathbf{A}``: The matrix `ambiguity`, ``T \\times N``, with row ``t`` written ``\\boldsymbol{A}_{t}``, ``N \\times 1``.
   - $(math_dict[:w_port])
 
 # JuMP formulation
