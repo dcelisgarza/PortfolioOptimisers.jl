@@ -269,12 +269,13 @@ This section owns what the queue adds.
 The queue session of #2780 waited in many calls of five minutes for a coverage run and for a JET
 run, and it had no other work to start. A wait that long lets the prompt cache go cold, and each
 later call then costs more. The maintainer ruled: "if it's waiting for too long on something it
-should finish up what it can or do a handover". This adds § 7.5 and § 7.6. § 7.2 and § 7.4 stay.
+should finish up what it can or do a handover". This adds § 7.5. § 7.2 and § 7.4 stay, and § 7.5
+adds a third point of a handover to the two of § 7.2.
 
 ### 7.5 The wait
 
-A **wait** is the time while a test run, a JET run, a subagent or an answer of the maintainer
-decides the next step of every row that the session holds.
+A **wait** is the time while the next step of a row needs the end of a test run, a JET run or a
+subagent, or an answer of the maintainer.
 
 1. **Fill the wait.** While a run or a subagent runs, the session does the next step that does not
    depend on it. The order is: a step of another row, the body of a review, a build that fits the
