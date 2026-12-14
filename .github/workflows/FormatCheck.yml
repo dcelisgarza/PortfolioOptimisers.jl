@@ -7,27 +7,36 @@ on:
   push:
     branches:
       - main
-      - dev*
+      # The prefixes of BRANCH_PREFIXES in code_health/lands_on.sh (ADR 0240).
+      - feat-*
+      - fix-*
+      - perf-*
+      - docs-*
+      - tool-*
+      - sweep-*
+      - map-*
+      - dev-*
       - agents/**
     tags: ["*"]
   pull_request:
 
 concurrency:
   # Skip intermediate builds: always.
-  # Cancel intermediate builds: only of a pull request or of a `dev-` branch, whose new head
-  # has runs of its own. ADR 0220.
+  # Cancel intermediate builds: only of a pull request or of a branch other than `main`, whose
+  # new head has runs of its own. ADR 0220.
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') || startsWith(github.ref, 'refs/heads/dev-') }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') || (startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') }}
 
 jobs:
   build:
     # The name carries the event, so the ruleset of `main` can require the push check by a name that
     # a skipped pull-request run never carries. ADR 0220.
     name: Format check - ${{ github.event_name }}
-    # A pull request from `dev*` or `agents/**` in this repository skips this job. The push to that
-    # branch runs it, and its check shows on the head commit of the pull request. ADR 0220.
+    # A pull request from a branch of the push filter in this repository skips this job.
+    # The push to that branch runs it, and its check shows on the head commit of the pull
+    # request. ADR 0220.
     if: >-
-      github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !((startsWith(github.head_ref, 'dev') && !contains(github.head_ref, '/')) || startsWith(github.head_ref, 'agents/'))
+      github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !((!contains(github.head_ref, '/') && (startsWith(github.head_ref, 'feat-') || startsWith(github.head_ref, 'fix-') || startsWith(github.head_ref, 'perf-') || startsWith(github.head_ref, 'docs-') || startsWith(github.head_ref, 'tool-') || startsWith(github.head_ref, 'sweep-') || startsWith(github.head_ref, 'map-') || startsWith(github.head_ref, 'dev-'))) || startsWith(github.head_ref, 'agents/'))
     runs-on: ubuntu-latest
     steps:
       - uses: julia-actions/setup-julia@latest

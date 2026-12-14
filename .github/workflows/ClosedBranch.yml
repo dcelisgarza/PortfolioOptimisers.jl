@@ -4,9 +4,9 @@ name: Closed branch
 # about three hours, and the runs of three merged branches held slots while 31 runs waited. The push
 # to `main` tests the tree of the merge, so the runs of the branch tell nothing more.
 #
-# `dev` is not a branch of one pull request, and its runs stay. `dev-sweep` is not one either, but
-# it is a `dev-` branch, so the close of its batch pull request cancels its runs. A newer push
-# cancels them too (ADR 0220), and the push to `main` tests the tree of the batch.
+# `main` is the only long-lived branch (ADR 0240), so each other branch of this repository is the
+# branch of a pull request, also a map or a batch of the sweep. A newer push cancels the runs of an
+# old head too (ADR 0220).
 
 on:
   pull_request:
@@ -19,7 +19,7 @@ permissions:
 jobs:
   cancel:
     name: Cancel the runs of the closed branch
-    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'dev-')
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Cancel each push run that is queued or in progress

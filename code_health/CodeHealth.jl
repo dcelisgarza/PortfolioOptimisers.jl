@@ -1228,8 +1228,8 @@ end
 Each path that an open issue of `issues` names, that is not in `paths`, and that is a row of work
 that did not land in `root` yet, with the branch or the worktree that holds the row.
 
-A branch from `main` is older than `dev`, and each of two branches is older than the other, so an
-issue that one branch filed for its new file names no row of the other branch. Such a title is
+Each of two open branches holds work that the other does not, so an issue that one branch filed
+for its new file names no row of the other branch. Such a title is
 correct, and a refusal of it stopped every session but one (#2261).
 
 **A path that the history of `HEAD` held is not returned.** The file moved or left here, so the

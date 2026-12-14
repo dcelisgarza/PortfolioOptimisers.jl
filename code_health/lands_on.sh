@@ -10,19 +10,20 @@
 #
 #     own branch                  a branch from origin/main, and a pull request of its own
 #     own branch after <target>   the same, and the work starts when <target> is on main
-#     dev                         the shared branch
-#     dev after <target>          the same, and the work starts when dev holds <target>
-#     sweep                       the shared branch dev-sweep, for a sweep sub-issue of #404
-#     sweep after <target>        the same, and the work starts when dev-sweep holds <target>
 #     same branch #<pr>           the head branch of an open pull request
 #     stacked on <target>         a branch from the head of <target>, and a layer of its stack
 #     map #<map>                  the branch of a map that lands as a whole
-#     one branch dev-<feature>    the line of such a map itself
+#     one branch map-<map>-<name> the line of such a map itself
 #     each ticket                 the line of a map whose tickets have a route each
 #     no code                     a decision, a measurement or a research ticket that lands nothing
 #
-# <target> is `#<pr>`, or `dev-<feature>` while that branch has no pull request. The reason for the
-# route goes below the line. Backticks around a value do not count.
+# <target> is `#<pr>`, or the name of a branch while that branch has no pull request. The reason
+# for the route goes below the line. Backticks around a value do not count.
+#
+# `main` is the only long-lived branch (GitHub Flow, ADR 0240). The prefix of a branch name says
+# what the branch does, and BRANCH_PREFIXES lists the prefixes. `dev-` is the old prefix, and it
+# stays while a branch of that name is open. The push filter of each workflow of ADR 0220, its
+# condition, and the guard of `gate_stamp.sh` read the same list. `test_76` compares them.
 #
 # `.github/workflows/Route.yml` runs `issue` and `pr`, and a session runs them by hand. Exit codes:
 # 0 the line holds, 1 it does not, 2 a wrong call, 3 the body has no line.
@@ -41,16 +42,12 @@ bad() {
     return 1
 }
 
-readonly TARGET='(#[0-9]+|dev-[A-Za-z0-9][A-Za-z0-9._-]*)'
-
-# The branch of a shared route: `dev` -> dev, `sweep` -> dev-sweep.
-shared_branch() {
-    case "$1" in
-    dev) echo dev ;;
-    sweep) echo dev-sweep ;;
-    *) return 1 ;;
-    esac
-}
+# The prefixes of a branch that runs the workflows on push, each one followed by `-`: a feature, a
+# defect, a performance change, the docs alone, the tooling, a batch of the sweep of #404, a map,
+# and the old prefix. A `research-` branch runs no workflow and does not merge, so it is not here.
+readonly BRANCH_PREFIXES='feat fix perf docs tool sweep map dev'
+readonly BRANCH="(${BRANCH_PREFIXES// /|})-[A-Za-z0-9][A-Za-z0-9._-]*"
+readonly TARGET="(#[0-9]+|$BRANCH)"
 
 # Print `<route> TAB <target>` of the body on standard input. Return 3 when it has no line.
 parse() {
@@ -66,15 +63,15 @@ parse() {
     fi
     value=$(printf '%s' "$lines" |
         sed -E 's/^\*\*Lands on:\*\*[[:space:]]*//; s/[[:space:]]+$//; s/[[:space:]]+/ /g')
-    if [[ $value =~ ^(own\ branch|dev|sweep)$ ]]; then
+    if [[ $value =~ ^own\ branch$ ]]; then
         printf '%s\t\n' "$value"
-    elif [[ $value =~ ^(own\ branch|dev|sweep)\ after\ $TARGET$ ]]; then
-        printf '%s\t%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    elif [[ $value =~ ^own\ branch\ after\ $TARGET$ ]]; then
+        printf 'own branch\t%s\n' "${BASH_REMATCH[1]}"
     elif [[ $value =~ ^stacked\ on\ $TARGET$ ]]; then
         printf 'stacked on\t%s\n' "${BASH_REMATCH[1]}"
     elif [[ $value =~ ^(same\ branch|map)\ (#[0-9]+)$ ]]; then
         printf '%s\t%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
-    elif [[ $value =~ ^one\ branch\ (dev-[A-Za-z0-9][A-Za-z0-9._-]*)$ ]]; then
+    elif [[ $value =~ ^one\ branch\ ((map|dev)-[A-Za-z0-9][A-Za-z0-9._-]*)$ ]]; then
         printf 'one branch\t%s\n' "${BASH_REMATCH[1]}"
     elif [[ $value =~ ^(each\ ticket|no\ code)$ ]]; then
         printf '%s\t\n' "$value"
@@ -83,7 +80,7 @@ parse() {
     fi
 }
 
-# `#<n>` -> `open <head>`, `merged <head>`, `closed <head>`. A `dev-` branch -> the same for its newest
+# `#<n>` -> `open <head>`, `merged <head>`, `closed <head>`. A branch -> the same for its newest
 # pull request. With no pull request it is `open <branch>`, or `gone <branch>` when origin does not
 # have it. The pull request comes first, because a merge does not delete the branch.
 target_state() {
@@ -107,37 +104,31 @@ target_state() {
 }
 
 check_issue() {
-    local n=$1 parsed route target title body state path rc=0 known
+    local n=$1 parsed route target title body state path rc=0
     title=$(gh issue view "$n" --json title --jq .title </dev/null) || return 1
     # Not a pipe into `parse`, which reads a failure of `gh` as a body with no line.
     body=$(gh issue view "$n" --json body --jq .body </dev/null) || return 1
     parsed=$(parse <<<"$body") || return $?
     IFS=$'\t' read -r route target <<<"$parsed"
     case "$route" in
-    "stacked on" | "same branch" | "own branch" | dev | sweep)
+    "stacked on" | "same branch" | "own branch")
         if [ -n "$target" ]; then
             state=$(target_state "$target") || return 1
             case "$route ${state%% *}" in
             *" open") ;;
-            "own branch merged" | "own branch gone" | "dev merged" | "dev gone") ;;
-            "sweep merged" | "sweep gone") ;;
+            "own branch merged" | "own branch gone") ;;
             *) bad "#$n says \`$route $target\`, and $target is ${state%% *}. Pick the route again." || rc=1 ;;
             esac
         fi
         ;;
     esac
-    # A file that a title names, such as that of a sweep sub-issue, must be where the shared branch
-    # can get it. A job merges `main` into each shared branch.
-    if [[ $route =~ ^(dev|sweep)$ ]] && [ -z "$target" ]; then
-        local branch
-        branch=$(shared_branch "$route")
+    # The file of a sweep sub-issue, which its title names, must be on `main`, where a new branch
+    # starts. The title of another issue can name a file that the work adds.
+    if [ "$route" = "own branch" ] && [ -z "$target" ] && [[ $title == Sweep\ * ]]; then
         while read -r path; do
             [ -n "$path" ] || continue
-            known=no
-            git cat-file -e "origin/$branch:$path" 2>/dev/null && known=yes
-            git cat-file -e "origin/main:$path" 2>/dev/null && known=yes
-            [ "$known" = yes ] ||
-                bad "#$n lands on \`$route\`, and neither $branch nor main has \`$path\`. Write \`$route after <target>\`." ||
+            git cat-file -e "origin/main:$path" 2>/dev/null ||
+                bad "#$n lands on \`own branch\`, and main has no \`$path\`. Write \`own branch after <target>\`." ||
                 rc=1
         done < <(grep -oE '(src|ext)/[A-Za-z0-9_/.-]+\.jl' <<<"$title" || true)
     fi
@@ -169,10 +160,6 @@ pr_agrees() {
     "same branch")
         [ "#$pr" = "$target" ] || bad "the route is \`same branch $target\`, and this is #$pr."
         ;;
-    dev | sweep)
-        [ "$head" = "$(shared_branch "$route")" ] ||
-            bad "the route is \`$route\`, and the head is \`$head\`, not \`$(shared_branch "$route")\`."
-        ;;
     *) return 0 ;;
     esac
 }
@@ -182,8 +169,6 @@ check_pr() {
     head=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .head.ref </dev/null)
     base=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq .base.ref </dev/null)
     body=$(gh api "repos/{owner}/{repo}/pulls/$pr" --jq '.body // ""' </dev/null)
-    # The batch of a shared branch holds many issues, and its own rule is the filing of each one.
-    case "$head" in dev | dev-sweep) return 0 ;; esac
     # GitHub links a closing keyword only when the base is the default branch, so an upper layer of
     # a stack has no linked issue. The keyword in the body is read instead.
     for n in $(grep -oiE '\b(close[sd]?|fix(e[sd])?|resolve[sd]?):? #[0-9]+' <<<"$body" |

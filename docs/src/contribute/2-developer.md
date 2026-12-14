@@ -140,16 +140,13 @@ Each issue states its route in a `**Lands on:**` line, and every pull request me
 | True when | `**Lands on:**` | Branch |
 | :---------- | :---------------- | :------- |
 | A decision, a measurement or a research ticket | `no code` | none |
-| Not a sweep sub-issue, not an issue that a sweep ticket or the review of `dev-sweep` found, and the review of an open pull request or the work on it found the issue, or that pull request is wrong or incomplete without the work, makes the defect, makes it worse or makes it reachable, or adds or changes what the work edits | `same branch #<pr>` | the head branch of the pull request |
-| The work needs code that only an open pull request has, and it is a review of its own | `stacked on #<pr>` | `dev-<feature>`, a layer above that pull request |
-| As the row above, but the work can wait for the merge | `sweep after #<pr>`, `dev after #<pr>`, `own branch after #<pr>` | as below, when the merge is there |
-| A ticket of a map whose tickets make sense on `main` only together | `map #<map>` | `dev-<feature>`, one pull request for the map |
-| An issue that a sweep ticket, the review of `dev-sweep` or the review of a merged pull request found | `own branch` | `dev-<feature>`, with its own pull request |
-| A sweep sub-issue of #404, and `dev-sweep` or `main` has the file | `sweep` | `dev-sweep`, which the maintainer merges as a batch |
-| An ergonomics change, a small performance fix, an unusual composition bug or a docs fix, and `dev` or `main` has the code | `dev` | `dev`, which the maintainer merges as a batch |
-| Anything else that lands, such as a standalone feature or an important correctness fix | `own branch` | `dev-<feature>`, with its own pull request |
+| Not a sweep sub-issue, not an issue that a sweep ticket or the review of a sweep branch found, and the review of an open pull request or the work on it found the issue, or that pull request is wrong or incomplete without the work, makes the defect, makes it worse or makes it reachable, or adds or changes what the work edits | `same branch #<pr>` | the head branch of the pull request |
+| The work needs code that only an open pull request has, and it is a review of its own | `stacked on #<pr>` | `<prefix>-<feature>`, a layer above that pull request |
+| As the row above, but the work can wait for the merge | `own branch after #<pr>` | as below, when the merge is there |
+| A ticket of a map whose tickets make sense on `main` only together | `map #<map>` | `map-<map>-<name>`, one pull request for the map |
+| Anything else that lands: a feature, a fix, a performance change, a docs change, a sweep sub-issue of #404, or an issue that a sweep ticket or the review of a merged pull request found | `own branch` | `<prefix>-<feature>`, with its own pull request. A batch of the sweep tickets of one child map shares one branch, `sweep-<map>-<name>` |
 
-The maintainer can name another route for an issue. For a pull request whose head is `dev`, a row that names the pull request gives `dev`, and for one whose head is `dev-sweep`, it gives `sweep`. `code_health/lands_on.sh` checks the line, and the workflow `Route` gives each issue a label for its route.
+The maintainer can name another route for an issue. `code_health/lands_on.sh` checks the line, and the workflow `Route` gives each issue a label for its route.
 
 A pull request is **standalone** when its base is `main`. It is a **layer** when its base is the branch of another pull request. GitHub then shows the diff of the layer alone, applies the rules of `main` to it, and merges the layers from the bottom up. A stack has three layers at most. The `land-work` skill under `.claude/skills/` gives the steps.
 
@@ -157,9 +154,10 @@ A review of each pull request is recorded by `code_health/review_stamp.sh`, as a
 
 The other rules of a change are these:
 
-- Name a branch for its feature, with the prefix `dev-`, for example `dev-concentration-limit`. A branch that holds research alone can take the prefix `research-`. It gets no push checks, and it does not merge into `main`.
-- A push to a branch of this repository runs the full CI, and the pull request shows those checks. A merge into `main` waits for them (ADR 0220).
-- A branch of a fork gets no push checks in this repository, so its pull request cannot merge. The maintainer pushes the branch of a fork to a `dev-` branch here, and the pull request from that branch merges.
+- `main` is the only long-lived branch (GitHub Flow). A release is a tag on `main`.
+- Name a branch for its feature, with a prefix that says what the branch does, for example `feat-concentration-limit`: `feat-` for a feature or an ergonomics change, `fix-` for the fix of a defect, `perf-` for a performance change, `docs-` for the docs alone, `tool-` for CI and tooling, `sweep-<map>-` for a batch of the sweep tickets of a child map, and `map-<map>-` for the branch of a map. A branch that holds research alone can take the prefix `research-`. It gets no push checks, and it does not merge into `main`.
+- A push to a branch of this repository with one of these prefixes runs the full CI, and the pull request shows those checks. A merge into `main` waits for them (ADR 0220). A branch with another name gets no push checks, so its pull request cannot merge.
+- A branch of a fork gets no push checks in this repository, so its pull request cannot merge. The maintainer pushes the branch of a fork to a branch here with one of these prefixes, and the pull request from that branch merges.
 - The base of a pull request need not be current. Rebase only when GitHub shows a conflict with `main`.
 - Name the issue in the commit message, as `Fix #<issue>: …`. A pull request of its own also writes `Closes #<issue>` in its body, so that the pull request links the issue.
 - Close the issue when the push that holds the last part of its fix reaches the remote branch, with `gh issue close <issue> --comment "Fixed in <sha> on <branch>."`. Do not wait for the merge into `main`. A commit of a part of the work names `Part of #<issue>: …`, and the issue stays open.

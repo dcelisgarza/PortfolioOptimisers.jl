@@ -153,3 +153,23 @@ The queue held 31 runs, and the runs of three merged branches and of an old head
 
 Item 1 replaces two sentences of ADR 0240, and item 5 adds a step to it. The amendment of ADR 0240 on
 the runs of an old head names them.
+
+## Amendment (2026-12-14, GitHub Flow)
+
+`main` is the only long-lived branch now, and the prefix of a branch name says what the branch does
+(#2772, the amendment of ADR 0240 of the same day).
+
+1. **The push filter.** The filter `dev*` is replaced by one glob for each prefix of
+   `BRANCH_PREFIXES` in `code_health/lands_on.sh`: `feat-*`, `fix-*`, `perf-*`, `docs-*`, `tool-*`,
+   `sweep-*`, `map-*`, and `dev-*` while an open branch has that prefix. The condition of each job
+   names the same prefixes, and a filter of the base of a pull request does too.
+   `test/test_76_gate_tooling.jl` compares each list with `BRANCH_PREFIXES`. A filter of each name
+   was rejected: a bot pushes its branch with `GITHUB_TOKEN`, which starts no workflow, and the
+   condition would then skip each check of its pull request.
+2. **The runs of an old head.** A newer push to each branch other than `main` cancels the runs of
+   the old head. This replaces the test on `refs/heads/dev-` of item 1 of the amendment of
+   2026-11-24. Each commit of `main` and each tag keep their runs.
+3. **The close of a pull request.** `ClosedBranch.yml` cancels the push runs of each branch of this
+   repository whose pull request closes, not of a `dev-` branch alone.
+4. **No sync.** `SyncDev.yml` is removed, because no branch follows `main`. This replaces item 5 of
+   the amendment of 2026-11-24.

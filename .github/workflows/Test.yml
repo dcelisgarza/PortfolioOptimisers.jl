@@ -4,7 +4,15 @@ on:
   push:
     branches:
       - main
-      - dev*
+      # The prefixes of BRANCH_PREFIXES in code_health/lands_on.sh (ADR 0240).
+      - feat-*
+      - fix-*
+      - perf-*
+      - docs-*
+      - tool-*
+      - sweep-*
+      - map-*
+      - dev-*
       - agents/**
     tags: ["*"]
   workflow_dispatch:
@@ -13,11 +21,12 @@ on:
 permissions:
   contents: read
 
-# A push to a `dev-` branch cancels the run of its old head, because a merge reads the new head alone.
+# A push to a branch other than `main` cancels the run of its old head, because a merge reads the
+# new head alone.
 # A manual run gives no `- push` check, so it does not cancel the push run. Every other run has a group
-# of its own, so no run of `main`, `dev` or a tag replaces another. ADR 0220.
+# of its own, so no run of `main` or of a tag replaces another. ADR 0220.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/dev-') && github.ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:

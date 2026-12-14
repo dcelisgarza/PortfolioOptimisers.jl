@@ -1,4 +1,4 @@
-# The test files, or test sets, that are red on `dev` for a reason an OPEN issue records.
+# The test files, or test sets, that are red on `main` for a reason an OPEN issue records.
 #
 # Two programs read this file, through `test/known_red.jl`:
 #

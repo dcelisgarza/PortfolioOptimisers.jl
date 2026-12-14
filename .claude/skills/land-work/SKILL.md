@@ -18,34 +18,38 @@ Go on when it prints the route. When it refuses, correct the line. When it exits
 
 | Route | Start the worktree at | Landing base | Push to |
 | --- | --- | --- | --- |
-| `own branch` | `origin/main` | none to store | `dev-<feature>` |
-| `own branch after <target>` | `origin/main`, when `main` has `<target>` | none to store | `dev-<feature>` |
-| `stacked on <target>` | the head branch of `<target>` | `origin/<that branch>` | `dev-<feature>` |
+| `own branch` | `origin/main` | none to store | `<prefix>-<feature>` |
+| `own branch after <target>` | `origin/main`, when `main` has `<target>` | none to store | `<prefix>-<feature>` |
+| `stacked on <target>` | the head branch of `<target>` | `origin/<that branch>` | `<prefix>-<feature>` |
 | `same branch #<pr>` | the head branch of `#<pr>` | `origin/<that branch>` | that branch |
-| `dev`, `dev after <target>` | `origin/dev`, when it has `<target>` | `origin/dev` | `dev` |
-| `sweep`, `sweep after <target>` | `origin/dev-sweep`, when it has `<target>` | `origin/dev-sweep` | `dev-sweep` |
 | `map #<map>` | the branch that the map names | `origin/<that branch>` | that branch |
 
-A new worktree can start at `origin/dev`. Reset it to the second column before the first edit.
+`main` is the only long-lived branch (GitHub Flow). A new worktree starts at `origin/main`. Reset
+it to the second column before the first edit.
 Store a landing base with `bash code_health/gate_stamp.sh base origin/<branch>`, so that the gates
-measure against it. The name of a branch holds no `/`, because the push filter `dev*` matches none,
-and the pull request then gets no checks.
+measure against it. `CLAUDE.md` § *Parallel sessions* gives the `<prefix>` of a branch name. The
+push filter of each workflow names the prefixes of `BRANCH_PREFIXES` in `code_health/lands_on.sh`
+alone, and no name with a `/`. A branch with another name gets no push run, and its pull request
+then gets no checks.
 
-`same branch`, `dev`, `sweep` and `map` are **shared branches**. Commit, rebase onto the remote
-branch, and push as a fast-forward. An `own branch` is yours until its pull request has a
-`same branch` issue. When `origin` has no `dev` or no `dev-sweep`, make it with
-`git push origin origin/main:refs/heads/<branch>`, and open its draft pull request into `main`.
+`same branch` and `map` are **shared branches**, and so is the branch of a sweep batch. Commit,
+rebase onto the remote branch, and push as a fast-forward. An `own branch` is yours until its pull
+request has a `same branch` issue.
 
-`dev-sweep` holds the sweep tickets of #404 alone. A defect that a sweep session finds gets an issue
-with `own branch`, also when it is small, and its fix stays out of the sweep commit.
+## A sweep batch
+
+A sweep ticket of #404 lands on `own branch`. A session that takes several tickets of one child map
+puts them on one branch from `origin/main`, `sweep-<map>-<name>`, with one pull request that closes
+each of them, so that the batch is one review. The branch holds the sweep alone. A defect that a
+sweep session finds gets an issue with `own branch`, also when it is small, and its fix stays out of
+the sweep commit.
 
 ## Open the pull request
 
 1. Push, and close the issue when the push holds the last part of its fix (`CLAUDE.md` § *Repo
    etiquette*).
 2. Open one pull request, with the body of the `pr` skill and `Closes #<issue>`. The base is `main`,
-   or the branch below in a stack. A `dev`, `sweep` or `map` route has one draft pull request for
-   the branch.
+   or the branch below in a stack. A `map` route has one draft pull request for the branch.
 3. Check it with `bash code_health/lands_on.sh pr <number>`. The check `Route` runs the same script.
 4. Keep the pull request to one feature or one fix. A pull request that needs a ruling of the
    maintainer stays a draft.
@@ -71,7 +75,7 @@ run takes about three hours.
    with `--force-with-lease=<branch>:<sha>`, where `<sha>` is the remote head that you rebased. All
    worktrees share `refs/remotes`, so the lease without the sha passes after a fetch by another
    session, and it deletes a `same branch` commit. Force-push a layer of your own stack alone, and
-   never `dev`, `dev-sweep` or the branch of a map.
+   never a branch that other sessions share.
 4. Keep the history of a stack linear: rebase the bottom layer onto `main`, then each layer above it,
    and merge `main` into none. Each rebased layer runs the CI again, so rebase when a conflict or a
    review asks for it, and not at each move of `main`.
@@ -89,8 +93,8 @@ and `CODING_STANDARDS.md`, not the conclusion of the author. It does these steps
 2. Check each row of `CODING_STANDARDS.md` that says review. A row with a check in CI needs no
    reader.
 3. Fix each defect on the branch, or file an issue. Leave none. An issue that the review finds
-   takes row B of the ladder, `same branch #<pr>` on a `dev-<feature>` head, and the pull request
-   waits for it. On the `dev-sweep` pull request it takes `own branch`, by row F.
+   takes row B of the ladder, `same branch #<pr>`, and the pull request waits for it. On the pull
+   request of a sweep batch it takes `own branch`, by row F.
 4. Fold the migration notes. First apply the bullet *A bug fix is not a break* of
    `.github/instructions/julia-source-code.instructions.md` § *A design is chosen by the standing
    test*: write a page of `docs/src/next_release/` for each bug fix that it gives a page, and
@@ -153,7 +157,6 @@ and never push to `main`. Open the pull request, and stop.
 
 - **A standalone pull request.** A rebase is necessary only when GitHub shows a conflict.
 - **A stack.** The maintainer merges it from the bottom up.
-- **`dev` and `dev-sweep`.** The maintainer merges each as a batch.
 - **A map.** The session that lands the last ticket marks the pull request ready, and it is then a
   standalone pull request.
 

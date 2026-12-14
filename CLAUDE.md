@@ -33,40 +33,53 @@ cannot already name. Do not read the whole file. It holds about 250k characters.
   | | True when | `**Lands on:**` |
   | --- | --- | --- |
   | A | A decision, a measurement or a research ticket that lands nothing | `no code` |
-  | B | Not a sweep sub-issue, not an issue that a sweep ticket or the review of `dev-sweep` found, and the review of an open pull request or the work on it found the issue, or that pull request is wrong or incomplete without the work, makes the defect, makes it worse or makes it reachable, or adds or changes what the work edits | `same branch #<pr>` |
+  | B | Not a sweep sub-issue, not an issue that a sweep ticket or the review of a sweep branch found, and the review of an open pull request or the work on it found the issue, or that pull request is wrong or incomplete without the work, makes the defect, makes it worse or makes it reachable, or adds or changes what the work edits | `same branch #<pr>` |
   | C | The work needs code that only an open pull request has, it is a review of its own, and it starts now | `stacked on #<pr>` |
-  | D | As row C, but the work can wait for the merge | `sweep after #<pr>` for a sweep sub-issue, `dev after #<pr>` for the kinds of row H, else `own branch after #<pr>` |
+  | D | As row C, but the work can wait for the merge | `own branch after #<pr>` |
   | E | A ticket of a map whose tickets make sense on `main` only together | `map #<map>` |
-  | F | An issue that a sweep ticket, the review of `dev-sweep` or the review of a merged pull request found | `own branch` |
-  | G | A sweep sub-issue of #404, the map #2410 included, and `dev-sweep` or `main` has the file that it sweeps | `sweep` |
-  | H | An ergonomics change, a small performance fix, an unusual composition bug or a docs fix, and `dev` or `main` has the code that it changes | `dev` |
-  | I | Anything else that lands: a standalone feature, an important correctness fix, a large performance fix | `own branch` |
+  | F | Anything else that lands: a feature, a fix, a performance change, a docs change, a sweep sub-issue of #404, or an issue that a sweep ticket or the review of a merged pull request found | `own branch` |
 
-  Write `dev-<feature>` in place of `#<pr>` while that branch has no pull request. The value ends the
-  line, and the reason goes below it. For a pull request whose head is `dev`, rows B to D give `dev`,
-  and for one whose head is `dev-sweep`, they give `sweep`.
-  A map issue holds `one branch dev-<feature>` or `each ticket`.
-  `bash code_health/lands_on.sh issue <number>` checks the line.
+  Write the name of the branch in place of `#<pr>` while that branch has no pull request. The value
+  ends the line, and the reason goes below it. A map issue holds `one branch map-<map>-<name>` or
+  `each ticket`. `bash code_health/lands_on.sh issue <number>` checks the line.
+- **`main` is the only long-lived branch** (GitHub Flow, ADR 0240). Each issue, or each group of
+  related issues, gets a short branch from `main` and one pull request. A release is a tag on
+  `main`.
 - **One session can fix several issues whose files are related, on one branch**, when the fixes
   read better together. Issues that say `own branch` then share one pull request, which closes
-  each of them. Two sessions on one branch work one after the other.
+  each of them. Two sessions on one branch work one after the other. A batch of the sweep tickets
+  of one child map shares one branch and one pull request, so that the batch is one review.
 - **Load the `land-work` skill before the first edit of work that lands**, and before you open,
   stack or review a pull request. It holds the branch, the base and the push of each route.
 - **Never merge a pull request into `main`, and never turn on auto-merge.** Open it, and stop. The
   maintainer merges it after a review.
-- **Name a branch for its feature**, with the prefix `dev-`, for example
-  `dev-concentration-limit`. A branch that holds research alone can take the prefix `research-`,
-  which runs no CI and does not merge.
+- **Name a branch for its feature, with a prefix that says what the branch does**, for example
+  `feat-concentration-limit`:
+
+  | Prefix | The branch holds |
+  | --- | --- |
+  | `feat-` | a feature, or an ergonomics change |
+  | `fix-` | the fix of a defect |
+  | `perf-` | a performance change |
+  | `docs-` | a change of the docs alone |
+  | `tool-` | a change of CI, `code_health/`, a skill, `CLAUDE.md` or the landing rules |
+  | `sweep-<map>-` | a batch of the sweep tickets of the child map `<map>` |
+  | `map-<map>-` | the branch of a map |
+  | `research-` | research alone, which runs no CI and does not merge |
+
+  `BRANCH_PREFIXES` in `code_health/lands_on.sh` lists the prefixes that run CI, and the push filter
+  of each workflow names them. A branch with another prefix gets no checks. A name holds no `/`. An
+  open branch with the old prefix `dev-` keeps its name until it merges.
 - **Work in your own worktree.** Create it with the `EnterWorktree` tool before your first edit, and
   reset it to the base of the route.
   Leave with `ExitWorktree` `remove`. When `git status --short` is empty and
   `git branch -r --contains HEAD` lists the remote branch that you pushed to, pass
   `discard_changes: true`.
-- **Never force-push `dev`, `dev-sweep` or the branch of a map.** Only the session that owns a
-  stack force-pushes its layers.
-- **A change to `CLAUDE.md`, to a skill or to the landing rules lands on `own branch`.** Sessions
-  read these files from `main`, `dev` and `dev-sweep`, and a job merges `main` into `dev` and
-  into `dev-sweep`.
+- **Never force-push a branch that other sessions share**: the branch of a map, of a sweep batch,
+  or of a pull request that a `same branch` issue joins. Only the session that owns a stack
+  force-pushes its layers.
+- **A change to `CLAUDE.md`, to a skill or to the landing rules lands on `own branch`**, with the
+  prefix `tool-`. Sessions read these files from `main`.
 - **Never commit a change you did not make.** Check `git status`, and stage the files you edited
   by name, never with `git add -A`.
 - **Do not edit a file at the same time as another session.** The session that finishes last
@@ -115,8 +128,8 @@ cannot already name. Do not read the whole file. It holds about 250k characters.
   not make it. Name the work that found it in the issue, and name the issue in the pull request,
   the commit or the report of that work. Write its `**Lands on:**` line (§ *Parallel sessions*).
 - **A defect that you find on a sweep ticket gets an issue and its own branch, also when it is
-  small.** `dev-sweep` holds the sweep alone, and a fix waits for no sweep batch. Keep the fix out
-  of the sweep commit.
+  small.** A sweep branch holds the sweep alone, and a fix waits for no sweep batch. Keep the fix
+  out of the sweep commit.
 - **A name or an interface that a library precedent settles is not the maintainer's decision**,
   and a breaking change is not either (`.github/instructions/julia-source-code.instructions.md`
   § *A design is chosen by the standing test*). A case that the same mechanism reaches belongs to

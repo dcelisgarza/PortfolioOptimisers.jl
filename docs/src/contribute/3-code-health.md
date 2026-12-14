@@ -221,7 +221,7 @@ with its row (#2714).
 
 ## [Scope a check to a branch](@id code_health_scope)
 
-A baseline can lag `dev`. When another commit raised a number and did not record it, a plain
+A baseline can lag `main`. When another commit raised a number and did not record it, a plain
 `check` on your branch reports that row too, and you cannot tell it from your own. Every entry
 script therefore takes one of two scopes after its verb.
 

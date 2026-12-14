@@ -281,8 +281,11 @@ Read before you start:
 
 `CODING_STANDARDS.md` is the map. Open it first when you do not know which file governs the change.
 
+A batch of the sweep tickets of one child map shares one branch from `main`,
+`sweep-<map>-<name>`, and one pull request, as the `land-work` skill states.
+
 A defect that you find in this file gets an issue of its own, with `**Lands on:** own branch`.
-Keep its fix out of the sweep commit, because `dev-sweep` holds the sweep alone.
+Keep its fix out of the sweep commit, because a sweep branch holds the sweep alone.
 """
 
 function title_of(c::Candidate)
@@ -294,36 +297,34 @@ number_or_dash(x) = x === nothing ? "—" : string(x)
 """
     landing_of(path, after; root = CodeHealth.REPO_ROOT) -> String
 
-The route of ADR 0240 for the sweep sub-issue of `path`. A sweep ticket lands on the shared branch
-`dev-sweep`, which holds the sweep alone. Its route is `sweep` when `dev-sweep` has the file, or
-`main` has it, because a job merges `main` into `dev-sweep`.
+The route of ADR 0240 for the sweep sub-issue of `path`. A sweep ticket lands on a branch from
+`main`, which a batch of tickets of its child map can share. Its route is `own branch` when `main`
+has the file.
 
-A file that neither has is on the branch of open work, and a session that takes the ticket on
-`dev-sweep` finds no file. The route is then `sweep after <after>`, with the pull request or the
-branch that `--after` names. Twelve sub-issues of one day were filed with no wait for such a file.
-With no `--after` the plan is refused. In a root that has neither ref, such as a fixture tree, the
-route is `sweep`.
+A file that `main` does not have is on the branch of open work, and a session that takes the ticket
+finds no file. The route is then `own branch after <after>`, with the pull request or the branch
+that `--after` names. Twelve sub-issues of one day were filed with no wait for such a file. With no
+`--after` the plan is refused. In a root that has no `origin/main`, such as a fixture tree, the
+route is `own branch`.
 """
 function landing_of(path::AbstractString, after::AbstractString;
                     root = CodeHealth.REPO_ROOT)
     holds(args...) = CodeHealth.git_output([args...]; root) !== nothing
-    refs = [r
-            for r in ("origin/dev-sweep", "origin/main")
-            if holds("rev-parse", "--verify", r)]
-    if isempty(refs) || any(r -> holds("cat-file", "-e", "$r:$path"), refs)
-        return "sweep"
+    if !holds("rev-parse", "--verify", "origin/main") ||
+       holds("cat-file", "-e", "origin/main:$path")
+        return "own branch"
     end
     if isempty(after)
-        error("Neither `origin/dev-sweep` nor `origin/main` has `$path`, so its sweep ticket ",
-              "must wait for the work that adds it. Run `git fetch origin`, and run this again. ",
-              "If it refuses again, run it with `--after '#<pr>'`, or with ",
-              "`--after dev-<feature>` while the branch has no pull request.")
+        error("`origin/main` has no `$path`, so its sweep ticket must wait for the work that ",
+              "adds it. Run `git fetch origin`, and run this again. If it refuses again, run it ",
+              "with `--after '#<pr>'`, or with `--after <branch>` while the branch has no pull ",
+              "request.")
     end
-    return "sweep after $after"
+    return "own branch after $after"
 end
 
 """
-    body_of(candidate, commit; landing = "sweep") -> String
+    body_of(candidate, commit; landing = "own branch") -> String
 
 The sub-issue of ADR 0084. It mirrors the child map that owns it, one file wide: the
 `**Lands on:**` line of ADR 0240, the fixed `ROUTING` block, a Destination naming the file and its measured row, the six conditions of #404
@@ -338,7 +339,8 @@ at #404 without copying a rule.
 **Nothing here is ever machine-read.** The safeguard reads the title, and every other fact a later
 run needs comes from a committed file or from the tracker's own metadata.
 """
-function body_of(c::Candidate, commit::AbstractString; landing::AbstractString = "sweep")
+function body_of(c::Candidate, commit::AbstractString;
+                 landing::AbstractString = "own branch")
     io = IOBuffer()
     println(io, "**Lands on:** ", landing, "\n")
     println(io, ROUTING)
@@ -485,6 +487,13 @@ struct Options
     after::String
 end
 
+"""
+The `<target>` of `own branch after <target>`, as `code_health/lands_on.sh` reads it: `#<pr>`, or a
+branch whose prefix is one of `BRANCH_PREFIXES` there. `test/test_76_gate_tooling.jl` compares the
+two lists.
+"""
+const AFTER_TARGET = r"^(#\d+|(feat|fix|perf|docs|tool|sweep|map|dev)-[A-Za-z0-9][A-Za-z0-9._-]*)$"
+
 const USAGE = """
 usage: sweep_triage.jl --maps <tsv> [--existing <tsv>] [--out <dir>] [--file <path>]... [--after <target>]
        sweep_triage.jl --fetch [--out <dir>] [--file <path>]... [--after <target>]
@@ -494,9 +503,8 @@ usage: sweep_triage.jl --maps <tsv> [--existing <tsv>] [--out <dir>] [--file <pa
   --out <dir>       the plan directory. Default: code_health/_sweep.
   --fetch           run `code_health/sweep_issues.sh dump` first, and read what it wrote.
   --file <path>     plan this path whatever the state of its child map. Repeatable.
-  --after <target>  `#<pr>` or `dev-<feature>`, the work that adds a file that neither `dev-sweep`
-                    nor `main` has. The route of its ticket is then `sweep after <target>`
-                    (ADR 0240).
+  --after <target>  `#<pr>` or a branch, the work that adds a file that `main` does not have.
+                    The route of its ticket is then `own branch after <target>` (ADR 0240).
 """
 
 """
@@ -540,8 +548,8 @@ function parse_options(args)
     if isempty(maps) && !(fetch)
         error(USAGE)
     end
-    if !(isempty(after)) && !(occursin(r"^(#\d+|dev-[A-Za-z0-9][A-Za-z0-9._-]*)$", after))
-        error("`--after` takes `#<pr>` or `dev-<feature>`, not `$after`.\n\n", USAGE)
+    if !(isempty(after)) && !(occursin(AFTER_TARGET, after))
+        error("`--after` takes `#<pr>` or a branch, not `$after`.\n\n", USAGE)
     end
     return Options(maps, existing, out, fetch, files, after)
 end
