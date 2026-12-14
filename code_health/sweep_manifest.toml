@@ -467,7 +467,7 @@
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/04_KurtosisConstraints.jl" = { map = 11, units = 6, algorithm = 3, swept = true, bindings = ["cokurtosis_spectrum", "get_chol_or_Gkt_pm", "get_kt_Akt_pm", "set_kurtosis_risk!", "set_risk_constraints!", "set_risk_constraints!"] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/05_NegativeSkewnessConstraints.jl" = { map = 11, units = 3, swept = false }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/01_XatRiskConstraints.jl" = { map = 11, units = 9, swept = false }
-"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl" = { map = 11, units = 7, swept = false }
+"src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/02_ConditionalXatRiskConstraints.jl" = { map = 11, units = 9, swept = false }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/03_EntropicXatRiskConstraints.jl" = { map = 11, units = 3, swept = false }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/04_RelativisticXatRiskConstraints.jl" = { map = 11, units = 3, algorithm = 3, swept = true, bindings = ["set_relativistic_risk_constraints!", "set_risk_constraints!", "set_risk_constraints!"] }
 "src/17_Optimisation/05_JuMP/09_RiskMeasureConstraints/06_XatRisk/05_PowerNormXatRiskConstraints.jl" = { map = 11, units = 3, swept = false }
