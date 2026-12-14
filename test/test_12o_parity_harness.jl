@@ -1416,7 +1416,7 @@ end
                                                exponentiate = true), r)),
              ("MaxReturn", "SmallDefault", rds, r -> descriptor(MaxReturn(), r)),
              ("MaxReturn", "SmallW5", rds, r -> descriptor(MaxReturn(; window = 5), r)),
-             ("RollingMaximum", "SmallW2", rds,
+             ("RollingMax", "SmallW2", rds,
               r -> descriptor(RollingMaximum(; window = 2), r))]
     rolling = ("RollingMomentum", "Reversal", "RollingLogReturn")
     for (unit, case, rd, f) in cases
