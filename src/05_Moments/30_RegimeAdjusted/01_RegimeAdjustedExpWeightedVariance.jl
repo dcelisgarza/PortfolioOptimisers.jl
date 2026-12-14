@@ -465,7 +465,7 @@ with `regime_decay`. The report scales each variance by the square of
 A `regime_method` of `nothing` turns the adjustment off. No regime state advances, so the
 multiplier stays at one, and the estimator is the plain exponentially weighted recursion. A
 consumer that reads a volatility, and not a risk figure that the regime scales, needs this form.
-[`EWVolatility`](@ref) is that consumer in the library.
+[`ExpWeightedVolatility`](@ref) is that consumer in the library.
 
 Under `debias = ExactDebias()`, the default, the estimator divides `z²` by the bias that the
 inverse of an estimated variance puts in the moment that the method reads. It does not score an

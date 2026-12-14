@@ -8,9 +8,9 @@ Description = "OWA risk measures (a), private API of PortfolioOptimisers.jl: Abs
 AbstractOrderedWeightsArrayEstimator
 AbstractOrderedWeightsArrayAlgorithm
 SquaredOrderedWeightsArrayAlgorithm
-UnionAllSOCRiskExpr
-UnionSOCRiskExpr
-UnionRSOCSOCRiskExpr
+UnionAllSOCRiskExpression
+UnionSOCRiskExpression
+UnionRSOCSOCRiskExpression
 EntropyFormulation
 OWA_Func_VecNum
 OrderedWeightsArrayFormulation

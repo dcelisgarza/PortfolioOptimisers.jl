@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Estimates the covariance of a short window as a rank-one matrix along the principal direction of its price relatives.
 
-[lai2020spolc](@citet) define the estimate for short-term portfolio optimisation, where the window holds a few observations of many assets. The matrix is positive semidefinite and singular, so it has no Cholesky factor. A consumer reads it as a quadratic form, as [`Variance`](@ref) does under [`QuadRiskExpr`](@ref).
+[lai2020spolc](@citet) define the estimate for short-term portfolio optimisation, where the window holds a few observations of many assets. The matrix is positive semidefinite and singular, so it has no Cholesky factor. A consumer reads it as a quadratic form, as [`Variance`](@ref) does under [`QuadraticRiskExpression`](@ref).
 
 # Mathematical definition
 
@@ -74,7 +74,7 @@ RankOneCovariance
   - [`AbstractCovarianceEstimator`](@ref)
   - [`ShortTermLossControlPortfolio`](@ref): the programme that reads the estimate.
   - [`Variance`](@ref)
-  - [`QuadRiskExpr`](@ref)
+  - [`QuadraticRiskExpression`](@ref)
 
 # References
 

@@ -301,7 +301,7 @@ end
             n > 20 && continue
             X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
             rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
-            cle = ClustersEstimator(; alg = HClustAlgorithm(; linkage = l))
+            cle = ClustersEstimator(; alg = HierarchicalClusteringAlgorithm(; linkage = l))
             clr = clusterise(cle, X)
             Hr = lnk_rows(H, n, s)[1, :]
             order = Int.(Hr[1:n])
@@ -378,8 +378,8 @@ end
         Clustering.orderbranches_r!(b)
         @test (a.mleft, a.mright, a.heights) == (b.mleft, b.mright, b.heights)
     end
-    @test HClustAlgorithm().linkage === WardLinkage()
-    @test_throws TypeError HClustAlgorithm(; linkage = :ward)
+    @test HierarchicalClusteringAlgorithm().linkage === WardLinkage()
+    @test_throws TypeError HierarchicalClusteringAlgorithm(; linkage = :ward)
 end
 
 # A primitive Lance-Williams clustering, the O(N^3) reference of check 7: merge the closest pair,
@@ -484,7 +484,7 @@ end
                  -1 -1 0.2]
     @test cor(Xz)[1, 2] == 0
     cle(l) = ClustersEstimator(; de = Distance(; alg = LogDistance()),
-                               alg = HClustAlgorithm(; linkage = l))
+                               alg = HierarchicalClusteringAlgorithm(; linkage = l))
     w = clusterise(cle(WeightedLinkage()), Xz)
     a = clusterise(cle(AverageLinkage()), Xz)
     # One finite merge, then the merge at `Inf`, as `Clustering.hclust` gives for UPGMA. The
@@ -590,7 +590,7 @@ end
                                                                     "max_step_fraction" =>
                                                                         0.85))))
     # The strict solves state the variance as a quadratic objective. Under the default
-    # `SquaredSOCRiskExpr`, Clarabel minimises the square of a cone variable: at 1e-12 it stops
+    # `SquaredSOCRiskExpression`, Clarabel minimises the square of a cone variable: at 1e-12 it stops
     # 3.9e-6 from the exact optimum (7.7e-6 under the flags of CI), at 1e-13 1.9e-6, and at
     # 1e-14 it stalls at ALMOST_OPTIMAL in most solves, on 2026-12-04. Clarabel takes a
     # quadratic objective natively, and that form at 1e-12 meets the optimum to 1.1e-7, so the
@@ -601,7 +601,7 @@ end
     # which made the bounds below read NaN. So both solvers take an ALMOST_OPTIMAL point, and
     # the bounds against the exact optimum judge it.
     almost = (; allow_local = true, allow_almost = true)
-    mrt = MeanRisk(; r = Variance(; alg = QuadRiskExpr()),
+    mrt = MeanRisk(; r = Variance(; alg = QuadraticRiskExpression()),
                    opt = JuMPOptimiser(;
                                        slv = [Solver(; name = :t12,
                                                      solver = Clarabel.Optimizer,
@@ -615,7 +615,9 @@ end
     for n in (10, 20), s in 0:4, k in (2, 3)
         X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
         rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
-        cle = ClustersEstimator(; alg = HClustAlgorithm(; linkage = WardLinkage()),
+        cle = ClustersEstimator(;
+                                alg = HierarchicalClusteringAlgorithm(;
+                                                                      linkage = WardLinkage()),
                                 onc = OptimalNumberClusters(; alg = k))
         wd = optimise(NestedClustered(; cle = cle, opti = mrd, opto = mrd), rd)
         wt = optimise(NestedClustered(; cle = cle, opti = mrt, opto = mrt), rd)
@@ -719,7 +721,8 @@ end
             n > 20 && continue
             X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
             rd = ReturnsResult(; nx = ["a$i" for i in 1:n], X = X)
-            cle = ClustersEstimator(; alg = HClustAlgorithm(; linkage = l), onc = onc)
+            cle = ClustersEstimator(; alg = HierarchicalClusteringAlgorithm(; linkage = l),
+                                    onc = onc)
             w = optimise(HierarchicalEqualRiskContribution(; cle = cle), rd).w
             wo = lnk_rows(HE, n, s)
             wo = wo[wo[:, 1] .== li, 2:(1 + n)][1, :]
@@ -749,7 +752,7 @@ end
         for s in 0:9
             D = lnk_distance(50, s, nothing, D50)
             cle = ClustersEstimator(; de = PrecomputedDistance(; D = D),
-                                    alg = HClustAlgorithm(; linkage = l))
+                                    alg = HierarchicalClusteringAlgorithm(; linkage = l))
             clr = clusterise(cle, D)
             Z = lnk_rows(Zs, 50, s)
             @test lnk_sets(clr.res.merges) == lnk_sets(Z, 50)
@@ -812,7 +815,7 @@ end
     NK = parity_load("OptimalNumberClusters", "Corr", "NcoK")
     links = (SingleLinkage(), CompleteLinkage(), AverageLinkage(), WardLinkage(),
              WeightedLinkage(), CentroidLinkage(), MedianLinkage())
-    stated(l, k) = ClustersEstimator(; alg = HClustAlgorithm(; linkage = l),
+    stated(l, k) = ClustersEstimator(; alg = HierarchicalClusteringAlgorithm(; linkage = l),
                                      onc = OptimalNumberClusters(; max_k = k, alg = k))
     herc = zeros(length(links))
     hercs = zeros(Int, length(links))
@@ -855,7 +858,7 @@ end
     # The strict solves state the variance as a quadratic objective and take an ALMOST_OPTIMAL
     # point, as in check 11, which states why.
     almost = (; allow_local = true, allow_almost = true)
-    mrt = MeanRisk(; r = Variance(; alg = QuadRiskExpr()),
+    mrt = MeanRisk(; r = Variance(; alg = QuadraticRiskExpression()),
                    opt = JuMPOptimiser(;
                                        slv = [Solver(; name = :t12,
                                                      solver = Clarabel.Optimizer,

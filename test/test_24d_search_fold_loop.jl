@@ -734,9 +734,8 @@ The fixture is the online fold loop's, because the identities are structural.
         l1 = po.parse_lens("opt.l1")
         kcv = KFold(; n = 4)
         kcvr = split(kcv, rd)
-        for (sca, f) in
-            ((SumScalariser(), sum), (MaxScalariser(), maximum), (MedianValue(), median),
-             (minimum, minimum))
+        for (sca, f) in ((SumScalariser(), sum), (MaximumScalariser(), maximum),
+                         (MedianValue(), median), (minimum, minimum))
             res = search_cross_validation(mr,
                                           gs(kcv, jgrid; r = rv, r_sca = sca,
                                              train_score = true), rd)
@@ -751,7 +750,7 @@ The fixture is the online fold loop's, because the identities are structural.
         # of each path.
         ccv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)
         res = search_cross_validation(mr,
-                                      gs(ccv, jgrid; r = rv, r_sca = MaxScalariser(),
+                                      gs(ccv, jgrid; r = rv, r_sca = MaximumScalariser(),
                                          train_score = true, ex = FLoops.SequentialEx()),
                                       rd)
         for (i, val) in enumerate(jgrid[1][2])
@@ -766,7 +765,7 @@ The fixture is the online fold loop's, because the identities are structural.
         for cv in (kcv, ccv)
             a = search_cross_validation(mr, gs(cv, jgrid; train_score = true), rd)
             b = search_cross_validation(mr,
-                                        gs(cv, jgrid; r_sca = MaxScalariser(),
+                                        gs(cv, jgrid; r_sca = MaximumScalariser(),
                                            train_score = true), rd)
             @test a.test_scores == b.test_scores
             @test a.train_scores == b.train_scores
@@ -777,22 +776,22 @@ The fixture is the online fold loop's, because the identities are structural.
         rr = search_cross_validation(mr,
                                      RandomisedSearchCrossValidation(rgrid; cv = kcv,
                                                                      r = rv,
-                                                                     r_sca = MaxScalariser(),
+                                                                     r_sca = MaximumScalariser(),
                                                                      n_iter = 2, seed = 3),
                                      rd)
         rg = search_cross_validation(mr,
                                      gs(kcv, [["opt.l1" => [v[1]]] for v in rr.val_grid];
-                                        r = rv, r_sca = MaxScalariser()), rd)
+                                        r = rv, r_sca = MaximumScalariser()), rd)
         @test rr.test_scores == rg.test_scores
         # The reduction is the field `r_sca`, so both constructors refuse it in `kwargs`.
         for err in (try
-                        GridSearchCrossValidation(jgrid; kwargs = (; sca = MaxScalariser()))
+                        GridSearchCrossValidation(jgrid; kwargs = (; sca = MaximumScalariser()))
                         nothing
                     catch e
                         e
                     end,
                     try
-                        RandomisedSearchCrossValidation(rgrid; kwargs = (; sca = MaxScalariser()))
+                        RandomisedSearchCrossValidation(rgrid; kwargs = (; sca = MaximumScalariser()))
                         nothing
                     catch e
                         e
@@ -806,7 +805,7 @@ The fixture is the online fold loop's, because the identities are structural.
         Xt = view(rd.X, kcvr.train_idx[1], :)
         @test po.oriented_score(nothing, r, fit) == -expected_risk(r, fit)
         @test po.oriented_score(SumScalariser(), r, fit, Xt) == -expected_risk(r, fit, Xt)
-        @test po.oriented_score(MaxScalariser(), rv, fit) ==
+        @test po.oriented_score(MaximumScalariser(), rv, fit) ==
               max(-expected_risk(rv[1], fit), expected_risk(rv[2], fit))
         @test po.oriented_score(MedianValue(), rv, fit, Xt) ==
               median([-expected_risk(rv[1], fit, Xt), expected_risk(rv[2], fit, Xt)])
@@ -833,8 +832,8 @@ The fixture is the online fold loop's, because the identities are structural.
         # The hand formula: scale each scorer, then reduce the values of each candidate.
         scored = [2 .* means(S), worst(S)]
         for (sca, f) in
-            ((nothing, sum), (SumScalariser(), sum), (MaxScalariser(), maximum),
-             (MinScalariser(), minimum), (MeanValue(), mean), (minimum, minimum))
+            ((nothing, sum), (SumScalariser(), sum), (MaximumScalariser(), maximum),
+             (MinimumScalariser(), minimum), (MeanValue(), mean), (minimum, minimum))
             res = srch(; scorer = [HighestMeanScore(; scale = 2.0), worst], s_sca = sca)
             hand = [f(getindex.(scored, j)) for j in axes(S, 2)]
             @test res.test_scores == S
@@ -850,7 +849,7 @@ The fixture is the online fold loop's, because the identities are structural.
         # One scorer: `s_sca` and the scale are inert, alone or in a vector of one at
         # scale one. A function that gives the column means does the job of the type.
         for kw in ((; scorer = HighestMeanScore(; scale = -3.0)),
-                   (; scorer = hms, s_sca = MaxScalariser()), (; scorer = [hms]),
+                   (; scorer = hms, s_sca = MaximumScalariser()), (; scorer = [hms]),
                    (; scorer = X -> vec(mean(X; dims = 1))))
             res = srch(; kw...)
             @test res.rank_idx == a.rank_idx && res.rank_scores == a.rank_scores
@@ -872,7 +871,7 @@ The fixture is the online fold loop's, because the identities are structural.
                                                                  [hms, X -> [1.0]], S, 1)
         # A reduction that gives NaN is refused, and the error names `s_sca`.
         err = try
-            po.finite_candidate_order(nothing, StdValue(), [hms], S, 1)
+            po.finite_candidate_order(nothing, StandardDeviationValue(), [hms], S, 1)
             nothing
         catch e
             e
@@ -890,9 +889,9 @@ The fixture is the online fold loop's, because the identities are structural.
         # The constructors: a mixed literal is narrowed, an empty vector and a member that
         # is not a scorer are refused, and a non-finite scale is refused.
         for est in (GridSearchCrossValidation, RandomisedSearchCrossValidation)
-            e = est(wbgrid; scorer = Any[hms, worst], s_sca = MaxScalariser())
+            e = est(wbgrid; scorer = Any[hms, worst], s_sca = MaximumScalariser())
             @test eltype(e.scorer) === Union{typeof(worst), typeof(hms)}
-            @test e.s_sca === MaxScalariser()
+            @test e.s_sca === MaximumScalariser()
             @test isnothing(est(wbgrid).s_sca)
             @test_throws IsEmptyError est(wbgrid; scorer = Any[])
             @test_throws ArgumentError est(wbgrid; scorer = Any[hms, 1])
@@ -906,13 +905,13 @@ The fixture is the online fold loop's, because the identities are structural.
         rr = search_cross_validation(hrp,
                                      RandomisedSearchCrossValidation(wbgrid; cv = kcv,
                                                                      r = r, scorer = sv,
-                                                                     s_sca = MaxScalariser(),
+                                                                     s_sca = MaximumScalariser(),
                                                                      n_best = 2, n_iter = 2,
                                                                      seed = 3), rd)
         rg = search_cross_validation(hrp,
                                      gs(kcv, [["opt.wb" => [v[1]]] for v in rr.val_grid];
-                                        scorer = sv, s_sca = MaxScalariser(), n_best = 2),
-                                     rd)
+                                        scorer = sv, s_sca = MaximumScalariser(),
+                                        n_best = 2), rd)
         @test rr.rank_idx == rg.rank_idx && rr.rank_scores == rg.rank_scores
     end
 
@@ -1126,9 +1125,9 @@ The fixture is the online fold loop's, because the identities are structural.
         # The table of ADR 0234: one candidate, two measures, three folds.
         S1 = reshape([3.0, 0.0, 0.0], 3, 1)
         S2 = reshape([0.0, 2.0, 1.0], 3, 1)
-        @test po.finite_candidate_order(MaxScalariser(), nothing, hms, max.(S1, S2), 1) ==
-              ([1], [2.0])
-        @test po.finite_candidate_order(PerCandidate(MaxScalariser()), nothing, hms,
+        @test po.finite_candidate_order(MaximumScalariser(), nothing, hms, max.(S1, S2),
+                                        1) == ([1], [2.0])
+        @test po.finite_candidate_order(PerCandidate(MaximumScalariser()), nothing, hms,
                                         [S1, S2], 1) == ([1], [1.0])
 
         # The search: the matrices of `EachValue`, and one ranking by the combination of
@@ -1136,9 +1135,8 @@ The fixture is the online fold loop's, because the identities are structural.
         ccv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)
         for cv in (kcv, ccv)
             ev = srch(cv; r = rv, r_sca = EachValue(), train_score = true)
-            for (sca, f) in
-                ((nothing, sum), (MaxScalariser(), maximum), (MinScalariser(), minimum),
-                 (MeanValue(), mean), (minimum, minimum))
+            for (sca, f) in ((nothing, sum), (MaximumScalariser(), maximum),
+                             (MinimumScalariser(), minimum), (MeanValue(), mean), (minimum, minimum))
                 pc = srch(cv; r = rv, r_sca = PerCandidate(sca), train_score = true)
                 hand = [f([means(S)[j] for S in ev.test_scores])
                         for j in axes(ev.test_scores[1], 2)]
@@ -1163,12 +1161,12 @@ The fixture is the online fold loop's, because the identities are structural.
         byscorer = [[maximum(means(S)[j] for S in Ss) for j in axes(Ss[1], 2)],
                     [maximum(worst(S)[j] for S in Ss) for j in axes(Ss[1], 2)]]
         hand = max.(2 .* byscorer[1], byscorer[2])
-        res = srch(; r = rv, r_sca = PerCandidate(MaxScalariser()), scorer = sv,
-                   s_sca = MaxScalariser())
+        res = srch(; r = rv, r_sca = PerCandidate(MaximumScalariser()), scorer = sv,
+                   s_sca = MaximumScalariser())
         @test res.rank_idx == sortperm(hand; rev = true)[1:3]
         @test res.rank_scores ≈ hand[res.rank_idx]
         # `s_sca = EachValue()`: one ranking per scorer, each with its scale.
-        es = srch(; r = rv, r_sca = PerCandidate(MaxScalariser()), scorer = sv,
+        es = srch(; r = rv, r_sca = PerCandidate(MaximumScalariser()), scorer = sv,
                   s_sca = EachValue())
         @test size(es.rank_idx) == size(es.opt) == (2,)
         @test es.rank_idx[1] == sortperm(2 .* byscorer[1]; rev = true)[1:3]
@@ -1190,7 +1188,8 @@ The fixture is the online fold loop's, because the identities are structural.
         @test err isa IsNonFiniteError && occursin("PerCandidate", err.msg)
         # A combination that gives NaN is refused, and the error names `r_sca`.
         err = try
-            po.finite_candidate_order(PerCandidate(StdValue()), nothing, hms, [A], 1)
+            po.finite_candidate_order(PerCandidate(StandardDeviationValue()), nothing, hms,
+                                      [A], 1)
             nothing
         catch e
             e
@@ -1224,24 +1223,24 @@ The fixture is the online fold loop's, because the identities are structural.
         @test_throws ArgumentError srch(; r = rv, r_sca = PerCandidate(),
                                         scorer = [hms, fidx])
         a = srch()
-        res = srch(; r_sca = PerCandidate(MaxScalariser()))
+        res = srch(; r_sca = PerCandidate(MaximumScalariser()))
         @test res.test_scores == a.test_scores && res.rank_idx == a.rank_idx
         res = srch(; r_sca = PerCandidate(), scorer = fidx, n_best = 1)
         @test res.rank_idx == [fidx(a.test_scores)]
         # A vector of one measure: the scorer's one value, reduced by `sca`.
-        v1 = srch(; r = [r], r_sca = PerCandidate(MaxScalariser()))
+        v1 = srch(; r = [r], r_sca = PerCandidate(MaximumScalariser()))
         @test v1.test_scores == [a.test_scores] && v1.rank_idx == a.rank_idx
         @test v1.rank_scores == a.rank_scores
 
         # The randomised search and the Pipeline's search forward the rule.
         rr = search_cross_validation(hrp,
                                      RandomisedSearchCrossValidation(grid; cv = kcv, r = rv,
-                                                                     r_sca = PerCandidate(MaxScalariser()),
+                                                                     r_sca = PerCandidate(MaximumScalariser()),
                                                                      n_iter = 3, seed = 3,
                                                                      n_best = 2), rd)
         rg = search_cross_validation(hrp,
                                      gs(kcv, [["opt.wb" => [v[1]]] for v in rr.val_grid];
-                                        r = rv, r_sca = PerCandidate(MaxScalariser()),
+                                        r = rv, r_sca = PerCandidate(MaximumScalariser()),
                                         n_best = 2), rd)
         @test rr.test_scores == rg.test_scores && rr.rank_idx == rg.rank_idx
         pipe = Pipeline(; steps = (EmpiricalPrior(), hrp))
@@ -1249,9 +1248,9 @@ The fixture is the online fold loop's, because the identities are structural.
         for cv in (kcv, ccv)
             pres = search_cross_validation(pipe,
                                            gs(cv, pgrid; r = rv,
-                                              r_sca = PerCandidate(MaxScalariser()),
+                                              r_sca = PerCandidate(MaximumScalariser()),
                                               n_best = 3), rd)
-            dres = srch(cv; r = rv, r_sca = PerCandidate(MaxScalariser()))
+            dres = srch(cv; r = rv, r_sca = PerCandidate(MaximumScalariser()))
             @test all(isapprox.(pres.test_scores, dres.test_scores; atol = 1e-10))
             @test pres.rank_idx == dres.rank_idx
         end
@@ -1259,12 +1258,12 @@ The fixture is the online fold loop's, because the identities are structural.
         # The constructors. `r_sca` takes the rule, `s_sca` and the readers that need one
         # value for each sample refuse it.
         @test isnothing(PerCandidate().sca) &&
-              PerCandidate(; sca = MaxScalariser()).sca === MaxScalariser()
+              PerCandidate(; sca = MaximumScalariser()).sca === MaximumScalariser()
         @test PerCandidate(minimum).sca === minimum
         @test_throws MethodError PerCandidate(1.0)
         for est in (GridSearchCrossValidation, RandomisedSearchCrossValidation)
-            e = est(grid; r = rv, r_sca = PerCandidate(MaxScalariser()))
-            @test e.r_sca === PerCandidate(MaxScalariser())
+            e = est(grid; r = rv, r_sca = PerCandidate(MaximumScalariser()))
+            @test e.r_sca === PerCandidate(MaximumScalariser())
             @test_throws TypeError est(grid; s_sca = PerCandidate())
         end
         @test_throws TypeError NearestQuantilePrediction(; sca = PerCandidate())

@@ -364,7 +364,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         mine = [S[a, a] * S[b, b] + S[a, b]^2 for b in 1:N for a in 1:N] ./ T
         ue(alg, dc) = NormalUncertaintySet(; alg = alg, dc = dc, seed = 3, n_sim = 500)
         shape(s) = isa(s, EllipsoidalUncertaintySet) ? s.sigma : s.L * transpose(s.L)
-        for method in (ChiSqKUncertaintyAlgorithm(), NormalKUncertaintyAlgorithm()),
+        for method in (ChiSquaredKUncertaintyAlgorithm(), NormalKUncertaintyAlgorithm()),
             mk in
             ((m, d) -> EllipsoidalUncertaintySetAlgorithm(; method = m, diagonal = d),
              (m, d) -> NormBallUncertaintySetAlgorithm(; method = m, diagonal = d))

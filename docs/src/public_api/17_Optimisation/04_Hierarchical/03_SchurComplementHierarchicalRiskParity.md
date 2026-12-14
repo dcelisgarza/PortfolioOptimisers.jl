@@ -10,12 +10,12 @@ A new Schur complement algorithm subtypes `SchurComplementAlgorithm` and adds a 
 PortfolioOptimisers.SchurComplementAlgorithm
 NonMonotonicSchurComplement
 MonotonicSchurComplement
-schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParams{<:Any, <:Any, <:Any, <:NonMonotonicSchurComplement, <:Any}, gamma::Option{<:Number} = nothing)
-schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParams{<:Any, <:Any, <:Any, <:MonotonicSchurComplement, <:Any})
-SchurComplementParams
+schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:NonMonotonicSchurComplement, <:Any}, gamma::Option{<:Number} = nothing)
+schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:MonotonicSchurComplement, <:Any})
+SchurComplementParameters
 SchurComplementHierarchicalRiskParityResult
 SchurComplementHierarchicalRiskParity
-port_opt_view(sp::SchurComplementParams, i, X::MatNum, args...)
+port_opt_view(sp::SchurComplementParameters, i, X::MatNum, args...)
 factory(res::SchurComplementHierarchicalRiskParityResult, fb::Option{<:OptE_Opt_FbChain})
 port_opt_view(sh::SchurComplementHierarchicalRiskParity, i, X::MatNum, args...)
 _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any, <:Any}, rd::ReturnsResult = ReturnsResult())

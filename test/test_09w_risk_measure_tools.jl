@@ -67,12 +67,13 @@ function _bounded610(r)
                                  (;
                                   settings = RiskMeasureSettings(; rke = true, ub = 0.7,
                                                                  scale = 2.5)))
-    elseif s isa PO.MaxRiskMeasureSettings
+    elseif s isa PO.MaximisationRiskMeasureSettings
         return PO.rebuild_struct(r,
                                  (;
-                                  settings = PO.MaxRiskMeasureSettings(; rke = true,
-                                                                       lb = 0.7,
-                                                                       scale = 2.5)))
+                                  settings = PO.MaximisationRiskMeasureSettings(;
+                                                                                rke = true,
+                                                                                lb = 0.7,
+                                                                                scale = 2.5)))
     end
     return r
 end
@@ -155,7 +156,9 @@ const _changed610 = (; no_bounds = (; rm = ["settings.ub"], sk = ["settings.lb"]
                 @test isone(s)
                 @test typeof(s) === typeof(sc)
             end
-            sk = Skewness(; settings = PO.MaxRiskMeasureSettings(; lb = 0.1, scale = sc))
+            sk = Skewness(;
+                          settings = PO.MaximisationRiskMeasureSettings(; lb = 0.1,
+                                                                        scale = sc))
             for f in (no_bounds_no_risk_expr_risk_measure, unit_scale_risk_measure)
                 s = f(sk).settings.scale
                 @test isone(s)
@@ -176,8 +179,8 @@ const _changed610 = (; no_bounds = (; rm = ["settings.ub"], sk = ["settings.lb"]
         sk = Skewness()
         @test unit_scale_risk_measure(sk) === sk
         sk = Skewness(;
-                      settings = PO.MaxRiskMeasureSettings(; lb = 0.1, scale = 2.0,
-                                                           rke = false))
+                      settings = PO.MaximisationRiskMeasureSettings(; lb = 0.1, scale = 2.0,
+                                                                    rke = false))
         sk1 = unit_scale_risk_measure(sk)
         @test (sk1.settings.lb, sk1.settings.rke, sk1.settings.scale) == (0.1, false, 1.0)
     end
@@ -187,7 +190,8 @@ const _changed610 = (; no_bounds = (; rm = ["settings.ub"], sk = ["settings.lb"]
                                      settings = RiskMeasureSettings(; ub = 0.1,
                                                                     scale = 2.0)),
               MaximumDrawdown(; settings = RiskMeasureSettings(; ub = 0.2)),
-              Skewness(; settings = PO.MaxRiskMeasureSettings(; lb = 0.05)), MeanReturn()]
+              Skewness(; settings = PO.MaximisationRiskMeasureSettings(; lb = 0.05)),
+              MeanReturn()]
         @test isnothing(no_bounds_risk_measure(rs)[1].settings.ub)
         @test isnothing(no_bounds_risk_measure(rs)[3].settings.lb)
         @test no_bounds_risk_measure(rs)[1].settings.scale == 2.0

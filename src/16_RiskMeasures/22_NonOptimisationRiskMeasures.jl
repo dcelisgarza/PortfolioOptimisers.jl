@@ -527,7 +527,7 @@ deferred_slots(r::ThirdCentralMoment) = (; mu = r.mu)
     calc_moment_target(::ThirdCentralMoment{<:Any, Nothing, Nothing}, ::Any, x::VecNum)
     calc_moment_target(r::ThirdCentralMoment{<:Any, <:StatsBase.AbstractWeights, Nothing}, ::Any, x::VecNum)
     calc_moment_target(r::ThirdCentralMoment{<:Any, <:Any, <:VecNum}, w::VecNum, ::Any)
-    calc_moment_target(r::ThirdCentralMoment{<:Any, <:Any, <:VecScalar}, w::VecNum, ::Any)
+    calc_moment_target(r::ThirdCentralMoment{<:Any, <:Any, <:VectorScalar}, w::VecNum, ::Any)
     calc_moment_target(r::ThirdCentralMoment{<:Any, <:Any, <:Number}, ::Any, ::Any)
 
 Compute the centre ``\\mu`` about which [`ThirdCentralMoment`](@ref) takes its moment.
@@ -542,7 +542,7 @@ The method dispatches on the types of `r.w` and `r.mu`. Observation weights in `
   \\frac{1}{T} \\sum_{t=1}^{T} x_t & \\texttt{mu} \\text{ and } \\texttt{w} \\text{ are } \\texttt{nothing}\\,, \\\\
   \\sum_{t=1}^{T} \\omega_t x_t \\Big/ \\sum_{t=1}^{T} \\omega_t & \\texttt{mu} \\text{ is } \\texttt{nothing} \\text{ and } \\texttt{w} \\text{ holds weights}\\,, \\\\
   \\boldsymbol{w}^\\intercal \\boldsymbol{\\mu} & \\texttt{mu} \\text{ is a vector}\\,, \\\\
-  \\boldsymbol{w}^\\intercal \\boldsymbol{v} + s & \\texttt{mu} \\text{ is a } \\texttt{VecScalar}\\,, \\\\
+  \\boldsymbol{w}^\\intercal \\boldsymbol{v} + s & \\texttt{mu} \\text{ is a } \\texttt{VectorScalar}\\,, \\\\
   \\mu_0 & \\texttt{mu} \\text{ is a number}\\,.
 \\end{cases}
 \\end{align}
@@ -555,7 +555,7 @@ Where:
   - ``\\omega_t``: Observation weight of observation ``t``, from `r.w`.
   - $(math_dict[:w_port])
   - ``\\boldsymbol{\\mu}``: Vector `mu`, one centre for each asset.
-  - ``\\boldsymbol{v}``, ``s``: The fields `v` and `s` of a [`VecScalar`](@ref) `mu`.
+  - ``\\boldsymbol{v}``, ``s``: The fields `v` and `s` of a [`VectorScalar`](@ref) `mu`.
   - ``\\mu_0``: Number `mu`.
 
 # Related
@@ -574,7 +574,7 @@ end
 function calc_moment_target(r::ThirdCentralMoment{<:Any, <:Any, <:VecNum}, w::VecNum, ::Any)
     return LinearAlgebra.dot(w, r.mu)
 end
-function calc_moment_target(r::ThirdCentralMoment{<:Any, <:Any, <:VecScalar}, w::VecNum,
+function calc_moment_target(r::ThirdCentralMoment{<:Any, <:Any, <:VectorScalar}, w::VecNum,
                             ::Any)
     return LinearAlgebra.dot(w, r.mu.v) + r.mu.s
 end

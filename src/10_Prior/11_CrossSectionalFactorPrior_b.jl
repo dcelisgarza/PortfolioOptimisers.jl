@@ -1,4 +1,31 @@
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the smallest eligible asset count of an observation of a Cross-Sectional Factor Prior.
+
+The batch fit and the carry fold refuse an observation with fewer eligible assets, through [`assert_cross_sectional_coverage`](@ref). A [`FractionOf`](@ref) in `pe.minra` is a part of the `N` assets of the window, and rounds up with [`cross_sectional_least_count`](@ref).
+
+# Arguments
+
+  - `pe`: Cross-Sectional Factor Prior estimator.
+  - `K`: Number of factors on the reduced factor axis.
+  - `N`: Number of assets of the window.
+
+# Returns
+
+  - `minra::Integer`: The count that `pe.minra` gives over `N` assets, or `max(2K, 30)` when it is `nothing`.
+
+# Related
+
+  - [`CrossSectionalFactorPrior`](@ref)
+  - [`assert_cross_sectional_coverage`](@ref)
+  - [`cross_sectional_least_count`](@ref)
+"""
+function cross_sectional_minra(pe::CrossSectionalFactorPrior, K::Integer,
+                               N::Integer)::Integer
+    return isnothing(pe.minra) ? max(2 * K, 30) : cross_sectional_least_count(pe.minra, N)
+end
+"""
     cross_sectional_live_dropped(dc::Nothing, lv::AbstractVector{Bool}) -> Nothing
     cross_sectional_live_dropped(dc::AbstractMatrix{Bool}, lv::AbstractVector{Bool})
         -> BitMatrix
@@ -249,7 +276,7 @@ The method over `pr` takes the factor prior already fitted on the factors that a
   - [`cross_sectional_lift`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
-function cross_sectional_factor_moments(pe::AbstractLowOrderPriorEstimator_A_AF,
+function cross_sectional_factor_moments(pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor,
                                         f_mp::AbstractMatrixProcessingEstimator, f::MatNum,
                                         lv::AbstractVector{Bool}; strict::Bool = false,
                                         cache_reg::Bool = false,

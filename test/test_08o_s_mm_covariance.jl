@@ -2,7 +2,7 @@
 The robust covariance estimators of #2255 with a high efficiency: the S estimator
 (`SCovariance`, with the bisquare rho `BisquareRho` and the search `DetS`) and the MM estimator
 (`MMCovariance`, an S estimate and the M-step `BisquareReweighting`). The M-step also follows an
-`MCDCovariance` as a soft reweighting.
+`MinimumCovarianceDeterminant` as a soft reweighting.
 
 The reference values come from R 4.5.3 with `rrcov` 1.7-7: `CovSest` with `method = "sdet"` and
 `CovMMest` from that start, both with a tight tolerance. The drivers are in the parity folder
@@ -115,7 +115,7 @@ end
         good = setdiff(1:400, bad)
         @test srel(cov(Y), cov(clean)) > 10
         for ce in (SCovariance(; q = 0.999), MMCovariance(; q = 0.999),
-                   MCDCovariance(; rw = BisquareReweighting(), q = 0.999))
+                   MinimumCovarianceDeterminant(; rw = BisquareReweighting(), q = 0.999))
             r = StatsAPI.fit(ce, Y)
             @test srel(r.sigma, cov(clean)) < 0.15
             @test findall(r.outlier) == bad
@@ -204,8 +204,8 @@ end
         @test MMCovariance(; s = SCovariance(; q = 0.999), q = 0.99).q == 0.99
     end
     @testset "MCD with the bisquare M-step" begin
-        ce = MCDCovariance(; rw = BisquareReweighting())
-        raw = StatsAPI.fit(MCDCovariance(; rw = nothing), X)
+        ce = MinimumCovarianceDeterminant(; rw = BisquareReweighting())
+        raw = StatsAPI.fit(MinimumCovarianceDeterminant(; rw = nothing), X)
         r = StatsAPI.fit(ce, X)
         ref = POS.bisquare_mstep(BisquareReweighting(), X, raw.mu, raw.sigma, false, 0.975,
                                  nothing)
@@ -477,11 +477,11 @@ end
         T = [2.0 0.1 0.0; 0.1 1.0 0.0; 0.0 0.0 0.5]
         ce = SCovariance(;
                          alg = RobustStartS(;
-                                            ce = MCDCovariance(;
-                                                               me = SimpleExpectedReturns(),
-                                                               shr = MCDShrinkage(;
-                                                                                  tgt = T),
-                                                               ssc = nothing)))
+                                            ce = MinimumCovarianceDeterminant(;
+                                                                              me = SimpleExpectedReturns(),
+                                                                              shr = MinimumCovarianceDeterminantShrinkage(;
+                                                                                                                          tgt = T),
+                                                                              ssc = nothing)))
         @test size(POS.port_opt_view(ce, [1, 3]).alg.ce.shr.tgt) == (2, 2)
         w = POS.StatsBase.Weights(fill(1.0, 100))
         @test POS.factory(ce, w).alg.ce.me.w === w
@@ -668,8 +668,10 @@ end
         @test_throws ArgumentError MMCovariance(;
                                                 s = POS.update_online_estimator(Online(SCovariance())))
         @test_throws DomainError BisquareReweighting(; eff = 1)
-        @test_throws ArgumentError MCDCovariance(; shr = MCDShrinkage(), ssc = nothing,
-                                                 rw = BisquareReweighting())
+        @test_throws ArgumentError MinimumCovarianceDeterminant(;
+                                                                shr = MinimumCovarianceDeterminantShrinkage(),
+                                                                ssc = nothing,
+                                                                rw = BisquareReweighting())
         # The start subsets of h = (n + p + 1) ÷ 2 rows need h > p.
         @test_throws DomainError StatsAPI.fit(SCovariance(), randn(StableRNG(1), 3, 3))
         @test_throws DomainError StatsAPI.fit(MMCovariance(), randn(StableRNG(1), 3, 3))
@@ -724,7 +726,7 @@ end
         # the limit of the start with that centre (#2672). An MCD start about a fixed centre
         # fits n = p and refuses n = p - 1, an MM start reads the limit of its S estimate, and
         # a Tyler start reads the intensity bound of a fixed centre.
-        mcd_start = RobustStartS(; ce = MCDCovariance(; ssc = nothing))
+        mcd_start = RobustStartS(; ce = MinimumCovarianceDeterminant(; ssc = nothing))
         tyler_start = RobustStartS(;
                                    ce = TylerCovariance(;
                                                         shr = TylerShrinkage(;
@@ -768,7 +770,7 @@ end
             @test free != inhull
             # The shrunk MCD with intensity zero reads `nothing` and `false` apart: a given
             # centre lies off the hull of a proper subset.
-            zshr = MCDShrinkage(; intensity = 0)
+            zshr = MinimumCovarianceDeterminantShrinkage(; intensity = 0)
             @test !isnothing(POS.mcd_rows_message(zshr, 0.5, 14, 8, nothing))
             @test isnothing(POS.mcd_rows_message(zshr, 0.5, 14, 8, false))
             @test isnothing(POS.mcd_rows_message(zshr, 0.5, 14, 8, true))

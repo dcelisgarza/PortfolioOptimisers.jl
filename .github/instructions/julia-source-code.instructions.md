@@ -96,6 +96,39 @@ These three abstract hierarchies are the base of the library. A correct design k
   - Call `@define_pretty_show(TypeName)` directly after any new struct that the REPL must show in a readable form. Every estimator, algorithm and result is such a struct.
   - Declare each new name as § *A user-facing name is declared without approval* states.
 
+## A type name is spelled in full words
+
+A type name spells each of its words in full: `MinimumCovarianceDeterminant`, not
+`MCDCovariance`, and `ExpWeightedMean`, not `EWMean`.
+A function whose name starts with a capital letter and that builds a preset of a type, such as
+`ExpWeightedMomentum`, takes the words of that type. A name takes the long words that the library
+already uses for the same concept: `ValueatRisk`, `Maximum`, `Optimisation`, `Configuration`.
+The Online Selection Rule of `GLOSSARY.md` is the precedent: its struct takes the full name of the
+algorithm, and the acronym goes in the docstring (#2769).
+
+Three kinds of short form stay:
+
+- **The published name of a method.** `MMCovariance` (the MM-estimator of robust statistics),
+  `SCovariance`, `FastS`, `DetS`, `PCA`, `PPCA`, `DBHT`, `LoGo`, `KFold`, the `ARCH` family, the
+  norms `L1`, `L2`, `Lp` and `LInf`, the `JuMP` names, `PValue`, `KMeansAlgorithm`, the `MIP`
+  names and `NaNWarmup`.
+- **A name of the literature or of the mathematics that the maintainer ruled on.** `DetMCD`,
+  `FastMCD`, `GerberIQ` (Informational Quality), the HAC names such as `PerTermHacFloor`,
+  `OptimEntropyPooling`, `ExpEntropyPooling`, `H0_EntropyPooling` and its siblings, the `K`,
+  `Eps` and `Mu` symbols of the uncertainty algorithms, `ROrder`, `PreorderTreeByID` and `TopK`.
+- **The prefix `Exp` of `ExpWeightedMean` and its siblings**, the long form that the library
+  uses for "exponentially weighted".
+
+An acronym that `GLOSSARY.md` defines, such as `MCD`, `EW` or `IC`, names an exported type only
+through a `const` alias in `src/23_Aliases.jl`, and the type keeps the long name. An alias can be
+shorter than the name it replaced when it stays unambiguous, as `MCDCov` is. The aliases of
+`src/01_Base/08_TypeAliases.jl`, such as `VecNum`, name a `Union`, not a type, and keep their
+short form.
+
+`test/test_92_type_name_census.jl` gates the rule. It refuses a type name, or the name of an
+exported function that starts with a capital letter, that holds a word of its `SHORT_FORMS` list
+outside its keep list.
+
 ## Capability Catalogue (required for every new public-facing addition)
 
 The **Capability Catalogue** lists every concrete type on the Choice Surface and every exported function. It is the user-facing inventory of what the package can do (see ADR 0040).
@@ -333,7 +366,7 @@ correction, and each one names who makes it.
   `NormError` and `EvenMoment` take it.
 - **`corrected::Bool` where `Statistics` or `StatsBase` makes it.** The code passes the flag on, to
   `Statistics.std`, `Statistics.var`, `StatsBase.SimpleCovariance` or `StatsBase.varcorrection`.
-  `SimpleVariance`, `StdValue` and `VarValue` take it. Under observation weights the flag selects a
+  `SimpleVariance`, `StandardDeviationValue` and `VarianceValue` take it. Under observation weights the flag selects a
   divisor for each weight type, and no integer states that divisor.
 
 One definition never names both, and a definition that names `ddof` never calls an upstream
@@ -377,8 +410,8 @@ owns the rule.
 When several abstract subtypes share an interface, define a `const` union alias and dispatch on it:
 
 ```julia
-const AbstractLowOrderPriorEstimator_A_AF = Union{AbstractLowOrderPriorEstimator_A,
-                                                  AbstractLowOrderPriorEstimator_AF}
+const AbstractLowOrderPriorEstimator_Asset_AssetFactor = Union{AbstractLowOrderPriorEstimator_Asset,
+                                                  AbstractLowOrderPriorEstimator_AssetFactor}
 ```
 
 The alias saves a copy of each method definition. Where the members are all the subtypes of one abstract type, dispatch on that abstract type instead, as [ADR 0222](../../docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md) § *An abstract type, not a `Union` of its members* states. A union alias is a **dispatch alias**, and its docstring states what the alias groups and why the group exists. [`julia-docstrings.instructions.md`](julia-docstrings.instructions.md) § *Section Structure for Aliases* states which sections that docstring carries, and it is the Authority for that rule.

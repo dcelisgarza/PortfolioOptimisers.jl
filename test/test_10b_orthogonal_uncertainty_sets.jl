@@ -70,7 +70,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
     @testset "The constructor states its defaults and checks its two numbers" begin
         ue = OrthogonalUncertaintySet()
         @test ue.q == 0.05
-        @test isa(ue.method, ChiSqKUncertaintyAlgorithm)
+        @test isa(ue.method, ChiSquaredKUncertaintyAlgorithm)
         @test isnothing(ue.scaling)
         @test ue.kappa == 1.0
         @test isa(ue.metric, InverseIdiosyncraticVarianceMetric)
@@ -497,7 +497,7 @@ struct ProbeMatrixProcessing1955 <: PortfolioOptimisers.AbstractMatrixProcessing
         end
         @test isa(err, ArgumentError)
         @test occursin("NormalKUncertaintyAlgorithm", err.msg)
-        @test occursin("ChiSqKUncertaintyAlgorithm", err.msg)
+        @test occursin("ChiSquaredKUncertaintyAlgorithm", err.msg)
         # The covariance axis reads no radius algorithm, so it answers.
         @test isa(sigma_ucs(OrthogonalUncertaintySet(;
                                                      method = NormalKUncertaintyAlgorithm()),

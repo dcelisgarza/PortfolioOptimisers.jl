@@ -106,7 +106,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :i_smtx => "``i``: Index of a sub-group selection matrix, its position in the vector of matrices, or `1` for a single matrix. [`mip_key`](@ref) writes it into the name of each sub-group row.",#
                  # The regularisation penalties.
                  :lambda_2_reg => "``\\lambda_2``: L2 penalty coefficient, the `val` field of an [`L2Regularisation`](@ref).",#
-                 :q_l2_power => "``q``: Power of the L2 norm that the formulation penalises. It is ``1`` under [`SOCRiskExpr`](@ref), and ``2`` under [`SquaredSOCRiskExpr`](@ref), [`QuadRiskExpr`](@ref) and [`RSOCRiskExpr`](@ref).",#
+                 :q_l2_power => "``q``: Power of the L2 norm that the formulation penalises. It is ``1`` under [`SOCRiskExpression`](@ref), and ``2`` under [`SquaredSOCRiskExpression`](@ref), [`QuadraticRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref).",#
                  :lambda_p_reg => "``\\lambda_p``: Lp penalty coefficient, the `val` field of an [`LpRegularisation`](@ref) in the `lp` field of [`JuMPOptimiser`](@ref).",#
                  :so_scale => "``s_o``: Objective scale. It multiplies the objective, so a positive value leaves the argument of the optimum unchanged.",#
                  :mu_er => "``\\boldsymbol{\\mu}``: Expected returns vector ``N \\times 1``.",#
@@ -131,7 +131,7 @@ unique_key_dict!(math_dict, :math_dict,
                  :rhat_net_vec => "``\\hat{\\boldsymbol{r}}``: The net portfolio returns, ``T \\times 1``, with entries ``\\hat{r}_t``.",#
                  # The moment risk measures: the target, the deviations, the mean over the
                  # observations and the divisor of the variance estimator.
-                 :tau_moment => "``\\tau``: Moment Target, the value from which the measure measures the deviations. It is ``\\mathbb{E}[\\hat{\\boldsymbol{r}}]`` when `mu` is `nothing`, ``\\boldsymbol{\\mu}^\\intercal \\boldsymbol{w} - \\bar{F}(\\boldsymbol{w})`` when `mu` is a vector ``\\boldsymbol{\\mu}``, ``\\boldsymbol{v}^\\intercal \\boldsymbol{w} + s - \\bar{F}(\\boldsymbol{w})`` when `mu` is a [`VecScalar`](@ref) with fields ``\\boldsymbol{v}`` and ``s``, and `mu` itself when it is a number.",#
+                 :tau_moment => "``\\tau``: Moment Target, the value from which the measure measures the deviations. It is ``\\mathbb{E}[\\hat{\\boldsymbol{r}}]`` when `mu` is `nothing`, ``\\boldsymbol{\\mu}^\\intercal \\boldsymbol{w} - \\bar{F}(\\boldsymbol{w})`` when `mu` is a vector ``\\boldsymbol{\\mu}``, ``\\boldsymbol{v}^\\intercal \\boldsymbol{w} + s - \\bar{F}(\\boldsymbol{w})`` when `mu` is a [`VectorScalar`](@ref) with fields ``\\boldsymbol{v}`` and ``s``, and `mu` itself when it is a number.",#
                  :Fbar_fee_mean => "``\\bar{F}(\\boldsymbol{w})``: Mean fee per period of the portfolio, zero when `fees` is `nothing`. See [`moment_target_fees`](@ref).",#
                  :d_t_moment => "``d_t = \\hat{r}_t - \\tau``: Moment deviation of observation ``t``.",#
                  :d_t_lower => "``d_t^{-} = \\min(d_t, 0)``: Lower part of the moment deviation of observation ``t``.",#

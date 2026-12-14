@@ -353,15 +353,16 @@
                Covariance(; alg = SemiMoment(), me = SimpleExpectedReturns(; w = fw),
                           ce = GeneralCovariance(; ce = AnalyticalNonlinearShrinkage(),
                                                  w = fw)), SpearmanCovariance(),
-               KendallCovariance(), MutualInfoCovariance(),
-               MutualInfoCovariance(; bins = Knuth()),
-               MutualInfoCovariance(; bins = FreedmanDiaconis()),
-               MutualInfoCovariance(; bins = Scott()), MutualInfoCovariance(; bins = 5),
-               MutualInfoCovariance(;
-                                    ve = SimpleVariance(;
-                                                        me = SimpleExpectedReturns(;
-                                                                                   w = ew),
-                                                        corrected = false, w = ew)),
+               KendallCovariance(), MutualInformationCovariance(),
+               MutualInformationCovariance(; bins = Knuth()),
+               MutualInformationCovariance(; bins = FreedmanDiaconis()),
+               MutualInformationCovariance(; bins = Scott()),
+               MutualInformationCovariance(; bins = 5),
+               MutualInformationCovariance(;
+                                           ve = SimpleVariance(;
+                                                               me = SimpleExpectedReturns(;
+                                                                                          w = ew),
+                                                               corrected = false, w = ew)),
                DistanceCovariance(), DistanceCovariance(; w = ew),
                LowerTailDependenceCovariance(),
                GerberCovariance(; alg = Gerber0(), me = CustomValueExpectedReturns()),
@@ -716,18 +717,19 @@
                        cor(SpearmanCovariance(), rd.X'; dims = 2))
 
         ce0 = PortfolioOptimisersCovariance(;
-                                            ce = MutualInfoCovariance(; normalise = false,
-                                                                      bins = Knuth()))
+                                            ce = MutualInformationCovariance(;
+                                                                             normalise = false,
+                                                                             bins = Knuth()))
         ce = PortfolioOptimisers.factory(ce0, ew)
         @test !(ce.ce.ve === ce0.ce.ve)
         @test ce.ce.ve.w === ew
         @test ce.ce.ve.me.w === ew
         @test ce.ce.bins === ce0.ce.bins
         @test ce.ce.normalise === ce0.ce.normalise
-        @test isapprox(cov(MutualInfoCovariance(), rd.X),
-                       cov(MutualInfoCovariance(), rd.X'; dims = 2))
-        @test isapprox(cor(MutualInfoCovariance(), rd.X),
-                       cor(MutualInfoCovariance(), rd.X'; dims = 2))
+        @test isapprox(cov(MutualInformationCovariance(), rd.X),
+                       cov(MutualInformationCovariance(), rd.X'; dims = 2))
+        @test isapprox(cor(MutualInformationCovariance(), rd.X),
+                       cor(MutualInformationCovariance(), rd.X'; dims = 2))
 
         ce0 = PortfolioOptimisersCovariance(; ce = DenoiseCovariance())
         ce = PortfolioOptimisers.factory(ce0, ew)
@@ -960,7 +962,7 @@
         # general. `Gerber0` is indefinite on this sample, and `pdm` repairs it.
         rho_raw = cor(GerberCovariance(; alg = Gerber0(), pdm = nothing), Xg)
         @test minimum(eigvals(Symmetric(rho_raw))) < 0
-        rho_pdm = cor(GerberCovariance(; alg = Gerber0(), pdm = Posdef()), Xg)
+        rho_pdm = cor(GerberCovariance(; alg = Gerber0(), pdm = PositiveDefinite()), Xg)
         @test minimum(eigvals(Symmetric(rho_pdm))) >= 0
         @test !isapprox(rho_raw, rho_pdm)
 
@@ -1322,7 +1324,7 @@
     end
     # Subtypes of the three Gerber IQ rule families with no method of their own (#1878).
     struct NoMethodGerberIQScaler <: PortfolioOptimisers.GerberIQScalerEstimator end
-    struct NoMethodGerberIQEps <: PortfolioOptimisers.GerberIQEpsEstimator end
+    struct NoMethodGerberIQEps <: PortfolioOptimisers.GerberIQEpsilonEstimator end
     struct NoMethodGerberIQGamma <: PortfolioOptimisers.GerberIQGammaEstimator end
     @testset "Gerber IQ: `nothing` is the pair-mean scaler, and a subtype with no method raises (#1878, #1867)" begin
         # `nothing` gives both assets of the pair the mean of their volatilities.
@@ -1501,7 +1503,7 @@
         X462 = randn(rng462, T462, N462)
         mu462 = vec(Statistics.mean(X462; dims = 1))
         Y462 = X462 .- transpose(mu462)
-        # `mp` runs on the reduced matrix, so a `Posdef` repair would move the numbers the
+        # `mp` runs on the reduced matrix, so a `PositiveDefinite` repair would move the numbers the
         # closed forms below predict. Every estimator here therefore skips it.
         mp462 = MatrixProcessing(; pdm = nothing)
 
@@ -1594,7 +1596,7 @@
         # Issue #543: `mp` is optional, because `matrix_processing!` already carries a
         # `Nothing` no-op. `nothing` returns the accumulated sum untouched, so it agrees
         # with the `pdm = nothing` estimator. A processing estimator that does act on the
-        # matrix separates the two: this `V` is indefinite, so the default `Posdef()`
+        # matrix separates the two: this `V` is indefinite, so the default `PositiveDefinite()`
         # moves it.
         X462c = randn(StableRNG(11), 6, 2)
         V462cn = PortfolioOptimisers.negative_spectral_coskewness(cskew462c, X462c, nothing)
@@ -1714,10 +1716,10 @@
     end
     @testset "Canonical Distance" begin
         ces = [Covariance(; alg = FullMoment()), SpearmanCovariance(), KendallCovariance(),
-               MutualInfoCovariance(), DistanceCovariance(),
+               MutualInformationCovariance(), DistanceCovariance(),
                LowerTailDependenceCovariance(),
                GerberCovariance(; me = CustomValueExpectedReturns()),
-               SmythBrobyCovariance(), MutualInfoCovariance(; bins = 3)]
+               SmythBrobyCovariance(), MutualInformationCovariance(; bins = 3)]
         df = CSV.read(joinpath(@__DIR__, "./assets/CanonicalDistance.csv.gz"), DataFrame)
         de = Distance(; alg = CanonicalDistance())
         deg = Distance(; power = 1, alg = CanonicalDistance())
@@ -1728,13 +1730,13 @@
             @test isapprox(d1, d2)
             @test isapprox(r1, cor(cei, rd.X))
             d3 = distance(de, cei, rd.X'; dims = 2)
-            d4 = if isa(ce, MutualInfoCovariance)
+            d4 = if isa(ce, MutualInformationCovariance)
                 @test all(isapprox.((r1, d1), cor_and_dist(de, ce, rd.X)))
                 @test isapprox(d1, distance(de, ce, rd.X'; dims = 2))
                 @test isapprox(d1, distance(de, cei, rd.X'; dims = 2))
                 distance(Distance(;
-                                  alg = VariationInfoDistance(; bins = ce.bins,
-                                                              normalise = ce.normalise)),
+                                  alg = VariationOfInformationDistance(; bins = ce.bins,
+                                                                       normalise = ce.normalise)),
                          cov(ce, rd.X'; dims = 2), rd.X'; dims = 2)
             elseif isa(ce, DistanceCovariance)
                 distance(Distance(; alg = CorrelationDistance(;)), cov(cei, rd.X), rd.X)
@@ -1744,13 +1746,13 @@
                 distance(de, cov(cei, rd.X), rd.X)
             end
             d5 = distance(deg, ce, rd.X)
-            d6 = if isa(ce, MutualInfoCovariance)
+            d6 = if isa(ce, MutualInformationCovariance)
                 @test all(isapprox.((r1, d1), cor_and_dist(deg, ce, rd.X)))
                 @test isapprox(d1, distance(deg, ce, rd.X))
                 @test isapprox(d1, distance(deg, cei, rd.X))
                 distance(Distance(; power = 1,
-                                  alg = VariationInfoDistance(; bins = ce.bins,
-                                                              normalise = ce.normalise)),
+                                  alg = VariationOfInformationDistance(; bins = ce.bins,
+                                                                       normalise = ce.normalise)),
                          cov(ce, rd.X'; dims = 2), rd.X'; dims = 2)
             elseif isa(ce, DistanceCovariance)
                 distance(Distance(; power = 1, alg = CorrelationDistance(;)), cov(ce, rd.X),
@@ -1784,10 +1786,11 @@
             @test isapprox(d1, d2)
             @test isapprox(r1, cor(cei, rd.X))
             d3 = distance(de, cei, rd.X)
-            d4 = if isa(ce, MutualInfoCovariance)
+            d4 = if isa(ce, MutualInformationCovariance)
                 distance(DistanceDistance(;
-                                          alg = VariationInfoDistance(; bins = ce.bins,
-                                                                      normalise = ce.normalise)),
+                                          alg = VariationOfInformationDistance(;
+                                                                               bins = ce.bins,
+                                                                               normalise = ce.normalise)),
                          cov(ce, rd.X'; dims = 2), rd.X'; dims = 2)
             elseif isa(ce, DistanceCovariance)
                 distance(DistanceDistance(; alg = CorrelationDistance(;)), cov(cei, rd.X),
@@ -1798,10 +1801,11 @@
                 distance(de, cov(cei, rd.X), rd.X)
             end
             d5 = distance(deg, ce, rd.X)
-            d6 = if isa(ce, MutualInfoCovariance)
+            d6 = if isa(ce, MutualInformationCovariance)
                 distance(DistanceDistance(; power = 1,
-                                          alg = VariationInfoDistance(; bins = ce.bins,
-                                                                      normalise = ce.normalise)),
+                                          alg = VariationOfInformationDistance(;
+                                                                               bins = ce.bins,
+                                                                               normalise = ce.normalise)),
                          cov(ce, rd.X), rd.X)
             elseif isa(ce, DistanceCovariance)
                 distance(DistanceDistance(; power = 1, alg = CorrelationDistance(;)),
@@ -1843,7 +1847,7 @@
         =#
         Xd = rd.X
         for a in (SimpleDistance(), SimpleAbsoluteDistance(), LogDistance(),
-                  CorrelationDistance(), CanonicalDistance(), VariationInfoDistance()),
+                  CorrelationDistance(), CanonicalDistance(), VariationOfInformationDistance()),
             c in (Covariance(),
                   PortfolioOptimisersCovariance(;
                                                 mp = PortfolioOptimisers.MatrixProcessing(;
@@ -1976,23 +1980,25 @@
         end
         @test eltype(distance(Distance(; alg = SimpleDistance()), [1 0; 0 1])) === Float64
         # --- every `CanonicalDistance` redirect, wrapped and bare ---
-        cemi = MutualInfoCovariance(; bins = 7, normalise = false)
+        cemi = MutualInformationCovariance(; bins = 7, normalise = false)
         celtd = LowerTailDependenceCovariance()
         cedc = DistanceCovariance()
         cepl = Covariance()
         can = Distance(; alg = CanonicalDistance())
-        for (ce, expect) in ((cemi, VariationInfoDistance(; bins = 7, normalise = false)),
-                             (PortfolioOptimisersCovariance(; ce = cemi),
-                              VariationInfoDistance(; bins = 7, normalise = false)), (celtd, LogDistance()),
-                             (PortfolioOptimisersCovariance(; ce = celtd), LogDistance()),
-                             (cedc, CorrelationDistance()),
-                             (PortfolioOptimisersCovariance(; ce = cedc), CorrelationDistance()),
-                             (cepl, SimpleDistance()),
-                             (PortfolioOptimisersCovariance(; ce = cepl), SimpleDistance()))
+        for (ce, expect) in
+            ((cemi, VariationOfInformationDistance(; bins = 7, normalise = false)),
+             (PortfolioOptimisersCovariance(; ce = cemi),
+              VariationOfInformationDistance(; bins = 7, normalise = false)),
+             (celtd, LogDistance()),
+             (PortfolioOptimisersCovariance(; ce = celtd), LogDistance()),
+             (cedc, CorrelationDistance()),
+             (PortfolioOptimisersCovariance(; ce = cedc), CorrelationDistance()),
+             (cepl, SimpleDistance()),
+             (PortfolioOptimisersCovariance(; ce = cepl), SimpleDistance()))
             @test distance(can, ce, Xs) == distance(Distance(; alg = expect), ce, Xs)
         end
         # --- the `bins` and `normalise` copy is load-bearing ---
-        Ddefault = distance(Distance(; alg = VariationInfoDistance()), cemi, Xs)
+        Ddefault = distance(Distance(; alg = VariationOfInformationDistance()), cemi, Xs)
         @test !isapprox(distance(can, cemi, Xs), Ddefault)
         @test !isapprox(distance(can, PortfolioOptimisersCovariance(; ce = cemi), Xs),
                         Ddefault)
@@ -2010,9 +2016,11 @@
             @test r == cor(ce, Xs)
         end
         # --- `dims` on the variation-of-information route, and the `power` it raises ---
-        devi = Distance(; alg = VariationInfoDistance(; bins = 7, normalise = false))
+        devi = Distance(;
+                        alg = VariationOfInformationDistance(; bins = 7, normalise = false))
         devi3 = Distance(; power = 3,
-                         alg = VariationInfoDistance(; bins = 7, normalise = false))
+                         alg = VariationOfInformationDistance(; bins = 7,
+                                                              normalise = false))
         D1 = distance(devi, nothing, Xs; dims = 1)
         @test D1 == distance(devi, nothing, permutedims(Xs); dims = 2)
         @test D1 == PortfolioOptimisers.variation_info(Xs, 7, false)
@@ -2083,7 +2091,7 @@
         @test distance(dda, Cd) == Dist.pairwise(Dist.Euclidean(), Db, Bd; dims = 2)
         @test size(distance(dda, Cd)) == (6, 3)
         # --- the `CanonicalDistance` redirect happens inside step 1 ---
-        cemi = MutualInfoCovariance()
+        cemi = MutualInformationCovariance()
         ddc = DistanceDistance(; alg = CanonicalDistance())
         @test distance(ddc, cemi, Xd) == Dist.pairwise(Dist.Euclidean(),
                                                        distance(Distance(; alg = CanonicalDistance()), cemi, Xd))
@@ -2235,9 +2243,12 @@
         # --- the wrappers compose `ce` and then `mp`, in the order their row declares ---
         rng453 = StableRNG(11223344)
         X453 = randn(rng453, 6, 10)
-        mp_dn = MatrixProcessing(; pdm = Posdef(), dn = Denoise(), order = (:pdm, :dn))
-        mp_dt = MatrixProcessing(; pdm = Posdef(), dt = Detone(), order = (:pdm, :dt))
-        mp_al = MatrixProcessing(; pdm = Posdef(), alg = nothing, order = (:pdm, :alg))
+        mp_dn = MatrixProcessing(; pdm = PositiveDefinite(), dn = Denoise(),
+                                 order = (:pdm, :dn))
+        mp_dt = MatrixProcessing(; pdm = PositiveDefinite(), dt = Detone(),
+                                 order = (:pdm, :dt))
+        mp_al = MatrixProcessing(; pdm = PositiveDefinite(), alg = nothing,
+                                 order = (:pdm, :alg))
         function processed(mp, X)
             s = Matrix(cov(Covariance(), X))
             matrix_processing!(mp, s, X)
@@ -2313,7 +2324,7 @@
         The four bin rules against their own closed forms, the two direct routes to a bin
         count, the two extremes of `mutual_info`, the metric axioms of `variation_info`,
         the identity that relates `intrinsic_mutual_info` to `mutual_info`, and the shape
-        of `MutualInfoCovariance`.
+        of `MutualInformationCovariance`.
         =#
         PO = PortfolioOptimisers
         SF = PortfolioOptimisers.SpecialFunctions
@@ -2536,12 +2547,12 @@
         mmk, vmk = PO.mutual_variation_info(Zv)
         @test mmk ≈ PO.mutual_info(Zv, Knuth(), true)
         @test vmk ≈ PO.variation_info(Zv, Knuth(), true)
-        # --- `MutualInfoCovariance` ---
+        # --- `MutualInformationCovariance` ---
         Xc = randn(StableRNG(4242), 400, 4)
         vc = vec(var(SimpleVariance(), Xc))
         sc4 = sqrt.(vc)
         for nrm in (true, false)
-            cec = MutualInfoCovariance(; bins = 8, normalise = nrm)
+            cec = MutualInformationCovariance(; bins = 8, normalise = nrm)
             Rc = cor(cec, Xc)
             Cc = cov(cec, Xc)
             @test issymmetric(Rc)
@@ -2560,17 +2571,19 @@
             @test all(>=(0), Cc)
         end
         # Normalised, the correlation diagonal is one; unnormalised, it is the entropy.
-        @test all(x -> isapprox(x, 1), diag(cor(MutualInfoCovariance(; bins = 8), Xc)))
-        @test all(>(1), diag(cor(MutualInfoCovariance(; bins = 8, normalise = false), Xc)))
+        @test all(x -> isapprox(x, 1),
+                  diag(cor(MutualInformationCovariance(; bins = 8), Xc)))
+        @test all(>(1),
+                  diag(cor(MutualInformationCovariance(; bins = 8, normalise = false), Xc)))
         # `dims = 2` transposes before the estimate rather than after.
-        @test cor(MutualInfoCovariance(; bins = 8), Xc) ≈
-              cor(MutualInfoCovariance(; bins = 8), Xc'; dims = 2)
-        @test_throws DomainError cor(MutualInfoCovariance(; bins = 8), Xc; dims = 3)
+        @test cor(MutualInformationCovariance(; bins = 8), Xc) ≈
+              cor(MutualInformationCovariance(; bins = 8), Xc'; dims = 2)
+        @test_throws DomainError cor(MutualInformationCovariance(; bins = 8), Xc; dims = 3)
         # A strong negative linear relationship gives a large positive entry.
         xneg = -xh .+ 0.05 .* yh
         @test cor(xh, xneg) < -0.99
-        @test cor(MutualInfoCovariance(; bins = 8), hcat(xh, xneg))[1, 2] > 0.8
-        @test MutualInfoCovariance().bins isa HacineGharbiRavier
+        @test cor(MutualInformationCovariance(; bins = 8), hcat(xh, xneg))[1, 2] > 0.8
+        @test MutualInformationCovariance().bins isa HacineGharbiRavier
     end
     @testset "A histogram edge is widened by the spacing at the value (#493)" begin
         #=
@@ -2711,7 +2724,9 @@
         PMFG needs nine assets or more, so this part reads ten.
         =#
         mp = MatrixProcessing(;
-                              alg = LoGo(; de = Distance(; alg = VariationInfoDistance())))
+                              alg = LoGo(;
+                                         de = Distance(;
+                                                       alg = VariationOfInformationDistance())))
         Zl = randn(StableRNG(24620), 240, 10)
         Zlg = copy(Zl)
         Zlg[1:30, 2] .= NaN
@@ -3684,8 +3699,8 @@ end
         @test_throws TypeError SecondMoment(; alg1 = a)
         @test_throws TypeError EvenMoment(; alg = a)
         @test_throws TypeError FourthMoment(; alg = a)
-        @test_throws TypeError EWVolatility(; alg = a)
-        @test_throws TypeError EWResidualVolatility(; alg = a)
+        @test_throws TypeError ExpWeightedVolatility(; alg = a)
+        @test_throws TypeError ExpWeightedResidualVolatility(; alg = a)
     end
     for a in (FullMoment(), SemiMoment())
         @test a isa PO.AbstractMomentAlgorithm

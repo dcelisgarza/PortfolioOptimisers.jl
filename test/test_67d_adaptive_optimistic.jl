@@ -784,7 +784,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, StatsBas
     @testset "Construction" begin
         pe = LowDimensionEnsemblePrior()
         @test pe.n_subsystems == 300 && pe.subsystem_size == 3 && pe.sigma == 0.025
-        @test isa(pe.pdm, Posdef) && isnothing(pe.seed)
+        @test isa(pe.pdm, PositiveDefinite) && isnothing(pe.seed)
         @test_throws DomainError LowDimensionEnsemblePrior(; n_subsystems = 0)
         @test_throws DomainError LowDimensionEnsemblePrior(; subsystem_size = 0)
         @test_throws DomainError LowDimensionEnsemblePrior(; sigma = 0)
@@ -806,7 +806,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, StatsBas
         @test alg.sel == LastRows(; W = 6)
         @test alg.gamma == 0
         @test isa(alg.opt.obj, MaximumUtility) && alg.opt.obj.l == 0.25
-        @test isa(alg.opt.r, Variance) && isa(alg.opt.r.alg, QuadRiskExpr)
+        @test isa(alg.opt.r, Variance) && isa(alg.opt.r.alg, QuadraticRiskExpression)
         @test isa(alg.opt.opt.pe, LowDimensionEnsemblePrior)
         @test alg.opt.opt.fees.tn.val == 0.002
         @test alg.opt.opt.fees.tn.w == fill(0.25, N)

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Cross-Sectional Idiosyncratic Diagnostics, public API of PortfolioOptimisers.jl: IdioCalibrationSummaryResult, standardised_idio_returns, idio_calibration, …"
+Description = "Cross-Sectional Idiosyncratic Diagnostics, public API of PortfolioOptimisers.jl: IdiosyncraticCalibrationSummaryResult, standardised_idio_returns, …"
 ```
 
 # [Cross-Sectional Idiosyncratic Diagnostics](@id api-cross-sectional-idiosyncratic-diagnostics)
@@ -7,7 +7,7 @@ Description = "Cross-Sectional Idiosyncratic Diagnostics, public API of Portfoli
 ## Types
 
 ```@docs
-IdioCalibrationSummaryResult
+IdiosyncraticCalibrationSummaryResult
 ```
 
 ## Functions

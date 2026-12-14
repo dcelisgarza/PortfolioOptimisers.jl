@@ -1556,7 +1556,7 @@ end
     pe_fac = MeucciEntropyPoolingPrior(; pe = FactorPrior(), sets = sets, cvar_views = cvv)
     @test isnothing(PortfolioOptimisers.factor_residual_config(pe_emp))
     cfg = PortfolioOptimisers.factor_residual_config(pe_fac)
-    @test isa(cfg, PortfolioOptimisers.ResidualBlockConfig)
+    @test isa(cfg, PortfolioOptimisers.ResidualBlockConfiguration)
     @test fieldnames(typeof(cfg)) == (:ve, :pdm, :rsd)
     @test cfg == PortfolioOptimisers.factor_residual_config(FactorPrior())
 
@@ -2806,7 +2806,7 @@ end
     end
 end
 # A prior that counts its fits. `K` states whether it promises to keep the observations.
-struct FitCountPrior{K, T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct FitCountPrior{K, T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     pe::T
     n::Base.RefValue{Int}
 end

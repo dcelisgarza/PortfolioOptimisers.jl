@@ -9,7 +9,7 @@ The type of `alg` selects the clustering routine, and `onc` selects the number o
 
  1. Cluster `P` into `res`, through the branch that `alg` selects.
 
-      + [`HClustAlgorithm`](@ref): [`branch_ordered_hclust`](@ref) under `alg.linkage` and `alg.branchorder`.
+      + [`HierarchicalClusteringAlgorithm`](@ref): [`branch_ordered_hclust`](@ref) under `alg.linkage` and `alg.branchorder`.
       + [`DBHT`](@ref): [`DBHTs`](@ref) over `P` and `S`, under `alg.root` and `alg.branchorder`. The last value that it returns is the clustering.
       + [`AbstractNonHierarchicalClusteringAlgorithm`](@ref): [`optimal_number_clusters`](@ref), which returns the clustering and the number of clusters together.
 
@@ -21,7 +21,7 @@ The type of `alg` selects the clustering routine, and `onc` selects the number o
 
   - `alg`: Clustering algorithm.
 
-      + `alg::HClustAlgorithm`: Hierarchical clustering of `P` with [`branch_ordered_hclust`](@ref).
+      + `alg::HierarchicalClusteringAlgorithm`: Hierarchical clustering of `P` with [`branch_ordered_hclust`](@ref).
       + `alg::DBHT`: Direct Bubble Hierarchical Tree clustering of `P` and `S` with [`DBHTs`](@ref).
       + `alg::AbstractNonHierarchicalClusteringAlgorithm`: Non-hierarchical clustering of `P` with [`optimal_number_clusters`](@ref).
 
@@ -40,14 +40,15 @@ The type of `alg` selects the clustering routine, and `onc` selects the number o
 # Related
 
   - [`Clusters`](@ref)
-  - [`HClustAlgorithm`](@ref)
+  - [`HierarchicalClusteringAlgorithm`](@ref)
   - [`DBHT`](@ref)
   - [`AbstractNonHierarchicalClusteringAlgorithm`](@ref)
   - [`optimal_number_clusters`](@ref)
   - [`clusterise`](@ref)
 """
-function _clusterise(alg::HClustAlgorithm, onc::AbstractOptimalNumberClustersEstimator,
-                     S::MatNum, D::MatNum, P::MatNum)
+function _clusterise(alg::HierarchicalClusteringAlgorithm,
+                     onc::AbstractOptimalNumberClustersEstimator, S::MatNum, D::MatNum,
+                     P::MatNum)
     res = branch_ordered_hclust(P, alg.linkage, alg.branchorder)
     k = optimal_number_clusters(onc, res, P)
     return Clusters(; res = res, S = S, D = D, P = P, k = k)
@@ -134,7 +135,7 @@ function clusterise(nte::NetworkClustersEstimator{<:NetworkEstimator{<:Any, <:An
     #
     # It is handed the structure above rather than `X` alone. A rule asked to derive its own
     # would repeat this method's `cor_and_dist`, which is 98% of its runtime under
-    # `VariationInfoDistance`; the binarisation `separation_graph` does instead is one pass
+    # `VariationOfInformationDistance`; the binarisation `separation_graph` does instead is one pass
     # over the edges. That is the whole reason the two-argument entry point exists.
     n = resolve_separation(nte.nte.sep, nte.nte, X, separation_graph(nte.nte.sep, G);
                            dims = dims, kwargs...).n.val

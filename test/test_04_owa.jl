@@ -33,45 +33,51 @@
                                  max_phi = 0.25, slv = slv)]
             owas_sum_sq_sqsoc = [OWAJuMP(;
                                          alg = MinimumSumSquares(;
-                                                                 alg = SquaredSOCRiskExpr()),
+                                                                 alg = SquaredSOCRiskExpression()),
                                          max_phi = 0.75, slv = slv),
                                  OWAJuMP(;
                                          alg = MinimumSumSquares(;
-                                                                 alg = SquaredSOCRiskExpr()),
+                                                                 alg = SquaredSOCRiskExpression()),
                                          slv = slv),
                                  OWAJuMP(;
                                          alg = MinimumSumSquares(;
-                                                                 alg = SquaredSOCRiskExpr()),
+                                                                 alg = SquaredSOCRiskExpression()),
                                          max_phi = 0.25, slv = slv)]
-            owas_sum_sq_rsoc = [OWAJuMP(; alg = MinimumSumSquares(; alg = RSOCRiskExpr()),
+            owas_sum_sq_rsoc = [OWAJuMP(;
+                                        alg = MinimumSumSquares(;
+                                                                alg = RSOCRiskExpression()),
                                         max_phi = 0.75, slv = slv),
-                                OWAJuMP(; alg = MinimumSumSquares(; alg = RSOCRiskExpr()),
+                                OWAJuMP(;
+                                        alg = MinimumSumSquares(;
+                                                                alg = RSOCRiskExpression()),
                                         slv = slv),
-                                OWAJuMP(; alg = MinimumSumSquares(; alg = RSOCRiskExpr()),
+                                OWAJuMP(;
+                                        alg = MinimumSumSquares(;
+                                                                alg = RSOCRiskExpression()),
                                         max_phi = 0.25, slv = slv)]
             owas_min_sq_dist_sqsoc = [OWAJuMP(;
                                               alg = MinimumSquaredDistance(;
-                                                                           alg = SquaredSOCRiskExpr()),
+                                                                           alg = SquaredSOCRiskExpression()),
                                               max_phi = 0.75, slv = slv),
                                       OWAJuMP(;
                                               alg = MinimumSquaredDistance(;
-                                                                           alg = SquaredSOCRiskExpr()),
+                                                                           alg = SquaredSOCRiskExpression()),
                                               slv = slv),
                                       OWAJuMP(;
                                               alg = MinimumSquaredDistance(;
-                                                                           alg = SquaredSOCRiskExpr()),
+                                                                           alg = SquaredSOCRiskExpression()),
                                               max_phi = 0.25, slv = slv)]
             owas_min_sq_dist_rsoc = [OWAJuMP(;
                                              alg = MinimumSquaredDistance(;
-                                                                          alg = RSOCRiskExpr()),
+                                                                          alg = RSOCRiskExpression()),
                                              max_phi = 0.75, slv = slv),
                                      OWAJuMP(;
                                              alg = MinimumSquaredDistance(;
-                                                                          alg = RSOCRiskExpr()),
+                                                                          alg = RSOCRiskExpression()),
                                              slv = slv),
                                      OWAJuMP(;
                                              alg = MinimumSquaredDistance(;
-                                                                          alg = RSOCRiskExpr()),
+                                                                          alg = RSOCRiskExpression()),
                                              max_phi = 0.25, slv = slv)]
             for i in eachindex(owas)
                 owa = owa_l_moment_crm(200, owas[i]; k = 5)
@@ -355,10 +361,11 @@
             entropy(phi) = -sum(p -> p > 0 ? p * log(p) : zero(p), phi)
             algs = (MaximumEntropy(), MaximumEntropy(; alg = ExponentialConeEntropy()),
                     MinimumSquaredDistance(),
-                    MinimumSquaredDistance(; alg = SquaredSOCRiskExpr()),
-                    MinimumSquaredDistance(; alg = RSOCRiskExpr()), MinimumSumSquares(),
-                    MinimumSumSquares(; alg = SquaredSOCRiskExpr()),
-                    MinimumSumSquares(; alg = RSOCRiskExpr()))
+                    MinimumSquaredDistance(; alg = SquaredSOCRiskExpression()),
+                    MinimumSquaredDistance(; alg = RSOCRiskExpression()),
+                    MinimumSumSquares(),
+                    MinimumSumSquares(; alg = SquaredSOCRiskExpression()),
+                    MinimumSumSquares(; alg = RSOCRiskExpression()))
             thetas = [owa_l_moment_crm(T, OWAJuMP(; slv = slv, alg = alg); k = k)
                       for alg in algs]
             for theta in thetas
@@ -463,7 +470,7 @@
                                        obj = MinimumRisk(), opt = opt))
                 ra = optimise(MeanRisk(;
                                        r = OrderedWeightsArray(; w = w,
-                                                               alg = ApproxOrderedWeightsArray()),
+                                                               alg = ApproximateOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
                 f = OrderedWeightsArray(; w = w)
                 exact = JuMP.value(re.model[:owa_risk_1])
@@ -496,7 +503,7 @@
                 w2 = reverse ∘ OrderedWeightsArrayConditionalValueatRisk(; alpha = b)
                 ra = optimise(MeanRisk(;
                                        r = OrderedWeightsArrayRange(; w1 = w1, w2 = w2,
-                                                                    alg = ApproxOrderedWeightsArray()),
+                                                                    alg = ApproximateOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
                 re = optimise(MeanRisk(;
                                        r = OrderedWeightsArrayRange(; w1 = w1, w2 = w2,
@@ -511,7 +518,7 @@
             # A vector with many inner entries keeps one cone block for each order of `p`.
             ra = optimise(MeanRisk(;
                                    r = OrderedWeightsArray(; w = owa_gmd,
-                                                           alg = ApproxOrderedWeightsArray()),
+                                                           alg = ApproximateOrderedWeightsArray()),
                                    obj = MinimumRisk(), opt = opt))
             @test size(ra.model[:owa_epsilon_1]) == (T, 5)
         end
@@ -560,7 +567,7 @@
             X = randn(StableRNG(1963), T, 4) ./ 100
             rd = ReturnsResult(; nx = string.('a':'d'), X = X)
             opt = JuMPOptimiser(; pe = EmpiricalPrior(), slv = slv)
-            for alg in (ApproxOrderedWeightsArray(), ExactOrderedWeightsArray(),
+            for alg in (ApproximateOrderedWeightsArray(), ExactOrderedWeightsArray(),
                         SortingNetworkOrderedWeightsArray()), n in (T - 1, T + 5)
 
                 owa = OrderedWeightsArray(; w = owa_cvar(n), alg = alg)

@@ -42,7 +42,7 @@ end
 
 Weighted mean of the entries a mask selects.
 
-The shrinkage of [`EWBeta`](@ref) weights the mean beta of a group by capitalisation, so a large asset moves the mean of its group more than a small asset does.
+The shrinkage of [`ExpWeightedBeta`](@ref) weights the mean beta of a group by capitalisation, so a large asset moves the mean of its group more than a small asset does.
 
 # Arguments
 
@@ -104,7 +104,7 @@ The two values are ``\\mu_{t,g}`` and ``\\tau^2_{t,g}`` of the definition that [
 # Related
 
   - [`ew_beta_shrink`](@ref)
-  - [`EWBeta`](@ref)
+  - [`ExpWeightedBeta`](@ref)
 """
 function ew_beta_group_prior(b::AbstractVector{<:Real}, bev::AbstractVector{<:Real},
                              w::AbstractVector{<:Real},
@@ -179,7 +179,7 @@ julia> PortfolioOptimisers.ew_beta_shrink([0.8, 1.4], [0.01, 0.01], [1, 1], [1.0
 
 # Related
 
-  - [`EWBeta`](@ref)
+  - [`ExpWeightedBeta`](@ref)
   - [`ew_beta_group_prior`](@ref)
   - [`ew_beta_variance`](@ref)
   - [`cross_sectional_groups`](@ref)
@@ -249,9 +249,9 @@ function ew_beta_shrink_group!(s::AbstractVector{<:Real}, b::AbstractVector{<:Re
     return nothing
 end
 """
-    ew_beta_variance(mo::EWMoments, sq::EWMoments, b::Real, i::Integer) -> Real
+    ew_beta_variance(mo::ExpWeightedMoments, sq::ExpWeightedMoments, b::Real, i::Integer) -> Real
 
-Estimate the sampling variance of the raw market beta `b` of asset `i`, the noise that the shrinkage of [`EWBeta`](@ref) weighs each beta against.
+Estimate the sampling variance of the raw market beta `b` of asset `i`, the noise that the shrinkage of [`ExpWeightedBeta`](@ref) weighs each beta against.
 
 The regression has an intercept and a slope, and its errors are taken as independent with one variance. The exponential weights enter twice: the weighted residual sum of squares estimates the variance of the errors, and the moments of the market under squared weights measure the leverage of the weighted design. The degrees of freedom that the intercept and the slope take are removed from the residual weight.
 
@@ -292,10 +292,11 @@ A residual sum of squares below zero within `64 eps` of its scale is rounding, a
 # Related
 
   - [`ew_beta_shrink`](@ref)
-  - [`EWMoments`](@ref)
-  - [`EWBetaState`](@ref)
+  - [`ExpWeightedMoments`](@ref)
+  - [`ExpWeightedBetaState`](@ref)
 """
-function ew_beta_variance(mo::EWMoments, sq::EWMoments, b::Real, i::Integer)::Real
+function ew_beta_variance(mo::ExpWeightedMoments, sq::ExpWeightedMoments, b::Real,
+                          i::Integer)::Real
     K = size(mo.C, 1)
     smm = mo.C[1, 1, i]
     sxx = mo.C[K, K, i]
@@ -314,7 +315,7 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-The model of [`ew_regression_series!`](@ref) for an [`EWBeta`](@ref) with a `group`: the group labels and the capitalisation of every observation, and the two settings of the shrinkage.
+The model of [`ew_regression_series!`](@ref) for an [`ExpWeightedBeta`](@ref) with a `group`: the group labels and the capitalisation of every observation, and the two settings of the shrinkage.
 
 This type is an implementation detail and is not intended for direct use. [`ew_beta_shrinkage`](@ref) makes it, and [`ew_beta_shrink_row!`](@ref) reads it at each complete window.
 
@@ -327,7 +328,7 @@ $(DocStringExtensions.FIELDS)
   - [`ew_beta_shrinkage`](@ref)
   - [`ew_beta_shrink`](@ref)
 """
-@concrete struct EWBetaShrinkage
+@concrete struct ExpWeightedBetaShrinkage
     """
     `L`: The group label of each asset at each observation, `observations × assets`.
     """
@@ -346,7 +347,7 @@ $(DocStringExtensions.FIELDS)
     bounds
 end
 """
-    ew_beta_shrink_row!(sh::EWBetaShrinkage, st::EWBetaState, t::Integer) -> nothing
+    ew_beta_shrink_row!(sh::ExpWeightedBetaShrinkage, st::ExpWeightedBetaState, t::Integer) -> nothing
 
 Shrinks the raw betas of the window that closes at observation `t`, in place, through [`ew_beta_shrink`](@ref), with the group labels and the capitalisation of `t`. The estimation error variance of each beta comes from [`ew_beta_variance`](@ref). The shrunk betas hold until the next window closes, and the next window starts again from the raw betas of the moments.
 
@@ -363,9 +364,10 @@ Shrinks the raw betas of the window that closes at observation `t`, in place, th
 # Related
 
   - [`ew_regression_series!`](@ref)
-  - [`EWBetaShrinkage`](@ref)
+  - [`ExpWeightedBetaShrinkage`](@ref)
 """
-function ew_beta_shrink_row!(sh::EWBetaShrinkage, st::EWBetaState, t::Integer)::Nothing
+function ew_beta_shrink_row!(sh::ExpWeightedBetaShrinkage, st::ExpWeightedBetaState,
+                             t::Integer)::Nothing
     b = st.b
     bev = [ew_beta_variance(st.mo, st.sq, b[i], i) for i in eachindex(b)]
     b .= ew_beta_shrink(b, bev, view(sh.L, t, :), view(sh.W, t, :), sh.min_group_size,
@@ -391,7 +393,7 @@ Check the bounds an exponentially weighted shrinkage clamps its weight to.
 
 # Related
 
-  - [`EWBeta`](@ref)
+  - [`ExpWeightedBeta`](@ref)
   - [`ew_beta_shrink`](@ref)
 """
 function assert_ew_shrinkage_bounds(bounds::Tuple{Real, Real})::Nothing
@@ -420,9 +422,9 @@ Check the number of observations an exponentially weighted recursion aggregates 
 
 # Related
 
-  - [`EWBeta`](@ref)
-  - [`EWMacroSensitivity`](@ref)
-  - [`EWReturnWindow`](@ref)
+  - [`ExpWeightedBeta`](@ref)
+  - [`ExpWeightedMacroSensitivity`](@ref)
+  - [`ExpWeightedReturnWindow`](@ref)
 """
 function assert_ew_agg_obs(agg_obs::Integer)::Nothing
     @argcheck(agg_obs >= one(agg_obs),
@@ -457,7 +459,7 @@ Where:
   - $(math_dict[:r_mt_ewb])
   - $(math_dict[:lambda_ew])
 
-Both sums run over the observations of the asset alone, with the same weights, so the beta is the slope of a weighted regression with an intercept. An asset that is listed late, or that misses an observation, weights the market over its own observations, and its beta carries no bias toward zero. [`EWMoments`](@ref) holds the sums, and [`ew_regression_series!`](@ref) runs the recursion. A missing return holds the beta of its asset. An inactive observation resets the asset, so its beta is `NaN` until it has `max(2, min_obs)` valid observations again, as [`ew_model_beta`](@ref) states. The beta is also `NaN` where the market does not vary over the observations of the asset.
+Both sums run over the observations of the asset alone, with the same weights, so the beta is the slope of a weighted regression with an intercept. An asset that is listed late, or that misses an observation, weights the market over its own observations, and its beta carries no bias toward zero. [`ExpWeightedMoments`](@ref) holds the sums, and [`ew_regression_series!`](@ref) runs the recursion. A missing return holds the beta of its asset. An inactive observation resets the asset, so its beta is `NaN` until it has `max(2, min_obs)` valid observations again, as [`ew_model_beta`](@ref) states. The beta is also `NaN` where the market does not vary over the observations of the asset.
 
 # Fields
 
@@ -465,12 +467,12 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    EWBeta(; mcap::AbstractString = "market_cap", decay::Real, min_obs::Integer,
+    ExpWeightedBeta(; mcap::AbstractString = "market_cap", decay::Real, min_obs::Integer,
            agg_obs::Integer = 1, group::Option{<:AbstractString} = nothing,
            min_group_size::Integer = 5, bounds::Tuple{Real, Real} = (0.0, 1.0),
-           cache::Option{<:AbstractPartialFitState} = nothing) -> EWBeta
+           cache::Option{<:AbstractPartialFitState} = nothing) -> ExpWeightedBeta
 
-Keywords correspond to the struct's fields. `decay` and `min_obs` take no default, because their values depend on the data frequency. [`EWMarketBeta`](@ref) takes a half-life instead, and converts it through [`half_life_decay`](@ref) and [`half_life_min_obs`](@ref).
+Keywords correspond to the struct's fields. `decay` and `min_obs` take no default, because their values depend on the data frequency. [`ExpWeightedMarketBeta`](@ref) takes a half-life instead, and converts it through [`half_life_decay`](@ref) and [`half_life_min_obs`](@ref).
 
 ## Validation
 
@@ -483,8 +485,8 @@ Keywords correspond to the struct's fields. `decay` and `min_obs` take no defaul
 # Examples
 
 ```jldoctest
-julia> EWBeta(; decay = 0.5, min_obs = 2)
-EWBeta
+julia> ExpWeightedBeta(; decay = 0.5, min_obs = 2)
+ExpWeightedBeta
             mcap ┼ String: "market_cap"
            decay ┼ Float64: 0.5
          min_obs ┼ Int64: 2
@@ -498,8 +500,8 @@ EWBeta
 
   - [`AbstractDescriptorEstimator`](@ref)
   - [`descriptor`](@ref)
-  - [`EWMarketBeta`](@ref)
-  - [`EWDownsideBeta`](@ref)
+  - [`ExpWeightedMarketBeta`](@ref)
+  - [`ExpWeightedDownsideBeta`](@ref)
   - [`ew_regression_series!`](@ref)
   - [`ew_beta_shrink`](@ref)
   - [`market_return_series`](@ref)
@@ -508,7 +510,7 @@ EWBeta
 
   - $(ref_dict[:sharpe1964]) Pages 438 and 439.
 """
-@concrete struct EWBeta <: AbstractDescriptorEstimator
+@concrete struct ExpWeightedBeta <: AbstractDescriptorEstimator
     """
     $(field_dict[:mcap])
     """
@@ -541,9 +543,10 @@ EWBeta
     $(field_dict[:ew_beta_desc_cache])
     """
     cache
-    function EWBeta(mcap::AbstractString, decay::Real, min_obs::Integer, agg_obs::Integer,
-                    group::Option{<:AbstractString}, min_group_size::Integer,
-                    bounds::Tuple{Real, Real}, cache::Option{<:AbstractPartialFitState})
+    function ExpWeightedBeta(mcap::AbstractString, decay::Real, min_obs::Integer,
+                             agg_obs::Integer, group::Option{<:AbstractString},
+                             min_group_size::Integer, bounds::Tuple{Real, Real},
+                             cache::Option{<:AbstractPartialFitState})
         assert_panel_terms(mcap, :mcap)
         assert_ew_decay(decay)
         assert_nonempty_gt0_finite_val(min_obs, :min_obs)
@@ -561,17 +564,20 @@ EWBeta
                                                                                          cache)
     end
 end
-function EWBeta(; mcap::AbstractString = "market_cap", decay::Real, min_obs::Integer,
-                agg_obs::Integer = 1, group::Option{<:AbstractString} = nothing,
-                min_group_size::Integer = 5, bounds::Tuple{Real, Real} = (0.0, 1.0),
-                cache::Option{<:AbstractPartialFitState} = nothing)::EWBeta
-    return EWBeta(mcap, decay, min_obs, agg_obs, group, min_group_size, bounds, cache)
+function ExpWeightedBeta(; mcap::AbstractString = "market_cap", decay::Real,
+                         min_obs::Integer, agg_obs::Integer = 1,
+                         group::Option{<:AbstractString} = nothing,
+                         min_group_size::Integer = 5,
+                         bounds::Tuple{Real, Real} = (0.0, 1.0),
+                         cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedBeta
+    return ExpWeightedBeta(mcap, decay, min_obs, agg_obs, group, min_group_size, bounds,
+                           cache)
 end
 """
-    ew_beta_shrinkage(::Nothing, ::EWBeta, ::ReturnsResult) -> nothing
-    ew_beta_shrinkage(group::AbstractString, de::EWBeta, rd::ReturnsResult) -> EWBetaShrinkage
+    ew_beta_shrinkage(::Nothing, ::ExpWeightedBeta, ::ReturnsResult) -> nothing
+    ew_beta_shrinkage(group::AbstractString, de::ExpWeightedBeta, rd::ReturnsResult) -> ExpWeightedBetaShrinkage
 
-Returns the model of [`ew_regression_series!`](@ref) that the `group` slot of an [`EWBeta`](@ref) selects: `nothing` for the raw market beta, or the [`EWBetaShrinkage`](@ref) of the group labels and of the capitalisation of `rd`.
+Returns the model of [`ew_regression_series!`](@ref) that the `group` slot of an [`ExpWeightedBeta`](@ref) selects: `nothing` for the raw market beta, or the [`ExpWeightedBetaShrinkage`](@ref) of the group labels and of the capitalisation of `rd`.
 
 # Arguments
 
@@ -581,25 +587,26 @@ Returns the model of [`ew_regression_series!`](@ref) that the `group` slot of an
 
 # Returns
 
-  - `md::Option{<:EWBetaShrinkage}`: The model.
+  - `md::Option{<:ExpWeightedBetaShrinkage}`: The model.
 
 # Related
 
-  - [`EWBetaShrinkage`](@ref)
+  - [`ExpWeightedBetaShrinkage`](@ref)
   - [`ew_beta_fold`](@ref)
   - [`cross_sectional_groups`](@ref)
 """
-function ew_beta_shrinkage(::Nothing, ::EWBeta, ::ReturnsResult)::Nothing
+function ew_beta_shrinkage(::Nothing, ::ExpWeightedBeta, ::ReturnsResult)::Nothing
     return nothing
 end
-function ew_beta_shrinkage(group::AbstractString, de::EWBeta,
-                           rd::ReturnsResult)::EWBetaShrinkage
-    return EWBetaShrinkage(cross_sectional_groups(descriptor_asset_panel(rd), group),
-                           Matrix(descriptor_field_values(rd, de.mcap)), de.min_group_size,
-                           de.bounds)
+function ew_beta_shrinkage(group::AbstractString, de::ExpWeightedBeta,
+                           rd::ReturnsResult)::ExpWeightedBetaShrinkage
+    return ExpWeightedBetaShrinkage(cross_sectional_groups(descriptor_asset_panel(rd),
+                                                           group),
+                                    Matrix(descriptor_field_values(rd, de.mcap)),
+                                    de.min_group_size, de.bounds)
 end
 """
-    descriptor(de::EWBeta, rd::ReturnsResult) -> Matrix{<:Real}
+    descriptor(de::ExpWeightedBeta, rd::ReturnsResult) -> Matrix{<:Real}
 
 Compute an exponentially weighted market beta Descriptor from a [`ReturnsResult`](@ref).
 
@@ -638,7 +645,7 @@ julia> pnl = asset_panel([NumericPanelInput(; name = \"market_cap\",
 
 julia> rd = ReturnsResult(; nx = [\"A\", \"B\"], X = [0.1 0.2; -0.1 0.0; 0.05 0.05], pnl = pnl);
 
-julia> descriptor(EWMarketBeta(; half_life = 1), rd)
+julia> descriptor(ExpWeightedMarketBeta(; half_life = 1), rd)
 3×2 Matrix{Float64}:
  NaN         NaN
    0.954545    0.954545
@@ -647,25 +654,25 @@ julia> descriptor(EWMarketBeta(; half_life = 1), rd)
 
 # Related
 
-  - [`EWBeta`](@ref)
-  - [`EWMarketBeta`](@ref)
+  - [`ExpWeightedBeta`](@ref)
+  - [`ExpWeightedMarketBeta`](@ref)
   - [`ew_regression_series!`](@ref)
   - [`ew_beta_fold`](@ref)
   - [`market_return_series`](@ref)
 """
-function descriptor(de::EWBeta, rd::ReturnsResult)::Matrix{<:Real}
+function descriptor(de::ExpWeightedBeta, rd::ReturnsResult)::Matrix{<:Real}
     return ew_beta_fold(de, rd, nothing).D
 end
 """
-    EWMarketBeta(; mcap::AbstractString = "market_cap", half_life::Real = 60.0,
+    ExpWeightedMarketBeta(; mcap::AbstractString = "market_cap", half_life::Real = 60.0,
                  decay::Real = half_life_decay(half_life),
                  min_obs::Integer = half_life_min_obs(half_life), agg_obs::Integer = 1,
                  group::Option{<:AbstractString} = nothing, min_group_size::Integer = 5,
-                 bounds::Tuple{Real, Real} = (0.0, 1.0)) -> EWBeta
+                 bounds::Tuple{Real, Real} = (0.0, 1.0)) -> ExpWeightedBeta
 
 Exponentially weighted sensitivity of an asset to the market portfolio.
 
-The value is the beta of [`EWBeta`](@ref) against the capitalisation-weighted market return, the systematic risk of the capital asset pricing model. An asset of beta two moves on average twice as far as the market. With daily observations, the default half-life of `60` is about one quarter of a year.
+The value is the beta of [`ExpWeightedBeta`](@ref) against the capitalisation-weighted market return, the systematic risk of the capital asset pricing model. An asset of beta two moves on average twice as far as the market. With daily observations, the default half-life of `60` is about one quarter of a year.
 
 # Arguments
 
@@ -680,13 +687,13 @@ The value is the beta of [`EWBeta`](@ref) against the capitalisation-weighted ma
 
 # Returns
 
-  - `de::EWBeta`: The estimator, with the half-life fixed.
+  - `de::ExpWeightedBeta`: The estimator, with the half-life fixed.
 
 # Examples
 
 ```jldoctest
-julia> EWMarketBeta(; half_life = 2)
-EWBeta
+julia> ExpWeightedMarketBeta(; half_life = 2)
+ExpWeightedBeta
             mcap ┼ String: "market_cap"
            decay ┼ Float64: 0.7071067811865476
          min_obs ┼ Int64: 2
@@ -698,19 +705,22 @@ EWBeta
 
 # Related
 
-  - [`EWBeta`](@ref)
+  - [`ExpWeightedBeta`](@ref)
   - [`descriptor`](@ref)
-  - [`EWDownsideBeta`](@ref)
+  - [`ExpWeightedDownsideBeta`](@ref)
   - [`half_life_decay`](@ref)
 """
-function EWMarketBeta(; mcap::AbstractString = "market_cap", half_life::Real = 60.0,
-                      decay::Real = half_life_decay(half_life),
-                      min_obs::Integer = half_life_min_obs(half_life), agg_obs::Integer = 1,
-                      group::Option{<:AbstractString} = nothing,
-                      min_group_size::Integer = 5,
-                      bounds::Tuple{Real, Real} = (0.0, 1.0))::EWBeta
-    return EWBeta(; mcap = mcap, decay = decay, min_obs = min_obs, agg_obs = agg_obs,
-                  group = group, min_group_size = min_group_size, bounds = bounds)
+function ExpWeightedMarketBeta(; mcap::AbstractString = "market_cap",
+                               half_life::Real = 60.0,
+                               decay::Real = half_life_decay(half_life),
+                               min_obs::Integer = half_life_min_obs(half_life),
+                               agg_obs::Integer = 1,
+                               group::Option{<:AbstractString} = nothing,
+                               min_group_size::Integer = 5,
+                               bounds::Tuple{Real, Real} = (0.0, 1.0))::ExpWeightedBeta
+    return ExpWeightedBeta(; mcap = mcap, decay = decay, min_obs = min_obs,
+                           agg_obs = agg_obs, group = group,
+                           min_group_size = min_group_size, bounds = bounds)
 end
 
-export EWBeta, EWMarketBeta
+export ExpWeightedBeta, ExpWeightedMarketBeta

@@ -60,7 +60,7 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
     fit(rd; kw...) = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
                                                      pe = pe, ve = ve, kw...), rd)
     desc = [Passthrough(; field = "net_income_ttm"), Passthrough(; field = "sales_ttm"),
-            EWMomentum(; half_life = 5, skip = 3, debias = nothing)]
+            ExpWeightedMomentum(; half_life = 5, skip = 3, debias = nothing)]
     std2 = CrossSectionalStandardiser(; min_group_size = 2)
     # The oracle neutralises with no intercept, so every case passes its rule (#1521).
     ds(; kw...) = DescriptorScores(; descriptors = desc,
@@ -386,13 +386,13 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
 
     @testset "The refit records the Exogenous Series (#1478)" begin
         # An observed factor reads its return from the Exogenous Series, and an
-        # `EWMacroSensitivity` that names a series reads its reference return there. The
+        # `ExpWeightedMacroSensitivity` that names a series reads its reference return there. The
         # buffer records every column of the series, so each of the three refits with no data
         # equals the batch fit over the same rows, bit for bit.
         base = grid_config("Base", rd)
         msens = "msens" => CompositeExposure(;
-                                             descriptors = [EWMacroSensitivity(; series = "MACRO",
-                                                                               half_life = 10)],
+                                             descriptors = [ExpWeightedMacroSensitivity(; series = "MACRO",
+                                                                                        half_life = 10)],
                                              outlier = nothing, scoring = nothing, family = "msens")
         cfgs = (; Currency = grid_config("Currency", rd), Macro = grid_config("Macro", rd),
                 Sensitivity = (; base..., factors = [base.factors; msens]))
@@ -417,12 +417,14 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         # The predicate answers per type, through the factor list, the Return Forecast
         # Estimator and the wrapper. A macro sensitivity that names no series reads none.
         @test !po.reads_exogenous_series(CrossSectionalFactorPrior(; lambda = 1, style...))
-        @test !po.reads_exogenous_series(EWMacroSensitivity())
+        @test !po.reads_exogenous_series(ExpWeightedMacroSensitivity())
         @test po.reads_exogenous_series(Online(CrossSectionalFactorPrior(; lambda = 1,
                                                                          base...,
                                                                          factors = [base.factors;
                                                                                     msens])))
-        ds = DescriptorScores(; descriptors = [EWMacroSensitivity(; series = "MACRO")])
+        ds = DescriptorScores(;
+                              descriptors = [ExpWeightedMacroSensitivity(;
+                                                                         series = "MACRO")])
         @test po.reads_exogenous_series(CrossSectionalFactorPrior(; lambda = 1, style...,
                                                                   rfe = FixedWeightedReturnForecast(;
                                                                                                     scores = ds,

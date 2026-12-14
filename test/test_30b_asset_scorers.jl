@@ -193,8 +193,8 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
                       window_values(r, cv, rd)
         rs = [SCM(), MeanReturn()]
         O = oriented.(rs)
-        cases = ((SumScalariser(), O[1] + O[2]), (MaxScalariser(), max.(O[1], O[2])),
-                 (MinValue(), min.(O[1], O[2])), (x -> x[1] - x[2], O[1] - O[2]))
+        cases = ((SumScalariser(), O[1] + O[2]), (MaximumScalariser(), max.(O[1], O[2])),
+                 (MinimumValue(), min.(O[1], O[2])), (x -> x[1] - x[2], O[1] - O[2]))
         for (sca, V) in cases
             s = FoldRiskScorer(; r = rs, sca = sca, cv = cv)
             # The members disagree on orientation, and the value is oriented: bigger is better.
@@ -217,8 +217,8 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         @test PO.asset_scores(vone, rd) ≈ -PO.asset_scores(one, rd)
         @test PO.bigger_is_better(vone)
         @test !PO.bigger_is_better(one)
-        @test PO.asset_scores(FoldRiskScorer(; r = SCM(), sca = MaxScalariser(), cv = cv),
-                              rd) == PO.asset_scores(one, rd)
+        @test PO.asset_scores(FoldRiskScorer(; r = SCM(), sca = MaximumScalariser(),
+                                             cv = cv), rd) == PO.asset_scores(one, rd)
         # A selector keeps the assets with the best oriented scores.
         sv = FoldRiskScorer(; r = rs, cv = cv)
         keep = PO.select_assets(ScoreSelector(; score = sv, rule = RankRule(; best = 2)),
@@ -480,7 +480,8 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
                                    rdp), hand_of(Sh, median))
         # A Descriptor Estimator gives its Descriptor, and over a window it reads that window
         # alone.
-        de = EWVolumeRatio(; num = "volume", den = "close", decay = 0.8, min_obs = 3)
+        de = ExpWeightedVolumeRatio(; num = "volume", den = "close", decay = 0.8,
+                                    min_obs = 3)
         sde = PanelFieldScorer(; fields = de, bib = false)
         @test same(PO.asset_scores(sde, rdp), hand_of(descriptor(de, rdp), median))
         rdk = PO.port_opt_view(rdp, 1:20, :)
@@ -512,24 +513,24 @@ struct NoOrientationScorer <: PortfolioOptimisers.AbstractAssetScorer end
         end
 
         # The orientation is a trait of the statistic, and `bib` overrides it.
-        for m in
-            (MinValue(), MeanValue(), MedianValue(), MaxValue(), SumValue(), ProdValue(),
-             ModeValue(), StandardisedValue())
+        for m in (MinimumValue(), MeanValue(), MedianValue(), MaximumValue(), SumValue(),
+                  ProductValue(), ModeValue(), StandardisedValue())
             @test PO.bigger_is_better(m)
             @test PO.bigger_is_better(PanelFieldScorer(; fields = ["close"], stat = m))
         end
-        for m in (StdValue(), VarValue())
+        for m in (StandardDeviationValue(), VarianceValue())
             @test !PO.bigger_is_better(m)
             @test !PO.bigger_is_better(PanelFieldScorer(; fields = ["close"], stat = m))
         end
         @test PO.bigger_is_better(maximum)
         @test !PO.bigger_is_better(PanelFieldScorer(; fields = ["close"], bib = false))
-        @test PO.bigger_is_better(PanelFieldScorer(; fields = ["close"], stat = StdValue(),
+        @test PO.bigger_is_better(PanelFieldScorer(; fields = ["close"],
+                                                   stat = StandardDeviationValue(),
                                                    bib = true))
         # An ordinal rule takes the best end that the trait states.
         best = PO.rule_keep(RankRule(; best = 1), sc, PO.bigger_is_better(s))
         @test findall(best) == [argmax(replace(sc, NaN => -Inf))]
-        sd = PanelFieldScorer(; fields = ["close"], stat = StdValue())
+        sd = PanelFieldScorer(; fields = ["close"], stat = StandardDeviationValue())
         sd_sc = PO.asset_scores(sd, rdp)
         @test findall(PO.rule_keep(RankRule(; best = 1), sd_sc, PO.bigger_is_better(sd))) ==
               [argmin(replace(sd_sc, NaN => Inf))]

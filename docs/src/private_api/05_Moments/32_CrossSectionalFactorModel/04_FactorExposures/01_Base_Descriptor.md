@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base descriptor, private API of PortfolioOptimisers.jl: EWMoments, EWReturnWindow, EWBetaState, DescriptorFold, CarriedEstimators, descriptor_field_values, …"
+Description = "Base descriptor, private API of PortfolioOptimisers.jl: ExpWeightedMoments, ExpWeightedReturnWindow, ExpWeightedBetaState, DescriptorFold, …"
 ```
 
 # Base descriptor: private API
@@ -7,9 +7,9 @@ Description = "Base descriptor, private API of PortfolioOptimisers.jl: EWMoments
 ## Types
 
 ```@docs
-EWMoments
-EWReturnWindow
-EWBetaState
+ExpWeightedMoments
+ExpWeightedReturnWindow
+ExpWeightedBetaState
 DescriptorFold
 CarriedEstimators
 ```
@@ -22,14 +22,14 @@ descriptor_asset_panel
 assert_log_returns
 market_return_series
 ew_moments
-Base.copy(x::PortfolioOptimisers.EWMoments)
+Base.copy(x::PortfolioOptimisers.ExpWeightedMoments)
 ew_moments_reset!
 ew_moments_update!
 ew_moments_vary
 ew_return_window
-Base.copy(x::PortfolioOptimisers.EWReturnWindow)
+Base.copy(x::PortfolioOptimisers.ExpWeightedReturnWindow)
 ew_window_reset!
-Base.copy(x::PortfolioOptimisers.EWBetaState)
+Base.copy(x::PortfolioOptimisers.ExpWeightedBetaState)
 ew_beta_state
 ew_regression_series!
 ew_regression_reset!

@@ -3146,9 +3146,9 @@ end
         =#
         rd = ReturnsResult(; nx = string.("A", 1:5),
                            X = randn(StableRNG(987654321), 60, 5) / 100)
-        cc1 = CentralityConstraint(; B = MinValue(), comp = <=)
-        cc2 = CentralityConstraint(; B = MaxValue(), comp = >=)
-        cc3 = CentralityConstraint(; B = MinValue(), comp = ==)
+        cc1 = CentralityConstraint(; B = MinimumValue(), comp = <=)
+        cc2 = CentralityConstraint(; B = MaximumValue(), comp = >=)
+        cc3 = CentralityConstraint(; B = MinimumValue(), comp = ==)
         manual = PO.centrality_constraints([cc1, cc2, cc3], rd)
 
         ctx = PO.PipelineContext(; returns = rd)

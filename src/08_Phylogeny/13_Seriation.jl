@@ -109,8 +109,8 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> HierarchicalSeriation(;
                              cle = ClustersEstimator(;
-                                                     alg = HClustAlgorithm(;
-                                                                           branchorder = nothing)))
+                                                     alg = HierarchicalClusteringAlgorithm(;
+                                                                                           branchorder = nothing)))
 HierarchicalSeriation
   cle ┼ ClustersEstimator
       │      ce ┼ PortfolioOptimisersCovariance
@@ -123,7 +123,7 @@ HierarchicalSeriation
       │         │      │   alg ┼ FullMoment()
       │         │      │     w ┴ nothing
       │         │   mp ┼ MatrixProcessing
-      │         │      │     pdm ┼ Posdef
+      │         │      │     pdm ┼ PositiveDefinite
       │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
       │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
       │         │      │      dn ┼ nothing
@@ -133,7 +133,7 @@ HierarchicalSeriation
       │      de ┼ Distance
       │         │   power ┼ nothing
       │         │     alg ┴ CanonicalDistance()
-      │     alg ┼ HClustAlgorithm
+      │     alg ┼ HierarchicalClusteringAlgorithm
       │         │       linkage ┼ WardLinkage
       │         │               │   presquared ┴ Bool: false
       │         │   branchorder ┴ nothing
@@ -143,7 +143,7 @@ HierarchicalSeriation
       │         │         │      alg ┼ StandardisedValue
       │         │         │          │   mv ┼ MeanValue
       │         │         │          │      │   w ┴ nothing
-      │         │         │          │   sv ┼ StdValue
+      │         │         │          │   sv ┼ StandardDeviationValue
       │         │         │          │      │           w ┼ nothing
       │         │         │          │      │   corrected ┴ Bool: true
       │         │         │   centre ┴ Bool: false

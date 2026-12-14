@@ -1489,8 +1489,8 @@ among themselves, and the non-finite ones keep their own order at the end.
 
 The rank reads the [`oriented_score`](@ref) of each path, which orients each measure before it
 reduces a vector. So a vector of measures that disagree on orientation is admitted, and the
-reduction reads oriented scores: [`MinScalariser`](@ref) ranks by the worst measure of each
-path and [`MaxScalariser`](@ref) by the best.
+reduction reads oriented scores: [`MinimumScalariser`](@ref) ranks by the worst measure of each
+path and [`MaximumScalariser`](@ref) by the best.
 
 # Algorithm
 

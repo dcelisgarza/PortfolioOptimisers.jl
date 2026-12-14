@@ -106,7 +106,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the second moment of the net portfolio returns about the Moment Target, or its square root.
 
-`alg1` selects the deviations. [`FullMoment`](@ref) reads all of them, and [`SemiMoment`](@ref) reads the deviations below the target alone. `alg2` selects the units. [`SOCRiskExpr`](@ref) reports the square root, a standard deviation, and the three other formulations report the second moment itself.
+`alg1` selects the deviations. [`FullMoment`](@ref) reads all of them, and [`SemiMoment`](@ref) reads the deviations below the target alone. `alg2` selects the units. [`SOCRiskExpression`](@ref) reports the square root, a standard deviation, and the three other formulations report the second moment itself.
 
 With `mu = nothing` the measure is the variance or the semi-variance of the net portfolio returns. Against a stated target it is the second moment about that target, not a variance. `ve` reads the deviations at a mean of zero. So it supplies only its divisor and its observation weights, and its `me` has no effect. Page 81 of [markowitz1952](@cite) states the variance. Pages 188 and 189 of [markowitz1959](@cite) state the semi-variance about a target ``b`` and about the mean ``E``, with the divisor ``T``.
 
@@ -119,7 +119,7 @@ R(\\boldsymbol{w}) &= f \\sum_{t=1}^{T} w_t \\left(d_t^{-}\\right)^{2}\\,.
 \\end{align}
 ```
 
-The first line is the full moment and the second line is the semi moment. [`SOCRiskExpr`](@ref) reports ``\\sqrt{R(\\boldsymbol{w})}``.
+The first line is the full moment and the second line is the semi moment. [`SOCRiskExpression`](@ref) reports ``\\sqrt{R(\\boldsymbol{w})}``.
 
 Where:
 
@@ -141,7 +141,7 @@ $(DocStringExtensions.FIELDS)
     SecondMoment(;
         ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing),
         alg1::AbstractMomentAlgorithm = FullMoment(),
-        alg2::SecondMomentFormulation = SquaredSOCRiskExpr(),
+        alg2::SecondMomentFormulation = SquaredSOCRiskExpression(),
     ) -> SecondMoment
 
 Keywords correspond to the struct's fields.
@@ -162,7 +162,7 @@ SecondMoment
        │           w ┼ nothing
        │   corrected ┴ Bool: true
   alg1 ┼ FullMoment()
-  alg2 ┴ SquaredSOCRiskExpr()
+  alg2 ┴ SquaredSOCRiskExpression()
 ```
 
 # Related
@@ -198,7 +198,7 @@ SecondMoment
 end
 function SecondMoment(; ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing),
                       alg1::AbstractMomentAlgorithm = FullMoment(),
-                      alg2::SecondMomentFormulation = SquaredSOCRiskExpr())::SecondMoment
+                      alg2::SecondMomentFormulation = SquaredSOCRiskExpression())::SecondMoment
     return SecondMoment(ve, alg1, alg2)
 end
 """
@@ -868,16 +868,16 @@ function calc_moment_target(r::LoHiOrderMoment{<:Any, <:Any, <:VecNum, <:Any}, w
     return LinearAlgebra.dot(w, r.mu)
 end
 """
-    calc_moment_target(r::LoHiOrderMoment{<:Any, <:Any, <:VecScalar, <:Any},
+    calc_moment_target(r::LoHiOrderMoment{<:Any, <:Any, <:VectorScalar, <:Any},
                        w::VecNum, ::Any)
 
-Return the gross Moment Target of a measure whose `mu` is a [`VecScalar`](@ref), the expected portfolio return of `mu.v` plus the offset `mu.s`.
+Return the gross Moment Target of a measure whose `mu` is a [`VectorScalar`](@ref), the expected portfolio return of `mu.v` plus the offset `mu.s`.
 
 [`calc_deviations_vec`](@ref) subtracts the mean fee per period from it, so the target that the deviations read is net.
 
 # Arguments
 
-  - `r`: A [`LowOrderMoment`](@ref) or a [`HighOrderMoment`](@ref) whose `mu` is a [`VecScalar`](@ref).
+  - `r`: A [`LowOrderMoment`](@ref) or a [`HighOrderMoment`](@ref) whose `mu` is a [`VectorScalar`](@ref).
   - `w::VecNum`: Asset weights.
   - `::Any`: The net portfolio returns. The method does not read them.
 
@@ -892,8 +892,8 @@ Return the gross Moment Target of a measure whose `mu` is a [`VecScalar`](@ref),
   - [`calc_moment_target`](@ref)
   - [`dot`](https://docs.julialang.org/en/v1/base/math/#Base.dot)
 """
-function calc_moment_target(r::LoHiOrderMoment{<:Any, <:Any, <:VecScalar, <:Any}, w::VecNum,
-                            ::Any)
+function calc_moment_target(r::LoHiOrderMoment{<:Any, <:Any, <:VectorScalar, <:Any},
+                            w::VecNum, ::Any)
     return LinearAlgebra.dot(w, r.mu.v) + r.mu.s
 end
 """
@@ -994,7 +994,7 @@ Reduce the moment deviations `val` of a moment risk measure to its risk value.
 The steps for [`LowOrderMoment`](@ref) and [`HighOrderMoment`](@ref):
 
  1. For a lower moment, replace `val` with `min.(val, 0)`. [`FirstLowerMoment`](@ref), [`ThirdLowerMoment`](@ref) and a [`SemiMoment`](@ref) are lower moments.
- 2. For [`SecondMoment`](@ref), return `Statistics.var(r.alg.ve, val; mean = 0)`, or `Statistics.std` under [`SOCRiskExpr`](@ref). Stop.
+ 2. For [`SecondMoment`](@ref), return `Statistics.var(r.alg.ve, val; mean = 0)`, or `Statistics.std` under [`SOCRiskExpression`](@ref). Stop.
  3. For a [`HighOrderMoment`](@ref) whose `ve` is a variance estimator, compute `sigma = Statistics.var(r.ve, val; mean = 0)` before the power.
  4. Raise each entry of `val` to the power of the moment: `abs` for [`MeanAbsoluteDeviation`](@ref), the cube or the fourth power for a high-order moment.
  5. Take the mean of `val`, weighted by `r.w` when it is not `nothing`, giving `res`.
@@ -1023,8 +1023,8 @@ function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeigh
     return isnothing(r.w) ? Statistics.mean(val) : Statistics.mean(val, r.w)
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                       <:SecondMoment{<:Any, <:FullMoment, <:SOCRiskExpr}},
-                     val::VecNum)
+                                       <:SecondMoment{<:Any, <:FullMoment,
+                                                      <:SOCRiskExpression}}, val::VecNum)
     return Statistics.std(r.alg.ve, val; mean = zero(eltype(val)))
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
@@ -1034,8 +1034,8 @@ function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeigh
     return Statistics.var(r.alg.ve, val; mean = zero(eltype(val)))
 end
 function moment_risk(r::LowOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeights}, <:Any,
-                                       <:SecondMoment{<:Any, <:SemiMoment, <:SOCRiskExpr}},
-                     val::VecNum)
+                                       <:SecondMoment{<:Any, <:SemiMoment,
+                                                      <:SOCRiskExpression}}, val::VecNum)
     val = min.(val, zero(eltype(val)))
     return Statistics.std(r.alg.ve, val; mean = zero(eltype(val)))
 end
@@ -1261,7 +1261,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether the functor `r(x)` of a [`LoHiOrderMoment`](@ref) can evaluate the net portfolio returns `x` alone.
 
-The answer is [`weight_independent_target`](@ref) of `r.mu`. It is `true` when `mu` is `nothing` or a number, because such a target does not read the asset weights. It is `false` for a vector, a [`VecScalar`](@ref) and an unresolved **Deferred Quantity**.
+The answer is [`weight_independent_target`](@ref) of `r.mu`. It is `true` when `mu` is `nothing` or a number, because such a target does not read the asset weights. It is `false` for a vector, a [`VectorScalar`](@ref) and an unresolved **Deferred Quantity**.
 
 # Related
 

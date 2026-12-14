@@ -2518,7 +2518,7 @@ end
         # `comovement_unit_diagonal!` runs before `posdef!` because the repair keeps a zero
         # variance and its zero row and column. It never writes the one itself.
         A = [0.0 0.0 0.0; 0.0 1.0 0.5; 0.0 0.5 1.0]
-        PO.posdef!(Posdef(), A)
+        PO.posdef!(PositiveDefinite(), A)
         @test A[1, 1] == 0.0
         @test all(iszero, A[1, :])
         @test all(isfinite, A)

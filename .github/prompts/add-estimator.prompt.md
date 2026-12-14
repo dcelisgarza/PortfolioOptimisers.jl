@@ -22,8 +22,8 @@ Decide which abstract type hierarchy this estimator belongs to:
 
 - `AbstractEstimator` (base for all estimators)
 - `AbstractCovarianceEstimator`, `AbstractExpectedReturnsEstimator`, `AbstractVarianceEstimator`, etc. (moments)
-- `AbstractPriorEstimator` / `AbstractLowOrderPriorEstimator_A` / etc. (priors)
-- `AbstractDenoiseEstimator`, `AbstractDetoneEstimator`, `AbstractPosdefEstimator` (matrix processing)
+- `AbstractPriorEstimator` / `AbstractLowOrderPriorEstimator_Asset` / etc. (priors)
+- `AbstractDenoiseEstimator`, `AbstractDetoneEstimator`, `AbstractPositiveDefiniteEstimator` (matrix processing)
 - Other domain-specific abstract type
 
 If no suitable abstract type exists, define a new one. Its docstring follows [`.github/instructions/julia-docstrings.instructions.md`](../instructions/julia-docstrings.instructions.md) § *Abstract types*, which owns the section list and its order.

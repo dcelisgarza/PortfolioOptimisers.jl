@@ -182,7 +182,7 @@ end
 plain_cov_estimators = Any[Covariance(), GerberCovariance(), SmythBrobyCovariance(),
                            DistanceCovariance(), LowerTailDependenceCovariance(),
                            KendallCovariance(), SpearmanCovariance(),
-                           MutualInfoCovariance(), GerberIQCovariance(),
+                           MutualInformationCovariance(), GerberIQCovariance(),
                            PortfolioOptimisersCovariance()]
 plain_mean_estimators = Any[SimpleExpectedReturns(), MedianExpectedReturns()]
 

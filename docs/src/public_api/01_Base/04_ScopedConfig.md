@@ -7,7 +7,7 @@ Description = "Scoped config, public API of PortfolioOptimisers.jl: Base.getinde
 A `set_*!` function replaces the global default of one setting of the package in one atomic step. A `with_*` function changes the setting for the duration of one call, and restores it after. The tasks that the call starts see the change too. The functions are public and not exported, so call them as `PortfolioOptimisers.set_resource_limits!`.
 
 ```@docs
-Base.getindex(cfg::ScopedConfig)
+Base.getindex(cfg::ScopedConfiguration)
 PortfolioOptimisers.set_resource_limits!
 PortfolioOptimisers.with_resource_limits
 PortfolioOptimisers.set_compact_show!

@@ -34,7 +34,7 @@ hrp(; kwargs...) = HierarchicalRiskParity(; opt = hopt(; kwargs...))
     wfa = JuMPWeightFinaliser(; slv = hslv, card = 5, conc = cl,
                               alg = ErrorWeightFinaliser(; dev = AbsoluteWeightDeviation()))
     wb = WeightBounds(; ub = 0.3)
-    prs = [SchurComplementParams(), SchurComplementParams(; gamma = 0.2)]
+    prs = [SchurComplementParameters(), SchurComplementParameters(; gamma = 0.2)]
     heads = [hrp(; wb, wf),
              HierarchicalRiskParity(; r = [Variance(), ConditionalValueatRisk()],
                                     opt = hopt(; wb, wf)),
@@ -267,13 +267,15 @@ end
     # Half the squared distance plus c / 2 of the squared norm has the closed form
     # w = (w0 + c / N) / (1 + c) on the budget of one.
     wf = JuMPWeightFinaliser(; slv = cslv, alg = EuclideanProjection(),
-                             l2 = L2Regularisation(; val = 0.5, alg = QuadRiskExpr()))
+                             l2 = L2Regularisation(; val = 0.5,
+                                                   alg = QuadraticRiskExpression()))
     w = PO.opt_weight_bounds(wf, WeightBounds(), w0)
     @test isapprox(w, (w0 .+ 1.0 / 4) ./ 2; atol = 1e-5)
     wq = JuMPWeightFinaliser(; slv = cslv,
                              alg = ErrorWeightFinaliser(; alg = SquaredL2Norm(),
                                                         dev = AbsoluteWeightDeviation()),
-                             l2 = L2Regularisation(; val = 1.0, alg = QuadRiskExpr()))
+                             l2 = L2Regularisation(; val = 1.0,
+                                                   alg = QuadraticRiskExpression()))
     @test isapprox(PO.opt_weight_bounds(wq, WeightBounds(), w0), (w0 .+ 0.25) ./ 2;
                    atol = 1e-5)
 end
@@ -486,7 +488,7 @@ end
                        r"graph reader of this optimiser.*\[\"d\"\]"))
         ho(s) = hopt(; pe, wf, strict = s)
         ser = HierarchicalSeriation(; cle)
-        prs = [SchurComplementParams(), SchurComplementParams(; gamma = 0.2)]
+        prs = [SchurComplementParameters(), SchurComplementParameters(; gamma = 0.2)]
         heads = [s -> HierarchicalRiskParity(; ser, opt = ho(s)),
                  s -> HierarchicalRiskParity(; ser, r = [Variance(), StandardDeviation()],
                                              opt = ho(s)),

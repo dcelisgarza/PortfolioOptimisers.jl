@@ -1,12 +1,12 @@
 ```@meta
-Description = "Brownian Distance Variance, public API of PortfolioOptimisers.jl: NormOneConeBrownianDistanceVariance, IneqBrownianDistanceVariance, …"
+Description = "Brownian Distance Variance, public API of PortfolioOptimisers.jl: NormOneConeBrownianDistanceVariance, InequalityBrownianDistanceVariance, …"
 ```
 
 # Brownian Distance Variance
 
 ```@docs
 NormOneConeBrownianDistanceVariance
-IneqBrownianDistanceVariance
+InequalityBrownianDistanceVariance
 BrownianDistanceVariance
 ```
 

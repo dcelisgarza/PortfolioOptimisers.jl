@@ -251,7 +251,7 @@ function PortfolioOptimisers.matrix_processing!(::MyPosdefMatrixProcessing1765,
     return matrix_processing!(MatrixProcessing(), sigma, X; kwargs...)
 end
 function PortfolioOptimisers.matrix_processing_posdef(::MyPosdefMatrixProcessing1765)
-    return Posdef()
+    return PositiveDefinite()
 end
 struct MyWrongPosdefMatrixProcessing1765 <:
        PortfolioOptimisers.AbstractMatrixProcessingEstimator end
@@ -272,11 +272,11 @@ end
         mp = MatrixProcessing()
         @test PO.matrix_processing_posdef(mp) === mp.pdm
         @test isnothing(PO.matrix_processing_posdef(MatrixProcessing(; pdm = nothing)))
-        @test isa(PO.matrix_processing_posdef(yes), Posdef)
+        @test isa(PO.matrix_processing_posdef(yes), PositiveDefinite)
         @test_throws "`matrix_processing_posdef` is not defined for `MyMatrixProcessing1765`" PO.matrix_processing_posdef(no)
         @test isnothing(PO.assert_matrix_processing_posdef(mp))
         @test isnothing(PO.assert_matrix_processing_posdef(yes))
-        @test_throws "must return `nothing` or an `AbstractPosdefEstimator`" PO.assert_matrix_processing_posdef(bad)
+        @test_throws "must return `nothing` or an `AbstractPositiveDefiniteEstimator`" PO.assert_matrix_processing_posdef(bad)
     end
     @testset "A type with no method is refused at construction, not at the fit" begin
         msg = "`matrix_processing_posdef` is not defined for `MyMatrixProcessing1765`"
@@ -300,10 +300,10 @@ end
     @testset "A type that states the default repair fits as the default does" begin
         fp = FactorPrior(; mp = yes)
         @test prior(fp, rd).sigma == prior(FactorPrior(), rd).sigma
-        @test isa(PO.factor_residual_config(fp).pdm, Posdef)
+        @test isa(PO.factor_residual_config(fp).pdm, PositiveDefinite)
         bl = fblp(; mp = yes)
         @test prior(bl, rd).sigma == prior(fblp(), rd).sigma
-        @test isa(PO.factor_residual_config(bl).pdm, Posdef)
+        @test isa(PO.factor_residual_config(bl).pdm, PositiveDefinite)
         ho = HighOrderFactorPriorEstimator(; kte = kte(yes))
         @test prior(ho, rd).kt == prior(HighOrderFactorPriorEstimator(), rd).kt
     end
@@ -1699,7 +1699,7 @@ end
 end
 
 @testset "Factor block guard on wrapped priors" begin
-    # `pe` is typed `AbstractLowOrderPriorEstimator_F_AF`, whose `_AF` half uses factor
+    # `pe` is typed `AbstractLowOrderPriorEstimator_Factor_AssetFactor`, whose `_AF` half uses factor
     # returns only *optionally* — so the type constrains which returns an estimator
     # consumes, not whether the result it produces carries a regression. An estimator that
     # never computes one projects factor moments through loadings that do not exist, and
@@ -1834,7 +1834,7 @@ end
 end
 
 # A prior that a caller defines, with no `x_src` field and no `returns_source` method.
-struct MyPriorEstimator1697 <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+struct MyPriorEstimator1697 <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset end
 @testset "Each reader states its own returns source (x_src, ADR 0211)" begin
     # `x_src` is a field of each reader, and its values are singleton types (ADR 0212). The
     # picker reads the source that a graph reader states, and a prior reads its own field.
@@ -1885,8 +1885,8 @@ struct MyPriorEstimator1697 <: PortfolioOptimisers.AbstractLowOrderPriorEstimato
               phylogeny_matrix(ne, rd_alt.X).X
         # The constraints of one vector can state different sources (ADR 0214): each one reads
         # its own matrix, and the rows join in the order of the vector.
-        ccd = CentralityConstraint(; B = MinValue(), comp = >=)
-        ccp = CentralityConstraint(; B = MinValue(), comp = >=, x_src = PriorSource())
+        ccd = CentralityConstraint(; B = MinimumValue(), comp = >=)
+        ccp = CentralityConstraint(; B = MinimumValue(), comp = >=, x_src = PriorSource())
         both = centrality_constraints([ccd, ccp], pr; rd = rd_alt)
         one = PortfolioOptimisers.merge_linear_constraints([centrality_constraints(ccd, pr;
                                                                                    rd = rd_alt),
@@ -3277,7 +3277,8 @@ end
 `prior(::HighOrderFactorPriorEstimator, …)`: a wrapper that declares a residual block and then
 reports a covariance the block was never added to. Sweep ticket #534.
 =#
-struct ShrunkFactorPrior{T} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_AF
+struct ShrunkFactorPrior{T} <:
+       PortfolioOptimisers.AbstractLowOrderPriorEstimator_AssetFactor
     pe::T
 end
 function PortfolioOptimisers.prior(pe::ShrunkFactorPrior, X::PortfolioOptimisers.MatNum,
@@ -3964,8 +3965,8 @@ end
     # order root directly, with an optional `F`, so the root is a public family too.
     @test Base.ispublic(PO, :AbstractHighOrderPriorEstimator)
     @test HighOrderPriorEstimator <: PO.AbstractHighOrderPriorEstimator
-    @test !(HighOrderPriorEstimator <: PO.AbstractHighOrderPriorEstimator_F)
-    @test HighOrderFactorPriorEstimator <: PO.AbstractHighOrderPriorEstimator_F
+    @test !(HighOrderPriorEstimator <: PO.AbstractHighOrderPriorEstimator_Factor)
+    @test HighOrderFactorPriorEstimator <: PO.AbstractHighOrderPriorEstimator_Factor
     @test hasmethod(prior, Tuple{HighOrderPriorEstimator, Matrix{Float64}})
     # `forward_prior` says that a hand-written constructor call names fifteen fields, and
     # `LowOrderPrior` says that its six flat names cover fifteen fields.

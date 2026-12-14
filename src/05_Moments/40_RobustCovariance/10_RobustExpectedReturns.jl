@@ -12,10 +12,10 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RobustExpectedReturns(;
-        ce::TD{<:AbstractRobustCovarianceEstimator} = MCDCovariance()
+        ce::TD{<:AbstractRobustCovarianceEstimator} = MinimumCovarianceDeterminant()
     ) -> RobustExpectedReturns
 
-Keywords correspond to the struct's fields. `ce` can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the adapter resolves the schedule at each fold. A fit with no fold sets it to its `default`, or to `MCDCovariance()`, see [`reset_time_dependent_fields`](@ref).
+Keywords correspond to the struct's fields. `ce` can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the adapter resolves the schedule at each fold. A fit with no fold sets it to its `default`, or to `MinimumCovarianceDeterminant()`, see [`reset_time_dependent_fields`](@ref).
 
 ## Validation
 
@@ -51,7 +51,7 @@ RobustExpectedReturns
 
   - [`AbstractExpectedReturnsEstimator`](@ref)
   - [`AbstractRobustCovarianceEstimator`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`TylerCovariance`](@ref)
   - [`PriorExpectedReturns`](@ref)
 """
@@ -67,11 +67,11 @@ RobustExpectedReturns
     end
 end
 function RobustExpectedReturns(;
-                               ce::TD{<:AbstractRobustCovarianceEstimator} = MCDCovariance())::RobustExpectedReturns
+                               ce::TD{<:AbstractRobustCovarianceEstimator} = MinimumCovarianceDeterminant())::RobustExpectedReturns
     return RobustExpectedReturns(ce)
 end
 function time_dependent_field_defaults(::Type{<:RobustExpectedReturns})::NamedTuple
-    return (; ce = MCDCovariance())
+    return (; ce = MinimumCovarianceDeterminant())
 end
 """
     Statistics.mean(me::RobustExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
@@ -117,7 +117,7 @@ end
 function effective_observation_count(me::RobustExpectedReturns, X::MatNum; kwargs...)
     return effective_observation_count(me.ce, X; kwargs...)
 end
-function effective_observation_count(me::RobustExpectedReturns{<:Union{MCDCovariance{<:AbstractExpectedReturnsEstimator},
+function effective_observation_count(me::RobustExpectedReturns{<:Union{MinimumCovarianceDeterminant{<:AbstractExpectedReturnsEstimator},
                                                                        TylerCovariance{<:AbstractExpectedReturnsEstimator}}},
                                      X::MatNum; kwargs...)
     return effective_observation_count(me.ce.me, X; kwargs...)
@@ -125,7 +125,7 @@ end
 # The location of an MCD is a mean of the observations that it keeps, or a weighted mean with
 # the bisquare weights, which are not negative; a given `me` fixes it (#2672).
 # `centre_in_affine_hull` documents every method.
-function centre_in_affine_hull(me::RobustExpectedReturns{<:MCDCovariance})
+function centre_in_affine_hull(me::RobustExpectedReturns{<:MinimumCovarianceDeterminant})
     return isnothing(me.ce.me) || centre_in_affine_hull(me.ce.me)
 end
 # The joint location of a Tyler fit is a weighted mean of the observations at its fixed point,
@@ -141,7 +141,7 @@ end
 # A schedule that no fold loop resolved takes its value outside every fold loop first, so the
 # count reads the estimator that the fit reads. Inside a fold, the reset refuses it as the fit does.
 function effective_observation_count(me::RobustExpectedReturns{<:Union{TimeDependent,
-                                                                       MCDCovariance{<:TimeDependent},
+                                                                       MinimumCovarianceDeterminant{<:TimeDependent},
                                                                        TylerCovariance{<:TimeDependent}}},
                                      X::MatNum; kwargs...)
     return effective_observation_count(reset_time_dependent_fit(me), X; kwargs...)

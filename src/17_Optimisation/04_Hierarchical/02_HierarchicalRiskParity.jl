@@ -114,7 +114,7 @@ HierarchicalRiskParity
       │          │              │      │   alg ┼ FullMoment()
       │          │              │      │     w ┴ nothing
       │          │              │   mp ┼ MatrixProcessing
-      │          │              │      │     pdm ┼ Posdef
+      │          │              │      │     pdm ┼ PositiveDefinite
       │          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
       │          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
       │          │              │      │      dn ┼ nothing
@@ -147,7 +147,7 @@ HierarchicalRiskParity
       │       │         │      │   alg ┼ FullMoment()
       │       │         │      │     w ┴ nothing
       │       │         │   mp ┼ MatrixProcessing
-      │       │         │      │     pdm ┼ Posdef
+      │       │         │      │     pdm ┼ PositiveDefinite
       │       │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
       │       │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
       │       │         │      │      dn ┼ nothing
@@ -157,7 +157,7 @@ HierarchicalRiskParity
       │       │      de ┼ Distance
       │       │         │   power ┼ nothing
       │       │         │     alg ┴ CanonicalDistance()
-      │       │     alg ┼ HClustAlgorithm
+      │       │     alg ┼ HierarchicalClusteringAlgorithm
       │       │         │       linkage ┼ WardLinkage
       │       │         │               │   presquared ┴ Bool: false
       │       │         │   branchorder ┴ OptimalLeafOrder()
@@ -167,7 +167,7 @@ HierarchicalRiskParity
       │       │         │         │      alg ┼ StandardisedValue
       │       │         │         │          │   mv ┼ MeanValue
       │       │         │         │          │      │   w ┴ nothing
-      │       │         │         │          │   sv ┼ StdValue
+      │       │         │         │          │   sv ┼ StandardDeviationValue
       │       │         │         │          │      │           w ┼ nothing
       │       │         │         │          │      │   corrected ┴ Bool: true
       │       │         │         │   centre ┴ Bool: false
@@ -180,7 +180,7 @@ HierarchicalRiskParity
       │       sigma ┼ nothing
       │        chol ┼ nothing
       │          rc ┼ nothing
-      │         alg ┼ SquaredSOCRiskExpr()
+      │         alg ┼ SquaredSOCRiskExpression()
       │    mtx_sqrt ┼ EigenFallbackSquareRoot()
       │   ratio_alg ┼ SquareRootRatio()
       │      corner ┴ nothing
@@ -558,7 +558,7 @@ Where:
   - $(math_dict[:C_halves_hier])
   - $(math_dict[:gamma_lse]) The logarithm and the exponential act on each entry of the pair.
 
-The four cases are [`SumScalariser`](@ref), [`MaxScalariser`](@ref), [`MinScalariser`](@ref) and [`LogSumExpScalariser`](@ref). A maximum or a minimum selects one measure by the total of its pair and returns that measure's own pair. It does not take the maximum or the minimum of each entry.
+The four cases are [`SumScalariser`](@ref), [`MaximumScalariser`](@ref), [`MinimumScalariser`](@ref) and [`LogSumExpScalariser`](@ref). A maximum or a minimum selects one measure by the total of its pair and returns that measure's own pair. It does not take the maximum or the minimum of each entry.
 
 # Arguments
 

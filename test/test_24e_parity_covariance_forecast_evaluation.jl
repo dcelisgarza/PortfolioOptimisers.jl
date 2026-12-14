@@ -519,9 +519,9 @@ using Dates, StatsPlots, GraphRecipes, Statistics
         @test isequal(q.series_list[1][:y],
                       plot_covariance_qlike(a; window = W).series_list[1][:y][W:end])
         # The defaults keep every value.
-        for (f, x) in
-            ((plot_covariance_calibration, (; step_weighting = DofStepWeighting())),
-             (plot_covariance_qlike, (;)), (plot_covariance_exceedance, (;)))
+        for (f, x) in ((plot_covariance_calibration,
+                        (; step_weighting = DegreesOfFreedomStepWeighting())),
+                       (plot_covariance_qlike, (;)), (plot_covariance_exceedance, (;)))
             d = f(a; window = W)
             e = f(a; window = W, scored_steps = false, whole_windows = false, x...)
             @test all(i -> isequal(d.series_list[i][:y], e.series_list[i][:y]),

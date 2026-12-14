@@ -3,14 +3,14 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all positive definite matrix estimator types.
 
-A type that projects a matrix to a positive definite matrix is a subtype of `AbstractPosdefEstimator`.
+A type that projects a matrix to a positive definite matrix is a subtype of `AbstractPositiveDefiniteEstimator`.
 
 # Interfaces
 
-To add a positive definite matrix estimator, subtype `AbstractPosdefEstimator`, keep its parameters in the fields of the struct, and add these methods:
+To add a positive definite matrix estimator, subtype `AbstractPositiveDefiniteEstimator`, keep its parameters in the fields of the struct, and add these methods:
 
-  - `posdef!(pdm::AbstractPosdefEstimator, X::MatNum) -> MatNum`: Projects `X` in place to the nearest positive definite matrix.
-  - `posdef(pdm::AbstractPosdefEstimator, X::MatNum) -> MatNum`: Optional. Returns the projection of `X` in a new matrix. A fallback method copies `X` and calls `posdef!`, so add this method only when it avoids the copy.
+  - `posdef!(pdm::AbstractPositiveDefiniteEstimator, X::MatNum) -> MatNum`: Projects `X` in place to the nearest positive definite matrix.
+  - `posdef(pdm::AbstractPositiveDefiniteEstimator, X::MatNum) -> MatNum`: Optional. Returns the projection of `X` in a new matrix. A fallback method copies `X` and calls `posdef!`, so add this method only when it avoids the copy.
 
 ## Arguments
 
@@ -26,7 +26,7 @@ To add a positive definite matrix estimator, subtype `AbstractPosdefEstimator`, 
 The example below defines a minimal positive definite estimator.
 
 ```jldoctest
-julia> struct MyPosdefEstimator <: PortfolioOptimisers.AbstractPosdefEstimator end
+julia> struct MyPosdefEstimator <: PortfolioOptimisers.AbstractPositiveDefiniteEstimator end
 
 julia> function PortfolioOptimisers.posdef!(pdm::MyPosdefEstimator, X::PortfolioOptimisers.MatNum)
            # Implement your in-place PD projection logic here.
@@ -58,19 +58,19 @@ Projecting to positive definite matrix in-place...
 # Related
 
   - [`AbstractEstimator`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`posdef!`](@ref)
   - [`posdef`](@ref)
 """
-abstract type AbstractPosdefEstimator <: AbstractEstimator end
+abstract type AbstractPositiveDefiniteEstimator <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Repairs a covariance matrix by a clip of the eigenvalues of its correlation matrix, and keeps its variances. It is an algorithm that [`Posdef`](@ref) takes, beside the algorithms of `NearestCorrelationMatrix.jl`.
+Repairs a covariance matrix by a clip of the eigenvalues of its correlation matrix, and keeps its variances. It is an algorithm that [`PositiveDefinite`](@ref) takes, beside the algorithms of `NearestCorrelationMatrix.jl`.
 
 The algorithm has its own acceptance test. It returns a matrix unchanged when the matrix passes the Cholesky factorisation, its covariance eigenvalues are positive, and its smallest correlation eigenvalue is at least `tau / 2`. It repairs any other matrix. It clips the correlation eigenvalues at `tau`, scales the diagonal back to one, and restores the variances. When the result fails the same test, the clip runs once more at `10 * tau`.
 
-`Newton`, the default of [`Posdef`](@ref), finds the nearest correlation matrix in the Frobenius norm. The clip is a spectral repair with a floor on the eigenvalues, so it is not the nearest matrix, but its smallest eigenvalue is bounded away from zero.
+`Newton`, the default of [`PositiveDefinite`](@ref), finds the nearest correlation matrix in the Frobenius norm. The clip is a spectral repair with a floor on the eigenvalues, so it is not the nearest matrix, but its smallest eigenvalue is bounded away from zero.
 
 # Mathematical definition
 
@@ -131,7 +131,7 @@ Where:
  4. When `higham` is `true`, replace `C` with the last iterate of [`higham_alternating_projections`](@ref).
  5. Take the eigen decomposition of `C` once.
  6. For `tau` and then `10 * tau`: clip the eigenvalues, rebuild `Y`, scale its diagonal to one, scale it back to a covariance, symmetrise it, restore the variances, and return it when [`clipped_repair_holds`](@ref) accepts it.
- 7. Return the last result when its smallest eigenvalue is at least `-n * eps * max|λ|`, and refuse it with a [`PosdefRepairError`](@ref) otherwise, as [`assert_posdef_repair`](@ref) states. When a last result with no Cholesky factor passes this test, the algorithm returns it with no message.
+ 7. Return the last result when its smallest eigenvalue is at least `-n * eps * max|λ|`, and refuse it with a [`PositiveDefiniteRepairError`](@ref) otherwise, as [`assert_posdef_repair`](@ref) states. When a last result with no Cholesky factor passes this test, the algorithm returns it with no message.
 
 # Fields
 
@@ -162,7 +162,7 @@ ClippedNearestCorrelation
     iter ┴ Int64: 100
 ```
 
-The correlation matrix below passes the Cholesky factorisation, and its smallest eigenvalue is about `1e-15`. The default `Posdef()` accepts it unchanged. The clip lifts its smallest eigenvalue to about `tau`.
+The correlation matrix below passes the Cholesky factorisation, and its smallest eigenvalue is about `1e-15`. The default `PositiveDefinite()` accepts it unchanged. The clip lifts its smallest eigenvalue to about `tau`.
 
 ```jldoctest
 julia> using LinearAlgebra
@@ -172,10 +172,10 @@ julia> X = [1.0 1.0-1e-15; 1.0-1e-15 1.0];
 julia> isposdef(X)
 true
 
-julia> posdef(Posdef(), X) == X
+julia> posdef(PositiveDefinite(), X) == X
 true
 
-julia> Y = posdef(Posdef(; alg = ClippedNearestCorrelation()), X);
+julia> Y = posdef(PositiveDefinite(; alg = ClippedNearestCorrelation()), X);
 
 julia> eigmin(Y) > 5e-14
 true
@@ -183,7 +183,7 @@ true
 
 # Related
 
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`posdef!`](@ref)
   - [`posdef_accepts`](@ref)
   - [`posdef_repair!`](@ref)
@@ -222,7 +222,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Projects a co-moment matrix to the nearest positive definite matrix.
 
-`Posdef` holds the algorithm and the keyword arguments that [`posdef!`](@ref) and [`posdef`](@ref) use for the projection.
+`PositiveDefinite` holds the algorithm and the keyword arguments that [`posdef!`](@ref) and [`posdef`](@ref) use for the projection.
 
 The algorithm `alg` is one of the algorithms of `NearestCorrelationMatrix.jl`, with `NearestCorrelationMatrix.Newton` as the default, or [`ClippedNearestCorrelation`](@ref), a clip of the correlation eigenvalues that keeps the variances. Each algorithm decides with [`posdef_accepts`](@ref) which matrix it leaves unchanged.
 
@@ -232,10 +232,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    Posdef(;
+    PositiveDefinite(;
         alg::Any = NearestCorrelationMatrix.Newton,
         kwargs::NamedTuple = (;),
-    ) -> Posdef
+    ) -> PositiveDefinite
 
 Keywords correspond to the struct's fields.
 
@@ -246,15 +246,15 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> Posdef()
-Posdef
+julia> PositiveDefinite()
+PositiveDefinite
      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
   kwargs ┴ @NamedTuple{}: NamedTuple()
 ```
 
 # Related
 
-  - [`AbstractPosdefEstimator`](@ref)
+  - [`AbstractPositiveDefiniteEstimator`](@ref)
   - [`ClippedNearestCorrelation`](@ref)
   - [`posdef!`](@ref)
   - [`posdef`](@ref)
@@ -265,7 +265,7 @@ Posdef
   - $(ref_dict[:higham2002]) Section 1, Equation 1.1.
   - $(ref_dict[:qisun2006]) Section 5, Algorithm 5.1.
 """
-@concrete struct Posdef <: AbstractPosdefEstimator
+@concrete struct PositiveDefinite <: AbstractPositiveDefiniteEstimator
     """
     The algorithm of the projection to the nearest correlation matrix.
     """
@@ -274,18 +274,18 @@ Posdef
     A named tuple of keyword arguments that `posdef!` passes to the algorithm.
     """
     kwargs
-    function Posdef(alg::Any, kwargs::NamedTuple)::Posdef
+    function PositiveDefinite(alg::Any, kwargs::NamedTuple)::PositiveDefinite
         @argcheck(!isa(alg, ClippedNearestCorrelation) || isempty(kwargs),
                   ArgumentError("kwargs must be empty when alg is a ClippedNearestCorrelation, because that algorithm reads only its own fields. Got\nkwargs => $kwargs"))
         return new{typeof(alg), typeof(kwargs)}(alg, kwargs)
     end
 end
-function Posdef(; alg::Any = NearestCorrelationMatrix.Newton,
-                kwargs::NamedTuple = (;))::Posdef
-    return Posdef(alg, kwargs)
+function PositiveDefinite(; alg::Any = NearestCorrelationMatrix.Newton,
+                          kwargs::NamedTuple = (;))::PositiveDefinite
+    return PositiveDefinite(alg, kwargs)
 end
 """
-    posdef!(pdm::Option{<:AbstractPosdefEstimator}, X::MatNum) -> MatNum
+    posdef!(pdm::Option{<:AbstractPositiveDefiniteEstimator}, X::MatNum) -> MatNum
 
 Projects a matrix in place to the nearest positive definite matrix under the estimator `pdm`.
 
@@ -293,7 +293,7 @@ When the diagonal of `X` is not all ones, the function converts `X` to a correla
 
 A variance that is exactly zero belongs to a constant variable, and it keeps a zero row and column. The repair runs on the block of positive variances, so the result is positive semidefinite and not positive definite. The function gives no message for the zero rows, because they are the correct answer.
 
-When the repaired matrix is positive semidefinite to round-off, the function returns it with no message, singular or not. When it is not, the function raises a [`PosdefRepairError`](@ref), as [`assert_posdef_repair`](@ref) states. So no consumer reads a matrix with a negative variance in some direction.
+When the repaired matrix is positive semidefinite to round-off, the function returns it with no message, singular or not. When it is not, the function raises a [`PositiveDefiniteRepairError`](@ref), as [`assert_posdef_repair`](@ref) states. So no consumer reads a matrix with a negative variance in some direction.
 
 # Mathematical definition
 
@@ -327,7 +327,7 @@ A zero variance has no correlation, so it cannot be standardised. The projection
 
   - $(arg_dict[:opdm])
 
-      + `::Posdef`: Projects `X` to the nearest positive definite matrix under `pdm.alg`. A matrix that [`posdef_accepts`](@ref) accepts stays unchanged.
+      + `::PositiveDefinite`: Projects `X` to the nearest positive definite matrix under `pdm.alg`. A matrix that [`posdef_accepts`](@ref) accepts stays unchanged.
       + `::Nothing`: Returns `X` unchanged.
 
   - $(arg_dict[:sigrhoX])
@@ -336,7 +336,7 @@ A zero variance has no correlation, so it cannot be standardised. The projection
 
   - [`assert_matrix_issquare`](@ref) checks `X` before any other step.
   - [`ClippedNearestCorrelation`](@ref) refuses a non-finite entry, a negative variance and a matrix that is not symmetric, as [`posdef_accepts`](@ref) states.
-  - A repaired matrix is positive semidefinite to round-off, which raises a [`PosdefRepairError`](@ref) through [`posdef_repair!`](@ref).
+  - A repaired matrix is positive semidefinite to round-off, which raises a [`PositiveDefiniteRepairError`](@ref) through [`posdef_repair!`](@ref).
 
 # Returns
 
@@ -347,7 +347,7 @@ A zero variance has no correlation, so it cannot be standardised. The projection
 ```jldoctest
 julia> using LinearAlgebra
 
-julia> est = Posdef();
+julia> est = PositiveDefinite();
 
 julia> X = [1.0 0.9; 0.9 1.0];
 
@@ -367,7 +367,7 @@ The second variable below is constant. Its row and column stay zero, and the oth
 ```jldoctest
 julia> X = [1.0 0.0 2.0; 0.0 0.0 0.0; 2.0 0.0 1.0];
 
-julia> posdef!(Posdef(), X)
+julia> posdef!(PositiveDefinite(), X)
 3×3 Matrix{Float64}:
  1.0  0.0  1.0
  0.0  0.0  0.0
@@ -377,7 +377,7 @@ julia> posdef!(Posdef(), X)
 # Related
 
   - [`posdef`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`zero_variance_rows!`](@ref)
   - [`zero_variance_block!`](@ref)
   - [`MatNum`](@ref)
@@ -385,7 +385,7 @@ julia> posdef!(Posdef(), X)
 function posdef!(::Nothing, X::MatNum)::MatNum
     return X
 end
-function posdef!(pdm::Posdef, X::MatNum)
+function posdef!(pdm::PositiveDefinite, X::MatNum)
     assert_matrix_issquare(X, :X)
     if posdef_accepts(pdm.alg, X)
         return X
@@ -494,7 +494,7 @@ end
 """
     posdef_accepts(alg, X::MatNum) -> Bool
 
-Return `true` when the algorithm `alg` of [`Posdef`](@ref) leaves `X` unchanged, so [`posdef!`](@ref) returns before any repair.
+Return `true` when the algorithm `alg` of [`PositiveDefinite`](@ref) leaves `X` unchanged, so [`posdef!`](@ref) returns before any repair.
 
 Each algorithm has its own test. An algorithm of `NearestCorrelationMatrix.jl` accepts a matrix that passes `isposdef`. [`ClippedNearestCorrelation`](@ref) accepts a matrix only when its smallest correlation eigenvalue is also at least `tau / 2`, so it repairs a matrix that is positive definite but almost singular.
 
@@ -510,7 +510,7 @@ The method Julia selects on the type of `alg` is the algorithm.
 
 # Arguments
 
-  - `alg`: The algorithm of [`Posdef`](@ref).
+  - `alg`: The algorithm of [`PositiveDefinite`](@ref).
   - $(arg_dict[:sigrhoX])
 
 # Validation
@@ -541,7 +541,7 @@ end
 """
     posdef_repair!(alg, X::MatNum; kwargs...) -> MatNum
 
-Repair `X` in place under the algorithm `alg` of [`Posdef`](@ref). [`posdef!`](@ref) calls it after [`posdef_accepts`](@ref) refuses `X` and after [`posdef!`](@ref) sets the zero variances aside, so no variance that reaches it is zero.
+Repair `X` in place under the algorithm `alg` of [`PositiveDefinite`](@ref). [`posdef!`](@ref) calls it after [`posdef_accepts`](@ref) refuses `X` and after [`posdef!`](@ref) sets the zero variances aside, so no variance that reaches it is zero.
 
 # Algorithm
 
@@ -561,13 +561,13 @@ The method Julia selects on the type of `alg` is the algorithm.
 
 # Arguments
 
-  - `alg`: The algorithm of [`Posdef`](@ref).
+  - `alg`: The algorithm of [`PositiveDefinite`](@ref).
   - $(arg_dict[:sigrhoX])
-  - `kwargs...`: The keyword arguments of `NearestCorrelationMatrix.nearest_cor!`. [`ClippedNearestCorrelation`](@ref) reads none, and [`Posdef`](@ref) refuses them with it.
+  - `kwargs...`: The keyword arguments of `NearestCorrelationMatrix.nearest_cor!`. [`ClippedNearestCorrelation`](@ref) reads none, and [`PositiveDefinite`](@ref) refuses them with it.
 
 # Validation
 
-  - The repaired `X` is positive semidefinite to round-off, which raises a [`PosdefRepairError`](@ref) through [`assert_posdef_repair`](@ref).
+  - The repaired `X` is positive semidefinite to round-off, which raises a [`PositiveDefiniteRepairError`](@ref) through [`assert_posdef_repair`](@ref).
 
 # Returns
 
@@ -702,7 +702,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Check that the result `X` of a repair under the algorithm `alg` of [`Posdef`](@ref) is positive semidefinite to round-off, and refuse it otherwise.
+Check that the result `X` of a repair under the algorithm `alg` of [`PositiveDefinite`](@ref) is positive semidefinite to round-off, and refuse it otherwise.
 
 Both methods of [`posdef_repair!`](@ref) end with this check. A singular result, such as a covariance with a perfectly correlated pair, passes it, so a repair that reaches a valid covariance returns with no message. The tolerance is the one that [`EigenFallbackSquareRoot`](@ref) applies before it takes the square root, so every result that passes has a square root under the default of `mtx_sqrt`.
 
@@ -729,13 +729,13 @@ Where:
 
 # Arguments
 
-  - `alg`: The algorithm of [`Posdef`](@ref) that made `X`. The message names it.
+  - `alg`: The algorithm of [`PositiveDefinite`](@ref) that made `X`. The message names it.
   - $(arg_dict[:sigrhoX])
 
 # Validation
 
-  - `all(isfinite, X)`, which raises a [`PosdefRepairError`](@ref).
-  - The inequality of `# Mathematical definition`, which raises a [`PosdefRepairError`](@ref).
+  - `all(isfinite, X)`, which raises a [`PositiveDefiniteRepairError`](@ref).
+  - The inequality of `# Mathematical definition`, which raises a [`PositiveDefiniteRepairError`](@ref).
 
 # Returns
 
@@ -744,19 +744,19 @@ Where:
 # Related
 
   - [`posdef_repair!`](@ref)
-  - [`PosdefRepairError`](@ref)
+  - [`PositiveDefiniteRepairError`](@ref)
   - [`matrix_square_root`](@ref)
 """
 function assert_posdef_repair(alg, X::MatNum)::Nothing
     if !all(isfinite, X)
-        throw(PosdefRepairError("the repair of `$(alg)` must give a matrix whose entries are finite, but $(count(!isfinite, X)) of them are not"))
+        throw(PositiveDefiniteRepairError("the repair of `$(alg)` must give a matrix whose entries are finite, but $(count(!isfinite, X)) of them are not"))
     end
     l = LinearAlgebra.eigvals(LinearAlgebra.Symmetric(X, :L))
     tol = -length(l) * eps(eltype(l)) * maximum(abs, l)
     if first(l) >= tol
         return nothing
     end
-    return throw(PosdefRepairError("the repair of `$(alg)` must give a matrix whose smallest eigenvalue is at least $(tol), but it is $(first(l))"))
+    return throw(PositiveDefiniteRepairError("the repair of `$(alg)` must give a matrix whose smallest eigenvalue is at least $(tol), but it is $(first(l))"))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -814,7 +814,7 @@ function higham_alternating_projections(C::MatNum, iter::Integer)
     return Y
 end
 """
-    posdef(pdm::Option{<:AbstractPosdefEstimator}, X::MatNum) -> MatNum
+    posdef(pdm::Option{<:AbstractPositiveDefiniteEstimator}, X::MatNum) -> MatNum
 
 Out-of-place version of [`posdef!`](@ref).
 
@@ -839,7 +839,7 @@ julia> using LinearAlgebra
 
 julia> X = [1.0 2.0; 2.0 1.0];
 
-julia> Xpd = posdef(Posdef(), X);
+julia> Xpd = posdef(PositiveDefinite(), X);
 
 julia> LinearAlgebra.isposdef(Xpd)
 true
@@ -848,17 +848,17 @@ true
 # Related
 
   - [`posdef!`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`MatNum`](@ref)
 """
 function posdef(::Nothing, X::MatNum)::MatNum
     return X
 end
-function posdef(pdm::AbstractPosdefEstimator, X::MatNum)
+function posdef(pdm::AbstractPositiveDefiniteEstimator, X::MatNum)
     X = copy(X)
     posdef!(pdm, X)
     return X
 end
 
-export Posdef, ClippedNearestCorrelation, posdef, posdef!
-public AbstractPosdefEstimator
+export PositiveDefinite, ClippedNearestCorrelation, posdef, posdef!
+public AbstractPositiveDefiniteEstimator

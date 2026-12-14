@@ -702,7 +702,9 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         # answered and the read-out raised a DomainError about a NaN distance.
         X10 = randn(StableRNG(713), 80, 10) .* 0.02
         mpl = MatrixProcessing(;
-                               alg = LoGo(; de = Distance(; alg = VariationInfoDistance())))
+                               alg = LoGo(;
+                                          de = Distance(;
+                                                        alg = VariationOfInformationDistance())))
         ske = Coskewness(; mp = mpl)
         kte = Cokurtosis(; mp = mpl)
         for est in (ske, kte)
@@ -807,7 +809,9 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
                                            de = DistanceDistance(;
                                                                  alg = CanonicalDistance())))
         @test !PO.reads_sample_values(LoGo(; de = Distance(; alg = LogDistance())))
-        @test PO.reads_sample_values(LoGo(; de = Distance(; alg = VariationInfoDistance())))
+        @test PO.reads_sample_values(LoGo(;
+                                          de = Distance(;
+                                                        alg = VariationOfInformationDistance())))
         @test PO.reads_sample_values(LoGo(; de = FeatureDistance()))
         @test PO.supports_shape_processing(mpl)
         @test isnothing(PO.assert_shape_only_matrix_processing(mpl))
@@ -849,7 +853,7 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
                                             mp = MatrixProcessing(;
                                                                   alg = LoGo(;
                                                                              de = Distance(;
-                                                                                           alg = VariationInfoDistance()))))
+                                                                                           alg = VariationOfInformationDistance()))))
         @test !PO.supports_partial_fit(cev)
         @test !PO.series_folds(cev)
         @test_throws ArgumentError partial_fit!(cev, X10)
@@ -867,8 +871,9 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         @test !PO.reads_sample_values(Distance(; alg = LogDistance()))
         @test !PO.reads_sample_values(DistanceDistance(; alg = LogDistance()))
         @test !PO.reads_sample_values(DistanceDistance(; alg = CanonicalDistance()))
-        @test PO.reads_sample_values(Distance(; alg = VariationInfoDistance()))
-        @test PO.reads_sample_values(DistanceDistance(; alg = VariationInfoDistance()))
+        @test PO.reads_sample_values(Distance(; alg = VariationOfInformationDistance()))
+        @test PO.reads_sample_values(DistanceDistance(;
+                                                      alg = VariationOfInformationDistance()))
         @test PO.reads_sample_values(FeatureDistance())
         @test PO.reads_sample_values(RhoDist2233())
         @test PO.reads_sample_values(RhoAlg2233())

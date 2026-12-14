@@ -3,19 +3,19 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the reweighting steps that follow a raw robust fit.
 
-The raw MCD reads only `h` of the observations, so its efficiency is low. A reweighting step fits the location and the scatter again from the raw fit. [`MCDReweighting`](@ref) gives the hard weights of [rousseeuw1999](@cite) to the observations that the raw fit does not flag. [`BisquareReweighting`](@ref) gives the soft weights of a bisquare M-step, which is also the second part of [`MMCovariance`](@ref).
+The raw MCD reads only `h` of the observations, so its efficiency is low. A reweighting step fits the location and the scatter again from the raw fit. [`MinimumCovarianceDeterminantReweighting`](@ref) gives the hard weights of [rousseeuw1999](@cite) to the observations that the raw fit does not flag. [`BisquareReweighting`](@ref) gives the soft weights of a bisquare M-step, which is also the second part of [`MMCovariance`](@ref).
 
 # Interfaces
 
 To implement a new reweighting step, subtype `AbstractRobustReweighting`, keep each parameter in a field, and implement one method:
 
-  - `PortfolioOptimisers.mcd_reweight(rw, ce::MCDCovariance, smp::MCDSample, raw::RobustCovarianceResult) -> RobustCovarianceResult`: Returns the fit of the step from the raw fit.
+  - `PortfolioOptimisers.mcd_reweight(rw, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult) -> RobustCovarianceResult`: Returns the fit of the step from the raw fit.
 
 # Related
 
-  - [`MCDReweighting`](@ref)
+  - [`MinimumCovarianceDeterminantReweighting`](@ref)
   - [`BisquareReweighting`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
 """
 abstract type AbstractRobustReweighting <: AbstractAlgorithm end
 """
@@ -23,7 +23,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Fits the location and the scatter again over the observations that the raw fit does not flag as outliers.
 
-Step 7 of the algorithm of [rousseeuw1999](@cite) gives the weight one to an observation whose raw squared distance is inside the quantile `q` of the ``\\chi^2_p`` distribution, and zero to the rest. With a shrinkage, the cut-off is the one of [`robust_outliers`](@ref). The new location is the mean of the kept observations, and the new scatter is their covariance with the divisor ``k - 1``, where ``k`` is their number. The scatter then gets the consistency factor of [`mcd_consistency`](@ref) at `q`, and the small-sample factor of the reweighted MCD when [`MCDCovariance`](@ref) has one. When every observation is kept, the scatter gets no factor, as in the R package `robustbase`, version 0.99-7.
+Step 7 of the algorithm of [rousseeuw1999](@cite) gives the weight one to an observation whose raw squared distance is inside the quantile `q` of the ``\\chi^2_p`` distribution, and zero to the rest. With a shrinkage, the cut-off is the one of [`robust_outliers`](@ref). The new location is the mean of the kept observations, and the new scatter is their covariance with the divisor ``k - 1``, where ``k`` is their number. The scatter then gets the consistency factor of [`mcd_consistency`](@ref) at `q`, and the small-sample factor of the reweighted MCD when [`MinimumCovarianceDeterminant`](@ref) has one. When every observation is kept, the scatter gets no factor, as in the R package `robustbase`, version 0.99-7.
 
 # Fields
 
@@ -31,9 +31,9 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    MCDReweighting(;
+    MinimumCovarianceDeterminantReweighting(;
         q::TD{<:Number} = 0.975
-    ) -> MCDReweighting
+    ) -> MinimumCovarianceDeterminantReweighting
 
 Keywords correspond to the struct's fields. `q` can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves the schedule at each fold. A fit with no fold sets it to its `default`, or to `0.975`, see [`reset_time_dependent_fields`](@ref).
 
@@ -44,36 +44,37 @@ Keywords correspond to the struct's fields. `q` can hold a [`TimeDependent`](@re
 # Examples
 
 ```jldoctest
-julia> MCDReweighting()
-MCDReweighting
+julia> MinimumCovarianceDeterminantReweighting()
+MinimumCovarianceDeterminantReweighting
   q ┴ Float64: 0.975
 ```
 
 # Related
 
   - [`AbstractRobustReweighting`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
 
 # References
 
   - $(ref_dict[:rousseeuw1999]) Section 4, step 7.
 """
-@concrete struct MCDReweighting <: AbstractRobustReweighting
+@concrete struct MinimumCovarianceDeterminantReweighting <: AbstractRobustReweighting
     """
     $(field_dict[:rw_q])
     """
     q
-    function MCDReweighting(q::TD{<:Number})
+    function MinimumCovarianceDeterminantReweighting(q::TD{<:Number})
         assert_open_probability(q, :q)
-        assert_time_dependent_substitution(MCDReweighting, (; q),
-                                           time_dependent_field_defaults(MCDReweighting))
+        assert_time_dependent_substitution(MinimumCovarianceDeterminantReweighting, (; q),
+                                           time_dependent_field_defaults(MinimumCovarianceDeterminantReweighting))
         return new{typeof(q)}(q)
     end
 end
-function MCDReweighting(; q::TD{<:Number} = 0.975)::MCDReweighting
-    return MCDReweighting(q)
+function MinimumCovarianceDeterminantReweighting(;
+                                                 q::TD{<:Number} = 0.975)::MinimumCovarianceDeterminantReweighting
+    return MinimumCovarianceDeterminantReweighting(q)
 end
-function time_dependent_field_defaults(::Type{<:MCDReweighting})::NamedTuple
+function time_dependent_field_defaults(::Type{<:MinimumCovarianceDeterminantReweighting})::NamedTuple
     return (; q = 0.975)
 end
 """
@@ -99,7 +100,7 @@ An [`UnresolvedValue`](@ref), such as a [`TimeDependent`](@ref) schedule, has no
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`TylerCovariance`](@ref)
 """
 function assert_open_probability(q::Number, name::Symbol)
@@ -117,8 +118,8 @@ Estimates the location and the covariance of the returns from the subset of `h` 
 The minimum covariance determinant of [rousseeuw1999](@cite) reads only the `h` observations that are nearest to each other, so up to ``n - h`` bad observations cannot move it. At the default subset fraction of one half, ``h = \\lfloor (n + p + 1)/2 \\rfloor`` and the breakdown point is about one half. The estimate goes through these steps:
 
  1. The search `alg` finds the subset, see [`DetMCD`](@ref) and [`FastMCD`](@ref). A subset of `h` observations that lie on a hyperplane is an exact fit. The rule `exact_fit` states what the fit does with it, see [`AbstractExactFitRule`](@ref). The default, [`DropExactFit`](@ref), keeps the best subset that is not an exact fit.
- 2. The raw location is the mean of the subset, and the raw scatter is its covariance. The scatter gets the consistency factor of [croux1999](@cite), see [`mcd_consistency`](@ref), and the small-sample factor `ssc` of [pison2002](@cite), see [`MCDSmallSampleCorrection`](@ref).
- 3. The reweighting step `rw` fits the location and the scatter again over the observations that the raw fit does not flag, see [`MCDReweighting`](@ref). [`BisquareReweighting`](@ref) gives soft weights in place of the hard ones. `rw = nothing` gives the raw MCD.
+ 2. The raw location is the mean of the subset, and the raw scatter is its covariance. The scatter gets the consistency factor of [croux1999](@cite), see [`mcd_consistency`](@ref), and the small-sample factor `ssc` of [pison2002](@cite), see [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref).
+ 3. The reweighting step `rw` fits the location and the scatter again over the observations that the raw fit does not flag, see [`MinimumCovarianceDeterminantReweighting`](@ref). [`BisquareReweighting`](@ref) gives soft weights in place of the hard ones. `rw = nothing` gives the raw MCD.
 
 `StatsAPI.fit` returns the location, the scatter, and the squared distance, the weight and the outlier flag of each observation in a [`RobustCovarianceResult`](@ref). `cov` returns the scatter of that fit.
 
@@ -128,7 +129,7 @@ The minimum covariance determinant of [rousseeuw1999](@cite) reads only the `h` 
 
     A fixed centre that is not robust moves with the outliers. The search then measures the distances from a wrong centre. `SimpleExpectedReturns` is such an estimator. Use `me = nothing`, a [`MedianExpectedReturns`](@ref), or a [`RobustExpectedReturns`](@ref).
 
-`shr` shrinks the scatter of each subset to a target, see [`MCDShrinkage`](@ref). The estimate is then the minimum regularised covariance determinant of [boudt2020](@cite), and it exists with fewer observations than assets. These rules change:
+`shr` shrinks the scatter of each subset to a target, see [`MinimumCovarianceDeterminantShrinkage`](@ref). The estimate is then the minimum regularised covariance determinant of [boudt2020](@cite), and it exists with fewer observations than assets. These rules change:
 
   - The subset holds ``\\lceil \\alpha n \\rceil`` observations, see [`mcd_subset_size`](@ref).
   - `ssc` is `nothing`, because the small-sample factors hold for a scatter with no shrinkage.
@@ -145,18 +146,18 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    MCDCovariance(;
+    MinimumCovarianceDeterminant(;
         me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
-        alg::TD{<:AbstractMCDAlgorithm} = DetMCD(),
+        alg::TD{<:AbstractMinimumCovarianceDeterminantAlgorithm} = DetMCD(),
         exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
         iters::TD{<:Integer} = 200,
         alpha::TD{<:Number} = 0.5,
-        shr::TD_Option{<:MCDShrinkage} = nothing,
-        ssc::TD_Option{<:MCDSmallSampleCorrection} = mcd_default_ssc(shr),
-        rw::TD_Option{<:AbstractRobustReweighting} = MCDReweighting(),
+        shr::TD_Option{<:MinimumCovarianceDeterminantShrinkage} = nothing,
+        ssc::TD_Option{<:MinimumCovarianceDeterminantSmallSampleCorrection} = mcd_default_ssc(shr),
+        rw::TD_Option{<:AbstractRobustReweighting} = MinimumCovarianceDeterminantReweighting(),
         q::TD{<:Number} = 0.975,
         cache::Option{<:AbstractPartialFitState} = nothing
-    ) -> MCDCovariance
+    ) -> MinimumCovarianceDeterminant
 
 Keywords correspond to the struct's fields. A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). `cache` holds the state of an incremental fit, so it takes no schedule.
 
@@ -190,16 +191,16 @@ Each entry of a schedule meets the rules, see [`assert_time_dependent_substituti
 # Examples
 
 ```jldoctest
-julia> MCDCovariance()
-MCDCovariance
+julia> MinimumCovarianceDeterminant()
+MinimumCovarianceDeterminant
          me ┼ nothing
         alg ┼ DetMCD()
   exact_fit ┼ DropExactFit()
       iters ┼ Int64: 200
       alpha ┼ Float64: 0.5
         shr ┼ nothing
-        ssc ┼ MCDSmallSampleCorrection()
-         rw ┼ MCDReweighting
+        ssc ┼ MinimumCovarianceDeterminantSmallSampleCorrection()
+         rw ┼ MinimumCovarianceDeterminantReweighting
             │   q ┴ Float64: 0.975
           q ┴ Float64: 0.975
 ```
@@ -211,9 +212,9 @@ MCDCovariance
   - [`DetMCD`](@ref)
   - [`FastMCD`](@ref)
   - [`DropExactFit`](@ref)
-  - [`MCDReweighting`](@ref)
-  - [`MCDSmallSampleCorrection`](@ref)
-  - [`MCDShrinkage`](@ref)
+  - [`MinimumCovarianceDeterminantReweighting`](@ref)
+  - [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
   - [`TylerCovariance`](@ref)
   - [`RobustExpectedReturns`](@ref)
 
@@ -225,7 +226,8 @@ MCDCovariance
   - $(ref_dict[:pison2002]) Sections 3 and 4.
   - $(ref_dict[:boudt2020]) Sections 2 and 3.
 """
-@propagatable @concrete struct MCDCovariance <: AbstractRobustCovarianceEstimator
+@propagatable @concrete struct MinimumCovarianceDeterminant <:
+                               AbstractRobustCovarianceEstimator
     """
     $(field_dict[:rob_me])
     """
@@ -266,14 +268,15 @@ MCDCovariance
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
-    function MCDCovariance(me::TD_Option{<:AbstractExpectedReturnsEstimator},
-                           alg::TD{<:AbstractMCDAlgorithm},
-                           exact_fit::TD_Option{<:AbstractExactFitRule},
-                           iters::TD{<:Integer}, alpha::TD{<:Number},
-                           shr::TD_Option{<:MCDShrinkage},
-                           ssc::TD_Option{<:MCDSmallSampleCorrection},
-                           rw::TD_Option{<:AbstractRobustReweighting}, q::TD{<:Number},
-                           cache::Option{<:AbstractPartialFitState})
+    function MinimumCovarianceDeterminant(me::TD_Option{<:AbstractExpectedReturnsEstimator},
+                                          alg::TD{<:AbstractMinimumCovarianceDeterminantAlgorithm},
+                                          exact_fit::TD_Option{<:AbstractExactFitRule},
+                                          iters::TD{<:Integer}, alpha::TD{<:Number},
+                                          shr::TD_Option{<:MinimumCovarianceDeterminantShrinkage},
+                                          ssc::TD_Option{<:MinimumCovarianceDeterminantSmallSampleCorrection},
+                                          rw::TD_Option{<:AbstractRobustReweighting},
+                                          q::TD{<:Number},
+                                          cache::Option{<:AbstractPartialFitState})
         assert_nonempty_gt0_finite_val(iters, :iters)
         if !isa(alpha, TimeDependent)
             @argcheck(one(alpha) / 2 <= alpha <= one(alpha),
@@ -286,12 +289,12 @@ MCDCovariance
         end
         if !isa(shr, TimeDependent) && !isa(rw, TimeDependent)
             @argcheck(isnothing(shr) || !isa(rw, BisquareReweighting),
-                      ArgumentError("the bisquare M-step needs more observations than assets, and it does not shrink. Use `rw = MCDReweighting()` or `rw = nothing` with a `shr`"))
+                      ArgumentError("the bisquare M-step needs more observations than assets, and it does not shrink. Use `rw = MinimumCovarianceDeterminantReweighting()` or `rw = nothing` with a `shr`"))
         end
-        assert_time_dependent_substitution(MCDCovariance,
+        assert_time_dependent_substitution(MinimumCovarianceDeterminant,
                                            (; me, alg, exact_fit, iters, alpha, shr, ssc,
                                             rw, q, cache),
-                                           merge(time_dependent_field_defaults(MCDCovariance),
+                                           merge(time_dependent_field_defaults(MinimumCovarianceDeterminant),
                                                  (; ssc = mcd_default_ssc(shr))))
         return new{typeof(me), typeof(alg), typeof(exact_fit), typeof(iters), typeof(alpha),
                    typeof(shr), typeof(ssc), typeof(rw), typeof(q), typeof(cache)}(me, alg,
@@ -303,31 +306,33 @@ MCDCovariance
                                                                                    cache)
     end
 end
-function MCDCovariance(; me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
-                       alg::TD{<:AbstractMCDAlgorithm} = DetMCD(),
-                       exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
-                       iters::TD{<:Integer} = 200, alpha::TD{<:Number} = 0.5,
-                       shr::TD_Option{<:MCDShrinkage} = nothing,
-                       ssc::TD_Option{<:MCDSmallSampleCorrection} = mcd_default_ssc(shr),
-                       rw::TD_Option{<:AbstractRobustReweighting} = MCDReweighting(),
-                       q::TD{<:Number} = 0.975,
-                       cache::Option{<:AbstractPartialFitState} = nothing)::MCDCovariance
-    return MCDCovariance(me, alg, exact_fit, iters, alpha, shr, ssc, rw, q, cache)
+function MinimumCovarianceDeterminant(;
+                                      me::TD_Option{<:AbstractExpectedReturnsEstimator} = nothing,
+                                      alg::TD{<:AbstractMinimumCovarianceDeterminantAlgorithm} = DetMCD(),
+                                      exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
+                                      iters::TD{<:Integer} = 200, alpha::TD{<:Number} = 0.5,
+                                      shr::TD_Option{<:MinimumCovarianceDeterminantShrinkage} = nothing,
+                                      ssc::TD_Option{<:MinimumCovarianceDeterminantSmallSampleCorrection} = mcd_default_ssc(shr),
+                                      rw::TD_Option{<:AbstractRobustReweighting} = MinimumCovarianceDeterminantReweighting(),
+                                      q::TD{<:Number} = 0.975,
+                                      cache::Option{<:AbstractPartialFitState} = nothing)::MinimumCovarianceDeterminant
+    return MinimumCovarianceDeterminant(me, alg, exact_fit, iters, alpha, shr, ssc, rw, q,
+                                        cache)
 end
-function time_dependent_field_defaults(::Type{<:MCDCovariance})::NamedTuple
+function time_dependent_field_defaults(::Type{<:MinimumCovarianceDeterminant})::NamedTuple
     return (; alg = DetMCD(), exact_fit = DropExactFit(), iters = 200, alpha = 0.5,
-            ssc = NoDefault(), rw = MCDReweighting(), q = 0.975)
+            ssc = NoDefault(), rw = MinimumCovarianceDeterminantReweighting(), q = 0.975)
 end
-function time_dependent_field_defaults(ce::MCDCovariance)::NamedTuple
-    return merge(time_dependent_field_defaults(MCDCovariance),
+function time_dependent_field_defaults(ce::MinimumCovarianceDeterminant)::NamedTuple
+    return merge(time_dependent_field_defaults(MinimumCovarianceDeterminant),
                  (; ssc = mcd_default_ssc(ce.shr)))
 end
 """
-    mcd_default_ssc(shr) -> Option{<:MCDSmallSampleCorrection}
+    mcd_default_ssc(shr) -> Option{<:MinimumCovarianceDeterminantSmallSampleCorrection}
 
-Returns the default of the small-sample correction `ssc` of an [`MCDCovariance`](@ref) from its shrinkage `shr`.
+Returns the default of the small-sample correction `ssc` of a [`MinimumCovarianceDeterminant`](@ref) from its shrinkage `shr`.
 
-The correction holds for a scatter with no shrinkage, so the default is [`MCDSmallSampleCorrection`](@ref) when `shr` is `nothing`, and `nothing` otherwise. A [`TimeDependent`](@ref) schedule in `shr` answers with its value outside every fold loop, see [`fold_less_value`](@ref). The keyword constructor, the check of the schedules at construction, and the reset of a fit with no fold read this function. The three then take one default.
+The correction holds for a scatter with no shrinkage, so the default is [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref) when `shr` is `nothing`, and `nothing` otherwise. A [`TimeDependent`](@ref) schedule in `shr` answers with its value outside every fold loop, see [`fold_less_value`](@ref). The keyword constructor, the check of the schedules at construction, and the reset of a fit with no fold read this function. The three then take one default.
 
 # Arguments
 
@@ -335,26 +340,30 @@ The correction holds for a scatter with no shrinkage, so the default is [`MCDSma
 
 # Returns
 
-  - `ssc::Option{<:MCDSmallSampleCorrection}`: The default correction.
+  - `ssc::Option{<:MinimumCovarianceDeterminantSmallSampleCorrection}`: The default correction.
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`time_dependent_field_defaults`](@ref)
 """
 function mcd_default_ssc(shr)
-    return isnothing(fold_less_value(shr, nothing)) ? MCDSmallSampleCorrection() : nothing
+    return if isnothing(fold_less_value(shr, nothing))
+        MinimumCovarianceDeterminantSmallSampleCorrection()
+    else
+        nothing
+    end
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Renders every field of an [`MCDCovariance`](@ref) except `cache`.
+Renders every field of a [`MinimumCovarianceDeterminant`](@ref) except `cache`.
 
-A `cache` holds the state of an incremental fit, not a part of the configuration. Set `set_show_nothing_fields!(:MCDCovariance, true)` to render it.
+A `cache` holds the state of an incremental fit, not a part of the configuration. Set `set_show_nothing_fields!(:MinimumCovarianceDeterminant, true)` to render it.
 
 # Arguments
 
-  - `::MCDCovariance`: The estimator, read for its type alone.
+  - `::MinimumCovarianceDeterminant`: The estimator, read for its type alone.
 
 # Returns
 
@@ -362,17 +371,17 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`show_fields`](@ref)
 """
-function show_fields(::MCDCovariance)
+function show_fields(::MinimumCovarianceDeterminant)
     return (:me, :alg, :exact_fit, :iters, :alpha, :shr, :ssc, :rw, :q)
 end
 """
-    StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
+    StatsAPI.fit(ce::MinimumCovarianceDeterminant, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
         -> RobustCovarianceResult
 
-Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
+Fits the minimum covariance determinant of [`MinimumCovarianceDeterminant`](@ref) to the data.
 
 # Algorithm
 
@@ -404,16 +413,16 @@ Fits the minimum covariance determinant of [`MCDCovariance`](@ref) to the data.
 
 # Returns
 
-  - `res::RobustCovarianceResult`: The fit. The weight of an observation comes from [`mcd_reweight`](@ref). With `rw = nothing` or [`MCDReweighting`](@ref), it is one when the observation is in the last subset that defines `sigma`, and zero otherwise.
+  - `res::RobustCovarianceResult`: The fit. The weight of an observation comes from [`mcd_reweight`](@ref). With `rw = nothing` or [`MinimumCovarianceDeterminantReweighting`](@ref), it is one when the observation is in the last subset that defines `sigma`, and zero otherwise.
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`RobustCovarianceResult`](@ref)
   - [`mcd_search`](@ref)
 """
-function StatsAPI.fit(ce::MCDCovariance, X::MatNum; dims::Int = 1, mean = nothing,
-                      kwargs...)
+function StatsAPI.fit(ce::MinimumCovarianceDeterminant, X::MatNum; dims::Int = 1,
+                      mean = nothing, kwargs...)
     ce = reset_time_dependent_fit(ce)
     X = dims_oriented(dims, X)
     assert_finite_sample(X)
@@ -433,7 +442,8 @@ end
 # The subset and the small-sample factors read the observations of the window and the assets
 # of its Coverage Universe, as the fit does (#2604, #2612). A schedule takes its value outside
 # every fold loop first, as in the fit. `fit_rows_message` documents every method.
-function fit_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
+function fit_rows_message(ce::MinimumCovarianceDeterminant, X::MatNum,
+                          pnl::Option{<:AssetPanel} = nothing;
                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
     ce = reset_time_dependent_fit(ce)
     off_hull = centre_off_hull(ce.me, nothing)
@@ -443,7 +453,8 @@ end
 # A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
 # fit does not read `me` (#2706). A schedule takes its value outside every fold loop first, as
 # in the fit.
-function fixed_centre_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:AssetPanel},
+function fixed_centre_rows_message(ce::MinimumCovarianceDeterminant, X::MatNum,
+                                   pnl::Option{<:AssetPanel},
                                    active_mask::Option{<:AbstractMatrix{<:Bool}},
                                    off_hull::Bool)
     ce = reset_time_dependent_fit(ce)
@@ -451,10 +462,10 @@ function fixed_centre_rows_message(ce::MCDCovariance, X::MatNum, pnl::Option{<:A
                              active_mask, (:me,))
 end
 """
-    mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, off_hull::Option{Bool})
+    mcd_fit_message(ce::MinimumCovarianceDeterminant, n::Integer, p::Integer, off_hull::Option{Bool})
         -> Option{String}
 
-Return the first cause that stops the fit of an [`MCDCovariance`](@ref) over `n` observations of `p` assets, else `nothing`.
+Return the first cause that stops the fit of a [`MinimumCovarianceDeterminant`](@ref) over `n` observations of `p` assets, else `nothing`.
 
 The fit reads three limits that depend on `n` and `p` alone. The function reads them in the order in which the fit raises them:
 
@@ -480,7 +491,8 @@ The fit reads three limits that depend on `n` and `p` alone. The function reads 
   - [`mcd_rows_message`](@ref)
   - [`mcd_correction_message`](@ref)
 """
-function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, off_hull::Option{Bool})
+function mcd_fit_message(ce::MinimumCovarianceDeterminant, n::Integer, p::Integer,
+                         off_hull::Option{Bool})
     msg = mcd_rows_message(ce.shr, ce.alpha, n, p, off_hull)
     if isnothing(msg)
         msg = mcd_correction_message(ce.ssc, p, n, ce.alpha, :raw)
@@ -488,12 +500,12 @@ function mcd_fit_message(ce::MCDCovariance, n::Integer, p::Integer, off_hull::Op
     return isnothing(msg) ? mcd_reweight_message(ce.rw, ce, n, p) : msg
 end
 """
-    mcd_sample(shr::Nothing, X::MatNum, centre::Option{<:VecNum}) -> MCDSample
-    mcd_sample(shr::MCDShrinkage, X::MatNum, centre::Option{<:VecNum}) -> MCDSample
+    mcd_sample(shr::Nothing, X::MatNum, centre::Option{<:VecNum}) -> MinimumCovarianceDeterminantSample
+    mcd_sample(shr::MinimumCovarianceDeterminantShrinkage, X::MatNum, centre::Option{<:VecNum}) -> MinimumCovarianceDeterminantSample
 
-Builds the data that the fit of an [`MCDCovariance`](@ref) reads.
+Builds the data that the fit of a [`MinimumCovarianceDeterminant`](@ref) reads.
 
-The `nothing` method standardises the data with [`mcd_standardise`](@ref). The [`MCDShrinkage`](@ref) method also builds the target with [`robust_target`](@ref) from the pilot of [`mcd_pilot`](@ref), and multiplies the standardised data by the inverse of the symmetric root of the target. The target is then the identity matrix.
+The `nothing` method standardises the data with [`mcd_standardise`](@ref). The [`MinimumCovarianceDeterminantShrinkage`](@ref) method also builds the target with [`robust_target`](@ref) from the pilot of [`mcd_pilot`](@ref), and multiplies the standardised data by the inverse of the symmetric root of the target. The target is then the identity matrix.
 
 [boudt2020](@cite) takes the eigenvectors of the target in place of the symmetric root. The search then reads rotated data, and the rotation is not unique when two eigenvalues are equal, as in an equicorrelation target. The two give one target, and differ in the starts of the search alone.
 
@@ -505,11 +517,11 @@ The `nothing` method standardises the data with [`mcd_standardise`](@ref). The [
 
 # Returns
 
-  - `smp::MCDSample`: The data of the fit.
+  - `smp::MinimumCovarianceDeterminantSample`: The data of the fit.
 
 # Related
 
-  - [`MCDSample`](@ref)
+  - [`MinimumCovarianceDeterminantSample`](@ref)
   - [`mcd_search`](@ref)
 
 # References
@@ -517,22 +529,25 @@ The `nothing` method standardises the data with [`mcd_standardise`](@ref). The [
   - $(ref_dict[:boudt2020]) Section 2.2, Equations 6 to 8.
 """
 function mcd_sample(::Nothing, X::MatNum, centre::Option{<:VecNum})
-    return MCDSample(X, first(mcd_standardise(X, centre)), nothing, nothing, centre)
+    return MinimumCovarianceDeterminantSample(X, first(mcd_standardise(X, centre)), nothing,
+                                              nothing, centre)
 end
-function mcd_sample(shr::MCDShrinkage, X::MatNum, centre::Option{<:VecNum})
+function mcd_sample(shr::MinimumCovarianceDeterminantShrinkage, X::MatNum,
+                    centre::Option{<:VecNum})
     Z, s = mcd_standardise(X, centre)
     # A column with no robust scale has the scale one in `s`, so its variance in the pilot is zero.
     ps = ifelse.(iszero.(quantile_scale.(eachcol(Z), nothing)), zero(eltype(s)), s)
     T = robust_target(shr.tgt, mcd_pilot(shr.tgt, X, ps))
     D = LinearAlgebra.Diagonal(inv.(s))
-    return MCDSample(X, Z / symmetric_root(D * T * D), T, shr.intensity, centre)
+    return MinimumCovarianceDeterminantSample(X, Z / symmetric_root(D * T * D), T,
+                                              shr.intensity, centre)
 end
 """
     mcd_pilot(tgt::Union{IdentityTarget, ScaledIdentityTarget, DiagonalTarget, MatNum},
               X::MatNum, s::VecNum) -> LinearAlgebra.Diagonal
     mcd_pilot(tgt::CovarianceShrinkageTarget, X::MatNum, s::VecNum) -> Matrix
 
-Returns the robust pilot covariance that the target rule of an [`MCDShrinkage`](@ref) reads.
+Returns the robust pilot covariance that the target rule of a [`MinimumCovarianceDeterminantShrinkage`](@ref) reads.
 
 A rule that reads the variances alone gets the diagonal matrix of the robust variances. Another rule gets the sine transform of the Kendall correlations, ``\\sin(\\pi \\tau / 2)``, scaled by the robust scales. [boudt2020](@cite) takes the mean Kendall correlation for its equicorrelation target. The sine transform is an addition of this library. It makes the correlation consistent at an elliptical model. The R package `rrcov`, version 1.7-7, applies the same transform to the Spearman correlations, for which it is not the consistent one, so the two equicorrelation targets differ.
 
@@ -549,7 +564,7 @@ A rule that reads the variances alone gets the diagonal matrix of the robust var
 # Related
 
   - [`robust_target`](@ref)
-  - [`MCDShrinkage`](@ref)
+  - [`MinimumCovarianceDeterminantShrinkage`](@ref)
 
 # References
 
@@ -596,7 +611,7 @@ end
     mcd_intensity(rule::SphericityIntensity, W::MatNum, idx::AbstractVector{<:Integer},
                   c::Number, fixed::Bool)
 
-Returns the shrinkage intensity of one subset of an [`MCDCovariance`](@ref).
+Returns the shrinkage intensity of one subset of a [`MinimumCovarianceDeterminant`](@ref).
 
 A number is the intensity, and `nothing` gives `nothing`. Each rule states its formula under `# Mathematical definition`.
 
@@ -682,7 +697,7 @@ function pooled_intensity(intensity::Union{Number, AbstractSubsetShrinkageIntens
     return maximum(rhos[keep]), starts[keep]
 end
 """
-    mcd_fit(ce::MCDCovariance, smp::MCDSample, idx::AbstractVector{<:Integer}, c::Number,
+    mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, idx::AbstractVector{<:Integer}, c::Number,
             rho::Option{<:Number}, exact::Option{<:AbstractExactFitRule} = nothing,
             raw::Option{<:RobustCovarianceResult} = nothing) -> RobustCovarianceResult
 
@@ -718,12 +733,12 @@ The observations can lie on a hyperplane, an exact fit. The raw subset of the se
 
 # Related
 
-  - [`MCDSample`](@ref)
+  - [`MinimumCovarianceDeterminantSample`](@ref)
   - [`mcd_reweight`](@ref)
   - [`DropExactFit`](@ref)
 """
-function mcd_fit(ce::MCDCovariance, smp::MCDSample, idx::AbstractVector{<:Integer},
-                 c::Number, rho::Option{<:Number},
+function mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample,
+                 idx::AbstractVector{<:Integer}, c::Number, rho::Option{<:Number},
                  exact::Option{<:AbstractExactFitRule} = nothing,
                  raw::Option{<:RobustCovarianceResult} = nothing)
     mu, sigma = mcd_fit_rows(smp.X, idx, smp.centre)
@@ -823,12 +838,12 @@ function mcd_fit_rows(X::MatNum, idx::AbstractVector{<:Integer}, centre::VecNum)
     return centre, last(mcd_subset_fit(X .- transpose(centre), idx, true))
 end
 """
-    mcd_reweight(rw::Nothing, ce::MCDCovariance, smp::MCDSample, raw::RobustCovarianceResult) -> RobustCovarianceResult
-    mcd_reweight(rw::MCDReweighting, ce::MCDCovariance, smp::MCDSample, raw::RobustCovarianceResult) -> RobustCovarianceResult
+    mcd_reweight(rw::Nothing, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult) -> RobustCovarianceResult
+    mcd_reweight(rw::MinimumCovarianceDeterminantReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult) -> RobustCovarianceResult
 
-Applies the reweighting step of an [`MCDCovariance`](@ref) to the raw fit.
+Applies the reweighting step of a [`MinimumCovarianceDeterminant`](@ref) to the raw fit.
 
-The `nothing` method returns the raw fit. The [`MCDReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_fit`](@ref). When the kept observations lie on a hyperplane, the rule `ce.exact_fit` keeps the raw fit. When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
+The `nothing` method returns the raw fit. The [`MinimumCovarianceDeterminantReweighting`](@ref) method keeps the observations that [`robust_outliers`](@ref) does not flag at `rw.q`, and fits them with [`mcd_fit`](@ref). When the kept observations lie on a hyperplane, the rule `ce.exact_fit` keeps the raw fit. When it does not keep every observation, it multiplies the scatter by [`mcd_consistency`](@ref) at `rw.q` and by the reweighted factor of [`mcd_correction`](@ref). With a shrinkage, it finds the intensity of the kept observations with [`mcd_intensity`](@ref).
 
 # Arguments
 
@@ -843,18 +858,20 @@ The `nothing` method returns the raw fit. The [`MCDReweighting`](@ref) method ke
 
 # Related
 
-  - [`MCDReweighting`](@ref)
+  - [`MinimumCovarianceDeterminantReweighting`](@ref)
   - [`mcd_fit`](@ref)
 
 # References
 
   - $(ref_dict[:rousseeuw1999]) Section 4, step 7.
 """
-function mcd_reweight(::Nothing, ::MCDCovariance, ::MCDSample, raw::RobustCovarianceResult)
+function mcd_reweight(::Nothing, ::MinimumCovarianceDeterminant,
+                      ::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult)
     return raw
 end
-function mcd_reweight(rw::MCDReweighting, ce::MCDCovariance, smp::MCDSample,
-                      raw::RobustCovarianceResult)
+function mcd_reweight(rw::MinimumCovarianceDeterminantReweighting,
+                      ce::MinimumCovarianceDeterminant,
+                      smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult)
     n, p = size(smp.X)
     # The factor depends on the shape of the sample alone, so a sample that is too small for it
     # raises whether or not every observation is kept.
@@ -867,13 +884,13 @@ function mcd_reweight(rw::MCDReweighting, ce::MCDCovariance, smp::MCDSample,
     return mcd_fit(ce, smp, idx, c, rho, ce.exact_fit, raw)
 end
 """
-    mcd_reweight_message(rw, ce::MCDCovariance, n::Integer, p::Integer) -> Option{String}
-    mcd_reweight_message(rw::MCDReweighting, ce::MCDCovariance, n::Integer, p::Integer)
+    mcd_reweight_message(rw, ce::MinimumCovarianceDeterminant, n::Integer, p::Integer) -> Option{String}
+    mcd_reweight_message(rw::MinimumCovarianceDeterminantReweighting, ce::MinimumCovarianceDeterminant, n::Integer, p::Integer)
         -> Option{String}
 
-Return the cause when the reweighting step `rw` of an [`MCDCovariance`](@ref) cannot fit a sample of `n` observations of `p` assets, and `nothing` otherwise.
+Return the cause when the reweighting step `rw` of a [`MinimumCovarianceDeterminant`](@ref) cannot fit a sample of `n` observations of `p` assets, and `nothing` otherwise.
 
-The [`MCDReweighting`](@ref) method gives the cause of the reweighted small-sample factor, see [`mcd_correction_message`](@ref), which [`mcd_reweight`](@ref) raises whether or not every observation is kept. Each other step, `nothing` included, reads no such factor and gives `nothing`.
+The [`MinimumCovarianceDeterminantReweighting`](@ref) method gives the cause of the reweighted small-sample factor, see [`mcd_correction_message`](@ref), which [`mcd_reweight`](@ref) raises whether or not every observation is kept. Each other step, `nothing` included, reads no such factor and gives `nothing`.
 
 # Arguments
 
@@ -891,12 +908,14 @@ The [`MCDReweighting`](@ref) method gives the cause of the reweighted small-samp
   - [`mcd_fit_message`](@ref)
   - [`mcd_reweight`](@ref)
 """
-function mcd_reweight_message(::Any, ::MCDCovariance, ::Integer, ::Integer)
+function mcd_reweight_message(::Any, ::MinimumCovarianceDeterminant, ::Integer, ::Integer)
     return nothing
 end
-function mcd_reweight_message(::MCDReweighting, ce::MCDCovariance, n::Integer, p::Integer)
+function mcd_reweight_message(::MinimumCovarianceDeterminantReweighting,
+                              ce::MinimumCovarianceDeterminant, n::Integer, p::Integer)
     return mcd_correction_message(ce.ssc, p, n, ce.alpha, :rew)
 end
 
-export MCDReweighting, MCDCovariance
-public AbstractRobustReweighting, MCDSample, mcd_fit, mcd_intensity, mcd_reweight
+export MinimumCovarianceDeterminantReweighting, MinimumCovarianceDeterminant
+public AbstractRobustReweighting, MinimumCovarianceDeterminantSample, mcd_fit,
+       mcd_intensity, mcd_reweight

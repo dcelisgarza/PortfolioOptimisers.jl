@@ -373,7 +373,7 @@
         df = CSV.read(joinpath(@__DIR__,
                                "./assets/NearOptimalCenteringParetoSurface3.csv.gz"),
                       DataFrame)
-        opt = JuMPOptimiser(; pe = pr, slv = slv, sca = MaxScalariser())
+        opt = JuMPOptimiser(; pe = pr, slv = slv, sca = MaximumScalariser())
         r1 = StandardDeviation(;
                                settings = RiskMeasureSettings(; scale = 2e2,
                                                               ub = Frontier(; N = 3)))
@@ -390,7 +390,7 @@
         @test success
     end
     @testset "Scalarisers" begin
-        r1 = NegativeSkewness(; alg = SOCRiskExpr(),
+        r1 = NegativeSkewness(; alg = SOCRiskExpression(),
                               settings = RiskMeasureSettings(; scale = 50))
         r2 = ConditionalValueatRisk(; settings = RiskMeasureSettings(;))
 
@@ -403,7 +403,7 @@
                                              opt = JuMPOptimiser(; pe = pr, slv = slv)))
         res2 = optimise(NearOptimalCentering(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
                                              opt = JuMPOptimiser(; pe = pr, slv = slv,
-                                                                 sca = MaxScalariser())))
+                                                                 sca = MaximumScalariser())))
         res3 = optimise(NearOptimalCentering(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
                                              opt = JuMPOptimiser(; pe = pr, slv = slv,
                                                                  sca = LogSumExpScalariser(;

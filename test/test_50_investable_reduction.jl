@@ -588,7 +588,8 @@ end
                              optimise(SchurComplementHierarchicalRiskParity(; opt = optk),
                                       rdk))
     # And a vector of them, which blends over portfolios.
-    ps = [SchurComplementParams(; gamma = 0.5), SchurComplementParams(; gamma = 0.25)]
+    ps = [SchurComplementParameters(; gamma = 0.5),
+          SchurComplementParameters(; gamma = 0.25)]
     test_hierarchical_parity(optimise(SchurComplementHierarchicalRiskParity(; params = ps,
                                                                             opt = optn),
                                       rd),
@@ -602,7 +603,8 @@ end
     feesk = Fees(; l = fill(0.001, length(keep)), s = fill(0.002, length(keep)))
     hopt = HierarchicalOptimiser(; pe = prn, fees = fees)
     hrp = optimise(HierarchicalRiskParity(; opt = hopt), rd)
-    ps = [SchurComplementParams(; gamma = 0.5), SchurComplementParams(; gamma = 0.25)]
+    ps = [SchurComplementParameters(; gamma = 0.5),
+          SchurComplementParameters(; gamma = 0.25)]
     for sh in (SchurComplementHierarchicalRiskParity(; opt = hopt),
                SchurComplementHierarchicalRiskParity(; params = ps, opt = hopt))
         res = optimise(sh, rd)
@@ -2176,7 +2178,7 @@ end
 end
 
 # A prior that refuses a window whose assets it cannot price, as a prior that a user writes can.
-struct RefusingPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+struct RefusingPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset end
 function PortfolioOptimisers.prior(::RefusingPrior)
     return throw(PortfolioOptimisers.NoInvestableAssetError("no asset"))
 end
@@ -2265,7 +2267,7 @@ end
 # A composite prior that a user writes. It fits an inner prior and reads the spectrum of its
 # covariance, which LAPACK refuses when it holds `NaN`, as the factorisation of a posterior of
 # the library does. Its only check is the one of `@return_no_asset_estimate`.
-struct DoublingCompositePrior{P} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct DoublingCompositePrior{P} <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     pe::P
 end
 function doubling_posterior(::DoublingCompositePrior,
@@ -2343,7 +2345,7 @@ end
 end
 # A factor prior that a user writes, whose covariance is indefinite, as that of a
 # `DistanceCovariance` on a short window can be.
-struct IndefiniteFactorPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A end
+struct IndefiniteFactorPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset end
 function PortfolioOptimisers.prior(::IndefiniteFactorPrior, X::PortfolioOptimisers.MatNum,
                                    F::Union{Nothing, PortfolioOptimisers.MatNum} = nothing,
                                    pnl = nothing; kwargs...)
@@ -2443,7 +2445,7 @@ end
     end
 end
 # A factor prior that a user writes, which states no moment for the factors in `k`.
-struct PartialFactorPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_A
+struct PartialFactorPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset
     k::Vector{Int}
 end
 function PortfolioOptimisers.prior(pe::PartialFactorPrior, X::PortfolioOptimisers.MatNum,
@@ -2775,11 +2777,14 @@ end
                                                 intensity = 0.3))
     srk = SCovariance(; rho = RockeRho(; arp = 0.45))
     srs = SCovariance(; alg = RobustStartS())
-    cases = (("MCDCovariance", EmpiricalPrior(; ce = MCDCovariance()), rd4,
+    cases = (("MinimumCovarianceDeterminant",
+              EmpiricalPrior(; ce = MinimumCovarianceDeterminant()), rd4,
               r"robust scatter of p assets"),
-             ("shrunk MCDCovariance",
-              EmpiricalPrior(; ce = MCDCovariance(; shr = MCDShrinkage())), rd1,
-              r"shrunk MCD needs"),
+             ("shrunk MinimumCovarianceDeterminant",
+              EmpiricalPrior(;
+                             ce = MinimumCovarianceDeterminant(;
+                                                               shr = MinimumCovarianceDeterminantShrinkage())),
+              rd1, r"shrunk MCD needs"),
              ("TylerCovariance", EmpiricalPrior(; ce = TylerCovariance()), rd4,
               r"observations of positive weight"),
              ("shrunk TylerCovariance",
@@ -2790,7 +2795,9 @@ end
              ("RobustExpectedReturns", EmpiricalPrior(; me = RobustExpectedReturns()), rd4,
               r"robust scatter of p assets"),
              ("PortfolioOptimisersCovariance",
-              EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = MCDCovariance())),
+              EmpiricalPrior(;
+                             ce = PortfolioOptimisersCovariance(;
+                                                                ce = MinimumCovarianceDeterminant())),
               rd4, r"robust scatter of p assets"),
              ("BodnarOkhrinParolya", EmpiricalPrior(; me = bop), rd4,
               r"Bodnar-Okhrin-Parolya coefficients"),
@@ -2802,10 +2809,11 @@ end
               r"ImpliedVolatilityRegression.ws"),
              ("a horizon", EmpiricalPrior(; ce = TylerCovariance(), horizon = 5), rd4,
               r"observations of positive weight"),
-             ("the reweighted MCD factor", EmpiricalPrior(; ce = MCDCovariance()), rd8,
+             ("the reweighted MCD factor",
+              EmpiricalPrior(; ce = MinimumCovarianceDeterminant()), rd8,
               r"small-sample correction of the MCD has no positive factor for 8 observations of 5 assets"),
-             ("the raw MCD factor", EmpiricalPrior(; ce = MCDCovariance(; rw = nothing)),
-              rd6,
+             ("the raw MCD factor",
+              EmpiricalPrior(; ce = MinimumCovarianceDeterminant(; rw = nothing)), rd6,
               r"small-sample correction of the MCD has no positive factor for 6 observations"),
              ("the MCD factor of RobustExpectedReturns",
               EmpiricalPrior(; me = RobustExpectedReturns()), rd8,
@@ -2849,8 +2857,10 @@ end
         @test res.w ≈ fill(1 / N, N)
     end
     # A direct call of each estimator keeps its named error.
-    @test_throws DomainError cov(MCDCovariance(), rd4.X)
-    @test_throws DomainError cov(MCDCovariance(; shr = MCDShrinkage()), rd1.X)
+    @test_throws DomainError cov(MinimumCovarianceDeterminant(), rd4.X)
+    @test_throws DomainError cov(MinimumCovarianceDeterminant(;
+                                                              shr = MinimumCovarianceDeterminantShrinkage()),
+                                 rd1.X)
     @test_throws DomainError cov(TylerCovariance(), rd4.X)
     @test_throws DomainError cov(TylerCovariance(; shr = TylerShrinkage()), rd1.X)
     @test_throws DomainError cov(SCovariance(), rd4.X)
@@ -2868,9 +2878,9 @@ end
     @test err.msg == PO.fit_rows_message(TylerCovariance(), rd4.X)
     # The factors, the fixed intensity and the width raise from the cause that the prior
     # reads (#2612).
-    for (ce, Y) in
-        ((MCDCovariance(), rd8.X), (MCDCovariance(; rw = nothing), rd6.X), (tpen, rd4.X),
-         (tnone, rd4.X), (srk, X), (srs, rd8.X))
+    for (ce, Y) in ((MinimumCovarianceDeterminant(), rd8.X),
+                    (MinimumCovarianceDeterminant(; rw = nothing), rd6.X), (tpen, rd4.X),
+                    (tnone, rd4.X), (srk, X), (srs, rd8.X))
         err = try
             cov(ce, Y)
         catch e
@@ -2895,12 +2905,19 @@ end
     prfix = prior(EmpiricalPrior(; ce = tfix), rd4)
     @test !PO.prices_no_asset(prfix)
     @test all(isfinite, prfix.sigma)
-    @test_throws DomainError PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :rew)
-    @test PO.mcd_correction(MCDSmallSampleCorrection(), 5, 8, 0.5, :raw) > 1
+    @test_throws DomainError PO.mcd_correction(MinimumCovarianceDeterminantSmallSampleCorrection(),
+                                               5, 8, 0.5, :rew)
+    @test PO.mcd_correction(MinimumCovarianceDeterminantSmallSampleCorrection(), 5, 8, 0.5,
+                            :raw) > 1
     # A window above each limit, or a configuration with no such limit, gives no cause.
-    @test isnothing(PO.fit_rows_message(MCDCovariance(; rw = nothing), rd8.X))
-    @test isnothing(PO.fit_rows_message(MCDCovariance(; rw = BisquareReweighting()), rd8.X))
-    @test isnothing(PO.fit_rows_message(MCDCovariance(; shr = MCDShrinkage()), rd8.X))
+    @test isnothing(PO.fit_rows_message(MinimumCovarianceDeterminant(; rw = nothing),
+                                        rd8.X))
+    @test isnothing(PO.fit_rows_message(MinimumCovarianceDeterminant(;
+                                                                     rw = BisquareReweighting()),
+                                        rd8.X))
+    @test isnothing(PO.fit_rows_message(MinimumCovarianceDeterminant(;
+                                                                     shr = MinimumCovarianceDeterminantShrinkage()),
+                                        rd8.X))
     @test isnothing(PO.fit_rows_message(TylerCovariance(; shr = TylerShrinkage()), rd4.X))
     @test isnothing(PO.fit_rows_message(tpen, rd6.X))
     @test isnothing(PO.fit_rows_message(SCovariance(), X))
@@ -2908,18 +2925,21 @@ end
     @test isnothing(PO.fit_rows_message(srs, X))
     @test isnothing(PO.fit_rows_message(SCovariance(;
                                                     alg = RobustStartS(;
-                                                                       ce = MCDCovariance(;
-                                                                                          ssc = nothing))),
+                                                                       ce = MinimumCovarianceDeterminant(;
+                                                                                                         ssc = nothing))),
                                         rd8.X))
     # A window above each limit fits, and the limit counts the assets of the Coverage
     # Universe: 12 rows cover 5 of 13 assets, so a robust scatter fits the 5.
-    @test isnothing(PO.fit_rows_message(EmpiricalPrior(; ce = MCDCovariance()), X))
+    @test isnothing(PO.fit_rows_message(EmpiricalPrior(;
+                                                       ce = MinimumCovarianceDeterminant()),
+                                        X))
     Xg = hcat(X[1:12, :], fill(NaN, 12, 8))
     @test isnothing(PO.fit_rows_message(TylerCovariance(), Xg))
     # The small-sample factor of the MCD reads the 5 covered assets too: 12 rows have no
     # reweighted factor, and 16 rows do (#2612).
-    @test occursin("12 observations of 5 assets", PO.fit_rows_message(MCDCovariance(), Xg))
-    @test isnothing(PO.fit_rows_message(MCDCovariance(),
+    @test occursin("12 observations of 5 assets",
+                   PO.fit_rows_message(MinimumCovarianceDeterminant(), Xg))
+    @test isnothing(PO.fit_rows_message(MinimumCovarianceDeterminant(),
                                         hcat(X[1:16, :], fill(NaN, 16, 8))))
     pg = prior(EmpiricalPrior(; ce = TylerCovariance()), Xg)
     @test count(isfinite, pg.mu) == N
@@ -2939,8 +2959,10 @@ end
     Xr = randn(StableRNG(1), 8, 5) ./ 100
     rr8 = ReturnsResult(; nx = nr, X = Xr)
     rr4 = ReturnsResult(; nx = nr, X = Xr[1:4, :])
-    mcdc = ClustersEstimator(; ce = MCDCovariance())
-    mcdn = SemiDefinitePhylogenyEstimator(; pl = NetworkEstimator(; ce = MCDCovariance()))
+    mcdc = ClustersEstimator(; ce = MinimumCovarianceDeterminant())
+    mcdn = SemiDefinitePhylogenyEstimator(;
+                                          pl = NetworkEstimator(;
+                                                                ce = MinimumCovarianceDeterminant()))
     opts = (("HierarchicalRiskParity, a seriation",
              HierarchicalRiskParity(; ser = HierarchicalSeriation(; cle = mcdc),
                                     fb = EqualWeighted())),
@@ -2958,7 +2980,7 @@ end
     end
     # The estimator of an uncertainty set fits a prior of its own, whose guard reads the limit,
     # so that solve fails and falls back too.
-    ucs = NormalUncertaintySet(; pe = EmpiricalPrior(; ce = MCDCovariance()))
+    ucs = NormalUncertaintySet(; pe = EmpiricalPrior(; ce = MinimumCovarianceDeterminant()))
     res = with_logger(NullLogger()) do
         return optimise(MeanRisk(; r = UncertaintySetVariance(; ucs = ucs),
                                  opt = JuMPOptimiser(; slv = slv), fb = EqualWeighted()),
@@ -2984,8 +3006,8 @@ end
     seto = ProgrammeAllocationSet(; slv = slv,
                                   ple = SemiDefinitePhylogenyEstimator(;
                                                                        pl = NetworkEstimator(;
-                                                                                             ce = MCDCovariance(;
-                                                                                                                ssc = nothing))))
+                                                                                             ce = MinimumCovarianceDeterminant(;
+                                                                                                                               ssc = nothing))))
     reso = @test_logs((:warn,
                        r"Held Step at 5: a graph reader of the Allocation Set cannot fit the rows of the window"),
                       match_mode = :any,
@@ -3005,14 +3027,16 @@ end
     pry = prior(EmpiricalPrior(), ry)
     ser = HierarchicalSeriation(;
                                 cle = ClustersEstimator(;
-                                                        ce = MCDCovariance(; ssc = nothing)))
+                                                        ce = MinimumCovarianceDeterminant(;
+                                                                                          ssc = nothing)))
     @test occursin("p = 6", PO.graph_reader_rows_message(ser, nothing, pry, ry))
     msk = trues(6)
     msk[6] = false
     @test isnothing(PO.graph_reader_rows_message(ser, msk, pry, ry))
     # A reader at `PriorSource()` reads the rows of the prior. A vector of readers reads each.
     serp = HierarchicalSeriation(;
-                                 cle = ClustersEstimator(; ce = MCDCovariance(),
+                                 cle = ClustersEstimator(;
+                                                         ce = MinimumCovarianceDeterminant(),
                                                          x_src = PriorSource()))
     @test occursin("p = 5", PO.graph_reader_rows_message(serp, nothing, pr4, rr4))
     @test occursin("p = 5",
@@ -3023,8 +3047,8 @@ end
     rz = ReturnsResult(; nx = string.(1:6), X = randn(StableRNG(4), 12, 6) ./ 100)
     serz = HierarchicalSeriation(;
                                  cle = ClustersEstimator(;
-                                                         ce = MCDCovariance(;
-                                                                            ssc = nothing),
+                                                         ce = MinimumCovarianceDeterminant(;
+                                                                                           ssc = nothing),
                                                          x_src = PriorSource()))
     @test occursin("p = 6", PO.graph_reader_rows_message(serz, nothing, pry, rz))
     @test isnothing(PO.graph_reader_rows_message(ser, nothing, pry, rz))
@@ -3130,8 +3154,8 @@ end
               hop(;
                   ske = Coskewness(;
                                    me = RobustExpectedReturns(;
-                                                              ce = MCDCovariance(;
-                                                                                 ssc = nothing)))),
+                                                              ce = MinimumCovarianceDeterminant(;
+                                                                                                ssc = nothing)))),
               rd4, "HighOrderPriorEstimator", r"robust scatter of p assets"),
              ("a windowed cokurtosis",
               hop(; kte = WindowedCokurtosis(; kte = Cokurtosis(; me = bop), window = 4)),

@@ -302,8 +302,8 @@ Return the weighted variance or covariance that `moment` computes, with the fact
   - [`weighted_moment_guard`](@ref)
   - [`SimpleVariance`](@ref)
   - [`GeneralCovariance`](@ref)
-  - [`StdValue`](@ref)
-  - [`VarValue`](@ref)
+  - [`StandardDeviationValue`](@ref)
+  - [`VarianceValue`](@ref)
 """
 function weighted_moment(moment::F, w::StatsBase.AbstractWeights, corrected::Bool) where {F}
     f = StatsBase.varcorrection(w, corrected)

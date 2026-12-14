@@ -115,15 +115,15 @@ The per-candidate rule of the slot `r_sca` of a search: combine the risk measure
 
 A [`Sca_VecToScaM`](@ref) in `r_sca` combines the `K` measures of `r` in each fold, or in each path of a combinatorial scheme, and then the search scorer reduces the rows. `PerCandidate(sca)` takes the stages in the other order. The search keeps one score matrix for each measure, as under [`EachValue`](@ref). The search scorer reduces the rows of each matrix, and gives the value ``v_{kj}`` of measure ``k`` for candidate ``j``. Then `sca` combines the `K` values of each candidate to one. The search gives one ranking, as for one measure.
 
-For a sum, and a search scorer that is linear in the rows, such as [`HighestMeanScore`](@ref), the two orders give the same value. For [`MaxScalariser`](@ref), [`MinScalariser`](@ref), [`LogSumExpScalariser`](@ref), a [`VectorToScalarMeasure`](@ref) or a function they do not. The mean over the folds of the best measure is not the best measure of the means. For one candidate, two measures and three folds:
+For a sum, and a search scorer that is linear in the rows, such as [`HighestMeanScore`](@ref), the two orders give the same value. For [`MaximumScalariser`](@ref), [`MinimumScalariser`](@ref), [`LogSumExpScalariser`](@ref), a [`VectorToScalarMeasure`](@ref) or a function they do not. The mean over the folds of the best measure is not the best measure of the means. For one candidate, two measures and three folds:
 
 ```text
             fold 1  fold 2  fold 3   mean
 measure 1      3       0       0      1
 measure 2      0       2       1      1
 
-r_sca = MaxScalariser():               max per fold [3, 2, 1], then mean = 2
-r_sca = PerCandidate(MaxScalariser()): mean per measure [1, 1], then max = 1
+r_sca = MaximumScalariser():               max per fold [3, 2, 1], then mean = 2
+r_sca = PerCandidate(MaximumScalariser()): mean per measure [1, 1], then max = 1
 ```
 
 The first asks how good the best measure is in each fold. The second asks how good the best measure is over all the folds.
@@ -169,14 +169,14 @@ The rule is a rule of the slot `r_sca` of [`GridSearchCrossValidation`](@ref) an
 # Examples
 
 ```jldoctest
-julia> PerCandidate(MaxScalariser())
+julia> PerCandidate(MaximumScalariser())
 PerCandidate
-  sca ┴ MaxScalariser()
+  sca ┴ MaximumScalariser()
 
 julia> GridSearchCrossValidation([\"opt.l1\" => [0.0, 0.01]];
                                  r = [ConditionalValueatRisk(), MeanReturn()],
-                                 r_sca = PerCandidate(MaxScalariser())).r_sca.sca
-MaxScalariser()
+                                 r_sca = PerCandidate(MaximumScalariser())).r_sca.sca
+MaximumScalariser()
 ```
 
 # Related
@@ -225,7 +225,7 @@ Score a prediction, or a fitted result over its own training sample, under one r
 
 A vector of measures also scores a return series `X`, one sample of a prediction. [`FoldRiskScorer`](@ref) scores the returns of one asset over one test window in this way. The form for a fitted result scores the result. With `X = nothing` it scores the result through its prior result, as `expected_risk(r, res)` does. With a matrix `X` it scores the result over `X`, as `expected_risk(r, res, X)` does. A search calls it through [`candidate_train_score`](@ref) for its train scores.
 
-The function orients each measure before it reduces the vector. So a vector whose measures disagree on orientation gives a score with one orientation, and [`bigger_is_better`](@ref) of the vector is never read. Because the values are oriented, [`MaxScalariser`](@ref) and [`MaxValue`](@ref) give the score of the best measure, and [`MinScalariser`](@ref) and [`MinValue`](@ref) give the score of the worst. The function reads every reduction as "higher is better", so [`StdValue`](@ref) gives the highest score to the largest spread.
+The function orients each measure before it reduces the vector. So a vector whose measures disagree on orientation gives a score with one orientation, and [`bigger_is_better`](@ref) of the vector is never read. Because the values are oriented, [`MaximumScalariser`](@ref) and [`MaximumValue`](@ref) give the score of the best measure, and [`MinimumScalariser`](@ref) and [`MinimumValue`](@ref) give the score of the worst. The function reads every reduction as "higher is better", so [`StandardDeviationValue`](@ref) gives the highest score to the largest spread.
 
 # Mathematical definition
 
@@ -499,7 +499,7 @@ $(DocStringExtensions.FIELDS)
 
 ## Multiplicity
 
-`r` takes one risk measure or a vector of them, and the field `sca` reduces a vector, as in `sca = MinScalariser()` or `sca = MedianValue()`. The default `nothing` gives the sum. The reduction reads oriented scores, so [`MinScalariser`](@ref) selects by the worst measure of each path and [`MaxScalariser`](@ref) by the best. For one measure `sca` is inert.
+`r` takes one risk measure or a vector of them, and the field `sca` reduces a vector, as in `sca = MinimumScalariser()` or `sca = MedianValue()`. The default `nothing` gives the sum. The reduction reads oriented scores, so [`MinimumScalariser`](@ref) selects by the worst measure of each path and [`MaximumScalariser`](@ref) by the best. For one measure `sca` is inert.
 
 The scorer admits a vector whose members disagree on orientation, because [`oriented_score`](@ref) orients each member before the reduction.
 

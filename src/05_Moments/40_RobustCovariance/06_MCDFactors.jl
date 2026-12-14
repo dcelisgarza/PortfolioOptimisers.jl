@@ -1,6 +1,6 @@
 """
     mcd_subset_size(shr::Nothing, alpha::Number, n::Integer, p::Integer) -> Int
-    mcd_subset_size(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer) -> Int
+    mcd_subset_size(shr::MinimumCovarianceDeterminantShrinkage, alpha::Number, n::Integer, p::Integer) -> Int
 
 Returns the size `h` of the MCD subset for the subset fraction `alpha`.
 
@@ -32,7 +32,7 @@ h &= \\lfloor 2 h_2 - n + 2 (n - h_2) \\alpha \\rfloor\\,.
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`mcd_rows_message`](@ref)
 
 # References
@@ -44,16 +44,17 @@ function mcd_subset_size(::Nothing, alpha::Number, n::Integer, p::Integer)
     h2 = div(n + p + 1, 2)
     return 2 * h2 - n + fraction_floor(alpha, 2 * (n - h2))
 end
-function mcd_subset_size(::MCDShrinkage, alpha::Number, n::Integer, ::Integer)
+function mcd_subset_size(::MinimumCovarianceDeterminantShrinkage, alpha::Number, n::Integer,
+                         ::Integer)
     return max(fraction_ceil(alpha, n), div(n, 2) + 1)
 end
 """
     mcd_rows_message(shr::Nothing, alpha::Number, n::Integer, p::Integer,
                      off_hull::Option{Bool}) -> Option{String}
-    mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer,
+    mcd_rows_message(shr::MinimumCovarianceDeterminantShrinkage, alpha::Number, n::Integer, p::Integer,
                      off_hull::Option{Bool}) -> Option{String}
 
-Return the cause when a sample has too few observations for the subset of an [`MCDCovariance`](@ref), and `nothing` otherwise.
+Return the cause when a sample has too few observations for the subset of a [`MinimumCovarianceDeterminant`](@ref), and `nothing` otherwise.
 
 The scatter of a subset of `h` observations has rank ``h - 1`` about a centre in the affine hull of the subset, such as its own mean. About a fixed centre off that hull it has rank ``h``. With no shrinkage, it is singular whatever the values when ``h \\le p`` about a centre in the hull, or ``h < p`` about one off it. See [`robust_rows_message`](@ref). A fixed centre in the hull of the sample lies in the hull of a subset of `h < n` observations only for special values, see [`centre_in_affine_hull`](@ref). Only the subset of all `n` observations reads it in the hull.
 
@@ -85,8 +86,8 @@ function mcd_rows_message(::Nothing, ::Number, n::Integer, p::Integer,
                           off_hull::Option{Bool})
     return robust_rows_message(n, p, "the number of observations", off_hull)
 end
-function mcd_rows_message(shr::MCDShrinkage, alpha::Number, n::Integer, p::Integer,
-                          off_hull::Option{Bool})
+function mcd_rows_message(shr::MinimumCovarianceDeterminantShrinkage, alpha::Number,
+                          n::Integer, p::Integer, off_hull::Option{Bool})
     if n <= 1
         return "a shrunk MCD needs a subset of two observations or more, got $n observations of $p assets"
     end
@@ -104,7 +105,7 @@ end
 
 Returns the factor that makes the covariance of the `a` fraction of the observations nearest to the centre consistent at the normal model.
 
-The covariance of the observations inside the ellipsoid of probability ``a`` of a normal distribution is smaller than the covariance of the distribution, by the factor ``F_{\\chi^2_{p+2}}(\\chi^2_{p,a})/a``. [croux1999](@cite) gives the factor that corrects it. No copy of that work was found, so the formula follows from the moments of the truncated normal distribution, and it agrees with the code of the R package `robustbase`, version 0.99-7. [`MCDCovariance`](@ref) applies it to the raw MCD with ``a = h/n``, and to the reweighted MCD with the probability of the cut-off of the reweighting.
+The covariance of the observations inside the ellipsoid of probability ``a`` of a normal distribution is smaller than the covariance of the distribution, by the factor ``F_{\\chi^2_{p+2}}(\\chi^2_{p,a})/a``. [croux1999](@cite) gives the factor that corrects it. No copy of that work was found, so the formula follows from the moments of the truncated normal distribution, and it agrees with the code of the R package `robustbase`, version 0.99-7. [`MinimumCovarianceDeterminant`](@ref) applies it to the raw MCD with ``a = h/n``, and to the reweighted MCD with the probability of the cut-off of the reweighting.
 
 # Mathematical definition
 
@@ -130,7 +131,7 @@ Where:
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`mcd_correction`](@ref)
 
 # References
@@ -159,13 +160,13 @@ The coefficients are those of the R package `robustbase`, version 0.99-7, becaus
 # Examples
 
 ```jldoctest
-julia> MCDSmallSampleCorrection()
-MCDSmallSampleCorrection()
+julia> MinimumCovarianceDeterminantSmallSampleCorrection()
+MinimumCovarianceDeterminantSmallSampleCorrection()
 ```
 
 # Related
 
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`mcd_correction`](@ref)
   - [`mcd_consistency`](@ref)
 
@@ -173,11 +174,11 @@ MCDSmallSampleCorrection()
 
   - $(ref_dict[:pison2002]) Sections 3 and 4.
 """
-struct MCDSmallSampleCorrection <: AbstractAlgorithm end
+struct MinimumCovarianceDeterminantSmallSampleCorrection <: AbstractAlgorithm end
 """
     PISON_COEFFICIENTS
 
-The coefficients of the small-sample factors of the MCD covariance of [`MCDSmallSampleCorrection`](@ref).
+The coefficients of the small-sample factors of the MCD covariance of [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref).
 
 The keys are `(:raw, alpha)` and `(:rew, alpha)` for the subset fractions `alpha` of 1/2 and 7/8. Each value holds the pairs `(alfaq, betaq)` at the multipliers `q = 2` and `q = 3` of ``p^2`` for ``p > 2``, and the pairs `(log γ, β)` of the factor ``1 - γ / n^β`` for ``p = 2`` and ``p = 1``. The values are those of the R package `robustbase`, version 0.99-7.
 
@@ -242,7 +243,7 @@ function pison_fraction_factor(kind::Symbol, alpha::Number, p::Integer, n::Integ
     return 1 - exp(lg) / n^b
 end
 """
-    mcd_correction(ssc::Option{<:MCDSmallSampleCorrection}, p::Integer, n::Integer,
+    mcd_correction(ssc::Option{<:MinimumCovarianceDeterminantSmallSampleCorrection}, p::Integer, n::Integer,
                    alpha::Number, kind::Symbol) -> Number
 
 Returns the small-sample factor of the MCD covariance, or one when `ssc` is `nothing`.
@@ -267,7 +268,7 @@ The factor is the reciprocal of the ratio of [`pison_ratio`](@ref).
 
 # Related
 
-  - [`MCDSmallSampleCorrection`](@ref)
+  - [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref)
   - [`pison_ratio`](@ref)
   - [`mcd_correction_message`](@ref)
 
@@ -278,8 +279,8 @@ The factor is the reciprocal of the ratio of [`pison_ratio`](@ref).
 function mcd_correction(::Nothing, p::Integer, n::Integer, alpha::Number, kind::Symbol)
     return 1
 end
-function mcd_correction(ssc::MCDSmallSampleCorrection, p::Integer, n::Integer,
-                        alpha::Number, kind::Symbol)
+function mcd_correction(ssc::MinimumCovarianceDeterminantSmallSampleCorrection, p::Integer,
+                        n::Integer, alpha::Number, kind::Symbol)
     msg = mcd_correction_message(ssc, p, n, alpha, kind)
     if !isnothing(msg)
         throw(DomainError((n, p), msg))
@@ -291,7 +292,7 @@ end
 
 Returns the fitted ratio of the expected MCD covariance to the true covariance at the subset fraction `alpha`.
 
-The function interpolates the ratio of [`pison_fraction_factor`](@ref) in `alpha`. Between 1/2 and 7/8 the interpolation is linear. Above 7/8 it is linear between the ratio at 7/8 and one at `alpha = 1`. Outside the range of the simulations of [pison2002](@cite), the ratio can be zero or negative, see [`MCDSmallSampleCorrection`](@ref).
+The function interpolates the ratio of [`pison_fraction_factor`](@ref) in `alpha`. Between 1/2 and 7/8 the interpolation is linear. Above 7/8 it is linear between the ratio at 7/8 and one at `alpha = 1`. Outside the range of the simulations of [pison2002](@cite), the ratio can be zero or negative, see [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref).
 
 # Arguments
 
@@ -323,12 +324,12 @@ function pison_ratio(kind::Symbol, alpha::Number, p::Integer, n::Integer)
     end
 end
 """
-    mcd_correction_message(ssc::Option{<:MCDSmallSampleCorrection}, p::Integer, n::Integer,
+    mcd_correction_message(ssc::Option{<:MinimumCovarianceDeterminantSmallSampleCorrection}, p::Integer, n::Integer,
                            alpha::Number, kind::Symbol) -> Option{String}
 
 Return the cause when the small-sample factor of an MCD covariance does not exist for `n` observations of `p` assets, else `nothing`.
 
-The factor exists when the ratio of [`pison_ratio`](@ref) is positive. The ratio depends on `n`, `p`, `alpha` and `kind` alone, so the cause is known before the fit. [`mcd_correction`](@ref) raises it. The method of [`fit_rows_message`](@ref) of an [`MCDCovariance`](@ref) gives it to a prior, for the raw factor, and for the reweighted factor with an [`MCDReweighting`](@ref).
+The factor exists when the ratio of [`pison_ratio`](@ref) is positive. The ratio depends on `n`, `p`, `alpha` and `kind` alone, so the cause is known before the fit. [`mcd_correction`](@ref) raises it. The method of [`fit_rows_message`](@ref) of a [`MinimumCovarianceDeterminant`](@ref) gives it to a prior, for the raw factor, and for the reweighted factor with a [`MinimumCovarianceDeterminantReweighting`](@ref).
 
 # Arguments
 
@@ -345,14 +346,14 @@ The factor exists when the ratio of [`pison_ratio`](@ref) is positive. The ratio
 # Related
 
   - [`mcd_correction`](@ref)
-  - [`MCDSmallSampleCorrection`](@ref)
+  - [`MinimumCovarianceDeterminantSmallSampleCorrection`](@ref)
   - [`fit_rows_message`](@ref)
 """
 function mcd_correction_message(::Nothing, ::Integer, ::Integer, ::Number, ::Symbol)
     return nothing
 end
-function mcd_correction_message(::MCDSmallSampleCorrection, p::Integer, n::Integer,
-                                alpha::Number, kind::Symbol)
+function mcd_correction_message(::MinimumCovarianceDeterminantSmallSampleCorrection,
+                                p::Integer, n::Integer, alpha::Number, kind::Symbol)
     f = pison_ratio(kind, alpha, p, n)
     return if f > zero(f)
         nothing
@@ -361,4 +362,4 @@ function mcd_correction_message(::MCDSmallSampleCorrection, p::Integer, n::Integ
     end
 end
 
-export MCDSmallSampleCorrection
+export MinimumCovarianceDeterminantSmallSampleCorrection

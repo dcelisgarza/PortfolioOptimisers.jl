@@ -4,7 +4,7 @@ The condition 2 and 3 sweep of `src/01_Base/` (#439, child map 1 of #404).
 Every claim below is computed and compared, never read. The file's other units are checked
 where they are used: the equation and resource caps, the preference channel and the
 suggestion threshold in `test_02_equation_parsing.jl`, and `failed_solve_msg` in
-`test_01_structs.jl`. What is left is the compact-show contract, the `ScopedConfig` restore
+`test_01_structs.jl`. What is left is the compact-show contract, the `ScopedConfiguration` restore
 path, the message builders, the iteration protocol, the norm seam and the partial-fit
 state seam.
 =#
@@ -314,18 +314,18 @@ end
     end
     @test pe.COMPACT_SHOW[] === true
 end
-@testset "ScopedConfig restores the previous value on a throw" begin
+@testset "ScopedConfiguration restores the previous value on a throw" begin
     pe = PortfolioOptimisers
     # The outer constructor takes the element type from the value; the inner one converts.
-    cfg = pe.ScopedConfig(3)
-    @test cfg isa pe.ScopedConfig{Int}
+    cfg = pe.ScopedConfiguration(3)
+    @test cfg isa pe.ScopedConfiguration{Int}
     @test cfg[] === 3
-    @test pe.ScopedConfig{Float64}(3)[] === 3.0
-    @test_throws InexactError pe.ScopedConfig{Int}(1.5)
+    @test pe.ScopedConfiguration{Float64}(3)[] === 3.0
+    @test_throws InexactError pe.ScopedConfiguration{Int}(1.5)
     # `set_default!` converts before it stores and returns the stored value.
     @test pe.set_default!(cfg, 5) === 5
     @test cfg[] === 5
-    @test pe.set_default!(pe.ScopedConfig{Float64}(0.0), 2) === 2.0
+    @test pe.set_default!(pe.ScopedConfiguration{Float64}(0.0), 2) === 2.0
     # A scoped override is restored when the block returns and when it raises.
     @test pe.with_config(cfg, 7) do
         return cfg[]
@@ -407,11 +407,11 @@ end
     # A caller passes its own configuration in `sd`, with no scope (#1839). The constructor
     # of the configuration is still the one check of the threshold.
     @test pe.did_you_mean("nuon", ["noun", "axis"];
-                          sd = pe.StringDistanceConfig(SD.DamerauLevenshtein(), 0.5)) ==
+                          sd = pe.StringDistanceConfiguration(SD.DamerauLevenshtein(), 0.5)) ==
           " (did you mean `noun`?)"
     @test_throws ArgumentError pe.did_you_mean("APL", ["AAPL"];
-                                               sd = pe.StringDistanceConfig(SD.Levenshtein(),
-                                                                            0))
+                                               sd = pe.StringDistanceConfiguration(SD.Levenshtein(),
+                                                                                   0))
     # The declaration-key configuration overrides a scope of the caller, as the scoped
     # override did before #1839.
     pe.with_string_distance(; min_score = 1.5) do
@@ -580,7 +580,7 @@ end
     pe = PortfolioOptimisers
     # The protocol lets a caller write one estimator where the API takes a collection, so a
     # scalar and a one-element vector are the same input.
-    for obj in (L1Norm(), pe.NoDefault(), pe.VecScalar(; v = [1.0, 2.0], s = 3.0))
+    for obj in (L1Norm(), pe.NoDefault(), pe.VectorScalar(; v = [1.0, 2.0], s = 3.0))
         @test length(obj) == 1
         @test only(collect(obj)) === obj
         @test first(obj) === obj
@@ -1325,13 +1325,14 @@ end
     end
     # The batch route denoises at the ratio of the count, and a weighted moment moves.
     S = Matrix(cov(ew, X))
-    ref = pe.denoise!(Denoise(), pe.posdef!(Posdef(), copy(S)), Tew / N)
+    ref = pe.denoise!(Denoise(), pe.posdef!(PositiveDefinite(), copy(S)), Tew / N)
     pc = PortfolioOptimisersCovariance(; ce = ew, mp = dn)
     @test cov(pc, X) ≈ ref
     @test !isapprox(cov(pc, X),
-                    pe.denoise!(Denoise(), pe.posdef!(Posdef(), copy(S)), T / N))
+                    pe.denoise!(Denoise(), pe.posdef!(PositiveDefinite(), copy(S)), T / N))
     @test cor(pc, X) ≈
-          pe.denoise!(Denoise(), pe.posdef!(Posdef(), Matrix(cor(ew, X))), Tew / N)
+          pe.denoise!(Denoise(), pe.posdef!(PositiveDefinite(), Matrix(cor(ew, X))),
+                      Tew / N)
     @test cov(pc, X, nothing) ≈ ref
     # The fold reads the same count as the batch route.
     for ce in (ew, RegimeAdjustedExpWeightedCovariance(; decay = 0.97, cor_decay = 0.99),
@@ -1350,7 +1351,7 @@ end
     z = kron(o, Y) .* kron(Y, o)
     kt = transpose(w .* z) * z / sum(w)
     @test cokurtosis(Cokurtosis(; w = w, mp = dn), X6) ≈
-          pe.denoise!(Denoise(), pe.posdef!(Posdef(), kt), kish / 6)
+          pe.denoise!(Denoise(), pe.posdef!(PositiveDefinite(), kt), kish / 6)
     cs, V = coskewness(Coskewness(; w = w, mp = dn), X6)
     @test V ≈ pe.negative_spectral_coskewness(cs, X6, dn, kish)
     # A matrix processing estimator of the caller states only the sample form, so it gets `X`.
@@ -1403,8 +1404,10 @@ struct PlainCokurtosis1893 <: PortfolioOptimisers.CokurtosisEstimator end
         @test T3 ≈ pe.exp_weighted_kish_count(exp(-0.05), T)
         pc = PortfolioOptimisersCovariance(; ce = g3, mp = dn)
         S = Matrix(cov(g3, X))
-        @test cov(pc, X) ≈ pe.denoise!(Denoise(), pe.posdef!(Posdef(), copy(S)), T3 / N)
-        @test cov(pc, X) != pe.denoise!(Denoise(), pe.posdef!(Posdef(), copy(S)), T / N)
+        @test cov(pc, X) ≈
+              pe.denoise!(Denoise(), pe.posdef!(PositiveDefinite(), copy(S)), T3 / N)
+        @test cov(pc, X) !=
+              pe.denoise!(Denoise(), pe.posdef!(PositiveDefinite(), copy(S)), T / N)
     end
     ew = PortfolioOptimisersCovariance(; ce = ExpWeightedCovariance(; decay = 0.97))
     em = ExpWeightedExpectedReturns(; decay = 0.98)
@@ -1621,7 +1624,8 @@ end
     T, N = size(X)
     m = fill(0.003, 1, N)
     dn = MatrixProcessing(; dn = Denoise())
-    denoised(S, Te) = pe.denoise!(Denoise(), pe.posdef!(Posdef(), copy(S)), Te / N)
+    denoised(S, Te) = pe.denoise!(Denoise(), pe.posdef!(PositiveDefinite(), copy(S)),
+                                  Te / N)
     @testset "A Gerber IQ count centres the returns on the mean of the caller" begin
         rule = Xc -> clamp(round(Int, 1e4 * abs(Xc[1, 1])), 0, 140)
         g = GerberIQCovariance(; decay = ExpGerberIQDecay(; e = rule),

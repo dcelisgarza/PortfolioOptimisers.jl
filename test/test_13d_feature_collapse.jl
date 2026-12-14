@@ -228,7 +228,7 @@ end
         @test any(Craw .> maximum(Zr))
 
         # Under the default metric the normalisation is a mathematical no-op in the
-        # rectangular case: it scales one row of the result, and `AngularDist` is invariant
+        # rectangular case: it scales one row of the result, and `AngularDistance` is invariant
         # to positive row scaling. It is not a no-op in the square case, where the two-sided
         # product rescales the feature columns as well.
         fde = FeatureDistance()

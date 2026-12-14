@@ -14,8 +14,8 @@ include(joinpath(@__DIR__, "test17_setup.jl"))
     end
 end
 @testset "HierarchicalRiskParity vector rm" begin
-    sces = [SumScalariser(), MaxScalariser(), LogSumExpScalariser(; gamma = 1.2e2),
-            LogSumExpScalariser(; gamma = 1e6), MinScalariser()]
+    sces = [SumScalariser(), MaximumScalariser(), LogSumExpScalariser(; gamma = 1.2e2),
+            LogSumExpScalariser(; gamma = 1e6), MinimumScalariser()]
     df = CSV.read(joinpath(@__DIR__, "./assets/HierarchicalRiskParity2.csv.gz"), DataFrame)
     for (i, sca) in pairs(sces)
         res = optimise(HierarchicalRiskParity(;
@@ -138,8 +138,8 @@ end
     # the pairs; a maximum or a minimum selects one measure by the total of its pair.
     lse(v) = (m = maximum(v); m + log(sum(exp.(v .- m))))
     combine = [SumScalariser() => ps -> (sum(first, ps), sum(last, ps)),
-               MaxScalariser() => ps -> ps[argmax(map(sum, ps))],
-               MinScalariser() => ps -> ps[argmin(map(sum, ps))],
+               MaximumScalariser() => ps -> ps[argmax(map(sum, ps))],
+               MinimumScalariser() => ps -> ps[argmin(map(sum, ps))],
                LogSumExpScalariser(; gamma = 120) =>
                    ps -> (lse(120 .* first.(ps)) / 120, lse(120 .* last.(ps)) / 120)]
     rv = [ConditionalValueatRisk(),
@@ -164,8 +164,8 @@ end
     # the default of the seriation.
     bo = HierarchicalSeriation(;
                                cle = ClustersEstimator(;
-                                                       alg = HClustAlgorithm(;
-                                                                             branchorder = OptimalLeafOrder())))
+                                                       alg = HierarchicalClusteringAlgorithm(;
+                                                                                             branchorder = OptimalLeafOrder())))
     @test optimise(HierarchicalRiskParity(; ser = bo), rdx).w == res.w
     # A float sample of another width keeps its type.
     r32 = optimise(HierarchicalRiskParity(), ReturnsResult(; nx = rdx.nx, X = Float32.(X)))
@@ -362,8 +362,8 @@ one bound per asset. Each estimator gives the weights of the same bounds stated 
                                                                                    sets = sb,
                                                                                    wb = wb)),
                  SchurComplementHierarchicalRiskParity(;
-                                                       params = [SchurComplementParams(),
-                                                                 SchurComplementParams()],
+                                                       params = [SchurComplementParameters(),
+                                                                 SchurComplementParameters()],
                                                        opt = HierarchicalOptimiser(;
                                                                                    sets = sb,
                                                                                    wb = wb))]

@@ -106,11 +106,11 @@ The table gives the result for `r = [NoRisk(), Variance()]` over a 200×4 return
 | Scalariser            | HRP weights   | HERC weights |
 |:--------------------- |:------------- |:------------ |
 | `SumScalariser`       | finite        | `NaN`        |
-| `MinScalariser`       | `NaN`         | `NaN`        |
-| `MaxScalariser`       | finite        | finite       |
+| `MinimumScalariser`   | `NaN`         | `NaN`        |
+| `MaximumScalariser`   | finite        | finite       |
 | `LogSumExpScalariser` | an even split | `NaN`        |
 
-[`MaxScalariser`](@ref) is the only scalariser that gives finite weights for both, because it can discard the zero term. HERC computes `inv(0) = Inf` and then `Inf / Inf = NaN` for each measure, before the scalariser combines the measures, so every other scalariser keeps the `NaN`. HRP fails under [`MinScalariser`](@ref) alone, where the combined risk is zero and `alpha` is `0 / 0`. Under [`LogSumExpScalariser`](@ref), `alpha` is near `0.5`, so the split carries no information.
+[`MaximumScalariser`](@ref) is the only scalariser that gives finite weights for both, because it can discard the zero term. HERC computes `inv(0) = Inf` and then `Inf / Inf = NaN` for each measure, before the scalariser combines the measures, so every other scalariser keeps the `NaN`. HRP fails under [`MinimumScalariser`](@ref) alone, where the combined risk is zero and `alpha` is `0 / 0`. Under [`LogSumExpScalariser`](@ref), `alpha` is near `0.5`, so the split carries no information.
 
 The hierarchical optimisers do not read `settings.rke`, so the type of a measure is the only signal there. A test with `all` accepts every `NaN` row of the table. The JuMP optimisers ask a different question, whether the `:risk` expression is zero, and [`zero_risk_expression_flag`](@ref) answers it.
 

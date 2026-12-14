@@ -265,7 +265,7 @@ end
     calc_moment_target(r::MedianAbsoluteDeviation{<:Any, <:ObsWeights, <:MedianCentering, ...}, ::Any, x::VecNum)
     calc_moment_target(r::MedianAbsoluteDeviation{<:Any, <:Any, <:VecNum, ...}, w::VecNum, ::Any)
     calc_moment_target(r::MedianAbsoluteDeviation{<:Any, <:Any, <:Number, ...}, ::Any, ::Any)
-    calc_moment_target(r::MedianAbsoluteDeviation{<:Any, <:Any, <:VecScalar, ...}, w::VecNum, ::Any)
+    calc_moment_target(r::MedianAbsoluteDeviation{<:Any, <:Any, <:VectorScalar, ...}, w::VecNum, ::Any)
 
 Compute the centre ``\\mu`` about which [`MedianAbsoluteDeviation`](@ref) takes the absolute deviations.
 
@@ -279,7 +279,7 @@ The method dispatches on the types of `r.w` and `r.mu`. A centring function read
   \\underset{1 \\leq t \\leq T}{\\mathrm{median}} \\, x_t & \\texttt{MedianCentering}\\,, \\\\
   \\frac{1}{T} \\sum_{t=1}^{T} x_t & \\texttt{MeanCentering}\\,, \\\\
   \\boldsymbol{w}^\\intercal \\boldsymbol{\\mu} & \\texttt{mu} \\text{ is a vector}\\,, \\\\
-  \\boldsymbol{w}^\\intercal \\boldsymbol{v} + s & \\texttt{mu} \\text{ is a } \\texttt{VecScalar}\\,, \\\\
+  \\boldsymbol{w}^\\intercal \\boldsymbol{v} + s & \\texttt{mu} \\text{ is a } \\texttt{VectorScalar}\\,, \\\\
   \\mu_0 & \\texttt{mu} \\text{ is a number}\\,.
 \\end{cases}
 \\end{align}
@@ -291,7 +291,7 @@ Where:
   - $(math_dict[:T])
   - $(math_dict[:w_port])
   - ``\\boldsymbol{\\mu}``: Vector `mu`, one centre for each asset.
-  - ``\\boldsymbol{v}``, ``s``: The fields `v` and `s` of a [`VecScalar`](@ref) `mu`.
+  - ``\\boldsymbol{v}``, ``s``: The fields `v` and `s` of a [`VectorScalar`](@ref) `mu`.
   - ``\\mu_0``: Number `mu`.
 
 When `r.w` holds observation weights ``\\omega_t``, the first case is the weighted median `Statistics.median(x, w)`, and the second case is ``\\sum_{t} \\omega_t x_t / \\sum_{t} \\omega_t``.
@@ -329,7 +329,7 @@ function calc_moment_target(r::MedianAbsoluteDeviation{<:Any, <:Any, <:Number, <
                             ::Any, ::Any)
     return r.mu
 end
-function calc_moment_target(r::MedianAbsoluteDeviation{<:Any, <:Any, <:VecScalar, <:Any},
+function calc_moment_target(r::MedianAbsoluteDeviation{<:Any, <:Any, <:VectorScalar, <:Any},
                             w::VecNum, ::Any)
     return LinearAlgebra.dot(w, r.mu.v) + r.mu.s
 end

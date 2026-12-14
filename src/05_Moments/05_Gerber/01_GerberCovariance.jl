@@ -249,7 +249,7 @@ $(DocStringExtensions.FIELDS)
     GerberCovariance(;
         ve::StatsBase.CovarianceEstimator = SimpleVariance(),
         me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         t::Number = 0.5,
         alg::GerberCovarianceAlgorithm = Gerber1(),
         cache::Option{<:AbstractPartialFitState} = nothing
@@ -290,7 +290,7 @@ GerberCovariance
       │   corrected ┴ Bool: true
    me ┼ SimpleExpectedReturns
       │   w ┴ nothing
-  pdm ┼ Posdef
+  pdm ┼ PositiveDefinite
       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
       │   kwargs ┴ @NamedTuple{}: NamedTuple()
     t ┼ Float64: 0.5
@@ -303,7 +303,7 @@ GerberCovariance
   - [`GerberCovarianceAlgorithm`](@ref)
   - [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/#StatsBase.CovarianceEstimator)
   - [`SimpleVariance`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`Gerber0`](@ref)
   - [`Gerber1`](@ref)
   - [`Gerber2`](@ref)
@@ -342,7 +342,7 @@ GerberCovariance
     @fprop @vprop cache
     function GerberCovariance(ve::StatsBase.CovarianceEstimator,
                               me::AbstractExpectedReturnsEstimator,
-                              pdm::Option{<:AbstractPosdefEstimator}, t::Number,
+                              pdm::Option{<:AbstractPositiveDefiniteEstimator}, t::Number,
                               alg::GerberCovarianceAlgorithm,
                               cache::Option{<:AbstractPartialFitState})
         assert_nonempty_nonneg_finite_val(t, :t)
@@ -352,7 +352,7 @@ GerberCovariance
 end
 function GerberCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
                           me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
-                          pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+                          pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                           t::Number = 0.5, alg::GerberCovarianceAlgorithm = Gerber1(),
                           cache::Option{<:AbstractPartialFitState} = nothing)::GerberCovariance
     return GerberCovariance(ve, me, pdm, t, alg, cache)

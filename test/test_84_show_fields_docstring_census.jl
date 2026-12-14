@@ -29,9 +29,9 @@
 
     PO = PortfolioOptimisers
     fv = BlackLittermanViews(; P = [1.0 0 0], Q = [0.01])
-    KW = Dict{Symbol, NamedTuple}(:EWBeta => (; decay = 0.5, min_obs = 2),
-                                  :EWMean => (; decay = 0.5, min_obs = 2),
-                                  :EWVolumeRatio =>
+    KW = Dict{Symbol, NamedTuple}(:ExpWeightedBeta => (; decay = 0.5, min_obs = 2),
+                                  :ExpWeightedMean => (; decay = 0.5, min_obs = 2),
+                                  :ExpWeightedVolumeRatio =>
                                       (; num = nothing, den = "adj_volume", decay = 0.5,
                                        min_obs = 2), :RollingLogReturn => (; window = 2),
                                   :ImpliedVolatility => (; ppy = 252),

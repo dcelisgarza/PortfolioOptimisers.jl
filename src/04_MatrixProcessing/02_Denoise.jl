@@ -499,7 +499,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     Denoise(;
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         alg::AbstractDenoiseAlgorithm = ShrunkDenoise(),
         args::Tuple = (),
         kwargs::NamedTuple = (;),
@@ -520,7 +520,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> Denoise()
 Denoise
-     pdm ┼ Posdef
+     pdm ┼ PositiveDefinite
          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
          │   kwargs ┴ @NamedTuple{}: NamedTuple()
      alg ┼ ShrunkDenoise
@@ -533,7 +533,7 @@ Denoise
 
 julia> Denoise(; alg = SpectralDenoise(), m = 20, n = 500)
 Denoise
-     pdm ┼ Posdef
+     pdm ┼ PositiveDefinite
          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
          │   kwargs ┴ @NamedTuple{}: NamedTuple()
      alg ┼ SpectralDenoise()
@@ -590,9 +590,9 @@ Denoise
     The number of points in the range of eigenvalues at which [AverageShiftedHistograms.ash](https://joshday.github.io/AverageShiftedHistograms.jl/stable/) estimates the density.
     """
     n
-    function Denoise(pdm::Option{<:AbstractPosdefEstimator}, alg::AbstractDenoiseAlgorithm,
-                     args::Tuple, kwargs::NamedTuple, kernel, m::Integer,
-                     n::Integer)::Denoise
+    function Denoise(pdm::Option{<:AbstractPositiveDefiniteEstimator},
+                     alg::AbstractDenoiseAlgorithm, args::Tuple, kwargs::NamedTuple, kernel,
+                     m::Integer, n::Integer)::Denoise
         @argcheck(1 < m,
                   DomainError(m,
                               "`Denoise.m` is $m, and the average shifted histogram smooths over `m` adjacent histograms, so it needs more than one. State an integer greater than `1`."))
@@ -603,7 +603,7 @@ Denoise
                    typeof(m), typeof(n)}(pdm, alg, args, kwargs, kernel, m, n)
     end
 end
-function Denoise(; pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+function Denoise(; pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                  alg::AbstractDenoiseAlgorithm = ShrunkDenoise(), args::Tuple = (),
                  kwargs::NamedTuple = (;),
                  kernel = AverageShiftedHistograms.Kernels.gaussian, m::Integer = 10,
@@ -1110,7 +1110,7 @@ julia> denoise!(Denoise(), X, 10 / 5)
   - [`zero_variance_block!`](@ref)
   - [`MatNum`](@ref)
   - [`Option`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
 
 # References
 
@@ -1194,7 +1194,7 @@ julia> size(Xd)
   - [`posdef`](@ref)
   - [`MatNum`](@ref)
   - [`Option`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
 
 # References
 

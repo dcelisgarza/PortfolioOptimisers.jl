@@ -107,7 +107,7 @@ This function is one of the three kernels that a member of [`AbstractSeparationA
 
 # Two entry points, and why only the hop count takes a graph
 
-The methods that take `nte` build the structure from `X`. The method that takes `G` is for a caller that already holds the structure. Both [`clusterise`](@ref) methods build it from the quantity that selects the edges, through the entry point of [`calc_weighted_adjacency_graph`](@ref) that takes `alg`. Without this method, they compute the distance again to resolve a budget rule. Under [`VariationInfoDistance`](@ref), that computation is `98%` of the run time of `clusterise`.
+The methods that take `nte` build the structure from `X`. The method that takes `G` is for a caller that already holds the structure. Both [`clusterise`](@ref) methods build it from the quantity that selects the edges, through the entry point of [`calc_weighted_adjacency_graph`](@ref) that takes `alg`. Without this method, they compute the distance again to resolve a budget rule. Under [`VariationOfInformationDistance`](@ref), that computation is `98%` of the run time of `clusterise`.
 
 [`PathLength`](@ref) has no method that takes a graph, and it cannot have one. A graph carries no polarity tag. `G` has distances as weights on the tree branch and similarities on the PMFG branch, and the argument does not show which. A shortest path over the similarities of a PMFG returns an answer and raises no error, see [`calc_distance_weighted_graph`](@ref). The hop count is not affected, because it removes the weights.
 
@@ -398,7 +398,7 @@ This function is the fourth kernel of [`AbstractSeparationAlgorithm`](@ref), and
 
 A [`FractionOf`](@ref) budget names the share of the reachable pairs that the budget relates. The kernel measures the separations over `g` with [`separation_matrix`](@ref), and takes their quantile at `val` over the reachable off-diagonal pairs with [`separation_quantile`](@ref). [`HopCount`](@ref) rounds the quantile to the nearest `Int`, because a hop count is an `Integer`. The smallest off-diagonal hop separation is `1`, so the rounded value is never below one. [`PathLength`](@ref) takes the quantile as its radius, with no rounding.
 
-The fraction costs one traversal of all pairs, and a stated budget does not. The hop branch of [`_phylogeny_matrix`](@ref) does not run the traversal otherwise, because that branch sums matrix powers. The fraction does not cost a second structure, because it reads the graph that its consumer built. Under [`VariationInfoDistance`](@ref), the distance is `98%` of the run time of [`clusterise`](@ref).
+The fraction costs one traversal of all pairs, and a stated budget does not. The hop branch of [`_phylogeny_matrix`](@ref) does not run the traversal otherwise, because that branch sums matrix powers. The fraction does not cost a second structure, because it reads the graph that its consumer built. Under [`VariationOfInformationDistance`](@ref), the distance is `98%` of the run time of [`clusterise`](@ref).
 
 # The consumer calls it, and the other kernels do not
 

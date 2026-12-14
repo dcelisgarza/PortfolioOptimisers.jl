@@ -38,12 +38,12 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
                             opto = RandomWeighted(; rng = StableRNG(0987654321))),
             NestedClustered(; cle = clr,
                             opti = SchurComplementHierarchicalRiskParity(;
-                                                                         params = SchurComplementParams(;
-                                                                                                        gamma = 0),
+                                                                         params = SchurComplementParameters(;
+                                                                                                            gamma = 0),
                                                                          opt = hopti),
                             opto = SchurComplementHierarchicalRiskParity(;
-                                                                         params = SchurComplementParams(;
-                                                                                                        gamma = 0.5),
+                                                                         params = SchurComplementParameters(;
+                                                                                                            gamma = 0.5),
                                                                          opt = hopto)),
             NestedClustered(; cle = clr,
                             opti = FactorRiskContribution(; flag = true, opt = jopti),

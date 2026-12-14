@@ -569,7 +569,7 @@ SortingNetworkOrderedWeightsArray
 
   - [`OrderedWeightsArrayFormulation`](@ref)
   - [`ExactOrderedWeightsArray`](@ref)
-  - [`ApproxOrderedWeightsArray`](@ref)
+  - [`ApproximateOrderedWeightsArray`](@ref)
   - [`AbstractSortingNetworkMerge`](@ref)
   - [`AbstractSortingNetworkOrdering`](@ref)
   - [`OrderedWeightsArray`](@ref)
@@ -642,11 +642,11 @@ The risk is the sorted returns weighted by the difference of two OWA weight vect
 
 When `w2` is `nothing`, the constructor mirrors `w1`: it stores `reverse(w1)` for a vector and `reverse ∘ w1` for a callable. A `w2` that the caller gives is stored as given. The stored `w2` is never `nothing`, so a rebuild from the fields of an instance reverses nothing a second time.
 
-Under [`ApproxOrderedWeightsArray`](@ref) this type approximates each tail on its own, and the relaxation is tighter than one [`OrderedWeightsArray`](@ref) over a fused vector such as [`owa_cvarrg`](@ref). So a range of OWA tails is spelled with this type, and the aliases [`OWA_RG`](@ref), [`OWA_CVaR_RG`](@ref) and [`OWA_TG_RG`](@ref) build it.
+Under [`ApproximateOrderedWeightsArray`](@ref) this type approximates each tail on its own, and the relaxation is tighter than one [`OrderedWeightsArray`](@ref) over a fused vector such as [`owa_cvarrg`](@ref). So a range of OWA tails is spelled with this type, and the aliases [`OWA_RG`](@ref), [`OWA_CVaR_RG`](@ref) and [`OWA_TG_RG`](@ref) build it.
 
 !!! warning
 
-    A `w2` that you give is stored as given, so you must give it already reversed: `reverse(v)` for a vector `v`, and `reverse ∘ f` for a callable `f`. The constructor does not check the orientation. An unreversed `w2` weighs the same lower tail as `w1`, so `w1 - w2` cancels the two tails instead of adding them, and the measure is not a range. [`ApproxOrderedWeightsArray`](@ref) builds each tail from properties of its weight vector that a reordering leaves unchanged, so its model still optimises the range. The functor and [`expected_risk`](@ref) read `w1 - w2`, so the risk that they report then differs from the model.
+    A `w2` that you give is stored as given, so you must give it already reversed: `reverse(v)` for a vector `v`, and `reverse ∘ f` for a callable `f`. The constructor does not check the orientation. An unreversed `w2` weighs the same lower tail as `w1`, so `w1 - w2` cancels the two tails instead of adding them, and the measure is not a range. [`ApproximateOrderedWeightsArray`](@ref) builds each tail from properties of its weight vector that a reordering leaves unchanged, so its model still optimises the range. The functor and [`expected_risk`](@ref) read `w1 - w2`, so the risk that they report then differs from the model.
 
 # Mathematical definition
 
@@ -675,7 +675,7 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         w1::OWA_Func_VecNum = owa_tg,
         w2::Option{<:OWA_Func_VecNum} = nothing,
-        alg::OrderedWeightsArrayFormulation = ApproxOrderedWeightsArray()
+        alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()
     ) -> OrderedWeightsArrayRange
 
 Keywords correspond to the struct's fields. `w2 = nothing` stores the reversal of `w1`.
@@ -708,7 +708,7 @@ OrderedWeightsArrayRange
            │     rke ┴ Bool: true
         w1 ┼ typeof(owa_tg): PortfolioOptimisers.owa_tg
         w2 ┼ ComposedFunction{typeof(reverse), typeof(owa_tg)}: reverse ∘ PortfolioOptimisers.owa_tg
-       alg ┼ ApproxOrderedWeightsArray
+       alg ┼ ApproximateOrderedWeightsArray
            │   p ┴ Vector{Float64}: [2.0, 3.0, 4.0, 10.0, 50.0]
 ```
 
@@ -734,7 +734,7 @@ true
   - [`OrderedWeightsArrayFormulation`](@ref)
   - [`ExactOrderedWeightsArray`](@ref)
   - [`SortingNetworkOrderedWeightsArray`](@ref)
-  - [`ApproxOrderedWeightsArray`](@ref)
+  - [`ApproximateOrderedWeightsArray`](@ref)
   - [`RiskMeasureSettings`](@ref)
 
 # References
@@ -788,7 +788,7 @@ end
 function OrderedWeightsArrayRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                   w1::OWA_Func_VecNum = owa_tg,
                                   w2::Option{<:OWA_Func_VecNum} = nothing,
-                                  alg::OrderedWeightsArrayFormulation = ApproxOrderedWeightsArray())
+                                  alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArrayRange(settings, w1, w2, alg)
 end
 # Deferrable slots — see `deferred_slots`. Both builders carry them. The stored `w2` is never
@@ -851,7 +851,7 @@ calibration_slots(x::OWA_RevFunc) = (; inner = x.inner)
 # than duplicating. The stored `w2` is the reversed gain tail, so each tail is an ordinary
 # `OrderedWeightsArray` over its own weight vector.
 function range_tails(r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any,
-                                                 <:ApproxOrderedWeightsArray})
+                                                 <:ApproximateOrderedWeightsArray})
     settings = RiskMeasureSettings(; rke = false)
     return RangeTails(OrderedWeightsArray(; settings = settings, w = r.w1, alg = r.alg),
                       OrderedWeightsArray(; settings = settings, w = r.w2, alg = r.alg))

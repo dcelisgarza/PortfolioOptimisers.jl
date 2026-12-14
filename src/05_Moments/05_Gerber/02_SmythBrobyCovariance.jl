@@ -579,7 +579,7 @@ $(DocStringExtensions.FIELDS)
     SmythBrobyCovariance(;
         ve::StatsBase.CovarianceEstimator = SimpleVariance(),
         me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
-        pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+        pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         c1::Number = 0.5,
         c2::Number = 0.5,
         c3::Number = 4,
@@ -629,7 +629,7 @@ SmythBrobyCovariance
       │   corrected ┴ Bool: true
    me ┼ SimpleExpectedReturns
       │   w ┴ nothing
-  pdm ┼ Posdef
+  pdm ┼ PositiveDefinite
       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
       │   kwargs ┴ @NamedTuple{}: NamedTuple()
    c1 ┼ Float64: 0.5
@@ -647,7 +647,7 @@ SmythBrobyCovariance
   - [`SimpleExpectedReturns`](@ref)
   - [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/#StatsBase.CovarianceEstimator)
   - [`SimpleVariance`](@ref)
-  - [`Posdef`](@ref)
+  - [`PositiveDefinite`](@ref)
   - [`SmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBroby0`](@ref)
   - [`SmythBroby1`](@ref)
@@ -711,8 +711,8 @@ SmythBrobyCovariance
     @fprop @vprop cache
     function SmythBrobyCovariance(ve::StatsBase.CovarianceEstimator,
                                   me::AbstractExpectedReturnsEstimator,
-                                  pdm::Option{<:AbstractPosdefEstimator}, c1::Number,
-                                  c2::Number, c3::Number, n::Number,
+                                  pdm::Option{<:AbstractPositiveDefiniteEstimator},
+                                  c1::Number, c2::Number, c3::Number, n::Number,
                                   alg::SmythBrobyCovarianceAlgorithm,
                                   ex::FLoops.Transducers.Executor,
                                   cache::Option{<:AbstractPartialFitState})
@@ -730,7 +730,7 @@ SmythBrobyCovariance
 end
 function SmythBrobyCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
                               me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
-                              pdm::Option{<:AbstractPosdefEstimator} = Posdef(),
+                              pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                               c1::Number = 0.5, c2::Number = 0.5, c3::Number = 4,
                               n::Number = 2,
                               alg::SmythBrobyCovarianceAlgorithm = SmythBrobyGerber1(),

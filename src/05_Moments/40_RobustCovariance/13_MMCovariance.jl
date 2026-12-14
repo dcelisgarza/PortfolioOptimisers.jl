@@ -5,7 +5,7 @@ Fits the location and the shape again with the soft weights of the bisquare func
 
 The M-step of [tatsuoka2000](@cite) and [salibianbarrera2006](@cite) keeps the scale ``s = \\lvert \\mathbf{\\Sigma}_0 \\rvert^{1/p}`` of the raw covariance ``\\mathbf{\\Sigma}_0``, and solves the fixed point of a bisquare M-estimator of the location and of the shape of determinant one from the raw fit. Its constant ``c^2`` is larger than the one of the raw fit, so the step gives the efficiency `eff` at the normal model to the part `target` of the estimate, see [`bisquare_efficiency`](@ref). The raw fit gives the breakdown point, and the step keeps it. The weight of an observation falls from one at the centre to zero at ``c^2``, see [`BisquareRho`](@ref).
 
-The step is the second part of [`MMCovariance`](@ref). It also follows an [`MCDCovariance`](@ref) with `rw = BisquareReweighting()`, a soft reweighting in place of the hard weights of [`MCDReweighting`](@ref). The scale of the MCD is consistent at the normal model, so the efficiency holds there too.
+The step is the second part of [`MMCovariance`](@ref). It also follows a [`MinimumCovarianceDeterminant`](@ref) with `rw = BisquareReweighting()`, a soft reweighting in place of the hard weights of [`MinimumCovarianceDeterminantReweighting`](@ref). The scale of the MCD is consistent at the normal model, so the efficiency holds there too.
 
 # Fields
 
@@ -42,7 +42,7 @@ BisquareReweighting
 
   - [`AbstractRobustReweighting`](@ref)
   - [`MMCovariance`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
   - [`BisquareRho`](@ref)
   - [`AbstractEfficiencyTarget`](@ref)
 
@@ -138,7 +138,7 @@ Does the M-step of [`BisquareReweighting`](@ref) from the location `mu` and the 
   - `sigma`: The covariance of the raw fit.
   - `fixed`: Whether the centre is fixed at `mu`.
   - `q`: The probability of the cut-off of the outliers.
-  - `exact`: The rule for an exact fit of an [`MCDCovariance`](@ref), see [`AbstractExactFitRule`](@ref), or `nothing`. [`MMCovariance`](@ref) passes `nothing`.
+  - `exact`: The rule for an exact fit of a [`MinimumCovarianceDeterminant`](@ref), see [`AbstractExactFitRule`](@ref), or `nothing`. [`MMCovariance`](@ref) passes `nothing`.
 
 # Validation
 
@@ -190,10 +190,10 @@ function bisquare_mstep(rw::BisquareReweighting, X::MatNum, mu::VecNum, sigma::M
     return srho_fit(rho, X, mu, s * V, c2, q)
 end
 """
-    mcd_reweight(rw::BisquareReweighting, ce::MCDCovariance, smp::MCDSample,
+    mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDeterminantSample,
                  raw::RobustCovarianceResult) -> RobustCovarianceResult
 
-Applies the M-step of [`BisquareReweighting`](@ref) to the raw fit of an [`MCDCovariance`](@ref), with [`bisquare_mstep`](@ref).
+Applies the M-step of [`BisquareReweighting`](@ref) to the raw fit of a [`MinimumCovarianceDeterminant`](@ref), with [`bisquare_mstep`](@ref).
 
 The scale of the step is the one of the raw covariance, which has the consistency factor and the small-sample factor of the MCD. The fit flags the outliers at `ce.q`. The step reads the rule `ce.exact_fit`, see [`AbstractExactFitRule`](@ref).
 
@@ -211,10 +211,10 @@ The scale of the step is the one of the raw covariance, which has the consistenc
 # Related
 
   - [`BisquareReweighting`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
 """
-function mcd_reweight(rw::BisquareReweighting, ce::MCDCovariance, smp::MCDSample,
-                      raw::RobustCovarianceResult)
+function mcd_reweight(rw::BisquareReweighting, ce::MinimumCovarianceDeterminant,
+                      smp::MinimumCovarianceDeterminantSample, raw::RobustCovarianceResult)
     return bisquare_mstep(rw, smp.X, raw.mu, raw.sigma, !isnothing(smp.centre), ce.q,
                           ce.exact_fit)
 end
@@ -304,7 +304,7 @@ MMCovariance
   - [`RobustCovarianceResult`](@ref)
   - [`SCovariance`](@ref)
   - [`BisquareReweighting`](@ref)
-  - [`MCDCovariance`](@ref)
+  - [`MinimumCovarianceDeterminant`](@ref)
 
 # References
 
